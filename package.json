@@ -37,6 +37,8 @@
     "lefthook@2.2.2": true
   },
   "dependencies": {
+    "jpeg-js": "0.4.4",
+    "onnxruntime-node": "1.30.0",
     "zod": "4.6.7"
   }
 }
