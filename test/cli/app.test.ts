@@ -6,11 +6,13 @@ import { type App, type AppParts, createApp, type Device } from "../../src/cli/a
 import { parseAppConfig } from "../../src/cli/config.js";
 import { createEventBus } from "../../src/core/event-bus.js";
 import {
+  audioStreamOf,
   fakeAgent,
   fakeAudioSink,
   fakeAudioSource,
   fakeFrameSource,
   fakeTextToSpeech,
+  silence,
 } from "../../src/core/fakes.js";
 import { varysPaths } from "../../src/core/paths.js";
 import type { AgentReply } from "../../src/core/providers.js";
@@ -108,6 +110,73 @@ describe("app", () => {
         'Varys: "Welcome back."',
       ]),
     );
+  });
+
+  it("says the greeting before the agent starts", async () => {
+    const order: string[] = [];
+    const { bus } = await setup({
+      routines: {
+        "walk-in":
+          '---\non: person_entered\ngreeting: "Welcome back, User One"\n---\nSummarise mail.\n',
+      },
+      overrides: {
+        agents: {
+          "claude-code": {
+            name: "claude-code",
+            available: async () => ({ ok: true }),
+            async run() {
+              order.push("agent");
+              return { ok: true, spoken: "Three new emails." };
+            },
+          },
+        },
+        textToSpeech: {
+          async synthesize(text) {
+            order.push(`tts:${text}`);
+            return audioStreamOf([silence(1)]);
+          },
+        },
+      },
+    });
+
+    bus.publish({ type: "person_entered", deviceId: "phone", at });
+    await settle();
+    expect(order).toEqual(["tts:Welcome back, User One", "agent", "tts:Three new emails."]);
+  });
+
+  it("logs routine timing when asked", async () => {
+    const { bus, lines } = await setup({
+      routines: {
+        "walk-in":
+          '---\non: person_entered\ngreeting: "Welcome back, User One"\n---\nSummarise mail.\n',
+      },
+      overrides: {
+        traceRoutines: true,
+        agents: {
+          "claude-code": {
+            name: "claude-code",
+            available: async () => ({ ok: true }),
+            async run(request) {
+              request.onProgress?.({ type: "started" });
+              request.onProgress?.({ type: "tool", name: "Read" });
+              request.onProgress?.({ type: "tool", name: "say" });
+              return { ok: true, spoken: "Three new emails." };
+            },
+          },
+        },
+      },
+    });
+
+    bus.publish({ type: "person_entered", deviceId: "phone", at });
+    await settle();
+    expect(lines.filter((line) => line.startsWith("walk-in +"))).toEqual([
+      "walk-in +0.0s fired",
+      'walk-in +0.0s said "Welcome back, User One"',
+      "walk-in +0.0s agent started",
+      "walk-in +0.0s first tool Read",
+      'walk-in +0.0s said "Three new emails."',
+      "walk-in +0.0s finished",
+    ]);
   });
 
   it("stays quiet when the agent has nothing to say", async () => {

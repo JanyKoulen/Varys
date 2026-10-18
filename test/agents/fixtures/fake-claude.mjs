@@ -52,6 +52,20 @@ function respond() {
     case "reply":
       result({ structured_output: { ok: true, spoken: "Two pull requests are waiting." } });
       break;
+    case "tools":
+      process.stdout.write(
+        `${JSON.stringify({
+          type: "assistant",
+          message: {
+            content: [
+              { type: "tool_use", name: "mcp__varys__say" },
+              { type: "tool_use", name: "Read" },
+            ],
+          },
+        })}\n`,
+      );
+      result({ structured_output: { ok: true, spoken: "Done." } });
+      break;
     case "text":
       result({ result: "All done." });
       break;

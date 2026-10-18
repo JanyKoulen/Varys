@@ -57,6 +57,11 @@ waiting for my review, in one sentence.
 The full format is in [references/routine-format.md](references/routine-format.md), and
 there are complete examples in [references/examples/](references/examples/).
 
+A `greeting` line is spoken the moment the routine fires, before the agent starts. To speak
+again while the work is still going, add `- mcp: varys/say` and call the varys `say` tool;
+the final reply is spoken afterwards. Optional `model` (for example `haiku`) is passed to
+the agent CLI for that routine.
+
 ### Adding or changing a routine
 
 1. List the folder and read the routine first if it exists. Change only what the user asked

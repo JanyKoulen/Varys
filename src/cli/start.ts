@@ -291,6 +291,7 @@ export async function start(
     },
     log: print,
     showTranscripts: options.verbose,
+    traceRoutines: options.verbose,
     ...(textToSpeech === undefined ? {} : { textToSpeech }),
   });
   const control = await startControlServer(app.control, paths);

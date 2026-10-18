@@ -4,7 +4,7 @@ import { join } from "node:path";
 import type { Agent, AgentAvailability, AgentReply, AgentRequest } from "../core/providers.js";
 import { agentEnvironment } from "./environment.js";
 import { checkEditPath, checkImage, checkName } from "./grants.js";
-import { type CommandResult, runCommand } from "./process.js";
+import { type CommandResult, consumeLines, runCommand } from "./process.js";
 import {
   clampSpoken,
   classifyFailure,
@@ -116,8 +116,9 @@ export function codexArgs(
   if (!request.persist) {
     shared.push("--ephemeral");
   }
-  if (options.model !== undefined) {
-    shared.push("--model", options.model);
+  const model = request.model ?? options.model;
+  if (model !== undefined) {
+    shared.push("--model", model);
   }
 
   // `exec resume` doesn't accept --cd or --sandbox, so they go before the subcommand.
@@ -135,6 +136,45 @@ export function codexPrompt(request: AgentRequest): string {
 interface CodexEvents {
   threadId?: string;
   failure?: string;
+}
+
+const codexNonTools = new Set(["agent_message", "reasoning", "error", "user_message", "todo_list"]);
+
+function asRecord(value: unknown): Record<string, unknown> | undefined {
+  return typeof value === "object" && value !== null
+    ? (value as Record<string, unknown>)
+    : undefined;
+}
+
+/** The tool name in one Codex `--json` line, if that line starts a tool call. */
+export function codexToolName(line: string): string | undefined {
+  if (!line.startsWith("{")) {
+    return undefined;
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(line);
+  } catch {
+    return undefined;
+  }
+  const event = asRecord(parsed);
+  if (event?.type !== "item.started") {
+    return undefined;
+  }
+  const item = asRecord(event.item);
+  if (item === undefined || typeof item.type !== "string" || codexNonTools.has(item.type)) {
+    return undefined;
+  }
+  if (item.type === "mcp_tool_call") {
+    return typeof item.tool === "string" ? item.tool : "mcp";
+  }
+  if (item.type === "command_execution") {
+    return "shell";
+  }
+  if (item.type === "web_search") {
+    return "web_search";
+  }
+  return item.type;
 }
 
 function readEvents(stdout: string): CodexEvents {
@@ -272,12 +312,32 @@ export function createCodexAgent(options: CodexOptions): Agent {
           return { ok: false, spoken: "", error: "denied", detail: built.reason };
         }
         await writeFile(files.schemaPath, JSON.stringify(replyJsonSchema));
+        let lines = "";
+        let reportedTool = false;
+        const watch = request.onProgress;
         const result = await runCommand(command, [...prefix, ...built.args], {
           ...commandOptions,
           env: agentEnvironment(baseEnv, request.runId),
           input: codexPrompt(request),
           timeoutMs: request.timeoutMs,
           ...(signal === undefined ? {} : { signal }),
+          ...(watch === undefined
+            ? {}
+            : {
+                onSpawn: () => watch({ type: "started" }),
+                onStdout: (chunk) => {
+                  lines = consumeLines(lines, chunk.toString("utf8"), (line) => {
+                    if (reportedTool) {
+                      return;
+                    }
+                    const name = codexToolName(line);
+                    if (name !== undefined) {
+                      reportedTool = true;
+                      watch({ type: "tool", name });
+                    }
+                  });
+                },
+              }),
         });
         return codexReply(result, await readIfPresent(files.outputPath));
       } finally {

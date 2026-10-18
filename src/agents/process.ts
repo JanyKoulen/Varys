@@ -10,6 +10,10 @@ export interface CommandOptions {
   /** Time between SIGINT, SIGTERM and SIGKILL when stopping the process. */
   killGraceMs?: number;
   maxOutputBytes?: number;
+  /** Called once the process has actually started. */
+  onSpawn?: () => void;
+  /** Called with each stdout chunk as it arrives, before the process exits. */
+  onStdout?: (chunk: Buffer) => void;
 }
 
 export interface CommandResult {
@@ -24,10 +28,15 @@ export interface CommandResult {
 
 const isWindows = process.platform === "win32";
 
-function collect(stream: NodeJS.ReadableStream | null, limit: number): () => string {
+function collect(
+  stream: NodeJS.ReadableStream | null,
+  limit: number,
+  onChunk?: (chunk: Buffer) => void,
+): () => string {
   const chunks: Buffer[] = [];
   let size = 0;
   stream?.on("data", (chunk: Buffer) => {
+    onChunk?.(chunk);
     if (size >= limit) {
       return;
     }
@@ -36,6 +45,21 @@ function collect(stream: NodeJS.ReadableStream | null, limit: number): () => str
     size += kept.length;
   });
   return () => Buffer.concat(chunks).toString("utf8");
+}
+
+/** Feeds a chunked stream to `onLine` one line at a time. Returns the unconsumed tail. */
+export function consumeLines(
+  buffer: string,
+  chunk: string,
+  onLine: (line: string) => void,
+): string {
+  const text = buffer + chunk;
+  let start = 0;
+  for (let index = text.indexOf("\n"); index !== -1; index = text.indexOf("\n", start)) {
+    onLine(text.slice(start, index).replace(/\r$/, ""));
+    start = index + 1;
+  }
+  return text.slice(start);
 }
 
 function sendSignal(child: ChildProcess, signal: NodeJS.Signals): void {
@@ -91,7 +115,8 @@ export function runCommand(
       windowsHide: true,
     });
 
-    const stdout = collect(child.stdout, maxOutputBytes);
+    child.on("spawn", () => options.onSpawn?.());
+    const stdout = collect(child.stdout, maxOutputBytes, options.onStdout);
     const stderr = collect(child.stderr, maxOutputBytes);
     const timers: NodeJS.Timeout[] = [];
     let timedOut = false;

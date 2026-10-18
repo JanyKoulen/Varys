@@ -4,6 +4,7 @@ import { timestampNow, type UserSaid, type VarysEvent } from "../core/events.js"
 import type { VarysPaths } from "../core/paths.js";
 import type {
   Agent,
+  AgentProgress,
   AudioSink,
   AudioSource,
   FrameSource,
@@ -57,6 +58,8 @@ export interface AppParts {
   log: (line: string) => void;
   /** Show what was heard in the log. Off by default, since transcripts are private. */
   showTranscripts?: boolean;
+  /** With --verbose, log fired, agent started, first tool, each say and finished. */
+  traceRoutines?: boolean;
   devicePollMs?: number;
   routinePollMs?: number;
   now?: () => Date;
@@ -105,6 +108,7 @@ export function createApp(parts: AppParts): App {
   let lastDevice: string | undefined;
   let speech: Promise<void> = Promise.resolve();
   let unsubscribeBus: Unsubscribe | undefined;
+  let activeRun: { name: string; startedAt: number; sawTool: boolean } | undefined;
 
   const nameOf = (deviceId: string) => names.get(deviceId) ?? deviceId;
 
@@ -142,23 +146,54 @@ export function createApp(parts: AppParts): App {
     return deviceId ?? parts.config.devices.speaker ?? lastDevice ?? watching.keys().next().value;
   }
 
+  function trace(moment: string): void {
+    if (!parts.traceRoutines || activeRun === undefined) {
+      return;
+    }
+    const elapsed = ((now().getTime() - activeRun.startedAt) / 1000).toFixed(1);
+    log(`${activeRun.name} +${elapsed}s ${moment}`);
+  }
+
   function speak(text: string, deviceId?: string): Promise<void> {
     const target = speakerFor(deviceId);
+    trace(`said ${JSON.stringify(text)}`);
+    // Start synthesis now, before playback and before the agent, so a greeting isn't stuck
+    // behind the rest of the run. Playback stays one sentence at a time.
+    const synthesis =
+      target === undefined || parts.textToSpeech === undefined
+        ? undefined
+        : parts.textToSpeech.synthesize(text);
+    if (synthesis !== undefined) {
+      void synthesis.catch(() => {});
+    }
     const say = async () => {
       log(`Varys: "${text}"${target === undefined ? " (no speaker connected)" : ""}`);
       recent.recordSpoken(text);
-      if (target === undefined || parts.textToSpeech === undefined) {
+      if (target === undefined || synthesis === undefined) {
         return;
       }
       try {
-        await parts.sensors.speakers.play(target, await parts.textToSpeech.synthesize(text));
+        await parts.sensors.speakers.play(target, await synthesis);
       } catch (error) {
         log(`could not speak on ${nameOf(target)}: ${(error as Error).message}`);
       }
     };
-    // One sentence at a time, so replies never talk over each other.
     speech = speech.then(say);
     return speech;
+  }
+
+  function followProgress(routine: Routine, progress: AgentProgress): void {
+    if (!parts.traceRoutines || activeRun?.name !== routine.name) {
+      return;
+    }
+    if (progress.type === "started") {
+      trace("agent started");
+      return;
+    }
+    if (!activeRun.sawTool) {
+      activeRun.sawTool = true;
+      trace(`first tool ${progress.name}`);
+    }
   }
 
   const runner = createRoutineRunner({
@@ -169,7 +204,17 @@ export function createApp(parts: AppParts): App {
     framesDir: parts.paths.frames,
     frames: parts.sensors.frames,
     ...(parts.attachFrame === undefined ? {} : { attachFrame: parts.attachFrame }),
+    onFire: (routine, event) => {
+      if (parts.traceRoutines) {
+        activeRun = { name: routine.name, startedAt: now().getTime(), sawTool: false };
+        trace("fired");
+      }
+      if (routine.greeting !== undefined) {
+        void speak(routine.greeting, "deviceId" in event ? event.deviceId : undefined);
+      }
+    },
     onStart: (routine, agent) => log(`running ${routine.name} with ${agentLabel(agent)}…`),
+    ...(parts.traceRoutines ? { onProgress: followProgress } : {}),
     onRun: (run: RoutineRun) => {
       if (run.reply.ok || run.reply.error === undefined) {
         log(`${run.routine.name} finished${run.reply.ok ? "" : " with nothing to say"}`);
@@ -181,6 +226,10 @@ export function createApp(parts: AppParts): App {
       }
       if (run.spoken !== "") {
         void speak(run.spoken, "deviceId" in run.event ? run.event.deviceId : undefined);
+      }
+      trace("finished");
+      if (activeRun?.name === run.routine.name) {
+        activeRun = undefined;
       }
     },
   });

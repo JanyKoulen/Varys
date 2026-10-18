@@ -33,6 +33,10 @@ describe("varys skill", () => {
       fileURLToPath(new URL("references/examples/", skillFolder)),
     );
     expect(problems).toEqual([]);
+    const walkIn = routines.find((routine) => routine.name === "walk-in");
+    expect(walkIn?.greeting).toBe("Welcome back, User One");
+    expect(walkIn?.tools).toContainEqual({ kind: "mcp", server: "varys", tools: ["say"] });
+    expect(walkIn?.instructions).toContain("Last Christmas is playing");
     expect(routines.map((routine) => routine.trigger.on).sort()).toEqual([
       "agent_notification",
       "person_entered",

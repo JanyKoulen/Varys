@@ -78,6 +78,14 @@ describe("parseRoutine", () => {
     });
   });
 
+  it("accepts a greeting and a model id", () => {
+    const parsed = routine(
+      'on: person_entered\ngreeting: "Welcome back, User One"\nmodel: gpt-5.4-mini',
+    );
+    expect(parsed.greeting).toBe("Welcome back, User One");
+    expect(parsed.model).toBe("gpt-5.4-mini");
+  });
+
   it("uses safe defaults", () => {
     expect(routine("on: person_left")).toMatchObject({
       tools: [],
@@ -154,6 +162,13 @@ describe("parseRoutine", () => {
     ["an edit outside", "---\non: person_left\ntools:\n  - edit: ../x\n---\nBody", "inside"],
     ["an absolute edit", "---\non: person_left\ntools:\n  - edit: /etc/x\n---\nBody", "inside"],
     ["a bad MCP name", "---\non: person_left\ntools:\n  - mcp: a/b/c\n---\nBody", "server/tool"],
+    ["an empty greeting", "---\non: person_left\ngreeting: '  '\n---\nBody", "greeting"],
+    ["a model with spaces", "---\non: person_left\nmodel: 'haiku mini'\n---\nBody", "model id"],
+    [
+      "a model with shell syntax",
+      "---\non: person_left\nmodel: 'haiku && rm'\n---\nBody",
+      "model id",
+    ],
   ])("rejects %s", (_label, text, message) => {
     const found = errors(text);
     expect(found.length).toBeGreaterThan(0);

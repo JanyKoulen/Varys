@@ -3,7 +3,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { claudeCodeArgs, createClaudeCodeAgent } from "../../src/agents/claude-code.js";
+import {
+  claudeCodeArgs,
+  claudeToolName,
+  createClaudeCodeAgent,
+} from "../../src/agents/claude-code.js";
 import type { AgentRequest, ToolGrant } from "../../src/core/providers.js";
 
 const fakeClaude = fileURLToPath(new URL("./fixtures/fake-claude.mjs", import.meta.url));
@@ -117,6 +121,27 @@ describe("claudeCodeArgs", () => {
     expect(valueAfter(args, "--model")).toBe("sonnet");
   });
 
+  it("prefers the routine model and streams only when a run is being timed", () => {
+    const preferred = claudeCodeArgs(request({ model: "haiku" }), { cwd, model: "sonnet" });
+    expect(preferred.ok && valueAfter(preferred.args, "--model")).toBe("haiku");
+    expect(preferred.ok && preferred.args).not.toContain("--verbose");
+
+    const timed = argsFor([], { onProgress: () => {} });
+    expect(valueAfter(timed, "--output-format")).toBe("stream-json");
+    expect(timed).toContain("--verbose");
+  });
+
+  it("reads a tool name from a stream event", () => {
+    const line = JSON.stringify({
+      type: "assistant",
+      message: { content: [{ type: "tool_use", name: "mcp__varys__say" }] },
+    });
+    expect(claudeToolName(line)).toBe("mcp__varys__say");
+    expect(
+      claudeToolName('{"type":"assistant","message":{"content":[{"type":"text","text":"hi"}]}}'),
+    ).toBeUndefined();
+  });
+
   it("allows reading attached images only", () => {
     const args = argsFor([], { images: [join(cwd, "frames", "frame-1.jpg")] });
     expect(valueAfter(args, "--tools")).toBe("Read");
@@ -170,6 +195,17 @@ describe("Claude Code adapter with a fake CLI", () => {
       sessionId: "session-1",
       costUsd: 0.02,
     });
+  });
+
+  it("reports process start and the first tool while the run is going", async () => {
+    const events: string[] = [];
+    const reply = await agent("tools").run(
+      request({
+        onProgress: (event) => events.push(event.type === "started" ? "started" : event.name),
+      }),
+    );
+    expect(reply).toMatchObject({ ok: true, spoken: "Done." });
+    expect(events).toEqual(["started", "mcp__varys__say"]);
   });
 
   it("sends the prompt on stdin and marks the run in the environment", async () => {

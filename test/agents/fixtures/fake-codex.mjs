@@ -48,6 +48,18 @@ function respond() {
     case "reply":
       finalMessage(JSON.stringify({ ok: true, spoken: "The build is green." }));
       break;
+    case "tools":
+      emit({ type: "item.started", item: { id: "item_0", type: "reasoning", text: "thinking" } });
+      emit({
+        type: "item.started",
+        item: { id: "item_1", type: "mcp_tool_call", server: "varys", tool: "say" },
+      });
+      emit({
+        type: "item.started",
+        item: { id: "item_2", type: "command_execution", command: "ls" },
+      });
+      finalMessage(JSON.stringify({ ok: true, spoken: "The build is green." }));
+      break;
     case "text":
       finalMessage("Finished the task.");
       break;

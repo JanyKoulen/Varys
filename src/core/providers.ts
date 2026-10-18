@@ -95,6 +95,9 @@ export type ToolGrant =
   /** Drive the user's browser (Claude in Chrome), optionally limited to some of its tools. */
   | { kind: "browser"; tools?: string[] };
 
+/** Progress of one agent process, for timing a routine run. */
+export type AgentProgress = { type: "started" } | { type: "tool"; name: string };
+
 export interface AgentRequest {
   /** Unique per run. Exported to the agent process as VARYS_RUN. */
   runId: string;
@@ -108,6 +111,13 @@ export interface AgentRequest {
   persist: boolean;
   timeoutMs: number;
   maxTurns?: number;
+  /** Overrides the model configured for the agent, for this run only. */
+  model?: string;
+  /**
+   * Called when the process starts and when it uses its first tool.
+   * Set only while timing a run: Claude then streams events instead of one JSON result.
+   */
+  onProgress?: (event: AgentProgress) => void;
 }
 
 export type AgentError =

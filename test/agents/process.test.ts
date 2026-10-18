@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { runCommand } from "../../src/agents/process.js";
+import { consumeLines, runCommand } from "../../src/agents/process.js";
 
 const node = process.execPath;
 const base = { cwd: process.cwd(), env: process.env, timeoutMs: 10_000, killGraceMs: 200 };
@@ -24,6 +24,34 @@ describe("runCommand", () => {
       timedOut: false,
       aborted: false,
     });
+  });
+
+  it("reports spawn and stdout as they arrive", async () => {
+    const chunks: string[] = [];
+    let spawned = false;
+    const result = await runCommand(
+      node,
+      script("process.stdout.write('one\\n');process.stdout.write('two\\n')"),
+      {
+        ...base,
+        onSpawn: () => {
+          spawned = true;
+        },
+        onStdout: (chunk) => chunks.push(chunk.toString("utf8")),
+      },
+    );
+    expect(spawned).toBe(true);
+    expect(chunks.join("")).toBe(result.stdout);
+    expect(result.stdout).toBe("one\ntwo\n");
+  });
+
+  it("splits chunks into lines", () => {
+    const lines: string[] = [];
+    let rest = consumeLines("", "hel", (line) => lines.push(line));
+    rest = consumeLines(rest, "lo\nwor", (line) => lines.push(line));
+    rest = consumeLines(rest, "ld\n", (line) => lines.push(line));
+    expect(lines).toEqual(["hello", "world"]);
+    expect(rest).toBe("");
   });
 
   it("closes stdin when there is no input", async () => {

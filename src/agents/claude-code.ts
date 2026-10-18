@@ -8,7 +8,7 @@ import type {
 } from "../core/providers.js";
 import { agentEnvironment } from "./environment.js";
 import { checkEditPath, checkImage, checkName, checkShellPrefix } from "./grants.js";
-import { type CommandResult, runCommand } from "./process.js";
+import { type CommandResult, consumeLines, runCommand } from "./process.js";
 import {
   clampSpoken,
   classifyFailure,
@@ -146,10 +146,13 @@ export function claudeCodeArgs(
     permissions.allowed.push(`Read(${relative(options.cwd, image).split(sep).join("/")})`);
   }
 
+  // Streaming is only for timing a run. One JSON result stays the normal path.
+  const streaming = request.onProgress !== undefined;
+  const model = request.model ?? options.model;
   const args = [
     "-p",
     "--output-format",
-    "json",
+    streaming ? "stream-json" : "json",
     "--json-schema",
     JSON.stringify(replyJsonSchema),
     "--append-system-prompt",
@@ -174,8 +177,12 @@ export function claudeCodeArgs(
   if (options.maxBudgetUsd !== undefined) {
     args.push("--max-budget-usd", String(options.maxBudgetUsd));
   }
-  if (options.model !== undefined) {
-    args.push("--model", options.model);
+  if (model !== undefined) {
+    args.push("--model", model);
+  }
+  if (streaming) {
+    // Print mode refuses stream-json unless this is set.
+    args.push("--verbose");
   }
   if (permissions.chrome) {
     args.push("--chrome");
@@ -197,6 +204,7 @@ export function claudeCodePrompt(request: AgentRequest): string {
 }
 
 interface ClaudeResult {
+  type?: unknown;
   subtype?: unknown;
   is_error?: unknown;
   result?: unknown;
@@ -206,22 +214,78 @@ interface ClaudeResult {
   permission_denials?: unknown;
 }
 
+function asRecord(value: unknown): Record<string, unknown> | undefined {
+  return typeof value === "object" && value !== null
+    ? (value as Record<string, unknown>)
+    : undefined;
+}
+
+/** The tool name in one Claude stream-json line, if that line starts a tool call. */
+export function claudeToolName(line: string): string | undefined {
+  if (!line.startsWith("{")) {
+    return undefined;
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(line);
+  } catch {
+    return undefined;
+  }
+  const event = asRecord(parsed);
+  if (event === undefined) {
+    return undefined;
+  }
+  if (event.type === "assistant") {
+    const content = asRecord(event.message)?.content;
+    if (Array.isArray(content)) {
+      for (const block of content) {
+        const record = asRecord(block);
+        if (record?.type === "tool_use" && typeof record.name === "string") {
+          return record.name;
+        }
+      }
+    }
+  }
+  if (event.type === "stream_event") {
+    const inner = asRecord(event.event);
+    const block = asRecord(inner?.content_block);
+    if (
+      inner?.type === "content_block_start" &&
+      block?.type === "tool_use" &&
+      typeof block.name === "string"
+    ) {
+      return block.name;
+    }
+  }
+  if ((event.type === "tool_use" || event.type === "tool_call") && typeof event.name === "string") {
+    return event.name;
+  }
+  return undefined;
+}
+
 function findResult(stdout: string): ClaudeResult | undefined {
-  const lines = stdout.trim().split(/\r?\n/).reverse();
-  for (const line of lines) {
-    if (!line.startsWith("{")) {
+  let fallback: ClaudeResult | undefined;
+  let result: ClaudeResult | undefined;
+  for (const line of stdout.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed.startsWith("{")) {
       continue;
     }
     try {
-      const parsed: unknown = JSON.parse(line);
-      if (typeof parsed === "object" && parsed !== null) {
-        return parsed as ClaudeResult;
+      const parsed: unknown = JSON.parse(trimmed);
+      if (typeof parsed !== "object" || parsed === null) {
+        continue;
+      }
+      const event = parsed as ClaudeResult;
+      fallback = event;
+      if (event.type === "result") {
+        result = event;
       }
     } catch {
-      // Not the result line; keep looking.
+      // Not a result line; keep looking.
     }
   }
-  return undefined;
+  return result ?? fallback;
 }
 
 export function claudeCodeReply(result: CommandResult): AgentReply {
@@ -337,6 +401,9 @@ export function createClaudeCodeAgent(options: ClaudeCodeOptions): Agent {
       if (!built.ok) {
         return { ok: false, spoken: "", error: "denied", detail: built.reason };
       }
+      let lines = "";
+      let reportedTool = false;
+      const watch = request.onProgress;
       const result = await runCommand(command, [...prefix, ...built.args], {
         ...commandOptions,
         env: agentEnvironment(baseEnv, request.runId, {
@@ -346,6 +413,23 @@ export function createClaudeCodeAgent(options: ClaudeCodeOptions): Agent {
         input: claudeCodePrompt(request),
         timeoutMs: request.timeoutMs,
         ...(signal === undefined ? {} : { signal }),
+        ...(watch === undefined
+          ? {}
+          : {
+              onSpawn: () => watch({ type: "started" }),
+              onStdout: (chunk) => {
+                lines = consumeLines(lines, chunk.toString("utf8"), (line) => {
+                  if (reportedTool) {
+                    return;
+                  }
+                  const name = claudeToolName(line);
+                  if (name !== undefined) {
+                    reportedTool = true;
+                    watch({ type: "tool", name });
+                  }
+                });
+              },
+            }),
       });
       return claudeCodeReply(result);
     },

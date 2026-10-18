@@ -3,6 +3,15 @@ import type { AgentError } from "../core/providers.js";
 import { describeEvent } from "./recent-events.js";
 import type { Routine } from "./routine.js";
 
+function grantsSay(routine: Routine): boolean {
+  return routine.tools.some(
+    (grant) =>
+      grant.kind === "mcp" &&
+      grant.server === "varys" &&
+      (grant.tools === undefined || grant.tools.includes("say")),
+  );
+}
+
 export interface PromptParts {
   routine: Routine;
   event: VarysEvent;
@@ -35,6 +44,20 @@ export function routinePrompt({ routine, event, digest, frameMissing }: PromptPa
   }
   if (digest !== "") {
     sections.push(`Recent events (newest last):\n${digest}`);
+  }
+  if (routine.greeting !== undefined) {
+    sections.push(
+      `Varys already said "${routine.greeting}" out loud when this routine fired. Don't say it again.`,
+    );
+  }
+  if (grantsSay(routine)) {
+    sections.push(
+      [
+        "You can speak immediately with the varys say tool. Use it for a line the user should hear",
+        "before you finish. Varys speaks your final reply afterwards, so don't repeat a line you",
+        "already said.",
+      ].join("\n"),
+    );
   }
   sections.push(`Routine instructions:\n${routine.instructions}`);
   return sections.join("\n\n");

@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { codexArgs, createCodexAgent } from "../../src/agents/codex.js";
+import { codexArgs, codexToolName, createCodexAgent } from "../../src/agents/codex.js";
 import type { AgentRequest, ToolGrant } from "../../src/core/providers.js";
 
 const fakeCodex = fileURLToPath(new URL("./fixtures/fake-codex.mjs", import.meta.url));
@@ -77,6 +77,27 @@ describe("codexArgs", () => {
     expect(args.slice(5, 8)).toEqual(["--image", image, "--json"]);
   });
 
+  it("prefers the routine model over the configured one", () => {
+    const built = codexArgs(request({ model: "gpt-5.4-mini" }), { cwd, model: "gpt-5.4" }, files);
+    expect(built.ok && valueAfter(built.args, "--model")).toBe("gpt-5.4-mini");
+  });
+
+  it("ignores reasoning and names the first real tool", () => {
+    expect(
+      codexToolName(
+        JSON.stringify({ type: "item.started", item: { type: "reasoning", text: "thinking" } }),
+      ),
+    ).toBeUndefined();
+    expect(
+      codexToolName(
+        JSON.stringify({
+          type: "item.started",
+          item: { type: "mcp_tool_call", server: "varys", tool: "say" },
+        }),
+      ),
+    ).toBe("say");
+  });
+
   it("resumes a session with the prompt on stdin", () => {
     const args = argsFor([], { resumeSessionId: "thread-9", persist: true });
     expect(args.slice(0, 6)).toEqual(["exec", "--cd", cwd, "--sandbox", "read-only", "resume"]);
@@ -123,6 +144,17 @@ describe("Codex adapter with a fake CLI", () => {
       spoken: "The build is green.",
       sessionId: "thread-1",
     });
+  });
+
+  it("reports process start and the first tool while the run is going", async () => {
+    const events: string[] = [];
+    const reply = await agent("tools").run(
+      request({
+        onProgress: (event) => events.push(event.type === "started" ? "started" : event.name),
+      }),
+    );
+    expect(reply).toMatchObject({ ok: true, spoken: "The build is green." });
+    expect(events).toEqual(["started", "say"]);
   });
 
   it("writes the reply schema, sends the prompt on stdin and marks the run", async () => {

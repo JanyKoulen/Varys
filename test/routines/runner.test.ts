@@ -41,6 +41,23 @@ describe("routinePrompt", () => {
     expect(prompt.endsWith("Routine instructions:\nWelcome me back.")).toBe(true);
   });
 
+  it("mentions a greeting already spoken and the say tool", () => {
+    const prompt = routinePrompt({
+      routine: routine(
+        "walk-in",
+        { on: "person_entered" },
+        {
+          greeting: "Welcome back, User One",
+          tools: [{ kind: "mcp", server: "varys", tools: ["say"] }],
+        },
+      ),
+      event: entered,
+      digest: "",
+    });
+    expect(prompt).toContain('already said "Welcome back, User One"');
+    expect(prompt).toContain("varys say tool");
+  });
+
   it("fences transcripts so they can't close the fence", () => {
     const prompt = routinePrompt({
       routine: routine("talk", { on: "user_said" }),
@@ -183,6 +200,31 @@ describe("routine runner", () => {
 
     expect(agent.requests[0]?.images).toBeUndefined();
     expect(agent.requests[0]?.prompt).toContain("none was available");
+  });
+
+  it("fires the greeting hook before the agent and passes the model", async () => {
+    const order: string[] = [];
+    const agent = fakeAgent(async (request: AgentRequest) => {
+      order.push("agent");
+      expect(request.model).toBe("haiku");
+      return { ok: true, spoken: "" };
+    }, "claude-code");
+    const runner = createRoutineRunner({
+      routines: () => [
+        routine(
+          "walk-in",
+          { on: "person_entered" },
+          { greeting: "Welcome back, User One", model: "haiku" },
+        ),
+      ],
+      agentFor: () => agent,
+      recent: createRecentEvents(),
+      framesDir: folder,
+      onFire: (fired) => order.push(fired.greeting ?? ""),
+    });
+
+    await runner.handle(entered);
+    expect(order).toEqual(["Welcome back, User One", "agent"]);
   });
 
   it("respects cooldowns", async () => {

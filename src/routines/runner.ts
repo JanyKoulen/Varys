@@ -5,6 +5,7 @@ import type { EventBus, Unsubscribe } from "../core/event-bus.js";
 import type { VarysEvent } from "../core/events.js";
 import type {
   Agent,
+  AgentProgress,
   AgentReply,
   AgentRequest,
   Delegate,
@@ -34,7 +35,11 @@ export interface RoutineRunnerOptions {
   frames?: FrameSource;
   /** Saves a frame for a run. Defaults to writing the camera's JPEG into `framesDir` as is. */
   attachFrame?: FrameAttacher;
+  /** Called the instant a routine fires, before the agent is looked up or started. */
+  onFire?: (routine: Routine, event: VarysEvent) => void;
   onStart?: (routine: Routine, agent: string) => void;
+  /** Forwards agent process start and tool calls. Set while timing a run. */
+  onProgress?: (routine: Routine, progress: AgentProgress) => void;
   onRun?: (run: RoutineRun) => void;
   now?: () => number;
   newRunId?: () => string;
@@ -135,6 +140,13 @@ export function createRoutineRunner(options: RoutineRunnerOptions): RoutineRunne
       if (routine.maxTurns !== undefined) {
         request.maxTurns = routine.maxTurns;
       }
+      if (routine.model !== undefined) {
+        request.model = routine.model;
+      }
+      if (options.onProgress !== undefined) {
+        const report = options.onProgress;
+        request.onProgress = (progress) => report(routine, progress);
+      }
       const reply = await agent.run(request);
       let spoken = "";
       if (reply.ok) {
@@ -163,6 +175,7 @@ export function createRoutineRunner(options: RoutineRunnerOptions): RoutineRunne
       if (!cooldowns.tryStart(routine)) {
         continue;
       }
+      options.onFire?.(routine, event);
       const run = await runRoutine(routine, event);
       runs.push(run);
       options.onRun?.(run);

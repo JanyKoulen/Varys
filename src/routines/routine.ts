@@ -24,6 +24,10 @@ export interface Routine {
   attachFrame: false | { deviceId?: string };
   /** Which agent runs it. Unset means the configured default. */
   agent?: string;
+  /** Spoken the moment the routine fires, before the agent starts. */
+  greeting?: string;
+  /** Overrides the agent's configured model for this routine. */
+  model?: string;
   cooldownMs: number;
   timeoutMs: number;
   maxTurns?: number;
@@ -53,6 +57,12 @@ const oneOrMany = <T extends z.ZodType>(schema: T) =>
     .transform((value) => (Array.isArray(value) ? value : [value]));
 const deviceList = oneOrMany(z.string().min(1).max(128));
 const word = z.string().regex(/^[A-Za-z0-9-]+(?:_[A-Za-z0-9-]+)*$/, "use letters, digits, - or _");
+const modelId = z
+  .string()
+  .trim()
+  .min(1, "must be a model id like haiku or gpt-5.4-mini")
+  .regex(/^[A-Za-z0-9][A-Za-z0-9._:/-]*$/, "must be a model id like haiku or gpt-5.4-mini")
+  .max(128, "must be at most 128 characters");
 
 const toolEntry = z.union([
   z.enum(["read", "web", "browser"]),
@@ -73,6 +83,13 @@ const frontmatter = z.strictObject({
   tools: z.array(toolEntry).default([]),
   attach_frame: z.union([z.boolean(), z.string().min(1).max(128)]).default(false),
   agent: z.string().min(1).max(64).optional(),
+  greeting: z
+    .string()
+    .trim()
+    .min(1, "needs text to say")
+    .max(500, "must be at most 500 characters")
+    .optional(),
+  model: modelId.optional(),
   cooldown: duration("cooldown").optional(),
   timeout: duration("timeout").optional(),
   max_turns: z.number().int().min(1).max(100).optional(),
@@ -248,6 +265,12 @@ export function parseRoutine(name: string, text: string): RoutineResult {
   };
   if (data.agent !== undefined) {
     routine.agent = data.agent;
+  }
+  if (data.greeting !== undefined) {
+    routine.greeting = data.greeting;
+  }
+  if (data.model !== undefined) {
+    routine.model = data.model;
   }
   if (data.max_turns !== undefined) {
     routine.maxTurns = data.max_turns;

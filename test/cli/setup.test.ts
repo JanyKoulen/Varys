@@ -64,6 +64,7 @@ describe("config", () => {
     expect(result.ok).toBe(true);
     expect(result.ok && result.routine.trigger.on).toBe("person_entered");
     expect(result.ok && result.routine.attachFrame).toEqual({});
+    expect(result.ok && result.routine.greeting).toBe("Welcome back, User One");
   });
 });
 
