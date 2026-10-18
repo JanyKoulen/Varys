@@ -1,0 +1,149 @@
+import { readFile } from "node:fs/promises";
+import { varysPaths } from "../core/index.js";
+import { Secret } from "./secret.js";
+
+export interface OpenAITextToSpeechSettings {
+  model: string;
+  voice: string;
+  instructions?: string;
+}
+
+export interface KokoroTextToSpeechSettings {
+  voice: string;
+  speed: number;
+}
+
+export interface TextToSpeechSettings {
+  provider: "openai" | "kokoro";
+  openai: OpenAITextToSpeechSettings;
+  kokoro: KokoroTextToSpeechSettings;
+}
+
+export interface VoiceSettings {
+  textToSpeech: TextToSpeechSettings;
+}
+
+export interface VoiceConfig {
+  settings: VoiceSettings;
+  openaiApiKey?: Secret;
+  modelsDir: string;
+}
+
+export class VoiceConfigError extends Error {
+  override name = "VoiceConfigError";
+}
+
+type Env = NodeJS.ProcessEnv;
+
+export async function loadVoiceConfig(env: Env = process.env): Promise<VoiceConfig> {
+  const paths = varysPaths(env);
+  return parseVoiceConfig(await readConfigFile(paths.config), { env, modelsDir: paths.models });
+}
+
+async function readConfigFile(path: string): Promise<unknown> {
+  let text: string;
+  try {
+    text = await readFile(path, "utf8");
+  } catch (error) {
+    if (isMissingFile(error)) return {};
+    throw error;
+  }
+  try {
+    return JSON.parse(text);
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    throw new VoiceConfigError(`config.json is not valid JSON: ${reason}`);
+  }
+}
+
+function isMissingFile(error: unknown): boolean {
+  return error instanceof Error && "code" in error && error.code === "ENOENT";
+}
+
+export function parseVoiceConfig(
+  raw: unknown,
+  options: { env: Env; modelsDir: string },
+): VoiceConfig {
+  const root = optionalObject(raw, "config");
+  const voice = optionalObject(root.voice, "voice");
+  const settings: VoiceSettings = {
+    textToSpeech: parseTextToSpeech(voice.textToSpeech),
+  };
+  const openaiApiKey = resolveOpenAIKey(root.openai, options.env);
+  return {
+    settings,
+    modelsDir: options.modelsDir,
+    ...(openaiApiKey === undefined ? {} : { openaiApiKey }),
+  };
+}
+
+function parseTextToSpeech(raw: unknown): TextToSpeechSettings {
+  const path = "voice.textToSpeech";
+  const section = optionalObject(raw, path);
+  const openai = optionalObject(section.openai, `${path}.openai`);
+  const kokoro = optionalObject(section.kokoro, `${path}.kokoro`);
+  const instructions = optionalString(openai.instructions, `${path}.openai.instructions`);
+  return {
+    provider: optionalChoice(section.provider, `${path}.provider`, ["openai", "kokoro"], "openai"),
+    openai: {
+      model: optionalString(openai.model, `${path}.openai.model`) ?? "gpt-4o-mini-tts",
+      voice: optionalString(openai.voice, `${path}.openai.voice`) ?? "marin",
+      ...(instructions === undefined ? {} : { instructions }),
+    },
+    kokoro: {
+      voice: optionalString(kokoro.voice, `${path}.kokoro.voice`) ?? "af_heart",
+      speed: optionalNumber(kokoro.speed, `${path}.kokoro.speed`, { min: 0.5, max: 2 }) ?? 1,
+    },
+  };
+}
+
+function resolveOpenAIKey(raw: unknown, env: Env): Secret | undefined {
+  const fromConfig = optionalString(optionalObject(raw, "openai").apiKey, "openai.apiKey");
+  const key = fromConfig ?? env.OPENAI_API_KEY;
+  return key === undefined || key.trim() === "" ? undefined : new Secret(key.trim());
+}
+
+function optionalObject(value: unknown, path: string): Record<string, unknown> {
+  if (value === undefined) return {};
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    throw new VoiceConfigError(`${path} must be an object`);
+  }
+  return value as Record<string, unknown>;
+}
+
+function optionalString(value: unknown, path: string): string | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== "string" || value.trim() === "") {
+    throw new VoiceConfigError(`${path} must be a non-empty string`);
+  }
+  return value;
+}
+
+function optionalNumber(
+  value: unknown,
+  path: string,
+  range: { min: number; max: number },
+): number | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== "number" || !Number.isFinite(value)) {
+    throw new VoiceConfigError(`${path} must be a number`);
+  }
+  if (value < range.min || value > range.max) {
+    throw new VoiceConfigError(`${path} must be between ${range.min} and ${range.max}`);
+  }
+  return value;
+}
+
+function optionalChoice<T extends string>(
+  value: unknown,
+  path: string,
+  choices: readonly T[],
+  fallback: T,
+): T {
+  if (value === undefined) return fallback;
+  if (typeof value === "string" && (choices as readonly string[]).includes(value)) {
+    return value as T;
+  }
+  const list = choices.map((choice) => `"${choice}"`).join(", ");
+  throw new VoiceConfigError(`${path} must be one of ${list}`);
+}

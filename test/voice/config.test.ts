@@ -1,0 +1,115 @@
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { inspect } from "node:util";
+import { afterEach, describe, expect, it } from "vitest";
+import { loadVoiceConfig, parseVoiceConfig, VoiceConfigError } from "../../src/voice/config.js";
+
+const fakeKey = "test-key-not-real";
+const modelsDir = "/home/user/.varys/models";
+
+describe("voice config", () => {
+  it("defaults to OpenAI speech with the marin voice", () => {
+    const config = parseVoiceConfig({}, { env: {}, modelsDir });
+    expect(config.settings.textToSpeech).toEqual({
+      provider: "openai",
+      openai: { model: "gpt-4o-mini-tts", voice: "marin" },
+      kokoro: { voice: "af_heart", speed: 1 },
+    });
+    expect(config.openaiApiKey).toBeUndefined();
+  });
+
+  it("reads provider choices and per-provider settings", () => {
+    const config = parseVoiceConfig(
+      {
+        voice: {
+          textToSpeech: {
+            provider: "kokoro",
+            openai: { voice: "cedar", instructions: "Speak calmly." },
+            kokoro: { voice: "bf_emma", speed: 1.2 },
+          },
+        },
+        unrelated: { setting: true },
+      },
+      { env: {}, modelsDir },
+    );
+    expect(config.settings.textToSpeech.provider).toBe("kokoro");
+    expect(config.settings.textToSpeech.openai).toEqual({
+      model: "gpt-4o-mini-tts",
+      voice: "cedar",
+      instructions: "Speak calmly.",
+    });
+    expect(config.settings.textToSpeech.kokoro).toEqual({ voice: "bf_emma", speed: 1.2 });
+  });
+
+  it("prefers the key in config.json over the environment", () => {
+    const config = parseVoiceConfig(
+      { openai: { apiKey: fakeKey } },
+      { env: { OPENAI_API_KEY: "from-env" }, modelsDir },
+    );
+    expect(config.openaiApiKey?.reveal()).toBe(fakeKey);
+  });
+
+  it("falls back to OPENAI_API_KEY", () => {
+    const config = parseVoiceConfig({}, { env: { OPENAI_API_KEY: fakeKey }, modelsDir });
+    expect(config.openaiApiKey?.reveal()).toBe(fakeKey);
+  });
+
+  it("never prints the key when the config is logged or serialized", () => {
+    const config = parseVoiceConfig({}, { env: { OPENAI_API_KEY: fakeKey }, modelsDir });
+    expect(JSON.stringify(config)).not.toContain(fakeKey);
+    expect(inspect(config, { depth: 5 })).not.toContain(fakeKey);
+    expect(`${config.openaiApiKey}`).not.toContain(fakeKey);
+  });
+
+  it("rejects unknown providers with the setting's path", () => {
+    expect(() =>
+      parseVoiceConfig({ voice: { textToSpeech: { provider: "acme" } } }, { env: {}, modelsDir }),
+    ).toThrow(
+      new VoiceConfigError('voice.textToSpeech.provider must be one of "openai", "kokoro"'),
+    );
+  });
+
+  it("rejects out-of-range Kokoro speed", () => {
+    expect(() =>
+      parseVoiceConfig(
+        { voice: { textToSpeech: { kokoro: { speed: 5 } } } },
+        { env: {}, modelsDir },
+      ),
+    ).toThrow("voice.textToSpeech.kokoro.speed must be between 0.5 and 2");
+  });
+});
+
+describe("loadVoiceConfig", () => {
+  let home: string | undefined;
+
+  afterEach(async () => {
+    if (home !== undefined) await rm(home, { recursive: true, force: true });
+    home = undefined;
+  });
+
+  it("uses defaults when config.json does not exist", async () => {
+    home = await mkdtemp(join(tmpdir(), "varys-voice-"));
+    const config = await loadVoiceConfig({ VARYS_HOME: home });
+    expect(config.settings.textToSpeech.provider).toBe("openai");
+    expect(config.modelsDir).toBe(join(home, "models"));
+  });
+
+  it("reads config.json from VARYS_HOME", async () => {
+    home = await mkdtemp(join(tmpdir(), "varys-voice-"));
+    await writeFile(
+      join(home, "config.json"),
+      JSON.stringify({ voice: { textToSpeech: { provider: "kokoro" } } }),
+    );
+    const config = await loadVoiceConfig({ VARYS_HOME: home });
+    expect(config.settings.textToSpeech.provider).toBe("kokoro");
+  });
+
+  it("reports invalid JSON", async () => {
+    home = await mkdtemp(join(tmpdir(), "varys-voice-"));
+    await writeFile(join(home, "config.json"), "{ not json");
+    await expect(loadVoiceConfig({ VARYS_HOME: home })).rejects.toThrow(
+      "config.json is not valid JSON",
+    );
+  });
+});

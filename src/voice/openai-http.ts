@@ -1,0 +1,70 @@
+import type { Secret } from "./secret.js";
+
+export const openaiApiBase = "https://api.openai.com/v1";
+
+export type FetchLike = (url: string, init: RequestInit) => Promise<Response>;
+
+export class OpenAIRequestError extends Error {
+  override name = "OpenAIRequestError";
+
+  constructor(
+    message: string,
+    readonly status: number,
+    readonly code: string | undefined,
+  ) {
+    super(message);
+  }
+}
+
+export interface OpenAIPost {
+  apiKey: Secret;
+  path: string;
+  body: string | FormData;
+  fetch?: FetchLike;
+  signal?: AbortSignal;
+}
+
+export async function postOpenAI(request: OpenAIPost): Promise<Response> {
+  const headers: Record<string, string> = {
+    Authorization: `Bearer ${request.apiKey.reveal()}`,
+  };
+  if (typeof request.body === "string") headers["Content-Type"] = "application/json";
+  const fetchImpl = request.fetch ?? fetch;
+  const response = await fetchImpl(`${openaiApiBase}${request.path}`, {
+    method: "POST",
+    headers,
+    body: request.body,
+    ...(request.signal === undefined ? {} : { signal: request.signal }),
+  });
+  if (!response.ok) throw await requestError(response);
+  return response;
+}
+
+async function requestError(response: Response): Promise<OpenAIRequestError> {
+  const text = await response.text();
+  let detail: { message?: unknown; code?: unknown } | undefined;
+  try {
+    const parsed: unknown = JSON.parse(text);
+    if (typeof parsed === "object" && parsed !== null && "error" in parsed) {
+      const error = parsed.error;
+      if (typeof error === "object" && error !== null) detail = error;
+    }
+  } catch {
+    // Non-JSON error bodies (proxies, outages) fall back to the status line below.
+  }
+  const message =
+    typeof detail?.message === "string" && detail.message !== ""
+      ? detail.message
+      : `HTTP ${response.status} ${response.statusText}`.trim();
+  const code = typeof detail?.code === "string" ? detail.code : undefined;
+  return new OpenAIRequestError(
+    `OpenAI request failed: ${redactKeys(message)}`,
+    response.status,
+    code,
+  );
+}
+
+/** OpenAI echoes a masked fragment of a rejected key; keep even that out of logs. */
+export function redactKeys(text: string): string {
+  return text.replace(/\bsk-[A-Za-z0-9_*.-]+/g, "[redacted]");
+}

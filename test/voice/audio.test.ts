@@ -1,0 +1,56 @@
+import { describe, expect, it } from "vitest";
+import { createAsyncQueue } from "../../src/voice/async-queue.js";
+import { floatToPcm16, pcm16Chunks, pcm16FromBytes } from "../../src/voice/audio.js";
+import { collect } from "./helpers.js";
+
+async function* fromArray(parts: Uint8Array[]): AsyncGenerator<Uint8Array> {
+  yield* parts;
+}
+
+describe("audio helpers", () => {
+  it("converts float samples to PCM16 and clips out-of-range values", () => {
+    expect(Array.from(floatToPcm16(new Float32Array([0, 1, -1, 2, -2, 0.5])))).toEqual([
+      0, 32767, -32768, 32767, -32768, 16384,
+    ]);
+  });
+
+  it("reads little-endian PCM16 bytes", () => {
+    expect(Array.from(pcm16FromBytes(new Uint8Array([0x01, 0x00, 0xff, 0xff])))).toEqual([1, -1]);
+    expect(() => pcm16FromBytes(new Uint8Array(3))).toThrow(RangeError);
+  });
+
+  it("re-joins samples split across chunk boundaries", async () => {
+    const chunks = await collect(
+      pcm16Chunks(
+        fromArray([new Uint8Array([0x01]), new Uint8Array([0x00, 0x02, 0x00, 0x03])]),
+        24_000,
+      ),
+    );
+    expect(chunks.flatMap((chunk) => Array.from(chunk.samples))).toEqual([1, 2]);
+    expect(chunks.every((chunk) => chunk.sampleRate === 24_000 && chunk.channels === 1)).toBe(true);
+  });
+});
+
+describe("async queue", () => {
+  it("delivers values pushed before and after the reader starts", async () => {
+    const queue = createAsyncQueue<number>();
+    queue.push(1);
+    const reading = collect(queue);
+    queue.push(2);
+    queue.end();
+    expect(await reading).toEqual([1, 2]);
+  });
+
+  it("delivers buffered values before the failure", async () => {
+    const queue = createAsyncQueue<number>();
+    const seen: number[] = [];
+    queue.push(1);
+    queue.fail(new Error("engine crashed"));
+    await expect(
+      (async () => {
+        for await (const value of queue) seen.push(value);
+      })(),
+    ).rejects.toThrow("engine crashed");
+    expect(seen).toEqual([1]);
+  });
+});
