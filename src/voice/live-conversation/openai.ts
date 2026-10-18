@@ -8,6 +8,7 @@ import type {
 } from "../../core/index.js";
 import { createAsyncQueue } from "../async-queue.js";
 import { pcm16FromBytes } from "../audio.js";
+import { createAudioPacer } from "../audio-pacer.js";
 import type { OpenAILiveConversationSettings } from "../config.js";
 import { redactKeys } from "../openai-http.js";
 import type { Secret } from "../secret.js";
@@ -110,16 +111,21 @@ function startSession(
     ended = true;
     endReason = reason;
     pendingAudio = [];
+    pacer.clear();
     audio.end();
     socket.close();
     resolveEnded();
   };
 
-  const sendAudioNow = (samples: Int16Array) => {
-    const bytes = Buffer.alloc(samples.length * 2);
-    for (let i = 0; i < samples.length; i++) bytes.writeInt16LE(samples[i] ?? 0, i * 2);
-    send({ type: "session.input_audio.append", audio: bytes.toString("base64") });
-  };
+  const pacer = createAudioPacer({
+    sampleRate,
+    send: (samples) => {
+      const bytes = Buffer.alloc(samples.length * 2);
+      for (let i = 0; i < samples.length; i++) bytes.writeInt16LE(samples[i] ?? 0, i * 2);
+      send({ type: "session.input_audio.append", audio: bytes.toString("base64") });
+    },
+  });
+  const sendAudioNow = (samples: Int16Array) => pacer.push(samples);
 
   const recordTranscript = (speaker: Turn["speaker"], text: string) => {
     const last = turns.at(-1);
@@ -165,7 +171,9 @@ function startSession(
     switch (event.type) {
       case "session.started": {
         started = true;
-        for (const samples of pendingAudio) sendAudioNow(samples);
+        // What was said while the session started is the start of the request, so none of it
+        // is dropped.
+        for (const samples of pendingAudio) pacer.push(samples, { keep: true });
         pendingAudio = [];
         return;
       }
