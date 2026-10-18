@@ -1,6 +1,6 @@
 import type { AudioSource, SpeechToText } from "../core/index.js";
 import { floatToPcm16, pcm16ToFloat } from "./audio.js";
-import type { SpeakingSignal } from "./command-capture.js";
+import { type SpeakingSignal, startsWithWakePhrase, withoutWakePhrase } from "./command-capture.js";
 import type { CommandCaptureSettings, VoiceConfig } from "./config.js";
 import { loadSpeechDetectors, type SpeechDetector, type SpeechSegment } from "./speech-detector.js";
 
@@ -95,7 +95,10 @@ export function createAnswerCaptureWith(
         parts.speechToText.transcribe(floatToPcm16(joined(segments))).then(
           (text) => {
             transcribing = false;
-            const answer = text.trim().slice(0, maxAnswerChars);
+            // "Hey Varys, yes" answers the question too.
+            const answer = (
+              startsWithWakePhrase(text) ? withoutWakePhrase(text) : text.trim()
+            ).slice(0, maxAnswerChars);
             if (answer !== "") {
               finish(answer);
               return;

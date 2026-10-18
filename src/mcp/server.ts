@@ -89,7 +89,21 @@ function device(value: string | undefined): { deviceId?: string } {
   return value === undefined ? {} : { deviceId: value };
 }
 
-async function callTool(client: ControlClient, name: unknown, args: unknown): Promise<ToolResult> {
+/** A short spoken name for the agent that connected, from its MCP client info. */
+export function askerName(clientName: unknown): string | undefined {
+  if (typeof clientName !== "string") return undefined;
+  const name = clientName.toLowerCase();
+  if (name.includes("claude")) return "Claude";
+  if (name.includes("codex")) return "Codex";
+  return undefined;
+}
+
+async function callTool(
+  client: ControlClient,
+  name: unknown,
+  args: unknown,
+  from: string | undefined,
+): Promise<ToolResult> {
   try {
     switch (name) {
       case "say": {
@@ -113,6 +127,7 @@ async function callTool(client: ControlClient, name: unknown, args: unknown): Pr
           question: parsed.question,
           timeoutMs: parsed.timeout_seconds * 1000,
           ...device(parsed.device),
+          ...(from === undefined ? {} : { from }),
         });
         return text(answer === "" ? "(no answer)" : answer);
       }
@@ -137,6 +152,7 @@ export interface McpServerOptions {
 
 /** Handles one JSON-RPC message and returns the response, or undefined for notifications. */
 export function createMcpHandler(options: McpServerOptions) {
+  let from: string | undefined;
   return async (message: unknown): Promise<Json | undefined> => {
     const parsed = requestSchema.safeParse(message);
     if (!parsed.success) {
@@ -150,6 +166,11 @@ export function createMcpHandler(options: McpServerOptions) {
 
     switch (method) {
       case "initialize": {
+        const clientInfo = params?.clientInfo;
+        from =
+          typeof clientInfo === "object" && clientInfo !== null && "name" in clientInfo
+            ? askerName(clientInfo.name)
+            : undefined;
         const requested = params?.protocolVersion;
         const protocolVersion =
           typeof requested === "string" && supportedVersions.includes(requested)
@@ -166,7 +187,7 @@ export function createMcpHandler(options: McpServerOptions) {
       case "tools/list":
         return reply({ tools });
       case "tools/call":
-        return reply(await callTool(options.client, params?.name, params?.arguments));
+        return reply(await callTool(options.client, params?.name, params?.arguments, from));
       default:
         return {
           jsonrpc: "2.0",

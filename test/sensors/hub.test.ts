@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { audioStreamOf, silence } from "../../src/core/fakes.js";
+import type { AudioStream } from "../../src/core/providers.js";
 import { playbackMessage } from "../../src/sensors/binary.js";
 import {
   coalesceChunks,
@@ -218,6 +219,52 @@ describe("speaking signal", () => {
       ["phone", true],
       ["phone", false],
     ]);
+  });
+
+  it("is off between replies of a stream that stays open", async () => {
+    let clock = 0;
+    const hub = createSensorHub(() => clock);
+    hub.attach("phone", fakeConnection().connection);
+    let push = (_samples: Int16Array) => {};
+    let end = () => {};
+    const stream: AudioStream = {
+      async *[Symbol.asyncIterator]() {
+        const queue: Int16Array[] = [];
+        let wake = () => {};
+        let ended = false;
+        push = (samples) => {
+          queue.push(samples);
+          wake();
+        };
+        end = () => {
+          ended = true;
+          wake();
+        };
+        for (;;) {
+          const samples = queue.shift();
+          if (samples !== undefined) {
+            yield { samples, sampleRate: 16_000, channels: 1 };
+            continue;
+          }
+          if (ended) return;
+          await new Promise<void>((resolve) => {
+            wake = resolve;
+          });
+        }
+      },
+    };
+    const done = hub.audioSink.play("phone", stream);
+    await tick();
+    expect(hub.speaking.isSpeaking("phone")).toBe(false);
+    push(new Int16Array(16_000));
+    await tick();
+    expect(hub.speaking.isSpeaking("phone")).toBe(true);
+    clock += 1500;
+    expect(hub.speaking.isSpeaking("phone")).toBe(false);
+    end();
+    await tick();
+    expect(hub.speaking.isSpeaking("phone")).toBe(true);
+    void done.catch(() => {});
   });
 
   it("turns off when playback fails", async () => {

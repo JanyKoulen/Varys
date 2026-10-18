@@ -307,7 +307,7 @@ export function createApp(parts: AppParts): App {
       }
       return parts.sensors.frames.latestFrame(camera);
     },
-    ask: async (question, { deviceId, timeoutMs }) => {
+    ask: async (question, { deviceId, from, timeoutMs }) => {
       // Listen where the question was spoken, even if another device is used meanwhile.
       const target = speakerFor(deviceId);
       const listening = new AbortController();
@@ -325,7 +325,7 @@ export function createApp(parts: AppParts): App {
         settle(text);
       };
       pendingAsks.push(ask);
-      await speak(question, target);
+      await speak(from === undefined ? question : `${from} asks: ${question}`, target);
       // The answer window starts once the question has been heard.
       const hearing = parts.listenForAnswer !== undefined && target !== undefined;
       const timer = setTimeout(() => finish(""), timeoutMs + (hearing ? answerGraceMs : 0));

@@ -170,4 +170,18 @@ describe("answer capture", () => {
     expect(await answer).toBe("Yes, go ahead.");
     expect(heard).toEqual([chunkSize, chunkSize * 3]);
   });
+
+  it("drops a wake phrase in front of the answer, but keeps a plain okay", async () => {
+    const first = setup({ replies: ["Hey Varys, yes please."] });
+    const answer = first.listen("phone", 5000);
+    first.tick(1000);
+    first.emit("phone", loud(), quiet());
+    expect(await answer).toBe("yes please.");
+
+    const second = setup({ replies: ["Okay."] });
+    const okay = second.listen("phone", 5000);
+    second.tick(1000);
+    second.emit("phone", loud(), quiet());
+    expect(await okay).toBe("Okay.");
+  });
 });

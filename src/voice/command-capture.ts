@@ -281,6 +281,11 @@ const wakePhrase = new RegExp(
 );
 const onlyGreeting = new RegExp(String.raw`^[\s,.!?-]*(?:${greeting}[\s,.!?-]*)?$`, "i");
 
+/** True when a transcript starts with the wake phrase. */
+export function startsWithWakePhrase(transcript: string): boolean {
+  return wakePhrase.test(transcript);
+}
+
 /**
  * Removes the wake phrase (and anything said just before it) from the start of a transcript.
  * Speech-to-text spells the name in several ways, so common spellings are accepted.

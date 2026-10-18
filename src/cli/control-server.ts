@@ -17,7 +17,10 @@ export interface ControlHandlers {
   /** Resolves with JPEG bytes. */
   look(deviceId?: string): Promise<Uint8Array>;
   /** Speaks the question and resolves with the transcript of the spoken answer. */
-  ask(question: string, options: { deviceId?: string; timeoutMs: number }): Promise<string>;
+  ask(
+    question: string,
+    options: { deviceId?: string; from?: string; timeoutMs: number },
+  ): Promise<string>;
   notify(source: string, message: string): Promise<void>;
 }
 
@@ -115,10 +118,11 @@ export async function startControlServer(
           return;
         }
         case "/ask": {
-          const { question, deviceId, timeoutMs } = parse(askRequestSchema, body);
+          const { question, deviceId, from, timeoutMs } = parse(askRequestSchema, body);
           const answer = await handlers.ask(question, {
             timeoutMs,
             ...(deviceId === undefined ? {} : { deviceId }),
+            ...(from === undefined ? {} : { from }),
           });
           sendJson(response, 200, { answer });
           return;

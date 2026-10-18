@@ -267,6 +267,12 @@ describe("app", () => {
     expect(listens[0]?.signal?.aborted).toBe(true);
   });
 
+  it("says who is asking", async () => {
+    const { tts } = await setup({ overrides: { listenForAnswer: async () => "yes" } });
+    await app?.control.ask("Ready?", { deviceId: "phone", from: "Claude", timeoutMs: 1000 });
+    expect(tts.spoken).toContainEqual({ text: "Claude asks: Ready?" });
+  });
+
   it("waits a little past the timeout for an answer that is still being heard", async () => {
     await setup({
       overrides: {

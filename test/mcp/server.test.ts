@@ -47,6 +47,19 @@ describe("MCP handler", () => {
     expect(fallback.result.protocolVersion).toBe("2025-11-25");
   });
 
+  it("tells the user which agent is asking", async () => {
+    const { client, calls } = fakeClient();
+    const handle = createMcpHandler({ client, version: "0" });
+    await handle(
+      call(1, "initialize", {
+        protocolVersion: "2025-06-18",
+        clientInfo: { name: "claude-code", version: "2" },
+      }),
+    );
+    await handle(call(2, "tools/call", { name: "ask", arguments: { question: "Which one?" } }));
+    expect(calls).toEqual([["ask", { question: "Which one?", timeoutMs: 30_000, from: "Claude" }]]);
+  });
+
   it("lists say, look and ask", async () => {
     const handle = createMcpHandler({ client: fakeClient().client, version: "0" });
     const response = (await handle(call(1, "tools/list"))) as {

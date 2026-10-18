@@ -72,12 +72,12 @@ const ask: Command = async (args, { output, client }) => {
   const { values, positionals } = parseArgs({
     args,
     allowPositionals: true,
-    options: { device: { type: "string" }, timeout: { type: "string" } },
+    options: { device: { type: "string" }, from: { type: "string" }, timeout: { type: "string" } },
   });
   const question = positionals.join(" ").trim();
   const timeoutMs = values.timeout === undefined ? 60_000 : parseDuration(values.timeout);
   if (question === "" || timeoutMs === undefined) {
-    output.err("Usage: varys ask [--device <id>] [--timeout 60s] <question>");
+    output.err("Usage: varys ask [--device <id>] [--from <name>] [--timeout 60s] <question>");
     return 2;
   }
   try {
@@ -85,6 +85,7 @@ const ask: Command = async (args, { output, client }) => {
       question,
       timeoutMs,
       ...(values.device ? { deviceId: values.device } : {}),
+      ...(values.from ? { from: values.from } : {}),
     });
     output.out(answer);
     return 0;

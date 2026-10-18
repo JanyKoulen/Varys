@@ -25,6 +25,8 @@ export const lookRequestSchema = z.object({ deviceId });
 export const askRequestSchema = z.object({
   question: z.string().min(1).max(500),
   deviceId,
+  /** Who is asking, e.g. "Claude", so the user knows whom they're answering. */
+  from: z.string().min(1).max(40).optional(),
   timeoutMs: z.number().int().min(1000).max(300_000).default(60_000),
 });
 export const notifyRequestSchema = z.object({

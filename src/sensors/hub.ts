@@ -146,6 +146,11 @@ export function createSensorHub(now: () => number = Date.now): SensorHub {
   const changeListeners = new Set<() => void>();
   const speakingHandlers = new Set<(deviceId: string, speaking: boolean) => void>();
   const activePlayback = new Map<string, number>();
+  /**
+   * Open streams per device. A live conversation keeps its stream open between replies, so a
+   * device counts as speaking only while a stream has audio left to play.
+   */
+  const playheads = new Map<string, Set<{ until: number; sentAll: boolean }>>();
   let nextStreamId = 1;
 
   const setSpeaking = (deviceId: string, delta: 1 | -1) => {
@@ -208,17 +213,23 @@ export function createSensorHub(now: () => number = Date.now): SensorHub {
       played.catch(() => {});
 
       let timer: ReturnType<typeof setTimeout> | undefined;
+      const playhead = { until: 0, sentAll: false };
+      const streams = playheads.get(deviceId) ?? new Set();
+      playheads.set(deviceId, streams.add(playhead));
       setSpeaking(deviceId, 1);
       try {
         for await (const chunk of coalesceChunks(audio, MIN_PLAYBACK_MS)) {
           if (detached !== undefined) throw detached;
           for (const piece of splitChunk(chunk)) {
             session.connection.sendBinary(encodePlayback({ streamId, ...piece }));
-            durationMs += (piece.samples.length / piece.channels / piece.sampleRate) * 1000;
+            const pieceMs = (piece.samples.length / piece.channels / piece.sampleRate) * 1000;
+            durationMs += pieceMs;
+            playhead.until = Math.max(playhead.until, now()) + pieceMs;
           }
           await waitForDrain(deviceId, session);
         }
         if (detached !== undefined) throw detached;
+        playhead.sentAll = true;
         session.connection.sendJson({ type: "play-end", streamId });
         // A page in a background tab may never report back; don't wait forever.
         timer = setTimeout(resolvePlayed, durationMs + PLAYED_GRACE_MS);
@@ -226,6 +237,8 @@ export function createSensorHub(now: () => number = Date.now): SensorHub {
       } finally {
         clearTimeout(timer);
         session.pending.delete(streamId);
+        streams.delete(playhead);
+        if (streams.size === 0) playheads.delete(deviceId);
         setSpeaking(deviceId, -1);
       }
     },
@@ -235,7 +248,10 @@ export function createSensorHub(now: () => number = Date.now): SensorHub {
     frameSource,
     audioSink,
     speaking: {
-      isSpeaking: (deviceId) => activePlayback.has(deviceId),
+      isSpeaking: (deviceId) =>
+        [...(playheads.get(deviceId) ?? [])].some(
+          (stream) => stream.sentAll || stream.until > now(),
+        ),
       onSpeaking(handler) {
         speakingHandlers.add(handler);
         return () => speakingHandlers.delete(handler);
