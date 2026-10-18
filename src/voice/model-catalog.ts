@@ -11,3 +11,13 @@ export const kokoroModel: ModelSpec = {
   kind: "archive",
   target: "kokoro-int8-multi-lang-v1_0",
 };
+
+/** NVIDIA Parakeet TDT 0.6B v3, int8, covering 25 European languages (CC-BY-4.0). */
+export const parakeetModel: ModelSpec = {
+  id: "parakeet",
+  url: `${sherpaReleases}/asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8.tar.bz2`,
+  sha256: "5793d0fd397c5778d2cf2126994d58e9d56b1be7c04d13c7a15bb1b4eafb16bf",
+  size: 487_170_055,
+  kind: "archive",
+  target: "sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8",
+};

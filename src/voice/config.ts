@@ -19,8 +19,22 @@ export interface TextToSpeechSettings {
   kokoro: KokoroTextToSpeechSettings;
 }
 
+export interface OpenAISpeechToTextSettings {
+  model: string;
+  /** Literal terms that may appear in the audio, such as names. */
+  keywords: string[];
+  /** Expected input languages as ISO codes. Empty means detect automatically. */
+  languages: string[];
+}
+
+export interface SpeechToTextSettings {
+  provider: "openai" | "parakeet";
+  openai: OpenAISpeechToTextSettings;
+}
+
 export interface VoiceSettings {
   textToSpeech: TextToSpeechSettings;
+  speechToText: SpeechToTextSettings;
 }
 
 export interface VoiceConfig {
@@ -68,6 +82,7 @@ export function parseVoiceConfig(
   const voice = optionalObject(root.voice, "voice");
   const settings: VoiceSettings = {
     textToSpeech: parseTextToSpeech(voice.textToSpeech),
+    speechToText: parseSpeechToText(voice.speechToText),
   };
   const openaiApiKey = resolveOpenAIKey(root.openai, options.env);
   return {
@@ -97,6 +112,29 @@ function parseTextToSpeech(raw: unknown): TextToSpeechSettings {
   };
 }
 
+function parseSpeechToText(raw: unknown): SpeechToTextSettings {
+  const path = "voice.speechToText";
+  const section = optionalObject(raw, path);
+  const openai = optionalObject(section.openai, `${path}.openai`);
+  const keywords = optionalStringList(openai.keywords, `${path}.openai.keywords`) ?? ["Varys"];
+  if (keywords.some((keyword) => /[<>\r\n]/.test(keyword))) {
+    throw new VoiceConfigError(`${path}.openai.keywords must not contain <, > or line breaks`);
+  }
+  return {
+    provider: optionalChoice(
+      section.provider,
+      `${path}.provider`,
+      ["openai", "parakeet"],
+      "openai",
+    ),
+    openai: {
+      model: optionalString(openai.model, `${path}.openai.model`) ?? "gpt-transcribe",
+      keywords,
+      languages: optionalStringList(openai.languages, `${path}.openai.languages`) ?? [],
+    },
+  };
+}
+
 function resolveOpenAIKey(raw: unknown, env: Env): Secret | undefined {
   const fromConfig = optionalString(optionalObject(raw, "openai").apiKey, "openai.apiKey");
   const key = fromConfig ?? env.OPENAI_API_KEY;
@@ -117,6 +155,17 @@ function optionalString(value: unknown, path: string): string | undefined {
     throw new VoiceConfigError(`${path} must be a non-empty string`);
   }
   return value;
+}
+
+function optionalStringList(value: unknown, path: string): string[] | undefined {
+  if (value === undefined) return undefined;
+  if (
+    !Array.isArray(value) ||
+    value.some((item) => typeof item !== "string" || item.trim() === "")
+  ) {
+    throw new VoiceConfigError(`${path} must be a list of non-empty strings`);
+  }
+  return value as string[];
 }
 
 function optionalNumber(

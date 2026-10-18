@@ -19,6 +19,22 @@ describe("voice config", () => {
     expect(config.openaiApiKey).toBeUndefined();
   });
 
+  it("defaults to OpenAI transcription with Varys as a keyword hint", () => {
+    const config = parseVoiceConfig({}, { env: {}, modelsDir });
+    expect(config.settings.speechToText).toEqual({
+      provider: "openai",
+      openai: { model: "gpt-transcribe", keywords: ["Varys"], languages: [] },
+    });
+  });
+
+  it("accepts Parakeet for local transcription", () => {
+    const config = parseVoiceConfig(
+      { voice: { speechToText: { provider: "parakeet" } } },
+      { env: {}, modelsDir },
+    );
+    expect(config.settings.speechToText.provider).toBe("parakeet");
+  });
+
   it("reads provider choices and per-provider settings", () => {
     const config = parseVoiceConfig(
       {

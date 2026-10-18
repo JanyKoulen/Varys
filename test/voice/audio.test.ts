@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { createAsyncQueue } from "../../src/voice/async-queue.js";
-import { floatToPcm16, pcm16Chunks, pcm16FromBytes } from "../../src/voice/audio.js";
+import {
+  encodeWav,
+  floatToPcm16,
+  pcm16Chunks,
+  pcm16FromBytes,
+  pcm16ToFloat,
+} from "../../src/voice/audio.js";
 import { collect } from "./helpers.js";
 
 async function* fromArray(parts: Uint8Array[]): AsyncGenerator<Uint8Array> {
@@ -17,6 +23,23 @@ describe("audio helpers", () => {
   it("reads little-endian PCM16 bytes", () => {
     expect(Array.from(pcm16FromBytes(new Uint8Array([0x01, 0x00, 0xff, 0xff])))).toEqual([1, -1]);
     expect(() => pcm16FromBytes(new Uint8Array(3))).toThrow(RangeError);
+  });
+
+  it("converts PCM16 to float samples", () => {
+    expect(Array.from(pcm16ToFloat(new Int16Array([0, 16384, -32768])))).toEqual([0, 0.5, -1]);
+  });
+
+  it("wraps PCM16 in a mono WAV header", () => {
+    const wav = encodeWav(new Int16Array([1, -1]), 16_000);
+    const view = new DataView(wav.buffer);
+    const text = (offset: number) => String.fromCharCode(...wav.subarray(offset, offset + 4));
+    expect([text(0), text(8), text(12), text(36)]).toEqual(["RIFF", "WAVE", "fmt ", "data"]);
+    expect(view.getUint32(4, true)).toBe(40);
+    expect(view.getUint16(22, true)).toBe(1);
+    expect(view.getUint32(24, true)).toBe(16_000);
+    expect(view.getUint16(34, true)).toBe(16);
+    expect(view.getUint32(40, true)).toBe(4);
+    expect([view.getInt16(44, true), view.getInt16(46, true)]).toEqual([1, -1]);
   });
 
   it("re-joins samples split across chunk boundaries", async () => {

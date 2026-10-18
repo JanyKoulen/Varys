@@ -34,8 +34,35 @@ export interface SherpaOfflineTtsConfig {
   maxNumSentences?: number;
 }
 
+export interface SherpaWaveform {
+  samples: Float32Array;
+  sampleRate: number;
+}
+
+export interface SherpaOfflineStream {
+  acceptWaveform(waveform: SherpaWaveform): void;
+}
+
+export interface SherpaOfflineRecognizer {
+  createStream(): SherpaOfflineStream;
+  decodeAsync(stream: SherpaOfflineStream): Promise<{ text: string }>;
+}
+
+export interface SherpaOfflineRecognizerConfig {
+  featConfig: { sampleRate: number; featureDim: number };
+  modelConfig: {
+    transducer: { encoder: string; decoder: string; joiner: string };
+    tokens: string;
+    modelType?: string;
+    numThreads?: number;
+  };
+}
+
 export interface SherpaModule {
   OfflineTts: { createAsync(config: SherpaOfflineTtsConfig): Promise<SherpaOfflineTts> };
+  OfflineRecognizer: {
+    createAsync(config: SherpaOfflineRecognizerConfig): Promise<SherpaOfflineRecognizer>;
+  };
 }
 
 let cached: SherpaModule | undefined;
