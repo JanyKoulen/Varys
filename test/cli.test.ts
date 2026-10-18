@@ -2,31 +2,32 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { run } from "../src/cli/run.js";
 
-function capture(args: readonly string[]) {
+async function capture(args: readonly string[]) {
   const out: string[] = [];
   const err: string[] = [];
-  const code = run(args, { out: (line) => out.push(line), err: (line) => err.push(line) });
+  const code = await run(args, { out: (line) => out.push(line), err: (line) => err.push(line) });
   return { code, out: out.join("\n"), err: err.join("\n") };
 }
 
 describe("varys cli", () => {
-  it("prints the package version", () => {
+  it("prints the package version", async () => {
     const manifest = JSON.parse(readFileSync("package.json", "utf8")) as { version: string };
-    const result = capture(["--version"]);
+    const result = await capture(["--version"]);
     expect(result.code).toBe(0);
     expect(result.out).toBe(manifest.version);
   });
 
-  it("prints usage without arguments", () => {
-    const result = capture([]);
+  it("prints usage without arguments", async () => {
+    const result = await capture([]);
     expect(result.code).toBe(0);
     expect(result.out).toContain("Usage: varys");
+    expect(result.out).toContain("notify");
   });
 
-  it("rejects unknown arguments", () => {
-    const result = capture(["--nope"]);
+  it("rejects unknown commands", async () => {
+    const result = await capture(["--nope"]);
     expect(result.code).toBe(1);
-    expect(result.err).toContain("Unknown argument: --nope");
+    expect(result.err).toContain("Unknown command: --nope");
     expect(result.out).toBe("");
   });
 });

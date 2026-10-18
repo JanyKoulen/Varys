@@ -1,13 +1,25 @@
 import { readFileSync } from "node:fs";
+import { varysPaths } from "../core/paths.js";
+import { serveMcp } from "../mcp/server.js";
+import { type CommandContext, commands, type Output } from "./commands.js";
+import { createControlClient } from "./control-client.js";
 
-export interface Output {
-  out: (line: string) => void;
-  err: (line: string) => void;
-}
+export type { Output } from "./commands.js";
 
-const usage = `Usage: varys [--version]
+const usage = `Usage: varys <command> [options]
 
-Varys is in early development and has no commands yet.`;
+Commands:
+  say <text>          Say something through Varys's speaker
+  look                Save the current camera frame and print its path
+  ask <question>      Ask out loud and print the spoken answer
+  notify              Announce an agent hook event (reads the hook payload on stdin)
+  check [folder]      Check routine files for problems
+  mcp                 Serve say, look and ask as an MCP server on stdio
+
+Options:
+  --device <id>       Pick a speaker, camera or microphone (say, look, ask)
+  -h, --help          Show this help
+  -v, --version       Show the version`;
 
 export function readVersion(): string {
   const manifest: unknown = JSON.parse(
@@ -24,9 +36,45 @@ export function readVersion(): string {
   return manifest.version;
 }
 
-export function run(args: readonly string[], output: Output): number {
-  const [first] = args;
-  if (first === undefined) {
+export function readStdin(timeoutMs = 1000): Promise<string> {
+  if (process.stdin.isTTY) {
+    return Promise.resolve("");
+  }
+  return new Promise((resolve) => {
+    let data = "";
+    const done = () => {
+      clearTimeout(timer);
+      process.stdin.removeAllListeners("data").removeAllListeners("end");
+      process.stdin.pause();
+      resolve(data);
+    };
+    const timer = setTimeout(done, timeoutMs);
+    process.stdin.setEncoding("utf8");
+    process.stdin.on("data", (chunk: string) => {
+      data += chunk;
+    });
+    process.stdin.on("end", done);
+  });
+}
+
+export function defaultContext(output: Output): CommandContext {
+  const paths = varysPaths();
+  return {
+    output,
+    paths,
+    client: createControlClient(paths),
+    env: process.env,
+    readStdin,
+  };
+}
+
+export async function run(
+  args: readonly string[],
+  output: Output,
+  context: CommandContext = defaultContext(output),
+): Promise<number> {
+  const [first, ...rest] = args;
+  if (first === undefined || first === "--help" || first === "-h" || first === "help") {
     output.out(usage);
     return 0;
   }
@@ -34,10 +82,19 @@ export function run(args: readonly string[], output: Output): number {
     output.out(readVersion());
     return 0;
   }
-  if (first === "--help" || first === "-h") {
-    output.out(usage);
+  if (first === "mcp") {
+    await serveMcp({ client: context.client, version: readVersion() });
     return 0;
   }
-  output.err(`Unknown argument: ${first}\n\n${usage}`);
-  return 1;
+  const command = commands[first];
+  if (command === undefined) {
+    output.err(`Unknown command: ${first}\n\n${usage}`);
+    return 1;
+  }
+  try {
+    return await command(rest, { ...context, output });
+  } catch (error) {
+    output.err(error instanceof Error ? error.message : String(error));
+    return 2;
+  }
 }

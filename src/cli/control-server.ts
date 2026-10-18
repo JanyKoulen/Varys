@@ -1,0 +1,160 @@
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import { rename, rm, writeFile } from "node:fs/promises";
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import type { AddressInfo } from "node:net";
+import type { z } from "zod";
+import type { VarysPaths } from "../core/paths.js";
+import {
+  askRequestSchema,
+  controlFilePath,
+  lookRequestSchema,
+  notifyRequestSchema,
+  sayRequestSchema,
+} from "./control-protocol.js";
+
+export interface ControlHandlers {
+  say(text: string, deviceId?: string): Promise<void>;
+  /** Resolves with JPEG bytes. */
+  look(deviceId?: string): Promise<Uint8Array>;
+  /** Speaks the question and resolves with the transcript of the spoken answer. */
+  ask(question: string, options: { deviceId?: string; timeoutMs: number }): Promise<string>;
+  notify(source: string, message: string): Promise<void>;
+}
+
+export interface ControlServer {
+  port: number;
+  close(): Promise<void>;
+}
+
+const maxBodyBytes = 16 * 1024;
+const loopback = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
+
+class HttpError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+function digest(value: string): Buffer {
+  return createHash("sha256").update(value).digest();
+}
+
+async function readJson(request: IncomingMessage): Promise<unknown> {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of request) {
+    size += (chunk as Buffer).length;
+    if (size > maxBodyBytes) {
+      throw new HttpError(413, "request body is too large");
+    }
+    chunks.push(chunk as Buffer);
+  }
+  try {
+    return JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}");
+  } catch {
+    throw new HttpError(400, "request body is not JSON");
+  }
+}
+
+function parse<T extends z.ZodType>(schema: T, body: unknown): z.output<T> {
+  const result = schema.safeParse(body);
+  if (!result.success) {
+    throw new HttpError(400, result.error.issues.map((issue) => issue.message).join("; "));
+  }
+  return result.data;
+}
+
+function sendJson(response: ServerResponse, status: number, body: unknown): void {
+  response.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" });
+  response.end(JSON.stringify(body));
+}
+
+/**
+ * Starts the control endpoint on a random loopback port and writes `control.json`. Requests
+ * need the token, a loopback peer and a loopback Host header (against DNS rebinding).
+ */
+export async function startControlServer(
+  handlers: ControlHandlers,
+  paths: Pick<VarysPaths, "home">,
+): Promise<ControlServer> {
+  const token = randomBytes(32).toString("hex");
+  const expected = digest(`Bearer ${token}`);
+  let port = 0;
+
+  const server = createServer(async (request, response) => {
+    try {
+      if (!loopback.has(request.socket.remoteAddress ?? "")) {
+        throw new HttpError(403, "forbidden");
+      }
+      const host = request.headers.host ?? "";
+      if (host !== `127.0.0.1:${port}` && host !== `localhost:${port}`) {
+        throw new HttpError(403, "forbidden");
+      }
+      if (!timingSafeEqual(digest(request.headers.authorization ?? ""), expected)) {
+        throw new HttpError(401, "missing or wrong token");
+      }
+      if (request.method !== "POST") {
+        throw new HttpError(405, "use POST");
+      }
+      const body = await readJson(request);
+      switch (request.url) {
+        case "/say": {
+          const { text, deviceId } = parse(sayRequestSchema, body);
+          await handlers.say(text, deviceId);
+          sendJson(response, 200, {});
+          return;
+        }
+        case "/look": {
+          const { deviceId } = parse(lookRequestSchema, body);
+          const jpeg = await handlers.look(deviceId);
+          response.writeHead(200, { "content-type": "image/jpeg", "cache-control": "no-store" });
+          response.end(jpeg);
+          return;
+        }
+        case "/ask": {
+          const { question, deviceId, timeoutMs } = parse(askRequestSchema, body);
+          const answer = await handlers.ask(question, {
+            timeoutMs,
+            ...(deviceId === undefined ? {} : { deviceId }),
+          });
+          sendJson(response, 200, { answer });
+          return;
+        }
+        case "/notify": {
+          const { source, message } = parse(notifyRequestSchema, body);
+          await handlers.notify(source, message);
+          sendJson(response, 200, {});
+          return;
+        }
+        default:
+          throw new HttpError(404, "unknown endpoint");
+      }
+    } catch (error) {
+      const status = error instanceof HttpError ? error.status : 500;
+      const message = error instanceof Error ? error.message : String(error);
+      sendJson(response, status, { error: message });
+    }
+  });
+
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", () => resolve());
+  });
+  port = (server.address() as AddressInfo).port;
+
+  const file = controlFilePath(paths);
+  const temporary = `${file}.${process.pid}.tmp`;
+  await writeFile(temporary, JSON.stringify({ port, token }), { mode: 0o600 });
+  await rename(temporary, file);
+
+  return {
+    port,
+    async close() {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+      await rm(file, { force: true });
+    },
+  };
+}

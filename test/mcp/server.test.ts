@@ -1,0 +1,132 @@
+import { PassThrough } from "node:stream";
+import { describe, expect, it } from "vitest";
+import { type ControlClient, ControlError } from "../../src/cli/control-client.js";
+import { createMcpHandler, serveMcp } from "../../src/mcp/server.js";
+
+function fakeClient(fail = false) {
+  const calls: unknown[][] = [];
+  const client: ControlClient = {
+    async say(request) {
+      calls.push(["say", request]);
+      if (fail) {
+        throw new ControlError("Varys isn't running.");
+      }
+    },
+    async look(request) {
+      calls.push(["look", request]);
+      return new Uint8Array([0xff, 0xd8]);
+    },
+    async ask(request) {
+      calls.push(["ask", request]);
+      return "the blue one";
+    },
+    async notify() {},
+  };
+  return { client, calls };
+}
+
+function call(id: number, method: string, params?: Record<string, unknown>) {
+  return { jsonrpc: "2.0", id, method, ...(params ? { params } : {}) };
+}
+
+describe("MCP handler", () => {
+  it("initializes with the client's protocol version when supported", async () => {
+    const handle = createMcpHandler({ client: fakeClient().client, version: "1.2.3" });
+    expect(await handle(call(1, "initialize", { protocolVersion: "2025-06-18" }))).toEqual({
+      jsonrpc: "2.0",
+      id: 1,
+      result: {
+        protocolVersion: "2025-06-18",
+        capabilities: { tools: {} },
+        serverInfo: { name: "varys", version: "1.2.3" },
+      },
+    });
+    const fallback = (await handle(call(2, "initialize", { protocolVersion: "1999-01-01" }))) as {
+      result: { protocolVersion: string };
+    };
+    expect(fallback.result.protocolVersion).toBe("2025-11-25");
+  });
+
+  it("lists say, look and ask", async () => {
+    const handle = createMcpHandler({ client: fakeClient().client, version: "0" });
+    const response = (await handle(call(1, "tools/list"))) as {
+      result: { tools: { name: string }[] };
+    };
+    expect(response.result.tools.map((tool) => tool.name)).toEqual(["say", "look", "ask"]);
+  });
+
+  it("calls the tools through the control client", async () => {
+    const { client, calls } = fakeClient();
+    const handle = createMcpHandler({ client, version: "0" });
+
+    expect(
+      await handle(
+        call(1, "tools/call", { name: "say", arguments: { text: "Hi", device: "desk" } }),
+      ),
+    ).toMatchObject({ result: { content: [{ type: "text", text: "Said it." }] } });
+    expect(await handle(call(2, "tools/call", { name: "look", arguments: {} }))).toEqual({
+      jsonrpc: "2.0",
+      id: 2,
+      result: { content: [{ type: "image", data: "/9g=", mimeType: "image/jpeg" }] },
+    });
+    expect(
+      await handle(call(3, "tools/call", { name: "ask", arguments: { question: "Which one?" } })),
+    ).toMatchObject({ result: { content: [{ type: "text", text: "the blue one" }] } });
+
+    expect(calls).toEqual([
+      ["say", { text: "Hi", deviceId: "desk" }],
+      ["look", {}],
+      ["ask", { question: "Which one?", timeoutMs: 30_000 }],
+    ]);
+  });
+
+  it("reports tool problems as tool errors", async () => {
+    const handle = createMcpHandler({ client: fakeClient(true).client, version: "0" });
+    expect(
+      await handle(call(1, "tools/call", { name: "say", arguments: { text: "Hi" } })),
+    ).toMatchObject({ result: { isError: true, content: [{ text: "Varys isn't running." }] } });
+    expect(await handle(call(2, "tools/call", { name: "say", arguments: {} }))).toMatchObject({
+      result: { isError: true },
+    });
+    expect(
+      await handle(
+        call(3, "tools/call", { name: "ask", arguments: { question: "?", timeout_seconds: 600 } }),
+      ),
+    ).toMatchObject({ result: { isError: true } });
+    expect(await handle(call(4, "tools/call", { name: "fly" }))).toMatchObject({
+      result: { isError: true, content: [{ text: "Unknown tool: fly" }] },
+    });
+  });
+
+  it("answers pings, ignores notifications and rejects unknown methods", async () => {
+    const handle = createMcpHandler({ client: fakeClient().client, version: "0" });
+    expect(await handle(call(1, "ping"))).toEqual({ jsonrpc: "2.0", id: 1, result: {} });
+    expect(await handle({ jsonrpc: "2.0", method: "notifications/initialized" })).toBeUndefined();
+    expect(await handle(call(2, "resources/list"))).toMatchObject({ error: { code: -32601 } });
+    expect(await handle({ hello: "world" })).toMatchObject({ error: { code: -32600 } });
+  });
+});
+
+describe("serveMcp", () => {
+  it("speaks newline-delimited JSON-RPC on stdio", async () => {
+    const input = new PassThrough();
+    const output = new PassThrough();
+    const chunks: string[] = [];
+    output.on("data", (chunk: Buffer) => chunks.push(chunk.toString()));
+
+    const serving = serveMcp({ client: fakeClient().client, version: "0" }, input, output);
+    input.write(`${JSON.stringify(call(1, "initialize", { protocolVersion: "2025-06-18" }))}\n`);
+    input.write(`${JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" })}\n`);
+    input.write("not json\n");
+    input.end(`${JSON.stringify(call(2, "tools/list"))}\n`);
+    await serving;
+
+    const responses = chunks
+      .join("")
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line));
+    expect(responses.map((response) => response.id).sort()).toEqual([1, 2, null].sort());
+    expect(responses.find((response) => response.id === null).error.code).toBe(-32700);
+  });
+});

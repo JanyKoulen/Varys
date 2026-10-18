@@ -1,0 +1,131 @@
+import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import { request } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { ControlError, createControlClient } from "../../src/cli/control-client.js";
+import { controlFilePath } from "../../src/cli/control-protocol.js";
+import {
+  type ControlHandlers,
+  type ControlServer,
+  startControlServer,
+} from "../../src/cli/control-server.js";
+
+function rawRequest(
+  port: number,
+  headers: Record<string, string>,
+  path = "/say",
+): Promise<number | undefined> {
+  return new Promise((resolve, reject) => {
+    const req = request({ host: "127.0.0.1", port, path, method: "POST", headers }, (response) => {
+      response.resume();
+      resolve(response.statusCode);
+    });
+    req.on("error", reject);
+    req.end(JSON.stringify({ text: "hello" }));
+  });
+}
+
+describe("control endpoint", () => {
+  let home: string;
+  let server: ControlServer;
+  let calls: unknown[][];
+
+  beforeEach(async () => {
+    home = await mkdtemp(join(tmpdir(), "varys-control-"));
+    calls = [];
+    const handlers: ControlHandlers = {
+      async say(text, deviceId) {
+        calls.push(["say", text, deviceId]);
+      },
+      async look(deviceId) {
+        calls.push(["look", deviceId]);
+        return new Uint8Array([0xff, 0xd8, 0xff, 0xd9]);
+      },
+      async ask(question, options) {
+        calls.push(["ask", question, options]);
+        if (question === "fail?") {
+          throw new Error("nobody answered");
+        }
+        return "yes please";
+      },
+      async notify(source, message) {
+        calls.push(["notify", source, message]);
+      },
+    };
+    server = await startControlServer(handlers, { home });
+  });
+
+  afterEach(async () => {
+    await server.close();
+    await rm(home, { recursive: true, force: true });
+  });
+
+  it("serves say, look, ask and notify to the client", async () => {
+    const client = createControlClient({ home });
+    await client.say({ text: "Build is green.", deviceId: "kitchen" });
+    expect(await client.look({})).toEqual(new Uint8Array([0xff, 0xd8, 0xff, 0xd9]));
+    expect(await client.ask({ question: "Coffee?", timeoutMs: 5000 })).toBe("yes please");
+    await client.notify({ source: "codex", message: "Codex finished." });
+
+    expect(calls).toEqual([
+      ["say", "Build is green.", "kitchen"],
+      ["look", undefined],
+      ["ask", "Coffee?", { timeoutMs: 5000 }],
+      ["notify", "codex", "Codex finished."],
+    ]);
+  });
+
+  it("passes handler errors back to the client", async () => {
+    const client = createControlClient({ home });
+    await expect(client.ask({ question: "fail?" })).rejects.toThrow("nobody answered");
+  });
+
+  it("validates requests", async () => {
+    const client = createControlClient({ home });
+    await expect(client.say({ text: "" })).rejects.toThrow(ControlError);
+    expect(calls).toEqual([]);
+  });
+
+  it("writes the port and token to a private file and removes it on close", async () => {
+    const file = controlFilePath({ home });
+    const info = JSON.parse(await readFile(file, "utf8"));
+    expect(info.port).toBe(server.port);
+    expect(info.token).toMatch(/^[0-9a-f]{64}$/);
+    if (process.platform !== "win32") {
+      expect((await stat(file)).mode & 0o777).toBe(0o600);
+    }
+  });
+
+  it("rejects requests without the token or with a foreign Host header", async () => {
+    const { token } = JSON.parse(await readFile(controlFilePath({ home }), "utf8"));
+    const host = `127.0.0.1:${server.port}`;
+    expect(await rawRequest(server.port, { host })).toBe(401);
+    expect(await rawRequest(server.port, { host, authorization: "Bearer wrong" })).toBe(401);
+    expect(
+      await rawRequest(server.port, {
+        host: `attacker.example:${server.port}`,
+        authorization: `Bearer ${token}`,
+      }),
+    ).toBe(403);
+    expect(await rawRequest(server.port, { host, authorization: `Bearer ${token}` }, "/nope")).toBe(
+      404,
+    );
+    expect(await rawRequest(server.port, { host, authorization: `Bearer ${token}` })).toBe(200);
+  });
+
+  it("tells the client when Varys isn't running", async () => {
+    await server.close();
+    const client = createControlClient({ home });
+    await expect(client.say({ text: "hello" })).rejects.toThrow("Varys isn't running.");
+    server = await startControlServer(
+      {
+        say: async () => {},
+        look: async () => new Uint8Array(),
+        ask: async () => "",
+        notify: async () => {},
+      },
+      { home },
+    );
+  });
+});
