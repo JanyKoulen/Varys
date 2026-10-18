@@ -53,6 +53,8 @@ export interface AppParts {
   activity?: (text: string) => void;
   listeners: DeviceListener[];
   textToSpeech?: TextToSpeech;
+  /** Hears the answer to an agent's spoken question, without the wake word. */
+  listenForAnswer?: (deviceId: string, timeoutMs: number, signal?: AbortSignal) => Promise<string>;
   agents: Record<string, Agent>;
   attachFrame?: FrameAttacher;
   log: (line: string) => void;
@@ -82,6 +84,9 @@ interface PendingAsk {
   deviceId: string | undefined;
   resolve: (answer: string) => void;
 }
+
+/** Time to transcribe an answer that was still being spoken when the window closed. */
+const answerGraceMs = 10_000;
 
 function clock(date: Date): string {
   return date.toTimeString().slice(0, 8);
@@ -303,19 +308,47 @@ export function createApp(parts: AppParts): App {
       return parts.sensors.frames.latestFrame(camera);
     },
     ask: async (question, { deviceId, timeoutMs }) => {
+      // Listen where the question was spoken, even if another device is used meanwhile.
+      const target = speakerFor(deviceId);
+      const listening = new AbortController();
+      let settle: (answer: string) => void = () => {};
       const answer = new Promise<string>((resolve) => {
-        const ask: PendingAsk = { deviceId, resolve };
-        pendingAsks.push(ask);
-        setTimeout(() => {
-          const index = pendingAsks.indexOf(ask);
-          if (index !== -1) {
-            pendingAsks.splice(index, 1);
-            resolve("");
-          }
-        }, timeoutMs).unref?.();
+        settle = resolve;
       });
-      await speak(question, deviceId);
-      return answer;
+      const ask: PendingAsk = { deviceId, resolve: (text) => finish(text) };
+      const finish = (text: string) => {
+        const index = pendingAsks.indexOf(ask);
+        if (index !== -1) {
+          pendingAsks.splice(index, 1);
+        }
+        listening.abort();
+        settle(text);
+      };
+      pendingAsks.push(ask);
+      await speak(question, target);
+      // The answer window starts once the question has been heard.
+      const hearing = parts.listenForAnswer !== undefined && target !== undefined;
+      const timer = setTimeout(() => finish(""), timeoutMs + (hearing ? answerGraceMs : 0));
+      timer.unref?.();
+      // The next thing said on that device is the answer, so it goes back to the agent that
+      // asked, even during a live conversation, where no wake word starts a command.
+      if (parts.listenForAnswer !== undefined && target !== undefined) {
+        parts.listenForAnswer(target, timeoutMs, listening.signal).then(
+          (text) => {
+            if (text !== "" && parts.showTranscripts) {
+              log(`${nameOf(target)} answered: "${text}"`);
+            }
+            finish(text);
+          },
+          (error: unknown) => {
+            log(`could not hear the answer: ${(error as Error).message}`);
+            finish("");
+          },
+        );
+      }
+      const result = await answer;
+      clearTimeout(timer);
+      return result;
     },
     notify: async (source, message) => {
       parts.bus.publish({ type: "agent_notification", source, message, at: timestampNow() });

@@ -17,6 +17,7 @@ import {
   presenceSettings,
   removeLeftoverFrames,
 } from "../vision/index.js";
+import { type AnswerCapture, createAnswerCapture } from "../voice/answer-capture.js";
 import {
   createCommandCapture,
   createLiveConversation,
@@ -182,6 +183,7 @@ export async function start(
   let delegate: Delegate | undefined;
 
   let textToSpeech: TextToSpeech | undefined;
+  let answers: AnswerCapture | undefined;
   try {
     const voiceConfig = parseVoiceConfig(withoutEmptyKey(raw), { env, modelsDir: paths.models });
     const key = findOpenAIKey(raw, env);
@@ -235,6 +237,7 @@ export async function start(
               microphones,
               speakers: server.speakers,
               speaking: server.speaking,
+              paused: (deviceId) => answers?.isListening(deviceId) === true,
               wakeWord,
               conversation,
               profile: () => ({
@@ -270,6 +273,13 @@ export async function start(
         warn(
           "Live conversation is off without a working OpenAI key; using spoken commands instead.",
         );
+      }
+      if (voice.speechToText !== undefined) {
+        answers = await createAnswerCapture(voiceConfig, {
+          audioSource: microphones,
+          speechToText: voice.speechToText,
+          speaking: server.speaking,
+        });
       }
       if (!live && voice.speechToText !== undefined) {
         const commands = await createCommandCapture(voiceConfig, {
@@ -339,6 +349,7 @@ export async function start(
     showTranscripts: options.verbose,
     traceRoutines: options.verbose,
     ...(textToSpeech === undefined ? {} : { textToSpeech }),
+    ...(answers === undefined ? {} : { listenForAnswer: answers.listen }),
   });
   const control = await startControlServer(app.control, paths);
 

@@ -147,6 +147,21 @@ describe("live voice", () => {
     expect(t.lines).toContain("conversation started on This computer");
   });
 
+  it("leaves the microphone alone while an agent waits for an answer there", async () => {
+    let paused = true;
+    const t = setup({ paused: (deviceId) => paused && deviceId === "computer" });
+    t.live.watch("computer");
+    t.microphones.emit("computer", new Int16Array(160));
+    expect(t.accepted).toEqual([]);
+
+    paused = false;
+    t.wake("computer");
+    await flush();
+    paused = true;
+    t.microphones.emit("computer", new Int16Array(320));
+    expect(t.conversation.sessions[0]?.sent).toEqual([]);
+  });
+
   it("hands tasks to the agent and logs what Varys says, not what was heard", async () => {
     const t = setup();
     t.live.watch("computer");

@@ -40,6 +40,8 @@ export interface LiveVoiceParts {
   nameOf: (deviceId: string) => string;
   showTranscripts: boolean;
   idleMs: number;
+  /** While true for a device, its microphone goes to neither the wake word nor the session. */
+  paused?: (deviceId: string) => boolean;
   /** Hard limit on one conversation, since a live session costs money while it is open. */
   maxMs?: number;
 }
@@ -164,6 +166,10 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
     watch(deviceId): Unsubscribe {
       watched.add(deviceId);
       const stopAudio = parts.microphones.onAudio(deviceId, (audio) => {
+        // An agent is waiting for an answer here; that answer isn't meant for the conversation.
+        if (parts.paused?.(deviceId) === true) {
+          return;
+        }
         const conversation = conversations.get(deviceId);
         if (conversation === undefined) {
           parts.wakeWord.accept(deviceId, audio);

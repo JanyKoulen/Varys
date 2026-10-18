@@ -1,0 +1,173 @@
+import { describe, expect, it } from "vitest";
+import type { AudioSource } from "../../src/core/index.js";
+import { createAnswerCaptureWith } from "../../src/voice/answer-capture.js";
+import type { SpeechDetector, SpeechSegment } from "../../src/voice/speech-detector.js";
+
+const chunkSize = 1600;
+const quiet = () => new Int16Array(chunkSize);
+const loud = () => new Int16Array(chunkSize).fill(16000);
+
+/** Speech is any loud 100 ms block; one quiet block ends a segment. */
+function fakeDetector(): SpeechDetector {
+  let current: number[] = [];
+  let speaking = false;
+  const end = (): SpeechSegment => {
+    speaking = false;
+    const segment = { start: 0, samples: Float32Array.from(current) };
+    current = [];
+    return segment;
+  };
+  return {
+    get speaking() {
+      return speaking;
+    },
+    accept(samples) {
+      const segments: SpeechSegment[] = [];
+      if (samples.some((sample) => Math.abs(sample) > 0.1)) {
+        speaking = true;
+        current.push(...samples);
+      } else if (speaking) {
+        segments.push(end());
+      }
+      return segments;
+    },
+    flush() {
+      return speaking ? [end()] : [];
+    },
+  };
+}
+
+function setup(options: { speaking?: boolean; replies?: Array<string | Error> } = {}) {
+  let clock = 0;
+  const handlers = new Map<string, (audio: Int16Array) => void>();
+  const audioSource: AudioSource = {
+    onAudio(deviceId, handler) {
+      handlers.set(deviceId, handler);
+      return () => handlers.delete(deviceId);
+    },
+  };
+  const heard: number[] = [];
+  const replies = [...(options.replies ?? [])];
+  const capture = createAnswerCaptureWith({
+    audioSource,
+    speechToText: {
+      async transcribe(pcm) {
+        heard.push(pcm.length);
+        const reply = replies.shift() ?? " Yes, go ahead. ";
+        if (reply instanceof Error) throw reply;
+        return reply;
+      },
+    },
+    speaking: {
+      isSpeaking: () => options.speaking === true,
+      onSpeaking: () => () => {},
+    },
+    settings: { maxCommandMs: 2000 },
+    createDetector: fakeDetector,
+    now: () => clock,
+  });
+  const emit = (deviceId: string, ...chunks: Int16Array[]) => {
+    for (const chunk of chunks) handlers.get(deviceId)?.(chunk);
+  };
+  return {
+    capture,
+    listen: capture.listen,
+    emit,
+    handlers,
+    heard,
+    tick: (ms: number) => {
+      clock += ms;
+    },
+  };
+}
+
+describe("answer capture", () => {
+  it("transcribes the next thing said on the device, without a wake word", async () => {
+    const { listen, emit, handlers, heard, tick } = setup();
+    const answer = listen("phone", 5000);
+    tick(1000);
+    emit("laptop", loud(), quiet());
+    emit("phone", loud(), loud(), quiet());
+    expect(await answer).toBe("Yes, go ahead.");
+    expect(heard).toEqual([chunkSize * 2]);
+    expect(handlers.has("phone")).toBe(false);
+  });
+
+  it("ignores the echo of the question right after it played", async () => {
+    const { listen, emit, heard, tick } = setup();
+    const answer = listen("phone", 50);
+    emit("phone", loud(), quiet());
+    expect(await answer).toBe("");
+    expect(heard).toEqual([]);
+    tick(0);
+  });
+
+  it("ignores audio while Varys is speaking on the device", async () => {
+    const { listen, emit, heard, tick } = setup({ speaking: true });
+    const answer = listen("phone", 50);
+    tick(1000);
+    emit("phone", loud(), quiet());
+    expect(await answer).toBe("");
+    expect(heard).toEqual([]);
+  });
+
+  it("keeps an answer still being spoken when time runs out", async () => {
+    const { listen, emit, tick } = setup();
+    const answer = listen("phone", 50);
+    tick(1000);
+    emit("phone", loud());
+    expect(await answer).toBe("Yes, go ahead.");
+  });
+
+  it("stops when the signal aborts", async () => {
+    const { listen, handlers } = setup();
+    const controller = new AbortController();
+    const answer = listen("phone", 5000, controller.signal);
+    controller.abort();
+    expect(await answer).toBe("");
+    expect(handlers.has("phone")).toBe(false);
+  });
+
+  it("keeps listening through a long silence, and past noise that transcribes to nothing", async () => {
+    const { listen, emit, heard, tick } = setup({ replies: ["  "] });
+    const answer = listen("phone", 5000);
+    tick(1000);
+    // Longer than maxCommandMs of silence must not cut the window short.
+    for (let i = 0; i < 30; i++) emit("phone", quiet());
+    emit("phone", loud(), quiet());
+    await Promise.resolve();
+    emit("phone", loud(), loud(), quiet());
+    expect(await answer).toBe("Yes, go ahead.");
+    expect(heard).toEqual([chunkSize, chunkSize * 2]);
+  });
+
+  it("gives up with nothing when transcription fails", async () => {
+    const { listen, emit, tick } = setup({ replies: [new Error("offline")] });
+    const answer = listen("phone", 5000);
+    tick(1000);
+    emit("phone", loud(), quiet());
+    expect(await answer).toBe("");
+  });
+
+  it("reports which devices are waiting for an answer", async () => {
+    const { capture, emit, tick } = setup();
+    const answer = capture.listen("phone", 5000);
+    expect(capture.isListening("phone")).toBe(true);
+    expect(capture.isListening("laptop")).toBe(false);
+    tick(1000);
+    emit("phone", loud(), quiet());
+    await answer;
+    expect(capture.isListening("phone")).toBe(false);
+  });
+
+  it("keeps an answer that starts while noise is still being transcribed", async () => {
+    const { listen, emit, heard, tick } = setup({ replies: [""] });
+    const answer = listen("phone", 5000);
+    tick(1000);
+    emit("phone", loud(), quiet());
+    // Still transcribing the noise.
+    emit("phone", loud(), loud(), loud(), quiet());
+    expect(await answer).toBe("Yes, go ahead.");
+    expect(heard).toEqual([chunkSize, chunkSize * 3]);
+  });
+});

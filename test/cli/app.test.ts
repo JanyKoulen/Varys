@@ -250,6 +250,32 @@ describe("app", () => {
     expect(agent.requests).toHaveLength(0);
   });
 
+  it("hears the answer without the wake word and stops listening once it has one", async () => {
+    const listens: Array<{ deviceId: string; signal: AbortSignal | undefined }> = [];
+    await setup({
+      overrides: {
+        listenForAnswer: async (deviceId, _timeoutMs, signal) => {
+          listens.push({ deviceId, signal });
+          return "yes, send it";
+        },
+      },
+    });
+    expect(await app?.control.ask("Send the email?", { deviceId: "phone", timeoutMs: 1000 })).toBe(
+      "yes, send it",
+    );
+    expect(listens.map((listen) => listen.deviceId)).toEqual(["phone"]);
+    expect(listens[0]?.signal?.aborted).toBe(true);
+  });
+
+  it("waits a little past the timeout for an answer that is still being heard", async () => {
+    await setup({
+      overrides: {
+        listenForAnswer: () => new Promise((resolve) => setTimeout(() => resolve("later"), 100)),
+      },
+    });
+    expect(await app?.control.ask("Ready?", { deviceId: "phone", timeoutMs: 10 })).toBe("later");
+  });
+
   it("gives up on a question after the timeout", async () => {
     await setup();
     expect(await app?.control.ask("Still there?", { timeoutMs: 1000 })).toBe("");
