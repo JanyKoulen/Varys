@@ -42,10 +42,18 @@ export interface LiveConversationSettings {
   openai: OpenAILiveConversationSettings;
 }
 
+export interface WakeWordSettings {
+  /** Minimum acoustic confidence, 0 to 1. Lower wakes more easily but falsely more often. */
+  threshold: number;
+  /** How strongly decoding favours the wake phrase. Higher wakes more easily. */
+  boost: number;
+}
+
 export interface VoiceSettings {
   textToSpeech: TextToSpeechSettings;
   speechToText: SpeechToTextSettings;
   liveConversation: LiveConversationSettings;
+  wakeWord: WakeWordSettings;
 }
 
 export interface VoiceConfig {
@@ -95,6 +103,7 @@ export function parseVoiceConfig(
     textToSpeech: parseTextToSpeech(voice.textToSpeech),
     speechToText: parseSpeechToText(voice.speechToText),
     liveConversation: parseLiveConversation(voice.liveConversation),
+    wakeWord: parseWakeWord(voice.wakeWord),
   };
   const openaiApiKey = resolveOpenAIKey(root.openai, options.env);
   return {
@@ -157,6 +166,16 @@ function parseLiveConversation(raw: unknown): LiveConversationSettings {
       model: optionalString(openai.model, `${path}.openai.model`) ?? "gpt-live-1",
       voice: optionalString(openai.voice, `${path}.openai.voice`) ?? "marin",
     },
+  };
+}
+
+function parseWakeWord(raw: unknown): WakeWordSettings {
+  const path = "voice.wakeWord";
+  const section = optionalObject(raw, path);
+  return {
+    threshold:
+      optionalNumber(section.threshold, `${path}.threshold`, { min: 0.01, max: 0.99 }) ?? 0.25,
+    boost: optionalNumber(section.boost, `${path}.boost`, { min: 0.1, max: 10 }) ?? 2,
   };
 }
 

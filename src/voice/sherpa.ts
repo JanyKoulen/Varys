@@ -58,11 +58,36 @@ export interface SherpaOfflineRecognizerConfig {
   };
 }
 
+export interface SherpaOnlineStream {
+  acceptWaveform(waveform: SherpaWaveform): void;
+}
+
+export interface SherpaKeywordSpotter {
+  createStream(): SherpaOnlineStream;
+  isReady(stream: SherpaOnlineStream): boolean;
+  decode(stream: SherpaOnlineStream): void;
+  reset(stream: SherpaOnlineStream): void;
+  /** `keyword` is the phrase's `@` label, or empty when nothing was spotted. */
+  getResult(stream: SherpaOnlineStream): { keyword: string };
+}
+
+export interface SherpaKeywordSpotterConfig {
+  featConfig: { sampleRate: number; featureDim: number };
+  modelConfig: {
+    transducer: { encoder: string; decoder: string; joiner: string };
+    tokens: string;
+    numThreads?: number;
+  };
+  keywordsBuf: string;
+  keywordsBufSize: number;
+}
+
 export interface SherpaModule {
   OfflineTts: { createAsync(config: SherpaOfflineTtsConfig): Promise<SherpaOfflineTts> };
   OfflineRecognizer: {
     createAsync(config: SherpaOfflineRecognizerConfig): Promise<SherpaOfflineRecognizer>;
   };
+  KeywordSpotter: new (config: SherpaKeywordSpotterConfig) => SherpaKeywordSpotter;
 }
 
 let cached: SherpaModule | undefined;

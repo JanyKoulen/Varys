@@ -21,3 +21,16 @@ export const parakeetModel: ModelSpec = {
   kind: "archive",
   target: "sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8",
 };
+
+/**
+ * A 3.3M-parameter streaming keyword spotter trained on GigaSpeech (Apache-2.0). The release
+ * publishes no digest, so the checksum was recorded from the downloaded archive.
+ */
+export const keywordSpotterModel: ModelSpec = {
+  id: "wake-word",
+  url: `${sherpaReleases}/kws-models/sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01.tar.bz2`,
+  sha256: "f170013b4716e41b62b9bfd809687c207cef798ef9bc6534d524e17af9b6561a",
+  size: 17_626_723,
+  kind: "archive",
+  target: "sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01",
+};

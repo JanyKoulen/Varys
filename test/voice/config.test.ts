@@ -27,6 +27,16 @@ describe("voice config", () => {
     });
   });
 
+  it("has wake word defaults and validates their range", () => {
+    expect(parseVoiceConfig({}, { env: {}, modelsDir }).settings.wakeWord).toEqual({
+      threshold: 0.25,
+      boost: 2,
+    });
+    expect(() =>
+      parseVoiceConfig({ voice: { wakeWord: { threshold: 1.5 } } }, { env: {}, modelsDir }),
+    ).toThrow("voice.wakeWord.threshold must be between 0.01 and 0.99");
+  });
+
   it("accepts Parakeet for local transcription", () => {
     const config = parseVoiceConfig(
       { voice: { speechToText: { provider: "parakeet" } } },

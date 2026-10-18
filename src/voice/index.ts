@@ -14,7 +14,7 @@ export type {
   OpenAILiveSession,
   TranscriptUpdate,
 } from "./live-conversation/openai.js";
-export { kokoroModel, parakeetModel } from "./model-catalog.js";
+export { keywordSpotterModel, kokoroModel, parakeetModel } from "./model-catalog.js";
 export {
   type InstallOptions,
   installModel,
@@ -25,3 +25,9 @@ export {
 export { OpenAIRequestError } from "./openai-http.js";
 export { createSpeechToText, type SpeechToTextDependencies } from "./speech-to-text/index.js";
 export { createTextToSpeech, type TextToSpeechDependencies } from "./text-to-speech/index.js";
+export {
+  createWakeWord,
+  type LocalWakeWord,
+  type WakeWordDependencies,
+  type WakeWordOptions,
+} from "./wake-word.js";
