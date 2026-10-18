@@ -90,10 +90,12 @@ describe("claudeCodeArgs", () => {
     ]);
   });
 
-  it("leaves tools to the user's own settings for a user grant", () => {
+  it("leaves tools to the user's own settings for a user grant and asks for the rest", () => {
     const args = argsFor([{ kind: "user" }, { kind: "mcp", server: "varys", tools: ["ask"] }]);
     expect(args).not.toContain("--tools");
-    expect(valueAfter(args, "--permission-mode")).toBe("dontAsk");
+    expect(args).not.toContain("--permission-prompts");
+    expect(valueAfter(args, "--permission-mode")).toBe("default");
+    expect(valueAfter(args, "--permission-prompt-tool")).toBe("mcp__varys__approve");
     expect(allowedTools(args)).toEqual(["mcp__varys__ask"]);
   });
 

@@ -18,6 +18,9 @@ import {
   replyJsonSchema,
 } from "./reply.js";
 
+/** Varys's MCP tool that asks the user out loud whether a tool may run. */
+const approveTool = "mcp__varys__approve";
+
 export interface ClaudeCodeOptions {
   /** The agent's working folder. */
   cwd: string;
@@ -167,15 +170,15 @@ export function claudeCodeArgs(
     JSON.stringify(replyJsonSchema),
     "--append-system-prompt",
     replyInstructions,
-    "--permission-mode",
-    "dontAsk",
-    "--permission-prompts",
-    "none",
+    // With the user's own rules, anything they haven't allowed is asked out loud through
+    // Varys. Other runs get only what their grants allow, and nothing is asked.
+    ...(permissions.user
+      ? ["--permission-mode", "default", "--permission-prompt-tool", approveTool]
+      : ["--permission-mode", "dontAsk", "--permission-prompts", "none"]),
   ];
   if (!permissions.user) {
     // Only the built-in tools the grants need exist at all; MCP tools still need an allow rule.
-    // With a user grant every tool exists, and dontAsk still denies what the user's rules don't
-    // allow.
+    // With a user grant every tool exists.
     args.push("--tools", [...permissions.builtIn].sort().join(","));
   }
   if (!request.persist) {

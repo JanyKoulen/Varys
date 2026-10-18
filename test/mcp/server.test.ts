@@ -1,7 +1,7 @@
 import { PassThrough } from "node:stream";
 import { describe, expect, it } from "vitest";
 import { type ControlClient, ControlError } from "../../src/cli/control-client.js";
-import { createMcpHandler, serveMcp } from "../../src/mcp/server.js";
+import { createMcpHandler, describeToolUse, serveMcp } from "../../src/mcp/server.js";
 
 function fakeClient(fail = false) {
   const calls: unknown[][] = [];
@@ -47,6 +47,53 @@ describe("MCP handler", () => {
     expect(fallback.result.protocolVersion).toBe("2025-11-25");
   });
 
+  it("asks out loud before a tool runs and allows it on a yes", async () => {
+    const { client, calls } = fakeClient();
+    const answers = ["Yes, allow it.", "no", "", "Yeah, no."];
+    client.ask = async (request) => {
+      calls.push(["ask", request]);
+      return answers.shift() ?? "";
+    };
+    const handle = createMcpHandler({ client, version: "0" });
+    await handle(call(1, "initialize", { clientInfo: { name: "claude-code" } }));
+    const approve = async (id: number) => {
+      const response = (await handle(
+        call(id, "tools/call", {
+          name: "approve",
+          arguments: { tool_name: "Bash", input: { command: "gh pr list" }, tool_use_id: "t1" },
+        }),
+      )) as { result: { content: { text: string }[] } };
+      return JSON.parse(response.result.content[0]?.text ?? "{}");
+    };
+    expect(await approve(2)).toEqual({
+      behavior: "allow",
+      updatedInput: { command: "gh pr list" },
+    });
+    expect(calls[0]).toEqual([
+      "ask",
+      { question: "Claude wants to run gh pr list. Allow?", timeoutMs: 30_000 },
+    ]);
+    expect(await approve(3)).toMatchObject({ behavior: "deny" });
+    expect(await approve(4)).toMatchObject({ behavior: "deny" });
+    expect(await approve(5)).toMatchObject({ behavior: "deny" });
+  });
+
+  it("describes tool use in words", () => {
+    expect(describeToolUse("mcp__claude_ai_Gmail__search_threads", {})).toBe(
+      "use Gmail search threads",
+    );
+    expect(describeToolUse("mcp__varys__look", {})).toBe("use varys look");
+    expect(
+      describeToolUse("mcp__claude_ai_Gmail__send_message", {
+        to: "sam@example.com",
+        subject: "Lunch",
+        body: "…",
+      }),
+    ).toBe("use Gmail send message, to sam@example.com, subject Lunch");
+    expect(describeToolUse("Read", { file_path: "notes.md" })).toBe("read notes.md");
+    expect(describeToolUse("Task", {})).toBe("use Task");
+  });
+
   it("tells the user which agent is asking", async () => {
     const { client, calls } = fakeClient();
     const handle = createMcpHandler({ client, version: "0" });
@@ -60,12 +107,17 @@ describe("MCP handler", () => {
     expect(calls).toEqual([["ask", { question: "Which one?", timeoutMs: 30_000, from: "Claude" }]]);
   });
 
-  it("lists say, look and ask", async () => {
+  it("lists say, look, ask and approve", async () => {
     const handle = createMcpHandler({ client: fakeClient().client, version: "0" });
     const response = (await handle(call(1, "tools/list"))) as {
       result: { tools: { name: string }[] };
     };
-    expect(response.result.tools.map((tool) => tool.name)).toEqual(["say", "look", "ask"]);
+    expect(response.result.tools.map((tool) => tool.name)).toEqual([
+      "say",
+      "look",
+      "ask",
+      "approve",
+    ]);
   });
 
   it("calls the tools through the control client", async () => {

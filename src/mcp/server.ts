@@ -2,7 +2,7 @@ import { createInterface } from "node:readline";
 import { z } from "zod";
 import type { ControlClient } from "../cli/control-client.js";
 
-// A minimal MCP server over stdio (newline-delimited JSON-RPC 2.0). Varys only needs three
+// A minimal MCP server over stdio (newline-delimited JSON-RPC 2.0). Varys only needs a few
 // tools, which doesn't justify the official SDK and its HTTP server dependencies.
 
 const supportedVersions = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
@@ -62,7 +62,70 @@ const tools = [
       additionalProperties: false,
     },
   },
+  {
+    name: "approve",
+    description:
+      "Permission prompts for runs Varys starts: asks the user out loud whether a tool may run. Don't call it yourself.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        tool_name: { type: "string" },
+        input: { type: "object" },
+        tool_use_id: { type: "string" },
+      },
+      required: ["tool_name"],
+    },
+  },
 ] as const;
+
+/** How long the user has to say "allow". */
+const approveTimeoutMs = 30_000;
+const approveArgs = z.object({
+  tool_name: z.string().min(1),
+  input: z.record(z.string(), z.unknown()).default({}),
+});
+const yes = /^\W*(yes|yeah|yep|yup|sure|allow|allowed|ok|okay|go ahead|do it|approve)\b/i;
+/** "Yeah, no" and "okay, don't" are a no. */
+const no = /\b(no|nope|not|don't|dont|do not|stop|cancel|deny|wait)\b/i;
+
+function clip(text: string, max = 80): string {
+  const line = text.replace(/\s+/g, " ").trim();
+  return line.length > max ? `${line.slice(0, max - 1)}…` : line;
+}
+
+/** "run echo hi", "use Gmail search threads", in words the user can answer out loud. */
+export function describeToolUse(toolName: string, input: Record<string, unknown>): string {
+  const field = (key: string) => (typeof input[key] === "string" ? clip(input[key]) : undefined);
+  const mcp = /^mcp__(.+?)__(.+)$/.exec(toolName);
+  if (mcp !== null) {
+    const server = (mcp[1] ?? "").replace(/^claude_ai_/, "").replace(/_/g, " ");
+    // Enough detail to know what is being allowed, e.g. whom an email goes to.
+    const details = ["to", "recipient", "subject", "title", "summary", "name", "query"]
+      .map((key) => (typeof input[key] === "string" ? `${key} ${clip(input[key], 40)}` : ""))
+      .filter((detail) => detail !== "")
+      .slice(0, 2);
+    const action = `use ${server} ${(mcp[2] ?? "").replace(/_/g, " ")}`;
+    return details.length === 0 ? action : `${action}, ${details.join(", ")}`;
+  }
+  switch (toolName) {
+    case "Bash":
+      return field("command") === undefined ? "run a command" : `run ${field("command")}`;
+    case "Read":
+      return `read ${field("file_path") ?? "a file"}`;
+    case "Write":
+    case "Edit":
+    case "MultiEdit":
+      return `change ${field("file_path") ?? "a file"}`;
+    case "WebFetch":
+      return `open ${field("url") ?? "a web page"}`;
+    case "WebSearch":
+      return field("query") === undefined
+        ? "search the web"
+        : `search the web for ${field("query")}`;
+    default:
+      return `use ${toolName}`;
+  }
+}
 
 const sayArgs = z.object({ text: z.string().min(1).max(2000), device: z.string().optional() });
 const lookArgs = z.object({ device: z.string().optional() });
@@ -130,6 +193,24 @@ async function callTool(
           ...(from === undefined ? {} : { from }),
         });
         return text(answer === "" ? "(no answer)" : answer);
+      }
+      case "approve": {
+        const parsed = approveArgs.parse(args ?? {});
+        const answer = await client.ask({
+          question: `${from ?? "The agent"} wants to ${describeToolUse(parsed.tool_name, parsed.input)}. Allow?`,
+          timeoutMs: approveTimeoutMs,
+        });
+        const decision =
+          yes.test(answer) && !no.test(answer)
+            ? { behavior: "allow", updatedInput: parsed.input }
+            : {
+                behavior: "deny",
+                message:
+                  answer === ""
+                    ? "The user didn't answer, so it wasn't allowed."
+                    : `The user said no: "${answer}"`,
+              };
+        return text(JSON.stringify(decision));
       }
       default:
         return text(`Unknown tool: ${String(name)}`, true);
