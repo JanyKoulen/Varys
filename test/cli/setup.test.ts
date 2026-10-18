@@ -155,6 +155,7 @@ describe("setup", () => {
       "node /opt/varys/cli/main.js notify --source claude-code",
     );
     expect(execs).toEqual([
+      ["claude", "mcp", "remove", "--scope", "user", "varys"],
       [
         "claude",
         "mcp",

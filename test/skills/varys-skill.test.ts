@@ -34,7 +34,7 @@ describe("varys skill", () => {
     );
     expect(problems).toEqual([]);
     const walkIn = routines.find((routine) => routine.name === "walk-in");
-    expect(walkIn?.greeting).toBe("Welcome back, User One");
+    expect(walkIn?.greeting).toBe("Welcome back");
     expect(walkIn?.tools).toContainEqual({ kind: "mcp", server: "varys", tools: ["say"] });
     expect(walkIn?.instructions).toContain("Last Christmas is playing");
     expect(routines.map((routine) => routine.trigger.on).sort()).toEqual([

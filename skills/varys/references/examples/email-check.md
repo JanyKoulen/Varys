@@ -2,7 +2,8 @@
 on: schedule
 every: 3h
 tools:
-  - mcp: gmail
+  - mcp: claude_ai_Gmail/search_threads
+  - mcp: claude_ai_Gmail/get_thread
 ---
 Check my inbox for anything that arrived since the last check.
 

@@ -185,11 +185,13 @@ export async function setup(options: SetupOptions, deps: SetupDependencies): Pro
     if (options.register) {
       const command = name === "codex" ? "codex" : "claude";
       const scope = name === "codex" ? [] : ["--scope", "user"];
+      // Replaces an earlier registration, which may point at another copy of Varys.
+      await exec(command, ["mcp", "remove", ...scope, "varys"]);
       const code = await exec(command, ["mcp", "add", ...scope, "varys", "--", ...mcp]);
       say(
         code === 0
           ? `  Registered the varys MCP server with ${label}.`
-          : `  Could not register the MCP server with ${label} (it may already be registered).`,
+          : `  Could not register the MCP server with ${label}.`,
       );
     }
   }
