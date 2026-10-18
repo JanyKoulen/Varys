@@ -28,15 +28,30 @@ export const presenceConfigSchema = z
   })
   .strict();
 
+// How a routine with attach_frame gets to see the camera. "agent" saves a downscaled frame
+// in the agent's working folder for the coding agent to open itself.
+const agentLook = z
+  .object({
+    provider: z.literal("agent"),
+    /** Longest side of the saved frame in pixels. */
+    maxSize: z.number().int().min(64).max(2048).default(1024),
+    quality: z.number().int().min(30).max(95).default(80),
+  })
+  .strict();
+
+export const lookConfigSchema = z.discriminatedUnion("provider", [agentLook]);
+
 export const visionConfigSchema = z
   .object({
     detector: detectorConfigSchema.prefault({ provider: "rf-detr-nano" }),
     presence: presenceConfigSchema.prefault({}),
+    look: lookConfigSchema.prefault({ provider: "agent" }),
   })
   .strict();
 
 export type DetectorConfig = z.infer<typeof detectorConfigSchema>;
 export type PresenceConfig = z.infer<typeof presenceConfigSchema>;
+export type LookConfig = z.infer<typeof lookConfigSchema>;
 export type VisionConfig = z.infer<typeof visionConfigSchema>;
 
 export function parseVisionConfig(raw: unknown = {}): VisionConfig {

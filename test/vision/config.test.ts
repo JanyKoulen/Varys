@@ -6,6 +6,7 @@ describe("parseVisionConfig", () => {
     expect(parseVisionConfig({})).toEqual({
       detector: { provider: "rf-detr-nano", model: "int8", threshold: 0.5, threads: 2 },
       presence: { framesPerSecond: 3, enterFrames: 3, leaveFrames: 3, leaveAfterSeconds: 10 },
+      look: { provider: "agent", maxSize: 1024, quality: 80 },
     });
     expect(parseVisionConfig()).toEqual(parseVisionConfig({}));
   });
@@ -42,6 +43,12 @@ describe("parseVisionConfig", () => {
     expect(() => parseVisionConfig({ presence: { enterFrames: 0 } })).toThrow(/enterFrames/);
     expect(() => parseVisionConfig({ presence: { framesPerSecond: 60 } })).toThrow(
       /framesPerSecond/,
+    );
+    expect(() => parseVisionConfig({ look: { provider: "gemini-live" } })).toThrow(
+      /Invalid vision config/,
+    );
+    expect(() => parseVisionConfig({ look: { provider: "agent", quality: 100 } })).toThrow(
+      /quality/,
     );
   });
 });

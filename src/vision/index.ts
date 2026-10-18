@@ -1,6 +1,18 @@
 export {
+  type AttachedFrame,
+  type AttachOptions,
+  attachFrame,
+  downscaleJpeg,
+  type FileFrame,
+  framesFolder,
+  removeLeftoverFrames,
+  withAttachedFrame,
+} from "./capture.js";
+export {
   type DetectorConfig,
   detectorConfigSchema,
+  type LookConfig,
+  lookConfigSchema,
   type PresenceConfig,
   parseVisionConfig,
   presenceConfigSchema,
