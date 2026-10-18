@@ -5,6 +5,15 @@ export {
   VoiceConfigError,
   type VoiceSettings,
 } from "./config.js";
+export {
+  createLiveConversation,
+  type LiveConversationDependencies,
+} from "./live-conversation/index.js";
+export type {
+  OpenAILiveConversation,
+  OpenAILiveSession,
+  TranscriptUpdate,
+} from "./live-conversation/openai.js";
 export { kokoroModel, parakeetModel } from "./model-catalog.js";
 export {
   type InstallOptions,

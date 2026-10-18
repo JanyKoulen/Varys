@@ -32,9 +32,20 @@ export interface SpeechToTextSettings {
   openai: OpenAISpeechToTextSettings;
 }
 
+export interface OpenAILiveConversationSettings {
+  model: string;
+  voice: string;
+}
+
+export interface LiveConversationSettings {
+  provider: "openai";
+  openai: OpenAILiveConversationSettings;
+}
+
 export interface VoiceSettings {
   textToSpeech: TextToSpeechSettings;
   speechToText: SpeechToTextSettings;
+  liveConversation: LiveConversationSettings;
 }
 
 export interface VoiceConfig {
@@ -83,6 +94,7 @@ export function parseVoiceConfig(
   const settings: VoiceSettings = {
     textToSpeech: parseTextToSpeech(voice.textToSpeech),
     speechToText: parseSpeechToText(voice.speechToText),
+    liveConversation: parseLiveConversation(voice.liveConversation),
   };
   const openaiApiKey = resolveOpenAIKey(root.openai, options.env);
   return {
@@ -131,6 +143,19 @@ function parseSpeechToText(raw: unknown): SpeechToTextSettings {
       model: optionalString(openai.model, `${path}.openai.model`) ?? "gpt-transcribe",
       keywords,
       languages: optionalStringList(openai.languages, `${path}.openai.languages`) ?? [],
+    },
+  };
+}
+
+function parseLiveConversation(raw: unknown): LiveConversationSettings {
+  const path = "voice.liveConversation";
+  const section = optionalObject(raw, path);
+  const openai = optionalObject(section.openai, `${path}.openai`);
+  return {
+    provider: optionalChoice(section.provider, `${path}.provider`, ["openai"], "openai"),
+    openai: {
+      model: optionalString(openai.model, `${path}.openai.model`) ?? "gpt-live-1",
+      voice: optionalString(openai.voice, `${path}.openai.voice`) ?? "marin",
     },
   };
 }

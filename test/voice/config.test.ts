@@ -35,6 +35,13 @@ describe("voice config", () => {
     expect(config.settings.speechToText.provider).toBe("parakeet");
   });
 
+  it("defaults live conversations to GPT-Live with the marin voice", () => {
+    expect(parseVoiceConfig({}, { env: {}, modelsDir }).settings.liveConversation).toEqual({
+      provider: "openai",
+      openai: { model: "gpt-live-1", voice: "marin" },
+    });
+  });
+
   it("reads provider choices and per-provider settings", () => {
     const config = parseVoiceConfig(
       {
