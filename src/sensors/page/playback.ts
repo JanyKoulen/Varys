@@ -8,6 +8,13 @@ export interface Player {
   stop(): void;
 }
 
+/** How far ahead the first chunk of a stream is scheduled, so later chunks can arrive late. */
+const START_LEAD_S = 0.25;
+/** Lead after the queue ran dry mid-stream. */
+const RESUME_LEAD_S = 0.1;
+/** Fade applied where playback starts from silence, so it doesn't start with a click. */
+const FADE_S = 0.005;
+
 /** Plays PCM chunks back to back on the context's output. */
 export function createPlayer(context: AudioContext): Player {
   let nextStart = 0;
@@ -19,6 +26,13 @@ export function createPlayer(context: AudioContext): Player {
       const channels = pcm16ToFloat(chunk.samples, chunk.channels);
       const frames = channels[0]?.length ?? 0;
       if (frames === 0) return;
+      const now = context.currentTime;
+      // Starting fresh, or the previous chunks have already finished: leave room and fade in.
+      const fromSilence = nextStart <= now;
+      const start = fromSilence
+        ? now + (endTimes.has(chunk.streamId) ? RESUME_LEAD_S : START_LEAD_S)
+        : nextStart;
+      if (fromSilence) fadeIn(channels, Math.round(FADE_S * chunk.sampleRate));
       const buffer = context.createBuffer(chunk.channels, frames, chunk.sampleRate);
       channels.forEach((data, index) => {
         buffer.copyToChannel(data, index);
@@ -26,8 +40,6 @@ export function createPlayer(context: AudioContext): Player {
       const source = context.createBufferSource();
       source.buffer = buffer;
       source.connect(context.destination);
-      // A little headroom avoids gaps when chunks arrive just in time.
-      const start = Math.max(nextStart, context.currentTime + 0.05);
       source.start(start);
       sources.add(source);
       source.onended = () => sources.delete(source);
@@ -47,4 +59,11 @@ export function createPlayer(context: AudioContext): Player {
       nextStart = 0;
     },
   };
+}
+
+function fadeIn(channels: Float32Array[], frames: number): void {
+  for (const data of channels) {
+    const length = Math.min(frames, data.length);
+    for (let i = 0; i < length; i++) data[i] = (data[i] ?? 0) * (i / length);
+  }
 }

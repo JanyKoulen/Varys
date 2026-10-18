@@ -15,6 +15,11 @@ export const FRAME_MAX_AGE_MS = 10_000;
 /** Frames arriving faster than this are dropped. */
 const MIN_FRAME_INTERVAL_MS = 100;
 const PLAYED_GRACE_MS = 10_000;
+/**
+ * Speech providers stream audio in pieces of a few milliseconds. Each piece the page plays is a
+ * separate buffer, and a late or tiny one leaves an audible click, so pieces are merged first.
+ */
+const MIN_PLAYBACK_MS = 150;
 const HIGH_WATER_BYTES = 1_000_000;
 
 export interface SensorConnection {
@@ -85,6 +90,47 @@ function sameBytes(left: Uint8Array | undefined, right: Uint8Array): boolean {
   if (left === undefined || left.length !== right.length) return false;
   for (let i = 0; i < left.length; i++) if (left[i] !== right[i]) return false;
   return true;
+}
+
+/** Merges consecutive chunks until each holds at least `minMs` of audio, or the format changes. */
+export async function* coalesceChunks(
+  audio: AudioStream,
+  minMs: number,
+): AsyncGenerator<AudioChunk> {
+  let pending: AudioChunk[] = [];
+  let pendingSamples = 0;
+  const flush = (): AudioChunk | undefined => {
+    const [first] = pending;
+    if (first === undefined) return undefined;
+    const samples = new Int16Array(pendingSamples);
+    let offset = 0;
+    for (const chunk of pending) {
+      samples.set(chunk.samples, offset);
+      offset += chunk.samples.length;
+    }
+    pending = [];
+    pendingSamples = 0;
+    return { sampleRate: first.sampleRate, channels: first.channels, samples };
+  };
+  for await (const chunk of audio) {
+    const first = pending[0];
+    if (
+      first !== undefined &&
+      (first.sampleRate !== chunk.sampleRate || first.channels !== chunk.channels)
+    ) {
+      const merged = flush();
+      if (merged !== undefined) yield merged;
+    }
+    pending.push(chunk);
+    pendingSamples += chunk.samples.length;
+    const ms = (pendingSamples / chunk.channels / chunk.sampleRate) * 1000;
+    if (ms >= minMs) {
+      const merged = flush();
+      if (merged !== undefined) yield merged;
+    }
+  }
+  const rest = flush();
+  if (rest !== undefined) yield rest;
 }
 
 function* splitChunk(chunk: AudioChunk): Generator<AudioChunk> {
@@ -164,7 +210,7 @@ export function createSensorHub(now: () => number = Date.now): SensorHub {
       let timer: ReturnType<typeof setTimeout> | undefined;
       setSpeaking(deviceId, 1);
       try {
-        for await (const chunk of audio) {
+        for await (const chunk of coalesceChunks(audio, MIN_PLAYBACK_MS)) {
           if (detached !== undefined) throw detached;
           for (const piece of splitChunk(chunk)) {
             session.connection.sendBinary(encodePlayback({ streamId, ...piece }));

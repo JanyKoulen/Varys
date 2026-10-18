@@ -1,7 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { audioStreamOf, silence } from "../../src/core/fakes.js";
 import { playbackMessage } from "../../src/sensors/binary.js";
-import { createSensorHub, FRAME_MAX_AGE_MS, type SensorConnection } from "../../src/sensors/hub.js";
+import {
+  coalesceChunks,
+  createSensorHub,
+  FRAME_MAX_AGE_MS,
+  type SensorConnection,
+} from "../../src/sensors/hub.js";
 import type { SensorServerMessage } from "../../src/sensors/protocol.js";
 import { fakeJpeg } from "./fixtures.js";
 
@@ -139,9 +144,8 @@ describe("audio sink", () => {
     const done = hub.audioSink.play("phone", audioStreamOf([silence(2400), silence(2400)]));
     await tick();
 
-    expect(binary.map((bytes) => playbackMessage.parse(bytes).samples.length)).toEqual([
-      2400, 2400,
-    ]);
+    // Two 100 ms chunks are merged into one buffer for the page.
+    expect(binary.map((bytes) => playbackMessage.parse(bytes).samples.length)).toEqual([4800]);
     const end = json.find((message) => message.type === "play-end");
     expect(end).toBeDefined();
     let resolved = false;
@@ -237,5 +241,39 @@ describe("change notifications", () => {
     expect(hub.status("phone")).toEqual({ camera: true, microphone: true });
     sensor.detach();
     expect(changes).toBe(3);
+  });
+});
+
+describe("coalesceChunks", () => {
+  const lengths = async (chunks: AsyncIterable<{ samples: Int16Array; sampleRate: number }>) => {
+    const out: string[] = [];
+    for await (const chunk of chunks) out.push(`${chunk.samples.length}@${chunk.sampleRate}`);
+    return out;
+  };
+
+  it("merges small chunks until each holds the minimum, then flushes the rest", async () => {
+    // 1200 samples at 24 kHz is 50 ms.
+    const audio = audioStreamOf([1200, 1200, 1200, 1200, 600].map((n) => silence(n)));
+    expect(await lengths(coalesceChunks(audio, 150))).toEqual(["3600@24000", "1800@24000"]);
+  });
+
+  it("passes a chunk that is already long enough through on its own", async () => {
+    const audio = audioStreamOf([silence(24_000), silence(100)]);
+    expect(await lengths(coalesceChunks(audio, 150))).toEqual(["24000@24000", "100@24000"]);
+  });
+
+  it("does not merge chunks with different sample rates", async () => {
+    const audio = audioStreamOf([silence(100, 24_000), silence(100, 16_000)]);
+    expect(await lengths(coalesceChunks(audio, 150))).toEqual(["100@24000", "100@16000"]);
+  });
+
+  it("keeps the samples in order", async () => {
+    const audio = audioStreamOf([
+      { sampleRate: 1000, channels: 1, samples: new Int16Array([1, 2]) },
+      { sampleRate: 1000, channels: 1, samples: new Int16Array([3]) },
+    ]);
+    const out: number[] = [];
+    for await (const chunk of coalesceChunks(audio, 10)) out.push(...chunk.samples);
+    expect(out).toEqual([1, 2, 3]);
   });
 });
