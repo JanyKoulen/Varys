@@ -1,0 +1,63 @@
+# Routine format
+
+A routine is a Markdown file in `~/.varys/routines/`. The file name (without `.md`) is the
+routine's name: lowercase letters, digits and dashes. The file starts with YAML frontmatter
+between `---` lines; everything after it is the instructions for the agent.
+
+Unknown keys and settings that don't fit the trigger are errors, so typos are caught. Run
+`varys check` after every change.
+
+## When it runs
+
+| Key | Values | Notes |
+|---|---|---|
+| `on` | `person_entered`, `person_left`, `user_said`, `agent_notification`, `schedule` | Required |
+| `devices` | a device id or a list | Only for `person_entered`, `person_left` and `user_said`. Limits the routine to those cameras or microphones. |
+| `phrases` | a phrase or a list | Only for `user_said`. Fires when one of the phrases is heard as whole words (case and punctuation don't matter). Routines with a matching phrase take precedence over `user_said` routines without phrases. |
+| `sources` | `claude-code`, `codex`, … or a list | Only for `agent_notification`. Which agent's notifications to react to. |
+| `every` | a duration such as `30m`, `3h`, `1d` | Only for `schedule`; at least `1m`. Counts from when Varys started or the last run. |
+| `at` | `"08:30"` or a list of times | Only for `schedule`. Local 24-hour time. Quote the times. |
+| `days` | `mon` … `sun`, or a list | Only with `at`. |
+
+A `schedule` routine needs exactly one of `every` or `at`.
+
+## What the agent may use
+
+`tools` is a list. Without it the agent gets no tools and can only answer from the prompt.
+
+| Entry | Gives |
+|---|---|
+| `read` | Read files in the agent folder (`~/.varys/agent/`) |
+| `edit: memory/**` | Edit files matching the glob, relative to the agent folder. Must stay inside it. |
+| `shell: gh pr list` | Run commands that start with these words |
+| `mcp: github` | All tools of that MCP server |
+| `mcp: github/list_pull_requests` | One tool of that MCP server |
+| `web` | Web search and fetching pages |
+| `browser` | The user's Chrome through Claude in Chrome (Claude Code only) |
+| `browser: [navigate, get_page_text]` | Only those browser tools |
+
+Codex can't limit runs to individual shell commands or drive the browser, so routines that
+use `shell` or `browser` only run on Claude Code. An `edit` grant lets Codex write anywhere in
+the agent folder.
+
+## Other settings
+
+| Key | Default | Meaning |
+|---|---|---|
+| `attach_frame` | `false` | `true` attaches one camera frame from the device that triggered the routine. A device id attaches a frame from that camera (required for `schedule` and `agent_notification` routines). Frames are deleted after the run. |
+| `agent` | the configured default | `claude-code` or `codex` |
+| `cooldown` | none | Don't fire again within this duration, e.g. `30m` |
+| `timeout` | `2m` | Stop the agent after this long; at most `15m` |
+| `max_turns` | none | Limit the agent's turns (Claude Code) |
+| `enabled` | `true` | `false` turns the routine off |
+
+Durations are a number and a unit (`s`, `m`, `h`, `d`), and can be combined: `1h30m`.
+
+## Instructions
+
+The body is sent to the agent together with why the routine fired, a few lines of recent
+events and, for `user_said`, what was heard. Write it as a short brief:
+
+- what to check or do,
+- what to say, in one or two spoken sentences,
+- when to say nothing (the agent can reply with `ok: false` to stay quiet).
