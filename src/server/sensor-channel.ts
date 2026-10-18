@@ -1,4 +1,6 @@
-import type { WebSocket } from "ws";
+import type { RawData, WebSocket } from "ws";
+import { MAX_FRAME_BYTES, sensorBinaryMessage } from "../sensors/binary.js";
+import type { AttachedSensor, SensorHub } from "../sensors/hub.js";
 import {
   CLOSE_REJECTED,
   CLOSE_REPLACED,
@@ -6,11 +8,12 @@ import {
   type SensorClientMessage,
   type SensorServerMessage,
   sensorClientMessage,
+  sensorUpdateMessage,
 } from "../sensors/protocol.js";
 import type { DeviceInfo, DeviceStore } from "./devices.js";
 import type { SocketChannel } from "./https-server.js";
 import type { PairingTokens } from "./pairing.js";
-import { createInvalidMessageLimiter, parseJsonMessage, sendJson } from "./socket.js";
+import { createInvalidMessageLimiter, parseJsonMessage, sendJson, toBuffer } from "./socket.js";
 
 export interface ConnectedSensors {
   isConnected(deviceId: string): boolean;
@@ -22,6 +25,7 @@ export interface ConnectedSensors {
 export interface SensorChannelOptions {
   devices: DeviceStore;
   pairing: PairingTokens;
+  hub: SensorHub;
   log: (line: string) => void;
   authTimeoutMs?: number;
 }
@@ -41,11 +45,19 @@ export function createSensorChannel(
     });
   };
 
-  const register = (socket: WebSocket, device: DeviceInfo) => {
+  const register = (socket: WebSocket, device: DeviceInfo): AttachedSensor => {
     const previous = sockets.get(device.id);
     sockets.set(device.id, socket);
     previous?.close(CLOSE_REPLACED, "Replaced by a newer connection");
+    const sensor = options.hub.attach(device.id, {
+      sendJson: (message) => sendJson(socket, message),
+      sendBinary: (bytes) => {
+        if (socket.readyState === socket.OPEN) socket.send(bytes);
+      },
+      bufferedAmount: () => socket.bufferedAmount,
+    });
     socket.once("close", () => {
+      sensor.detach();
       if (sockets.get(device.id) !== socket) return;
       sockets.delete(device.id);
       touch(device.id);
@@ -53,6 +65,25 @@ export function createSensorChannel(
     });
     touch(device.id);
     changed();
+    return sensor;
+  };
+
+  const route = (sensor: AttachedSensor, data: RawData, isBinary: boolean): boolean => {
+    if (isBinary) {
+      const parsed = sensorBinaryMessage.safeParse(toBuffer(data));
+      if (!parsed.success) return false;
+      if (parsed.data.kind === "frame") sensor.frame(parsed.data.jpeg);
+      else sensor.audio(parsed.data.samples);
+      return true;
+    }
+    const message = parseJsonMessage(sensorUpdateMessage, data, isBinary);
+    if (message === undefined) return false;
+    if (message.type === "status") {
+      sensor.status({ camera: message.camera, microphone: message.microphone });
+    } else {
+      sensor.played(message.streamId);
+    }
+    return true;
   };
 
   const authenticate = async (
@@ -83,7 +114,7 @@ export function createSensorChannel(
 
   return {
     localOnly: false,
-    maxPayload: 64 * 1024,
+    maxPayload: MAX_FRAME_BYTES + 1024,
     accept(socket) {
       const send = (message: SensorServerMessage) => sendJson(socket, message);
       const invalid = createInvalidMessageLimiter(socket);
@@ -94,7 +125,13 @@ export function createSensorChannel(
       }, options.authTimeoutMs ?? 10_000);
       socket.once("close", () => clearTimeout(timer));
 
+      let sensor: AttachedSensor | undefined;
+
       socket.on("message", (data, isBinary) => {
+        if (sensor !== undefined) {
+          if (!route(sensor, data, isBinary)) invalid();
+          return;
+        }
         if (state !== "waiting") {
           invalid();
           return;
@@ -110,7 +147,7 @@ export function createSensorChannel(
             clearTimeout(timer);
             if (device === undefined || socket.readyState !== socket.OPEN) return;
             state = "ready";
-            register(socket, device);
+            sensor = register(socket, device);
           },
           (error: unknown) => {
             options.log(`pairing failed: ${error instanceof Error ? error.message : error}`);

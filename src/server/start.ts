@@ -1,7 +1,8 @@
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { varysHome } from "../core/index.js";
+import { type AudioSink, type AudioSource, type FrameSource, varysHome } from "../core/index.js";
+import { createSensorHub, type SpeakingSignal } from "../sensors/hub.js";
 import { loadOrCreateCertificate } from "./certificate.js";
 import { createConsoleChannel } from "./console-channel.js";
 import { openDeviceStore } from "./devices.js";
@@ -29,6 +30,14 @@ export interface RunningServer {
   port: number;
   consoleUrl: string;
   sensorUrls: string[];
+  /** Latest camera frame per device. */
+  frames: FrameSource;
+  /** Plays audio on a device's speaker. */
+  speakers: AudioSink;
+  /** Microphone audio per device, PCM16 mono 16 kHz. */
+  microphones: AudioSource;
+  /** Whether Varys's speech is playing on a device right now. */
+  speaking: SpeakingSignal;
   close(): Promise<void>;
 }
 
@@ -57,14 +66,15 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
 
   const devices = await openDeviceStore(join(home, "devices.json"));
   const pairing = createPairingTokens();
-  const sensors = createSensorChannel({ devices, pairing, log });
+  const hub = createSensorHub();
+  const sensors = createSensorChannel({ devices, pairing, hub, log });
 
   const { server, closeSockets } = createHttpsServer({
     credentials,
     pagesDir: options.pagesDir ?? defaultPagesDir(),
     log,
     channels: {
-      "/ws/console": createConsoleChannel({ sensorUrls, devices, pairing, sensors, log }),
+      "/ws/console": createConsoleChannel({ sensorUrls, devices, pairing, sensors, hub, log }),
       "/ws/sensor": sensors,
     },
   });
@@ -82,6 +92,10 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
     port,
     consoleUrl: `https://localhost:${port}/console/`,
     sensorUrls: sensorUrls(),
+    frames: hub.frameSource,
+    speakers: hub.audioSink,
+    microphones: hub.audioSource,
+    speaking: hub.speaking,
     async close() {
       await new Promise<void>((resolve, reject) => {
         server.close((error) => (error ? reject(error) : resolve()));

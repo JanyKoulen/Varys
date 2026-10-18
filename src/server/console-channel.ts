@@ -4,6 +4,7 @@ import {
   type ConsoleServerMessage,
   consoleClientMessage,
 } from "../console/protocol.js";
+import type { SensorHub } from "../sensors/hub.js";
 import type { DeviceStore } from "./devices.js";
 import type { SocketChannel } from "./https-server.js";
 import type { PairingTokens } from "./pairing.js";
@@ -15,6 +16,7 @@ export interface ConsoleChannelOptions {
   devices: DeviceStore;
   pairing: PairingTokens;
   sensors: ConnectedSensors;
+  hub: SensorHub;
   log: (line: string) => void;
 }
 
@@ -23,15 +25,22 @@ export function createConsoleChannel(options: ConsoleChannelOptions): SocketChan
 
   const deviceList = (): ConsoleServerMessage => ({
     type: "devices",
-    devices: options.devices
-      .list()
-      .map((device) => ({ ...device, connected: options.sensors.isConnected(device.id) })),
+    devices: options.devices.list().map((device) => {
+      const status = options.hub.status(device.id);
+      return {
+        ...device,
+        connected: options.sensors.isConnected(device.id),
+        camera: status?.camera ?? false,
+        microphone: status?.microphone ?? false,
+      };
+    }),
   });
   const broadcastDevices = () => {
     const message = deviceList();
     for (const socket of consoles) sendJson(socket, message);
   };
   options.sensors.onChange(broadcastDevices);
+  options.hub.onChange(broadcastDevices);
 
   const handle = async (
     message: ConsoleClientMessage,

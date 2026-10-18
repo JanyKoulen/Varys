@@ -1,9 +1,11 @@
+import { type PlaybackChunk, playbackMessage } from "../binary";
 import {
   CLOSE_REJECTED,
   CLOSE_REPLACED,
   CLOSE_REVOKED,
   type SensorClientMessage,
   type SensorServerMessage,
+  type SensorUpdateMessage,
   sensorServerMessage,
 } from "../protocol";
 
@@ -18,9 +20,16 @@ export type LinkState =
 
 export interface LinkHandlers {
   onState(state: LinkState): void;
+  onPlayback?(chunk: PlaybackChunk): void;
+  onPlayEnd?(streamId: number): void;
 }
 
 export interface SensorLink {
+  readonly ready: boolean;
+  send(message: SensorUpdateMessage): void;
+  sendBinary(bytes: Uint8Array<ArrayBuffer>): void;
+  /** Bytes queued on the socket; callers skip frames when the network falls behind. */
+  bufferedAmount(): number;
   close(): void;
 }
 
@@ -55,6 +64,7 @@ export function openSensorLink(initialAuth: LinkAuth, handlers: LinkHandlers): S
   let stopped = false;
   let retryDelay = 1000;
   let retryTimer: ReturnType<typeof setTimeout> | undefined;
+  let ready = false;
 
   const stop = (state: LinkState) => {
     stopped = true;
@@ -64,7 +74,9 @@ export function openSensorLink(initialAuth: LinkAuth, handlers: LinkHandlers): S
   const open = () => {
     handlers.onState({ kind: "connecting" });
     const next = new WebSocket(`wss://${location.host}/ws/sensor`);
+    next.binaryType = "arraybuffer";
     socket = next;
+    ready = false;
     const send = (message: SensorClientMessage) => next.send(JSON.stringify(message));
 
     next.addEventListener("open", () => {
@@ -76,6 +88,11 @@ export function openSensorLink(initialAuth: LinkAuth, handlers: LinkHandlers): S
     });
 
     next.addEventListener("message", (event) => {
+      if (event.data instanceof ArrayBuffer) {
+        const chunk = playbackMessage.safeParse(new Uint8Array(event.data));
+        if (chunk.success) handlers.onPlayback?.(chunk.data);
+        return;
+      }
       const message = parse(event.data);
       if (message === undefined) return;
       switch (message.type) {
@@ -83,10 +100,12 @@ export function openSensorLink(initialAuth: LinkAuth, handlers: LinkHandlers): S
           localStorage.setItem(TOKEN_KEY, message.deviceToken);
           auth = { deviceToken: message.deviceToken };
           retryDelay = 1000;
+          ready = true;
           handlers.onState({ kind: "ready", deviceId: message.deviceId, name: message.name });
           break;
         case "welcome":
           retryDelay = 1000;
+          ready = true;
           handlers.onState({ kind: "ready", deviceId: message.deviceId, name: message.name });
           break;
         case "rejected":
@@ -103,11 +122,16 @@ export function openSensorLink(initialAuth: LinkAuth, handlers: LinkHandlers): S
           localStorage.removeItem(TOKEN_KEY);
           stop({ kind: "revoked" });
           break;
+        case "play-end":
+          handlers.onPlayEnd?.(message.streamId);
+          break;
       }
     });
 
     next.addEventListener("close", (event) => {
-      if (socket !== next || stopped) return;
+      if (socket !== next) return;
+      ready = false;
+      if (stopped) return;
       if (event.code === CLOSE_REPLACED) {
         stop({ kind: "rejected", message: "This phone is connected in another tab." });
         return;
@@ -124,6 +148,16 @@ export function openSensorLink(initialAuth: LinkAuth, handlers: LinkHandlers): S
   open();
 
   return {
+    get ready() {
+      return ready;
+    },
+    send(message) {
+      if (ready && socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
+    },
+    sendBinary(bytes) {
+      if (ready && socket?.readyState === WebSocket.OPEN) socket.send(bytes);
+    },
+    bufferedAmount: () => socket?.bufferedAmount ?? 0,
     close() {
       stopped = true;
       clearTimeout(retryTimer);

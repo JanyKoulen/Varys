@@ -16,6 +16,17 @@ export const sensorClientMessage = z.discriminatedUnion("type", [
 ]);
 export type SensorClientMessage = z.infer<typeof sensorClientMessage>;
 
+const streamId = z.number().check(z.int(), z.nonnegative(), z.lte(0xffffffff));
+
+/** JSON messages a sensor page sends once it is connected. */
+export const sensorUpdateMessage = z.discriminatedUnion("type", [
+  /** What the page is capturing right now, shown in the console. */
+  z.object({ type: z.literal("status"), camera: z.boolean(), microphone: z.boolean() }),
+  /** Everything sent for this playback stream has finished playing. */
+  z.object({ type: z.literal("played"), streamId }),
+]);
+export type SensorUpdateMessage = z.infer<typeof sensorUpdateMessage>;
+
 export const rejectionReason = z.enum(["invalid-pairing-code", "unknown-device"]);
 
 /** JSON messages the server sends to a sensor page. */
@@ -29,6 +40,8 @@ export const sensorServerMessage = z.discriminatedUnion("type", [
   z.object({ type: z.literal("welcome"), deviceId: z.string(), name: z.string() }),
   z.object({ type: z.literal("rejected"), reason: rejectionReason }),
   z.object({ type: z.literal("revoked") }),
+  /** No more chunks follow for this stream; reply with `played` once they finish. */
+  z.object({ type: z.literal("play-end"), streamId }),
 ]);
 export type SensorServerMessage = z.infer<typeof sensorServerMessage>;
 

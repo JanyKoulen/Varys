@@ -1,0 +1,215 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { audioStreamOf, silence } from "../../src/core/fakes.js";
+import { playbackMessage } from "../../src/sensors/binary.js";
+import { createSensorHub, FRAME_MAX_AGE_MS, type SensorConnection } from "../../src/sensors/hub.js";
+import type { SensorServerMessage } from "../../src/sensors/protocol.js";
+import { fakeJpeg } from "./fixtures.js";
+
+function fakeConnection() {
+  const json: SensorServerMessage[] = [];
+  const binary: Uint8Array[] = [];
+  const connection: SensorConnection = {
+    sendJson: (message) => json.push(message),
+    sendBinary: (bytes) => binary.push(bytes),
+    bufferedAmount: () => 0,
+  };
+  return { connection, json, binary };
+}
+
+const tick = () => new Promise((resolve) => setImmediate(resolve));
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe("frame source", () => {
+  it("returns the latest frame of a connected device", async () => {
+    let time = 0;
+    const hub = createSensorHub(() => time);
+    const sensor = hub.attach("phone", fakeConnection().connection);
+    const first = fakeJpeg(10);
+    const second = fakeJpeg(20);
+    sensor.frame(first);
+    time += 500;
+    sensor.frame(second);
+    expect(await hub.frameSource.latestFrame("phone")).toBe(second);
+  });
+
+  it("drops frames that arrive faster than ten per second", async () => {
+    let time = 0;
+    const hub = createSensorHub(() => time);
+    const sensor = hub.attach("phone", fakeConnection().connection);
+    const first = fakeJpeg(10);
+    sensor.frame(first);
+    time += 50;
+    sensor.frame(fakeJpeg(20));
+    expect(await hub.frameSource.latestFrame("phone")).toBe(first);
+  });
+
+  it("rejects unknown devices, devices without frames, and stale frames", async () => {
+    let time = 0;
+    const hub = createSensorHub(() => time);
+    await expect(hub.frameSource.latestFrame("nope")).rejects.toThrow("not connected");
+    const sensor = hub.attach("phone", fakeConnection().connection);
+    await expect(hub.frameSource.latestFrame("phone")).rejects.toThrow("not sent a frame yet");
+    sensor.frame(fakeJpeg());
+    time += FRAME_MAX_AGE_MS + 1;
+    await expect(hub.frameSource.latestFrame("phone")).rejects.toThrow("recently");
+  });
+
+  it("forgets the frame when the camera is turned off or the device leaves", async () => {
+    const hub = createSensorHub();
+    const sensor = hub.attach("phone", fakeConnection().connection);
+    sensor.frame(fakeJpeg());
+    sensor.status({ camera: false, microphone: true });
+    await expect(hub.frameSource.latestFrame("phone")).rejects.toThrow("not sent a frame yet");
+    sensor.detach();
+    await expect(hub.frameSource.latestFrame("phone")).rejects.toThrow("not connected");
+  });
+});
+
+describe("microphone audio", () => {
+  it("is delivered to the handlers of that device only, until unsubscribed", () => {
+    const hub = createSensorHub();
+    const heard: number[] = [];
+    const other: number[] = [];
+    const stop = hub.audioSource.onAudio("phone", (samples) => heard.push(samples.length));
+    hub.audioSource.onAudio("computer", (samples) => other.push(samples.length));
+    const sensor = hub.attach("phone", fakeConnection().connection);
+    sensor.audio(new Int16Array(1600));
+    stop();
+    sensor.audio(new Int16Array(1600));
+    expect(heard).toEqual([1600]);
+    expect(other).toEqual([]);
+  });
+
+  it("keeps a subscription across reconnects", () => {
+    const hub = createSensorHub();
+    const heard: number[] = [];
+    hub.audioSource.onAudio("phone", (samples) => heard.push(samples.length));
+    hub.attach("phone", fakeConnection().connection).detach();
+    hub.attach("phone", fakeConnection().connection).audio(new Int16Array(5));
+    expect(heard).toEqual([5]);
+  });
+
+  it("ignores a connection that was replaced", () => {
+    const hub = createSensorHub();
+    const heard: number[] = [];
+    hub.audioSource.onAudio("phone", (samples) => heard.push(samples.length));
+    const old = hub.attach("phone", fakeConnection().connection);
+    hub.attach("phone", fakeConnection().connection);
+    old.audio(new Int16Array(10));
+    old.detach();
+    expect(heard).toEqual([]);
+    expect(hub.status("phone")).toBeDefined();
+  });
+});
+
+describe("audio sink", () => {
+  it("streams chunks and resolves when the device has played them", async () => {
+    const hub = createSensorHub();
+    const { connection, json, binary } = fakeConnection();
+    const sensor = hub.attach("phone", connection);
+    const done = hub.audioSink.play("phone", audioStreamOf([silence(2400), silence(2400)]));
+    await tick();
+
+    expect(binary.map((bytes) => playbackMessage.parse(bytes).samples.length)).toEqual([
+      2400, 2400,
+    ]);
+    const end = json.find((message) => message.type === "play-end");
+    expect(end).toBeDefined();
+    let resolved = false;
+    done.then(() => {
+      resolved = true;
+    });
+    await tick();
+    expect(resolved).toBe(false);
+
+    sensor.played(end?.type === "play-end" ? end.streamId : -1);
+    await done;
+  });
+
+  it("splits long chunks into pieces the page accepts", async () => {
+    const hub = createSensorHub();
+    const { connection, json, binary } = fakeConnection();
+    const sensor = hub.attach("phone", connection);
+    const done = hub.audioSink.play("phone", audioStreamOf([silence(24_000 * 10)]));
+    await tick();
+    expect(binary.length).toBe(2);
+    const end = json.find((message) => message.type === "play-end");
+    sensor.played(end?.type === "play-end" ? end.streamId : -1);
+    await done;
+  });
+
+  it("rejects when the device is not connected or leaves mid-playback", async () => {
+    const hub = createSensorHub();
+    await expect(hub.audioSink.play("nope", audioStreamOf([silence(10)]))).rejects.toThrow(
+      "not connected",
+    );
+    const sensor = hub.attach("phone", fakeConnection().connection);
+    const done = hub.audioSink.play("phone", audioStreamOf([silence(10)]));
+    await tick();
+    sensor.detach();
+    await expect(done).rejects.toThrow("disconnected");
+  });
+
+  it("gives up waiting for the device after the audio length plus a grace period", async () => {
+    vi.useFakeTimers();
+    const hub = createSensorHub();
+    hub.attach("phone", fakeConnection().connection);
+    const done = hub.audioSink.play("phone", audioStreamOf([silence(24_000)]));
+    await vi.advanceTimersByTimeAsync(11_100);
+    await expect(done).resolves.toBeUndefined();
+  });
+});
+
+describe("speaking signal", () => {
+  it("is on from the first chunk until the device has played everything", async () => {
+    const hub = createSensorHub();
+    const { connection, json } = fakeConnection();
+    const sensor = hub.attach("phone", connection);
+    const changes: Array<[string, boolean]> = [];
+    hub.speaking.onSpeaking((deviceId, speaking) => changes.push([deviceId, speaking]));
+
+    const first = hub.audioSink.play("phone", audioStreamOf([silence(100)]));
+    const second = hub.audioSink.play("phone", audioStreamOf([silence(100)]));
+    await tick();
+    expect(hub.speaking.isSpeaking("phone")).toBe(true);
+    expect(hub.speaking.isSpeaking("computer")).toBe(false);
+
+    const ends = json.flatMap((message) => (message.type === "play-end" ? [message.streamId] : []));
+    sensor.played(ends[0] ?? -1);
+    await first;
+    expect(hub.speaking.isSpeaking("phone")).toBe(true);
+    sensor.played(ends[1] ?? -1);
+    await second;
+    expect(hub.speaking.isSpeaking("phone")).toBe(false);
+    expect(changes).toEqual([
+      ["phone", true],
+      ["phone", false],
+    ]);
+  });
+
+  it("turns off when playback fails", async () => {
+    const hub = createSensorHub();
+    const sensor = hub.attach("phone", fakeConnection().connection);
+    const done = hub.audioSink.play("phone", audioStreamOf([silence(10)]));
+    await tick();
+    sensor.detach();
+    await expect(done).rejects.toThrow();
+    expect(hub.speaking.isSpeaking("phone")).toBe(false);
+  });
+});
+
+describe("change notifications", () => {
+  it("fire on attach, status and detach", () => {
+    const hub = createSensorHub();
+    let changes = 0;
+    hub.onChange(() => changes++);
+    const sensor = hub.attach("phone", fakeConnection().connection);
+    sensor.status({ camera: true, microphone: true });
+    expect(hub.status("phone")).toEqual({ camera: true, microphone: true });
+    sensor.detach();
+    expect(changes).toBe(3);
+  });
+});

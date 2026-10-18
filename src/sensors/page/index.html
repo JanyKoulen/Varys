@@ -35,18 +35,66 @@
         flex-direction: column;
         gap: 0.75rem;
       }
+      #indicator:not([hidden]) {
+        display: flex;
+        align-items: center;
+        gap: 0.75rem;
+        position: sticky;
+        top: 0;
+        padding: 1rem 1.5rem;
+        background: #b3261e;
+        color: #fff;
+        font-size: 1.25rem;
+        font-weight: 700;
+      }
+      #indicator::before {
+        content: "";
+        width: 0.9rem;
+        height: 0.9rem;
+        border-radius: 50%;
+        background: #fff;
+        animation: pulse 1.6s ease-in-out infinite;
+      }
+      @keyframes pulse {
+        50% {
+          opacity: 0.3;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        #indicator::before {
+          animation: none;
+        }
+      }
+      #controls button {
+        width: 100%;
+        padding: 1rem;
+        font-size: 1.1rem;
+      }
+      #error {
+        color: #b3261e;
+      }
     </style>
     <script type="module" src="./main.js"></script>
   </head>
   <body>
+    <div id="indicator" role="status" aria-live="polite" hidden></div>
     <main>
       <h1>Varys sensor</h1>
       <p id="status" role="status">Loading…</p>
+      <p id="error" role="alert" hidden></p>
       <form id="pair-form" hidden>
         <label for="device-name">Name</label>
         <input id="device-name" maxlength="40" autocomplete="off" required />
         <button type="submit">Add this phone</button>
       </form>
+      <div id="controls" hidden>
+        <p>
+          Varys uses this phone's camera and microphone and sends them only to your computer.
+          Keep this page open; the screen stays on while it runs.
+        </p>
+        <button id="start" type="button">Start camera and microphone</button>
+        <button id="stop" type="button" hidden>Stop</button>
+      </div>
     </main>
   </body>
 </html>

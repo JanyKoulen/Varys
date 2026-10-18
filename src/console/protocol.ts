@@ -17,6 +17,10 @@ export const consoleDevice = z.object({
   pairedAt: z.string(),
   lastSeenAt: z.optional(z.string()),
   connected: z.boolean(),
+  /** The device is streaming its camera right now. */
+  camera: z.boolean(),
+  /** The device is streaming its microphone right now. */
+  microphone: z.boolean(),
 });
 export type ConsoleDevice = z.infer<typeof consoleDevice>;
 

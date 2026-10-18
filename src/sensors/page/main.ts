@@ -1,4 +1,13 @@
-import { type LinkState, openSensorLink, storedDeviceToken, takePairingToken } from "./link";
+import {
+  type LinkAuth,
+  type LinkState,
+  openSensorLink,
+  type SensorLink,
+  storedDeviceToken,
+  takePairingToken,
+} from "./link";
+import { createPlayer, type Player } from "./playback";
+import { type CaptureStatus, type Streaming, startStreaming } from "./streaming";
 
 function element<T extends HTMLElement>(id: string, type: new () => T): T {
   const found = document.getElementById(id);
@@ -7,8 +16,18 @@ function element<T extends HTMLElement>(id: string, type: new () => T): T {
 }
 
 const status = element("status", HTMLElement);
+const errorLine = element("error", HTMLElement);
+const indicator = element("indicator", HTMLElement);
 const pairForm = element("pair-form", HTMLFormElement);
 const nameInput = element("device-name", HTMLInputElement);
+const controls = element("controls", HTMLElement);
+const startButton = element("start", HTMLButtonElement);
+const stopButton = element("stop", HTMLButtonElement);
+
+let link: SensorLink | undefined;
+let streaming: Streaming | undefined;
+let context: AudioContext | undefined;
+let player: Player | undefined;
 
 function defaultName(): string {
   const agent = navigator.userAgent;
@@ -18,6 +37,25 @@ function defaultName(): string {
   return "Phone";
 }
 
+function showError(message: string | undefined): void {
+  errorLine.textContent = message ?? "";
+  errorLine.hidden = message === undefined;
+}
+
+function showCapture({ camera, microphone }: CaptureStatus): void {
+  const active = camera || microphone;
+  indicator.hidden = !active;
+  indicator.textContent =
+    camera && microphone
+      ? "Watching and listening"
+      : camera
+        ? "Watching (microphone off)"
+        : "Listening (camera off)";
+  document.title = active ? "● Varys sensor" : "Varys sensor";
+  startButton.hidden = active;
+  stopButton.hidden = !active;
+}
+
 function showState(state: LinkState): void {
   switch (state.kind) {
     case "connecting":
@@ -25,19 +63,68 @@ function showState(state: LinkState): void {
       break;
     case "ready":
       status.textContent = `Connected as ${state.name}.`;
+      controls.hidden = false;
+      if (streaming !== undefined) link?.send({ type: "status", ...streaming.status });
       break;
     case "offline":
       status.textContent = "Lost the connection to your computer. Retrying…";
       break;
     case "rejected":
-      status.textContent = state.message;
-      break;
     case "revoked":
+      stopStreaming();
+      controls.hidden = true;
       status.textContent =
-        "This phone was removed in the Varys console. Scan a new QR code to add it again.";
+        state.kind === "revoked"
+          ? "This phone was removed in the Varys console. Scan a new QR code to add it again."
+          : state.message;
       break;
   }
 }
+
+function stopStreaming(): void {
+  streaming?.stop();
+  streaming = undefined;
+  player?.stop();
+}
+
+function connect(auth: LinkAuth): void {
+  link = openSensorLink(auth, {
+    onState: showState,
+    onPlayback: (chunk) => player?.play(chunk),
+    onPlayEnd(streamId) {
+      const done = player?.finished(streamId) ?? Promise.resolve();
+      done.then(() => link?.send({ type: "played", streamId }));
+    },
+  });
+}
+
+startButton.addEventListener("click", () => {
+  if (link === undefined || streaming !== undefined) return;
+  showError(undefined);
+  // Created inside the click so mobile browsers allow audio output.
+  context ??= new AudioContext();
+  player ??= createPlayer(context);
+  context.resume().catch((error: unknown) => {
+    showError(`Audio is blocked: ${error instanceof Error ? error.message : error}`);
+  });
+  startButton.disabled = true;
+  startStreaming(link, { context, onStatus: showCapture, onError: showError }).then(
+    (started) => {
+      streaming = started;
+      startButton.disabled = false;
+    },
+    (error: unknown) => {
+      startButton.disabled = false;
+      showError(
+        error instanceof DOMException && error.name === "NotAllowedError"
+          ? "Camera and microphone access was denied. Allow it in the browser settings and try again."
+          : `Could not start the camera or microphone: ${error instanceof Error ? error.message : error}`,
+      );
+    },
+  );
+});
+
+stopButton.addEventListener("click", stopStreaming);
 
 const pairingToken = takePairingToken();
 const deviceToken = storedDeviceToken();
@@ -51,10 +138,10 @@ if (pairingToken !== undefined) {
     const name = nameInput.value.trim();
     if (name === "") return;
     pairForm.hidden = true;
-    openSensorLink({ pairingToken, name }, { onState: showState });
+    connect({ pairingToken, name });
   });
 } else if (deviceToken !== undefined) {
-  openSensorLink({ deviceToken }, { onState: showState });
+  connect({ deviceToken });
 } else {
   status.textContent =
     "To add this phone, open the Varys console on your computer and scan the QR code.";

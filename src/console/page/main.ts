@@ -17,6 +17,13 @@ const connection = connectConsole({
 const pairing = createPairingView(() => connection.send({ type: "create-pairing" }));
 let knownDevices: Set<string> | undefined;
 
+function captureText({ camera, microphone }: ConsoleDevice): string {
+  if (camera && microphone) return "watching and listening";
+  if (camera) return "watching";
+  if (microphone) return "listening";
+  return "idle";
+}
+
 function deviceItem(device: ConsoleDevice): HTMLLIElement {
   const remove = create("button", { text: "Remove" });
   remove.addEventListener("click", () => {
@@ -24,7 +31,9 @@ function deviceItem(device: ConsoleDevice): HTMLLIElement {
       connection.send({ type: "revoke", deviceId: device.id });
     }
   });
-  const state = device.connected ? "Connected" : `Last seen ${relativeTime(device.lastSeenAt)}`;
+  const state = device.connected
+    ? `Connected · ${captureText(device)}`
+    : `Last seen ${relativeTime(device.lastSeenAt)}`;
   return create(
     "li",
     { className: device.connected ? "device connected" : "device" },
