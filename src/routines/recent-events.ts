@@ -1,0 +1,109 @@
+import { writeFile } from "node:fs/promises";
+import type { VarysEvent } from "../core/events.js";
+
+export interface RecentEntry {
+  at: Date;
+  text: string;
+}
+
+export interface DigestOptions {
+  maxEntries?: number;
+  maxAgeMs?: number;
+}
+
+export interface RecentEvents {
+  recordEvent(event: VarysEvent): void;
+  recordSpoken(text: string, at?: Date): void;
+  entries(): readonly RecentEntry[];
+  /** A few recent lines for a prompt or a voice session, newest last. Empty if nothing happened. */
+  digest(options?: DigestOptions): string;
+  /** Resolves once the file reflects everything recorded so far. */
+  flush(): Promise<void>;
+}
+
+export interface RecentEventsOptions {
+  /** Markdown file rewritten after every change, so agents can read it too. */
+  file?: string;
+  limit?: number;
+  now?: () => Date;
+}
+
+const maxQuoteLength = 200;
+
+function quote(text: string): string {
+  const flat = text.replace(/\s+/g, " ").trim();
+  const short = flat.length > maxQuoteLength ? `${flat.slice(0, maxQuoteLength - 1)}…` : flat;
+  return `"${short.replaceAll('"', "'")}"`;
+}
+
+/** One line describing an event, for prompts and the recent-events file. */
+export function describeEvent(event: VarysEvent): string {
+  switch (event.type) {
+    case "person_entered":
+      return `someone came in (seen by ${event.deviceId})`;
+    case "person_left":
+      return `the room became empty (seen by ${event.deviceId})`;
+    case "user_said":
+      return `the user said ${quote(event.transcript)} (heard by ${event.deviceId})`;
+    case "agent_notification":
+      return `${event.source} reported ${quote(event.message)}`;
+    case "schedule_tick":
+      return `the "${event.routine}" schedule fired`;
+  }
+}
+
+function clockTime(date: Date): string {
+  return `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
+}
+
+function formatLines(entries: readonly RecentEntry[]): string {
+  return entries.map((entry) => `- ${clockTime(entry.at)} ${entry.text}`).join("\n");
+}
+
+/** A short log of what happened and what Varys said, kept in memory and mirrored to a file. */
+export function createRecentEvents(options: RecentEventsOptions = {}): RecentEvents {
+  const limit = options.limit ?? 50;
+  const now = options.now ?? (() => new Date());
+  const entries: RecentEntry[] = [];
+  let writing: Promise<void> = Promise.resolve();
+
+  function persist(): void {
+    const file = options.file;
+    if (file === undefined) {
+      return;
+    }
+    const contents = `# Recent events\n\nWritten by Varys. Newest last.\n\n${formatLines(entries)}\n`;
+    writing = writing
+      .then(() => writeFile(file, contents))
+      .catch((error: unknown) => {
+        const message = error instanceof Error ? error.message : String(error);
+        console.error(`could not write the recent events file: ${message}`);
+      });
+  }
+
+  function add(entry: RecentEntry): void {
+    entries.push(entry);
+    entries.splice(0, Math.max(0, entries.length - limit));
+    persist();
+  }
+
+  return {
+    recordEvent(event) {
+      add({ at: new Date(event.at), text: describeEvent(event) });
+    },
+
+    recordSpoken(text, at = now()) {
+      add({ at, text: `Varys said ${quote(text)}` });
+    },
+
+    entries: () => entries,
+
+    digest({ maxEntries = 10, maxAgeMs = 6 * 3_600_000 } = {}) {
+      const cutoff = now().getTime() - maxAgeMs;
+      const recent = entries.filter((entry) => entry.at.getTime() >= cutoff).slice(-maxEntries);
+      return formatLines(recent);
+    },
+
+    flush: () => writing,
+  };
+}

@@ -1,0 +1,104 @@
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { createRecentEvents, describeEvent } from "../../src/routines/recent-events.js";
+
+const morning = new Date(2026, 9, 18, 8, 30);
+
+function iso(hours: number, minutes: number): string {
+  return new Date(2026, 9, 18, hours, minutes).toISOString();
+}
+
+describe("describeEvent", () => {
+  it("describes each event in one line", () => {
+    expect(describeEvent({ type: "person_entered", deviceId: "cam", at: iso(8, 0) })).toBe(
+      "someone came in (seen by cam)",
+    );
+    expect(describeEvent({ type: "person_left", deviceId: "cam", at: iso(8, 0) })).toContain(
+      "empty",
+    );
+    expect(
+      describeEvent({
+        type: "agent_notification",
+        source: "codex",
+        message: "done",
+        at: iso(8, 0),
+      }),
+    ).toBe('codex reported "done"');
+    expect(describeEvent({ type: "schedule_tick", routine: "email", at: iso(8, 0) })).toBe(
+      'the "email" schedule fired',
+    );
+  });
+
+  it("quotes and shortens transcripts", () => {
+    const line = describeEvent({
+      type: "user_said",
+      deviceId: "mic",
+      at: iso(8, 0),
+      transcript: `say "hi"\n${"a".repeat(300)}`,
+    });
+    expect(line).toContain("say 'hi'");
+    expect(line).not.toContain("\n");
+    expect(line.length).toBeLessThan(260);
+  });
+});
+
+describe("recent events", () => {
+  let folder: string;
+
+  beforeEach(async () => {
+    folder = await mkdtemp(join(tmpdir(), "varys-recent-"));
+  });
+
+  afterEach(async () => {
+    await rm(folder, { recursive: true, force: true });
+  });
+
+  it("builds a digest of recent entries, newest last", () => {
+    const recent = createRecentEvents({ now: () => morning });
+    recent.recordEvent({ type: "person_entered", deviceId: "cam", at: iso(8, 25) });
+    recent.recordSpoken("Welcome back.", new Date(2026, 9, 18, 8, 26));
+
+    expect(recent.digest()).toBe(
+      ["- 08:25 someone came in (seen by cam)", '- 08:26 Varys said "Welcome back."'].join("\n"),
+    );
+  });
+
+  it("leaves old entries out of the digest and limits its length", () => {
+    const recent = createRecentEvents({ now: () => morning });
+    recent.recordEvent({ type: "person_left", deviceId: "cam", at: iso(1, 0) });
+    for (let minute = 0; minute < 15; minute++) {
+      recent.recordEvent({ type: "person_entered", deviceId: `cam-${minute}`, at: iso(8, minute) });
+    }
+    const lines = recent.digest({ maxEntries: 5 }).split("\n");
+    expect(lines).toHaveLength(5);
+    expect(lines[4]).toContain("cam-14");
+    expect(recent.digest()).not.toContain("empty");
+  });
+
+  it("keeps only the newest entries", () => {
+    const recent = createRecentEvents({ limit: 3, now: () => morning });
+    for (let minute = 0; minute < 5; minute++) {
+      recent.recordSpoken(`line ${minute}`, new Date(2026, 9, 18, 8, minute));
+    }
+    expect(recent.entries().map((entry) => entry.text)).toEqual([
+      'Varys said "line 2"',
+      'Varys said "line 3"',
+      'Varys said "line 4"',
+    ]);
+  });
+
+  it("mirrors entries to a Markdown file", async () => {
+    const file = join(folder, "recent.md");
+    const recent = createRecentEvents({ file, now: () => morning });
+    recent.recordEvent({ type: "person_entered", deviceId: "cam", at: iso(8, 25) });
+    recent.recordSpoken("Hello.", new Date(2026, 9, 18, 8, 26));
+    await recent.flush();
+
+    const text = await readFile(file, "utf8");
+    expect(text).toContain("# Recent events");
+    expect(text).toContain("- 08:25 someone came in (seen by cam)");
+    expect(text).toContain('- 08:26 Varys said "Hello."');
+  });
+});
