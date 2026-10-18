@@ -124,9 +124,24 @@ function clip(text: string, max = 80): string {
   return line.length > max ? `${line.slice(0, max - 1)}…` : line;
 }
 
+/** Paths said out loud: "~" for the home folder, and only the last two parts of a long one. */
+function spokenPaths(text: string): string {
+  return text.replace(/(?:~|\/)[^\s"'`]*/g, (path) => {
+    const home = path.replace(/^\/(?:Users|home)\/[^/]+(?=\/|$)/, "~");
+    const parts = home.split("/").filter(Boolean);
+    return parts.length > 3 ? parts.slice(-2).join("/") : home;
+  });
+}
+
+/** Claude Code's own summary of a command, e.g. "Copy the photo to Pictures". */
+function lowerFirst(text: string): string {
+  return /^[A-Z][a-z]/.test(text) ? `${text[0]?.toLowerCase()}${text.slice(1)}` : text;
+}
+
 /** "run echo hi", "use Gmail search threads", in words the user can answer out loud. */
 export function describeToolUse(toolName: string, input: Record<string, unknown>): string {
-  const field = (key: string) => (typeof input[key] === "string" ? clip(input[key]) : undefined);
+  const field = (key: string) =>
+    typeof input[key] === "string" ? clip(spokenPaths(input[key])) : undefined;
   const mcp = /^mcp__(.+?)__(.+)$/.exec(toolName);
   if (mcp !== null) {
     const server = (mcp[1] ?? "").replace(/^claude_ai_/, "").replace(/_/g, " ");
@@ -140,6 +155,9 @@ export function describeToolUse(toolName: string, input: Record<string, unknown>
   }
   switch (toolName) {
     case "Bash":
+      if (field("description") !== undefined) {
+        return lowerFirst(field("description") ?? "").replace(/\.$/, "");
+      }
       return field("command") === undefined ? "run a command" : `run ${field("command")}`;
     case "Read":
       return `read ${field("file_path") ?? "a file"}`;

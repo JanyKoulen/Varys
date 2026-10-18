@@ -14,6 +14,8 @@ export interface AnswerCaptureParts {
   speechToText: SpeechToText;
   speaking?: SpeakingSignal;
   now?: () => number;
+  /** Says why nothing was heard, e.g. a transcription error. */
+  log?: (line: string) => void;
 }
 
 /**
@@ -74,6 +76,8 @@ export function createAnswerCaptureWith(
       const waiting: SpeechSegment[] = [];
       let timedOut = false;
       let done = false;
+      /** Audio ignored because the device was playing, to explain an answer that wasn't heard. */
+      let skipped = 0;
 
       const finish = (text: string) => {
         if (done) return;
@@ -84,6 +88,11 @@ export function createAnswerCaptureWith(
         const count = (listening.get(deviceId) ?? 1) - 1;
         if (count > 0) listening.set(deviceId, count);
         else listening.delete(deviceId);
+        if (text === "" && skipped >= sampleRate) {
+          parts.log?.(
+            `ignored ${(skipped / sampleRate).toFixed(1)}s of the answer while the device was playing`,
+          );
+        }
         resolve(text);
       };
       const transcribe = (segments: SpeechSegment[]) => {
@@ -108,7 +117,10 @@ export function createAnswerCaptureWith(
             if (timedOut) next.push(...detector.flush());
             if (next.length > 0 || timedOut) transcribe(next);
           },
-          () => finish(""),
+          (error: unknown) => {
+            parts.log?.(`could not transcribe the answer: ${(error as Error).message}`);
+            finish("");
+          },
         );
       };
       const onAbort = () => finish("");
@@ -116,6 +128,7 @@ export function createAnswerCaptureWith(
       const unsubscribe = parts.audioSource.onAudio(deviceId, (audio) => {
         if (done || timedOut || audio.length === 0) return;
         if (parts.speaking?.isSpeaking(deviceId) === true || now() - startedAt < playbackTailMs) {
+          skipped += audio.length;
           return;
         }
         // Audio keeps going to the detector during transcription, so an answer that starts then

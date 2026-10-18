@@ -294,6 +294,43 @@ describe("app", () => {
     expect(tts.spoken).toEqual([{ text: "Allow?" }]);
   });
 
+  it("asks in an open live conversation and takes its answer from there", async () => {
+    const asked: string[] = [];
+    let listened = false;
+    const { tts } = await setup({
+      overrides: {
+        listenForAnswer: async () => {
+          listened = true;
+          return "";
+        },
+        listeners: [
+          {
+            label: "live",
+            watch: () => () => {},
+            close() {},
+            ask: (deviceId, question) => {
+              if (deviceId !== "phone") return undefined;
+              asked.push(question);
+              expect(app?.isAsking("phone")).toBe(false);
+              return Promise.resolve("yes");
+            },
+          },
+        ],
+      },
+    });
+    expect(
+      await app?.control.ask("Allow?", {
+        deviceId: "phone",
+        from: "Claude",
+        exact: true,
+        timeoutMs: 1000,
+      }),
+    ).toBe("yes");
+    expect(asked).toEqual(["Claude asks: Allow?"]);
+    expect(tts.spoken).toEqual([]);
+    expect(listened).toBe(false);
+  });
+
   it("reports a question as pending from the moment it is asked", async () => {
     let answer = (_text: string) => {};
     await setup({

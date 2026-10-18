@@ -75,6 +75,8 @@ const startWaitMs = 5000;
 const maxSayMs = 60_000;
 const quietMs = 700;
 const pollMs = 100;
+/** An answer is complete once the user stops for this long, if Varys hasn't replied yet. */
+const answerPauseMs = 1500;
 
 /** "Start fresh", "clear the cache", "new conversation", "forget this conversation". */
 const startFresh =
@@ -240,6 +242,33 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
     }
   };
 
+  /**
+   * What the user says next in the conversation: their words until Varys replies, or until
+   * they pause. "" if the conversation ends or the signal aborts first.
+   */
+  const nextUserLine = (conversation: Conversation, signal: AbortSignal) =>
+    new Promise<string>((resolve) => {
+      let heard = "";
+      let pause: NodeJS.Timeout | undefined;
+      const done = () => {
+        clearTimeout(pause);
+        stop();
+        signal.removeEventListener("abort", done);
+        resolve(heard.trim());
+      };
+      const stop = conversation.session.onTranscript((update) => {
+        if (update.speaker === "assistant") {
+          if (heard.trim() !== "") done();
+          return;
+        }
+        heard += update.text;
+        clearTimeout(pause);
+        pause = setTimeout(done, answerPauseMs);
+      });
+      signal.addEventListener("abort", done, { once: true });
+      void conversation.session.ended.then(done);
+    });
+
   return {
     label: "live conversation",
     reset() {
@@ -253,6 +282,24 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
       if (conversation?.session.tell?.(text) !== true) return undefined;
       restartIdle(conversation);
       return playedOut(deviceId, wasSpeaking);
+    },
+    ask(deviceId, question, signal) {
+      const conversation = conversations.get(deviceId);
+      const wasSpeaking = parts.speaking?.isSpeaking(deviceId) === true;
+      if (conversation === undefined || signal.aborted) return undefined;
+      // Said by the conversation's own voice, so the model knows what the answer is about.
+      if (conversation.session.tell?.(question) !== true) return undefined;
+      conversation.delegating += 1;
+      restartIdle(conversation);
+      return (async () => {
+        try {
+          await playedOut(deviceId, wasSpeaking);
+          return await nextUserLine(conversation, signal);
+        } finally {
+          conversation.delegating -= 1;
+          restartIdle(conversation);
+        }
+      })();
     },
     watch(deviceId): Unsubscribe {
       watched.add(deviceId);

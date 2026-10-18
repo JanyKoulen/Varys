@@ -35,6 +35,8 @@ Do not delegate to the backend when:
 - You can answer from a result the backend already gave you in this conversation, or it is stable general knowledge.
 - You need a brief clarification to understand the request. When you are not sure whether to delegate, ask one short question.
 
+Agent questions: You will sometimes be asked to put an agent's question to ${name}, such as whether to allow something. Their answer goes back to that agent by itself, so acknowledge it in a word or two, like "Okay.", and do not delegate it as a new task.
+
 Never guess about ${name}'s data or anything current, and never decide for ${name} what a result means. Delegate before giving any answer that depends on backend work. Say briefly that you're on it. If the work takes a while, you may say once that you're still checking, and you can keep talking about other things meanwhile. Do not guess the result while waiting. Summarise the backend's result faithfully in one or two sentences, without changing its meaning.`;
 }
 

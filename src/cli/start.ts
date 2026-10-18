@@ -292,6 +292,7 @@ export async function start(
           audioSource: microphones,
           speechToText: voice.speechToText,
           speaking: server.speaking,
+          log: (line) => (app === undefined ? print(`  ${line}`) : app.log(line)),
         });
       }
       if (!live && voice.speechToText !== undefined) {

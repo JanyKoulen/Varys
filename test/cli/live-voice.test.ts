@@ -193,6 +193,69 @@ describe("live voice", () => {
     expect(said).toBe(true);
   });
 
+  it("asks an agent's question in the conversation and hears the answer there", async () => {
+    const t = setup();
+    t.live.watch("computer");
+    const signal = new AbortController().signal;
+    expect(t.live.ask?.("computer", "Claude wants to save the photo. Allow?", signal)).toBe(
+      undefined,
+    );
+
+    t.wake("computer");
+    await flush();
+    let answer: string | undefined;
+    void t.live
+      .ask?.("computer", "Claude wants to save the photo. Allow?", signal)
+      ?.then((text) => {
+        answer = text;
+      });
+    const session = t.conversation.sessions[0];
+    expect(session?.told).toEqual(["Claude wants to save the photo. Allow?"]);
+    t.setSpeaking(true);
+    // Said while the question is still playing, so not the answer.
+    session?.say({ speaker: "user", text: "hm" });
+    await vi.advanceTimersByTimeAsync(500);
+    t.setSpeaking(false);
+    await vi.advanceTimersByTimeAsync(900);
+
+    // The microphone keeps going to the conversation, which hears the answer.
+    t.microphones.emit("computer", new Int16Array(160));
+    expect(session?.sent).toHaveLength(1);
+    session?.say({ speaker: "user", text: "Yes, " });
+    session?.say({ speaker: "user", text: "go ahead." });
+    expect(answer).toBeUndefined();
+    session?.say({ speaker: "assistant", text: "Okay." });
+    await flush();
+    expect(answer).toBe("Yes, go ahead.");
+  });
+
+  it("takes the answer once the user pauses, or nothing if asked to stop", async () => {
+    const t = setup();
+    t.live.watch("computer");
+    t.wake("computer");
+    await flush();
+    let answer: string | undefined;
+    void t.live.ask?.("computer", "Allow?", new AbortController().signal)?.then((text) => {
+      answer = text;
+    });
+    await vi.advanceTimersByTimeAsync(6000);
+    t.conversation.sessions[0]?.say({ speaker: "user", text: "no" });
+    await vi.advanceTimersByTimeAsync(1400);
+    expect(answer).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(200);
+    expect(answer).toBe("no");
+
+    const stop = new AbortController();
+    let second: string | undefined;
+    void t.live.ask?.("computer", "Allow?", stop.signal)?.then((text) => {
+      second = text;
+    });
+    await vi.advanceTimersByTimeAsync(6000);
+    stop.abort();
+    await flush();
+    expect(second).toBe("");
+  });
+
   it("hands tasks to the agent and logs what Varys says, not what was heard", async () => {
     const t = setup();
     t.live.watch("computer");

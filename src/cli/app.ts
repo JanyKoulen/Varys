@@ -42,6 +42,11 @@ export interface DeviceListener {
    * so everything sounds like one voice. Undefined when it can't; resolves once said.
    */
   say?(deviceId: string, text: string): Promise<void> | undefined;
+  /**
+   * Asks in an open live conversation and resolves with what the user says next, so the
+   * conversation that already hears them well also hears the answer. Undefined when it can't.
+   */
+  ask?(deviceId: string, question: string, signal: AbortSignal): Promise<string> | undefined;
   /** Ends any open conversation, so the next one starts fresh. */
   reset?(): void;
   close(): void;
@@ -411,8 +416,34 @@ export function createApp(parts: AppParts): App {
       settle(text);
     };
     signal?.addEventListener("abort", () => finish(""), { once: true });
+    const spoken = from === undefined ? question : `${from} asks: ${question}`;
+    const live =
+      target === undefined
+        ? undefined
+        : parts.listeners.reduce<Promise<string> | undefined>(
+            (sofar, listener) => sofar ?? listener.ask?.(target, spoken, listening.signal),
+            undefined,
+          );
+    if (live !== undefined) {
+      log(`Varys: "${spoken}"`);
+      recent.recordSpoken(spoken);
+      const timer = setTimeout(() => finish(""), timeoutMs + answerGraceMs);
+      timer.unref?.();
+      live.then(
+        (text) => {
+          if (text !== "" && parts.showTranscripts) {
+            log(`${nameOf(target ?? "")} answered: "${text}"`);
+          }
+          finish(text);
+        },
+        () => finish(""),
+      );
+      const result = await answer;
+      clearTimeout(timer);
+      return result;
+    }
     pendingAsks.push(ask);
-    await speak(from === undefined ? question : `${from} asks: ${question}`, target, exact);
+    await speak(spoken, target, exact);
     // The answer window starts once the question has been heard.
     const hearing = parts.listenForAnswer !== undefined && target !== undefined;
     const timer = setTimeout(() => finish(""), timeoutMs + (hearing ? answerGraceMs : 0));

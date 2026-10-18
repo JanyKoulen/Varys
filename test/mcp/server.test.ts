@@ -204,6 +204,18 @@ describe("MCP handler", () => {
       }),
     ).toBe("use Gmail send message, to sam@example.com, subject Lunch");
     expect(describeToolUse("Read", { file_path: "notes.md" })).toBe("read notes.md");
+    // Claude Code's own description of a command reads better than the command.
+    expect(
+      describeToolUse("Bash", {
+        command: "mkdir -p ~/Pictures/Varys && cp /tmp/a.jpg ~/Pictures/Varys/",
+        description: "Copy the photo to Pictures/Varys.",
+      }),
+    ).toBe("copy the photo to Pictures/Varys");
+    expect(
+      describeToolUse("Bash", {
+        command: 'cp "/Users/example/.claude/projects/x/frames/photo.jpg" /Users/example/Pictures',
+      }),
+    ).toBe('run cp "frames/photo.jpg" ~/Pictures');
     expect(describeToolUse("Task", {})).toBe("use Task");
   });
 
