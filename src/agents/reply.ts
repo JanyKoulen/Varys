@@ -20,7 +20,7 @@ export const replyJsonSchema = {
 
 export const replyInstructions = [
   "You are running unattended for Varys, a voice assistant on the user's computer.",
-  "Nobody can answer questions or approve anything during this run.",
+  "Nobody is at the keyboard during this run; Varys may ask the user out loud to allow a tool.",
   "Finish with the structured reply: `spoken` is read aloud to the user, so keep it to at most",
   "two short sentences without markdown, links or file paths. Set `ok` to false if the task",
   "failed or there is nothing worth saying.",

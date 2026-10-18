@@ -84,9 +84,20 @@ const approveArgs = z.object({
   tool_name: z.string().min(1),
   input: z.record(z.string(), z.unknown()).default({}),
 });
-const yes = /^\W*(yes|yeah|yep|yup|sure|allow|allowed|ok|okay|go ahead|do it|approve)\b/i;
+const yes =
+  /\b(yes|yeah|yep|yup|sure|allow|allowed|ok|okay|go ahead|do it|approve|approved|fine|alright|all right|please do)\b/i;
 /** "Yeah, no" and "okay, don't" are a no. */
-const no = /\b(no|nope|not|don't|dont|do not|stop|cancel|deny|wait)\b/i;
+const no = /\b(no|nope|not|don't|dont|do not|stop|cancel|deny|denied|wait|never)\b/i;
+/** Phrases that contain "no" but mean yes. */
+const yesWithNo = /\b(no problem|no worries|not a problem|why not)\b/gi;
+
+/** Reads a spoken answer to "Allow?". Anything that isn't clearly yes or no is "unclear". */
+export function parseApproval(answer: string): "allow" | "deny" | "unclear" {
+  const text = answer.replace(yesWithNo, "yes");
+  if (no.test(text)) return "deny";
+  if (yes.test(text)) return "allow";
+  return "unclear";
+}
 
 function clip(text: string, max = 80): string {
   const line = text.replace(/\s+/g, " ").trim();
@@ -196,23 +207,35 @@ async function callTool(
       }
       case "approve": {
         const parsed = approveArgs.parse(args ?? {});
-        const answer = await client.ask({
-          question: `${from ?? "The agent"} wants to ${describeToolUse(parsed.tool_name, parsed.input)}. Allow?`,
-          timeoutMs: approveTimeoutMs,
-          // The user must hear exactly what they are allowing.
-          exact: true,
-        });
-        const decision =
-          yes.test(answer) && !no.test(answer)
+        const action = describeToolUse(parsed.tool_name, parsed.input);
+        const questions = [
+          `${from ?? "The agent"} wants to ${action}. Allow?`,
+          // One more try for a cough, a mumble or an answer that came too late.
+          `Sorry, I didn't catch that. Should ${from ?? "the agent"} ${action}? Say yes or no.`,
+        ];
+        let answer = "";
+        let decision: "allow" | "deny" | "unclear" = "unclear";
+        for (const question of questions) {
+          answer = await client.ask({
+            question,
+            timeoutMs: approveTimeoutMs,
+            // The user must hear exactly what they are allowing.
+            exact: true,
+          });
+          decision = parseApproval(answer);
+          if (decision !== "unclear") break;
+        }
+        const result =
+          decision === "allow"
             ? { behavior: "allow", updatedInput: parsed.input }
             : {
                 behavior: "deny",
                 message:
-                  answer === ""
-                    ? "The user didn't answer, so it wasn't allowed."
-                    : `The user said no: "${answer}"`,
+                  decision === "deny"
+                    ? `The user said no: "${answer}"`
+                    : "The user didn't clearly allow it, so it wasn't allowed.",
               };
-        return text(JSON.stringify(decision));
+        return text(JSON.stringify(result));
       }
       default:
         return text(`Unknown tool: ${String(name)}`, true);

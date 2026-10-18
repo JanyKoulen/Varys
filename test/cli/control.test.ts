@@ -71,7 +71,7 @@ describe("control endpoint", () => {
     expect(calls).toEqual([
       ["say", "Build is green.", "kitchen"],
       ["look", undefined],
-      ["ask", "Coffee?", { timeoutMs: 5000 }],
+      ["ask", "Coffee?", { timeoutMs: 5000, signal: expect.any(AbortSignal) }],
       ["notify", "codex", "Codex finished."],
     ]);
   });

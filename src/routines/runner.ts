@@ -221,7 +221,7 @@ export function createDelegate(options: DelegateOptions): Delegate {
       prompt: delegatePrompt(task, options.recent.digest()),
       tools: options.tools,
       persist: true,
-      timeoutMs: options.timeoutMs ?? 120_000,
+      timeoutMs: options.timeoutMs ?? 300_000,
     };
     if (session !== undefined && now() - session.lastAt <= followUpMs) {
       request.resumeSessionId = session.id;

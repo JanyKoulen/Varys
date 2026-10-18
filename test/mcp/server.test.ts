@@ -1,7 +1,12 @@
 import { PassThrough } from "node:stream";
 import { describe, expect, it } from "vitest";
 import { type ControlClient, ControlError } from "../../src/cli/control-client.js";
-import { createMcpHandler, describeToolUse, serveMcp } from "../../src/mcp/server.js";
+import {
+  createMcpHandler,
+  describeToolUse,
+  parseApproval,
+  serveMcp,
+} from "../../src/mcp/server.js";
 
 function fakeClient(fail = false) {
   const calls: unknown[][] = [];
@@ -49,7 +54,7 @@ describe("MCP handler", () => {
 
   it("asks out loud before a tool runs and allows it on a yes", async () => {
     const { client, calls } = fakeClient();
-    const answers = ["Yes, allow it.", "no", "", "Yeah, no."];
+    const answers = ["Uh, yes, allow it.", "no", "", "hmm", "Yeah, no.", "cough", "No problem."];
     client.ask = async (request) => {
       calls.push(["ask", request]);
       return answers.shift() ?? "";
@@ -74,8 +79,25 @@ describe("MCP handler", () => {
       { question: "Claude wants to run gh pr list. Allow?", timeoutMs: 30_000, exact: true },
     ]);
     expect(await approve(3)).toMatchObject({ behavior: "deny" });
+    // Unclear twice: asked again, then denied.
     expect(await approve(4)).toMatchObject({ behavior: "deny" });
+    expect(calls[3]).toMatchObject([
+      "ask",
+      { question: "Sorry, I didn't catch that. Should Claude run gh pr list? Say yes or no." },
+    ]);
     expect(await approve(5)).toMatchObject({ behavior: "deny" });
+    // Unclear, then a yes on the second try.
+    expect(await approve(6)).toMatchObject({ behavior: "allow" });
+  });
+
+  it("reads spoken approvals", () => {
+    expect(parseApproval("Uh, yes.")).toBe("allow");
+    expect(parseApproval("Allow.")).toBe("allow");
+    expect(parseApproval("No problem, go ahead.")).toBe("allow");
+    expect(parseApproval("Okay, don't.")).toBe("deny");
+    expect(parseApproval("No.")).toBe("deny");
+    expect(parseApproval("")).toBe("unclear");
+    expect(parseApproval("What?")).toBe("unclear");
   });
 
   it("describes tool use in words", () => {

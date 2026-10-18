@@ -313,6 +313,39 @@ describe("app", () => {
     expect(app?.isAsking("phone")).toBe(false);
   });
 
+  it("asks one question at a time and drops one whose asker hung up", async () => {
+    const answers: ((text: string) => void)[] = [];
+    const { tts } = await setup({
+      overrides: {
+        listenForAnswer: () =>
+          new Promise((resolve) => {
+            answers.push(resolve);
+          }),
+      },
+    });
+    const first = app?.control.ask("First?", { deviceId: "phone", timeoutMs: 1000 });
+    const second = app?.control.ask("Second?", { deviceId: "phone", timeoutMs: 1000 });
+    await settle();
+    expect(tts.spoken).toEqual([{ text: "First?" }]);
+    answers[0]?.("one");
+    expect(await first).toBe("one");
+    await settle();
+    expect(tts.spoken).toEqual([{ text: "First?" }, { text: "Second?" }]);
+    answers[1]?.("two");
+    expect(await second).toBe("two");
+
+    const hangUp = new AbortController();
+    const dropped = app?.control.ask("Third?", {
+      deviceId: "phone",
+      timeoutMs: 1000,
+      signal: hangUp.signal,
+    });
+    await settle();
+    hangUp.abort();
+    expect(await dropped).toBe("");
+    expect(app?.isAsking("phone")).toBe(false);
+  });
+
   it("says who is asking", async () => {
     const { tts } = await setup({ overrides: { listenForAnswer: async () => "yes" } });
     await app?.control.ask("Ready?", { deviceId: "phone", from: "Claude", timeoutMs: 1000 });

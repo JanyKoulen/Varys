@@ -12,6 +12,8 @@ import {
   type SayRequest,
 } from "./control-protocol.js";
 
+/** Time allowed for Varys to wait for a reply in progress and say the question. */
+const askSpeakingMs = 120_000;
 export class ControlError extends Error {}
 
 export interface ControlClient {
@@ -73,7 +75,8 @@ export function createControlClient(paths: Pick<VarysPaths, "home">): ControlCli
       return new Uint8Array(await response.arrayBuffer());
     },
     async ask(request) {
-      const response = await post("/ask", request, (request.timeoutMs ?? 60_000) + 10_000);
+      // Varys first waits its turn to speak and says the question; the answer window starts after.
+      const response = await post("/ask", request, (request.timeoutMs ?? 60_000) + askSpeakingMs);
       const parsed = askResponseSchema.safeParse(await response.json());
       if (!parsed.success) {
         throw new ControlError("Varys sent an invalid answer.");

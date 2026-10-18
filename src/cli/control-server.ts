@@ -19,7 +19,14 @@ export interface ControlHandlers {
   /** Speaks the question and resolves with the transcript of the spoken answer. */
   ask(
     question: string,
-    options: { deviceId?: string; from?: string; exact?: boolean; timeoutMs: number },
+    options: {
+      deviceId?: string;
+      from?: string;
+      exact?: boolean;
+      timeoutMs: number;
+      /** Aborted when the asker hangs up, e.g. its run ended. */
+      signal?: AbortSignal;
+    },
   ): Promise<string>;
   notify(source: string, message: string): Promise<void>;
 }
@@ -119,8 +126,14 @@ export async function startControlServer(
         }
         case "/ask": {
           const { question, deviceId, from, exact, timeoutMs } = parse(askRequestSchema, body);
+          // A run that ends mid-question hangs up; stop listening for it then.
+          const asker = new AbortController();
+          response.on("close", () => {
+            if (!response.writableEnded) asker.abort();
+          });
           const answer = await handlers.ask(question, {
             timeoutMs,
+            signal: asker.signal,
             ...(deviceId === undefined ? {} : { deviceId }),
             ...(from === undefined ? {} : { from }),
             ...(exact === true ? { exact } : {}),

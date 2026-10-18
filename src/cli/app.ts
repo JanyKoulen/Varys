@@ -115,6 +115,7 @@ export function createApp(parts: AppParts): App {
   const names = new Map<string, string>();
   const watching = new Map<string, Unsubscribe[]>();
   const pendingAsks: PendingAsk[] = [];
+  const askTurns = new Map<string | undefined, Promise<void>>();
   const timers: NodeJS.Timeout[] = [];
   const cleanups: Unsubscribe[] = [];
   let routines: Routine[] = [];
@@ -340,53 +341,77 @@ export function createApp(parts: AppParts): App {
       }
       return parts.sensors.frames.latestFrame(camera);
     },
-    ask: async (question, { deviceId, from, exact, timeoutMs }) => {
+    ask: (question, options) => {
       // Listen where the question was spoken, even if another device is used meanwhile.
-      const target = speakerFor(deviceId);
-      const listening = new AbortController();
-      let settle: (answer: string) => void = () => {};
-      const answer = new Promise<string>((resolve) => {
-        settle = resolve;
+      const target = speakerFor(options.deviceId);
+      // One question at a time per speaker, so one answer can't settle two questions.
+      const prior = askTurns.get(target);
+      const turn =
+        prior === undefined
+          ? askNow(question, options, target)
+          : prior.then(() => askNow(question, options, target));
+      const settled = turn.then(
+        () => {},
+        () => {},
+      );
+      askTurns.set(target, settled);
+      void settled.then(() => {
+        if (askTurns.get(target) === settled) askTurns.delete(target);
       });
-      const ask: PendingAsk = { deviceId, target, resolve: (text) => finish(text) };
-      const finish = (text: string) => {
-        const index = pendingAsks.indexOf(ask);
-        if (index !== -1) {
-          pendingAsks.splice(index, 1);
-        }
-        listening.abort();
-        settle(text);
-      };
-      pendingAsks.push(ask);
-      await speak(from === undefined ? question : `${from} asks: ${question}`, target, exact);
-      // The answer window starts once the question has been heard.
-      const hearing = parts.listenForAnswer !== undefined && target !== undefined;
-      const timer = setTimeout(() => finish(""), timeoutMs + (hearing ? answerGraceMs : 0));
-      timer.unref?.();
-      // The next thing said on that device is the answer, so it goes back to the agent that
-      // asked, even during a live conversation, where no wake word starts a command.
-      if (parts.listenForAnswer !== undefined && target !== undefined) {
-        parts.listenForAnswer(target, timeoutMs, listening.signal).then(
-          (text) => {
-            if (text !== "" && parts.showTranscripts) {
-              log(`${nameOf(target)} answered: "${text}"`);
-            }
-            finish(text);
-          },
-          (error: unknown) => {
-            log(`could not hear the answer: ${(error as Error).message}`);
-            finish("");
-          },
-        );
-      }
-      const result = await answer;
-      clearTimeout(timer);
-      return result;
+      return turn;
     },
     notify: async (source, message) => {
       parts.bus.publish({ type: "agent_notification", source, message, at: timestampNow() });
     },
   };
+
+  async function askNow(
+    question: string,
+    { deviceId, from, exact, timeoutMs, signal }: Parameters<ControlHandlers["ask"]>[1],
+    target: string | undefined,
+  ): Promise<string> {
+    if (signal?.aborted === true) return "";
+    const listening = new AbortController();
+    let settle: (answer: string) => void = () => {};
+    const answer = new Promise<string>((resolve) => {
+      settle = resolve;
+    });
+    const ask: PendingAsk = { deviceId, target, resolve: (text) => finish(text) };
+    const finish = (text: string) => {
+      const index = pendingAsks.indexOf(ask);
+      if (index !== -1) {
+        pendingAsks.splice(index, 1);
+      }
+      listening.abort();
+      settle(text);
+    };
+    signal?.addEventListener("abort", () => finish(""), { once: true });
+    pendingAsks.push(ask);
+    await speak(from === undefined ? question : `${from} asks: ${question}`, target, exact);
+    // The answer window starts once the question has been heard.
+    const hearing = parts.listenForAnswer !== undefined && target !== undefined;
+    const timer = setTimeout(() => finish(""), timeoutMs + (hearing ? answerGraceMs : 0));
+    timer.unref?.();
+    // The next thing said on that device is the answer, so it goes back to the agent that
+    // asked, even during a live conversation, where no wake word starts a command.
+    if (parts.listenForAnswer !== undefined && target !== undefined) {
+      parts.listenForAnswer(target, timeoutMs, listening.signal).then(
+        (text) => {
+          if (text !== "" && parts.showTranscripts) {
+            log(`${nameOf(target)} answered: "${text}"`);
+          }
+          finish(text);
+        },
+        (error: unknown) => {
+          log(`could not hear the answer: ${(error as Error).message}`);
+          finish("");
+        },
+      );
+    }
+    const result = await answer;
+    clearTimeout(timer);
+    return result;
+  }
 
   return {
     control,
