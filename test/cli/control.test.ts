@@ -52,6 +52,9 @@ describe("control endpoint", () => {
       async notify(source, message) {
         calls.push(["notify", source, message]);
       },
+      async reset() {
+        calls.push(["reset"]);
+      },
     };
     server = await startControlServer(handlers, { home });
   });
@@ -67,12 +70,14 @@ describe("control endpoint", () => {
     expect(await client.look({})).toEqual(new Uint8Array([0xff, 0xd8, 0xff, 0xd9]));
     expect(await client.ask({ question: "Coffee?", timeoutMs: 5000 })).toBe("yes please");
     await client.notify({ source: "codex", message: "Codex finished." });
+    await client.reset();
 
     expect(calls).toEqual([
       ["say", "Build is green.", "kitchen"],
       ["look", undefined],
       ["ask", "Coffee?", { timeoutMs: 5000, signal: expect.any(AbortSignal) }],
       ["notify", "codex", "Codex finished."],
+      ["reset"],
     ]);
   });
 
@@ -124,6 +129,7 @@ describe("control endpoint", () => {
         look: async () => new Uint8Array(),
         ask: async () => "",
         notify: async () => {},
+        reset: async () => {},
       },
       { home },
     );

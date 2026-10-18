@@ -126,6 +126,16 @@ const notify: Command = async (args, { output, client, env, readStdin }) => {
   return 0;
 };
 
+const reset: Command = async (_args, { output, client }) => {
+  try {
+    await client.reset();
+    output.out("Started fresh: the next request begins a new conversation.");
+    return 0;
+  } catch (error) {
+    return fail(output, error);
+  }
+};
+
 const check: Command = async (args, { output, paths }) => {
   const folder = args[0] ?? paths.routines;
   const { routines, problems } = await loadRoutines(folder);
@@ -186,6 +196,7 @@ export const commands: Record<string, Command> = {
   look,
   ask,
   notify,
+  reset,
   check,
   setup: setupCommand,
 };

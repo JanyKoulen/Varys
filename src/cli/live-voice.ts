@@ -46,6 +46,8 @@ export interface LiveVoiceParts {
   paused?: (deviceId: string) => boolean;
   /** Hard limit on one conversation, since a live session costs money while it is open. */
   maxMs?: number;
+  /** The user asked to start fresh, e.g. "clear the cache". Called once Varys confirmed it. */
+  onStartFresh?: () => void;
   /** Called when a conversation opens, before the user has said what they want. */
   onOpen?: (deviceId: string) => void;
   /** Played the moment the wake word is heard, so the user knows to talk. */
@@ -74,6 +76,10 @@ const maxSayMs = 60_000;
 const quietMs = 700;
 const pollMs = 100;
 
+/** "Start fresh", "clear the cache", "new conversation", "forget this conversation". */
+const startFresh =
+  /\b(start (fresh|over|again from scratch)|clear (the |your )?(cache|context|conversation)|(start a |a )?new conversation|forget (this|the|our) conversation|reset (the |this )?conversation)\b/i;
+
 export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
   const watched = new Set<string>();
   const conversations = new Map<string, Conversation>();
@@ -88,8 +94,24 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
       } else if (parts.showTranscripts) {
         parts.log(`${parts.nameOf(deviceId)} heard: "${text}"`);
       }
+      if (
+        conversation.speaker === "user" &&
+        parts.onStartFresh !== undefined &&
+        startFresh.test(text)
+      ) {
+        void freshStart(deviceId, conversation);
+      }
     }
     conversation.line = "";
+  }
+
+  /** Confirms out loud, then ends the conversation and forgets the agent's context. */
+  async function freshStart(deviceId: string, conversation: Conversation): Promise<void> {
+    const wasSpeaking = parts.speaking?.isSpeaking(deviceId) === true;
+    if (conversation.session.tell?.("Starting fresh. Say only: Okay, starting fresh.") === true) {
+      await playedOut(deviceId, wasSpeaking);
+    }
+    parts.onStartFresh?.();
   }
 
   function restartIdle(conversation: Conversation): void {
@@ -220,6 +242,11 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
 
   return {
     label: "live conversation",
+    reset() {
+      for (const conversation of conversations.values()) {
+        void conversation.session.close();
+      }
+    },
     say(deviceId, text) {
       const conversation = conversations.get(deviceId);
       const wasSpeaking = parts.speaking?.isSpeaking(deviceId) === true;

@@ -33,6 +33,10 @@ function fakeClient(options: { failWith?: Error } = {}) {
       calls.push(["notify", request]);
       check();
     },
+    async reset() {
+      calls.push(["reset"]);
+      check();
+    },
   };
   return { client, calls };
 }
@@ -72,6 +76,14 @@ describe("varys commands", () => {
     const result = await exec(["say", "--device", "kitchen", "Dinner", "is", "ready."], { client });
     expect(result.code).toBe(0);
     expect(calls).toEqual([["say", { text: "Dinner is ready.", deviceId: "kitchen" }]]);
+  });
+
+  it("starts fresh", async () => {
+    const { client, calls } = fakeClient();
+    const result = await exec(["reset"], { client });
+    expect(result.code).toBe(0);
+    expect(result.out).toContain("Started fresh");
+    expect(calls).toEqual([["reset"]]);
   });
 
   it("needs text to say", async () => {

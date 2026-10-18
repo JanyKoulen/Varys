@@ -41,10 +41,14 @@ export interface DeviceListener {
    * so everything sounds like one voice. Undefined when it can't; resolves once said.
    */
   say?(deviceId: string, text: string): Promise<void> | undefined;
+  /** Ends any open conversation, so the next one starts fresh. */
+  reset?(): void;
   close(): void;
 }
 
 export interface AppParts {
+  /** Forgets the agent's conversation so far, for "start fresh". */
+  onReset?: () => Promise<void>;
   paths: VarysPaths;
   config: AppConfig;
   bus: EventBus;
@@ -362,6 +366,11 @@ export function createApp(parts: AppParts): App {
     },
     notify: async (source, message) => {
       parts.bus.publish({ type: "agent_notification", source, message, at: timestampNow() });
+    },
+    reset: async () => {
+      for (const listener of parts.listeners) listener.reset?.();
+      await parts.onReset?.();
+      log("started fresh: the next request begins a new conversation");
     },
   };
 

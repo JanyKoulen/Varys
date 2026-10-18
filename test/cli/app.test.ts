@@ -346,6 +346,27 @@ describe("app", () => {
     expect(app?.isAsking("phone")).toBe(false);
   });
 
+  it("starts fresh: ends conversations and forgets the agent's context", async () => {
+    const events: string[] = [];
+    await setup({
+      overrides: {
+        onReset: async () => {
+          events.push("agent");
+        },
+        listeners: [
+          {
+            label: "live",
+            watch: () => () => {},
+            reset: () => events.push("live"),
+            close: () => {},
+          },
+        ],
+      },
+    });
+    await app?.control.reset();
+    expect(events).toEqual(["live", "agent"]);
+  });
+
   it("says who is asking", async () => {
     const { tts } = await setup({ overrides: { listenForAnswer: async () => "yes" } });
     await app?.control.ask("Ready?", { deviceId: "phone", from: "Claude", timeoutMs: 1000 });

@@ -26,6 +26,7 @@ function fakeClient(fail = false) {
       return "the blue one";
     },
     async notify() {},
+    async reset() {},
   };
   return { client, calls };
 }

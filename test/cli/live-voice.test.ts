@@ -252,6 +252,24 @@ describe("live voice", () => {
     expect(t.lines).toContain("+9.5s the agent answered");
   });
 
+  it("starts fresh when asked, after saying so", async () => {
+    let fresh = 0;
+    const t = setup({ onStartFresh: () => fresh++ });
+    t.live.watch("computer");
+    t.wake("computer");
+    await flush();
+    const session = t.conversation.sessions[0];
+    session?.say({ speaker: "user", text: "Okay, clear the cache please." });
+    session?.say({ speaker: "assistant", text: "Sure." });
+    expect(session?.told).toEqual(["Starting fresh. Say only: Okay, starting fresh."]);
+    expect(fresh).toBe(0);
+    await vi.advanceTimersByTimeAsync(6000);
+    expect(fresh).toBe(1);
+
+    t.live.reset?.();
+    expect(session?.closed).toBe(true);
+  });
+
   it("closes a quiet conversation, but not while the agent is working", async () => {
     let finishTask = (_answer: string) => {};
     const t = setup({

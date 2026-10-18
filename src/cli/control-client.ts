@@ -21,6 +21,7 @@ export interface ControlClient {
   look(request: LookRequest): Promise<Uint8Array>;
   ask(request: AskRequest): Promise<string>;
   notify(request: NotifyRequest, timeoutMs?: number): Promise<void>;
+  reset(): Promise<void>;
 }
 
 async function readControlInfo(paths: Pick<VarysPaths, "home">): Promise<ControlInfo> {
@@ -82,6 +83,9 @@ export function createControlClient(paths: Pick<VarysPaths, "home">): ControlCli
         throw new ControlError("Varys sent an invalid answer.");
       }
       return parsed.data.answer;
+    },
+    async reset() {
+      await post("/reset", {}, 15_000);
     },
     async notify(request, timeoutMs = 1000) {
       await post("/notify", request, timeoutMs);

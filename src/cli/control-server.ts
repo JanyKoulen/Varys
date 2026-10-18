@@ -29,6 +29,8 @@ export interface ControlHandlers {
     },
   ): Promise<string>;
   notify(source: string, message: string): Promise<void>;
+  /** Ends open conversations and forgets the agent's conversation so far. */
+  reset(): Promise<void>;
 }
 
 export interface ControlServer {
@@ -139,6 +141,11 @@ export async function startControlServer(
             ...(exact === true ? { exact } : {}),
           });
           sendJson(response, 200, { answer });
+          return;
+        }
+        case "/reset": {
+          await handlers.reset();
+          sendJson(response, 200, {});
           return;
         }
         case "/notify": {

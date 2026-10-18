@@ -269,6 +269,7 @@ export async function start(
               },
               // Starts the agent while the user is still talking, so the first hand-off is quick.
               onOpen: () => voiceDelegate()?.warm(),
+              onStartFresh: () => void app?.control.reset(),
               log: (line) => (app === undefined ? print(line) : app.log(line)),
               nameOf: (deviceId) => app?.nameOf(deviceId) ?? deviceId,
               showTranscripts: options.verbose,
@@ -335,6 +336,9 @@ export async function start(
   ];
 
   app = createApp({
+    onReset: async () => {
+      await delegate?.reset();
+    },
     paths,
     config,
     bus,
