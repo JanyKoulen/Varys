@@ -12,7 +12,52 @@ Varys has no server of its own and collects nothing. Wake word detection, speech
 
 ## Status
 
-Work in progress. Nothing is usable yet.
+Early and experimental. The pieces below work, but expect rough edges.
+
+## Try it
+
+You need Node.js 22 or newer, Chrome, [Claude Code](https://code.claude.com) signed in with your Claude account (run `claude` once and log in), and an OpenAI API key for the voice.
+
+```sh
+git pull                  # first time: git clone https://github.com/JanyKoulen/Varys.git && cd Varys
+npm install
+npm run build
+npx varys setup
+export OPENAI_API_KEY=sk-...    # Windows PowerShell: $env:OPENAI_API_KEY="sk-..."
+npx varys start
+```
+
+**OpenAI key.** Varys uses it for its voice and for transcribing what you say. Either set `OPENAI_API_KEY` in the terminal you run `varys start` from, or add it once to `~/.varys/config.json` (only readable by you):
+
+```json
+"openai": { "apiKey": "sk-..." }
+```
+
+No key? Run `npx varys setup --local` instead, and the voice and transcription run on your computer.
+
+**`varys setup`** creates `~/.varys`, downloads the local models (person detector, wake word, speech detector, and the Kokoro and Parakeet voices, about 770 MB in total, so give it a few minutes), and adds two routines: `walk-in.md`, which greets you when you walk in, and `talk.md`, which answers "Hey Varys, …". It also connects Varys to Claude Code. You should see `Model ready: …` for each model, `Claude Code: ready.` and `Setup finished.` On Windows, unpacking the models uses the `tar` that ships with Windows 10 and later.
+
+**`varys start`** prints where to go and what's on:
+
+```
+Varys is running.
+  Console: https://localhost:8443/console/  (open it on this computer)
+  Phones:  https://192.168.1.50:8443/sensor/  (pair a phone from the console)
+  Status:  person detection on, openai voice, "Hey Varys" on (openai transcription), Claude Code ready
+Press Ctrl+C to stop.
+```
+
+Any line starting with `!` says what is switched off and why (a missing model, key or login).
+
+Then:
+
+1. Open the console link in Chrome. The first time, Chrome warns about the certificate; Varys made it on your computer, so continue.
+2. Under **This computer**, pick your camera, microphone and speaker, click **Start camera and microphone** and allow access. **Test speaker** should play a sound. Keep the tab open.
+3. Walk out of the camera's view for about 10 seconds and come back. In the terminal and the console's **Activity** list you should see `someone came in`, then `running walk-in with Claude Code…`. About half a minute later Varys greets you out loud.
+4. Say "Hey Varys, what's the weather like today?". Activity shows `heard a request`, then `running talk with Claude Code…`, and Varys answers.
+5. Optional: **Add a phone** shows a QR code. Scan it with a phone on the same Wi-Fi to use its camera, microphone and speaker too.
+
+`npx varys start --verbose` also shows what Varys heard and camera problems. Routines live in `~/.varys/routines/` as Markdown files ([format](skills/varys/references/routine-format.md)). After editing one, run `npx varys check`. Changes apply within a few seconds, without a restart. Your agent can talk too: `npx varys say "The build is green"`, or the `say`, `look` and `ask` tools that setup registers with Claude Code.
 
 ## Development
 

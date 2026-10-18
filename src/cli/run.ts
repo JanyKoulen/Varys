@@ -11,6 +11,8 @@ const usage = `Usage: varys <command> [options]
 Commands:
   setup               Create ~/.varys, download local models and connect your agents
                       (--local for on-device voices, --agent codex, --skip-models)
+  start               Run Varys: console, phones, cameras, "Hey Varys" and routines
+                      (--port 8443, --verbose to show what was heard)
   say <text>          Say something through Varys's speaker
   look                Save the current camera frame and print its path
   ask <question>      Ask out loud and print the spoken answer

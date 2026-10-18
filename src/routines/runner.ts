@@ -32,10 +32,18 @@ export interface RoutineRunnerOptions {
   recent: RecentEvents;
   framesDir: string;
   frames?: FrameSource;
+  /** Saves a frame for a run. Defaults to writing the camera's JPEG into `framesDir` as is. */
+  attachFrame?: FrameAttacher;
+  onStart?: (routine: Routine, agent: string) => void;
   onRun?: (run: RoutineRun) => void;
   now?: () => number;
   newRunId?: () => string;
 }
+
+export type FrameAttacher = (
+  deviceId: string,
+  runId: string,
+) => Promise<{ path: string; release: () => Promise<void> }>;
 
 export interface RoutineRunner {
   /** Runs every routine the event matches, one after another. */
@@ -58,15 +66,26 @@ export function createRoutineRunner(options: RoutineRunnerOptions): RoutineRunne
   const cooldowns = createCooldowns(options.now);
   const newRunId = options.newRunId ?? randomUUID;
 
-  async function captureFrame(deviceId: string, runId: string): Promise<string | undefined> {
-    if (options.frames === undefined) {
+  const frames = options.frames;
+  const attach: FrameAttacher | undefined =
+    options.attachFrame ??
+    (frames === undefined
+      ? undefined
+      : async (deviceId, runId) => {
+          const path = join(options.framesDir, `${runId}.jpg`);
+          await writeFile(path, await frames.latestFrame(deviceId), { mode: 0o600 });
+          return { path, release: () => rm(path, { force: true }) };
+        });
+
+  async function captureFrame(
+    deviceId: string,
+    runId: string,
+  ): Promise<{ path: string; release: () => Promise<void> } | undefined> {
+    if (attach === undefined) {
       return undefined;
     }
     try {
-      const jpeg = await options.frames.latestFrame(deviceId);
-      const path = join(options.framesDir, `${runId}.jpg`);
-      await writeFile(path, jpeg, { mode: 0o600 });
-      return path;
+      return await attach(deviceId, runId);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       console.error(`could not capture a frame from ${deviceId}: ${message}`);
@@ -93,6 +112,7 @@ export function createRoutineRunner(options: RoutineRunnerOptions): RoutineRunne
       };
     }
 
+    options.onStart?.(routine, agent.name);
     const runId = newRunId();
     const device = frameDevice(routine, event);
     const frame = device === undefined ? undefined : await captureFrame(device, runId);
@@ -110,7 +130,7 @@ export function createRoutineRunner(options: RoutineRunnerOptions): RoutineRunne
         timeoutMs: routine.timeoutMs,
       };
       if (frame !== undefined) {
-        request.images = [frame];
+        request.images = [frame.path];
       }
       if (routine.maxTurns !== undefined) {
         request.maxTurns = routine.maxTurns;
@@ -129,7 +149,7 @@ export function createRoutineRunner(options: RoutineRunnerOptions): RoutineRunne
     } finally {
       if (frame !== undefined) {
         // Frames are never kept after the run.
-        await rm(frame, { force: true });
+        await frame.release();
       }
     }
   }

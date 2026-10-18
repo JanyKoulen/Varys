@@ -149,6 +149,31 @@ describe("routine runner", () => {
     await expect(access(image ?? "")).rejects.toThrow();
   });
 
+  it("uses a custom frame attacher and reports when a run starts", async () => {
+    const released: string[] = [];
+    const started: string[] = [];
+    const agent = fakeAgent({ ok: true, spoken: "" }, "claude-code");
+    const runner = createRoutineRunner({
+      routines: () => [routine("look", { on: "person_entered" }, { attachFrame: {} })],
+      agentFor: () => agent,
+      recent: createRecentEvents(),
+      framesDir: folder,
+      attachFrame: async (deviceId) => ({
+        path: join(folder, `${deviceId}-small.jpg`),
+        release: async () => {
+          released.push(deviceId);
+        },
+      }),
+      onStart: (startedRoutine, agentName) => started.push(`${startedRoutine.name}:${agentName}`),
+    });
+
+    await runner.handle(entered);
+
+    expect(agent.requests[0]?.images).toEqual([join(folder, "laptop-camera-small.jpg")]);
+    expect(released).toEqual(["laptop-camera"]);
+    expect(started).toEqual(["look:claude-code"]);
+  });
+
   it("runs without a frame when the camera has none", async () => {
     const { agent, runner } = setup([
       routine("look", { on: "person_entered" }, { attachFrame: { deviceId: "other-camera" } }),

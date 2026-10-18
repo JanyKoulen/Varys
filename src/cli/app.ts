@@ -1,0 +1,311 @@
+import { join } from "node:path";
+import type { EventBus, Unsubscribe } from "../core/event-bus.js";
+import { timestampNow, type UserSaid, type VarysEvent } from "../core/events.js";
+import type { VarysPaths } from "../core/paths.js";
+import type {
+  Agent,
+  AudioSink,
+  AudioSource,
+  FrameSource,
+  JpegBytes,
+  TextToSpeech,
+} from "../core/providers.js";
+import { loadRoutines } from "../routines/load.js";
+import { createRecentEvents, describeEvent } from "../routines/recent-events.js";
+import type { Routine } from "../routines/routine.js";
+import { createRoutineRunner, type FrameAttacher, type RoutineRun } from "../routines/runner.js";
+import { createScheduler } from "../routines/schedule.js";
+import { recentFileName } from "../routines/workspace.js";
+import type { AppConfig } from "./config.js";
+import type { ControlHandlers } from "./control-server.js";
+
+export interface Device {
+  id: string;
+  name: string;
+}
+
+export interface Sensors {
+  frames: FrameSource;
+  speakers: AudioSink;
+  microphones: AudioSource;
+}
+
+/** Something that follows a device while it is connected, such as presence or the wake word. */
+export interface DeviceListener {
+  label: string;
+  watch(deviceId: string): Unsubscribe;
+  close(): void;
+}
+
+export interface AppParts {
+  paths: VarysPaths;
+  config: AppConfig;
+  bus: EventBus;
+  sensors: Sensors;
+  listDevices: () => Promise<Device[]>;
+  /** Tells the app to look at the device list again, e.g. after pairing. */
+  onDevicesChange?: (listener: () => void) => Unsubscribe;
+  /** Also shows each log line in the console's activity list. */
+  activity?: (text: string) => void;
+  listeners: DeviceListener[];
+  textToSpeech?: TextToSpeech;
+  agents: Record<string, Agent>;
+  attachFrame?: FrameAttacher;
+  log: (line: string) => void;
+  /** Show what was heard in the log. Off by default, since transcripts are private. */
+  showTranscripts?: boolean;
+  devicePollMs?: number;
+  routinePollMs?: number;
+  now?: () => Date;
+}
+
+export interface App {
+  start(): Promise<void>;
+  stop(): Promise<void>;
+  speak(text: string, deviceId?: string): Promise<void>;
+  /** Handlers for the localhost control endpoint used by the CLI and MCP server. */
+  control: ControlHandlers;
+  routines(): readonly Routine[];
+}
+
+interface PendingAsk {
+  deviceId: string | undefined;
+  resolve: (answer: string) => void;
+}
+
+export function agentLabel(name: string): string {
+  return name === "claude-code" ? "Claude Code" : name === "codex" ? "Codex" : name;
+}
+
+function clock(date: Date): string {
+  return date.toTimeString().slice(0, 8);
+}
+
+/**
+ * Connects the pieces: events from cameras and microphones go to routines, routines run the
+ * agent, and replies are spoken on the device the event came from.
+ */
+export function createApp(parts: AppParts): App {
+  const now = parts.now ?? (() => new Date());
+  const log = (line: string) => {
+    parts.log(`${clock(now())}  ${line}`);
+    parts.activity?.(line);
+  };
+  const recent = createRecentEvents({ file: join(parts.paths.memory, recentFileName) });
+  const names = new Map<string, string>();
+  const watching = new Map<string, Unsubscribe[]>();
+  const pendingAsks: PendingAsk[] = [];
+  const timers: NodeJS.Timeout[] = [];
+  const cleanups: Unsubscribe[] = [];
+  let routines: Routine[] = [];
+  let routineProblems = "";
+  let lastDevice: string | undefined;
+  let speech: Promise<void> = Promise.resolve();
+  let unsubscribeBus: Unsubscribe | undefined;
+
+  const nameOf = (deviceId: string) => names.get(deviceId) ?? deviceId;
+
+  function describe(event: VarysEvent): string {
+    if (event.type === "user_said" && !parts.showTranscripts) {
+      return `heard a request (${nameOf(event.deviceId)})`;
+    }
+    const text = describeEvent(event);
+    return "deviceId" in event ? text.replaceAll(event.deviceId, nameOf(event.deviceId)) : text;
+  }
+
+  const scheduler = createScheduler({ publish: (tick) => parts.bus.publish(tick) });
+
+  async function refreshRoutines(): Promise<void> {
+    const loaded = await loadRoutines(parts.paths.routines);
+    const problems = loaded.problems
+      .map((problem) => `${problem.file}: ${problem.errors.join("; ")}`)
+      .join("\n");
+    if (problems !== routineProblems) {
+      routineProblems = problems;
+      for (const line of problems.split("\n").filter(Boolean)) {
+        log(`routine skipped, ${line}`);
+      }
+    }
+    const before = routines.map((routine) => routine.name).join(",");
+    routines = loaded.routines;
+    const after = routines.map((routine) => routine.name).join(",");
+    if (before !== after) {
+      log(`routines: ${after === "" ? "none" : after.replaceAll(",", ", ")}`);
+    }
+    scheduler.update(routines);
+  }
+
+  function speakerFor(deviceId: string | undefined): string | undefined {
+    return deviceId ?? parts.config.devices.speaker ?? lastDevice ?? watching.keys().next().value;
+  }
+
+  function speak(text: string, deviceId?: string): Promise<void> {
+    const target = speakerFor(deviceId);
+    const say = async () => {
+      log(`Varys: "${text}"${target === undefined ? " (no speaker connected)" : ""}`);
+      recent.recordSpoken(text);
+      if (target === undefined || parts.textToSpeech === undefined) {
+        return;
+      }
+      try {
+        await parts.sensors.speakers.play(target, await parts.textToSpeech.synthesize(text));
+      } catch (error) {
+        log(`could not speak on ${nameOf(target)}: ${(error as Error).message}`);
+      }
+    };
+    // One sentence at a time, so replies never talk over each other.
+    speech = speech.then(say);
+    return speech;
+  }
+
+  const runner = createRoutineRunner({
+    routines: () => routines,
+    agentFor: (name) => parts.agents[name ?? parts.config.agent.default],
+    // Spoken replies are recorded by `speak`.
+    recent: { ...recent, recordSpoken: () => {} },
+    framesDir: parts.paths.frames,
+    frames: parts.sensors.frames,
+    ...(parts.attachFrame === undefined ? {} : { attachFrame: parts.attachFrame }),
+    onStart: (routine, agent) => log(`running ${routine.name} with ${agentLabel(agent)}…`),
+    onRun: (run: RoutineRun) => {
+      const outcome = run.reply.ok ? "done" : (run.reply.error ?? "nothing to say");
+      const detail = run.reply.detail === undefined ? "" : ` (${run.reply.detail})`;
+      log(`${run.routine.name} finished: ${outcome}${detail}`);
+      if (run.spoken !== "") {
+        void speak(run.spoken, "deviceId" in run.event ? run.event.deviceId : undefined);
+      }
+    },
+  });
+
+  function answerAsk(event: UserSaid): boolean {
+    const index = pendingAsks.findIndex(
+      (ask) => ask.deviceId === undefined || ask.deviceId === event.deviceId,
+    );
+    if (index === -1) {
+      return false;
+    }
+    const [ask] = pendingAsks.splice(index, 1);
+    ask?.resolve(event.transcript);
+    return true;
+  }
+
+  async function onEvent(event: VarysEvent): Promise<void> {
+    if ("deviceId" in event) {
+      lastDevice = event.deviceId;
+    }
+    if (event.type !== "schedule_tick") {
+      log(describe(event));
+    }
+    if (event.type === "user_said" && answerAsk(event)) {
+      recent.recordEvent(event);
+      return;
+    }
+    await runner.handle(event);
+  }
+
+  async function refreshDevices(): Promise<void> {
+    const devices = await parts.listDevices();
+    const current = new Set(devices.map((device) => device.id));
+    for (const device of devices) {
+      names.set(device.id, device.name);
+      if (!watching.has(device.id)) {
+        watching.set(
+          device.id,
+          parts.listeners.map((listener) => listener.watch(device.id)),
+        );
+        log(`watching ${device.name}`);
+      }
+    }
+    for (const [deviceId, stops] of watching) {
+      if (!current.has(deviceId)) {
+        for (const stop of stops) {
+          stop();
+        }
+        watching.delete(deviceId);
+        log(`stopped watching ${nameOf(deviceId)}`);
+      }
+    }
+  }
+
+  function every(ms: number, task: () => Promise<void>, label: string): void {
+    const timer = setInterval(() => {
+      task().catch((error: unknown) => log(`${label} failed: ${(error as Error).message}`));
+    }, ms);
+    timer.unref?.();
+    timers.push(timer);
+  }
+
+  const control: ControlHandlers = {
+    say: (text, deviceId) => speak(text, deviceId),
+    look: async (deviceId): Promise<JpegBytes> => {
+      const camera =
+        deviceId ?? parts.config.devices.camera ?? lastDevice ?? watching.keys().next().value;
+      if (camera === undefined) {
+        throw new Error("No camera is connected.");
+      }
+      return parts.sensors.frames.latestFrame(camera);
+    },
+    ask: async (question, { deviceId, timeoutMs }) => {
+      const answer = new Promise<string>((resolve) => {
+        const ask: PendingAsk = { deviceId, resolve };
+        pendingAsks.push(ask);
+        setTimeout(() => {
+          const index = pendingAsks.indexOf(ask);
+          if (index !== -1) {
+            pendingAsks.splice(index, 1);
+            resolve("");
+          }
+        }, timeoutMs).unref?.();
+      });
+      await speak(question, deviceId);
+      return answer;
+    },
+    notify: async (source, message) => {
+      parts.bus.publish({ type: "agent_notification", source, message, at: timestampNow() });
+    },
+  };
+
+  return {
+    control,
+    speak,
+    routines: () => routines,
+
+    async start() {
+      await refreshRoutines();
+      await refreshDevices();
+      unsubscribeBus = parts.bus.subscribeAll((event) => onEvent(event));
+      const stopDeviceChanges = parts.onDevicesChange?.(() => {
+        refreshDevices().catch((error: unknown) =>
+          log(`listing devices failed: ${(error as Error).message}`),
+        );
+      });
+      if (stopDeviceChanges !== undefined) {
+        cleanups.push(stopDeviceChanges);
+      }
+      every(parts.routinePollMs ?? 5000, refreshRoutines, "loading routines");
+      every(parts.devicePollMs ?? 3000, refreshDevices, "listing devices");
+    },
+
+    async stop() {
+      for (const timer of timers) {
+        clearInterval(timer);
+      }
+      unsubscribeBus?.();
+      for (const cleanup of cleanups.splice(0)) {
+        cleanup();
+      }
+      scheduler.stop();
+      for (const stops of watching.values()) {
+        for (const stop of stops) {
+          stop();
+        }
+      }
+      watching.clear();
+      for (const listener of parts.listeners) {
+        listener.close();
+      }
+      await speech;
+      await recent.flush();
+    },
+  };
+}

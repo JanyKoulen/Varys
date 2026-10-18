@@ -149,7 +149,13 @@ const setupCommand: Command = async (args, { output, paths, env }) => {
   return setup(parseSetupArgs(args), { paths, output, env });
 };
 
+const startCommand: Command = async (args, { output, paths, env }) => {
+  const { parseStartArgs, start } = await import("./start.js");
+  return start(parseStartArgs(args), { paths, output, env });
+};
+
 export const commands: Record<string, Command> = {
+  start: startCommand,
   say,
   look,
   ask,

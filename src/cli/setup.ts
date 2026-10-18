@@ -10,8 +10,8 @@ import type { VarysPaths } from "../core/paths.js";
 import { ensureAgentWorkspace } from "../routines/workspace.js";
 import type { Output } from "./commands.js";
 import { defaultConfig, readConfigFile, type SpeechMode } from "./config.js";
-import { entranceRoutine } from "./entrance-routine.js";
 import { type ModelInstaller, modelInstallers } from "./models.js";
+import { entranceRoutine, talkRoutine } from "./starter-routines.js";
 
 export interface SetupOptions {
   mode: SpeechMode;
@@ -125,7 +125,9 @@ export async function setup(options: SetupOptions, deps: SetupDependencies): Pro
   const routines = (await readdir(paths.routines)).filter((file) => file.endsWith(".md"));
   if (routines.length === 0) {
     await writeFile(join(paths.routines, "walk-in.md"), entranceRoutine);
-    say("Added a first routine: routines/walk-in.md (greets you when you walk in).");
+    await writeFile(join(paths.routines, "talk.md"), talkRoutine);
+    say("Added routines/walk-in.md (greets you when you walk in)");
+    say('  and routines/talk.md (answers "Hey Varys, …").');
   }
 
   const userHome = deps.userHome ?? homedir();

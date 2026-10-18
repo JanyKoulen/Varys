@@ -1,0 +1,242 @@
+import { parseArgs } from "node:util";
+import { createClaudeCodeAgent } from "../agents/claude-code.js";
+import { createCodexAgent } from "../agents/codex.js";
+import { createRunQueue } from "../agents/run-queue.js";
+import { createEventBus } from "../core/event-bus.js";
+import type { VarysPaths } from "../core/paths.js";
+import type { Agent, TextToSpeech } from "../core/providers.js";
+import { ensureAgentWorkspace } from "../routines/workspace.js";
+import { COMPUTER_DEVICE_ID } from "../sensors/protocol.js";
+import { startServer } from "../server/index.js";
+import {
+  attachFrame,
+  createPresenceMonitor,
+  loadPersonDetector,
+  parseVisionConfig,
+  presenceSettings,
+  removeLeftoverFrames,
+} from "../vision/index.js";
+import {
+  createCommandCapture,
+  createSpeechToText,
+  createTextToSpeech,
+  createWakeWord,
+  loadVoiceConfig,
+} from "../voice/index.js";
+import { agentLabel, createApp, type Device, type DeviceListener } from "./app.js";
+import type { Output } from "./commands.js";
+import { parseAppConfig, readConfigFile } from "./config.js";
+import { startControlServer } from "./control-server.js";
+
+export interface StartOptions {
+  port?: number;
+  verbose: boolean;
+}
+
+export function parseStartArgs(args: string[]): StartOptions {
+  const { values } = parseArgs({
+    args,
+    options: {
+      port: { type: "string" },
+      verbose: { type: "boolean", default: false },
+    },
+  });
+  const port = values.port === undefined ? undefined : Number(values.port);
+  if (port !== undefined && (!Number.isInteger(port) || port < 1 || port > 65_535)) {
+    throw new Error("--port must be a number between 1 and 65535");
+  }
+  return { ...(port === undefined ? {} : { port }), verbose: values.verbose };
+}
+
+function message(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+function agents(
+  config: ReturnType<typeof parseAppConfig>,
+  paths: VarysPaths,
+): Record<string, Agent> {
+  const shared = { maxRunsPerDay: config.agent.maxRunsPerDay };
+  const claude = config.agent.claudeCode;
+  const codex = config.agent.codex;
+  return {
+    "claude-code": createRunQueue(
+      createClaudeCodeAgent({
+        cwd: paths.agent,
+        ...(claude.model === undefined ? {} : { model: claude.model }),
+        ...(claude.maxBudgetUsd === undefined ? {} : { maxBudgetUsd: claude.maxBudgetUsd }),
+      }),
+      shared,
+    ),
+    codex: createRunQueue(
+      createCodexAgent({
+        cwd: paths.agent,
+        ...(codex.model === undefined ? {} : { model: codex.model }),
+      }),
+      shared,
+    ),
+  };
+}
+
+/**
+ * Runs Varys until interrupted: the HTTPS server for the console and phones, person detection,
+ * the wake word and spoken commands, routines with the coding agent, and speech output.
+ */
+export async function start(
+  options: StartOptions,
+  context: { paths: VarysPaths; output: Output; env: NodeJS.ProcessEnv },
+): Promise<number> {
+  const { paths, output, env } = context;
+  const print = output.out;
+  const warn = (line: string) => output.out(`  ! ${line}`);
+
+  const raw = await readConfigFile(paths.config);
+  const config = parseAppConfig(raw);
+  await ensureAgentWorkspace(paths);
+  await removeLeftoverFrames(paths.agent);
+
+  print("Starting Varys…");
+  const server = await startServer({
+    home: paths.home,
+    ...(options.port === undefined ? {} : { port: options.port }),
+    log: (line) => print(`  server: ${line}`),
+  });
+  const bus = createEventBus({
+    onHandlerError: (error, event) => warn(`handling ${event.type} failed: ${message(error)}`),
+  });
+  const listeners: DeviceListener[] = [];
+  const status: string[] = [];
+
+  const vision = parseVisionConfig((raw as { vision?: unknown }).vision ?? {});
+  try {
+    const detector = await loadPersonDetector(vision.detector, { home: paths.home });
+    const reported = new Set<string>();
+    const settings = presenceSettings(vision.presence);
+    const monitor = createPresenceMonitor({
+      detector,
+      frames: server.frames,
+      publish: (event) => bus.publish(event),
+      // A camera that is off or not connected fails every check; mention it once, if asked.
+      onError: (deviceId, error) => {
+        if (options.verbose && !reported.has(deviceId)) {
+          reported.add(deviceId);
+          print(`  camera ${deviceId}: ${message(error)}`);
+        }
+      },
+      ...settings,
+    });
+    listeners.push({
+      label: "presence",
+      watch: (deviceId) => {
+        monitor.watch(deviceId);
+        return () => {
+          monitor.unwatch(deviceId);
+          reported.delete(deviceId);
+        };
+      },
+      close: () => {
+        monitor.close();
+        void detector.close();
+      },
+    });
+    status.push("person detection on");
+  } catch (error) {
+    warn(`Person detection is off: ${message(error)}`);
+  }
+
+  let textToSpeech: TextToSpeech | undefined;
+  try {
+    const voiceConfig = await loadVoiceConfig(env);
+    try {
+      textToSpeech = createTextToSpeech(voiceConfig);
+      status.push(`${voiceConfig.settings.textToSpeech.provider} voice`);
+    } catch (error) {
+      warn(`Speech output is off: ${message(error)}`);
+    }
+    try {
+      const speechToText = createSpeechToText(voiceConfig);
+      const wakeWord = await createWakeWord(voiceConfig);
+      const commands = await createCommandCapture(voiceConfig, {
+        audioSource: server.microphones,
+        wakeWord,
+        speechToText,
+        speaking: server.speaking,
+        publish: (event) => bus.publish(event),
+        onError: (error, deviceId) =>
+          print(`  could not understand ${deviceId}: ${message(error)}`),
+      });
+      listeners.push({
+        label: "wake word",
+        watch: (id) => commands.listen(id),
+        close: () => commands.close(),
+      });
+      status.push(`"Hey Varys" on (${voiceConfig.settings.speechToText.provider} transcription)`);
+    } catch (error) {
+      warn(`Spoken commands are off: ${message(error)}`);
+    }
+  } catch (error) {
+    warn(`Voice is off: ${message(error)}`);
+  }
+
+  const agentMap = agents(config, paths);
+  const defaultAgent = agentMap[config.agent.default];
+  const availability = await defaultAgent?.available();
+  if (availability?.ok) {
+    status.push(`${agentLabel(config.agent.default)} ready`);
+  } else {
+    warn(`${agentLabel(config.agent.default)}: ${availability?.reason ?? "not configured"}`);
+  }
+
+  // The console on this computer streams as its own device, which is never in the paired list.
+  const listDevices = async (): Promise<Device[]> => [
+    { id: COMPUTER_DEVICE_ID, name: "This computer" },
+    ...server.devices.list().map(({ id, name }) => ({ id, name })),
+  ];
+
+  const app = createApp({
+    paths,
+    config,
+    bus,
+    sensors: { frames: server.frames, speakers: server.speakers, microphones: server.microphones },
+    listDevices,
+    onDevicesChange: (listener) => server.devices.onChange(listener),
+    activity: (text) => server.activity.add(text),
+    listeners,
+    agents: agentMap,
+    attachFrame: async (deviceId) => {
+      const { frame, release } = await attachFrame(vision.look, {
+        frames: server.frames,
+        deviceId,
+        workDir: paths.agent,
+      });
+      return { path: frame.path, release };
+    },
+    log: print,
+    showTranscripts: options.verbose,
+    ...(textToSpeech === undefined ? {} : { textToSpeech }),
+  });
+  const control = await startControlServer(app.control, paths);
+
+  print("");
+  print("Varys is running.");
+  print(`  Console: ${server.consoleUrl}  (open it on this computer)`);
+  for (const url of server.sensorUrls) {
+    print(`  Phones:  ${url}  (pair a phone from the console)`);
+  }
+  print(`  Status:  ${status.join(", ") || "nothing is enabled"}`);
+  print(`  Folder:  ${paths.home}`);
+  print("Press Ctrl+C to stop.");
+  print("");
+
+  await app.start();
+
+  await new Promise<void>((resolve) => {
+    process.once("SIGINT", resolve);
+    process.once("SIGTERM", resolve);
+  });
+  print("Stopping Varys…");
+  await app.stop();
+  await control.close();
+  await server.close();
+  return 0;
+}

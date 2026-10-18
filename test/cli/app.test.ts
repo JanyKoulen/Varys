@@ -1,0 +1,232 @@
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { type App, type AppParts, createApp, type Device } from "../../src/cli/app.js";
+import { parseAppConfig } from "../../src/cli/config.js";
+import { createEventBus } from "../../src/core/event-bus.js";
+import {
+  fakeAgent,
+  fakeAudioSink,
+  fakeAudioSource,
+  fakeFrameSource,
+  fakeTextToSpeech,
+} from "../../src/core/fakes.js";
+import { varysPaths } from "../../src/core/paths.js";
+import type { AgentReply } from "../../src/core/providers.js";
+import { ensureAgentWorkspace } from "../../src/routines/workspace.js";
+
+const at = new Date(2026, 9, 18, 8, 30).toISOString();
+
+async function settle(ms = 30): Promise<void> {
+  await new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+describe("app", () => {
+  let home: string;
+  let app: App | undefined;
+
+  beforeEach(async () => {
+    home = await mkdtemp(join(tmpdir(), "varys-app-"));
+  });
+
+  afterEach(async () => {
+    await app?.stop();
+    app = undefined;
+    await rm(home, { recursive: true, force: true });
+  });
+
+  async function setup(
+    options: {
+      routines?: Record<string, string>;
+      reply?: AgentReply;
+      devices?: Device[];
+      config?: unknown;
+      overrides?: Partial<AppParts>;
+    } = {},
+  ) {
+    const paths = varysPaths({ VARYS_HOME: home });
+    await ensureAgentWorkspace(paths);
+    await mkdir(paths.routines, { recursive: true });
+    for (const [name, text] of Object.entries(options.routines ?? {})) {
+      await writeFile(join(paths.routines, `${name}.md`), text);
+    }
+    const bus = createEventBus();
+    const agent = fakeAgent(options.reply ?? { ok: true, spoken: "Welcome back." }, "claude-code");
+    const speakers = fakeAudioSink();
+    const tts = fakeTextToSpeech();
+    const frames = fakeFrameSource({ phone: new TextEncoder().encode("jpeg") });
+    const lines: string[] = [];
+    const watched: string[] = [];
+    const devices = { list: options.devices ?? [{ id: "phone", name: "Kitchen phone" }] };
+    app = createApp({
+      paths,
+      config: parseAppConfig(options.config ?? {}),
+      bus,
+      sensors: { frames, speakers, microphones: fakeAudioSource() },
+      listDevices: async () => devices.list,
+      listeners: [
+        {
+          label: "test",
+          watch: (id) => {
+            watched.push(`+${id}`);
+            return () => watched.push(`-${id}`);
+          },
+          close: () => watched.push("closed"),
+        },
+      ],
+      agents: { "claude-code": agent },
+      textToSpeech: tts,
+      log: (line) => lines.push(line.slice(10)),
+      devicePollMs: 20,
+      routinePollMs: 20,
+      now: () => new Date(2026, 9, 18, 8, 30),
+      ...options.overrides,
+    });
+    await app.start();
+    return { app, bus, agent, speakers, tts, lines, watched, devices, paths };
+  }
+
+  const walkIn = "---\non: person_entered\n---\nGreet me.\n";
+
+  it("runs a routine for an event and speaks the reply on that device", async () => {
+    const { bus, agent, speakers, tts, lines } = await setup({ routines: { "walk-in": walkIn } });
+
+    bus.publish({ type: "person_entered", deviceId: "phone", at });
+    await settle();
+
+    expect(agent.requests).toHaveLength(1);
+    expect(tts.spoken).toEqual([{ text: "Welcome back." }]);
+    expect(speakers.played.map((play) => play.deviceId)).toEqual(["phone"]);
+    expect(lines).toEqual(
+      expect.arrayContaining([
+        "routines: walk-in",
+        "watching Kitchen phone",
+        "someone came in (seen by Kitchen phone)",
+        "running walk-in with Claude Code…",
+        "walk-in finished: done",
+        'Varys: "Welcome back."',
+      ]),
+    );
+  });
+
+  it("stays quiet when the agent has nothing to say", async () => {
+    const { bus, tts } = await setup({
+      routines: { "walk-in": walkIn },
+      reply: { ok: false, spoken: "" },
+    });
+    bus.publish({ type: "person_entered", deviceId: "phone", at });
+    await settle();
+    expect(tts.spoken).toEqual([]);
+  });
+
+  it("hides transcripts in the log unless asked", async () => {
+    const quiet = await setup();
+    quiet.bus.publish({ type: "user_said", deviceId: "phone", at, transcript: "secret plans" });
+    await settle();
+    expect(quiet.lines.join("\n")).not.toContain("secret plans");
+    expect(quiet.lines).toContain("heard a request (Kitchen phone)");
+    await app?.stop();
+
+    const verbose = await setup({ overrides: { showTranscripts: true } });
+    verbose.bus.publish({ type: "user_said", deviceId: "phone", at, transcript: "secret plans" });
+    await settle();
+    expect(verbose.lines.join("\n")).toContain('"secret plans"');
+  });
+
+  it("follows devices as they are paired and removed", async () => {
+    const { devices, watched } = await setup();
+    devices.list = [
+      { id: "phone", name: "Kitchen phone" },
+      { id: "laptop", name: "Laptop" },
+    ];
+    await settle(60);
+    devices.list = [{ id: "laptop", name: "Laptop" }];
+    await settle(60);
+    expect(watched).toEqual(["+phone", "+laptop", "-phone"]);
+  });
+
+  it("picks up routine changes and reports broken ones", async () => {
+    const { paths, lines } = await setup();
+    await writeFile(join(paths.routines, "broken.md"), "---\non: nope\n---\nx\n");
+    await writeFile(join(paths.routines, "walk-in.md"), walkIn);
+    await settle(60);
+    expect(app?.routines().map((routine) => routine.name)).toEqual(["walk-in"]);
+    expect(lines.some((line) => line.startsWith("routine skipped, broken.md"))).toBe(true);
+  });
+
+  it("says text through the control endpoint, defaulting to the configured speaker", async () => {
+    const { speakers, lines } = await setup({ config: { devices: { speaker: "living-room" } } });
+    await app?.control.say("Dinner is ready.");
+    expect(speakers.played.map((play) => play.deviceId)).toEqual(["living-room"]);
+    await app?.stop();
+
+    const none = await setup({ devices: [] });
+    await app?.control.say("Anyone there?");
+    expect(none.lines).toContain('Varys: "Anyone there?" (no speaker connected)');
+    expect(lines).toContain('Varys: "Dinner is ready."');
+  });
+
+  it("asks a question and takes the next request from that device as the answer", async () => {
+    const { bus, agent } = await setup({
+      routines: { talk: "---\non: user_said\n---\nAnswer.\n" },
+    });
+
+    const answer = app?.control.ask("Which playlist?", { deviceId: "phone", timeoutMs: 1000 });
+    await settle();
+    bus.publish({ type: "user_said", deviceId: "phone", at, transcript: "the morning one" });
+
+    expect(await answer).toBe("the morning one");
+    await settle();
+    expect(agent.requests).toHaveLength(0);
+  });
+
+  it("gives up on a question after the timeout", async () => {
+    await setup();
+    expect(await app?.control.ask("Still there?", { timeoutMs: 1000 })).toBe("");
+  });
+
+  it("publishes agent notifications for routines to react to", async () => {
+    const { agent } = await setup({
+      routines: { done: "---\non: agent_notification\n---\nAnnounce it.\n" },
+    });
+    await app?.control.notify("codex", "Codex finished.");
+    await settle();
+    expect(agent.requests[0]?.prompt).toContain('codex reported "Codex finished."');
+  });
+
+  it("returns frames for look from the given or last active camera", async () => {
+    const { bus } = await setup();
+    await expect(app?.control.look("phone")).resolves.toEqual(new TextEncoder().encode("jpeg"));
+    bus.publish({ type: "person_left", deviceId: "phone", at });
+    await settle();
+    await expect(app?.control.look()).resolves.toEqual(new TextEncoder().encode("jpeg"));
+  });
+
+  it("mirrors the log to the console and re-reads devices when told they changed", async () => {
+    const activity: string[] = [];
+    let notify = () => {};
+    const { devices, watched } = await setup({
+      overrides: {
+        activity: (text) => activity.push(text),
+        onDevicesChange: (listener) => {
+          notify = listener;
+          return () => {};
+        },
+        devicePollMs: 60_000,
+      },
+    });
+    devices.list = [...devices.list, { id: "laptop", name: "Laptop" }];
+    notify();
+    await settle();
+    expect(watched).toEqual(["+phone", "+laptop"]);
+    expect(activity).toContain("watching Laptop");
+  });
+
+  it("stops listening to devices on stop", async () => {
+    const { watched } = await setup();
+    await app?.stop();
+    app = undefined;
+    expect(watched).toEqual(["+phone", "-phone", "closed"]);
+  });
+});
