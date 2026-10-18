@@ -5,6 +5,7 @@ describe("parseVisionConfig", () => {
   it("defaults to the local int8 RF-DETR detector", () => {
     expect(parseVisionConfig({})).toEqual({
       detector: { provider: "rf-detr-nano", model: "int8", threshold: 0.5, threads: 2 },
+      presence: { framesPerSecond: 3, enterFrames: 3, leaveFrames: 3, leaveAfterSeconds: 10 },
     });
     expect(parseVisionConfig()).toEqual(parseVisionConfig({}));
   });
@@ -12,12 +13,19 @@ describe("parseVisionConfig", () => {
   it("accepts overrides", () => {
     const config = parseVisionConfig({
       detector: { provider: "rf-detr-nano", model: "fp32", threshold: 0.7, threads: 4 },
+      presence: { framesPerSecond: 1, leaveAfterSeconds: 120 },
     });
     expect(config.detector).toEqual({
       provider: "rf-detr-nano",
       model: "fp32",
       threshold: 0.7,
       threads: 4,
+    });
+    expect(config.presence).toEqual({
+      framesPerSecond: 1,
+      enterFrames: 3,
+      leaveFrames: 3,
+      leaveAfterSeconds: 120,
     });
   });
 
@@ -31,5 +39,9 @@ describe("parseVisionConfig", () => {
     expect(() =>
       parseVisionConfig({ detector: { provider: "rf-detr-nano", treshold: 0.4 } }),
     ).toThrow(/treshold/);
+    expect(() => parseVisionConfig({ presence: { enterFrames: 0 } })).toThrow(/enterFrames/);
+    expect(() => parseVisionConfig({ presence: { framesPerSecond: 60 } })).toThrow(
+      /framesPerSecond/,
+    );
   });
 });

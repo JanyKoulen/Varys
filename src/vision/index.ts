@@ -1,7 +1,9 @@
 export {
   type DetectorConfig,
   detectorConfigSchema,
+  type PresenceConfig,
   parseVisionConfig,
+  presenceConfigSchema,
   type VisionConfig,
   visionConfigSchema,
 } from "./config.js";
@@ -20,3 +22,15 @@ export {
   modelPath,
   models,
 } from "./models.js";
+export {
+  createPresenceMonitor,
+  type PresenceMonitor,
+  type PresenceMonitorOptions,
+  presenceSettings,
+} from "./monitor.js";
+export {
+  createPresenceTracker,
+  type PresenceEvent,
+  type PresenceOptions,
+  type PresenceTracker,
+} from "./presence.js";
