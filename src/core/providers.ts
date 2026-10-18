@@ -1,0 +1,148 @@
+import type { Unsubscribe } from "./event-bus.js";
+
+/** Raw PCM, signed 16-bit little-endian samples, mono, 16 kHz. */
+export type Pcm16Mono16k = Int16Array;
+
+/** One piece of synthesized or streamed audio, as signed 16-bit PCM. */
+export interface AudioChunk {
+  sampleRate: number;
+  channels: number;
+  samples: Int16Array;
+}
+
+export type AudioStream = AsyncIterable<AudioChunk>;
+
+/** A single encoded JPEG image. */
+export type JpegBytes = Uint8Array;
+
+export interface SpeechToText {
+  transcribe(audio: Pcm16Mono16k): Promise<string>;
+}
+
+export interface TextToSpeech {
+  synthesize(text: string, voice?: string): Promise<AudioStream>;
+}
+
+export interface WakeDetection {
+  deviceId: string;
+  at: string;
+}
+
+export interface WakeWord {
+  onWake(handler: (wake: WakeDetection) => void): Unsubscribe;
+}
+
+/** What a live voice session is told about the user when it starts. */
+export interface VoiceProfile {
+  userName: string;
+  tone?: string;
+  /** Short summary of what is happening right now, e.g. "just got home, 2 PRs waiting". */
+  digest: string;
+}
+
+/** Hands a task to the coding agent and resolves with the text to say back. */
+export type Delegate = (task: string) => Promise<string>;
+
+export interface LiveSession {
+  /** Resolves when the session has ended, for whatever reason. */
+  readonly ended: Promise<void>;
+  close(): Promise<void>;
+}
+
+export interface LiveConversation {
+  start(profile: VoiceProfile, delegate: Delegate): LiveSession;
+}
+
+export interface PersonDetection {
+  person: boolean;
+  /** Confidence between 0 and 1. */
+  score: number;
+}
+
+export interface PersonDetector {
+  detect(frame: JpegBytes): Promise<PersonDetection>;
+}
+
+export interface FrameSource {
+  /** Rejects if the device is unknown or has not sent a frame yet. */
+  latestFrame(deviceId: string): Promise<JpegBytes>;
+}
+
+export interface AudioSource {
+  /** Calls the handler with each piece of microphone audio from the device as it arrives. */
+  onAudio(deviceId: string, handler: (audio: Pcm16Mono16k) => void): Unsubscribe;
+}
+
+export interface AudioSink {
+  /** Resolves when playback has finished. */
+  play(deviceId: string, audio: AudioStream): Promise<void>;
+}
+
+/**
+ * A capability a run may use. Each agent adapter translates grants into its own flags,
+ * and must refuse a run it cannot restrict to exactly these grants.
+ */
+export type ToolGrant =
+  /** Read files in the agent's working folder. */
+  | { kind: "read" }
+  /** Edit files matching these globs, relative to the agent's working folder. */
+  | { kind: "edit"; paths: string[] }
+  /** Run shell commands that start with this argument prefix, e.g. ["gh", "pr", "list"]. */
+  | { kind: "shell"; prefix: string[] }
+  /** Use an MCP server, optionally limited to some of its tools. */
+  | { kind: "mcp"; server: string; tools?: string[] }
+  | { kind: "web" }
+  /** Drive the user's browser (Claude in Chrome), optionally limited to some of its tools. */
+  | { kind: "browser"; tools?: string[] };
+
+export interface AgentRequest {
+  /** Unique per run. Exported to the agent process as VARYS_RUN. */
+  runId: string;
+  prompt: string;
+  tools: ToolGrant[];
+  /** Absolute paths of images inside the agent's working folder. */
+  images?: string[];
+  /** Continue an earlier session. Only used for spoken follow-ups. */
+  resumeSessionId?: string;
+  /** Whether the agent keeps the session so it can be resumed later. */
+  persist: boolean;
+  timeoutMs: number;
+  maxTurns?: number;
+}
+
+export type AgentError =
+  | "timeout"
+  | "auth"
+  | "rate_limit"
+  | "denied"
+  | "crash"
+  | "unavailable"
+  /** Dropped from the run queue because newer runs were waiting. */
+  | "busy"
+  /** Varys's own daily run cap was reached. */
+  | "daily_limit"
+  /** Cancelled through the abort signal. */
+  | "cancelled";
+
+export interface AgentReply {
+  ok: boolean;
+  /** What Varys should say, at most two short sentences. Empty when there is nothing to say. */
+  spoken: string;
+  sessionId?: string;
+  /** The agent's own cost estimate, when it reports one. */
+  costUsd?: number;
+  error?: AgentError;
+  /** Human-readable detail for logs and the console. Never spoken verbatim. */
+  detail?: string;
+}
+
+export interface AgentAvailability {
+  ok: boolean;
+  reason?: string;
+}
+
+export interface Agent {
+  readonly name: string;
+  available(): Promise<AgentAvailability>;
+  run(request: AgentRequest, signal?: AbortSignal): Promise<AgentReply>;
+}
