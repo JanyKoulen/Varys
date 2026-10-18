@@ -81,9 +81,36 @@ export function createRunQueue(agent: Agent, options: RunQueueOptions = {}): Que
     active = false;
   }
 
+  const open = agent.openSession?.bind(agent);
   return {
     name: agent.name,
     available: () => agent.available(),
+    ...(open === undefined
+      ? {}
+      : {
+          openSession(options) {
+            const session = open(options);
+            return {
+              get alive() {
+                return session.alive;
+              },
+              close: () => session.close(),
+              // Each turn counts as a run toward the daily limit.
+              send(turn, signal) {
+                if (countToday() >= maxRunsPerDay) {
+                  return Promise.resolve({
+                    ok: false,
+                    spoken: "",
+                    error: "daily_limit",
+                    detail: `reached the limit of ${maxRunsPerDay} runs today`,
+                  } satisfies AgentReply);
+                }
+                started += 1;
+                return session.send(turn, signal);
+              },
+            };
+          },
+        }),
     pending: () => waiting.length,
     runsToday: countToday,
 

@@ -6,6 +6,7 @@ import type {
   AgentRequest,
   ToolGrant,
 } from "../core/providers.js";
+import { openClaudeCodeSession } from "./claude-session.js";
 import { agentEnvironment } from "./environment.js";
 import { checkEditPath, checkImage, checkName, checkShellPrefix } from "./grants.js";
 import { type CommandResult, consumeLines, runCommand } from "./process.js";
@@ -401,6 +402,8 @@ export function createClaudeCodeAgent(options: ClaudeCodeOptions): Agent {
 
   return {
     name: "claude-code",
+
+    openSession: (session) => openClaudeCodeSession(options, session),
 
     async available() {
       // Only asks the CLI; Varys never reads Claude Code's credential files.

@@ -8,6 +8,7 @@ import type {
   AgentProgress,
   AgentReply,
   AgentRequest,
+  AgentSession,
   Delegate,
   FrameSource,
   ToolGrant,
@@ -207,44 +208,120 @@ export interface DelegateOptions {
   newRunId?: () => string;
 }
 
+/** A delegate that keeps the agent warm between hand-offs. */
+export interface VoiceDelegate extends Delegate {
+  /** Starts the agent ahead of the first hand-off, e.g. when a conversation opens. */
+  warm(): void;
+  /** Forgets the conversation so far; the next hand-off starts fresh. */
+  reset(): Promise<void>;
+}
+
 /**
  * The `delegate` a live voice conversation uses to hand work to the agent. Requests close
- * together share one agent session, so follow-ups like "and the other one?" make sense.
+ * together share one agent session, so follow-ups like "and the other one?" make sense. When
+ * the agent supports it, that session's process stays running between hand-offs, so a
+ * follow-up skips the agent's start-up.
  */
-export function createDelegate(options: DelegateOptions): Delegate {
+export function createDelegate(options: DelegateOptions): VoiceDelegate {
   const followUpMs = options.followUpMs ?? 10 * 60_000;
   const now = options.now ?? Date.now;
   const newRunId = options.newRunId ?? randomUUID;
+  const agent = options.agent;
   let session: { id: string; lastAt: number } | undefined;
+  let warm: { session: AgentSession; used: boolean; idle?: NodeJS.Timeout } | undefined;
 
-  return async (task) => {
+  const recent = () => session !== undefined && now() - session.lastAt <= followUpMs;
+
+  const closeWarm = () => {
+    if (warm === undefined) return;
+    clearTimeout(warm.idle);
+    void warm.session.close();
+    warm = undefined;
+  };
+
+  /** Closes a warm agent nobody has used for a while, so it doesn't run forever. */
+  const closeWhenIdle = () => {
+    const current = warm;
+    if (current === undefined) return;
+    clearTimeout(current.idle);
+    current.idle = setTimeout(() => {
+      if (warm === current) closeWarm();
+    }, followUpMs);
+    current.idle.unref?.();
+  };
+
+  const openWarm = (): AgentSession | undefined => {
+    if (agent.openSession === undefined) return undefined;
+    // An unused warm agent is fine for any request; a used one only for a follow-up.
+    if (warm?.session.alive === true && (!warm.used || recent())) return warm.session;
+    closeWarm();
+    if (!recent()) session = undefined;
+    warm = {
+      session: agent.openSession({
+        runId: newRunId(),
+        tools: options.tools,
+        ...(session === undefined ? {} : { resumeSessionId: session.id }),
+      }),
+      used: false,
+    };
+    closeWhenIdle();
+    return warm.session;
+  };
+
+  const progress = (resumed: boolean) => {
+    if (options.trace === undefined) return undefined;
+    const trace = options.trace;
+    const handedAt = now();
+    const elapsed = () => `+${((now() - handedAt) / 1000).toFixed(1)}s`;
+    let sawTool = false;
+    return (event: AgentProgress) => {
+      if (event.type === "started") {
+        trace(`agent ${elapsed()} started${resumed ? " (follow-up)" : ""}`);
+      } else if (!sawTool) {
+        sawTool = true;
+        trace(`agent ${elapsed()} first tool ${event.name}`);
+      }
+    };
+  };
+
+  const runCold = (prompt: string, timeoutMs: number) => {
     const request: AgentRequest = {
       runId: newRunId(),
-      prompt: delegatePrompt(task, options.recent.digest()),
+      prompt,
       tools: options.tools,
       persist: true,
-      timeoutMs: options.timeoutMs ?? 300_000,
+      timeoutMs,
     };
-    if (session !== undefined && now() - session.lastAt <= followUpMs) {
+    if (recent() && session !== undefined) {
       request.resumeSessionId = session.id;
     }
-    if (options.trace !== undefined) {
-      const trace = options.trace;
-      const handedAt = now();
-      const elapsed = () => `+${((now() - handedAt) / 1000).toFixed(1)}s`;
-      let sawTool = false;
-      request.onProgress = (progress) => {
-        if (progress.type === "started") {
-          trace(
-            `agent ${elapsed()} started${request.resumeSessionId === undefined ? "" : " (follow-up)"}`,
-          );
-        } else if (!sawTool) {
-          sawTool = true;
-          trace(`agent ${elapsed()} first tool ${progress.name}`);
-        }
-      };
+    const watch = progress(request.resumeSessionId !== undefined);
+    if (watch !== undefined) request.onProgress = watch;
+    return agent.run(request);
+  };
+
+  const delegate = async (task: string) => {
+    const prompt = delegatePrompt(task, options.recent.digest());
+    const timeoutMs = options.timeoutMs ?? 300_000;
+    const followUp = recent();
+    const live = openWarm();
+    let reply: AgentReply | undefined;
+    if (live !== undefined && warm !== undefined) {
+      warm.used = true;
+      const watch = progress(followUp);
+      reply = await live.send({
+        prompt,
+        timeoutMs,
+        ...(watch === undefined ? {} : { onProgress: watch }),
+      });
+      closeWhenIdle();
+      // The warm agent died before answering: try once the usual way.
+      if (!reply.ok && (reply.error === "crash" || reply.error === "unavailable")) {
+        closeWarm();
+        reply = undefined;
+      }
     }
-    const reply = await options.agent.run(request);
+    reply ??= await runCold(prompt, timeoutMs);
     if (reply.sessionId !== undefined) {
       session = { id: reply.sessionId, lastAt: now() };
     }
@@ -252,10 +329,25 @@ export function createDelegate(options: DelegateOptions): Delegate {
       ? reply.spoken
       : reply.error === undefined
         ? reply.spoken
-        : spokenFailure(reply.error, options.agent.name);
+        : spokenFailure(reply.error, agent.name);
     if (spoken !== "") {
       options.recent.recordSpoken(spoken);
     }
     return spoken;
   };
+
+  return Object.assign(delegate, {
+    warm: () => {
+      openWarm();
+    },
+    reset: async () => {
+      session = undefined;
+      const current = warm;
+      warm = undefined;
+      if (current !== undefined) {
+        clearTimeout(current.idle);
+        await current.session.close();
+      }
+    },
+  });
 }

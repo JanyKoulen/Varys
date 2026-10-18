@@ -160,4 +160,32 @@ export interface Agent {
   readonly name: string;
   available(): Promise<AgentAvailability>;
   run(request: AgentRequest, signal?: AbortSignal): Promise<AgentReply>;
+  /** Starts a long-lived conversation, for agents that can keep one process running. */
+  openSession?(options: AgentSessionOptions): AgentSession;
+}
+
+export interface AgentSessionOptions {
+  /** Unique per session. Exported to the agent process as VARYS_RUN. */
+  runId: string;
+  tools: ToolGrant[];
+  /** Picks up an earlier session's context. */
+  resumeSessionId?: string;
+  model?: string;
+}
+
+export interface AgentTurn {
+  prompt: string;
+  timeoutMs: number;
+  onProgress?: (event: AgentProgress) => void;
+}
+
+/**
+ * One agent process kept running between turns, so follow-ups skip the start-up and keep the
+ * conversation's context. Turns run one at a time.
+ */
+export interface AgentSession {
+  send(turn: AgentTurn, signal?: AbortSignal): Promise<AgentReply>;
+  /** False once the process has ended; a new session is needed then. */
+  readonly alive: boolean;
+  close(): Promise<void>;
 }

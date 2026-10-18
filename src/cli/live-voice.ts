@@ -46,6 +46,8 @@ export interface LiveVoiceParts {
   paused?: (deviceId: string) => boolean;
   /** Hard limit on one conversation, since a live session costs money while it is open. */
   maxMs?: number;
+  /** Called when a conversation opens, before the user has said what they want. */
+  onOpen?: (deviceId: string) => void;
   /** Played the moment the wake word is heard, so the user knows to talk. */
   chime?: AudioChunk;
   now?: () => number;
@@ -118,6 +120,7 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
         )
         .catch(() => {});
     }
+    parts.onOpen?.(deviceId);
     let conversation: Conversation | undefined;
     const delegate: Delegate = async (task) => {
       if (conversation !== undefined) {

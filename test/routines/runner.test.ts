@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createEventBus } from "../../src/core/event-bus.js";
 import type { VarysEvent } from "../../src/core/events.js";
 import { fakeAgent, fakeFrameSource } from "../../src/core/fakes.js";
-import type { AgentReply, AgentRequest } from "../../src/core/providers.js";
+import type { AgentReply, AgentRequest, AgentSessionOptions } from "../../src/core/providers.js";
 import { routinePrompt, spokenFailure } from "../../src/routines/prompt.js";
 import { createRecentEvents } from "../../src/routines/recent-events.js";
 import type { Routine, Trigger } from "../../src/routines/routine.js";
@@ -340,6 +340,70 @@ describe("delegate", () => {
     );
     expect(agent.requests[0]?.prompt).toContain("asking the user to confirm");
     expect(recent.entries()).toHaveLength(3);
+  });
+
+  it("keeps a warm agent for follow-ups and starts fresh after a pause or reset", async () => {
+    let now = 0;
+    const opened: AgentSessionOptions[] = [];
+    const closed: number[] = [];
+    let die = false;
+    const agent = {
+      ...fakeAgent({ ok: true, spoken: "Cold." }),
+      openSession(options: AgentSessionOptions) {
+        const index = opened.push(options) - 1;
+        let alive = true;
+        return {
+          get alive() {
+            return alive;
+          },
+          async send() {
+            if (die) {
+              alive = false;
+              return { ok: false, spoken: "", error: "crash" } satisfies AgentReply;
+            }
+            return {
+              ok: true,
+              spoken: `Warm ${index}.`,
+              sessionId: `session-${index}`,
+            } satisfies AgentReply;
+          },
+          async close() {
+            alive = false;
+            closed.push(index);
+          },
+        };
+      },
+    };
+    const delegate = createDelegate({
+      agent,
+      tools: [{ kind: "user" }],
+      recent: createRecentEvents(),
+      now: () => now,
+    });
+
+    // Warmed when the conversation opens; the hand-offs reuse it.
+    delegate.warm();
+    expect(opened).toHaveLength(1);
+    expect(await delegate("check mail")).toBe("Warm 0.");
+    now = 60_000;
+    expect(await delegate("and tomorrow?")).toBe("Warm 0.");
+    expect(opened).toHaveLength(1);
+
+    // After a long pause, a fresh conversation.
+    now = 30 * 60_000;
+    expect(await delegate("what's the weather")).toBe("Warm 1.");
+    expect(opened[1]?.resumeSessionId).toBeUndefined();
+    expect(closed).toEqual([0]);
+
+    // A warm agent that dies falls back to a normal run that resumes the conversation.
+    die = true;
+    expect(await delegate("and later?")).toBe("Cold.");
+    expect(agent.requests[0]?.resumeSessionId).toBe("session-1");
+    die = false;
+
+    await delegate.reset();
+    expect(await delegate("hello")).toBe("Warm 2.");
+    expect(opened[2]?.resumeSessionId).toBeUndefined();
   });
 
   it("speaks a short line when the agent fails", async () => {

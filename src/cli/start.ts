@@ -4,8 +4,8 @@ import { createCodexAgent } from "../agents/codex.js";
 import { createRunQueue } from "../agents/run-queue.js";
 import { createEventBus } from "../core/event-bus.js";
 import type { VarysPaths } from "../core/paths.js";
-import type { Agent, Delegate, TextToSpeech } from "../core/providers.js";
-import { createDelegate } from "../routines/runner.js";
+import type { Agent, TextToSpeech } from "../core/providers.js";
+import { createDelegate, type VoiceDelegate } from "../routines/runner.js";
 import { ensureAgentWorkspace } from "../routines/workspace.js";
 import { COMPUTER_DEVICE_ID } from "../sensors/protocol.js";
 import { startServer } from "../server/index.js";
@@ -181,7 +181,18 @@ export async function start(
   const agentMap = agents(config, paths);
   const defaultAgent = agentMap[config.agent.default];
   let app: App | undefined;
-  let delegate: Delegate | undefined;
+  let delegate: VoiceDelegate | undefined;
+  const voiceDelegate = () => {
+    if (app === undefined || defaultAgent === undefined) return undefined;
+    const recent = app.recent;
+    delegate ??= createDelegate({
+      agent: defaultAgent,
+      tools: config.agent.conversationTools,
+      recent,
+      ...(options.verbose ? { trace: (line: string) => app?.log(line) } : {}),
+    });
+    return delegate;
+  };
 
   let textToSpeech: TextToSpeech | undefined;
   let answers: AnswerCapture | undefined;
@@ -251,17 +262,13 @@ export async function start(
                 digest: app?.recent.digest() ?? "",
               }),
               delegate: (task) => {
-                if (app === undefined || defaultAgent === undefined) {
-                  return Promise.resolve("Varys is still starting.");
-                }
-                delegate ??= createDelegate({
-                  agent: defaultAgent,
-                  tools: config.agent.conversationTools,
-                  recent: app.recent,
-                  ...(options.verbose ? { trace: (line: string) => app?.log(line) } : {}),
-                });
-                return delegate(task);
+                const agent = voiceDelegate();
+                return agent === undefined
+                  ? Promise.resolve("Varys is still starting.")
+                  : agent(task);
               },
+              // Starts the agent while the user is still talking, so the first hand-off is quick.
+              onOpen: () => voiceDelegate()?.warm(),
               log: (line) => (app === undefined ? print(line) : app.log(line)),
               nameOf: (deviceId) => app?.nameOf(deviceId) ?? deviceId,
               showTranscripts: options.verbose,

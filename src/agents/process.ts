@@ -26,7 +26,7 @@ export interface CommandResult {
   spawnError?: NodeJS.ErrnoException;
 }
 
-const isWindows = process.platform === "win32";
+export const isWindows = process.platform === "win32";
 
 function collect(
   stream: NodeJS.ReadableStream | null,
@@ -62,7 +62,7 @@ export function consumeLines(
   return text.slice(start);
 }
 
-function sendSignal(child: ChildProcess, signal: NodeJS.Signals): void {
+export function sendSignal(child: ChildProcess, signal: NodeJS.Signals): void {
   if (child.pid === undefined) {
     return;
   }
