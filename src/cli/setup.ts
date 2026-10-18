@@ -1,0 +1,194 @@
+import { access, cp, mkdir, readdir, writeFile } from "node:fs/promises";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { parseArgs } from "node:util";
+import { createClaudeCodeAgent } from "../agents/claude-code.js";
+import { createCodexAgent } from "../agents/codex.js";
+import { runCommand } from "../agents/process.js";
+import type { VarysPaths } from "../core/paths.js";
+import { ensureAgentWorkspace } from "../routines/workspace.js";
+import type { Output } from "./commands.js";
+import { defaultConfig, readConfigFile, type SpeechMode } from "./config.js";
+import { entranceRoutine } from "./entrance-routine.js";
+import { type ModelInstaller, modelInstallers } from "./models.js";
+
+export interface SetupOptions {
+  mode: SpeechMode;
+  agent: "claude-code" | "codex";
+  installModels: boolean;
+  register: boolean;
+}
+
+export interface SetupDependencies {
+  paths: VarysPaths;
+  output: Output;
+  env: NodeJS.ProcessEnv;
+  /** The user's home folder, where agents keep their skills. */
+  userHome?: string;
+  installers?: (config: unknown, paths: VarysPaths) => Promise<ModelInstaller[]>;
+  /** Runs an agent CLI command for registration; resolves with the exit code. */
+  exec?: (command: string, args: string[]) => Promise<number | null>;
+  agentStatus?: (name: "claude-code" | "codex") => Promise<{ ok: boolean; reason?: string }>;
+  skillSource?: string;
+  /** How agents should start the MCP server: the node binary and this CLI's entry point. */
+  mcpCommand?: string[];
+}
+
+export function parseSetupArgs(args: string[]): SetupOptions {
+  const { values } = parseArgs({
+    args,
+    options: {
+      local: { type: "boolean", default: false },
+      agent: { type: "string", default: "claude-code" },
+      "skip-models": { type: "boolean", default: false },
+      "skip-register": { type: "boolean", default: false },
+    },
+  });
+  if (values.agent !== "claude-code" && values.agent !== "codex") {
+    throw new Error('--agent must be "claude-code" or "codex"');
+  }
+  return {
+    mode: values.local ? "local" : "openai",
+    agent: values.agent,
+    installModels: !values["skip-models"],
+    register: !values["skip-register"],
+  };
+}
+
+async function exists(path: string): Promise<boolean> {
+  try {
+    await access(path);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function defaultExec(command: string, args: string[]): Promise<number | null> {
+  return runCommand(command, args, { cwd: homedir(), env: process.env, timeoutMs: 30_000 }).then(
+    (result) => (result.spawnError === undefined ? result.exitCode : null),
+  );
+}
+
+function defaultAgentStatus(paths: VarysPaths) {
+  return (name: "claude-code" | "codex") =>
+    (name === "codex"
+      ? createCodexAgent({ cwd: paths.agent })
+      : createClaudeCodeAgent({ cwd: paths.agent })
+    ).available();
+}
+
+function formatMegabytes(bytes: number): string {
+  return `${Math.round(bytes / 1_000_000)} MB`;
+}
+
+/** Sets up ~/.varys: folders, config, local models, a first routine, and the agent hookup. */
+export async function setup(options: SetupOptions, deps: SetupDependencies): Promise<number> {
+  const { paths, output } = deps;
+  const say = output.out;
+  let problems = 0;
+
+  await mkdir(paths.home, { recursive: true, mode: 0o700 });
+  await mkdir(paths.routines, { recursive: true });
+  await ensureAgentWorkspace(paths);
+  say(`Varys folder: ${paths.home}`);
+
+  if (await exists(paths.config)) {
+    say("Kept the existing config.json.");
+  } else {
+    const config = defaultConfig(options.mode, options.agent);
+    await writeFile(paths.config, `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600 });
+    say(`Wrote config.json (${options.mode === "local" ? "local voices" : "OpenAI voices"}).`);
+  }
+  const config = await readConfigFile(paths.config);
+
+  if (options.installModels) {
+    const installers = await (deps.installers ?? modelInstallers)(config, paths);
+    for (const installer of installers) {
+      try {
+        let lastReported = 0;
+        await installer.install((received, total) => {
+          if (received - lastReported >= total / 4 || received === total) {
+            lastReported = received;
+            say(`  ${installer.label}: ${formatMegabytes(received)} of ${formatMegabytes(total)}`);
+          }
+        });
+        say(`Model ready: ${installer.label}`);
+      } catch (error) {
+        problems += 1;
+        output.err(`Could not install ${installer.label}: ${(error as Error).message}`);
+      }
+    }
+  }
+
+  const routines = (await readdir(paths.routines)).filter((file) => file.endsWith(".md"));
+  if (routines.length === 0) {
+    await writeFile(join(paths.routines, "walk-in.md"), entranceRoutine);
+    say("Added a first routine: routines/walk-in.md (greets you when you walk in).");
+  }
+
+  const userHome = deps.userHome ?? homedir();
+  const skillSource =
+    deps.skillSource ?? fileURLToPath(new URL("../../skills/varys/", import.meta.url));
+  if (await exists(skillSource)) {
+    for (const [agentHome, skills] of [
+      [".claude", join(userHome, ".claude", "skills", "varys")],
+      [".codex", join(userHome, ".agents", "skills", "varys")],
+    ] as const) {
+      if (await exists(join(userHome, agentHome))) {
+        await cp(skillSource, skills, { recursive: true, force: true });
+        say(`Installed the varys skill in ${skills}`);
+      }
+    }
+  }
+
+  const status = deps.agentStatus ?? defaultAgentStatus(paths);
+  const exec = deps.exec ?? defaultExec;
+  const mcp = deps.mcpCommand ?? [
+    process.execPath,
+    fileURLToPath(new URL("./main.js", import.meta.url)),
+    "mcp",
+  ];
+  for (const name of ["claude-code", "codex"] as const) {
+    const label = name === "codex" ? "Codex" : "Claude Code";
+    const available = await status(name);
+    if (!available.ok) {
+      const level = name === options.agent ? output.err : say;
+      if (name === options.agent) {
+        problems += 1;
+      }
+      level(`${label}: ${available.reason ?? "not available"}`);
+      continue;
+    }
+    say(`${label}: ready.`);
+    if (options.register) {
+      const command = name === "codex" ? "codex" : "claude";
+      const scope = name === "codex" ? [] : ["--scope", "user"];
+      const code = await exec(command, ["mcp", "add", ...scope, "varys", "--", ...mcp]);
+      say(
+        code === 0
+          ? `  Registered the varys MCP server with ${label}.`
+          : `  Could not register the MCP server with ${label} (it may already be registered).`,
+      );
+    }
+  }
+
+  const needsKey =
+    options.mode === "openai" &&
+    deps.env.OPENAI_API_KEY === undefined &&
+    !JSON.stringify(config).includes('"apiKey"');
+  if (needsKey) {
+    say(
+      'OpenAI voices need an API key: set OPENAI_API_KEY, add "openai": { "apiKey": "..." } to ' +
+        "config.json, or run `varys setup --local` for voices that run on this computer.",
+    );
+  }
+
+  say(
+    problems === 0
+      ? "Setup finished. Run `varys start`, then open the console link it prints."
+      : `Setup finished with ${problems} problem${problems === 1 ? "" : "s"}; see above.`,
+  );
+  return problems === 0 ? 0 : 1;
+}

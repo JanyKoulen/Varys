@@ -1,0 +1,59 @@
+import type { VarysPaths } from "../core/paths.js";
+import { detectorModel, ensureModel, parseVisionConfig } from "../vision/index.js";
+import {
+  installModel,
+  keywordSpotterModel,
+  kokoroModel,
+  type ModelSpec,
+  parakeetModel,
+  speechDetectorModel,
+} from "../voice/index.js";
+
+export interface ModelInstaller {
+  label: string;
+  install(onProgress: (received: number, total: number) => void): Promise<void>;
+}
+
+function section(config: unknown, ...keys: string[]): unknown {
+  let current = config;
+  for (const key of keys) {
+    if (typeof current !== "object" || current === null) {
+      return undefined;
+    }
+    current = (current as Record<string, unknown>)[key];
+  }
+  return current;
+}
+
+/**
+ * Every local model, each installed by the module that uses it. Kokoro and Parakeet are
+ * installed even with OpenAI voices, so switching to local voices later works offline and
+ * without running setup again.
+ */
+export async function modelInstallers(
+  config: unknown,
+  paths: VarysPaths,
+): Promise<ModelInstaller[]> {
+  const voiceModels: [ModelSpec, string][] = [
+    [keywordSpotterModel, "wake word"],
+    [speechDetectorModel, "speech detector"],
+    [kokoroModel, "Kokoro voice"],
+    [parakeetModel, "Parakeet speech recognition"],
+  ];
+  const installers: ModelInstaller[] = voiceModels.map(([spec, label]) => ({
+    label: `${label} (${spec.id})`,
+    async install(onProgress) {
+      await installModel(spec, { modelsDir: paths.models, onProgress });
+    },
+  }));
+
+  const vision = parseVisionConfig(section(config, "vision") ?? {});
+  const detector = detectorModel(vision.detector);
+  installers.push({
+    label: `person detector (${detector.id})`,
+    async install(onProgress) {
+      await ensureModel(detector, { home: paths.home, onProgress });
+    },
+  });
+  return installers;
+}

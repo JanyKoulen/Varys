@@ -143,4 +143,17 @@ const check: Command = async (args, { output, paths }) => {
   return 0;
 };
 
-export const commands: Record<string, Command> = { say, look, ask, notify, check };
+const setupCommand: Command = async (args, { output, paths, env }) => {
+  // Loaded on demand: it pulls in the native model runtimes, which hooks like `notify` must not wait for.
+  const { parseSetupArgs, setup } = await import("./setup.js");
+  return setup(parseSetupArgs(args), { paths, output, env });
+};
+
+export const commands: Record<string, Command> = {
+  say,
+  look,
+  ask,
+  notify,
+  check,
+  setup: setupCommand,
+};

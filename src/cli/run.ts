@@ -9,6 +9,8 @@ export type { Output } from "./commands.js";
 const usage = `Usage: varys <command> [options]
 
 Commands:
+  setup               Create ~/.varys, download local models and connect your agents
+                      (--local for on-device voices, --agent codex, --skip-models)
   say <text>          Say something through Varys's speaker
   look                Save the current camera frame and print its path
   ask <question>      Ask out loud and print the spoken answer
