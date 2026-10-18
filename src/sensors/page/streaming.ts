@@ -16,6 +16,8 @@ export interface StreamingOptions {
   context: AudioContext;
   cameraId?: string;
   microphoneId?: string;
+  /** Visible element that shows the camera; frames are taken from it. */
+  preview: HTMLVideoElement;
   /** Hold a Screen Wake Lock while streaming. Phones need it; a computer usually doesn't. */
   keepAwake: boolean;
   onStatus(status: CaptureStatus): void;
@@ -27,7 +29,7 @@ export interface Streaming {
   stop(): void;
 }
 
-/** A chosen device wins; otherwise `fallback` (e.g. the rear camera) is a preference. */
+/** A chosen device wins; otherwise `fallback` (e.g. the front camera) is a preference. */
 function deviceConstraint(
   id: string | undefined,
   base: MediaTrackConstraints,
@@ -45,7 +47,8 @@ export async function startStreaming(
     video: deviceConstraint(
       options.cameraId,
       { width: { ideal: 1280 }, height: { ideal: 720 } },
-      { facingMode: "environment" },
+      // The page faces the room so the user sees it is live; so does the front camera.
+      { facingMode: "user" },
     ),
     audio: deviceConstraint(options.microphoneId, {
       channelCount: 1,
@@ -64,7 +67,7 @@ export async function startStreaming(
     link.send({ type: "status", ...status });
   };
 
-  const stopFrames = captureFrames(stream, (jpeg) => {
+  const stopFrames = captureFrames(options.preview, stream, (jpeg) => {
     if (link.bufferedAmount() < FRAME_BACKLOG_BYTES) link.sendBinary(encodeFrame(jpeg));
   });
   let stopMicrophone: () => void = () => {};

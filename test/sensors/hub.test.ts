@@ -68,6 +68,32 @@ describe("frame source", () => {
   });
 });
 
+describe("frame stats", () => {
+  it("counts frames and repeats over the last five seconds", () => {
+    let time = 0;
+    const hub = createSensorHub(() => time);
+    expect(hub.frameStats("phone")).toBeUndefined();
+    const sensor = hub.attach("phone", fakeConnection().connection);
+    const still = fakeJpeg(40);
+    for (let i = 0; i < 10; i++) {
+      time += 333;
+      sensor.frame(i < 5 ? fakeJpeg(10 + i) : still);
+    }
+    expect(hub.frameStats("phone")).toEqual({ framesPerSecond: 2, repeatedPerSecond: 0.8 });
+    time += 6000;
+    expect(hub.frameStats("phone")).toEqual({ framesPerSecond: 0, repeatedPerSecond: 0 });
+  });
+
+  it("reports the size of the last frame", () => {
+    const hub = createSensorHub();
+    const sensor = hub.attach("phone", fakeConnection().connection);
+    const frame = fakeJpeg(64);
+    frame.set([0xff, 0xc0, 0x00, 0x11, 0x08, 0x02, 0x80, 0x01, 0x68], 2);
+    sensor.frame(frame);
+    expect(hub.frameStats("phone")).toMatchObject({ width: 360, height: 640 });
+  });
+});
+
 describe("microphone audio", () => {
   it("is delivered to the handlers of that device only, until unsubscribed", () => {
     const hub = createSensorHub();

@@ -4,16 +4,25 @@ export interface FrameCaptureOptions {
   quality?: number;
 }
 
-/** Grabs a downscaled JPEG from the video track every `intervalMs`. Returns a stop function. */
+/**
+ * Shows the camera in `video` and grabs a downscaled JPEG from it every `intervalMs`.
+ * The element must be visible on the page: iOS Safari pauses muted videos that are not on
+ * screen, and frames drawn from a paused video repeat the same (often black) picture.
+ * Returns a stop function.
+ */
 export function captureFrames(
+  video: HTMLVideoElement,
   stream: MediaStream,
   onFrame: (jpeg: Uint8Array) => void,
-  { intervalMs = 500, maxWidth = 640, quality = 0.7 }: FrameCaptureOptions = {},
+  { intervalMs = 333, maxWidth = 640, quality = 0.7 }: FrameCaptureOptions = {},
 ): () => void {
-  const video = document.createElement("video");
   video.muted = true;
   video.playsInline = true;
   video.srcObject = stream;
+  const [track] = stream.getVideoTracks();
+  // A front camera preview reads more naturally mirrored; the frames sent stay unmirrored.
+  video.classList.toggle("mirrored", track?.getSettings().facingMode === "user");
+  video.hidden = false;
   video.play().catch(() => {
     // Autoplay can be refused before the first user gesture; frames start once it plays.
   });
@@ -53,5 +62,6 @@ export function captureFrames(
     clearInterval(timer);
     video.pause();
     video.srcObject = null;
+    video.hidden = true;
   };
 }

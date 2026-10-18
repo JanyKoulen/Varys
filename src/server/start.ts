@@ -2,7 +2,7 @@ import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { type AudioSink, type AudioSource, type FrameSource, varysHome } from "../core/index.js";
-import { createSensorHub, type SpeakingSignal } from "../sensors/hub.js";
+import { createSensorHub, type FrameStats, type SpeakingSignal } from "../sensors/hub.js";
 import { type ActivityLog, createActivityLog } from "./activity.js";
 import { loadOrCreateCertificate } from "./certificate.js";
 import { createConsoleChannel } from "./console-channel.js";
@@ -39,6 +39,8 @@ export interface RunningServer {
   microphones: AudioSource;
   /** Whether Varys's speech is playing on a device right now. */
   speaking: SpeakingSignal;
+  /** Frame rate, repeats and size per camera over the last few seconds; for diagnostics. */
+  frameStats(deviceId: string): FrameStats | undefined;
   /** Paired devices, and a way to hear about pairing, removal and reconnects. */
   devices: {
     list(): DeviceInfo[];
@@ -113,6 +115,7 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
     speakers: hub.audioSink,
     microphones: hub.audioSource,
     speaking: hub.speaking,
+    frameStats: (deviceId) => hub.frameStats(deviceId),
     devices: {
       list: () => devices.list(),
       onChange(listener) {

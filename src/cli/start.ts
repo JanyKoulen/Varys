@@ -25,6 +25,7 @@ import {
 } from "../voice/index.js";
 import { agentLabel, loginAdvice } from "./agent-messages.js";
 import { type App, createApp, type Device, type DeviceListener } from "./app.js";
+import { describeCamera } from "./camera-stats.js";
 import type { Output } from "./commands.js";
 import { parseAppConfig, readConfigFile } from "./config.js";
 import { startControlServer } from "./control-server.js";
@@ -122,10 +123,13 @@ export async function start(
     const detector = await loadPersonDetector(vision.detector, { home: paths.home });
     const reported = new Set<string>();
     const settings = presenceSettings(vision.presence);
+    const scores = new Map<string, number>();
+    const cameras = new Set<string>();
     const monitor = createPresenceMonitor({
       detector,
       frames: server.frames,
       publish: (event) => bus.publish(event),
+      onDetection: (deviceId, detection) => scores.set(deviceId, detection.score),
       // A camera that is off or not connected fails every check; mention it once, if asked.
       onError: (deviceId, error) => {
         if (options.verbose && !reported.has(deviceId)) {
@@ -135,16 +139,33 @@ export async function start(
       },
       ...settings,
     });
+    // With --verbose, show what each camera sends and what the detector makes of it.
+    const cameraReport = setInterval(() => {
+      if (!options.verbose) return;
+      for (const deviceId of cameras) {
+        const stats = server.frameStats(deviceId);
+        if (stats === undefined) continue;
+        const name = app?.nameOf(deviceId) ?? deviceId;
+        print(
+          `  camera ${describeCamera(name, stats, scores.get(deviceId), vision.detector.threshold)}`,
+        );
+      }
+    }, 5000);
+    cameraReport.unref();
     listeners.push({
       label: "presence",
       watch: (deviceId) => {
         monitor.watch(deviceId);
+        cameras.add(deviceId);
         return () => {
           monitor.unwatch(deviceId);
           reported.delete(deviceId);
+          cameras.delete(deviceId);
+          scores.delete(deviceId);
         };
       },
       close: () => {
+        clearInterval(cameraReport);
         monitor.close();
         void detector.close();
       },

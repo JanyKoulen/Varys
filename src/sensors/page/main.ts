@@ -24,6 +24,7 @@ const nameInput = element("device-name", HTMLInputElement);
 const controls = element("controls", HTMLElement);
 const startButton = element("start", HTMLButtonElement);
 const stopButton = element("stop", HTMLButtonElement);
+const preview = element("preview", HTMLVideoElement);
 
 let link: SensorLink | undefined;
 let streaming: Streaming | undefined;
@@ -121,6 +122,7 @@ function begin(): void {
   startStreaming(link, {
     context,
     cameraId: picker.choice().cameraId,
+    preview,
     keepAwake: true,
     onStatus: showCapture,
     onError: showError,

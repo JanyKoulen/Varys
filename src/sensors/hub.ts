@@ -7,6 +7,7 @@ import type {
   JpegBytes,
 } from "../core/index.js";
 import { encodePlayback, MAX_PLAYBACK_SAMPLES } from "./binary.js";
+import { jpegSize } from "./jpeg-size.js";
 import type { SensorServerMessage } from "./protocol.js";
 
 /** Frames older than this are not handed out; the camera has probably stalled. */
@@ -54,15 +55,36 @@ export interface SensorHub {
   readonly audioSource: AudioSource;
   readonly speaking: SpeakingSignal;
   status(deviceId: string): SensorStatus | undefined;
+  frameStats(deviceId: string): FrameStats | undefined;
   /** Called when a sensor attaches, detaches or changes what it captures. */
   onChange(listener: () => void): () => void;
 }
+
+/** What a camera has been sending over the last few seconds; for diagnostics. */
+export interface FrameStats {
+  framesPerSecond: number;
+  /** Frames identical to the one before, as from a paused or frozen video. */
+  repeatedPerSecond: number;
+  width?: number;
+  height?: number;
+}
+
+const STATS_WINDOW_MS = 5000;
 
 interface Session {
   connection: SensorConnection;
   status: SensorStatus;
   frame?: { jpeg: JpegBytes; at: number };
+  received: Array<{ at: number; repeated: boolean }>;
+  lastReceived?: Uint8Array;
+  size?: { width: number; height: number };
   pending: Map<number, { resolve(): void; reject(error: Error): void }>;
+}
+
+function sameBytes(left: Uint8Array | undefined, right: Uint8Array): boolean {
+  if (left === undefined || left.length !== right.length) return false;
+  for (let i = 0; i < left.length; i++) if (left[i] !== right[i]) return false;
+  return true;
 }
 
 function* splitChunk(chunk: AudioChunk): Generator<AudioChunk> {
@@ -177,6 +199,7 @@ export function createSensorHub(now: () => number = Date.now): SensorHub {
       const session: Session = {
         connection,
         status: { camera: false, microphone: false },
+        received: [],
         pending: new Map(),
       };
       sessions.set(deviceId, session);
@@ -186,6 +209,10 @@ export function createSensorHub(now: () => number = Date.now): SensorHub {
         frame(jpeg) {
           if (!current()) return;
           const at = now();
+          session.received.push({ at, repeated: sameBytes(session.lastReceived, jpeg) });
+          while ((session.received[0]?.at ?? at) < at - STATS_WINDOW_MS) session.received.shift();
+          session.lastReceived = jpeg;
+          session.size = jpegSize(jpeg) ?? session.size;
           if (session.frame !== undefined && at - session.frame.at < MIN_FRAME_INTERVAL_MS) return;
           session.frame = { jpeg, at };
         },
@@ -226,6 +253,18 @@ export function createSensorHub(now: () => number = Date.now): SensorHub {
       },
     },
     status: (deviceId) => sessions.get(deviceId)?.status,
+    frameStats(deviceId) {
+      const session = sessions.get(deviceId);
+      if (session === undefined) return undefined;
+      const since = now() - STATS_WINDOW_MS;
+      const recent = session.received.filter((entry) => entry.at >= since);
+      const perSecond = (count: number) => Math.round((count / (STATS_WINDOW_MS / 1000)) * 10) / 10;
+      return {
+        framesPerSecond: perSecond(recent.length),
+        repeatedPerSecond: perSecond(recent.filter((entry) => entry.repeated).length),
+        ...session.size,
+      };
+    },
     onChange(listener) {
       changeListeners.add(listener);
       return () => changeListeners.delete(listener);

@@ -190,3 +190,28 @@ describe("presenceSettings", () => {
     });
   });
 });
+
+describe("presence monitor detection hook", () => {
+  it("reports each new frame's detection, but not a repeated frame", async () => {
+    const seen: Array<[string, number]> = [];
+    let current = frame(true);
+    const monitor = createPresenceMonitor({
+      detector,
+      frames: { latestFrame: async () => current },
+      publish: () => {},
+      onError: () => {},
+      onDetection: (deviceId, detection) => seen.push([deviceId, detection.score]),
+      presence: { enterFrames: 2, leaveFrames: 2, leaveAfterMs: 2000 },
+      intervalMs: 500,
+    });
+    await monitor.check("phone");
+    await monitor.check("phone");
+    current = frame(false);
+    await monitor.check("phone");
+    expect(seen).toEqual([
+      ["phone", 0.9],
+      ["phone", 0.1],
+    ]);
+    monitor.close();
+  });
+});

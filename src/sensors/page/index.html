@@ -65,6 +65,21 @@
           animation: none;
         }
       }
+      .preview {
+        display: block;
+        width: 100%;
+        max-height: 40vh;
+        object-fit: contain;
+        background: #000;
+        border-radius: 0.6rem;
+        margin-bottom: 1rem;
+      }
+      .preview[hidden] {
+        display: none;
+      }
+      .mirrored {
+        transform: scaleX(-1);
+      }
       #camera-picker {
         display: flex;
         flex-direction: column;
@@ -103,8 +118,10 @@
       <div id="controls" hidden>
         <p>
           Varys uses this phone's camera and microphone and sends them only to your computer.
-          Keep this page open; the screen stays on while it runs.
+          Keep this page open and the preview on screen; the screen stays on while it runs.
+          Point the camera at the room you walk into.
         </p>
+        <video id="preview" class="preview" muted playsinline hidden></video>
         <label id="camera-picker">Camera <select id="camera-select"></select></label>
         <button id="start" type="button">Start camera and microphone</button>
         <button id="stop" type="button" hidden>Stop</button>

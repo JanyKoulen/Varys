@@ -74,6 +74,20 @@
       .empty {
         opacity: 0.75;
       }
+      .preview {
+        display: block;
+        width: 100%;
+        max-width: 24rem;
+        background: #000;
+        border-radius: 0.5rem;
+        margin-bottom: 1rem;
+      }
+      .preview[hidden] {
+        display: none;
+      }
+      .mirrored {
+        transform: scaleX(-1);
+      }
       .pickers {
         display: grid;
         gap: 0.75rem;
@@ -166,6 +180,7 @@
       <section>
         <h2>This computer</h2>
         <p id="computer-indicator" class="indicator" role="status" hidden></p>
+        <video id="computer-preview" class="preview" muted playsinline hidden></video>
         <div class="pickers">
           <label>Camera <select id="camera-select"></select></label>
           <label>Microphone <select id="microphone-select"></select></label>

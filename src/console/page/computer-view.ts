@@ -15,6 +15,7 @@ export function createComputerView(): void {
   const indicator = element("computer-indicator", HTMLElement);
   const message = element("computer-message", HTMLElement);
   const speakerNote = element("speaker-note", HTMLElement);
+  const preview = element("computer-preview", HTMLVideoElement);
 
   let link: SensorLink | undefined;
   let streaming: Streaming | undefined;
@@ -84,6 +85,7 @@ export function createComputerView(): void {
       context: audio,
       cameraId,
       microphoneId,
+      preview,
       keepAwake: false,
       onStatus: showCapture,
       onError: showMessage,
