@@ -82,12 +82,36 @@ export interface SherpaKeywordSpotterConfig {
   keywordsBufSize: number;
 }
 
+export interface SherpaVad {
+  acceptWaveform(samples: Float32Array): void;
+  isDetected(): boolean;
+  isEmpty(): boolean;
+  /** Pass false to get a copy; the default view is invalidated by pop(). */
+  front(enableExternalBuffer: false): { start: number; samples: Float32Array };
+  pop(): void;
+  flush(): void;
+}
+
+export interface SherpaVadConfig {
+  sileroVad: {
+    model: string;
+    threshold: number;
+    minSilenceDuration: number;
+    minSpeechDuration: number;
+    maxSpeechDuration: number;
+    windowSize: number;
+  };
+  sampleRate: number;
+  numThreads: number;
+}
+
 export interface SherpaModule {
   OfflineTts: { createAsync(config: SherpaOfflineTtsConfig): Promise<SherpaOfflineTts> };
   OfflineRecognizer: {
     createAsync(config: SherpaOfflineRecognizerConfig): Promise<SherpaOfflineRecognizer>;
   };
   KeywordSpotter: new (config: SherpaKeywordSpotterConfig) => SherpaKeywordSpotter;
+  Vad: new (config: SherpaVadConfig, bufferSizeInSeconds: number) => SherpaVad;
 }
 
 let cached: SherpaModule | undefined;

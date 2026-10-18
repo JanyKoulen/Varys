@@ -37,6 +37,17 @@ describe("voice config", () => {
     ).toThrow("voice.wakeWord.threshold must be between 0.01 and 0.99");
   });
 
+  it("has command capture defaults and validates their range", () => {
+    expect(parseVoiceConfig({}, { env: {}, modelsDir }).settings.commandCapture).toEqual({
+      pauseMs: 800,
+      listenTimeoutMs: 6000,
+      maxCommandMs: 15_000,
+    });
+    expect(() =>
+      parseVoiceConfig({ voice: { commandCapture: { pauseMs: 50 } } }, { env: {}, modelsDir }),
+    ).toThrow("voice.commandCapture.pauseMs must be between 200 and 3000");
+  });
+
   it("accepts Parakeet for local transcription", () => {
     const config = parseVoiceConfig(
       { voice: { speechToText: { provider: "parakeet" } } },

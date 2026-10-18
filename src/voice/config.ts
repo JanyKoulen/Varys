@@ -49,11 +49,21 @@ export interface WakeWordSettings {
   boost: number;
 }
 
+export interface CommandCaptureSettings {
+  /** Silence that ends a command. */
+  pauseMs: number;
+  /** Give up if no command starts within this time after the wake word. */
+  listenTimeoutMs: number;
+  /** Cut off a command that runs longer than this. */
+  maxCommandMs: number;
+}
+
 export interface VoiceSettings {
   textToSpeech: TextToSpeechSettings;
   speechToText: SpeechToTextSettings;
   liveConversation: LiveConversationSettings;
   wakeWord: WakeWordSettings;
+  commandCapture: CommandCaptureSettings;
 }
 
 export interface VoiceConfig {
@@ -104,6 +114,7 @@ export function parseVoiceConfig(
     speechToText: parseSpeechToText(voice.speechToText),
     liveConversation: parseLiveConversation(voice.liveConversation),
     wakeWord: parseWakeWord(voice.wakeWord),
+    commandCapture: parseCommandCapture(voice.commandCapture),
   };
   const openaiApiKey = resolveOpenAIKey(root.openai, options.env);
   return {
@@ -176,6 +187,22 @@ function parseWakeWord(raw: unknown): WakeWordSettings {
     threshold:
       optionalNumber(section.threshold, `${path}.threshold`, { min: 0.01, max: 0.99 }) ?? 0.25,
     boost: optionalNumber(section.boost, `${path}.boost`, { min: 0.1, max: 10 }) ?? 2,
+  };
+}
+
+function parseCommandCapture(raw: unknown): CommandCaptureSettings {
+  const path = "voice.commandCapture";
+  const section = optionalObject(raw, path);
+  return {
+    pauseMs: optionalNumber(section.pauseMs, `${path}.pauseMs`, { min: 200, max: 3000 }) ?? 800,
+    listenTimeoutMs:
+      optionalNumber(section.listenTimeoutMs, `${path}.listenTimeoutMs`, {
+        min: 1000,
+        max: 30_000,
+      }) ?? 6000,
+    maxCommandMs:
+      optionalNumber(section.maxCommandMs, `${path}.maxCommandMs`, { min: 2000, max: 60_000 }) ??
+      15_000,
   };
 }
 

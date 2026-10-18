@@ -34,3 +34,13 @@ export const keywordSpotterModel: ModelSpec = {
   kind: "archive",
   target: "sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01",
 };
+
+/** Silero VAD (MIT), used to hear where a spoken command ends. */
+export const speechDetectorModel: ModelSpec = {
+  id: "speech-detector",
+  url: `${sherpaReleases}/asr-models/silero_vad.onnx`,
+  sha256: "9e2449e1087496d8d4caba907f23e0bd3f78d91fa552479bb9c23ac09cbb1fd6",
+  size: 643_854,
+  kind: "file",
+  target: "silero_vad.onnx",
+};

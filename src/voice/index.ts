@@ -1,4 +1,10 @@
 export {
+  type CommandCapture,
+  type CommandCaptureParts,
+  createCommandCapture,
+  type SpeakingSignal,
+} from "./command-capture.js";
+export {
   loadVoiceConfig,
   parseVoiceConfig,
   type VoiceConfig,
@@ -14,7 +20,12 @@ export type {
   OpenAILiveSession,
   TranscriptUpdate,
 } from "./live-conversation/openai.js";
-export { keywordSpotterModel, kokoroModel, parakeetModel } from "./model-catalog.js";
+export {
+  keywordSpotterModel,
+  kokoroModel,
+  parakeetModel,
+  speechDetectorModel,
+} from "./model-catalog.js";
 export {
   type InstallOptions,
   installModel,
