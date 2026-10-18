@@ -4,12 +4,45 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Varys console</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        font-family: system-ui, sans-serif;
+        line-height: 1.5;
+      }
+      body {
+        margin: 0;
+      }
+      main {
+        max-width: 48rem;
+        margin: 0 auto;
+        padding: 1.5rem;
+      }
+      section {
+        border: 1px solid color-mix(in srgb, currentColor 20%, transparent);
+        border-radius: 0.75rem;
+        padding: 1rem 1.25rem;
+        margin-top: 1rem;
+      }
+      h2 {
+        margin-top: 0;
+        font-size: 1.15rem;
+      }
+      code {
+        word-break: break-all;
+      }
+    </style>
     <script type="module" src="./main.js"></script>
   </head>
   <body>
     <main>
       <h1>Varys console</h1>
-      <p id="status">Loading…</p>
+      <p id="status" role="status">Connecting…</p>
+      <section>
+        <h2>Phones</h2>
+        <p>Phones on the same network can open the sensor page at:</p>
+        <ul id="sensor-urls"></ul>
+      </section>
     </main>
   </body>
 </html>

@@ -1,0 +1,148 @@
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { lanAddresses } from "../../src/server/network.js";
+import {
+  closed,
+  httpsGet,
+  messageQueue,
+  ofType,
+  openSocket,
+  startTestServer,
+  type TestServer,
+} from "./helpers.js";
+
+describe("https server", () => {
+  let t: TestServer;
+  beforeAll(async () => {
+    t = await startTestServer();
+  });
+  afterAll(async () => {
+    await t.cleanup();
+  });
+
+  it("serves over TLS with the generated certificate", async () => {
+    const res = await httpsGet(`${t.origin}/console/`, { ca: t.ca });
+    expect(res.status).toBe(200);
+    expect(res.body).toContain("<title>console</title>");
+    expect(res.headers["content-security-policy"]).toContain("default-src 'self'");
+    expect(res.headers["x-content-type-options"]).toBe("nosniff");
+  });
+
+  it("sends the computer to the console and everyone else to the sensor page", async () => {
+    const local = await httpsGet(`${t.origin}/`, { ca: t.ca });
+    expect(local.status).toBe(302);
+    expect(local.headers.location).toBe("/console/");
+
+    const rebound = await httpsGet(`${t.origin}/`, {
+      ca: t.ca,
+      headers: { Host: "evil.example" },
+    });
+    expect(rebound.headers.location).toBe("/sensor/");
+  });
+
+  it("hides the console from requests for other host names", async () => {
+    const res = await httpsGet(`${t.origin}/console/`, {
+      ca: t.ca,
+      headers: { Host: `evil.example:${t.server.port}` },
+    });
+    expect(res.status).toBe(404);
+  });
+
+  it("serves the sensor page to anyone", async () => {
+    const res = await httpsGet(`${t.origin}/sensor/`, {
+      ca: t.ca,
+      headers: { Host: `192.168.1.50:${t.server.port}` },
+    });
+    expect(res.status).toBe(200);
+    expect(res.body).toContain("<title>sensors</title>");
+  });
+
+  it("rejects other methods and paths outside the pages", async () => {
+    expect((await httpsGet(`${t.origin}/console/`, { ca: t.ca, method: "POST" })).status).toBe(405);
+    expect(
+      (await httpsGet(`${t.origin}/sensor/..%2f..%2fcerts/server.key`, { ca: t.ca })).status,
+    ).toBe(404);
+    expect((await httpsGet(`${t.origin}/nope`, { ca: t.ca })).status).toBe(404);
+  });
+
+  it("accepts console sockets from the console page and sends status", async () => {
+    const socket = await openSocket(`wss://localhost:${t.server.port}/ws/console`, {
+      ca: t.ca,
+      origin: t.origin,
+    });
+    const messages = messageQueue(socket);
+    expect(await messages.next(ofType("status"))).toEqual({ type: "status", sensorUrls: [] });
+
+    socket.send("not json");
+    socket.send(JSON.stringify({ type: "unknown" }));
+    socket.send(JSON.stringify({ type: "refresh" }));
+    expect(await messages.next(ofType("status"))).toEqual({ type: "status", sensorUrls: [] });
+    socket.close();
+  });
+
+  it("closes console sockets that keep sending invalid messages", async () => {
+    const socket = await openSocket(`wss://localhost:${t.server.port}/ws/console`, {
+      ca: t.ca,
+      origin: t.origin,
+    });
+    const done = closed(socket);
+    for (let i = 0; i < 25; i++) socket.send("{");
+    expect((await done).code).toBe(1008);
+  });
+
+  it("refuses console sockets without a matching origin", async () => {
+    const url = `wss://localhost:${t.server.port}/ws/console`;
+    await expect(openSocket(url, { ca: t.ca })).rejects.toThrow("403");
+    await expect(openSocket(url, { ca: t.ca, origin: "https://evil.example" })).rejects.toThrow(
+      "403",
+    );
+  });
+
+  it("refuses console sockets for other host names", async () => {
+    const host = `evil.example:${t.server.port}`;
+    await expect(
+      openSocket(`wss://localhost:${t.server.port}/ws/console`, {
+        ca: t.ca,
+        origin: `https://${host}`,
+        headers: { Host: host },
+      }),
+    ).rejects.toThrow("403");
+  });
+
+  it("refuses unknown socket paths", async () => {
+    await expect(
+      openSocket(`wss://localhost:${t.server.port}/ws/other`, { ca: t.ca, origin: t.origin }),
+    ).rejects.toThrow("404");
+  });
+});
+
+const [lanAddress] = lanAddresses();
+
+describe.skipIf(lanAddress === undefined)("https server reached over the network", () => {
+  let t: TestServer;
+  beforeAll(async () => {
+    t = await startTestServer({ host: undefined, addresses: lanAddress ? [lanAddress] : [] });
+  });
+  afterAll(async () => {
+    await t.cleanup();
+  });
+
+  it("hides the console even when the Host header says localhost", async () => {
+    const host = `localhost:${t.server.port}`;
+    const res = await httpsGet(`https://${lanAddress}:${t.server.port}/console/`, {
+      headers: { Host: host },
+    });
+    expect(res.status).toBe(404);
+    await expect(
+      openSocket(`wss://${lanAddress}:${t.server.port}/ws/console`, {
+        origin: `https://${host}`,
+        headers: { Host: host },
+      }),
+    ).rejects.toThrow("403");
+  });
+
+  it("serves the sensor page", async () => {
+    const res = await httpsGet(`https://${lanAddress}:${t.server.port}/sensor/`, { ca: t.ca });
+    expect(res.status).toBe(200);
+    expect(t.server.sensorUrls).toEqual([`https://${lanAddress}:${t.server.port}/sensor/`]);
+  });
+});

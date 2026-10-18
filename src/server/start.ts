@@ -1,0 +1,84 @@
+import type { AddressInfo } from "node:net";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { varysHome } from "../core/index.js";
+import { loadOrCreateCertificate } from "./certificate.js";
+import { createConsoleChannel } from "./console-channel.js";
+import { createHttpsServer } from "./https-server.js";
+import { lanAddresses } from "./network.js";
+
+export const DEFAULT_PORT = 8443;
+
+export interface StartOptions {
+  /** Runtime data folder; defaults to `VARYS_HOME` or `~/.varys`. */
+  home?: string;
+  port?: number;
+  /** Interface to listen on; defaults to all interfaces so phones can connect. */
+  host?: string;
+  /** Built pages; defaults to `dist/pages` next to the compiled server. */
+  pagesDir?: string;
+  /** LAN addresses to put in the certificate and pairing links; detected when omitted. */
+  addresses?: string[];
+  log?: (line: string) => void;
+}
+
+export interface RunningServer {
+  port: number;
+  consoleUrl: string;
+  sensorUrls: string[];
+  close(): Promise<void>;
+}
+
+function defaultPagesDir(): string {
+  return fileURLToPath(new URL("../pages/", import.meta.url));
+}
+
+function formatHost(address: string): string {
+  return address.includes(":") ? `[${address}]` : address;
+}
+
+export async function startServer(options: StartOptions = {}): Promise<RunningServer> {
+  const home = options.home ?? varysHome();
+  const log = options.log ?? ((line: string) => process.stderr.write(`${line}\n`));
+  const addresses = options.addresses ?? lanAddresses();
+
+  const credentials = await loadOrCreateCertificate(join(home, "certs"), {
+    hostnames: ["localhost"],
+    addresses: ["127.0.0.1", "::1", ...addresses],
+  });
+  if (credentials.generated) log("created a new self-signed certificate");
+
+  let port = options.port ?? DEFAULT_PORT;
+  const sensorUrls = () =>
+    addresses.map((address) => `https://${formatHost(address)}:${port}/sensor/`);
+
+  const { server, closeSockets } = createHttpsServer({
+    credentials,
+    pagesDir: options.pagesDir ?? defaultPagesDir(),
+    log,
+    channels: {
+      "/ws/console": createConsoleChannel({ sensorUrls }),
+    },
+  });
+
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(port, options.host, () => {
+      server.off("error", reject);
+      resolve();
+    });
+  });
+  port = (server.address() as AddressInfo).port;
+
+  return {
+    port,
+    consoleUrl: `https://localhost:${port}/console/`,
+    sensorUrls: sensorUrls(),
+    close: () =>
+      new Promise<void>((resolve, reject) => {
+        server.close((error) => (error ? reject(error) : resolve()));
+        closeSockets();
+        server.closeAllConnections();
+      }),
+  };
+}
