@@ -16,6 +16,17 @@ export function pcm16ToFloat(samples: Int16Array): Float32Array {
   return out;
 }
 
+/** Multiplies samples and clips to [-1, 1]. A gain of 1 returns the same array. */
+export function applyGain(samples: Float32Array, gain: number): Float32Array {
+  if (gain === 1) return samples;
+  const out = new Float32Array(samples.length);
+  for (let i = 0; i < samples.length; i++) {
+    const value = (samples[i] ?? 0) * gain;
+    out[i] = Math.max(-1, Math.min(1, value));
+  }
+  return out;
+}
+
 /** Wraps mono PCM16 samples in a WAV container. */
 export function encodeWav(samples: Int16Array, sampleRate: number): Uint8Array<ArrayBuffer> {
   const dataBytes = samples.length * 2;

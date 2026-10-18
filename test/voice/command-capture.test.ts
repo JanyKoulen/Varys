@@ -132,6 +132,7 @@ function setup(
   const published: UserSaid[] = [];
   const errors: string[] = [];
   const heard: number[] = [];
+  const listening: string[] = [];
   const capture = createCommandCaptureWith({
     audioSource: audio.source,
     wakeWord,
@@ -146,19 +147,22 @@ function setup(
     },
     publish: (event) => published.push(event),
     onError: (error, deviceId) => errors.push(`${deviceId}: ${(error as Error).message}`),
+    onListening: (deviceId) => listening.push(deviceId),
     settings: { pauseMs: 800, listenTimeoutMs: 1000, maxCommandMs: 2000 },
     createDetector: fakeDetector,
     now,
     ...(speaking === undefined ? {} : { speaking }),
   });
-  return { audio, capture, published, errors, heard, forgotten };
+  return { audio, capture, published, errors, heard, forgotten, listening };
 }
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 describe("command capture", () => {
   it("publishes the command spoken in the same breath as the wake phrase", async () => {
-    const { audio, capture, published, heard } = setup(["Hey Varys, create a GitHub issue."]);
+    const { audio, capture, published, heard, listening } = setup([
+      "Hey Varys, create a GitHub issue.",
+    ]);
     capture.listen("laptop-mic");
 
     audio.emit("laptop-mic", quiet(), quiet(), wakeChunk(), loud(), loud(), quiet());
@@ -174,6 +178,7 @@ describe("command capture", () => {
     ]);
     // The wake chunk comes from the pre-roll, so the transcript can include the whole phrase.
     expect(heard).toEqual([chunkSize * 3]);
+    expect(listening).toEqual(["laptop-mic"]);
   });
 
   it("skips the wake phrase when the user pauses before the command", async () => {

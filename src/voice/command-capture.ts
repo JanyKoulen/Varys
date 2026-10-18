@@ -42,6 +42,8 @@ export interface CommandCaptureParts {
    */
   speaking?: SpeakingSignal;
   onError?: (error: unknown, deviceId: string) => void;
+  /** Called when a wake is accepted and Varys starts listening for the command. */
+  onListening?: (deviceId: string) => void;
   now?: () => number;
 }
 
@@ -125,6 +127,7 @@ export function createCommandCaptureWith(
     wake: WakeDetection,
     preRoll: Int16Array,
   ): Capture => {
+    options.onListening?.(deviceId);
     const capture: Capture = {
       wake,
       detector: options.createDetector(),

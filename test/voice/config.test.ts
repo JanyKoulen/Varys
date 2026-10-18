@@ -29,12 +29,16 @@ describe("voice config", () => {
 
   it("has wake word defaults and validates their range", () => {
     expect(parseVoiceConfig({}, { env: {}, modelsDir }).settings.wakeWord).toEqual({
-      threshold: 0.25,
+      threshold: 0.1,
       boost: 2,
+      gain: 2,
     });
     expect(() =>
       parseVoiceConfig({ voice: { wakeWord: { threshold: 1.5 } } }, { env: {}, modelsDir }),
     ).toThrow("voice.wakeWord.threshold must be between 0.01 and 0.99");
+    expect(() =>
+      parseVoiceConfig({ voice: { wakeWord: { gain: 0.5 } } }, { env: {}, modelsDir }),
+    ).toThrow("voice.wakeWord.gain must be between 1 and 8");
   });
 
   it("has command capture defaults and validates their range", () => {

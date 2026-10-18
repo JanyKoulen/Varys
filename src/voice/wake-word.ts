@@ -1,20 +1,40 @@
 import { join } from "node:path";
 import type { Pcm16Mono16k, Unsubscribe, WakeDetection, WakeWord } from "../core/index.js";
-import { pcm16ToFloat } from "./audio.js";
+import { applyGain, pcm16ToFloat } from "./audio.js";
 import type { VoiceConfig, WakeWordSettings } from "./config.js";
 import { keywordSpotterModel } from "./model-catalog.js";
 import { requireModel } from "./model-store.js";
-import { loadSherpa } from "./sherpa.js";
+import { loadSherpa, type SherpaKeywordSpotter, type SherpaOnlineStream } from "./sherpa.js";
 
 /**
- * "Hey Varys" in the spotter's BPE tokens, from `sherpa-onnx-cli text2token` with the model's
- * bpe.model. The second spelling catches the common "VAR-iss" pronunciation.
+ * Wake phrases in the spotter's BPE tokens, from the model's bpe.model. The second spelling of
+ * each phrase catches the common "VAR-iss" pronunciation. "Hi Varys", "Okay Varys" and the name
+ * alone count too: people don't always say "hey".
  */
-const wakePhraseTokens = ["▁HE Y ▁VA RY S", "▁HE Y ▁VA RI S"];
+const wakePhrases: ReadonlyArray<{ label: string; tokens: readonly string[] }> = [
+  { label: "hey_varys", tokens: ["▁HE Y ▁VA RY S", "▁HE Y ▁VA RI S", "▁HE Y ▁ VER IES"] },
+  { label: "hi_varys", tokens: ["▁HI ▁VA RY S", "▁HI ▁VA RI S", "▁HI ▁ VER IES"] },
+  { label: "okay_varys", tokens: ["▁OKAY ▁VA RY S", "▁OKAY ▁VA RI S", "▁OKAY ▁ VER IES"] },
+  { label: "varys", tokens: ["▁VA RY S", "▁VA RI S", "▁ VER IES"] },
+];
+
+/** Thresholds below the wake threshold, used only to report how close a miss was. */
+const nearMissThresholds = [0.05, 0.08, 0.1, 0.15, 0.2];
+
+export interface KeywordDetection {
+  wake: boolean;
+  /**
+   * Highest acoustic threshold the phrase cleared without reaching the wake threshold.
+   * The spotter does not report its raw probability, so this is that threshold.
+   */
+  score?: number;
+  /** Which phrase was heard, such as "hey varys". */
+  phrase?: string;
+}
 
 export interface KeywordStream {
   /** Feeds 16 kHz float samples and reports whether the wake phrase was just heard. */
-  accept(samples: Float32Array): boolean;
+  accept(samples: Float32Array): KeywordDetection;
 }
 
 export interface KeywordSpotterEngine {
@@ -28,15 +48,35 @@ export interface LocalWakeWord extends WakeWord {
   forget(deviceId: string): void;
 }
 
+export interface WakeNearMiss {
+  deviceId: string;
+  score: number;
+  phrase?: string;
+  at: string;
+}
+
 export interface WakeWordOptions {
   /** Ignore further detections on a device for this long after a wake. Defaults to 1.5 s. */
   cooldownMs?: number;
+  /** Don't report another near-miss on a device until this long has passed. Defaults to 2 s. */
+  nearMissIntervalMs?: number;
   now?: () => Date;
   onHandlerError?: (error: unknown) => void;
+  /** Called in verbose listening when a phrase was close but did not wake. */
+  onNearMiss?: (near: WakeNearMiss) => void;
+}
+
+export interface SpotterLoadOptions {
+  /** Load extra detectors so a near-miss can be reported with a score. */
+  nearMiss?: boolean;
 }
 
 export interface WakeWordDependencies {
-  loadEngine?: (modelDir: string, settings: WakeWordSettings) => Promise<KeywordSpotterEngine>;
+  loadEngine?: (
+    modelDir: string,
+    settings: WakeWordSettings,
+    options: SpotterLoadOptions,
+  ) => Promise<KeywordSpotterEngine>;
 }
 
 export async function createWakeWord(
@@ -46,7 +86,10 @@ export async function createWakeWord(
 ): Promise<LocalWakeWord> {
   const modelDir = await requireModel(config.modelsDir, keywordSpotterModel);
   const load = dependencies.loadEngine ?? loadKeywordSpotterEngine;
-  return createWakeWordWithEngine(await load(modelDir, config.settings.wakeWord), options);
+  return createWakeWordWithEngine(
+    await load(modelDir, config.settings.wakeWord, { nearMiss: options.onNearMiss !== undefined }),
+    options,
+  );
 }
 
 export function createWakeWordWithEngine(
@@ -54,11 +97,13 @@ export function createWakeWordWithEngine(
   options: WakeWordOptions = {},
 ): LocalWakeWord {
   const cooldownMs = options.cooldownMs ?? 1500;
+  const nearMissIntervalMs = options.nearMissIntervalMs ?? 2000;
   const now = options.now ?? (() => new Date());
   const onHandlerError =
     options.onHandlerError ??
     ((error: unknown) => console.error("A wake word handler failed:", error));
   const devices = new Map<string, { stream: KeywordStream; quietUntil: number }>();
+  const lastNearMiss = new Map<string, number>();
   const handlers = new Set<(wake: WakeDetection) => void>();
 
   const notify = (wake: WakeDetection) => {
@@ -84,32 +129,101 @@ export function createWakeWordWithEngine(
         device = { stream: engine.createStream(), quietUntil: 0 };
         devices.set(deviceId, device);
       }
-      if (!device.stream.accept(pcm16ToFloat(audio))) return;
+      const result = device.stream.accept(pcm16ToFloat(audio));
       const at = now();
+      if (result.score !== undefined && options.onNearMiss !== undefined) {
+        const previous = lastNearMiss.get(deviceId) ?? 0;
+        if (at.getTime() - previous >= nearMissIntervalMs) {
+          lastNearMiss.set(deviceId, at.getTime());
+          try {
+            options.onNearMiss({
+              deviceId,
+              score: result.score,
+              ...(result.phrase === undefined ? {} : { phrase: result.phrase }),
+              at: at.toISOString(),
+            });
+          } catch (error) {
+            onHandlerError(error);
+          }
+        }
+      }
+      if (!result.wake) return;
       if (at.getTime() < device.quietUntil) return;
       device.quietUntil = at.getTime() + cooldownMs;
       notify({ deviceId, at: at.toISOString() });
     },
     forget(deviceId) {
       devices.delete(deviceId);
+      lastNearMiss.delete(deviceId);
     },
   };
 }
 
 export function wakePhraseKeywords(settings: WakeWordSettings): string {
-  return wakePhraseTokens
-    .map((tokens) => `${tokens} :${settings.boost} #${settings.threshold} @HEY_VARYS\n`)
+  return wakePhrases
+    .flatMap(({ label, tokens }) =>
+      tokens.map((token) => `${token} :${settings.boost} #${settings.threshold} @${label}\n`),
+    )
     .join("");
+}
+
+function displayPhrase(label: string): string {
+  return label.replaceAll("_", " ");
+}
+
+function probeThresholds(wakeThreshold: number): number[] {
+  return nearMissThresholds.filter((threshold) => threshold < wakeThreshold - 0.005);
 }
 
 async function loadKeywordSpotterEngine(
   modelDir: string,
   settings: WakeWordSettings,
+  options: SpotterLoadOptions = {},
 ): Promise<KeywordSpotterEngine> {
+  const wake = createSpotter(modelDir, wakePhraseKeywords(settings));
+  const probes = (options.nearMiss === true ? probeThresholds(settings.threshold) : []).map(
+    (threshold) => ({
+      threshold,
+      spotter: createSpotter(modelDir, wakePhraseKeywords({ ...settings, threshold })),
+    }),
+  );
+  return {
+    createStream() {
+      const wakeStream = wake.createStream();
+      const probeStreams = probes.map((probe) => ({
+        threshold: probe.threshold,
+        spotter: probe.spotter,
+        stream: probe.spotter.createStream(),
+      }));
+      return {
+        accept(samples) {
+          const audio = applyGain(samples, settings.gain);
+          const waveform = { samples: audio, sampleRate: 16_000 };
+          const wakePhrase = decode(wake, wakeStream, waveform);
+          let score: number | undefined;
+          let phrase: string | undefined;
+          for (const probe of probeStreams) {
+            const heard = decode(probe.spotter, probe.stream, waveform);
+            if (heard !== undefined) {
+              score = probe.threshold;
+              phrase = heard;
+            }
+          }
+          if (wakePhrase !== undefined) return { wake: true, phrase: wakePhrase };
+          if (score !== undefined) {
+            return { wake: false, score, ...(phrase === undefined ? {} : { phrase }) };
+          }
+          return { wake: false };
+        },
+      };
+    },
+  };
+}
+
+function createSpotter(modelDir: string, keywords: string): SherpaKeywordSpotter {
   const file = (name: string) =>
     join(modelDir, `${name}-epoch-12-avg-2-chunk-16-left-64.int8.onnx`);
-  const keywords = wakePhraseKeywords(settings);
-  const spotter = new (loadSherpa().KeywordSpotter)({
+  return new (loadSherpa().KeywordSpotter)({
     featConfig: { sampleRate: 16_000, featureDim: 80 },
     modelConfig: {
       transducer: { encoder: file("encoder"), decoder: file("decoder"), joiner: file("joiner") },
@@ -119,23 +233,22 @@ async function loadKeywordSpotterEngine(
     keywordsBuf: keywords,
     keywordsBufSize: Buffer.byteLength(keywords),
   });
-  return {
-    createStream() {
-      const stream = spotter.createStream();
-      return {
-        accept(samples) {
-          stream.acceptWaveform({ samples, sampleRate: 16_000 });
-          let heard = false;
-          while (spotter.isReady(stream)) {
-            spotter.decode(stream);
-            if (spotter.getResult(stream).keyword !== "") {
-              heard = true;
-              spotter.reset(stream);
-            }
-          }
-          return heard;
-        },
-      };
-    },
-  };
+}
+
+function decode(
+  spotter: SherpaKeywordSpotter,
+  stream: SherpaOnlineStream,
+  waveform: { samples: Float32Array; sampleRate: number },
+): string | undefined {
+  stream.acceptWaveform(waveform);
+  let phrase: string | undefined;
+  while (spotter.isReady(stream)) {
+    spotter.decode(stream);
+    const keyword = spotter.getResult(stream).keyword;
+    if (keyword !== "") {
+      phrase = displayPhrase(keyword);
+      spotter.reset(stream);
+    }
+  }
+  return phrase;
 }

@@ -107,6 +107,7 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
       }
     };
 
+    parts.log(`heard Hey Varys on ${parts.nameOf(deviceId)}, listening…`);
     const session = parts.conversation.start(parts.profile(), delegate);
     const limit = setTimeout(() => void session.close(), maxMs);
     limit.unref?.();

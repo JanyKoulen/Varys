@@ -47,6 +47,11 @@ export interface WakeWordSettings {
   threshold: number;
   /** How strongly decoding favours the wake phrase. Higher wakes more easily. */
   boost: number;
+  /**
+   * Multiplies microphone samples before detection, then clips. 1 leaves them unchanged;
+   * higher values help a quiet voice.
+   */
+  gain: number;
 }
 
 export interface CommandCaptureSettings {
@@ -185,8 +190,9 @@ function parseWakeWord(raw: unknown): WakeWordSettings {
   const section = optionalObject(raw, path);
   return {
     threshold:
-      optionalNumber(section.threshold, `${path}.threshold`, { min: 0.01, max: 0.99 }) ?? 0.25,
+      optionalNumber(section.threshold, `${path}.threshold`, { min: 0.01, max: 0.99 }) ?? 0.1,
     boost: optionalNumber(section.boost, `${path}.boost`, { min: 0.1, max: 10 }) ?? 2,
+    gain: optionalNumber(section.gain, `${path}.gain`, { min: 1, max: 8 }) ?? 2,
   };
 }
 

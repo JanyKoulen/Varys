@@ -21,7 +21,7 @@ function markerEngine(streams: Float32Array[][] = []): KeywordSpotterEngine {
       return {
         accept(samples) {
           received.push(samples);
-          return samples[0] === 32767 / 32768;
+          return { wake: samples[0] === 32767 / 32768 };
         },
       };
     },
@@ -108,11 +108,60 @@ describe("wake word", () => {
   });
 
   it("builds the keyword list from the configured threshold and boost", () => {
-    expect(wakePhraseKeywords({ threshold: 0.3, boost: 1.5 })).toBe(
-      "▁HE Y ▁VA RY S :1.5 #0.3 @HEY_VARYS\n▁HE Y ▁VA RI S :1.5 #0.3 @HEY_VARYS\n",
+    expect(wakePhraseKeywords({ threshold: 0.3, boost: 1.5, gain: 1 })).toBe(
+      [
+        "▁HE Y ▁VA RY S :1.5 #0.3 @hey_varys",
+        "▁HE Y ▁VA RI S :1.5 #0.3 @hey_varys",
+        "▁HE Y ▁ VER IES :1.5 #0.3 @hey_varys",
+        "▁HI ▁VA RY S :1.5 #0.3 @hi_varys",
+        "▁HI ▁VA RI S :1.5 #0.3 @hi_varys",
+        "▁HI ▁ VER IES :1.5 #0.3 @hi_varys",
+        "▁OKAY ▁VA RY S :1.5 #0.3 @okay_varys",
+        "▁OKAY ▁VA RI S :1.5 #0.3 @okay_varys",
+        "▁OKAY ▁ VER IES :1.5 #0.3 @okay_varys",
+        "▁VA RY S :1.5 #0.3 @varys",
+        "▁VA RI S :1.5 #0.3 @varys",
+        "▁ VER IES :1.5 #0.3 @varys",
+        "",
+      ].join("\n"),
     );
   });
+
+  it("reports a near-miss score without waking, and not again until the interval passes", () => {
+    const time = clock();
+    const near = new Int16Array([16000, 0, 0]);
+    const misses: string[] = [];
+    const wakeWord = createWakeWordWithEngine(scoringEngine(), {
+      now: time.now,
+      nearMissIntervalMs: 1000,
+      onNearMiss: (detection) => misses.push(`${detection.phrase} ${detection.score}`),
+    });
+
+    wakeWord.accept("laptop-mic", near);
+    time.advance(400);
+    wakeWord.accept("laptop-mic", near);
+    time.advance(700);
+    wakeWord.accept("laptop-mic", near);
+
+    expect(misses).toEqual(["hey varys 0.08", "hey varys 0.08"]);
+  });
 });
+
+/** Wakes on 32767 and reports a near-miss on 16000. */
+function scoringEngine(): KeywordSpotterEngine {
+  return {
+    createStream() {
+      return {
+        accept(samples) {
+          if (samples[0] === 32767 / 32768) return { wake: true, phrase: "hey varys" };
+          if (samples[0] === 16000 / 32768)
+            return { wake: false, score: 0.08, phrase: "hey varys" };
+          return { wake: false };
+        },
+      };
+    },
+  };
+}
 
 describe("createWakeWord", () => {
   let modelsDir: string;
@@ -136,15 +185,36 @@ describe("createWakeWord", () => {
       config,
       {},
       {
-        loadEngine: async (dir, settings) => {
-          loads.push({ dir, settings });
+        loadEngine: async (dir, settings, options) => {
+          loads.push({ dir, settings, nearMiss: options.nearMiss === true });
           return markerEngine();
         },
       },
     );
     expect(loads).toEqual([
-      { dir: join(modelsDir, keywordSpotterModel.target), settings: { threshold: 0.4, boost: 2 } },
+      {
+        dir: join(modelsDir, keywordSpotterModel.target),
+        settings: { threshold: 0.4, boost: 2, gain: 2 },
+        nearMiss: false,
+      },
     ]);
+  });
+
+  it("loads near-miss detectors when a listener is set", async () => {
+    await mkdir(join(modelsDir, keywordSpotterModel.target));
+    const config = parseVoiceConfig({}, { env: {}, modelsDir });
+    const flags: boolean[] = [];
+    await createWakeWord(
+      config,
+      { onNearMiss: () => {} },
+      {
+        loadEngine: async (_dir, _settings, options) => {
+          flags.push(options.nearMiss === true);
+          return markerEngine();
+        },
+      },
+    );
+    expect(flags).toEqual([true]);
   });
 
   it("asks the user to run setup when the model is missing", async () => {

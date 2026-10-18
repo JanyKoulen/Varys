@@ -64,7 +64,7 @@ Then:
 1. Open the console link in Chrome. The first time, Chrome warns about the certificate; Varys made it on your computer, so continue.
 2. Under **This computer**, pick your camera, microphone and speaker, click **Start camera and microphone** and allow access. **Test speaker** should play a sound. Keep the tab open.
 3. Walk out of the camera's view for about 10 seconds and come back. In the terminal and the console's **Activity** list you should see `someone came in`, then Varys says "Welcome back, User One" straight away, then `running walk-in with Claude Code…`. The agent's reply follows when it finishes.
-4. Say "Hey Varys, what's the weather like today?". Activity shows `heard a request`, then `running talk with Claude Code…`, and Varys answers.
+4. Say "Hey Varys, what's the weather like today?" ("Hi Varys", "Okay Varys" and "Varys" work too). Activity shows `heard Hey Varys on This computer, listening…`, then `heard a request`, then `running talk with Claude Code…`, and Varys answers. If nothing is logged, `npx varys start --verbose` prints the microphone level, speech, and wake-word near-misses. A microphone that stays silent warns once.
 5. Optional: **Add a phone** shows a QR code. Scan it with a phone on the same Wi-Fi to use its camera, microphone and speaker too.
 
 **Live conversation (optional).** By default "Hey Varys" takes one request and runs the `talk` routine. For a back-and-forth conversation, add this to `~/.varys/config.json`:
@@ -75,7 +75,7 @@ Then:
 
 Then "Hey Varys" opens a GPT-Live conversation on that device, which hands real tasks to Claude Code. It needs the OpenAI key, is billed per minute while open, and closes after 30 seconds of quiet (`"idleSeconds"`). If it can't start, Varys falls back to the `talk` routine and says so at startup.
 
-`npx varys start --verbose` also shows what Varys heard, camera problems, and a timing line for each routine run: fired, agent started, first tool, each time it speaks, and finished. Routines live in `~/.varys/routines/` as Markdown files ([format](skills/varys/references/routine-format.md)). After editing one, run `npx varys check`. Changes apply within a few seconds, without a restart. Your agent can talk too: `npx varys say "The build is green"`, or the `say`, `look` and `ask` tools that setup registers with Claude Code. A routine speaks during the run with `mcp: varys/say`, and can say a fixed line the moment it fires with `greeting`.
+`npx varys start --verbose` also shows what Varys heard, camera problems, and a timing line for each routine run: fired, agent started, first tool, each time it speaks, and finished. If your voice is quiet or the wake word is hard to trigger, `voice.wakeWord` in `config.json` can lower `threshold` (default 0.1), raise `boost` (default 2) or raise `gain` (default 2; `1` leaves the volume unchanged). Routines live in `~/.varys/routines/` as Markdown files ([format](skills/varys/references/routine-format.md)). After editing one, run `npx varys check`. Changes apply within a few seconds, without a restart. Your agent can talk too: `npx varys say "The build is green"`, or the `say`, `look` and `ask` tools that setup registers with Claude Code. A routine speaks during the run with `mcp: varys/say`, and can say a fixed line the moment it fires with `greeting`.
 
 ## Development
 

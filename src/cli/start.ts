@@ -23,6 +23,7 @@ import {
   createWakeWord,
   parseVoiceConfig,
 } from "../voice/index.js";
+import { createMicDiagnostics, observeMicrophones } from "../voice/mic-diagnostics.js";
 import { agentLabel, loginAdvice } from "./agent-messages.js";
 import { type App, createApp, type Device, type DeviceListener } from "./app.js";
 import { describeCamera } from "./camera-stats.js";
@@ -199,7 +200,30 @@ export async function start(
     textToSpeech = voice.textToSpeech;
     status.push(...voice.status);
     try {
-      const wakeWord = await createWakeWord(voiceConfig);
+      const say = (line: string) => (app === undefined ? print(`  ${line}`) : app.log(line));
+      const wakeWord = await createWakeWord(voiceConfig, {
+        ...(options.verbose
+          ? {
+              onNearMiss: (near) => {
+                const name = app?.nameOf(near.deviceId) ?? near.deviceId;
+                const phrase = near.phrase === undefined ? "" : ` ${near.phrase}`;
+                print(`  wake near-miss on ${name}${phrase}, score ${near.score.toFixed(2)}`);
+              },
+            }
+          : {}),
+      });
+      const microphones = observeMicrophones(
+        server.microphones,
+        createMicDiagnostics({
+          verbose: options.verbose,
+          log: (line) => print(`  ${line}`),
+          warn: say,
+          nameOf: (deviceId) => app?.nameOf(deviceId) ?? deviceId,
+        }),
+      );
+      const onListening = (deviceId: string) => {
+        say(`heard Hey Varys on ${app?.nameOf(deviceId) ?? deviceId}, listening…`);
+      };
       let live = false;
       if (config.conversation.mode === "live" && voice.openaiUsable) {
         try {
@@ -208,7 +232,7 @@ export async function start(
           });
           listeners.push(
             createLiveVoice({
-              microphones: server.microphones,
+              microphones,
               speakers: server.speakers,
               speaking: server.speaking,
               wakeWord,
@@ -249,11 +273,12 @@ export async function start(
       }
       if (!live && voice.speechToText !== undefined) {
         const commands = await createCommandCapture(voiceConfig, {
-          audioSource: server.microphones,
+          audioSource: microphones,
           wakeWord,
           speechToText: voice.speechToText,
           speaking: server.speaking,
           publish: (event) => bus.publish(event),
+          onListening,
           onError: (error, deviceId) =>
             print(`  could not understand ${deviceId}: ${message(error)}`),
         });

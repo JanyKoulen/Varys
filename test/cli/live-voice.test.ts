@@ -143,6 +143,7 @@ describe("live voice", () => {
     expect(t.accepted).toEqual(["computer"]);
     expect(t.conversation.sessions[0]?.sent.map((audio) => audio.length)).toEqual([320]);
     expect(t.speakers.played.map((play) => play.deviceId)).toEqual(["computer"]);
+    expect(t.lines).toContain("heard Hey Varys on This computer, listening…");
     expect(t.lines).toContain("conversation started on This computer");
   });
 
@@ -164,6 +165,7 @@ describe("live voice", () => {
 
     expect(t.delegated).toEqual(["create an issue about the flaky test"]);
     expect(t.lines).toEqual([
+      "heard Hey Varys on This computer, listening…",
       "conversation started on This computer",
       'Varys: "On it."',
       "handing a task to the agent…",

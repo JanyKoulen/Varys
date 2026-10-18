@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createAsyncQueue } from "../../src/voice/async-queue.js";
 import {
+  applyGain,
   encodeWav,
   floatToPcm16,
   pcm16Chunks,
@@ -27,6 +28,12 @@ describe("audio helpers", () => {
 
   it("converts PCM16 to float samples", () => {
     expect(Array.from(pcm16ToFloat(new Int16Array([0, 16384, -32768])))).toEqual([0, 0.5, -1]);
+  });
+
+  it("applies gain and clips, and leaves the audio alone at unity", () => {
+    const samples = new Float32Array([0.25, -0.5, 0.5]);
+    expect(applyGain(samples, 1)).toBe(samples);
+    expect(Array.from(applyGain(samples, 2))).toEqual([0.5, -1, 1]);
   });
 
   it("wraps PCM16 in a mono WAV header", () => {
