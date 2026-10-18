@@ -20,16 +20,23 @@ import {
 import {
   createCommandCapture,
   createLiveConversation,
-  createSpeechToText,
-  createTextToSpeech,
   createWakeWord,
-  loadVoiceConfig,
+  parseVoiceConfig,
 } from "../voice/index.js";
-import { type App, agentLabel, createApp, type Device, type DeviceListener } from "./app.js";
+import { agentLabel, loginAdvice } from "./agent-messages.js";
+import { type App, createApp, type Device, type DeviceListener } from "./app.js";
 import type { Output } from "./commands.js";
 import { parseAppConfig, readConfigFile } from "./config.js";
 import { startControlServer } from "./control-server.js";
 import { createLiveVoice } from "./live-voice.js";
+import { agentsNeedingLogin, recordLogin } from "./login-state.js";
+import {
+  describeKeySource,
+  findOpenAIKey,
+  placeholderWarning,
+  withoutEmptyKey,
+} from "./openai-key.js";
+import { chooseVoice } from "./voice-setup.js";
 
 export interface StartOptions {
   port?: number;
@@ -154,17 +161,26 @@ export async function start(
 
   let textToSpeech: TextToSpeech | undefined;
   try {
-    const voiceConfig = await loadVoiceConfig(env);
-    try {
-      textToSpeech = createTextToSpeech(voiceConfig);
-      status.push(`${voiceConfig.settings.textToSpeech.provider} voice`);
-    } catch (error) {
-      warn(`Speech output is off: ${message(error)}`);
+    const voiceConfig = parseVoiceConfig(withoutEmptyKey(raw), { env, modelsDir: paths.models });
+    const key = findOpenAIKey(raw, env);
+    if (key?.placeholder) {
+      warn(placeholderWarning(key));
+    } else if (key !== undefined) {
+      print(`  OpenAI key: from ${describeKeySource(key.source)}`);
     }
+    const voice = await chooseVoice(voiceConfig, {
+      ...(key === undefined ? {} : { keySource: describeKeySource(key.source) }),
+      keyIsPlaceholder: key?.placeholder === true,
+      liveConversation: config.conversation.mode === "live",
+      warn,
+      log: (line) => (app === undefined ? print(`  ${line}`) : app.log(line)),
+    });
+    textToSpeech = voice.textToSpeech;
+    status.push(...voice.status);
     try {
       const wakeWord = await createWakeWord(voiceConfig);
       let live = false;
-      if (config.conversation.mode === "live") {
+      if (config.conversation.mode === "live" && voice.openaiUsable) {
         try {
           const conversation = createLiveConversation(voiceConfig, {
             onError: (text) => print(`  live conversation: ${text}`),
@@ -205,13 +221,16 @@ export async function start(
         } catch (error) {
           warn(`Live conversation is off, using spoken commands instead: ${message(error)}`);
         }
+      } else if (config.conversation.mode === "live") {
+        warn(
+          "Live conversation is off without a working OpenAI key; using spoken commands instead.",
+        );
       }
-      if (!live) {
-        const speechToText = createSpeechToText(voiceConfig);
+      if (!live && voice.speechToText !== undefined) {
         const commands = await createCommandCapture(voiceConfig, {
           audioSource: server.microphones,
           wakeWord,
-          speechToText,
+          speechToText: voice.speechToText,
           speaking: server.speaking,
           publish: (event) => bus.publish(event),
           onError: (error, deviceId) =>
@@ -222,7 +241,7 @@ export async function start(
           watch: (id) => commands.listen(id),
           close: () => commands.close(),
         });
-        status.push(`"Hey Varys" on (${voiceConfig.settings.speechToText.provider} transcription)`);
+        status.push(`"Hey Varys" on (${voice.transcription ?? "transcription"})`);
       }
     } catch (error) {
       warn(`Spoken commands are off: ${message(error)}`);
@@ -232,7 +251,10 @@ export async function start(
   }
 
   const availability = await defaultAgent?.available();
-  if (availability?.ok) {
+  const needsLogin = await agentsNeedingLogin(paths.state);
+  if (availability?.ok && needsLogin[config.agent.default] !== undefined) {
+    warn(`${loginAdvice(config.agent.default)} (its last run failed to log in).`);
+  } else if (availability?.ok) {
     status.push(`${agentLabel(config.agent.default)} ready`);
   } else {
     warn(`${agentLabel(config.agent.default)}: ${availability?.reason ?? "not configured"}`);
@@ -252,6 +274,11 @@ export async function start(
     listDevices,
     onDevicesChange: (listener) => server.devices.onChange(listener),
     activity: (text) => server.activity.add(text),
+    onLogin: (agent, ok) => {
+      recordLogin(paths.state, agent, ok).catch((error: unknown) =>
+        print(`  could not save the login state: ${message(error)}`),
+      );
+    },
     listeners,
     agents: agentMap,
     attachFrame: async (deviceId) => {

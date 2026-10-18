@@ -67,7 +67,7 @@ describe("spokenFailure", () => {
     expect(spokenFailure("unavailable", "claude-code")).toBe(
       "Sorry, I couldn't reach Claude Code.",
     );
-    expect(spokenFailure("auth", "codex")).toBe("Sorry, Codex isn't logged in.");
+    expect(spokenFailure("auth", "codex")).toBe("Sorry, Codex needs you to log in again.");
     expect(spokenFailure(undefined, "codex")).toContain("something went wrong");
   });
 });

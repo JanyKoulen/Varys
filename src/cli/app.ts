@@ -16,6 +16,7 @@ import type { Routine } from "../routines/routine.js";
 import { createRoutineRunner, type FrameAttacher, type RoutineRun } from "../routines/runner.js";
 import { createScheduler } from "../routines/schedule.js";
 import { recentFileName } from "../routines/workspace.js";
+import { agentLabel, failureMessage } from "./agent-messages.js";
 import type { AppConfig } from "./config.js";
 import type { ControlHandlers } from "./control-server.js";
 
@@ -45,6 +46,8 @@ export interface AppParts {
   listDevices: () => Promise<Device[]>;
   /** Tells the app to look at the device list again, e.g. after pairing. */
   onDevicesChange?: (listener: () => void) => Unsubscribe;
+  /** Told whether an agent's login worked, so a needed login can be remembered across restarts. */
+  onLogin?: (agent: string, ok: boolean) => void;
   /** Also shows each log line in the console's activity list. */
   activity?: (text: string) => void;
   listeners: DeviceListener[];
@@ -75,10 +78,6 @@ export interface App {
 interface PendingAsk {
   deviceId: string | undefined;
   resolve: (answer: string) => void;
-}
-
-export function agentLabel(name: string): string {
-  return name === "claude-code" ? "Claude Code" : name === "codex" ? "Codex" : name;
 }
 
 function clock(date: Date): string {
@@ -172,9 +171,14 @@ export function createApp(parts: AppParts): App {
     ...(parts.attachFrame === undefined ? {} : { attachFrame: parts.attachFrame }),
     onStart: (routine, agent) => log(`running ${routine.name} with ${agentLabel(agent)}…`),
     onRun: (run: RoutineRun) => {
-      const outcome = run.reply.ok ? "done" : (run.reply.error ?? "nothing to say");
-      const detail = run.reply.detail === undefined ? "" : ` (${run.reply.detail})`;
-      log(`${run.routine.name} finished: ${outcome}${detail}`);
+      if (run.reply.ok || run.reply.error === undefined) {
+        log(`${run.routine.name} finished${run.reply.ok ? "" : " with nothing to say"}`);
+      } else {
+        log(`${run.routine.name} could not run: ${failureMessage(run.reply, run.agent)}`);
+      }
+      if (run.reply.error === "auth" || run.reply.ok) {
+        parts.onLogin?.(run.agent, run.reply.ok);
+      }
       if (run.spoken !== "") {
         void speak(run.spoken, "deviceId" in run.event ? run.event.deviceId : undefined);
       }

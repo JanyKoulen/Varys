@@ -9,9 +9,10 @@ import { runCommand } from "../agents/process.js";
 import type { VarysPaths } from "../core/paths.js";
 import { ensureAgentWorkspace } from "../routines/workspace.js";
 import type { Output } from "./commands.js";
-import { defaultConfig, readConfigFile, type SpeechMode } from "./config.js";
+import { defaultConfig, readConfigFile, type SpeechMode, usesOpenAI } from "./config.js";
 import { hookLocations, updateHooks } from "./hooks.js";
 import { type ModelInstaller, modelInstallers } from "./models.js";
+import { describeKeySource, findOpenAIKey, placeholderWarning } from "./openai-key.js";
 import { entranceRoutine, talkRoutine } from "./starter-routines.js";
 
 export interface SetupOptions {
@@ -61,6 +62,14 @@ export function parseSetupArgs(args: string[]): SetupOptions {
   };
 }
 
+function hasKeySlot(config: unknown): boolean {
+  const openai =
+    typeof config === "object" && config !== null
+      ? (config as Record<string, unknown>).openai
+      : undefined;
+  return typeof openai === "object" && openai !== null && "apiKey" in openai;
+}
+
 async function exists(path: string): Promise<boolean> {
   try {
     await access(path);
@@ -106,7 +115,14 @@ export async function setup(options: SetupOptions, deps: SetupDependencies): Pro
     await writeFile(paths.config, `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600 });
     say(`Wrote config.json (${options.mode === "local" ? "local voices" : "OpenAI voices"}).`);
   }
-  const config = await readConfigFile(paths.config);
+  let config = await readConfigFile(paths.config);
+  if (usesOpenAI(config) && !hasKeySlot(config)) {
+    const root = config as Record<string, unknown>;
+    const openai = typeof root.openai === "object" && root.openai !== null ? root.openai : {};
+    config = { ...root, openai: { ...openai, apiKey: "" } };
+    await writeFile(paths.config, `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600 });
+    say('Added an empty "openai": { "apiKey": "" } to config.json for your OpenAI key.');
+  }
 
   if (options.installModels) {
     const installers = await (deps.installers ?? modelInstallers)(config, paths);
@@ -187,15 +203,23 @@ export async function setup(options: SetupOptions, deps: SetupDependencies): Pro
     say("  Remove them any time with `varys hooks remove`.");
   }
 
-  const needsKey =
-    options.mode === "openai" &&
-    deps.env.OPENAI_API_KEY === undefined &&
-    !JSON.stringify(config).includes('"apiKey"');
-  if (needsKey) {
-    say(
-      'OpenAI voices need an API key: set OPENAI_API_KEY, add "openai": { "apiKey": "..." } to ' +
-        "config.json, or run `varys setup --local` for voices that run on this computer.",
-    );
+  const openaiKey = findOpenAIKey(config, deps.env);
+  if (usesOpenAI(config)) {
+    if (openaiKey === undefined) {
+      problems += 1;
+      output.err(
+        `! OpenAI voices need an API key. Open ${paths.config} and put your key between the ` +
+          'quotes of "apiKey": "" (keys are at https://platform.openai.com/api-keys), or set ' +
+          "OPENAI_API_KEY, or run `varys setup --local` for voices that run on this computer.",
+      );
+    } else if (openaiKey.placeholder) {
+      problems += 1;
+      output.err(`! ${placeholderWarning(openaiKey)}`);
+    } else {
+      say(
+        `OpenAI key: found in ${describeKeySource(openaiKey.source)} (checked when Varys starts).`,
+      );
+    }
   }
 
   say(

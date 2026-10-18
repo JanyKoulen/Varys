@@ -33,6 +33,8 @@ describe("setup arguments", () => {
 
 describe("config", () => {
   it("writes defaults that parse", () => {
+    expect(Object.keys(defaultConfig("openai", "claude-code"))[0]).toBe("openai");
+    expect(defaultConfig("local", "codex")).not.toHaveProperty("openai");
     expect(defaultConfig("local", "codex")).toMatchObject({
       voice: { textToSpeech: { provider: "kokoro" }, speechToText: { provider: "parakeet" } },
     });
@@ -126,10 +128,11 @@ describe("setup", () => {
 
     const code = await setup(options, deps());
 
-    expect(code).toBe(0);
+    expect(code).toBe(1);
     const home = join(root, "varys");
     const config = JSON.parse(await readFile(join(home, "config.json"), "utf8"));
     expect(config.voice.textToSpeech.provider).toBe("openai");
+    expect(config.openai).toEqual({ apiKey: "" });
     if (process.platform !== "win32") {
       expect((await stat(join(home, "config.json"))).mode & 0o777).toBe(0o600);
     }
@@ -160,8 +163,45 @@ describe("setup", () => {
         "mcp",
       ],
     ]);
-    expect(lines.join("\n")).toContain("OPENAI_API_KEY");
     expect(lines.join("\n")).toContain("Codex: Codex is not installed");
+    expect(errors).toEqual([
+      `! OpenAI voices need an API key. Open ${join(home, "config.json")} and put your key between ` +
+        'the quotes of "apiKey": "" (keys are at https://platform.openai.com/api-keys), or set ' +
+        "OPENAI_API_KEY, or run `varys setup --local` for voices that run on this computer.",
+    ]);
+  });
+
+  it("adds the key slot to an existing config that uses OpenAI, and not to a local one", async () => {
+    const paths = varysPaths({ VARYS_HOME: join(root, "varys") });
+    await mkdir(paths.home, { recursive: true });
+    await writeFile(paths.config, JSON.stringify({ agent: { default: "codex" } }));
+    await setup({ ...options, installModels: false, register: false }, deps());
+    expect(JSON.parse(await readFile(paths.config, "utf8"))).toEqual({
+      agent: { default: "codex" },
+      openai: { apiKey: "" },
+    });
+    expect(lines).toContain(
+      'Added an empty "openai": { "apiKey": "" } to config.json for your OpenAI key.',
+    );
+
+    const local = {
+      voice: { textToSpeech: { provider: "kokoro" }, speechToText: { provider: "parakeet" } },
+    };
+    await writeFile(paths.config, JSON.stringify(local));
+    errors = [];
+    expect(await setup({ ...options, installModels: false, register: false }, deps())).toBe(0);
+    expect(JSON.parse(await readFile(paths.config, "utf8"))).toEqual(local);
+    expect(errors).toEqual([]);
+  });
+
+  it("treats the empty slot as no key and finds one in the environment instead", async () => {
+    await setup(
+      { ...options, installModels: false, register: false },
+      deps({ env: { OPENAI_API_KEY: "sk-test-aaaabbbb" } }),
+    );
+    expect(lines).toContain(
+      "OpenAI key: found in the OPENAI_API_KEY environment variable (checked when Varys starts).",
+    );
     expect(errors).toEqual([]);
   });
 
@@ -184,8 +224,26 @@ describe("setup", () => {
     expect(lines.join("\n")).not.toContain("OPENAI_API_KEY");
     lines = [];
     await rm(join(root, "varys"), { recursive: true });
-    await setup({ ...options, installModels: false }, deps({ env: { OPENAI_API_KEY: "set" } }));
-    expect(lines.join("\n")).not.toContain("OPENAI_API_KEY");
+    await setup(
+      { ...options, installModels: false },
+      deps({ env: { OPENAI_API_KEY: "sk-test-aaaabbbb" } }),
+    );
+    expect(lines.join("\n")).not.toContain("need an API key");
+    expect(lines).toContain(
+      "OpenAI key: found in the OPENAI_API_KEY environment variable (checked when Varys starts).",
+    );
+    expect(lines.join("\n")).not.toContain("aaaabbbb");
+  });
+
+  it("flags a placeholder key copied from an example", async () => {
+    const code = await setup(
+      { ...options, installModels: false, register: false },
+      deps({ env: { OPENAI_API_KEY: "sk-..." } }),
+    );
+    expect(code).toBe(1);
+    expect(errors.join("\n")).toContain(
+      "! The OpenAI key in the OPENAI_API_KEY environment variable is a placeholder",
+    );
   });
 
   it("reports failed downloads and a missing default agent", async () => {
@@ -203,10 +261,10 @@ describe("setup", () => {
       }),
     );
     expect(code).toBe(1);
-    expect(errors).toEqual([
+    expect(errors.slice(0, 2)).toEqual([
       "Could not install Parakeet: HTTP 503",
       "Codex: Codex is not installed",
     ]);
-    expect(lines.at(-1)).toContain("2 problems");
+    expect(lines.at(-1)).toContain("3 problems");
   });
 });

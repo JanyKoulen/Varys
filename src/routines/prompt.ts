@@ -61,7 +61,7 @@ export function spokenFailure(error: AgentError | undefined, agentName: string):
     case "timeout":
       return `Sorry, ${agent} took too long, so I stopped it.`;
     case "auth":
-      return `Sorry, ${agent} isn't logged in.`;
+      return `Sorry, ${agent} needs you to log in again.`;
     case "rate_limit":
       return `Sorry, ${agent} has hit its usage limit for now.`;
     case "unavailable":

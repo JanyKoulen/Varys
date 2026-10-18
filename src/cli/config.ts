@@ -113,16 +113,30 @@ export async function readConfigFile(path: string): Promise<unknown> {
 
 export type SpeechMode = "openai" | "local";
 
+/** Whether the config uses any OpenAI service, so it needs a key. */
+export function usesOpenAI(config: unknown): boolean {
+  const root =
+    typeof config === "object" && config !== null ? (config as Record<string, unknown>) : {};
+  const voice = (root.voice ?? {}) as Record<string, Record<string, unknown> | undefined>;
+  const conversation = (root.conversation ?? {}) as Record<string, unknown>;
+  return (
+    (voice.textToSpeech?.provider ?? "openai") === "openai" ||
+    (voice.speechToText?.provider ?? "openai") === "openai" ||
+    conversation.mode === "live"
+  );
+}
+
 /**
  * The config `varys setup` writes. OpenAI voices are the default because they sound best; local
- * mode runs speech recognition and synthesis on this computer instead. No key is written here:
- * the OpenAI key comes from OPENAI_API_KEY or is added to the file by the user.
+ * mode runs speech recognition and synthesis on this computer instead. With OpenAI voices it
+ * includes an empty `openai.apiKey` so the user can see where their key goes.
  */
 export function defaultConfig(
   mode: SpeechMode,
   agent: AgentConfig["default"],
 ): Record<string, unknown> {
   return {
+    ...(mode === "openai" ? { openai: { apiKey: "" } } : {}),
     agent: { default: agent, maxRunsPerDay: 100 },
     devices: {},
     voice: {

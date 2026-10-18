@@ -104,7 +104,7 @@ describe("app", () => {
         "watching Kitchen phone",
         "someone came in (seen by Kitchen phone)",
         "running walk-in with Claude Code…",
-        "walk-in finished: done",
+        "walk-in finished",
         'Varys: "Welcome back."',
       ]),
     );

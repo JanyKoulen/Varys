@@ -1,0 +1,130 @@
+import { describe, expect, it } from "vitest";
+import type { KeyCheck } from "../../src/cli/openai-check.js";
+import { chooseVoice, type VoiceSetupDependencies } from "../../src/cli/voice-setup.js";
+import { fakeSpeechToText, fakeTextToSpeech } from "../../src/core/fakes.js";
+import { parseVoiceConfig } from "../../src/voice/index.js";
+
+function config(raw: unknown, key?: string) {
+  return parseVoiceConfig(raw, {
+    env: key === undefined ? {} : { OPENAI_API_KEY: key },
+    modelsDir: "/home/user/.varys/models",
+  });
+}
+
+function deps(options: { kokoro?: boolean; parakeet?: boolean; check?: KeyCheck } = {}) {
+  const created: string[] = [];
+  const checked: string[] = [];
+  const dependencies: VoiceSetupDependencies = {
+    createTextToSpeech: (c) => {
+      created.push(`tts:${c.settings.textToSpeech.provider}`);
+      return fakeTextToSpeech();
+    },
+    createSpeechToText: (c) => {
+      created.push(`stt:${c.settings.speechToText.provider}`);
+      return fakeSpeechToText();
+    },
+    localModels: async () => ({
+      kokoro: options.kokoro ?? false,
+      parakeet: options.parakeet ?? false,
+    }),
+    checkKey: async (key) => {
+      checked.push(key);
+      return options.check ?? { ok: true };
+    },
+  };
+  return { dependencies, created, checked };
+}
+
+async function choose(
+  raw: unknown,
+  key: string | undefined,
+  d: ReturnType<typeof deps>,
+  extra: { keyIsPlaceholder?: boolean; liveConversation?: boolean } = {},
+) {
+  const warnings: string[] = [];
+  const choice = await chooseVoice(
+    config(raw, key),
+    {
+      liveConversation: extra.liveConversation ?? false,
+      warn: (line) => warnings.push(line),
+      log: () => {},
+      keySource: "the OPENAI_API_KEY environment variable",
+      ...(extra.keyIsPlaceholder === undefined ? {} : { keyIsPlaceholder: extra.keyIsPlaceholder }),
+    },
+    d.dependencies,
+  );
+  return { choice, warnings };
+}
+
+describe("chooseVoice", () => {
+  it("uses OpenAI with local backups when the key works and the models are installed", async () => {
+    const d = deps({ kokoro: true, parakeet: true });
+    const { choice, warnings } = await choose({}, "sk-good", d);
+    expect(warnings).toEqual([]);
+    expect(d.checked).toEqual(["sk-good"]);
+    expect(choice.openaiUsable).toBe(true);
+    expect(choice.status).toEqual(["openai voice (kokoro as backup)"]);
+    expect(choice.transcription).toBe("openai, parakeet as backup");
+    expect(d.created.sort()).toEqual(["stt:openai", "stt:parakeet", "tts:kokoro", "tts:openai"]);
+  });
+
+  it("switches to the local models when OpenAI rejects the key", async () => {
+    const d = deps({
+      kokoro: true,
+      parakeet: true,
+      check: { ok: false, rejected: true, detail: "HTTP 401" },
+    });
+    const { choice, warnings } = await choose({}, "sk-stale", d, { liveConversation: true });
+    expect(warnings[0]).toContain(
+      "OpenAI rejected the API key from the OPENAI_API_KEY environment variable",
+    );
+    expect(warnings.join("\n")).not.toContain("sk-stale");
+    expect(choice.openaiUsable).toBe(false);
+    expect(choice.status).toEqual(["kokoro voice (instead of OpenAI)"]);
+    expect(choice.transcription).toBe("parakeet, instead of OpenAI");
+    expect(d.created).not.toContain("tts:openai");
+  });
+
+  it("says what's off when OpenAI can't be used and nothing local is installed", async () => {
+    const d = deps({ check: { ok: false, rejected: true, detail: "HTTP 401" } });
+    const { choice, warnings } = await choose({}, "sk-stale", d);
+    expect(choice.textToSpeech).toBeUndefined();
+    expect(choice.speechToText).toBeUndefined();
+    expect(warnings.slice(1)).toEqual([
+      "Speech output is off until the OpenAI key is fixed, or install the local voice with `varys setup --local`.",
+      "Spoken commands are off until the OpenAI key is fixed, or install local transcription with `varys setup --local`.",
+    ]);
+  });
+
+  it("never sends a placeholder key to OpenAI", async () => {
+    const d = deps({ kokoro: true });
+    const { choice } = await choose({}, "sk-...", d, { keyIsPlaceholder: true });
+    expect(d.checked).toEqual([]);
+    expect(choice.openaiUsable).toBe(false);
+    expect(choice.status).toEqual(["kokoro voice (instead of OpenAI)"]);
+  });
+
+  it("explains a missing key", async () => {
+    const { warnings } = await choose({}, undefined, deps());
+    expect(warnings[0]).toContain("OpenAI voices need an API key");
+  });
+
+  it("carries on when the key can't be checked", async () => {
+    const d = deps({ check: { ok: false, rejected: false, detail: "fetch failed" } });
+    const { choice, warnings } = await choose({}, "sk-good", d);
+    expect(warnings).toEqual(["Could not check the OpenAI key (fetch failed); trying it anyway."]);
+    expect(choice.openaiUsable).toBe(true);
+  });
+
+  it("doesn't ask OpenAI anything when local voices are configured", async () => {
+    const d = deps();
+    const { choice } = await choose(
+      { voice: { textToSpeech: { provider: "kokoro" }, speechToText: { provider: "parakeet" } } },
+      "sk-good",
+      d,
+    );
+    expect(d.checked).toEqual([]);
+    expect(choice.status).toEqual(["kokoro voice"]);
+    expect(choice.transcription).toBe("parakeet");
+  });
+});

@@ -18,20 +18,30 @@ Early and experimental. The pieces below work, but expect rough edges.
 
 You need Node.js 22 or newer, Chrome, [Claude Code](https://code.claude.com) signed in with your Claude account (run `claude` once and log in), and an OpenAI API key for the voice.
 
+**1. Install.** Run these, and every `npx varys …` command below, inside the Varys folder. Elsewhere, `npx` looks for a `varys` package on npm and fails with `ENOVERSIONS`.
+
 ```sh
 git pull                  # first time: git clone https://github.com/JanyKoulen/Varys.git && cd Varys
 npm install
 npm run build
 npx varys setup
-export OPENAI_API_KEY=sk-...    # Windows PowerShell: $env:OPENAI_API_KEY="sk-..."
+```
+
+**2. Add your OpenAI key.** Varys uses it for its voice and for transcribing what you say. Get one at [platform.openai.com/api-keys](https://platform.openai.com/api-keys), open `~/.varys/config.json` (setup created it, and only you can read it), and put your key between the empty quotes:
+
+```json
+"openai": { "apiKey": "" },
+```
+
+Setting `OPENAI_API_KEY` in your shell profile works too. Setup and start say which of the two they found, and a missing, placeholder or rejected key shows up as a `!` line with what to do.
+
+**3. Start:**
+
+```sh
 npx varys start
 ```
 
-**OpenAI key.** Varys uses it for its voice and for transcribing what you say. Either set `OPENAI_API_KEY` in the terminal you run `varys start` from, or add it once to `~/.varys/config.json` (only readable by you):
-
-```json
-"openai": { "apiKey": "sk-..." }
-```
+To use `varys` from any folder, run `npm link` once inside the Varys folder. After that, `varys start`, `varys say …` and the other commands work everywhere.
 
 No key? Run `npx varys setup --local` instead, and the voice and transcription run on your computer.
 
