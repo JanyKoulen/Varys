@@ -1,0 +1,234 @@
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { claudeCodeArgs, createClaudeCodeAgent } from "../../src/agents/claude-code.js";
+import type { AgentRequest, ToolGrant } from "../../src/core/providers.js";
+
+const fakeClaude = fileURLToPath(new URL("./fixtures/fake-claude.mjs", import.meta.url));
+const cwd = join(tmpdir(), "varys-agent-home");
+
+function request(overrides: Partial<AgentRequest> = {}): AgentRequest {
+  return {
+    runId: "run-1",
+    prompt: "Summarise my open pull requests.",
+    tools: [],
+    persist: false,
+    timeoutMs: 10_000,
+    ...overrides,
+  };
+}
+
+function argsFor(tools: ToolGrant[], overrides: Partial<AgentRequest> = {}): string[] {
+  const built = claudeCodeArgs(request({ tools, ...overrides }), { cwd });
+  if (!built.ok) {
+    throw new Error(built.reason);
+  }
+  return built.args;
+}
+
+function valueAfter(args: string[], flag: string): string | undefined {
+  const index = args.indexOf(flag);
+  return index === -1 ? undefined : args[index + 1];
+}
+
+function allowedTools(args: string[]): string[] {
+  const index = args.indexOf("--allowedTools");
+  return index === -1 ? [] : args.slice(index + 1);
+}
+
+describe("claudeCodeArgs", () => {
+  it("runs headless with JSON output, a reply schema and no permission prompts", () => {
+    const args = argsFor([]);
+    expect(args[0]).toBe("-p");
+    expect(valueAfter(args, "--output-format")).toBe("json");
+    expect(JSON.parse(valueAfter(args, "--json-schema") ?? "")).toMatchObject({
+      required: ["ok", "spoken"],
+    });
+    expect(valueAfter(args, "--permission-mode")).toBe("dontAsk");
+    expect(valueAfter(args, "--permission-prompts")).toBe("none");
+    expect(args).toContain("--no-session-persistence");
+    expect(args).not.toContain("--chrome");
+  });
+
+  it("gives a run without grants no tools at all", () => {
+    const args = argsFor([]);
+    expect(valueAfter(args, "--tools")).toBe("");
+    expect(args).not.toContain("--allowedTools");
+  });
+
+  it("never puts the prompt in the arguments", () => {
+    expect(argsFor([{ kind: "read" }])).not.toContain("Summarise my open pull requests.");
+  });
+
+  it("translates grants into built-in tools and allow rules", () => {
+    const args = argsFor([
+      { kind: "read" },
+      { kind: "edit", paths: ["memory/**"] },
+      { kind: "shell", prefix: ["gh", "pr", "list"] },
+      { kind: "mcp", server: "varys", tools: ["say", "look"] },
+      { kind: "mcp", server: "github" },
+      { kind: "web" },
+    ]);
+    expect(valueAfter(args, "--tools")).toBe("Bash,Edit,Glob,Grep,Read,WebFetch,WebSearch,Write");
+    expect(allowedTools(args)).toEqual([
+      "Read(./**)",
+      "Read(memory/**)",
+      "Edit(memory/**)",
+      "Bash(gh pr list)",
+      "Bash(gh pr list *)",
+      "mcp__varys__say",
+      "mcp__varys__look",
+      "mcp__github",
+      "WebFetch",
+      "WebSearch",
+    ]);
+  });
+
+  it("enables Claude in Chrome for a browser grant", () => {
+    const args = argsFor([{ kind: "browser" }]);
+    expect(args).toContain("--chrome");
+    expect(allowedTools(args)).toEqual([
+      "mcp__claude-in-chrome",
+      "mcp__claude-in-chrome__javascript_tool",
+    ]);
+  });
+
+  it("limits the browser to named tools when given", () => {
+    const args = argsFor([{ kind: "browser", tools: ["navigate", "get_page_text"] }]);
+    expect(allowedTools(args)).toEqual([
+      "mcp__claude-in-chrome__navigate",
+      "mcp__claude-in-chrome__get_page_text",
+    ]);
+  });
+
+  it("passes resume, persistence, turn, budget and model options", () => {
+    const built = claudeCodeArgs(
+      request({ resumeSessionId: "session-9", persist: true, maxTurns: 8 }),
+      { cwd, maxBudgetUsd: 0.5, model: "sonnet" },
+    );
+    expect(built.ok).toBe(true);
+    const args = built.ok ? built.args : [];
+    expect(valueAfter(args, "--resume")).toBe("session-9");
+    expect(args).not.toContain("--no-session-persistence");
+    expect(valueAfter(args, "--max-turns")).toBe("8");
+    expect(valueAfter(args, "--max-budget-usd")).toBe("0.5");
+    expect(valueAfter(args, "--model")).toBe("sonnet");
+  });
+
+  it("allows reading attached images only", () => {
+    const args = argsFor([], { images: [join(cwd, "frames", "frame-1.jpg")] });
+    expect(valueAfter(args, "--tools")).toBe("Read");
+    expect(allowedTools(args)).toEqual(["Read(frames/frame-1.jpg)"]);
+  });
+
+  it.each<[string, ToolGrant[], Partial<AgentRequest>]>([
+    ["an edit path outside the folder", [{ kind: "edit", paths: ["../secrets/**"] }], {}],
+    ["an absolute edit path", [{ kind: "edit", paths: ["/etc/**"] }], {}],
+    ["a home edit path", [{ kind: "edit", paths: ["~/.ssh/**"] }], {}],
+    ["a shell prefix with operators", [{ kind: "shell", prefix: ["gh", "&&", "rm"] }], {}],
+    ["a shell prefix with a glob", [{ kind: "shell", prefix: ["gh", "*"] }], {}],
+    ["an empty shell prefix", [{ kind: "shell", prefix: [] }], {}],
+    ["a malformed MCP server", [{ kind: "mcp", server: "varys__say" }], {}],
+    ["an image outside the folder", [], { images: [join(tmpdir(), "elsewhere.jpg")] }],
+    ["a relative image path", [], { images: ["frames/frame.jpg"] }],
+    ["an image that isn't one", [], { images: [join(cwd, "frames", "notes.txt")] }],
+  ])("refuses %s", (_label, tools, overrides) => {
+    expect(claudeCodeArgs(request({ tools, ...overrides }), { cwd }).ok).toBe(false);
+  });
+});
+
+describe("Claude Code adapter with a fake CLI", () => {
+  let scratch: string;
+  let record: string;
+
+  beforeEach(async () => {
+    scratch = await mkdtemp(join(tmpdir(), "varys-claude-test-"));
+    record = join(scratch, "record.json");
+  });
+
+  afterEach(async () => {
+    await rm(scratch, { recursive: true, force: true });
+  });
+
+  function agent(mode: string, extraEnv: Record<string, string> = {}) {
+    return createClaudeCodeAgent({
+      cwd: scratch,
+      command: process.execPath,
+      commandArgs: [fakeClaude],
+      env: { ...process.env, FAKE_MODE: mode, FAKE_RECORD: record, ...extraEnv },
+      killGraceMs: 200,
+    });
+  }
+
+  it("returns the structured reply, session and cost", async () => {
+    const reply = await agent("reply").run(request());
+    expect(reply).toEqual({
+      ok: true,
+      spoken: "Two pull requests are waiting.",
+      sessionId: "session-1",
+      costUsd: 0.02,
+    });
+  });
+
+  it("sends the prompt on stdin and marks the run in the environment", async () => {
+    await agent("reply").run(request({ runId: "run-42", images: [join(scratch, "frame.jpg")] }));
+    const call = JSON.parse(await readFile(record, "utf8"));
+    expect(call.stdin).toContain("Summarise my open pull requests.");
+    expect(call.stdin).toContain(join(scratch, "frame.jpg"));
+    expect(call.env).toEqual({ VARYS_RUN: "run-42", CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS: "5000" });
+    expect(call.args[0]).toBe("-p");
+  });
+
+  it("falls back to the plain result when there is no structured reply", async () => {
+    expect(await agent("text").run(request())).toMatchObject({ ok: true, spoken: "All done." });
+  });
+
+  it("notes denied tool calls", async () => {
+    const reply = await agent("denials").run(request());
+    expect(reply).toMatchObject({ ok: true, detail: "1 tool call(s) were denied" });
+  });
+
+  it.each([
+    ["not-logged-in", "auth"],
+    ["rate-limit", "rate_limit"],
+    ["max-turns", "crash"],
+    ["crash", "crash"],
+  ])("classifies %s as %s", async (mode, error) => {
+    const reply = await agent(mode).run(request());
+    expect(reply).toMatchObject({ ok: false, spoken: "", error });
+    expect(reply.detail).toBeTruthy();
+  });
+
+  it("times out a run that hangs", async () => {
+    const reply = await agent("hang").run(request({ timeoutMs: 300 }));
+    expect(reply).toEqual({ ok: false, spoken: "", error: "timeout" });
+  });
+
+  it("cancels a run through the abort signal", async () => {
+    const controller = new AbortController();
+    const pending = agent("hang").run(request(), controller.signal);
+    setTimeout(() => controller.abort(), 200);
+    expect(await pending).toEqual({ ok: false, spoken: "", error: "cancelled" });
+  });
+
+  it("refuses a run it can't restrict, without starting the CLI", async () => {
+    const reply = await agent("reply").run(
+      request({ tools: [{ kind: "edit", paths: ["../outside/**"] }] }),
+    );
+    expect(reply).toMatchObject({ ok: false, error: "denied" });
+    await expect(readFile(record, "utf8")).rejects.toThrow();
+  });
+
+  it("reports a missing CLI", async () => {
+    const missing = createClaudeCodeAgent({ cwd: scratch, command: "varys-missing-claude" });
+    expect(await missing.run(request())).toMatchObject({ ok: false, error: "unavailable" });
+    expect(await missing.available()).toMatchObject({ ok: false });
+  });
+
+  it("checks login state with claude auth status", async () => {
+    expect(await agent("reply").available()).toEqual({ ok: true });
+    expect(await agent("reply", { FAKE_AUTH: "out" }).available()).toMatchObject({ ok: false });
+  });
+});

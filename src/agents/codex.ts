@@ -1,0 +1,288 @@
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { Agent, AgentAvailability, AgentReply, AgentRequest } from "../core/providers.js";
+import { agentEnvironment } from "./environment.js";
+import { checkEditPath, checkImage, checkName } from "./grants.js";
+import { type CommandResult, runCommand } from "./process.js";
+import {
+  clampSpoken,
+  classifyFailure,
+  outputTail,
+  parseStructuredReply,
+  replyInstructions,
+  replyJsonSchema,
+} from "./reply.js";
+
+export interface CodexOptions {
+  /** The agent's working folder. */
+  cwd: string;
+  command?: string;
+  /** Arguments placed before Varys's own, e.g. a script path when `command` is node. */
+  commandArgs?: string[];
+  model?: string;
+  env?: NodeJS.ProcessEnv;
+  killGraceMs?: number;
+}
+
+export interface CodexFiles {
+  schemaPath: string;
+  outputPath: string;
+}
+
+export type CodexArgs = { ok: true; args: string[] } | { ok: false; reason: string };
+
+/**
+ * Builds the `codex exec` arguments. Codex has no per-tool allowlist: its sandbox is the
+ * boundary. Every run may read files and run read-only commands; an edit grant switches the
+ * whole working folder to writable. Grants it can't express (shell prefixes, the browser) are
+ * refused rather than widened.
+ */
+export function codexArgs(
+  request: AgentRequest,
+  options: Pick<CodexOptions, "cwd" | "model">,
+  files: CodexFiles,
+): CodexArgs {
+  let sandbox = "read-only";
+  let web = false;
+  const mcpConfig: string[] = [];
+
+  for (const grant of request.tools) {
+    switch (grant.kind) {
+      case "read":
+        break;
+      case "edit":
+        for (const path of grant.paths) {
+          const problem = checkEditPath(path);
+          if (problem !== undefined) {
+            return { ok: false, reason: problem };
+          }
+        }
+        sandbox = "workspace-write";
+        break;
+      case "shell":
+        return {
+          ok: false,
+          reason: `Codex can't limit a run to "${grant.prefix.join(" ")}" commands`,
+        };
+      case "mcp": {
+        const problem = checkName("MCP server", grant.server);
+        if (problem !== undefined) {
+          return { ok: false, reason: problem };
+        }
+        if (grant.tools !== undefined) {
+          const badTool = grant.tools.map((tool) => checkName("MCP tool", tool)).find(Boolean);
+          if (badTool !== undefined) {
+            return { ok: false, reason: badTool };
+          }
+          mcpConfig.push(
+            "-c",
+            `mcp_servers.${grant.server}.enabled_tools=${JSON.stringify(grant.tools)}`,
+          );
+        }
+        break;
+      }
+      case "web":
+        web = true;
+        break;
+      case "browser":
+        return { ok: false, reason: "Codex has no browser control" };
+    }
+  }
+
+  const images = request.images ?? [];
+  for (const image of images) {
+    const problem = checkImage(image, options.cwd);
+    if (problem !== undefined) {
+      return { ok: false, reason: problem };
+    }
+  }
+
+  // `--image` takes several values, so images go first and an option always follows them.
+  const shared = [
+    ...images.flatMap((image) => ["--image", image]),
+    "--json",
+    "--skip-git-repo-check",
+    "--output-schema",
+    files.schemaPath,
+    "--output-last-message",
+    files.outputPath,
+    "-c",
+    'approval_policy="never"',
+    "-c",
+    `web_search="${web ? "live" : "disabled"}"`,
+    ...mcpConfig,
+  ];
+  if (!request.persist) {
+    shared.push("--ephemeral");
+  }
+  if (options.model !== undefined) {
+    shared.push("--model", options.model);
+  }
+
+  // `exec resume` doesn't accept --cd or --sandbox, so they go before the subcommand.
+  const parent = ["exec", "--cd", options.cwd, "--sandbox", sandbox];
+  if (request.resumeSessionId !== undefined) {
+    return { ok: true, args: [...parent, "resume", ...shared, request.resumeSessionId, "-"] };
+  }
+  return { ok: true, args: [...parent, ...shared] };
+}
+
+export function codexPrompt(request: AgentRequest): string {
+  return `${request.prompt}\n\n${replyInstructions}`;
+}
+
+interface CodexEvents {
+  threadId?: string;
+  failure?: string;
+}
+
+function readEvents(stdout: string): CodexEvents {
+  const events: CodexEvents = {};
+  for (const line of stdout.split(/\r?\n/)) {
+    if (!line.startsWith("{")) {
+      continue;
+    }
+    let event: unknown;
+    try {
+      event = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    if (typeof event !== "object" || event === null || !("type" in event)) {
+      continue;
+    }
+    if (event.type === "thread.started" && "thread_id" in event) {
+      if (typeof event.thread_id === "string") {
+        events.threadId = event.thread_id;
+      }
+    } else if (event.type === "turn.failed" && "error" in event) {
+      const error = event.error;
+      if (typeof error === "object" && error !== null && "message" in error) {
+        events.failure = String(error.message);
+      }
+    } else if (event.type === "error" && "message" in event) {
+      events.failure = String(event.message);
+    }
+  }
+  return events;
+}
+
+export function codexReply(result: CommandResult, lastMessage: string | undefined): AgentReply {
+  if (result.spawnError !== undefined) {
+    const missing = result.spawnError.code === "ENOENT";
+    return {
+      ok: false,
+      spoken: "",
+      error: "unavailable",
+      detail: missing ? "codex was not found on PATH" : result.spawnError.message,
+    };
+  }
+  if (result.aborted) {
+    return { ok: false, spoken: "", error: "cancelled" };
+  }
+  if (result.timedOut) {
+    return { ok: false, spoken: "", error: "timeout" };
+  }
+
+  const events = readEvents(result.stdout);
+  const reply: AgentReply = { ok: false, spoken: "" };
+  if (events.threadId !== undefined) {
+    reply.sessionId = events.threadId;
+  }
+
+  if (events.failure !== undefined || result.exitCode !== 0 || lastMessage === undefined) {
+    const output = events.failure ?? `${result.stderr}\n${result.stdout}`;
+    reply.error = classifyFailure(output);
+    reply.detail = `codex exited with ${result.exitCode ?? result.signal}: ${outputTail(output)}`;
+    return reply;
+  }
+
+  const structured = parseStructuredReply(lastMessage);
+  if (structured !== undefined) {
+    reply.ok = structured.ok;
+    reply.spoken = clampSpoken(structured.spoken);
+  } else {
+    reply.ok = lastMessage.trim() !== "";
+    reply.spoken = clampSpoken(lastMessage);
+  }
+  return reply;
+}
+
+export function codexAvailability(result: CommandResult): AgentAvailability {
+  if (result.spawnError !== undefined) {
+    return {
+      ok: false,
+      reason:
+        result.spawnError.code === "ENOENT"
+          ? "Codex is not installed or not on PATH"
+          : result.spawnError.message,
+    };
+  }
+  if (result.timedOut) {
+    return { ok: false, reason: "codex login status did not answer in time" };
+  }
+  return result.exitCode === 0
+    ? { ok: true }
+    : { ok: false, reason: "Codex is not logged in; run `codex login`" };
+}
+
+async function readIfPresent(path: string): Promise<string | undefined> {
+  try {
+    return await readFile(path, "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+      return undefined;
+    }
+    throw error;
+  }
+}
+
+export function createCodexAgent(options: CodexOptions): Agent {
+  const command = options.command ?? "codex";
+  const prefix = options.commandArgs ?? [];
+  const baseEnv = options.env ?? process.env;
+  const commandOptions = {
+    cwd: options.cwd,
+    ...(options.killGraceMs === undefined ? {} : { killGraceMs: options.killGraceMs }),
+  };
+
+  return {
+    name: "codex",
+
+    async available() {
+      // Only asks the CLI; Varys never reads Codex's credential files.
+      const result = await runCommand(command, [...prefix, "login", "status"], {
+        ...commandOptions,
+        env: baseEnv,
+        timeoutMs: 15_000,
+      });
+      return codexAvailability(result);
+    },
+
+    async run(request, signal) {
+      const scratch = await mkdtemp(join(tmpdir(), "varys-codex-"));
+      try {
+        const files: CodexFiles = {
+          schemaPath: join(scratch, "reply-schema.json"),
+          outputPath: join(scratch, "last-message.txt"),
+        };
+        const built = codexArgs(request, options, files);
+        if (!built.ok) {
+          return { ok: false, spoken: "", error: "denied", detail: built.reason };
+        }
+        await writeFile(files.schemaPath, JSON.stringify(replyJsonSchema));
+        const result = await runCommand(command, [...prefix, ...built.args], {
+          ...commandOptions,
+          env: agentEnvironment(baseEnv, request.runId),
+          input: codexPrompt(request),
+          timeoutMs: request.timeoutMs,
+          ...(signal === undefined ? {} : { signal }),
+        });
+        return codexReply(result, await readIfPresent(files.outputPath));
+      } finally {
+        await rm(scratch, { recursive: true, force: true });
+      }
+    },
+  };
+}

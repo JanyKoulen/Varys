@@ -1,0 +1,66 @@
+// Stands in for `codex` in tests. Behaviour is chosen with FAKE_MODE; FAKE_RECORD names a file
+// that receives the arguments, stdin and relevant environment of the call.
+import { readFileSync, writeFileSync } from "node:fs";
+
+const args = process.argv.slice(2);
+const mode = process.env.FAKE_MODE ?? "reply";
+
+if (args[0] === "login") {
+  const loggedIn = process.env.FAKE_AUTH !== "out";
+  process.stdout.write(loggedIn ? "Logged in using ChatGPT\n" : "Not logged in\n");
+  process.exit(loggedIn ? 0 : 1);
+}
+
+function optionValue(flag) {
+  const index = args.indexOf(flag);
+  return index === -1 ? undefined : args[index + 1];
+}
+
+let stdin = "";
+process.stdin.setEncoding("utf8");
+process.stdin.on("data", (chunk) => {
+  stdin += chunk;
+});
+process.stdin.on("end", () => {
+  if (process.env.FAKE_RECORD) {
+    const schemaPath = optionValue("--output-schema");
+    const schema = schemaPath ? JSON.parse(readFileSync(schemaPath, "utf8")) : undefined;
+    const env = { VARYS_RUN: process.env.VARYS_RUN };
+    writeFileSync(process.env.FAKE_RECORD, JSON.stringify({ args, stdin, env, schema }));
+  }
+  respond();
+});
+
+function emit(event) {
+  process.stdout.write(`${JSON.stringify(event)}\n`);
+}
+
+function finalMessage(text) {
+  emit({ type: "item.completed", item: { id: "item_1", type: "agent_message", text } });
+  emit({ type: "turn.completed", usage: { input_tokens: 10, output_tokens: 5 } });
+  writeFileSync(optionValue("--output-last-message"), text);
+}
+
+function respond() {
+  emit({ type: "thread.started", thread_id: "thread-1" });
+  emit({ type: "turn.started" });
+  switch (mode) {
+    case "reply":
+      finalMessage(JSON.stringify({ ok: true, spoken: "The build is green." }));
+      break;
+    case "text":
+      finalMessage("Finished the task.");
+      break;
+    case "failed":
+      emit({ type: "turn.failed", error: { message: "You've hit your usage limit." } });
+      process.exitCode = 1;
+      break;
+    case "hang":
+      setInterval(() => {}, 1000);
+      process.on("SIGINT", () => process.exit(130));
+      break;
+    default:
+      process.stderr.write(`unknown FAKE_MODE ${mode}\n`);
+      process.exitCode = 64;
+  }
+}

@@ -1,0 +1,169 @@
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { codexArgs, createCodexAgent } from "../../src/agents/codex.js";
+import type { AgentRequest, ToolGrant } from "../../src/core/providers.js";
+
+const fakeCodex = fileURLToPath(new URL("./fixtures/fake-codex.mjs", import.meta.url));
+const cwd = join(tmpdir(), "varys-agent-home");
+const files = { schemaPath: "/tmp/schema.json", outputPath: "/tmp/out.txt" };
+
+function request(overrides: Partial<AgentRequest> = {}): AgentRequest {
+  return {
+    runId: "run-1",
+    prompt: "Is the build green?",
+    tools: [],
+    persist: false,
+    timeoutMs: 10_000,
+    ...overrides,
+  };
+}
+
+function argsFor(tools: ToolGrant[], overrides: Partial<AgentRequest> = {}): string[] {
+  const built = codexArgs(request({ tools, ...overrides }), { cwd }, files);
+  if (!built.ok) {
+    throw new Error(built.reason);
+  }
+  return built.args;
+}
+
+function valueAfter(args: string[], flag: string): string | undefined {
+  const index = args.indexOf(flag);
+  return index === -1 ? undefined : args[index + 1];
+}
+
+function configValues(args: string[]): string[] {
+  return args.flatMap((arg, index) => (args[index - 1] === "-c" ? [arg] : []));
+}
+
+describe("codexArgs", () => {
+  it("runs exec read-only with JSON events, a reply schema and no approvals", () => {
+    const args = argsFor([]);
+    expect(args.slice(0, 5)).toEqual(["exec", "--cd", cwd, "--sandbox", "read-only"]);
+    expect(args).toContain("--json");
+    expect(args).toContain("--skip-git-repo-check");
+    expect(args).toContain("--ephemeral");
+    expect(valueAfter(args, "--output-schema")).toBe(files.schemaPath);
+    expect(valueAfter(args, "--output-last-message")).toBe(files.outputPath);
+    expect(configValues(args)).toEqual(['approval_policy="never"', 'web_search="disabled"']);
+  });
+
+  it("reads the prompt from stdin", () => {
+    const args = argsFor([{ kind: "read" }]);
+    expect(args).not.toContain("Is the build green?");
+    expect(args).not.toContain("-");
+  });
+
+  it("makes the working folder writable for edit grants", () => {
+    expect(valueAfter(argsFor([{ kind: "edit", paths: ["memory/**"] }]), "--sandbox")).toBe(
+      "workspace-write",
+    );
+  });
+
+  it("enables web search and limits MCP tools", () => {
+    const args = argsFor([{ kind: "web" }, { kind: "mcp", server: "varys", tools: ["say"] }]);
+    expect(configValues(args)).toEqual([
+      'approval_policy="never"',
+      'web_search="live"',
+      'mcp_servers.varys.enabled_tools=["say"]',
+    ]);
+  });
+
+  it("attaches images before the other options", () => {
+    const image = join(cwd, "frames", "frame-1.jpg");
+    const args = argsFor([], { images: [image] });
+    expect(args.slice(5, 8)).toEqual(["--image", image, "--json"]);
+  });
+
+  it("resumes a session with the prompt on stdin", () => {
+    const args = argsFor([], { resumeSessionId: "thread-9", persist: true });
+    expect(args.slice(0, 6)).toEqual(["exec", "--cd", cwd, "--sandbox", "read-only", "resume"]);
+    expect(args.slice(-2)).toEqual(["thread-9", "-"]);
+    expect(args).not.toContain("--ephemeral");
+  });
+
+  it.each<[string, ToolGrant[]]>([
+    ["shell grants", [{ kind: "shell", prefix: ["gh", "pr", "list"] }]],
+    ["browser grants", [{ kind: "browser" }]],
+    ["edit paths outside the folder", [{ kind: "edit", paths: ["../x/**"] }]],
+    ["malformed MCP tool names", [{ kind: "mcp", server: "varys", tools: ["say;rm"] }]],
+  ])("refuses %s", (_label, tools) => {
+    expect(codexArgs(request({ tools }), { cwd }, files).ok).toBe(false);
+  });
+});
+
+describe("Codex adapter with a fake CLI", () => {
+  let scratch: string;
+  let record: string;
+
+  beforeEach(async () => {
+    scratch = await mkdtemp(join(tmpdir(), "varys-codex-test-"));
+    record = join(scratch, "record.json");
+  });
+
+  afterEach(async () => {
+    await rm(scratch, { recursive: true, force: true });
+  });
+
+  function agent(mode: string, extraEnv: Record<string, string> = {}) {
+    return createCodexAgent({
+      cwd: scratch,
+      command: process.execPath,
+      commandArgs: [fakeCodex],
+      env: { ...process.env, FAKE_MODE: mode, FAKE_RECORD: record, ...extraEnv },
+      killGraceMs: 200,
+    });
+  }
+
+  it("returns the structured reply and thread id", async () => {
+    expect(await agent("reply").run(request())).toEqual({
+      ok: true,
+      spoken: "The build is green.",
+      sessionId: "thread-1",
+    });
+  });
+
+  it("writes the reply schema, sends the prompt on stdin and marks the run", async () => {
+    await agent("reply").run(request({ runId: "run-7" }));
+    const call = JSON.parse(await readFile(record, "utf8"));
+    expect(call.schema).toMatchObject({ additionalProperties: false, required: ["ok", "spoken"] });
+    expect(call.stdin).toContain("Is the build green?");
+    expect(call.env).toEqual({ VARYS_RUN: "run-7" });
+  });
+
+  it("falls back to the plain final message", async () => {
+    expect(await agent("text").run(request())).toMatchObject({
+      ok: true,
+      spoken: "Finished the task.",
+    });
+  });
+
+  it("classifies a failed turn", async () => {
+    expect(await agent("failed").run(request())).toMatchObject({
+      ok: false,
+      error: "rate_limit",
+      sessionId: "thread-1",
+    });
+  });
+
+  it("times out a run that hangs", async () => {
+    expect(await agent("hang").run(request({ timeoutMs: 300 }))).toEqual({
+      ok: false,
+      spoken: "",
+      error: "timeout",
+    });
+  });
+
+  it("refuses grants it can't honour without starting the CLI", async () => {
+    const reply = await agent("reply").run(request({ tools: [{ kind: "browser" }] }));
+    expect(reply).toMatchObject({ ok: false, error: "denied" });
+    await expect(readFile(record, "utf8")).rejects.toThrow();
+  });
+
+  it("checks login state with codex login status", async () => {
+    expect(await agent("reply").available()).toEqual({ ok: true });
+    expect(await agent("reply", { FAKE_AUTH: "out" }).available()).toMatchObject({ ok: false });
+  });
+});

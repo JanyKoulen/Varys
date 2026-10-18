@@ -1,0 +1,75 @@
+import { z } from "zod";
+import type { AgentError } from "../core/providers.js";
+
+/** The shape both agents are asked to finish with. Codex requires `additionalProperties: false`. */
+export const replyJsonSchema = {
+  type: "object",
+  properties: {
+    ok: {
+      type: "boolean",
+      description: "false if the task failed or there is nothing worth saying",
+    },
+    spoken: {
+      type: "string",
+      description: "What Varys says out loud: at most two short, plain sentences",
+    },
+  },
+  required: ["ok", "spoken"],
+  additionalProperties: false,
+} as const;
+
+export const replyInstructions = [
+  "You are running unattended for Varys, a voice assistant on the user's computer.",
+  "Nobody can answer questions or approve anything during this run.",
+  "Finish with the structured reply: `spoken` is read aloud to the user, so keep it to at most",
+  "two short sentences without markdown, links or file paths. Set `ok` to false if the task",
+  "failed or there is nothing worth saying.",
+].join(" ");
+
+const structuredReply = z.object({ ok: z.boolean(), spoken: z.string() });
+
+export type StructuredReply = z.infer<typeof structuredReply>;
+
+/** Accepts the reply as an object or as JSON text. */
+export function parseStructuredReply(value: unknown): StructuredReply | undefined {
+  let candidate = value;
+  if (typeof value === "string") {
+    try {
+      candidate = JSON.parse(value);
+    } catch {
+      return undefined;
+    }
+  }
+  const result = structuredReply.safeParse(candidate);
+  return result.success ? result.data : undefined;
+}
+
+const maxSpokenLength = 600;
+
+export function clampSpoken(text: string): string {
+  const trimmed = text.trim().replace(/\s+/g, " ");
+  if (trimmed.length <= maxSpokenLength) {
+    return trimmed;
+  }
+  return `${trimmed.slice(0, maxSpokenLength - 1).trimEnd()}…`;
+}
+
+/** Best-effort classification of an agent's error text. Agents report most failures as text. */
+export function classifyFailure(text: string): AgentError {
+  if (/rate.?limit|usage limit|too many requests|\b429\b|quota/i.test(text)) {
+    return "rate_limit";
+  }
+  if (
+    /not logged in|log ?in|authenticat|unauthori[sz]ed|\b401\b|invalid api key|credentials/i.test(
+      text,
+    )
+  ) {
+    return "auth";
+  }
+  return "crash";
+}
+
+/** Last few lines of output, for logs. Never spoken. */
+export function outputTail(text: string, lines = 5): string {
+  return text.trim().split(/\r?\n/).slice(-lines).join("\n");
+}
