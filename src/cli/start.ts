@@ -18,6 +18,7 @@ import {
   removeLeftoverFrames,
 } from "../vision/index.js";
 import { type AnswerCapture, createAnswerCapture } from "../voice/answer-capture.js";
+import { wakeChime } from "../voice/chime.js";
 import {
   createCommandCapture,
   createLiveConversation,
@@ -257,6 +258,7 @@ export async function start(
                   agent: defaultAgent,
                   tools: config.agent.conversationTools,
                   recent: app.recent,
+                  ...(options.verbose ? { trace: (line: string) => app?.log(line) } : {}),
                 });
                 return delegate(task);
               },
@@ -264,6 +266,7 @@ export async function start(
               nameOf: (deviceId) => app?.nameOf(deviceId) ?? deviceId,
               showTranscripts: options.verbose,
               idleMs: config.conversation.idleSeconds * 1000,
+              chime: wakeChime(),
             }),
           );
           status.push('"Hey Varys" opens a live conversation');

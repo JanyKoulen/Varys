@@ -232,6 +232,26 @@ describe("live voice", () => {
     expect(t.lines).toContain('This computer heard: "hello"');
   });
 
+  it("chimes on the wake word and times each step with --verbose", async () => {
+    let clock = 0;
+    const chime = silence(240, 24_000);
+    const t = setup({ showTranscripts: true, chime, now: () => clock });
+    t.live.watch("computer");
+    t.wake("computer");
+    await flush();
+    expect(t.speakers.played[0]).toEqual({ deviceId: "computer", chunks: [chime] });
+    const session = t.conversation.sessions[0];
+    clock = 1200;
+    session?.say({ speaker: "assistant", text: "On it." });
+    clock = 2000;
+    const task = session?.delegate("check my calendar");
+    clock = 9500;
+    await task;
+    expect(t.lines).toContain("+1.2s Varys starts replying");
+    expect(t.lines).toContain("+2.0s handing a task to the agent…");
+    expect(t.lines).toContain("+9.5s the agent answered");
+  });
+
   it("closes a quiet conversation, but not while the agent is working", async () => {
     let finishTask = (_answer: string) => {};
     const t = setup({

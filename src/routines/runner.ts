@@ -201,6 +201,8 @@ export interface DelegateOptions {
   timeoutMs?: number;
   /** A request within this time of the previous one continues the same agent session. */
   followUpMs?: number;
+  /** Logs when the agent process starts and uses its first tool, timed from the hand-off. */
+  trace?: (line: string) => void;
   now?: () => number;
   newRunId?: () => string;
 }
@@ -225,6 +227,22 @@ export function createDelegate(options: DelegateOptions): Delegate {
     };
     if (session !== undefined && now() - session.lastAt <= followUpMs) {
       request.resumeSessionId = session.id;
+    }
+    if (options.trace !== undefined) {
+      const trace = options.trace;
+      const handedAt = now();
+      const elapsed = () => `+${((now() - handedAt) / 1000).toFixed(1)}s`;
+      let sawTool = false;
+      request.onProgress = (progress) => {
+        if (progress.type === "started") {
+          trace(
+            `agent ${elapsed()} started${request.resumeSessionId === undefined ? "" : " (follow-up)"}`,
+          );
+        } else if (!sawTool) {
+          sawTool = true;
+          trace(`agent ${elapsed()} first tool ${progress.name}`);
+        }
+      };
     }
     const reply = await options.agent.run(request);
     if (reply.sessionId !== undefined) {

@@ -350,4 +350,25 @@ describe("delegate", () => {
     });
     expect(await delegate("anything")).toBe("Sorry, Codex has hit its usage limit for now.");
   });
+
+  it("times the agent from the hand-off when tracing", async () => {
+    let clock = 0;
+    const lines: string[] = [];
+    const delegate = createDelegate({
+      agent: fakeAgent((request) => {
+        clock = 3000;
+        request.onProgress?.({ type: "started" });
+        clock = 8000;
+        request.onProgress?.({ type: "tool", name: "Bash" });
+        request.onProgress?.({ type: "tool", name: "Read" });
+        return { ok: true, spoken: "Done." };
+      }),
+      tools: [],
+      recent: createRecentEvents(),
+      now: () => clock,
+      trace: (line) => lines.push(line),
+    });
+    await delegate("anything");
+    expect(lines).toEqual(["agent +3.0s started", "agent +8.0s first tool Bash"]);
+  });
 });

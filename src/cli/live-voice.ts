@@ -1,5 +1,6 @@
 import type { Unsubscribe } from "../core/event-bus.js";
 import type {
+  AudioChunk,
   AudioSink,
   AudioSource,
   AudioStream,
@@ -45,6 +46,9 @@ export interface LiveVoiceParts {
   paused?: (deviceId: string) => boolean;
   /** Hard limit on one conversation, since a live session costs money while it is open. */
   maxMs?: number;
+  /** Played the moment the wake word is heard, so the user knows to talk. */
+  chime?: AudioChunk;
+  now?: () => number;
 }
 
 interface Conversation {
@@ -72,6 +76,7 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
   const watched = new Set<string>();
   const conversations = new Map<string, Conversation>();
   const maxMs = parts.maxMs ?? 10 * 60_000;
+  const now = parts.now ?? Date.now;
 
   function flush(deviceId: string, conversation: Conversation): void {
     const text = conversation.line.trim();
@@ -98,6 +103,21 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
   }
 
   function open(deviceId: string): void {
+    const wokeAt = now();
+    /** With transcripts shown, times each step from the wake word, to see where time goes. */
+    const timed = (line: string) =>
+      parts.showTranscripts ? `+${((now() - wokeAt) / 1000).toFixed(1)}s ${line}` : line;
+    if (parts.chime !== undefined) {
+      const chime = parts.chime;
+      parts.speakers
+        .play(
+          deviceId,
+          (async function* () {
+            yield chime;
+          })(),
+        )
+        .catch(() => {});
+    }
     let conversation: Conversation | undefined;
     const delegate: Delegate = async (task) => {
       if (conversation !== undefined) {
@@ -105,9 +125,11 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
         restartIdle(conversation);
         flush(deviceId, conversation);
       }
-      parts.log("handing a task to the agent…");
+      parts.log(timed("handing a task to the agent…"));
       try {
-        return await parts.delegate(task);
+        const result = await parts.delegate(task);
+        if (parts.showTranscripts) parts.log(timed("the agent answered"));
+        return result;
       } finally {
         if (conversation !== undefined) {
           conversation.delegating -= 1;
@@ -133,7 +155,12 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
     parts.log(`conversation started on ${parts.nameOf(deviceId)}`);
     restartIdle(current);
 
+    let replied = false;
     const stopTranscripts = session.onTranscript((update) => {
+      if (update.speaker === "assistant" && !replied) {
+        replied = true;
+        if (parts.showTranscripts) parts.log(timed("Varys starts replying"));
+      }
       if (update.speaker !== current.speaker) {
         flush(deviceId, current);
         current.speaker = update.speaker;
