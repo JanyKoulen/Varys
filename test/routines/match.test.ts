@@ -1,0 +1,83 @@
+import { describe, expect, it } from "vitest";
+import type { VarysEvent } from "../../src/core/events.js";
+import { createCooldowns, matchRoutines } from "../../src/routines/match.js";
+import type { Routine, Trigger } from "../../src/routines/routine.js";
+
+const at = "2026-10-18T08:30:00.000Z";
+
+function routine(name: string, trigger: Trigger, extra: Partial<Routine> = {}): Routine {
+  return {
+    name,
+    trigger,
+    instructions: "Do the thing.",
+    tools: [],
+    attachFrame: false,
+    cooldownMs: 0,
+    timeoutMs: 120_000,
+    enabled: true,
+    ...extra,
+  };
+}
+
+const routines = [
+  routine("walk-in", { on: "person_entered" }),
+  routine("desk-only", { on: "person_entered", devices: ["desk-camera"] }),
+  routine("disabled", { on: "person_entered" }, { enabled: false }),
+  routine("leave", { on: "person_left" }),
+  routine("talk", { on: "user_said" }),
+  routine("good-night", { on: "user_said", phrases: ["good night"] }),
+  routine("codex-done", { on: "agent_notification", sources: ["codex"] }),
+  routine("any-agent", { on: "agent_notification" }),
+  routine("email", { on: "schedule", schedule: { every: 3_600_000 } }),
+];
+
+function names(event: VarysEvent): string[] {
+  return matchRoutines(event, routines).map((match) => match.name);
+}
+
+describe("matchRoutines", () => {
+  it("matches presence events and respects device filters", () => {
+    expect(names({ type: "person_entered", deviceId: "laptop-camera", at })).toEqual(["walk-in"]);
+    expect(names({ type: "person_entered", deviceId: "desk-camera", at })).toEqual([
+      "walk-in",
+      "desk-only",
+    ]);
+    expect(names({ type: "person_left", deviceId: "laptop-camera", at })).toEqual(["leave"]);
+  });
+
+  it("prefers routines whose phrase was said", () => {
+    const said = (transcript: string) =>
+      names({ type: "user_said", deviceId: "mic", at, transcript });
+    expect(said("Good night, Varys!")).toEqual(["good-night"]);
+    expect(said("what's the weather")).toEqual(["talk"]);
+    expect(said("goodnightly")).toEqual(["talk"]);
+  });
+
+  it("filters agent notifications by source", () => {
+    const note = (source: string) =>
+      names({ type: "agent_notification", source, message: "done", at });
+    expect(note("codex")).toEqual(["codex-done", "any-agent"]);
+    expect(note("claude-code")).toEqual(["any-agent"]);
+  });
+
+  it("matches schedule ticks by routine name", () => {
+    expect(names({ type: "schedule_tick", routine: "email", at })).toEqual(["email"]);
+    expect(names({ type: "schedule_tick", routine: "walk-in", at })).toEqual([]);
+  });
+});
+
+describe("cooldowns", () => {
+  it("blocks a routine until its cooldown has passed", () => {
+    let now = 0;
+    const cooldowns = createCooldowns(() => now);
+    const walkIn = routine("walk-in", { on: "person_entered" }, { cooldownMs: 1000 });
+    const leave = routine("leave", { on: "person_left" });
+
+    expect(cooldowns.tryStart(walkIn)).toBe(true);
+    now = 999;
+    expect(cooldowns.tryStart(walkIn)).toBe(false);
+    expect(cooldowns.tryStart(leave)).toBe(true);
+    now = 1000;
+    expect(cooldowns.tryStart(walkIn)).toBe(true);
+  });
+});

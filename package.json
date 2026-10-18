@@ -42,6 +42,7 @@
     "onnxruntime-node": "1.30.0",
     "sherpa-onnx-node": "1.13.8",
     "ws": "8.22.0",
+    "yaml": "2.9.1",
     "zod": "4.6.7"
   }
 }

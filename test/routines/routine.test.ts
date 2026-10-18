@@ -1,0 +1,170 @@
+import { describe, expect, it } from "vitest";
+import { parseDuration } from "../../src/routines/duration.js";
+import { parseRoutine, type Routine } from "../../src/routines/routine.js";
+
+function routine(frontmatter: string, body = "Say hello.", name = "test-routine"): Routine {
+  const result = parseRoutine(name, `---\n${frontmatter}\n---\n${body}\n`);
+  if (!result.ok) {
+    throw new Error(result.errors.join("; "));
+  }
+  return result.routine;
+}
+
+function errors(text: string, name = "test-routine"): string[] {
+  const result = parseRoutine(name, text);
+  return result.ok ? [] : result.errors;
+}
+
+describe("parseDuration", () => {
+  it.each([
+    ["90s", 90_000],
+    ["10m", 600_000],
+    ["3h", 10_800_000],
+    ["1d", 86_400_000],
+    ["1h30m", 5_400_000],
+    [" 2H ", 7_200_000],
+  ])("parses %s", (text, ms) => {
+    expect(parseDuration(text)).toBe(ms);
+  });
+
+  it.each(["", "10", "m", "10 m", "1.5h", "-1h", "0m", "1w"])("rejects %j", (text) => {
+    expect(parseDuration(text)).toBeUndefined();
+  });
+});
+
+describe("parseRoutine", () => {
+  it("parses an entrance routine", () => {
+    const parsed = routine(
+      [
+        "on: person_entered",
+        "devices: laptop-camera",
+        "attach_frame: true",
+        "cooldown: 30m",
+        "timeout: 3m",
+        "max_turns: 12",
+        "agent: claude-code",
+        "tools:",
+        "  - read",
+        "  - edit: memory/**",
+        "  - shell: gh pr list",
+        "  - mcp: varys/say",
+        "  - mcp: varys/look",
+        "  - mcp: github",
+        "  - web",
+        "  - browser",
+      ].join("\n"),
+      "Greet me, then tell me about open pull requests.",
+      "walk-in",
+    );
+    expect(parsed).toEqual({
+      name: "walk-in",
+      trigger: { on: "person_entered", devices: ["laptop-camera"] },
+      instructions: "Greet me, then tell me about open pull requests.",
+      tools: [
+        { kind: "read" },
+        { kind: "edit", paths: ["memory/**"] },
+        { kind: "shell", prefix: ["gh", "pr", "list"] },
+        { kind: "web" },
+        { kind: "browser" },
+        { kind: "mcp", server: "varys", tools: ["say", "look"] },
+        { kind: "mcp", server: "github" },
+      ],
+      attachFrame: {},
+      agent: "claude-code",
+      cooldownMs: 1_800_000,
+      timeoutMs: 180_000,
+      maxTurns: 12,
+      enabled: true,
+    });
+  });
+
+  it("uses safe defaults", () => {
+    expect(routine("on: person_left")).toMatchObject({
+      tools: [],
+      attachFrame: false,
+      cooldownMs: 0,
+      timeoutMs: 120_000,
+      enabled: true,
+    });
+  });
+
+  it("gives a whole MCP server when it is also listed tool by tool", () => {
+    const parsed = routine("on: person_left\ntools:\n  - mcp: varys/say\n  - mcp: varys");
+    expect(parsed.tools).toEqual([{ kind: "mcp", server: "varys" }]);
+  });
+
+  it("parses user_said phrases and notification sources", () => {
+    expect(routine("on: user_said\nphrases: [good night, sleep well]").trigger).toEqual({
+      on: "user_said",
+      phrases: ["good night", "sleep well"],
+    });
+    expect(routine("on: agent_notification\nsources: codex").trigger).toEqual({
+      on: "agent_notification",
+      sources: ["codex"],
+    });
+  });
+
+  it("parses schedules", () => {
+    expect(routine("on: schedule\nevery: 3h").trigger).toEqual({
+      on: "schedule",
+      schedule: { every: 10_800_000 },
+    });
+    expect(routine('on: schedule\nat: ["18:00", "08:30"]\ndays: [mon, fri]').trigger).toEqual({
+      on: "schedule",
+      schedule: { at: ["08:30", "18:00"], days: ["mon", "fri"] },
+    });
+  });
+
+  it("names a camera for frames on scheduled routines", () => {
+    expect(routine("on: schedule\nat: '09:00'\nattach_frame: desk-camera").attachFrame).toEqual({
+      deviceId: "desk-camera",
+    });
+  });
+
+  it("accepts Windows line endings and a byte order mark", () => {
+    const result = parseRoutine("crlf", "\uFEFF---\r\non: person_left\r\n---\r\nBye.\r\n");
+    expect(result.ok).toBe(true);
+  });
+
+  it("can be disabled", () => {
+    expect(routine("on: person_left\nenabled: false").enabled).toBe(false);
+  });
+
+  it.each([
+    ["no frontmatter", "Just text.", "frontmatter"],
+    ["invalid YAML", "---\non: [unclosed\n---\nBody", "not valid YAML"],
+    ["no instructions", "---\non: person_left\n---\n\n", "instructions"],
+    ["an unknown trigger", "---\non: door_opened\n---\nBody", "on"],
+    ["an unknown key", "---\non: person_left\nattach_photo: true\n---\nBody", "attach_photo"],
+    ["a schedule without timing", "---\non: schedule\n---\nBody", "exactly one"],
+    ["a schedule with both", "---\non: schedule\nevery: 1h\nat: '08:00'\n---\nBody", "exactly one"],
+    ["a too frequent schedule", "---\non: schedule\nevery: 30s\n---\nBody", "at least 1m"],
+    ["days without at", "---\non: schedule\nevery: 1h\ndays: [mon]\n---\nBody", "days"],
+    ["a bad time", "---\non: schedule\nat: '8:30'\n---\nBody", "08:30"],
+    ["a bad duration", "---\non: person_left\ncooldown: soon\n---\nBody", "cooldown"],
+    ["a long timeout", "---\non: person_left\ntimeout: 1h\n---\nBody", "15m"],
+    ["phrases on the wrong trigger", "---\non: person_left\nphrases: hi\n---\nBody", "phrases"],
+    ["devices on a schedule", "---\non: schedule\nevery: 1h\ndevices: cam\n---\nBody", "devices"],
+    [
+      "a frame without device",
+      "---\non: schedule\nevery: 1h\nattach_frame: true\n---\nB",
+      "device",
+    ],
+    ["an unknown tool", "---\non: person_left\ntools: [teleport]\n---\nBody", "tools"],
+    ["an edit outside", "---\non: person_left\ntools:\n  - edit: ../x\n---\nBody", "inside"],
+    ["an absolute edit", "---\non: person_left\ntools:\n  - edit: /etc/x\n---\nBody", "inside"],
+    ["a bad MCP name", "---\non: person_left\ntools:\n  - mcp: a/b/c\n---\nBody", "server/tool"],
+  ])("rejects %s", (_label, text, message) => {
+    const found = errors(text);
+    expect(found.length).toBeGreaterThan(0);
+    expect(found.join("\n")).toContain(message);
+  });
+
+  it("rejects bad file names", () => {
+    expect(errors("---\non: person_left\n---\nBody", "Walk In")[0]).toContain("file name");
+  });
+
+  it("rejects overly long instructions", () => {
+    expect(errors(`---\non: person_left\n---\n${"a".repeat(8001)}`)[0]).toContain("longer");
+  });
+});
