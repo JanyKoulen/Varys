@@ -57,6 +57,14 @@ Then:
 4. Say "Hey Varys, what's the weather like today?". Activity shows `heard a request`, then `running talk with Claude Code…`, and Varys answers.
 5. Optional: **Add a phone** shows a QR code. Scan it with a phone on the same Wi-Fi to use its camera, microphone and speaker too.
 
+**Live conversation (optional).** By default "Hey Varys" takes one request and runs the `talk` routine. For a back-and-forth conversation, add this to `~/.varys/config.json`:
+
+```json
+"conversation": { "mode": "live", "userName": "User One" }
+```
+
+Then "Hey Varys" opens a GPT-Live conversation on that device, which hands real tasks to Claude Code. It needs the OpenAI key, is billed per minute while open, and closes after 30 seconds of quiet (`"idleSeconds"`). If it can't start, Varys falls back to the `talk` routine and says so at startup.
+
 `npx varys start --verbose` also shows what Varys heard and camera problems. Routines live in `~/.varys/routines/` as Markdown files ([format](skills/varys/references/routine-format.md)). After editing one, run `npx varys check`. Changes apply within a few seconds, without a restart. Your agent can talk too: `npx varys say "The build is green"`, or the `say`, `look` and `ask` tools that setup registers with Claude Code.
 
 ## Development

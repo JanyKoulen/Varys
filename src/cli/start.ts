@@ -4,7 +4,8 @@ import { createCodexAgent } from "../agents/codex.js";
 import { createRunQueue } from "../agents/run-queue.js";
 import { createEventBus } from "../core/event-bus.js";
 import type { VarysPaths } from "../core/paths.js";
-import type { Agent, TextToSpeech } from "../core/providers.js";
+import type { Agent, Delegate, TextToSpeech } from "../core/providers.js";
+import { createDelegate } from "../routines/runner.js";
 import { ensureAgentWorkspace } from "../routines/workspace.js";
 import { COMPUTER_DEVICE_ID } from "../sensors/protocol.js";
 import { startServer } from "../server/index.js";
@@ -18,15 +19,17 @@ import {
 } from "../vision/index.js";
 import {
   createCommandCapture,
+  createLiveConversation,
   createSpeechToText,
   createTextToSpeech,
   createWakeWord,
   loadVoiceConfig,
 } from "../voice/index.js";
-import { agentLabel, createApp, type Device, type DeviceListener } from "./app.js";
+import { type App, agentLabel, createApp, type Device, type DeviceListener } from "./app.js";
 import type { Output } from "./commands.js";
 import { parseAppConfig, readConfigFile } from "./config.js";
 import { startControlServer } from "./control-server.js";
+import { createLiveVoice } from "./live-voice.js";
 
 export interface StartOptions {
   port?: number;
@@ -144,6 +147,11 @@ export async function start(
     warn(`Person detection is off: ${message(error)}`);
   }
 
+  const agentMap = agents(config, paths);
+  const defaultAgent = agentMap[config.agent.default];
+  let app: App | undefined;
+  let delegate: Delegate | undefined;
+
   let textToSpeech: TextToSpeech | undefined;
   try {
     const voiceConfig = await loadVoiceConfig(env);
@@ -154,23 +162,68 @@ export async function start(
       warn(`Speech output is off: ${message(error)}`);
     }
     try {
-      const speechToText = createSpeechToText(voiceConfig);
       const wakeWord = await createWakeWord(voiceConfig);
-      const commands = await createCommandCapture(voiceConfig, {
-        audioSource: server.microphones,
-        wakeWord,
-        speechToText,
-        speaking: server.speaking,
-        publish: (event) => bus.publish(event),
-        onError: (error, deviceId) =>
-          print(`  could not understand ${deviceId}: ${message(error)}`),
-      });
-      listeners.push({
-        label: "wake word",
-        watch: (id) => commands.listen(id),
-        close: () => commands.close(),
-      });
-      status.push(`"Hey Varys" on (${voiceConfig.settings.speechToText.provider} transcription)`);
+      let live = false;
+      if (config.conversation.mode === "live") {
+        try {
+          const conversation = createLiveConversation(voiceConfig, {
+            onError: (text) => print(`  live conversation: ${text}`),
+          });
+          listeners.push(
+            createLiveVoice({
+              microphones: server.microphones,
+              speakers: server.speakers,
+              speaking: server.speaking,
+              wakeWord,
+              conversation,
+              profile: () => ({
+                userName: config.conversation.userName,
+                ...(config.conversation.tone === undefined
+                  ? {}
+                  : { tone: config.conversation.tone }),
+                digest: app?.recent.digest() ?? "",
+              }),
+              delegate: (task) => {
+                if (app === undefined || defaultAgent === undefined) {
+                  return Promise.resolve("Varys is still starting.");
+                }
+                delegate ??= createDelegate({
+                  agent: defaultAgent,
+                  tools: config.agent.conversationTools,
+                  recent: app.recent,
+                });
+                return delegate(task);
+              },
+              log: (line) => (app === undefined ? print(line) : app.log(line)),
+              nameOf: (deviceId) => app?.nameOf(deviceId) ?? deviceId,
+              showTranscripts: options.verbose,
+              idleMs: config.conversation.idleSeconds * 1000,
+            }),
+          );
+          status.push('"Hey Varys" opens a live conversation');
+          live = true;
+        } catch (error) {
+          warn(`Live conversation is off, using spoken commands instead: ${message(error)}`);
+        }
+      }
+      if (!live) {
+        const speechToText = createSpeechToText(voiceConfig);
+        const commands = await createCommandCapture(voiceConfig, {
+          audioSource: server.microphones,
+          wakeWord,
+          speechToText,
+          speaking: server.speaking,
+          publish: (event) => bus.publish(event),
+          onError: (error, deviceId) =>
+            print(`  could not understand ${deviceId}: ${message(error)}`),
+        });
+        listeners.push({
+          label: "wake word",
+          watch: (id) => commands.listen(id),
+          close: () => commands.close(),
+        });
+        status.push(`"Hey Varys" on (${voiceConfig.settings.speechToText.provider} transcription)`);
+      }
     } catch (error) {
       warn(`Spoken commands are off: ${message(error)}`);
     }
@@ -178,8 +231,6 @@ export async function start(
     warn(`Voice is off: ${message(error)}`);
   }
 
-  const agentMap = agents(config, paths);
-  const defaultAgent = agentMap[config.agent.default];
   const availability = await defaultAgent?.available();
   if (availability?.ok) {
     status.push(`${agentLabel(config.agent.default)} ready`);
@@ -193,7 +244,7 @@ export async function start(
     ...server.devices.list().map(({ id, name }) => ({ id, name })),
   ];
 
-  const app = createApp({
+  app = createApp({
     paths,
     config,
     bus,

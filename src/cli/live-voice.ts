@@ -1,0 +1,187 @@
+import type { Unsubscribe } from "../core/event-bus.js";
+import type {
+  AudioSink,
+  AudioSource,
+  AudioStream,
+  Delegate,
+  Pcm16Mono16k,
+  VoiceProfile,
+  WakeWord,
+} from "../core/providers.js";
+import type { DeviceListener } from "./app.js";
+
+export interface LiveTranscript {
+  speaker: "user" | "assistant";
+  text: string;
+}
+
+/** The parts of a GPT-Live session that `varys start` uses. */
+export interface LiveVoiceSession {
+  sendAudio(samples: Pcm16Mono16k): void;
+  readonly audio: AudioStream;
+  onTranscript(handler: (update: LiveTranscript) => void): () => void;
+  readonly ended: Promise<void>;
+  readonly endReason: string | undefined;
+  close(): Promise<void>;
+}
+
+export interface LiveVoiceParts {
+  microphones: AudioSource;
+  speakers: AudioSink;
+  speaking?: { isSpeaking(deviceId: string): boolean };
+  wakeWord: WakeWord & {
+    accept(deviceId: string, audio: Pcm16Mono16k): void;
+    forget(deviceId: string): void;
+  };
+  conversation: { start(profile: VoiceProfile, delegate: Delegate): LiveVoiceSession };
+  profile: () => VoiceProfile;
+  delegate: Delegate;
+  log: (line: string) => void;
+  nameOf: (deviceId: string) => string;
+  showTranscripts: boolean;
+  idleMs: number;
+  /** Hard limit on one conversation, since a live session costs money while it is open. */
+  maxMs?: number;
+}
+
+interface Conversation {
+  session: LiveVoiceSession;
+  idle: NodeJS.Timeout | undefined;
+  limit: NodeJS.Timeout;
+  delegating: number;
+  speaker: LiveTranscript["speaker"] | undefined;
+  line: string;
+}
+
+/**
+ * "Hey Varys" opens a GPT-Live conversation on the device that heard it. While it is open, that
+ * microphone streams to the session and the session's voice plays on the device's speaker.
+ * Tasks are handed to the coding agent through `delegate`. The conversation closes after a
+ * quiet spell, or when the model ends it.
+ */
+export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
+  const watched = new Set<string>();
+  const conversations = new Map<string, Conversation>();
+  const maxMs = parts.maxMs ?? 10 * 60_000;
+
+  function flush(deviceId: string, conversation: Conversation): void {
+    const text = conversation.line.trim();
+    if (text !== "") {
+      if (conversation.speaker === "assistant") {
+        parts.log(`Varys: "${text}"`);
+      } else if (parts.showTranscripts) {
+        parts.log(`${parts.nameOf(deviceId)} heard: "${text}"`);
+      }
+    }
+    conversation.line = "";
+  }
+
+  function restartIdle(conversation: Conversation): void {
+    clearTimeout(conversation.idle);
+    conversation.idle = undefined;
+    if (conversation.delegating > 0) {
+      return;
+    }
+    conversation.idle = setTimeout(() => {
+      void conversation.session.close();
+    }, parts.idleMs);
+    conversation.idle.unref?.();
+  }
+
+  function open(deviceId: string): void {
+    let conversation: Conversation | undefined;
+    const delegate: Delegate = async (task) => {
+      if (conversation !== undefined) {
+        conversation.delegating += 1;
+        restartIdle(conversation);
+        flush(deviceId, conversation);
+      }
+      parts.log("handing a task to the agent…");
+      try {
+        return await parts.delegate(task);
+      } finally {
+        if (conversation !== undefined) {
+          conversation.delegating -= 1;
+          restartIdle(conversation);
+        }
+      }
+    };
+
+    const session = parts.conversation.start(parts.profile(), delegate);
+    const limit = setTimeout(() => void session.close(), maxMs);
+    limit.unref?.();
+    const current: Conversation = {
+      session,
+      idle: undefined,
+      limit,
+      delegating: 0,
+      speaker: undefined,
+      line: "",
+    };
+    conversation = current;
+    conversations.set(deviceId, current);
+    parts.log(`conversation started on ${parts.nameOf(deviceId)}`);
+    restartIdle(current);
+
+    const stopTranscripts = session.onTranscript((update) => {
+      if (update.speaker !== current.speaker) {
+        flush(deviceId, current);
+        current.speaker = update.speaker;
+      }
+      current.line += update.text;
+      restartIdle(current);
+    });
+
+    parts.speakers.play(deviceId, session.audio).catch((error: unknown) => {
+      parts.log(
+        `could not play the conversation on ${parts.nameOf(deviceId)}: ${(error as Error).message}`,
+      );
+      void session.close();
+    });
+
+    void session.ended.then(() => {
+      stopTranscripts();
+      flush(deviceId, current);
+      clearTimeout(current.idle);
+      clearTimeout(current.limit);
+      if (conversations.get(deviceId) === current) {
+        conversations.delete(deviceId);
+      }
+      parts.log(`conversation ended (${session.endReason ?? "closed"})`);
+    });
+  }
+
+  const stopWaking = parts.wakeWord.onWake((wake) => {
+    const busy = conversations.has(wake.deviceId) || parts.speaking?.isSpeaking(wake.deviceId);
+    if (watched.has(wake.deviceId) && !busy) {
+      open(wake.deviceId);
+    }
+  });
+
+  return {
+    label: "live conversation",
+    watch(deviceId): Unsubscribe {
+      watched.add(deviceId);
+      const stopAudio = parts.microphones.onAudio(deviceId, (audio) => {
+        const conversation = conversations.get(deviceId);
+        if (conversation === undefined) {
+          parts.wakeWord.accept(deviceId, audio);
+        } else {
+          conversation.session.sendAudio(audio);
+        }
+      });
+      return () => {
+        watched.delete(deviceId);
+        stopAudio();
+        parts.wakeWord.forget(deviceId);
+        void conversations.get(deviceId)?.session.close();
+      };
+    },
+    close() {
+      stopWaking();
+      for (const conversation of conversations.values()) {
+        void conversation.session.close();
+      }
+    },
+  };
+}

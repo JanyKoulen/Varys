@@ -11,7 +11,7 @@ import type {
   TextToSpeech,
 } from "../core/providers.js";
 import { loadRoutines } from "../routines/load.js";
-import { createRecentEvents, describeEvent } from "../routines/recent-events.js";
+import { createRecentEvents, describeEvent, type RecentEvents } from "../routines/recent-events.js";
 import type { Routine } from "../routines/routine.js";
 import { createRoutineRunner, type FrameAttacher, type RoutineRun } from "../routines/runner.js";
 import { createScheduler } from "../routines/schedule.js";
@@ -66,6 +66,10 @@ export interface App {
   /** Handlers for the localhost control endpoint used by the CLI and MCP server. */
   control: ControlHandlers;
   routines(): readonly Routine[];
+  /** Writes a timestamped line to the terminal and the console's activity list. */
+  log(line: string): void;
+  recent: RecentEvents;
+  nameOf(deviceId: string): string;
 }
 
 interface PendingAsk {
@@ -269,6 +273,9 @@ export function createApp(parts: AppParts): App {
     control,
     speak,
     routines: () => routines,
+    log,
+    recent,
+    nameOf,
 
     async start() {
       await refreshRoutines();

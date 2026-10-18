@@ -1,0 +1,260 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  createLiveVoice,
+  type LiveTranscript,
+  type LiveVoiceParts,
+  type LiveVoiceSession,
+} from "../../src/cli/live-voice.js";
+import {
+  audioStreamOf,
+  fakeAudioSink,
+  fakeAudioSource,
+  fakeWakeWord,
+  silence,
+} from "../../src/core/fakes.js";
+import type { Delegate, VoiceProfile } from "../../src/core/providers.js";
+
+interface FakeSession extends LiveVoiceSession {
+  sent: Int16Array[];
+  profile: VoiceProfile;
+  delegate: Delegate;
+  say(update: LiveTranscript): void;
+  end(reason: string): void;
+  closed: boolean;
+}
+
+function fakeConversation() {
+  const sessions: FakeSession[] = [];
+  return {
+    sessions,
+    start(profile: VoiceProfile, delegate: Delegate): LiveVoiceSession {
+      const handlers = new Set<(update: LiveTranscript) => void>();
+      let resolve = () => {};
+      const ended = new Promise<void>((done) => {
+        resolve = done;
+      });
+      const session: FakeSession = {
+        sent: [],
+        profile,
+        delegate,
+        closed: false,
+        endReason: undefined,
+        audio: audioStreamOf([silence(160, 16_000)]),
+        ended,
+        sendAudio(samples) {
+          session.sent.push(samples);
+        },
+        onTranscript(handler) {
+          handlers.add(handler);
+          return () => handlers.delete(handler);
+        },
+        say(update) {
+          for (const handler of handlers) handler(update);
+        },
+        end(reason) {
+          (session as { endReason: string | undefined }).endReason = reason;
+          resolve();
+        },
+        async close() {
+          session.closed = true;
+          session.end("close_requested");
+        },
+      };
+      sessions.push(session);
+      return session;
+    },
+  };
+}
+
+async function flush(): Promise<void> {
+  await vi.advanceTimersByTimeAsync(0);
+}
+
+describe("live voice", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  function setup(overrides: Partial<LiveVoiceParts> = {}) {
+    const microphones = fakeAudioSource();
+    const speakers = fakeAudioSink();
+    const accepted: string[] = [];
+    const base = fakeWakeWord();
+    const wakeWord = {
+      ...base,
+      accept: (deviceId: string) => accepted.push(deviceId),
+      forget: () => {},
+    };
+    const conversation = fakeConversation();
+    const lines: string[] = [];
+    const delegated: string[] = [];
+    let speaking = false;
+    const live = createLiveVoice({
+      microphones,
+      speakers,
+      speaking: { isSpeaking: () => speaking },
+      wakeWord,
+      conversation,
+      profile: () => ({ userName: "alex", digest: "- 08:30 someone came in" }),
+      delegate: async (task) => {
+        delegated.push(task);
+        return "Done, the issue is created.";
+      },
+      log: (line) => lines.push(line),
+      nameOf: (id) => (id === "computer" ? "This computer" : id),
+      showTranscripts: false,
+      idleMs: 30_000,
+      ...overrides,
+    });
+    return {
+      live,
+      microphones,
+      speakers,
+      accepted,
+      wake: base.wake,
+      conversation,
+      lines,
+      delegated,
+      setSpeaking: (value: boolean) => {
+        speaking = value;
+      },
+    };
+  }
+
+  it("feeds the wake word until 'Hey Varys', then streams that microphone to a live session", async () => {
+    const t = setup();
+    t.live.watch("computer");
+
+    t.microphones.emit("computer", new Int16Array(160));
+    expect(t.accepted).toEqual(["computer"]);
+
+    t.wake("computer");
+    await flush();
+    expect(t.conversation.sessions).toHaveLength(1);
+    expect(t.conversation.sessions[0]?.profile).toEqual({
+      userName: "alex",
+      digest: "- 08:30 someone came in",
+    });
+
+    t.microphones.emit("computer", new Int16Array(320));
+    expect(t.accepted).toEqual(["computer"]);
+    expect(t.conversation.sessions[0]?.sent.map((audio) => audio.length)).toEqual([320]);
+    expect(t.speakers.played.map((play) => play.deviceId)).toEqual(["computer"]);
+    expect(t.lines).toContain("conversation started on This computer");
+  });
+
+  it("hands tasks to the agent and logs what Varys says, not what was heard", async () => {
+    const t = setup();
+    t.live.watch("computer");
+    t.wake("computer");
+    await flush();
+    const session = t.conversation.sessions[0];
+
+    session?.say({ speaker: "user", text: "create an issue " });
+    session?.say({ speaker: "user", text: "about the flaky test" });
+    session?.say({ speaker: "assistant", text: "On it." });
+    expect(await session?.delegate("create an issue about the flaky test")).toBe(
+      "Done, the issue is created.",
+    );
+    session?.end("closed");
+    await flush();
+
+    expect(t.delegated).toEqual(["create an issue about the flaky test"]);
+    expect(t.lines).toEqual([
+      "conversation started on This computer",
+      'Varys: "On it."',
+      "handing a task to the agent…",
+      "conversation ended (closed)",
+    ]);
+    t.microphones.emit("computer", new Int16Array(160));
+    expect(t.accepted).toEqual(["computer"]);
+  });
+
+  it("shows what was heard with --verbose", async () => {
+    const t = setup({ showTranscripts: true });
+    t.live.watch("computer");
+    t.wake("computer");
+    await flush();
+    t.conversation.sessions[0]?.say({ speaker: "user", text: "hello" });
+    t.conversation.sessions[0]?.end("closed");
+    await flush();
+    expect(t.lines).toContain('This computer heard: "hello"');
+  });
+
+  it("closes a quiet conversation, but not while the agent is working", async () => {
+    let finishTask = (_answer: string) => {};
+    const t = setup({
+      delegate: () =>
+        new Promise<string>((resolve) => {
+          finishTask = resolve;
+        }),
+    });
+    t.live.watch("computer");
+    t.wake("computer");
+    await flush();
+    const session = t.conversation.sessions[0];
+
+    const task = session?.delegate("check my calendar");
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(session?.closed).toBe(false);
+
+    finishTask("You have no meetings today.");
+    expect(await task).toBe("You have no meetings today.");
+    await vi.advanceTimersByTimeAsync(31_000);
+    expect(session?.closed).toBe(true);
+  });
+
+  it("closes after the idle time without speech", async () => {
+    const t = setup();
+    t.live.watch("computer");
+    t.wake("computer");
+    await flush();
+    await vi.advanceTimersByTimeAsync(20_000);
+    t.conversation.sessions[0]?.say({ speaker: "user", text: "hm" });
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(t.conversation.sessions[0]?.closed).toBe(false);
+    await vi.advanceTimersByTimeAsync(11_000);
+    expect(t.conversation.sessions[0]?.closed).toBe(true);
+  });
+
+  it("ends a conversation at the time limit even while people keep talking", async () => {
+    const t = setup({ maxMs: 60_000 });
+    t.live.watch("computer");
+    t.wake("computer");
+    await flush();
+    for (let i = 0; i < 4; i++) {
+      t.conversation.sessions[0]?.say({ speaker: "user", text: "and another thing " });
+      await vi.advanceTimersByTimeAsync(16_000);
+    }
+    expect(t.conversation.sessions[0]?.closed).toBe(true);
+  });
+
+  it("ignores wakes from unwatched devices, during a conversation and while Varys speaks", async () => {
+    const t = setup();
+    t.live.watch("computer");
+    t.wake("phone");
+    t.setSpeaking(true);
+    t.wake("computer");
+    t.setSpeaking(false);
+    t.wake("computer");
+    t.wake("computer");
+    await flush();
+    expect(t.conversation.sessions).toHaveLength(1);
+  });
+
+  it("closes conversations when a device goes away or on close", async () => {
+    const t = setup();
+    const stop = t.live.watch("computer");
+    t.live.watch("phone");
+    t.wake("computer");
+    t.wake("phone");
+    await flush();
+    stop();
+    expect(t.conversation.sessions[0]?.closed).toBe(true);
+    t.live.close();
+    expect(t.conversation.sessions[1]?.closed).toBe(true);
+  });
+});

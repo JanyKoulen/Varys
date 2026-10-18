@@ -40,11 +40,12 @@ describe("config", () => {
       agent: {
         default: "claude-code",
         maxRunsPerDay: 100,
-        conversationTools: [],
+        conversationTools: [{ kind: "read" }, { kind: "web" }],
         claudeCode: {},
         codex: {},
       },
       devices: {},
+      conversation: { mode: "command", userName: "the user", idleSeconds: 30 },
     });
   });
 

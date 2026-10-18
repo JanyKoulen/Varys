@@ -23,7 +23,7 @@ export const agentConfigSchema = z
     default: agentName.default("claude-code"),
     maxRunsPerDay: z.number().int().min(1).max(10_000).default(100),
     /** Tools for requests made in a live voice conversation. Speech is easy to fake, so few. */
-    conversationTools: z.array(toolEntry).default([]),
+    conversationTools: z.array(toolEntry).default([{ kind: "read" }, { kind: "web" }]),
     claudeCode: z
       .object({
         model: z.string().min(1).optional(),
@@ -47,18 +47,36 @@ export const devicesConfigSchema = z
   })
   .strict();
 
+export const conversationConfigSchema = z
+  .object({
+    /**
+     * What "Hey Varys" starts. "command" transcribes one request and runs the matching
+     * user_said routine. "live" opens a GPT-Live conversation that hands tasks to the agent.
+     */
+    mode: z.enum(["command", "live"]).default("command"),
+    /** How the live conversation addresses the user. */
+    userName: z.string().min(1).max(60).default("the user"),
+    tone: z.string().min(1).max(500).optional(),
+    /** A live conversation closes after this long without anyone speaking. */
+    idleSeconds: z.number().int().min(5).max(600).default(30),
+  })
+  .strict();
+
 const fileSchema = z
   .object({
     agent: agentConfigSchema.prefault({}),
     devices: devicesConfigSchema.prefault({}),
+    conversation: conversationConfigSchema.prefault({}),
   })
   .loose();
 
 export type AgentConfig = z.infer<typeof agentConfigSchema>;
 export type DevicesConfig = z.infer<typeof devicesConfigSchema>;
+export type ConversationConfig = z.infer<typeof conversationConfigSchema>;
 export interface AppConfig {
   agent: AgentConfig;
   devices: DevicesConfig;
+  conversation: ConversationConfig;
 }
 
 export class ConfigError extends Error {}
@@ -68,7 +86,11 @@ export function parseAppConfig(raw: unknown): AppConfig {
   if (!result.success) {
     throw new ConfigError(`config.json has problems:\n${z.prettifyError(result.error)}`);
   }
-  return { agent: result.data.agent, devices: result.data.devices };
+  return {
+    agent: result.data.agent,
+    devices: result.data.devices,
+    conversation: result.data.conversation,
+  };
 }
 
 export async function readConfigFile(path: string): Promise<unknown> {
