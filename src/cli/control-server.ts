@@ -19,7 +19,7 @@ export interface ControlHandlers {
   /** Speaks the question and resolves with the transcript of the spoken answer. */
   ask(
     question: string,
-    options: { deviceId?: string; from?: string; timeoutMs: number },
+    options: { deviceId?: string; from?: string; exact?: boolean; timeoutMs: number },
   ): Promise<string>;
   notify(source: string, message: string): Promise<void>;
 }
@@ -118,11 +118,12 @@ export async function startControlServer(
           return;
         }
         case "/ask": {
-          const { question, deviceId, from, timeoutMs } = parse(askRequestSchema, body);
+          const { question, deviceId, from, exact, timeoutMs } = parse(askRequestSchema, body);
           const answer = await handlers.ask(question, {
             timeoutMs,
             ...(deviceId === undefined ? {} : { deviceId }),
             ...(from === undefined ? {} : { from }),
+            ...(exact === true ? { exact } : {}),
           });
           sendJson(response, 200, { answer });
           return;

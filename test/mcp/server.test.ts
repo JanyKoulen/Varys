@@ -71,7 +71,7 @@ describe("MCP handler", () => {
     });
     expect(calls[0]).toEqual([
       "ask",
-      { question: "Claude wants to run gh pr list. Allow?", timeoutMs: 30_000 },
+      { question: "Claude wants to run gh pr list. Allow?", timeoutMs: 30_000, exact: true },
     ]);
     expect(await approve(3)).toMatchObject({ behavior: "deny" });
     expect(await approve(4)).toMatchObject({ behavior: "deny" });

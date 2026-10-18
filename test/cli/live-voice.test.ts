@@ -16,6 +16,7 @@ import type { Delegate, VoiceProfile } from "../../src/core/providers.js";
 
 interface FakeSession extends LiveVoiceSession {
   sent: Int16Array[];
+  told: string[];
   profile: VoiceProfile;
   delegate: Delegate;
   say(update: LiveTranscript): void;
@@ -35,6 +36,7 @@ function fakeConversation() {
       });
       const session: FakeSession = {
         sent: [],
+        told: [],
         profile,
         delegate,
         closed: false,
@@ -43,6 +45,10 @@ function fakeConversation() {
         ended,
         sendAudio(samples) {
           session.sent.push(samples);
+        },
+        tell(text) {
+          session.told.push(text);
+          return true;
         },
         onTranscript(handler) {
           handlers.add(handler);
@@ -160,6 +166,31 @@ describe("live voice", () => {
     paused = true;
     t.microphones.emit("computer", new Int16Array(320));
     expect(t.conversation.sessions[0]?.sent).toEqual([]);
+  });
+
+  it("says an agent's message in the open conversation's voice", async () => {
+    const t = setup();
+    t.live.watch("computer");
+    expect(t.live.say?.("computer", "Claude asks: ready?")).toBeUndefined();
+
+    t.wake("computer");
+    await flush();
+    let said = false;
+    void t.live.say?.("computer", "Claude asks: ready?")?.then(() => {
+      said = true;
+    });
+    expect(t.conversation.sessions[0]?.told).toEqual(["Claude asks: ready?"]);
+    t.setSpeaking(true);
+    await vi.advanceTimersByTimeAsync(500);
+    // A pause between sentences isn't the end.
+    t.setSpeaking(false);
+    await vi.advanceTimersByTimeAsync(300);
+    t.setSpeaking(true);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(said).toBe(false);
+    t.setSpeaking(false);
+    await vi.advanceTimersByTimeAsync(900);
+    expect(said).toBe(true);
   });
 
   it("hands tasks to the agent and logs what Varys says, not what was heard", async () => {

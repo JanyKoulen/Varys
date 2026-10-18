@@ -36,6 +36,11 @@ export interface Sensors {
 export interface DeviceListener {
   label: string;
   watch(deviceId: string): Unsubscribe;
+  /**
+   * Speaks through this listener instead of text-to-speech, e.g. in an open live conversation,
+   * so everything sounds like one voice. Undefined when it can't; resolves once said.
+   */
+  say?(deviceId: string, text: string): Promise<void> | undefined;
   close(): void;
 }
 
@@ -159,9 +164,34 @@ export function createApp(parts: AppParts): App {
     log(`${activeRun.name} +${elapsed}s ${moment}`);
   }
 
-  function speak(text: string, deviceId?: string): Promise<void> {
+  /** `exact` text is read word for word by text-to-speech, never rephrased by a live model. */
+  function speak(text: string, deviceId?: string, exact = false): Promise<void> {
     const target = speakerFor(deviceId);
     trace(`said ${JSON.stringify(text)}`);
+    const liveTarget = exact ? undefined : target;
+    const canSayLive =
+      liveTarget !== undefined && parts.listeners.some((listener) => listener.say !== undefined);
+    if (canSayLive) {
+      // In turn after anything already queued; falls back to text-to-speech if nothing can.
+      const said = speech.then(() => {
+        const live = parts.listeners.reduce<Promise<void> | undefined>(
+          (sofar, listener) => sofar ?? listener.say?.(liveTarget, text),
+          undefined,
+        );
+        if (live === undefined) return speakWithVoice(text, target)();
+        log(`Varys: "${text}"`);
+        recent.recordSpoken(text);
+        return live;
+      });
+      speech = said;
+      return said;
+    }
+    speech = speech.then(speakWithVoice(text, target));
+    return speech;
+  }
+
+  /** Starts synthesis at once and returns the playback step. */
+  function speakWithVoice(text: string, target: string | undefined): () => Promise<void> {
     // Start synthesis now, before playback and before the agent, so a greeting isn't stuck
     // behind the rest of the run. Playback stays one sentence at a time.
     const synthesis =
@@ -183,8 +213,7 @@ export function createApp(parts: AppParts): App {
         log(`could not speak on ${nameOf(target)}: ${(error as Error).message}`);
       }
     };
-    speech = speech.then(say);
-    return speech;
+    return say;
   }
 
   function followProgress(routine: Routine, progress: AgentProgress): void {
@@ -307,7 +336,7 @@ export function createApp(parts: AppParts): App {
       }
       return parts.sensors.frames.latestFrame(camera);
     },
-    ask: async (question, { deviceId, from, timeoutMs }) => {
+    ask: async (question, { deviceId, from, exact, timeoutMs }) => {
       // Listen where the question was spoken, even if another device is used meanwhile.
       const target = speakerFor(deviceId);
       const listening = new AbortController();
@@ -325,7 +354,7 @@ export function createApp(parts: AppParts): App {
         settle(text);
       };
       pendingAsks.push(ask);
-      await speak(from === undefined ? question : `${from} asks: ${question}`, target);
+      await speak(from === undefined ? question : `${from} asks: ${question}`, target, exact);
       // The answer window starts once the question has been heard.
       const hearing = parts.listenForAnswer !== undefined && target !== undefined;
       const timer = setTimeout(() => finish(""), timeoutMs + (hearing ? answerGraceMs : 0));

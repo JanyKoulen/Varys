@@ -199,6 +199,8 @@ async function callTool(
         const answer = await client.ask({
           question: `${from ?? "The agent"} wants to ${describeToolUse(parsed.tool_name, parsed.input)}. Allow?`,
           timeoutMs: approveTimeoutMs,
+          // The user must hear exactly what they are allowing.
+          exact: true,
         });
         const decision =
           yes.test(answer) && !no.test(answer)

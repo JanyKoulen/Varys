@@ -47,6 +47,11 @@ export interface OpenAILiveSession extends LiveSession {
   /** The assistant's speech, mono PCM16 at 16 kHz, in playback order. */
   readonly audio: AudioStream;
   onTranscript(handler: (update: TranscriptUpdate) => void): () => void;
+  /**
+   * Has the model say something to the user in the conversation's own voice, e.g. an agent's
+   * message. False when the session isn't ready to speak.
+   */
+  tell(text: string): boolean;
   /** Why the session ended, once it has: OpenAI's close reason, or "connection_lost". */
   readonly endReason: string | undefined;
 }
@@ -253,6 +258,18 @@ function startSession(
     },
     get endReason() {
       return endReason;
+    },
+    tell(text) {
+      if (ended || closing || !started) return false;
+      send({
+        type: "session.commentary.append",
+        delegation_id: null,
+        content: `Say this to ${profile.userName} now, keeping its meaning: ${text}`.slice(
+          0,
+          maxAppendChars,
+        ),
+      });
+      return true;
     },
     sendAudio(samples) {
       if (ended || closing || samples.length === 0) return;

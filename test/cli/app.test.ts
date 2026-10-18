@@ -267,6 +267,33 @@ describe("app", () => {
     expect(listens[0]?.signal?.aborted).toBe(true);
   });
 
+  it("speaks through a listener that can, instead of text-to-speech", async () => {
+    const told: string[] = [];
+    const { tts } = await setup({
+      overrides: {
+        listeners: [
+          {
+            label: "live",
+            watch: () => () => {},
+            close() {},
+            say: (deviceId, text) => {
+              if (deviceId !== "phone") return undefined;
+              told.push(text);
+              return Promise.resolve();
+            },
+          },
+        ],
+      },
+    });
+    await app?.control.say("Hello.", "phone");
+    expect(told).toEqual(["Hello."]);
+    expect(tts.spoken).toEqual([]);
+    // A permission question is read word for word.
+    await app?.control.ask("Allow?", { deviceId: "phone", exact: true, timeoutMs: 1000 });
+    expect(told).toEqual(["Hello."]);
+    expect(tts.spoken).toEqual([{ text: "Allow?" }]);
+  });
+
   it("says who is asking", async () => {
     const { tts } = await setup({ overrides: { listenForAnswer: async () => "yes" } });
     await app?.control.ask("Ready?", { deviceId: "phone", from: "Claude", timeoutMs: 1000 });

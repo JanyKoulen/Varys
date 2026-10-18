@@ -22,6 +22,7 @@ export interface LiveVoiceSession {
   onTranscript(handler: (update: LiveTranscript) => void): () => void;
   readonly ended: Promise<void>;
   readonly endReason: string | undefined;
+  tell?(text: string): boolean;
   close(): Promise<void>;
 }
 
@@ -61,6 +62,12 @@ interface Conversation {
  * Tasks are handed to the coding agent through `delegate`. The conversation closes after a
  * quiet spell, or when the model ends it.
  */
+/** How long the model may take to start saying an agent's message. */
+const startWaitMs = 5000;
+const maxSayMs = 60_000;
+const quietMs = 700;
+const pollMs = 100;
+
 export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
   const watched = new Set<string>();
   const conversations = new Map<string, Conversation>();
@@ -161,8 +168,35 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
     }
   });
 
+  /** Resolves once the conversation has started and finished saying it. */
+  const playedOut = async (deviceId: string, wasSpeaking: boolean) => {
+    const pause = () => new Promise((resolve) => setTimeout(resolve, pollMs));
+    const speaking = () => parts.speaking?.isSpeaking(deviceId) === true;
+    let waited = 0;
+    // A reply already playing finishes first; the message follows it.
+    if (wasSpeaking) {
+      while (speaking() && waited < maxSayMs) {
+        await pause();
+        waited += pollMs;
+      }
+    }
+    for (let started = 0; !speaking() && started < startWaitMs; started += pollMs) await pause();
+    // Short gaps between sentences don't count as done.
+    for (let quiet = 0; quiet < quietMs && waited < maxSayMs; waited += pollMs) {
+      await pause();
+      quiet = speaking() ? 0 : quiet + pollMs;
+    }
+  };
+
   return {
     label: "live conversation",
+    say(deviceId, text) {
+      const conversation = conversations.get(deviceId);
+      const wasSpeaking = parts.speaking?.isSpeaking(deviceId) === true;
+      if (conversation?.session.tell?.(text) !== true) return undefined;
+      restartIdle(conversation);
+      return playedOut(deviceId, wasSpeaking);
+    },
     watch(deviceId): Unsubscribe {
       watched.add(deviceId);
       const stopAudio = parts.microphones.onAudio(deviceId, (audio) => {
