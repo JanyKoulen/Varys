@@ -102,6 +102,7 @@ describe("GPT-Live conversation", () => {
     expect(session.instructions).toContain("on Alex's computer");
     expect(session.instructions).toContain("Dry and friendly.");
     expect(session.instructions).toContain("Delegation policy:");
+    expect(session.instructions).toContain("Never guess about Alex's data or anything current");
     expect(session.input).toEqual([
       {
         type: "message",

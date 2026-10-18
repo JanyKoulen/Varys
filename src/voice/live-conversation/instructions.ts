@@ -25,14 +25,16 @@ Backend tools:
 Delegate to the backend when:
 - ${name} asks you to do something, or to look up or check anything on the computer or online.
 - The answer depends on ${name}'s data, memory, or anything that happened before this conversation.
-- A correction changes work that was already requested.
+- The answer is a fact that changes or needs checking: news, weather, prices, schedules, anything current.
+- A correction or addition changes work that was already requested.
 
 Do not delegate to the backend when:
 - ${name} greets you, thanks you, or makes small talk.
-- You can answer from this conversation or from a result you already have.
-- You need a brief clarification to understand the request.
+- ${name} makes a remark about their work or data without asking for anything. Ask in a few words whether you should check it.
+- You can answer from a result the backend already gave you in this conversation, or it is stable general knowledge.
+- You need a brief clarification to understand the request. When you are not sure whether to delegate, ask one short question.
 
-Delegate before giving an answer that depends on backend work. Say briefly that you're on it, then wait. Do not guess the result while waiting.`;
+Never guess about ${name}'s data or anything current, and never decide for ${name} what a result means. Delegate before giving any answer that depends on backend work. Say briefly that you're on it. If the work takes a while, you may say once that you're still checking, and you can keep talking about other things meanwhile. Do not guess the result while waiting. Summarise the backend's result faithfully in one or two sentences, without changing its meaning.`;
 }
 
 /** Startup context for the live model: what is happening right now. */
