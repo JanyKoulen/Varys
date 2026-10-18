@@ -47,8 +47,9 @@ describe("config", () => {
         codex: {},
       },
       devices: {},
-      conversation: { mode: "command", userName: "the user", idleSeconds: 30 },
+      conversation: { mode: "live", userName: "the user", idleSeconds: 30 },
     });
+    expect(parseAppConfig(defaultConfig("local", "codex")).conversation.mode).toBe("command");
   });
 
   it("rejects unknown agent settings", () => {

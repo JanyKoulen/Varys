@@ -129,7 +129,8 @@ export function usesOpenAI(config: unknown): boolean {
 /**
  * The config `varys setup` writes. OpenAI voices are the default because they sound best; local
  * mode runs speech recognition and synthesis on this computer instead. With OpenAI voices it
- * includes an empty `openai.apiKey` so the user can see where their key goes.
+ * includes an empty `openai.apiKey` so the user can see where their key goes, and "Hey Varys"
+ * opens a GPT-Live conversation, which hears and sounds far better than transcribing one request.
  */
 export function defaultConfig(
   mode: SpeechMode,
@@ -144,5 +145,6 @@ export function defaultConfig(
       speechToText: { provider: mode === "local" ? "parakeet" : "openai" },
     },
     vision: { detector: { provider: "rf-detr-nano" } },
+    ...(mode === "openai" ? { conversation: { mode: "live" } } : {}),
   };
 }
