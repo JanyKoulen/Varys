@@ -83,10 +83,14 @@ export interface App {
   log(line: string): void;
   recent: RecentEvents;
   nameOf(deviceId: string): string;
+  /** True from the moment a question is asked on the device until it is answered. */
+  isAsking(deviceId: string): boolean;
 }
 
 interface PendingAsk {
   deviceId: string | undefined;
+  /** Where the question is spoken and the answer heard. */
+  target?: string | undefined;
   resolve: (answer: string) => void;
 }
 
@@ -344,7 +348,7 @@ export function createApp(parts: AppParts): App {
       const answer = new Promise<string>((resolve) => {
         settle = resolve;
       });
-      const ask: PendingAsk = { deviceId, resolve: (text) => finish(text) };
+      const ask: PendingAsk = { deviceId, target, resolve: (text) => finish(text) };
       const finish = (text: string) => {
         const index = pendingAsks.indexOf(ask);
         if (index !== -1) {
@@ -391,6 +395,7 @@ export function createApp(parts: AppParts): App {
     log,
     recent,
     nameOf,
+    isAsking: (deviceId) => pendingAsks.some((ask) => ask.target === deviceId),
 
     async start() {
       await refreshRoutines();

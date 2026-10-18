@@ -237,7 +237,9 @@ export async function start(
               microphones,
               speakers: server.speakers,
               speaking: server.speaking,
-              paused: (deviceId) => answers?.isListening(deviceId) === true,
+              // From the question on, what is said there is the answer, not for the conversation.
+              paused: (deviceId) =>
+                answers?.isListening(deviceId) === true || app?.isAsking(deviceId) === true,
               wakeWord,
               conversation,
               profile: () => ({

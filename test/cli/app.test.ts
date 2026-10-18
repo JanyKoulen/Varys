@@ -294,6 +294,25 @@ describe("app", () => {
     expect(tts.spoken).toEqual([{ text: "Allow?" }]);
   });
 
+  it("reports a question as pending from the moment it is asked", async () => {
+    let answer = (_text: string) => {};
+    await setup({
+      overrides: {
+        listenForAnswer: () =>
+          new Promise((resolve) => {
+            answer = resolve;
+          }),
+      },
+    });
+    const asked = app?.control.ask("Ready?", { deviceId: "phone", timeoutMs: 1000 });
+    expect(app?.isAsking("phone")).toBe(true);
+    expect(app?.isAsking("laptop")).toBe(false);
+    await settle();
+    answer("yes");
+    await asked;
+    expect(app?.isAsking("phone")).toBe(false);
+  });
+
   it("says who is asking", async () => {
     const { tts } = await setup({ overrides: { listenForAnswer: async () => "yes" } });
     await app?.control.ask("Ready?", { deviceId: "phone", from: "Claude", timeoutMs: 1000 });
