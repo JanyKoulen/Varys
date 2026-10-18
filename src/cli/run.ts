@@ -90,7 +90,12 @@ export async function run(
     return 0;
   }
   if (first === "mcp") {
-    await serveMcp({ client: context.client, version: readVersion() });
+    await serveMcp({
+      client: context.client,
+      version: readVersion(),
+      // Varys's own runs don't take messages; they already work for the user's request.
+      inbox: context.env.VARYS_RUN === undefined,
+    });
     return 0;
   }
   const command = commands[first];

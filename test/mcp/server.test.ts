@@ -27,6 +27,13 @@ function fakeClient(fail = false) {
     },
     async notify() {},
     async reset() {},
+    async inbox() {
+      return [];
+    },
+    async tell(request) {
+      calls.push(["tell", request]);
+      return "Claude in app";
+    },
   };
   return { client, calls };
 }
@@ -101,6 +108,89 @@ describe("MCP handler", () => {
     expect(parseApproval("What?")).toBe("unclear");
   });
 
+  it("takes the user's messages and permission prompts as a Claude Code channel", async () => {
+    const { client, calls } = fakeClient();
+    const inbox = [["the zap is still there"]];
+    client.inbox = async (request, signal) => {
+      calls.push(["inbox", request]);
+      const next = inbox.shift();
+      if (next !== undefined) return next;
+      // Wait until the session ends.
+      await new Promise((resolve) => signal?.addEventListener("abort", resolve));
+      return [];
+    };
+    client.ask = async (request) => {
+      calls.push(["ask", request]);
+      return "yes";
+    };
+    const handle = createMcpHandler({
+      client,
+      version: "0",
+      inbox: true,
+      folder: "/home/alex/my-app",
+      newId: () => "a1",
+    });
+    const sent: unknown[] = [];
+    handle.onNotify((message) => sent.push(message));
+    const init = (await handle(call(1, "initialize", { clientInfo: { name: "claude-code" } }))) as {
+      result: { capabilities: unknown; instructions: string };
+    };
+    expect(init.result.capabilities).toEqual({
+      tools: {},
+      experimental: { "claude/channel": {}, "claude/channel/permission": {} },
+    });
+    expect(init.result.instructions).toContain('<channel source="varys">');
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(calls[0]).toEqual([
+      "inbox",
+      { agent: { id: "a1", name: "Claude in my-app" }, waitMs: 25_000 },
+    ]);
+    expect(sent).toContainEqual({
+      jsonrpc: "2.0",
+      method: "notifications/claude/channel",
+      params: { content: "the zap is still there", meta: { from: "voice" } },
+    });
+
+    await handle({
+      jsonrpc: "2.0",
+      method: "notifications/claude/channel/permission_request",
+      params: {
+        request_id: "abcde",
+        tool_name: "Bash",
+        description: "List files",
+        input_preview: '{"command":"ls"}',
+      },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(calls).toContainEqual([
+      "ask",
+      { question: "Claude in my-app wants to run ls. Allow?", timeoutMs: 30_000, exact: true },
+    ]);
+    expect(sent).toContainEqual({
+      jsonrpc: "2.0",
+      method: "notifications/claude/channel/permission",
+      params: { request_id: "abcde", behavior: "allow" },
+    });
+
+    // Says and asks carry the session, so "the same agent" can find it.
+    await handle(call(2, "tools/call", { name: "say", arguments: { text: "Done." } }));
+    expect(calls).toContainEqual([
+      "say",
+      { text: "Done.", agent: { id: "a1", name: "Claude in my-app" } },
+    ]);
+    handle.close();
+  });
+
+  it("passes a message to another agent session", async () => {
+    const { client, calls } = fakeClient();
+    const handle = createMcpHandler({ client, version: "0" });
+    const response = (await handle(
+      call(1, "tools/call", { name: "tell_agent", arguments: { text: "the zap is back" } }),
+    )) as { result: { content: { text: string }[] } };
+    expect(response.result.content[0]?.text).toBe("Passed to Claude in app.");
+    expect(calls).toEqual([["tell", { text: "the zap is back" }]]);
+  });
+
   it("describes tool use in words", () => {
     expect(describeToolUse("mcp__claude_ai_Gmail__search_threads", {})).toBe(
       "use Gmail search threads",
@@ -130,7 +220,7 @@ describe("MCP handler", () => {
     expect(calls).toEqual([["ask", { question: "Which one?", timeoutMs: 30_000, from: "Claude" }]]);
   });
 
-  it("lists say, look, ask and approve", async () => {
+  it("lists say, look, ask, tell_agent and approve", async () => {
     const handle = createMcpHandler({ client: fakeClient().client, version: "0" });
     const response = (await handle(call(1, "tools/list"))) as {
       result: { tools: { name: string }[] };
@@ -139,6 +229,7 @@ describe("MCP handler", () => {
       "say",
       "look",
       "ask",
+      "tell_agent",
       "approve",
     ]);
   });

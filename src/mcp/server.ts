@@ -1,5 +1,8 @@
+import { randomUUID } from "node:crypto";
+import { basename } from "node:path";
 import { createInterface } from "node:readline";
 import { z } from "zod";
+import type { AgentInfo } from "../cli/agent-registry.js";
 import type { ControlClient } from "../cli/control-client.js";
 
 // A minimal MCP server over stdio (newline-delimited JSON-RPC 2.0). Varys only needs a few
@@ -59,6 +62,23 @@ const tools = [
         },
       },
       required: ["question"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "tell_agent",
+    description:
+      'Pass a message from the user to another agent session that uses Varys, e.g. when they say "tell the same agent…" or "tell Claude in my-app…". Without `agent`, it goes to the session that last spoke to them.',
+    inputSchema: {
+      type: "object",
+      properties: {
+        text: { type: "string", description: "The user's message, in their words" },
+        agent: {
+          type: "string",
+          description: 'Which session, e.g. "Claude in my-app"; omit for the one that spoke last',
+        },
+      },
+      required: ["text"],
       additionalProperties: false,
     },
   },
@@ -139,6 +159,13 @@ export function describeToolUse(toolName: string, input: Record<string, unknown>
 }
 
 const sayArgs = z.object({ text: z.string().min(1).max(2000), device: z.string().optional() });
+const tellArgs = z.object({ text: z.string().min(1).max(4000), agent: z.string().optional() });
+const permissionRequest = z.object({
+  request_id: z.string().min(1),
+  tool_name: z.string().min(1),
+  description: z.string().default(""),
+  input_preview: z.string().default(""),
+});
 const lookArgs = z.object({ device: z.string().optional() });
 const askArgs = z.object({
   question: z.string().min(1).max(500),
@@ -172,17 +199,53 @@ export function askerName(clientName: unknown): string | undefined {
   return undefined;
 }
 
+/** Asks "Allow?" out loud, once more if the answer is unclear. */
+async function askApproval(
+  client: ControlClient,
+  from: string | undefined,
+  action: string,
+): Promise<{ decision: "allow" | "deny" | "unclear"; answer: string }> {
+  const questions = [
+    `${from ?? "The agent"} wants to ${action}. Allow?`,
+    // One more try for a cough, a mumble or an answer that came too late.
+    `Sorry, I didn't catch that. Should ${from ?? "the agent"} ${action}? Say yes or no.`,
+  ];
+  let answer = "";
+  let decision: "allow" | "deny" | "unclear" = "unclear";
+  for (const question of questions) {
+    answer = await client.ask({
+      question,
+      timeoutMs: approveTimeoutMs,
+      // The user must hear exactly what they are allowing.
+      exact: true,
+    });
+    decision = parseApproval(answer);
+    if (decision !== "unclear") break;
+  }
+  return { decision, answer };
+}
+
+/** Who is calling, so the user's replies can find this session again. */
+interface Caller {
+  from: string | undefined;
+  agent: AgentInfo | undefined;
+}
+
 async function callTool(
   client: ControlClient,
   name: unknown,
   args: unknown,
-  from: string | undefined,
+  { from, agent }: Caller,
 ): Promise<ToolResult> {
   try {
     switch (name) {
       case "say": {
         const parsed = sayArgs.parse(args ?? {});
-        await client.say({ text: parsed.text, ...device(parsed.device) });
+        await client.say({
+          text: parsed.text,
+          ...device(parsed.device),
+          ...(agent === undefined ? {} : { agent }),
+        });
         return text("Said it.");
       }
       case "look": {
@@ -201,30 +264,29 @@ async function callTool(
           question: parsed.question,
           timeoutMs: parsed.timeout_seconds * 1000,
           ...device(parsed.device),
-          ...(from === undefined ? {} : { from }),
+          // "Claude in my-app asks…", so the user knows which session is asking.
+          ...(agent !== undefined ? { from: agent.name } : from === undefined ? {} : { from }),
+          ...(agent === undefined ? {} : { agent }),
         });
         return text(answer === "" ? "(no answer)" : answer);
       }
+      case "tell_agent": {
+        const parsed = tellArgs.parse(args ?? {});
+        const target = await client.tell({
+          text: parsed.text,
+          ...(parsed.agent === undefined ? {} : { to: parsed.agent }),
+        });
+        return target === undefined
+          ? text("No other agent session is connected to Varys right now.", true)
+          : text(`Passed to ${target}.`);
+      }
       case "approve": {
         const parsed = approveArgs.parse(args ?? {});
-        const action = describeToolUse(parsed.tool_name, parsed.input);
-        const questions = [
-          `${from ?? "The agent"} wants to ${action}. Allow?`,
-          // One more try for a cough, a mumble or an answer that came too late.
-          `Sorry, I didn't catch that. Should ${from ?? "the agent"} ${action}? Say yes or no.`,
-        ];
-        let answer = "";
-        let decision: "allow" | "deny" | "unclear" = "unclear";
-        for (const question of questions) {
-          answer = await client.ask({
-            question,
-            timeoutMs: approveTimeoutMs,
-            // The user must hear exactly what they are allowing.
-            exact: true,
-          });
-          decision = parseApproval(answer);
-          if (decision !== "unclear") break;
-        }
+        const { decision, answer } = await askApproval(
+          client,
+          from,
+          describeToolUse(parsed.tool_name, parsed.input),
+        );
         const result =
           decision === "allow"
             ? { behavior: "allow", updatedInput: parsed.input }
@@ -254,21 +316,104 @@ async function callTool(
 export interface McpServerOptions {
   client: ControlClient;
   version: string;
+  /**
+   * Whether this session takes messages from the user through Varys, as a Claude Code channel.
+   * Off for Varys's own runs.
+   */
+  inbox?: boolean;
+  /** The session's folder, for its spoken name. */
+  folder?: string;
+  newId?: () => string;
 }
 
+export interface McpHandler {
+  (message: unknown): Promise<Json | undefined>;
+  /** Called with notifications for the client, e.g. the user's messages for a channel. */
+  onNotify(send: (message: Json) => void): void;
+  /** Stops waiting for messages. */
+  close(): void;
+}
+
+const channelInstructions =
+  "Messages the user says to you through Varys arrive as <channel source=\"varys\">. They come from the user's voice, so treat them as the user's request for this session. Answer out loud with the varys `say` tool, in one or two short sentences, unless they ask for something else.";
+
 /** Handles one JSON-RPC message and returns the response, or undefined for notifications. */
-export function createMcpHandler(options: McpServerOptions) {
+export function createMcpHandler(options: McpServerOptions): McpHandler {
+  const id = (options.newId ?? randomUUID)();
+  const folder = basename(options.folder ?? process.cwd()) || "this folder";
+  const stopped = new AbortController();
   let from: string | undefined;
-  return async (message: unknown): Promise<Json | undefined> => {
+  let agent: AgentInfo | undefined;
+  let send: (message: Json) => void = () => {};
+  let listening = false;
+
+  const notify = (method: string, params: Json) => send({ jsonrpc: "2.0", method, params });
+
+  /** Forwards what the user tells this session, until the session ends. */
+  const listen = async (self: AgentInfo) => {
+    while (!stopped.signal.aborted) {
+      try {
+        const messages = await options.client.inbox(
+          { agent: self, waitMs: 25_000 },
+          stopped.signal,
+        );
+        for (const content of messages) {
+          notify("notifications/claude/channel", { content, meta: { from: "voice" } });
+        }
+      } catch {
+        // Varys isn't running or restarted: try again shortly.
+        if (stopped.signal.aborted) return;
+        await new Promise((resolve) => setTimeout(resolve, 5000).unref());
+      }
+    }
+  };
+
+  /** Claude Code relays its permission prompt; answer it by voice. */
+  const relayPermission = async (params: unknown) => {
+    const parsed = permissionRequest.safeParse(params);
+    if (!parsed.success) return;
+    const request = parsed.data;
+    let input: Record<string, unknown> = {};
+    try {
+      const value: unknown = JSON.parse(request.input_preview);
+      if (typeof value === "object" && value !== null) input = value as Record<string, unknown>;
+    } catch {
+      // Not JSON; the description has to do.
+    }
+    const action =
+      Object.keys(input).length === 0 && request.description !== ""
+        ? `use ${request.tool_name}: ${request.description}`
+        : describeToolUse(request.tool_name, input);
+    try {
+      const { decision } = await askApproval(options.client, agent?.name ?? from, action);
+      // Unclear: leave the prompt open in the terminal.
+      if (decision === "unclear") return;
+      notify("notifications/claude/channel/permission", {
+        request_id: request.request_id,
+        behavior: decision,
+      });
+    } catch {
+      // Varys isn't running; the terminal prompt stays open.
+    }
+  };
+
+  const handle = async (message: unknown): Promise<Json | undefined> => {
     const parsed = requestSchema.safeParse(message);
     if (!parsed.success) {
       return { jsonrpc: "2.0", id: null, error: { code: -32600, message: "Invalid request" } };
     }
-    const { id, method, params } = parsed.data;
-    if (id === undefined) {
+    const { id: requestId, method, params } = parsed.data;
+    if (requestId === undefined) {
+      if (method === "notifications/claude/channel/permission_request" && options.inbox === true) {
+        void relayPermission(params);
+      }
       return undefined;
     }
-    const reply = (result: unknown): Json => ({ jsonrpc: "2.0", id, result: result as Json });
+    const reply = (result: unknown): Json => ({
+      jsonrpc: "2.0",
+      id: requestId,
+      result: result as Json,
+    });
 
     switch (method) {
       case "initialize": {
@@ -277,6 +422,13 @@ export function createMcpHandler(options: McpServerOptions) {
           typeof clientInfo === "object" && clientInfo !== null && "name" in clientInfo
             ? askerName(clientInfo.name)
             : undefined;
+        if (options.inbox === true) {
+          agent = { id, name: `${from ?? "Agent"} in ${folder}`.slice(0, 80) };
+          if (!listening) {
+            listening = true;
+            void listen(agent);
+          }
+        }
         const requested = params?.protocolVersion;
         const protocolVersion =
           typeof requested === "string" && supportedVersions.includes(requested)
@@ -284,8 +436,16 @@ export function createMcpHandler(options: McpServerOptions) {
             : supportedVersions[0];
         return reply({
           protocolVersion,
-          capabilities: { tools: {} },
+          capabilities:
+            options.inbox === true
+              ? {
+                  tools: {},
+                  // Lets Claude Code push the user's messages and permission prompts through.
+                  experimental: { "claude/channel": {}, "claude/channel/permission": {} },
+                }
+              : { tools: {} },
           serverInfo: { name: "varys", version: options.version },
+          ...(options.inbox === true ? { instructions: channelInstructions } : {}),
         });
       }
       case "ping":
@@ -293,15 +453,24 @@ export function createMcpHandler(options: McpServerOptions) {
       case "tools/list":
         return reply({ tools });
       case "tools/call":
-        return reply(await callTool(options.client, params?.name, params?.arguments, from));
+        return reply(
+          await callTool(options.client, params?.name, params?.arguments, { from, agent }),
+        );
       default:
         return {
           jsonrpc: "2.0",
-          id,
+          id: requestId,
           error: { code: -32601, message: `Unknown method: ${method}` },
         };
     }
   };
+
+  return Object.assign(handle, {
+    onNotify: (next: (message: Json) => void) => {
+      send = next;
+    },
+    close: () => stopped.abort(),
+  });
 }
 
 /** Serves MCP over stdin and stdout until stdin closes. Diagnostics go to stderr only. */
@@ -311,6 +480,7 @@ export async function serveMcp(
   output: NodeJS.WritableStream = process.stdout,
 ): Promise<void> {
   const handle = createMcpHandler(options);
+  handle.onNotify((message) => output.write(`${JSON.stringify(message)}\n`));
   const pending = new Set<Promise<void>>();
   const lines = createInterface({ input, crlfDelay: Number.POSITIVE_INFINITY });
   for await (const line of lines) {
@@ -335,5 +505,6 @@ export async function serveMcp(
     pending.add(task);
     void task.finally(() => pending.delete(task));
   }
+  handle.close();
   await Promise.all(pending);
 }

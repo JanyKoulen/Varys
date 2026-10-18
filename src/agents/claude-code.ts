@@ -21,6 +21,7 @@ import {
 
 /** Varys's MCP tool that asks the user out loud whether a tool may run. */
 const approveTool = "mcp__varys__approve";
+const varysTools = ["say", "ask", "look", "tell_agent"];
 
 export interface ClaudeCodeOptions {
   /** The agent's working folder. */
@@ -53,6 +54,8 @@ function translateGrant(grant: ToolGrant, permissions: Permissions): string | un
   switch (grant.kind) {
     case "user":
       permissions.user = true;
+      // Varys's own tools are how a voice run talks to the user; they never need asking.
+      allowed.push(...varysTools.map((tool) => `mcp__varys__${tool}`));
       return undefined;
     case "read":
       for (const tool of ["Read", "Glob", "Grep"]) {

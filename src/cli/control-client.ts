@@ -7,9 +7,13 @@ import {
   controlFilePath,
   controlInfoSchema,
   errorResponseSchema,
+  type InboxRequest,
+  inboxResponseSchema,
   type LookRequest,
   type NotifyRequest,
   type SayRequest,
+  type TellRequest,
+  tellResponseSchema,
 } from "./control-protocol.js";
 
 /** Time allowed for Varys to wait for a reply in progress and say the question. */
@@ -22,6 +26,9 @@ export interface ControlClient {
   ask(request: AskRequest): Promise<string>;
   notify(request: NotifyRequest, timeoutMs?: number): Promise<void>;
   reset(): Promise<void>;
+  inbox(request: InboxRequest, signal?: AbortSignal): Promise<string[]>;
+  /** Resolves with the name of the agent that got the message, or undefined if none. */
+  tell(request: TellRequest): Promise<string | undefined>;
 }
 
 async function readControlInfo(paths: Pick<VarysPaths, "home">): Promise<ControlInfo> {
@@ -42,7 +49,12 @@ async function readControlInfo(paths: Pick<VarysPaths, "home">): Promise<Control
 }
 
 export function createControlClient(paths: Pick<VarysPaths, "home">): ControlClient {
-  async function post(path: string, body: unknown, timeoutMs: number): Promise<Response> {
+  async function post(
+    path: string,
+    body: unknown,
+    timeoutMs: number,
+    stop?: AbortSignal,
+  ): Promise<Response> {
     const info = await readControlInfo(paths);
     let response: Response;
     try {
@@ -50,7 +62,10 @@ export function createControlClient(paths: Pick<VarysPaths, "home">): ControlCli
         method: "POST",
         headers: { authorization: `Bearer ${info.token}`, "content-type": "application/json" },
         body: JSON.stringify(body),
-        signal: AbortSignal.timeout(timeoutMs),
+        signal:
+          stop === undefined
+            ? AbortSignal.timeout(timeoutMs)
+            : AbortSignal.any([AbortSignal.timeout(timeoutMs), stop]),
       });
     } catch (error) {
       if (error instanceof Error && error.name === "TimeoutError") {
@@ -83,6 +98,16 @@ export function createControlClient(paths: Pick<VarysPaths, "home">): ControlCli
         throw new ControlError("Varys sent an invalid answer.");
       }
       return parsed.data.answer;
+    },
+    async inbox(request, signal) {
+      const response = await post("/inbox", request, (request.waitMs ?? 25_000) + 10_000, signal);
+      const parsed = inboxResponseSchema.safeParse(await response.json());
+      return parsed.success ? parsed.data.messages : [];
+    },
+    async tell(request) {
+      const response = await post("/tell", request, 10_000);
+      const parsed = tellResponseSchema.safeParse(await response.json());
+      return parsed.success ? parsed.data.agent : undefined;
     },
     async reset() {
       await post("/reset", {}, 15_000);

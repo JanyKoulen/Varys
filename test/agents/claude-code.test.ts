@@ -96,7 +96,13 @@ describe("claudeCodeArgs", () => {
     expect(args).not.toContain("--permission-prompts");
     expect(valueAfter(args, "--permission-mode")).toBe("default");
     expect(valueAfter(args, "--permission-prompt-tool")).toBe("mcp__varys__approve");
-    expect(allowedTools(args)).toEqual(["mcp__varys__ask"]);
+    // Varys's own tools never need asking.
+    expect(allowedTools(args)).toEqual([
+      "mcp__varys__say",
+      "mcp__varys__ask",
+      "mcp__varys__look",
+      "mcp__varys__tell_agent",
+    ]);
   });
 
   it("enables Claude in Chrome for a browser grant", () => {

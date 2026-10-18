@@ -19,18 +19,36 @@ export const controlInfoSchema = z.object({
 export type ControlInfo = z.infer<typeof controlInfoSchema>;
 
 const deviceId = z.string().min(1).max(128).optional();
+/** The agent session making a request, so "tell the same agent" can find it again. */
+export const agentInfoSchema = z.object({
+  id: z.string().min(1).max(64),
+  name: z.string().min(1).max(80),
+});
+const agent = agentInfoSchema.optional();
 
-export const sayRequestSchema = z.object({ text: z.string().min(1).max(2000), deviceId });
+export const sayRequestSchema = z.object({ text: z.string().min(1).max(2000), deviceId, agent });
 export const lookRequestSchema = z.object({ deviceId });
 export const askRequestSchema = z.object({
   question: z.string().min(1).max(500),
   deviceId,
   /** Who is asking, e.g. "Claude", so the user knows whom they're answering. */
-  from: z.string().min(1).max(40).optional(),
+  from: z.string().min(1).max(80).optional(),
   /** Read word for word, e.g. a permission question, never rephrased by a live model. */
   exact: z.boolean().optional(),
   timeoutMs: z.number().int().min(1000).max(300_000).default(60_000),
+  agent,
 });
+export const inboxRequestSchema = z.object({
+  agent: agentInfoSchema,
+  waitMs: z.number().int().min(0).max(60_000).default(25_000),
+});
+export const inboxResponseSchema = z.object({ messages: z.array(z.string()) });
+export const tellRequestSchema = z.object({
+  text: z.string().min(1).max(4000),
+  /** Which agent, e.g. "Claude in Varys"; omitted means the one that spoke last. */
+  to: z.string().min(1).max(80).optional(),
+});
+export const tellResponseSchema = z.object({ agent: z.string().optional() });
 export const notifyRequestSchema = z.object({
   source: z.string().min(1).max(64),
   message: z.string().min(1).max(4000),
@@ -42,3 +60,5 @@ export type SayRequest = z.infer<typeof sayRequestSchema>;
 export type LookRequest = z.infer<typeof lookRequestSchema>;
 export type AskRequest = z.input<typeof askRequestSchema>;
 export type NotifyRequest = z.infer<typeof notifyRequestSchema>;
+export type InboxRequest = z.input<typeof inboxRequestSchema>;
+export type TellRequest = z.infer<typeof tellRequestSchema>;

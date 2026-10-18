@@ -55,6 +55,14 @@ describe("control endpoint", () => {
       async reset() {
         calls.push(["reset"]);
       },
+      async inbox(agent, waitMs) {
+        calls.push(["inbox", agent, waitMs]);
+        return ["hello"];
+      },
+      async tell(text, to) {
+        calls.push(["tell", text, to]);
+        return "Claude in app";
+      },
     };
     server = await startControlServer(handlers, { home });
   });
@@ -71,6 +79,10 @@ describe("control endpoint", () => {
     expect(await client.ask({ question: "Coffee?", timeoutMs: 5000 })).toBe("yes please");
     await client.notify({ source: "codex", message: "Codex finished." });
     await client.reset();
+    expect(await client.inbox({ agent: { id: "a1", name: "Claude in app" }, waitMs: 0 })).toEqual([
+      "hello",
+    ]);
+    expect(await client.tell({ text: "the zap is back" })).toBe("Claude in app");
 
     expect(calls).toEqual([
       ["say", "Build is green.", "kitchen"],
@@ -78,6 +90,8 @@ describe("control endpoint", () => {
       ["ask", "Coffee?", { timeoutMs: 5000, signal: expect.any(AbortSignal) }],
       ["notify", "codex", "Codex finished."],
       ["reset"],
+      ["inbox", { id: "a1", name: "Claude in app" }, 0],
+      ["tell", "the zap is back", undefined],
     ]);
   });
 
@@ -130,6 +144,8 @@ describe("control endpoint", () => {
         ask: async () => "",
         notify: async () => {},
         reset: async () => {},
+        inbox: async () => [],
+        tell: async () => undefined,
       },
       { home },
     );

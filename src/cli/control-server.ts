@@ -4,16 +4,19 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import type { AddressInfo } from "node:net";
 import type { z } from "zod";
 import type { VarysPaths } from "../core/paths.js";
+import type { AgentInfo } from "./agent-registry.js";
 import {
   askRequestSchema,
   controlFilePath,
+  inboxRequestSchema,
   lookRequestSchema,
   notifyRequestSchema,
   sayRequestSchema,
+  tellRequestSchema,
 } from "./control-protocol.js";
 
 export interface ControlHandlers {
-  say(text: string, deviceId?: string): Promise<void>;
+  say(text: string, deviceId?: string, agent?: AgentInfo): Promise<void>;
   /** Resolves with JPEG bytes. */
   look(deviceId?: string): Promise<Uint8Array>;
   /** Speaks the question and resolves with the transcript of the spoken answer. */
@@ -26,8 +29,13 @@ export interface ControlHandlers {
       timeoutMs: number;
       /** Aborted when the asker hangs up, e.g. its run ended. */
       signal?: AbortSignal;
+      agent?: AgentInfo;
     },
   ): Promise<string>;
+  /** Waits for messages the user sent this agent. */
+  inbox(agent: AgentInfo, waitMs: number, signal: AbortSignal): Promise<string[]>;
+  /** Passes a message to an agent session; resolves with its name, or undefined if none. */
+  tell(text: string, to?: string): Promise<string | undefined>;
   notify(source: string, message: string): Promise<void>;
   /** Ends open conversations and forgets the agent's conversation so far. */
   reset(): Promise<void>;
@@ -114,8 +122,8 @@ export async function startControlServer(
       const body = await readJson(request);
       switch (request.url) {
         case "/say": {
-          const { text, deviceId } = parse(sayRequestSchema, body);
-          await handlers.say(text, deviceId);
+          const { text, deviceId, agent } = parse(sayRequestSchema, body);
+          await handlers.say(text, deviceId, agent);
           sendJson(response, 200, {});
           return;
         }
@@ -127,7 +135,10 @@ export async function startControlServer(
           return;
         }
         case "/ask": {
-          const { question, deviceId, from, exact, timeoutMs } = parse(askRequestSchema, body);
+          const { question, deviceId, from, exact, timeoutMs, agent } = parse(
+            askRequestSchema,
+            body,
+          );
           // A run that ends mid-question hangs up; stop listening for it then.
           const asker = new AbortController();
           response.on("close", () => {
@@ -139,8 +150,25 @@ export async function startControlServer(
             ...(deviceId === undefined ? {} : { deviceId }),
             ...(from === undefined ? {} : { from }),
             ...(exact === true ? { exact } : {}),
+            ...(agent === undefined ? {} : { agent }),
           });
           sendJson(response, 200, { answer });
+          return;
+        }
+        case "/inbox": {
+          const { agent, waitMs } = parse(inboxRequestSchema, body);
+          const gone = new AbortController();
+          response.on("close", () => {
+            if (!response.writableEnded) gone.abort();
+          });
+          const messages = await handlers.inbox(agent, waitMs, gone.signal);
+          sendJson(response, 200, { messages });
+          return;
+        }
+        case "/tell": {
+          const { text, to } = parse(tellRequestSchema, body);
+          const agent = await handlers.tell(text, to);
+          sendJson(response, 200, agent === undefined ? {} : { agent });
           return;
         }
         case "/reset": {

@@ -18,6 +18,7 @@ import { createRoutineRunner, type FrameAttacher, type RoutineRun } from "../rou
 import { createScheduler } from "../routines/schedule.js";
 import { recentFileName } from "../routines/workspace.js";
 import { agentLabel, failureMessage } from "./agent-messages.js";
+import { createAgentRegistry } from "./agent-registry.js";
 import type { AppConfig } from "./config.js";
 import type { ControlHandlers } from "./control-server.js";
 
@@ -120,6 +121,7 @@ export function createApp(parts: AppParts): App {
   const watching = new Map<string, Unsubscribe[]>();
   const pendingAsks: PendingAsk[] = [];
   const askTurns = new Map<string | undefined, Promise<void>>();
+  const agents = createAgentRegistry();
   const timers: NodeJS.Timeout[] = [];
   const cleanups: Unsubscribe[] = [];
   let routines: Routine[] = [];
@@ -336,7 +338,10 @@ export function createApp(parts: AppParts): App {
   }
 
   const control: ControlHandlers = {
-    say: (text, deviceId) => speak(text, deviceId),
+    say: (text, deviceId, agent) => {
+      if (agent !== undefined) agents.spoke(agent);
+      return speak(text, deviceId);
+    },
     look: async (deviceId): Promise<JpegBytes> => {
       const camera =
         deviceId ?? parts.config.devices.camera ?? lastDevice ?? watching.keys().next().value;
@@ -346,6 +351,7 @@ export function createApp(parts: AppParts): App {
       return parts.sensors.frames.latestFrame(camera);
     },
     ask: (question, options) => {
+      if (options.agent !== undefined) agents.spoke(options.agent);
       // Listen where the question was spoken, even if another device is used meanwhile.
       const target = speakerFor(options.deviceId);
       // One question at a time per speaker, so one answer can't settle two questions.
@@ -366,6 +372,16 @@ export function createApp(parts: AppParts): App {
     },
     notify: async (source, message) => {
       parts.bus.publish({ type: "agent_notification", source, message, at: timestampNow() });
+    },
+    inbox: (agent, waitMs, signal) => agents.poll(agent, waitMs, signal),
+    tell: async (text, to) => {
+      const agent = agents.tell(text, to);
+      log(
+        agent === undefined
+          ? `no agent session to pass a message to: "${text}"`
+          : `passed a message to ${agent.name}: "${text}"`,
+      );
+      return agent?.name;
     },
     reset: async () => {
       for (const listener of parts.listeners) listener.reset?.();

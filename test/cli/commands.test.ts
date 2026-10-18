@@ -37,6 +37,12 @@ function fakeClient(options: { failWith?: Error } = {}) {
       calls.push(["reset"]);
       check();
     },
+    async inbox() {
+      return [];
+    },
+    async tell() {
+      return undefined;
+    },
   };
   return { client, calls };
 }
