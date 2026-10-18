@@ -65,7 +65,7 @@ const modelId = z
   .max(128, "must be at most 128 characters");
 
 const toolEntry = z.union([
-  z.enum(["read", "web", "browser"]),
+  z.enum(["user", "read", "web", "browser"]),
   z.strictObject({ edit: oneOrMany(z.string().min(1)) }),
   z.strictObject({ shell: z.string().min(1) }),
   z.strictObject({ mcp: z.string().regex(/^[^/\s]+(\/[^/\s]+)?$/, "use server or server/tool") }),

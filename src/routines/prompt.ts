@@ -12,6 +12,19 @@ function grantsSay(routine: Routine): boolean {
   );
 }
 
+function grantsAsk(routine: Routine): boolean {
+  return routine.tools.some(
+    (grant) =>
+      grant.kind === "mcp" &&
+      grant.server === "varys" &&
+      (grant.tools === undefined || grant.tools.includes("ask")),
+  );
+}
+
+const riskyActions =
+  "anything hard to undo or that reaches other people (sending a message or email, deleting, " +
+  "buying, pushing code, changing settings)";
+
 export interface PromptParts {
   routine: Routine;
   event: VarysEvent;
@@ -59,6 +72,13 @@ export function routinePrompt({ routine, event, digest, frameMissing }: PromptPa
       ].join("\n"),
     );
   }
+  if (routine.tools.some((grant) => grant.kind === "user")) {
+    sections.push(
+      grantsAsk(routine)
+        ? `Before ${riskyActions}, ask the user out loud with the varys ask tool and only go ahead if they clearly say yes.`
+        : `Don't do ${riskyActions}. Say what you would do instead, so the user can ask for it directly.`,
+    );
+  }
   sections.push(`Routine instructions:\n${routine.instructions}`);
   return sections.join("\n\n");
 }
@@ -67,6 +87,8 @@ export function delegatePrompt(task: string, digest: string): string {
   const sections = [
     "The user asked for this during a voice conversation with Varys. Do it, then reply with what",
     "Varys should say back.",
+    `Before ${riskyActions}, stop and reply with one short question asking the user to confirm.`,
+    "Their answer comes back as the next task in this session; go ahead only if they said yes.",
     `<task>${task.replaceAll("<", "‹").replaceAll(">", "›")}</task>`,
   ];
   const text = [sections.join("\n")];

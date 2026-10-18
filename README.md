@@ -67,7 +67,7 @@ Then:
 4. Say "Hey Varys, what's the weather like today?" ("Hi Varys", "Okay Varys" and "Varys" work too). Activity shows `heard Hey Varys on This computer, listening…`, then `heard a request`, then `running talk with Claude Code…`, and Varys answers. If nothing is logged, `npx varys start --verbose` prints the microphone level, speech, and wake-word near-misses. A microphone that stays silent warns once.
 5. Optional: **Add a phone** shows a QR code. Scan it with a phone on the same Wi-Fi to use its camera, microphone and speaker too.
 
-**Live conversation.** With OpenAI voices, `varys setup` turns on live conversations: "Hey Varys" opens a GPT-Live conversation on that device, which hands real tasks to Claude Code. It is billed per minute while open (about $0.05) and closes after 30 seconds of quiet (`"idleSeconds"`). If it can't start, Varys falls back to spoken commands and says so at startup. To take one request at a time instead, which costs less, set this in `~/.varys/config.json`:
+**Live conversation.** With OpenAI voices, `varys setup` turns on live conversations: "Hey Varys" opens a GPT-Live conversation on that device, which hands real tasks to Claude Code. Those tasks run with your own Claude Code settings: the permission rules, MCP servers and connectors you already use (`agent.conversationTools`, default `[{ "kind": "user" }]`). Claude Code asks you out loud before anything hard to undo, such as sending an email. It is billed per minute while open (about $0.05) and closes after 30 seconds of quiet (`"idleSeconds"`). If it can't start, Varys falls back to spoken commands and says so at startup. To take one request at a time instead, which costs less, set this in `~/.varys/config.json`:
 
 ```json
 "conversation": { "mode": "command" }

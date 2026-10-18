@@ -83,6 +83,11 @@ export interface AudioSink {
  * and must refuse a run it cannot restrict to exactly these grants.
  */
 export type ToolGrant =
+  /**
+   * Whatever the user's own agent settings allow: their permission rules, MCP servers and
+   * connectors. Nothing outside those rules is added, and nothing prompts.
+   */
+  | { kind: "user" }
   /** Read files in the agent's working folder. */
   | { kind: "read" }
   /** Edit files matching these globs, relative to the agent's working folder. */

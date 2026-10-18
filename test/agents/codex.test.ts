@@ -62,6 +62,14 @@ describe("codexArgs", () => {
     );
   });
 
+  it("leaves the sandbox and web search to the user's config for a user grant", () => {
+    const args = argsFor([{ kind: "user" }]);
+    expect(args).not.toContain("--sandbox");
+    expect(configValues(args)).toEqual(['approval_policy="never"']);
+    const writable = argsFor([{ kind: "user" }, { kind: "edit", paths: ["memory/**"] }]);
+    expect(valueAfter(writable, "--sandbox")).toBe("workspace-write");
+  });
+
   it("enables web search and limits MCP tools", () => {
     const args = argsFor([{ kind: "web" }, { kind: "mcp", server: "varys", tools: ["say"] }]);
     expect(configValues(args)).toEqual([

@@ -38,7 +38,8 @@ export async function startTestServer(options: StartOptions = {}): Promise<TestS
     origin: `https://localhost:${server.port}`,
     async cleanup() {
       await server.close();
-      await rm(home, { recursive: true, force: true });
+      // A write the server started before closing can land while the folder is being removed.
+      await rm(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 20 });
     },
   };
 }
@@ -95,7 +96,8 @@ export function openSocket(
       reject(new Error(`upgrade refused: ${res.statusCode}`));
       socket.terminate();
     });
-    socket.once("error", reject);
+    // Kept after open: a reset during teardown would otherwise be an unhandled error.
+    socket.on("error", reject);
   });
 }
 

@@ -22,15 +22,18 @@ line as soon as something happens, "- mcp: github" and ask for the number of pul
 waiting for review, or "- web" and ask for the weather.
 `;
 
-/** Answers "Hey Varys, …" requests. Speech is easy to fake, so it gets read-only tools. */
+/**
+ * Answers "Hey Varys, …" requests with whatever the user's own agent settings allow. Speech is
+ * easy to fake, so the agent asks out loud before anything hard to undo.
+ */
 export const talkRoutine = `---
 on: user_said
 timeout: 2m
 tools:
-  - read
-  - web
+  - user
+  - mcp: varys/ask
 ---
 The user asked you something out loud. Answer it or do it, then reply in one or two short
-spoken sentences. If the request needs a tool this routine doesn't have, say what you would
-need instead of guessing.
+spoken sentences. If the request needs a tool you don't have, say what you would need instead
+of guessing.
 `;

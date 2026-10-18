@@ -40,11 +40,16 @@ interface Permissions {
   builtIn: Set<string>;
   allowed: string[];
   chrome: boolean;
+  /** The user's own settings decide which tools exist and which run. */
+  user: boolean;
 }
 
 function translateGrant(grant: ToolGrant, permissions: Permissions): string | undefined {
   const { builtIn, allowed } = permissions;
   switch (grant.kind) {
+    case "user":
+      permissions.user = true;
+      return undefined;
     case "read":
       for (const tool of ["Read", "Glob", "Grep"]) {
         builtIn.add(tool);
@@ -130,7 +135,12 @@ export function claudeCodeArgs(
   request: AgentRequest,
   options: Pick<ClaudeCodeOptions, "cwd" | "model" | "maxBudgetUsd">,
 ): ClaudeArgs {
-  const permissions: Permissions = { builtIn: new Set(), allowed: [], chrome: false };
+  const permissions: Permissions = {
+    builtIn: new Set(),
+    allowed: [],
+    chrome: false,
+    user: false,
+  };
   for (const grant of request.tools) {
     const problem = translateGrant(grant, permissions);
     if (problem !== undefined) {
@@ -161,10 +171,13 @@ export function claudeCodeArgs(
     "dontAsk",
     "--permission-prompts",
     "none",
-    // Only the built-in tools the grants need exist at all; MCP tools still need an allow rule.
-    "--tools",
-    [...permissions.builtIn].sort().join(","),
   ];
+  if (!permissions.user) {
+    // Only the built-in tools the grants need exist at all; MCP tools still need an allow rule.
+    // With a user grant every tool exists, and dontAsk still denies what the user's rules don't
+    // allow.
+    args.push("--tools", [...permissions.builtIn].sort().join(","));
+  }
   if (!request.persist) {
     args.push("--no-session-persistence");
   }

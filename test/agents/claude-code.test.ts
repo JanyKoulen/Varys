@@ -90,6 +90,13 @@ describe("claudeCodeArgs", () => {
     ]);
   });
 
+  it("leaves tools to the user's own settings for a user grant", () => {
+    const args = argsFor([{ kind: "user" }, { kind: "mcp", server: "varys", tools: ["ask"] }]);
+    expect(args).not.toContain("--tools");
+    expect(valueAfter(args, "--permission-mode")).toBe("dontAsk");
+    expect(allowedTools(args)).toEqual(["mcp__varys__ask"]);
+  });
+
   it("enables Claude in Chrome for a browser grant", () => {
     const args = argsFor([{ kind: "browser" }]);
     expect(args).toContain("--chrome");

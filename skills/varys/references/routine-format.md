@@ -27,6 +27,7 @@ A `schedule` routine needs exactly one of `every` or `at`.
 
 | Entry | Gives |
 |---|---|
+| `user` | Whatever the user's own Claude Code or Codex settings allow: their permission rules, MCP servers and connectors. Nothing else is added and nothing prompts. |
 | `read` | Read files in the agent folder (`~/.varys/agent/`) |
 | `edit: memory/**` | Edit files matching the glob, relative to the agent folder. Must stay inside it. |
 | `shell: gh pr list` | Run commands that start with these words |
@@ -36,6 +37,10 @@ A `schedule` routine needs exactly one of `every` or `at`.
 | `web` | Web search and fetching pages |
 | `browser` | The user's Chrome through Claude in Chrome (Claude Code only) |
 | `browser: [navigate, get_page_text]` | Only those browser tools |
+
+A `user` routine is told to confirm anything hard to undo (sending, deleting, buying, pushing)
+out loud first when it also has `mcp: varys/ask`, and to leave it undone otherwise. With Codex,
+`user` keeps the sandbox and web search from your Codex config.
 
 Codex can't limit runs to individual shell commands or drive the browser, so routines that
 use `shell` or `browser` only run on Claude Code. An `edit` grant lets Codex write anywhere in

@@ -42,7 +42,7 @@ describe("config", () => {
       agent: {
         default: "claude-code",
         maxRunsPerDay: 100,
-        conversationTools: [{ kind: "read" }, { kind: "web" }],
+        conversationTools: [{ kind: "user" }],
         claudeCode: {},
         codex: {},
       },
@@ -60,7 +60,10 @@ describe("config", () => {
   it("ships a valid entrance routine", () => {
     const talk = parseRoutine("talk", talkRoutine);
     expect(talk.ok && talk.routine.trigger).toEqual({ on: "user_said" });
-    expect(talk.ok && talk.routine.tools).toEqual([{ kind: "read" }, { kind: "web" }]);
+    expect(talk.ok && talk.routine.tools).toEqual([
+      { kind: "user" },
+      { kind: "mcp", server: "varys", tools: ["ask"] },
+    ]);
     const result = parseRoutine("walk-in", entranceRoutine);
     expect(result.ok).toBe(true);
     expect(result.ok && result.routine.trigger.on).toBe("person_entered");

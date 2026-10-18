@@ -68,6 +68,31 @@ describe("routinePrompt", () => {
     expect(prompt).not.toContain("Recent events");
   });
 
+  it("has a user routine confirm risky actions with ask, or leave them undone", () => {
+    const withAsk = routinePrompt({
+      routine: routine(
+        "talk",
+        { on: "user_said" },
+        { tools: [{ kind: "user" }, { kind: "mcp", server: "varys", tools: ["ask"] }] },
+      ),
+      event: entered,
+      digest: "",
+    });
+    expect(withAsk).toContain("ask the user out loud with the varys ask tool");
+    const withoutAsk = routinePrompt({
+      routine: routine("talk", { on: "user_said" }, { tools: [{ kind: "user" }] }),
+      event: entered,
+      digest: "",
+    });
+    expect(withoutAsk).toContain("Don't do anything hard to undo");
+    const readOnly = routinePrompt({
+      routine: routine("talk", { on: "user_said" }),
+      event: entered,
+      digest: "",
+    });
+    expect(readOnly).not.toContain("hard to undo");
+  });
+
   it("mentions a missing frame", () => {
     const prompt = routinePrompt({
       routine: routine("look", { on: "person_entered" }),
@@ -313,6 +338,7 @@ describe("delegate", () => {
     expect(agent.requests[0]?.prompt).toContain(
       "<task>create an issue about the flaky test</task>",
     );
+    expect(agent.requests[0]?.prompt).toContain("asking the user to confirm");
     expect(recent.entries()).toHaveLength(3);
   });
 

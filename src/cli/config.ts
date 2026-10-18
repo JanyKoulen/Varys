@@ -7,6 +7,7 @@ import { z } from "zod";
 const agentName = z.enum(["claude-code", "codex"]);
 
 const toolEntry = z.union([
+  z.object({ kind: z.literal("user") }).strict(),
   z.object({ kind: z.literal("read") }).strict(),
   z.object({ kind: z.literal("web") }).strict(),
   z
@@ -22,8 +23,11 @@ export const agentConfigSchema = z
   .object({
     default: agentName.default("claude-code"),
     maxRunsPerDay: z.number().int().min(1).max(10_000).default(100),
-    /** Tools for requests made in a live voice conversation. Speech is easy to fake, so few. */
-    conversationTools: z.array(toolEntry).default([{ kind: "read" }, { kind: "web" }]),
+    /**
+     * Tools for requests made in a live voice conversation. By default the user's own agent
+     * settings decide, and the agent asks out loud before anything hard to undo.
+     */
+    conversationTools: z.array(toolEntry).default([{ kind: "user" }]),
     claudeCode: z
       .object({
         model: z.string().min(1).optional(),

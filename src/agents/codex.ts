@@ -35,20 +35,25 @@ export type CodexArgs = { ok: true; args: string[] } | { ok: false; reason: stri
 /**
  * Builds the `codex exec` arguments. Codex has no per-tool allowlist: its sandbox is the
  * boundary. Every run may read files and run read-only commands; an edit grant switches the
- * whole working folder to writable. Grants it can't express (shell prefixes, the browser) are
- * refused rather than widened.
+ * whole working folder to writable. A user grant leaves the sandbox and web search to the
+ * user's own Codex config. Grants it can't express (shell prefixes, the browser) are refused
+ * rather than widened.
  */
 export function codexArgs(
   request: AgentRequest,
   options: Pick<CodexOptions, "cwd" | "model">,
   files: CodexFiles,
 ): CodexArgs {
-  let sandbox = "read-only";
+  let sandbox: string | undefined;
   let web = false;
+  let user = false;
   const mcpConfig: string[] = [];
 
   for (const grant of request.tools) {
     switch (grant.kind) {
+      case "user":
+        user = true;
+        break;
       case "read":
         break;
       case "edit":
@@ -109,8 +114,7 @@ export function codexArgs(
     files.outputPath,
     "-c",
     'approval_policy="never"',
-    "-c",
-    `web_search="${web ? "live" : "disabled"}"`,
+    ...(web || !user ? ["-c", `web_search="${web ? "live" : "disabled"}"`] : []),
     ...mcpConfig,
   ];
   if (!request.persist) {
@@ -122,7 +126,11 @@ export function codexArgs(
   }
 
   // `exec resume` doesn't accept --cd or --sandbox, so they go before the subcommand.
-  const parent = ["exec", "--cd", options.cwd, "--sandbox", sandbox];
+  const parent = ["exec", "--cd", options.cwd];
+  const mode = sandbox ?? (user ? undefined : "read-only");
+  if (mode !== undefined) {
+    parent.push("--sandbox", mode);
+  }
   if (request.resumeSessionId !== undefined) {
     return { ok: true, args: [...parent, "resume", ...shared, request.resumeSessionId, "-"] };
   }
