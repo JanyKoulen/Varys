@@ -91,7 +91,7 @@ describe("setup", () => {
       env: {},
       userHome: join(root, "user"),
       skillSource: join(root, "skill"),
-      mcpCommand: ["node", "/opt/varys/cli/main.js", "mcp"],
+      cliCommand: ["node", "/opt/varys/cli/main.js"],
       installers: async () => [
         {
           label: "wake word",
@@ -140,6 +140,12 @@ describe("setup", () => {
       await readFile(join(root, "user", ".claude", "skills", "varys", "SKILL.md"), "utf8"),
     ).toContain("name: varys");
     expect(installed).toEqual(["wake word"]);
+    const claude = JSON.parse(
+      await readFile(join(root, "user", ".claude", "settings.json"), "utf8"),
+    );
+    expect(claude.hooks.Notification[0].hooks[0].command).toBe(
+      "node /opt/varys/cli/main.js notify --source claude-code",
+    );
     expect(execs).toEqual([
       [
         "claude",

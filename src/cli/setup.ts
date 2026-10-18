@@ -10,6 +10,7 @@ import type { VarysPaths } from "../core/paths.js";
 import { ensureAgentWorkspace } from "../routines/workspace.js";
 import type { Output } from "./commands.js";
 import { defaultConfig, readConfigFile, type SpeechMode } from "./config.js";
+import { hookLocations, updateHooks } from "./hooks.js";
 import { type ModelInstaller, modelInstallers } from "./models.js";
 import { entranceRoutine, talkRoutine } from "./starter-routines.js";
 
@@ -31,8 +32,12 @@ export interface SetupDependencies {
   exec?: (command: string, args: string[]) => Promise<number | null>;
   agentStatus?: (name: "claude-code" | "codex") => Promise<{ ok: boolean; reason?: string }>;
   skillSource?: string;
-  /** How agents should start the MCP server: the node binary and this CLI's entry point. */
-  mcpCommand?: string[];
+  /** How agents should run this CLI: the node binary and the entry point. */
+  cliCommand?: string[];
+}
+
+export function defaultCliCommand(): string[] {
+  return [process.execPath, fileURLToPath(new URL("./main.js", import.meta.url))];
 }
 
 export function parseSetupArgs(args: string[]): SetupOptions {
@@ -147,11 +152,8 @@ export async function setup(options: SetupOptions, deps: SetupDependencies): Pro
 
   const status = deps.agentStatus ?? defaultAgentStatus(paths);
   const exec = deps.exec ?? defaultExec;
-  const mcp = deps.mcpCommand ?? [
-    process.execPath,
-    fileURLToPath(new URL("./main.js", import.meta.url)),
-    "mcp",
-  ];
+  const cli = deps.cliCommand ?? defaultCliCommand();
+  const mcp = [...cli, "mcp"];
   for (const name of ["claude-code", "codex"] as const) {
     const label = name === "codex" ? "Codex" : "Claude Code";
     const available = await status(name);
@@ -174,6 +176,15 @@ export async function setup(options: SetupOptions, deps: SetupDependencies): Pro
           : `  Could not register the MCP server with ${label} (it may already be registered).`,
       );
     }
+  }
+
+  if (options.register) {
+    problems += await updateHooks({
+      locations: hookLocations(deps.env, userHome),
+      cli,
+      say,
+    });
+    say("  Remove them any time with `varys hooks remove`.");
   }
 
   const needsKey =

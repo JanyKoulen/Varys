@@ -1,0 +1,213 @@
+import { access, readFile, rename, writeFile } from "node:fs/promises";
+import { homedir } from "node:os";
+import { dirname, join } from "node:path";
+
+// Agent hooks that call `varys notify`, so Varys can say "Claude Code finished" or "Codex needs
+// you". `varys notify` stays silent inside runs Varys started itself (VARYS_RUN), always prints
+// `{}` and always exits 0, so a hook can never break the user's session.
+
+const claudeEvents = ["Notification", "StopFailure"] as const;
+
+export interface HookLocations {
+  /** Claude Code's user settings, `~/.claude/settings.json` (or under CLAUDE_CONFIG_DIR). */
+  claudeSettings: string;
+  /** Codex's user config, `~/.codex/config.toml` (or under CODEX_HOME). */
+  codexConfig: string;
+}
+
+export function hookLocations(
+  env: NodeJS.ProcessEnv = process.env,
+  home = homedir(),
+): HookLocations {
+  const claudeDir = env.CLAUDE_CONFIG_DIR || join(home, ".claude");
+  const codexDir = env.CODEX_HOME || join(home, ".codex");
+  return {
+    claudeSettings: join(claudeDir, "settings.json"),
+    codexConfig: join(codexDir, "config.toml"),
+  };
+}
+
+function quote(part: string): string {
+  return /^[A-Za-z0-9_./:@=+-]+$/.test(part) ? part : `"${part.replaceAll('"', '\\"')}"`;
+}
+
+/** Claude Code runs hook commands through a shell. */
+export function claudeHookCommand(cli: readonly string[]): string {
+  return [...cli, "notify", "--source", "claude-code"].map(quote).join(" ");
+}
+
+const isClaudeHook = (command: unknown) =>
+  typeof command === "string" && command.includes("notify --source claude-code");
+
+type Json = Record<string, unknown>;
+
+async function exists(path: string): Promise<boolean> {
+  try {
+    await access(path);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function writeAtomically(path: string, contents: string): Promise<void> {
+  const temporary = `${path}.varys-${process.pid}.tmp`;
+  await writeFile(temporary, contents, { mode: 0o600 });
+  await rename(temporary, path);
+}
+
+async function readClaudeSettings(path: string): Promise<Json> {
+  if (!(await exists(path))) {
+    return {};
+  }
+  const parsed: unknown = JSON.parse(await readFile(path, "utf8"));
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+    throw new Error(`${path} is not a JSON object`);
+  }
+  return parsed as Json;
+}
+
+/** Event groups without any of Varys's hooks; groups that held only ours disappear. */
+function withoutVarys(groups: unknown): unknown[] {
+  if (!Array.isArray(groups)) {
+    return [];
+  }
+  return groups.flatMap((group: unknown) => {
+    if (typeof group !== "object" || group === null || !Array.isArray((group as Json).hooks)) {
+      return [group];
+    }
+    const hooks = ((group as Json).hooks as unknown[]).filter(
+      (hook) =>
+        !(typeof hook === "object" && hook !== null && isClaudeHook((hook as Json).command)),
+    );
+    return hooks.length === 0 ? [] : [{ ...(group as Json), hooks }];
+  });
+}
+
+function hasVarys(groups: unknown): boolean {
+  return (
+    JSON.stringify(withoutVarys(groups)) !== JSON.stringify(Array.isArray(groups) ? groups : [])
+  );
+}
+
+async function updateClaude(path: string, cli: readonly string[] | undefined): Promise<boolean> {
+  const settings = await readClaudeSettings(path);
+  const hooks: Json =
+    typeof settings.hooks === "object" && settings.hooks !== null
+      ? { ...(settings.hooks as Json) }
+      : {};
+  for (const event of claudeEvents) {
+    const kept = withoutVarys(hooks[event]);
+    if (cli !== undefined) {
+      kept.push({ hooks: [{ type: "command", command: claudeHookCommand(cli), timeout: 10 }] });
+    }
+    if (kept.length === 0) {
+      delete hooks[event];
+    } else {
+      hooks[event] = kept;
+    }
+  }
+  const next: Json = { ...settings, hooks };
+  if (Object.keys(hooks).length === 0) {
+    delete next.hooks;
+  }
+  const before = JSON.stringify(settings);
+  if (JSON.stringify(next) === before) {
+    return false;
+  }
+  await writeAtomically(path, `${JSON.stringify(next, null, 2)}\n`);
+  return true;
+}
+
+/** Codex's `notify` program gets the payload as its last argument after each finished turn. */
+export function codexNotifyLine(cli: readonly string[]): string {
+  const parts = [...cli, "notify", "--source", "codex"].map((part) => JSON.stringify(part));
+  return `notify = [${parts.join(", ")}]`;
+}
+
+const notifyLine = /^\s*notify\s*=.*$/m;
+const varysNotifyLine = /^\s*notify\s*=.*"--source",\s*"codex".*\n?/m;
+
+type CodexResult = "added" | "removed" | "unchanged" | "taken";
+
+async function updateCodex(path: string, cli: readonly string[] | undefined): Promise<CodexResult> {
+  const text = (await exists(path)) ? await readFile(path, "utf8") : "";
+  const ours = varysNotifyLine.test(text);
+  if (cli === undefined) {
+    if (!ours) {
+      return "unchanged";
+    }
+    await writeAtomically(path, text.replace(varysNotifyLine, ""));
+    return "removed";
+  }
+  const line = codexNotifyLine(cli);
+  if (ours) {
+    if (text.includes(line)) {
+      return "unchanged";
+    }
+    await writeAtomically(path, text.replace(varysNotifyLine, `${line}\n`));
+    return "added";
+  }
+  if (notifyLine.test(text)) {
+    // The user already has a notify program, and Codex only allows one.
+    return "taken";
+  }
+  // Top-level keys must come before the first [table] in TOML.
+  await writeAtomically(path, `${line}\n${text}`);
+  return "added";
+}
+
+export interface HookOptions {
+  locations: HookLocations;
+  /** How to run this CLI: the node binary and the entry point. Omit to remove the hooks. */
+  cli?: readonly string[];
+  say: (line: string) => void;
+}
+
+/** Adds (or with no `cli`, removes) Varys's hooks for every agent that is installed. */
+export async function updateHooks({ locations, cli, say }: HookOptions): Promise<number> {
+  let problems = 0;
+  const verb = cli === undefined ? "Removed" : "Installed";
+
+  if (await exists(dirname(locations.claudeSettings))) {
+    try {
+      const changed = await updateClaude(locations.claudeSettings, cli);
+      say(
+        changed
+          ? `${verb} the Claude Code hooks in ${locations.claudeSettings}.`
+          : `Claude Code hooks: ${cli === undefined ? "none to remove" : "already installed"}.`,
+      );
+    } catch (error) {
+      problems += 1;
+      say(`Could not update ${locations.claudeSettings}: ${(error as Error).message}`);
+    }
+  }
+
+  if (await exists(dirname(locations.codexConfig))) {
+    try {
+      const result = await updateCodex(locations.codexConfig, cli);
+      if (result === "taken") {
+        say(`Codex already has a notify program in ${locations.codexConfig}; left it as it is.`);
+      } else if (result === "unchanged") {
+        say(`Codex notifications: ${cli === undefined ? "none to remove" : "already installed"}.`);
+      } else {
+        say(`${verb} the Codex notification in ${locations.codexConfig}.`);
+      }
+    } catch (error) {
+      problems += 1;
+      say(`Could not update ${locations.codexConfig}: ${(error as Error).message}`);
+    }
+  }
+  return problems;
+}
+
+export async function hookStatus(
+  locations: HookLocations,
+): Promise<{ claude: boolean; codex: boolean }> {
+  const claude = await readClaudeSettings(locations.claudeSettings).catch(() => ({}) as Json);
+  const claudeHooks = (claude.hooks ?? {}) as Json;
+  const codex = (await exists(locations.codexConfig))
+    ? varysNotifyLine.test(await readFile(locations.codexConfig, "utf8"))
+    : false;
+  return { claude: claudeEvents.some((event) => hasVarys(claudeHooks[event])), codex };
+}

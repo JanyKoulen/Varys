@@ -17,6 +17,8 @@ Commands:
   look                Save the current camera frame and print its path
   ask <question>      Ask out loud and print the spoken answer
   notify              Announce an agent hook event (reads the hook payload on stdin)
+  hooks [install|remove|status]
+                      Manage the Claude Code and Codex hooks that call \`varys notify\`
   check [folder]      Check routine files for problems
   mcp                 Serve say, look and ask as an MCP server on stdio
 

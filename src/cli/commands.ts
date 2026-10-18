@@ -154,7 +154,32 @@ const startCommand: Command = async (args, { output, paths, env }) => {
   return start(parseStartArgs(args), { paths, output, env });
 };
 
+const hooksCommand: Command = async (args, { output, env }) => {
+  const { defaultCliCommand } = await import("./setup.js");
+  const { hookLocations, hookStatus, updateHooks } = await import("./hooks.js");
+  const locations = hookLocations(env);
+  switch (args[0]) {
+    case "install":
+      return (await updateHooks({ locations, cli: defaultCliCommand(), say: output.out })) === 0
+        ? 0
+        : 1;
+    case "remove":
+      return (await updateHooks({ locations, say: output.out })) === 0 ? 0 : 1;
+    case "status":
+    case undefined: {
+      const status = await hookStatus(locations);
+      output.out(`Claude Code hooks: ${status.claude ? "installed" : "not installed"}`);
+      output.out(`Codex notifications: ${status.codex ? "installed" : "not installed"}`);
+      return 0;
+    }
+    default:
+      output.err("Usage: varys hooks [install | remove | status]");
+      return 2;
+  }
+};
+
 export const commands: Record<string, Command> = {
+  hooks: hooksCommand,
   start: startCommand,
   say,
   look,

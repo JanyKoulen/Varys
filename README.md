@@ -35,7 +35,7 @@ npx varys start
 
 No key? Run `npx varys setup --local` instead, and the voice and transcription run on your computer.
 
-**`varys setup`** creates `~/.varys`, downloads the local models (person detector, wake word, speech detector, and the Kokoro and Parakeet voices, about 770 MB in total, so give it a few minutes), and adds two routines: `walk-in.md`, which greets you when you walk in, and `talk.md`, which answers "Hey Varys, …". It also connects Varys to Claude Code. You should see `Model ready: …` for each model, `Claude Code: ready.` and `Setup finished.` On Windows, unpacking the models uses the `tar` that ships with Windows 10 and later.
+**`varys setup`** creates `~/.varys`, downloads the local models (person detector, wake word, speech detector, and the Kokoro and Parakeet voices, about 770 MB in total, so give it a few minutes), and adds two routines: `walk-in.md`, which greets you when you walk in, and `talk.md`, which answers "Hey Varys, …". It also connects Varys to Claude Code and adds hooks so Claude Code (and Codex) can tell you out loud when a session has finished or needs you, for example "Claude Code finished in api and is waiting for you." `npx varys hooks remove` takes the hooks out again. You should see `Model ready: …` for each model, `Claude Code: ready.` and `Setup finished.` On Windows, unpacking the models uses the `tar` that ships with Windows 10 and later.
 
 **`varys start`** prints where to go and what's on:
 
