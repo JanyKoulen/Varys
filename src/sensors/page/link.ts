@@ -3,6 +3,7 @@ import {
   CLOSE_REJECTED,
   CLOSE_REPLACED,
   CLOSE_REVOKED,
+  type RejectionReason,
   type SensorClientMessage,
   type SensorServerMessage,
   type SensorUpdateMessage,
@@ -55,7 +56,17 @@ function parse(data: unknown): SensorServerMessage | undefined {
   }
 }
 
-export type LinkAuth = { pairingToken: string; name: string } | { deviceToken: string };
+const rejectionText: Record<RejectionReason, string> = {
+  "invalid-pairing-code":
+    "This QR code was already used or has expired. Create a new one in the Varys console.",
+  "unknown-device": "This phone is no longer paired. Scan a new QR code from the Varys console.",
+  "not-local": "Only the Varys console on the computer itself can use its camera this way.",
+};
+
+export type LinkAuth =
+  | { pairingToken: string; name: string }
+  | { deviceToken: string }
+  | { local: true };
 
 /** Connects to the computer, pairing first if needed, and reconnects when the network drops. */
 export function openSensorLink(initialAuth: LinkAuth, handlers: LinkHandlers): SensorLink {
@@ -80,7 +91,9 @@ export function openSensorLink(initialAuth: LinkAuth, handlers: LinkHandlers): S
     const send = (message: SensorClientMessage) => next.send(JSON.stringify(message));
 
     next.addEventListener("open", () => {
-      if ("pairingToken" in auth) {
+      if ("local" in auth) {
+        send({ type: "hello-local" });
+      } else if ("pairingToken" in auth) {
         send({ type: "pair", pairingToken: auth.pairingToken, name: auth.name });
       } else {
         send({ type: "hello", deviceToken: auth.deviceToken });
@@ -110,13 +123,7 @@ export function openSensorLink(initialAuth: LinkAuth, handlers: LinkHandlers): S
           break;
         case "rejected":
           if (message.reason === "unknown-device") localStorage.removeItem(TOKEN_KEY);
-          stop({
-            kind: "rejected",
-            message:
-              message.reason === "invalid-pairing-code"
-                ? "This QR code was already used or has expired. Create a new one in the Varys console."
-                : "This phone is no longer paired. Scan a new QR code from the Varys console.",
-          });
+          stop({ kind: "rejected", message: rejectionText[message.reason] });
           break;
         case "revoked":
           localStorage.removeItem(TOKEN_KEY);

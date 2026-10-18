@@ -16,6 +16,8 @@ export interface StreamingOptions {
   context: AudioContext;
   cameraId?: string;
   microphoneId?: string;
+  /** Hold a Screen Wake Lock while streaming. Phones need it; a computer usually doesn't. */
+  keepAwake: boolean;
   onStatus(status: CaptureStatus): void;
   onError(message: string): void;
 }
@@ -25,8 +27,13 @@ export interface Streaming {
   stop(): void;
 }
 
-function deviceConstraint(id: string | undefined, fallback: MediaTrackConstraints) {
-  return id === undefined ? fallback : { ...fallback, deviceId: { exact: id } };
+/** A chosen device wins; otherwise `fallback` (e.g. the rear camera) is a preference. */
+function deviceConstraint(
+  id: string | undefined,
+  base: MediaTrackConstraints,
+  fallback: MediaTrackConstraints = {},
+): MediaTrackConstraints {
+  return id === undefined ? { ...base, ...fallback } : { ...base, deviceId: { exact: id } };
 }
 
 /** Starts camera and microphone and streams both over `link` until stopped. */
@@ -35,11 +42,11 @@ export async function startStreaming(
   options: StreamingOptions,
 ): Promise<Streaming> {
   const stream = await navigator.mediaDevices.getUserMedia({
-    video: deviceConstraint(options.cameraId, {
-      facingMode: "environment",
-      width: { ideal: 1280 },
-      height: { ideal: 720 },
-    }),
+    video: deviceConstraint(
+      options.cameraId,
+      { width: { ideal: 1280 }, height: { ideal: 720 } },
+      { facingMode: "environment" },
+    ),
     audio: deviceConstraint(options.microphoneId, {
       channelCount: 1,
       echoCancellation: true,
@@ -69,7 +76,7 @@ export async function startStreaming(
     status.microphone = false;
     options.onError(`Microphone unavailable: ${error instanceof Error ? error.message : error}`);
   }
-  const screen = keepScreenAwake(options.onError);
+  const screen = options.keepAwake ? keepScreenAwake(options.onError) : undefined;
 
   for (const track of stream.getTracks()) {
     track.addEventListener("ended", () => {
@@ -87,7 +94,7 @@ export async function startStreaming(
     stop() {
       stopFrames();
       stopMicrophone();
-      screen.release();
+      screen?.release();
       for (const track of stream.getTracks()) track.stop();
       status.camera = false;
       status.microphone = false;

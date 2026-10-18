@@ -5,15 +5,19 @@ import {
   CLOSE_REJECTED,
   CLOSE_REPLACED,
   CLOSE_REVOKED,
+  COMPUTER_DEVICE_ID,
   type SensorClientMessage,
   type SensorServerMessage,
   sensorClientMessage,
   sensorUpdateMessage,
 } from "../sensors/protocol.js";
+import { isLocalRequest } from "./access.js";
 import type { DeviceInfo, DeviceStore } from "./devices.js";
 import type { SocketChannel } from "./https-server.js";
 import type { PairingTokens } from "./pairing.js";
 import { createInvalidMessageLimiter, parseJsonMessage, sendJson, toBuffer } from "./socket.js";
+
+const COMPUTER_NAME = "This computer";
 
 export interface ConnectedSensors {
   isConnected(deviceId: string): boolean;
@@ -40,6 +44,7 @@ export function createSensorChannel(
   };
 
   const touch = (deviceId: string) => {
+    if (deviceId === COMPUTER_DEVICE_ID) return;
     options.devices.touch(deviceId).catch((error: unknown) => {
       options.log(`could not save device state: ${error instanceof Error ? error.message : error}`);
     });
@@ -90,7 +95,17 @@ export function createSensorChannel(
     socket: WebSocket,
     send: (message: SensorServerMessage) => void,
     message: SensorClientMessage,
+    local: boolean,
   ): Promise<DeviceInfo | undefined> => {
+    if (message.type === "hello-local") {
+      if (!local) {
+        send({ type: "rejected", reason: "not-local" });
+        socket.close(CLOSE_REJECTED, "Only the console on this computer can say hello-local");
+        return undefined;
+      }
+      send({ type: "welcome", deviceId: COMPUTER_DEVICE_ID, name: COMPUTER_NAME });
+      return { id: COMPUTER_DEVICE_ID, name: COMPUTER_NAME, pairedAt: "" };
+    }
     if (message.type === "pair") {
       if (!options.pairing.consume(message.pairingToken)) {
         send({ type: "rejected", reason: "invalid-pairing-code" });
@@ -115,8 +130,12 @@ export function createSensorChannel(
   return {
     localOnly: false,
     maxPayload: MAX_FRAME_BYTES + 1024,
-    accept(socket) {
+    accept(socket, request) {
       const send = (message: SensorServerMessage) => sendJson(socket, message);
+      const local = isLocalRequest({
+        remoteAddress: request.socket.remoteAddress,
+        host: request.headers.host,
+      });
       const invalid = createInvalidMessageLimiter(socket);
       let state: "waiting" | "authenticating" | "ready" = "waiting";
 
@@ -142,7 +161,7 @@ export function createSensorChannel(
           return;
         }
         state = "authenticating";
-        authenticate(socket, send, message).then(
+        authenticate(socket, send, message, local).then(
           (device) => {
             clearTimeout(timer);
             if (device === undefined || socket.readyState !== socket.OPEN) return;

@@ -74,6 +74,60 @@
       .empty {
         opacity: 0.75;
       }
+      .pickers {
+        display: grid;
+        gap: 0.75rem;
+        grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+        margin-bottom: 1rem;
+      }
+      .pickers label {
+        display: flex;
+        flex-direction: column;
+        gap: 0.25rem;
+        font-weight: 600;
+      }
+      select {
+        font: inherit;
+        font-weight: normal;
+        padding: 0.35rem;
+        border-radius: 0.5rem;
+      }
+      .actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.5rem;
+      }
+      .indicator:not([hidden]) {
+        display: flex;
+        align-items: center;
+        gap: 0.6rem;
+        background: #b3261e;
+        color: #fff;
+        font-weight: 700;
+        padding: 0.6rem 1rem;
+        border-radius: 0.5rem;
+      }
+      .indicator::before {
+        content: "";
+        width: 0.75rem;
+        height: 0.75rem;
+        border-radius: 50%;
+        background: #fff;
+        animation: pulse 1.6s ease-in-out infinite;
+      }
+      @keyframes pulse {
+        50% {
+          opacity: 0.3;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .indicator::before {
+          animation: none;
+        }
+      }
+      #computer-message {
+        color: #b3261e;
+      }
       #pairing {
         margin-top: 1rem;
       }
@@ -92,6 +146,27 @@
       <h1>Varys console</h1>
       <p id="status" role="status">Connecting…</p>
       <p id="error" role="alert" hidden></p>
+      <section>
+        <h2>This computer</h2>
+        <p id="computer-indicator" class="indicator" role="status" hidden></p>
+        <div class="pickers">
+          <label>Camera <select id="camera-select"></select></label>
+          <label>Microphone <select id="microphone-select"></select></label>
+          <label>Speaker <select id="speaker-select"></select></label>
+        </div>
+        <p id="speaker-note" class="hint" hidden>
+          This browser always plays through the system's default speaker.
+        </p>
+        <p id="computer-message" role="alert" hidden></p>
+        <div class="actions">
+          <button id="computer-start" type="button">Start camera and microphone</button>
+          <button id="computer-stop" type="button" hidden>Stop</button>
+          <button id="speaker-test" type="button">Test speaker</button>
+        </div>
+        <p class="hint">
+          Keep this tab open while Varys should see and hear you. Nothing leaves this computer.
+        </p>
+      </section>
       <section>
         <h2>Phones</h2>
         <ul id="device-list"></ul>

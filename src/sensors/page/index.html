@@ -65,6 +65,19 @@
           animation: none;
         }
       }
+      #camera-picker {
+        display: flex;
+        flex-direction: column;
+        gap: 0.25rem;
+        margin-bottom: 1rem;
+        font-weight: 600;
+      }
+      select {
+        font: inherit;
+        font-weight: normal;
+        padding: 0.6rem;
+        border-radius: 0.6rem;
+      }
       #controls button {
         width: 100%;
         padding: 1rem;
@@ -92,6 +105,7 @@
           Varys uses this phone's camera and microphone and sends them only to your computer.
           Keep this page open; the screen stays on while it runs.
         </p>
+        <label id="camera-picker">Camera <select id="camera-select"></select></label>
         <button id="start" type="button">Start camera and microphone</button>
         <button id="stop" type="button" hidden>Stop</button>
       </div>

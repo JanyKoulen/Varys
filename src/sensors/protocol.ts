@@ -13,6 +13,8 @@ export const deviceName = z.string().check(
 export const sensorClientMessage = z.discriminatedUnion("type", [
   z.object({ type: z.literal("pair"), pairingToken: token, name: deviceName }),
   z.object({ type: z.literal("hello"), deviceToken: token }),
+  /** The console page streaming for this computer; only accepted over loopback. */
+  z.object({ type: z.literal("hello-local") }),
 ]);
 export type SensorClientMessage = z.infer<typeof sensorClientMessage>;
 
@@ -27,7 +29,11 @@ export const sensorUpdateMessage = z.discriminatedUnion("type", [
 ]);
 export type SensorUpdateMessage = z.infer<typeof sensorUpdateMessage>;
 
-export const rejectionReason = z.enum(["invalid-pairing-code", "unknown-device"]);
+export const rejectionReason = z.enum(["invalid-pairing-code", "unknown-device", "not-local"]);
+export type RejectionReason = z.infer<typeof rejectionReason>;
+
+/** Device id of the computer's own camera, microphone and speaker. */
+export const COMPUTER_DEVICE_ID = "computer";
 
 /** JSON messages the server sends to a sensor page. */
 export const sensorServerMessage = z.discriminatedUnion("type", [

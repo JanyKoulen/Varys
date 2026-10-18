@@ -1,3 +1,4 @@
+import { createDevicePicker } from "./device-picker";
 import {
   type LinkAuth,
   type LinkState,
@@ -28,6 +29,22 @@ let link: SensorLink | undefined;
 let streaming: Streaming | undefined;
 let context: AudioContext | undefined;
 let player: Player | undefined;
+
+function showPickerError(error: unknown): void {
+  showError(`Could not list cameras: ${error instanceof Error ? error.message : error}`);
+}
+
+const picker = createDevicePicker(
+  { camera: element("camera-select", HTMLSelectElement) },
+  "varys.sensor",
+  () => {
+    if (streaming === undefined) return;
+    streaming.stop();
+    streaming = undefined;
+    begin();
+  },
+);
+picker.refresh().catch(showPickerError);
 
 function defaultName(): string {
   const agent = navigator.userAgent;
@@ -98,20 +115,21 @@ function connect(auth: LinkAuth): void {
   });
 }
 
-startButton.addEventListener("click", () => {
-  if (link === undefined || streaming !== undefined) return;
-  showError(undefined);
-  // Created inside the click so mobile browsers allow audio output.
-  context ??= new AudioContext();
-  player ??= createPlayer(context);
-  context.resume().catch((error: unknown) => {
-    showError(`Audio is blocked: ${error instanceof Error ? error.message : error}`);
-  });
+function begin(): void {
+  if (link === undefined || context === undefined) return;
   startButton.disabled = true;
-  startStreaming(link, { context, onStatus: showCapture, onError: showError }).then(
+  startStreaming(link, {
+    context,
+    cameraId: picker.choice().cameraId,
+    keepAwake: true,
+    onStatus: showCapture,
+    onError: showError,
+  }).then(
     (started) => {
       streaming = started;
       startButton.disabled = false;
+      // Camera names are only visible once the browser has been given access.
+      picker.refresh().catch(showPickerError);
     },
     (error: unknown) => {
       startButton.disabled = false;
@@ -122,6 +140,18 @@ startButton.addEventListener("click", () => {
       );
     },
   );
+}
+
+startButton.addEventListener("click", () => {
+  if (link === undefined || streaming !== undefined) return;
+  showError(undefined);
+  // Created inside the click so mobile browsers allow audio output.
+  context ??= new AudioContext();
+  player ??= createPlayer(context);
+  context.resume().catch((error: unknown) => {
+    showError(`Audio is blocked: ${error instanceof Error ? error.message : error}`);
+  });
+  begin();
 });
 
 stopButton.addEventListener("click", stopStreaming);

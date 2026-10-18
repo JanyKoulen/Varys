@@ -1,4 +1,5 @@
 import type { ConsoleDevice, ConsoleServerMessage } from "../protocol";
+import { createComputerView } from "./computer-view";
 import { connectConsole } from "./connection";
 import { create, element, relativeTime } from "./dom";
 import { createPairingView } from "./pairing-view";
@@ -16,6 +17,7 @@ const connection = connectConsole({
 });
 const pairing = createPairingView(() => connection.send({ type: "create-pairing" }));
 let knownDevices: Set<string> | undefined;
+createComputerView();
 
 function captureText({ camera, microphone }: ConsoleDevice): string {
   if (camera && microphone) return "watching and listening";
