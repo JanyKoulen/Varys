@@ -3,9 +3,10 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { type AudioSink, type AudioSource, type FrameSource, varysHome } from "../core/index.js";
 import { createSensorHub, type SpeakingSignal } from "../sensors/hub.js";
+import { type ActivityLog, createActivityLog } from "./activity.js";
 import { loadOrCreateCertificate } from "./certificate.js";
 import { createConsoleChannel } from "./console-channel.js";
-import { openDeviceStore } from "./devices.js";
+import { type DeviceInfo, openDeviceStore } from "./devices.js";
 import { createHttpsServer } from "./https-server.js";
 import { lanAddresses } from "./network.js";
 import { createPairingTokens } from "./pairing.js";
@@ -38,6 +39,13 @@ export interface RunningServer {
   microphones: AudioSource;
   /** Whether Varys's speech is playing on a device right now. */
   speaking: SpeakingSignal;
+  /** Paired devices, and a way to hear about pairing, removal and reconnects. */
+  devices: {
+    list(): DeviceInfo[];
+    onChange(listener: () => void): () => void;
+  };
+  /** Lines shown in the console's activity list. */
+  activity: Pick<ActivityLog, "add">;
   close(): Promise<void>;
 }
 
@@ -68,13 +76,22 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
   const pairing = createPairingTokens();
   const hub = createSensorHub();
   const sensors = createSensorChannel({ devices, pairing, hub, log });
+  const activity = createActivityLog();
 
   const { server, closeSockets } = createHttpsServer({
     credentials,
     pagesDir: options.pagesDir ?? defaultPagesDir(),
     log,
     channels: {
-      "/ws/console": createConsoleChannel({ sensorUrls, devices, pairing, sensors, hub, log }),
+      "/ws/console": createConsoleChannel({
+        sensorUrls,
+        devices,
+        pairing,
+        sensors,
+        hub,
+        activity,
+        log,
+      }),
       "/ws/sensor": sensors,
     },
   });
@@ -96,6 +113,18 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
     speakers: hub.audioSink,
     microphones: hub.audioSource,
     speaking: hub.speaking,
+    devices: {
+      list: () => devices.list(),
+      onChange(listener) {
+        const stopSensors = sensors.onChange(listener);
+        const stopHub = hub.onChange(listener);
+        return () => {
+          stopSensors();
+          stopHub();
+        };
+      },
+    },
+    activity: { add: (text, at) => activity.add(text, at) },
     async close() {
       await new Promise<void>((resolve, reject) => {
         server.close((error) => (error ? reject(error) : resolve()));

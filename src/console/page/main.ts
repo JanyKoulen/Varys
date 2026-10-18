@@ -8,6 +8,7 @@ const status = element("status", HTMLElement);
 const errorBanner = element("error", HTMLElement);
 const deviceList = element("device-list", HTMLUListElement);
 const networkAddress = element("network-address", HTMLElement);
+const activityList = element("activity-list", HTMLOListElement);
 
 const connection = connectConsole({
   onMessage: render,
@@ -70,6 +71,27 @@ function render(message: ConsoleServerMessage): void {
     case "error":
       errorBanner.textContent = message.message;
       errorBanner.hidden = false;
+      break;
+    case "activity":
+      activityList.replaceChildren(
+        ...(message.entries.length === 0
+          ? [create("li", { text: "Nothing has happened yet.", className: "empty" })]
+          : message.entries
+              .slice()
+              .reverse()
+              .map((entry) => {
+                const time = create("time", {
+                  text: new Date(entry.at).toLocaleTimeString(),
+                });
+                time.dateTime = entry.at;
+                return create(
+                  "li",
+                  { className: "activity" },
+                  time,
+                  create("span", { text: entry.text }),
+                );
+              })),
+      );
       break;
   }
 }

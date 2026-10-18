@@ -39,5 +39,10 @@ export const consoleServerMessage = z.discriminatedUnion("type", [
     expiresAt: z.number(),
   }),
   z.object({ type: z.literal("error"), message: z.string() }),
+  z.object({
+    type: z.literal("activity"),
+    /** Recent things Varys noticed or did, oldest first. */
+    entries: z.array(z.object({ at: z.string(), text: z.string() })),
+  }),
 ]);
 export type ConsoleServerMessage = z.infer<typeof consoleServerMessage>;

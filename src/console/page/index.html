@@ -131,6 +131,23 @@
       #pairing {
         margin-top: 1rem;
       }
+      #activity-list {
+        list-style: none;
+        padding: 0;
+        margin: 0;
+        max-height: 24rem;
+        overflow-y: auto;
+      }
+      .activity {
+        display: flex;
+        gap: 0.75rem;
+        padding: 0.25rem 0;
+      }
+      .activity time {
+        opacity: 0.6;
+        font-variant-numeric: tabular-nums;
+        flex: none;
+      }
       #pairing-qr:not([hidden]) {
         display: block;
         width: 256px;
@@ -185,6 +202,10 @@
           </p>
         </div>
         <p id="network-address" class="hint"></p>
+      </section>
+      <section>
+        <h2>Activity</h2>
+        <ol id="activity-list"></ol>
       </section>
     </main>
   </body>
