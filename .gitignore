@@ -1,0 +1,34 @@
+# Dependencies and build output
+node_modules/
+dist/
+coverage/
+
+# Environment and credentials
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.crt
+*.p12
+certs/
+
+# Runtime data, models and media
+.varys/
+models/
+*.wav
+*.mp3
+*.webm
+*.mp4
+
+# Logs and OS files
+*.log
+.DS_Store
+
+# Internal working notes
+SPEC.md
+AGENTS.md
+docs/progress.md
+docs/notes/
+notes/
+plans/

@@ -1,0 +1,8 @@
+pre-commit:
+  parallel: true
+  jobs:
+    - name: secrets
+      run: node scripts/check-secrets.mjs --staged
+    - name: lint
+      glob: "*.{js,mjs,ts,json}"
+      run: npx biome check --no-errors-on-unmatched --files-ignore-unknown=true {staged_files}

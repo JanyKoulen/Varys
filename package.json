@@ -1,0 +1,39 @@
+{
+  "name": "varys",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Gives your coding agent eyes, ears and a voice.",
+  "license": "MIT",
+  "author": "Jany Koulen",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/JanyKoulen/Varys.git"
+  },
+  "type": "module",
+  "bin": {
+    "varys": "dist/cli/main.js"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json && node scripts/build-pages.mjs",
+    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.pages.json",
+    "lint": "biome check .",
+    "format": "biome check --write .",
+    "test": "vitest run",
+    "check:secrets": "node scripts/check-secrets.mjs"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.5.15",
+    "@types/node": "22.20.5",
+    "esbuild": "0.28.2",
+    "lefthook": "2.2.2",
+    "typescript": "7.0.2",
+    "vitest": "5.0.5"
+  },
+  "allowScripts": {
+    "esbuild@0.28.2": true,
+    "lefthook@2.2.2": true
+  }
+}
