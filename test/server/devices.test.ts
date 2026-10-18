@@ -1,0 +1,76 @@
+import { mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { openDeviceStore } from "../../src/server/devices.js";
+import { newToken } from "../../src/server/tokens.js";
+
+describe("device store", () => {
+  let dir: string;
+  let path: string;
+  beforeEach(async () => {
+    dir = await mkdtemp(join(tmpdir(), "varys-devices-"));
+    path = join(dir, "devices.json");
+  });
+  afterEach(async () => {
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  it("authenticates a device by its token and stores only a hash", async () => {
+    const store = await openDeviceStore(path);
+    const { device, token } = await store.add("Kitchen phone");
+    expect(store.authenticate(token)).toEqual(device);
+    expect(store.authenticate(newToken())).toBeUndefined();
+
+    const saved = await readFile(path, "utf8");
+    expect(saved).not.toContain(token);
+    expect(saved).toContain("Kitchen phone");
+    expect(JSON.stringify(store.list())).not.toContain("tokenHash");
+  });
+
+  it("persists devices across restarts", async () => {
+    const first = await openDeviceStore(path);
+    const { device, token } = await first.add("Desk phone");
+    const second = await openDeviceStore(path);
+    expect(second.list()).toEqual([device]);
+    expect(second.authenticate(token)?.id).toBe(device.id);
+  });
+
+  it("revokes a device so its token stops working", async () => {
+    const store = await openDeviceStore(path);
+    const { device, token } = await store.add("Old phone");
+    expect(await store.revoke(device.id)).toBe(true);
+    expect(await store.revoke(device.id)).toBe(false);
+    expect(store.authenticate(token)).toBeUndefined();
+    expect((await openDeviceStore(path)).list()).toEqual([]);
+  });
+
+  it("records when a device was last seen", async () => {
+    const store = await openDeviceStore(path, () => new Date("2026-10-18T08:00:00Z"));
+    const { device } = await store.add("Hall phone");
+    await store.touch(device.id);
+    expect(store.get(device.id)?.lastSeenAt).toBe("2026-10-18T08:00:00.000Z");
+  });
+
+  it("flushes writes that are still in flight", async () => {
+    const store = await openDeviceStore(path);
+    const { device } = await store.add("Phone");
+    const pending = store.touch(device.id);
+    await store.flush();
+    await expect(pending).resolves.toBeUndefined();
+    expect((await readdir(dir)).sort()).toEqual(["devices.json"]);
+  });
+
+  it("refuses to start from a damaged file instead of forgetting devices", async () => {
+    await writeFile(path, "{ nope");
+    await expect(openDeviceStore(path)).rejects.toThrow("not valid JSON");
+    await writeFile(path, JSON.stringify({ version: 1, devices: [{ id: "x" }] }));
+    await expect(openDeviceStore(path)).rejects.toThrow("unexpected format");
+  });
+
+  it.skipIf(process.platform === "win32")("is readable by the owner only", async () => {
+    const store = await openDeviceStore(path);
+    await store.add("Phone");
+    expect((await stat(path)).mode & 0o777).toBe(0o600);
+  });
+});

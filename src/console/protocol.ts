@@ -3,8 +3,22 @@ import * as z from "zod/mini";
 /** Messages the console page sends to the server. */
 export const consoleClientMessage = z.discriminatedUnion("type", [
   z.object({ type: z.literal("refresh") }),
+  z.object({ type: z.literal("create-pairing") }),
+  z.object({
+    type: z.literal("revoke"),
+    deviceId: z.string().check(z.minLength(1), z.maxLength(100)),
+  }),
 ]);
 export type ConsoleClientMessage = z.infer<typeof consoleClientMessage>;
+
+export const consoleDevice = z.object({
+  id: z.string(),
+  name: z.string(),
+  pairedAt: z.string(),
+  lastSeenAt: z.optional(z.string()),
+  connected: z.boolean(),
+});
+export type ConsoleDevice = z.infer<typeof consoleDevice>;
 
 /** Messages the server sends to the console page. */
 export const consoleServerMessage = z.discriminatedUnion("type", [
@@ -13,5 +27,13 @@ export const consoleServerMessage = z.discriminatedUnion("type", [
     /** Addresses where phones on the same network can reach the sensor page. */
     sensorUrls: z.array(z.string()),
   }),
+  z.object({ type: z.literal("devices"), devices: z.array(consoleDevice) }),
+  z.object({
+    type: z.literal("pairing"),
+    /** One link per network address; each carries the same one-time token. */
+    links: z.array(z.string()),
+    expiresAt: z.number(),
+  }),
+  z.object({ type: z.literal("error"), message: z.string() }),
 ]);
 export type ConsoleServerMessage = z.infer<typeof consoleServerMessage>;

@@ -1,37 +1,64 @@
-import type { ConsoleServerMessage } from "../protocol";
+import type { ConsoleDevice, ConsoleServerMessage } from "../protocol";
 import { connectConsole } from "./connection";
-
-function element<T extends HTMLElement>(id: string, type: new () => T): T {
-  const found = document.getElementById(id);
-  if (!(found instanceof type)) throw new Error(`missing #${id}`);
-  return found;
-}
+import { create, element, relativeTime } from "./dom";
+import { createPairingView } from "./pairing-view";
 
 const status = element("status", HTMLElement);
-const sensorUrls = element("sensor-urls", HTMLUListElement);
+const errorBanner = element("error", HTMLElement);
+const deviceList = element("device-list", HTMLUListElement);
+const networkAddress = element("network-address", HTMLElement);
 
-function render(message: ConsoleServerMessage): void {
-  switch (message.type) {
-    case "status": {
-      const items = message.sensorUrls.map((url) => {
-        const item = document.createElement("li");
-        item.textContent = url;
-        return item;
-      });
-      if (items.length === 0) {
-        const item = document.createElement("li");
-        item.textContent = "No network connection found.";
-        items.push(item);
-      }
-      sensorUrls.replaceChildren(...items);
-      break;
-    }
-  }
-}
-
-connectConsole({
+const connection = connectConsole({
   onMessage: render,
   onState(connected) {
     status.textContent = connected ? "Connected to Varys." : "Reconnecting…";
   },
 });
+const pairing = createPairingView(() => connection.send({ type: "create-pairing" }));
+let knownDevices: Set<string> | undefined;
+
+function deviceItem(device: ConsoleDevice): HTMLLIElement {
+  const remove = create("button", { text: "Remove" });
+  remove.addEventListener("click", () => {
+    if (confirm(`Remove ${device.name}? It will need a new QR code to connect again.`)) {
+      connection.send({ type: "revoke", deviceId: device.id });
+    }
+  });
+  const state = device.connected ? "Connected" : `Last seen ${relativeTime(device.lastSeenAt)}`;
+  return create(
+    "li",
+    { className: device.connected ? "device connected" : "device" },
+    create("span", { text: device.name, className: "device-name" }),
+    create("span", { text: state, className: "device-state" }),
+    remove,
+  );
+}
+
+function render(message: ConsoleServerMessage): void {
+  switch (message.type) {
+    case "status":
+      networkAddress.textContent =
+        message.sensorUrls.length === 0
+          ? "No network connection found. Phones need to be on the same Wi-Fi as this computer."
+          : `Phones connect to ${message.sensorUrls.map((url) => new URL(url).host).join(" or ")}.`;
+      break;
+    case "devices":
+      if (knownDevices !== undefined && message.devices.some((d) => !knownDevices?.has(d.id))) {
+        pairing.hide();
+      }
+      knownDevices = new Set(message.devices.map((device) => device.id));
+      deviceList.replaceChildren(
+        ...(message.devices.length === 0
+          ? [create("li", { text: "No phones yet.", className: "empty" })]
+          : message.devices.map(deviceItem)),
+      );
+      break;
+    case "pairing":
+      pairing.show(message.links, message.expiresAt);
+      break;
+    case "error":
+      errorBanner.textContent = message.message;
+      errorBanner.hidden = false;
+      break;
+  }
+}

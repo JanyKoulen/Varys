@@ -28,8 +28,61 @@
         margin-top: 0;
         font-size: 1.15rem;
       }
-      code {
-        word-break: break-all;
+      button {
+        font: inherit;
+        padding: 0.35rem 0.9rem;
+        border-radius: 0.5rem;
+        border: 1px solid color-mix(in srgb, currentColor 35%, transparent);
+        background: transparent;
+        color: inherit;
+        cursor: pointer;
+      }
+      .hint {
+        opacity: 0.75;
+        font-size: 0.9rem;
+      }
+      #error {
+        background: #b3261e;
+        color: #fff;
+        padding: 0.5rem 1rem;
+        border-radius: 0.5rem;
+      }
+      #device-list {
+        list-style: none;
+        padding: 0;
+        margin: 0 0 1rem;
+      }
+      .device {
+        display: flex;
+        align-items: center;
+        gap: 0.75rem;
+        padding: 0.5rem 0;
+        border-bottom: 1px solid color-mix(in srgb, currentColor 12%, transparent);
+      }
+      .device-name {
+        font-weight: 600;
+        flex: 1;
+        overflow-wrap: anywhere;
+      }
+      .device-state {
+        opacity: 0.75;
+      }
+      .device.connected .device-state {
+        color: #1e8e3e;
+        opacity: 1;
+      }
+      .empty {
+        opacity: 0.75;
+      }
+      #pairing {
+        margin-top: 1rem;
+      }
+      #pairing-qr:not([hidden]) {
+        display: block;
+        width: 256px;
+        height: 256px;
+        image-rendering: pixelated;
+        border-radius: 0.5rem;
       }
     </style>
     <script type="module" src="./main.js"></script>
@@ -38,10 +91,25 @@
     <main>
       <h1>Varys console</h1>
       <p id="status" role="status">Connecting…</p>
+      <p id="error" role="alert" hidden></p>
       <section>
         <h2>Phones</h2>
-        <p>Phones on the same network can open the sensor page at:</p>
-        <ul id="sensor-urls"></ul>
+        <ul id="device-list"></ul>
+        <button id="add-phone" type="button">Add a phone</button>
+        <div id="pairing" hidden>
+          <canvas id="pairing-qr" aria-label="Pairing QR code"></canvas>
+          <select id="pairing-address" aria-label="Network address" hidden></select>
+          <p id="pairing-no-network" hidden>
+            No network connection found. Connect this computer to Wi-Fi and try again.
+          </p>
+          <p id="pairing-expiry"></p>
+          <p class="hint">
+            Scan the code with the phone's camera. The first time, the phone warns that the
+            connection is not private: Varys uses a certificate made on this computer, so
+            choose to continue.
+          </p>
+        </div>
+        <p id="network-address" class="hint"></p>
       </section>
     </main>
   </body>

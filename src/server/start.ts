@@ -4,8 +4,11 @@ import { fileURLToPath } from "node:url";
 import { varysHome } from "../core/index.js";
 import { loadOrCreateCertificate } from "./certificate.js";
 import { createConsoleChannel } from "./console-channel.js";
+import { openDeviceStore } from "./devices.js";
 import { createHttpsServer } from "./https-server.js";
 import { lanAddresses } from "./network.js";
+import { createPairingTokens } from "./pairing.js";
+import { createSensorChannel } from "./sensor-channel.js";
 
 export const DEFAULT_PORT = 8443;
 
@@ -52,12 +55,17 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
   const sensorUrls = () =>
     addresses.map((address) => `https://${formatHost(address)}:${port}/sensor/`);
 
+  const devices = await openDeviceStore(join(home, "devices.json"));
+  const pairing = createPairingTokens();
+  const sensors = createSensorChannel({ devices, pairing, log });
+
   const { server, closeSockets } = createHttpsServer({
     credentials,
     pagesDir: options.pagesDir ?? defaultPagesDir(),
     log,
     channels: {
-      "/ws/console": createConsoleChannel({ sensorUrls }),
+      "/ws/console": createConsoleChannel({ sensorUrls, devices, pairing, sensors, log }),
+      "/ws/sensor": sensors,
     },
   });
 
@@ -74,11 +82,15 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
     port,
     consoleUrl: `https://localhost:${port}/console/`,
     sensorUrls: sensorUrls(),
-    close: () =>
-      new Promise<void>((resolve, reject) => {
+    async close() {
+      await new Promise<void>((resolve, reject) => {
         server.close((error) => (error ? reject(error) : resolve()));
         closeSockets();
         server.closeAllConnections();
-      }),
+      });
+      // Closing sensor sockets records "last seen"; let those writes land before returning.
+      await new Promise((resolve) => setImmediate(resolve));
+      await devices.flush();
+    },
   };
 }

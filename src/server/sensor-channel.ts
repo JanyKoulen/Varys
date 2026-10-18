@@ -1,0 +1,134 @@
+import type { WebSocket } from "ws";
+import {
+  CLOSE_REJECTED,
+  CLOSE_REPLACED,
+  CLOSE_REVOKED,
+  type SensorClientMessage,
+  type SensorServerMessage,
+  sensorClientMessage,
+} from "../sensors/protocol.js";
+import type { DeviceInfo, DeviceStore } from "./devices.js";
+import type { SocketChannel } from "./https-server.js";
+import type { PairingTokens } from "./pairing.js";
+import { createInvalidMessageLimiter, parseJsonMessage, sendJson } from "./socket.js";
+
+export interface ConnectedSensors {
+  isConnected(deviceId: string): boolean;
+  /** Tells a connected device it was removed and closes its socket. */
+  revoke(deviceId: string): void;
+  onChange(listener: () => void): () => void;
+}
+
+export interface SensorChannelOptions {
+  devices: DeviceStore;
+  pairing: PairingTokens;
+  log: (line: string) => void;
+  authTimeoutMs?: number;
+}
+
+export function createSensorChannel(
+  options: SensorChannelOptions,
+): SocketChannel & ConnectedSensors {
+  const sockets = new Map<string, WebSocket>();
+  const listeners = new Set<() => void>();
+  const changed = () => {
+    for (const listener of listeners) listener();
+  };
+
+  const touch = (deviceId: string) => {
+    options.devices.touch(deviceId).catch((error: unknown) => {
+      options.log(`could not save device state: ${error instanceof Error ? error.message : error}`);
+    });
+  };
+
+  const register = (socket: WebSocket, device: DeviceInfo) => {
+    const previous = sockets.get(device.id);
+    sockets.set(device.id, socket);
+    previous?.close(CLOSE_REPLACED, "Replaced by a newer connection");
+    socket.once("close", () => {
+      if (sockets.get(device.id) !== socket) return;
+      sockets.delete(device.id);
+      touch(device.id);
+      changed();
+    });
+    touch(device.id);
+    changed();
+  };
+
+  const authenticate = async (
+    socket: WebSocket,
+    send: (message: SensorServerMessage) => void,
+    message: SensorClientMessage,
+  ): Promise<DeviceInfo | undefined> => {
+    if (message.type === "pair") {
+      if (!options.pairing.consume(message.pairingToken)) {
+        send({ type: "rejected", reason: "invalid-pairing-code" });
+        socket.close(CLOSE_REJECTED, "Invalid pairing code");
+        return undefined;
+      }
+      const { device, token } = await options.devices.add(message.name);
+      options.log(`paired a new device: ${device.name}`);
+      send({ type: "paired", deviceId: device.id, name: device.name, deviceToken: token });
+      return device;
+    }
+    const device = options.devices.authenticate(message.deviceToken);
+    if (device === undefined) {
+      send({ type: "rejected", reason: "unknown-device" });
+      socket.close(CLOSE_REJECTED, "Unknown device");
+      return undefined;
+    }
+    send({ type: "welcome", deviceId: device.id, name: device.name });
+    return device;
+  };
+
+  return {
+    localOnly: false,
+    maxPayload: 64 * 1024,
+    accept(socket) {
+      const send = (message: SensorServerMessage) => sendJson(socket, message);
+      const invalid = createInvalidMessageLimiter(socket);
+      let state: "waiting" | "authenticating" | "ready" = "waiting";
+
+      const timer = setTimeout(() => {
+        if (state === "waiting") socket.close(CLOSE_REJECTED, "Authentication timed out");
+      }, options.authTimeoutMs ?? 10_000);
+      socket.once("close", () => clearTimeout(timer));
+
+      socket.on("message", (data, isBinary) => {
+        if (state !== "waiting") {
+          invalid();
+          return;
+        }
+        const message = parseJsonMessage(sensorClientMessage, data, isBinary);
+        if (message === undefined) {
+          socket.close(CLOSE_REJECTED, "Expected pair or hello");
+          return;
+        }
+        state = "authenticating";
+        authenticate(socket, send, message).then(
+          (device) => {
+            clearTimeout(timer);
+            if (device === undefined || socket.readyState !== socket.OPEN) return;
+            state = "ready";
+            register(socket, device);
+          },
+          (error: unknown) => {
+            options.log(`pairing failed: ${error instanceof Error ? error.message : error}`);
+            socket.close(1011, "Internal error");
+          },
+        );
+      });
+    },
+    isConnected: (deviceId) => sockets.has(deviceId),
+    revoke(deviceId) {
+      const socket = sockets.get(deviceId);
+      if (socket === undefined) return;
+      sendJson(socket, { type: "revoked" } satisfies SensorServerMessage);
+      socket.close(CLOSE_REVOKED, "Device removed");
+    },
+    onChange(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+  };
+}
