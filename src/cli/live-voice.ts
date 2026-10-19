@@ -60,6 +60,10 @@ interface Conversation {
   idle: NodeJS.Timeout | undefined;
   limit: NodeJS.Timeout;
   delegating: number;
+  /** Agent questions waiting for an answer in this conversation. */
+  asking: number;
+  /** When the last answer to an agent's question was heard. */
+  answeredAt: number | undefined;
   speaker: LiveTranscript["speaker"] | undefined;
   line: string;
 }
@@ -77,6 +81,8 @@ const quietMs = 700;
 const pollMs = 100;
 /** An answer is complete once the user stops for this long, if Varys hasn't replied yet. */
 const answerPauseMs = 1500;
+/** A hand-off this soon after an answer was heard is the model passing on that answer. */
+const answerEchoMs = 8000;
 
 /** "Start fresh", "clear the cache", "new conversation", "forget this conversation". */
 const startFresh =
@@ -147,6 +153,15 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
     parts.onOpen?.(deviceId);
     let conversation: Conversation | undefined;
     const delegate: Delegate = async (task) => {
+      // The model may hand on the answer to an agent's question as a new task; that agent
+      // already has it.
+      if (
+        conversation !== undefined &&
+        (conversation.asking > 0 || now() - (conversation.answeredAt ?? -Infinity) < answerEchoMs)
+      ) {
+        if (parts.showTranscripts) parts.log(timed("kept the answer from becoming a new task"));
+        return "That was the answer to the agent's question, and the agent already has it. Don't say anything about it.";
+      }
       if (conversation !== undefined) {
         conversation.delegating += 1;
         restartIdle(conversation);
@@ -174,6 +189,8 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
       idle: undefined,
       limit,
       delegating: 0,
+      asking: 0,
+      answeredAt: undefined,
       speaker: undefined,
       line: "",
     };
@@ -243,15 +260,24 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
   };
 
   /**
-   * What the user says next in the conversation: their words until Varys replies, or until
-   * they pause. "" if the conversation ends or the signal aborts first.
+   * The user's answer to a question just told to the conversation: what they say once Varys
+   * starts saying it, until Varys replies or they pause. "" if the conversation ends or the
+   * signal aborts first.
    */
-  const nextUserLine = (conversation: Conversation, signal: AbortSignal) =>
-    new Promise<string>((resolve) => {
+  const nextAnswer = (conversation: Conversation, signal: AbortSignal) => {
+    let cancel = () => {};
+    const text = new Promise<string>((resolve) => {
       let heard = "";
+      // Words from before the question are about something else.
+      let asked = false;
       let pause: NodeJS.Timeout | undefined;
+      // If the model never says it, take what comes after it should have.
+      const started = setTimeout(() => {
+        asked = true;
+      }, startWaitMs);
       const done = () => {
         clearTimeout(pause);
+        clearTimeout(started);
         stop();
         signal.removeEventListener("abort", done);
         resolve(heard.trim());
@@ -259,15 +285,20 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
       const stop = conversation.session.onTranscript((update) => {
         if (update.speaker === "assistant") {
           if (heard.trim() !== "") done();
+          else asked = true;
           return;
         }
+        if (!asked) return;
         heard += update.text;
         clearTimeout(pause);
         pause = setTimeout(done, answerPauseMs);
       });
+      cancel = done;
       signal.addEventListener("abort", done, { once: true });
       void conversation.session.ended.then(done);
     });
+    return { text, cancel: () => cancel() };
+  };
 
   return {
     label: "live conversation",
@@ -285,21 +316,23 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
     },
     ask(deviceId, question, signal) {
       const conversation = conversations.get(deviceId);
-      const wasSpeaking = parts.speaking?.isSpeaking(deviceId) === true;
       if (conversation === undefined || signal.aborted) return undefined;
+      // Listening starts before the question is said, so a quick "yes" isn't missed.
+      const answer = nextAnswer(conversation, signal);
       // Said by the conversation's own voice, so the model knows what the answer is about.
-      if (conversation.session.tell?.(question) !== true) return undefined;
+      if (conversation.session.tell?.(question) !== true) {
+        answer.cancel();
+        return undefined;
+      }
       conversation.delegating += 1;
+      conversation.asking += 1;
       restartIdle(conversation);
-      return (async () => {
-        try {
-          await playedOut(deviceId, wasSpeaking);
-          return await nextUserLine(conversation, signal);
-        } finally {
-          conversation.delegating -= 1;
-          restartIdle(conversation);
-        }
-      })();
+      return answer.text.finally(() => {
+        conversation.delegating -= 1;
+        conversation.asking -= 1;
+        conversation.answeredAt = now();
+        restartIdle(conversation);
+      });
     },
     watch(deviceId): Unsubscribe {
       watched.add(deviceId);

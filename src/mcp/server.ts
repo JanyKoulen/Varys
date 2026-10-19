@@ -226,7 +226,7 @@ async function askApproval(
   const questions = [
     `${from ?? "The agent"} wants to ${action}. Allow?`,
     // One more try for a cough, a mumble or an answer that came too late.
-    `Sorry, I didn't catch that. Should ${from ?? "the agent"} ${action}? Say yes or no.`,
+    `Just to check: should ${from ?? "the agent"} ${action}? Yes or no?`,
   ];
   let answer = "";
   let decision: "allow" | "deny" | "unclear" = "unclear";

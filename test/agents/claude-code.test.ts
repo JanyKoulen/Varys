@@ -102,6 +102,8 @@ describe("claudeCodeArgs", () => {
       "mcp__varys__ask",
       "mcp__varys__look",
       "mcp__varys__tell_agent",
+      "ToolSearch",
+      "Skill",
     ]);
   });
 

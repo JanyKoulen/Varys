@@ -91,7 +91,7 @@ describe("MCP handler", () => {
     expect(await approve(4)).toMatchObject({ behavior: "deny" });
     expect(calls[3]).toMatchObject([
       "ask",
-      { question: "Sorry, I didn't catch that. Should Claude run gh pr list? Say yes or no." },
+      { question: "Just to check: should Claude run gh pr list? Yes or no?" },
     ]);
     expect(await approve(5)).toMatchObject({ behavior: "deny" });
     // Unclear, then a yes on the second try.

@@ -211,14 +211,10 @@ describe("live voice", () => {
       });
     const session = t.conversation.sessions[0];
     expect(session?.told).toEqual(["Claude wants to save the photo. Allow?"]);
-    t.setSpeaking(true);
-    // Said while the question is still playing, so not the answer.
+    // Said before the question, so about something else.
     session?.say({ speaker: "user", text: "hm" });
-    await vi.advanceTimersByTimeAsync(500);
-    t.setSpeaking(false);
-    await vi.advanceTimersByTimeAsync(900);
-
-    // The microphone keeps going to the conversation, which hears the answer.
+    session?.say({ speaker: "assistant", text: "Claude wants to save the photo. Allow?" });
+    // The microphone keeps going to the conversation, which hears the answer, even a quick one.
     t.microphones.emit("computer", new Int16Array(160));
     expect(session?.sent).toHaveLength(1);
     session?.say({ speaker: "user", text: "Yes, " });
@@ -238,6 +234,7 @@ describe("live voice", () => {
     void t.live.ask?.("computer", "Allow?", new AbortController().signal)?.then((text) => {
       answer = text;
     });
+    // The model never said it; words after it should have are the answer.
     await vi.advanceTimersByTimeAsync(6000);
     t.conversation.sessions[0]?.say({ speaker: "user", text: "no" });
     await vi.advanceTimersByTimeAsync(1400);
@@ -250,10 +247,29 @@ describe("live voice", () => {
     void t.live.ask?.("computer", "Allow?", stop.signal)?.then((text) => {
       second = text;
     });
-    await vi.advanceTimersByTimeAsync(6000);
     stop.abort();
     await flush();
     expect(second).toBe("");
+  });
+
+  it("doesn't hand an answer to the agent as a new task", async () => {
+    const t = setup();
+    t.live.watch("computer");
+    t.wake("computer");
+    await flush();
+    const session = t.conversation.sessions[0];
+    void t.live.ask?.("computer", "What are you working on?", new AbortController().signal);
+    session?.say({ speaker: "assistant", text: "What are you working on?" });
+    session?.say({ speaker: "user", text: "Testing Varys." });
+    expect(await session?.delegate("Testing Varys.")).toContain("already has it");
+    session?.say({ speaker: "assistant", text: "Mhm." });
+    await flush();
+    expect(await session?.delegate("Testing Varys.")).toContain("already has it");
+    expect(t.delegated).toEqual([]);
+
+    await vi.advanceTimersByTimeAsync(9000);
+    await session?.delegate("Check my email.");
+    expect(t.delegated).toHaveLength(1);
   });
 
   it("hands tasks to the agent and logs what Varys says, not what was heard", async () => {

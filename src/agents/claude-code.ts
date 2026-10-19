@@ -56,6 +56,8 @@ function translateGrant(grant: ToolGrant, permissions: Permissions): string | un
       permissions.user = true;
       // Varys's own tools are how a voice run talks to the user; they never need asking.
       allowed.push(...varysTools.map((tool) => `mcp__varys__${tool}`));
+      // Finding a tool or loading a skill does nothing by itself; what they lead to still asks.
+      allowed.push("ToolSearch", "Skill");
       return undefined;
     case "read":
       for (const tool of ["Read", "Glob", "Grep"]) {

@@ -425,7 +425,7 @@ export function createApp(parts: AppParts): App {
             undefined,
           );
     if (live !== undefined) {
-      log(`Varys: "${spoken}"`);
+      // The conversation logs the words it actually says.
       recent.recordSpoken(spoken);
       const timer = setTimeout(() => finish(""), timeoutMs + answerGraceMs);
       timer.unref?.();
