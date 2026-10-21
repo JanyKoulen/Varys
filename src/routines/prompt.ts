@@ -1,5 +1,6 @@
 import type { VarysEvent } from "../core/events.js";
 import type { AgentError } from "../core/providers.js";
+import { profileSection } from "./profile.js";
 import { describeEvent } from "./recent-events.js";
 import type { Routine } from "./routine.js";
 
@@ -29,6 +30,8 @@ export interface PromptParts {
   routine: Routine;
   event: VarysEvent;
   digest: string;
+  /** Varys's profile of the user; undefined leaves it out. */
+  profile?: string;
   /** Set when the routine asked for a frame but none could be captured. */
   frameMissing?: boolean;
 }
@@ -38,10 +41,19 @@ function clockTime(at: string): string {
   return `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
 }
 
-export function routinePrompt({ routine, event, digest, frameMissing }: PromptParts): string {
+export function routinePrompt({
+  routine,
+  event,
+  digest,
+  profile,
+  frameMissing,
+}: PromptParts): string {
   const sections = [
     `Varys routine "${routine.name}" is running because ${describeEvent(event)} at ${clockTime(event.at)}.`,
   ];
+  if (profile !== undefined) {
+    sections.push(profileSection(profile));
+  }
   if (event.type === "user_said") {
     sections.push(
       [
@@ -83,7 +95,8 @@ export function routinePrompt({ routine, event, digest, frameMissing }: PromptPa
   return sections.join("\n\n");
 }
 
-export function delegatePrompt(task: string, digest: string): string {
+/** `profile` is left out of follow-ups, which continue a session that already has it. */
+export function delegatePrompt(task: string, digest: string, profile?: string): string {
   const sections = [
     "The user asked for this during a voice conversation with Varys. Do it, then reply with what",
     "Varys should say back.",
@@ -92,6 +105,9 @@ export function delegatePrompt(task: string, digest: string): string {
     `<task>${task.replaceAll("<", "‹").replaceAll(">", "›")}</task>`,
   ];
   const text = [sections.join("\n")];
+  if (profile !== undefined) {
+    text.push(profileSection(profile));
+  }
   if (digest !== "") {
     text.push(`Recent events (newest last):\n${digest}`);
   }

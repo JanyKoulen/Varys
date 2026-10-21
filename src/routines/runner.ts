@@ -32,6 +32,8 @@ export interface RoutineRunnerOptions {
   /** Finds the agent for a routine's `agent` field; undefined asks for the default agent. */
   agentFor: (name: string | undefined) => Agent | undefined;
   recent: RecentEvents;
+  /** Reads Varys's profile of the user, which every run gets in its prompt. */
+  profile?: () => Promise<string>;
   framesDir: string;
   frames?: FrameSource;
   /** Saves a frame for a run. Defaults to writing the camera's JPEG into `framesDir` as is. */
@@ -129,6 +131,7 @@ export function createRoutineRunner(options: RoutineRunnerOptions): RoutineRunne
           routine,
           event,
           digest: options.recent.digest(),
+          ...(options.profile === undefined ? {} : { profile: await options.profile() }),
           frameMissing: device !== undefined && frame === undefined,
         }),
         tools: routine.tools,
@@ -199,6 +202,8 @@ export interface DelegateOptions {
   /** What the agent may use for spoken requests. Keep this small: speech is easy to fake. */
   tools: ToolGrant[];
   recent: RecentEvents;
+  /** Reads Varys's profile of the user, which each new agent session gets in its prompt. */
+  profile?: () => Promise<string>;
   timeoutMs?: number;
   /** A request within this time of the previous one continues the same agent session. */
   followUpMs?: number;
@@ -301,9 +306,10 @@ export function createDelegate(options: DelegateOptions): VoiceDelegate {
   };
 
   const delegate = async (task: string) => {
-    const prompt = delegatePrompt(task, options.recent.digest());
-    const timeoutMs = options.timeoutMs ?? 300_000;
     const followUp = recent();
+    const profile = followUp || options.profile === undefined ? undefined : await options.profile();
+    const prompt = delegatePrompt(task, options.recent.digest(), profile);
+    const timeoutMs = options.timeoutMs ?? 300_000;
     const live = openWarm();
     let reply: AgentReply | undefined;
     if (live !== undefined && warm !== undefined) {

@@ -12,6 +12,7 @@ import type {
   TextToSpeech,
 } from "../core/providers.js";
 import { loadRoutines } from "../routines/load.js";
+import { profileFileName, readProfile } from "../routines/profile.js";
 import { createRecentEvents, describeEvent, type RecentEvents } from "../routines/recent-events.js";
 import type { Routine } from "../routines/routine.js";
 import { createRoutineRunner, type FrameAttacher, type RoutineRun } from "../routines/runner.js";
@@ -268,6 +269,7 @@ export function createApp(parts: AppParts): App {
     agentFor: (name) => parts.agents[name ?? parts.config.agent.default],
     // Spoken replies are recorded by `speak`.
     recent: { ...recent, recordSpoken: () => {} },
+    profile: () => readProfile(join(parts.paths.memory, profileFileName)),
     framesDir: parts.paths.frames,
     frames: parts.sensors.frames,
     ...(parts.attachFrame === undefined ? {} : { attachFrame: parts.attachFrame }),

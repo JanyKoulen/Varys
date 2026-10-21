@@ -104,6 +104,8 @@ describe("claudeCodeArgs", () => {
       "mcp__varys__tell_agent",
       "ToolSearch",
       "Skill",
+      "Read(memory/profile.md)",
+      "Edit(memory/profile.md)",
     ]);
   });
 

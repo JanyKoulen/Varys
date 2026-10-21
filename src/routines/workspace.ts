@@ -18,6 +18,8 @@ loud.
 
 ## Memory
 
+- \`memory/profile.md\` is Varys's living profile of the user: key facts, current work, recent
+  days. Varys puts it in every prompt; keep it short and up to date.
 - \`memory/\` holds plain Markdown notes that persist between runs. Read what is relevant.
 - When a routine lets you edit memory, keep notes short and factual, one topic per file
   (for example \`memory/people.md\`, \`memory/preferences.md\`).

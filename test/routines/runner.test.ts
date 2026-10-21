@@ -41,6 +41,27 @@ describe("routinePrompt", () => {
     expect(prompt.endsWith("Routine instructions:\nWelcome me back.")).toBe(true);
   });
 
+  it("loads the user's profile, or says it is empty", () => {
+    const prompt = routinePrompt({
+      routine: routine("walk-in", { on: "person_entered" }),
+      event: entered,
+      digest: "",
+      profile: "- Works on Varys\n- Likes <b>black</b> coffee",
+    });
+    expect(prompt).toContain(
+      "<profile>\n- Works on Varys\n- Likes ‹b›black‹/b› coffee\n</profile>",
+    );
+    expect(prompt).toContain("update it");
+    const empty = routinePrompt({
+      routine: routine("walk-in", { on: "person_entered" }),
+      event: entered,
+      digest: "",
+      profile: "",
+    });
+    expect(empty).toContain("memory/profile.md, Varys's living profile of the user, is empty.");
+    expect(empty).not.toContain("<profile>");
+  });
+
   it("mentions a greeting already spoken and the say tool", () => {
     const prompt = routinePrompt({
       routine: routine(
@@ -404,6 +425,28 @@ describe("delegate", () => {
     await delegate.reset();
     expect(await delegate("hello")).toBe("Warm 2.");
     expect(opened[2]?.resumeSessionId).toBeUndefined();
+  });
+
+  it("loads the profile when a session starts, not into follow-ups", async () => {
+    let now = 0;
+    let reads = 0;
+    const agent = fakeAgent({ ok: true, spoken: "Done.", sessionId: "session-1" });
+    const delegate = createDelegate({
+      agent,
+      tools: [],
+      recent: createRecentEvents(),
+      profile: async () => {
+        reads += 1;
+        return "- Works on Varys";
+      },
+      now: () => now,
+    });
+    await delegate("what am I working on");
+    now = 60_000;
+    await delegate("and after that?");
+    expect(agent.requests[0]?.prompt).toContain("<profile>\n- Works on Varys\n</profile>");
+    expect(agent.requests[1]?.prompt).not.toContain("<profile>");
+    expect(reads).toBe(1);
   });
 
   it("speaks a short line when the agent fails", async () => {

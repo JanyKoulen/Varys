@@ -6,6 +6,7 @@ import type {
   AgentRequest,
   ToolGrant,
 } from "../core/providers.js";
+import { profileFileName } from "../routines/profile.js";
 import { openClaudeCodeSession } from "./claude-session.js";
 import { agentEnvironment } from "./environment.js";
 import { checkEditPath, checkImage, checkName, checkShellPrefix } from "./grants.js";
@@ -58,6 +59,8 @@ function translateGrant(grant: ToolGrant, permissions: Permissions): string | un
       allowed.push(...varysTools.map((tool) => `mcp__varys__${tool}`));
       // Finding a tool or loading a skill does nothing by itself; what they lead to still asks.
       allowed.push("ToolSearch", "Skill");
+      // Keeping Varys's profile of the user up to date shouldn't need asking either.
+      allowed.push(`Read(memory/${profileFileName})`, `Edit(memory/${profileFileName})`);
       return undefined;
     case "read":
       for (const tool of ["Read", "Glob", "Grep"]) {

@@ -1,3 +1,4 @@
+import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { createClaudeCodeAgent } from "../agents/claude-code.js";
 import { createCodexAgent } from "../agents/codex.js";
@@ -5,6 +6,7 @@ import { createRunQueue } from "../agents/run-queue.js";
 import { createEventBus } from "../core/event-bus.js";
 import type { VarysPaths } from "../core/paths.js";
 import type { Agent, TextToSpeech } from "../core/providers.js";
+import { profileFileName, readProfile } from "../routines/profile.js";
 import { createDelegate, type VoiceDelegate } from "../routines/runner.js";
 import { ensureAgentWorkspace } from "../routines/workspace.js";
 import { COMPUTER_DEVICE_ID } from "../sensors/protocol.js";
@@ -195,6 +197,7 @@ export async function start(
       agent: defaultAgent,
       tools: config.agent.conversationTools,
       recent,
+      profile: () => readProfile(join(paths.memory, profileFileName)),
       ...(options.verbose ? { trace: (line: string) => app?.log(line) } : {}),
     });
     return delegate;
