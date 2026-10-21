@@ -143,8 +143,10 @@ export function createScriptedLive(
               speak(said.includes("Say only: ") ? (said.split("Say only: ")[1] ?? said) : said);
             } else {
               record.results.push(content);
-              // The model follows an instruction to stay quiet about a result.
-              if (!content.includes("Don't say anything")) speak(content);
+              // The model follows an instruction to stay quiet about a result, or to say only
+              // a few words.
+              if (content.includes("Say only: ")) speak(content.split("Say only: ")[1] ?? content);
+              else if (!content.includes("Don't say anything")) speak(content);
             }
             return;
           }

@@ -51,6 +51,8 @@ export interface LiveVoiceParts {
   onStartFresh?: () => void;
   /** Called when a conversation opens, before the user has said what they want. */
   onOpen?: (deviceId: string) => void;
+  /** Called once a conversation has ended, e.g. after a quiet spell. */
+  onClose?: (deviceId: string) => void;
   /** Played the moment the wake word is heard, so the user knows to talk. */
   chime?: AudioChunk;
   now?: () => number;
@@ -226,6 +228,7 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
       }
       talking();
       parts.log(`conversation ended (${session.endReason ?? "closed"})`);
+      parts.onClose?.(deviceId);
     });
   }
 

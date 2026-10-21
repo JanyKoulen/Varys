@@ -24,9 +24,10 @@ import {
   statusRequestSchema,
   tellRequestSchema,
 } from "./control-protocol.js";
+import type { Urgency } from "./switchboard.js";
 
 export interface ControlHandlers {
-  say(text: string, deviceId?: string, agent?: AgentInfo): Promise<void>;
+  say(text: string, deviceId?: string, agent?: AgentInfo, urgency?: Urgency): Promise<void>;
   /** Resolves with JPEG bytes. */
   look(deviceId?: string): Promise<Uint8Array>;
   /** Speaks the question and resolves with the transcript of the spoken answer. */
@@ -139,8 +140,8 @@ export async function startControlServer(
       const body = await readJson(request);
       switch (request.url) {
         case "/say": {
-          const { text, deviceId, agent } = parse(sayRequestSchema, body);
-          await handlers.say(text, deviceId, agent);
+          const { text, deviceId, agent, urgency } = parse(sayRequestSchema, body);
+          await handlers.say(text, deviceId, agent, urgency);
           sendJson(response, 200, {});
           return;
         }

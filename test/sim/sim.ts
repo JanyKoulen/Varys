@@ -6,6 +6,7 @@ import { type App, createApp } from "../../src/cli/app.js";
 import { createConductor } from "../../src/cli/conductor.js";
 import { parseAppConfig } from "../../src/cli/config.js";
 import { createLiveVoice } from "../../src/cli/live-voice.js";
+import type { Urgency } from "../../src/cli/switchboard.js";
 import type { Unsubscribe } from "../../src/core/event-bus.js";
 import { createEventBus } from "../../src/core/event-bus.js";
 import { timestampNow } from "../../src/core/events.js";
@@ -168,8 +169,13 @@ export async function createSim(options: SimOptions) {
     wakeWord,
     conversation,
     profile: () => ({ userName: config.conversation.userName, digest: app?.recent.digest() ?? "" }),
-    delegate: (task) => voiceDelegate()?.(task) ?? Promise.resolve("Varys is still starting."),
+    delegate: (task) => {
+      const routed = app?.switchboard.route(task);
+      if (routed !== undefined) return Promise.resolve(routed);
+      return voiceDelegate()?.(task) ?? Promise.resolve("Varys is still starting.");
+    },
     onOpen: () => voiceDelegate()?.warm(),
+    onClose: () => app?.switchboard.conversationEnded(),
     onStartFresh: () => void app?.control.reset(),
     log: (line) => (app === undefined ? lines.push(line) : app.log(line)),
     nameOf: (deviceId) => app?.nameOf(deviceId) ?? deviceId,
@@ -203,6 +209,9 @@ export async function createSim(options: SimOptions) {
   const running = app;
 
   const wait = (ms: number) => vi.advanceTimersByTimeAsync(ms);
+  /** Ends the scene's agent sessions. */
+  const closing = new AbortController();
+  let sessions = 0;
 
   return {
     app: running,
@@ -234,6 +243,44 @@ export async function createSim(options: SimOptions) {
       personEntered() {
         bus.publish({ type: "person_entered", deviceId: phoneId, at: timestampNow() });
       },
+      personLeft() {
+        bus.publish({ type: "person_left", deviceId: phoneId, at: timestampNow() });
+      },
+    },
+    /**
+     * An agent session with the Varys channel opens and checks in, as Claude Code's MCP server
+     * does. Its `inbox` collects what the user tells it.
+     */
+    agentOpens(name: string, role?: string) {
+      const agent = { id: name.toLowerCase().replaceAll(" ", "-"), name };
+      sessions += 1;
+      const harnessPid = 1000 + sessions;
+      void running.control.checkIn({
+        agent,
+        harnessPid,
+        canReceive: true,
+        ...(role === undefined ? {} : { role }),
+      });
+      const inbox: string[] = [];
+      void (async () => {
+        while (!closing.signal.aborted) {
+          inbox.push(...(await running.control.inbox(agent, 25_000, closing.signal)));
+        }
+      })();
+      return {
+        inbox,
+        /** The agent says something through Varys, as the MCP `say` tool does. */
+        says(text: string, urgency?: Urgency) {
+          void running.control.say(text, undefined, agent, urgency);
+        },
+        status(state: "working" | "done" | "waiting", note?: string) {
+          void running.control.status({
+            harnessPid,
+            state,
+            ...(note === undefined ? {} : { note }),
+          });
+        },
+      };
     },
     /**
      * An agent session asks the user something through Varys, as the MCP `ask` tool does. The
@@ -271,6 +318,7 @@ export async function createSim(options: SimOptions) {
       return played.map((entry) => `${entry.source}: ${entry.text}`.trimEnd());
     },
     async stop() {
+      closing.abort();
       // Stopping waits for speech and sessions to close, which takes time on the fake clock.
       const stopping = running.stop();
       await wait(60_000);

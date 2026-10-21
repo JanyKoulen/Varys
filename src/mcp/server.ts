@@ -28,6 +28,12 @@ const tools = [
       properties: {
         text: { type: "string", description: "What to say" },
         device: { type: "string", description: "Speaker device id; omit for the default" },
+        urgency: {
+          type: "string",
+          enum: ["reply", "update", "fyi"],
+          description:
+            "reply (default): an answer to the user, said soon. update: progress they didn't ask for, said at the next pause together with other agents' updates. fyi: kept until they check on the agents.",
+        },
       },
       required: ["text"],
       additionalProperties: false,
@@ -189,7 +195,11 @@ export function describeToolUse(toolName: string, input: Record<string, unknown>
   }
 }
 
-const sayArgs = z.object({ text: z.string().min(1).max(2000), device: z.string().optional() });
+const sayArgs = z.object({
+  text: z.string().min(1).max(2000),
+  device: z.string().optional(),
+  urgency: z.enum(["reply", "update", "fyi"]).optional(),
+});
 const tellArgs = z.object({ text: z.string().min(1).max(4000), agent: z.string().optional() });
 const permissionRequest = z.object({
   request_id: z.string().min(1),
@@ -282,8 +292,9 @@ async function callTool(
           text: parsed.text,
           ...device(parsed.device),
           ...(agent === undefined ? {} : { agent }),
+          ...(parsed.urgency === undefined ? {} : { urgency: parsed.urgency }),
         });
-        return text("Said it.");
+        return text(parsed.urgency === "fyi" ? "Kept it for when the user checks in." : "Said it.");
       }
       case "look": {
         const parsed = lookArgs.parse(args ?? {});

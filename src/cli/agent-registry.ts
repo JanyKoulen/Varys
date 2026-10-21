@@ -79,6 +79,8 @@ export interface AgentRegistry {
   tell(text: string, to?: string): (AgentInfo & { delivered: boolean }) | undefined;
   /** The user renamed a session. Resolves with its old name, or undefined if none fits. */
   rename(who: string, name: string): string | undefined;
+  /** The session the user means by `who`, e.g. "the tester", matched loosely by name or role. */
+  find(who: string): AgentStatus | undefined;
   list(): AgentStatus[];
 }
 
@@ -157,7 +159,7 @@ export function createAgentRegistry(
     if (wanted.length === 0) return undefined;
     return latest(
       [...agents.values()].filter((entry) => {
-        const name = words(entry.name);
+        const name = [...words(entry.name), ...words(entry.role ?? "")];
         return wanted.every((word) => name.includes(word));
       }),
     );
@@ -283,6 +285,11 @@ export function createAgentRegistry(
       entry.name = name.trim().slice(0, maxName);
       entry.named = true;
       return old;
+    },
+    find(who) {
+      prune();
+      const entry = named(who);
+      return entry === undefined ? undefined : status(entry);
     },
     list() {
       prune();

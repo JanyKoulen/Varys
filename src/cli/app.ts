@@ -23,6 +23,7 @@ import { createAgentRegistry } from "./agent-registry.js";
 import { type Conductor, createConductor } from "./conductor.js";
 import type { AppConfig } from "./config.js";
 import type { ControlHandlers } from "./control-server.js";
+import { createSwitchboard, type Switchboard } from "./switchboard.js";
 
 export interface Device {
   id: string;
@@ -105,6 +106,8 @@ export interface App {
   nameOf(deviceId: string): string;
   /** Who speaks and who listens on each device, e.g. "asking" until a question is answered. */
   conductor: Conductor;
+  /** Passes what the user says to agents, and says what agents say, at the right moment. */
+  switchboard: Switchboard;
 }
 
 interface PendingAsk {
@@ -148,6 +151,15 @@ export function createApp(parts: AppParts): App {
   const stopAsking = new AbortController();
 
   const nameOf = (deviceId: string) => names.get(deviceId) ?? deviceId;
+  const switchboard = createSwitchboard({
+    agents,
+    speak: (text, deviceId) => speak(text, deviceId),
+    busy: (deviceId) => {
+      const target = speakerFor(deviceId);
+      return target !== undefined && !["idle", "talking"].includes(conductor.state(target));
+    },
+    log: (line) => log(line),
+  });
 
   function describe(event: VarysEvent): string {
     if (event.type === "user_said" && !parts.showTranscripts) {
@@ -324,6 +336,10 @@ export function createApp(parts: AppParts): App {
     if (event.type !== "schedule_tick") {
       log(describe(event));
     }
+    // Agents' news waits while the room is empty and is said when someone comes back.
+    if (event.type === "person_entered" || event.type === "person_left") {
+      switchboard.presence(event.type === "person_entered");
+    }
     if (event.type === "user_said" && answerAsk(event)) {
       recent.recordEvent(event);
       return;
@@ -364,9 +380,10 @@ export function createApp(parts: AppParts): App {
   }
 
   const control: ControlHandlers = {
-    say: (text, deviceId, agent) => {
-      if (agent !== undefined) agents.spoke(agent);
-      return speak(text, deviceId);
+    say: (text, deviceId, agent, urgency) => {
+      if (agent === undefined) return speak(text, deviceId);
+      agents.spoke(agent);
+      return switchboard.deliver(agent, text, urgency ?? "reply", deviceId);
     },
     look: async (deviceId): Promise<JpegBytes> => {
       const camera =
@@ -513,6 +530,7 @@ export function createApp(parts: AppParts): App {
     recent,
     nameOf,
     conductor,
+    switchboard,
 
     async start() {
       await refreshRoutines();
@@ -539,6 +557,7 @@ export function createApp(parts: AppParts): App {
         cleanup();
       }
       scheduler.stop();
+      switchboard.stop();
       for (const stops of watching.values()) {
         for (const stop of stops) {
           stop();

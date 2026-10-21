@@ -269,6 +269,9 @@ export async function start(
                 digest: app?.recent.digest() ?? "",
               }),
               delegate: (task) => {
+                // Words for another agent go straight to it, without a run of this one.
+                const routed = app?.switchboard.route(task);
+                if (routed !== undefined) return Promise.resolve(routed);
                 const agent = voiceDelegate();
                 return agent === undefined
                   ? Promise.resolve("Varys is still starting.")
@@ -276,6 +279,7 @@ export async function start(
               },
               // Starts the agent while the user is still talking, so the first hand-off is quick.
               onOpen: () => voiceDelegate()?.warm(),
+              onClose: () => app?.switchboard.conversationEnded(),
               onStartFresh: () => void app?.control.reset(),
               log: (line) => (app === undefined ? print(line) : app.log(line)),
               nameOf: (deviceId) => app?.nameOf(deviceId) ?? deviceId,

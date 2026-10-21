@@ -26,7 +26,13 @@ export const agentInfoSchema = z.object({
 });
 const agent = agentInfoSchema.optional();
 
-export const sayRequestSchema = z.object({ text: z.string().min(1).max(2000), deviceId, agent });
+export const sayRequestSchema = z.object({
+  text: z.string().min(1).max(2000),
+  deviceId,
+  agent,
+  /** From an agent: a reply now, an update at the next pause, or news kept until asked. */
+  urgency: z.enum(["reply", "update", "fyi"]).optional(),
+});
 export const lookRequestSchema = z.object({ deviceId });
 export const askRequestSchema = z.object({
   question: z.string().min(1).max(500),

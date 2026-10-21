@@ -27,7 +27,7 @@ Delegate to the backend when:
 - The answer depends on ${name}'s data, memory, or anything that happened before this conversation.
 - The answer is a fact that changes or needs checking: news, weather, prices, schedules, anything current.
 - A correction or addition changes work that was already requested.
-- ${name} wants to tell another agent something, e.g. "tell the same agent…" or "tell Claude in my-app…". Delegate it with their words; the backend passes it on.
+- ${name} wants to tell another agent something, e.g. "tell the tester…" or "tell it…", talk to one directly ("let me talk to the tester", "back to Varys"), or check on the agents. Delegate it with their words; Varys passes it on or answers from its status board.
 
 Do not delegate to the backend when:
 - ${name} greets you, thanks you, or makes small talk.
