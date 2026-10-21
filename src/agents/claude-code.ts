@@ -24,6 +24,32 @@ import {
 const approveTool = "mcp__varys__approve";
 const varysTools = ["say", "ask", "look", "tell_agent"];
 
+/**
+ * Actions that are hard to take back. Auto mode lets most tool calls run on its own judgement,
+ * so these are always asked out loud, whatever the user's own allow rules say.
+ */
+export const askFirstRules = [
+  // Sending
+  "mcp__*__send*",
+  "mcp__*__reply*",
+  "mcp__*__forward*",
+  "mcp__*__post*",
+  // Deleting
+  "Bash(rm *)",
+  "Bash(rmdir *)",
+  "mcp__*__delete*",
+  "mcp__*__trash*",
+  "mcp__*__remove*",
+  // Pushing
+  "Bash(git push *)",
+  "mcp__*__push*",
+  "mcp__*__merge*",
+  // Paying
+  "mcp__*__pay*",
+  "mcp__*__purchase*",
+  "mcp__*__checkout*",
+];
+
 export interface ClaudeCodeOptions {
   /** The agent's working folder. */
   cwd: string;
@@ -179,10 +205,18 @@ export function claudeCodeArgs(
     JSON.stringify(replyJsonSchema),
     "--append-system-prompt",
     replyInstructions,
-    // With the user's own rules, anything they haven't allowed is asked out loud through
-    // Varys. Other runs get only what their grants allow, and nothing is asked.
+    // With the user's own rules, auto mode decides most tool calls and the ask-first rules are
+    // asked out loud through Varys. Other runs get only what their grants allow, and nothing is
+    // asked.
     ...(permissions.user
-      ? ["--permission-mode", "default", "--permission-prompt-tool", approveTool]
+      ? [
+          "--permission-mode",
+          "auto",
+          "--permission-prompt-tool",
+          approveTool,
+          "--settings",
+          JSON.stringify({ permissions: { ask: askFirstRules } }),
+        ]
       : ["--permission-mode", "dontAsk", "--permission-prompts", "none"]),
   ];
   if (!permissions.user) {

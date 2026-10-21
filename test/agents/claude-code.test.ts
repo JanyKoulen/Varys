@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
+  askFirstRules,
   claudeCodeArgs,
   claudeToolName,
   createClaudeCodeAgent,
@@ -94,8 +95,11 @@ describe("claudeCodeArgs", () => {
     const args = argsFor([{ kind: "user" }, { kind: "mcp", server: "varys", tools: ["ask"] }]);
     expect(args).not.toContain("--tools");
     expect(args).not.toContain("--permission-prompts");
-    expect(valueAfter(args, "--permission-mode")).toBe("default");
+    expect(valueAfter(args, "--permission-mode")).toBe("auto");
     expect(valueAfter(args, "--permission-prompt-tool")).toBe("mcp__varys__approve");
+    expect(JSON.parse(valueAfter(args, "--settings") ?? "")).toEqual({
+      permissions: { ask: askFirstRules },
+    });
     // Varys's own tools never need asking.
     expect(allowedTools(args)).toEqual([
       "mcp__varys__say",
@@ -107,6 +111,18 @@ describe("claudeCodeArgs", () => {
       "Read(memory/profile.md)",
       "Edit(memory/profile.md)",
     ]);
+  });
+
+  it("always asks before sending, deleting, pushing or paying", () => {
+    for (const rule of ["mcp__*__send*", "Bash(rm *)", "Bash(git push *)", "mcp__*__pay*"]) {
+      expect(askFirstRules).toContain(rule);
+    }
+  });
+
+  it("keeps the permission mode of runs without a user grant", () => {
+    const args = argsFor([{ kind: "read" }]);
+    expect(valueAfter(args, "--permission-mode")).toBe("dontAsk");
+    expect(args).not.toContain("--settings");
   });
 
   it("enables Claude in Chrome for a browser grant", () => {

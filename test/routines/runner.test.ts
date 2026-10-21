@@ -188,7 +188,7 @@ describe("routine runner", () => {
     expect(agent.requests[0]).toMatchObject({
       runId: "run-1",
       tools: [{ kind: "read" }],
-      persist: false,
+      persist: true,
       timeoutMs: 60_000,
       maxTurns: 5,
     });

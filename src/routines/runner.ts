@@ -135,7 +135,7 @@ export function createRoutineRunner(options: RoutineRunnerOptions): RoutineRunne
           frameMissing: device !== undefined && frame === undefined,
         }),
         tools: routine.tools,
-        persist: false,
+        persist: true,
         timeoutMs: routine.timeoutMs,
       };
       if (frame !== undefined) {
