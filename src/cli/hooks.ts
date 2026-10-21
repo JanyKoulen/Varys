@@ -6,7 +6,14 @@ import { dirname, join } from "node:path";
 // you". `varys notify` stays silent inside runs Varys started itself (VARYS_RUN), always prints
 // `{}` and always exits 0, so a hook can never break the user's session.
 
-const claudeEvents = ["Notification", "StopFailure"] as const;
+const claudeEvents = [
+  "Notification",
+  "StopFailure",
+  // Quiet: they only keep Varys's list of agents up to date.
+  "UserPromptSubmit",
+  "Stop",
+  "SessionEnd",
+] as const;
 
 export interface HookLocations {
   /** Claude Code's user settings, `~/.claude/settings.json` (or under CLAUDE_CONFIG_DIR). */

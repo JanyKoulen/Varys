@@ -4,14 +4,24 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import type { AddressInfo } from "node:net";
 import type { z } from "zod";
 import type { VarysPaths } from "../core/paths.js";
-import type { AgentInfo } from "./agent-registry.js";
+import type {
+  AgentInfo,
+  AgentStatus,
+  CheckIn,
+  HookOrigin,
+  StatusUpdate,
+} from "./agent-registry.js";
 import {
   askRequestSchema,
+  checkInRequestSchema,
+  checkOutRequestSchema,
   controlFilePath,
   inboxRequestSchema,
   lookRequestSchema,
   notifyRequestSchema,
+  renameRequestSchema,
   sayRequestSchema,
+  statusRequestSchema,
   tellRequestSchema,
 } from "./control-protocol.js";
 
@@ -34,8 +44,15 @@ export interface ControlHandlers {
   ): Promise<string>;
   /** Waits for messages the user sent this agent. */
   inbox(agent: AgentInfo, waitMs: number, signal: AbortSignal): Promise<string[]>;
-  /** Passes a message to an agent session; resolves with its name, or undefined if none. */
-  tell(text: string, to?: string): Promise<string | undefined>;
+  /** Passes a message to an agent session; resolves with it, or undefined if none. */
+  tell(text: string, to?: string): Promise<{ name: string; delivered: boolean } | undefined>;
+  /** Resolves with the session's current name. */
+  checkIn(checkIn: CheckIn): Promise<string>;
+  checkOut(id: string | undefined, origin: HookOrigin): Promise<void>;
+  status(update: StatusUpdate): Promise<void>;
+  agents(): Promise<AgentStatus[]>;
+  /** Resolves with the old name, or undefined when no agent fits. */
+  rename(agent: string, name: string): Promise<string | undefined>;
   notify(source: string, message: string): Promise<void>;
   /** Ends open conversations and forgets the agent's conversation so far. */
   reset(): Promise<void>;
@@ -168,7 +185,37 @@ export async function startControlServer(
         case "/tell": {
           const { text, to } = parse(tellRequestSchema, body);
           const agent = await handlers.tell(text, to);
-          sendJson(response, 200, agent === undefined ? {} : { agent });
+          sendJson(
+            response,
+            200,
+            agent === undefined ? {} : { agent: agent.name, delivered: agent.delivered },
+          );
+          return;
+        }
+        case "/checkin": {
+          const name = await handlers.checkIn(parse(checkInRequestSchema, body));
+          sendJson(response, 200, { name });
+          return;
+        }
+        case "/checkout": {
+          const { id, ...origin } = parse(checkOutRequestSchema, body);
+          await handlers.checkOut(id, origin);
+          sendJson(response, 200, {});
+          return;
+        }
+        case "/status": {
+          await handlers.status(parse(statusRequestSchema, body));
+          sendJson(response, 200, {});
+          return;
+        }
+        case "/agents": {
+          sendJson(response, 200, { agents: await handlers.agents() });
+          return;
+        }
+        case "/rename": {
+          const { agent, name } = parse(renameRequestSchema, body);
+          const renamed = await handlers.rename(agent, name);
+          sendJson(response, 200, renamed === undefined ? {} : { renamed });
           return;
         }
         case "/reset": {

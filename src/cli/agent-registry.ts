@@ -1,3 +1,5 @@
+import { basename } from "node:path";
+
 /** An agent session that connected to Varys's MCP server, e.g. Claude Code in a project. */
 export interface AgentInfo {
   id: string;
@@ -5,7 +7,49 @@ export interface AgentInfo {
   name: string;
 }
 
-interface Entry extends AgentInfo {
+/** What the session is doing, from its hooks: working, done, or waiting on the user. */
+export type AgentState = "working" | "done" | "waiting";
+
+export interface AgentStatus extends AgentInfo {
+  role?: string;
+  folder?: string;
+  state?: AgentState;
+  /** One line on what it's doing or said last. */
+  note?: string;
+  /** Whether messages from the user reach it (a Claude Code session with the varys channel). */
+  canReceive: boolean;
+}
+
+export interface CheckIn {
+  agent: AgentInfo;
+  folder?: string;
+  /** The Claude Code or Codex process, to match its hooks to this session. */
+  harnessPid?: number;
+  canReceive: boolean;
+  /** A name the session picked for itself. */
+  name?: string;
+  role?: string;
+}
+
+/** Finds the session a hook came from. */
+export interface HookOrigin {
+  sessionId?: string;
+  harnessPid?: number;
+  folder?: string;
+}
+
+export interface StatusUpdate extends HookOrigin {
+  state: AgentState;
+  note?: string;
+  /** The user's request, which names a session that hasn't been named yet. */
+  task?: string;
+}
+
+interface Entry extends AgentStatus {
+  harnessPid: number | undefined;
+  sessionId: string | undefined;
+  /** Named by itself or the user, so its first task doesn't rename it. */
+  named: boolean;
   inbox: string[];
   /** Resolves a waiting poll with the inbox. */
   wake: (() => void) | undefined;
@@ -14,19 +58,54 @@ interface Entry extends AgentInfo {
 }
 
 export interface AgentRegistry {
+  /** Lists the session, or keeps it listed. Resolves with its current name. */
+  checkIn(checkIn: CheckIn): AgentInfo;
+  /** The session ended. Undefined `id` finds it from a hook's origin instead. */
+  checkOut(id: string | undefined, origin?: HookOrigin): void;
+  /** A hook reported what a session is doing. Undefined when no session fits. */
+  update(update: StatusUpdate): AgentInfo | undefined;
   /**
    * Waits for messages for this agent, at most `waitMs`. Polling keeps the agent listed: one
-   * that hasn't polled for a while is dropped.
+   * that hasn't polled or checked in for a while is dropped.
    */
   poll(agent: AgentInfo, waitMs: number, signal?: AbortSignal): Promise<string[]>;
   /** The agent said or asked something out loud, so it is the one "the same agent" means. */
   spoke(agent: AgentInfo): void;
   /**
    * Queues a message for an agent: the one named in `to` (matched loosely against the name),
-   * else the one that spoke to the user last. Undefined when no agent fits.
+   * else the one that spoke to the user last. Undefined when no agent fits; `delivered` is
+   * false when the one named can't take messages.
    */
-  tell(text: string, to?: string): AgentInfo | undefined;
-  list(): AgentInfo[];
+  tell(text: string, to?: string): (AgentInfo & { delivered: boolean }) | undefined;
+  /** The user renamed a session. Resolves with its old name, or undefined if none fits. */
+  rename(who: string, name: string): string | undefined;
+  list(): AgentStatus[];
+}
+
+const maxName = 80;
+const filler = new Set([
+  "please",
+  "can",
+  "could",
+  "would",
+  "you",
+  "hey",
+  "ok",
+  "okay",
+  "so",
+  "now",
+]);
+
+/** A few words of the user's first request, e.g. "fix the zap sound". */
+export function taskWords(request: string): string {
+  const words = request
+    .replace(/```[\s\S]*?```/g, " ")
+    .replace(/[^\p{L}\p{N}'\s-]/gu, " ")
+    .split(/\s+/)
+    .filter(Boolean);
+  while (words.length > 0 && filler.has(words[0]?.toLowerCase() ?? "")) words.shift();
+  const first = words.slice(0, 4).join(" ");
+  return /^[A-Z][a-z]/.test(first) ? `${first[0]?.toLowerCase()}${first.slice(1)}` : first;
 }
 
 export function createAgentRegistry(
@@ -42,40 +121,119 @@ export function createAgentRegistry(
     }
   };
 
+  const entryFor = (agent: AgentInfo, canReceive: boolean): Entry => {
+    let entry = agents.get(agent.id);
+    if (entry === undefined) {
+      entry = {
+        ...agent,
+        canReceive,
+        harnessPid: undefined,
+        sessionId: undefined,
+        named: false,
+        inbox: [],
+        wake: undefined,
+        seenAt: now(),
+        spokeAt: undefined,
+      };
+      agents.set(agent.id, entry);
+    }
+    entry.seenAt = now();
+    return entry;
+  };
+
   const words = (text: string) =>
     text
       .toLowerCase()
       .split(/[^a-z0-9]+/)
       .filter(Boolean);
 
-  const find = (to: string | undefined): Entry | undefined => {
-    prune();
-    const all = [...agents.values()];
-    const latest = (list: Entry[]) =>
-      list.sort((a, b) => (b.spokeAt ?? 0) - (a.spokeAt ?? 0) || b.seenAt - a.seenAt)[0];
-    if (to !== undefined && to.trim() !== "") {
-      const wanted = words(to).filter(
-        (word) => !["the", "same", "agent", "in", "one"].includes(word),
-      );
-      const matches = all.filter((entry) => {
+  const latest = (list: Entry[]) =>
+    list.sort((a, b) => (b.spokeAt ?? 0) - (a.spokeAt ?? 0) || b.seenAt - a.seenAt)[0];
+
+  const named = (to: string): Entry | undefined => {
+    const wanted = words(to).filter(
+      (word) => !["the", "same", "agent", "in", "one"].includes(word),
+    );
+    if (wanted.length === 0) return undefined;
+    return latest(
+      [...agents.values()].filter((entry) => {
         const name = words(entry.name);
-        return wanted.length > 0 && wanted.every((word) => name.includes(word));
-      });
-      if (matches.length > 0) return latest(matches);
-    }
-    return latest(all.filter((entry) => entry.spokeAt !== undefined)) ?? latest(all);
+        return wanted.every((word) => name.includes(word));
+      }),
+    );
   };
 
+  const origin = ({ sessionId, harnessPid, folder }: HookOrigin): Entry | undefined => {
+    prune();
+    const all = [...agents.values()];
+    if (sessionId !== undefined) {
+      const bound = all.find((entry) => entry.sessionId === sessionId);
+      if (bound !== undefined) return bound;
+    }
+    // Two sessions in one folder are told apart by their process, which keeps its MCP server
+    // when the session id changes (e.g. after /clear).
+    if (harnessPid !== undefined) {
+      const same = all.find((entry) => entry.harnessPid === harnessPid);
+      if (same !== undefined) return same;
+    }
+    return folder === undefined
+      ? undefined
+      : latest(
+          all.filter(
+            (entry) =>
+              entry.sessionId === undefined &&
+              entry.folder === folder &&
+              (harnessPid === undefined || entry.harnessPid === undefined),
+          ),
+        );
+  };
+
+  const status = (entry: Entry): AgentStatus => ({
+    id: entry.id,
+    name: entry.name,
+    canReceive: entry.canReceive,
+    ...(entry.role === undefined ? {} : { role: entry.role }),
+    ...(entry.folder === undefined ? {} : { folder: entry.folder }),
+    ...(entry.state === undefined ? {} : { state: entry.state }),
+    ...(entry.note === undefined ? {} : { note: entry.note }),
+  });
+
   return {
-    poll(agent, waitMs, signal) {
-      let entry = agents.get(agent.id);
-      if (entry === undefined) {
-        entry = { ...agent, inbox: [], wake: undefined, seenAt: now(), spokeAt: undefined };
-        agents.set(agent.id, entry);
+    checkIn({ agent, folder, harnessPid, canReceive, name, role }) {
+      const entry = entryFor(agent, canReceive);
+      entry.canReceive = canReceive;
+      if (folder !== undefined) entry.folder = folder;
+      if (harnessPid !== undefined) entry.harnessPid = harnessPid;
+      if (name !== undefined && name.trim() !== "") {
+        entry.name = name.trim().slice(0, maxName);
+        entry.named = true;
       }
-      entry.name = agent.name;
+      if (role !== undefined && role.trim() !== "") entry.role = role.trim();
+      return { id: entry.id, name: entry.name };
+    },
+    checkOut(id, from = {}) {
+      const entry = id === undefined ? origin(from) : agents.get(id);
+      if (entry === undefined) return;
+      entry.wake?.();
+      agents.delete(entry.id);
+    },
+    update(update) {
+      const entry = origin(update);
+      if (entry === undefined) return undefined;
+      if (update.sessionId !== undefined) entry.sessionId = update.sessionId;
+      entry.state = update.state;
+      if (update.note !== undefined) entry.note = update.note;
+      if (update.task !== undefined && !entry.named) {
+        const task = taskWords(update.task);
+        if (task !== "") entry.name = `${entry.name}, ${task}`.slice(0, maxName);
+        entry.named = true;
+      }
       entry.seenAt = now();
-      const current = entry;
+      return { id: entry.id, name: entry.name };
+    },
+    poll(agent, waitMs, signal) {
+      // Only a session that takes messages polls.
+      const current = entryFor(agent, true);
       const take = () => {
         current.wake = undefined;
         current.seenAt = now();
@@ -96,26 +254,44 @@ export function createAgentRegistry(
       });
     },
     spoke(agent) {
-      const entry = agents.get(agent.id) ?? {
-        ...agent,
-        inbox: [],
-        wake: undefined,
-        seenAt: now(),
-        spokeAt: undefined,
-      };
+      const entry = agents.get(agent.id) ?? entryFor(agent, true);
       entry.spokeAt = now();
-      agents.set(agent.id, entry);
     },
     tell(text, to) {
-      const entry = find(to);
+      prune();
+      if (to !== undefined && to.trim() !== "") {
+        const entry = named(to);
+        if (entry !== undefined && !entry.canReceive) {
+          return { id: entry.id, name: entry.name, delivered: false };
+        }
+      }
+      const reachable = [...agents.values()].filter((entry) => entry.canReceive);
+      const entry =
+        (to === undefined ? undefined : named(to)) ??
+        latest(reachable.filter((candidate) => candidate.spokeAt !== undefined)) ??
+        latest(reachable);
       if (entry === undefined) return undefined;
       entry.inbox.push(text);
       entry.wake?.();
-      return { id: entry.id, name: entry.name };
+      return { id: entry.id, name: entry.name, delivered: true };
+    },
+    rename(who, name) {
+      prune();
+      const entry = named(who);
+      if (entry === undefined || name.trim() === "") return undefined;
+      const old = entry.name;
+      entry.name = name.trim().slice(0, maxName);
+      entry.named = true;
+      return old;
     },
     list() {
       prune();
-      return [...agents.values()].map(({ id, name }) => ({ id, name }));
+      return [...agents.values()].map(status);
     },
   };
+}
+
+/** "Claude in my-app", from the harness and the session's folder. */
+export function agentName(harness: string | undefined, folder: string): string {
+  return `${harness ?? "Agent"} in ${basename(folder) || "this folder"}`.slice(0, maxName);
 }

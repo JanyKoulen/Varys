@@ -32,7 +32,21 @@ function fakeClient(fail = false) {
     },
     async tell(request) {
       calls.push(["tell", request]);
-      return "Claude in app";
+      return { name: "Claude in app", delivered: true };
+    },
+    async checkIn(request) {
+      calls.push(["checkIn", request]);
+      return request.name ?? request.agent.name;
+    },
+    async checkOut(request) {
+      calls.push(["checkOut", request]);
+    },
+    async status() {},
+    async agents() {
+      return [];
+    },
+    async rename() {
+      return undefined;
     },
   };
   return { client, calls };
@@ -129,6 +143,7 @@ describe("MCP handler", () => {
       inbox: true,
       folder: "/home/alex/my-app",
       newId: () => "a1",
+      harness: async () => ({ pid: 99, channel: true }),
     });
     const sent: unknown[] = [];
     handle.onNotify((message) => sent.push(message));
@@ -141,7 +156,16 @@ describe("MCP handler", () => {
     });
     expect(init.result.instructions).toContain('<channel source="varys">');
     await new Promise((resolve) => setTimeout(resolve, 10));
-    expect(calls[0]).toEqual([
+    expect(calls).toContainEqual([
+      "checkIn",
+      {
+        agent: { id: "a1", name: "Claude in my-app" },
+        folder: "/home/alex/my-app",
+        canReceive: true,
+        harnessPid: 99,
+      },
+    ]);
+    expect(calls).toContainEqual([
       "inbox",
       { agent: { id: "a1", name: "Claude in my-app" }, waitMs: 25_000 },
     ]);
@@ -178,7 +202,76 @@ describe("MCP handler", () => {
       "say",
       { text: "Done.", agent: { id: "a1", name: "Claude in my-app" } },
     ]);
-    handle.close();
+    await handle.close();
+    expect(calls.at(-1)).toEqual(["checkOut", { id: "a1" }]);
+  });
+
+  it("lists a session without the channel, which can rename itself", async () => {
+    const { client, calls } = fakeClient();
+    const handle = createMcpHandler({
+      client,
+      version: "0",
+      inbox: true,
+      folder: "/home/alex/site",
+      newId: () => "a2",
+      harness: async () => ({ pid: 7, channel: false }),
+      heartbeatMs: 5,
+    });
+    await handle(call(1, "initialize", { clientInfo: { name: "codex-mcp-client" } }));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const beats = calls.filter(([kind]) => kind === "checkIn");
+    // It keeps checking in, and never waits for messages it can't get.
+    expect(beats.length).toBeGreaterThan(1);
+    expect(beats[0]?.[1]).toMatchObject({ agent: { name: "Codex in site" }, canReceive: false });
+    expect(calls.some(([kind]) => kind === "inbox")).toBe(false);
+
+    const response = (await handle(
+      call(2, "tools/call", {
+        name: "checkin",
+        arguments: { name: "Codex on the docs", role: "Rewrites the README" },
+      }),
+    )) as { result: { content: { text: string }[] } };
+    expect(response.result.content[0]?.text).toBe("Listed as Codex on the docs.");
+    expect(calls).toContainEqual([
+      "checkIn",
+      {
+        agent: { id: "a2", name: "Codex in site" },
+        folder: "/home/alex/site",
+        canReceive: false,
+        harnessPid: 7,
+        name: "Codex on the docs",
+        role: "Rewrites the README",
+      },
+    ]);
+    await handle(call(3, "tools/call", { name: "say", arguments: { text: "Hi." } }));
+    expect(calls).toContainEqual([
+      "say",
+      { text: "Hi.", agent: { id: "a2", name: "Codex on the docs" } },
+    ]);
+    await handle.close();
+  });
+
+  it("doesn't check in Varys's own runs", async () => {
+    const { client, calls } = fakeClient();
+    const handle = createMcpHandler({ client, version: "0" });
+    await handle(call(1, "initialize", { clientInfo: { name: "claude-code" } }));
+    const response = (await handle(
+      call(2, "tools/call", { name: "checkin", arguments: { name: "Me" } }),
+    )) as { result: { isError?: boolean } };
+    expect(response.result.isError).toBe(true);
+    await handle.close();
+    expect(calls).toEqual([]);
+  });
+
+  it("says when the agent named can't take messages", async () => {
+    const { client } = fakeClient();
+    client.tell = async () => ({ name: "Codex in site", delivered: false });
+    const handle = createMcpHandler({ client, version: "0" });
+    const response = (await handle(
+      call(1, "tools/call", { name: "tell_agent", arguments: { text: "hi", agent: "site" } }),
+    )) as { result: { content: { text: string }[]; isError?: boolean } };
+    expect(response.result).toMatchObject({ isError: true });
+    expect(response.result.content[0]?.text).toContain("can't take messages");
   });
 
   it("passes a message to another agent session", async () => {
@@ -232,7 +325,7 @@ describe("MCP handler", () => {
     expect(calls).toEqual([["ask", { question: "Which one?", timeoutMs: 30_000, from: "Claude" }]]);
   });
 
-  it("lists say, look, ask, tell_agent and approve", async () => {
+  it("lists say, look, ask, tell_agent, checkin and approve", async () => {
     const handle = createMcpHandler({ client: fakeClient().client, version: "0" });
     const response = (await handle(call(1, "tools/list"))) as {
       result: { tools: { name: string }[] };
@@ -242,6 +335,7 @@ describe("MCP handler", () => {
       "look",
       "ask",
       "tell_agent",
+      "checkin",
       "approve",
     ]);
   });

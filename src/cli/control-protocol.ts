@@ -48,7 +48,54 @@ export const tellRequestSchema = z.object({
   /** Which agent, e.g. "Claude in Varys"; omitted means the one that spoke last. */
   to: z.string().min(1).max(80).optional(),
 });
-export const tellResponseSchema = z.object({ agent: z.string().optional() });
+export const tellResponseSchema = z.object({
+  agent: z.string().optional(),
+  /** False when the agent named can't take messages. */
+  delivered: z.boolean().optional(),
+});
+const folder = z.string().min(1).max(1024).optional();
+const harnessPid = z.number().int().positive().optional();
+export const checkInRequestSchema = z.object({
+  agent: agentInfoSchema,
+  folder,
+  harnessPid,
+  canReceive: z.boolean(),
+  name: z.string().min(1).max(80).optional(),
+  role: z.string().min(1).max(200).optional(),
+});
+export const checkInResponseSchema = z.object({ name: z.string() });
+/** A session ended: by its id from the MCP server, or by its hook's origin. */
+export const checkOutRequestSchema = z.object({
+  id: z.string().min(1).max(64).optional(),
+  sessionId: z.string().min(1).max(200).optional(),
+  folder,
+  harnessPid,
+});
+export const agentStateSchema = z.enum(["working", "done", "waiting"]);
+export const statusRequestSchema = z.object({
+  sessionId: z.string().min(1).max(200).optional(),
+  folder,
+  harnessPid,
+  state: agentStateSchema,
+  note: z.string().min(1).max(200).optional(),
+  task: z.string().min(1).max(4000).optional(),
+});
+export const agentsResponseSchema = z.object({
+  agents: z.array(
+    agentInfoSchema.extend({
+      role: z.string().optional(),
+      folder: z.string().optional(),
+      state: agentStateSchema.optional(),
+      note: z.string().optional(),
+      canReceive: z.boolean(),
+    }),
+  ),
+});
+export const renameRequestSchema = z.object({
+  agent: z.string().min(1).max(80),
+  name: z.string().min(1).max(80),
+});
+export const renameResponseSchema = z.object({ renamed: z.string().optional() });
 export const notifyRequestSchema = z.object({
   source: z.string().min(1).max(64),
   message: z.string().min(1).max(4000),
@@ -62,3 +109,7 @@ export type AskRequest = z.input<typeof askRequestSchema>;
 export type NotifyRequest = z.infer<typeof notifyRequestSchema>;
 export type InboxRequest = z.input<typeof inboxRequestSchema>;
 export type TellRequest = z.infer<typeof tellRequestSchema>;
+export type CheckInRequest = z.infer<typeof checkInRequestSchema>;
+export type CheckOutRequest = z.infer<typeof checkOutRequestSchema>;
+export type StatusRequest = z.infer<typeof statusRequestSchema>;
+export type AgentsResponse = z.infer<typeof agentsResponseSchema>;

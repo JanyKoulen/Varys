@@ -61,6 +61,23 @@ describe("control endpoint", () => {
       },
       async tell(text, to) {
         calls.push(["tell", text, to]);
+        return { name: "Claude in app", delivered: true };
+      },
+      async checkIn(checkIn) {
+        calls.push(["checkIn", checkIn]);
+        return "Claude in app, fix the zap";
+      },
+      async checkOut(id, origin) {
+        calls.push(["checkOut", id, origin]);
+      },
+      async status(update) {
+        calls.push(["status", update]);
+      },
+      async agents() {
+        return [{ id: "a1", name: "Claude in app", state: "done", canReceive: true }];
+      },
+      async rename(agent, name) {
+        calls.push(["rename", agent, name]);
         return "Claude in app";
       },
     };
@@ -82,7 +99,20 @@ describe("control endpoint", () => {
     expect(await client.inbox({ agent: { id: "a1", name: "Claude in app" }, waitMs: 0 })).toEqual([
       "hello",
     ]);
-    expect(await client.tell({ text: "the zap is back" })).toBe("Claude in app");
+    expect(await client.tell({ text: "the zap is back" })).toEqual({
+      name: "Claude in app",
+      delivered: true,
+    });
+    const agent = { id: "a1", name: "Claude in app" };
+    expect(
+      await client.checkIn({ agent, folder: "/work/app", harnessPid: 7, canReceive: true }),
+    ).toBe("Claude in app, fix the zap");
+    await client.status({ sessionId: "s1", folder: "/work/app", state: "working", task: "Fix it" });
+    await client.checkOut({ id: "a1" });
+    expect(await client.agents()).toEqual([
+      { id: "a1", name: "Claude in app", state: "done", canReceive: true },
+    ]);
+    expect(await client.rename("app", "Zapper")).toBe("Claude in app");
 
     expect(calls).toEqual([
       ["say", "Build is green.", "kitchen"],
@@ -92,6 +122,10 @@ describe("control endpoint", () => {
       ["reset"],
       ["inbox", { id: "a1", name: "Claude in app" }, 0],
       ["tell", "the zap is back", undefined],
+      ["checkIn", { agent, folder: "/work/app", harnessPid: 7, canReceive: true }],
+      ["status", { sessionId: "s1", folder: "/work/app", state: "working", task: "Fix it" }],
+      ["checkOut", "a1", {}],
+      ["rename", "app", "Zapper"],
     ]);
   });
 
@@ -146,6 +180,11 @@ describe("control endpoint", () => {
         reset: async () => {},
         inbox: async () => [],
         tell: async () => undefined,
+        checkIn: async () => "",
+        checkOut: async () => {},
+        status: async () => {},
+        agents: async () => [],
+        rename: async () => undefined,
       },
       { home },
     );

@@ -393,9 +393,29 @@ export function createApp(parts: AppParts): App {
       log(
         agent === undefined
           ? `no agent session to pass a message to: "${text}"`
-          : `passed a message to ${agent.name}: "${text}"`,
+          : agent.delivered
+            ? `passed a message to ${agent.name}: "${text}"`
+            : `${agent.name} can't take messages: "${text}"`,
       );
-      return agent?.name;
+      return agent === undefined ? undefined : { name: agent.name, delivered: agent.delivered };
+    },
+    checkIn: async (checkIn) => {
+      const known = agents.list().some((agent) => agent.id === checkIn.agent.id);
+      const { name } = agents.checkIn(checkIn);
+      if (!known) log(`${name} checked in${checkIn.canReceive ? "" : " (can't take messages)"}`);
+      return name;
+    },
+    checkOut: async (id, origin) => {
+      agents.checkOut(id, origin);
+    },
+    status: async (update) => {
+      agents.update(update);
+    },
+    agents: async () => agents.list(),
+    rename: async (who, name) => {
+      const old = agents.rename(who, name);
+      if (old !== undefined) log(`renamed ${old} to ${name}`);
+      return old;
     },
     reset: async () => {
       for (const listener of parts.listeners) listener.reset?.();

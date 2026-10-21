@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { notificationMessage } from "../../src/cli/notify.js";
+import { hookStatus, notificationMessage } from "../../src/cli/notify.js";
 
 const cwd = "/home/user/projects/varys";
 
@@ -57,5 +57,57 @@ describe("notificationMessage", () => {
     expect(notificationMessage("claude-code", { hook_event_name: "Notification" })).toBeUndefined();
     expect(notificationMessage("claude-code", null)).toBeUndefined();
     expect(notificationMessage("claude-code", "text")).toBeUndefined();
+  });
+});
+
+describe("hook status", () => {
+  it("turns hook events into what the session is doing", () => {
+    const origin = { session_id: "s1", cwd: "/work/app" };
+    expect(
+      hookStatus({
+        ...origin,
+        hook_event_name: "UserPromptSubmit",
+        prompt: "Fix the zap. Then test.",
+      }),
+    ).toEqual({
+      end: false,
+      sessionId: "s1",
+      folder: "/work/app",
+      state: "working",
+      note: "Fix the zap.",
+      task: "Fix the zap. Then test.",
+    });
+    expect(
+      hookStatus({ hook_event_name: "Stop", last_assistant_message: "**Done.** Pushed." }),
+    ).toEqual({
+      end: false,
+      state: "done",
+      note: "Done.",
+    });
+    expect(
+      hookStatus({ hook_event_name: "Notification", notification_type: "idle_prompt" }),
+    ).toMatchObject({ state: "done" });
+    expect(
+      hookStatus({
+        hook_event_name: "Notification",
+        message: "Claude needs your permission to use Bash",
+      }),
+    ).toMatchObject({
+      state: "waiting",
+      note: "Claude needs your permission to use Bash",
+    });
+    expect(hookStatus({ "thread-id": "t1", type: "agent-turn-complete" })).toEqual({
+      end: false,
+      sessionId: "t1",
+      state: "done",
+    });
+    expect(hookStatus({ ...origin, hook_event_name: "SessionEnd" })).toEqual({
+      end: true,
+      sessionId: "s1",
+      folder: "/work/app",
+    });
+    expect(hookStatus({ hook_event_name: "SessionEnd", reason: "clear" })).toBeUndefined();
+    expect(hookStatus({ hook_event_name: "PreToolUse" })).toBeUndefined();
+    expect(hookStatus(null)).toBeUndefined();
   });
 });

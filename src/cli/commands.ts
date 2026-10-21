@@ -5,7 +5,8 @@ import type { VarysPaths } from "../core/paths.js";
 import { parseDuration } from "../routines/duration.js";
 import { loadRoutines } from "../routines/load.js";
 import { type ControlClient, ControlError } from "./control-client.js";
-import { notificationMessage } from "./notify.js";
+import { type Harness, harnessOf } from "./harness.js";
+import { hookStatus, notificationMessage, quietEvents } from "./notify.js";
 
 export interface Output {
   out: (line: string) => void;
@@ -20,6 +21,8 @@ export interface CommandContext {
   /** Resolves with everything on stdin, or an empty string if nothing arrives quickly. */
   readStdin: () => Promise<string>;
   now?: () => Date;
+  /** Finds the Claude Code or Codex process a hook runs under. */
+  findHarness?: () => Promise<Harness | undefined>;
 }
 
 type Command = (args: string[], context: CommandContext) => Promise<number>;
@@ -98,7 +101,7 @@ const ask: Command = async (args, { output, client }) => {
  * Called from Claude Code and Codex hooks. It must never block or fail the user's session, so
  * it always prints `{}` (Codex expects JSON from hooks) and exits 0.
  */
-const notify: Command = async (args, { output, client, env, readStdin }) => {
+const notify: Command = async (args, { output, client, env, readStdin, findHarness }) => {
   try {
     if (env.VARYS_RUN !== undefined) {
       // A run Varys started itself; announcing it would talk back to Varys.
@@ -112,9 +115,29 @@ const notify: Command = async (args, { output, client, env, readStdin }) => {
     // Codex's `notify` setting passes the payload as the last argument; hooks use stdin.
     const raw = positionals.at(-1) ?? (await readStdin());
     const source = values.source ?? "agent";
-    const message = notificationMessage(source, JSON.parse(raw || "null"));
+    const payload: unknown = JSON.parse(raw || "null");
+    const event = (payload as { hook_event_name?: unknown } | null)?.hook_event_name;
+    const quiet = source === "claude-code" && quietEvents.has(String(event));
+    const message = quiet ? undefined : notificationMessage(source, payload);
+    const tasks: Promise<void>[] = [];
     if (message !== undefined) {
-      await client.notify({ source, message });
+      tasks.push(client.notify({ source, message }));
+    }
+    const status = hookStatus(payload);
+    if (status !== undefined) {
+      tasks.push(
+        (async () => {
+          // Tells two sessions in one folder apart.
+          const harness = await (findHarness ?? harnessOf)();
+          const pid = harness === undefined ? {} : { harnessPid: harness.pid };
+          await (status.end
+            ? client.checkOut({ ...status, ...pid })
+            : client.status({ ...status, ...pid }));
+        })(),
+      );
+    }
+    for (const result of await Promise.allSettled(tasks)) {
+      if (result.status === "rejected") throw result.reason;
     }
   } catch (error) {
     if (!(error instanceof ControlError) && !(error instanceof SyntaxError)) {
@@ -124,6 +147,44 @@ const notify: Command = async (args, { output, client, env, readStdin }) => {
     output.out("{}");
   }
   return 0;
+};
+
+const stateWords = { working: "working", done: "done", waiting: "waiting for you" } as const;
+
+/** The open agent sessions and what each is doing; `rename <agent> <name>` renames one. */
+const agents: Command = async (args, { output, client }) => {
+  try {
+    if (args[0] === "rename") {
+      const [, who, ...rest] = args;
+      const name = rest.join(" ").trim();
+      if (who === undefined || name === "") {
+        output.err(
+          'Usage: varys agents rename <agent> <new name>, e.g. rename "Claude in my-app" Zapper',
+        );
+        return 2;
+      }
+      const old = await client.rename(who, name);
+      if (old === undefined) {
+        output.err(`No agent session matches "${who}".`);
+        return 1;
+      }
+      output.out(`Renamed ${old} to ${name}.`);
+      return 0;
+    }
+    const list = await client.agents();
+    if (list.length === 0) {
+      output.out("No agent sessions are connected.");
+    }
+    for (const agent of list) {
+      const state = agent.state === undefined ? "" : `: ${stateWords[agent.state]}`;
+      const note = agent.note === undefined ? "" : `, ${agent.note}`;
+      const deaf = agent.canReceive ? "" : " (can't take messages)";
+      output.out(`${agent.name}${state}${note}${deaf}`);
+    }
+    return 0;
+  } catch (error) {
+    return fail(output, error);
+  }
 };
 
 const reset: Command = async (_args, { output, client }) => {
@@ -190,6 +251,7 @@ const hooksCommand: Command = async (args, { output, env }) => {
 };
 
 export const commands: Record<string, Command> = {
+  agents,
   hooks: hooksCommand,
   start: startCommand,
   say,

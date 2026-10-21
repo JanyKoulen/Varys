@@ -72,3 +72,69 @@ export function notificationMessage(source: string, payload: unknown): string | 
       return undefined;
   }
 }
+
+/** What a hook says about its session, for Varys's list of agents. */
+export type HookStatus =
+  | {
+      end: false;
+      sessionId?: string;
+      folder?: string;
+      state: "working" | "done" | "waiting";
+      note?: string;
+      task?: string;
+    }
+  | { end: true; sessionId?: string; folder?: string };
+
+/** Claude Code events that only update the list, rather than being said out loud. */
+export const quietEvents = new Set(["UserPromptSubmit", "Stop", "SessionEnd"]);
+
+/** Turns a hook payload into a status update for its session; undefined for other events. */
+export function hookStatus(payload: unknown): HookStatus | undefined {
+  if (typeof payload !== "object" || payload === null) {
+    return undefined;
+  }
+  const data = payload as Record<string, unknown>;
+  const sessionId = field(data, "session_id", "thread-id");
+  const folder = field(data, "cwd");
+  const origin = {
+    ...(sessionId === undefined ? {} : { sessionId }),
+    ...(folder === undefined ? {} : { folder }),
+  };
+  const note = (text: string | undefined) =>
+    text === undefined || firstSentence(text) === "" ? {} : { note: firstSentence(text) };
+
+  switch (field(data, "hook_event_name", "type")) {
+    case "UserPromptSubmit": {
+      const prompt = field(data, "prompt");
+      return {
+        end: false,
+        ...origin,
+        state: "working",
+        ...note(prompt),
+        ...(prompt === undefined ? {} : { task: prompt.slice(0, 4000) }),
+      };
+    }
+    case "Stop":
+    case "agent-turn-complete":
+      return {
+        end: false,
+        ...origin,
+        state: "done",
+        ...note(field(data, "last_assistant_message", "last-assistant-message")),
+      };
+    case "Notification": {
+      const kind = field(data, "notification_type");
+      if (kind === "idle_prompt") return { end: false, ...origin, state: "done" };
+      return { end: false, ...origin, state: "waiting", ...note(field(data, "message")) };
+    }
+    case "PermissionRequest":
+      return { end: false, ...origin, state: "waiting", note: "Needs your permission." };
+    case "StopFailure":
+      return { end: false, ...origin, state: "waiting", note: "Stopped because of an error." };
+    case "SessionEnd":
+      // After /clear the session goes on, with the same MCP server.
+      return field(data, "reason") === "clear" ? undefined : { end: true, ...origin };
+    default:
+      return undefined;
+  }
+}

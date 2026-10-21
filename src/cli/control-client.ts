@@ -1,9 +1,14 @@
 import { readFile } from "node:fs/promises";
 import type { VarysPaths } from "../core/paths.js";
 import {
+  type AgentsResponse,
   type AskRequest,
+  agentsResponseSchema,
   askResponseSchema,
+  type CheckInRequest,
+  type CheckOutRequest,
   type ControlInfo,
+  checkInResponseSchema,
   controlFilePath,
   controlInfoSchema,
   errorResponseSchema,
@@ -11,7 +16,9 @@ import {
   inboxResponseSchema,
   type LookRequest,
   type NotifyRequest,
+  renameResponseSchema,
   type SayRequest,
+  type StatusRequest,
   type TellRequest,
   tellResponseSchema,
 } from "./control-protocol.js";
@@ -27,8 +34,19 @@ export interface ControlClient {
   notify(request: NotifyRequest, timeoutMs?: number): Promise<void>;
   reset(): Promise<void>;
   inbox(request: InboxRequest, signal?: AbortSignal): Promise<string[]>;
-  /** Resolves with the name of the agent that got the message, or undefined if none. */
-  tell(request: TellRequest): Promise<string | undefined>;
+  /**
+   * Resolves with the agent the message was for, or undefined if none; `delivered` is false
+   * when that agent can't take messages.
+   */
+  tell(request: TellRequest): Promise<{ name: string; delivered: boolean } | undefined>;
+  /** Lists this session or keeps it listed; resolves with its current name. */
+  checkIn(request: CheckInRequest): Promise<string>;
+  checkOut(request: CheckOutRequest, timeoutMs?: number): Promise<void>;
+  /** A hook's report of what its session is doing. */
+  status(request: StatusRequest, timeoutMs?: number): Promise<void>;
+  agents(): Promise<AgentsResponse["agents"]>;
+  /** Resolves with the old name, or undefined when no agent fits. */
+  rename(agent: string, name: string): Promise<string | undefined>;
 }
 
 async function readControlInfo(paths: Pick<VarysPaths, "home">): Promise<ControlInfo> {
@@ -107,7 +125,30 @@ export function createControlClient(paths: Pick<VarysPaths, "home">): ControlCli
     async tell(request) {
       const response = await post("/tell", request, 10_000);
       const parsed = tellResponseSchema.safeParse(await response.json());
-      return parsed.success ? parsed.data.agent : undefined;
+      return parsed.success && parsed.data.agent !== undefined
+        ? { name: parsed.data.agent, delivered: parsed.data.delivered !== false }
+        : undefined;
+    },
+    async checkIn(request) {
+      const response = await post("/checkin", request, 5000);
+      const parsed = checkInResponseSchema.safeParse(await response.json());
+      return parsed.success ? parsed.data.name : request.agent.name;
+    },
+    async checkOut(request, timeoutMs = 1000) {
+      await post("/checkout", request, timeoutMs);
+    },
+    async status(request, timeoutMs = 1000) {
+      await post("/status", request, timeoutMs);
+    },
+    async agents() {
+      const response = await post("/agents", {}, 5000);
+      const parsed = agentsResponseSchema.safeParse(await response.json());
+      return parsed.success ? parsed.data.agents : [];
+    },
+    async rename(agent, name) {
+      const response = await post("/rename", { agent, name }, 5000);
+      const parsed = renameResponseSchema.safeParse(await response.json());
+      return parsed.success ? parsed.data.renamed : undefined;
     },
     async reset() {
       await post("/reset", {}, 15_000);
