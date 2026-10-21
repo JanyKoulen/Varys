@@ -1,6 +1,7 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
+import { customEventNameProblem } from "../core/events.js";
 import type { VarysPaths } from "../core/paths.js";
 import { parseDuration } from "../routines/duration.js";
 import { loadRoutines } from "../routines/load.js";
@@ -192,6 +193,43 @@ const agents: Command = async (args, { output, client }) => {
   }
 };
 
+/** Varys's own runs can't emit: a routine could otherwise set itself off again and again. */
+const ownRunEmit = "Runs Varys started can't emit events, so a routine can't set itself off.";
+
+const emit: Command = async (args, { output, client, env }) => {
+  const { values, positionals } = parseArgs({
+    args,
+    allowPositionals: true,
+    options: { device: { type: "string" }, source: { type: "string" } },
+  });
+  const [name = "", ...rest] = positionals;
+  const data = rest.join(" ").trim();
+  if (name === "") {
+    output.err("Usage: varys emit [--device <id>] [--source <name>] <event> [data]");
+    return 2;
+  }
+  const problem = customEventNameProblem(name);
+  if (problem !== undefined) {
+    output.err(problem);
+    return 2;
+  }
+  if (env.VARYS_RUN !== undefined) {
+    output.err(ownRunEmit);
+    return 1;
+  }
+  try {
+    await client.emit({
+      name,
+      ...(data === "" ? {} : { data }),
+      ...(values.source ? { source: values.source } : {}),
+      ...(values.device ? { deviceId: values.device } : {}),
+    });
+    return 0;
+  } catch (error) {
+    return fail(output, error);
+  }
+};
+
 const reset: Command = async (_args, { output, client }) => {
   try {
     await client.reset();
@@ -217,6 +255,13 @@ const check: Command = async (args, { output, paths }) => {
     return 1;
   }
   output.out(`${count} OK.`);
+  const events = [
+    ...new Set(routines.flatMap(({ trigger }) => (trigger.on === "event" ? [trigger.event] : []))),
+  ].sort();
+  if (events.length > 0) {
+    // A misspelled event name never fires, so show which ones the routines wait for.
+    output.out(`Custom events: ${events.join(", ")}`);
+  }
   return 0;
 };
 
@@ -263,6 +308,7 @@ export const commands: Record<string, Command> = {
   look,
   ask,
   notify,
+  emit,
   reset,
   check,
   setup: setupCommand,

@@ -55,6 +55,7 @@ describe("event types", () => {
   it("lists every event type", () => {
     expect([...eventTypes].sort()).toEqual([
       "agent_notification",
+      "custom",
       "person_entered",
       "person_left",
       "schedule_tick",

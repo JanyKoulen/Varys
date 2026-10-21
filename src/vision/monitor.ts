@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { FrameSource, PersonDetection, PersonDetector } from "../core/index.js";
+import type { FrameSource, JpegBytes, PersonDetection, PersonDetector } from "../core/index.js";
 import type { PresenceConfig } from "./config.js";
 import { createPresenceTracker, type PresenceEvent, type PresenceOptions } from "./presence.js";
 
@@ -26,6 +26,8 @@ export interface PresenceMonitorOptions {
    * frame yet. The monitor keeps going.
    */
   onError: (deviceId: string, error: unknown) => void;
+  /** Called with every new frame before it is checked, e.g. to watch the room's brightness. */
+  onFrame?: (deviceId: string, frame: JpegBytes) => void;
   /** Called with every detector result, e.g. to show person scores while debugging. */
   onDetection?: (deviceId: string, detection: PersonDetection) => void;
   presence: PresenceOptions;
@@ -64,6 +66,7 @@ export function createPresenceMonitor(options: PresenceMonitorOptions): Presence
     // The camera may send frames slower than we sample; the same frame twice is no new evidence.
     if (lastDigest.get(deviceId) === digest) return;
     lastDigest.set(deviceId, digest);
+    options.onFrame?.(deviceId, frame);
     const detection = await options.detector.detect(frame);
     if (!active()) return;
     options.onDetection?.(deviceId, detection);

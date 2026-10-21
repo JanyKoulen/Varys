@@ -195,6 +195,8 @@ export function createApp(parts: AppParts): App {
         return { kind: "done" };
       case "schedule_tick":
         return {};
+      case "custom":
+        return event.source === "camera" ? { kind: "seen" } : {};
     }
   }
 
@@ -203,7 +205,9 @@ export function createApp(parts: AppParts): App {
       return `heard a request (${nameOf(event.deviceId)})`;
     }
     const text = describeEvent(event);
-    return "deviceId" in event ? text.replaceAll(event.deviceId, nameOf(event.deviceId)) : text;
+    return "deviceId" in event && event.deviceId !== undefined
+      ? text.replaceAll(event.deviceId, nameOf(event.deviceId))
+      : text;
   }
 
   const scheduler = createScheduler({ publish: (tick) => parts.bus.publish(tick) });
@@ -373,7 +377,7 @@ export function createApp(parts: AppParts): App {
   }
 
   async function onEvent(event: VarysEvent): Promise<void> {
-    if ("deviceId" in event) {
+    if ("deviceId" in event && event.deviceId !== undefined) {
       lastDevice = event.deviceId;
     }
     if (event.type !== "schedule_tick") {
@@ -446,6 +450,9 @@ export function createApp(parts: AppParts): App {
     },
     notify: async (source, message) => {
       parts.bus.publish({ type: "agent_notification", source, message, at: timestampNow() });
+    },
+    emit: async (request) => {
+      parts.bus.publish({ type: "custom", ...request, at: timestampNow() });
     },
     inbox: (agent, waitMs, signal) => agents.poll(agent, waitMs, signal),
     tell: async (text, to) => {

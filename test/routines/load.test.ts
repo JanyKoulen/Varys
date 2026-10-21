@@ -17,7 +17,7 @@ describe("loadRoutines", () => {
 
   it("loads valid routines and reports invalid ones", async () => {
     await writeFile(join(folder, "walk-in.md"), "---\non: person_entered\n---\nGreet me.\n");
-    await writeFile(join(folder, "broken.md"), "---\non: nothing\n---\nBody\n");
+    await writeFile(join(folder, "broken.md"), "---\non: Nothing here\n---\nBody\n");
     await writeFile(join(folder, "notes.txt"), "not a routine");
 
     const loaded = await loadRoutines(folder);

@@ -112,6 +112,15 @@ describe("parseRoutine", () => {
     });
   });
 
+  it("parses custom events, with or without devices", () => {
+    expect(routine("on: build_failed").trigger).toEqual({ on: "event", event: "build_failed" });
+    expect(routine("on: lights_on\ndevices: desk-camera").trigger).toEqual({
+      on: "event",
+      event: "lights_on",
+      devices: ["desk-camera"],
+    });
+  });
+
   it("parses schedules", () => {
     expect(routine("on: schedule\nevery: 3h").trigger).toEqual({
       on: "schedule",
@@ -142,7 +151,9 @@ describe("parseRoutine", () => {
     ["no frontmatter", "Just text.", "frontmatter"],
     ["invalid YAML", "---\non: [unclosed\n---\nBody", "not valid YAML"],
     ["no instructions", "---\non: person_left\n---\n\n", "instructions"],
-    ["an unknown trigger", "---\non: door_opened\n---\nBody", "on"],
+    ["a trigger with spaces", "---\non: door opened\n---\nBody", "event name"],
+    ["a reserved event name", "---\non: schedule_tick\n---\nBody", "Varys's own events"],
+    ["sources on a custom event", "---\non: build_failed\nsources: x\n---\nBody", "sources"],
     ["an unknown key", "---\non: person_left\nattach_photo: true\n---\nBody", "attach_photo"],
     ["a schedule without timing", "---\non: schedule\n---\nBody", "exactly one"],
     ["a schedule with both", "---\non: schedule\nevery: 1h\nat: '08:00'\n---\nBody", "exactly one"],

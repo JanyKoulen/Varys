@@ -23,6 +23,10 @@ const brain: LiveBrain = (heard) => {
 };
 
 const agent: AgentScript = async (task, { work, signal }) => {
+  if (task.kind === "routine" && task.prompt.includes("build_failed")) {
+    await work(3000);
+    return { ok: true, spoken: "The build failed: three tests." };
+  }
   if (task.kind === "routine") {
     await work(4000);
     return { ok: true, spoken: "You have two new emails." };
@@ -91,6 +95,34 @@ describe("scenes", () => {
     expect(s.heard()).toEqual(
       expect.arrayContaining(["live: Welcome back", "live: You have two new emails."]),
     );
+  });
+
+  it("an agent's event runs the user's routine, and its news waits for Varys to finish", async () => {
+    const buildFailed = "---\non: build_failed\n---\nTell me in one sentence what failed.\n";
+    const s = await start({ routines: { "build-failed": buildFailed } });
+    await openConversation(s);
+    await s.user.says("what's on my calendar tonight");
+    await s.wait(500);
+    s.agentEmits("Claude in my-app", "build_failed", "3 tests fail");
+    await s.wait(15_000);
+
+    expect(s.tasks.some((task) => task.prompt.includes("<data>3 tests fail</data>"))).toBe(true);
+    expect(s.overlaps()).toEqual([]);
+    expect(s.heard()).toEqual(
+      expect.arrayContaining([
+        "live: You have a call with Sam at seven.",
+        "live: The build failed: three tests.",
+      ]),
+    );
+  });
+
+  it("switching on the light runs a lights_on routine's greeting at once", async () => {
+    const lightsOn = '---\non: lights_on\ngreeting: "Good evening"\n---\nSay nothing more.\n';
+    const s = await start({ routines: { "lights-on": lightsOn } });
+    s.camera.lightsOn();
+    await s.wait(10_000);
+
+    expect(s.heard()[0]).toBe("tts: Good evening");
   });
 
   it("walk-in while Varys is talking: the news waits for Varys to finish", async () => {

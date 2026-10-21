@@ -26,6 +26,13 @@ export {
   loadPersonDetector,
 } from "./detector.js";
 export {
+  brightness,
+  createLightWatcher,
+  type LightWatcher,
+  type LightWatcherOptions,
+  lightsCameOn,
+} from "./lights.js";
+export {
   type DownloadOptions,
   ensureModel,
   isModelInstalled,

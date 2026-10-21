@@ -246,6 +246,20 @@ export async function createSim(options: SimOptions) {
       personLeft() {
         bus.publish({ type: "person_left", deviceId: phoneId, at: timestampNow() });
       },
+      /** The picture jumped from dark to bright, as the lights watcher reports it. */
+      lightsOn() {
+        bus.publish({
+          type: "custom",
+          name: "lights_on",
+          source: "camera",
+          deviceId: phoneId,
+          at: timestampNow(),
+        });
+      },
+    },
+    /** An agent session sends a custom event, as `varys emit` and the MCP `emit` tool do. */
+    agentEmits(from: string, name: string, data?: string) {
+      void running.control.emit({ name, source: from, ...(data === undefined ? {} : { data }) });
     },
     /**
      * An agent session with the Varys channel opens and checks in, as Claude Code's MCP server

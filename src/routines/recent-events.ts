@@ -49,6 +49,13 @@ export function describeEvent(event: VarysEvent): string {
       return `${event.source} reported ${quote(event.message)}`;
     case "schedule_tick":
       return `the "${event.routine}" schedule fired`;
+    case "custom": {
+      const from = event.source === undefined ? "" : ` from ${event.source}`;
+      const where = event.deviceId === undefined ? "" : ` (on ${event.deviceId})`;
+      const data =
+        event.data === undefined || event.data.trim() === "" ? "" : `: ${quote(event.data)}`;
+      return `the ${event.name} event came${from}${where}${data}`;
+    }
   }
 }
 

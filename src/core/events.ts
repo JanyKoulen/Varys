@@ -36,12 +36,31 @@ export const scheduleTickSchema = z.object({
   at: timestamp,
 });
 
+/** Lowercase letters, digits, `_` and `-`, e.g. `lights_on` or `build-failed`. */
+export const customEventNamePattern = /^[a-z][a-z0-9_-]{0,63}$/;
+
+/**
+ * An event an agent, a script or Varys itself names, e.g. `varys emit build_failed`. Routines
+ * pick it up with `on: build_failed`. `data` is whoever emitted it's text: treat it as untrusted.
+ */
+export const customEventSchema = z.object({
+  type: z.literal("custom"),
+  name: z.string().regex(customEventNamePattern, "use lowercase letters, digits, _ or -"),
+  /** Who emitted it, e.g. "camera" or "Claude in my-app". */
+  source: z.string().min(1).max(80).optional(),
+  data: z.string().max(2000).optional(),
+  /** The device it happened on, if any, so a routine can attach its frame or speak there. */
+  deviceId: deviceId.optional(),
+  at: timestamp,
+});
+
 export const eventSchema = z.discriminatedUnion("type", [
   personEnteredSchema,
   personLeftSchema,
   userSaidSchema,
   agentNotificationSchema,
   scheduleTickSchema,
+  customEventSchema,
 ]);
 
 export type VarysEvent = z.infer<typeof eventSchema>;
@@ -53,6 +72,7 @@ export type PersonLeft = EventOf<"person_left">;
 export type UserSaid = EventOf<"user_said">;
 export type AgentNotification = EventOf<"agent_notification">;
 export type ScheduleTick = EventOf<"schedule_tick">;
+export type CustomEvent = EventOf<"custom">;
 
 /** Known `agent_notification` sources. Other agents may use any short string. */
 export const knownNotificationSources = ["claude-code", "codex"] as const;
@@ -74,6 +94,28 @@ export function parseEvent(input: unknown): ParseResult {
 
 export function isEventType(value: string): value is EventType {
   return (eventTypes as readonly string[]).includes(value);
+}
+
+/** Names a custom event can't take, because Varys's own events or routine triggers use them. */
+export const reservedEventNames: readonly string[] = [
+  "person_entered",
+  "person_left",
+  "user_said",
+  "agent_notification",
+  "schedule",
+  "schedule_tick",
+  "custom",
+];
+
+/** Why a name can't be a custom event, or undefined if it can. */
+export function customEventNameProblem(name: string): string | undefined {
+  if (!customEventNamePattern.test(name)) {
+    return "event names use lowercase letters, digits, _ or -, starting with a letter";
+  }
+  if (reservedEventNames.includes(name)) {
+    return `"${name}" is one of Varys's own events`;
+  }
+  return undefined;
 }
 
 export function timestampNow(): string {

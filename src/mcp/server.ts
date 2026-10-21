@@ -4,6 +4,7 @@ import { z } from "zod";
 import { type AgentInfo, agentName } from "../cli/agent-registry.js";
 import type { ControlClient } from "../cli/control-client.js";
 import { type Harness, harnessOf } from "../cli/harness.js";
+import { customEventNameProblem } from "../core/events.js";
 
 // A minimal MCP server over stdio (newline-delimited JSON-RPC 2.0). Varys only needs a few
 // tools, which doesn't justify the official SDK and its HTTP server dependencies.
@@ -98,6 +99,24 @@ const tools = [
         name: { type: "string", description: 'e.g. "Claude on the zap fix"' },
         role: { type: "string", description: "One line on what this session does" },
       },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "emit",
+    description:
+      "Send Varys a custom event, e.g. build_failed when tests fail. Varys runs the user's routines that start with `on: <event>`. To react to an event later, write a routine file in ~/.varys/routines with that `on:` line.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        event: {
+          type: "string",
+          description: "Event name: lowercase letters, digits, _ or -, e.g. build_failed",
+        },
+        data: { type: "string", description: "Short details the routine may use" },
+        device: { type: "string", description: "Device it concerns; omit if none" },
+      },
+      required: ["event"],
       additionalProperties: false,
     },
   },
@@ -207,6 +226,11 @@ const permissionRequest = z.object({
   description: z.string().default(""),
   input_preview: z.string().default(""),
 });
+const emitArgs = z.object({
+  event: z.string().min(1).max(64),
+  data: z.string().max(2000).optional(),
+  device: z.string().optional(),
+});
 const lookArgs = z.object({ device: z.string().optional() });
 const checkinArgs = z.object({
   name: z.string().min(1).max(80).optional(),
@@ -276,13 +300,14 @@ interface Caller {
   agent: AgentInfo | undefined;
   /** Renames the session in Varys's list; undefined for Varys's own runs. */
   checkIn: ((name?: string, role?: string) => Promise<string>) | undefined;
+  canEmit: boolean;
 }
 
 async function callTool(
   client: ControlClient,
   name: unknown,
   args: unknown,
-  { from, agent, checkIn }: Caller,
+  { from, agent, checkIn, canEmit }: Caller,
 ): Promise<ToolResult> {
   try {
     switch (name) {
@@ -339,6 +364,24 @@ async function callTool(
         if (checkIn === undefined) return text("Only sessions the user opened check in.", true);
         return text(`Listed as ${await checkIn(parsed.name, parsed.role)}.`);
       }
+      case "emit": {
+        if (!canEmit) {
+          return text("Runs Varys started can't emit events.", true);
+        }
+        const parsed = emitArgs.parse(args ?? {});
+        const problem = customEventNameProblem(parsed.event);
+        if (problem !== undefined) {
+          return text(problem, true);
+        }
+        const source = agent?.name ?? from;
+        await client.emit({
+          name: parsed.event,
+          ...(parsed.data === undefined || parsed.data === "" ? {} : { data: parsed.data }),
+          ...(source === undefined ? {} : { source }),
+          ...device(parsed.device),
+        });
+        return text(`Sent ${parsed.event}.`);
+      }
       case "approve": {
         const parsed = approveArgs.parse(args ?? {});
         const { decision, answer } = await askApproval(
@@ -380,6 +423,8 @@ export interface McpServerOptions {
    * channel, takes the user's messages. Off for Varys's own runs.
    */
   inbox?: boolean;
+  /** Whether the `emit` tool is offered. Off for Varys's own runs. */
+  canEmit?: boolean;
   /** The session's folder, for its spoken name. */
   folder?: string;
   newId?: () => string;
@@ -406,6 +451,7 @@ export function createMcpHandler(options: McpServerOptions): McpHandler {
   const folder = options.folder ?? process.cwd();
   const heartbeatMs = options.heartbeatMs ?? 30_000;
   const stopped = new AbortController();
+  const canEmit = options.canEmit !== false;
   let from: string | undefined;
   let agent: AgentInfo | undefined;
   let send: (message: Json) => void = () => {};
@@ -553,13 +599,16 @@ export function createMcpHandler(options: McpServerOptions): McpHandler {
       case "ping":
         return reply({});
       case "tools/list":
-        return reply({ tools });
+        return reply({
+          tools: canEmit ? tools : tools.filter((tool) => tool.name !== "emit"),
+        });
       case "tools/call":
         return reply(
           await callTool(options.client, params?.name, params?.arguments, {
             from,
             agent,
             checkIn: registration === undefined ? undefined : checkIn,
+            canEmit,
           }),
         );
       default:

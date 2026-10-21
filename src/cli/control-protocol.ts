@@ -107,6 +107,12 @@ export const notifyRequestSchema = z.object({
   source: z.string().min(1).max(64),
   message: z.string().min(1).max(4000),
 });
+export const emitRequestSchema = z.object({
+  name: z.string().min(1).max(64),
+  data: z.string().max(2000).optional(),
+  source: z.string().min(1).max(80).optional(),
+  deviceId,
+});
 export const askResponseSchema = z.object({ answer: z.string() });
 export const errorResponseSchema = z.object({ error: z.string() });
 
@@ -116,6 +122,7 @@ export type AskRequest = z.input<typeof askRequestSchema>;
 export type NotifyRequest = z.infer<typeof notifyRequestSchema>;
 export type InboxRequest = z.input<typeof inboxRequestSchema>;
 export type TellRequest = z.infer<typeof tellRequestSchema>;
+export type EmitRequest = z.infer<typeof emitRequestSchema>;
 export type CheckInRequest = z.infer<typeof checkInRequestSchema>;
 export type CheckOutRequest = z.infer<typeof checkOutRequestSchema>;
 export type StatusRequest = z.infer<typeof statusRequestSchema>;

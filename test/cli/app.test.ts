@@ -218,7 +218,7 @@ describe("app", () => {
 
   it("picks up routine changes and reports broken ones", async () => {
     const { paths, lines } = await setup();
-    await writeFile(join(paths.routines, "broken.md"), "---\non: nope\n---\nx\n");
+    await writeFile(join(paths.routines, "broken.md"), "---\non: no way\n---\nx\n");
     await writeFile(join(paths.routines, "walk-in.md"), walkIn);
     await settle(60);
     expect(app?.routines().map((routine) => routine.name)).toEqual(["walk-in"]);

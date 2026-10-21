@@ -26,6 +26,9 @@ function fakeClient(fail = false) {
       return "the blue one";
     },
     async notify() {},
+    async emit(request) {
+      calls.push(["emit", request]);
+    },
     async reset() {},
     async inbox() {
       return [];
@@ -325,7 +328,43 @@ describe("MCP handler", () => {
     expect(calls).toEqual([["ask", { question: "Which one?", timeoutMs: 30_000, from: "Claude" }]]);
   });
 
-  it("lists say, look, ask, tell_agent, checkin and approve", async () => {
+  it("sends custom events for the user's routines", async () => {
+    const { client, calls } = fakeClient();
+    const handle = createMcpHandler({ client, version: "0" });
+    await handle(call(1, "initialize", { clientInfo: { name: "claude-code" } }));
+    expect(
+      await handle(
+        call(2, "tools/call", {
+          name: "emit",
+          arguments: { event: "build_failed", data: "3 tests fail" },
+        }),
+      ),
+    ).toMatchObject({ result: { content: [{ text: "Sent build_failed." }] } });
+    expect(
+      await handle(call(3, "tools/call", { name: "emit", arguments: { event: "person_entered" } })),
+    ).toMatchObject({ result: { isError: true } });
+    expect(
+      await handle(call(4, "tools/call", { name: "emit", arguments: { event: "Build Failed" } })),
+    ).toMatchObject({ result: { isError: true } });
+    expect(calls.filter(([kind]) => kind === "emit")).toEqual([
+      ["emit", { name: "build_failed", data: "3 tests fail", source: "Claude" }],
+    ]);
+  });
+
+  it("doesn't let Varys's own runs emit, so a routine can't set itself off", async () => {
+    const { client, calls } = fakeClient();
+    const handle = createMcpHandler({ client, version: "0", canEmit: false });
+    const list = (await handle(call(1, "tools/list"))) as {
+      result: { tools: { name: string }[] };
+    };
+    expect(list.result.tools.map((tool) => tool.name)).not.toContain("emit");
+    expect(
+      await handle(call(2, "tools/call", { name: "emit", arguments: { event: "again" } })),
+    ).toMatchObject({ result: { isError: true } });
+    expect(calls).toEqual([]);
+  });
+
+  it("lists say, look, ask, tell_agent, checkin, emit and approve", async () => {
     const handle = createMcpHandler({ client: fakeClient().client, version: "0" });
     const response = (await handle(call(1, "tools/list"))) as {
       result: { tools: { name: string }[] };
@@ -336,6 +375,7 @@ describe("MCP handler", () => {
       "ask",
       "tell_agent",
       "checkin",
+      "emit",
       "approve",
     ]);
   });

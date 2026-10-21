@@ -17,13 +17,14 @@ Commands:
   look                Save the current camera frame and print its path
   ask <question>      Ask out loud and print the spoken answer
   notify              Announce an agent hook event (reads the hook payload on stdin)
+  emit <event> [data] Send a custom event to routines with a matching on: <event>
   agents [rename <agent> <name>]
                       List open agent sessions and what each is doing, or rename one
   reset               Start fresh: end open conversations and forget the agent's context
   hooks [install|remove|status]
                       Manage the Claude Code and Codex hooks that call \`varys notify\`
   check [folder]      Check routine files for problems
-  mcp                 Serve say, look, ask and checkin as an MCP server on stdio
+  mcp                 Serve say, look, ask, checkin and emit as an MCP server on stdio
 
 Options:
   --device <id>       Pick a speaker, camera or microphone (say, look, ask)
@@ -97,6 +98,8 @@ export async function run(
       version: readVersion(),
       // Varys's own runs don't take messages; they already work for the user's request.
       inbox: context.env.VARYS_RUN === undefined,
+      // A routine that emits could set itself off again and again.
+      canEmit: context.env.VARYS_RUN === undefined,
     });
     return 0;
   }

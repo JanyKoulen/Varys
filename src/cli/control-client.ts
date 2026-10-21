@@ -11,6 +11,7 @@ import {
   checkInResponseSchema,
   controlFilePath,
   controlInfoSchema,
+  type EmitRequest,
   errorResponseSchema,
   type InboxRequest,
   inboxResponseSchema,
@@ -32,6 +33,8 @@ export interface ControlClient {
   look(request: LookRequest): Promise<Uint8Array>;
   ask(request: AskRequest): Promise<string>;
   notify(request: NotifyRequest, timeoutMs?: number): Promise<void>;
+  /** Publishes a custom event for routines with a matching `on:`. */
+  emit(request: EmitRequest): Promise<void>;
   reset(): Promise<void>;
   inbox(request: InboxRequest, signal?: AbortSignal): Promise<string[]>;
   /**
@@ -152,6 +155,9 @@ export function createControlClient(paths: Pick<VarysPaths, "home">): ControlCli
     },
     async reset() {
       await post("/reset", {}, 15_000);
+    },
+    async emit(request) {
+      await post("/emit", request, 5000);
     },
     async notify(request, timeoutMs = 1000) {
       await post("/notify", request, timeoutMs);

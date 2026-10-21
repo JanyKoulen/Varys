@@ -29,6 +29,18 @@ describe("describeEvent", () => {
     expect(describeEvent({ type: "schedule_tick", routine: "email", at: iso(8, 0) })).toBe(
       'the "email" schedule fired',
     );
+    expect(
+      describeEvent({
+        type: "custom",
+        name: "build_failed",
+        source: "Codex",
+        data: "3 tests fail",
+        at: iso(8, 0),
+      }),
+    ).toBe('the build_failed event came from Codex: "3 tests fail"');
+    expect(
+      describeEvent({ type: "custom", name: "lights_on", deviceId: "cam", at: iso(8, 0) }),
+    ).toBe("the lights_on event came (on cam)");
   });
 
   it("quotes and shortens transcripts", () => {

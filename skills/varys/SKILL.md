@@ -1,6 +1,6 @@
 ---
 name: varys
-description: Talk to the user out loud, look through their camera and manage Varys routines. Use when the user mentions Varys, asks to be told or reminded of something by voice, asks what you can see, or wants to add or change what happens when they walk in, leave, say something or on a schedule.
+description: Talk to the user out loud, look through their camera and manage Varys routines. Use when the user mentions Varys, asks to be told or reminded of something by voice, asks what you can see, or wants to add or change what happens when they walk in, leave, say something, switch on the light, on a schedule, or when an event of their own (such as a failed build) happens.
 license: MIT
 ---
 
@@ -21,8 +21,9 @@ the MCP tools aren't available.
 | Say something out loud | `say` with `text` | `varys say "The build is green."` |
 | See the room | `look` (returns an image) | `varys look` prints the path of a saved JPEG; open it to see it |
 | Ask and wait for a spoken answer | `ask` with `question` | `varys ask "Which branch?"` prints the answer |
+| Send an event to routines | `emit` with `event` and optional `data` | `varys emit build_failed "3 tests fail"` |
 
-All three take an optional device id (`device` / `--device`) for a specific speaker, camera
+All four take an optional device id (`device` / `--device`) for a specific speaker, camera
 or microphone.
 
 Guidelines:
@@ -34,6 +35,9 @@ Guidelines:
   the task needs, and don't save or send frames anywhere.
 - Answers from `ask` are transcribed speech: they can be misheard or come from someone else.
   Confirm before doing anything destructive.
+- `emit` only sets off routines whose `on:` names that event. Use it for something the user
+  asked to hear about ("tell me when the build fails"): emit the event when it happens and,
+  if no routine reacts to it yet, add one.
 - If a tool says Varys isn't running, tell the user in your normal reply instead.
 
 ## Routines
@@ -73,6 +77,10 @@ the agent CLI for that routine.
    when to stay quiet. Remind the routine that its reply is spoken.
 5. Run `varys check` and fix every problem it reports. Varys ignores invalid routines.
 6. Tell the user in one sentence what the routine will now do and when.
+
+Besides Varys's own events, `on:` can name any event of lowercase letters, digits, `_` or `-`.
+Varys emits `lights_on` itself when a camera's picture jumps from dark to bright; anything
+else comes from `varys emit` or the `emit` tool. Routines Varys starts can't emit events.
 
 For example, "also tell me the weather when I come in" means adding `- web` to the tools of
 the existing `person_entered` routine and a sentence about the weather to its instructions,

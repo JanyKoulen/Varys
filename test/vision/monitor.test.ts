@@ -81,6 +81,25 @@ describe("presence monitor", () => {
     expect(h.events.map((e) => e.type)).toEqual(["person_entered"]);
   });
 
+  it("passes each new frame on once, e.g. for the lights watcher", async () => {
+    const seen: string[] = [];
+    let current = frame(false);
+    const monitor = createPresenceMonitor({
+      detector,
+      frames: { latestFrame: async () => current },
+      publish: () => {},
+      onError: () => {},
+      onFrame: (deviceId) => seen.push(deviceId),
+      presence: { enterFrames: 2, leaveFrames: 2, leaveAfterMs: 2000 },
+      intervalMs: 500,
+    });
+    await monitor.check("cam");
+    await monitor.check("cam");
+    current = frame(false);
+    await monitor.check("cam");
+    expect(seen).toEqual(["cam", "cam"]);
+  });
+
   it("fails the check when the camera has no frame yet", async () => {
     const h = harness();
     h.show(undefined);

@@ -13,6 +13,7 @@ import { COMPUTER_DEVICE_ID } from "../sensors/protocol.js";
 import { startServer } from "../server/index.js";
 import {
   attachFrame,
+  createLightWatcher,
   createPresenceMonitor,
   loadPersonDetector,
   parseVisionConfig,
@@ -136,10 +137,13 @@ export async function start(
     const settings = presenceSettings(vision.presence);
     const scores = new Map<string, number>();
     const cameras = new Set<string>();
+    // A light switched on in a dark room: someone is probably about to walk in.
+    const lights = createLightWatcher({ publish: (event) => bus.publish(event) });
     const monitor = createPresenceMonitor({
       detector,
       frames: server.frames,
       publish: (event) => bus.publish(event),
+      onFrame: (deviceId, frame) => lights.check(deviceId, frame),
       onDetection: (deviceId, detection) => scores.set(deviceId, detection.score),
       // A camera that is off or not connected fails every check; mention it once, if asked.
       onError: (deviceId, error) => {
@@ -170,6 +174,7 @@ export async function start(
         cameras.add(deviceId);
         return () => {
           monitor.unwatch(deviceId);
+          lights.forget(deviceId);
           reported.delete(deviceId);
           cameras.delete(deviceId);
           scores.delete(deviceId);
@@ -291,6 +296,10 @@ export async function start(
           );
           status.push('"Hey Varys" opens a live conversation');
           live = true;
+          // Someone switching on the light will likely talk soon; start the agent now.
+          bus.subscribe("custom", (event) => {
+            if (event.name === "lights_on") voiceDelegate()?.warm();
+          });
         } catch (error) {
           warn(`Live conversation is off, using spoken commands instead: ${message(error)}`);
         }

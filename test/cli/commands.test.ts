@@ -33,6 +33,10 @@ function fakeClient(options: { failWith?: Error } = {}) {
       calls.push(["notify", request]);
       check();
     },
+    async emit(request) {
+      calls.push(["emit", request]);
+      check();
+    },
     async reset() {
       calls.push(["reset"]);
       check();
@@ -120,6 +124,26 @@ describe("varys commands", () => {
     expect(result.code).toBe(0);
     expect(result.out).toContain("Started fresh");
     expect(calls).toEqual([["reset"]]);
+  });
+
+  it("emits a custom event", async () => {
+    const { client, calls } = fakeClient();
+    const result = await exec(["emit", "--device", "desk", "build_failed", "3", "tests", "fail"], {
+      client,
+    });
+    expect(result.code).toBe(0);
+    expect(calls).toEqual([
+      ["emit", { name: "build_failed", data: "3 tests fail", deviceId: "desk" }],
+    ]);
+  });
+
+  it("refuses event names Varys can't use, and emits from its own runs", async () => {
+    const { client, calls } = fakeClient();
+    expect((await exec(["emit"], { client })).code).toBe(2);
+    expect((await exec(["emit", "Lights On"], { client })).code).toBe(2);
+    expect((await exec(["emit", "user_said"], { client })).err).toContain("Varys's own events");
+    expect((await exec(["emit", "again"], { client, env: { VARYS_RUN: "r1" } })).code).toBe(1);
+    expect(calls).toEqual([]);
   });
 
   it("needs text to say", async () => {
@@ -272,6 +296,16 @@ describe("varys commands", () => {
       await writeFile(join(home, "walk-in.md"), "---\non: person_entered\n---\nGreet me.\n");
       const result = await exec(["check", home]);
       expect(result).toMatchObject({ code: 0, out: "1 routine OK." });
+    });
+
+    it("lists the custom events routines wait for", async () => {
+      await writeFile(join(home, "lights.md"), "---\non: lights_on\n---\nSay hi.\n");
+      await writeFile(join(home, "build.md"), "---\non: build_failed\n---\nTell me.\n");
+      const result = await exec(["check", home]);
+      expect(result).toMatchObject({
+        code: 0,
+        out: "2 routines OK.\nCustom events: build_failed, lights_on",
+      });
     });
 
     it("lists problems per file and fails", async () => {

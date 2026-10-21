@@ -52,6 +52,9 @@ describe("control endpoint", () => {
       async notify(source, message) {
         calls.push(["notify", source, message]);
       },
+      async emit(request) {
+        calls.push(["emit", request]);
+      },
       async reset() {
         calls.push(["reset"]);
       },
@@ -95,6 +98,7 @@ describe("control endpoint", () => {
     expect(await client.look({})).toEqual(new Uint8Array([0xff, 0xd8, 0xff, 0xd9]));
     expect(await client.ask({ question: "Coffee?", timeoutMs: 5000 })).toBe("yes please");
     await client.notify({ source: "codex", message: "Codex finished." });
+    await client.emit({ name: "build_failed", data: "3 tests", source: "Codex" });
     await client.reset();
     expect(await client.inbox({ agent: { id: "a1", name: "Claude in app" }, waitMs: 0 })).toEqual([
       "hello",
@@ -119,6 +123,7 @@ describe("control endpoint", () => {
       ["look", undefined],
       ["ask", "Coffee?", { timeoutMs: 5000, signal: expect.any(AbortSignal) }],
       ["notify", "codex", "Codex finished."],
+      ["emit", { name: "build_failed", data: "3 tests", source: "Codex" }],
       ["reset"],
       ["inbox", { id: "a1", name: "Claude in app" }, 0],
       ["tell", "the zap is back", undefined],
@@ -137,6 +142,7 @@ describe("control endpoint", () => {
   it("validates requests", async () => {
     const client = createControlClient({ home });
     await expect(client.say({ text: "" })).rejects.toThrow(ControlError);
+    await expect(client.emit({ name: "schedule_tick" })).rejects.toThrow("Varys's own events");
     expect(calls).toEqual([]);
   });
 
@@ -177,6 +183,7 @@ describe("control endpoint", () => {
         look: async () => new Uint8Array(),
         ask: async () => "",
         notify: async () => {},
+        emit: async () => {},
         reset: async () => {},
         inbox: async () => [],
         tell: async () => undefined,

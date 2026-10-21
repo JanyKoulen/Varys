@@ -3,6 +3,7 @@ import { rename, rm, writeFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import type { z } from "zod";
+import { customEventNameProblem } from "../core/events.js";
 import type { VarysPaths } from "../core/paths.js";
 import type {
   AgentInfo,
@@ -16,6 +17,7 @@ import {
   checkInRequestSchema,
   checkOutRequestSchema,
   controlFilePath,
+  emitRequestSchema,
   inboxRequestSchema,
   lookRequestSchema,
   notifyRequestSchema,
@@ -55,6 +57,8 @@ export interface ControlHandlers {
   /** Resolves with the old name, or undefined when no agent fits. */
   rename(agent: string, name: string): Promise<string | undefined>;
   notify(source: string, message: string): Promise<void>;
+  /** Publishes a custom event; rejects a name Varys can't use. */
+  emit(request: { name: string; data?: string; source?: string; deviceId?: string }): Promise<void>;
   /** Ends open conversations and forgets the agent's conversation so far. */
   reset(): Promise<void>;
 }
@@ -227,6 +231,21 @@ export async function startControlServer(
         case "/notify": {
           const { source, message } = parse(notifyRequestSchema, body);
           await handlers.notify(source, message);
+          sendJson(response, 200, {});
+          return;
+        }
+        case "/emit": {
+          const { name, data, source, deviceId } = parse(emitRequestSchema, body);
+          const problem = customEventNameProblem(name);
+          if (problem !== undefined) {
+            throw new HttpError(400, problem);
+          }
+          await handlers.emit({
+            name,
+            ...(data === undefined ? {} : { data }),
+            ...(source === undefined ? {} : { source }),
+            ...(deviceId === undefined ? {} : { deviceId }),
+          });
           sendJson(response, 200, {});
           return;
         }

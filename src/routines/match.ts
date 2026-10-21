@@ -59,6 +59,14 @@ export function matchRoutines(event: VarysEvent, routines: readonly Routine[]): 
       return enabled.filter(
         (routine) => routine.trigger.on === "schedule" && routine.name === event.routine,
       );
+    case "custom":
+      return enabled.filter(
+        ({ trigger }) =>
+          trigger.on === "event" &&
+          trigger.event === event.name &&
+          (trigger.devices === undefined ||
+            (event.deviceId !== undefined && trigger.devices.includes(event.deviceId))),
+      );
   }
 }
 

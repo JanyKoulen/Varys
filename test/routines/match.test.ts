@@ -29,6 +29,9 @@ const routines = [
   routine("codex-done", { on: "agent_notification", sources: ["codex"] }),
   routine("any-agent", { on: "agent_notification" }),
   routine("email", { on: "schedule", schedule: { every: 3_600_000 } }),
+  routine("lights", { on: "event", event: "lights_on" }),
+  routine("desk-lights", { on: "event", event: "lights_on", devices: ["desk-camera"] }),
+  routine("build", { on: "event", event: "build_failed" }),
 ];
 
 function names(event: VarysEvent): string[] {
@@ -58,6 +61,16 @@ describe("matchRoutines", () => {
       names({ type: "agent_notification", source, message: "done", at });
     expect(note("codex")).toEqual(["codex-done", "any-agent"]);
     expect(note("claude-code")).toEqual(["any-agent"]);
+  });
+
+  it("matches custom events by name and device", () => {
+    expect(names({ type: "custom", name: "lights_on", deviceId: "desk-camera", at })).toEqual([
+      "lights",
+      "desk-lights",
+    ]);
+    expect(names({ type: "custom", name: "lights_on", at })).toEqual(["lights"]);
+    expect(names({ type: "custom", name: "build_failed", data: "3 tests", at })).toEqual(["build"]);
+    expect(names({ type: "custom", name: "doorbell", at })).toEqual([]);
   });
 
   it("matches schedule ticks by routine name", () => {

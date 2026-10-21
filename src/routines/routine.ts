@@ -1,5 +1,6 @@
 import { parse as parseYaml } from "yaml";
 import { z } from "zod";
+import { customEventNamePattern, reservedEventNames } from "../core/events.js";
 import type { ToolGrant } from "../core/providers.js";
 import { parseDuration } from "./duration.js";
 
@@ -12,7 +13,9 @@ export type Trigger =
   | { on: "person_entered" | "person_left"; devices?: string[] }
   | { on: "user_said"; devices?: string[]; phrases?: string[] }
   | { on: "agent_notification"; sources?: string[] }
-  | { on: "schedule"; schedule: Schedule };
+  | { on: "schedule"; schedule: Schedule }
+  /** A custom event, e.g. `on: lights_on` or one an agent sends with `varys emit`. */
+  | { on: "event"; event: string; devices?: string[] };
 
 export interface Routine {
   name: string;
@@ -72,8 +75,23 @@ const toolEntry = z.union([
   z.strictObject({ browser: oneOrMany(word) }),
 ]);
 
+const builtInTriggers = [
+  "person_entered",
+  "person_left",
+  "user_said",
+  "agent_notification",
+  "schedule",
+] as const;
+const customEventName = z
+  .string()
+  .regex(
+    customEventNamePattern,
+    `must be ${builtInTriggers.join(", ")} or an event name of lowercase letters, digits, _ or -`,
+  )
+  .refine((name) => !reservedEventNames.includes(name), "is one of Varys's own events");
+
 const frontmatter = z.strictObject({
-  on: z.enum(["person_entered", "person_left", "user_said", "agent_notification", "schedule"]),
+  on: z.union([z.enum(builtInTriggers), customEventName]),
   devices: deviceList.optional(),
   phrases: oneOrMany(z.string().min(1).max(200)).optional(),
   sources: oneOrMany(z.string().min(1).max(64)).optional(),
@@ -154,7 +172,7 @@ function toTrigger(data: Frontmatter, errors: string[]): Trigger | undefined {
     misplaced("sources", "agent_notification");
   }
   if (data.on === "agent_notification" || data.on === "schedule") {
-    misplaced("devices", "person_entered, person_left and user_said");
+    misplaced("devices", "person_entered, person_left, user_said and custom event");
   }
 
   const devices = data.devices === undefined ? {} : { devices: data.devices };
@@ -186,6 +204,8 @@ function toTrigger(data: Frontmatter, errors: string[]): Trigger | undefined {
         schedule: data.days === undefined ? { at } : { at, days: data.days },
       };
     }
+    default:
+      return { on: "event", event: data.on, ...devices };
   }
 }
 

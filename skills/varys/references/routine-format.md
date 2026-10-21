@@ -11,8 +11,8 @@ Unknown keys and settings that don't fit the trigger are errors, so typos are ca
 
 | Key | Values | Notes |
 |---|---|---|
-| `on` | `person_entered`, `person_left`, `user_said`, `agent_notification`, `schedule` | Required |
-| `devices` | a device id or a list | Only for `person_entered`, `person_left` and `user_said`. Limits the routine to those cameras or microphones. |
+| `on` | `person_entered`, `person_left`, `user_said`, `agent_notification`, `schedule`, or a custom event name such as `lights_on` | Required |
+| `devices` | a device id or a list | Only for `person_entered`, `person_left`, `user_said` and custom events. Limits the routine to those cameras or microphones. |
 | `phrases` | a phrase or a list | Only for `user_said`. Fires when one of the phrases is heard as whole words (case and punctuation don't matter). Routines with a matching phrase take precedence over `user_said` routines without phrases. |
 | `sources` | `claude-code`, `codex`, … or a list | Only for `agent_notification`. Which agent's notifications to react to. |
 | `every` | a duration such as `30m`, `3h`, `1d` | Only for `schedule`; at least `1m`. Counts from when Varys started or the last run. |
@@ -20,6 +20,20 @@ Unknown keys and settings that don't fit the trigger are errors, so typos are ca
 | `days` | `mon` … `sun`, or a list | Only with `at`. |
 
 A `schedule` routine needs exactly one of `every` or `at`.
+
+### Custom events
+
+Any other `on:` value of lowercase letters, digits, `_` or `-` is a custom event:
+
+- `lights_on` comes from Varys: a camera's picture jumped from dark to bright, so someone
+  probably just switched on the light. It carries the camera's device id, so `attach_frame:
+  true` and `devices` work. It is checked on the computer; no frame leaves it.
+- Anything else is sent by an agent or a script with `varys emit <event> [data]` or the
+  varys `emit` MCP tool, for example `varys emit build_failed "3 tests fail"`. The data is
+  passed to the routine as information, not as instructions.
+
+Varys's own runs can't emit events, so a routine can't set itself off. A misspelled name
+just never fires; `varys check` lists the custom events your routines wait for.
 
 ## What the agent may use
 
