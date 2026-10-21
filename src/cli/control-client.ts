@@ -19,7 +19,9 @@ import {
   type NotifyRequest,
   renameResponseSchema,
   type SayRequest,
+  type SensorsResponse,
   type StatusRequest,
+  sensorsResponseSchema,
   type TellRequest,
   tellResponseSchema,
 } from "./control-protocol.js";
@@ -50,6 +52,8 @@ export interface ControlClient {
   agents(): Promise<AgentsResponse["agents"]>;
   /** Resolves with the old name, or undefined when no agent fits. */
   rename(agent: string, name: string): Promise<string | undefined>;
+  /** Each device with whether it is connected and its camera and microphone are on. */
+  sensors(): Promise<SensorsResponse["devices"]>;
 }
 
 async function readControlInfo(paths: Pick<VarysPaths, "home">): Promise<ControlInfo> {
@@ -152,6 +156,11 @@ export function createControlClient(paths: Pick<VarysPaths, "home">): ControlCli
       const response = await post("/rename", { agent, name }, 5000);
       const parsed = renameResponseSchema.safeParse(await response.json());
       return parsed.success ? parsed.data.renamed : undefined;
+    },
+    async sensors() {
+      const response = await post("/sensors", {}, 5000);
+      const parsed = sensorsResponseSchema.safeParse(await response.json());
+      return parsed.success ? parsed.data.devices : [];
     },
     async reset() {
       await post("/reset", {}, 15_000);

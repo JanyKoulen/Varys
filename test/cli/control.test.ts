@@ -83,6 +83,9 @@ describe("control endpoint", () => {
         calls.push(["rename", agent, name]);
         return "Claude in app";
       },
+      async sensors() {
+        return [{ name: "This computer", connected: true, camera: true, microphone: false }];
+      },
     };
     server = await startControlServer(handlers, { home });
   });
@@ -117,6 +120,9 @@ describe("control endpoint", () => {
       { id: "a1", name: "Claude in app", state: "done", canReceive: true },
     ]);
     expect(await client.rename("app", "Zapper")).toBe("Claude in app");
+    expect(await client.sensors()).toEqual([
+      { name: "This computer", connected: true, camera: true, microphone: false },
+    ]);
 
     expect(calls).toEqual([
       ["say", "Build is green.", "kitchen"],

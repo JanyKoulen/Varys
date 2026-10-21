@@ -51,6 +51,9 @@ function fakeClient(fail = false) {
     async rename() {
       return undefined;
     },
+    async sensors() {
+      return [];
+    },
   };
   return { client, calls };
 }

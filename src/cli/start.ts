@@ -391,7 +391,22 @@ export async function start(
     ...(textToSpeech === undefined ? {} : { textToSpeech }),
     ...(answers === undefined ? {} : { listenForAnswer: answers.listen }),
   });
-  const control = await startControlServer(app.control, paths);
+  const control = await startControlServer(
+    {
+      ...app.control,
+      sensors: async () =>
+        (await listDevices()).map(({ id, name }) => {
+          const status = server.sensorStatus(id);
+          return {
+            name,
+            connected: status !== undefined,
+            camera: status?.camera ?? false,
+            microphone: status?.microphone ?? false,
+          };
+        }),
+    },
+    paths,
+  );
 
   print("");
   print("Varys is running.");

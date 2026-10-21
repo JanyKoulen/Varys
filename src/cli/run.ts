@@ -9,8 +9,10 @@ export type { Output } from "./commands.js";
 const usage = `Usage: varys <command> [options]
 
 Commands:
-  setup               Create ~/.varys, download local models and connect your agents
-                      (--local for on-device voices, --agent codex, --skip-models)
+  setup               Create ~/.varys, download local models, connect your agents and
+                      check it all (--local for on-device voices, --agent codex,
+                      --skip-models, --alias or --no-alias for the \`claude\` channel alias)
+  doctor              Check each piece of the setup and print a fix for anything wrong
   start               Run Varys: console, phones, cameras, "Hey Varys" and routines
                       (--port 8443, --verbose for what was heard and routine timing)
   say <text>          Say something through Varys's speaker

@@ -265,10 +265,25 @@ const check: Command = async (args, { output, paths }) => {
   return 0;
 };
 
-const setupCommand: Command = async (args, { output, paths, env }) => {
+const setupCommand: Command = async (args, { output, paths, env, client }) => {
   // Loaded on demand: it pulls in the native model runtimes, which hooks like `notify` must not wait for.
   const { parseSetupArgs, setup } = await import("./setup.js");
-  return setup(parseSetupArgs(args), { paths, output, env });
+  const { askYesNo } = await import("./prompt.js");
+  return setup(parseSetupArgs(args), {
+    paths,
+    output,
+    env,
+    ...(process.stdin.isTTY ? { ask: askYesNo } : {}),
+    verify: async () => {
+      const { doctor } = await import("./doctor.js");
+      return doctor({ paths, output, env, sensors: () => client.sensors() });
+    },
+  });
+};
+
+const doctorCommand: Command = async (_args, { output, paths, env, client }) => {
+  const { doctor } = await import("./doctor.js");
+  return (await doctor({ paths, output, env, sensors: () => client.sensors() })) === 0 ? 0 : 1;
 };
 
 const startCommand: Command = async (args, { output, paths, env }) => {
@@ -277,7 +292,7 @@ const startCommand: Command = async (args, { output, paths, env }) => {
 };
 
 const hooksCommand: Command = async (args, { output, env }) => {
-  const { defaultCliCommand } = await import("./setup.js");
+  const { defaultCliCommand } = await import("./doctor.js");
   const { hookLocations, hookStatus, updateHooks } = await import("./hooks.js");
   const locations = hookLocations(env);
   switch (args[0]) {
@@ -312,4 +327,5 @@ export const commands: Record<string, Command> = {
   reset,
   check,
   setup: setupCommand,
+  doctor: doctorCommand,
 };

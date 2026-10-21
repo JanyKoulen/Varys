@@ -22,6 +22,7 @@ import {
   lookRequestSchema,
   notifyRequestSchema,
   renameRequestSchema,
+  type SensorsResponse,
   sayRequestSchema,
   statusRequestSchema,
   tellRequestSchema,
@@ -61,6 +62,8 @@ export interface ControlHandlers {
   emit(request: { name: string; data?: string; source?: string; deviceId?: string }): Promise<void>;
   /** Ends open conversations and forgets the agent's conversation so far. */
   reset(): Promise<void>;
+  /** Which devices are connected and whether their camera and microphone are on. */
+  sensors?(): Promise<SensorsResponse["devices"]>;
 }
 
 export interface ControlServer {
@@ -221,6 +224,10 @@ export async function startControlServer(
           const { agent, name } = parse(renameRequestSchema, body);
           const renamed = await handlers.rename(agent, name);
           sendJson(response, 200, renamed === undefined ? {} : { renamed });
+          return;
+        }
+        case "/sensors": {
+          sendJson(response, 200, { devices: (await handlers.sensors?.()) ?? [] });
           return;
         }
         case "/reset": {

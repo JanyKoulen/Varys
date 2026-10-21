@@ -76,6 +76,9 @@ function fakeClient(options: { failWith?: Error } = {}) {
       calls.push(["rename", agent, name]);
       return agent === "app" ? "Claude in app" : undefined;
     },
+    async sensors() {
+      return [];
+    },
   };
   return { client, calls };
 }

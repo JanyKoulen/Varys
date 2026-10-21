@@ -15,7 +15,10 @@ describe("setup arguments", () => {
       agent: "claude-code",
       installModels: true,
       register: true,
+      alias: "ask",
     });
+    expect(parseSetupArgs(["--alias"]).alias).toBe("yes");
+    expect(parseSetupArgs(["--no-alias"]).alias).toBe("no");
   });
 
   it("accepts local voices, Codex and skipping steps", () => {
@@ -26,6 +29,7 @@ describe("setup arguments", () => {
       agent: "codex",
       installModels: false,
       register: false,
+      alias: "ask",
     });
     expect(() => parseSetupArgs(["--agent", "hermes"])).toThrow("--agent");
   });
@@ -78,6 +82,7 @@ describe("setup", () => {
   let errors: string[];
   let execs: string[][];
   let installed: string[];
+  let verified: number;
 
   beforeEach(async () => {
     root = await mkdtemp(join(tmpdir(), "varys-setup-"));
@@ -85,6 +90,7 @@ describe("setup", () => {
     errors = [];
     execs = [];
     installed = [];
+    verified = 0;
   });
 
   afterEach(async () => {
@@ -115,6 +121,10 @@ describe("setup", () => {
       },
       agentStatus: async (name) =>
         name === "claude-code" ? { ok: true } : { ok: false, reason: "Codex is not installed" },
+      verify: async () => {
+        verified += 1;
+        return 0;
+      },
       ...overrides,
     };
   }
@@ -124,6 +134,7 @@ describe("setup", () => {
     agent: "claude-code",
     installModels: true,
     register: true,
+    alias: "no",
   } as const;
 
   it("creates the Varys folder, config, routine and agent hookup", async () => {
@@ -133,7 +144,7 @@ describe("setup", () => {
 
     const code = await setup(options, deps());
 
-    expect(code).toBe(1);
+    expect(code).toBe(0);
     const home = join(root, "varys");
     const config = JSON.parse(await readFile(join(home, "config.json"), "utf8"));
     expect(config.voice.textToSpeech.provider).toBe("openai");
@@ -144,6 +155,7 @@ describe("setup", () => {
     expect(await readFile(join(home, "routines", "walk-in.md"), "utf8")).toBe(entranceRoutine);
     expect(await readFile(join(home, "routines", "talk.md"), "utf8")).toBe(talkRoutine);
     expect(await readFile(join(home, "agent", "CLAUDE.md"), "utf8")).toBe("@AGENTS.md\n");
+    expect(await readFile(join(home, "agent", "memory", "profile.md"), "utf8")).toBe("");
     expect(
       await readFile(join(root, "user", ".claude", "skills", "varys", "SKILL.md"), "utf8"),
     ).toContain("name: varys");
@@ -169,12 +181,18 @@ describe("setup", () => {
         "mcp",
       ],
     ]);
-    expect(lines.join("\n")).toContain("Codex: Codex is not installed");
-    expect(errors).toEqual([
-      `! OpenAI voices need an API key. Open ${join(home, "config.json")} and put your key between ` +
-        'the quotes of "apiKey": "" (keys are at https://platform.openai.com/api-keys), or set ' +
-        "OPENAI_API_KEY, or run `varys setup --local` for voices that run on this computer.",
-    ]);
+    expect(lines).toContain("Codex: Codex is not installed; skipped.");
+    expect(errors).toEqual([]);
+    expect(verified).toBe(1);
+    expect(lines).toContain("Setup finished.");
+  });
+
+  it("keeps a profile the agent has written", async () => {
+    const paths = varysPaths({ VARYS_HOME: join(root, "varys") });
+    await mkdir(paths.memory, { recursive: true });
+    await writeFile(join(paths.memory, "profile.md"), "Likes tea.\n");
+    await setup({ ...options, installModels: false, register: false }, deps());
+    expect(await readFile(join(paths.memory, "profile.md"), "utf8")).toBe("Likes tea.\n");
   });
 
   it("adds the key slot to an existing config that uses OpenAI, and not to a local one", async () => {
@@ -194,21 +212,8 @@ describe("setup", () => {
       voice: { textToSpeech: { provider: "kokoro" }, speechToText: { provider: "parakeet" } },
     };
     await writeFile(paths.config, JSON.stringify(local));
-    errors = [];
     expect(await setup({ ...options, installModels: false, register: false }, deps())).toBe(0);
     expect(JSON.parse(await readFile(paths.config, "utf8"))).toEqual(local);
-    expect(errors).toEqual([]);
-  });
-
-  it("treats the empty slot as no key and finds one in the environment instead", async () => {
-    await setup(
-      { ...options, installModels: false, register: false },
-      deps({ env: { OPENAI_API_KEY: "sk-test-aaaabbbb" } }),
-    );
-    expect(lines).toContain(
-      "OpenAI key: found in the OPENAI_API_KEY environment variable (checked when Varys starts).",
-    );
-    expect(errors).toEqual([]);
   });
 
   it("keeps an existing config and routines", async () => {
@@ -225,33 +230,6 @@ describe("setup", () => {
     expect(execs).toEqual([]);
   });
 
-  it("doesn't ask for a key in local mode or when one is set", async () => {
-    await setup({ ...options, mode: "local", installModels: false }, deps());
-    expect(lines.join("\n")).not.toContain("OPENAI_API_KEY");
-    lines = [];
-    await rm(join(root, "varys"), { recursive: true });
-    await setup(
-      { ...options, installModels: false },
-      deps({ env: { OPENAI_API_KEY: "sk-test-aaaabbbb" } }),
-    );
-    expect(lines.join("\n")).not.toContain("need an API key");
-    expect(lines).toContain(
-      "OpenAI key: found in the OPENAI_API_KEY environment variable (checked when Varys starts).",
-    );
-    expect(lines.join("\n")).not.toContain("aaaabbbb");
-  });
-
-  it("flags a placeholder key copied from an example", async () => {
-    const code = await setup(
-      { ...options, installModels: false, register: false },
-      deps({ env: { OPENAI_API_KEY: "sk-..." } }),
-    );
-    expect(code).toBe(1);
-    expect(errors.join("\n")).toContain(
-      "! The OpenAI key in the OPENAI_API_KEY environment variable is a placeholder",
-    );
-  });
-
   it("reports failed downloads and a missing default agent", async () => {
     const code = await setup(
       { ...options, agent: "codex" },
@@ -264,13 +242,57 @@ describe("setup", () => {
             },
           },
         ],
+        verify: async () => 2,
       }),
     );
     expect(code).toBe(1);
-    expect(errors.slice(0, 2)).toEqual([
-      "Could not install Parakeet: HTTP 503",
-      "Codex: Codex is not installed",
-    ]);
-    expect(lines.at(-1)).toContain("3 problems");
+    expect(errors).toEqual(["Could not install Parakeet: HTTP 503"]);
+    expect(lines).toContain("Setup finished with 3 problems; see above.");
+  });
+
+  describe("the claude alias", () => {
+    const zsh = { SHELL: "/bin/zsh" };
+    const rc = () => join(root, "user", ".zshrc");
+    const fast = { ...options, installModels: false };
+
+    it("adds it after a yes, backing up the shell file", async () => {
+      await mkdir(join(root, "user"), { recursive: true });
+      await writeFile(rc(), "export PATH=/opt/bin:$PATH");
+      const questions: string[] = [];
+      await setup(
+        { ...fast, alias: "ask" },
+        deps({
+          env: zsh,
+          ask: async (question) => {
+            questions.push(question);
+            return true;
+          },
+        }),
+      );
+      expect(questions[0]).toContain("research preview");
+      const text = await readFile(rc(), "utf8");
+      expect(text).toContain("export PATH=/opt/bin:$PATH\n\n# Added by varys setup");
+      expect(text).toContain(
+        "alias claude='claude --dangerously-load-development-channels server:varys'",
+      );
+      const backup = lines.find((line) => line.startsWith("  Backup: "))?.slice(10) ?? "";
+      expect(await readFile(backup, "utf8")).toBe("export PATH=/opt/bin:$PATH");
+
+      // Running setup again doesn't add it twice.
+      await setup({ ...fast, alias: "yes" }, deps({ env: zsh }));
+      expect(await readFile(rc(), "utf8")).toBe(text);
+    });
+
+    it("leaves the shell alone without a yes, or with the user's own alias", async () => {
+      await setup({ ...fast, alias: "ask" }, deps({ env: zsh }));
+      await expect(stat(rc())).rejects.toThrow();
+      expect(lines.join("\n")).toContain("varys setup --alias");
+
+      await mkdir(join(root, "user"), { recursive: true });
+      await writeFile(rc(), "alias claude='claude --model opus'\n");
+      await setup({ ...fast, alias: "yes" }, deps({ env: zsh }));
+      expect(await readFile(rc(), "utf8")).toBe("alias claude='claude --model opus'\n");
+      expect(lines.join("\n")).toContain("left it as it is");
+    });
   });
 });

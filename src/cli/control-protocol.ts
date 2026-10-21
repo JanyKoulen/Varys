@@ -113,6 +113,17 @@ export const emitRequestSchema = z.object({
   source: z.string().min(1).max(80).optional(),
   deviceId,
 });
+/** What each device's sensors are sending right now; for `varys doctor`. */
+export const sensorsResponseSchema = z.object({
+  devices: z.array(
+    z.object({
+      name: z.string(),
+      connected: z.boolean(),
+      camera: z.boolean(),
+      microphone: z.boolean(),
+    }),
+  ),
+});
 export const askResponseSchema = z.object({ answer: z.string() });
 export const errorResponseSchema = z.object({ error: z.string() });
 
@@ -127,3 +138,4 @@ export type CheckInRequest = z.infer<typeof checkInRequestSchema>;
 export type CheckOutRequest = z.infer<typeof checkOutRequestSchema>;
 export type StatusRequest = z.infer<typeof statusRequestSchema>;
 export type AgentsResponse = z.infer<typeof agentsResponseSchema>;
+export type SensorsResponse = z.infer<typeof sensorsResponseSchema>;

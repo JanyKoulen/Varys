@@ -208,13 +208,58 @@ export async function updateHooks({ locations, cli, say }: HookOptions): Promise
   return problems;
 }
 
+/** The Varys entry point a command runs, e.g. `/old/varys/dist/cli/main.js`, if it shows one. */
+export function varysEntryIn(text: string): string | undefined {
+  return /[^\s"'`,[\]=]*main\.js/.exec(text)?.[0];
+}
+
+export interface HookState {
+  claude: boolean;
+  codex: boolean;
+  /** With `cli`: every Varys hook runs this copy of Varys, not an older one. */
+  claudeCurrent?: boolean;
+  codexCurrent?: boolean;
+  /** The entry point the existing hooks run, when it isn't this copy. */
+  claudeRuns?: string;
+  codexRuns?: string;
+  /** Codex has someone else's notify program (this line), and it only allows one. */
+  codexTaken?: string;
+}
+
 export async function hookStatus(
   locations: HookLocations,
-): Promise<{ claude: boolean; codex: boolean }> {
+  cli?: readonly string[],
+): Promise<HookState> {
   const claude = await readClaudeSettings(locations.claudeSettings).catch(() => ({}) as Json);
   const claudeHooks = (claude.hooks ?? {}) as Json;
-  const codex = (await exists(locations.codexConfig))
-    ? varysNotifyLine.test(await readFile(locations.codexConfig, "utf8"))
-    : false;
-  return { claude: claudeEvents.some((event) => hasVarys(claudeHooks[event])), codex };
+  const codexText = (await exists(locations.codexConfig))
+    ? await readFile(locations.codexConfig, "utf8")
+    : "";
+  const state: HookState = {
+    claude: claudeEvents.some((event) => hasVarys(claudeHooks[event])),
+    codex: varysNotifyLine.test(codexText),
+  };
+  if (cli !== undefined) {
+    const command = claudeHookCommand(cli);
+    state.claudeCurrent = claudeEvents.every((event) =>
+      JSON.stringify(claudeHooks[event] ?? []).includes(JSON.stringify(command)),
+    );
+    state.codexCurrent = codexText.includes(codexNotifyLine(cli));
+    if (state.claude && !state.claudeCurrent) {
+      const ours = claudeEvents.flatMap((event) =>
+        JSON.stringify(claudeHooks[event] ?? [])
+          .split('"command":')
+          .filter((part) => isClaudeHook(part)),
+      );
+      const runs = ours.map(varysEntryIn).find((entry) => entry !== cli.at(-1));
+      if (runs !== undefined) state.claudeRuns = runs;
+    }
+    if (state.codex && !state.codexCurrent) {
+      const runs = varysEntryIn(varysNotifyLine.exec(codexText)?.[0] ?? "");
+      if (runs !== undefined) state.codexRuns = runs;
+    }
+    const taken = state.codex ? undefined : notifyLine.exec(codexText)?.[0].trim();
+    if (taken !== undefined) state.codexTaken = taken;
+  }
+  return state;
 }

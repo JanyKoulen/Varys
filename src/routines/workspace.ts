@@ -1,6 +1,7 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { VarysPaths } from "../core/paths.js";
+import { profileFileName } from "./profile.js";
 
 export const recentFileName = "recent.md";
 
@@ -49,8 +50,8 @@ async function writeIfMissing(path: string, contents: string): Promise<void> {
 }
 
 /**
- * Creates the agent's working folder. Existing instruction files are left alone, since the
- * user and the agent may have edited them.
+ * Creates the agent's working folder. Existing instruction and profile files are left alone,
+ * since the user and the agent may have edited them.
  */
 export async function ensureAgentWorkspace(
   paths: Pick<VarysPaths, "agent" | "memory" | "frames">,
@@ -59,4 +60,6 @@ export async function ensureAgentWorkspace(
   await mkdir(paths.frames, { recursive: true });
   await writeIfMissing(join(paths.agent, "AGENTS.md"), defaultInstructions);
   await writeIfMissing(join(paths.agent, "CLAUDE.md"), claudeInstructions);
+  // Empty until the agent learns something; it fills the profile in itself.
+  await writeIfMissing(join(paths.memory, profileFileName), "");
 }
