@@ -30,6 +30,7 @@ import { agentLabel, loginAdvice } from "./agent-messages.js";
 import { type App, createApp, type Device, type DeviceListener } from "./app.js";
 import { describeCamera } from "./camera-stats.js";
 import type { Output } from "./commands.js";
+import { createConductor } from "./conductor.js";
 import { parseAppConfig, readConfigFile } from "./config.js";
 import { startControlServer } from "./control-server.js";
 import { createLiveVoice } from "./live-voice.js";
@@ -120,6 +121,11 @@ export async function start(
   });
   const listeners: DeviceListener[] = [];
   const status: string[] = [];
+  // One owner for each device's speaker and microphone.
+  const conductor = createConductor();
+  if (options.verbose) {
+    conductor.onChange((deviceId, state) => app?.log(`${app.nameOf(deviceId)} is ${state}`));
+  }
 
   const vision = parseVisionConfig((raw as { vision?: unknown }).vision ?? {});
   try {
@@ -249,9 +255,7 @@ export async function start(
               microphones,
               speakers: server.speakers,
               speaking: server.speaking,
-              // From the question on, what is said there is the answer, not for the conversation.
-              paused: (deviceId) =>
-                answers?.isListening(deviceId) === true || app?.isAsking(deviceId) === true,
+              conductor,
               wakeWord,
               conversation,
               profile: () => ({
@@ -337,6 +341,7 @@ export async function start(
   ];
 
   app = createApp({
+    conductor,
     onReset: async () => {
       await delegate?.reset();
     },

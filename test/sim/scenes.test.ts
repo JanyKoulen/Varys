@@ -1,0 +1,237 @@
+import { afterEach, describe, expect, it } from "vitest";
+import type { AgentScript } from "./agent.js";
+import type { LiveBrain } from "./gpt-live.js";
+import { createSim, type Sim, type SimOptions } from "./sim.js";
+
+// Whole scenes of Varys at home, played on a fake clock. Each one is a moment that has gone
+// wrong on the real thing, written as it should go. Scenes marked `it.fails` still go wrong
+// today; the change that fixes one flips it to `it`.
+
+const walkIn = `---
+on: person_entered
+greeting: "Welcome back"
+---
+Someone came in. Summarise new mail in one sentence.
+`;
+
+/** GPT-Live hands off anything that sounds like a task and answers the rest briefly. */
+const brain: LiveBrain = (heard) => {
+  if (/\b(calendar|pull request|branch|check|open|push)\b/i.test(heard)) {
+    return { say: "On it.", handOff: true };
+  }
+  return { say: "Okay." };
+};
+
+const agent: AgentScript = async (task, { work, signal }) => {
+  if (task.kind === "routine") {
+    await work(4000);
+    return { ok: true, spoken: "You have two new emails." };
+  }
+  if (/calendar/i.test(task.request)) {
+    await work(3000);
+    return { ok: true, spoken: "You have a call with Sam at seven." };
+  }
+  if (/don't open|just push/i.test(task.request)) {
+    await work(3000);
+    return { ok: true, spoken: "I pushed the branch." };
+  }
+  if (/pull request/i.test(task.request)) {
+    await work(20_000);
+    if (signal?.aborted === true) return { ok: false, spoken: "", error: "cancelled" };
+    return { ok: true, spoken: "I opened the pull request." };
+  }
+  await work(1000);
+  return { ok: true, spoken: "Done." };
+};
+
+describe("scenes", () => {
+  let sim: Sim | undefined;
+
+  afterEach(async () => {
+    await sim?.stop();
+    sim = undefined;
+  });
+
+  async function start(options: Partial<SimOptions> = {}): Promise<Sim> {
+    sim = await createSim({ live: brain, agent, ...options });
+    return sim;
+  }
+
+  /** Wakes Varys on the phone and waits until the conversation can talk. */
+  async function openConversation(s: Sim): Promise<void> {
+    await s.user.says("Hey Varys");
+    await s.wait(1500);
+  }
+
+  it("opens a conversation and hands a task to the agent", async () => {
+    const s = await start();
+    await openConversation(s);
+    await s.user.says("what's on my calendar tonight");
+    await s.wait(10_000);
+
+    expect(s.tasks.map((task) => task.request)).toEqual(["what's on my calendar tonight"]);
+    expect(s.heard()).toEqual([
+      "chime:",
+      "live: On it.",
+      "live: You have a call with Sam at seven.",
+    ]);
+    expect(s.overlaps()).toEqual([]);
+  });
+
+  it("walk-in while the user is talking: the greeting and the news don't play over Varys", async () => {
+    const s = await start({ routines: { "walk-in": walkIn } });
+    // The user walks in talking: the camera sees them as the conversation opens.
+    await s.user.says("Hey Varys");
+    s.camera.personEntered();
+    await s.wait(200);
+    await s.user.says("what's on my calendar tonight");
+    await s.wait(15_000);
+
+    expect(s.overlaps()).toEqual([]);
+    expect(s.heard()).toEqual(
+      expect.arrayContaining(["live: Welcome back", "live: You have two new emails."]),
+    );
+  });
+
+  it("walk-in while Varys is talking: the news waits for Varys to finish", async () => {
+    const s = await start({ routines: { "walk-in": walkIn } });
+    await openConversation(s);
+    await s.user.says("what's on my calendar tonight");
+    await s.wait(3500);
+    s.camera.personEntered();
+    await s.wait(15_000);
+
+    expect(s.overlaps()).toEqual([]);
+    expect(s.heard()).toEqual(
+      expect.arrayContaining([
+        "live: You have a call with Sam at seven.",
+        "live: Welcome back",
+        "live: You have two new emails.",
+      ]),
+    );
+  });
+
+  it("a quick 'yeah sure' approves what the agent asked", async () => {
+    const s = await start();
+    await openConversation(s);
+    const asked = s.agentAsks("Claude in Varys", "Can I push the branch?");
+    // The user answers as soon as Varys has said the question.
+    await s.wait(2500);
+    await s.user.says("yeah sure");
+    await s.wait(5000);
+
+    expect(asked.answer).toBe("yeah sure");
+    expect(s.tasks).toEqual([]);
+    expect(s.overlaps()).toEqual([]);
+  });
+
+  it("a 'yeah sure' said over the end of the question still counts", async () => {
+    const s = await start();
+    await openConversation(s);
+    const asked = s.agentAsks("Claude in Varys", "Can I push the branch to GitHub now?");
+    await s.wait(1500);
+    await s.user.says("yeah sure");
+    await s.wait(5000);
+
+    expect(asked.answer).toBe("yeah sure");
+    expect(s.tasks).toEqual([]);
+  });
+
+  it("an answer to an agent's question goes to that agent, not into a new task", async () => {
+    const s = await start();
+    await openConversation(s);
+    const asked = s.agentAsks("Codex in web", "Which branch should I deploy, main or staging?");
+    await s.wait(3500);
+    // GPT-Live takes "the staging branch" for a task and hands it off.
+    await s.user.says("the staging branch please");
+    await s.wait(10_000);
+
+    expect(asked.answer).toBe("the staging branch please");
+    expect(s.tasks).toEqual([]);
+  });
+
+  it("an agent's question with no conversation open is asked aloud and answered", async () => {
+    const s = await start();
+    const asked = s.agentAsks("Claude in Varys", "Can I push the branch?");
+    await s.wait(2000);
+    await s.user.says("yes go ahead");
+    await s.wait(1000);
+
+    expect(s.heard()).toEqual(["tts: Claude in Varys asks: Can I push the branch?"]);
+    expect(asked.answer).toBe("yes go ahead");
+  });
+
+  it("two agents asking at once: one question at a time, each answer to its own agent", async () => {
+    const s = await start();
+    await openConversation(s);
+    const claude = s.agentAsks("Claude in Varys", "Can I push the branch?");
+    const codex = s.agentAsks("Codex in web", "Should I delete the old build?");
+    await s.wait(2500);
+    await s.user.says("yes");
+    await s.wait(5000);
+    await s.user.says("no keep it");
+    await s.wait(5000);
+
+    expect(claude.answer).toBe("yes");
+    expect(codex.answer).toBe("no keep it");
+    const questions = s.heard().filter((line) => line.includes("asks:"));
+    expect(questions).toEqual([
+      "live: Claude in Varys asks: Can I push the branch?",
+      "live: Codex in web asks: Should I delete the old build?",
+    ]);
+    expect(s.overlaps()).toEqual([]);
+  });
+
+  it("an agent asking while the conversation connects is asked in Varys's voice", async () => {
+    const s = await start();
+    await s.user.says("Hey Varys");
+    const asked = s.agentAsks("Claude in Varys", "Can I push the branch?");
+    await s.wait(4000);
+    await s.user.says("yes");
+    await s.wait(5000);
+
+    expect(asked.answer).toBe("yes");
+    expect(s.heard()).toContain("live: Claude in Varys asks: Can I push the branch?");
+    expect(s.overlaps()).toEqual([]);
+  });
+
+  it("words said before the question is asked are not taken as its answer", async () => {
+    const s = await start();
+    await openConversation(s);
+    await s.user.says("what's on my calendar tonight");
+    // The agent asks while Varys is still giving the calendar answer.
+    await s.wait(3800);
+    const asked = s.agentAsks("Claude in Varys", "Can I push the branch?");
+    await s.wait(700);
+    await s.user.says("great thanks");
+    await s.wait(4000);
+    await s.user.says("yes");
+    await s.wait(5000);
+
+    // The question waits until Varys has stopped talking, including its reply to the
+    // "great thanks", so it is never asked over another line.
+    expect(s.heard().slice(1)).toEqual([
+      "live: On it.",
+      "live: You have a call with Sam at seven.",
+      "live: Okay.",
+      "live: Claude in Varys asks: Can I push the branch?",
+      "live: Okay.",
+    ]);
+    expect(asked.answer).toBe("yes");
+    expect(s.overlaps()).toEqual([]);
+  });
+
+  it.fails("a change of mind mid-task stops the old task and does the new one", async () => {
+    const s = await start();
+    await openConversation(s);
+    await s.user.says("open a pull request for the fix");
+    await s.wait(5000);
+    await s.user.says("actually don't open a pull request, just push the branch");
+    await s.wait(30_000);
+
+    const opening = s.tasks.find((task) => task.request.startsWith("open a pull request"));
+    expect(opening?.cancelled).toBe(true);
+    expect(s.heard()).toContain("live: I pushed the branch.");
+    expect(s.heard()).not.toContain("live: I opened the pull request.");
+  });
+});

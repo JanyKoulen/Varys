@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createConductor } from "../../src/cli/conductor.js";
 import {
   createLiveVoice,
   type LiveTranscript,
@@ -153,19 +154,28 @@ describe("live voice", () => {
     expect(t.lines).toContain("conversation started on This computer");
   });
 
-  it("leaves the microphone alone while an agent waits for an answer there", async () => {
-    let paused = true;
-    const t = setup({ paused: (deviceId) => paused && deviceId === "computer" });
+  it("leaves the microphone alone while an agent hears its answer there", async () => {
+    const conductor = createConductor();
+    const t = setup({ conductor });
     t.live.watch("computer");
+    let done = conductor.enter("computer", "asking", { mic: "answer" });
     t.microphones.emit("computer", new Int16Array(160));
     expect(t.accepted).toEqual([]);
-
-    paused = false;
+    // No conversation opens over a question.
     t.wake("computer");
     await flush();
-    paused = true;
+    expect(t.conversation.sessions).toEqual([]);
+
+    done();
+    t.wake("computer");
+    await flush();
+    expect(conductor.state("computer")).toBe("talking");
+    done = conductor.enter("computer", "asking", { mic: "answer" });
     t.microphones.emit("computer", new Int16Array(320));
     expect(t.conversation.sessions[0]?.sent).toEqual([]);
+    done();
+    t.microphones.emit("computer", new Int16Array(320));
+    expect(t.conversation.sessions[0]?.sent.map((audio) => audio.length)).toEqual([320]);
   });
 
   it("says an agent's message in the open conversation's voice", async () => {
@@ -191,6 +201,40 @@ describe("live voice", () => {
     t.setSpeaking(false);
     await vi.advanceTimersByTimeAsync(900);
     expect(said).toBe(true);
+  });
+
+  it("waits for a connecting conversation instead of speaking over it", async () => {
+    const t = setup();
+    t.live.watch("computer");
+    t.wake("computer");
+    await flush();
+    const session = t.conversation.sessions[0];
+    const ready = { now: false };
+    if (session !== undefined) {
+      session.tell = (text) => {
+        if (!ready.now) return false;
+        session.told.push(text);
+        return true;
+      };
+    }
+    let said: boolean | undefined;
+    void t.live.say?.("computer", "You have one new email.")?.then((value) => {
+      said = value;
+    });
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(session?.told).toEqual([]);
+    ready.now = true;
+    await vi.advanceTimersByTimeAsync(7000);
+    expect(session?.told).toEqual(["You have one new email."]);
+    expect(said).toBe(true);
+
+    ready.now = false;
+    let second: boolean | undefined;
+    void t.live.say?.("computer", "Never ready.")?.then((value) => {
+      second = value;
+    });
+    await vi.advanceTimersByTimeAsync(6000);
+    expect(second).toBe(false);
   });
 
   it("asks an agent's question in the conversation and hears the answer there", async () => {
@@ -270,6 +314,66 @@ describe("live voice", () => {
     await vi.advanceTimersByTimeAsync(9000);
     await session?.delegate("Check my email.");
     expect(t.delegated).toHaveLength(1);
+  });
+
+  it("asks once Varys has stopped talking, or gives the question back if it can't", async () => {
+    const t = setup();
+    t.live.watch("computer");
+    t.wake("computer");
+    await flush();
+    const session = t.conversation.sessions[0];
+    t.setSpeaking(true);
+    let answer: string | undefined;
+    void t.live.ask?.("computer", "Allow?", new AbortController().signal)?.then((text) => {
+      answer = text;
+    });
+    session?.say({ speaker: "user", text: "great thanks" });
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(session?.told).toEqual([]);
+    t.setSpeaking(false);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(session?.told).toEqual(["Allow?"]);
+    session?.say({ speaker: "assistant", text: "Allow?" });
+    session?.say({ speaker: "user", text: "yes" });
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(answer).toBe("yes");
+
+    if (session !== undefined) session.tell = () => false;
+    let given: string | undefined = "not yet";
+    void t.live.ask?.("computer", "Still there?", new AbortController().signal)?.then((text) => {
+      given = text;
+    });
+    await vi.advanceTimersByTimeAsync(6000);
+    expect(given).toBeUndefined();
+  });
+
+  it("tells the conductor when it talks, works and asks", async () => {
+    const conductor = createConductor();
+    let finish = (_text: string) => {};
+    const t = setup({
+      conductor,
+      delegate: () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    });
+    t.live.watch("computer");
+    t.wake("computer");
+    await flush();
+    expect(conductor.state("computer")).toBe("talking");
+    const session = t.conversation.sessions[0];
+    const task = session?.delegate("Check my email.");
+    expect(conductor.state("computer")).toBe("working");
+    finish("No new email.");
+    await task;
+    expect(conductor.state("computer")).toBe("talking");
+    void t.live.ask?.("computer", "Allow?", new AbortController().signal);
+    expect(conductor.state("computer")).toBe("asking");
+    session?.end("closed");
+    await flush();
+    // The answer may still be passed on for a moment after the conversation ends.
+    await vi.advanceTimersByTimeAsync(8000);
+    expect(conductor.state("computer")).toBe("idle");
   });
 
   it("hands tasks to the agent and logs what Varys says, not what was heard", async () => {

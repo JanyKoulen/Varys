@@ -1,0 +1,77 @@
+import type { Agent, AgentReply, AgentSession } from "../../src/core/providers.js";
+
+export interface AgentTask {
+  /** A routine run, or a request handed over from the voice conversation. */
+  kind: "routine" | "voice";
+  prompt: string;
+  /** For voice tasks, what the user asked for, as GPT-Live passed it on. */
+  request: string;
+  startedAt: number;
+  endedAt?: number;
+  /** True when Varys called the task off before it finished. */
+  cancelled: boolean;
+  reply?: AgentReply;
+}
+
+export interface AgentWork {
+  /** Spends time on the task, on the scene's clock. */
+  work(ms: number): Promise<void>;
+  signal: AbortSignal | undefined;
+}
+
+/** How the fake agent handles one task. */
+export type AgentScript = (task: AgentTask, work: AgentWork) => AgentReply | Promise<AgentReply>;
+
+const voiceRequest = /The user asked Varys, by voice: "([^\n]*)"\n/;
+
+/**
+ * A coding agent that follows the scene's script instead of running Claude Code. It keeps one
+ * warm session for voice requests, taking turns one at a time like the real one, and records
+ * every task it was given.
+ */
+export function createSimAgent(script: AgentScript, name = "claude-code") {
+  const tasks: AgentTask[] = [];
+
+  const perform = async (prompt: string, signal?: AbortSignal) => {
+    const request = voiceRequest.exec(prompt)?.[1] ?? "";
+    const task: AgentTask = {
+      kind: request === "" ? "routine" : "voice",
+      prompt,
+      request,
+      startedAt: Date.now(),
+      cancelled: false,
+    };
+    tasks.push(task);
+    const work = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+    const reply = await script(task, { work, signal });
+    task.endedAt = Date.now();
+    task.cancelled = signal?.aborted === true;
+    task.reply = task.cancelled ? { ok: false, spoken: "", error: "cancelled" } : reply;
+    return task.reply;
+  };
+
+  const agent: Agent = {
+    name,
+    available: async () => ({ ok: true }),
+    run: (request, signal) => perform(request.prompt, signal),
+    openSession(): AgentSession {
+      let turns = Promise.resolve();
+      const session: AgentSession = {
+        alive: true,
+        send(turn, signal) {
+          const reply = turns.then(() => perform(turn.prompt, signal));
+          turns = reply.then(
+            () => {},
+            () => {},
+          );
+          return reply;
+        },
+        async close() {
+          (session as { alive: boolean }).alive = false;
+        },
+      };
+      return session;
+    },
+  };
+  return { agent, tasks };
+}

@@ -1,0 +1,288 @@
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { vi } from "vitest";
+import { type App, createApp } from "../../src/cli/app.js";
+import { createConductor } from "../../src/cli/conductor.js";
+import { parseAppConfig } from "../../src/cli/config.js";
+import { createLiveVoice } from "../../src/cli/live-voice.js";
+import type { Unsubscribe } from "../../src/core/event-bus.js";
+import { createEventBus } from "../../src/core/event-bus.js";
+import { timestampNow } from "../../src/core/events.js";
+import { varysPaths } from "../../src/core/paths.js";
+import type { TextToSpeech, WakeDetection } from "../../src/core/providers.js";
+import { createDelegate, type VoiceDelegate } from "../../src/routines/runner.js";
+import { ensureAgentWorkspace } from "../../src/routines/workspace.js";
+import { MIC_SAMPLE_RATE } from "../../src/sensors/binary.js";
+import { createSensorHub } from "../../src/sensors/hub.js";
+import { wakeChime } from "../../src/voice/chime.js";
+import { createOpenAILiveConversation } from "../../src/voice/live-conversation/openai.js";
+import { Secret } from "../../src/voice/secret.js";
+import { type AgentScript, createSimAgent } from "./agent.js";
+import { createScriptedLive, type LiveBrain, type ScriptedLiveOptions } from "./gpt-live.js";
+import { createPhone, type Played } from "./phone.js";
+import { createSounds, type Sound, speechMs } from "./sounds.js";
+
+export interface SimOptions {
+  /** Routine files by name, as in ~/.varys/routines. */
+  routines?: Record<string, string>;
+  /** How GPT-Live answers the user. */
+  live: LiveBrain;
+  liveOptions?: ScriptedLiveOptions;
+  /** How the coding agent handles routine runs and voice requests. */
+  agent: AgentScript;
+  /** Seconds of silence before a live conversation closes. */
+  idleSeconds?: number;
+}
+
+/** Two stretches of audio from different streams playing on one device at the same time. */
+export interface Overlap {
+  first: Played;
+  second: Played;
+}
+
+const phoneId = "phone";
+const ttsRate = 24_000;
+const answerPauseMs = 500;
+/** When every scene starts: an evening at home. */
+const sceneStart = new Date(2026, 9, 20, 18, 0, 0);
+
+/**
+ * Varys wired as `varys start` wires it, in live conversation mode, with everything outside
+ * the process replaced: a paired phone on the real sensor hub, scripted GPT-Live behind the
+ * real client, a wake word that knows what was said, text-to-speech, a scripted coding agent
+ * and a fake clock. Scenes move time forward with `wait` and say things as the user.
+ */
+export async function createSim(options: SimOptions) {
+  const home = await mkdtemp(join(tmpdir(), "varys-sim-"));
+  const paths = varysPaths({ VARYS_HOME: home });
+  await ensureAgentWorkspace(paths);
+  await mkdir(paths.routines, { recursive: true });
+  for (const [name, text] of Object.entries(options.routines ?? {})) {
+    await writeFile(join(paths.routines, `${name}.md`), text);
+  }
+
+  // Only timers and dates: file writes still finish on their own.
+  vi.useFakeTimers({
+    toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"],
+  });
+  vi.setSystemTime(sceneStart);
+  const startedAt = Date.now();
+
+  const lines: string[] = [];
+  const played: Played[] = [];
+  const sounds = createSounds();
+  const hub = createSensorHub();
+  const sceneNow = () => Date.now() - startedAt;
+  const phone = createPhone(hub, phoneId, sounds, played, sceneNow);
+  const bus = createEventBus();
+  const config = parseAppConfig({
+    conversation: { mode: "live", userName: "Alex", idleSeconds: options.idleSeconds ?? 30 },
+  });
+
+  // The wake word fires once "Hey Varys" has been heard to the end.
+  const wakeHandlers = new Set<(wake: WakeDetection) => void>();
+  const wakeHeard = new Map<Sound, number>();
+  const wakeWord = {
+    onWake(handler: (wake: WakeDetection) => void): Unsubscribe {
+      wakeHandlers.add(handler);
+      return () => wakeHandlers.delete(handler);
+    },
+    accept(deviceId: string, audio: Int16Array) {
+      for (const run of sounds.runs(audio)) {
+        const sound = run.sound;
+        if (sound === undefined || !/^hey varys\b/i.test(sound.text)) continue;
+        const heard = (wakeHeard.get(sound) ?? 0) + run.samples;
+        wakeHeard.set(sound, heard);
+        if (heard === sound.length) {
+          for (const handler of [...wakeHandlers]) handler({ deviceId, at: timestampNow() });
+        }
+      }
+    },
+    forget() {},
+  };
+
+  const textToSpeech: TextToSpeech = {
+    async synthesize(text) {
+      const { samples } = sounds.make("tts", text, ttsRate);
+      return (async function* () {
+        yield { sampleRate: ttsRate, channels: 1, samples };
+      })();
+    },
+  };
+
+  // Hears the next thing said on a device, for questions asked outside a conversation.
+  const listenForAnswer = (deviceId: string, timeoutMs: number, signal?: AbortSignal) =>
+    new Promise<string>((resolve) => {
+      let timer: NodeJS.Timeout | undefined;
+      const done = (text: string) => {
+        clearTimeout(timer);
+        clearTimeout(pause);
+        stop();
+        resolve(text);
+      };
+      // Like voice activity detection: the answer ends after a short silence.
+      let words = "";
+      let pause: NodeJS.Timeout | undefined;
+      const stop = hub.audioSource.onAudio(deviceId, (audio) => {
+        for (const run of sounds.runs(audio)) {
+          if (run.sound !== undefined && !words.includes(run.sound.text)) {
+            words = `${words} ${run.sound.text}`.trim();
+          }
+        }
+        clearTimeout(pause);
+        pause = setTimeout(() => done(words), answerPauseMs);
+      });
+      timer = setTimeout(() => done(""), timeoutMs);
+      signal?.addEventListener("abort", () => done(""), { once: true });
+    });
+
+  const scripted = createScriptedLive(sounds, options.live, options.liveOptions);
+  const conversation = createOpenAILiveConversation({
+    apiKey: new Secret("sk-sim"),
+    model: "gpt-live",
+    voice: "marin",
+    connect: scripted.connect,
+    onError: (text) => lines.push(`live conversation: ${text}`),
+  });
+  const { agent, tasks } = createSimAgent(options.agent);
+
+  let app: App | undefined;
+  let delegate: VoiceDelegate | undefined;
+  const voiceDelegate = () => {
+    if (app === undefined) return undefined;
+    delegate ??= createDelegate({
+      agent,
+      tools: config.agent.conversationTools,
+      recent: app.recent,
+    });
+    return delegate;
+  };
+
+  const conductor = createConductor();
+  const liveVoice = createLiveVoice({
+    microphones: hub.audioSource,
+    speakers: hub.audioSink,
+    speaking: hub.speaking,
+    conductor,
+    wakeWord,
+    conversation,
+    profile: () => ({ userName: config.conversation.userName, digest: app?.recent.digest() ?? "" }),
+    delegate: (task) => voiceDelegate()?.(task) ?? Promise.resolve("Varys is still starting."),
+    onOpen: () => voiceDelegate()?.warm(),
+    onStartFresh: () => void app?.control.reset(),
+    log: (line) => (app === undefined ? lines.push(line) : app.log(line)),
+    nameOf: (deviceId) => app?.nameOf(deviceId) ?? deviceId,
+    showTranscripts: true,
+    idleMs: config.conversation.idleSeconds * 1000,
+    chime: wakeChime(),
+  });
+
+  app = createApp({
+    conductor,
+    onReset: async () => {
+      await delegate?.reset();
+    },
+    paths,
+    config,
+    bus,
+    sensors: { frames: hub.frameSource, speakers: hub.audioSink, microphones: hub.audioSource },
+    listDevices: async () => [{ id: phoneId, name: "Phone" }],
+    listeners: [liveVoice],
+    agents: { "claude-code": agent },
+    attachFrame: async () => ({ path: join(paths.frames, "sim.jpg"), release: async () => {} }),
+    log: (line) => lines.push(`${seconds(sceneNow())} ${line.slice(10)}`),
+    showTranscripts: true,
+    textToSpeech,
+    listenForAnswer,
+    // Routines and devices are read once at the start; scenes don't change them.
+    routinePollMs: 3_600_000,
+    devicePollMs: 3_600_000,
+  });
+  await app.start();
+  const running = app;
+
+  const wait = (ms: number) => vi.advanceTimersByTimeAsync(ms);
+
+  return {
+    app: running,
+    bus,
+    /** The coding agent's tasks so far. */
+    tasks,
+    /** Each GPT-Live session so far, with what it heard, was told and said. */
+    live: scripted.sessions,
+    /** Everything the phone played, in order. */
+    played,
+    /** The log, with times since the scene started. */
+    lines,
+    /** Milliseconds since the scene started. */
+    now: sceneNow,
+    wait,
+    user: {
+      /** The user starts talking to the phone; the scene goes on meanwhile. */
+      startsSaying(text: string): number {
+        const { samples } = sounds.make("user", text, MIC_SAMPLE_RATE);
+        phone.hear(samples);
+        return speechMs(text);
+      },
+      /** The user says something, and the scene waits until they have finished. */
+      async says(text: string): Promise<void> {
+        await wait(this.startsSaying(text));
+      },
+    },
+    camera: {
+      personEntered() {
+        bus.publish({ type: "person_entered", deviceId: phoneId, at: timestampNow() });
+      },
+    },
+    /**
+     * An agent session asks the user something through Varys, as the MCP `ask` tool does. The
+     * answer is recorded once it comes back.
+     */
+    agentAsks(from: string, question: string, timeoutMs = 120_000) {
+      const asked = {
+        answer: undefined as string | undefined,
+        at: undefined as number | undefined,
+      };
+      const id = from.toLowerCase().replaceAll(" ", "-");
+      void running.control
+        .ask(question, { from, timeoutMs, agent: { id, name: from } })
+        .then((answer) => {
+          asked.answer = answer;
+          asked.at = sceneNow();
+        });
+      return asked;
+    },
+    /** Stretches where two streams played on the phone at the same time. */
+    overlaps(): Overlap[] {
+      const found: Overlap[] = [];
+      for (const [index, first] of played.entries()) {
+        for (const second of played.slice(index + 1)) {
+          const together = first.start < second.end && second.start < first.end;
+          if (together && first.device === second.device && first.stream !== second.stream) {
+            found.push({ first, second });
+          }
+        }
+      }
+      return found;
+    },
+    /** What the phone played, as "source: text" lines, for readable assertions. */
+    heard(): string[] {
+      return played.map((entry) => `${entry.source}: ${entry.text}`.trimEnd());
+    },
+    async stop() {
+      // Stopping waits for speech and sessions to close, which takes time on the fake clock.
+      const stopping = running.stop();
+      await wait(60_000);
+      await stopping;
+      vi.useRealTimers();
+      await rm(home, { recursive: true, force: true });
+    },
+  };
+}
+
+function seconds(ms: number): string {
+  return `+${(ms / 1000).toFixed(1)}s`;
+}
+
+export type Sim = Awaited<ReturnType<typeof createSim>>;

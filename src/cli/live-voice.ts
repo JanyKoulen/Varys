@@ -10,6 +10,7 @@ import type {
   WakeWord,
 } from "../core/providers.js";
 import type { DeviceListener } from "./app.js";
+import { type Conductor, createConductor } from "./conductor.js";
 
 export interface LiveTranscript {
   speaker: "user" | "assistant";
@@ -42,8 +43,8 @@ export interface LiveVoiceParts {
   nameOf: (deviceId: string) => string;
   showTranscripts: boolean;
   idleMs: number;
-  /** While true for a device, its microphone goes to neither the wake word nor the session. */
-  paused?: (deviceId: string) => boolean;
+  /** Decides where each device's microphone goes; shared with the app's speech queue. */
+  conductor?: Conductor;
   /** Hard limit on one conversation, since a live session costs money while it is open. */
   maxMs?: number;
   /** The user asked to start fresh, e.g. "clear the cache". Called once Varys confirmed it. */
@@ -60,10 +61,6 @@ interface Conversation {
   idle: NodeJS.Timeout | undefined;
   limit: NodeJS.Timeout;
   delegating: number;
-  /** Agent questions waiting for an answer in this conversation. */
-  asking: number;
-  /** When the last answer to an agent's question was heard. */
-  answeredAt: number | undefined;
   speaker: LiveTranscript["speaker"] | undefined;
   line: string;
 }
@@ -93,6 +90,7 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
   const conversations = new Map<string, Conversation>();
   const maxMs = parts.maxMs ?? 10 * 60_000;
   const now = parts.now ?? Date.now;
+  const conductor = parts.conductor ?? createConductor();
 
   function flush(deviceId: string, conversation: Conversation): void {
     const text = conversation.line.trim();
@@ -153,12 +151,9 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
     parts.onOpen?.(deviceId);
     let conversation: Conversation | undefined;
     const delegate: Delegate = async (task) => {
-      // The model may hand on the answer to an agent's question as a new task; that agent
-      // already has it.
-      if (
-        conversation !== undefined &&
-        (conversation.asking > 0 || now() - (conversation.answeredAt ?? -Infinity) < answerEchoMs)
-      ) {
+      // While an agent's question is open, the model may hand on its answer as a new task;
+      // that agent already has it.
+      if (conductor.state(deviceId) === "asking") {
         if (parts.showTranscripts) parts.log(timed("kept the answer from becoming a new task"));
         return "That was the answer to the agent's question, and the agent already has it. Don't say anything about it.";
       }
@@ -167,12 +162,14 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
         restartIdle(conversation);
         flush(deviceId, conversation);
       }
+      const working = conductor.enter(deviceId, "working");
       parts.log(timed("handing a task to the agent…"));
       try {
         const result = await parts.delegate(task);
         if (parts.showTranscripts) parts.log(timed("the agent answered"));
         return result;
       } finally {
+        working();
         if (conversation !== undefined) {
           conversation.delegating -= 1;
           restartIdle(conversation);
@@ -189,13 +186,12 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
       idle: undefined,
       limit,
       delegating: 0,
-      asking: 0,
-      answeredAt: undefined,
       speaker: undefined,
       line: "",
     };
     conversation = current;
     conversations.set(deviceId, current);
+    const talking = conductor.enter(deviceId, "talking");
     parts.log(`conversation started on ${parts.nameOf(deviceId)}`);
     restartIdle(current);
 
@@ -228,12 +224,14 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
       if (conversations.get(deviceId) === current) {
         conversations.delete(deviceId);
       }
+      talking();
       parts.log(`conversation ended (${session.endReason ?? "closed"})`);
     });
   }
 
   const stopWaking = parts.wakeWord.onWake((wake) => {
-    const busy = conversations.has(wake.deviceId) || parts.speaking?.isSpeaking(wake.deviceId);
+    const busy =
+      conductor.state(wake.deviceId) !== "idle" || parts.speaking?.isSpeaking(wake.deviceId);
     if (watched.has(wake.deviceId) && !busy) {
       open(wake.deviceId);
     }
@@ -309,36 +307,60 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
     },
     say(deviceId, text) {
       const conversation = conversations.get(deviceId);
-      const wasSpeaking = parts.speaking?.isSpeaking(deviceId) === true;
-      if (conversation?.session.tell?.(text) !== true) return undefined;
-      restartIdle(conversation);
-      return playedOut(deviceId, wasSpeaking);
+      if (conversation?.session.tell === undefined) return undefined;
+      // A conversation that is still connecting says it once it can, so a routine's news
+      // doesn't play in a second voice over it.
+      return (async () => {
+        for (let waited = 0; conversations.get(deviceId) === conversation; waited += pollMs) {
+          const wasSpeaking = parts.speaking?.isSpeaking(deviceId) === true;
+          if (conversation.session.tell?.(text) === true) {
+            restartIdle(conversation);
+            await playedOut(deviceId, wasSpeaking);
+            return true;
+          }
+          if (waited >= startWaitMs) break;
+          await new Promise((resolve) => setTimeout(resolve, pollMs));
+        }
+        return false;
+      })();
     },
     ask(deviceId, question, signal) {
       const conversation = conversations.get(deviceId);
-      if (conversation === undefined || signal.aborted) return undefined;
-      // Listening starts before the question is said, so a quick "yes" isn't missed.
-      const answer = nextAnswer(conversation, signal);
-      // Said by the conversation's own voice, so the model knows what the answer is about.
-      if (conversation.session.tell?.(question) !== true) {
-        answer.cancel();
-        return undefined;
-      }
+      if (conversation?.session.tell === undefined || signal.aborted) return undefined;
       conversation.delegating += 1;
-      conversation.asking += 1;
+      const asking = conductor.enter(deviceId, "asking");
       restartIdle(conversation);
-      return answer.text.finally(() => {
+      const speaking = () => parts.speaking?.isSpeaking(deviceId) === true;
+      return (async () => {
+        // Varys finishes what it is saying first, so words said meanwhile aren't the answer.
+        // A conversation that is still connecting asks once it can.
+        for (let waited = 0; ; waited += pollMs) {
+          if (conversations.get(deviceId) !== conversation || signal.aborted) return "";
+          if (!speaking()) {
+            // Listening starts before the question is said, so a quick "yes" isn't missed.
+            const answer = nextAnswer(conversation, signal);
+            // Said by the conversation's own voice, so the model knows what the answer is about.
+            if (conversation.session.tell?.(question) === true) return answer.text;
+            answer.cancel();
+            // Not connected after all; the question is asked another way.
+            if (waited >= startWaitMs) return undefined;
+          } else if (waited >= maxSayMs) {
+            return undefined;
+          }
+          await new Promise((resolve) => setTimeout(resolve, pollMs));
+        }
+      })().finally(() => {
         conversation.delegating -= 1;
-        conversation.asking -= 1;
-        conversation.answeredAt = now();
+        // Shortly after, a hand-off is still the model passing on that answer.
+        asking(answerEchoMs);
         restartIdle(conversation);
       });
     },
     watch(deviceId): Unsubscribe {
       watched.add(deviceId);
       const stopAudio = parts.microphones.onAudio(deviceId, (audio) => {
-        // An agent is waiting for an answer here; that answer isn't meant for the conversation.
-        if (parts.paused?.(deviceId) === true) {
+        // An agent is hearing its answer here; that answer isn't meant for the conversation.
+        if (conductor.mic(deviceId) === "answer") {
           return;
         }
         const conversation = conversations.get(deviceId);

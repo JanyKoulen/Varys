@@ -19,6 +19,7 @@ import { createScheduler } from "../routines/schedule.js";
 import { recentFileName } from "../routines/workspace.js";
 import { agentLabel, failureMessage } from "./agent-messages.js";
 import { createAgentRegistry } from "./agent-registry.js";
+import { type Conductor, createConductor } from "./conductor.js";
 import type { AppConfig } from "./config.js";
 import type { ControlHandlers } from "./control-server.js";
 
@@ -39,14 +40,20 @@ export interface DeviceListener {
   watch(deviceId: string): Unsubscribe;
   /**
    * Speaks through this listener instead of text-to-speech, e.g. in an open live conversation,
-   * so everything sounds like one voice. Undefined when it can't; resolves once said.
+   * so everything sounds like one voice. Undefined when it can't; resolves once said, or with
+   * false if it couldn't say it after all.
    */
-  say?(deviceId: string, text: string): Promise<void> | undefined;
+  say?(deviceId: string, text: string): Promise<boolean> | undefined;
   /**
    * Asks in an open live conversation and resolves with what the user says next, so the
-   * conversation that already hears them well also hears the answer. Undefined when it can't.
+   * conversation that already hears them well also hears the answer. Undefined when it can't;
+   * resolves with undefined if it couldn't ask after all.
    */
-  ask?(deviceId: string, question: string, signal: AbortSignal): Promise<string> | undefined;
+  ask?(
+    deviceId: string,
+    question: string,
+    signal: AbortSignal,
+  ): Promise<string | undefined> | undefined;
   /** Ends any open conversation, so the next one starts fresh. */
   reset?(): void;
   close(): void;
@@ -68,6 +75,8 @@ export interface AppParts {
   activity?: (text: string) => void;
   listeners: DeviceListener[];
   textToSpeech?: TextToSpeech;
+  /** Decides who speaks and who listens on each device; shared with the live conversation. */
+  conductor?: Conductor;
   /** Hears the answer to an agent's spoken question, without the wake word. */
   listenForAnswer?: (deviceId: string, timeoutMs: number, signal?: AbortSignal) => Promise<string>;
   agents: Record<string, Agent>;
@@ -93,8 +102,8 @@ export interface App {
   log(line: string): void;
   recent: RecentEvents;
   nameOf(deviceId: string): string;
-  /** True from the moment a question is asked on the device until it is answered. */
-  isAsking(deviceId: string): boolean;
+  /** Who speaks and who listens on each device, e.g. "asking" until a question is answered. */
+  conductor: Conductor;
 }
 
 interface PendingAsk {
@@ -125,16 +134,17 @@ export function createApp(parts: AppParts): App {
   const names = new Map<string, string>();
   const watching = new Map<string, Unsubscribe[]>();
   const pendingAsks: PendingAsk[] = [];
-  const askTurns = new Map<string | undefined, Promise<void>>();
+  const conductor = parts.conductor ?? createConductor();
   const agents = createAgentRegistry();
   const timers: NodeJS.Timeout[] = [];
   const cleanups: Unsubscribe[] = [];
   let routines: Routine[] = [];
   let routineProblems = "";
   let lastDevice: string | undefined;
-  let speech: Promise<void> = Promise.resolve();
   let unsubscribeBus: Unsubscribe | undefined;
   let activeRun: { name: string; startedAt: number; sawTool: boolean } | undefined;
+  /** Ends every question still waiting, so stopping isn't held up by one. */
+  const stopAsking = new AbortController();
 
   const nameOf = (deviceId: string) => names.get(deviceId) ?? deviceId;
 
@@ -180,30 +190,37 @@ export function createApp(parts: AppParts): App {
     log(`${activeRun.name} +${elapsed}s ${moment}`);
   }
 
-  /** `exact` text is read word for word by text-to-speech, never rephrased by a live model. */
-  function speak(text: string, deviceId?: string, exact = false): Promise<void> {
+  /** Says it in turn on the device, after anything already queued there. */
+  function speak(text: string, deviceId?: string): Promise<void> {
     const target = speakerFor(deviceId);
     trace(`said ${JSON.stringify(text)}`);
-    const liveTarget = exact ? undefined : target;
-    const canSayLive =
-      liveTarget !== undefined && parts.listeners.some((listener) => listener.say !== undefined);
-    if (canSayLive) {
-      // In turn after anything already queued; falls back to text-to-speech if nothing can.
-      const said = speech.then(() => {
-        const live = parts.listeners.reduce<Promise<void> | undefined>(
-          (sofar, listener) => sofar ?? listener.say?.(liveTarget, text),
-          undefined,
-        );
-        if (live === undefined) return speakWithVoice(text, target)();
-        log(`Varys: "${text}"`);
-        recent.recordSpoken(text);
-        return live;
-      });
-      speech = said;
-      return said;
-    }
-    speech = speech.then(speakWithVoice(text, target));
-    return speech;
+    // Without a live conversation to say it, synthesis starts now; only playback waits.
+    const canSayLive = parts.listeners.some((listener) => listener.say !== undefined);
+    const voice = canSayLive ? undefined : speakWithVoice(text, target);
+    return conductor.turn(target, () => sayNow(text, target, { voice }));
+  }
+
+  /**
+   * Says it now, in the open conversation's voice if there is one, otherwise with
+   * text-to-speech. `exact` text is read word for word, never rephrased by a live model.
+   */
+  async function sayNow(
+    text: string,
+    target: string | undefined,
+    options: { voice?: (() => Promise<void>) | undefined; exact?: boolean } = {},
+  ): Promise<void> {
+    const voice = options.voice ?? (() => speakWithVoice(text, target)());
+    const live =
+      options.exact === true || target === undefined
+        ? undefined
+        : parts.listeners.reduce<Promise<boolean> | undefined>(
+            (sofar, listener) => sofar ?? listener.say?.(target, text),
+            undefined,
+          );
+    if (live === undefined) return voice();
+    // The conversation logs the words it actually says.
+    recent.recordSpoken(text);
+    if (!(await live)) await voice();
   }
 
   /** Starts synthesis at once and returns the playback step. */
@@ -285,9 +302,11 @@ export function createApp(parts: AppParts): App {
   });
 
   function answerAsk(event: UserSaid): boolean {
-    const index = pendingAsks.findIndex(
-      (ask) => ask.deviceId === undefined || ask.deviceId === event.deviceId,
-    );
+    // Only an answer heard where the question was asked; anything else is a new request.
+    const index = pendingAsks.findIndex((ask) => {
+      const where = ask.target ?? ask.deviceId;
+      return where === undefined || where === event.deviceId;
+    });
     if (index === -1) {
       return false;
     }
@@ -359,21 +378,9 @@ export function createApp(parts: AppParts): App {
       if (options.agent !== undefined) agents.spoke(options.agent);
       // Listen where the question was spoken, even if another device is used meanwhile.
       const target = speakerFor(options.deviceId);
-      // One question at a time per speaker, so one answer can't settle two questions.
-      const prior = askTurns.get(target);
-      const turn =
-        prior === undefined
-          ? askNow(question, options, target)
-          : prior.then(() => askNow(question, options, target));
-      const settled = turn.then(
-        () => {},
-        () => {},
-      );
-      askTurns.set(target, settled);
-      void settled.then(() => {
-        if (askTurns.get(target) === settled) askTurns.delete(target);
-      });
-      return turn;
+      // A question is a turn that lasts until it is answered, so one answer can't settle two
+      // questions and nothing else is said between a question and its answer.
+      return conductor.turn(target, () => askNow(question, options, target));
     },
     notify: async (source, message) => {
       parts.bus.publish({ type: "agent_notification", source, message, at: timestampNow() });
@@ -400,50 +407,57 @@ export function createApp(parts: AppParts): App {
     { deviceId, from, exact, timeoutMs, signal }: Parameters<ControlHandlers["ask"]>[1],
     target: string | undefined,
   ): Promise<string> {
-    if (signal?.aborted === true) return "";
+    if (signal?.aborted === true || stopAsking.signal.aborted) return "";
     const listening = new AbortController();
     let settle: (answer: string) => void = () => {};
     const answer = new Promise<string>((resolve) => {
       settle = resolve;
     });
     const ask: PendingAsk = { deviceId, target, resolve: (text) => finish(text) };
+    let leave = (_lingerMs?: number) => {};
+    const stop = () => finish("");
     const finish = (text: string) => {
       const index = pendingAsks.indexOf(ask);
       if (index !== -1) {
         pendingAsks.splice(index, 1);
       }
       listening.abort();
+      leave();
+      stopAsking.signal.removeEventListener("abort", stop);
       settle(text);
     };
     signal?.addEventListener("abort", () => finish(""), { once: true });
+    stopAsking.signal.addEventListener("abort", stop, { once: true });
     const spoken = from === undefined ? question : `${from} asks: ${question}`;
     const live =
       target === undefined
         ? undefined
-        : parts.listeners.reduce<Promise<string> | undefined>(
+        : parts.listeners.reduce<Promise<string | undefined> | undefined>(
             (sofar, listener) => sofar ?? listener.ask?.(target, spoken, listening.signal),
             undefined,
           );
     if (live !== undefined) {
-      // The conversation logs the words it actually says.
-      recent.recordSpoken(spoken);
       const timer = setTimeout(() => finish(""), timeoutMs + answerGraceMs);
       timer.unref?.();
-      live.then(
-        (text) => {
-          if (text !== "" && parts.showTranscripts) {
-            log(`${nameOf(target ?? "")} answered: "${text}"`);
-          }
-          finish(text);
-        },
-        () => finish(""),
-      );
-      const result = await answer;
+      const text = await Promise.race([live.catch(() => ""), answer]);
       clearTimeout(timer);
-      return result;
+      if (text !== undefined) {
+        // The conversation marks the device as asking and logs the words it actually says.
+        recent.recordSpoken(spoken);
+        if (text !== "" && parts.showTranscripts) {
+          log(`${nameOf(target ?? "")} answered: "${text}"`);
+        }
+        finish(text);
+        return answer;
+      }
+      // Already over, e.g. the asker hung up while the conversation was connecting.
+      if (listening.signal.aborted) return answer;
+      // The conversation couldn't ask after all; ask aloud instead.
     }
     pendingAsks.push(ask);
-    await speak(spoken, target, exact);
+    // From the question on, what is said there is the answer, not for the conversation.
+    if (target !== undefined) leave = conductor.enter(target, "asking", { mic: "answer" });
+    await sayNow(spoken, target, { exact: exact === true });
     // The answer window starts once the question has been heard.
     const hearing = parts.listenForAnswer !== undefined && target !== undefined;
     const timer = setTimeout(() => finish(""), timeoutMs + (hearing ? answerGraceMs : 0));
@@ -476,7 +490,7 @@ export function createApp(parts: AppParts): App {
     log,
     recent,
     nameOf,
-    isAsking: (deviceId) => pendingAsks.some((ask) => ask.target === deviceId),
+    conductor,
 
     async start() {
       await refreshRoutines();
@@ -512,7 +526,8 @@ export function createApp(parts: AppParts): App {
       for (const listener of parts.listeners) {
         listener.close();
       }
-      await speech;
+      stopAsking.abort();
+      await conductor.settled();
       await recent.flush();
     },
   };

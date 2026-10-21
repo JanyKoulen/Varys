@@ -279,7 +279,7 @@ describe("app", () => {
             say: (deviceId, text) => {
               if (deviceId !== "phone") return undefined;
               told.push(text);
-              return Promise.resolve();
+              return Promise.resolve(true);
             },
           },
         ],
@@ -311,7 +311,6 @@ describe("app", () => {
             ask: (deviceId, question) => {
               if (deviceId !== "phone") return undefined;
               asked.push(question);
-              expect(app?.isAsking("phone")).toBe(false);
               return Promise.resolve("yes");
             },
           },
@@ -331,7 +330,25 @@ describe("app", () => {
     expect(listened).toBe(false);
   });
 
-  it("reports a question as pending from the moment it is asked", async () => {
+  it("asks aloud when the conversation couldn't ask after all", async () => {
+    const { tts } = await setup({
+      overrides: {
+        listenForAnswer: async () => "yes",
+        listeners: [
+          {
+            label: "live",
+            watch: () => () => {},
+            close() {},
+            ask: () => Promise.resolve(undefined),
+          },
+        ],
+      },
+    });
+    expect(await app?.control.ask("Allow?", { deviceId: "phone", timeoutMs: 1000 })).toBe("yes");
+    expect(tts.spoken).toEqual([{ text: "Allow?" }]);
+  });
+
+  it("gives the microphone to the question from its turn until it is answered", async () => {
     let answer = (_text: string) => {};
     await setup({
       overrides: {
@@ -342,12 +359,15 @@ describe("app", () => {
       },
     });
     const asked = app?.control.ask("Ready?", { deviceId: "phone", timeoutMs: 1000 });
-    expect(app?.isAsking("phone")).toBe(true);
-    expect(app?.isAsking("laptop")).toBe(false);
+    await Promise.resolve();
+    expect(app?.conductor.state("phone")).toBe("asking");
+    expect(app?.conductor.mic("phone")).toBe("answer");
+    expect(app?.conductor.state("laptop")).toBe("idle");
     await settle();
     answer("yes");
     await asked;
-    expect(app?.isAsking("phone")).toBe(false);
+    expect(app?.conductor.state("phone")).toBe("idle");
+    expect(app?.conductor.mic("phone")).toBe("wake word");
   });
 
   it("asks one question at a time and drops one whose asker hung up", async () => {
@@ -380,7 +400,86 @@ describe("app", () => {
     await settle();
     hangUp.abort();
     expect(await dropped).toBe("");
-    expect(app?.isAsking("phone")).toBe(false);
+    expect(app?.conductor.state("phone")).toBe("idle");
+  });
+
+  it("says one thing at a time on a device and nothing between a question and its answer", async () => {
+    const said: string[] = [];
+    let finishNews = () => {};
+    let answer = (_text: string) => {};
+    await setup({
+      overrides: {
+        listeners: [
+          {
+            label: "live",
+            watch: () => () => {},
+            close() {},
+            say: (_deviceId, text) => {
+              said.push(text);
+              if (text !== "You have one new email.") return Promise.resolve(true);
+              return new Promise((resolve) => {
+                finishNews = () => resolve(true);
+              });
+            },
+            ask: (_deviceId, question) => {
+              said.push(question);
+              return new Promise((resolve) => {
+                answer = resolve;
+              });
+            },
+          },
+        ],
+      },
+    });
+    const news = app?.control.say("You have one new email.", "phone");
+    const asked = app?.control.ask("Allow?", { deviceId: "phone", timeoutMs: 1000 });
+    await settle();
+    // The question waits until the news has been said.
+    expect(said).toEqual(["You have one new email."]);
+    finishNews();
+    await news;
+    await settle();
+    expect(said).toEqual(["You have one new email.", "Allow?"]);
+    // A routine's reply waits until the question is answered.
+    const later = app?.control.say("Dinner is ready.", "phone");
+    await settle();
+    expect(said).toEqual(["You have one new email.", "Allow?"]);
+    answer("yes");
+    expect(await asked).toBe("yes");
+    await later;
+    expect(said).toEqual(["You have one new email.", "Allow?", "Dinner is ready."]);
+  });
+
+  it("drops waiting questions on stop", async () => {
+    await setup({ overrides: { listenForAnswer: () => new Promise(() => {}) } });
+    const asked = app?.control.ask("Ready?", { deviceId: "phone", timeoutMs: 60_000 });
+    const queued = app?.control.ask("And now?", { deviceId: "phone", timeoutMs: 60_000 });
+    await settle();
+    await app?.stop();
+    app = undefined;
+    expect(await asked).toBe("");
+    expect(await queued).toBe("");
+  });
+
+  it("takes an answer only from the device the question was asked on", async () => {
+    const { bus, agent } = await setup({
+      routines: { talk: "---\non: user_said\n---\nAnswer.\n" },
+      devices: [
+        { id: "phone", name: "Kitchen phone" },
+        { id: "laptop", name: "Laptop" },
+      ],
+      config: { devices: { speaker: "phone" } },
+    });
+    await settle();
+    const answer = app?.control.ask("Which playlist?", { timeoutMs: 1000 });
+    await settle();
+    bus.publish({ type: "user_said", deviceId: "laptop", at, transcript: "what time is it" });
+    await settle();
+    expect(agent.requests).toHaveLength(1);
+    bus.publish({ type: "user_said", deviceId: "phone", at, transcript: "the morning one" });
+    expect(await answer).toBe("the morning one");
+    await settle();
+    expect(agent.requests).toHaveLength(1);
   });
 
   it("starts fresh: ends conversations and forgets the agent's context", async () => {
