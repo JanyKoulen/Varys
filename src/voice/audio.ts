@@ -82,3 +82,31 @@ export async function* pcm16Chunks(
     }
   }
 }
+
+/**
+ * Ends `source` once no item has arrived for `idleMs` after the first, and calls `onStall` so
+ * the caller can drop what it was waiting on. A download that stays open after its audio
+ * would otherwise keep the speaker busy.
+ */
+export async function* endWhenIdle<T>(
+  source: AsyncIterable<T>,
+  idleMs: number,
+  onStall: () => void,
+): AsyncGenerator<T> {
+  const iterator = source[Symbol.asyncIterator]();
+  let started = false;
+  for (;;) {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const stalled = new Promise<"stalled">((resolve) => {
+      if (started) timer = setTimeout(() => resolve("stalled"), idleMs);
+    });
+    const next = await Promise.race([iterator.next(), stalled]).finally(() => clearTimeout(timer));
+    if (next === "stalled") {
+      onStall();
+      return;
+    }
+    if (next.done === true) return;
+    started = true;
+    yield next.value;
+  }
+}

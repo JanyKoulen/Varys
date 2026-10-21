@@ -104,6 +104,8 @@ const filler = new Set([
 export function taskWords(request: string): string {
   const words = request
     .replace(/```[\s\S]*?```/g, " ")
+    // Context an app adds to the prompt, e.g. <system-reminder>…</system-reminder>.
+    .replace(/<([a-z][\w-]*)[^>]*>[\s\S]*?<\/\1>/gi, " ")
     .replace(/[^\p{L}\p{N}'\s-]/gu, " ")
     .split(/\s+/)
     .filter(Boolean);
@@ -300,7 +302,12 @@ export function createAgentRegistry(
   };
 }
 
-/** "Claude in my-app", from the harness and the session's folder. */
+/** A folder the Claude desktop app made for a chat without a project, e.g. "scratch-2026-10-21-7946ef". */
+const scratchFolder = /^scratch-\d{4}-\d{2}-\d{2}-[\da-f]+$/i;
+
+/** "Claude in my-app", from the harness and the session's folder; just "Claude" for a scratch folder. */
 export function agentName(harness: string | undefined, folder: string): string {
-  return `${harness ?? "Agent"} in ${basename(folder) || "this folder"}`.slice(0, maxName);
+  const name = basename(folder);
+  if (scratchFolder.test(name)) return harness ?? "Agent";
+  return `${harness ?? "Agent"} in ${name || "this folder"}`.slice(0, maxName);
 }

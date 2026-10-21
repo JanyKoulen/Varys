@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createAgentRegistry, taskWords } from "../../src/cli/agent-registry.js";
+import { agentName, createAgentRegistry, taskWords } from "../../src/cli/agent-registry.js";
 
 const app = { id: "a1", name: "Claude in my-app" };
 const site = { id: "a2", name: "Claude in website" };
@@ -167,5 +167,18 @@ describe("agent check-in and status", () => {
   it("takes a few words of a request as its task", () => {
     expect(taskWords("Can you fix the zap sound in the console?")).toBe("fix the zap sound");
     expect(taskWords("Refactor `src/cli`")).toBe("refactor src cli");
+  });
+
+  it("skips context an app put in front of the request", () => {
+    expect(
+      taskWords(
+        "<system-reminder>\nThe user started a new chat.\n</system-reminder>\nTake a photo with Varys",
+      ),
+    ).toBe("take a photo with");
+  });
+
+  it("names a session after its folder, or just its harness in a desktop scratch folder", () => {
+    expect(agentName("Claude", "/Users/me/my-app")).toBe("Claude in my-app");
+    expect(agentName("Claude", "/Users/me/.claude/scratch-2026-10-21-7946ef")).toBe("Claude");
   });
 });

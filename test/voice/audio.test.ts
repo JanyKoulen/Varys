@@ -1,8 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createAsyncQueue } from "../../src/voice/async-queue.js";
 import {
   applyGain,
   encodeWav,
+  endWhenIdle,
   floatToPcm16,
   pcm16Chunks,
   pcm16FromBytes,
@@ -82,5 +83,78 @@ describe("async queue", () => {
       })(),
     ).rejects.toThrow("engine crashed");
     expect(seen).toEqual([1]);
+  });
+});
+
+describe("endWhenIdle", () => {
+  it("passes items through and ends with the source", async () => {
+    const stalls: number[] = [];
+    const items: number[] = [];
+    for await (const item of endWhenIdle(
+      (async function* () {
+        yield 1;
+        yield 2;
+      })(),
+      1000,
+      () => stalls.push(1),
+    )) {
+      items.push(item);
+    }
+    expect(items).toEqual([1, 2]);
+    expect(stalls).toEqual([]);
+  });
+
+  it("ends when nothing more arrives after the first item, and reports the stall", async () => {
+    vi.useFakeTimers();
+    try {
+      let stalled = false;
+      const items: number[] = [];
+      const done = (async () => {
+        for await (const item of endWhenIdle(
+          (async function* () {
+            yield 1;
+            await new Promise(() => {});
+          })(),
+          3000,
+          () => {
+            stalled = true;
+          },
+        )) {
+          items.push(item);
+        }
+      })();
+      await vi.advanceTimersByTimeAsync(2999);
+      expect(stalled).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      await done;
+      expect(items).toEqual([1]);
+      expect(stalled).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("waits as long as it takes for the first item", async () => {
+    vi.useFakeTimers();
+    try {
+      const done = (async () => {
+        const items: number[] = [];
+        for await (const item of endWhenIdle(
+          (async function* () {
+            await new Promise((resolve) => setTimeout(resolve, 10_000));
+            yield 1;
+          })(),
+          3000,
+          () => {},
+        )) {
+          items.push(item);
+        }
+        return items;
+      })();
+      await vi.advanceTimersByTimeAsync(10_000);
+      await expect(done).resolves.toEqual([1]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

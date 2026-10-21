@@ -454,6 +454,9 @@ export function createMcpHandler(options: McpServerOptions): McpHandler {
   const canEmit = options.canEmit !== false;
   let from: string | undefined;
   let agent: AgentInfo | undefined;
+  /** The name from the folder, and one the session picked for itself. */
+  let baseName = "";
+  let chosenName: string | undefined;
   let send: (message: Json) => void = () => {};
   let registration: Promise<{ harnessPid?: number; canReceive: boolean }> | undefined;
   let checkedIn = false;
@@ -482,12 +485,14 @@ export function createMcpHandler(options: McpServerOptions): McpHandler {
   const checkIn = async (name?: string, role?: string): Promise<string> => {
     const self = agent as AgentInfo;
     const found = await (registration as NonNullable<typeof registration>);
+    if (name !== undefined && name.trim() !== "") chosenName = name;
+    // Not the name Varys handed back: after a restart, Varys adds the first task's words again.
     self.name = await options.client.checkIn({
-      agent: { id: self.id, name: self.name },
+      agent: { id: self.id, name: baseName },
       folder,
       canReceive: found.canReceive,
       ...(found.harnessPid === undefined ? {} : { harnessPid: found.harnessPid }),
-      ...(name === undefined ? {} : { name }),
+      ...(chosenName === undefined ? {} : { name: chosenName }),
       ...(role === undefined ? {} : { role }),
     });
     checkedIn = true;
@@ -573,7 +578,8 @@ export function createMcpHandler(options: McpServerOptions): McpHandler {
             ? askerName(clientInfo.name)
             : undefined;
         if (options.inbox === true && registration === undefined) {
-          agent = { id, name: agentName(from, folder) };
+          baseName = agentName(from, folder);
+          agent = { id, name: baseName };
           registration = register(agent);
           void heartbeat();
         }

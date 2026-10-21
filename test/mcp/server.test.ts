@@ -257,6 +257,36 @@ describe("MCP handler", () => {
     await handle.close();
   });
 
+  it("checks in again under its folder name, not the name Varys handed back", async () => {
+    const { client, calls } = fakeClient();
+    client.checkIn = async (request) => {
+      calls.push(["checkIn", request]);
+      return `${request.name ?? request.agent.name}, fix the zap`;
+    };
+    const handle = createMcpHandler({
+      client,
+      version: "0",
+      inbox: true,
+      folder: "/home/alex/site",
+      newId: () => "a3",
+      harness: async () => ({ pid: 7, channel: false }),
+      heartbeatMs: 5,
+    });
+    await handle(call(1, "initialize", { clientInfo: { name: "claude-code" } }));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const beats = calls.filter(([kind]) => kind === "checkIn");
+    expect(beats.length).toBeGreaterThan(1);
+    for (const [, request] of beats) {
+      expect(request).toMatchObject({ agent: { name: "Claude in site" } });
+    }
+    await handle(call(2, "tools/call", { name: "say", arguments: { text: "Hi." } }));
+    expect(calls).toContainEqual([
+      "say",
+      { text: "Hi.", agent: { id: "a3", name: "Claude in site, fix the zap" } },
+    ]);
+    await handle.close();
+  });
+
   it("doesn't check in Varys's own runs", async () => {
     const { client, calls } = fakeClient();
     const handle = createMcpHandler({ client, version: "0" });
