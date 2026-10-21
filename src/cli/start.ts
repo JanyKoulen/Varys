@@ -199,6 +199,7 @@ export async function start(
       recent,
       profile: () => readProfile(join(paths.memory, profileFileName)),
       ...(options.verbose ? { trace: (line: string) => app?.log(line) } : {}),
+      onReply: (reply) => app?.ran(config.agent.default, reply, "voice request done"),
     });
     return delegate;
   };
@@ -281,7 +282,7 @@ export async function start(
               onOpen: () => voiceDelegate()?.warm(),
               onClose: () => app?.switchboard.conversationEnded(),
               onStartFresh: () => void app?.control.reset(),
-              log: (line) => (app === undefined ? print(line) : app.log(line)),
+              log: (line, detail) => (app === undefined ? print(line) : app.log(line, detail)),
               nameOf: (deviceId) => app?.nameOf(deviceId) ?? deviceId,
               showTranscripts: options.verbose,
               idleMs: config.conversation.idleSeconds * 1000,
@@ -358,7 +359,8 @@ export async function start(
     sensors: { frames: server.frames, speakers: server.speakers, microphones: server.microphones },
     listDevices,
     onDevicesChange: (listener) => server.devices.onChange(listener),
-    activity: (text) => server.activity.add(text),
+    activity: (text, detail) => server.activity.add(text, detail),
+    usage: (agent, tokens) => server.usage.record(agent, tokens),
     onLogin: (agent, ok) => {
       recordLogin(paths.state, agent, ok).catch((error: unknown) =>
         print(`  could not save the login state: ${message(error)}`),

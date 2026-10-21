@@ -146,9 +146,19 @@ export interface AgentReply {
   sessionId?: string;
   /** The agent's own cost estimate, when it reports one. */
   costUsd?: number;
+  /** Tokens the run used, when the agent reports them. */
+  usage?: TokenUsage;
   error?: AgentError;
   /** Human-readable detail for logs and the console. Never spoken verbatim. */
   detail?: string;
+}
+
+export interface TokenUsage {
+  /** Input tokens read fresh, including those written to the prompt cache. */
+  inputTokens: number;
+  /** Input tokens read back from the prompt cache. */
+  cachedTokens: number;
+  outputTokens: number;
 }
 
 export interface AgentAvailability {

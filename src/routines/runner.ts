@@ -209,6 +209,8 @@ export interface DelegateOptions {
   followUpMs?: number;
   /** Logs when the agent process starts and uses its first tool, timed from the hand-off. */
   trace?: (line: string) => void;
+  /** Told about every reply, e.g. to count its tokens. */
+  onReply?: (reply: AgentReply) => void;
   now?: () => number;
   newRunId?: () => string;
 }
@@ -328,6 +330,7 @@ export function createDelegate(options: DelegateOptions): VoiceDelegate {
       }
     }
     reply ??= await runCold(prompt, timeoutMs);
+    options.onReply?.(reply);
     if (reply.sessionId !== undefined) {
       session = { id: reply.sessionId, lastAt: now() };
     }

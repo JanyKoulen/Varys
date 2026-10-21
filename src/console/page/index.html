@@ -162,6 +162,73 @@
         font-variant-numeric: tabular-nums;
         flex: none;
       }
+      .activity .kind {
+        flex: none;
+        width: 3rem;
+        font-size: 0.8rem;
+        font-weight: 600;
+        padding-top: 0.15rem;
+        opacity: 0.75;
+      }
+      .activity.heard .kind {
+        color: #1a73e8;
+        opacity: 1;
+      }
+      .activity.seen .kind {
+        color: #9334e6;
+        opacity: 1;
+      }
+      .activity.done .kind {
+        color: #1e8e3e;
+        opacity: 1;
+      }
+      .activity.said .kind {
+        color: #e37400;
+        opacity: 1;
+      }
+      .activity-body {
+        min-width: 0;
+        overflow-wrap: anywhere;
+      }
+      .resume {
+        display: flex;
+        align-items: center;
+        gap: 0.5rem;
+        margin-top: 0.15rem;
+      }
+      .resume code {
+        font-size: 0.8rem;
+        padding: 0.1rem 0.35rem;
+        border-radius: 0.3rem;
+        background: color-mix(in srgb, currentColor 8%, transparent);
+        overflow-wrap: anywhere;
+      }
+      .copy {
+        font-size: 0.8rem;
+        padding: 0.1rem 0.5rem;
+        flex: none;
+      }
+      #usage {
+        width: 100%;
+        border-collapse: collapse;
+        font-variant-numeric: tabular-nums;
+      }
+      #usage th,
+      #usage td {
+        text-align: right;
+        padding: 0.25rem 0.5rem;
+      }
+      #usage th:nth-child(-n + 2),
+      #usage td:nth-child(-n + 2) {
+        text-align: left;
+      }
+      #usage thead {
+        font-size: 0.85rem;
+        opacity: 0.75;
+      }
+      #usage td.empty {
+        text-align: left;
+      }
       #pairing-qr:not([hidden]) {
         display: block;
         width: 256px;
@@ -219,8 +286,32 @@
         <p id="network-address" class="hint"></p>
       </section>
       <section>
-        <h2>Activity</h2>
+        <h2>Timeline</h2>
+        <p class="hint">
+          What Varys heard, saw, did and said, newest first. Copy a command to open that agent
+          session in a terminal.
+        </p>
         <ol id="activity-list"></ol>
+      </section>
+      <section>
+        <h2>Token use</h2>
+        <table id="usage">
+          <thead>
+            <tr>
+              <th>Day</th>
+              <th>Agent</th>
+              <th>Runs</th>
+              <th>Input</th>
+              <th>Cached</th>
+              <th>Output</th>
+            </tr>
+          </thead>
+          <tbody id="usage-rows"></tbody>
+        </table>
+        <p class="hint">
+          Runs Varys started for voice requests and routines. Sessions you open yourself count
+          in your own Claude Code or Codex usage.
+        </p>
       </section>
     </main>
   </body>

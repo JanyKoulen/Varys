@@ -184,6 +184,7 @@ describe("varys commands", () => {
             folder: "/home/alex/app",
             state: "waiting",
             harnessPid: 4242,
+            harness: "claude-code",
           },
         ],
       ]);
@@ -197,7 +198,16 @@ describe("varys commands", () => {
         stdin: JSON.stringify({ hook_event_name: "SessionEnd", session_id: "s1" }),
       });
       expect(calls).toEqual([
-        ["status", { end: false, state: "done", note: "All done.", harnessPid: 4242 }],
+        [
+          "status",
+          {
+            end: false,
+            state: "done",
+            note: "All done.",
+            harnessPid: 4242,
+            harness: "claude-code",
+          },
+        ],
         ["checkOut", { end: true, sessionId: "s1", harnessPid: 4242 }],
       ]);
     });
@@ -208,7 +218,7 @@ describe("varys commands", () => {
       await exec(["notify", "--source", "codex", payload], { client });
       expect(calls).toEqual([
         ["notify", { source: "codex", message: "Codex finished." }],
-        ["status", { end: false, state: "done", harnessPid: 4242 }],
+        ["status", { end: false, state: "done", harnessPid: 4242, harness: "codex" }],
       ]);
     });
 

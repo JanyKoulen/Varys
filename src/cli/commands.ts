@@ -130,9 +130,14 @@ const notify: Command = async (args, { output, client, env, readStdin, findHarne
           // Tells two sessions in one folder apart.
           const harness = await (findHarness ?? harnessOf)();
           const pid = harness === undefined ? {} : { harnessPid: harness.pid };
+          const from = source === "claude-code" || source === "codex" ? source : undefined;
           await (status.end
             ? client.checkOut({ ...status, ...pid })
-            : client.status({ ...status, ...pid }));
+            : client.status({
+                ...status,
+                ...pid,
+                ...(from === undefined ? {} : { harness: from }),
+              }));
         })(),
       );
     }

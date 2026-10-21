@@ -5,11 +5,13 @@ import type { VarysPaths } from "../core/paths.js";
 import type {
   Agent,
   AgentProgress,
+  AgentReply,
   AudioSink,
   AudioSource,
   FrameSource,
   JpegBytes,
   TextToSpeech,
+  TokenUsage,
 } from "../core/providers.js";
 import { loadRoutines } from "../routines/load.js";
 import { profileFileName, readProfile } from "../routines/profile.js";
@@ -18,11 +20,13 @@ import type { Routine } from "../routines/routine.js";
 import { createRoutineRunner, type FrameAttacher, type RoutineRun } from "../routines/runner.js";
 import { createScheduler } from "../routines/schedule.js";
 import { recentFileName } from "../routines/workspace.js";
+import type { ActivityDetail } from "../server/activity.js";
 import { agentLabel, failureMessage } from "./agent-messages.js";
 import { createAgentRegistry } from "./agent-registry.js";
 import { type Conductor, createConductor } from "./conductor.js";
 import type { AppConfig } from "./config.js";
 import type { ControlHandlers } from "./control-server.js";
+import { resumeCommand } from "./resume.js";
 import { createSwitchboard, type Switchboard } from "./switchboard.js";
 
 export interface Device {
@@ -73,8 +77,10 @@ export interface AppParts {
   onDevicesChange?: (listener: () => void) => Unsubscribe;
   /** Told whether an agent's login worked, so a needed login can be remembered across restarts. */
   onLogin?: (agent: string, ok: boolean) => void;
-  /** Also shows each log line in the console's activity list. */
-  activity?: (text: string) => void;
+  /** Also shows each log line in the console's timeline. */
+  activity?: (text: string, detail: ActivityDetail) => void;
+  /** Counts the tokens of each agent run Varys started. */
+  usage?: (agent: string, usage: TokenUsage | undefined) => void;
   listeners: DeviceListener[];
   textToSpeech?: TextToSpeech;
   /** Decides who speaks and who listens on each device; shared with the live conversation. */
@@ -100,8 +106,13 @@ export interface App {
   /** Handlers for the localhost control endpoint used by the CLI and MCP server. */
   control: ControlHandlers;
   routines(): readonly Routine[];
-  /** Writes a timestamped line to the terminal and the console's activity list. */
-  log(line: string): void;
+  /** Writes a timestamped line to the terminal and the console's timeline. */
+  log(line: string, detail?: ActivityDetail): void;
+  /**
+   * An agent run Varys started has finished, e.g. a voice request: counts its tokens and adds
+   * it to the timeline with the command that reopens its session.
+   */
+  ran(agent: string, reply: AgentReply, line: string): void;
   recent: RecentEvents;
   nameOf(deviceId: string): string;
   /** Who speaks and who listens on each device, e.g. "asking" until a question is answered. */
@@ -130,10 +141,22 @@ function clock(date: Date): string {
  */
 export function createApp(parts: AppParts): App {
   const now = parts.now ?? (() => new Date());
-  const log = (line: string) => {
+  const log = (line: string, detail: ActivityDetail = {}) => {
     parts.log(`${clock(now())}  ${line}`);
-    parts.activity?.(line);
+    parts.activity?.(line, detail);
   };
+
+  /** Counts a run that reached the agent, and logs it with a way to reopen its session. */
+  function ran(agent: string, reply: AgentReply, line: string): void {
+    if (reply.sessionId !== undefined || reply.usage !== undefined) {
+      parts.usage?.(agent, reply.usage);
+    }
+    const resume =
+      reply.sessionId === undefined
+        ? undefined
+        : resumeCommand(agent, reply.sessionId, parts.paths.agent);
+    log(line, { kind: "done", ...(resume === undefined ? {} : { resume }) });
+  }
   const recent = createRecentEvents({ file: join(parts.paths.memory, recentFileName) });
   const names = new Map<string, string>();
   const watching = new Map<string, Unsubscribe[]>();
@@ -160,6 +183,20 @@ export function createApp(parts: AppParts): App {
     },
     log: (line) => log(line),
   });
+
+  function kindOf(event: VarysEvent): ActivityDetail {
+    switch (event.type) {
+      case "user_said":
+        return { kind: "heard" };
+      case "person_entered":
+      case "person_left":
+        return { kind: "seen" };
+      case "agent_notification":
+        return { kind: "done" };
+      case "schedule_tick":
+        return {};
+    }
+  }
 
   function describe(event: VarysEvent): string {
     if (event.type === "user_said" && !parts.showTranscripts) {
@@ -248,7 +285,9 @@ export function createApp(parts: AppParts): App {
       void synthesis.catch(() => {});
     }
     const say = async () => {
-      log(`Varys: "${text}"${target === undefined ? " (no speaker connected)" : ""}`);
+      log(`Varys: "${text}"${target === undefined ? " (no speaker connected)" : ""}`, {
+        kind: "said",
+      });
       recent.recordSpoken(text);
       if (target === undefined || synthesis === undefined) {
         return;
@@ -298,7 +337,11 @@ export function createApp(parts: AppParts): App {
     ...(parts.traceRoutines ? { onProgress: followProgress } : {}),
     onRun: (run: RoutineRun) => {
       if (run.reply.ok || run.reply.error === undefined) {
-        log(`${run.routine.name} finished${run.reply.ok ? "" : " with nothing to say"}`);
+        ran(
+          run.agent,
+          run.reply,
+          `${run.routine.name} finished${run.reply.ok ? "" : " with nothing to say"}`,
+        );
       } else {
         log(`${run.routine.name} could not run: ${failureMessage(run.reply, run.agent)}`);
       }
@@ -334,7 +377,7 @@ export function createApp(parts: AppParts): App {
       lastDevice = event.deviceId;
     }
     if (event.type !== "schedule_tick") {
-      log(describe(event));
+      log(describe(event), kindOf(event));
     }
     // Agents' news waits while the room is empty and is said when someone comes back.
     if (event.type === "person_entered" || event.type === "person_left") {
@@ -426,7 +469,16 @@ export function createApp(parts: AppParts): App {
       agents.checkOut(id, origin);
     },
     status: async (update) => {
-      agents.update(update);
+      const agent = agents.update(update);
+      if (agent === undefined || update.state !== "done") return;
+      const resume =
+        update.harness === undefined || update.sessionId === undefined
+          ? undefined
+          : resumeCommand(update.harness, update.sessionId, update.folder);
+      log(`${agent.name} finished${update.note === undefined ? "" : `: ${update.note}`}`, {
+        kind: "done",
+        ...(resume === undefined ? {} : { resume }),
+      });
     },
     agents: async () => agents.list(),
     rename: async (who, name) => {
@@ -484,7 +536,7 @@ export function createApp(parts: AppParts): App {
         // The conversation marks the device as asking and logs the words it actually says.
         recent.recordSpoken(spoken);
         if (text !== "" && parts.showTranscripts) {
-          log(`${nameOf(target ?? "")} answered: "${text}"`);
+          log(`${nameOf(target ?? "")} answered: "${text}"`, { kind: "heard" });
         }
         finish(text);
         return answer;
@@ -507,7 +559,7 @@ export function createApp(parts: AppParts): App {
       parts.listenForAnswer(target, timeoutMs, listening.signal).then(
         (text) => {
           if (text !== "" && parts.showTranscripts) {
-            log(`${nameOf(target)} answered: "${text}"`);
+            log(`${nameOf(target)} answered: "${text}"`, { kind: "heard" });
           }
           finish(text);
         },
@@ -527,6 +579,7 @@ export function createApp(parts: AppParts): App {
     speak,
     routines: () => routines,
     log,
+    ran,
     recent,
     nameOf,
     conductor,

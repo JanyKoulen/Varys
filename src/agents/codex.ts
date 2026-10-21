@@ -1,7 +1,13 @@
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Agent, AgentAvailability, AgentReply, AgentRequest } from "../core/providers.js";
+import type {
+  Agent,
+  AgentAvailability,
+  AgentReply,
+  AgentRequest,
+  TokenUsage,
+} from "../core/providers.js";
 import { agentEnvironment } from "./environment.js";
 import { checkEditPath, checkImage, checkName } from "./grants.js";
 import { type CommandResult, consumeLines, runCommand } from "./process.js";
@@ -144,6 +150,11 @@ export function codexPrompt(request: AgentRequest): string {
 interface CodexEvents {
   threadId?: string;
   failure?: string;
+  usage?: TokenUsage;
+}
+
+function count(value: unknown): number {
+  return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : 0;
 }
 
 const codexNonTools = new Set(["agent_message", "reasoning", "error", "user_message", "todo_list"]);
@@ -211,6 +222,16 @@ function readEvents(stdout: string): CodexEvents {
       }
     } else if (event.type === "error" && "message" in event) {
       events.failure = String(event.message);
+    } else if (event.type === "turn.completed" && "usage" in event) {
+      // Codex counts cached input inside input_tokens.
+      const usage = asRecord(event.usage) ?? {};
+      const cached = count(usage.cached_input_tokens);
+      const sofar = events.usage ?? { inputTokens: 0, cachedTokens: 0, outputTokens: 0 };
+      events.usage = {
+        inputTokens: sofar.inputTokens + Math.max(0, count(usage.input_tokens) - cached),
+        cachedTokens: sofar.cachedTokens + cached,
+        outputTokens: sofar.outputTokens + count(usage.output_tokens),
+      };
     }
   }
   return events;
@@ -237,6 +258,9 @@ export function codexReply(result: CommandResult, lastMessage: string | undefine
   const reply: AgentReply = { ok: false, spoken: "" };
   if (events.threadId !== undefined) {
     reply.sessionId = events.threadId;
+  }
+  if (events.usage !== undefined) {
+    reply.usage = events.usage;
   }
 
   if (events.failure !== undefined || result.exitCode !== 0 || lastMessage === undefined) {

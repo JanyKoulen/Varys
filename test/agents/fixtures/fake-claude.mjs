@@ -41,6 +41,12 @@ function result(fields) {
       result: "",
       session_id: "session-1",
       total_cost_usd: 0.02,
+      usage: {
+        input_tokens: 3,
+        cache_creation_input_tokens: 100,
+        cache_read_input_tokens: 2000,
+        output_tokens: 40,
+      },
       permission_denials: [],
       ...fields,
     })}\n`,

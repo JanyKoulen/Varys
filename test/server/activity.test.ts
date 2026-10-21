@@ -20,6 +20,19 @@ describe("activity log", () => {
     expect(changes).toBe(ACTIVITY_LIMIT + 5);
   });
 
+  it("keeps each line's kind and resume command", () => {
+    const log = createActivityLog(() => new Date("2026-10-18T08:30:00.000Z"));
+    log.add("walk-in finished", { kind: "done", resume: "claude --resume s1" });
+    expect(log.entries()).toEqual([
+      {
+        at: "2026-10-18T08:30:00.000Z",
+        text: "walk-in finished",
+        kind: "done",
+        resume: "claude --resume s1",
+      },
+    ]);
+  });
+
   it("shortens very long lines", () => {
     const log = createActivityLog();
     log.add("x".repeat(2000));
@@ -53,6 +66,23 @@ describe("console activity", () => {
     expect(second.entries.map((entry) => entry.text)).toEqual([
       "someone came in (seen by Kitchen phone)",
       'Varys: "Welcome back."',
+    ]);
+    socket.close();
+  });
+
+  it("sends token use on connect and after every run", async () => {
+    const socket = await openSocket(`wss://localhost:${t.server.port}/ws/console`, {
+      ca: t.ca,
+      origin: t.origin,
+    });
+    const messages = messageQueue(socket);
+    type Usage = { days: { agents: { agent: string; runs: number }[] }[] };
+    expect((await messages.next<Usage>(ofType("usage"))).days).toEqual([]);
+
+    t.server.usage.record("claude-code", { inputTokens: 5, cachedTokens: 0, outputTokens: 2 });
+    const next = await messages.next<Usage>(ofType("usage"));
+    expect(next.days[0]?.agents).toEqual([
+      { agent: "claude-code", runs: 1, inputTokens: 5, cachedTokens: 0, outputTokens: 2 },
     ]);
     socket.close();
   });

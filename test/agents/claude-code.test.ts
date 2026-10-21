@@ -222,13 +222,14 @@ describe("Claude Code adapter with a fake CLI", () => {
     });
   }
 
-  it("returns the structured reply, session and cost", async () => {
+  it("returns the structured reply, session, cost and token use", async () => {
     const reply = await agent("reply").run(request());
     expect(reply).toEqual({
       ok: true,
       spoken: "Two pull requests are waiting.",
       sessionId: "session-1",
       costUsd: 0.02,
+      usage: { inputTokens: 103, cachedTokens: 2000, outputTokens: 40 },
     });
   });
 

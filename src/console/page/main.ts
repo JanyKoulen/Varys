@@ -3,12 +3,14 @@ import { createComputerView } from "./computer-view";
 import { connectConsole } from "./connection";
 import { create, element, relativeTime } from "./dom";
 import { createPairingView } from "./pairing-view";
+import { timelineItems, usageRows } from "./timeline-view";
 
 const status = element("status", HTMLElement);
 const errorBanner = element("error", HTMLElement);
 const deviceList = element("device-list", HTMLUListElement);
 const networkAddress = element("network-address", HTMLElement);
 const activityList = element("activity-list", HTMLOListElement);
+const usageBody = element("usage-rows", HTMLTableSectionElement);
 
 const connection = connectConsole({
   onMessage: render,
@@ -73,25 +75,10 @@ function render(message: ConsoleServerMessage): void {
       errorBanner.hidden = false;
       break;
     case "activity":
-      activityList.replaceChildren(
-        ...(message.entries.length === 0
-          ? [create("li", { text: "Nothing has happened yet.", className: "empty" })]
-          : message.entries
-              .slice()
-              .reverse()
-              .map((entry) => {
-                const time = create("time", {
-                  text: new Date(entry.at).toLocaleTimeString(),
-                });
-                time.dateTime = entry.at;
-                return create(
-                  "li",
-                  { className: "activity" },
-                  time,
-                  create("span", { text: entry.text }),
-                );
-              })),
-      );
+      activityList.replaceChildren(...timelineItems(message.entries));
+      break;
+    case "usage":
+      usageBody.replaceChildren(...usageRows(message.days));
       break;
   }
 }

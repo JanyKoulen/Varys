@@ -43,6 +43,8 @@ export interface StatusUpdate extends HookOrigin {
   note?: string;
   /** The user's request, which names a session that hasn't been named yet. */
   task?: string;
+  /** Which agent's hook sent it, so its session can be reopened. */
+  harness?: "claude-code" | "codex";
 }
 
 interface Entry extends AgentStatus {

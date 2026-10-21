@@ -151,6 +151,7 @@ describe("Codex adapter with a fake CLI", () => {
       ok: true,
       spoken: "The build is green.",
       sessionId: "thread-1",
+      usage: { inputTokens: 6, cachedTokens: 4, outputTokens: 5 },
     });
   });
 

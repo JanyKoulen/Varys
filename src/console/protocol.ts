@@ -24,6 +24,32 @@ export const consoleDevice = z.object({
 });
 export type ConsoleDevice = z.infer<typeof consoleDevice>;
 
+/** What a timeline entry is about: something heard, seen, done by an agent, or said. */
+export const timelineKind = z.enum(["heard", "seen", "done", "said"]);
+export type TimelineKind = z.infer<typeof timelineKind>;
+
+export const activityEntry = z.object({
+  at: z.string(),
+  text: z.string(),
+  kind: z.optional(timelineKind),
+  /** A command that reopens the agent session this entry is about. */
+  resume: z.optional(z.string()),
+});
+export type ActivityEntry = z.infer<typeof activityEntry>;
+
+export const agentUsage = z.object({
+  agent: z.string(),
+  runs: z.number(),
+  inputTokens: z.number(),
+  cachedTokens: z.number(),
+  outputTokens: z.number(),
+});
+export type AgentUsage = z.infer<typeof agentUsage>;
+
+/** Token use on one local day, e.g. "2026-10-21". */
+export const usageDay = z.object({ date: z.string(), agents: z.array(agentUsage) });
+export type UsageDay = z.infer<typeof usageDay>;
+
 /** Messages the server sends to the console page. */
 export const consoleServerMessage = z.discriminatedUnion("type", [
   z.object({
@@ -42,7 +68,12 @@ export const consoleServerMessage = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("activity"),
     /** Recent things Varys noticed or did, oldest first. */
-    entries: z.array(z.object({ at: z.string(), text: z.string() })),
+    entries: z.array(activityEntry),
+  }),
+  z.object({
+    type: z.literal("usage"),
+    /** Tokens used by agent runs Varys started, newest day first. */
+    days: z.array(usageDay),
   }),
 ]);
 export type ConsoleServerMessage = z.infer<typeof consoleServerMessage>;

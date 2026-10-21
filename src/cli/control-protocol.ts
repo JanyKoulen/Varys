@@ -85,6 +85,7 @@ export const statusRequestSchema = z.object({
   state: agentStateSchema,
   note: z.string().min(1).max(200).optional(),
   task: z.string().min(1).max(4000).optional(),
+  harness: z.enum(["claude-code", "codex"]).optional(),
 });
 export const agentsResponseSchema = z.object({
   agents: z.array(

@@ -37,7 +37,10 @@ function emit(event) {
 
 function finalMessage(text) {
   emit({ type: "item.completed", item: { id: "item_1", type: "agent_message", text } });
-  emit({ type: "turn.completed", usage: { input_tokens: 10, output_tokens: 5 } });
+  emit({
+    type: "turn.completed",
+    usage: { input_tokens: 10, cached_input_tokens: 4, output_tokens: 5 },
+  });
   writeFileSync(optionValue("--output-last-message"), text);
 }
 

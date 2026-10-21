@@ -11,6 +11,7 @@ import { createHttpsServer } from "./https-server.js";
 import { lanAddresses } from "./network.js";
 import { createPairingTokens } from "./pairing.js";
 import { createSensorChannel } from "./sensor-channel.js";
+import { openUsageLog, type UsageLog } from "./usage.js";
 
 export const DEFAULT_PORT = 8443;
 
@@ -46,8 +47,10 @@ export interface RunningServer {
     list(): DeviceInfo[];
     onChange(listener: () => void): () => void;
   };
-  /** Lines shown in the console's activity list. */
+  /** Lines shown in the console's timeline. */
   activity: Pick<ActivityLog, "add">;
+  /** Tokens per agent per day, shown in the console. */
+  usage: Pick<UsageLog, "record">;
   close(): Promise<void>;
 }
 
@@ -79,6 +82,7 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
   const hub = createSensorHub();
   const sensors = createSensorChannel({ devices, pairing, hub, log });
   const activity = createActivityLog();
+  const usage = await openUsageLog(join(home, "usage.json"), { log });
 
   const { server, closeSockets } = createHttpsServer({
     credentials,
@@ -92,6 +96,7 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
         sensors,
         hub,
         activity,
+        usage,
         log,
       }),
       "/ws/sensor": sensors,
@@ -127,7 +132,8 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
         };
       },
     },
-    activity: { add: (text, at) => activity.add(text, at) },
+    activity: { add: (text, detail, at) => activity.add(text, detail, at) },
+    usage: { record: (agent, tokens, at) => usage.record(agent, tokens, at) },
     async close() {
       await new Promise<void>((resolve, reject) => {
         server.close((error) => (error ? reject(error) : resolve()));
@@ -137,6 +143,7 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
       // Closing sensor sockets records "last seen"; let those writes land before returning.
       await new Promise((resolve) => setImmediate(resolve));
       await devices.flush();
+      await usage.flush();
     },
   };
 }

@@ -9,6 +9,7 @@ import type {
   VoiceProfile,
   WakeWord,
 } from "../core/providers.js";
+import type { ActivityDetail } from "../server/activity.js";
 import type { DeviceListener } from "./app.js";
 import { type Conductor, createConductor } from "./conductor.js";
 
@@ -39,7 +40,7 @@ export interface LiveVoiceParts {
   conversation: { start(profile: VoiceProfile, delegate: Delegate): LiveVoiceSession };
   profile: () => VoiceProfile;
   delegate: Delegate;
-  log: (line: string) => void;
+  log: (line: string, detail?: ActivityDetail) => void;
   nameOf: (deviceId: string) => string;
   showTranscripts: boolean;
   idleMs: number;
@@ -98,9 +99,9 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
     const text = conversation.line.trim();
     if (text !== "") {
       if (conversation.speaker === "assistant") {
-        parts.log(`Varys: "${text}"`);
+        parts.log(`Varys: "${text}"`, { kind: "said" });
       } else if (parts.showTranscripts) {
-        parts.log(`${parts.nameOf(deviceId)} heard: "${text}"`);
+        parts.log(`${parts.nameOf(deviceId)} heard: "${text}"`, { kind: "heard" });
       }
       if (
         conversation.speaker === "user" &&
@@ -179,7 +180,7 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
       }
     };
 
-    parts.log(`heard Hey Varys on ${parts.nameOf(deviceId)}, listening…`);
+    parts.log(`heard Hey Varys on ${parts.nameOf(deviceId)}, listening…`, { kind: "heard" });
     const session = parts.conversation.start(parts.profile(), delegate);
     const limit = setTimeout(() => void session.close(), maxMs);
     limit.unref?.();

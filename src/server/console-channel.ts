@@ -11,6 +11,7 @@ import type { SocketChannel } from "./https-server.js";
 import type { PairingTokens } from "./pairing.js";
 import type { ConnectedSensors } from "./sensor-channel.js";
 import { createInvalidMessageLimiter, parseJsonMessage, sendJson } from "./socket.js";
+import type { UsageLog } from "./usage.js";
 
 export interface ConsoleChannelOptions {
   sensorUrls: () => string[];
@@ -19,6 +20,7 @@ export interface ConsoleChannelOptions {
   sensors: ConnectedSensors;
   hub: SensorHub;
   activity: ActivityLog;
+  usage: Pick<UsageLog, "days" | "onChange">;
   log: (line: string) => void;
 }
 
@@ -53,6 +55,12 @@ export function createConsoleChannel(options: ConsoleChannelOptions): SocketChan
     for (const socket of consoles) sendJson(socket, message);
   });
 
+  const usage = (): ConsoleServerMessage => ({ type: "usage", days: options.usage.days() });
+  options.usage.onChange(() => {
+    const message = usage();
+    for (const socket of consoles) sendJson(socket, message);
+  });
+
   const handle = async (
     message: ConsoleClientMessage,
     send: (message: ConsoleServerMessage) => void,
@@ -62,6 +70,7 @@ export function createConsoleChannel(options: ConsoleChannelOptions): SocketChan
         send({ type: "status", sensorUrls: options.sensorUrls() });
         send(deviceList());
         send(activity());
+        send(usage());
         break;
       case "create-pairing": {
         const { token, expiresAt } = options.pairing.create();
@@ -103,6 +112,7 @@ export function createConsoleChannel(options: ConsoleChannelOptions): SocketChan
       send({ type: "status", sensorUrls: options.sensorUrls() });
       send(deviceList());
       send(activity());
+      send(usage());
     },
   };
 }

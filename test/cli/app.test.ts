@@ -15,8 +15,9 @@ import {
   silence,
 } from "../../src/core/fakes.js";
 import { varysPaths } from "../../src/core/paths.js";
-import type { AgentReply } from "../../src/core/providers.js";
+import type { AgentReply, TokenUsage } from "../../src/core/providers.js";
 import { ensureAgentWorkspace } from "../../src/routines/workspace.js";
+import type { ActivityDetail } from "../../src/server/activity.js";
 
 const at = new Date(2026, 9, 18, 8, 30).toISOString();
 
@@ -558,6 +559,77 @@ describe("app", () => {
     await settle();
     expect(watched).toEqual(["+phone", "+laptop"]);
     expect(activity).toContain("watching Laptop");
+  });
+
+  it("builds the console timeline with kinds, resume commands and token use", async () => {
+    const timeline: (ActivityDetail & { text: string })[] = [];
+    const counted: [string, TokenUsage | undefined][] = [];
+    const usage = { inputTokens: 120, cachedTokens: 3000, outputTokens: 45 };
+    const { bus, paths } = await setup({
+      routines: { "walk-in": walkIn },
+      reply: { ok: true, spoken: "Welcome back.", sessionId: "s-42", usage },
+      overrides: {
+        activity: (text, detail) => timeline.push({ text, ...detail }),
+        usage: (agent, tokens) => counted.push([agent, tokens]),
+      },
+    });
+
+    bus.publish({ type: "person_entered", deviceId: "phone", at });
+    await settle();
+
+    expect(timeline).toEqual(
+      expect.arrayContaining([
+        { text: "someone came in (seen by Kitchen phone)", kind: "seen" },
+        {
+          text: "walk-in finished",
+          kind: "done",
+          resume: `cd ${paths.agent} && claude --resume s-42`,
+        },
+        { text: 'Varys: "Welcome back."', kind: "said" },
+      ]),
+    );
+    expect(counted).toEqual([["claude-code", usage]]);
+  });
+
+  it("adds a finished agent session to the timeline with its resume command", async () => {
+    const timeline: (ActivityDetail & { text: string })[] = [];
+    await setup({ overrides: { activity: (text, detail) => timeline.push({ text, ...detail }) } });
+    await app?.control.checkIn({
+      agent: { id: "a1", name: "Claude in my app" },
+      folder: "/home/alex/my app",
+      canReceive: true,
+    });
+    await app?.control.status({
+      folder: "/home/alex/my app",
+      sessionId: "abc",
+      state: "done",
+      note: "Fixed the test.",
+      harness: "claude-code",
+    });
+    expect(timeline.at(-1)).toEqual({
+      text: "Claude in my app finished: Fixed the test.",
+      kind: "done",
+      resume: "cd '/home/alex/my app' && claude --resume abc",
+    });
+  });
+
+  it("counts and lists a voice request Varys ran", async () => {
+    const timeline: (ActivityDetail & { text: string })[] = [];
+    const counted: string[] = [];
+    await setup({
+      overrides: {
+        activity: (text, detail) => timeline.push({ text, ...detail }),
+        usage: (agent) => counted.push(agent),
+      },
+    });
+    app?.ran("codex", { ok: true, spoken: "Done.", sessionId: "t-1" }, "voice request done");
+    app?.ran("codex", { ok: false, spoken: "", error: "busy" }, "voice request done");
+    expect(counted).toEqual(["codex"]);
+    expect(timeline.at(-2)).toMatchObject({
+      kind: "done",
+      resume: expect.stringMatching(/&& codex resume t-1$/),
+    });
+    expect(timeline.at(-1)).toEqual({ text: "voice request done", kind: "done" });
   });
 
   it("stops listening to devices on stop", async () => {

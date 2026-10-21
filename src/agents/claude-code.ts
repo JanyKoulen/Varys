@@ -4,6 +4,7 @@ import type {
   AgentAvailability,
   AgentReply,
   AgentRequest,
+  TokenUsage,
   ToolGrant,
 } from "../core/providers.js";
 import { profileFileName } from "../routines/profile.js";
@@ -270,6 +271,7 @@ interface ClaudeResult {
   structured_output?: unknown;
   session_id?: unknown;
   total_cost_usd?: unknown;
+  usage?: unknown;
   permission_denials?: unknown;
 }
 
@@ -277,6 +279,23 @@ function asRecord(value: unknown): Record<string, unknown> | undefined {
   return typeof value === "object" && value !== null
     ? (value as Record<string, unknown>)
     : undefined;
+}
+
+function count(value: unknown): number {
+  return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : 0;
+}
+
+/** Token use from a result event's `usage`, if it has one. */
+export function claudeUsage(value: unknown): TokenUsage | undefined {
+  const usage = asRecord(value);
+  if (usage === undefined) {
+    return undefined;
+  }
+  return {
+    inputTokens: count(usage.input_tokens) + count(usage.cache_creation_input_tokens),
+    cachedTokens: count(usage.cache_read_input_tokens),
+    outputTokens: count(usage.output_tokens),
+  };
 }
 
 /** The tool name in one Claude stream-json line, if that line starts a tool call. */
@@ -381,6 +400,10 @@ export function claudeCodeReply(result: CommandResult): AgentReply {
   }
   if (typeof parsed.total_cost_usd === "number") {
     reply.costUsd = parsed.total_cost_usd;
+  }
+  const usage = claudeUsage(parsed.usage);
+  if (usage !== undefined) {
+    reply.usage = usage;
   }
   const text = typeof parsed.result === "string" ? parsed.result : "";
 
