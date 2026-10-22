@@ -68,6 +68,8 @@ interface Conversation {
   closedBecause: string | undefined;
   lastSaidAt: number | undefined;
   lastHeardAt: number | undefined;
+  /** When Varys last spoke or worked for the user: what was heard after it is unanswered. */
+  answeredAt: number;
   idle: NodeJS.Timeout | undefined;
   limit: NodeJS.Timeout;
   delegating: number;
@@ -92,6 +94,11 @@ const pollMs = 100;
 const answerPauseMs = 1500;
 /** A hand-off this soon after an answer was heard is the model passing on that answer. */
 const answerEchoMs = 8000;
+/**
+ * How long past the quiet time the user's speech can hold a conversation open while Varys
+ * doesn't answer it, e.g. a song playing in the room.
+ */
+const unansweredMs = 60_000;
 /** Varys's words are logged once it has paused this long. */
 const saidPauseMs = 1500;
 
@@ -145,15 +152,34 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
     parts.onStartFresh?.();
   }
 
-  function restartIdle(conversation: Conversation): void {
+  /**
+   * Starts the quiet timer again. The user speaking restarts it too, so a long request with
+   * pauses isn't cut off, but only for so long without Varys answering: the microphone also
+   * hears music, TV and other people, which Varys stays quiet for.
+   */
+  function restartIdle(conversation: Conversation, userSpoke = false): void {
+    let wait = parts.idleMs;
+    if (userSpoke) {
+      const latest = conversation.answeredAt + parts.idleMs + unansweredMs;
+      if (latest - now() <= 0) return;
+      wait = Math.min(wait, latest - now());
+    } else {
+      conversation.answeredAt = now();
+    }
     clearTimeout(conversation.idle);
     conversation.idle = undefined;
     if (conversation.delegating > 0) {
       return;
     }
     conversation.idle = setTimeout(() => {
-      closeBecause(conversation, `Varys was quiet for ${Math.round(parts.idleMs / 1000)}s`);
-    }, parts.idleMs);
+      const heard = conversation.lastHeardAt;
+      closeBecause(
+        conversation,
+        heard !== undefined && now() - heard < parts.idleMs
+          ? `Varys didn't answer what it heard for ${Math.round((now() - conversation.answeredAt) / 1000)}s, so it was likely music, TV or other people`
+          : `nobody spoke for ${Math.round(parts.idleMs / 1000)}s`,
+      );
+    }, wait);
     conversation.idle.unref?.();
   }
 
@@ -218,6 +244,7 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
       closedBecause: undefined,
       lastSaidAt: undefined,
       lastHeardAt: undefined,
+      answeredAt: now(),
       idle: undefined,
       limit,
       delegating: 0,
@@ -253,9 +280,7 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
         current.saidPause.unref?.();
       }
       current.line += update.text;
-      // Only Varys talking keeps the conversation open. Music, TV or other people heard by the
-      // microphone are transcribed as the user too, and would otherwise hold it open for good.
-      if (update.speaker === "assistant") restartIdle(current);
+      restartIdle(current, update.speaker === "user");
     });
 
     parts.speakers.play(deviceId, session.audio).catch((error: unknown) => {

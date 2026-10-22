@@ -26,6 +26,8 @@ const lyrics = [
 const brain: LiveBrain = (heard) => {
   // As its instructions say, the model stays silent for song lyrics.
   if (lyrics.some((line) => heard.includes(line))) return {};
+  // The user trails off mid-request; the model waits for the rest.
+  if (heard.endsWith("…")) return {};
   if (/\b(calendar|pull request|branch|check|open|push|play|stop)\b/i.test(heard)) {
     return { say: "On it.", handOff: true };
   }
@@ -111,7 +113,7 @@ describe("scenes", () => {
     expect(trace).toMatch(/asked claude-code[^\n]*\n {4}/);
     expect(trace).toMatch(/claude-code answered after \d+\.\ds\n {4}You have a call with Sam/);
     expect(trace).toContain('Varys: "You have a call with Sam at seven."');
-    expect(trace).toMatch(/conversation ended \(Varys was quiet for 30s; Varys last spoke/);
+    expect(trace).toMatch(/conversation ended \(nobody spoke for 30s; Varys last spoke/);
   });
 
   it("walk-in while the user is talking: the greeting and the news don't play over Varys", async () => {
@@ -307,16 +309,34 @@ describe("scenes", () => {
     expect(s.heard()).toContain("live: Playing your playlist.");
 
     const lastLine = s.now();
-    await s.room.playsSong([...lyrics, ...lyrics, ...lyrics, ...lyrics]);
+    await s.room.playsSong(Array.from({ length: 10 }, () => lyrics).flat());
+    const songEnded = s.now();
     await s.wait(10_000);
 
     expect(s.tasks.map((task) => task.request)).toEqual(["play some music"]);
     const session = s.live[0];
     expect(session?.closed).toBe(true);
-    // It closed about the idle time after Varys last spoke, not when the song ended.
+    // Lyrics Varys never answers hold it open a minute at most, so it closed before the song
+    // ended, not when it did.
     const ended = s.lines.find((line) => line.includes("conversation ended"));
     const endedAt = Number(ended?.match(/^\+([\d.]+)s/)?.[1]) * 1000;
-    expect(endedAt - lastLine).toBeLessThan(35_000);
+    expect(endedAt - lastLine).toBeLessThan(95_000);
+    expect(endedAt).toBeLessThan(songEnded);
+    expect(ended).toContain("likely music, TV or other people");
+  });
+
+  it("a long request with pauses isn't cut off before it reaches the agent", async () => {
+    const s = await start();
+    await openConversation(s);
+    await s.user.says("can you work…");
+    await s.wait(20_000);
+    await s.user.says("inside the Varys project…");
+    await s.wait(20_000);
+    await s.user.says("and check the open pull requests");
+    await s.wait(10_000);
+
+    expect(s.live).toHaveLength(1);
+    expect(s.tasks.map((task) => task.request).join(" ")).toContain("check the open pull requests");
   });
 
   it.fails("a change of mind mid-task stops the old task and does the new one", async () => {

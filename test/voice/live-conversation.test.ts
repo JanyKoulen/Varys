@@ -110,7 +110,7 @@ describe("GPT-Live conversation", () => {
         content: [
           {
             type: "input_text",
-            text: "What is happening right now: Alex just got home. Briefing given. 2 PRs waiting.\nWait for the user to speak.",
+            text: "Earlier today, for background only. Don't bring it up again unless Alex asks:\nAlex just got home. Briefing given. 2 PRs waiting.\nWait for the user to speak.",
           },
         ],
       },

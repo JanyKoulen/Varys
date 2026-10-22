@@ -47,5 +47,5 @@ export function liveContextMessage(profile: VoiceProfile): string {
   const digest = profile.digest.trim().slice(0, maxDigestChars);
   return digest === ""
     ? "No recent events. Wait for the user to speak."
-    : `What is happening right now: ${digest}\nWait for the user to speak.`;
+    : `Earlier today, for background only. Don't bring it up again unless ${profile.userName} asks:\n${digest}\nWait for the user to speak.`;
 }

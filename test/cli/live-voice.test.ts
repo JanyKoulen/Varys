@@ -491,15 +491,35 @@ describe("live voice", () => {
     expect(t.conversation.sessions[0]?.closed).toBe(true);
   });
 
-  it("is not held open by sound Varys doesn't answer, such as music", async () => {
+  it("stays open while the user is still talking, after Varys last spoke", async () => {
     const t = setup();
     t.live.watch("computer");
     t.wake("computer");
     await flush();
-    for (let i = 0; i < 4; i++) {
+    t.conversation.sessions[0]?.say({ speaker: "assistant", text: "Okay." });
+    await vi.advanceTimersByTimeAsync(25_000);
+    t.conversation.sessions[0]?.say({ speaker: "user", text: "and inside the Varys project " });
+    await vi.advanceTimersByTimeAsync(25_000);
+    expect(t.conversation.sessions[0]?.closed).toBe(false);
+    await vi.advanceTimersByTimeAsync(6_000);
+    expect(t.conversation.sessions[0]?.closed).toBe(true);
+  });
+
+  it("is held open only so long by sound Varys doesn't answer, such as music", async () => {
+    const t = setup();
+    t.live.watch("computer");
+    t.wake("computer");
+    await flush();
+    for (let i = 0; i < 8; i++) {
       t.conversation.sessions[0]?.say({ speaker: "user", text: "baby don't stop now " });
       await vi.advanceTimersByTimeAsync(10_000);
     }
+    expect(t.conversation.sessions[0]?.closed).toBe(false);
+    for (let i = 0; i < 2; i++) {
+      t.conversation.sessions[0]?.say({ speaker: "user", text: "baby don't stop now " });
+      await vi.advanceTimersByTimeAsync(10_000);
+    }
+    // A minute past the quiet time without Varys answering.
     expect(t.conversation.sessions[0]?.closed).toBe(true);
   });
 
@@ -511,9 +531,9 @@ describe("live voice", () => {
     t.conversation.sessions[0]?.say({ speaker: "assistant", text: "Okay." });
     await vi.advanceTimersByTimeAsync(25_000);
     t.conversation.sessions[0]?.say({ speaker: "user", text: "and in the Varys project " });
-    await vi.advanceTimersByTimeAsync(6_000);
+    await vi.advanceTimersByTimeAsync(30_000);
     expect(t.lines.at(-1)).toBe(
-      "conversation ended (Varys was quiet for 30s; Varys last spoke 30s ago, the user 5s ago)",
+      "conversation ended (nobody spoke for 30s; Varys last spoke 55s ago, the user 30s ago)",
     );
   });
 

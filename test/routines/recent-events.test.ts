@@ -77,6 +77,24 @@ describe("recent events", () => {
     );
   });
 
+  it("marks an agent's news as told once Varys has spoken after it", () => {
+    const recent = createRecentEvents({ now: () => morning });
+    recent.recordEvent({
+      type: "agent_notification",
+      source: "Claude in example",
+      message: "finished: nothing new on LinkedIn",
+      at: iso(8, 20),
+    });
+    expect(recent.digest()).not.toContain("already told");
+    recent.recordSpoken(
+      "Claude says there's nothing new on LinkedIn.",
+      new Date(2026, 9, 18, 8, 21),
+    );
+    expect(recent.digest().split("\n")[0]).toBe(
+      '- 08:20 Claude in example reported "finished: nothing new on LinkedIn" (already told to the user)',
+    );
+  });
+
   it("leaves old entries out of the digest and limits its length", () => {
     const recent = createRecentEvents({ now: () => morning });
     recent.recordEvent({ type: "person_left", deviceId: "cam", at: iso(1, 0) });

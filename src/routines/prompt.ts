@@ -77,7 +77,7 @@ export function routinePrompt({
     sections.push("This routine asked for a camera frame, but none was available this time.");
   }
   if (digest !== "") {
-    sections.push(`Recent events (newest last):\n${digest}`);
+    sections.push(recentSection(digest));
   }
   if (routine.greeting !== undefined) {
     sections.push(
@@ -104,6 +104,15 @@ export function routinePrompt({
   return sections.join("\n\n");
 }
 
+/** Recent events are background for the run, not news to pass on again. */
+export function recentSection(digest: string): string {
+  return [
+    "Recent events, newest last. They are background: don't repeat what Varys already said or what",
+    "is marked as already told, unless the user asks about it.",
+    digest,
+  ].join("\n");
+}
+
 /** `profile` is left out of follow-ups, which continue a session that already has it. */
 export function delegatePrompt(task: string, digest: string, profile?: string): string {
   const sections = [
@@ -118,7 +127,7 @@ export function delegatePrompt(task: string, digest: string, profile?: string): 
     text.push(profileSection(profile));
   }
   if (digest !== "") {
-    text.push(`Recent events (newest last):\n${digest}`);
+    text.push(recentSection(digest));
   }
   return text.join("\n\n");
 }

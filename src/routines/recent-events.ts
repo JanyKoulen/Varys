@@ -4,6 +4,8 @@ import type { VarysEvent } from "../core/events.js";
 export interface RecentEntry {
   at: Date;
   text: string;
+  /** News for the user, such as an agent's report. Told once Varys has spoken after it. */
+  news?: { told: boolean };
 }
 
 export interface DigestOptions {
@@ -64,7 +66,12 @@ function clockTime(date: Date): string {
 }
 
 function formatLines(entries: readonly RecentEntry[]): string {
-  return entries.map((entry) => `- ${clockTime(entry.at)} ${entry.text}`).join("\n");
+  return entries
+    .map((entry) => {
+      const told = entry.news?.told === true ? " (already told to the user)" : "";
+      return `- ${clockTime(entry.at)} ${entry.text}${told}`;
+    })
+    .join("\n");
 }
 
 /** A short log of what happened and what Varys said, kept in memory and mirrored to a file. */
@@ -96,10 +103,18 @@ export function createRecentEvents(options: RecentEventsOptions = {}): RecentEve
 
   return {
     recordEvent(event) {
-      add({ at: new Date(event.at), text: describeEvent(event) });
+      add({
+        at: new Date(event.at),
+        text: describeEvent(event),
+        ...(event.type === "agent_notification" ? { news: { told: false } } : {}),
+      });
     },
 
     recordSpoken(text, at = now()) {
+      // Whatever news came before has had its turn; later runs shouldn't say it again.
+      for (const entry of entries) {
+        if (entry.news !== undefined && entry.at.getTime() <= at.getTime()) entry.news.told = true;
+      }
       add({ at, text: `Varys said ${quote(text)}` });
     },
 
