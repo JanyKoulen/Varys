@@ -14,9 +14,19 @@ greeting: "Welcome back"
 Someone came in. Summarise new mail in one sentence.
 `;
 
+/** Lines of the song in the music scene; one sounds like a request to stop. */
+const lyrics = [
+  "baby don't stop now",
+  "dancing through the night",
+  "stop the music in my head",
+  "baby don't stop now",
+];
+
 /** GPT-Live hands off anything that sounds like a task and answers the rest briefly. */
 const brain: LiveBrain = (heard) => {
-  if (/\b(calendar|pull request|branch|check|open|push)\b/i.test(heard)) {
+  // As its instructions say, the model stays silent for song lyrics.
+  if (lyrics.some((line) => heard.includes(line))) return {};
+  if (/\b(calendar|pull request|branch|check|open|push|play|stop)\b/i.test(heard)) {
     return { say: "On it.", handOff: true };
   }
   return { say: "Okay." };
@@ -43,6 +53,10 @@ const agent: AgentScript = async (task, { work, signal }) => {
     await work(20_000);
     if (signal?.aborted === true) return { ok: false, spoken: "", error: "cancelled" };
     return { ok: true, spoken: "I opened the pull request." };
+  }
+  if (/play some music/i.test(task.request)) {
+    await work(4000);
+    return { ok: true, spoken: "Playing your playlist." };
   }
   await work(1000);
   return { ok: true, spoken: "Done." };
@@ -251,6 +265,26 @@ describe("scenes", () => {
     ]);
     expect(asked.answer).toBe("yes");
     expect(s.overlaps()).toEqual([]);
+  });
+
+  it("music started by a request doesn't keep the conversation open or stop itself", async () => {
+    const s = await start();
+    await openConversation(s);
+    await s.user.says("play some music");
+    await s.wait(8000);
+    expect(s.heard()).toContain("live: Playing your playlist.");
+
+    const lastLine = s.now();
+    await s.room.playsSong([...lyrics, ...lyrics, ...lyrics, ...lyrics]);
+    await s.wait(10_000);
+
+    expect(s.tasks.map((task) => task.request)).toEqual(["play some music"]);
+    const session = s.live[0];
+    expect(session?.closed).toBe(true);
+    // It closed about the idle time after Varys last spoke, not when the song ended.
+    const ended = s.lines.find((line) => line.includes("conversation ended"));
+    const endedAt = Number(ended?.match(/^\+([\d.]+)s/)?.[1]) * 1000;
+    expect(endedAt - lastLine).toBeLessThan(35_000);
   });
 
   it.fails("a change of mind mid-task stops the old task and does the new one", async () => {

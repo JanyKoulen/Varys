@@ -239,6 +239,19 @@ export async function createSim(options: SimOptions) {
         await wait(this.startsSaying(text));
       },
     },
+    room: {
+      /**
+       * Music plays in the room, e.g. a song the agent started. The phone's microphone hears
+       * each line as it would someone talking.
+       */
+      async playsSong(lines: string[], gapMs = 1500): Promise<void> {
+        for (const line of lines) {
+          const { samples } = sounds.make("music", line, MIC_SAMPLE_RATE);
+          phone.hear(samples);
+          await wait(speechMs(line) + gapMs);
+        }
+      },
+    },
     camera: {
       personEntered() {
         bus.publish({ type: "person_entered", deviceId: phoneId, at: timestampNow() });

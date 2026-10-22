@@ -71,8 +71,8 @@ interface Conversation {
 /**
  * "Hey Varys" opens a GPT-Live conversation on the device that heard it. While it is open, that
  * microphone streams to the session and the session's voice plays on the device's speaker.
- * Tasks are handed to the coding agent through `delegate`. The conversation closes after a
- * quiet spell, or when the model ends it.
+ * Tasks are handed to the coding agent through `delegate`. The conversation closes once Varys
+ * has said nothing for a while and the agent isn't working, or when the model ends it.
  */
 /** How long the model may take to start saying an agent's message. */
 const startWaitMs = 5000;
@@ -209,7 +209,9 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
         current.speaker = update.speaker;
       }
       current.line += update.text;
-      restartIdle(current);
+      // Only Varys talking keeps the conversation open. Music, TV or other people heard by the
+      // microphone are transcribed as the user too, and would otherwise hold it open for good.
+      if (update.speaker === "assistant") restartIdle(current);
     });
 
     parts.speakers.play(deviceId, session.audio).catch((error: unknown) => {

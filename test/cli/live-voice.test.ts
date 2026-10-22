@@ -476,16 +476,28 @@ describe("live voice", () => {
     expect(session?.closed).toBe(true);
   });
 
-  it("closes after the idle time without speech", async () => {
+  it("closes once Varys has said nothing for the idle time", async () => {
     const t = setup();
     t.live.watch("computer");
     t.wake("computer");
     await flush();
     await vi.advanceTimersByTimeAsync(20_000);
-    t.conversation.sessions[0]?.say({ speaker: "user", text: "hm" });
+    t.conversation.sessions[0]?.say({ speaker: "assistant", text: "Anything else?" });
     await vi.advanceTimersByTimeAsync(20_000);
     expect(t.conversation.sessions[0]?.closed).toBe(false);
     await vi.advanceTimersByTimeAsync(11_000);
+    expect(t.conversation.sessions[0]?.closed).toBe(true);
+  });
+
+  it("is not held open by sound Varys doesn't answer, such as music", async () => {
+    const t = setup();
+    t.live.watch("computer");
+    t.wake("computer");
+    await flush();
+    for (let i = 0; i < 4; i++) {
+      t.conversation.sessions[0]?.say({ speaker: "user", text: "baby don't stop now " });
+      await vi.advanceTimersByTimeAsync(10_000);
+    }
     expect(t.conversation.sessions[0]?.closed).toBe(true);
   });
 
