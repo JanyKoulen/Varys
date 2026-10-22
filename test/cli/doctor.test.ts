@@ -6,7 +6,7 @@ import { defaultConfig } from "../../src/cli/config.js";
 import { type DoctorDependencies, doctor, supportsAutoMode } from "../../src/cli/doctor.js";
 import { hookLocations, updateHooks } from "../../src/cli/hooks.js";
 import { aliasLine, aliasState, shellRcFile } from "../../src/cli/shell-alias.js";
-import { talkRoutine } from "../../src/cli/starter-routines.js";
+import { entranceRoutine, talkRoutine } from "../../src/cli/starter-routines.js";
 import { varysPaths } from "../../src/core/paths.js";
 
 const cli = ["node", "/opt/varys/cli/main.js"];
@@ -86,11 +86,29 @@ describe("doctor", () => {
       `✓ \`claude\` starts with the Varys channel (alias in ${join(user(), ".zshrc")})`,
       "✓ Local voices: no OpenAI key needed",
       "✓ 1 routine OK",
+      "- Routine talk: Claude Code on its default model",
       "✓ Profile: 10 of 2000 characters",
       "✓ Camera on: This computer, Kitchen phone",
       "✓ Microphone on: This computer",
       "Everything looks good.",
     ]);
+  });
+
+  it("shows each routine's model and whether a walk-in greets at once", async () => {
+    await healthy();
+    const { routines } = paths();
+    await writeFile(join(routines, "walk-in.md"), entranceRoutine);
+    await writeFile(
+      join(routines, "hello.md"),
+      "---\non: person_entered\nagent: codex\n---\nSay hello.\n",
+    );
+    expect(await doctor(deps())).toBe(0);
+    expect(lines).toContain(
+      '- Routine walk-in: Claude Code on haiku, greets at once with "Welcome back"',
+    );
+    expect(lines).toContain("- Routine hello: Codex on its default model");
+    expect(lines.join("\n")).toContain("You hear nothing from hello until the agent finishes");
+    expect(lines.join("\n")).not.toContain("You hear nothing from walk-in");
   });
 
   it("finds pieces that point at another copy of Varys and other problems", async () => {

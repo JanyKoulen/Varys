@@ -349,7 +349,8 @@ export function createApp(parts: AppParts): App {
       activeRun = { name: routine.name, startedAt: now().getTime(), sawTool: false };
       trace("fired");
       if (routine.greeting !== undefined) {
-        void speak(routine.greeting, "deviceId" in event ? event.deviceId : undefined);
+        const deviceId = "deviceId" in event ? event.deviceId : undefined;
+        void speak(routine.greeting, deviceId).then(() => trace("greeting finished playing"));
       }
     },
     onStart: (routine, agent) => log(`running ${routine.name} with ${agentLabel(agent)}…`),

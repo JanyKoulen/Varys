@@ -79,10 +79,8 @@ describe("parseRoutine", () => {
   });
 
   it("accepts a greeting and a model id", () => {
-    const parsed = routine(
-      'on: person_entered\ngreeting: "Welcome back, User One"\nmodel: gpt-5.4-mini',
-    );
-    expect(parsed.greeting).toBe("Welcome back, User One");
+    const parsed = routine('on: person_entered\ngreeting: "Welcome back"\nmodel: gpt-5.4-mini');
+    expect(parsed.greeting).toBe("Welcome back");
     expect(parsed.model).toBe("gpt-5.4-mini");
   });
 

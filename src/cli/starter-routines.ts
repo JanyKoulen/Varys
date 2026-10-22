@@ -1,7 +1,7 @@
 /** Routines `varys setup` writes when the routines folder is empty. This one greets you. */
 export const entranceRoutine = `---
 on: person_entered
-greeting: "Welcome back, User One"
+greeting: "Welcome back"
 attach_frame: true
 model: haiku
 cooldown: 30m
@@ -9,7 +9,7 @@ timeout: 3m
 tools:
   - read
 ---
-Someone just came into the room. Varys already said "Welcome back, User One" out loud, so don't
+Someone just came into the room. Varys already said "Welcome back" out loud, so don't
 greet them again. Look at the attached camera frame.
 
 If you can see a person and memory/ has notes about the people who live here (names, how they

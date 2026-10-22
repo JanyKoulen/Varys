@@ -78,14 +78,14 @@ describe("routinePrompt", () => {
         "walk-in",
         { on: "person_entered" },
         {
-          greeting: "Welcome back, User One",
+          greeting: "Welcome back",
           tools: [{ kind: "mcp", server: "varys", tools: ["say"] }],
         },
       ),
       event: entered,
       digest: "",
     });
-    expect(prompt).toContain('already said "Welcome back, User One"');
+    expect(prompt).toContain('already said "Welcome back"');
     expect(prompt).toContain("varys say tool");
   });
 
@@ -277,11 +277,7 @@ describe("routine runner", () => {
     }, "claude-code");
     const runner = createRoutineRunner({
       routines: () => [
-        routine(
-          "walk-in",
-          { on: "person_entered" },
-          { greeting: "Welcome back, User One", model: "haiku" },
-        ),
+        routine("walk-in", { on: "person_entered" }, { greeting: "Welcome back", model: "haiku" }),
       ],
       agentFor: () => agent,
       recent: createRecentEvents(),
@@ -290,7 +286,7 @@ describe("routine runner", () => {
     });
 
     await runner.handle(entered);
-    expect(order).toEqual(["Welcome back, User One", "agent"]);
+    expect(order).toEqual(["Welcome back", "agent"]);
   });
 
   it("respects cooldowns", async () => {

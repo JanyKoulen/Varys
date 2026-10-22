@@ -117,8 +117,7 @@ describe("app", () => {
     const order: string[] = [];
     const { bus } = await setup({
       routines: {
-        "walk-in":
-          '---\non: person_entered\ngreeting: "Welcome back, User One"\n---\nSummarise mail.\n',
+        "walk-in": '---\non: person_entered\ngreeting: "Welcome back"\n---\nSummarise mail.\n',
       },
       overrides: {
         agents: {
@@ -142,14 +141,13 @@ describe("app", () => {
 
     bus.publish({ type: "person_entered", deviceId: "phone", at });
     await settle();
-    expect(order).toEqual(["tts:Welcome back, User One", "agent", "tts:Three new emails."]);
+    expect(order).toEqual(["tts:Welcome back", "agent", "tts:Three new emails."]);
   });
 
   it("logs routine timing when asked", async () => {
     const { bus, lines } = await setup({
       routines: {
-        "walk-in":
-          '---\non: person_entered\ngreeting: "Welcome back, User One"\n---\nSummarise mail.\n',
+        "walk-in": '---\non: person_entered\ngreeting: "Welcome back"\n---\nSummarise mail.\n',
       },
       overrides: {
         traceRoutines: true,
@@ -172,7 +170,8 @@ describe("app", () => {
     await settle();
     expect(lines.filter((line) => line.startsWith("walk-in +"))).toEqual([
       "walk-in +0.0s fired",
-      'walk-in +0.0s said "Welcome back, User One"',
+      'walk-in +0.0s said "Welcome back"',
+      "walk-in +0.0s greeting finished playing",
       "walk-in +0.0s agent started",
       "walk-in +0.0s first tool Read",
       "walk-in +0.0s tool say",

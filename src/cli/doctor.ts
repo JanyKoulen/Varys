@@ -105,9 +105,12 @@ export async function doctor(deps: DoctorDependencies): Promise<number> {
   }
   let config: unknown = {};
   let defaultAgent: AgentName = "claude-code";
+  let models: Partial<Record<AgentName, string>> = {};
   try {
     config = await readConfigFile(paths.config);
-    defaultAgent = parseAppConfig(config).agent.default;
+    const agents = parseAppConfig(config).agent;
+    defaultAgent = agents.default;
+    models = { "claude-code": agents.claudeCode.model, codex: agents.codex.model };
     pass(`Config: ${paths.config}`);
   } catch (error) {
     problem((error as Error).message, `correct ${paths.config}, or move it away and run setup.`);
@@ -249,6 +252,21 @@ export async function doctor(deps: DoctorDependencies): Promise<number> {
     problem(`${count} routine${count === 1 ? " has" : "s have"} problems.`, "run `varys check`.");
   } else {
     pass(`${routines.routines.length} routine${routines.routines.length === 1 ? "" : "s"} OK`);
+  }
+  for (const routine of routines.routines) {
+    if (!routine.enabled) continue;
+    const agent = routine.agent ?? defaultAgent;
+    const model = routine.model ?? models[agent as AgentName] ?? "its default model";
+    const label = agent in labels ? labels[agent as AgentName] : agent;
+    const greets =
+      routine.greeting === undefined ? "" : `, greets at once with "${routine.greeting}"`;
+    note(`Routine ${routine.name}: ${label} on ${model}${greets}`);
+    if (routine.trigger.on === "person_entered" && routine.greeting === undefined) {
+      note(
+        `  You hear nothing from ${routine.name} until the agent finishes. Add a line like ` +
+          '`greeting: "Welcome back"` to its front matter to be greeted the moment you\'re seen.',
+      );
+    }
   }
 
   const profile = join(paths.memory, profileFileName);
