@@ -604,6 +604,25 @@ describe("delegate", () => {
     expect(await delegate("anything")).toBe("Sorry, Codex has hit its usage limit for now.");
   });
 
+  it("records the whole prompt and answer of each hand-off", async () => {
+    let clock = 0;
+    const records: string[] = [];
+    const delegate = createDelegate({
+      agent: fakeAgent(() => {
+        clock = 4200;
+        return { ok: true, spoken: "Two new messages.", sessionId: "s-1" };
+      }),
+      tools: [],
+      recent: createRecentEvents(),
+      now: () => clock,
+      record: (text) => records.push(text),
+    });
+    await delegate("check my LinkedIn");
+    expect(records[0]).toMatch(/^asked fake\n {4}/);
+    expect(records[0]).toContain("check my LinkedIn");
+    expect(records[1]).toBe("fake answered after 4.2s\n    Two new messages.\n    session: s-1");
+  });
+
   it("times the agent from the hand-off when tracing", async () => {
     let clock = 0;
     const lines: string[] = [];
@@ -622,6 +641,10 @@ describe("delegate", () => {
       trace: (line) => lines.push(line),
     });
     await delegate("anything");
-    expect(lines).toEqual(["agent +3.0s started", "agent +8.0s first tool Bash"]);
+    expect(lines).toEqual([
+      "agent +3.0s started",
+      "agent +8.0s first tool Bash",
+      "agent +8.0s tool Read",
+    ]);
   });
 });

@@ -398,7 +398,7 @@ describe("live voice", () => {
       "conversation started on This computer",
       'Varys: "On it."',
       "handing a task to the agent…",
-      "conversation ended (closed)",
+      "conversation ended (closed; Varys last spoke 0s ago, the user 0s ago)",
     ]);
     t.microphones.emit("computer", new Int16Array(160));
     expect(t.accepted).toEqual(["computer"]);
@@ -432,7 +432,9 @@ describe("live voice", () => {
     await task;
     expect(t.lines).toContain("+1.2s Varys starts replying");
     expect(t.lines).toContain("+2.0s handing a task to the agent…");
-    expect(t.lines).toContain("+9.5s the agent answered");
+    expect(t.lines).toContain(
+      "+9.5s the agent answered, for the live model to say:\n    Done, the issue is created.",
+    );
   });
 
   it("starts fresh when asked, after saying so", async () => {
@@ -499,6 +501,43 @@ describe("live voice", () => {
       await vi.advanceTimersByTimeAsync(10_000);
     }
     expect(t.conversation.sessions[0]?.closed).toBe(true);
+  });
+
+  it("says why a conversation closed and when each side last spoke", async () => {
+    const t = setup({ now: () => Date.now() });
+    t.live.watch("computer");
+    t.wake("computer");
+    await flush();
+    t.conversation.sessions[0]?.say({ speaker: "assistant", text: "Okay." });
+    await vi.advanceTimersByTimeAsync(25_000);
+    t.conversation.sessions[0]?.say({ speaker: "user", text: "and in the Varys project " });
+    await vi.advanceTimersByTimeAsync(6_000);
+    expect(t.lines.at(-1)).toBe(
+      "conversation ended (Varys was quiet for 30s; Varys last spoke 30s ago, the user 5s ago)",
+    );
+  });
+
+  it("keeps what was heard and what the agent was asked out of the log, in the trace", async () => {
+    const traced: string[] = [];
+    const t = setup({ trace: (line) => traced.push(line) });
+    t.live.watch("computer");
+    t.wake("computer");
+    await flush();
+    const session = t.conversation.sessions[0];
+    session?.say({ speaker: "user", text: "check my calendar" });
+    await session?.delegate("check my calendar");
+    expect(t.lines.join("\n")).not.toContain("check my calendar");
+    expect(traced).toContain('This computer heard: "check my calendar"');
+    expect(
+      traced.some((line) =>
+        /the task, as the live model handed it over:\n {4}check my calendar$/.test(line),
+      ),
+    ).toBe(true);
+    expect(
+      traced.some((line) =>
+        line.endsWith("for the live model to say:\n    Done, the issue is created."),
+      ),
+    ).toBe(true);
   });
 
   it("ends a conversation at the time limit even while people keep talking", async () => {

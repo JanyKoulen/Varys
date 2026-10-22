@@ -14,7 +14,7 @@ Commands:
                       --skip-models, --alias or --no-alias for the \`claude\` channel alias)
   doctor              Check each piece of the setup and print a fix for anything wrong
   start               Run Varys: console, phones, cameras, "Hey Varys" and routines
-                      (--port 8443, --verbose for what was heard and routine timing)
+                      (--port 8443, --verbose to also show the trace in the terminal)
   say <text>          Say something through Varys's speaker
   look                Save the current camera frame and print its path
   ask <question>      Ask out loud and print the spoken answer
@@ -23,6 +23,8 @@ Commands:
   agents [rename <agent> <name>]
                       List open agent sessions and what each is doing, or rename one
   reset               Start fresh: end open conversations and forget the agent's context
+  trace [--all]       Print the last conversation from today's trace: what was heard,
+                      what the agent was asked, each tool it used and what it answered
   hooks [install|remove|status]
                       Manage the Claude Code and Codex hooks that call \`varys notify\`
   check [folder]      Check routine files for problems

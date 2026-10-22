@@ -8,6 +8,7 @@ import { loadRoutines } from "../routines/load.js";
 import { type ControlClient, ControlError } from "./control-client.js";
 import { type Harness, harnessOf } from "./harness.js";
 import { hookStatus, notificationMessage, quietEvents } from "./notify.js";
+import { lastConversation, readTrace, traceFilePath } from "./trace-file.js";
 
 export interface Output {
   out: (line: string) => void;
@@ -230,6 +231,21 @@ const emit: Command = async (args, { output, client, env }) => {
   }
 };
 
+const trace: Command = async (args, { output, paths, now }) => {
+  const { values } = parseArgs({ args, options: { all: { type: "boolean", default: false } } });
+  const today = (now ?? (() => new Date()))();
+  const text = await readTrace(paths.logs, today);
+  const file = traceFilePath(paths.logs, today);
+  if (text === undefined || text.trim() === "") {
+    output.err(`Nothing traced today yet (${file}). Run \`varys start\` first.`);
+    return 1;
+  }
+  output.out(values.all ? text.trimEnd() : lastConversation(text));
+  output.out("");
+  output.out(`(from ${file}${values.all ? "" : "; --all prints the whole day"})`);
+  return 0;
+};
+
 const reset: Command = async (_args, { output, client }) => {
   try {
     await client.reset();
@@ -325,6 +341,7 @@ export const commands: Record<string, Command> = {
   notify,
   emit,
   reset,
+  trace,
   check,
   setup: setupCommand,
   doctor: doctorCommand,

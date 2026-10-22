@@ -9,6 +9,7 @@ import type {
   VoiceProfile,
   WakeWord,
 } from "../core/providers.js";
+import { traceBlock } from "../core/trace.js";
 import type { ActivityDetail } from "../server/activity.js";
 import type { DeviceListener } from "./app.js";
 import { type Conductor, createConductor } from "./conductor.js";
@@ -43,6 +44,8 @@ export interface LiveVoiceParts {
   log: (line: string, detail?: ActivityDetail) => void;
   nameOf: (deviceId: string) => string;
   showTranscripts: boolean;
+  /** Gets the detail `log` leaves out while transcripts aren't shown, for the trace file. */
+  trace?: (line: string) => void;
   idleMs: number;
   /** Decides where each device's microphone goes; shared with the app's speech queue. */
   conductor?: Conductor;
@@ -61,11 +64,17 @@ export interface LiveVoiceParts {
 
 interface Conversation {
   session: LiveVoiceSession;
+  /** Why Varys closed it, for the log. Undefined if the model or the connection ended it. */
+  closedBecause: string | undefined;
+  lastSaidAt: number | undefined;
+  lastHeardAt: number | undefined;
   idle: NodeJS.Timeout | undefined;
   limit: NodeJS.Timeout;
   delegating: number;
   speaker: LiveTranscript["speaker"] | undefined;
   line: string;
+  /** Logs what Varys said once it pauses, so the log shows when it was said. */
+  saidPause: NodeJS.Timeout | undefined;
 }
 
 /**
@@ -83,6 +92,8 @@ const pollMs = 100;
 const answerPauseMs = 1500;
 /** A hand-off this soon after an answer was heard is the model passing on that answer. */
 const answerEchoMs = 8000;
+/** Varys's words are logged once it has paused this long. */
+const saidPauseMs = 1500;
 
 /** "Start fresh", "clear the cache", "new conversation", "forget this conversation". */
 const startFresh =
@@ -95,13 +106,24 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
   const now = parts.now ?? Date.now;
   const conductor = parts.conductor ?? createConductor();
 
+  /** In the log with transcripts shown, otherwise only in the trace. */
+  const detail = (line: string, extra?: ActivityDetail) => {
+    if (parts.showTranscripts) parts.log(line, extra);
+    else parts.trace?.(line);
+  };
+
+  const closeBecause = (conversation: Conversation, reason: string) => {
+    conversation.closedBecause ??= reason;
+    void conversation.session.close();
+  };
+
   function flush(deviceId: string, conversation: Conversation): void {
     const text = conversation.line.trim();
     if (text !== "") {
       if (conversation.speaker === "assistant") {
         parts.log(`Varys: "${text}"`, { kind: "said" });
-      } else if (parts.showTranscripts) {
-        parts.log(`${parts.nameOf(deviceId)} heard: "${text}"`, { kind: "heard" });
+      } else {
+        detail(`${parts.nameOf(deviceId)} heard: "${text}"`, { kind: "heard" });
       }
       if (
         conversation.speaker === "user" &&
@@ -130,7 +152,7 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
       return;
     }
     conversation.idle = setTimeout(() => {
-      void conversation.session.close();
+      closeBecause(conversation, `Varys was quiet for ${Math.round(parts.idleMs / 1000)}s`);
     }, parts.idleMs);
     conversation.idle.unref?.();
   }
@@ -138,8 +160,7 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
   function open(deviceId: string): void {
     const wokeAt = now();
     /** With transcripts shown, times each step from the wake word, to see where time goes. */
-    const timed = (line: string) =>
-      parts.showTranscripts ? `+${((now() - wokeAt) / 1000).toFixed(1)}s ${line}` : line;
+    const timed = (line: string) => `+${((now() - wokeAt) / 1000).toFixed(1)}s ${line}`;
     if (parts.chime !== undefined) {
       const chime = parts.chime;
       parts.speakers
@@ -157,7 +178,7 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
       // While an agent's question is open, the model may hand on its answer as a new task;
       // that agent already has it.
       if (conductor.state(deviceId) === "asking") {
-        if (parts.showTranscripts) parts.log(timed("kept the answer from becoming a new task"));
+        detail(timed("kept the answer from becoming a new task"));
         return "That was the answer to the agent's question, and the agent already has it. Don't say anything about it.";
       }
       if (conversation !== undefined) {
@@ -166,10 +187,15 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
         flush(deviceId, conversation);
       }
       const working = conductor.enter(deviceId, "working");
-      parts.log(timed("handing a task to the agent…"));
+      parts.log(
+        parts.showTranscripts
+          ? timed("handing a task to the agent…")
+          : "handing a task to the agent…",
+      );
+      detail(traceBlock(timed("the task, as the live model handed it over:"), task));
       try {
         const result = await parts.delegate(task);
-        if (parts.showTranscripts) parts.log(timed("the agent answered"));
+        detail(traceBlock(timed("the agent answered, for the live model to say:"), result));
         return result;
       } finally {
         working();
@@ -182,15 +208,22 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
 
     parts.log(`heard Hey Varys on ${parts.nameOf(deviceId)}, listening…`, { kind: "heard" });
     const session = parts.conversation.start(parts.profile(), delegate);
-    const limit = setTimeout(() => void session.close(), maxMs);
+    const limit = setTimeout(
+      () => closeBecause(current, `it reached the ${Math.round(maxMs / 60_000)} minute limit`),
+      maxMs,
+    );
     limit.unref?.();
     const current: Conversation = {
       session,
+      closedBecause: undefined,
+      lastSaidAt: undefined,
+      lastHeardAt: undefined,
       idle: undefined,
       limit,
       delegating: 0,
       speaker: undefined,
       line: "",
+      saidPause: undefined,
     };
     conversation = current;
     conversations.set(deviceId, current);
@@ -202,11 +235,22 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
     const stopTranscripts = session.onTranscript((update) => {
       if (update.speaker === "assistant" && !replied) {
         replied = true;
-        if (parts.showTranscripts) parts.log(timed("Varys starts replying"));
+        detail(timed("Varys starts replying"));
       }
       if (update.speaker !== current.speaker) {
         flush(deviceId, current);
+        if (update.speaker === "user" && parts.speaking?.isSpeaking(deviceId) === true) {
+          detail(timed("the user talked over Varys"));
+        }
         current.speaker = update.speaker;
+      }
+      clearTimeout(current.saidPause);
+      if (update.speaker === "user") {
+        current.lastHeardAt = now();
+      } else {
+        current.lastSaidAt = now();
+        current.saidPause = setTimeout(() => flush(deviceId, current), saidPauseMs);
+        current.saidPause.unref?.();
       }
       current.line += update.text;
       // Only Varys talking keeps the conversation open. Music, TV or other people heard by the
@@ -223,6 +267,7 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
 
     void session.ended.then(() => {
       stopTranscripts();
+      clearTimeout(current.saidPause);
       flush(deviceId, current);
       clearTimeout(current.idle);
       clearTimeout(current.limit);
@@ -230,10 +275,18 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
         conversations.delete(deviceId);
       }
       talking();
-      parts.log(`conversation ended (${session.endReason ?? "closed"})`);
+      parts.log(`conversation ended (${endedBecause(current)})`);
       parts.onClose?.(deviceId);
     });
   }
+
+  /** Why a conversation ended, and when each side last spoke, so a close mid-request shows. */
+  const endedBecause = (conversation: Conversation) => {
+    const reason = conversation.closedBecause ?? conversation.session.endReason ?? "closed";
+    const ago = (at: number | undefined) =>
+      at === undefined ? "never" : `${Math.round((now() - at) / 1000)}s ago`;
+    return `${reason}; Varys last spoke ${ago(conversation.lastSaidAt)}, the user ${ago(conversation.lastHeardAt)}`;
+  };
 
   const stopWaking = parts.wakeWord.onWake((wake) => {
     const busy =
@@ -308,7 +361,7 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
     label: "live conversation",
     reset() {
       for (const conversation of conversations.values()) {
-        void conversation.session.close();
+        closeBecause(conversation, "the user asked to start fresh");
       }
     },
     say(deviceId, text) {
@@ -380,13 +433,14 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
         watched.delete(deviceId);
         stopAudio();
         parts.wakeWord.forget(deviceId);
-        void conversations.get(deviceId)?.session.close();
+        const conversation = conversations.get(deviceId);
+        if (conversation !== undefined) closeBecause(conversation, "the device disconnected");
       };
     },
     close() {
       stopWaking();
       for (const conversation of conversations.values()) {
-        void conversation.session.close();
+        closeBecause(conversation, "Varys is stopping");
       }
     },
   };

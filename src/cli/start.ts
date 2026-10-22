@@ -45,6 +45,7 @@ import {
   placeholderWarning,
   withoutEmptyKey,
 } from "./openai-key.js";
+import { createTraceFile } from "./trace-file.js";
 import { chooseVoice } from "./voice-setup.js";
 
 export interface StartOptions {
@@ -108,7 +109,15 @@ export async function start(
   context: { paths: VarysPaths; output: Output; env: NodeJS.ProcessEnv },
 ): Promise<number> {
   const { paths, output, env } = context;
-  const print = output.out;
+  // Everything printed also goes to today's trace file, with what --verbose would add.
+  const traceFile = createTraceFile({
+    dir: paths.logs,
+    onError: (problem) => output.out(`  ! Could not write the trace file: ${problem}`),
+  });
+  const print = (line: string) => {
+    output.out(line);
+    traceFile.write(line);
+  };
   const warn = (line: string) => output.out(`  ! ${line}`);
 
   const raw = await readConfigFile(paths.config);
@@ -116,6 +125,7 @@ export async function start(
   await ensureAgentWorkspace(paths);
   await removeLeftoverFrames(paths.agent);
 
+  traceFile.write(`\n==== Varys started ${new Date().toString()}`);
   print("Starting Varys…");
   const server = await startServer({
     home: paths.home,
@@ -129,9 +139,7 @@ export async function start(
   const status: string[] = [];
   // One owner for each device's speaker and microphone.
   const conductor = createConductor();
-  if (options.verbose) {
-    conductor.onChange((deviceId, state) => app?.log(`${app.nameOf(deviceId)} is ${state}`));
-  }
+  conductor.onChange((deviceId, state) => app?.trace(`${app.nameOf(deviceId)} is ${state}`));
 
   const vision = parseVisionConfig((raw as { vision?: unknown }).vision ?? {});
   try {
@@ -206,7 +214,8 @@ export async function start(
       tools: config.agent.conversationTools,
       recent,
       profile: () => readProfile(join(paths.memory, profileFileName)),
-      ...(options.verbose ? { trace: (line: string) => app?.log(line) } : {}),
+      trace: (line: string) => app?.trace(line),
+      record: (text: string) => app?.record(text),
       onReply: (reply) => app?.ran(config.agent.default, reply, "voice request done"),
     });
     return delegate;
@@ -293,6 +302,7 @@ export async function start(
               log: (line, detail) => (app === undefined ? print(line) : app.log(line, detail)),
               nameOf: (deviceId) => app?.nameOf(deviceId) ?? deviceId,
               showTranscripts: options.verbose,
+              trace: (line) => app?.record(line),
               idleMs: config.conversation.idleSeconds * 1000,
               chime: wakeChime(),
             }),
@@ -344,6 +354,11 @@ export async function start(
     warn(`Voice is off: ${message(error)}`);
   }
 
+  const agentModel =
+    config.agent.default === "codex" ? config.agent.codex.model : config.agent.claudeCode.model;
+  traceFile.write(
+    `  agent: ${config.agent.default}, model ${agentModel ?? "its default"}, folder ${paths.agent}`,
+  );
   const availability = await defaultAgent?.available();
   const needsLogin = await agentsNeedingLogin(paths.state);
   if (availability?.ok && needsLogin[config.agent.default] !== undefined) {
@@ -391,6 +406,7 @@ export async function start(
     log: print,
     showTranscripts: options.verbose,
     traceRoutines: options.verbose,
+    traceFile: (text) => traceFile.write(text),
     ...(textToSpeech === undefined ? {} : { textToSpeech }),
     ...(answers === undefined ? {} : { listenForAnswer: answers.listen }),
   });
@@ -419,6 +435,7 @@ export async function start(
   }
   print(`  Status:  ${status.join(", ") || "nothing is enabled"}`);
   print(`  Folder:  ${paths.home}`);
+  print(`  Trace:   ${traceFile.path}  (varys trace prints the last conversation)`);
   print("Press Ctrl+C to stop.");
   print("");
 

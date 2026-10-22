@@ -13,6 +13,7 @@ import type {
   FrameSource,
   ToolGrant,
 } from "../core/providers.js";
+import { traceBlock } from "../core/trace.js";
 import { createCooldowns, matchRoutines } from "./match.js";
 import { delegatePrompt, routinePrompt, spokenFailure } from "./prompt.js";
 import type { RecentEvents } from "./recent-events.js";
@@ -44,6 +45,8 @@ export interface RoutineRunnerOptions {
   /** Forwards agent process start and tool calls. Set while timing a run. */
   onProgress?: (routine: Routine, progress: AgentProgress) => void;
   onRun?: (run: RoutineRun) => void;
+  /** Told the full prompt and answer of every run, for the trace. */
+  record?: (text: string) => void;
   /** How long an agent started by `prepare` waits for its routine before it is closed. */
   readyMs?: number;
   now?: () => number;
@@ -227,6 +230,14 @@ export function createRoutineRunner(options: RoutineRunnerOptions): RoutineRunne
         const report = options.onProgress;
         request.onProgress = (progress) => report(routine, progress);
       }
+      const clock = options.now ?? Date.now;
+      const startedAt = clock();
+      options.record?.(
+        traceBlock(
+          `${routine.name}: asked ${agent.name}${warm === undefined ? "" : " (started early)"}${request.model === undefined ? "" : `, model ${request.model}`}`,
+          request.prompt,
+        ),
+      );
       let reply: AgentReply | undefined;
       if (warm !== undefined) {
         reply = await warm.session.send({
@@ -243,6 +254,7 @@ export function createRoutineRunner(options: RoutineRunnerOptions): RoutineRunne
         }
       }
       reply ??= await agent.run(request);
+      options.record?.(answerBlock(`${routine.name}: ${agent.name}`, reply, startedAt, clock()));
       let spoken = "";
       if (reply.ok) {
         spoken = reply.spoken;
@@ -295,6 +307,16 @@ export function createRoutineRunner(options: RoutineRunnerOptions): RoutineRunne
   };
 }
 
+/** The agent's whole answer, for the trace. */
+function answerBlock(who: string, reply: AgentReply, startedAt: number, at: number): string {
+  const seconds = ((at - startedAt) / 1000).toFixed(1);
+  const outcome = reply.ok ? "answered" : `failed (${reply.error ?? "nothing to say"})`;
+  const body = [reply.spoken === "" ? "(nothing to say)" : reply.spoken];
+  if (reply.detail !== undefined && reply.detail !== "") body.push(`detail: ${reply.detail}`);
+  if (reply.sessionId !== undefined) body.push(`session: ${reply.sessionId}`);
+  return traceBlock(`${who} ${outcome} after ${seconds}s`, body.join("\n"));
+}
+
 export interface DelegateOptions {
   agent: Agent;
   /** What the agent may use for spoken requests. Keep this small: speech is easy to fake. */
@@ -305,8 +327,10 @@ export interface DelegateOptions {
   timeoutMs?: number;
   /** A request within this time of the previous one continues the same agent session. */
   followUpMs?: number;
-  /** Logs when the agent process starts and uses its first tool, timed from the hand-off. */
+  /** Logs when the agent process starts and each tool it uses, timed from the hand-off. */
   trace?: (line: string) => void;
+  /** Told the full prompt and answer of every hand-off, for the trace. */
+  record?: (text: string) => void;
   /** Told about every reply, e.g. to count its tokens. */
   onReply?: (reply: AgentReply) => void;
   now?: () => number;
@@ -382,10 +406,11 @@ export function createDelegate(options: DelegateOptions): VoiceDelegate {
     return (event: AgentProgress) => {
       if (event.type === "started") {
         trace(`agent ${elapsed()} started${resumed ? " (follow-up)" : ""}`);
-      } else if (!sawTool) {
-        sawTool = true;
-        trace(`agent ${elapsed()} first tool ${event.name}`);
+        return;
       }
+      const input = event.input === undefined ? "" : `: ${event.input}`;
+      trace(`agent ${elapsed()} ${sawTool ? "tool" : "first tool"} ${event.name}${input}`);
+      sawTool = true;
     };
   };
 
@@ -411,6 +436,13 @@ export function createDelegate(options: DelegateOptions): VoiceDelegate {
     const prompt = delegatePrompt(task, options.recent.digest(), profile);
     const timeoutMs = options.timeoutMs ?? 300_000;
     const live = openWarm();
+    const startedAt = now();
+    options.record?.(
+      traceBlock(
+        `asked ${agent.name}${followUp ? " (follow-up)" : ""}${live === undefined ? "" : " in its warm session"}`,
+        prompt,
+      ),
+    );
     let reply: AgentReply | undefined;
     if (live !== undefined && warm !== undefined) {
       warm.used = true;
@@ -428,6 +460,7 @@ export function createDelegate(options: DelegateOptions): VoiceDelegate {
       }
     }
     reply ??= await runCold(prompt, timeoutMs);
+    options.record?.(answerBlock(agent.name, reply, startedAt, now()));
     options.onReply?.(reply);
     if (reply.sessionId !== undefined) {
       session = { id: reply.sessionId, lastAt: now() };

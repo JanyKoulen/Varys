@@ -101,7 +101,8 @@ export type ToolGrant =
   | { kind: "browser"; tools?: string[] };
 
 /** Progress of one agent process, for timing a routine run. */
-export type AgentProgress = { type: "started" } | { type: "tool"; name: string };
+/** A run's progress: its process started, or it called a tool, with a short summary of the input. */
+export type AgentProgress = { type: "started" } | { type: "tool"; name: string; input?: string };
 
 export interface AgentRequest {
   /** Unique per run. Exported to the agent process as VARYS_RUN. */

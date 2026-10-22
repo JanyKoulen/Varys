@@ -92,8 +92,13 @@ export interface AppParts {
   log: (line: string) => void;
   /** Show what was heard in the log. Off by default, since transcripts are private. */
   showTranscripts?: boolean;
-  /** With --verbose, log fired, agent started, first tool, each say and finished. */
+  /** With --verbose, log fired, agent started, each tool, each say and finished. */
   traceRoutines?: boolean;
+  /**
+   * The trace file: gets the detail the log leaves out without --verbose, and the full prompt
+   * and answer of every agent run. Lines arrive with the time in front, like the log's.
+   */
+  traceFile?: (text: string) => void;
   devicePollMs?: number;
   routinePollMs?: number;
   now?: () => Date;
@@ -108,6 +113,10 @@ export interface App {
   routines(): readonly Routine[];
   /** Writes a timestamped line to the terminal and the console's timeline. */
   log(line: string, detail?: ActivityDetail): void;
+  /** Detail such as what was heard: logged with --verbose, otherwise only in the trace file. */
+  trace(line: string, detail?: ActivityDetail): void;
+  /** Long text such as an agent's whole prompt, for the trace file only. */
+  record(text: string): void;
   /**
    * An agent run Varys started has finished, e.g. a voice request: counts its tokens and adds
    * it to the timeline with the command that reopens its session.
@@ -144,6 +153,11 @@ export function createApp(parts: AppParts): App {
   const log = (line: string, detail: ActivityDetail = {}) => {
     parts.log(`${clock(now())}  ${line}`);
     parts.activity?.(line, detail);
+  };
+  const record = (text: string) => parts.traceFile?.(`${clock(now())}  ${text}`);
+  const traceLine = (line: string, detail: ActivityDetail = {}) => {
+    if (parts.showTranscripts) log(line, detail);
+    else record(line);
   };
 
   /** Counts a run that reached the agent, and logs it with a way to reopen its session. */
@@ -202,6 +216,7 @@ export function createApp(parts: AppParts): App {
 
   function describe(event: VarysEvent): string {
     if (event.type === "user_said" && !parts.showTranscripts) {
+      record(`heard on ${nameOf(event.deviceId)}: "${event.transcript}"`);
       return `heard a request (${nameOf(event.deviceId)})`;
     }
     const text = describeEvent(event);
@@ -236,12 +251,15 @@ export function createApp(parts: AppParts): App {
     return deviceId ?? parts.config.devices.speaker ?? lastDevice ?? watching.keys().next().value;
   }
 
+  /** A step of the routine running now, timed from when it fired. */
   function trace(moment: string): void {
-    if (!parts.traceRoutines || activeRun === undefined) {
+    if (activeRun === undefined) {
       return;
     }
     const elapsed = ((now().getTime() - activeRun.startedAt) / 1000).toFixed(1);
-    log(`${activeRun.name} +${elapsed}s ${moment}`);
+    const line = `${activeRun.name} +${elapsed}s ${moment}`;
+    if (parts.traceRoutines) log(line);
+    else record(line);
   }
 
   /** Says it in turn on the device, after anything already queued there. */
@@ -306,17 +324,16 @@ export function createApp(parts: AppParts): App {
   }
 
   function followProgress(routine: Routine, progress: AgentProgress): void {
-    if (!parts.traceRoutines || activeRun?.name !== routine.name) {
+    if (activeRun?.name !== routine.name) {
       return;
     }
     if (progress.type === "started") {
       trace("agent started");
       return;
     }
-    if (!activeRun.sawTool) {
-      activeRun.sawTool = true;
-      trace(`first tool ${progress.name}`);
-    }
+    const input = progress.input === undefined ? "" : `: ${progress.input}`;
+    trace(`${activeRun.sawTool ? "tool" : "first tool"} ${progress.name}${input}`);
+    activeRun.sawTool = true;
   }
 
   const runner = createRoutineRunner({
@@ -329,16 +346,15 @@ export function createApp(parts: AppParts): App {
     frames: parts.sensors.frames,
     ...(parts.attachFrame === undefined ? {} : { attachFrame: parts.attachFrame }),
     onFire: (routine, event) => {
-      if (parts.traceRoutines) {
-        activeRun = { name: routine.name, startedAt: now().getTime(), sawTool: false };
-        trace("fired");
-      }
+      activeRun = { name: routine.name, startedAt: now().getTime(), sawTool: false };
+      trace("fired");
       if (routine.greeting !== undefined) {
         void speak(routine.greeting, "deviceId" in event ? event.deviceId : undefined);
       }
     },
     onStart: (routine, agent) => log(`running ${routine.name} with ${agentLabel(agent)}…`),
-    ...(parts.traceRoutines ? { onProgress: followProgress } : {}),
+    onProgress: followProgress,
+    record,
     onRun: (run: RoutineRun) => {
       if (run.reply.ok || run.reply.error === undefined) {
         ran(
@@ -591,6 +607,8 @@ export function createApp(parts: AppParts): App {
     speak,
     routines: () => routines,
     log,
+    trace: traceLine,
+    record,
     ran,
     recent,
     nameOf,

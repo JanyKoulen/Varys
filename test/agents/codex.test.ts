@@ -155,7 +155,7 @@ describe("Codex adapter with a fake CLI", () => {
     });
   });
 
-  it("reports process start and the first tool while the run is going", async () => {
+  it("reports process start and each tool while the run is going", async () => {
     const events: string[] = [];
     const reply = await agent("tools").run(
       request({
@@ -163,7 +163,7 @@ describe("Codex adapter with a fake CLI", () => {
       }),
     );
     expect(reply).toMatchObject({ ok: true, spoken: "The build is green." });
-    expect(events).toEqual(["started", "say"]);
+    expect(events).toEqual(["started", "say", "shell"]);
   });
 
   it("writes the reply schema, sends the prompt on stdin and marks the run", async () => {

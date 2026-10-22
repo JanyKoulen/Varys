@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   askFirstRules,
   claudeCodeArgs,
+  claudeToolCalls,
   claudeToolName,
   createClaudeCodeAgent,
 } from "../../src/agents/claude-code.js";
@@ -177,6 +178,26 @@ describe("claudeCodeArgs", () => {
     ).toBeUndefined();
   });
 
+  it("reads every tool call in a stream event, with what each one does", () => {
+    const line = JSON.stringify({
+      type: "assistant",
+      message: {
+        content: [
+          { type: "text", text: "Checking." },
+          { type: "tool_use", name: "Bash", input: { command: "gh pr list", description: "PRs" } },
+          { type: "tool_use", name: "Read", input: { file_path: "/tmp/notes.md" } },
+          { type: "tool_use", name: "mcp__varys__look", input: {} },
+        ],
+      },
+    });
+    expect(claudeToolCalls(line)).toEqual([
+      { name: "Bash", input: "gh pr list" },
+      { name: "Read", input: "/tmp/notes.md" },
+      { name: "mcp__varys__look" },
+    ]);
+    expect(claudeToolCalls("not json")).toEqual([]);
+  });
+
   it("allows reading attached images only", () => {
     const args = argsFor([], { images: [join(cwd, "frames", "frame-1.jpg")] });
     expect(valueAfter(args, "--tools")).toBe("Read");
@@ -233,7 +254,7 @@ describe("Claude Code adapter with a fake CLI", () => {
     });
   });
 
-  it("reports process start and the first tool while the run is going", async () => {
+  it("reports process start and each tool while the run is going", async () => {
     const events: string[] = [];
     const reply = await agent("tools").run(
       request({
@@ -241,7 +262,7 @@ describe("Claude Code adapter with a fake CLI", () => {
       }),
     );
     expect(reply).toMatchObject({ ok: true, spoken: "Done." });
-    expect(events).toEqual(["started", "mcp__varys__say"]);
+    expect(events).toEqual(["started", "mcp__varys__say", "Read"]);
   });
 
   it("sends the prompt on stdin and marks the run in the environment", async () => {

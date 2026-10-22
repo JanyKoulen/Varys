@@ -175,9 +175,25 @@ describe("app", () => {
       'walk-in +0.0s said "Welcome back, User One"',
       "walk-in +0.0s agent started",
       "walk-in +0.0s first tool Read",
+      "walk-in +0.0s tool say",
       'walk-in +0.0s said "Three new emails."',
       "walk-in +0.0s finished",
     ]);
+  });
+
+  it("puts the routine's timing, prompt and answer in the trace file without --verbose", async () => {
+    const traced: string[] = [];
+    const { bus, lines } = await setup({
+      routines: { "walk-in": walkIn },
+      overrides: { traceFile: (text) => traced.push(text) },
+    });
+    bus.publish({ type: "person_entered", deviceId: "phone", at });
+    await settle();
+    expect(lines.some((line) => line.includes("walk-in +"))).toBe(false);
+    const trace = traced.map((text) => text.slice(10)).join("\n");
+    expect(trace).toContain("walk-in +0.0s fired");
+    expect(trace).toContain('walk-in: asked claude-code\n    Varys routine "walk-in" is running');
+    expect(trace).toMatch(/walk-in: claude-code answered after \d+\.\ds\n {4}/);
   });
 
   it("stays quiet when the agent has nothing to say", async () => {
@@ -196,6 +212,13 @@ describe("app", () => {
     await settle();
     expect(quiet.lines.join("\n")).not.toContain("secret plans");
     expect(quiet.lines).toContain("heard a request (Kitchen phone)");
+    await app?.stop();
+
+    const traced: string[] = [];
+    const tracing = await setup({ overrides: { traceFile: (text) => traced.push(text) } });
+    tracing.bus.publish({ type: "user_said", deviceId: "phone", at, transcript: "secret plans" });
+    await settle();
+    expect(traced.join("\n")).toContain('heard on Kitchen phone: "secret plans"');
     await app?.stop();
 
     const verbose = await setup({ overrides: { showTranscripts: true } });

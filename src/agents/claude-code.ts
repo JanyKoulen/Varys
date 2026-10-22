@@ -20,6 +20,7 @@ import {
   replyInstructions,
   replyJsonSchema,
 } from "./reply.js";
+import { summarizeToolInput } from "./tool-summary.js";
 
 /** Varys's MCP tool that asks the user out loud whether a tool may run. */
 const approveTool = "mcp__varys__approve";
@@ -298,6 +299,39 @@ export function claudeUsage(value: unknown): TokenUsage | undefined {
   };
 }
 
+export interface ToolCall {
+  name: string;
+  /** A short summary of what the call does, e.g. the shell command. */
+  input?: string;
+}
+
+/** Every tool call one Claude stream-json line starts, with a short summary of each input. */
+export function claudeToolCalls(line: string): ToolCall[] {
+  if (!line.startsWith("{")) {
+    return [];
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(line);
+  } catch {
+    return [];
+  }
+  const event = asRecord(parsed);
+  const content = event?.type === "assistant" ? asRecord(event.message)?.content : undefined;
+  if (!Array.isArray(content)) {
+    const name = claudeToolName(line);
+    return name === undefined ? [] : [{ name }];
+  }
+  const calls: ToolCall[] = [];
+  for (const block of content) {
+    const record = asRecord(block);
+    if (record?.type !== "tool_use" || typeof record.name !== "string") continue;
+    const input = summarizeToolInput(record.input);
+    calls.push({ name: record.name, ...(input === undefined ? {} : { input }) });
+  }
+  return calls;
+}
+
 /** The tool name in one Claude stream-json line, if that line starts a tool call. */
 export function claudeToolName(line: string): string | undefined {
   if (!line.startsWith("{")) {
@@ -486,7 +520,6 @@ export function createClaudeCodeAgent(options: ClaudeCodeOptions): Agent {
         return { ok: false, spoken: "", error: "denied", detail: built.reason };
       }
       let lines = "";
-      let reportedTool = false;
       const watch = request.onProgress;
       const result = await runCommand(command, [...prefix, ...built.args], {
         ...commandOptions,
@@ -503,14 +536,7 @@ export function createClaudeCodeAgent(options: ClaudeCodeOptions): Agent {
               onSpawn: () => watch({ type: "started" }),
               onStdout: (chunk) => {
                 lines = consumeLines(lines, chunk.toString("utf8"), (line) => {
-                  if (reportedTool) {
-                    return;
-                  }
-                  const name = claudeToolName(line);
-                  if (name !== undefined) {
-                    reportedTool = true;
-                    watch({ type: "tool", name });
-                  }
+                  for (const call of claudeToolCalls(line)) watch({ type: "tool", ...call });
                 });
               },
             }),

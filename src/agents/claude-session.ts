@@ -11,7 +11,7 @@ import {
   type ClaudeCodeOptions,
   claudeCodeArgs,
   claudeCodeReply,
-  claudeToolName,
+  claudeToolCalls,
 } from "./claude-code.js";
 import { agentEnvironment } from "./environment.js";
 import { consumeLines, isWindows, sendSignal } from "./process.js";
@@ -19,7 +19,6 @@ import { consumeLines, isWindows, sendSignal } from "./process.js";
 interface Turn {
   resolve: (reply: AgentReply) => void;
   onProgress: AgentTurn["onProgress"];
-  sawTool: boolean;
   timer: NodeJS.Timeout;
   signal: AbortSignal | undefined;
   onAbort: () => void;
@@ -123,13 +122,7 @@ export function openClaudeCodeSession(
     lines = consumeLines(lines, chunk.toString("utf8"), (line) => {
       const turn = current;
       if (turn === undefined) return;
-      if (!turn.sawTool) {
-        const name = claudeToolName(line);
-        if (name !== undefined) {
-          turn.sawTool = true;
-          turn.onProgress?.({ type: "tool", name });
-        }
-      }
+      for (const call of claudeToolCalls(line)) turn.onProgress?.({ type: "tool", ...call });
       if (isResult(line)) {
         const reply = claudeCodeReply({
           exitCode: 0,
@@ -210,7 +203,6 @@ export function openClaudeCodeSession(
       current = {
         resolve,
         onProgress: turn.onProgress,
-        sawTool: false,
         timer: setTimeout(() => end({ ok: false, spoken: "", error: "timeout" }), turn.timeoutMs),
         signal,
         onAbort: () => end({ ok: false, spoken: "", error: "cancelled" }),

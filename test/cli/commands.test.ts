@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -127,6 +127,32 @@ describe("varys commands", () => {
     expect(result.code).toBe(0);
     expect(result.out).toContain("Started fresh");
     expect(calls).toEqual([["reset"]]);
+  });
+
+  it("prints the last conversation from today's trace", async () => {
+    const logs = join(home, "logs");
+    await mkdir(logs, { recursive: true });
+    await writeFile(
+      join(logs, "varys-2026-10-18.log"),
+      [
+        "08:00:00  heard Hey Varys on Phone, listening…",
+        "08:00:05  conversation ended (closed)",
+        "08:10:00  heard Hey Varys on Phone, listening…",
+        '08:10:02  Phone heard: "what\'s the weather"',
+        "",
+      ].join("\n"),
+    );
+    const last = await exec(["trace"]);
+    expect(last.code).toBe(0);
+    expect(last.out).toContain('Phone heard: "what\'s the weather"');
+    expect(last.out).not.toContain("08:00:05");
+    expect((await exec(["trace", "--all"])).out).toContain("08:00:05");
+  });
+
+  it("says when nothing was traced today", async () => {
+    const result = await exec(["trace"]);
+    expect(result.code).toBe(1);
+    expect(result.err).toContain("Nothing traced today yet");
   });
 
   it("emits a custom event", async () => {

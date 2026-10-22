@@ -71,6 +71,8 @@ export async function createSim(options: SimOptions) {
   const startedAt = Date.now();
 
   const lines: string[] = [];
+  /** What the trace file would hold: the log, plus each run's whole prompt and answer. */
+  const trace: string[] = [];
   const played: Played[] = [];
   const sounds = createSounds();
   const hub = createSensorHub();
@@ -156,6 +158,8 @@ export async function createSim(options: SimOptions) {
       agent,
       tools: config.agent.conversationTools,
       recent: app.recent,
+      trace: (line) => app?.trace(line),
+      record: (text) => app?.record(text),
     });
     return delegate;
   };
@@ -180,6 +184,7 @@ export async function createSim(options: SimOptions) {
     log: (line) => (app === undefined ? lines.push(line) : app.log(line)),
     nameOf: (deviceId) => app?.nameOf(deviceId) ?? deviceId,
     showTranscripts: true,
+    trace: (line) => app?.record(line),
     idleMs: config.conversation.idleSeconds * 1000,
     chime: wakeChime(),
   });
@@ -197,7 +202,11 @@ export async function createSim(options: SimOptions) {
     listeners: [liveVoice],
     agents: { "claude-code": agent },
     attachFrame: async () => ({ path: join(paths.frames, "sim.jpg"), release: async () => {} }),
-    log: (line) => lines.push(`${seconds(sceneNow())} ${line.slice(10)}`),
+    log: (line) => {
+      lines.push(`${seconds(sceneNow())} ${line.slice(10)}`);
+      trace.push(`${seconds(sceneNow())} ${line.slice(10)}`);
+    },
+    traceFile: (text) => trace.push(`${seconds(sceneNow())} ${text.slice(10)}`),
     showTranscripts: true,
     textToSpeech,
     listenForAnswer,
@@ -224,6 +233,8 @@ export async function createSim(options: SimOptions) {
     played,
     /** The log, with times since the scene started. */
     lines,
+    /** The trace file, with times since the scene started. */
+    trace,
     /** Milliseconds since the scene started. */
     now: sceneNow,
     wait,

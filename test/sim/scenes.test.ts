@@ -96,6 +96,24 @@ describe("scenes", () => {
     expect(s.overlaps()).toEqual([]);
   });
 
+  it("a conversation leaves a trace of what was heard, asked, done and said", async () => {
+    const s = await start();
+    await openConversation(s);
+    await s.user.says("what's on my calendar tonight");
+    await s.wait(10_000);
+    await s.wait(31_000);
+
+    const trace = s.trace.join("\n");
+    expect(trace).toContain('Phone heard: "what\'s on my calendar tonight"');
+    expect(trace).toContain(
+      'handed it over:\n    The user asked Varys, by voice: "what\'s on my calendar tonight"',
+    );
+    expect(trace).toMatch(/asked claude-code[^\n]*\n {4}/);
+    expect(trace).toMatch(/claude-code answered after \d+\.\ds\n {4}You have a call with Sam/);
+    expect(trace).toContain('Varys: "You have a call with Sam at seven."');
+    expect(trace).toMatch(/conversation ended \(Varys was quiet for 30s; Varys last spoke/);
+  });
+
   it("walk-in while the user is talking: the greeting and the news don't play over Varys", async () => {
     const s = await start({ routines: { "walk-in": walkIn } });
     // The user walks in talking: the camera sees them as the conversation opens.

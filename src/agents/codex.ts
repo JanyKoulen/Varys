@@ -19,6 +19,7 @@ import {
   replyInstructions,
   replyJsonSchema,
 } from "./reply.js";
+import { summarizeToolInput } from "./tool-summary.js";
 
 export interface CodexOptions {
   /** The agent's working folder. */
@@ -163,6 +164,15 @@ function asRecord(value: unknown): Record<string, unknown> | undefined {
   return typeof value === "object" && value !== null
     ? (value as Record<string, unknown>)
     : undefined;
+}
+
+/** The tool call one Codex `--json` line starts, with a short summary of its input. */
+export function codexToolCall(line: string): { name: string; input?: string } | undefined {
+  const name = codexToolName(line);
+  if (name === undefined) return undefined;
+  const item = asRecord(asRecord(JSON.parse(line))?.item);
+  const input = summarizeToolInput(item?.command ?? item?.arguments ?? item?.query);
+  return { name, ...(input === undefined ? {} : { input }) };
 }
 
 /** The tool name in one Codex `--json` line, if that line starts a tool call. */
@@ -345,7 +355,6 @@ export function createCodexAgent(options: CodexOptions): Agent {
         }
         await writeFile(files.schemaPath, JSON.stringify(replyJsonSchema));
         let lines = "";
-        let reportedTool = false;
         const watch = request.onProgress;
         const result = await runCommand(command, [...prefix, ...built.args], {
           ...commandOptions,
@@ -359,14 +368,8 @@ export function createCodexAgent(options: CodexOptions): Agent {
                 onSpawn: () => watch({ type: "started" }),
                 onStdout: (chunk) => {
                   lines = consumeLines(lines, chunk.toString("utf8"), (line) => {
-                    if (reportedTool) {
-                      return;
-                    }
-                    const name = codexToolName(line);
-                    if (name !== undefined) {
-                      reportedTool = true;
-                      watch({ type: "tool", name });
-                    }
+                    const call = codexToolCall(line);
+                    if (call !== undefined) watch({ type: "tool", ...call });
                   });
                 },
               }),
