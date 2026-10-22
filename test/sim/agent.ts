@@ -8,6 +8,8 @@ export interface AgentTask {
   request: string;
   startedAt: number;
   endedAt?: number;
+  /** A started agent kept running (a session), or a fresh process for this task alone. */
+  via: "session" | "run";
   /** True when Varys called the task off before it finished. */
   cancelled: boolean;
   reply?: AgentReply;
@@ -27,17 +29,18 @@ const voiceRequest = /The user asked Varys, by voice: "([^\n]*)"\n/;
 /**
  * A coding agent that follows the scene's script instead of running Claude Code. It keeps one
  * warm session for voice requests, taking turns one at a time like the real one, and records
- * every task it was given.
+ * every task it was given and whether it came to a started session or a fresh run.
  */
 export function createSimAgent(script: AgentScript, name = "claude-code") {
   const tasks: AgentTask[] = [];
 
-  const perform = async (prompt: string, signal?: AbortSignal) => {
+  const perform = async (prompt: string, via: AgentTask["via"], signal?: AbortSignal) => {
     const request = voiceRequest.exec(prompt)?.[1] ?? "";
     const task: AgentTask = {
       kind: request === "" ? "routine" : "voice",
       prompt,
       request,
+      via,
       startedAt: Date.now(),
       cancelled: false,
     };
@@ -53,13 +56,13 @@ export function createSimAgent(script: AgentScript, name = "claude-code") {
   const agent: Agent = {
     name,
     available: async () => ({ ok: true }),
-    run: (request, signal) => perform(request.prompt, signal),
+    run: (request, signal) => perform(request.prompt, "run", signal),
     openSession(): AgentSession {
       let turns = Promise.resolve();
       const session: AgentSession = {
         alive: true,
         send(turn, signal) {
-          const reply = turns.then(() => perform(turn.prompt, signal));
+          const reply = turns.then(() => perform(turn.prompt, "session", signal));
           turns = reply.then(
             () => {},
             () => {},

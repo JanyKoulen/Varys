@@ -181,10 +181,13 @@ export interface AgentSessionOptions {
   /** Picks up an earlier session's context. */
   resumeSessionId?: string;
   model?: string;
+  maxTurns?: number;
 }
 
 export interface AgentTurn {
   prompt: string;
+  /** Absolute paths of JPEG or PNG images, sent along with the prompt. */
+  images?: string[];
   timeoutMs: number;
   onProgress?: (event: AgentProgress) => void;
 }

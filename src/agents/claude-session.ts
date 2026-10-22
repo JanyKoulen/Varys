@@ -1,4 +1,6 @@
 import { spawn } from "node:child_process";
+import { readFile } from "node:fs/promises";
+import { extname } from "node:path";
 import type {
   AgentReply,
   AgentSession,
@@ -38,6 +40,23 @@ function isResult(line: string): boolean {
 }
 
 /**
+ * The user message for a turn. Images go inline, so the agent sees them without a Read call;
+ * the session was opened before the frame existed, so it has no permission to read it anyway.
+ */
+async function messageContent(turn: AgentTurn): Promise<string | unknown[]> {
+  const images = turn.images ?? [];
+  if (images.length === 0) return turn.prompt;
+  const blocks: unknown[] = [];
+  for (const image of images) {
+    const type = extname(image).toLowerCase() === ".png" ? "image/png" : "image/jpeg";
+    const data = (await readFile(image)).toString("base64");
+    blocks.push({ type: "image", source: { type: "base64", media_type: type, data } });
+  }
+  blocks.push({ type: "text", text: turn.prompt });
+  return blocks;
+}
+
+/**
  * Keeps one `claude -p` process running with stream-json input: each turn is one user message
  * on stdin, answered by one result event. A timeout or cancel ends the process; the caller
  * opens a new session that resumes the same conversation.
@@ -60,6 +79,7 @@ export function openClaudeCodeSession(
         ? {}
         : { resumeSessionId: session.resumeSessionId }),
       ...(session.model === undefined ? {} : { model: session.model }),
+      ...(session.maxTurns === undefined ? {} : { maxTurns: session.maxTurns }),
       // Streams events, which a long-lived session needs anyway.
       onProgress: () => {},
     },
@@ -155,7 +175,7 @@ export function openClaudeCodeSession(
     );
   });
 
-  const runTurn = (turn: AgentTurn, signal: AbortSignal | undefined): Promise<AgentReply> => {
+  const runTurn = async (turn: AgentTurn, signal: AbortSignal | undefined): Promise<AgentReply> => {
     if (!built.ok) {
       return Promise.resolve({ ok: false, spoken: "", error: "denied", detail: built.reason });
     }
@@ -164,6 +184,21 @@ export function openClaudeCodeSession(
     }
     if (signal?.aborted === true) {
       return Promise.resolve({ ok: false, spoken: "", error: "cancelled" });
+    }
+    let content: string | unknown[] = turn.prompt;
+    try {
+      content = await messageContent(turn);
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      return {
+        ok: false,
+        spoken: "",
+        error: "crash",
+        detail: `could not read an image: ${detail}`,
+      };
+    }
+    if (!alive) {
+      return { ok: false, spoken: "", error: "crash", detail: "session ended" };
     }
     return new Promise((resolve) => {
       const end = (reply: AgentReply) => {
@@ -182,7 +217,7 @@ export function openClaudeCodeSession(
       };
       signal?.addEventListener("abort", current.onAbort, { once: true });
       turn.onProgress?.({ type: "started" });
-      const message = { type: "user", message: { role: "user", content: turn.prompt } };
+      const message = { type: "user", message: { role: "user", content } };
       child.stdin?.write(`${JSON.stringify(message)}\n`);
     });
   };

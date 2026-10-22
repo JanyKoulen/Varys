@@ -84,5 +84,10 @@ export function createCooldowns(now: () => number = Date.now) {
       lastStarted.set(routine.name, time);
       return true;
     },
+    /** Whether the routine could start now, without recording a start. */
+    ready(routine: Routine): boolean {
+      const last = lastStarted.get(routine.name);
+      return last === undefined || now() - last >= routine.cooldownMs;
+    },
   };
 }

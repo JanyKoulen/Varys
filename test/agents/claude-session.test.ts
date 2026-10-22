@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -23,7 +23,7 @@ describe("Claude Code session", () => {
     await rm(scratch, { recursive: true, force: true });
   });
 
-  function open(resumeSessionId?: string) {
+  function open(resumeSessionId?: string, extra: { model?: string; maxTurns?: number } = {}) {
     const agent = createClaudeCodeAgent({
       cwd: scratch,
       command: process.execPath,
@@ -35,6 +35,7 @@ describe("Claude Code session", () => {
       runId: "run-1",
       tools: [{ kind: "user" }],
       ...(resumeSessionId === undefined ? {} : { resumeSessionId }),
+      ...extra,
     });
     if (session === undefined) throw new Error("no session support");
     return session;
@@ -79,6 +80,28 @@ describe("Claude Code session", () => {
     const dying = open();
     expect(await dying.send({ prompt: "die", timeoutMs: 5000 })).toMatchObject({ ok: false });
     expect(dying.alive).toBe(false);
+  });
+
+  it("sends a turn's images inline and passes the model and turn limit", async () => {
+    const frame = join(scratch, "frame.jpg");
+    await writeFile(frame, "jpeg-bytes");
+    const live = open(undefined, { model: "haiku", maxTurns: 8 });
+    expect(
+      await live.send({ prompt: "who is it?", images: [frame], timeoutMs: 5000 }),
+    ).toMatchObject({
+      ok: true,
+      spoken: "Turn 1: [image/jpeg 10 bytes] who is it?",
+    });
+    const recorded = JSON.parse(await readFile(record, "utf8")) as { args: string[] };
+    expect(recorded.args).toEqual(expect.arrayContaining(["--model", "haiku", "--max-turns", "8"]));
+
+    // An image that can't be read fails the turn without breaking the session.
+    expect(
+      await live.send({ prompt: "again", images: [join(scratch, "gone.jpg")], timeoutMs: 5000 }),
+    ).toMatchObject({ ok: false, error: "crash" });
+    expect(await live.send({ prompt: "still here?", timeoutMs: 5000 })).toMatchObject({
+      spoken: "Turn 2: still here?",
+    });
   });
 
   it("stops a turn when it is cancelled", async () => {

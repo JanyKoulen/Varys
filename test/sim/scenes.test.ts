@@ -139,6 +139,20 @@ describe("scenes", () => {
     expect(s.heard()[0]).toBe("tts: Good evening");
   });
 
+  it("switching on the light gets the walk-in's agent ready without running it", async () => {
+    const s = await start({ routines: { "walk-in": walkIn } });
+    s.camera.lightsOn();
+    await s.wait(60_000);
+    expect(s.tasks).toEqual([]);
+    expect(s.heard()).toEqual([]);
+
+    s.camera.personEntered();
+    // In small steps: the run reads the profile from disk, which the fake clock doesn't wait for.
+    for (let i = 0; i < 20; i++) await s.wait(500);
+    expect(s.tasks.map((task) => [task.kind, task.via])).toEqual([["routine", "session"]]);
+    expect(s.heard()).toEqual(["tts: Welcome back", "tts: You have two new emails."]);
+  });
+
   it("walk-in while Varys is talking: the news waits for Varys to finish", async () => {
     const s = await start({ routines: { "walk-in": walkIn } });
     await openConversation(s);

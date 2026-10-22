@@ -391,6 +391,11 @@ export function createApp(parts: AppParts): App {
       recent.recordEvent(event);
       return;
     }
+    // Someone switching on the light will likely walk in soon: start the walk-in's agent now.
+    if (event.type === "custom" && event.name === "lights_on") {
+      const prepared = runner.prepare("person_entered");
+      if (prepared.length > 0) log(`getting ${prepared.join(", ")} ready`);
+    }
     await runner.handle(event);
   }
 
@@ -628,6 +633,7 @@ export function createApp(parts: AppParts): App {
         listener.close();
       }
       stopAsking.abort();
+      await runner.close();
       await conductor.settled();
       await recent.flush();
     },

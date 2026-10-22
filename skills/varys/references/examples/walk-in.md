@@ -3,6 +3,7 @@ on: person_entered
 greeting: "Welcome back"
 attach_frame: true
 cooldown: 30m
+model: haiku
 timeout: 3m
 tools:
   - read
@@ -21,4 +22,5 @@ Chrome tab. Start it by clicking the page's play button with JavaScript
 the varys say tool to say "Last Christmas is playing".
 
 Then search Gmail for unread mail from the last day and summarise anything new in one or two
-short sentences. That summary is your reply. Don't say the music line again.
+short sentences. Say the summary with the varys say tool as soon as you have it, then finish
+with an empty reply. Don't say the music line again.

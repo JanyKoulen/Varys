@@ -3,6 +3,7 @@ export const entranceRoutine = `---
 on: person_entered
 greeting: "Welcome back, User One"
 attach_frame: true
+model: haiku
 cooldown: 30m
 timeout: 3m
 tools:

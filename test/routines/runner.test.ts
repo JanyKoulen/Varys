@@ -5,7 +5,12 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createEventBus } from "../../src/core/event-bus.js";
 import type { VarysEvent } from "../../src/core/events.js";
 import { fakeAgent, fakeFrameSource } from "../../src/core/fakes.js";
-import type { AgentReply, AgentRequest, AgentSessionOptions } from "../../src/core/providers.js";
+import type {
+  AgentReply,
+  AgentRequest,
+  AgentSessionOptions,
+  AgentTurn,
+} from "../../src/core/providers.js";
 import { routinePrompt, spokenFailure } from "../../src/routines/prompt.js";
 import { createRecentEvents } from "../../src/routines/recent-events.js";
 import type { Routine, Trigger } from "../../src/routines/routine.js";
@@ -331,6 +336,137 @@ describe("routine runner", () => {
     expect(recent.entries().map((entry) => entry.text)).toEqual([
       'Varys said "Welcome back, alex."',
     ]);
+  });
+});
+
+describe("routine runner, getting ready", () => {
+  let folder: string;
+
+  beforeEach(async () => {
+    folder = await mkdtemp(join(tmpdir(), "varys-runner-ready-"));
+  });
+
+  afterEach(async () => {
+    await rm(folder, { recursive: true, force: true });
+  });
+
+  function setup(routines: Routine[], options: { now?: () => number; readyMs?: number } = {}) {
+    let runIds = 0;
+    const opened: AgentSessionOptions[] = [];
+    const turns: { session: number; turn: AgentTurn; frame?: string }[] = [];
+    const closed: number[] = [];
+    let die = false;
+    const agent = {
+      ...fakeAgent({ ok: true, spoken: "Cold." }, "claude-code"),
+      openSession(session: AgentSessionOptions) {
+        const index = opened.push(session) - 1;
+        let alive = true;
+        return {
+          get alive() {
+            return alive;
+          },
+          async send(turn: AgentTurn) {
+            const image = turn.images?.[0];
+            turns.push({
+              session: index,
+              turn,
+              ...(image === undefined ? {} : { frame: await readFile(image, "utf8") }),
+            });
+            if (die) {
+              alive = false;
+              return { ok: false, spoken: "", error: "crash" } satisfies AgentReply;
+            }
+            return { ok: true, spoken: `Warm ${index}.` } satisfies AgentReply;
+          },
+          async close() {
+            alive = false;
+            closed.push(index);
+          },
+        };
+      },
+    };
+    const runner = createRoutineRunner({
+      routines: () => routines,
+      agentFor: () => agent,
+      recent: createRecentEvents(),
+      framesDir: folder,
+      frames: fakeFrameSource({ "laptop-camera": new TextEncoder().encode("jpeg-bytes") }),
+      newRunId: () => `run-${++runIds}`,
+      ...options,
+    });
+    return {
+      agent,
+      runner,
+      opened,
+      turns,
+      closed,
+      dies: () => {
+        die = true;
+      },
+    };
+  }
+
+  const walkIn = () =>
+    routine(
+      "walk-in",
+      { on: "person_entered" },
+      { attachFrame: {}, model: "haiku", maxTurns: 8, cooldownMs: 30 * 60_000 },
+    );
+
+  it("starts the agent ahead and runs the next walk-in on it, frame inline", async () => {
+    const routines = [walkIn(), routine("leave", { on: "person_left" })];
+    const { agent, runner, opened, turns, closed } = setup(routines);
+
+    expect(runner.prepare("person_entered")).toEqual(["walk-in"]);
+    expect(opened).toEqual([
+      { runId: "run-1", tools: [{ kind: "read" }], model: "haiku", maxTurns: 8 },
+    ]);
+    // Asking again keeps the same agent.
+    expect(runner.prepare("person_entered")).toEqual([]);
+
+    const [run] = await runner.handle(entered);
+    expect(run?.spoken).toBe("Warm 0.");
+    expect(agent.requests).toEqual([]);
+    expect(turns[0]?.turn.prompt).toContain('routine "walk-in" is running');
+    expect(turns[0]?.turn.images).toEqual([join(folder, "run-1.jpg")]);
+    expect(turns[0]?.frame).toBe("jpeg-bytes");
+    // Used once, then closed; the frame is gone too.
+    expect(closed).toEqual([0]);
+    await expect(access(join(folder, "run-1.jpg"))).rejects.toThrow();
+  });
+
+  it("skips routines that are cooling down, and closes an agent nobody used", async () => {
+    let now = 0;
+    const { runner, opened, closed } = setup([walkIn()], { now: () => now, readyMs: 60_000 });
+    await runner.handle(entered);
+    now = 60_000;
+    expect(runner.prepare("person_entered")).toEqual([]);
+
+    now = 31 * 60_000;
+    expect(runner.prepare("person_entered")).toEqual(["walk-in"]);
+    expect(opened).toHaveLength(1);
+    await runner.close();
+    expect(closed).toEqual([0]);
+  });
+
+  it("runs the usual way when the routine changed or the ready agent died", async () => {
+    const routines = [walkIn()];
+    const { agent, runner, opened, closed, dies } = setup(routines);
+    runner.prepare("person_entered");
+    routines[0] = { ...walkIn(), cooldownMs: 0, model: "sonnet" };
+    const [edited] = await runner.handle(entered);
+    expect(edited?.spoken).toBe("Cold.");
+    expect(agent.requests[0]?.model).toBe("sonnet");
+    expect(closed).toEqual([0]);
+
+    runner.prepare("person_entered");
+    dies();
+    const [died] = await runner.handle(entered);
+    expect(opened).toHaveLength(2);
+    expect(died?.spoken).toBe("Cold.");
+    expect(agent.requests).toHaveLength(2);
+    expect(agent.requests[1]?.runId).toBe("run-3");
+    expect(agent.requests[1]?.images).toEqual([join(folder, "run-3.jpg")]);
   });
 });
 

@@ -16,7 +16,7 @@ import type {
 import { createCooldowns, matchRoutines } from "./match.js";
 import { delegatePrompt, routinePrompt, spokenFailure } from "./prompt.js";
 import type { RecentEvents } from "./recent-events.js";
-import type { Routine } from "./routine.js";
+import type { Routine, Trigger } from "./routine.js";
 
 export interface RoutineRun {
   routine: Routine;
@@ -44,6 +44,8 @@ export interface RoutineRunnerOptions {
   /** Forwards agent process start and tool calls. Set while timing a run. */
   onProgress?: (routine: Routine, progress: AgentProgress) => void;
   onRun?: (run: RoutineRun) => void;
+  /** How long an agent started by `prepare` waits for its routine before it is closed. */
+  readyMs?: number;
   now?: () => number;
   newRunId?: () => string;
 }
@@ -58,6 +60,26 @@ export interface RoutineRunner {
   handle(event: VarysEvent): Promise<RoutineRun[]>;
   /** Handles every event published on the bus. */
   attach(bus: EventBus): Unsubscribe;
+  /**
+   * Starts the agent, with its tools loaded, for each routine that fires on `on`, so a run
+   * that follows soon skips the start-up. Returns the names of the routines it got ready.
+   */
+  prepare(on: Trigger["on"]): string[];
+  /** Closes every agent `prepare` started. */
+  close(): Promise<void>;
+}
+
+interface Ready {
+  /** What the agent was started with; a routine edited since needs a fresh one. */
+  key: string;
+  runId: string;
+  session: AgentSession;
+  idle: NodeJS.Timeout;
+}
+
+/** The parts of a routine an agent process is started with. */
+function sessionKey(routine: Routine, agent: string): string {
+  return JSON.stringify([agent, routine.tools, routine.model, routine.maxTurns]);
 }
 
 function frameDevice(routine: Routine, event: VarysEvent): string | undefined {
@@ -73,6 +95,59 @@ function frameDevice(routine: Routine, event: VarysEvent): string | undefined {
 export function createRoutineRunner(options: RoutineRunnerOptions): RoutineRunner {
   const cooldowns = createCooldowns(options.now);
   const newRunId = options.newRunId ?? randomUUID;
+  const readyMs = options.readyMs ?? 10 * 60_000;
+  const ready = new Map<string, Ready>();
+
+  const dropReady = (name: string) => {
+    const entry = ready.get(name);
+    if (entry === undefined) return;
+    ready.delete(name);
+    clearTimeout(entry.idle);
+    void entry.session.close();
+  };
+
+  function prepare(on: Trigger["on"]): string[] {
+    const started: string[] = [];
+    for (const routine of options.routines()) {
+      if (!routine.enabled || routine.trigger.on !== on || !cooldowns.ready(routine)) continue;
+      const agent = options.agentFor(routine.agent);
+      if (agent?.openSession === undefined) continue;
+      const key = sessionKey(routine, agent.name);
+      const current = ready.get(routine.name);
+      if (current?.key === key && current.session.alive) {
+        current.idle.refresh();
+        continue;
+      }
+      dropReady(routine.name);
+      const runId = newRunId();
+      const session = agent.openSession({
+        runId,
+        tools: routine.tools,
+        ...(routine.model === undefined ? {} : { model: routine.model }),
+        ...(routine.maxTurns === undefined ? {} : { maxTurns: routine.maxTurns }),
+      });
+      const idle = setTimeout(() => {
+        if (ready.get(routine.name)?.session === session) dropReady(routine.name);
+      }, readyMs);
+      idle.unref?.();
+      ready.set(routine.name, { key, runId, session, idle });
+      started.push(routine.name);
+    }
+    return started;
+  }
+
+  /** Takes the agent `prepare` started for this routine, if it is still usable. */
+  function takeReady(routine: Routine, agent: string): Ready | undefined {
+    const entry = ready.get(routine.name);
+    if (entry === undefined) return undefined;
+    ready.delete(routine.name);
+    clearTimeout(entry.idle);
+    if (entry.key !== sessionKey(routine, agent) || !entry.session.alive) {
+      void entry.session.close();
+      return undefined;
+    }
+    return entry;
+  }
 
   const frames = options.frames;
   const attach: FrameAttacher | undefined =
@@ -121,7 +196,8 @@ export function createRoutineRunner(options: RoutineRunnerOptions): RoutineRunne
     }
 
     options.onStart?.(routine, agent.name);
-    const runId = newRunId();
+    const warm = takeReady(routine, agent.name);
+    const runId = warm?.runId ?? newRunId();
     const device = frameDevice(routine, event);
     const frame = device === undefined ? undefined : await captureFrame(device, runId);
     try {
@@ -151,7 +227,22 @@ export function createRoutineRunner(options: RoutineRunnerOptions): RoutineRunne
         const report = options.onProgress;
         request.onProgress = (progress) => report(routine, progress);
       }
-      const reply = await agent.run(request);
+      let reply: AgentReply | undefined;
+      if (warm !== undefined) {
+        reply = await warm.session.send({
+          prompt: request.prompt,
+          timeoutMs: request.timeoutMs,
+          ...(request.images === undefined ? {} : { images: request.images }),
+          ...(request.onProgress === undefined ? {} : { onProgress: request.onProgress }),
+        });
+        // One run per started agent: the next walk-in starts clean.
+        void warm.session.close();
+        // The agent died before it answered: try once the usual way.
+        if (!reply.ok && (reply.error === "crash" || reply.error === "unavailable")) {
+          reply = undefined;
+        }
+      }
+      reply ??= await agent.run(request);
       let spoken = "";
       if (reply.ok) {
         spoken = reply.spoken;
@@ -193,6 +284,13 @@ export function createRoutineRunner(options: RoutineRunnerOptions): RoutineRunne
       return bus.subscribeAll(async (event) => {
         await handle(event);
       });
+    },
+    prepare,
+    async close() {
+      const entries = [...ready.values()];
+      ready.clear();
+      for (const entry of entries) clearTimeout(entry.idle);
+      await Promise.all(entries.map((entry) => entry.session.close()));
     },
   };
 }

@@ -46,3 +46,19 @@ export async function recordLogin(
   });
   await rename(temporary, path);
 }
+
+/** Whether a one-time step, such as a routine upgrade, has already run. */
+export async function stepDone(path: string, step: string): Promise<boolean> {
+  const done = (await readState(path)).done;
+  return Array.isArray(done) && done.includes(step);
+}
+
+export async function markStepDone(path: string, step: string): Promise<void> {
+  const state = await readState(path);
+  const done = Array.isArray(state.done) ? state.done.filter((item) => item !== step) : [];
+  const temporary = `${path}.${process.pid}.tmp`;
+  await writeFile(temporary, `${JSON.stringify({ ...state, done: [...done, step] }, null, 2)}\n`, {
+    mode: 0o600,
+  });
+  await rename(temporary, path);
+}
