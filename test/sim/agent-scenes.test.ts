@@ -1,0 +1,123 @@
+import { afterEach, describe, expect, it } from "vitest";
+import type { AgentScript } from "./agent.js";
+import type { LiveBrain } from "./gpt-live.js";
+import { createSim, type Sim, type SimOptions } from "./sim.js";
+
+// Scenes with the agent answering the user itself: no GPT-Live in between, one voice.
+
+const lyrics = ["baby don't stop now", "dancing through the night", "stop the music in my head"];
+
+/** GPT-Live isn't used in these scenes; it would say this if it were. */
+const unused: LiveBrain = () => ({ say: "GPT-Live should not be talking." });
+
+const longAnswer =
+  "You have two new LinkedIn messages. Sam asks whether you're free on Friday for a call about the launch. " +
+  "Priya sent the deck she mentioned and wants your notes by Monday. Nothing else is waiting.";
+
+const agent: AgentScript = async (task, { work }) => {
+  if (task.kind === "routine") {
+    await work(3000);
+    return { ok: true, spoken: "You have two new emails." };
+  }
+  // As its prompt says, words not meant for Varys get nothing back.
+  if (lyrics.some((line) => task.request.includes(line))) {
+    await work(1500);
+    return { ok: false, spoken: "" };
+  }
+  if (/linkedin/i.test(task.request)) {
+    await work(6000);
+    return { ok: true, spoken: longAnswer };
+  }
+  if (/weather/i.test(task.request)) {
+    await work(1500);
+    return { ok: true, spoken: "Twelve degrees and dry in Example City." };
+  }
+  await work(1000);
+  return { ok: true, spoken: "Done." };
+};
+
+describe("agent conversation scenes", () => {
+  let sim: Sim | undefined;
+
+  afterEach(async () => {
+    await sim?.stop();
+    sim = undefined;
+  });
+
+  async function start(options: Partial<SimOptions> = {}): Promise<Sim> {
+    sim = await createSim({ live: unused, agent, mode: "agent", ...options });
+    return sim;
+  }
+
+  async function wake(s: Sim): Promise<void> {
+    await s.user.says("Hey Varys");
+    await s.wait(500);
+  }
+
+  it("the agent gets the user's own words and its whole answer is said in one voice", async () => {
+    const s = await start();
+    await wake(s);
+    await s.user.says("check my LinkedIn messages please");
+    await s.wait(15_000);
+
+    expect(s.tasks.map((task) => task.request)).toEqual(["check my LinkedIn messages please"]);
+    expect(s.live).toHaveLength(0);
+    // Nothing between the user and the agent, so nothing is reworded or shortened.
+    expect(s.heard()).toEqual(["chime:", `tts: ${longAnswer}`]);
+    expect(s.heard().every((line) => line === "chime:" || line.startsWith("tts: "))).toBe(true);
+    expect(s.overlaps()).toEqual([]);
+  });
+
+  it("a follow-up needs no wake word", async () => {
+    const s = await start();
+    await wake(s);
+    await s.user.says("what's the weather");
+    await s.wait(5000);
+    await s.user.says("and tomorrow");
+    await s.wait(5000);
+
+    expect(s.tasks.map((task) => task.request)).toEqual(["what's the weather", "and tomorrow"]);
+    expect(s.heard()).toEqual([
+      "chime:",
+      "tts: Twelve degrees and dry in Example City.",
+      "tts: Done.",
+    ]);
+  });
+
+  it("closes once nobody has spoken for the quiet time", async () => {
+    const s = await start();
+    await wake(s);
+    await s.user.says("what's the weather");
+    await s.wait(5000);
+    await s.wait(31_000);
+    expect(s.lines.some((line) => line.includes("conversation ended (nobody spoke for 30s"))).toBe(
+      true,
+    );
+  });
+
+  it("music isn't answered and closes the conversation within a minute and a half", async () => {
+    const s = await start();
+    await wake(s);
+    const opened = s.now();
+    await s.room.playsSong(Array.from({ length: 12 }, () => lyrics).flat());
+    const ended = s.lines.find((line) => line.includes("conversation ended"));
+    expect(ended).toContain("likely music, TV or other people");
+    const endedAt = Number(ended?.match(/^\+([\d.]+)s/)?.[1]) * 1000;
+    expect(endedAt - opened).toBeLessThan(100_000);
+    expect(s.heard()).toEqual(["chime:"]);
+  });
+
+  it("an agent's question during a conversation is answered to that agent, not as a task", async () => {
+    const s = await start();
+    await wake(s);
+    await s.user.says("what's the weather");
+    await s.wait(5000);
+    const asked = s.agentAsks("Claude in my-app", "Can I push the branch?");
+    await s.wait(4000);
+    await s.user.says("yes go ahead");
+    await s.wait(3000);
+
+    expect(asked.answer).toBe("yes go ahead");
+    expect(s.tasks.map((task) => task.request)).toEqual(["what's the weather"]);
+  });
+});

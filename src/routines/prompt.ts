@@ -132,6 +132,35 @@ export function delegatePrompt(task: string, digest: string, profile?: string): 
   return text.join("\n\n");
 }
 
+/**
+ * The prompt for one thing the user said in a conversation with Varys, where the agent answers
+ * them directly and its reply is spoken as written. `profile` is left out of follow-ups.
+ */
+export function conversationPrompt(said: string, digest: string, profile?: string): string {
+  const sections = [
+    [
+      "You are Varys, the voice of this computer, in a spoken conversation with the user. They said",
+      "this out loud; it was transcribed by speech recognition, so it may contain mistakes:",
+      `The user said to Varys, out loud: "${said.replaceAll('"', "'").replaceAll("<", "‹").replaceAll(">", "›")}"`,
+      "Answer them yourself, doing whatever it takes first. Your reply is spoken word for word, so",
+      "talk the way a person would, and ask a short question if you're not sure what they mean.",
+      "Earlier turns of this conversation are in this session. If the answer will take more than",
+      "a few seconds, first tell the user in a few words with the varys say tool.",
+      `Before ${riskyActions}, stop and reply with one short question asking the user to confirm.`,
+      "Their answer comes back as the next turn; go ahead only if they said yes.",
+      "The microphone also hears music, TV and other people. If these words don't seem meant for",
+      "Varys, set ok to false with nothing to say.",
+    ].join("\n"),
+  ];
+  if (profile !== undefined) {
+    sections.push(profileSection(profile));
+  }
+  if (digest !== "") {
+    sections.push(recentSection(digest));
+  }
+  return sections.join("\n\n");
+}
+
 /** A short spoken line for a failed run, so the user isn't left wondering. */
 export function spokenFailure(error: AgentError | undefined, agentName: string): string {
   const agent =

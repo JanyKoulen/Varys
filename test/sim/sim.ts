@@ -2,6 +2,7 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { vi } from "vitest";
+import { createAgentVoice } from "../../src/cli/agent-voice.js";
 import { type App, createApp } from "../../src/cli/app.js";
 import { createConductor } from "../../src/cli/conductor.js";
 import { parseAppConfig } from "../../src/cli/config.js";
@@ -12,11 +13,13 @@ import { createEventBus } from "../../src/core/event-bus.js";
 import { timestampNow } from "../../src/core/events.js";
 import { varysPaths } from "../../src/core/paths.js";
 import type { TextToSpeech, WakeDetection } from "../../src/core/providers.js";
+import { conversationPrompt } from "../../src/routines/prompt.js";
 import { createDelegate, type VoiceDelegate } from "../../src/routines/runner.js";
 import { ensureAgentWorkspace } from "../../src/routines/workspace.js";
 import { MIC_SAMPLE_RATE } from "../../src/sensors/binary.js";
 import { createSensorHub } from "../../src/sensors/hub.js";
 import { wakeChime } from "../../src/voice/chime.js";
+import { startsWithWakePhrase, withoutWakePhrase } from "../../src/voice/command-capture.js";
 import { createOpenAILiveConversation } from "../../src/voice/live-conversation/openai.js";
 import { Secret } from "../../src/voice/secret.js";
 import { type AgentScript, createSimAgent } from "./agent.js";
@@ -34,6 +37,8 @@ export interface SimOptions {
   agent: AgentScript;
   /** Seconds of silence before a live conversation closes. */
   idleSeconds?: number;
+  /** Who answers in a conversation: GPT-Live handing tasks over (default), or the agent itself. */
+  mode?: "live" | "agent";
 }
 
 /** Two stretches of audio from different streams playing on one device at the same time. */
@@ -134,7 +139,13 @@ export async function createSim(options: SimOptions) {
           }
         }
         clearTimeout(pause);
-        pause = setTimeout(() => done(words), answerPauseMs);
+        pause = setTimeout(() => {
+          // As speech-to-text does: "Hey Varys" before the words is dropped, and alone it is
+          // no answer, so listening goes on.
+          const said = startsWithWakePhrase(words) ? withoutWakePhrase(words) : words;
+          words = "";
+          if (said !== "") done(said);
+        }, answerPauseMs);
       });
       timer = setTimeout(() => done(""), timeoutMs);
       signal?.addEventListener("abort", () => done(""), { once: true });
@@ -152,12 +163,15 @@ export async function createSim(options: SimOptions) {
 
   let app: App | undefined;
   let delegate: VoiceDelegate | undefined;
+  const agentAnswers = options.mode === "agent";
   const voiceDelegate = () => {
     if (app === undefined) return undefined;
+    const recent = app.recent;
     delegate ??= createDelegate({
       agent,
       tools: config.agent.conversationTools,
-      recent: app.recent,
+      recent: agentAnswers ? { ...recent, recordSpoken: () => {} } : recent,
+      ...(agentAnswers ? { prompt: conversationPrompt } : {}),
       trace: (line) => app?.trace(line),
       record: (text) => app?.record(text),
     });
@@ -165,6 +179,30 @@ export async function createSim(options: SimOptions) {
   };
 
   const conductor = createConductor();
+  const voiceTask = (task: string) => {
+    const routed = app?.switchboard.route(task);
+    if (routed !== undefined) return Promise.resolve(routed);
+    return voiceDelegate()?.(task) ?? Promise.resolve("Varys is still starting.");
+  };
+  const agentVoice = createAgentVoice({
+    microphones: hub.audioSource,
+    speakers: hub.audioSink,
+    speaking: hub.speaking,
+    conductor,
+    wakeWord,
+    listen: listenForAnswer,
+    speak: (text, deviceId) => app?.speak(text, deviceId) ?? Promise.resolve(),
+    delegate: voiceTask,
+    onOpen: () => voiceDelegate()?.warm(),
+    onClose: () => app?.switchboard.conversationEnded(),
+    onStartFresh: () => void app?.control.reset(),
+    log: (line) => (app === undefined ? lines.push(line) : app.log(line)),
+    trace: (line) => app?.record(line),
+    nameOf: (deviceId) => app?.nameOf(deviceId) ?? deviceId,
+    showTranscripts: true,
+    idleMs: config.conversation.idleSeconds * 1000,
+    chime: wakeChime(),
+  });
   const liveVoice = createLiveVoice({
     microphones: hub.audioSource,
     speakers: hub.audioSink,
@@ -173,11 +211,7 @@ export async function createSim(options: SimOptions) {
     wakeWord,
     conversation,
     profile: () => ({ userName: config.conversation.userName, digest: app?.recent.digest() ?? "" }),
-    delegate: (task) => {
-      const routed = app?.switchboard.route(task);
-      if (routed !== undefined) return Promise.resolve(routed);
-      return voiceDelegate()?.(task) ?? Promise.resolve("Varys is still starting.");
-    },
+    delegate: voiceTask,
     onOpen: () => voiceDelegate()?.warm(),
     onClose: () => app?.switchboard.conversationEnded(),
     onStartFresh: () => void app?.control.reset(),
@@ -199,7 +233,7 @@ export async function createSim(options: SimOptions) {
     bus,
     sensors: { frames: hub.frameSource, speakers: hub.audioSink, microphones: hub.audioSource },
     listDevices: async () => [{ id: phoneId, name: "Phone" }],
-    listeners: [liveVoice],
+    listeners: [agentAnswers ? agentVoice : liveVoice],
     agents: { "claude-code": agent },
     attachFrame: async () => ({ path: join(paths.frames, "sim.jpg"), release: async () => {} }),
     log: (line) => {

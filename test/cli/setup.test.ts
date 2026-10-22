@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { defaultConfig, parseAppConfig } from "../../src/cli/config.js";
+import { defaultConfig, parseAppConfig, switchLiveToAgent } from "../../src/cli/config.js";
 import { parseSetupArgs, type SetupDependencies, setup } from "../../src/cli/setup.js";
 import { entranceRoutine, talkRoutine } from "../../src/cli/starter-routines.js";
 import { varysPaths } from "../../src/core/paths.js";
@@ -51,9 +51,21 @@ describe("config", () => {
         codex: {},
       },
       devices: {},
-      conversation: { mode: "live", userName: "the user", idleSeconds: 30 },
+      conversation: { mode: "agent", userName: "the user", idleSeconds: 30 },
     });
-    expect(parseAppConfig(defaultConfig("local", "codex")).conversation.mode).toBe("command");
+    expect(parseAppConfig(defaultConfig("local", "codex")).conversation.mode).toBe("agent");
+  });
+
+  it("moves a GPT-Live conversation to one the agent answers, once", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "varys-config-"));
+    const file = join(dir, "config.json");
+    await writeFile(file, JSON.stringify({ conversation: { mode: "live", userName: "User One" } }));
+    expect(await switchLiveToAgent(file)).toBe(true);
+    expect(JSON.parse(await readFile(file, "utf8"))).toEqual({
+      conversation: { mode: "agent", userName: "User One" },
+    });
+    expect(await switchLiveToAgent(file)).toBe(false);
+    await rm(dir, { recursive: true, force: true });
   });
 
   it("rejects unknown agent settings", () => {

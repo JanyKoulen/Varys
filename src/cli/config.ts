@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises";
+import { readFile, rename, writeFile } from "node:fs/promises";
 import { z } from "zod";
 
 // The agent and device sections of ~/.varys/config.json. Voice and vision read their own
@@ -54,10 +54,11 @@ export const devicesConfigSchema = z
 export const conversationConfigSchema = z
   .object({
     /**
-     * What "Hey Varys" starts. "command" transcribes one request and runs the matching
+     * What "Hey Varys" starts. "agent" opens a conversation in which the coding agent answers
+     * directly, in Varys's one voice. "command" transcribes one request and runs the matching
      * user_said routine. "live" opens a GPT-Live conversation that hands tasks to the agent.
      */
-    mode: z.enum(["command", "live"]).default("command"),
+    mode: z.enum(["agent", "command", "live"]).default("command"),
     /** How the live conversation addresses the user. */
     userName: z.string().min(1).max(60).default("the user"),
     tone: z.string().min(1).max(500).optional(),
@@ -115,6 +116,24 @@ export async function readConfigFile(path: string): Promise<unknown> {
   }
 }
 
+/**
+ * Moves a config from a GPT-Live conversation to one the agent answers itself. Returns true
+ * if it changed the file.
+ */
+export async function switchLiveToAgent(path: string): Promise<boolean> {
+  const raw = await readConfigFile(path);
+  if (typeof raw !== "object" || raw === null) return false;
+  const root = raw as Record<string, unknown>;
+  const conversation = root.conversation;
+  if (typeof conversation !== "object" || conversation === null) return false;
+  if ((conversation as Record<string, unknown>).mode !== "live") return false;
+  const updated = { ...root, conversation: { ...conversation, mode: "agent" } };
+  const temporary = `${path}.${process.pid}.tmp`;
+  await writeFile(temporary, `${JSON.stringify(updated, null, 2)}\n`, { mode: 0o600 });
+  await rename(temporary, path);
+  return true;
+}
+
 export type SpeechMode = "openai" | "local";
 
 /** Whether the config uses any OpenAI service, so it needs a key. */
@@ -133,8 +152,8 @@ export function usesOpenAI(config: unknown): boolean {
 /**
  * The config `varys setup` writes. OpenAI voices are the default because they sound best; local
  * mode runs speech recognition and synthesis on this computer instead. With OpenAI voices it
- * includes an empty `openai.apiKey` so the user can see where their key goes, and "Hey Varys"
- * opens a GPT-Live conversation, which hears and sounds far better than transcribing one request.
+ * includes an empty `openai.apiKey` so the user can see where their key goes. "Hey Varys" opens
+ * a conversation in which the agent answers directly.
  */
 export function defaultConfig(
   mode: SpeechMode,
@@ -149,6 +168,6 @@ export function defaultConfig(
       speechToText: { provider: mode === "local" ? "parakeet" : "openai" },
     },
     vision: { detector: { provider: "rf-detr-nano" } },
-    ...(mode === "openai" ? { conversation: { mode: "live" } } : {}),
+    conversation: { mode: "agent" },
   };
 }

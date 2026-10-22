@@ -11,7 +11,8 @@ export const replyJsonSchema = {
     },
     spoken: {
       type: "string",
-      description: "What Varys says out loud: at most two short, plain sentences",
+      description:
+        "What Varys says out loud, in plain spoken sentences: short for a simple question, longer when the user asked for detail",
     },
   },
   required: ["ok", "spoken"],
@@ -23,9 +24,10 @@ export const replyInstructions = [
   "Nobody is at the keyboard during this run; Varys may ask the user out loud to allow a tool.",
   "To see the room, talk or ask, use the varys MCP tools (`look`, `say`, `ask`), which run",
   "without asking; load them with ToolSearch if needed instead of the shell.",
-  "Finish with the structured reply: `spoken` is read aloud to the user, so keep it to at most",
-  "two short sentences without markdown, links or file paths. Set `ok` to false if the task",
-  "failed or there is nothing worth saying.",
+  "Finish with the structured reply: `spoken` is read aloud to the user, word for word, so write",
+  "it the way you would say it: short for a simple question, longer only when the user asked for",
+  "detail, without markdown, lists, links or file paths. Set `ok` to false if the task failed or",
+  "there is nothing worth saying.",
 ].join(" ");
 
 const structuredReply = z.object({ ok: z.boolean(), spoken: z.string() });
@@ -46,7 +48,8 @@ export function parseStructuredReply(value: unknown): StructuredReply | undefine
   return result.success ? result.data : undefined;
 }
 
-const maxSpokenLength = 600;
+/** About a minute of speech: room for a real answer, not for reading out a document. */
+const maxSpokenLength = 1200;
 
 export function clampSpoken(text: string): string {
   const trimmed = text.trim().replace(/\s+/g, " ");

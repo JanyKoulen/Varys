@@ -331,6 +331,8 @@ export interface DelegateOptions {
   trace?: (line: string) => void;
   /** Told the full prompt and answer of every hand-off, for the trace. */
   record?: (text: string) => void;
+  /** Builds each hand-off's prompt. Defaults to a task handed over by a live voice model. */
+  prompt?: (task: string, digest: string, profile: string | undefined) => string;
   /** Told about every reply, e.g. to count its tokens. */
   onReply?: (reply: AgentReply) => void;
   now?: () => number;
@@ -433,7 +435,7 @@ export function createDelegate(options: DelegateOptions): VoiceDelegate {
   const delegate = async (task: string) => {
     const followUp = recent();
     const profile = followUp || options.profile === undefined ? undefined : await options.profile();
-    const prompt = delegatePrompt(task, options.recent.digest(), profile);
+    const prompt = (options.prompt ?? delegatePrompt)(task, options.recent.digest(), profile);
     const timeoutMs = options.timeoutMs ?? 300_000;
     const live = openWarm();
     const startedAt = now();

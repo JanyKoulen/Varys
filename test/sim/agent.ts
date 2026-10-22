@@ -24,7 +24,7 @@ export interface AgentWork {
 /** How the fake agent handles one task. */
 export type AgentScript = (task: AgentTask, work: AgentWork) => AgentReply | Promise<AgentReply>;
 
-const voiceRequest = /The user asked Varys, by voice: "([^\n]*)"\n/;
+const voiceRequest = /The user (?:asked Varys, by voice|said to Varys, out loud): "([^\n]*)"\n/;
 
 /**
  * A coding agent that follows the scene's script instead of running Claude Code. It keeps one

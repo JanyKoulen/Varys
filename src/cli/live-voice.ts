@@ -103,7 +103,7 @@ const unansweredMs = 60_000;
 const saidPauseMs = 1500;
 
 /** "Start fresh", "clear the cache", "new conversation", "forget this conversation". */
-const startFresh =
+export const startFresh =
   /\b(start (fresh|over|again from scratch)|clear (the |your )?(cache|context|conversation)|(start a |a )?new conversation|forget (this|the|our) conversation|reset (the |this )?conversation)\b/i;
 
 export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
