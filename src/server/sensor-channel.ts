@@ -73,7 +73,12 @@ export function createSensorChannel(
     return sensor;
   };
 
-  const route = (sensor: AttachedSensor, data: RawData, isBinary: boolean): boolean => {
+  const route = (
+    sensor: AttachedSensor,
+    device: DeviceInfo,
+    data: RawData,
+    isBinary: boolean,
+  ): boolean => {
     if (isBinary) {
       const parsed = sensorBinaryMessage.safeParse(toBuffer(data));
       if (!parsed.success) return false;
@@ -86,6 +91,11 @@ export function createSensorChannel(
     if (message.type === "status") {
       sensor.status({ camera: message.camera, microphone: message.microphone });
     } else {
+      if (message.gaps !== undefined && message.gaps > 0) {
+        options.log(
+          `${device.name} ran out of Varys's speech ${message.gaps} time${message.gaps === 1 ? "" : "s"} while playing it; the audio arrived too slowly`,
+        );
+      }
       sensor.played(message.streamId);
     }
     return true;
@@ -144,11 +154,11 @@ export function createSensorChannel(
       }, options.authTimeoutMs ?? 10_000);
       socket.once("close", () => clearTimeout(timer));
 
-      let sensor: AttachedSensor | undefined;
+      let sensor: { attached: AttachedSensor; device: DeviceInfo } | undefined;
 
       socket.on("message", (data, isBinary) => {
         if (sensor !== undefined) {
-          if (!route(sensor, data, isBinary)) invalid();
+          if (!route(sensor.attached, sensor.device, data, isBinary)) invalid();
           return;
         }
         if (state !== "waiting") {
@@ -166,7 +176,7 @@ export function createSensorChannel(
             clearTimeout(timer);
             if (device === undefined || socket.readyState !== socket.OPEN) return;
             state = "ready";
-            sensor = register(socket, device);
+            sensor = { attached: register(socket, device), device };
           },
           (error: unknown) => {
             options.log(`pairing failed: ${error instanceof Error ? error.message : error}`);

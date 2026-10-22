@@ -130,8 +130,8 @@ export function createComputerView(): void {
         },
         onPlayback: (chunk) => player?.play(chunk),
         onPlayEnd(streamId) {
-          const done = player?.finished(streamId) ?? Promise.resolve();
-          done.then(() => activeLink.send({ type: "played", streamId }));
+          const done = player?.finished(streamId) ?? Promise.resolve({ gaps: 0 });
+          done.then(({ gaps }) => activeLink.send({ type: "played", streamId, gaps }));
         },
       },
     );

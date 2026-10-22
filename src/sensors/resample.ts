@@ -28,6 +28,37 @@ export function createDownsampler(inputRate: number, outputRate: number) {
   };
 }
 
+/**
+ * Changes the rate of one channel of float audio that arrives in pieces, as one continuous
+ * stream: it keeps its place and the last sample between calls, so the pieces join without a
+ * step in the wave. Converting each piece on its own is what makes a stream of short pieces
+ * tick ("zip zip") where they meet. Linear interpolation, which is fine for speech.
+ */
+export function createResampler(inputRate: number, outputRate: number) {
+  const step = inputRate / outputRate;
+  /** The last sample of the previous piece, at position 0 of the next. */
+  let previous = 0;
+  /** Where the next output sample falls, counted from `previous`. */
+  let position = 1;
+
+  return (input: Float32Array): Float32Array<ArrayBuffer> => {
+    if (inputRate === outputRate) return Float32Array.from(input);
+    const length = input.length;
+    const count = Math.max(0, Math.ceil((length - position) / step));
+    const output = new Float32Array(count);
+    const at = (index: number) => (index === 0 ? previous : (input[index - 1] ?? 0));
+    for (let i = 0; i < count; i++) {
+      const where = position + i * step;
+      const index = Math.floor(where);
+      const fraction = where - index;
+      output[i] = at(index) * (1 - fraction) + at(Math.min(index + 1, length)) * fraction;
+    }
+    position += count * step - length;
+    if (length > 0) previous = input[length - 1] ?? 0;
+    return output;
+  };
+}
+
 export function pcm16ToFloat(samples: Int16Array, channels: number): Float32Array<ArrayBuffer>[] {
   const frames = Math.floor(samples.length / channels);
   const output = Array.from({ length: channels }, () => new Float32Array(frames));

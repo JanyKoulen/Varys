@@ -110,8 +110,8 @@ function connect(auth: LinkAuth): void {
     onState: showState,
     onPlayback: (chunk) => player?.play(chunk),
     onPlayEnd(streamId) {
-      const done = player?.finished(streamId) ?? Promise.resolve();
-      done.then(() => link?.send({ type: "played", streamId }));
+      const done = player?.finished(streamId) ?? Promise.resolve({ gaps: 0 });
+      done.then(({ gaps }) => link?.send({ type: "played", streamId, gaps }));
     },
   });
 }

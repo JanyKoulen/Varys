@@ -24,8 +24,15 @@ const streamId = z.number().check(z.int(), z.nonnegative(), z.lte(0xffffffff));
 export const sensorUpdateMessage = z.discriminatedUnion("type", [
   /** What the page is capturing right now, shown in the console. */
   z.object({ type: z.literal("status"), camera: z.boolean(), microphone: z.boolean() }),
-  /** Everything sent for this playback stream has finished playing. */
-  z.object({ type: z.literal("played"), streamId }),
+  /**
+   * Everything sent for this playback stream has finished playing. `gaps` counts the times
+   * the page ran out of audio partway through, which the user hears as a break or a tick.
+   */
+  z.object({
+    type: z.literal("played"),
+    streamId,
+    gaps: z.optional(z.number().check(z.int(), z.nonnegative())),
+  }),
 ]);
 export type SensorUpdateMessage = z.infer<typeof sensorUpdateMessage>;
 

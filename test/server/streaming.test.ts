@@ -11,9 +11,10 @@ describe("sensor streaming", () => {
   let phoneMessages: ReturnType<typeof messageQueue>;
   let consoleMessages: ReturnType<typeof messageQueue>;
   let deviceId: string;
+  const logged: string[] = [];
 
   beforeAll(async () => {
-    t = await startTestServer({ addresses: ["192.168.1.50"] });
+    t = await startTestServer({ addresses: ["192.168.1.50"], log: (line) => logged.push(line) });
     const consoleSocket = await openSocket(`wss://localhost:${t.server.port}/ws/console`, {
       ca: t.ca,
       origin: t.origin,
@@ -75,6 +76,16 @@ describe("sensor streaming", () => {
     const end = await phoneMessages.next<{ streamId: number }>(ofType("play-end"));
     phone.send(JSON.stringify({ type: "played", streamId: end.streamId }));
     await done;
+  });
+
+  it("logs when the phone ran out of speech partway through", async () => {
+    const done = t.server.speakers.play(deviceId, audioStreamOf([silence(480, 24_000)]));
+    const end = await phoneMessages.next<{ streamId: number }>(ofType("play-end"));
+    phone.send(JSON.stringify({ type: "played", streamId: end.streamId, gaps: 2 }));
+    await done;
+    expect(logged).toContain(
+      "Desk phone ran out of Varys's speech 2 times while playing it; the audio arrived too slowly",
+    );
   });
 
   it("drops binary messages that are not frames or audio", async () => {
