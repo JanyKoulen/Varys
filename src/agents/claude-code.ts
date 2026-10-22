@@ -87,8 +87,13 @@ function translateGrant(grant: ToolGrant, permissions: Permissions): string | un
       allowed.push(...varysTools.map((tool) => `mcp__varys__${tool}`));
       // Finding a tool or loading a skill does nothing by itself; what they lead to still asks.
       allowed.push("ToolSearch", "Skill");
-      // Keeping Varys's profile of the user up to date shouldn't need asking either.
-      allowed.push(`Read(memory/${profileFileName})`, `Edit(memory/${profileFileName})`);
+      // Keeping Varys's profile of the user up to date shouldn't need asking either. Write
+      // too: the profile starts as an empty file, which an edit has nothing to anchor on.
+      allowed.push(
+        `Read(memory/${profileFileName})`,
+        `Edit(memory/${profileFileName})`,
+        `Write(memory/${profileFileName})`,
+      );
       return undefined;
     case "read":
       for (const tool of ["Read", "Glob", "Grep"]) {

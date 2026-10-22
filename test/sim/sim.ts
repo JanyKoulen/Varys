@@ -159,7 +159,7 @@ export async function createSim(options: SimOptions) {
     connect: scripted.connect,
     onError: (text) => lines.push(`live conversation: ${text}`),
   });
-  const { agent, tasks } = createSimAgent(options.agent);
+  const { agent, tasks, remembered } = createSimAgent(options.agent);
 
   let app: App | undefined;
   let delegate: VoiceDelegate | undefined;
@@ -194,7 +194,11 @@ export async function createSim(options: SimOptions) {
     speak: (text, deviceId) => app?.speak(text, deviceId) ?? Promise.resolve(),
     delegate: voiceTask,
     onOpen: () => voiceDelegate()?.warm(),
-    onClose: () => app?.switchboard.conversationEnded(),
+    onClose: () => {
+      app?.switchboard.conversationEnded();
+      // What the conversation taught the agent goes into the profile, quietly.
+      void voiceDelegate()?.remember();
+    },
     onStartFresh: () => void app?.control.reset(),
     log: (line) => (app === undefined ? lines.push(line) : app.log(line)),
     trace: (line) => app?.record(line),
@@ -213,7 +217,11 @@ export async function createSim(options: SimOptions) {
     profile: () => ({ userName: config.conversation.userName, digest: app?.recent.digest() ?? "" }),
     delegate: voiceTask,
     onOpen: () => voiceDelegate()?.warm(),
-    onClose: () => app?.switchboard.conversationEnded(),
+    onClose: () => {
+      app?.switchboard.conversationEnded();
+      // What the conversation taught the agent goes into the profile, quietly.
+      void voiceDelegate()?.remember();
+    },
     onStartFresh: () => void app?.control.reset(),
     log: (line) => (app === undefined ? lines.push(line) : app.log(line)),
     nameOf: (deviceId) => app?.nameOf(deviceId) ?? deviceId,
@@ -261,6 +269,8 @@ export async function createSim(options: SimOptions) {
     bus,
     /** The coding agent's tasks so far. */
     tasks,
+    /** The quiet last turns of conversations, asking the agent to keep what it learned. */
+    remembered,
     /** Each GPT-Live session so far, with what it heard, was told and said. */
     live: scripted.sessions,
     /** Everything the phone played, in order. */

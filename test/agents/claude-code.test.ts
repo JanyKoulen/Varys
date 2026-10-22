@@ -111,6 +111,7 @@ describe("claudeCodeArgs", () => {
       "Skill",
       "Read(memory/profile.md)",
       "Edit(memory/profile.md)",
+      "Write(memory/profile.md)",
     ]);
   });
 

@@ -14,7 +14,12 @@ import type {
 import { routinePrompt, spokenFailure } from "../../src/routines/prompt.js";
 import { createRecentEvents } from "../../src/routines/recent-events.js";
 import type { Routine, Trigger } from "../../src/routines/routine.js";
-import { createDelegate, createRoutineRunner, type RoutineRun } from "../../src/routines/runner.js";
+import {
+  createDelegate,
+  createRoutineRunner,
+  type RoutineRun,
+  rememberPrompt,
+} from "../../src/routines/runner.js";
 
 const at = new Date(2026, 9, 18, 8, 30).toISOString();
 const entered: VarysEvent = { type: "person_entered", deviceId: "laptop-camera", at };
@@ -602,6 +607,25 @@ describe("delegate", () => {
       recent: createRecentEvents(),
     });
     expect(await delegate("anything")).toBe("Sorry, Codex has hit its usage limit for now.");
+  });
+
+  it("asks the agent to keep what it learned once a conversation ends, and says nothing", async () => {
+    const prompts: string[] = [];
+    const delegate = createDelegate({
+      agent: fakeAgent((request) => {
+        prompts.push(request.prompt);
+        return { ok: true, spoken: "Calling Sam Lee.", sessionId: "s-1" };
+      }),
+      tools: [],
+      recent: createRecentEvents(),
+    });
+    await delegate.remember();
+    expect(prompts).toEqual([]);
+    await delegate("call my sister");
+    await delegate.remember();
+    await delegate.remember();
+    expect(prompts).toHaveLength(2);
+    expect(prompts[1]).toBe(rememberPrompt);
   });
 
   it("records the whole prompt and answer of each hand-off", async () => {

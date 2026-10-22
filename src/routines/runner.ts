@@ -15,6 +15,7 @@ import type {
 } from "../core/providers.js";
 import { traceBlock } from "../core/trace.js";
 import { createCooldowns, matchRoutines } from "./match.js";
+import { profileFileName } from "./profile.js";
 import { delegatePrompt, routinePrompt, spokenFailure } from "./prompt.js";
 import type { RecentEvents } from "./recent-events.js";
 import type { Routine, Trigger } from "./routine.js";
@@ -345,7 +346,21 @@ export interface VoiceDelegate extends Delegate {
   warm(): void;
   /** Forgets the conversation so far; the next hand-off starts fresh. */
   reset(): Promise<void>;
+  /**
+   * Once a conversation has ended, asks the agent to keep what it learned about the user in
+   * the profile. Says nothing; does nothing if there was no request since the last time.
+   */
+  remember(): Promise<void>;
 }
+
+/** The last turn of a conversation: keep what is worth keeping, say nothing. */
+export const rememberPrompt = [
+  "The voice conversation with the user has ended. Look back over it. If you learned something",
+  'lasting that the next conversation should know, such as who someone is ("my sister" is',
+  "Sam Lee in Contacts), a place, a preference or what they are working on, update",
+  `memory/${profileFileName} now, following its rules. If not, change nothing. Either way, finish`,
+  "with ok set to false and nothing to say: the user won't hear this turn.",
+].join("\n");
 
 /**
  * The `delegate` a live voice conversation uses to hand work to the agent. Requests close
@@ -432,10 +447,11 @@ export function createDelegate(options: DelegateOptions): VoiceDelegate {
     return agent.run(request);
   };
 
-  const delegate = async (task: string) => {
-    const followUp = recent();
-    const profile = followUp || options.profile === undefined ? undefined : await options.profile();
-    const prompt = (options.prompt ?? delegatePrompt)(task, options.recent.digest(), profile);
+  /** Requests since the last look back at the conversation. */
+  let unremembered = 0;
+
+  /** Sends one prompt in the conversation's session, warm if it can, and returns the reply. */
+  const send = async (prompt: string, followUp: boolean): Promise<AgentReply> => {
     const timeoutMs = options.timeoutMs ?? 300_000;
     const live = openWarm();
     const startedAt = now();
@@ -467,6 +483,15 @@ export function createDelegate(options: DelegateOptions): VoiceDelegate {
     if (reply.sessionId !== undefined) {
       session = { id: reply.sessionId, lastAt: now() };
     }
+    return reply;
+  };
+
+  const delegate = async (task: string) => {
+    const followUp = recent();
+    const profile = followUp || options.profile === undefined ? undefined : await options.profile();
+    const prompt = (options.prompt ?? delegatePrompt)(task, options.recent.digest(), profile);
+    unremembered += 1;
+    const reply = await send(prompt, followUp);
     const spoken = reply.ok
       ? reply.spoken
       : reply.error === undefined
@@ -481,6 +506,13 @@ export function createDelegate(options: DelegateOptions): VoiceDelegate {
   return Object.assign(delegate, {
     warm: () => {
       openWarm();
+    },
+    remember: async () => {
+      // Only the conversation's own session knows what was said.
+      const sameSession = recent() || (warm?.used === true && warm.session.alive);
+      if (unremembered === 0 || !sameSession) return;
+      unremembered = 0;
+      await send(rememberPrompt, true);
     },
     reset: async () => {
       session = undefined;

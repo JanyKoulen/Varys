@@ -95,6 +95,17 @@ describe("agent conversation scenes", () => {
     );
   });
 
+  it("once a conversation ends, the agent quietly keeps what it learned", async () => {
+    const s = await start();
+    await wake(s);
+    await s.user.says("what's the weather");
+    await s.wait(5000);
+    await s.wait(35_000);
+
+    expect(s.remembered).toHaveLength(1);
+    expect(s.heard()).toEqual(["chime:", "tts: Twelve degrees and dry in Example City."]);
+  });
+
   it("music isn't answered and closes the conversation within a minute and a half", async () => {
     const s = await start();
     await wake(s);

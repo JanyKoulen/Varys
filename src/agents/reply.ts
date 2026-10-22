@@ -24,6 +24,8 @@ export const replyInstructions = [
   "Nobody is at the keyboard during this run; Varys may ask the user out loud to allow a tool.",
   "To see the room, talk or ask, use the varys MCP tools (`look`, `say`, `ask`), which run",
   "without asking; load them with ToolSearch if needed instead of the shell.",
+  "Never guess who the user means: before calling, messaging or emailing someone, look them up",
+  "(Contacts, the profile, earlier messages) and ask if more than one person fits.",
   "Finish with the structured reply: `spoken` is read aloud to the user, word for word, so write",
   "it the way you would say it: short for a simple question, longer only when the user asked for",
   "detail, without markdown, lists, links or file paths. Set `ok` to false if the task failed or",

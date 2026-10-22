@@ -1,4 +1,5 @@
 import type { Agent, AgentReply, AgentSession } from "../../src/core/providers.js";
+import { rememberPrompt } from "../../src/routines/runner.js";
 
 export interface AgentTask {
   /** A routine run, or a request handed over from the voice conversation. */
@@ -33,8 +34,18 @@ const voiceRequest = /The user (?:asked Varys, by voice|said to Varys, out loud)
  */
 export function createSimAgent(script: AgentScript, name = "claude-code") {
   const tasks: AgentTask[] = [];
+  /** The quiet last turns of conversations, which ask the agent to update the profile. */
+  const remembered: string[] = [];
 
-  const perform = async (prompt: string, via: AgentTask["via"], signal?: AbortSignal) => {
+  const perform = async (
+    prompt: string,
+    via: AgentTask["via"],
+    signal?: AbortSignal,
+  ): Promise<AgentReply> => {
+    if (prompt === rememberPrompt) {
+      remembered.push(prompt);
+      return { ok: false, spoken: "" };
+    }
     const request = voiceRequest.exec(prompt)?.[1] ?? "";
     const task: AgentTask = {
       kind: request === "" ? "routine" : "voice",
@@ -76,5 +87,5 @@ export function createSimAgent(script: AgentScript, name = "claude-code") {
       return session;
     },
   };
-  return { agent, tasks };
+  return { agent, tasks, remembered };
 }

@@ -313,7 +313,11 @@ export async function start(
             speak: (text, deviceId) => app?.speak(text, deviceId) ?? Promise.resolve(),
             delegate: voiceTask,
             onOpen: () => voiceDelegate()?.warm(),
-            onClose: () => app?.switchboard.conversationEnded(),
+            onClose: () => {
+              app?.switchboard.conversationEnded();
+              // What the conversation taught the agent goes into the profile, quietly.
+              void voiceDelegate()?.remember();
+            },
             onStartFresh: () => void app?.control.reset(),
             log: (line, detail) => (app === undefined ? print(line) : app.log(line, detail)),
             trace: (line) => app?.record(line),
@@ -351,7 +355,11 @@ export async function start(
               delegate: voiceTask,
               // Starts the agent while the user is still talking, so the first hand-off is quick.
               onOpen: () => voiceDelegate()?.warm(),
-              onClose: () => app?.switchboard.conversationEnded(),
+              onClose: () => {
+                app?.switchboard.conversationEnded();
+                // What the conversation taught the agent goes into the profile, quietly.
+                void voiceDelegate()?.remember();
+              },
               onStartFresh: () => void app?.control.reset(),
               log: (line, detail) => (app === undefined ? print(line) : app.log(line, detail)),
               nameOf: (deviceId) => app?.nameOf(deviceId) ?? deviceId,
