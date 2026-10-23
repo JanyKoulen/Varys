@@ -6,6 +6,7 @@ import { dirname, join } from "node:path";
 // what it is doing and its last line) and can say "Claude Code needs you". `varys notify` stays
 // silent inside runs Varys started itself (VARYS_RUN), always prints `{}` and always exits 0, so
 // a hook can never break the user's session.
+// Claude Code's PermissionRequest hook calls `varys approve`, which asks "Allow?" out loud.
 
 const claudeEvents = [
   "Notification",
@@ -19,6 +20,8 @@ const claudeEvents = [
 
 /** Seconds Claude Code gives a hook; `varys notify` itself gives up on Varys after one. */
 const hookTimeout = 5;
+/** Long enough for two spoken questions and their answers; the prompt stays on screen meanwhile. */
+const approveTimeoutSeconds = 600;
 
 export interface HookLocations {
   /** Claude Code's user settings, `~/.claude/settings.json` (or under CLAUDE_CONFIG_DIR). */
@@ -48,8 +51,28 @@ export function claudeHookCommand(cli: readonly string[]): string {
   return [...cli, "notify", "--source", "claude-code"].map(quote).join(" ");
 }
 
+/** The PermissionRequest hook, which answers "Allow?" with what the user says. */
+export function claudeApproveCommand(cli: readonly string[]): string {
+  return [...cli, "approve"].map(quote).join(" ");
+}
+
+/** Every Claude Code hook Varys installs, by event. */
+function claudeHooks(cli: readonly string[]): [string, Json][] {
+  const notify = { type: "command", command: claudeHookCommand(cli), timeout: hookTimeout };
+  return [
+    ...claudeEvents.map((event): [string, Json] => [event, notify]),
+    [
+      "PermissionRequest",
+      { type: "command", command: claudeApproveCommand(cli), timeout: approveTimeoutSeconds },
+    ],
+  ];
+}
+
+const allClaudeEvents = [...claudeEvents, "PermissionRequest"];
+
 const isClaudeHook = (command: unknown) =>
-  typeof command === "string" && command.includes("notify --source claude-code");
+  typeof command === "string" &&
+  (command.includes("notify --source claude-code") || /main\.js"? approve$/.test(command));
 
 type Json = Record<string, unknown>;
 
@@ -108,12 +131,12 @@ async function updateClaude(path: string, cli: readonly string[] | undefined): P
     typeof settings.hooks === "object" && settings.hooks !== null
       ? { ...(settings.hooks as Json) }
       : {};
-  for (const event of claudeEvents) {
+  const wanted = new Map(cli === undefined ? [] : claudeHooks(cli));
+  for (const event of allClaudeEvents) {
     const kept = withoutVarys(hooks[event]);
-    if (cli !== undefined) {
-      kept.push({
-        hooks: [{ type: "command", command: claudeHookCommand(cli), timeout: hookTimeout }],
-      });
+    const hook = wanted.get(event);
+    if (hook !== undefined) {
+      kept.push({ hooks: [hook] });
     }
     if (kept.length === 0) {
       delete hooks[event];
@@ -238,23 +261,22 @@ export async function hookStatus(
   cli?: readonly string[],
 ): Promise<HookState> {
   const claude = await readClaudeSettings(locations.claudeSettings).catch(() => ({}) as Json);
-  const claudeHooks = (claude.hooks ?? {}) as Json;
+  const installed = (claude.hooks ?? {}) as Json;
   const codexText = (await exists(locations.codexConfig))
     ? await readFile(locations.codexConfig, "utf8")
     : "";
   const state: HookState = {
-    claude: claudeEvents.some((event) => hasVarys(claudeHooks[event])),
+    claude: allClaudeEvents.some((event) => hasVarys(installed[event])),
     codex: varysNotifyLine.test(codexText),
   };
   if (cli !== undefined) {
-    const command = claudeHookCommand(cli);
-    state.claudeCurrent = claudeEvents.every((event) =>
-      JSON.stringify(claudeHooks[event] ?? []).includes(JSON.stringify(command)),
+    state.claudeCurrent = claudeHooks(cli).every(([event, hook]) =>
+      JSON.stringify(installed[event] ?? []).includes(JSON.stringify(hook.command)),
     );
     state.codexCurrent = codexText.includes(codexNotifyLine(cli));
     if (state.claude && !state.claudeCurrent) {
-      const ours = claudeEvents.flatMap((event) =>
-        JSON.stringify(claudeHooks[event] ?? [])
+      const ours = allClaudeEvents.flatMap((event) =>
+        JSON.stringify(installed[event] ?? [])
           .split('"command":')
           .filter((part) => isClaudeHook(part)),
       );

@@ -23,8 +23,6 @@ import {
 } from "./reply.js";
 import { summarizeToolInput } from "./tool-summary.js";
 
-/** Varys's MCP tool that asks the user out loud whether a tool may run. */
-const approveTool = "mcp__varys__approve";
 const varysTools = ["say", "ask", "look", "tell_agent"];
 
 /**
@@ -61,6 +59,11 @@ export interface ClaudeCodeOptions {
   commandArgs?: string[];
   model?: string;
   maxBudgetUsd?: number;
+  /**
+   * The command for Claude Code's PermissionRequest hook (`varys approve`), which asks the user
+   * out loud. Without it, ask-first tools are denied in runs with the user's own settings.
+   */
+  approveCommand?: string;
   env?: NodeJS.ProcessEnv;
   killGraceMs?: number;
 }
@@ -179,7 +182,7 @@ function translateGrant(grant: ToolGrant, permissions: Permissions): string | un
  */
 export function claudeCodeArgs(
   request: AgentRequest,
-  options: Pick<ClaudeCodeOptions, "cwd" | "model" | "maxBudgetUsd">,
+  options: Pick<ClaudeCodeOptions, "cwd" | "model" | "maxBudgetUsd" | "approveCommand">,
 ): ClaudeArgs {
   const permissions: Permissions = {
     builtIn: new Set(),
@@ -221,10 +224,22 @@ export function claudeCodeArgs(
       ? [
           "--permission-mode",
           "auto",
-          "--permission-prompt-tool",
-          approveTool,
           "--settings",
-          JSON.stringify({ permissions: { ask: askFirstRules } }),
+          JSON.stringify({
+            permissions: { ask: askFirstRules },
+            // The same hook as in the user's settings, which Claude Code then runs only once.
+            ...(options.approveCommand === undefined
+              ? {}
+              : {
+                  hooks: {
+                    PermissionRequest: [
+                      {
+                        hooks: [{ type: "command", command: options.approveCommand, timeout: 600 }],
+                      },
+                    ],
+                  },
+                }),
+          }),
         ]
       : ["--permission-mode", "dontAsk", "--permission-prompts", "none"]),
   ];

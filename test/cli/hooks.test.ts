@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
+  claudeApproveCommand,
   claudeHookCommand,
   codexNotifyLine,
   hookLocations,
@@ -35,6 +36,9 @@ describe("agent hooks", () => {
   it("builds hook commands that survive spaces in paths", () => {
     expect(claudeHookCommand(["/Applications/My Tools/node", "/srv/varys/main.js"])).toBe(
       '"/Applications/My Tools/node" /srv/varys/main.js notify --source claude-code',
+    );
+    expect(claudeApproveCommand(["/Applications/My Tools/node", "/srv/varys/main.js"])).toBe(
+      '"/Applications/My Tools/node" /srv/varys/main.js approve',
     );
     expect(codexNotifyLine(["C:\\Program Files\\node.exe", "main.js"])).toBe(
       'notify = ["C:\\\\Program Files\\\\node.exe", "main.js", "notify", "--source", "codex"]',
@@ -73,8 +77,21 @@ describe("agent hooks", () => {
     ]);
     expect(settings.hooks.StopFailure).toHaveLength(1);
     expect(settings.hooks.SessionStart).toHaveLength(1);
+    // Permission prompts are asked out loud, with time for two questions and their answers.
+    expect(settings.hooks.PermissionRequest).toEqual([
+      {
+        hooks: [
+          {
+            type: "command",
+            command: "/usr/bin/node /home/user/Varys/dist/cli/main.js approve",
+            timeout: 600,
+          },
+        ],
+      },
+    ]);
     expect(lines.at(-1)).toBe("Claude Code hooks: already installed.");
     expect(await hookStatus(locations())).toEqual({ claude: true, codex: false });
+    expect(await hookStatus(locations(), cli)).toMatchObject({ claudeCurrent: true });
   });
 
   it("removes only its own Claude Code hooks", async () => {

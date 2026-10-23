@@ -352,3 +352,97 @@ describe("scenes", () => {
     expect(s.heard()).not.toContain("live: I opened the pull request.");
   });
 });
+
+// A Claude Code session the user opened (terminal, desktop app or IDE) hits "Allow?". Its
+// PermissionRequest hook asks through Varys, and what the user says answers the prompt. In this
+// file rather than their own, so the scenes don't compete for time with each other.
+
+const backend = { id: "s-backend", folder: "/Users/alex/code/backend" };
+const push = { command: "git push origin main", description: "Push the branch to GitHub" };
+const allow = {
+  hookSpecificOutput: { hookEventName: "PermissionRequest", decision: { behavior: "allow" } },
+};
+
+describe("approval scenes", () => {
+  let sim: Sim | undefined;
+
+  afterEach(async () => {
+    await sim?.stop();
+    sim = undefined;
+  });
+
+  async function start(): Promise<Sim> {
+    sim = await createSim({ live: brain, agent });
+    return sim;
+  }
+
+  it("a session asks to push, the user says yes, and the prompt is allowed", async () => {
+    const s = await start();
+    const asked = s.sessionAsksPermission(backend, "Bash", push);
+    await s.wait(2500);
+    await s.user.says("yes go ahead");
+    await s.wait(2000);
+
+    expect(s.heard()).toEqual(["tts: Backend wants to push the branch to GitHub. Allow?"]);
+    expect(asked.result).toEqual({ decision: "allow", answer: "yes go ahead" });
+    expect(JSON.parse(asked.output ?? "")).toEqual(allow);
+    expect(s.tasks).toEqual([]);
+  });
+
+  it("a session asks to send an email, the user says no, and it is denied", async () => {
+    const s = await start();
+    const asked = s.sessionAsksPermission(backend, "mcp__claude_ai_Gmail__send_message", {
+      to: "sam@example.com",
+      subject: "Invoice",
+    });
+    await s.wait(3500);
+    await s.user.says("no don't send it");
+    await s.wait(2000);
+
+    expect(s.heard()).toEqual([
+      "tts: Backend wants to use Gmail send message, to sam@example.com, subject Invoice. Allow?",
+    ]);
+    expect(asked.result?.decision).toBe("deny");
+    expect(JSON.parse(asked.output ?? "")).toMatchObject({
+      hookSpecificOutput: { decision: { behavior: "deny" } },
+    });
+  });
+
+  it("nobody answers: asked once more, then the prompt stays on screen", async () => {
+    const s = await start();
+    const asked = s.sessionAsksPermission(backend, "Bash", push);
+    await s.wait(90_000);
+
+    expect(s.heard()).toEqual([
+      "tts: Backend wants to push the branch to GitHub. Allow?",
+      "tts: Just to check: should backend push the branch to GitHub? Yes or no?",
+    ]);
+    expect(asked.result?.decision).toBe("unclear");
+    expect(asked.output).toBe("{}");
+  });
+
+  it("the user taps Allow on screen while Varys is asking: Varys stops asking", async () => {
+    const s = await start();
+    const asked = s.sessionAsksPermission(backend, "Bash", push);
+    await s.wait(3500);
+    asked.answeredOnScreen();
+    await s.wait(60_000);
+
+    expect(s.heard()).toEqual(["tts: Backend wants to push the branch to GitHub. Allow?"]);
+    expect(asked.output).toBe("{}");
+  });
+
+  it("asked during an open conversation, the answer goes to the prompt, not into a task", async () => {
+    const s = await start();
+    await s.user.says("Hey Varys");
+    await s.wait(1500);
+    const asked = s.sessionAsksPermission(backend, "Bash", push);
+    await s.wait(3500);
+    await s.user.says("yeah sure");
+    await s.wait(5000);
+
+    expect(asked.result).toEqual({ decision: "allow", answer: "yeah sure" });
+    expect(s.tasks).toEqual([]);
+    expect(s.overlaps()).toEqual([]);
+  });
+});

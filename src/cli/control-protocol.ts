@@ -44,6 +44,19 @@ export const askRequestSchema = z.object({
   timeoutMs: z.number().int().min(1000).max(300_000).default(60_000),
   agent,
 });
+/** A Claude Code session asks to use a tool: Varys asks the user out loud. */
+export const approveRequestSchema = z.object({
+  toolName: z.string().min(1).max(200),
+  toolInput: z.record(z.string(), z.unknown()).default({}),
+  sessionId: z.string().min(1).max(200).optional(),
+  folder: z.string().min(1).max(1024).optional(),
+  /** A run Varys started itself. */
+  run: z.boolean().optional(),
+});
+export const approveResponseSchema = z.object({
+  decision: z.enum(["allow", "deny", "unclear"]),
+  answer: z.string(),
+});
 export const inboxRequestSchema = z.object({
   agent: agentInfoSchema,
   waitMs: z.number().int().min(0).max(60_000).default(25_000),
@@ -145,6 +158,8 @@ export type SayRequest = z.infer<typeof sayRequestSchema>;
 export type LookRequest = z.infer<typeof lookRequestSchema>;
 export type AskRequest = z.input<typeof askRequestSchema>;
 export type NotifyRequest = z.infer<typeof notifyRequestSchema>;
+export type ApproveRequest = z.input<typeof approveRequestSchema>;
+export type ApproveResponse = z.infer<typeof approveResponseSchema>;
 export type InboxRequest = z.input<typeof inboxRequestSchema>;
 export type TellRequest = z.infer<typeof tellRequestSchema>;
 export type EmitRequest = z.infer<typeof emitRequestSchema>;

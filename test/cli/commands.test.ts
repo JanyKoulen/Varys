@@ -7,7 +7,9 @@ import { type ControlClient, ControlError } from "../../src/cli/control-client.j
 import { run } from "../../src/cli/run.js";
 import { varysPaths } from "../../src/core/paths.js";
 
-function fakeClient(options: { failWith?: Error } = {}) {
+function fakeClient(
+  options: { failWith?: Error; approval?: "allow" | "deny" | "unclear" | "never" } = {},
+) {
   const calls: unknown[][] = [];
   const check = () => {
     if (options.failWith) {
@@ -28,6 +30,16 @@ function fakeClient(options: { failWith?: Error } = {}) {
       calls.push(["ask", request]);
       check();
       return "tomorrow";
+    },
+    async approve(request, signal) {
+      calls.push(["approve", request]);
+      check();
+      if (options.approval === "never") {
+        // Answers only when stopped, like Varys when the user taps the prompt.
+        await new Promise((resolve) => signal?.addEventListener("abort", resolve));
+        throw new ControlError("Varys isn't running.");
+      }
+      return { decision: options.approval ?? "allow", answer: "yes" };
     },
     async notify(request) {
       calls.push(["notify", request]);
@@ -100,7 +112,12 @@ describe("varys commands", () => {
 
   async function exec(
     args: string[],
-    options: { client?: ControlClient; env?: NodeJS.ProcessEnv; stdin?: string } = {},
+    options: {
+      client?: ControlClient;
+      env?: NodeJS.ProcessEnv;
+      stdin?: string;
+      answered?: CommandContext["answered"];
+    } = {},
   ) {
     const out: string[] = [];
     const err: string[] = [];
@@ -113,6 +130,7 @@ describe("varys commands", () => {
       readStdin: async () => options.stdin ?? "",
       now: () => new Date(2026, 9, 18, 8, 30),
       findHarness: async () => ({ pid: 4242, channel: true }),
+      ...(options.answered === undefined ? {} : { answered: options.answered }),
     };
     const code = await run(args, output, context);
     return { code, out: out.join("\n"), err: err.join("\n") };
@@ -333,6 +351,81 @@ describe("varys commands", () => {
       ["there is no payload", {}],
     ])("never fails the hook when %s", async (_label, options) => {
       const result = await exec(["notify", "--source", "codex"], options);
+      expect(result).toEqual({ code: 0, out: "{}", err: "" });
+    });
+  });
+
+  describe("approve", () => {
+    const request = JSON.stringify({
+      hook_event_name: "PermissionRequest",
+      session_id: "s1",
+      cwd: "/home/alex/backend",
+      transcript_path: "/home/alex/.claude/projects/backend/s1.jsonl",
+      tool_name: "Bash",
+      tool_input: { command: "git push", description: "Push the branch to GitHub" },
+    });
+    const allow = {
+      hookSpecificOutput: { hookEventName: "PermissionRequest", decision: { behavior: "allow" } },
+    };
+    const notYet = async () => new Promise<void>(() => {});
+
+    it("asks Varys and answers the prompt with what the user said", async () => {
+      const { client, calls } = fakeClient();
+      const result = await exec(["approve"], { client, stdin: request, answered: notYet });
+      expect(result.code).toBe(0);
+      expect(JSON.parse(result.out)).toEqual(allow);
+      expect(calls).toEqual([
+        [
+          "approve",
+          {
+            toolName: "Bash",
+            toolInput: { command: "git push", description: "Push the branch to GitHub" },
+            sessionId: "s1",
+            folder: "/home/alex/backend",
+          },
+        ],
+      ]);
+    });
+
+    it("denies on a no", async () => {
+      const { client } = fakeClient({ approval: "deny" });
+      const result = await exec(["approve"], { client, stdin: request, answered: notYet });
+      expect(JSON.parse(result.out)).toMatchObject({
+        hookSpecificOutput: { decision: { behavior: "deny" } },
+      });
+    });
+
+    it("marks a run Varys started", async () => {
+      const { client, calls } = fakeClient();
+      await exec(["approve"], {
+        client,
+        stdin: request,
+        env: { VARYS_RUN: "run-1" },
+        answered: notYet,
+      });
+      expect(calls[0]?.[1]).toMatchObject({ run: true });
+    });
+
+    it("leaves the prompt on screen when the user answers there first", async () => {
+      const { client } = fakeClient({ approval: "never" });
+      const result = await exec(["approve"], {
+        client,
+        stdin: request,
+        answered: async () => {},
+      });
+      expect(result).toEqual({ code: 0, out: "{}", err: "" });
+    });
+
+    it.each([
+      ["nobody answered clearly", { client: fakeClient({ approval: "unclear" }).client }],
+      [
+        "Varys isn't running",
+        { client: fakeClient({ failWith: new ControlError("down") }).client },
+      ],
+      ["the payload is garbage", { stdin: "{not json" }],
+      ["there is no payload", { stdin: "" }],
+    ])("leaves the prompt on screen when %s", async (_label, options) => {
+      const result = await exec(["approve"], { stdin: request, answered: notYet, ...options });
       expect(result).toEqual({ code: 0, out: "{}", err: "" });
     });
   });

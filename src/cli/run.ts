@@ -19,6 +19,8 @@ Commands:
   look                Save the current camera frame and print its path
   ask <question>      Ask out loud and print the spoken answer
   notify              Announce an agent hook event (reads the hook payload on stdin)
+  approve             Claude Code's PermissionRequest hook: ask "Allow?" out loud and
+                      answer the prompt (reads the hook payload on stdin)
   emit <event> [data] Send a custom event to routines with a matching on: <event>
   agents [rename <agent> <name>]
                       List open agent sessions and what each is doing, or rename one
@@ -27,6 +29,7 @@ Commands:
                       what the agent was asked, each tool it used and what it answered
   hooks [install|remove|status]
                       Manage the Claude Code and Codex hooks that call \`varys notify\`
+                      and \`varys approve\`
   check [folder]      Check routine files for problems
   mcp                 Serve say, look, ask, checkin and emit as an MCP server on stdio
 

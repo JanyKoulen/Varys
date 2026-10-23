@@ -40,6 +40,8 @@ import type { Output } from "./commands.js";
 import { createConductor } from "./conductor.js";
 import { parseAppConfig, readConfigFile, switchLiveToAgent } from "./config.js";
 import { startControlServer } from "./control-server.js";
+import { defaultCliCommand } from "./doctor.js";
+import { claudeApproveCommand } from "./hooks.js";
 import { createLiveVoice } from "./live-voice.js";
 import { agentsNeedingLogin, markStepDone, recordLogin, stepDone } from "./login-state.js";
 import {
@@ -90,6 +92,7 @@ function agents(
     "claude-code": createRunQueue(
       createClaudeCodeAgent({
         cwd: paths.agent,
+        approveCommand: claudeApproveCommand(defaultCliCommand()),
         ...(claude.model === undefined ? {} : { model: claude.model }),
         ...(claude.maxBudgetUsd === undefined ? {} : { maxBudgetUsd: claude.maxBudgetUsd }),
       }),

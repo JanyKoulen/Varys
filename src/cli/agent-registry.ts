@@ -114,6 +114,8 @@ export interface AgentRegistry {
   tell(text: string, to?: string): (AgentInfo & { delivered: boolean }) | undefined;
   /** The user renamed a session. Resolves with its old name, or undefined if none fits. */
   rename(who: string, name: string): string | undefined;
+  /** The session a hook came from, if it is listed. */
+  whose(origin: HookOrigin): AgentInfo | undefined;
   /** The session the user means by `who`, e.g. "the tester", matched loosely by name or role. */
   find(who: string): AgentStatus | undefined;
   get(id: string): AgentStatus | undefined;
@@ -441,6 +443,10 @@ export function createAgentRegistry(
       entry.ownName = name.trim().slice(0, maxName);
       entry.name = nameFor(entry);
       return old;
+    },
+    whose(from) {
+      const entry = origin(from);
+      return entry === undefined ? undefined : { id: entry.id, name: entry.name };
     },
     find(who) {
       prune();

@@ -174,6 +174,12 @@ export async function doctor(deps: DoctorDependencies): Promise<number> {
         "Claude Code's hooks aren't installed, so Varys can't tell you when it finishes.",
         hookFix,
       );
+    } else if (!hooks.claudeCurrent && hooks.claudeRuns === undefined) {
+      // Installed before Varys answered permission prompts out loud.
+      problem(
+        "Claude Code's hooks are out of date: permission prompts aren't asked out loud.",
+        hookFix,
+      );
     } else if (!hooks.claudeCurrent) {
       problem(`Claude Code's hooks run ${elsewhere(hooks.claudeRuns)}.`, hookFix);
     } else {

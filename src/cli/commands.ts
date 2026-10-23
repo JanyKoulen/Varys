@@ -5,6 +5,7 @@ import { customEventNameProblem } from "../core/events.js";
 import type { VarysPaths } from "../core/paths.js";
 import { parseDuration } from "../routines/duration.js";
 import { loadRoutines } from "../routines/load.js";
+import { answeredOnScreen, hookOutput, permissionRequestSchema } from "./approve.js";
 import { type ControlClient, ControlError } from "./control-client.js";
 import { type Harness, harnessOf } from "./harness.js";
 import { hookStatus, notificationMessage, quietEvents } from "./notify.js";
@@ -23,6 +24,8 @@ export interface CommandContext {
   /** Resolves with everything on stdin, or an empty string if nothing arrives quickly. */
   readStdin: () => Promise<string>;
   now?: () => Date;
+  /** Resolves when the user answered a permission prompt on screen; for tests. */
+  answered?: typeof answeredOnScreen;
   /** Finds the Claude Code or Codex process a hook runs under. */
   findHarness?: () => Promise<Harness | undefined>;
 }
@@ -155,6 +158,50 @@ const notify: Command = async (args, { output, client, env, readStdin, findHarne
     }
   } finally {
     output.out("{}");
+  }
+  return 0;
+};
+
+/**
+ * Claude Code's PermissionRequest hook. Asks the user out loud and prints the decision; prints
+ * `{}` (the prompt stays on screen) when nobody answers clearly, the user answers on screen
+ * first, or Varys isn't running. Always exits 0, so it can never break the session.
+ */
+const approve: Command = async (_args, { output, client, env, readStdin, answered }) => {
+  let result = "{}";
+  const done = new AbortController();
+  try {
+    const parsed = permissionRequestSchema.safeParse(JSON.parse((await readStdin()) || "null"));
+    if (!parsed.success) return 0;
+    const request = parsed.data;
+    const onScreen = new AbortController();
+    if (request.transcript_path !== undefined) {
+      void (answered ?? answeredOnScreen)(request.transcript_path, request, done.signal).then(() =>
+        onScreen.abort(),
+      );
+    }
+    const { decision, answer } = await client.approve(
+      {
+        toolName: request.tool_name,
+        toolInput: request.tool_input,
+        ...(request.session_id === undefined ? {} : { sessionId: request.session_id }),
+        ...(request.cwd === undefined ? {} : { folder: request.cwd }),
+        ...(env.VARYS_RUN === undefined ? {} : { run: true }),
+      },
+      onScreen.signal,
+    );
+    if (!onScreen.signal.aborted) result = hookOutput(decision, answer);
+  } catch (error) {
+    if (
+      !(error instanceof ControlError) &&
+      !(error instanceof SyntaxError) &&
+      !(error instanceof Error && error.name === "AbortError")
+    ) {
+      output.err(`varys approve: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  } finally {
+    done.abort();
+    output.out(result);
   }
   return 0;
 };
@@ -361,6 +408,7 @@ export const commands: Record<string, Command> = {
   look,
   ask,
   notify,
+  approve,
   emit,
   reset,
   trace,

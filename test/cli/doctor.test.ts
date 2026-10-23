@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -154,6 +154,19 @@ describe("doctor", () => {
     expect(lines.join("\n")).toContain("run `varys setup --alias`");
     expect(lines.join("\n")).toContain("Varys isn't running.");
     expect(lines.at(-1)).toBe("5 problems to fix; see the ! lines.");
+  });
+
+  it("asks to reinstall hooks from before permission prompts were asked out loud", async () => {
+    await healthy();
+    const file = join(user(), ".claude", "settings.json");
+    const settings = JSON.parse(await readFile(file, "utf8"));
+    delete settings.hooks.PermissionRequest;
+    await writeFile(file, JSON.stringify(settings));
+    expect(await doctor(deps())).toBe(1);
+    expect(errors).toEqual([
+      "! Claude Code's hooks are out of date: permission prompts aren't asked out loud.",
+      "  Fix: run `varys hooks install`.",
+    ]);
   });
 
   it("reports a missing MCP server, missing hooks, a missing agent and dark sensors", async () => {

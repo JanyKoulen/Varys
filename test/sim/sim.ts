@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { vi } from "vitest";
 import { createAgentVoice } from "../../src/cli/agent-voice.js";
 import { type App, createApp } from "../../src/cli/app.js";
+import { hookOutput } from "../../src/cli/approve.js";
 import { createConductor } from "../../src/cli/conductor.js";
 import { parseAppConfig } from "../../src/cli/config.js";
 import { createLiveVoice } from "../../src/cli/live-voice.js";
@@ -430,6 +431,36 @@ export async function createSim(options: SimOptions) {
         .then((answer) => {
           asked.answer = answer;
           asked.at = sceneNow();
+        });
+      return asked;
+    },
+    /**
+     * A Claude Code session hits "Allow?" and its PermissionRequest hook asks Varys, as
+     * `varys approve` does. `answeredOnScreen()` is the user tapping the prompt instead.
+     */
+    sessionAsksPermission(
+      session: { id: string; folder: string },
+      toolName: string,
+      toolInput: Record<string, unknown>,
+    ) {
+      const hook = new AbortController();
+      const asked = {
+        result: undefined as { decision: string; answer: string } | undefined,
+        output: undefined as string | undefined,
+        answeredOnScreen: () => {
+          hook.abort();
+          // Claude Code goes on, and its Stop hook reports the session done.
+          void running.control.status({ sessionId: session.id, state: "waiting", event: "Stop" });
+        },
+      };
+      void running.control
+        .approve(
+          { toolName, toolInput: toolInput, sessionId: session.id, folder: session.folder },
+          hook.signal,
+        )
+        .then((result) => {
+          asked.result = result;
+          asked.output = hook.signal.aborted ? "{}" : hookOutput(result.decision, result.answer);
         });
       return asked;
     },

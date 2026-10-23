@@ -1,0 +1,237 @@
+import { open, stat } from "node:fs/promises";
+import { z } from "zod";
+
+// Claude Code's PermissionRequest hook runs `varys approve` whenever a session shows "Allow?"
+// (terminal, desktop app, IDE, or a run Varys started). Varys asks the user out loud and the
+// hook answers the prompt. Without a clear answer the hook prints `{}`, so the prompt stays on
+// screen as if Varys weren't there.
+
+/** How long the user has to answer each spoken question. */
+export const approveAnswerMs = 30_000;
+
+const yes =
+  /\b(yes|yeah|yep|yup|sure|allow|allowed|ok|okay|go ahead|do it|approve|approved|fine|alright|all right|please do)\b/i;
+/** "Yeah, no" and "okay, don't" are a no. */
+const no = /\b(no|nope|not|don't|dont|do not|stop|cancel|deny|denied|wait|never)\b/i;
+/** Phrases that contain "no" but mean yes. */
+const yesWithNo = /\b(no problem|no worries|not a problem|why not)\b/gi;
+
+export type Approval = "allow" | "deny" | "unclear";
+
+/** Reads a spoken answer to "Allow?". Anything that isn't clearly yes or no is "unclear". */
+export function parseApproval(answer: string): Approval {
+  const text = answer.replace(yesWithNo, "yes");
+  if (no.test(text)) return "deny";
+  if (yes.test(text)) return "allow";
+  return "unclear";
+}
+
+function clip(text: string, max = 80): string {
+  const line = text.replace(/\s+/g, " ").trim();
+  return line.length > max ? `${line.slice(0, max - 1)}…` : line;
+}
+
+/** Paths said out loud: "~" for the home folder, and only the last two parts of a long one. */
+function spokenPaths(text: string): string {
+  return text.replace(/(?:~|\/)[^\s"'`]*/g, (path) => {
+    const home = path.replace(/^\/(?:Users|home)\/[^/]+(?=\/|$)/, "~");
+    const parts = home.split("/").filter(Boolean);
+    return parts.length > 3 ? parts.slice(-2).join("/") : home;
+  });
+}
+
+/** Claude Code's own summary of a command, e.g. "Copy the photo to Pictures". */
+function lowerFirst(text: string): string {
+  return /^[A-Z][a-z]/.test(text) ? `${text[0]?.toLowerCase()}${text.slice(1)}` : text;
+}
+
+/** "run echo hi", "use Gmail search threads", in words the user can answer out loud. */
+export function describeToolUse(toolName: string, input: Record<string, unknown>): string {
+  const field = (key: string) =>
+    typeof input[key] === "string" ? clip(spokenPaths(input[key])) : undefined;
+  const mcp = /^mcp__(.+?)__(.+)$/.exec(toolName);
+  if (mcp !== null) {
+    const server = (mcp[1] ?? "").replace(/^claude_ai_/, "").replace(/_/g, " ");
+    // Enough detail to know what is being allowed, e.g. whom an email goes to.
+    const details = ["to", "recipient", "subject", "title", "summary", "name", "query"]
+      .map((key) => (typeof input[key] === "string" ? `${key} ${clip(input[key], 40)}` : ""))
+      .filter((detail) => detail !== "")
+      .slice(0, 2);
+    const action = `use ${server} ${(mcp[2] ?? "").replace(/_/g, " ")}`;
+    return details.length === 0 ? action : `${action}, ${details.join(", ")}`;
+  }
+  switch (toolName) {
+    case "Bash":
+      if (field("description") !== undefined) {
+        return lowerFirst(field("description") ?? "").replace(/\.$/, "");
+      }
+      return field("command") === undefined ? "run a command" : `run ${field("command")}`;
+    case "Read":
+      return `read ${field("file_path") ?? "a file"}`;
+    case "Write":
+    case "Edit":
+    case "MultiEdit":
+      return `change ${field("file_path") ?? "a file"}`;
+    case "WebFetch":
+      return `open ${field("url") ?? "a web page"}`;
+    case "WebSearch":
+      return field("query") === undefined
+        ? "search the web"
+        : `search the web for ${field("query")}`;
+    default:
+      return `use ${toolName}`;
+  }
+}
+
+/** The question, and the one re-ask for a cough, a mumble or an answer that came too late. */
+export function approvalQuestions(who: string, action: string): [string, string] {
+  const first = `${who[0]?.toUpperCase() ?? ""}${who.slice(1)}`;
+  return [
+    `${first} wants to ${action}. Allow?`,
+    `Just to check: should ${who} ${action}? Yes or no?`,
+  ];
+}
+
+/** Asks "Allow?" out loud, once more if the answer is unclear. "" means nobody answered. */
+export async function askApproval(
+  ask: (question: string) => Promise<string>,
+  who: string,
+  action: string,
+  signal?: AbortSignal,
+): Promise<{ decision: Approval; answer: string }> {
+  let answer = "";
+  let decision: Approval = "unclear";
+  for (const question of approvalQuestions(who, action)) {
+    if (signal?.aborted === true) break;
+    answer = await ask(question);
+    decision = parseApproval(answer);
+    if (decision !== "unclear") break;
+  }
+  return { decision, answer };
+}
+
+/** What Claude Code passes the PermissionRequest hook on stdin. */
+export const permissionRequestSchema = z.object({
+  hook_event_name: z.literal("PermissionRequest").optional(),
+  session_id: z.string().min(1).max(200).optional(),
+  cwd: z.string().min(1).max(1024).optional(),
+  transcript_path: z.string().min(1).optional(),
+  tool_name: z.string().min(1).max(200),
+  tool_input: z.record(z.string(), z.unknown()).default({}),
+});
+
+export type PermissionRequest = z.infer<typeof permissionRequestSchema>;
+
+/** The hook's answer. `{}` leaves the decision to the prompt on screen. */
+export function hookOutput(decision: Approval, answer = ""): string {
+  if (decision === "unclear") return "{}";
+  return JSON.stringify({
+    hookSpecificOutput: {
+      hookEventName: "PermissionRequest",
+      decision:
+        decision === "allow"
+          ? { behavior: "allow" }
+          : { behavior: "deny", message: `The user said no out loud: "${answer}"` },
+    },
+  });
+}
+
+/** JSON with sorted keys, so two copies of one tool input compare equal. */
+function canonical(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
+  if (typeof value === "object" && value !== null) {
+    const entries = Object.entries(value).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+    return `{${entries.map(([key, item]) => `${JSON.stringify(key)}:${canonical(item)}`).join(",")}}`;
+  }
+  return JSON.stringify(value);
+}
+
+interface Block {
+  type?: unknown;
+  id?: unknown;
+  name?: unknown;
+  input?: unknown;
+  tool_use_id?: unknown;
+}
+
+function blocksOf(line: string): Block[] {
+  try {
+    const entry = JSON.parse(line) as { message?: { content?: unknown } };
+    const content = entry.message?.content;
+    return Array.isArray(content) ? (content as Block[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Only the end of a long transcript is read: the tool call that is waiting is near the end. */
+const transcriptTailBytes = 512 * 1024;
+
+/**
+ * Resolves once the session's transcript shows a result for the tool call that is waiting for
+ * permission, i.e. the user answered the prompt on screen. Claude Code keeps the hook running
+ * after that, so this is how Varys knows to stop asking. Never resolves if the call can't be
+ * found; stops when `signal` aborts.
+ */
+export async function answeredOnScreen(
+  transcript: string,
+  request: Pick<PermissionRequest, "tool_name" | "tool_input">,
+  signal: AbortSignal,
+  pollMs = 500,
+): Promise<void> {
+  const wanted = canonical(request.tool_input);
+  const finished = new Set<string>();
+  /** The latest matching call that had no result yet. */
+  let waiting: string | undefined;
+  let offset: number | undefined;
+  let partial = "";
+  while (!signal.aborted) {
+    try {
+      const { size } = await stat(transcript);
+      offset ??= Math.max(0, size - transcriptTailBytes);
+      if (size > offset) {
+        const file = await open(transcript, "r");
+        const buffer = Buffer.alloc(size - offset);
+        try {
+          await file.read(buffer, 0, buffer.length, offset);
+        } finally {
+          await file.close();
+        }
+        offset = size;
+        const lines = (partial + buffer.toString("utf8")).split("\n");
+        partial = lines.pop() ?? "";
+        let latest: string | undefined;
+        for (const line of lines) {
+          for (const block of blocksOf(line)) {
+            if (
+              block.type === "tool_use" &&
+              typeof block.id === "string" &&
+              block.name === request.tool_name &&
+              canonical(block.input) === wanted
+            ) {
+              latest = block.id;
+            } else if (block.type === "tool_result" && typeof block.tool_use_id === "string") {
+              finished.add(block.tool_use_id);
+            }
+          }
+        }
+        if (waiting !== undefined && finished.has(waiting)) return;
+        // An identical call that already had its result is an older one.
+        if (latest !== undefined && !finished.has(latest)) waiting = latest;
+      }
+    } catch {
+      // No transcript (yet); keep asking out loud.
+    }
+    await new Promise<void>((resolve) => {
+      const timer = setTimeout(resolve, pollMs);
+      signal.addEventListener(
+        "abort",
+        () => {
+          clearTimeout(timer);
+          resolve();
+        },
+        { once: true },
+      );
+    });
+  }
+}

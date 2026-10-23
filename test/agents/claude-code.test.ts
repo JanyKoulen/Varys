@@ -98,7 +98,7 @@ describe("claudeCodeArgs", () => {
     expect(args).not.toContain("--tools");
     expect(args).not.toContain("--permission-prompts");
     expect(valueAfter(args, "--permission-mode")).toBe("auto");
-    expect(valueAfter(args, "--permission-prompt-tool")).toBe("mcp__varys__approve");
+    expect(args).not.toContain("--permission-prompt-tool");
     expect(JSON.parse(valueAfter(args, "--settings") ?? "")).toEqual({
       permissions: { ask: askFirstRules },
     });
@@ -114,6 +114,30 @@ describe("claudeCodeArgs", () => {
       "Edit(memory/profile.md)",
       "Write(memory/profile.md)",
     ]);
+  });
+
+  it("asks out loud through the PermissionRequest hook when it has one", () => {
+    const built = claudeCodeArgs(request({ tools: [{ kind: "user" }] }), {
+      cwd,
+      approveCommand: "/usr/bin/node /srv/varys/main.js approve",
+    });
+    if (!built.ok) throw new Error(built.reason);
+    expect(JSON.parse(valueAfter(built.args, "--settings") ?? "")).toEqual({
+      permissions: { ask: askFirstRules },
+      hooks: {
+        PermissionRequest: [
+          {
+            hooks: [
+              {
+                type: "command",
+                command: "/usr/bin/node /srv/varys/main.js approve",
+                timeout: 600,
+              },
+            ],
+          },
+        ],
+      },
+    });
   });
 
   it("always asks before sending, deleting, pushing or paying", () => {

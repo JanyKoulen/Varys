@@ -1,12 +1,7 @@
 import { PassThrough } from "node:stream";
 import { describe, expect, it } from "vitest";
 import { type ControlClient, ControlError } from "../../src/cli/control-client.js";
-import {
-  createMcpHandler,
-  describeToolUse,
-  parseApproval,
-  serveMcp,
-} from "../../src/mcp/server.js";
+import { createMcpHandler, serveMcp } from "../../src/mcp/server.js";
 
 function fakeClient(fail = false) {
   const calls: unknown[][] = [];
@@ -24,6 +19,9 @@ function fakeClient(fail = false) {
     async ask(request) {
       calls.push(["ask", request]);
       return "the blue one";
+    },
+    async approve() {
+      return { decision: "unclear", answer: "" };
     },
     async notify() {},
     async emit(request) {
@@ -80,55 +78,7 @@ describe("MCP handler", () => {
     expect(fallback.result.protocolVersion).toBe("2025-11-25");
   });
 
-  it("asks out loud before a tool runs and allows it on a yes", async () => {
-    const { client, calls } = fakeClient();
-    const answers = ["Uh, yes, allow it.", "no", "", "hmm", "Yeah, no.", "cough", "No problem."];
-    client.ask = async (request) => {
-      calls.push(["ask", request]);
-      return answers.shift() ?? "";
-    };
-    const handle = createMcpHandler({ client, version: "0" });
-    await handle(call(1, "initialize", { clientInfo: { name: "claude-code" } }));
-    const approve = async (id: number) => {
-      const response = (await handle(
-        call(id, "tools/call", {
-          name: "approve",
-          arguments: { tool_name: "Bash", input: { command: "gh pr list" }, tool_use_id: "t1" },
-        }),
-      )) as { result: { content: { text: string }[] } };
-      return JSON.parse(response.result.content[0]?.text ?? "{}");
-    };
-    expect(await approve(2)).toEqual({
-      behavior: "allow",
-      updatedInput: { command: "gh pr list" },
-    });
-    expect(calls[0]).toEqual([
-      "ask",
-      { question: "Claude wants to run gh pr list. Allow?", timeoutMs: 30_000, exact: true },
-    ]);
-    expect(await approve(3)).toMatchObject({ behavior: "deny" });
-    // Unclear twice: asked again, then denied.
-    expect(await approve(4)).toMatchObject({ behavior: "deny" });
-    expect(calls[3]).toMatchObject([
-      "ask",
-      { question: "Just to check: should Claude run gh pr list? Yes or no?" },
-    ]);
-    expect(await approve(5)).toMatchObject({ behavior: "deny" });
-    // Unclear, then a yes on the second try.
-    expect(await approve(6)).toMatchObject({ behavior: "allow" });
-  });
-
-  it("reads spoken approvals", () => {
-    expect(parseApproval("Uh, yes.")).toBe("allow");
-    expect(parseApproval("Allow.")).toBe("allow");
-    expect(parseApproval("No problem, go ahead.")).toBe("allow");
-    expect(parseApproval("Okay, don't.")).toBe("deny");
-    expect(parseApproval("No.")).toBe("deny");
-    expect(parseApproval("")).toBe("unclear");
-    expect(parseApproval("What?")).toBe("unclear");
-  });
-
-  it("takes the user's messages and permission prompts as a Claude Code channel", async () => {
+  it("takes the user's messages as a Claude Code channel", async () => {
     const { client, calls } = fakeClient();
     const inbox = [["the zap is still there"]];
     client.inbox = async (request, signal) => {
@@ -138,10 +88,6 @@ describe("MCP handler", () => {
       // Wait until the session ends.
       await new Promise((resolve) => signal?.addEventListener("abort", resolve));
       return [];
-    };
-    client.ask = async (request) => {
-      calls.push(["ask", request]);
-      return "yes";
     };
     const handle = createMcpHandler({
       client,
@@ -158,7 +104,7 @@ describe("MCP handler", () => {
     };
     expect(init.result.capabilities).toEqual({
       tools: {},
-      experimental: { "claude/channel": {}, "claude/channel/permission": {} },
+      experimental: { "claude/channel": {} },
     });
     expect(init.result.instructions).toContain('<channel source="varys">');
     await new Promise((resolve) => setTimeout(resolve, 10));
@@ -179,27 +125,6 @@ describe("MCP handler", () => {
       jsonrpc: "2.0",
       method: "notifications/claude/channel",
       params: { content: "the zap is still there", meta: { from: "voice" } },
-    });
-
-    await handle({
-      jsonrpc: "2.0",
-      method: "notifications/claude/channel/permission_request",
-      params: {
-        request_id: "abcde",
-        tool_name: "Bash",
-        description: "List files",
-        input_preview: '{"command":"ls"}',
-      },
-    });
-    await new Promise((resolve) => setTimeout(resolve, 10));
-    expect(calls).toContainEqual([
-      "ask",
-      { question: "my-app wants to run ls. Allow?", timeoutMs: 30_000, exact: true },
-    ]);
-    expect(sent).toContainEqual({
-      jsonrpc: "2.0",
-      method: "notifications/claude/channel/permission",
-      params: { request_id: "abcde", behavior: "allow" },
     });
 
     // Says and asks carry the session, so "the same agent" can find it.
@@ -317,34 +242,6 @@ describe("MCP handler", () => {
     expect(calls).toEqual([["tell", { text: "the zap is back" }]]);
   });
 
-  it("describes tool use in words", () => {
-    expect(describeToolUse("mcp__claude_ai_Gmail__search_threads", {})).toBe(
-      "use Gmail search threads",
-    );
-    expect(describeToolUse("mcp__varys__look", {})).toBe("use varys look");
-    expect(
-      describeToolUse("mcp__claude_ai_Gmail__send_message", {
-        to: "sam@example.com",
-        subject: "Lunch",
-        body: "…",
-      }),
-    ).toBe("use Gmail send message, to sam@example.com, subject Lunch");
-    expect(describeToolUse("Read", { file_path: "notes.md" })).toBe("read notes.md");
-    // Claude Code's own description of a command reads better than the command.
-    expect(
-      describeToolUse("Bash", {
-        command: "mkdir -p ~/Pictures/Varys && cp /tmp/a.jpg ~/Pictures/Varys/",
-        description: "Copy the photo to Pictures/Varys.",
-      }),
-    ).toBe("copy the photo to Pictures/Varys");
-    expect(
-      describeToolUse("Bash", {
-        command: 'cp "/Users/example/.claude/projects/x/frames/photo.jpg" /Users/example/Pictures',
-      }),
-    ).toBe('run cp "frames/photo.jpg" ~/Pictures');
-    expect(describeToolUse("Task", {})).toBe("use Task");
-  });
-
   it("tells the user which agent is asking", async () => {
     const { client, calls } = fakeClient();
     const handle = createMcpHandler({ client, version: "0" });
@@ -394,7 +291,7 @@ describe("MCP handler", () => {
     expect(calls).toEqual([]);
   });
 
-  it("lists say, look, ask, tell_agent, checkin, emit and approve", async () => {
+  it("lists say, look, ask, tell_agent, checkin and emit", async () => {
     const handle = createMcpHandler({ client: fakeClient().client, version: "0" });
     const response = (await handle(call(1, "tools/list"))) as {
       result: { tools: { name: string }[] };
@@ -406,7 +303,6 @@ describe("MCP handler", () => {
       "tell_agent",
       "checkin",
       "emit",
-      "approve",
     ]);
   });
 

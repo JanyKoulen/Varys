@@ -49,6 +49,14 @@ describe("control endpoint", () => {
         }
         return "yes please";
       },
+      async approve(request, signal) {
+        calls.push(["approve", request]);
+        if (request.toolName === "Wait") {
+          await new Promise((resolve) => signal.addEventListener("abort", resolve));
+          calls.push(["approve stopped"]);
+        }
+        return { decision: "allow", answer: "yes" };
+      },
       async notify(source, message) {
         calls.push(["notify", source, message]);
       },
@@ -144,6 +152,24 @@ describe("control endpoint", () => {
     ]);
   });
 
+  it("asks for approval, and stops asking when the hook hangs up", async () => {
+    const client = createControlClient({ home });
+    expect(
+      await client.approve({ toolName: "Bash", toolInput: { command: "ls" }, sessionId: "s1" }),
+    ).toEqual({ decision: "allow", answer: "yes" });
+    const onScreen = new AbortController();
+    const waiting = client.approve({ toolName: "Wait" }, onScreen.signal);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    onScreen.abort();
+    await expect(waiting).rejects.toThrow(ControlError);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(calls).toEqual([
+      ["approve", { toolName: "Bash", toolInput: { command: "ls" }, sessionId: "s1" }],
+      ["approve", { toolName: "Wait", toolInput: {} }],
+      ["approve stopped"],
+    ]);
+  });
+
   it("passes handler errors back to the client", async () => {
     const client = createControlClient({ home });
     await expect(client.ask({ question: "fail?" })).rejects.toThrow("nobody answered");
@@ -192,6 +218,7 @@ describe("control endpoint", () => {
         say: async () => {},
         look: async () => new Uint8Array(),
         ask: async () => "",
+        approve: async () => ({ decision: "unclear", answer: "" }),
         notify: async () => {},
         emit: async () => {},
         reset: async () => {},

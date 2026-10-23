@@ -1,10 +1,14 @@
 import { readFile } from "node:fs/promises";
 import type { VarysPaths } from "../core/paths.js";
+import { approveAnswerMs } from "./approve.js";
 import {
   type AgentsRequest,
   type AgentsResponse,
+  type ApproveRequest,
+  type ApproveResponse,
   type AskRequest,
   agentsResponseSchema,
+  approveResponseSchema,
   askResponseSchema,
   type CheckInRequest,
   type CheckOutRequest,
@@ -35,6 +39,8 @@ export interface ControlClient {
   say(request: SayRequest): Promise<void>;
   look(request: LookRequest): Promise<Uint8Array>;
   ask(request: AskRequest): Promise<string>;
+  /** Asks the user out loud whether a session may use a tool; `signal` stops asking. */
+  approve(request: ApproveRequest, signal?: AbortSignal): Promise<ApproveResponse>;
   notify(request: NotifyRequest, timeoutMs?: number): Promise<void>;
   /** Publishes a custom event for routines with a matching `on:`. */
   emit(request: EmitRequest): Promise<void>;
@@ -124,6 +130,20 @@ export function createControlClient(paths: Pick<VarysPaths, "home">): ControlCli
         throw new ControlError("Varys sent an invalid answer.");
       }
       return parsed.data.answer;
+    },
+    async approve(request, signal) {
+      // At most two questions, each waiting its turn to be said and then for the answer.
+      const response = await post(
+        "/approve",
+        request,
+        2 * (approveAnswerMs + askSpeakingMs),
+        signal,
+      );
+      const parsed = approveResponseSchema.safeParse(await response.json());
+      if (!parsed.success) {
+        throw new ControlError("Varys sent an invalid answer.");
+      }
+      return parsed.data;
     },
     async inbox(request, signal) {
       const response = await post("/inbox", request, (request.waitMs ?? 25_000) + 10_000, signal);

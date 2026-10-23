@@ -24,7 +24,8 @@ import { recentFileName } from "../routines/workspace.js";
 import type { ActivityDetail } from "../server/activity.js";
 import { createSpeech, type Speech } from "../voice/speech.js";
 import { agentLabel, failureMessage } from "./agent-messages.js";
-import { createAgentRegistry } from "./agent-registry.js";
+import { agentName, createAgentRegistry } from "./agent-registry.js";
+import { approveAnswerMs, askApproval, describeToolUse } from "./approve.js";
 import { type Conductor, createConductor } from "./conductor.js";
 import type { AppConfig } from "./config.js";
 import type { ControlHandlers } from "./control-server.js";
@@ -203,6 +204,9 @@ export function createApp(parts: AppParts): App {
   let activeRun: { name: string; startedAt: number; sawTool: boolean } | undefined;
   /** What is being said on each device, so it can be stopped. */
   const speeches = new Set<{ target: string | undefined; speech: Speech }>();
+  /** Permission questions still being asked, by session id, until that session moves on. */
+  const movedOn = new Set(["Stop", "StopFailure", "UserPromptSubmit", "agent-turn-complete"]);
+  const approvals = new Map<string, Set<AbortController>>();
   /** Ends every question still waiting, so stopping isn't held up by one. */
   const stopAsking = new AbortController();
 
@@ -523,6 +527,53 @@ export function createApp(parts: AppParts): App {
       // questions and nothing else is said between a question and its answer.
       return conductor.turn(target, () => askNow(question, options, target));
     },
+    approve: async ({ toolName, toolInput, sessionId, folder, run }, signal) => {
+      const agent = agents.whose({
+        ...(sessionId === undefined ? {} : { sessionId }),
+        ...(folder === undefined ? {} : { folder }),
+      });
+      // "backend", without the words of its first task.
+      const who =
+        agent?.name.split(", ")[0] ??
+        (run === true || folder === undefined ? "Claude" : agentName("Claude", folder));
+      const action = describeToolUse(toolName, toolInput);
+      const asking = new AbortController();
+      const stop = () => asking.abort();
+      signal.addEventListener("abort", stop, { once: true });
+      const pending = sessionId === undefined ? undefined : (approvals.get(sessionId) ?? new Set());
+      if (sessionId !== undefined && pending !== undefined) {
+        pending.add(asking);
+        approvals.set(sessionId, pending);
+      }
+      try {
+        const result = await askApproval(
+          (question) =>
+            control.ask(question, {
+              timeoutMs: approveAnswerMs,
+              // The user must hear exactly what they are allowing.
+              exact: true,
+              signal: asking.signal,
+              ...(agent === undefined ? {} : { agent }),
+            }),
+          who,
+          action,
+          asking.signal,
+        );
+        const outcome = asking.signal.aborted
+          ? "answered on screen"
+          : result.decision === "allow"
+            ? "allowed"
+            : result.decision === "deny"
+              ? "not allowed"
+              : "no clear answer, left on screen";
+        log(`${who} asked to ${action}: ${outcome}`);
+        return asking.signal.aborted ? { decision: "unclear", answer: "" } : result;
+      } finally {
+        signal.removeEventListener("abort", stop);
+        pending?.delete(asking);
+        if (sessionId !== undefined && pending?.size === 0) approvals.delete(sessionId);
+      }
+    },
     notify: async (source, message) => {
       parts.bus.publish({ type: "agent_notification", source, message, at: timestampNow() });
     },
@@ -552,10 +603,18 @@ export function createApp(parts: AppParts): App {
       return name;
     },
     checkOut: async (id, origin) => {
+      if (origin.sessionId !== undefined) {
+        for (const asking of approvals.get(origin.sessionId) ?? []) asking.abort();
+      }
       const ended = agents.checkOut(id, origin);
       if (ended !== undefined) shelf.session(ended);
     },
     status: async (update) => {
+      // The session went on (the user answered on screen and it finished or got a new prompt),
+      // so a permission question for it is out of date.
+      if (update.sessionId !== undefined && movedOn.has(update.event ?? "")) {
+        for (const asking of approvals.get(update.sessionId) ?? []) asking.abort();
+      }
       const agent = agents.update(update);
       if (agent === undefined) return;
       shelf.session(agent);

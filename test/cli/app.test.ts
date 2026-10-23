@@ -317,6 +317,71 @@ describe("app", () => {
     expect(tts.spoken).toEqual([{ text: "Allow?" }]);
   });
 
+  it("asks permission out loud, naming the session and what it wants to do", async () => {
+    const { tts, lines } = await setup({ overrides: { listenForAnswer: async () => "yes" } });
+    const result = await app?.control.approve(
+      {
+        toolName: "Bash",
+        toolInput: { command: "git push", description: "Push the branch to GitHub" },
+        sessionId: "s1",
+        folder: "/home/alex/backend",
+      },
+      new AbortController().signal,
+    );
+    expect(result).toEqual({ decision: "allow", answer: "yes" });
+    expect(tts.spoken).toEqual([
+      { text: "Backend wants to push the branch to GitHub." },
+      { text: "Allow?" },
+    ]);
+    expect(lines).toContain("backend asked to push the branch to GitHub: allowed");
+  });
+
+  it("uses the session's own name, without the words of its first task", async () => {
+    const { tts } = await setup({ overrides: { listenForAnswer: async () => "no" } });
+    app?.control.checkIn({
+      agent: { id: "a1", name: "backend" },
+      folder: "/home/alex/backend",
+      canReceive: false,
+      name: "Zapper",
+    });
+    await app?.control.status({ sessionId: "s1", folder: "/home/alex/backend", state: "working" });
+    const result = await app?.control.approve(
+      { toolName: "Bash", toolInput: { command: "rm -rf build" }, sessionId: "s1" },
+      new AbortController().signal,
+    );
+    expect(result?.decision).toBe("deny");
+    expect(tts.spoken).toEqual([
+      { text: "Zapper in backend wants to run rm -rf build." },
+      { text: "Allow?" },
+    ]);
+  });
+
+  it("stops asking permission once the session went on without it", async () => {
+    let heard: AbortSignal | undefined;
+    const { lines } = await setup({
+      overrides: {
+        listenForAnswer: (_device, _ms, signal) =>
+          new Promise((resolve) => {
+            heard = signal;
+            signal?.addEventListener("abort", () => resolve(""));
+          }),
+      },
+    });
+    const asking = app?.control.approve(
+      { toolName: "Bash", toolInput: { command: "ls" }, sessionId: "s1", folder: "/w/app" },
+      new AbortController().signal,
+    );
+    await settle();
+    // The prompt itself reports "waiting"; that doesn't count.
+    await app?.control.status({ sessionId: "s1", state: "approval", event: "Notification" });
+    await settle();
+    expect(heard?.aborted).toBe(false);
+    // The user tapped Allow on screen and the session finished.
+    await app?.control.status({ sessionId: "s1", state: "waiting", event: "Stop" });
+    expect(await asking).toEqual({ decision: "unclear", answer: "" });
+    expect(lines).toContain("app asked to run ls: answered on screen");
+  });
+
   it("asks in an open live conversation and takes its answer from there", async () => {
     const asked: string[] = [];
     let listened = false;

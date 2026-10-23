@@ -120,99 +120,7 @@ const tools = [
       additionalProperties: false,
     },
   },
-  {
-    name: "approve",
-    description:
-      "Permission prompts for runs Varys starts: asks the user out loud whether a tool may run. Don't call it yourself.",
-    inputSchema: {
-      type: "object",
-      properties: {
-        tool_name: { type: "string" },
-        input: { type: "object" },
-        tool_use_id: { type: "string" },
-      },
-      required: ["tool_name"],
-    },
-  },
 ] as const;
-
-/** How long the user has to say "allow". */
-const approveTimeoutMs = 30_000;
-const approveArgs = z.object({
-  tool_name: z.string().min(1),
-  input: z.record(z.string(), z.unknown()).default({}),
-});
-const yes =
-  /\b(yes|yeah|yep|yup|sure|allow|allowed|ok|okay|go ahead|do it|approve|approved|fine|alright|all right|please do)\b/i;
-/** "Yeah, no" and "okay, don't" are a no. */
-const no = /\b(no|nope|not|don't|dont|do not|stop|cancel|deny|denied|wait|never)\b/i;
-/** Phrases that contain "no" but mean yes. */
-const yesWithNo = /\b(no problem|no worries|not a problem|why not)\b/gi;
-
-/** Reads a spoken answer to "Allow?". Anything that isn't clearly yes or no is "unclear". */
-export function parseApproval(answer: string): "allow" | "deny" | "unclear" {
-  const text = answer.replace(yesWithNo, "yes");
-  if (no.test(text)) return "deny";
-  if (yes.test(text)) return "allow";
-  return "unclear";
-}
-
-function clip(text: string, max = 80): string {
-  const line = text.replace(/\s+/g, " ").trim();
-  return line.length > max ? `${line.slice(0, max - 1)}…` : line;
-}
-
-/** Paths said out loud: "~" for the home folder, and only the last two parts of a long one. */
-function spokenPaths(text: string): string {
-  return text.replace(/(?:~|\/)[^\s"'`]*/g, (path) => {
-    const home = path.replace(/^\/(?:Users|home)\/[^/]+(?=\/|$)/, "~");
-    const parts = home.split("/").filter(Boolean);
-    return parts.length > 3 ? parts.slice(-2).join("/") : home;
-  });
-}
-
-/** Claude Code's own summary of a command, e.g. "Copy the photo to Pictures". */
-function lowerFirst(text: string): string {
-  return /^[A-Z][a-z]/.test(text) ? `${text[0]?.toLowerCase()}${text.slice(1)}` : text;
-}
-
-/** "run echo hi", "use Gmail search threads", in words the user can answer out loud. */
-export function describeToolUse(toolName: string, input: Record<string, unknown>): string {
-  const field = (key: string) =>
-    typeof input[key] === "string" ? clip(spokenPaths(input[key])) : undefined;
-  const mcp = /^mcp__(.+?)__(.+)$/.exec(toolName);
-  if (mcp !== null) {
-    const server = (mcp[1] ?? "").replace(/^claude_ai_/, "").replace(/_/g, " ");
-    // Enough detail to know what is being allowed, e.g. whom an email goes to.
-    const details = ["to", "recipient", "subject", "title", "summary", "name", "query"]
-      .map((key) => (typeof input[key] === "string" ? `${key} ${clip(input[key], 40)}` : ""))
-      .filter((detail) => detail !== "")
-      .slice(0, 2);
-    const action = `use ${server} ${(mcp[2] ?? "").replace(/_/g, " ")}`;
-    return details.length === 0 ? action : `${action}, ${details.join(", ")}`;
-  }
-  switch (toolName) {
-    case "Bash":
-      if (field("description") !== undefined) {
-        return lowerFirst(field("description") ?? "").replace(/\.$/, "");
-      }
-      return field("command") === undefined ? "run a command" : `run ${field("command")}`;
-    case "Read":
-      return `read ${field("file_path") ?? "a file"}`;
-    case "Write":
-    case "Edit":
-    case "MultiEdit":
-      return `change ${field("file_path") ?? "a file"}`;
-    case "WebFetch":
-      return `open ${field("url") ?? "a web page"}`;
-    case "WebSearch":
-      return field("query") === undefined
-        ? "search the web"
-        : `search the web for ${field("query")}`;
-    default:
-      return `use ${toolName}`;
-  }
-}
 
 const sayArgs = z.object({
   text: z.string().min(1).max(2000),
@@ -220,12 +128,6 @@ const sayArgs = z.object({
   urgency: z.enum(["reply", "update", "fyi"]).optional(),
 });
 const tellArgs = z.object({ text: z.string().min(1).max(4000), agent: z.string().optional() });
-const permissionRequest = z.object({
-  request_id: z.string().min(1),
-  tool_name: z.string().min(1),
-  description: z.string().default(""),
-  input_preview: z.string().default(""),
-});
 const emitArgs = z.object({
   event: z.string().min(1).max(64),
   data: z.string().max(2000).optional(),
@@ -266,32 +168,6 @@ export function askerName(clientName: unknown): string | undefined {
   if (name.includes("claude")) return "Claude";
   if (name.includes("codex")) return "Codex";
   return undefined;
-}
-
-/** Asks "Allow?" out loud, once more if the answer is unclear. */
-async function askApproval(
-  client: ControlClient,
-  from: string | undefined,
-  action: string,
-): Promise<{ decision: "allow" | "deny" | "unclear"; answer: string }> {
-  const questions = [
-    `${from ?? "The agent"} wants to ${action}. Allow?`,
-    // One more try for a cough, a mumble or an answer that came too late.
-    `Just to check: should ${from ?? "the agent"} ${action}? Yes or no?`,
-  ];
-  let answer = "";
-  let decision: "allow" | "deny" | "unclear" = "unclear";
-  for (const question of questions) {
-    answer = await client.ask({
-      question,
-      timeoutMs: approveTimeoutMs,
-      // The user must hear exactly what they are allowing.
-      exact: true,
-    });
-    decision = parseApproval(answer);
-    if (decision !== "unclear") break;
-  }
-  return { decision, answer };
 }
 
 /** Who is calling, so the user's replies can find this session again. */
@@ -381,25 +257,6 @@ async function callTool(
           ...device(parsed.device),
         });
         return text(`Sent ${parsed.event}.`);
-      }
-      case "approve": {
-        const parsed = approveArgs.parse(args ?? {});
-        const { decision, answer } = await askApproval(
-          client,
-          from,
-          describeToolUse(parsed.tool_name, parsed.input),
-        );
-        const result =
-          decision === "allow"
-            ? { behavior: "allow", updatedInput: parsed.input }
-            : {
-                behavior: "deny",
-                message:
-                  decision === "deny"
-                    ? `The user said no: "${answer}"`
-                    : "The user didn't clearly allow it, so it wasn't allowed.",
-              };
-        return text(JSON.stringify(result));
       }
       default:
         return text(`Unknown tool: ${String(name)}`, true);
@@ -523,35 +380,6 @@ export function createMcpHandler(options: McpServerOptions): McpHandler {
     }
   };
 
-  /** Claude Code relays its permission prompt; answer it by voice. */
-  const relayPermission = async (params: unknown) => {
-    const parsed = permissionRequest.safeParse(params);
-    if (!parsed.success) return;
-    const request = parsed.data;
-    let input: Record<string, unknown> = {};
-    try {
-      const value: unknown = JSON.parse(request.input_preview);
-      if (typeof value === "object" && value !== null) input = value as Record<string, unknown>;
-    } catch {
-      // Not JSON; the description has to do.
-    }
-    const action =
-      Object.keys(input).length === 0 && request.description !== ""
-        ? `use ${request.tool_name}: ${request.description}`
-        : describeToolUse(request.tool_name, input);
-    try {
-      const { decision } = await askApproval(options.client, agent?.name ?? from, action);
-      // Unclear: leave the prompt open in the terminal.
-      if (decision === "unclear") return;
-      notify("notifications/claude/channel/permission", {
-        request_id: request.request_id,
-        behavior: decision,
-      });
-    } catch {
-      // Varys isn't running; the terminal prompt stays open.
-    }
-  };
-
   const handle = async (message: unknown): Promise<Json | undefined> => {
     const parsed = requestSchema.safeParse(message);
     if (!parsed.success) {
@@ -559,9 +387,6 @@ export function createMcpHandler(options: McpServerOptions): McpHandler {
     }
     const { id: requestId, method, params } = parsed.data;
     if (requestId === undefined) {
-      if (method === "notifications/claude/channel/permission_request" && options.inbox === true) {
-        void relayPermission(params);
-      }
       return undefined;
     }
     const reply = (result: unknown): Json => ({
@@ -594,8 +419,9 @@ export function createMcpHandler(options: McpServerOptions): McpHandler {
             options.inbox === true
               ? {
                   tools: {},
-                  // Lets Claude Code push the user's messages and permission prompts through.
-                  experimental: { "claude/channel": {}, "claude/channel/permission": {} },
+                  // Lets Claude Code push the user's messages through. Permission prompts are
+                  // answered by the PermissionRequest hook (`varys approve`).
+                  experimental: { "claude/channel": {} },
                 }
               : { tools: {} },
           serverInfo: { name: "varys", version: options.version },

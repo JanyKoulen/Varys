@@ -13,7 +13,9 @@ import type {
   StatusUpdate,
 } from "./agent-registry.js";
 import {
+  type ApproveResponse,
   agentsRequestSchema,
+  approveRequestSchema,
   askRequestSchema,
   checkInRequestSchema,
   checkOutRequestSchema,
@@ -47,6 +49,14 @@ export interface ControlHandlers {
       agent?: AgentInfo;
     },
   ): Promise<string>;
+  /**
+   * Asks the user out loud whether a session may use a tool. Unclear when nobody answered or
+   * `signal` aborted, e.g. the user answered on screen.
+   */
+  approve(
+    request: z.output<typeof approveRequestSchema>,
+    signal: AbortSignal,
+  ): Promise<ApproveResponse>;
   /** Waits for messages the user sent this agent. */
   inbox(agent: AgentInfo, waitMs: number, signal: AbortSignal): Promise<string[]>;
   /** Passes a message to an agent session; resolves with it, or undefined if none. */
@@ -180,6 +190,16 @@ export async function startControlServer(
             ...(agent === undefined ? {} : { agent }),
           });
           sendJson(response, 200, { answer });
+          return;
+        }
+        case "/approve": {
+          const approval = parse(approveRequestSchema, body);
+          // The hook stops waiting when the user answers on screen; stop asking then.
+          const asker = new AbortController();
+          response.on("close", () => {
+            if (!response.writableEnded) asker.abort();
+          });
+          sendJson(response, 200, await handlers.approve(approval, asker.signal));
           return;
         }
         case "/inbox": {
