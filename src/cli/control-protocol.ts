@@ -57,28 +57,19 @@ export const approveResponseSchema = z.object({
   decision: z.enum(["allow", "deny", "unclear"]),
   answer: z.string(),
 });
-export const inboxRequestSchema = z.object({
-  agent: agentInfoSchema,
-  waitMs: z.number().int().min(0).max(60_000).default(25_000),
-});
-export const inboxResponseSchema = z.object({ messages: z.array(z.string()) });
 export const tellRequestSchema = z.object({
   text: z.string().min(1).max(4000),
-  /** Which agent, e.g. "my-app"; omitted means the one that spoke last. */
+  /** Which session, e.g. "my-app"; omitted means the one that spoke or was told last. */
   to: z.string().min(1).max(80).optional(),
 });
-export const tellResponseSchema = z.object({
-  agent: z.string().optional(),
-  /** False when the agent named can't take messages. */
-  delivered: z.boolean().optional(),
-});
+/** What happened, in a sentence for the user, e.g. "Told my-app." */
+export const tellResponseSchema = z.object({ result: z.string() });
 const folder = z.string().min(1).max(1024).optional();
 const harnessPid = z.number().int().positive().optional();
 export const checkInRequestSchema = z.object({
   agent: agentInfoSchema,
   folder,
   harnessPid,
-  canReceive: z.boolean(),
   name: z.string().min(1).max(80).optional(),
   role: z.string().min(1).max(200).optional(),
 });
@@ -101,6 +92,8 @@ export const statusRequestSchema = z.object({
   event: z.string().min(1).max(64).optional(),
   note: z.string().min(1).max(200).optional(),
   task: z.string().min(1).max(4000).optional(),
+  /** At the end of a turn, its last message, said when it answers the user. */
+  reply: z.string().min(1).max(4000).optional(),
   harness,
   /** Claude Code's messaging socket for the session, from its hooks' environment. */
   socket: z.string().min(1).max(1024).optional(),
@@ -121,7 +114,6 @@ export const agentsResponseSchema = z.object({
       socket: z.string().optional(),
       /** Milliseconds since the epoch. */
       lastActive: z.number(),
-      canReceive: z.boolean(),
     }),
   ),
 });
@@ -190,7 +182,6 @@ export type AskRequest = z.input<typeof askRequestSchema>;
 export type NotifyRequest = z.infer<typeof notifyRequestSchema>;
 export type ApproveRequest = z.input<typeof approveRequestSchema>;
 export type ApproveResponse = z.infer<typeof approveResponseSchema>;
-export type InboxRequest = z.input<typeof inboxRequestSchema>;
 export type TellRequest = z.infer<typeof tellRequestSchema>;
 export type EmitRequest = z.infer<typeof emitRequestSchema>;
 export type CheckInRequest = z.infer<typeof checkInRequestSchema>;

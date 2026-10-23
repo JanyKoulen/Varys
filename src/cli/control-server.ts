@@ -22,7 +22,6 @@ import {
   checkOutRequestSchema,
   controlFilePath,
   emitRequestSchema,
-  inboxRequestSchema,
   lookRequestSchema,
   notifyRequestSchema,
   renameRequestSchema,
@@ -59,10 +58,8 @@ export interface ControlHandlers {
     request: z.output<typeof approveRequestSchema>,
     signal: AbortSignal,
   ): Promise<ApproveResponse>;
-  /** Waits for messages the user sent this agent. */
-  inbox(agent: AgentInfo, waitMs: number, signal: AbortSignal): Promise<string[]>;
-  /** Passes a message to an agent session; resolves with it, or undefined if none. */
-  tell(text: string, to?: string): Promise<{ name: string; delivered: boolean } | undefined>;
+  /** Passes the user's words to a running session; resolves with what happened, in a sentence. */
+  tell(text: string, to?: string): Promise<string>;
   /** Resolves with the session's current name. */
   checkIn(checkIn: CheckIn): Promise<string>;
   checkOut(id: string | undefined, origin: HookOrigin): Promise<void>;
@@ -208,24 +205,9 @@ export async function startControlServer(
           sendJson(response, 200, await handlers.approve(approval, asker.signal));
           return;
         }
-        case "/inbox": {
-          const { agent, waitMs } = parse(inboxRequestSchema, body);
-          const gone = new AbortController();
-          response.on("close", () => {
-            if (!response.writableEnded) gone.abort();
-          });
-          const messages = await handlers.inbox(agent, waitMs, gone.signal);
-          sendJson(response, 200, { messages });
-          return;
-        }
         case "/tell": {
           const { text, to } = parse(tellRequestSchema, body);
-          const agent = await handlers.tell(text, to);
-          sendJson(
-            response,
-            200,
-            agent === undefined ? {} : { agent: agent.name, delivered: agent.delivered },
-          );
+          sendJson(response, 200, { result: await handlers.tell(text, to) });
           return;
         }
         case "/checkin": {

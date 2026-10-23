@@ -76,6 +76,26 @@ const look: Command = async (args, { output, client, paths, now }) => {
   }
 };
 
+/** Passes words to a running session, as saying "tell <session> …" does. */
+const tell: Command = async (args, { output, client }) => {
+  const { values, positionals } = parseArgs({
+    args,
+    allowPositionals: true,
+    options: { to: { type: "string" } },
+  });
+  const text = positionals.join(" ").trim();
+  if (text === "") {
+    output.err("Usage: varys tell [--to <session>] <words>");
+    return 2;
+  }
+  try {
+    output.out(await client.tell({ text, ...(values.to ? { to: values.to } : {}) }));
+    return 0;
+  } catch (error) {
+    return fail(output, error);
+  }
+};
+
 const ask: Command = async (args, { output, client }) => {
   const { values, positionals } = parseArgs({
     args,
@@ -254,7 +274,7 @@ const agents: Command = async (args, { output, client }) => {
     for (const agent of list) {
       const state = agent.state === undefined ? "" : `: ${stateWords[agent.state]}`;
       const note = agent.note === undefined ? "" : `, ${agent.note}`;
-      const deaf = agent.canReceive ? "" : " (can't take messages)";
+      const deaf = agent.socket === undefined ? " (can't take messages)" : "";
       output.out(`${agent.name}${state}${note}${deaf}`);
     }
     return 0;
@@ -353,12 +373,10 @@ const check: Command = async (args, { output, paths }) => {
 const setupCommand: Command = async (args, { output, paths, env, client }) => {
   // Loaded on demand: it pulls in the native model runtimes, which hooks like `notify` must not wait for.
   const { parseSetupArgs, setup } = await import("./setup.js");
-  const { askYesNo } = await import("./prompt.js");
   return setup(parseSetupArgs(args), {
     paths,
     output,
     env,
-    ...(process.stdin.isTTY ? { ask: askYesNo } : {}),
     verify: async () => {
       const { doctor } = await import("./doctor.js");
       return doctor({ paths, output, env, sensors: () => client.sensors() });
@@ -419,6 +437,7 @@ export const commands: Record<string, Command> = {
   say,
   look,
   ask,
+  tell,
   notify,
   approve,
   emit,

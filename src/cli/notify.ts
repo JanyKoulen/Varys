@@ -14,12 +14,18 @@ function field(payload: Record<string, unknown>, ...keys: string[]): string | un
   return undefined;
 }
 
-function firstSentence(text: string): string {
-  const flat = text
+function plain(text: string): string {
+  return text
     .replace(/```[\s\S]*?```/g, " ")
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/^\s*(?:[-*+]|\d+\.)\s+/gm, "")
     .replace(/[*_`#>]/g, "")
     .replace(/\s+/g, " ")
     .trim();
+}
+
+function firstSentence(text: string): string {
+  const flat = plain(text);
   const sentence = /^.*?[.!?](?=\s|$)/.exec(flat)?.[0] ?? flat;
   return sentence.length > maxSentence ? `${sentence.slice(0, maxSentence - 1)}…` : sentence;
 }
@@ -74,6 +80,20 @@ export function notificationMessage(source: string, payload: unknown): string | 
   }
 }
 
+const maxReply = 800;
+
+/**
+ * A session's last message as words to say: no markdown, and at most a few sentences, cut at a
+ * sentence end. Its answer to something the user told it is read aloud from this.
+ */
+export function spokenReply(text: string): string {
+  const flat = plain(text);
+  if (flat.length <= maxReply) return flat;
+  const cut = flat.slice(0, maxReply);
+  const end = Math.max(cut.lastIndexOf(". "), cut.lastIndexOf("! "), cut.lastIndexOf("? "));
+  return end > 0 ? cut.slice(0, end + 1) : `${cut.slice(0, maxReply - 1)}…`;
+}
+
 /** What a hook says about its session, for Varys's list of sessions. */
 export type HookStatus =
   | {
@@ -86,6 +106,8 @@ export type HookStatus =
       /** One line on what it's doing or said last. */
       note?: string;
       task?: string;
+      /** At the end of a turn: its last message, to say when it answers the user. */
+      reply?: string;
     }
   | { end: true; event: string; sessionId?: string; folder?: string };
 
@@ -124,13 +146,17 @@ export function hookStatus(payload: unknown): HookStatus | undefined {
       };
     }
     case "Stop":
-    case "agent-turn-complete":
+    case "agent-turn-complete": {
+      const last = field(data, "last_assistant_message", "last-assistant-message");
+      const reply = last === undefined ? "" : spokenReply(last);
       return {
         end: false,
         ...origin,
         state: "waiting",
-        ...note(field(data, "last_assistant_message", "last-assistant-message")),
+        ...note(last),
+        ...(reply === "" ? {} : { reply }),
       };
+    }
     case "Notification": {
       const kind = field(data, "notification_type");
       if (kind === "idle_prompt") return { end: false, ...origin, state: "idle" };

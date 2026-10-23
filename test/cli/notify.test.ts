@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { hookStatus, notificationMessage } from "../../src/cli/notify.js";
+import { hookStatus, notificationMessage, spokenReply } from "../../src/cli/notify.js";
 
 const cwd = "/home/user/projects/varys";
 
@@ -88,13 +88,31 @@ describe("hook status", () => {
     });
     expect(
       hookStatus({ hook_event_name: "Stop", last_assistant_message: "**Done.** Pushed." }),
-    ).toEqual({ end: false, event: "Stop", state: "waiting", note: "Done." });
+    ).toEqual({
+      end: false,
+      event: "Stop",
+      state: "waiting",
+      note: "Done.",
+      reply: "Done. Pushed.",
+    });
     expect(hookStatus({ "thread-id": "t1", type: "agent-turn-complete" })).toEqual({
       end: false,
       event: "agent-turn-complete",
       sessionId: "t1",
       state: "waiting",
     });
+  });
+
+  it("keeps a finished turn's last message as words to say, without markdown", () => {
+    expect(
+      spokenReply(
+        "## Result\n\n- **3 tests** fixed\n- see [the docs](https://x.dev)\n\n```ts\nx()\n```",
+      ),
+    ).toBe("Result 3 tests fixed see the docs");
+    const long = `${"This sentence is fine. ".repeat(60)}`;
+    const said = spokenReply(long);
+    expect(said.length).toBeLessThanOrEqual(800);
+    expect(said.endsWith("fine.")).toBe(true);
   });
 
   it("tells a permission prompt and a long wait apart from other notifications", () => {

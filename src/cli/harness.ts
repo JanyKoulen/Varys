@@ -4,8 +4,6 @@ import { basename } from "node:path";
 /** The Claude Code or Codex process a hook or MCP server runs under. */
 export interface Harness {
   pid: number;
-  /** Started with the varys channel, so the user's messages reach it. */
-  channel: boolean;
 }
 
 interface ProcessRow {
@@ -39,18 +37,13 @@ function isHarness(command: string): boolean {
     );
 }
 
-/** `claude --dangerously-load-development-channels server:varys`, maybe with other channels. */
-export function loadsVarysChannel(command: string): boolean {
-  return /\s--\S*channels\b/.test(command) && /\bserver:varys\b/.test(command);
-}
-
 /** Walks up from `pid` to the nearest Claude Code or Codex process. */
 export function findHarness(rows: Map<number, ProcessRow>, pid: number): Harness | undefined {
   let current = pid;
   for (let depth = 0; depth < maxDepth && current > 1; depth += 1) {
     const row = rows.get(current);
     if (row === undefined) return undefined;
-    if (isHarness(row.command)) return { pid: current, channel: loadsVarysChannel(row.command) };
+    if (isHarness(row.command)) return { pid: current };
     current = row.ppid;
   }
   return undefined;

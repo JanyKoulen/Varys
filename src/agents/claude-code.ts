@@ -23,7 +23,7 @@ import {
 } from "./reply.js";
 import { summarizeToolInput } from "./tool-summary.js";
 
-const varysTools = ["say", "ask", "look", "tell_agent"];
+const varysTools = ["say", "ask", "look"];
 
 /**
  * Actions that are hard to take back. Auto mode lets most tool calls run on its own judgement,

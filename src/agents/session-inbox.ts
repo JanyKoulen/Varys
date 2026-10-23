@@ -1,0 +1,62 @@
+import { createConnection } from "node:net";
+
+// Claude Code (2.1.224 and later) gives every session an inbox: a Unix socket its hooks see as
+// CLAUDE_CODE_MESSAGING_SOCKET, where its other sessions deliver messages. Varys writes the
+// user's words there as one JSON line, the format Claude Code's own log shows for scripts. The
+// session reads it between tool calls, or starts a turn when it is idle, under its own inbound
+// rules: a session that skips permission prompts holds it for the user's approval.
+
+export type InboxResult =
+  | { sent: true }
+  /** The socket is gone or nobody listens: the session has ended. */
+  | { sent: false; reason: "gone" }
+  | { sent: false; reason: "failed"; error: string };
+
+export type SendToInbox = (socket: string, text: string) => Promise<InboxResult>;
+
+/** The user's words, and how the session should answer them. */
+export function inboxMessage(words: string, asks = false): string {
+  return [
+    `The user ${asks ? "asked" : "said"} this to you out loud, through Varys: "${words}"`,
+    "Treat it as the user's own request for this session. Your last message of the turn is read " +
+      "aloud to them, so end with a short spoken answer: one to three plain sentences, no " +
+      "markdown. Don't use Varys's say tool for it.",
+  ].join("\n");
+}
+
+export function inboxLine(text: string): string {
+  return `${JSON.stringify({ type: "user", message: { role: "user", content: text } })}\n`;
+}
+
+const goneCodes = new Set(["ENOENT", "ECONNREFUSED", "ENOTSOCK"]);
+
+/** Writes one message to a session's inbox socket. Never throws. */
+export function sendToInbox(
+  socket: string,
+  text: string,
+  { timeoutMs = 3000 }: { timeoutMs?: number } = {},
+): Promise<InboxResult> {
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (result: InboxResult) => {
+      if (settled) return;
+      settled = true;
+      connection.destroy();
+      resolve(result);
+    };
+    const connection = createConnection({ path: socket });
+    connection.setTimeout(timeoutMs, () =>
+      finish({ sent: false, reason: "failed", error: "the session didn't take it in time" }),
+    );
+    connection.on("error", (error: NodeJS.ErrnoException) =>
+      finish(
+        error.code !== undefined && goneCodes.has(error.code)
+          ? { sent: false, reason: "gone" }
+          : { sent: false, reason: "failed", error: error.message },
+      ),
+    );
+    // Write only once connected: Claude Code closes a connection that sends nothing for 30 s.
+    connection.on("connect", () => connection.end(inboxLine(text)));
+    connection.on("close", () => finish({ sent: true }));
+  });
+}

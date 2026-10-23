@@ -15,10 +15,7 @@ describe("setup arguments", () => {
       agent: "claude-code",
       installModels: true,
       register: true,
-      alias: "ask",
     });
-    expect(parseSetupArgs(["--alias"]).alias).toBe("yes");
-    expect(parseSetupArgs(["--no-alias"]).alias).toBe("no");
   });
 
   it("accepts local voices, Codex and skipping steps", () => {
@@ -29,7 +26,6 @@ describe("setup arguments", () => {
       agent: "codex",
       installModels: false,
       register: false,
-      alias: "ask",
     });
     expect(() => parseSetupArgs(["--agent", "hermes"])).toThrow("--agent");
   });
@@ -146,7 +142,6 @@ describe("setup", () => {
     agent: "claude-code",
     installModels: true,
     register: true,
-    alias: "no",
   } as const;
 
   it("creates the Varys folder, config, routine and agent hookup", async () => {
@@ -262,49 +257,34 @@ describe("setup", () => {
     expect(lines).toContain("Setup finished with 3 problems; see above.");
   });
 
-  describe("the claude alias", () => {
+  describe("the old claude alias", () => {
     const zsh = { SHELL: "/bin/zsh" };
     const rc = () => join(root, "user", ".zshrc");
     const fast = { ...options, installModels: false };
+    const old = [
+      "# Added by varys setup: Claude Code with the Varys channel. Delete both lines to undo.",
+      "alias claude='claude --dangerously-load-development-channels server:varys'",
+    ].join("\n");
 
-    it("adds it after a yes, backing up the shell file", async () => {
+    it("takes out the lines an older Varys added, backing up the shell file", async () => {
       await mkdir(join(root, "user"), { recursive: true });
-      await writeFile(rc(), "export PATH=/opt/bin:$PATH");
-      const questions: string[] = [];
-      await setup(
-        { ...fast, alias: "ask" },
-        deps({
-          env: zsh,
-          ask: async (question) => {
-            questions.push(question);
-            return true;
-          },
-        }),
-      );
-      expect(questions[0]).toContain("research preview");
-      const text = await readFile(rc(), "utf8");
-      expect(text).toContain("export PATH=/opt/bin:$PATH\n\n# Added by varys setup");
-      expect(text).toContain(
-        "alias claude='claude --dangerously-load-development-channels server:varys'",
-      );
+      const before = `export PATH=/opt/bin:$PATH\n\n${old}\nalias ll='ls -l'\n`;
+      await writeFile(rc(), before);
+      await setup(fast, deps({ env: zsh }));
+      expect(await readFile(rc(), "utf8")).toBe("export PATH=/opt/bin:$PATH\n\nalias ll='ls -l'\n");
       const backup = lines.find((line) => line.startsWith("  Backup: "))?.slice(10) ?? "";
-      expect(await readFile(backup, "utf8")).toBe("export PATH=/opt/bin:$PATH");
-
-      // Running setup again doesn't add it twice.
-      await setup({ ...fast, alias: "yes" }, deps({ env: zsh }));
-      expect(await readFile(rc(), "utf8")).toBe(text);
+      expect(await readFile(backup, "utf8")).toBe(before);
     });
 
-    it("leaves the shell alone without a yes, or with the user's own alias", async () => {
-      await setup({ ...fast, alias: "ask" }, deps({ env: zsh }));
+    it("leaves a shell file without it, or with the user's own alias, alone", async () => {
+      await setup(fast, deps({ env: zsh }));
       await expect(stat(rc())).rejects.toThrow();
-      expect(lines.join("\n")).toContain("varys setup --alias");
 
       await mkdir(join(root, "user"), { recursive: true });
       await writeFile(rc(), "alias claude='claude --model opus'\n");
-      await setup({ ...fast, alias: "yes" }, deps({ env: zsh }));
+      await setup(fast, deps({ env: zsh }));
       expect(await readFile(rc(), "utf8")).toBe("alias claude='claude --model opus'\n");
-      expect(lines.join("\n")).toContain("left it as it is");
+      expect(lines.join("\n")).not.toContain("Backup:");
     });
   });
 });

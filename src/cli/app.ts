@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import { type SendToInbox, sendToInbox } from "../agents/session-inbox.js";
 import type { EventBus, Unsubscribe } from "../core/event-bus.js";
 import { timestampNow, type UserSaid, type VarysEvent } from "../core/events.js";
 import type { VarysPaths } from "../core/paths.js";
@@ -95,6 +96,8 @@ export interface AppParts {
   /** Hears the answer to an agent's spoken question, without the wake word. */
   listenForAnswer?: (deviceId: string, timeoutMs: number, signal?: AbortSignal) => Promise<string>;
   agents: Record<string, Agent>;
+  /** Writes the user's words to a Claude Code session's inbox socket; a fake in tests. */
+  sendToSession?: SendToInbox;
   attachFrame?: FrameAttacher;
   log: (line: string) => void;
   /** Show what was heard in the log. Off by default, since transcripts are private. */
@@ -221,6 +224,15 @@ export function createApp(parts: AppParts): App {
     busy: (deviceId) => {
       const target = speakerFor(deviceId);
       return target !== undefined && !["idle", "talking"].includes(conductor.state(target));
+    },
+    send: async (socket, text) => {
+      const sent = await (parts.sendToSession ?? sendToInbox)(socket, text);
+      if (!sent.sent && sent.reason === "gone") {
+        const session = agents.list().find((agent) => agent.socket === socket);
+        const ended = session === undefined ? undefined : agents.checkOut(session.id);
+        if (ended !== undefined) shelf.session(ended);
+      }
+      return sent;
     },
     log: (line) => log(line),
   });
@@ -589,23 +601,12 @@ export function createApp(parts: AppParts): App {
     emit: async (request) => {
       parts.bus.publish({ type: "custom", ...request, at: timestampNow() });
     },
-    inbox: (agent, waitMs, signal) => agents.poll(agent, waitMs, signal),
-    tell: async (text, to) => {
-      const agent = agents.tell(text, to);
-      log(
-        agent === undefined
-          ? `no agent session to pass a message to: "${text}"`
-          : agent.delivered
-            ? `passed a message to ${agent.name}: "${text}"`
-            : `${agent.name} can't take messages: "${text}"`,
-      );
-      return agent === undefined ? undefined : { name: agent.name, delivered: agent.delivered };
-    },
+    tell: (text, to) => switchboard.tell(text, to),
     checkIn: async (checkIn) => {
       const before = agents.get(checkIn.agent.id);
       const known = before !== undefined && before.state !== "ended";
       const { id, name } = agents.checkIn(checkIn);
-      if (!known) log(`${name} checked in${checkIn.canReceive ? "" : " (can't take messages)"}`);
+      if (!known) log(`${name} checked in`);
       const after = agents.get(id);
       // Only news: the heartbeat checks in every half minute.
       if (after !== undefined && (!known || before?.name !== name)) shelf.session(after);
@@ -629,6 +630,13 @@ export function createApp(parts: AppParts): App {
       shelf.session(agent);
       if (update.event === "SessionStart") log(`${agent.name} session started`);
       if (update.event !== "Stop" && update.event !== "agent-turn-complete") return;
+      // Its answer to what the user told it is said; the log still shows it finished.
+      // Not awaited: the hook that reported it mustn't wait for the speech.
+      void switchboard
+        .finished(agent, update.reply)
+        .catch((error: unknown) =>
+          log(`couldn't say ${agent.name}'s answer: ${(error as Error).message}`),
+        );
       const resume =
         update.harness === undefined || update.sessionId === undefined
           ? undefined

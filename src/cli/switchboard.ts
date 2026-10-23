@@ -1,3 +1,4 @@
+import { type InboxResult, inboxMessage } from "../agents/session-inbox.js";
 import type { AgentInfo, AgentRegistry, AgentStatus } from "./agent-registry.js";
 
 /**
@@ -11,6 +12,8 @@ export type Urgency = "reply" | "update" | "fyi";
 
 export interface SwitchboardParts {
   agents: AgentRegistry;
+  /** Writes a message to a session's inbox socket. */
+  send: (socket: string, text: string) => Promise<InboxResult>;
   /** Says it in turn on the device, as the app's speech queue does. */
   speak: (text: string, deviceId?: string) => Promise<void>;
   /** True while the device is talking to the user or waiting on them, so updates wait. */
@@ -20,7 +23,23 @@ export interface SwitchboardParts {
   bundleMs?: number;
   /** How often a waiting bundle checks whether the user is free. */
   retryMs?: number;
+  /** How long a session's answer to the user's words is still said when it comes. */
+  answerMs?: number;
+  now?: () => number;
 }
+
+/** What became of words for a session. */
+export type Passed =
+  | { result: "sent"; agent: AgentStatus }
+  /** No open session fits. */
+  | { result: "none" }
+  /** Several sessions fit; the user picks one, and the words go to it then. */
+  | { result: "several"; agents: AgentStatus[] }
+  /** It has no inbox: Codex, or a Claude Code before 2.1.224. */
+  | { result: "deaf"; agent: AgentStatus }
+  /** Its inbox is gone, so it has ended. */
+  | { result: "gone"; agent: AgentStatus }
+  | { result: "failed"; agent: AgentStatus; error: string };
 
 /**
  * Varys's side of talking to several agents through one voice: what the user says to an agent
@@ -32,7 +51,17 @@ export interface Switchboard {
    * A hand-off from the conversation. Resolves with what the conversation should say when it
    * was for an agent or about the agents, or undefined when it is a task for the voice agent.
    */
-  route(task: string): string | undefined;
+  route(task: string): Promise<string | undefined>;
+  /**
+   * Passes the user's words to a session, the one `to` names or the one "it" means, e.g. typed
+   * with `varys tell`. Resolves with what happened, in a sentence for the user.
+   */
+  tell(text: string, to?: string): Promise<string>;
+  /**
+   * A session finished a turn, with its last message. When it was answering something the user
+   * told it, the answer is said; resolves with whether it was.
+   */
+  finished(agent: AgentStatus, reply: string | undefined): Promise<boolean>;
   /** An agent said something out loud. Resolves once it is said, or kept for later. */
   deliver(agent: AgentInfo, text: string, urgency: Urgency, deviceId?: string): Promise<void>;
   /** The camera saw someone come in, or saw the room empty. */
@@ -64,6 +93,7 @@ const tellStart = /^(tell|ask|let)\s+(.+)$/i;
 const currentLine =
   /^(it|them|that one|the same agent|that agent|the same one|the last one)\b[,:]?\s*/i;
 const maxNameWords = 5;
+const nameEnd = /^(the|a|an|to|that|and|is|it)$/i;
 
 /** "run the tests.", so bundled lines read as sentences. */
 function sentence(text: string): string {
@@ -109,12 +139,77 @@ export function spokenRequest(task: string): string {
   return request.trim().replace(lead, "").trim();
 }
 
+/** "the first", "number two", "the other one": a pick among `count` sessions. */
+function ordinal(request: string, count: number): number | undefined {
+  const text = request.toLowerCase();
+  const picks: [RegExp, number][] = [
+    [/\b(first|1st|number one)\b/, 0],
+    [/\b(second|2nd|number two)\b/, 1],
+    [/\b(third|3rd|number three)\b/, 2],
+    [/\b(fourth|4th|number four)\b/, 3],
+  ];
+  for (const [pattern, index] of picks) {
+    if (pattern.test(text) && index < count) return index;
+  }
+  if (/\b(last|latter)\b/.test(text) || (count === 2 && /\bother\b/.test(text))) {
+    return count - 1;
+  }
+  return undefined;
+}
+
+const stopWords = new Set(["the", "one", "that", "which", "is", "a", "an", "in", "on", "to"]);
+
+function wordsOf(text: string | undefined): string[] {
+  return (text ?? "")
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter((word) => word.length > 1 && !stopWords.has(word));
+}
+
+/** The session the user picked from `agents` by its place in the list or by its own words. */
+export function pick(request: string, agents: readonly AgentStatus[]): AgentStatus | undefined {
+  const index = ordinal(request, agents.length);
+  if (index !== undefined) return agents[index];
+  const said = new Set(wordsOf(request));
+  const scores = agents.map((agent) => {
+    const own = new Set([
+      ...wordsOf(agent.note),
+      ...wordsOf(agent.ownName),
+      ...wordsOf(agent.role),
+      ...wordsOf(agent.folder),
+      ...wordsOf(agent.state),
+    ]);
+    return [...said].filter((word) => own.has(word)).length;
+  });
+  const best = Math.max(...scores);
+  if (best === 0 || scores.filter((score) => score === best).length > 1) return undefined;
+  return agents[scores.indexOf(best)];
+}
+
+/** "game is working: fix the jump", to tell same-named sessions apart. */
+export function describe(agent: AgentStatus): string {
+  return statusLine(agent).replace(/\.$/, "");
+}
+
+const unreachable = (agent: AgentStatus) =>
+  agent.harness === "codex"
+    ? `${agent.name} is a Codex session, and those can't take messages yet`
+    : `${agent.name} can't take messages: it needs Claude Code 2.1.224 or later`;
+
 export function createSwitchboard(parts: SwitchboardParts): Switchboard {
   const bundleMs = parts.bundleMs ?? 4000;
   const retryMs = parts.retryMs ?? 1000;
+  const answerMs = parts.answerMs ?? 30 * 60_000;
+  const now = parts.now ?? Date.now;
   /** Updates waiting for a pause, and anything said while nobody was in the room. */
   const waiting: Message[] = [];
   const kept: Message[] = [];
+  /** Sessions the user told something, by id, and when: their next answer is said. */
+  const asked = new Map<string, number>();
+  /** Words waiting for the user to say which of several sessions they are for. */
+  let choice:
+    | { words: { text: string; asks: boolean } | undefined; agents: AgentStatus[]; at: number }
+    | undefined;
   let focused: string | undefined;
   let away = false;
   let timer: NodeJS.Timeout | undefined;
@@ -127,7 +222,7 @@ export function createSwitchboard(parts: SwitchboardParts): Switchboard {
   const focusedAgent = () => {
     if (focused === undefined) return undefined;
     const agent = parts.agents.list().find((entry) => entry.id === focused);
-    if (agent === undefined || !agent.canReceive) {
+    if (agent === undefined || agent.socket === undefined) {
       parts.log(`stopped talking to ${agent?.name ?? "the agent"}: it can't take messages now`);
       focused = undefined;
       return undefined;
@@ -162,35 +257,145 @@ export function createSwitchboard(parts: SwitchboardParts): Switchboard {
     const words = rest.split(/\s+/);
     for (let count = Math.min(maxNameWords, words.length - 1); count >= 1; count -= 1) {
       const who = words.slice(0, count).join(" ").replace(/[,:]$/, "");
-      if (parts.agents.find(who) !== undefined) {
+      // "the game the jump…": a name doesn't end in "the", which starts the message.
+      if (nameEnd.test(words[count - 1] ?? "")) continue;
+      if (parts.agents.match(who).length > 0) {
         return { to: who, text: words.slice(count).join(" ") };
       }
     }
     return undefined;
   };
 
-  const pass = (text: string, to: string | undefined): string => {
+  /** Writes the words to the session's inbox, so they reach it as the user's request. */
+  const sendTo = async (agent: AgentStatus, text: string, asks = false): Promise<Passed> => {
+    if (agent.socket === undefined) return { result: "deaf", agent };
+    const sent = await parts.send(agent.socket, inboxMessage(text, asks));
+    if (!sent.sent) {
+      parts.log(
+        sent.reason === "gone"
+          ? `${agent.name} isn't open any more: "${text}"`
+          : `couldn't pass a message to ${agent.name} (${sent.error}): "${text}"`,
+      );
+      return sent.reason === "gone"
+        ? { result: "gone", agent }
+        : { result: "failed", agent, error: sent.error };
+    }
+    parts.agents.spoke(agent);
+    asked.set(agent.id, now());
+    parts.log(`passed a message to ${agent.name}: "${text}"`);
+    return { result: "sent", agent };
+  };
+
+  const pass = async (text: string, to: string | undefined, asks = false): Promise<Passed> => {
     const message = text
       .replace(/^(?:know\s+)?(?:to|that)\b\s*/i, "")
       .replace(/^[,:]\s*/, "")
       .trim();
-    const agent = parts.agents.tell(sentence(message), to);
-    if (agent === undefined) {
+    const found = parts.agents.match(to);
+    if (found.length === 0) {
       parts.log(`no agent session to pass a message to: "${message}"`);
-      return "No agent session is open to pass that to. Tell the user so in a few words.";
+      return { result: "none" };
     }
-    if (!agent.delivered) {
-      parts.log(`${agent.name} can't take messages: "${message}"`);
-      return `${agent.name} can't take messages, because it wasn't started with the Varys channel. Tell the user so in a few words.`;
+    // Never guess between sessions: the user says which.
+    if (found.length > 1) {
+      choice = { words: { text: sentence(message), asks }, agents: found, at: now() };
+      parts.log(`${found.length} sessions are called ${to ?? "that"}; asked which`);
+      return { result: "several", agents: found };
     }
-    parts.log(`passed a message to ${agent.name}: "${message}"`);
-    return `Passed it to ${agent.name}; its answer comes by itself. Say only: Okay, told ${agent.name}.`;
+    return sendTo(found[0] as AgentStatus, sentence(message), asks);
+  };
+
+  /** What the conversation should say about it. */
+  const forConversation = (passed: Passed): string => {
+    switch (passed.result) {
+      case "sent": {
+        const busy = passed.agent.state === "working" ? ", once it finishes what it's doing" : "";
+        return `Passed it to ${passed.agent.name}; its answer comes by itself${busy}. Say only: Okay, told ${passed.agent.name}.`;
+      }
+      case "none":
+        return "No agent session is open to pass that to. Tell the user so in a few words.";
+      case "several":
+        return `${passed.agents.length} sessions fit: ${passed.agents.map((agent, index) => `${index + 1}. ${describe(agent)}`).join("; ")}. Ask the user which one they mean, in a few words, naming each briefly.`;
+      case "deaf":
+        return `${unreachable(passed.agent)}. Tell the user so in a few words.`;
+      case "gone":
+        return `${passed.agent.name} isn't open any more. Tell the user so in a few words.`;
+      case "failed":
+        return `Couldn't reach ${passed.agent.name}: ${passed.error}. Tell the user so in a few words.`;
+    }
+  };
+
+  /** The same, in a plain sentence for the terminal. */
+  const forUser = (passed: Passed): string => {
+    switch (passed.result) {
+      case "sent":
+        return `Told ${passed.agent.name}; its answer is said when it comes.`;
+      case "none":
+        return "No session fits that name.";
+      case "several":
+        return `Several sessions fit: ${passed.agents.map(describe).join("; ")}. Use a fuller name.`;
+      case "deaf":
+        return `${unreachable(passed.agent)}.`;
+      case "gone":
+        return `${passed.agent.name} isn't open any more.`;
+      case "failed":
+        return `Couldn't reach ${passed.agent.name}: ${passed.error}.`;
+    }
+  };
+
+  const focusOn = (agent: AgentStatus): string => {
+    if (agent.socket === undefined) {
+      return `${unreachable(agent)}. Tell the user so in a few words.`;
+    }
+    focused = agent.id;
+    parts.log(`talking to ${agent.name} until "back to Varys"`);
+    return `From now on, hand off everything the user says, word for word: it goes to ${agent.name}, until they say "back to Varys". Say only: Okay, you're talking to ${agent.name}.`;
+  };
+
+  /** The answer to "which one?", if this is one. */
+  const chosen = async (request: string): Promise<string | undefined> => {
+    const open = choice;
+    choice = undefined;
+    if (open === undefined || now() - open.at > 2 * 60_000) return undefined;
+    const agent = pick(request, open.agents);
+    if (agent === undefined) {
+      parts.log("the user didn't pick one of the sessions; dropped the message");
+      return undefined;
+    }
+    if (open.words === undefined) return focusOn(agent);
+    return forConversation(await sendTo(agent, open.words.text, open.words.asks));
+  };
+
+  const deliver: Switchboard["deliver"] = async (agent, text, urgency, deviceId) => {
+    const message = { agent, text, deviceId };
+    if (urgency === "fyi") {
+      keep(kept, message);
+      return;
+    }
+    if (away) {
+      keep(waiting, message);
+      return;
+    }
+    // The agent the user is talking to answers like a conversation, without its name.
+    if (agent.id === focused) {
+      await parts.speak(text, deviceId);
+      return;
+    }
+    if (urgency === "reply") {
+      await parts.speak(bundle([message]), deviceId);
+      return;
+    }
+    keep(waiting, message);
+    schedule(bundleMs);
   };
 
   return {
-    route(task) {
+    async route(task) {
       const request = spokenRequest(task);
       if (request === "") return undefined;
+
+      const answer = await chosen(request);
+      if (answer !== undefined) return answer;
 
       if (backToVarys.test(request)) {
         const agent = focusedAgent();
@@ -209,60 +414,48 @@ export function createSwitchboard(parts: SwitchboardParts): Switchboard {
 
       const wanted = focusStart.exec(request)?.[1];
       if (wanted !== undefined) {
-        const agent = parts.agents.find(wanted);
-        if (agent !== undefined) {
-          if (!agent.canReceive) {
-            return `${agent.name} can't take messages, because it wasn't started with the Varys channel. Tell the user so in a few words.`;
-          }
-          focused = agent.id;
-          parts.log(`talking to ${agent.name} until "back to Varys"`);
-          return `From now on, hand off everything the user says, word for word: it goes to ${agent.name}, until they say "back to Varys". Say only: Okay, you're talking to ${agent.name}.`;
+        const found = parts.agents.match(wanted);
+        if (found.length > 1) {
+          choice = { words: undefined, agents: found, at: now() };
+          return forConversation({ result: "several", agents: found });
         }
+        if (found[0] !== undefined) return focusOn(found[0]);
       }
 
       const told = tellStart.exec(request);
       const target = told === null ? undefined : addressee(told[2] ?? "");
-      const text =
-        target === undefined || target.text.trim() === ""
-          ? undefined
-          : told?.[1]?.toLowerCase() === "ask"
-            ? `the user asks: ${target.text}`
-            : target.text;
+      const text = target === undefined || target.text.trim() === "" ? undefined : target.text;
+      const asks = told?.[1]?.toLowerCase() === "ask";
       // Naming another agent works while talking to one; "tell it" means the one in focus.
-      if (text !== undefined && target?.to !== undefined) return pass(text, target.to);
+      if (text !== undefined && target?.to !== undefined) {
+        return forConversation(await pass(text, target.to, asks));
+      }
 
       const agent = focusedAgent();
       if (agent !== undefined) {
-        parts.agents.tell(sentence(request), agent.name);
-        parts.log(`passed a message to ${agent.name}: "${request}"`);
-        return `Passed it to ${agent.name}; its answer comes by itself. Don't say anything about it.`;
+        const passed = await sendTo(agent, sentence(request));
+        return passed.result === "sent"
+          ? `Passed it to ${agent.name}; its answer comes by itself. Don't say anything about it.`
+          : forConversation(passed);
       }
-      if (text !== undefined) return pass(text, undefined);
+      if (text !== undefined) return forConversation(await pass(text, undefined, asks));
       return undefined;
     },
 
-    async deliver(agent, text, urgency, deviceId) {
-      const message = { agent, text, deviceId };
-      if (urgency === "fyi") {
-        keep(kept, message);
-        return;
-      }
-      if (away) {
-        keep(waiting, message);
-        return;
-      }
-      // The agent the user is talking to answers like a conversation, without its name.
-      if (agent.id === focused) {
-        await parts.speak(text, deviceId);
-        return;
-      }
-      if (urgency === "reply") {
-        await parts.speak(bundle([message]), deviceId);
-        return;
-      }
-      keep(waiting, message);
-      schedule(bundleMs);
+    async tell(text, to) {
+      return forUser(await pass(text, to));
     },
+
+    async finished(agent, reply) {
+      const at = asked.get(agent.id);
+      if (at === undefined) return false;
+      asked.delete(agent.id);
+      if (now() - at > answerMs) return false;
+      await deliver(agent, reply ?? `${agent.name} is done.`, "reply");
+      return true;
+    },
+
+    deliver,
 
     presence(present) {
       const returned = present && away;
@@ -278,6 +471,7 @@ export function createSwitchboard(parts: SwitchboardParts): Switchboard {
       const agent = focusedAgent();
       if (agent !== undefined) parts.log(`stopped talking to ${agent.name}`);
       focused = undefined;
+      choice = undefined;
     },
 
     focus: () => focusedAgent()?.name,

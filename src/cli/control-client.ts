@@ -18,8 +18,6 @@ import {
   controlInfoSchema,
   type EmitRequest,
   errorResponseSchema,
-  type InboxRequest,
-  inboxResponseSchema,
   type LookRequest,
   type NotifyRequest,
   type PlacesResponse,
@@ -56,12 +54,8 @@ export interface ControlClient {
   /** Publishes a custom event for routines with a matching `on:`. */
   emit(request: EmitRequest): Promise<void>;
   reset(): Promise<void>;
-  inbox(request: InboxRequest, signal?: AbortSignal): Promise<string[]>;
-  /**
-   * Resolves with the agent the message was for, or undefined if none; `delivered` is false
-   * when that agent can't take messages.
-   */
-  tell(request: TellRequest): Promise<{ name: string; delivered: boolean } | undefined>;
+  /** Passes the user's words to a running session; resolves with what happened, in a sentence. */
+  tell(request: TellRequest): Promise<string>;
   /** Lists this session or keeps it listed; resolves with its current name. */
   checkIn(request: CheckInRequest): Promise<string>;
   checkOut(request: CheckOutRequest, timeoutMs?: number): Promise<void>;
@@ -159,17 +153,13 @@ export function createControlClient(paths: Pick<VarysPaths, "home">): ControlCli
       }
       return parsed.data;
     },
-    async inbox(request, signal) {
-      const response = await post("/inbox", request, (request.waitMs ?? 25_000) + 10_000, signal);
-      const parsed = inboxResponseSchema.safeParse(await response.json());
-      return parsed.success ? parsed.data.messages : [];
-    },
     async tell(request) {
       const response = await post("/tell", request, 10_000);
       const parsed = tellResponseSchema.safeParse(await response.json());
-      return parsed.success && parsed.data.agent !== undefined
-        ? { name: parsed.data.agent, delivered: parsed.data.delivered !== false }
-        : undefined;
+      if (!parsed.success) {
+        throw new ControlError("Varys sent an invalid answer.");
+      }
+      return parsed.data.result;
     },
     async checkIn(request) {
       const response = await post("/checkin", request, 5000);

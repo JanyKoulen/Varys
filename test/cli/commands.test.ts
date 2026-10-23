@@ -53,11 +53,9 @@ function fakeClient(
       calls.push(["reset"]);
       check();
     },
-    async inbox() {
-      return [];
-    },
-    async tell() {
-      return undefined;
+    async tell(request) {
+      calls.push(["tell", request]);
+      return "Told app; its answer is said when it comes.";
     },
     async checkIn(request) {
       return request.agent.name;
@@ -80,13 +78,13 @@ function fakeClient(
           state: "working" as const,
           note: "Fix the zap.",
           lastActive: 2000,
-          canReceive: true,
+          socket: "/tmp/cc-socks/1.sock",
         },
-        { id: "a2", name: "site", lastActive: 1000, canReceive: false },
+        { id: "a2", name: "site", lastActive: 1000 },
       ];
       return request?.withinMs === undefined
         ? open
-        : [...open, { id: "a3", name: "api", state: "ended", lastActive: 500, canReceive: false }];
+        : [...open, { id: "a3", name: "api", state: "ended", lastActive: 500 }];
     },
     async rename(agent, name) {
       calls.push(["rename", agent, name]);
@@ -148,7 +146,7 @@ describe("varys commands", () => {
       env: options.env ?? {},
       readStdin: async () => options.stdin ?? "",
       now: () => new Date(2026, 9, 18, 8, 30),
-      findHarness: async () => ({ pid: 4242, channel: true }),
+      findHarness: async () => ({ pid: 4242 }),
       ...(options.answered === undefined ? {} : { answered: options.answered }),
     };
     const code = await run(args, output, context);
@@ -290,6 +288,15 @@ describe("varys commands", () => {
     expect(calls).toEqual([["ask", { question: "When is the dentist?", timeoutMs: 20_000 }]]);
   });
 
+  it("passes words to a session and prints what happened", async () => {
+    const { client, calls } = fakeClient();
+    const result = await exec(["tell", "--to", "app", "the", "zap", "is", "back"], { client });
+    expect(result.code).toBe(0);
+    expect(result.out).toBe("Told app; its answer is said when it comes.");
+    expect(calls).toEqual([["tell", { text: "the zap is back", to: "app" }]]);
+    expect((await exec(["tell"], { client })).code).toBe(2);
+  });
+
   it("rejects unknown options", async () => {
     const result = await exec(["say", "--loud", "hi"]);
     expect(result.code).toBe(2);
@@ -366,6 +373,7 @@ describe("varys commands", () => {
             event: "Stop",
             state: "waiting",
             note: "All done.",
+            reply: "All done.",
             harnessPid: 4242,
             harness: "claude-code",
           },

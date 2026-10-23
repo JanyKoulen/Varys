@@ -11,7 +11,7 @@ import { defaultConfig, readConfigFile, type SpeechMode, usesOpenAI } from "./co
 import { defaultAgentStatus, defaultCliCommand, doctor } from "./doctor.js";
 import { hookLocations, updateHooks } from "./hooks.js";
 import { type ModelInstaller, modelInstallers } from "./models.js";
-import { addChannelAlias, channelCommand, shellRcFile } from "./shell-alias.js";
+import { removeOldAlias, shellRcFile } from "./old-alias.js";
 import { entranceRoutine, talkRoutine } from "./starter-routines.js";
 
 export { defaultCliCommand } from "./doctor.js";
@@ -21,8 +21,6 @@ export interface SetupOptions {
   agent: "claude-code" | "codex";
   installModels: boolean;
   register: boolean;
-  /** Add a `claude` alias that loads the Varys channel: ask, or the user said yes or no. */
-  alias: "ask" | "yes" | "no";
 }
 
 export interface SetupDependencies {
@@ -38,8 +36,6 @@ export interface SetupDependencies {
   skillSource?: string;
   /** How agents should run this CLI: the node binary and the entry point. */
   cliCommand?: string[];
-  /** Asks a yes/no question in the terminal; absent when nobody is there to answer. */
-  ask?: (question: string) => Promise<boolean>;
   platform?: NodeJS.Platform;
   /** Checks everything once setup is done; resolves with the number of problems. */
   verify?: () => Promise<number>;
@@ -53,8 +49,6 @@ export function parseSetupArgs(args: string[]): SetupOptions {
       agent: { type: "string", default: "claude-code" },
       "skip-models": { type: "boolean", default: false },
       "skip-register": { type: "boolean", default: false },
-      alias: { type: "boolean", default: false },
-      "no-alias": { type: "boolean", default: false },
     },
   });
   if (values.agent !== "claude-code" && values.agent !== "codex") {
@@ -65,7 +59,6 @@ export function parseSetupArgs(args: string[]): SetupOptions {
     agent: values.agent,
     installModels: !values["skip-models"],
     register: !values["skip-register"],
-    alias: values["no-alias"] ? "no" : values.alias ? "yes" : "ask",
   };
 }
 
@@ -98,7 +91,7 @@ function formatMegabytes(bytes: number): string {
 
 /**
  * Sets up ~/.varys (folders, config, local models, starter routines, an empty profile) and
- * connects the agents (MCP server, skill, hooks, optionally the channel alias), then checks it
+ * connects the agents (MCP server, skill, hooks), then checks it
  * all with the doctor. Safe to run again: it keeps what's there and points stale pieces here.
  */
 export async function setup(options: SetupOptions, deps: SetupDependencies): Promise<number> {
@@ -205,8 +198,8 @@ export async function setup(options: SetupOptions, deps: SetupDependencies): Pro
     say("  Remove them any time with `varys hooks remove`.");
   }
 
-  if (options.register && ready.includes("claude-code")) {
-    await offerAlias(options, deps, userHome);
+  if (options.register) {
+    await removeChannelAlias(deps, userHome);
   }
 
   say("");
@@ -240,40 +233,21 @@ export async function setup(options: SetupOptions, deps: SetupDependencies): Pro
   return problems === 0 ? 0 : 1;
 }
 
-async function offerAlias(
-  options: SetupOptions,
-  deps: SetupDependencies,
-  userHome: string,
-): Promise<void> {
-  const say = deps.output.out;
+/** Claude Code sessions take the user's words without a launch flag now, so the old alias goes. */
+async function removeChannelAlias(deps: SetupDependencies, userHome: string): Promise<void> {
   const rc = shellRcFile(deps.env, userHome, deps.platform);
-  if (rc === undefined) {
-    say(`To talk to Claude Code sessions by voice, start them with \`${channelCommand}\`.`);
-    return;
-  }
-  const question =
-    `Add a \`claude\` alias to ${rc} so Claude Code sessions can hear you through Varys? ` +
-    "It uses Claude Code's channels, a research preview. The file is backed up first. [y/N] ";
-  const wanted =
-    options.alias === "yes" ||
-    (options.alias === "ask" && deps.ask !== undefined && (await deps.ask(question)));
-  if (!wanted) {
-    say(
-      "No `claude` alias added. Run `varys setup --alias` later, or start Claude Code with " +
-        `\`${channelCommand}\`.`,
+  if (rc === undefined) return;
+  try {
+    const backup = await removeOldAlias(rc);
+    if (backup !== undefined) {
+      deps.output.out(
+        `Took out the \`claude\` alias an older Varys added to ${rc}; sessions hear you without it.`,
+      );
+      deps.output.out(`  Backup: ${backup}`);
+    }
+  } catch (error) {
+    deps.output.out(
+      `Could not take the old \`claude\` alias out of ${rc}: ${(error as Error).message}`,
     );
-    return;
-  }
-  const added = await addChannelAlias(rc);
-  if (added.result === "exists") {
-    say(`The \`claude\` alias in ${rc} already loads the Varys channel.`);
-  } else if (added.result === "taken") {
-    say(
-      `You already have a \`claude\` alias in ${rc}; left it as it is. Add ` +
-        "`--dangerously-load-development-channels server:varys` to it for voice.",
-    );
-  } else {
-    say(`Added the \`claude\` alias to ${rc}; it works in new terminals.`);
-    if (added.backup !== undefined) say(`  Backup: ${added.backup}`);
   }
 }

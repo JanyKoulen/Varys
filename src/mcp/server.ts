@@ -73,23 +73,6 @@ const tools = [
     },
   },
   {
-    name: "tell_agent",
-    description:
-      'Pass a message from the user to another agent session that uses Varys, e.g. when they say "tell the same agent…" or "tell my-app…". Without `agent`, it goes to the session that last spoke to them.',
-    inputSchema: {
-      type: "object",
-      properties: {
-        text: { type: "string", description: "The user's message, in their words" },
-        agent: {
-          type: "string",
-          description: 'Which session, e.g. "my-app"; omit for the one that spoke last',
-        },
-      },
-      required: ["text"],
-      additionalProperties: false,
-    },
-  },
-  {
     name: "checkin",
     description:
       "Tell Varys a short spoken name for this session and its role, e.g. when the user names it or your task changes.",
@@ -127,7 +110,6 @@ const sayArgs = z.object({
   device: z.string().optional(),
   urgency: z.enum(["reply", "update", "fyi"]).optional(),
 });
-const tellArgs = z.object({ text: z.string().min(1).max(4000), agent: z.string().optional() });
 const emitArgs = z.object({
   event: z.string().min(1).max(64),
   data: z.string().max(2000).optional(),
@@ -219,22 +201,6 @@ async function callTool(
         });
         return text(answer === "" ? "(no answer)" : answer);
       }
-      case "tell_agent": {
-        const parsed = tellArgs.parse(args ?? {});
-        const target = await client.tell({
-          text: parsed.text,
-          ...(parsed.agent === undefined ? {} : { to: parsed.agent }),
-        });
-        if (target === undefined) {
-          return text("No other agent session is connected to Varys right now.", true);
-        }
-        return target.delivered
-          ? text(`Passed to ${target.name}.`)
-          : text(
-              `${target.name} can't take messages: it wasn't started with the varys channel.`,
-              true,
-            );
-      }
       case "checkin": {
         const parsed = checkinArgs.parse(args ?? {});
         if (checkIn === undefined) return text("Only sessions the user opened check in.", true);
@@ -276,8 +242,8 @@ export interface McpServerOptions {
   client: ControlClient;
   version: string;
   /**
-   * Whether this is a session the user opened: it lists itself with Varys and, as a Claude Code
-   * channel, takes the user's messages. Off for Varys's own runs.
+   * Whether this is a session the user opened, which lists itself with Varys. Off for Varys's
+   * own runs.
    */
   inbox?: boolean;
   /** Whether the `emit` tool is offered. Off for Varys's own runs. */
@@ -293,14 +259,9 @@ export interface McpServerOptions {
 
 export interface McpHandler {
   (message: unknown): Promise<Json | undefined>;
-  /** Called with notifications for the client, e.g. the user's messages for a channel. */
-  onNotify(send: (message: Json) => void): void;
-  /** Stops waiting for messages and takes the session off Varys's list. */
+  /** Takes the session off Varys's list. */
   close(): Promise<void>;
 }
-
-const channelInstructions =
-  "Messages the user says to you through Varys arrive as <channel source=\"varys\">. They come from the user's voice, so treat them as the user's request for this session. Answer out loud with the varys `say` tool, in one or two short sentences, unless they ask for something else.";
 
 /** Handles one JSON-RPC message and returns the response, or undefined for notifications. */
 export function createMcpHandler(options: McpServerOptions): McpHandler {
@@ -314,30 +275,8 @@ export function createMcpHandler(options: McpServerOptions): McpHandler {
   /** The name from the folder, and one the session picked for itself. */
   let baseName = "";
   let chosenName: string | undefined;
-  let send: (message: Json) => void = () => {};
-  let registration: Promise<{ harnessPid?: number; canReceive: boolean }> | undefined;
+  let registration: Promise<{ harnessPid?: number }> | undefined;
   let checkedIn = false;
-
-  const notify = (method: string, params: Json) => send({ jsonrpc: "2.0", method, params });
-
-  /** Forwards what the user tells this session, until the session ends. */
-  const listen = async (self: AgentInfo) => {
-    while (!stopped.signal.aborted) {
-      try {
-        const messages = await options.client.inbox(
-          { agent: self, waitMs: 25_000 },
-          stopped.signal,
-        );
-        for (const content of messages) {
-          notify("notifications/claude/channel", { content, meta: { from: "voice" } });
-        }
-      } catch {
-        // Varys isn't running or restarted: try again shortly.
-        if (stopped.signal.aborted) return;
-        await new Promise((resolve) => setTimeout(resolve, 5000).unref());
-      }
-    }
-  };
 
   const checkIn = async (name?: string, role?: string): Promise<string> => {
     const self = agent as AgentInfo;
@@ -347,7 +286,6 @@ export function createMcpHandler(options: McpServerOptions): McpHandler {
     self.name = await options.client.checkIn({
       agent: { id: self.id, name: baseName },
       folder,
-      canReceive: found.canReceive,
       ...(found.harnessPid === undefined ? {} : { harnessPid: found.harnessPid }),
       ...(chosenName === undefined ? {} : { name: chosenName }),
       ...(role === undefined ? {} : { role }),
@@ -356,16 +294,10 @@ export function createMcpHandler(options: McpServerOptions): McpHandler {
     return self.name;
   };
 
-  /** Lists the session with Varys, keeps it listed, and takes messages if it can. */
-  const register = async (self: AgentInfo) => {
+  /** Finds the Claude Code or Codex process, to join this session to its hooks' reports. */
+  const register = async () => {
     const harness = await (options.harness ?? harnessOf)().catch(() => undefined);
-    // Without a process to look at, assume Claude Code was started with the channel.
-    const found = {
-      canReceive: harness?.channel ?? from === "Claude",
-      ...(harness === undefined ? {} : { harnessPid: harness.pid }),
-    };
-    if (found.canReceive) void listen(self);
-    return found;
+    return harness === undefined ? {} : { harnessPid: harness.pid };
   };
 
   const heartbeat = async () => {
@@ -386,9 +318,7 @@ export function createMcpHandler(options: McpServerOptions): McpHandler {
       return { jsonrpc: "2.0", id: null, error: { code: -32600, message: "Invalid request" } };
     }
     const { id: requestId, method, params } = parsed.data;
-    if (requestId === undefined) {
-      return undefined;
-    }
+    if (requestId === undefined) return undefined;
     const reply = (result: unknown): Json => ({
       jsonrpc: "2.0",
       id: requestId,
@@ -405,7 +335,7 @@ export function createMcpHandler(options: McpServerOptions): McpHandler {
         if (options.inbox === true && registration === undefined) {
           baseName = agentName(from, folder);
           agent = { id, name: baseName };
-          registration = register(agent);
+          registration = register();
           void heartbeat();
         }
         const requested = params?.protocolVersion;
@@ -415,17 +345,8 @@ export function createMcpHandler(options: McpServerOptions): McpHandler {
             : supportedVersions[0];
         return reply({
           protocolVersion,
-          capabilities:
-            options.inbox === true
-              ? {
-                  tools: {},
-                  // Lets Claude Code push the user's messages through. Permission prompts are
-                  // answered by the PermissionRequest hook (`varys approve`).
-                  experimental: { "claude/channel": {} },
-                }
-              : { tools: {} },
+          capabilities: { tools: {} },
           serverInfo: { name: "varys", version: options.version },
-          ...(options.inbox === true ? { instructions: channelInstructions } : {}),
         });
       }
       case "ping":
@@ -453,9 +374,6 @@ export function createMcpHandler(options: McpServerOptions): McpHandler {
   };
 
   return Object.assign(handle, {
-    onNotify: (next: (message: Json) => void) => {
-      send = next;
-    },
     close: async () => {
       stopped.abort();
       if (checkedIn) await options.client.checkOut({ id }).catch(() => {});
@@ -470,7 +388,6 @@ export async function serveMcp(
   output: NodeJS.WritableStream = process.stdout,
 ): Promise<void> {
   const handle = createMcpHandler(options);
-  handle.onNotify((message) => output.write(`${JSON.stringify(message)}\n`));
   const pending = new Set<Promise<void>>();
   const lines = createInterface({ input, crlfDelay: Number.POSITIVE_INFINITY });
   for await (const line of lines) {

@@ -12,9 +12,9 @@ import type { Output } from "./commands.js";
 import { parseAppConfig, readConfigFile, usesOpenAI } from "./config.js";
 import type { SensorsResponse } from "./control-protocol.js";
 import { codexNotifyLine, hookLocations, hookStatus, varysEntryIn } from "./hooks.js";
+import { shellRcFile, withoutOldAlias } from "./old-alias.js";
 import { checkOpenAIKey, type KeyCheck } from "./openai-check.js";
 import { describeKeySource, findOpenAIKey, placeholderWarning } from "./openai-key.js";
-import { channelCommand, readAliasState, shellRcFile } from "./shell-alias.js";
 
 export type AgentName = "claude-code" | "codex";
 
@@ -32,6 +32,18 @@ export interface DoctorDependencies {
   checkKey?: (key: string) => Promise<KeyCheck>;
   /** Devices from the running Varys; rejects when it isn't running. */
   sensors?: () => Promise<SensorsResponse["devices"]>;
+}
+
+/** The first Claude Code with cross-session messaging, which Varys delivers the user's words by. */
+const messagingVersion = [2, 1, 224];
+
+function atLeast(version: string, minimum: readonly number[]): boolean {
+  const parts = version.split(".").map(Number);
+  for (const [index, wanted] of minimum.entries()) {
+    const part = parts[index] ?? 0;
+    if (part !== wanted) return part > wanted;
+  }
+  return true;
 }
 
 export function defaultCliCommand(): string[] {
@@ -139,6 +151,12 @@ export async function doctor(deps: DoctorDependencies): Promise<number> {
       const version = /\d+\.\d+\.\d+/.exec((await run("claude", ["--version"])).stdout)?.[0];
       const auto = supportsAutoMode((await run("claude", ["--help"])).stdout);
       const named = version === undefined ? label : `${label} ${version}`;
+      if (version !== undefined && !atLeast(version, messagingVersion)) {
+        problem(
+          `${named} can't take messages, so Varys can't pass your words to its sessions.`,
+          `update it to ${messagingVersion.join(".")} or later with \`claude update\`.`,
+        );
+      }
       if (auto === false) {
         problem(
           `${named} has no auto mode, which spoken requests run in.`,
@@ -204,22 +222,12 @@ export async function doctor(deps: DoctorDependencies): Promise<number> {
 
   if (ready.has("claude-code")) {
     const rc = shellRcFile(deps.env, userHome, deps.platform);
-    const manual = `start Claude Code with \`${channelCommand}\``;
-    const state = rc === undefined ? undefined : await readAliasState(rc);
-    if (state === "ours") {
-      pass(`\`claude\` starts with the Varys channel (alias in ${rc})`);
-    } else if (state === "other") {
+    const text = rc === undefined ? "" : await readFile(rc, "utf8").catch(() => "");
+    if (withoutOldAlias(text) !== text) {
       note(
-        `Your own \`claude\` alias in ${rc} doesn't load the Varys channel, so sessions can't ` +
-          "hear you. Add `--dangerously-load-development-channels server:varys` to it if you want that.",
+        `${rc} still has the \`claude\` alias an older Varys added. Sessions hear you without it; ` +
+          "run `varys setup` to take it out.",
       );
-    } else if (rc !== undefined) {
-      note(
-        "Claude Code sessions can't hear you yet: run `varys setup --alias` for a `claude` alias, " +
-          `or ${manual}.`,
-      );
-    } else {
-      note(`For Claude Code sessions to hear you, ${manual}.`);
     }
   }
 

@@ -234,7 +234,7 @@ export async function createSim(options: SimOptions) {
   const voiceTask = async (task: string, onText?: (text: string) => void) => {
     const used = await useByVoice(places, task);
     if (used !== undefined) return used;
-    const routed = app?.switchboard.route(task);
+    const routed = await app?.switchboard.route(task);
     if (routed !== undefined) return routed;
     const agent = voiceDelegate();
     if (agent === undefined || app === undefined) return "Varys is still starting.";
@@ -287,7 +287,16 @@ export async function createSim(options: SimOptions) {
     chime: chime(),
   });
 
+  // Each session's inbox socket, as Claude Code binds one per session: the user's words, as
+  // Varys wrote them in.
+  const inboxes = new Map<string, string[]>();
   app = createApp({
+    sendToSession: async (socket, text) => {
+      const inbox = inboxes.get(socket);
+      if (inbox === undefined) return { sent: false, reason: "gone" };
+      inbox.push(/"(.*)"/.exec(text)?.[1] ?? text);
+      return { sent: true };
+    },
     conductor,
     onReset: async () => {
       await delegate?.reset();
@@ -410,25 +419,22 @@ export async function createSim(options: SimOptions) {
       void running.control.emit({ name, source: from, ...(data === undefined ? {} : { data }) });
     },
     /**
-     * An agent session with the Varys channel opens and checks in, as Claude Code's MCP server
-     * does. Its `inbox` collects what the user tells it.
+     * A Claude Code session opens: its MCP server checks in and its SessionStart hook reports
+     * its inbox socket. Its `inbox` collects what the user tells it.
      */
     agentOpens(name: string, role?: string) {
       const agent = { id: name.toLowerCase().replaceAll(" ", "-"), name };
       sessions += 1;
       const harnessPid = 1000 + sessions;
+      const socket = `/sim/cc-socks/${harnessPid}.sock`;
+      const inbox: string[] = [];
+      inboxes.set(socket, inbox);
       void running.control.checkIn({
         agent,
         harnessPid,
-        canReceive: true,
         ...(role === undefined ? {} : { role }),
       });
-      const inbox: string[] = [];
-      void (async () => {
-        while (!closing.signal.aborted) {
-          inbox.push(...(await running.control.inbox(agent, 25_000, closing.signal)));
-        }
-      })();
+      void running.control.status({ harnessPid, state: "idle", event: "SessionStart", socket });
       return {
         inbox,
         /** The agent says something through Varys, as the MCP `say` tool does. */
@@ -443,25 +449,55 @@ export async function createSim(options: SimOptions) {
             ...(note === undefined ? {} : { note }),
           });
         },
+        /** Its turn ends with this last message, as the Stop hook reports it. */
+        answers(text: string) {
+          void running.control.status({
+            harnessPid,
+            state: "waiting",
+            event: "Stop",
+            note: text,
+            reply: text,
+          });
+        },
       };
     },
     /**
      * A Claude Code session the user opened themselves, terminal or desktop app, known to Varys
      * only through its hooks: each step sends the payload Claude Code gives its hooks, turned
-     * into a report as `varys notify` does.
+     * into a report as `varys notify` does, with the session's inbox socket. Its `inbox`
+     * collects what the user tells it; `inbox: false` is a Claude Code too old to have one.
      */
-    sessionHooks(sessionId: string, folder: string, harnessPid?: number) {
+    sessionHooks(
+      sessionId: string,
+      folder: string,
+      harnessPid?: number,
+      options: { inbox?: boolean } = {},
+    ) {
+      const socket = options.inbox === false ? undefined : `/sim/cc-socks/${sessionId}.sock`;
+      const inbox: string[] = [];
+      if (socket !== undefined) inboxes.set(socket, inbox);
       const report = async (payload: Record<string, unknown>) => {
         const status = hookStatus({ session_id: sessionId, cwd: folder, ...payload });
         if (status === undefined) return;
         const pid = harnessPid === undefined ? {} : { harnessPid };
         if (status.end) {
+          if (socket !== undefined) inboxes.delete(socket);
           await running.control.checkOut(undefined, { ...status, ...pid });
           return;
         }
-        await running.control.status({ ...status, ...pid, harness: "claude-code" });
+        await running.control.status({
+          ...status,
+          ...pid,
+          harness: "claude-code",
+          ...(socket === undefined ? {} : { socket }),
+        });
       };
       return {
+        inbox,
+        /** The session closed without its SessionEnd hook, e.g. it crashed. */
+        crashes: () => {
+          if (socket !== undefined) inboxes.delete(socket);
+        },
         starts: () => report({ hook_event_name: "SessionStart", source: "startup" }),
         prompts: (prompt: string) => report({ hook_event_name: "UserPromptSubmit", prompt }),
         asksApproval: (message: string) =>

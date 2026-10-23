@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { defaultConfig } from "../../src/cli/config.js";
 import { type DoctorDependencies, doctor, supportsAutoMode } from "../../src/cli/doctor.js";
 import { hookLocations, updateHooks } from "../../src/cli/hooks.js";
-import { aliasLine, aliasState, shellRcFile } from "../../src/cli/shell-alias.js";
+import { shellRcFile, withoutOldAlias } from "../../src/cli/old-alias.js";
 import { entranceRoutine, talkRoutine } from "../../src/cli/starter-routines.js";
 import { varysPaths } from "../../src/core/paths.js";
 
@@ -30,7 +30,7 @@ describe("doctor", () => {
     await rm(root, { recursive: true, force: true });
   });
 
-  /** A finished setup: local voices, one routine, Claude Code hooks and the alias. */
+  /** A finished setup: local voices, one routine and Claude Code hooks. */
   async function healthy(): Promise<void> {
     const { config, memory, routines } = paths();
     await mkdir(routines, { recursive: true });
@@ -39,7 +39,6 @@ describe("doctor", () => {
     await writeFile(config, JSON.stringify(defaultConfig("local", "claude-code")));
     await writeFile(join(routines, "talk.md"), talkRoutine);
     await writeFile(join(memory, "profile.md"), "Likes tea.\n");
-    await writeFile(join(user(), ".zshrc"), `${aliasLine}\n`);
     await updateHooks({ locations: hookLocations({}, user()), cli, say: () => {} });
   }
 
@@ -83,7 +82,6 @@ describe("doctor", () => {
       "✓ Claude Code has the varys MCP server",
       "- Codex: codex was not found (optional)",
       "✓ Claude Code hooks installed",
-      `✓ \`claude\` starts with the Varys channel (alias in ${join(user(), ".zshrc")})`,
       "✓ Local voices: no OpenAI key needed",
       "✓ 1 routine OK",
       "- Routine talk: Claude Code on its default model",
@@ -92,6 +90,16 @@ describe("doctor", () => {
       "✓ Microphone on: This computer",
       "Everything looks good.",
     ]);
+  });
+
+  it("notes the old `claude` alias an older Varys added", async () => {
+    await healthy();
+    await writeFile(
+      join(user(), ".zshrc"),
+      "alias claude='claude --dangerously-load-development-channels server:varys'\n",
+    );
+    expect(await doctor(deps())).toBe(0);
+    expect(lines.join("\n")).toContain("still has the `claude` alias an older Varys added");
   });
 
   it("shows each routine's model and whether a walk-in greets at once", async () => {
@@ -119,7 +127,6 @@ describe("doctor", () => {
       cli: ["node", "/old/varys/main.js"],
       say: () => {},
     });
-    await writeFile(join(user(), ".zshrc"), "");
     await writeFile(join(memory, "profile.md"), "x".repeat(2500));
     await writeFile(join(routines, "broken.md"), "---\non: schedule\n---\nHi\n");
 
@@ -138,8 +145,10 @@ describe("doctor", () => {
       }),
     );
 
-    expect(problems).toBe(5);
+    expect(problems).toBe(6);
     expect(errors).toEqual([
+      "! Claude Code 1.0.0 can't take messages, so Varys can't pass your words to its sessions.",
+      "  Fix: update it to 2.1.224 or later with `claude update`.",
       "! Claude Code 1.0.0 has no auto mode, which spoken requests run in.",
       "  Fix: update it with `claude update`.",
       "! Claude Code's varys MCP server runs /old/varys/main.js, not this copy (/opt/varys/cli/main.js).",
@@ -151,9 +160,8 @@ describe("doctor", () => {
       "! The profile is 2500 characters; only the first 2000 reach the agent.",
       `  Fix: shorten ${join(memory, "profile.md")}.`,
     ]);
-    expect(lines.join("\n")).toContain("run `varys setup --alias`");
     expect(lines.join("\n")).toContain("Varys isn't running.");
-    expect(lines.at(-1)).toBe("5 problems to fix; see the ! lines.");
+    expect(lines.at(-1)).toBe("6 problems to fix; see the ! lines.");
   });
 
   it("asks to reinstall hooks from before permission prompts were asked out loud", async () => {
@@ -316,10 +324,13 @@ describe("shell alias", () => {
     expect(shellRcFile({}, "/home/a")).toBeUndefined();
   });
 
-  it("tells Varys's alias from the user's own", () => {
-    expect(aliasState(`export A=1\n${aliasLine}\n`)).toBe("ours");
-    expect(aliasState("alias claude='claude --model opus'")).toBe("other");
-    expect(aliasState('claude() { command claude "$@"; }')).toBe("other");
-    expect(aliasState("alias cl=claude\n# alias claude=x")).toBe("none");
+  it("takes out only the lines an older Varys added", () => {
+    const old = [
+      "# Added by varys setup: Claude Code with the Varys channel. Delete both lines to undo.",
+      "alias claude='claude --dangerously-load-development-channels server:varys'",
+    ].join("\n");
+    expect(withoutOldAlias(`export A=1\n${old}\n`)).toBe("export A=1\n");
+    const own = "alias claude='claude --model opus'\n# alias claude=x\n";
+    expect(withoutOldAlias(own)).toBe(own);
   });
 });

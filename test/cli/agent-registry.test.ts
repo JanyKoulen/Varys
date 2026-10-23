@@ -5,40 +5,45 @@ const app = { id: "a1", name: "Claude in my-app" };
 const site = { id: "a2", name: "Claude in website" };
 
 describe("agent registry", () => {
-  it("passes a message to the agent that spoke last, or the one named", async () => {
+  it("finds the session the user names, or the one that spoke last", () => {
     let clock = 0;
     const registry = createAgentRegistry({ now: () => clock });
-    const appPoll = registry.poll(app, 1000);
-    const sitePoll = registry.poll(site, 1000);
-    registry.spoke(site);
+    registry.update({ sessionId: "s1", folder: "/code/my-app", state: "idle", socket: "/s1" });
+    clock = 5;
+    registry.update({ sessionId: "s2", folder: "/code/website", state: "idle", socket: "/s2" });
+    expect(registry.match().map((agent) => agent.name)).toEqual(["website"]);
     clock = 10;
-    registry.spoke(app);
+    registry.spoke({ id: "s1", name: "my-app" });
 
-    expect(registry.tell("the zap is still there")).toEqual({ ...app, delivered: true });
-    expect(await appPoll).toEqual(["the zap is still there"]);
-
-    expect(registry.tell("deploy it", "the website one")).toEqual({ ...site, delivered: true });
-    expect(await sitePoll).toEqual(["deploy it"]);
+    expect(registry.match().map((agent) => agent.name)).toEqual(["my-app"]);
+    expect(registry.match("the website one").map((agent) => agent.name)).toEqual(["website"]);
+    expect(registry.match("nobody")).toEqual([]);
   });
 
-  it("keeps messages until the agent polls, and drops agents that stopped polling", async () => {
+  it("gives back every session that fits a name, so the user can say which", () => {
+    const registry = createAgentRegistry();
+    registry.update({ sessionId: "s1", folder: "/code/game", state: "working", socket: "/s1" });
+    registry.update({ sessionId: "s2", folder: "/code/game", state: "idle", socket: "/s2" });
+    registry.update({ sessionId: "s3", folder: "/code/game-site", state: "idle" });
+    expect(registry.match("game").map((agent) => agent.sessionId)).toEqual(["s1", "s2"]);
+    expect(registry.match("game site").map((agent) => agent.sessionId)).toEqual(["s3"]);
+  });
+
+  it("prefers an exact name to one that only contains it", () => {
+    const registry = createAgentRegistry();
+    registry.checkIn({ agent: { id: "a1", name: "game" }, folder: "/code/game" });
+    registry.checkIn({ agent: { id: "a2", name: "game" }, folder: "/code/game", name: "tester" });
+    expect(registry.match("game").map((agent) => agent.id)).toEqual(["a1"]);
+    expect(registry.match("tester").map((agent) => agent.id)).toEqual(["a2"]);
+  });
+
+  it("drops sessions that stopped checking in", () => {
     let clock = 0;
     const registry = createAgentRegistry({ now: () => clock, staleMs: 1000 });
-    expect(registry.tell("anyone?")).toBeUndefined();
-    await registry.poll(app, 0);
-    registry.tell("one");
-    registry.tell("two");
-    expect(await registry.poll(app, 1000)).toEqual(["one", "two"]);
+    registry.checkIn({ agent: app });
+    expect(registry.list()).toHaveLength(1);
     clock = 5000;
     expect(registry.list()).toEqual([]);
-  });
-
-  it("answers a waiting poll when it is cancelled", async () => {
-    const registry = createAgentRegistry();
-    const stop = new AbortController();
-    const poll = registry.poll(app, 60_000, stop.signal);
-    stop.abort();
-    expect(await poll).toEqual([]);
   });
 });
 
@@ -75,7 +80,6 @@ describe("sessions from hooks", () => {
         state: "waiting",
         note: "Jump is 20% higher.",
         lastActive: 3000,
-        canReceive: false,
       },
       {
         id: "s2",
@@ -85,7 +89,6 @@ describe("sessions from hooks", () => {
         state: "approval",
         note: "Needs your permission.",
         lastActive: 3000,
-        canReceive: false,
       },
     ]);
     // A report that can't say which session it is adds nothing.
@@ -181,29 +184,18 @@ describe("agent check-in and status", () => {
     const registry = createAgentRegistry();
     registry.update({ sessionId: "s1", folder, harnessPid: 10, state: "working" });
     registry.update({ sessionId: "s2", folder, harnessPid: 20, state: "waiting" });
-    registry.checkIn({
-      agent: { id: "a2", name: "my-app" },
-      folder,
-      harnessPid: 20,
-      canReceive: true,
-    });
+    registry.checkIn({ agent: { id: "a2", name: "my-app" }, folder, harnessPid: 20 });
 
     expect(registry.list()).toMatchObject([
-      { id: "s1", sessionId: "s1", state: "working", canReceive: false },
-      { id: "a2", sessionId: "s2", state: "waiting", canReceive: true },
+      { id: "s1", sessionId: "s1", state: "working" },
+      { id: "a2", sessionId: "s2", state: "waiting" },
     ]);
-    expect(registry.tell("run the tests")).toMatchObject({ id: "a2", delivered: true });
   });
 
   it("joins hook reports to a session that checked in first", () => {
     const registry = createAgentRegistry();
-    registry.checkIn({ agent: app, folder, harnessPid: 10, canReceive: true });
-    registry.checkIn({
-      agent: { id: "a3", name: "my-app" },
-      folder,
-      harnessPid: 20,
-      canReceive: true,
-    });
+    registry.checkIn({ agent: app, folder, harnessPid: 10 });
+    registry.checkIn({ agent: { id: "a3", name: "my-app" }, folder, harnessPid: 20 });
     registry.update({ sessionId: "s2", folder, harnessPid: 20, state: "working" });
     registry.update({ sessionId: "s1", folder, harnessPid: 10, state: "working" });
     registry.update({ sessionId: "s2", state: "approval", note: "Needs your permission." });
@@ -221,7 +213,7 @@ describe("agent check-in and status", () => {
 
   it("matches a hook by folder when there is no process to go by", () => {
     const registry = createAgentRegistry();
-    registry.checkIn({ agent: site, folder: "/work/website", canReceive: false });
+    registry.checkIn({ agent: site, folder: "/work/website" });
     expect(registry.update({ folder: "/work/website", state: "working" })).toMatchObject(site);
     expect(registry.update({ folder: "/work/elsewhere", state: "working" })).toMatchObject({
       name: "elsewhere",
@@ -235,7 +227,6 @@ describe("agent check-in and status", () => {
       registry.checkIn({
         agent: { id: "a1", name: "my-app" },
         folder,
-        canReceive: true,
         name: "Zapper",
         role: "Fixes the zap",
       }),
@@ -247,27 +238,17 @@ describe("agent check-in and status", () => {
 
     expect(registry.rename("zapper", "console")).toBe("Zapper in my-app");
     expect(registry.rename("nobody", "X")).toBeUndefined();
-    expect(registry.tell("hi", "the console one")).toMatchObject({ id: "a1", delivered: true });
+    expect(registry.match("the console one")).toMatchObject([{ id: "a1" }]);
     expect(registry.rename("console", "my-app tester")).toBe("console in my-app");
     expect(registry.get("a1")?.name).toBe("my-app tester");
-  });
-
-  it("doesn't pass messages to sessions that can't take them", () => {
-    const registry = createAgentRegistry();
-    registry.checkIn({ agent: site, canReceive: false });
-    registry.spoke(site);
-    expect(registry.tell("deploy it")).toBeUndefined();
-    expect(registry.tell("deploy it", "website")).toEqual({ ...site, delivered: false });
-    registry.checkIn({ agent: app, canReceive: true });
-    expect(registry.tell("deploy it")).toEqual({ ...app, delivered: true });
   });
 
   it("ends a session that missed its heartbeat", () => {
     let clock = 0;
     const registry = createAgentRegistry({ now: () => clock, staleMs: 1000 });
-    registry.checkIn({ agent: site, canReceive: false });
+    registry.checkIn({ agent: site });
     clock = 900;
-    registry.checkIn({ agent: site, canReceive: false });
+    registry.checkIn({ agent: site });
     clock = 1800;
     expect(registry.list()).toHaveLength(1);
     clock = 3000;

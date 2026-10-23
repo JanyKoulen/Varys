@@ -11,7 +11,7 @@ const usage = `Usage: varys <command> [options]
 Commands:
   setup               Create ~/.varys, download local models, connect your agents and
                       check it all (--local for on-device voices, --agent codex,
-                      --skip-models, --alias or --no-alias for the \`claude\` channel alias)
+                      --skip-models)
   doctor              Check each piece of the setup and print a fix for anything wrong
   start               Run Varys: console, phones, cameras, "Hey Varys" and routines
                       (--port 8443, --verbose to also show the trace in the terminal)
@@ -21,6 +21,9 @@ Commands:
   say <text>          Say something through Varys's speaker
   look                Save the current camera frame and print its path
   ask <question>      Ask out loud and print the spoken answer
+  tell [--to <session>] <words>
+                      Pass words to a running Claude Code session, as "tell <session> …"
+                      does by voice; its answer is said out loud
   notify              Announce an agent hook event (reads the hook payload on stdin)
   approve             Claude Code's PermissionRequest hook: ask "Allow?" out loud and
                       answer the prompt (reads the hook payload on stdin)

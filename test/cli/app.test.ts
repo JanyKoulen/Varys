@@ -341,7 +341,6 @@ describe("app", () => {
     app?.control.checkIn({
       agent: { id: "a1", name: "backend" },
       folder: "/home/alex/backend",
-      canReceive: false,
       name: "Zapper",
     });
     await app?.control.status({ sessionId: "s1", folder: "/home/alex/backend", state: "working" });
@@ -714,7 +713,6 @@ describe("app", () => {
     await app?.control.checkIn({
       agent: { id: "a1", name: "Claude in my app" },
       folder: "/home/alex/my app",
-      canReceive: true,
     });
     await app?.control.status({
       folder: "/home/alex/my app",

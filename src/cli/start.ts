@@ -262,7 +262,7 @@ export async function start(
     const used = await useByVoice(server.places, task);
     if (used !== undefined) return used;
     // Words for another agent go straight to it, without a run of this one.
-    const routed = app?.switchboard.route(task);
+    const routed = await app?.switchboard.route(task);
     if (routed !== undefined) return routed;
     const agent = voiceDelegate();
     if (agent === undefined || app === undefined) return "Varys is still starting.";

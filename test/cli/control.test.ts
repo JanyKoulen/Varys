@@ -74,13 +74,9 @@ describe("control endpoint", () => {
       async places() {
         return [];
       },
-      async inbox(agent, waitMs) {
-        calls.push(["inbox", agent, waitMs]);
-        return ["hello"];
-      },
       async tell(text, to) {
         calls.push(["tell", text, to]);
-        return { name: "Claude in app", delivered: true };
+        return "Told Claude in app; its answer is said when it comes.";
       },
       async checkIn(checkIn) {
         calls.push(["checkIn", checkIn]);
@@ -94,7 +90,7 @@ describe("control endpoint", () => {
       },
       async agents(withinMs) {
         calls.push(["agents", withinMs]);
-        return [{ id: "a1", name: "app", state: "waiting", lastActive: 1000, canReceive: true }];
+        return [{ id: "a1", name: "app", state: "waiting", lastActive: 1000 }];
       },
       async rename(agent, name) {
         calls.push(["rename", agent, name]);
@@ -120,21 +116,17 @@ describe("control endpoint", () => {
     await client.notify({ source: "codex", message: "Codex finished." });
     await client.emit({ name: "build_failed", data: "3 tests", source: "Codex" });
     await client.reset();
-    expect(await client.inbox({ agent: { id: "a1", name: "Claude in app" }, waitMs: 0 })).toEqual([
-      "hello",
-    ]);
-    expect(await client.tell({ text: "the zap is back" })).toEqual({
-      name: "Claude in app",
-      delivered: true,
-    });
+    expect(await client.tell({ text: "the zap is back" })).toBe(
+      "Told Claude in app; its answer is said when it comes.",
+    );
     const agent = { id: "a1", name: "Claude in app" };
-    expect(
-      await client.checkIn({ agent, folder: "/work/app", harnessPid: 7, canReceive: true }),
-    ).toBe("Claude in app, fix the zap");
+    expect(await client.checkIn({ agent, folder: "/work/app", harnessPid: 7 })).toBe(
+      "Claude in app, fix the zap",
+    );
     await client.status({ sessionId: "s1", folder: "/work/app", state: "working", task: "Fix it" });
     await client.checkOut({ id: "a1" });
     expect(await client.agents()).toEqual([
-      { id: "a1", name: "app", state: "waiting", lastActive: 1000, canReceive: true },
+      { id: "a1", name: "app", state: "waiting", lastActive: 1000 },
     ]);
     await client.agents({ withinMs: 5 * 3_600_000 });
     expect(await client.rename("app", "Zapper")).toBe("Claude in app");
@@ -149,9 +141,8 @@ describe("control endpoint", () => {
       ["notify", "codex", "Codex finished."],
       ["emit", { name: "build_failed", data: "3 tests", source: "Codex" }],
       ["reset"],
-      ["inbox", { id: "a1", name: "Claude in app" }, 0],
       ["tell", "the zap is back", undefined],
-      ["checkIn", { agent, folder: "/work/app", harnessPid: 7, canReceive: true }],
+      ["checkIn", { agent, folder: "/work/app", harnessPid: 7 }],
       ["status", { sessionId: "s1", folder: "/work/app", state: "working", task: "Fix it" }],
       ["checkOut", "a1", {}],
       ["agents", undefined],
@@ -249,8 +240,7 @@ describe("control endpoint", () => {
         reset: async () => {},
         use: async () => ({ place: "home", ready: true }),
         places: async () => [],
-        inbox: async () => [],
-        tell: async () => undefined,
+        tell: async () => "",
         checkIn: async () => "",
         checkOut: async () => {},
         status: async () => {},
