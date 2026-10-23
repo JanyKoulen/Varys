@@ -8,6 +8,13 @@ export const consoleClientMessage = z.discriminatedUnion("type", [
     type: z.literal("revoke"),
     deviceId: z.string().check(z.minLength(1), z.maxLength(100)),
   }),
+  /** Picks the device for a role in a place; no device means Varys picks one. */
+  z.object({
+    type: z.literal("use"),
+    place: z.string().check(z.minLength(1), z.maxLength(64)),
+    role: z.enum(["microphone", "camera", "speaker"]),
+    deviceId: z.optional(z.string().check(z.minLength(1), z.maxLength(100))),
+  }),
 ]);
 export type ConsoleClientMessage = z.infer<typeof consoleClientMessage>;
 
@@ -23,6 +30,23 @@ export const consoleDevice = z.object({
   microphone: z.boolean(),
 });
 export type ConsoleDevice = z.infer<typeof consoleDevice>;
+
+const roleDevice = z.object({ id: z.string(), name: z.string() });
+const perRole = <T extends z.ZodMiniType>(schema: T) =>
+  z.object({ microphone: schema, camera: schema, speaker: schema });
+
+/** A place and the device that hears, sees and speaks for it. */
+export const consolePlace = z.object({
+  id: z.string(),
+  name: z.string(),
+  /** The device picked for each role, as config.json names it; missing means automatic. */
+  chosen: perRole(z.optional(z.string())),
+  /** The device each role uses right now. */
+  using: perRole(z.optional(roleDevice)),
+  /** Connected devices that could take each role. */
+  options: perRole(z.array(roleDevice)),
+});
+export type ConsolePlace = z.infer<typeof consolePlace>;
 
 /** What a timeline entry is about: something heard, seen, done by an agent, or said. */
 export const timelineKind = z.enum(["heard", "seen", "done", "said"]);
@@ -58,6 +82,7 @@ export const consoleServerMessage = z.discriminatedUnion("type", [
     sensorUrls: z.array(z.string()),
   }),
   z.object({ type: z.literal("devices"), devices: z.array(consoleDevice) }),
+  z.object({ type: z.literal("places"), places: z.array(consolePlace) }),
   z.object({
     type: z.literal("pairing"),
     /** One link per network address; each carries the same one-time token. */

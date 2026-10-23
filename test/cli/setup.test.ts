@@ -50,7 +50,7 @@ describe("config", () => {
         claudeCode: {},
         codex: {},
       },
-      devices: {},
+      places: { home: { devices: "all", folders: "all" } },
       conversation: { mode: "agent", userName: "the user", idleSeconds: 30 },
     });
     expect(parseAppConfig(defaultConfig("local", "codex")).conversation.mode).toBe("agent");

@@ -10,12 +10,12 @@ export type Weekday = (typeof weekdays)[number];
 export type Schedule = { every: number } | { at: string[]; days?: Weekday[] };
 
 export type Trigger =
-  | { on: "person_entered" | "person_left"; devices?: string[] }
-  | { on: "user_said"; devices?: string[]; phrases?: string[] }
+  | { on: "person_entered" | "person_left" }
+  | { on: "user_said"; phrases?: string[] }
   | { on: "agent_notification"; sources?: string[] }
   | { on: "schedule"; schedule: Schedule }
   /** A custom event, e.g. `on: lights_on` or one an agent sends with `varys emit`. */
-  | { on: "event"; event: string; devices?: string[] };
+  | { on: "event"; event: string };
 
 export interface Routine {
   name: string;
@@ -25,6 +25,11 @@ export interface Routine {
   tools: ToolGrant[];
   /** Attach one camera frame: from the device that triggered the routine, or a named device. */
   attachFrame: false | { deviceId?: string };
+  /**
+   * The place it belongs to: it fires only for what happens there, and speaks there when its
+   * event happened nowhere in particular, e.g. a schedule. Unset means every place.
+   */
+  place?: string;
   /** Which agent runs it. Unset means the configured default. */
   agent?: string;
   /** Spoken the moment the routine fires, before the agent starts. */
@@ -58,7 +63,6 @@ const oneOrMany = <T extends z.ZodType>(schema: T) =>
   z
     .union([schema, z.array(schema).min(1)])
     .transform((value) => (Array.isArray(value) ? value : [value]));
-const deviceList = oneOrMany(z.string().min(1).max(128));
 const word = z.string().regex(/^[A-Za-z0-9-]+(?:_[A-Za-z0-9-]+)*$/, "use letters, digits, - or _");
 const modelId = z
   .string()
@@ -92,7 +96,12 @@ const customEventName = z
 
 const frontmatter = z.strictObject({
   on: z.union([z.enum(builtInTriggers), customEventName]),
-  devices: deviceList.optional(),
+  place: z
+    .string()
+    .regex(/^[a-z0-9][a-z0-9-]{0,63}$/, "must be a place name from config.json, e.g. garage")
+    .optional(),
+  /** Before places, this named cameras and microphones. Events now come from places. */
+  devices: z.unknown().optional(),
   phrases: oneOrMany(z.string().min(1).max(200)).optional(),
   sources: oneOrMany(z.string().min(1).max(64)).optional(),
   every: duration("every").optional(),
@@ -171,17 +180,13 @@ function toTrigger(data: Frontmatter, errors: string[]): Trigger | undefined {
   if (data.on !== "agent_notification") {
     misplaced("sources", "agent_notification");
   }
-  if (data.on === "agent_notification" || data.on === "schedule") {
-    misplaced("devices", "person_entered, person_left, user_said and custom event");
-  }
 
-  const devices = data.devices === undefined ? {} : { devices: data.devices };
   switch (data.on) {
     case "person_entered":
     case "person_left":
-      return { on: data.on, ...devices };
+      return { on: data.on };
     case "user_said":
-      return { on: data.on, ...devices, ...(data.phrases ? { phrases: data.phrases } : {}) };
+      return { on: data.on, ...(data.phrases ? { phrases: data.phrases } : {}) };
     case "agent_notification":
       return { on: data.on, ...(data.sources ? { sources: data.sources } : {}) };
     case "schedule": {
@@ -205,7 +210,7 @@ function toTrigger(data: Frontmatter, errors: string[]): Trigger | undefined {
       };
     }
     default:
-      return { on: "event", event: data.on, ...devices };
+      return { on: "event", event: data.on };
   }
 }
 
@@ -283,6 +288,9 @@ export function parseRoutine(name: string, text: string): RoutineResult {
     timeoutMs,
     enabled: data.enabled,
   };
+  if (data.place !== undefined) {
+    routine.place = data.place;
+  }
   if (data.agent !== undefined) {
     routine.agent = data.agent;
   }

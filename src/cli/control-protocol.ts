@@ -151,6 +151,36 @@ export const sensorsResponseSchema = z.object({
     }),
   ),
 });
+const role = z.enum(["microphone", "camera", "speaker"]);
+/** Picks the device for a role; no device means automatic. */
+export const useRequestSchema = z.object({
+  role,
+  device: z.string().min(1).max(128).optional(),
+  place: z.string().min(1).max(64).optional(),
+});
+const roleDevice = z.object({ id: z.string(), name: z.string() });
+export const useResponseSchema = z.object({
+  place: z.string(),
+  device: roleDevice.optional(),
+  ready: z.boolean(),
+});
+const perRole = <T extends z.ZodType>(schema: T) =>
+  z.object({ microphone: schema, camera: schema, speaker: schema }).partial();
+export const placesResponseSchema = z.object({
+  places: z.array(
+    z.object({
+      id: z.string(),
+      name: z.string(),
+      chosen: perRole(z.string()),
+      using: perRole(roleDevice),
+      options: z.object({
+        microphone: z.array(roleDevice),
+        camera: z.array(roleDevice),
+        speaker: z.array(roleDevice),
+      }),
+    }),
+  ),
+});
 export const askResponseSchema = z.object({ answer: z.string() });
 export const errorResponseSchema = z.object({ error: z.string() });
 
@@ -169,3 +199,6 @@ export type StatusRequest = z.infer<typeof statusRequestSchema>;
 export type AgentsRequest = z.infer<typeof agentsRequestSchema>;
 export type AgentsResponse = z.infer<typeof agentsResponseSchema>;
 export type SensorsResponse = z.infer<typeof sensorsResponseSchema>;
+export type UseRequest = z.infer<typeof useRequestSchema>;
+export type UseResponse = z.infer<typeof useResponseSchema>;
+export type PlacesResponse = z.infer<typeof placesResponseSchema>;

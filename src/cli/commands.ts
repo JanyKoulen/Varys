@@ -371,6 +371,17 @@ const doctorCommand: Command = async (_args, { output, paths, env, client }) => 
   return (await doctor({ paths, output, env, sensors: () => client.sensors() })) === 0 ? 0 : 1;
 };
 
+const useCommand: Command = async (args, { output, paths, client }) => {
+  const { values, positionals } = parseArgs({
+    args,
+    allowPositionals: true,
+    options: { place: { type: "string" } },
+  });
+  const [role, ...device] = positionals;
+  const { use } = await import("./use.js");
+  return use(role, device.join(" ").trim(), values.place, { output, paths, client });
+};
+
 const startCommand: Command = async (args, { output, paths, env }) => {
   const { parseStartArgs, start } = await import("./start.js");
   return start(parseStartArgs(args), { paths, output, env });
@@ -404,6 +415,7 @@ export const commands: Record<string, Command> = {
   agents,
   hooks: hooksCommand,
   start: startCommand,
+  use: useCommand,
   say,
   look,
   ask,

@@ -5,6 +5,7 @@ import type { AddressInfo } from "node:net";
 import type { z } from "zod";
 import { customEventNameProblem } from "../core/events.js";
 import type { VarysPaths } from "../core/paths.js";
+import type { Choice, PlaceState, Role } from "../server/places.js";
 import type {
   AgentInfo,
   AgentStatus,
@@ -29,6 +30,7 @@ import {
   sayRequestSchema,
   statusRequestSchema,
   tellRequestSchema,
+  useRequestSchema,
 } from "./control-protocol.js";
 import type { Urgency } from "./switchboard.js";
 
@@ -72,6 +74,10 @@ export interface ControlHandlers {
   notify(source: string, message: string): Promise<void>;
   /** Publishes a custom event; rejects a name Varys can't use. */
   emit(request: { name: string; data?: string; source?: string; deviceId?: string }): Promise<void>;
+  /** Picks the device for a role, or automatic without one. */
+  use(role: Role, device?: string, place?: string): Promise<Choice>;
+  /** Each place with the device picked and used for each role. */
+  places(): Promise<PlaceState[]>;
   /** Ends open conversations and forgets the agent's conversation so far. */
   reset(): Promise<void>;
   /** Which devices are connected and whether their camera and microphone are on. */
@@ -251,6 +257,20 @@ export async function startControlServer(
         }
         case "/sensors": {
           sendJson(response, 200, { devices: (await handlers.sensors?.()) ?? [] });
+          return;
+        }
+        case "/use": {
+          const { role, device, place } = parse(useRequestSchema, body);
+          try {
+            sendJson(response, 200, await handlers.use(role, device, place));
+          } catch (error) {
+            // An unknown or unclear device is the caller's to fix, not a crash.
+            throw new HttpError(400, error instanceof Error ? error.message : String(error));
+          }
+          return;
+        }
+        case "/places": {
+          sendJson(response, 200, { places: await handlers.places() });
           return;
         }
         case "/reset": {

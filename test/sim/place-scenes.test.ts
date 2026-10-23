@@ -1,0 +1,112 @@
+import { afterEach, describe, expect, it } from "vitest";
+import type { AgentScript } from "./agent.js";
+import type { LiveBrain } from "./gpt-live.js";
+import { createSim, type Sim, type SimOptions } from "./sim.js";
+
+// Scenes with the microphone, camera and speaker picked from different devices, and with
+// more than one place.
+
+const unused: LiveBrain = () => ({ say: "GPT-Live should not be talking." });
+
+const agent: AgentScript = async (task, { work }) => {
+  await work(1500);
+  if (task.kind === "routine") return { ok: true, spoken: "Welcome back." };
+  if (/weather/i.test(task.request)) return { ok: true, spoken: "Twelve degrees and dry." };
+  return { ok: true, spoken: "Done." };
+};
+
+describe("device and place scenes", () => {
+  let sim: Sim | undefined;
+
+  afterEach(async () => {
+    await sim?.stop();
+    sim = undefined;
+  });
+
+  async function start(options: Partial<SimOptions> = {}): Promise<Sim> {
+    sim = await createSim({ live: unused, agent, mode: "agent", ...options });
+    return sim;
+  }
+
+  it("mic on the phone, speaker in the kitchen: Varys answers in the kitchen only", async () => {
+    const s = await start({ devices: [{ id: "kitchen", name: "Kitchen speaker" }] });
+    await s.use("speaker", "kitchen");
+    await s.user.says("Hey Varys");
+    await s.wait(500);
+    await s.user.says("what's the weather");
+    await s.wait(5000);
+
+    expect(s.tasks.map((task) => task.request)).toEqual(["what's the weather"]);
+    expect(s.heard()).toEqual(["chime:", "tts: Twelve degrees and dry."]);
+    expect(new Set(s.played.map((entry) => entry.device))).toEqual(new Set(["kitchen"]));
+  });
+
+  it("talking near a device that isn't the microphone doesn't reach Varys", async () => {
+    const s = await start({ devices: [{ id: "kitchen", name: "Kitchen speaker" }] });
+    await s.user.says("Hey Varys", "kitchen");
+    await s.wait(500);
+    await s.user.says("what's the weather", "kitchen");
+    await s.wait(5000);
+
+    expect(s.tasks).toEqual([]);
+    expect(s.played).toEqual([]);
+  });
+
+  it("two places hear only their own microphones and answer on their own speakers", async () => {
+    const s = await start({
+      devices: [{ id: "garage", name: "Garage webcam" }],
+      places: {
+        desk: { devices: ["Phone"], folders: "all" },
+        garage: { devices: ["Garage webcam"], folders: "all" },
+      },
+    });
+    await s.user.says("Hey Varys", "garage");
+    await s.wait(500);
+    await s.user.says("what's the weather", "garage");
+    await s.wait(5000);
+    // No conversation is open at the desk, so this needs the wake word there.
+    await s.user.says("turn on the lights");
+    await s.wait(5000);
+
+    expect(s.tasks.map((task) => task.request)).toEqual(["what's the weather"]);
+    expect(new Set(s.played.map((entry) => entry.device))).toEqual(new Set(["garage"]));
+    expect(s.lines.some((line) => line.includes("conversation started on garage"))).toBe(true);
+  });
+
+  it("a place's routine runs only for what happens there", async () => {
+    const walkIn = (place: string) =>
+      `---\non: person_entered\nplace: ${place}\n---\nWelcome me to the ${place}.\n`;
+    const s = await start({
+      devices: [{ id: "garage", name: "Garage webcam" }],
+      places: {
+        desk: { devices: ["Phone"], folders: "all" },
+        garage: { devices: ["Garage webcam"], folders: "all" },
+      },
+      routines: { "garage-walk-in": walkIn("garage"), "desk-walk-in": walkIn("desk") },
+    });
+    // The phone's camera is at the desk.
+    s.camera.personEntered();
+    // The run writes its prompt to disk, which takes real time between steps of the fake clock.
+    await s.waitWhileReading(10_000, () => s.heard().length === 0);
+    expect(s.tasks.map((task) => /Welcome me to the (\w+)/.exec(task.prompt)?.[1])).toEqual([
+      "desk",
+    ]);
+    expect(s.heard()).toEqual(["tts: Welcome back."]);
+    expect(new Set(s.played.map((entry) => entry.device))).toEqual(new Set(["phone"]));
+  });
+
+  it("'use the Mac camera' switches the camera at once, without the agent", async () => {
+    const s = await start({ devices: [{ id: "computer", name: "This computer" }] });
+    expect(s.places.device("home", "camera")?.name).toBe("Phone");
+    await s.user.says("Hey Varys");
+    await s.wait(500);
+    await s.user.says("use the Mac camera");
+    await s.wait(3000);
+
+    expect(s.tasks).toEqual([]);
+    expect(s.heard()).toEqual(["chime:", "tts: Using the camera of This computer."]);
+    expect(s.places.device("home", "camera")?.name).toBe("This computer");
+    // The microphone stays where it was.
+    expect(s.places.device("home", "microphone")?.name).toBe("Phone");
+  });
+});

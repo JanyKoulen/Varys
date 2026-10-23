@@ -16,8 +16,10 @@ function saidPhrase(transcript: string, phrases: readonly string[]): boolean {
   });
 }
 
-function fromDevice(devices: readonly string[] | undefined, deviceId: string): boolean {
-  return devices === undefined || devices.includes(deviceId);
+/** A routine with a place only hears what happens there; events from nowhere reach every place. */
+function inPlace(routine: Routine, event: VarysEvent): boolean {
+  const where = "deviceId" in event ? event.deviceId : undefined;
+  return routine.place === undefined || where === undefined || where === routine.place;
 }
 
 /**
@@ -25,17 +27,13 @@ function fromDevice(devices: readonly string[] | undefined, deviceId: string): b
  * heard win over routines that accept anything said.
  */
 export function matchRoutines(event: VarysEvent, routines: readonly Routine[]): Routine[] {
-  const enabled = routines.filter((routine) => routine.enabled);
+  const enabled = routines.filter((routine) => routine.enabled && inPlace(routine, event));
   switch (event.type) {
     case "person_entered":
     case "person_left":
-      return enabled.filter(
-        ({ trigger }) => trigger.on === event.type && fromDevice(trigger.devices, event.deviceId),
-      );
+      return enabled.filter(({ trigger }) => trigger.on === event.type);
     case "user_said": {
-      const candidates = enabled.filter(
-        ({ trigger }) => trigger.on === "user_said" && fromDevice(trigger.devices, event.deviceId),
-      );
+      const candidates = enabled.filter(({ trigger }) => trigger.on === "user_said");
       const byPhrase = candidates.filter(
         ({ trigger }) =>
           trigger.on === "user_said" &&
@@ -61,11 +59,7 @@ export function matchRoutines(event: VarysEvent, routines: readonly Routine[]): 
       );
     case "custom":
       return enabled.filter(
-        ({ trigger }) =>
-          trigger.on === "event" &&
-          trigger.event === event.name &&
-          (trigger.devices === undefined ||
-            (event.deviceId !== undefined && trigger.devices.includes(event.deviceId))),
+        ({ trigger }) => trigger.on === "event" && trigger.event === event.name,
       );
   }
 }

@@ -1,0 +1,409 @@
+import type { AudioSink, AudioSource, FrameSource, Pcm16Mono16k } from "../core/index.js";
+import type { FrameStats, SensorStatus, SpeakingSignal } from "../sensors/hub.js";
+import { COMPUTER_DEVICE_ID } from "../sensors/protocol.js";
+
+/** What a device does for a place: hears (microphone), sees (camera) or speaks (speaker). */
+export const roles = ["microphone", "camera", "speaker"] as const;
+export type Role = (typeof roles)[number];
+
+/** One place from config.json. Devices and choices name a device by its name or id. */
+export interface PlaceSettings {
+  /** Devices that belong to the place; "all" for every device. */
+  devices: "all" | string[];
+  /** Project folders sessions started from this place may reach. */
+  folders: "all" | string[];
+  /** The device picked for each role; unset means Varys picks one that is connected. */
+  microphone?: string | undefined;
+  camera?: string | undefined;
+  speaker?: string | undefined;
+}
+
+export interface PoolDevice {
+  id: string;
+  name: string;
+}
+
+export interface PlaceState {
+  id: string;
+  /** How logs and the console name it. */
+  name: string;
+  /** The device picked for each role, as config.json names it; unset means automatic. */
+  chosen: Partial<Record<Role, string>>;
+  /** The device each role uses right now. */
+  using: Partial<Record<Role, PoolDevice>>;
+  /** Connected devices of this place that could take each role now. */
+  options: Record<Role, PoolDevice[]>;
+}
+
+export interface Choice {
+  place: string;
+  /** Undefined when the role went back to automatic. */
+  device?: PoolDevice;
+  /** Whether the chosen device can take the role right now. */
+  ready: boolean;
+}
+
+/**
+ * The pool of connected devices, split into places. Each place has one microphone, one camera
+ * and one speaker, from any of its devices. Listeners follow a place id as they would a device
+ * id: its audio comes from the place's microphone, its frames from its camera, and what is
+ * played there goes to its speaker. A device id still reaches that device directly.
+ */
+export interface Places {
+  ids(): string[];
+  list(): PlaceState[];
+  /** The device a role uses in a place right now. */
+  device(place: string, role: Role): PoolDevice | undefined;
+  /**
+   * Picks the device for a role, or automatic when `ref` is undefined. Without a place, the
+   * first place the device belongs to. Rejects a device that is unknown or not clear.
+   */
+  choose(role: Role, ref: string | undefined, place?: string): Promise<Choice>;
+  /** The place a device or place id belongs to, if any. */
+  placeOf(id: string): string | undefined;
+  readonly frames: FrameSource;
+  readonly speakers: AudioSink;
+  readonly microphones: AudioSource;
+  readonly speaking: SpeakingSignal;
+  frameStats(id: string): FrameStats | undefined;
+  /** Looks again at what is connected; call it when a device comes, goes or turns a sensor on. */
+  refresh(): void;
+  /** Called when a role moves to another device. */
+  onChange(listener: () => void): () => void;
+  close(): void;
+}
+
+export interface PlacesOptions {
+  places: Record<string, PlaceSettings>;
+  /** Every device Varys knows, connected or not, in a stable order. */
+  devices: () => PoolDevice[];
+  /** What a device sends now; undefined while it isn't connected. */
+  status: (deviceId: string) => SensorStatus | undefined;
+  frames: FrameSource;
+  speakers: AudioSink;
+  microphones: AudioSource;
+  speaking: SpeakingSignal;
+  frameStats: (deviceId: string) => FrameStats | undefined;
+  /** Keeps a choice for the next start, e.g. in config.json. */
+  save?: (place: string, role: Role, ref: string | undefined) => Promise<void>;
+  log?: (line: string) => void;
+}
+
+const roleWords: Record<Role, string> = {
+  microphone: "microphone",
+  camera: "camera",
+  speaker: "speaker",
+};
+const computerWords = new Set(["this computer", "computer", "mac", "laptop", "desktop", "pc"]);
+
+function normalize(text: string): string {
+  return text
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim();
+}
+
+/**
+ * The devices a name or id could mean: the exact id, else the exact name, else names that
+ * contain it ("phone" finds "User One's iPhone"). "computer" and "mac" mean this computer.
+ */
+export function matchDevice(ref: string, devices: readonly PoolDevice[]): PoolDevice[] {
+  const byId = devices.filter((device) => device.id === ref);
+  if (byId.length > 0) return byId;
+  const wanted = normalize(ref);
+  if (wanted === "") return [];
+  const byName = devices.filter((device) => normalize(device.name) === wanted);
+  if (byName.length > 0) return byName;
+  if (computerWords.has(wanted)) {
+    const computer = devices.filter((device) => device.id === COMPUTER_DEVICE_ID);
+    if (computer.length > 0) return computer;
+  }
+  return devices.filter((device) => normalize(device.name).includes(wanted));
+}
+
+/** The role a spoken or typed word means: "mic", "cam", "ears", "mouth"... */
+export function parseRole(word: string): Role | undefined {
+  const text = normalize(word);
+  if (/^(mic|mics|microphone|microphones|ears?)$/.test(text)) return "microphone";
+  if (/^(cam|cams|camera|cameras|webcam|eyes?)$/.test(text)) return "camera";
+  if (/^(speaker|speakers|mouth|voice)$/.test(text)) return "speaker";
+  return undefined;
+}
+
+/**
+ * A request such as "use the phone camera", "switch to the kitchen speaker" or "use the
+ * microphone on my Mac". Undefined when the words aren't one.
+ */
+export function parseUseRequest(text: string): { role: Role; device: string } | undefined {
+  const words = normalize(text).replace(/^(please |varys |hey varys )+/, "");
+  const match =
+    /^(?:use|switch to|change to|listen (?:with|on|through)|talk (?:through|on)) (?:the |my )?(.+?) (mic|microphone|cam|camera|webcam|speaker)(?: please)?$/.exec(
+      words,
+    ) ??
+    /^(?:use|switch to|change to) (?:the |my )?(mic|microphone|cam|camera|webcam|speaker) (?:on|of|from) (?:the |my )?(.+?)(?: please)?$/.exec(
+      words,
+    );
+  if (match === null) return undefined;
+  const [first = "", second = ""] = [match[1], match[2]];
+  const firstRole = parseRole(first);
+  const role = firstRole ?? parseRole(second);
+  const device = firstRole === undefined ? first : second;
+  if (role === undefined || device === "") return undefined;
+  return { role, device };
+}
+
+/**
+ * Answers a spoken "use the phone camera" itself, without the agent. Undefined when the words
+ * are something else.
+ */
+export async function useByVoice(
+  places: Pick<Places, "choose">,
+  text: string,
+): Promise<string | undefined> {
+  const request = parseUseRequest(text);
+  if (request === undefined) return undefined;
+  const role = roleWords[request.role];
+  try {
+    const choice = await places.choose(request.role, request.device);
+    const name = choice.device?.name ?? request.device;
+    return choice.ready
+      ? `Using the ${role} of ${name}.`
+      : `I'll use the ${role} of ${name} once it's on.`;
+  } catch (error) {
+    return error instanceof Error ? error.message : String(error);
+  }
+}
+
+function belongs(settings: PlaceSettings, device: PoolDevice, all: PoolDevice[]): boolean {
+  if (settings.devices === "all") return true;
+  return settings.devices.some((ref) => matchDevice(ref, all).some(({ id }) => id === device.id));
+}
+
+/**
+ * Which place and device a pick means, and how config.json should name the device. Without a
+ * place, the first place the device belongs to; without a device, automatic in that place.
+ * Throws for an unknown place, or a device that is unknown or could be several.
+ */
+export function findChoice(
+  places: ReadonlyMap<string, PlaceSettings>,
+  devices: PoolDevice[],
+  ref: string | undefined,
+  place?: string,
+): { place: string; device?: PoolDevice; stored?: string } {
+  if (place !== undefined && !places.has(place)) {
+    throw new Error(`There is no place called ${place}. Places: ${[...places.keys()].join(", ")}.`);
+  }
+  if (ref === undefined) return { place: place ?? [...places.keys()][0] ?? "home" };
+  const searched = place === undefined ? [...places.keys()] : [place];
+  const own = (target: string) => {
+    const config = places.get(target);
+    return config === undefined ? [] : devices.filter((device) => belongs(config, device, devices));
+  };
+  for (const target of searched) {
+    const found = matchDevice(ref, own(target));
+    const [device] = found;
+    if (device === undefined) continue;
+    if (found.length > 1) {
+      const names = found.map((match) => match.name).join(" or ");
+      throw new Error(`"${ref}" could be ${names}; say which one.`);
+    }
+    // A name reads better in config.json; two devices with one name need the id.
+    const sameName = devices.filter((other) => normalize(other.name) === normalize(device.name));
+    return { place: target, device, stored: sameName.length > 1 ? device.id : device.name };
+  }
+  const known = (place === undefined ? devices : own(place)).map((device) => device.name);
+  throw new Error(
+    `No device called "${ref}".${known.length > 0 ? ` Devices: ${known.join(", ")}.` : ""}`,
+  );
+}
+
+export function createPlaces(options: PlacesOptions): Places {
+  const settings = new Map<string, PlaceSettings>(
+    Object.entries(options.places).map(([id, place]) => [id, { ...place }]),
+  );
+  if (settings.size === 0) settings.set("home", { devices: "all", folders: "all" });
+  const using = new Map<string, Partial<Record<Role, PoolDevice>>>();
+  const listeners = new Set<() => void>();
+  const micHandlers = new Map<string, Set<(audio: Pcm16Mono16k) => void>>();
+  const micFeeds = new Map<string, { deviceId: string; stop: () => void }>();
+  const log = options.log ?? (() => {});
+
+  const members = (place: string): PoolDevice[] => {
+    const all = options.devices();
+    const config = settings.get(place);
+    return config === undefined ? [] : all.filter((device) => belongs(config, device, all));
+  };
+
+  const capable = (device: PoolDevice, role: Role): boolean => {
+    const status = options.status(device.id);
+    if (status === undefined) return false;
+    if (role === "microphone") return status.microphone;
+    if (role === "camera") return status.camera;
+    return true;
+  };
+
+  const nameOf = (place: string): string => {
+    // With one place, people think of where Varys hears them, not of a place's name.
+    if (settings.size > 1) return place;
+    const roleDevices = using.get(place) ?? {};
+    return roleDevices.microphone?.name ?? roleDevices.speaker?.name ?? place;
+  };
+
+  /** The device a role should use: the chosen one if it can, else the one in use, else the first. */
+  const pick = (place: string, role: Role): PoolDevice | undefined => {
+    const own = members(place);
+    const ready = own.filter((device) => capable(device, role));
+    const chosen = settings.get(place)?.[role];
+    if (chosen !== undefined) {
+      const wanted = matchDevice(chosen, own).find((device) => capable(device, role));
+      if (wanted !== undefined) return wanted;
+    }
+    const current = using.get(place)?.[role];
+    return ready.find((device) => device.id === current?.id) ?? ready[0];
+  };
+
+  const feedMicrophone = (place: string) => {
+    const handlers = micHandlers.get(place);
+    const wanted = handlers === undefined ? undefined : using.get(place)?.microphone?.id;
+    const feed = micFeeds.get(place);
+    if (feed?.deviceId === wanted) return;
+    feed?.stop();
+    micFeeds.delete(place);
+    if (wanted === undefined || handlers === undefined) return;
+    const stop = options.microphones.onAudio(wanted, (audio) => {
+      for (const handler of handlers) handler(audio);
+    });
+    micFeeds.set(place, { deviceId: wanted, stop });
+  };
+
+  const refresh = () => {
+    let changed = false;
+    for (const place of settings.keys()) {
+      const before = using.get(place) ?? {};
+      const after: Partial<Record<Role, PoolDevice>> = {};
+      for (const role of roles) {
+        const device = pick(place, role);
+        if (device !== undefined) after[role] = device;
+      }
+      using.set(place, after);
+      for (const role of roles) {
+        if (before[role]?.id === after[role]?.id) continue;
+        changed = true;
+        const where = settings.size > 1 ? `${place}: ` : "";
+        const device = after[role];
+        log(
+          device === undefined
+            ? `${where}no ${roleWords[role]} connected`
+            : `${where}using the ${roleWords[role]} of ${device.name}`,
+        );
+      }
+      feedMicrophone(place);
+    }
+    if (changed) for (const listener of listeners) listener();
+  };
+
+  const roleDevice = (id: string, role: Role): string | undefined =>
+    settings.has(id) ? using.get(id)?.[role]?.id : id;
+
+  const missing = (id: string, role: Role) =>
+    new Error(
+      settings.size > 1 ? `No ${roleWords[role]} is on in ${id}.` : `No ${roleWords[role]} is on.`,
+    );
+
+  const choose = async (role: Role, ref: string | undefined, place?: string): Promise<Choice> => {
+    const picked = findChoice(settings, options.devices(), ref, place);
+    const config = settings.get(picked.place);
+    if (config !== undefined) {
+      if (picked.stored === undefined) delete config[role];
+      else config[role] = picked.stored;
+    }
+    refresh();
+    await options.save?.(picked.place, role, picked.stored);
+    return picked.device === undefined
+      ? { place: picked.place, ready: true }
+      : { place: picked.place, device: picked.device, ready: capable(picked.device, role) };
+  };
+
+  refresh();
+
+  return {
+    ids: () => [...settings.keys()],
+    list: () =>
+      [...settings.entries()].map(([id, config]) => {
+        const own = members(id);
+        const chosen: Partial<Record<Role, string>> = {};
+        const options = {} as Record<Role, PoolDevice[]>;
+        for (const role of roles) {
+          const ref = config[role];
+          if (ref !== undefined) chosen[role] = ref;
+          options[role] = own.filter((device) => capable(device, role));
+        }
+        return { id, name: nameOf(id), chosen, using: { ...using.get(id) }, options };
+      }),
+    device: (place, role) => using.get(place)?.[role],
+    choose,
+    placeOf(id) {
+      if (settings.has(id)) return id;
+      return [...settings.keys()].find((place) =>
+        members(place).some((device) => device.id === id),
+      );
+    },
+    frames: {
+      async latestFrame(id) {
+        const camera = roleDevice(id, "camera");
+        if (camera === undefined) throw missing(id, "camera");
+        return options.frames.latestFrame(camera);
+      },
+    },
+    speakers: {
+      async play(id, audio, signal) {
+        const speaker = roleDevice(id, "speaker");
+        if (speaker === undefined) throw missing(id, "speaker");
+        return options.speakers.play(speaker, audio, signal);
+      },
+    },
+    microphones: {
+      onAudio(id, handler) {
+        if (!settings.has(id)) return options.microphones.onAudio(id, handler);
+        const handlers = micHandlers.get(id) ?? new Set();
+        handlers.add(handler);
+        micHandlers.set(id, handlers);
+        feedMicrophone(id);
+        return () => {
+          handlers.delete(handler);
+          if (handlers.size === 0) micHandlers.delete(id);
+          feedMicrophone(id);
+        };
+      },
+    },
+    speaking: {
+      isSpeaking(id) {
+        const speaker = roleDevice(id, "speaker");
+        return speaker !== undefined && options.speaking.isSpeaking(speaker);
+      },
+      onSpeaking(handler) {
+        return options.speaking.onSpeaking((deviceId, speaking) => {
+          handler(deviceId, speaking);
+          for (const [place, roleDevices] of using) {
+            if (roleDevices.speaker?.id === deviceId) handler(place, speaking);
+          }
+        });
+      },
+    },
+    frameStats(id) {
+      const camera = roleDevice(id, "camera");
+      return camera === undefined ? undefined : options.frameStats(camera);
+    },
+    refresh,
+    onChange(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    close() {
+      for (const feed of micFeeds.values()) feed.stop();
+      micFeeds.clear();
+      micHandlers.clear();
+      listeners.clear();
+    },
+  };
+}

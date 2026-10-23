@@ -114,7 +114,7 @@ describe("agent conversation scenes", () => {
     await s.wait(5000);
     expect(s.played.some((entry) => entry.source === "tts")).toBe(true);
     const stoppedAt = s.now();
-    s.app.stopSpeaking("phone");
+    s.app.stopSpeaking("home");
     await s.wait(200);
     expect(s.played.every((entry) => entry.end <= stoppedAt + 200)).toBe(true);
     await s.wait(15_000);

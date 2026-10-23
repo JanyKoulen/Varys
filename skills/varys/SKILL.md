@@ -24,7 +24,8 @@ the MCP tools aren't available.
 | Send an event to routines | `emit` with `event` and optional `data` | `varys emit build_failed "3 tests fail"` |
 
 All four take an optional device id (`device` / `--device`) for a specific speaker, camera
-or microphone.
+or microphone, or a place name for that place's. Without one, Varys uses the place's own.
+`varys use <mic|camera|speaker> <device>` picks which device that is (`auto` lets Varys pick).
 
 Guidelines:
 

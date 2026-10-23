@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { CommandContext } from "../../src/cli/commands.js";
-import { type ControlClient, ControlError } from "../../src/cli/control-client.js";
+import { type ControlClient, ControlError, NotRunningError } from "../../src/cli/control-client.js";
 import { run } from "../../src/cli/run.js";
 import { varysPaths } from "../../src/core/paths.js";
 
@@ -95,6 +95,25 @@ function fakeClient(
     async sensors() {
       return [];
     },
+    async use(request) {
+      calls.push(["use", request]);
+      check();
+      return request.device === undefined
+        ? { place: "home", ready: true }
+        : { place: "home", device: { id: "p1", name: "User One's iPhone" }, ready: true };
+    },
+    async places() {
+      check();
+      return [
+        {
+          id: "home",
+          name: "This computer",
+          chosen: { camera: "User One's iPhone" },
+          using: { microphone: { id: "computer", name: "This computer" } },
+          options: { microphone: [], camera: [], speaker: [] },
+        },
+      ];
+    },
   };
   return { client, calls };
 }
@@ -141,6 +160,49 @@ describe("varys commands", () => {
     const result = await exec(["say", "--device", "kitchen", "Dinner", "is", "ready."], { client });
     expect(result.code).toBe(0);
     expect(calls).toEqual([["say", { text: "Dinner is ready.", deviceId: "kitchen" }]]);
+  });
+
+  it("picks a device for a role in the running Varys", async () => {
+    const { client, calls } = fakeClient();
+    const result = await exec(["use", "cam", "phone"], { client });
+    expect(result.code).toBe(0);
+    expect(calls).toEqual([["use", { role: "camera", device: "phone" }]]);
+    expect(result.out).toBe("Using the camera of User One's iPhone.");
+    await exec(["use", "speaker", "auto", "--place", "garage"], { client });
+    expect(calls.at(-1)).toEqual(["use", { role: "speaker", place: "garage" }]);
+    expect((await exec(["use", "nose", "phone"], { client })).code).toBe(2);
+  });
+
+  it("lists what each role uses", async () => {
+    const result = await exec(["use"]);
+    expect(result.out.split("\n")).toEqual([
+      "Microphone: automatic (using This computer)",
+      "Camera: User One's iPhone, not on (none on)",
+      "Speaker: automatic (none on)",
+    ]);
+  });
+
+  it("keeps a pick in config.json while Varys isn't running", async () => {
+    const { openDeviceStore } = await import("../../src/server/devices.js");
+    const store = await openDeviceStore(join(home, "devices.json"));
+    await store.add("User One's iPhone");
+    await writeFile(
+      join(home, "config.json"),
+      JSON.stringify({ agent: { default: "codex" }, devices: { speaker: "computer" } }),
+    );
+    const { client } = fakeClient({ failWith: new NotRunningError() });
+    const result = await exec(["use", "camera", "iphone"], { client });
+    expect(result.code).toBe(0);
+    expect(result.out).toContain("User One's iPhone from the next start");
+    expect(JSON.parse(await readFile(join(home, "config.json"), "utf8"))).toEqual({
+      agent: { default: "codex" },
+      places: {
+        home: { devices: "all", folders: "all", camera: "User One's iPhone", speaker: "computer" },
+      },
+    });
+    const unknown = await exec(["use", "mic", "toaster"], { client });
+    expect(unknown.code).toBe(1);
+    expect(unknown.err).toBe('No device called "toaster". Devices: This computer, User One\'s iPhone.');
   });
 
   it("starts fresh", async () => {

@@ -15,6 +15,9 @@ Commands:
   doctor              Check each piece of the setup and print a fix for anything wrong
   start               Run Varys: console, phones, cameras, "Hey Varys" and routines
                       (--port 8443, --verbose to also show the trace in the terminal)
+  use [<role> <device>]
+                      Pick the microphone, camera or speaker from any device, e.g.
+                      \`varys use camera phone\`; \`auto\` lets Varys pick (--place <place>)
   say <text>          Say something through Varys's speaker
   look                Save the current camera frame and print its path
   ask <question>      Ask out loud and print the spoken answer

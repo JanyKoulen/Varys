@@ -1,8 +1,9 @@
 import { readFile, rename, writeFile } from "node:fs/promises";
 import { z } from "zod";
+import { type PlaceSettings, type Role, roles } from "../server/places.js";
 
-// The agent and device sections of ~/.varys/config.json. Voice and vision read their own
-// sections from the same file.
+// The agent, places and conversation sections of ~/.varys/config.json. Voice and vision read
+// their own sections from the same file.
 
 const agentName = z.enum(["claude-code", "codex"]);
 
@@ -42,14 +43,29 @@ export const agentConfigSchema = z
   })
   .strict();
 
-export const devicesConfigSchema = z
+const deviceRef = z.string().min(1).max(128);
+const placeId = z
+  .string()
+  .regex(/^[a-z0-9][a-z0-9-]{0,63}$/, "place names are lowercase letters, digits and dashes");
+
+/**
+ * A place: which devices belong to it, which project folders its sessions may reach, and the
+ * device picked for each role. Unpicked roles use any of its devices that is on.
+ */
+export const placeConfigSchema = z
   .object({
-    /** Where to speak when an event didn't come from a device, e.g. scheduled routines. */
-    speaker: z.string().min(1).optional(),
-    /** Camera for `look` without a device id. */
-    camera: z.string().min(1).optional(),
+    devices: z.union([z.literal("all"), z.array(deviceRef).min(1)]).default("all"),
+    folders: z.union([z.literal("all"), z.array(z.string().min(1)).min(1)]).default("all"),
+    microphone: deviceRef.optional(),
+    camera: deviceRef.optional(),
+    speaker: deviceRef.optional(),
   })
   .strict();
+
+export const placesConfigSchema = z
+  .record(placeId, placeConfigSchema)
+  .refine((places) => Object.keys(places).length > 0, "needs at least one place")
+  .default({ home: { devices: "all", folders: "all" } });
 
 export const conversationConfigSchema = z
   .object({
@@ -70,32 +86,83 @@ export const conversationConfigSchema = z
 const fileSchema = z
   .object({
     agent: agentConfigSchema.prefault({}),
-    devices: devicesConfigSchema.prefault({}),
+    places: placesConfigSchema,
     conversation: conversationConfigSchema.prefault({}),
   })
   .loose();
 
 export type AgentConfig = z.infer<typeof agentConfigSchema>;
-export type DevicesConfig = z.infer<typeof devicesConfigSchema>;
 export type ConversationConfig = z.infer<typeof conversationConfigSchema>;
 export interface AppConfig {
   agent: AgentConfig;
-  devices: DevicesConfig;
+  places: Record<string, PlaceSettings>;
   conversation: ConversationConfig;
 }
 
 export class ConfigError extends Error {}
 
+/**
+ * Before places, `devices.speaker` and `devices.camera` named the speaker and camera for
+ * events without a device. They become the one place's picks.
+ */
+function withPlaces(raw: unknown): unknown {
+  if (typeof raw !== "object" || raw === null) return raw;
+  const { devices, ...root } = raw as Record<string, unknown>;
+  if (root.places !== undefined || typeof devices !== "object" || devices === null) return root;
+  const old = devices as Record<string, unknown>;
+  const home: Record<string, unknown> = { devices: "all", folders: "all" };
+  for (const role of ["speaker", "camera"] as const) {
+    if (typeof old[role] === "string" && old[role] !== "") home[role] = old[role];
+  }
+  return { ...root, places: { home } };
+}
+
 export function parseAppConfig(raw: unknown): AppConfig {
-  const result = fileSchema.safeParse(raw ?? {});
+  const result = fileSchema.safeParse(withPlaces(raw ?? {}));
   if (!result.success) {
     throw new ConfigError(`config.json has problems:\n${z.prettifyError(result.error)}`);
   }
   return {
     agent: result.data.agent,
-    devices: result.data.devices,
+    places: result.data.places,
     conversation: result.data.conversation,
   };
+}
+
+async function writeConfigFile(path: string, config: unknown): Promise<void> {
+  const temporary = `${path}.${process.pid}.tmp`;
+  await writeFile(temporary, `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600 });
+  await rename(temporary, path);
+}
+
+/**
+ * Keeps the device picked for a role in a place, or removes the pick for automatic. Writes an
+ * old `devices` section as places first, so nothing else in the file changes.
+ */
+export async function savePlaceChoice(
+  path: string,
+  place: string,
+  role: Role,
+  device: string | undefined,
+): Promise<void> {
+  const raw = withPlaces(await readConfigFile(path));
+  const root = typeof raw === "object" && raw !== null ? (raw as Record<string, unknown>) : {};
+  const places = placesConfigSchema.parse(root.places);
+  const current: Record<string, unknown> = {
+    ...(places[place] ?? { devices: "all", folders: "all" }),
+  };
+  if (device === undefined) delete current[role];
+  else current[role] = device;
+  const ordered = Object.fromEntries(
+    Object.entries(current).sort(([left], [right]) => order(left) - order(right)),
+  );
+  await writeConfigFile(path, { ...root, places: { ...places, [place]: ordered } });
+}
+
+const keyOrder = ["devices", "folders", ...roles];
+function order(key: string): number {
+  const index = keyOrder.indexOf(key);
+  return index === -1 ? keyOrder.length : index;
 }
 
 export async function readConfigFile(path: string): Promise<unknown> {
@@ -127,10 +194,7 @@ export async function switchLiveToAgent(path: string): Promise<boolean> {
   const conversation = root.conversation;
   if (typeof conversation !== "object" || conversation === null) return false;
   if ((conversation as Record<string, unknown>).mode !== "live") return false;
-  const updated = { ...root, conversation: { ...conversation, mode: "agent" } };
-  const temporary = `${path}.${process.pid}.tmp`;
-  await writeFile(temporary, `${JSON.stringify(updated, null, 2)}\n`, { mode: 0o600 });
-  await rename(temporary, path);
+  await writeConfigFile(path, { ...root, conversation: { ...conversation, mode: "agent" } });
   return true;
 }
 
@@ -162,7 +226,6 @@ export function defaultConfig(
   return {
     ...(mode === "openai" ? { openai: { apiKey: "" } } : {}),
     agent: { default: agent, maxRunsPerDay: 100 },
-    devices: {},
     voice: {
       textToSpeech: { provider: mode === "local" ? "kokoro" : "openai" },
       speechToText: { provider: mode === "local" ? "parakeet" : "openai" },

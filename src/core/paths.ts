@@ -13,6 +13,8 @@ export interface VarysPaths {
   models: string;
   state: string;
   logs: string;
+  /** One folder per place, holding what belongs to it, e.g. its tasks folder. */
+  places: string;
 }
 
 /** All runtime data lives under `~/.varys/`, or `VARYS_HOME` when set. Never inside the repo. */
@@ -38,5 +40,11 @@ export function varysPaths(env: NodeJS.ProcessEnv = process.env): VarysPaths {
     models: join(home, "models"),
     state: join(home, "state.json"),
     logs: join(home, "logs"),
+    places: join(home, "places"),
   };
+}
+
+/** Where tasks started in a place work when they belong to no project, e.g. an email. */
+export function placeTasksFolder(paths: Pick<VarysPaths, "places">, place: string): string {
+  return join(paths.places, place, "tasks");
 }

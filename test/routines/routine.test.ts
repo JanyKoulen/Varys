@@ -37,7 +37,7 @@ describe("parseRoutine", () => {
     const parsed = routine(
       [
         "on: person_entered",
-        "devices: laptop-camera",
+        "place: desk",
         "attach_frame: true",
         "cooldown: 30m",
         "timeout: 3m",
@@ -58,7 +58,8 @@ describe("parseRoutine", () => {
     );
     expect(parsed).toEqual({
       name: "walk-in",
-      trigger: { on: "person_entered", devices: ["laptop-camera"] },
+      trigger: { on: "person_entered" },
+      place: "desk",
       instructions: "Greet me, then tell me about open pull requests.",
       tools: [
         { kind: "read" },
@@ -110,13 +111,14 @@ describe("parseRoutine", () => {
     });
   });
 
-  it("parses custom events, with or without devices", () => {
+  it("parses custom events", () => {
     expect(routine("on: build_failed").trigger).toEqual({ on: "event", event: "build_failed" });
-    expect(routine("on: lights_on\ndevices: desk-camera").trigger).toEqual({
-      on: "event",
-      event: "lights_on",
-      devices: ["desk-camera"],
-    });
+  });
+
+  it("still reads files written before places, ignoring their devices", () => {
+    const parsed = routine("on: lights_on\ndevices: desk-camera");
+    expect(parsed.trigger).toEqual({ on: "event", event: "lights_on" });
+    expect(parsed).not.toHaveProperty("place");
   });
 
   it("parses schedules", () => {
@@ -161,7 +163,7 @@ describe("parseRoutine", () => {
     ["a bad duration", "---\non: person_left\ncooldown: soon\n---\nBody", "cooldown"],
     ["a long timeout", "---\non: person_left\ntimeout: 1h\n---\nBody", "15m"],
     ["phrases on the wrong trigger", "---\non: person_left\nphrases: hi\n---\nBody", "phrases"],
-    ["devices on a schedule", "---\non: schedule\nevery: 1h\ndevices: cam\n---\nBody", "devices"],
+    ["a bad place name", "---\non: person_left\nplace: My Garage\n---\nBody", "place"],
     [
       "a frame without device",
       "---\non: schedule\nevery: 1h\nattach_frame: true\n---\nB",

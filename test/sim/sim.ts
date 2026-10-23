@@ -20,6 +20,12 @@ import { createDelegate, type VoiceDelegate } from "../../src/routines/runner.js
 import { ensureAgentWorkspace } from "../../src/routines/workspace.js";
 import { MIC_SAMPLE_RATE } from "../../src/sensors/binary.js";
 import { createSensorHub } from "../../src/sensors/hub.js";
+import {
+  createPlaces,
+  type PlaceSettings,
+  type Role,
+  useByVoice,
+} from "../../src/server/places.js";
 import { wakeChime } from "../../src/voice/chime.js";
 import { startsWithWakePhrase, withoutWakePhrase } from "../../src/voice/command-capture.js";
 import { createOpenAILiveConversation } from "../../src/voice/live-conversation/openai.js";
@@ -42,6 +48,10 @@ export interface SimOptions {
   idleSeconds?: number;
   /** Who answers in a conversation: GPT-Live handing tasks over (default), or the agent itself. */
   mode?: "live" | "agent";
+  /** More devices beside the phone, e.g. a speaker in the kitchen. */
+  devices?: Array<{ id: string; name: string }>;
+  /** Places as in config.json; one place with every device by default. */
+  places?: Record<string, PlaceSettings>;
 }
 
 /** Two stretches of audio from different streams playing on one device at the same time. */
@@ -85,11 +95,34 @@ export async function createSim(options: SimOptions) {
   const sounds = createSounds();
   const hub = createSensorHub();
   const sceneNow = () => Date.now() - startedAt;
-  const phone = createPhone(hub, phoneId, sounds, played, sceneNow);
   const bus = createEventBus();
   const config = parseAppConfig({
     conversation: { mode: "live", userName: "Alex", idleSeconds: options.idleSeconds ?? 30 },
+    ...(options.places === undefined ? {} : { places: options.places }),
   });
+  const devices = [{ id: phoneId, name: "Phone" }, ...(options.devices ?? [])];
+  // As the server wires it: listeners follow places, which pick a device for each role.
+  const places = createPlaces({
+    places: config.places,
+    devices: () => devices,
+    status: (deviceId) => hub.status(deviceId),
+    frames: hub.frameSource,
+    speakers: hub.audioSink,
+    microphones: hub.audioSource,
+    speaking: hub.speaking,
+    frameStats: (deviceId) => hub.frameStats(deviceId),
+  });
+  hub.onChange(() => places.refresh());
+  const phones = new Map(
+    devices.map(({ id }) => [id, createPhone(hub, id, sounds, played, sceneNow)] as const),
+  );
+  const phoneOf = (deviceId = phoneId) => {
+    const found = phones.get(deviceId);
+    if (found === undefined) throw new Error(`no sim device ${deviceId}`);
+    return found;
+  };
+  /** Where the phone is: camera events from it happen in its place. */
+  const phonePlace = () => places.placeOf(phoneId) ?? phoneId;
 
   // The wake word fires once "Hey Varys" has been heard to the end.
   const wakeHandlers = new Set<(wake: WakeDetection) => void>();
@@ -135,7 +168,7 @@ export async function createSim(options: SimOptions) {
       // Like voice activity detection: the answer ends after a short silence.
       let words = "";
       let pause: NodeJS.Timeout | undefined;
-      const stop = hub.audioSource.onAudio(deviceId, (audio) => {
+      const stop = places.microphones.onAudio(deviceId, (audio) => {
         for (const run of sounds.runs(audio)) {
           if (run.sound !== undefined && !words.includes(run.sound.text)) {
             words = `${words} ${run.sound.text}`.trim();
@@ -182,19 +215,19 @@ export async function createSim(options: SimOptions) {
   };
 
   const conductor = createConductor();
-  const voiceTask = (task: string, onText?: (text: string) => void) => {
+  const voiceTask = async (task: string, onText?: (text: string) => void) => {
+    const used = await useByVoice(places, task);
+    if (used !== undefined) return used;
     const routed = app?.switchboard.route(task);
-    if (routed !== undefined) return Promise.resolve(routed);
+    if (routed !== undefined) return routed;
     const agent = voiceDelegate();
-    if (agent === undefined || app === undefined) {
-      return Promise.resolve("Varys is still starting.");
-    }
+    if (agent === undefined || app === undefined) return "Varys is still starting.";
     return app.task(spokenRequest(task), () => agent(task, onText));
   };
   const agentVoice = createAgentVoice({
-    microphones: hub.audioSource,
-    speakers: hub.audioSink,
-    speaking: hub.speaking,
+    microphones: places.microphones,
+    speakers: places.speakers,
+    speaking: places.speaking,
     conductor,
     wakeWord,
     listen: listenForAnswer,
@@ -215,9 +248,9 @@ export async function createSim(options: SimOptions) {
     chime: wakeChime(),
   });
   const liveVoice = createLiveVoice({
-    microphones: hub.audioSource,
-    speakers: hub.audioSink,
-    speaking: hub.speaking,
+    microphones: places.microphones,
+    speakers: places.speakers,
+    speaking: places.speaking,
     conductor,
     wakeWord,
     conversation,
@@ -246,8 +279,13 @@ export async function createSim(options: SimOptions) {
     paths,
     config,
     bus,
-    sensors: { frames: hub.frameSource, speakers: hub.audioSink, microphones: hub.audioSource },
-    listDevices: async () => [{ id: phoneId, name: "Phone" }],
+    sensors: {
+      frames: places.frames,
+      speakers: places.speakers,
+      microphones: places.microphones,
+    },
+    listDevices: async () => places.list().map(({ id, name }) => ({ id, name })),
+    places,
     listeners: [agentAnswers ? agentVoice : liveVoice],
     agents: { "claude-code": agent },
     attachFrame: async () => ({ path: join(paths.frames, "sim.jpg"), release: async () => {} }),
@@ -288,6 +326,11 @@ export async function createSim(options: SimOptions) {
     trace,
     /** Milliseconds since the scene started. */
     now: sceneNow,
+    /** Which device hears, sees and speaks in each place. */
+    places,
+    /** Picks a device for a role, as the console, `varys use` or "use the ... speaker" do. */
+    use: (role: Role, device: string | undefined, place?: string) =>
+      places.choose(role, device, place),
     wait,
     /**
      * Waits `ms` of scene time in half-second steps. While `reading()` holds, each step first
@@ -304,15 +347,15 @@ export async function createSim(options: SimOptions) {
       }
     },
     user: {
-      /** The user starts talking to the phone; the scene goes on meanwhile. */
-      startsSaying(text: string): number {
+      /** The user starts talking near a device, the phone by default; the scene goes on meanwhile. */
+      startsSaying(text: string, deviceId?: string): number {
         const { samples } = sounds.make("user", text, MIC_SAMPLE_RATE);
-        phone.hear(samples);
+        phoneOf(deviceId).hear(samples);
         return speechMs(text);
       },
       /** The user says something, and the scene waits until they have finished. */
-      async says(text: string): Promise<void> {
-        await wait(this.startsSaying(text));
+      async says(text: string, deviceId?: string): Promise<void> {
+        await wait(this.startsSaying(text, deviceId));
       },
     },
     room: {
@@ -323,17 +366,17 @@ export async function createSim(options: SimOptions) {
       async playsSong(lines: string[], gapMs = 1500): Promise<void> {
         for (const line of lines) {
           const { samples } = sounds.make("music", line, MIC_SAMPLE_RATE);
-          phone.hear(samples);
+          phoneOf().hear(samples);
           await wait(speechMs(line) + gapMs);
         }
       },
     },
     camera: {
       personEntered() {
-        bus.publish({ type: "person_entered", deviceId: phoneId, at: timestampNow() });
+        bus.publish({ type: "person_entered", deviceId: phonePlace(), at: timestampNow() });
       },
       personLeft() {
-        bus.publish({ type: "person_left", deviceId: phoneId, at: timestampNow() });
+        bus.publish({ type: "person_left", deviceId: phonePlace(), at: timestampNow() });
       },
       /** The picture jumped from dark to bright, as the lights watcher reports it. */
       lightsOn() {
@@ -341,7 +384,7 @@ export async function createSim(options: SimOptions) {
           type: "custom",
           name: "lights_on",
           source: "camera",
-          deviceId: phoneId,
+          deviceId: phonePlace(),
           at: timestampNow(),
         });
       },
@@ -503,6 +546,7 @@ export async function createSim(options: SimOptions) {
       const stopping = running.stop();
       await wait(60_000);
       await stopping;
+      places.close();
       vi.useRealTimers();
       await rm(home, { recursive: true, force: true });
     },

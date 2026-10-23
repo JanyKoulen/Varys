@@ -146,3 +146,34 @@ describe.skipIf(lanAddress === undefined)("https server reached over the network
     expect(t.server.sensorUrls).toEqual([`https://${lanAddress}:${t.server.port}/sensor/`]);
   });
 });
+
+describe("console device picker", () => {
+  it("sends the places and keeps a device picked in the console", async () => {
+    const saved: unknown[] = [];
+    const t = await startTestServer({
+      savePlace: async (...pick) => {
+        saved.push(pick);
+      },
+    });
+    try {
+      const socket = await openSocket(`wss://localhost:${t.server.port}/ws/console`, {
+        ca: t.ca,
+        origin: t.origin,
+      });
+      const messages = messageQueue(socket);
+      expect(await messages.next(ofType("places"))).toMatchObject({
+        places: [{ id: "home", chosen: {}, using: {}, options: { speaker: [] } }],
+      });
+      socket.send(
+        JSON.stringify({ type: "use", place: "home", role: "camera", deviceId: "computer" }),
+      );
+      expect(await messages.next(ofType("places"))).toMatchObject({
+        places: [{ id: "home", chosen: { camera: "This computer" } }],
+      });
+      expect(saved).toEqual([["home", "camera", "This computer"]]);
+      socket.close();
+    } finally {
+      await t.cleanup();
+    }
+  });
+});

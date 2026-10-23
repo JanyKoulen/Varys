@@ -32,6 +32,7 @@ describe("varys paths", () => {
       models: join(home, "models"),
       state: join(home, "state.json"),
       logs: join(home, "logs"),
+      places: join(home, "places"),
     });
   });
 });

@@ -22,6 +22,7 @@ import { createScheduler } from "../routines/schedule.js";
 import { createShelf, type Shelf, shelfFile } from "../routines/shelf.js";
 import { recentFileName } from "../routines/workspace.js";
 import type { ActivityDetail } from "../server/activity.js";
+import type { Places } from "../server/places.js";
 import { createSpeech, type Speech } from "../voice/speech.js";
 import { agentLabel, failureMessage } from "./agent-messages.js";
 import { agentName, createAgentRegistry } from "./agent-registry.js";
@@ -75,7 +76,10 @@ export interface AppParts {
   config: AppConfig;
   bus: EventBus;
   sensors: Sensors;
+  /** The places Varys follows; each has its own microphone, camera and speaker. */
   listDevices: () => Promise<Device[]>;
+  /** Picks which device hears, sees and speaks in each place. */
+  places?: Pick<Places, "choose" | "list">;
   /** Tells the app to look at the device list again, e.g. after pairing. */
   onDevicesChange?: (listener: () => void) => Unsubscribe;
   /** Told whether an agent's login worked, so a needed login can be remembered across restarts. */
@@ -271,7 +275,12 @@ export function createApp(parts: AppParts): App {
   }
 
   function speakerFor(deviceId: string | undefined): string | undefined {
-    return deviceId ?? parts.config.devices.speaker ?? lastDevice ?? watching.keys().next().value;
+    return deviceId ?? lastDevice ?? watching.keys().next().value;
+  }
+
+  /** Where a routine's words go: where its event happened, else the routine's own place. */
+  function whereFrom(event: VarysEvent, routine: Routine): string | undefined {
+    return ("deviceId" in event ? event.deviceId : undefined) ?? routine.place;
   }
 
   /** A step of the routine running now, timed from when it fired. */
@@ -400,8 +409,9 @@ export function createApp(parts: AppParts): App {
       shelf.task(runId, routine.name, "working");
       trace("fired");
       if (routine.greeting !== undefined) {
-        const deviceId = "deviceId" in event ? event.deviceId : undefined;
-        void speak(routine.greeting, deviceId).then(() => trace("greeting finished playing"));
+        void speak(routine.greeting, whereFrom(event, routine)).then(() =>
+          trace("greeting finished playing"),
+        );
       }
     },
     onStart: (routine, agent) => log(`running ${routine.name} with ${agentLabel(agent)}…`),
@@ -426,7 +436,7 @@ export function createApp(parts: AppParts): App {
         parts.onLogin?.(run.agent, run.reply.ok);
       }
       if (run.spoken !== "") {
-        void speak(run.spoken, "deviceId" in run.event ? run.event.deviceId : undefined);
+        void speak(run.spoken, whereFrom(run.event, run.routine));
       }
       trace("finished");
       if (activeRun?.name === run.routine.name) {
@@ -512,8 +522,7 @@ export function createApp(parts: AppParts): App {
       return switchboard.deliver(agent, text, urgency ?? "reply", deviceId);
     },
     look: async (deviceId): Promise<JpegBytes> => {
-      const camera =
-        deviceId ?? parts.config.devices.camera ?? lastDevice ?? watching.keys().next().value;
+      const camera = deviceId ?? lastDevice ?? watching.keys().next().value;
       if (camera === undefined) {
         throw new Error("No camera is connected.");
       }
@@ -639,6 +648,11 @@ export function createApp(parts: AppParts): App {
       }
       return old;
     },
+    use: async (role, device, place) => {
+      if (parts.places === undefined) throw new Error("Varys has no devices to pick from yet.");
+      return parts.places.choose(role, device, place);
+    },
+    places: async () => parts.places?.list() ?? [],
     reset: async () => {
       for (const listener of parts.listeners) listener.reset?.();
       await parts.onReset?.();

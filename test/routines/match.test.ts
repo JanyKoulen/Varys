@@ -21,7 +21,7 @@ function routine(name: string, trigger: Trigger, extra: Partial<Routine> = {}): 
 
 const routines = [
   routine("walk-in", { on: "person_entered" }),
-  routine("desk-only", { on: "person_entered", devices: ["desk-camera"] }),
+  routine("desk-only", { on: "person_entered" }, { place: "desk" }),
   routine("disabled", { on: "person_entered" }, { enabled: false }),
   routine("leave", { on: "person_left" }),
   routine("talk", { on: "user_said" }),
@@ -30,7 +30,8 @@ const routines = [
   routine("any-agent", { on: "agent_notification" }),
   routine("email", { on: "schedule", schedule: { every: 3_600_000 } }),
   routine("lights", { on: "event", event: "lights_on" }),
-  routine("desk-lights", { on: "event", event: "lights_on", devices: ["desk-camera"] }),
+  routine("desk-lights", { on: "event", event: "lights_on" }, { place: "desk" }),
+  routine("desk-email", { on: "schedule", schedule: { every: 3_600_000 } }, { place: "desk" }),
   routine("build", { on: "event", event: "build_failed" }),
 ];
 
@@ -39,13 +40,13 @@ function names(event: VarysEvent): string[] {
 }
 
 describe("matchRoutines", () => {
-  it("matches presence events and respects device filters", () => {
-    expect(names({ type: "person_entered", deviceId: "laptop-camera", at })).toEqual(["walk-in"]);
-    expect(names({ type: "person_entered", deviceId: "desk-camera", at })).toEqual([
+  it("matches presence events, and a place's routines only for what happens there", () => {
+    expect(names({ type: "person_entered", deviceId: "garage", at })).toEqual(["walk-in"]);
+    expect(names({ type: "person_entered", deviceId: "desk", at })).toEqual([
       "walk-in",
       "desk-only",
     ]);
-    expect(names({ type: "person_left", deviceId: "laptop-camera", at })).toEqual(["leave"]);
+    expect(names({ type: "person_left", deviceId: "garage", at })).toEqual(["leave"]);
   });
 
   it("prefers routines whose phrase was said", () => {
@@ -63,12 +64,13 @@ describe("matchRoutines", () => {
     expect(note("claude-code")).toEqual(["any-agent"]);
   });
 
-  it("matches custom events by name and device", () => {
-    expect(names({ type: "custom", name: "lights_on", deviceId: "desk-camera", at })).toEqual([
+  it("matches custom events by name and place", () => {
+    expect(names({ type: "custom", name: "lights_on", deviceId: "desk", at })).toEqual([
       "lights",
       "desk-lights",
     ]);
-    expect(names({ type: "custom", name: "lights_on", at })).toEqual(["lights"]);
+    // An event from nowhere in particular reaches every place.
+    expect(names({ type: "custom", name: "lights_on", at })).toEqual(["lights", "desk-lights"]);
     expect(names({ type: "custom", name: "build_failed", data: "3 tests", at })).toEqual(["build"]);
     expect(names({ type: "custom", name: "doorbell", at })).toEqual([]);
   });

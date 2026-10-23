@@ -247,8 +247,8 @@ describe("app", () => {
     expect(lines.some((line) => line.startsWith("routine skipped, broken.md"))).toBe(true);
   });
 
-  it("says text through the control endpoint, defaulting to the configured speaker", async () => {
-    const { speakers, lines } = await setup({ config: { devices: { speaker: "living-room" } } });
+  it("says text through the control endpoint, in the place Varys follows", async () => {
+    const { speakers, lines } = await setup({ devices: [{ id: "living-room", name: "Home" }] });
     await app?.control.say("Dinner is ready.");
     expect(speakers.played.map((play) => play.deviceId)).toEqual(["living-room"]);
     await app?.stop();
@@ -556,7 +556,6 @@ describe("app", () => {
         { id: "phone", name: "Kitchen phone" },
         { id: "laptop", name: "Laptop" },
       ],
-      config: { devices: { speaker: "phone" } },
     });
     await settle();
     const answer = app?.control.ask("Which playlist?", { timeoutMs: 1000 });
@@ -618,6 +617,37 @@ describe("app", () => {
     await app?.control.notify("codex", "Codex finished.");
     await settle();
     expect(agent.requests[0]?.prompt).toContain('codex reported "Codex finished."');
+  });
+
+  it("speaks a place's routine in that place when its event came from nowhere", async () => {
+    const { speakers } = await setup({
+      routines: { done: "---\non: agent_notification\nplace: garage\n---\nAnnounce it.\n" },
+      devices: [
+        { id: "home", name: "Home" },
+        { id: "garage", name: "Garage" },
+      ],
+    });
+    await app?.control.notify("codex", "Codex finished.");
+    await settle(60);
+    expect(speakers.played.map((play) => play.deviceId)).toEqual(["garage"]);
+  });
+
+  it("passes device picks to the places", async () => {
+    const picks: unknown[] = [];
+    await setup({
+      overrides: {
+        places: {
+          choose: async (role, device, place) => {
+            picks.push([role, device, place]);
+            return { place: place ?? "home", ready: true };
+          },
+          list: () => [],
+        },
+      },
+    });
+    await app?.control.use("camera", "phone");
+    expect(picks).toEqual([["camera", "phone", undefined]]);
+    expect(await app?.control.places()).toEqual([]);
   });
 
   it("returns frames for look from the given or last active camera", async () => {

@@ -66,6 +66,14 @@ describe("control endpoint", () => {
       async reset() {
         calls.push(["reset"]);
       },
+      async use(role, device, place) {
+        calls.push(["use", role, device, place]);
+        if (device === "toaster") throw new Error('No device called "toaster".');
+        return { place: place ?? "home", device: { id: "p1", name: "Phone" }, ready: false };
+      },
+      async places() {
+        return [];
+      },
       async inbox(agent, waitMs) {
         calls.push(["inbox", agent, waitMs]);
         return ["hello"];
@@ -170,6 +178,23 @@ describe("control endpoint", () => {
     ]);
   });
 
+  it("picks a device for a role, and says why it can't", async () => {
+    const client = createControlClient({ home });
+    expect(await client.use({ role: "camera", device: "phone", place: "garage" })).toEqual({
+      place: "garage",
+      device: { id: "p1", name: "Phone" },
+      ready: false,
+    });
+    await expect(client.use({ role: "microphone", device: "toaster" })).rejects.toThrow(
+      'No device called "toaster".',
+    );
+    expect(await client.places()).toEqual([]);
+    expect(calls).toEqual([
+      ["use", "camera", "phone", "garage"],
+      ["use", "microphone", "toaster", undefined],
+    ]);
+  });
+
   it("passes handler errors back to the client", async () => {
     const client = createControlClient({ home });
     await expect(client.ask({ question: "fail?" })).rejects.toThrow("nobody answered");
@@ -222,6 +247,8 @@ describe("control endpoint", () => {
         notify: async () => {},
         emit: async () => {},
         reset: async () => {},
+        use: async () => ({ place: "home", ready: true }),
+        places: async () => [],
         inbox: async () => [],
         tell: async () => undefined,
         checkIn: async () => "",

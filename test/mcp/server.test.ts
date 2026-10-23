@@ -28,6 +28,12 @@ function fakeClient(fail = false) {
       calls.push(["emit", request]);
     },
     async reset() {},
+    async use() {
+      return { place: "home", ready: true };
+    },
+    async places() {
+      return [];
+    },
     async inbox() {
       return [];
     },

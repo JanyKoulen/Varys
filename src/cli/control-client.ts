@@ -22,6 +22,8 @@ import {
   inboxResponseSchema,
   type LookRequest,
   type NotifyRequest,
+  type PlacesResponse,
+  placesResponseSchema,
   renameResponseSchema,
   type SayRequest,
   type SensorsResponse,
@@ -29,11 +31,20 @@ import {
   sensorsResponseSchema,
   type TellRequest,
   tellResponseSchema,
+  type UseRequest,
+  type UseResponse,
+  useResponseSchema,
 } from "./control-protocol.js";
 
 /** Time allowed for Varys to wait for a reply in progress and say the question. */
 const askSpeakingMs = 120_000;
 export class ControlError extends Error {}
+/** Varys isn't running, as opposed to running and refusing the request. */
+export class NotRunningError extends ControlError {
+  constructor() {
+    super("Varys isn't running.");
+  }
+}
 
 export interface ControlClient {
   say(request: SayRequest): Promise<void>;
@@ -59,6 +70,9 @@ export interface ControlClient {
   agents(request?: AgentsRequest): Promise<AgentsResponse["agents"]>;
   /** Resolves with the old name, or undefined when no agent fits. */
   rename(agent: string, name: string): Promise<string | undefined>;
+  /** Picks the device for a role; without a device, Varys picks one that is on. */
+  use(request: UseRequest): Promise<UseResponse>;
+  places(): Promise<PlacesResponse["places"]>;
   /** Each device with whether it is connected and its camera and microphone are on. */
   sensors(): Promise<SensorsResponse["devices"]>;
 }
@@ -69,7 +83,7 @@ async function readControlInfo(paths: Pick<VarysPaths, "home">): Promise<Control
     text = await readFile(controlFilePath(paths), "utf8");
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") {
-      throw new ControlError("Varys isn't running.");
+      throw new NotRunningError();
     }
     throw error;
   }
@@ -103,7 +117,7 @@ export function createControlClient(paths: Pick<VarysPaths, "home">): ControlCli
       if (error instanceof Error && error.name === "TimeoutError") {
         throw new ControlError("Varys didn't answer in time.");
       }
-      throw new ControlError("Varys isn't running.");
+      throw new NotRunningError();
     }
     if (!response.ok) {
       const parsed = errorResponseSchema.safeParse(await response.json().catch(() => ({})));
@@ -182,6 +196,17 @@ export function createControlClient(paths: Pick<VarysPaths, "home">): ControlCli
       const response = await post("/sensors", {}, 5000);
       const parsed = sensorsResponseSchema.safeParse(await response.json());
       return parsed.success ? parsed.data.devices : [];
+    },
+    async use(request) {
+      const response = await post("/use", request, 5000);
+      const parsed = useResponseSchema.safeParse(await response.json());
+      if (!parsed.success) throw new ControlError("Varys sent an invalid answer.");
+      return parsed.data;
+    },
+    async places() {
+      const response = await post("/places", {}, 5000);
+      const parsed = placesResponseSchema.safeParse(await response.json());
+      return parsed.success ? parsed.data.places : [];
     },
     async reset() {
       await post("/reset", {}, 15_000);

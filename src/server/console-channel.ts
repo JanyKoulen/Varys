@@ -9,6 +9,7 @@ import type { ActivityLog } from "./activity.js";
 import type { DeviceStore } from "./devices.js";
 import type { SocketChannel } from "./https-server.js";
 import type { PairingTokens } from "./pairing.js";
+import type { Places } from "./places.js";
 import type { ConnectedSensors } from "./sensor-channel.js";
 import { createInvalidMessageLimiter, parseJsonMessage, sendJson } from "./socket.js";
 import type { UsageLog } from "./usage.js";
@@ -19,6 +20,7 @@ export interface ConsoleChannelOptions {
   pairing: PairingTokens;
   sensors: ConnectedSensors;
   hub: SensorHub;
+  places: Places;
   activity: ActivityLog;
   usage: Pick<UsageLog, "days" | "onChange">;
   log: (line: string) => void;
@@ -46,6 +48,25 @@ export function createConsoleChannel(options: ConsoleChannelOptions): SocketChan
   options.sensors.onChange(broadcastDevices);
   options.hub.onChange(broadcastDevices);
 
+  const placeList = (): ConsoleServerMessage => ({
+    type: "places",
+    places: options.places.list().map((place) => ({
+      id: place.id,
+      name: place.name,
+      chosen: place.chosen,
+      using: place.using,
+      options: place.options,
+    })),
+  });
+  const broadcastPlaces = () => {
+    const message = placeList();
+    for (const socket of consoles) sendJson(socket, message);
+  };
+  // A device that turns its microphone on can take a role, even if no role moved.
+  options.hub.onChange(broadcastPlaces);
+  options.sensors.onChange(broadcastPlaces);
+  options.places.onChange(broadcastPlaces);
+
   const activity = (): ConsoleServerMessage => ({
     type: "activity",
     entries: options.activity.entries(),
@@ -69,9 +90,17 @@ export function createConsoleChannel(options: ConsoleChannelOptions): SocketChan
       case "refresh":
         send({ type: "status", sensorUrls: options.sensorUrls() });
         send(deviceList());
+        send(placeList());
         send(activity());
         send(usage());
         break;
+      case "use": {
+        const choice = await options.places.choose(message.role, message.deviceId, message.place);
+        const device = choice.device === undefined ? "automatic" : choice.device.name;
+        options.log(`${message.role} for ${choice.place} set to ${device} in the console`);
+        broadcastPlaces();
+        break;
+      }
       case "create-pairing": {
         const { token, expiresAt } = options.pairing.create();
         const links = options.sensorUrls().map((url) => `${url}#pair=${token}`);
@@ -111,6 +140,7 @@ export function createConsoleChannel(options: ConsoleChannelOptions): SocketChan
       });
       send({ type: "status", sensorUrls: options.sensorUrls() });
       send(deviceList());
+      send(placeList());
       send(activity());
       send(usage());
     },

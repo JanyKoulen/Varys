@@ -106,6 +106,10 @@
         padding: 0.35rem;
         border-radius: 0.5rem;
       }
+      .place h3 {
+        margin: 0.5rem 0;
+        font-size: 1rem;
+      }
       .actions {
         display: flex;
         flex-wrap: wrap;
@@ -244,6 +248,15 @@
       <h1>Varys console</h1>
       <p id="status" role="status">Connecting…</p>
       <p id="error" role="alert" hidden></p>
+      <section>
+        <h2>Microphone, camera and speaker</h2>
+        <p class="hint">
+          Varys hears through one microphone, looks through one camera and speaks through one
+          speaker, from any connected device: this computer, a phone or a webcam. Automatic
+          picks one that is on.
+        </p>
+        <div id="place-list"></div>
+      </section>
       <section>
         <h2>This computer</h2>
         <p id="computer-indicator" class="indicator" role="status" hidden></p>

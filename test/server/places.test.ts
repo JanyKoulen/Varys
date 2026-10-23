@@ -1,0 +1,202 @@
+import { describe, expect, it } from "vitest";
+import { createSensorHub } from "../../src/sensors/hub.js";
+import {
+  createPlaces,
+  matchDevice,
+  type PlaceSettings,
+  type PoolDevice,
+  parseUseRequest,
+} from "../../src/server/places.js";
+
+const computer = { id: "computer", name: "This computer" };
+const phone = { id: "p1", name: "User One's iPhone" };
+const webcam = { id: "w1", name: "Garage webcam" };
+
+/** The real sensor hub with devices that report every stream as played at once. */
+function pool(devices: PoolDevice[] = [computer, phone, webcam]) {
+  const hub = createSensorHub();
+  const played: string[] = [];
+  const attached = new Map<string, ReturnType<typeof hub.attach>>();
+  const connect = (id: string, status = { camera: true, microphone: true }) => {
+    const sensor = hub.attach(id, {
+      sendJson(message) {
+        if (message.type === "play-end") queueMicrotask(() => sensor.played(message.streamId));
+      },
+      sendBinary: () => played.push(id),
+      bufferedAmount: () => 0,
+    });
+    sensor.status(status);
+    attached.set(id, sensor);
+    return sensor;
+  };
+  const saved: unknown[] = [];
+  const logs: string[] = [];
+  const open = (places: Record<string, PlaceSettings> = {}) => {
+    const created = createPlaces({
+      places,
+      devices: () => devices,
+      status: (id) => hub.status(id),
+      frames: hub.frameSource,
+      speakers: hub.audioSink,
+      microphones: hub.audioSource,
+      speaking: hub.speaking,
+      frameStats: (id) => hub.frameStats(id),
+      save: async (...pick) => {
+        saved.push(pick);
+      },
+      log: (line) => logs.push(line),
+    });
+    hub.onChange(() => created.refresh());
+    return created;
+  };
+  return { hub, played, connect, attached, open, saved, logs };
+}
+
+const tone = (value: number) => new Int16Array([value]);
+async function* speech() {
+  yield { sampleRate: 24_000, channels: 1, samples: new Int16Array(2400) };
+}
+
+describe("places", () => {
+  it("hears one microphone per place, not every device", () => {
+    const { connect, open } = pool();
+    const computerSensor = connect("computer");
+    const phoneSensor = connect("p1");
+    const places = open();
+    const heard: number[] = [];
+    places.microphones.onAudio("home", (audio) => heard.push(audio[0] ?? 0));
+    computerSensor.audio(tone(1));
+    phoneSensor.audio(tone(2));
+    expect(heard).toEqual([1]);
+    expect(places.device("home", "microphone")).toEqual(computer);
+  });
+
+  it("switches to a picked device at once and keeps the pick", async () => {
+    const { connect, open, saved } = pool();
+    const computerSensor = connect("computer");
+    const phoneSensor = connect("p1");
+    const places = open();
+    const heard: number[] = [];
+    places.microphones.onAudio("home", (audio) => heard.push(audio[0] ?? 0));
+    const choice = await places.choose("microphone", "phone");
+    expect(choice).toEqual({ place: "home", device: phone, ready: true });
+    computerSensor.audio(tone(1));
+    phoneSensor.audio(tone(2));
+    expect(heard).toEqual([2]);
+    expect(saved).toEqual([["home", "microphone", "User One's iPhone"]]);
+    await places.choose("microphone", undefined);
+    phoneSensor.audio(tone(3));
+    computerSensor.audio(tone(4));
+    expect(heard).toEqual([2, 3]);
+    expect(saved.at(-1)).toEqual(["home", "microphone", undefined]);
+  });
+
+  it("falls back when the picked device leaves, and goes back when it returns", () => {
+    const { connect, open, logs } = pool();
+    const computerSensor = connect("computer");
+    const phoneSensor = connect("p1");
+    const places = open({ home: { devices: "all", folders: "all", microphone: "User One's iPhone" } });
+    const heard: number[] = [];
+    places.microphones.onAudio("home", (audio) => heard.push(audio[0] ?? 0));
+    phoneSensor.audio(tone(1));
+    phoneSensor.detach();
+    expect(places.device("home", "microphone")).toEqual(computer);
+    computerSensor.audio(tone(2));
+    const back = connect("p1");
+    back.audio(tone(3));
+    computerSensor.audio(tone(4));
+    expect(heard).toEqual([1, 2, 3]);
+    expect(logs).toContain("using the microphone of This computer");
+  });
+
+  it("only uses a microphone or camera that is on", () => {
+    const { connect, open } = pool();
+    connect("computer", { camera: false, microphone: true });
+    connect("p1", { camera: true, microphone: false });
+    const places = open();
+    expect(places.device("home", "microphone")).toEqual(computer);
+    expect(places.device("home", "camera")).toEqual(phone);
+    expect(places.device("home", "speaker")).toEqual(computer);
+  });
+
+  it("plays on the place's speaker only, and says it is speaking there", async () => {
+    const { connect, open, played } = pool();
+    connect("computer");
+    connect("p1");
+    const places = open({ home: { devices: "all", folders: "all", speaker: "p1" } });
+    const speaking: string[] = [];
+    places.speaking.onSpeaking((id, on) => speaking.push(`${id} ${on}`));
+    await places.speakers.play("home", speech());
+    expect(speaking).toEqual(["p1 true", "home true", "p1 false", "home false"]);
+    expect([...new Set(played)]).toEqual(["p1"]);
+    // A device id still reaches that device.
+    await places.speakers.play("computer", speech());
+    expect(played.at(-1)).toBe("computer");
+  });
+
+  it("keeps two places to their own devices", () => {
+    const { connect, open } = pool();
+    const desk = connect("computer");
+    const garage = connect("w1");
+    const places = open({
+      desk: { devices: ["This computer"], folders: "all" },
+      garage: { devices: ["garage webcam"], folders: "all" },
+    });
+    const heard: string[] = [];
+    places.microphones.onAudio("desk", () => heard.push("desk"));
+    places.microphones.onAudio("garage", () => heard.push("garage"));
+    garage.audio(tone(1));
+    desk.audio(tone(2));
+    expect(heard).toEqual(["garage", "desk"]);
+    expect(places.placeOf("w1")).toBe("garage");
+    expect(places.list().map((place) => place.name)).toEqual(["desk", "garage"]);
+  });
+
+  it("names a single place after where it hears", () => {
+    const { connect, open } = pool();
+    connect("p1");
+    expect(open().list()[0]?.name).toBe("User One's iPhone");
+  });
+
+  it("says when a device is unknown or unclear", async () => {
+    const { open } = pool([computer, phone, { id: "p2", name: "Work iPhone" }]);
+    const places = open();
+    await expect(places.choose("camera", "toaster")).rejects.toThrow('No device called "toaster"');
+    await expect(places.choose("camera", "iphone")).rejects.toThrow(
+      '"iphone" could be User One\'s iPhone or Work iPhone',
+    );
+    await expect(places.choose("camera", "work", "garage")).rejects.toThrow("no place called");
+    // Picked while away: used once it connects.
+    expect(await places.choose("camera", "work")).toMatchObject({ ready: false });
+  });
+});
+
+describe("matchDevice", () => {
+  const devices = [computer, phone, webcam];
+  it("finds devices by id, name, part of a name, or 'computer'", () => {
+    expect(matchDevice("p1", devices)).toEqual([phone]);
+    expect(matchDevice("user one's iphone", devices)).toEqual([phone]);
+    expect(matchDevice("phone", devices)).toEqual([phone]);
+    expect(matchDevice("Mac", devices)).toEqual([computer]);
+    expect(matchDevice("webcam", devices)).toEqual([webcam]);
+    expect(matchDevice("", devices)).toEqual([]);
+  });
+});
+
+describe("parseUseRequest", () => {
+  it.each([
+    ["use the phone camera", { role: "camera", device: "phone" }],
+    ["Switch to the kitchen speaker.", { role: "speaker", device: "kitchen" }],
+    ["use the microphone on my Mac", { role: "microphone", device: "mac" }],
+    ["Hey Varys, use my iPhone mic please", { role: "microphone", device: "iphone" }],
+  ])("understands %j", (text, request) => {
+    expect(parseUseRequest(text)).toEqual(request);
+  });
+
+  it.each(["use the phone", "play some music on the speaker", "what's the camera showing"])(
+    "leaves %j to the agent",
+    (text) => {
+      expect(parseUseRequest(text)).toBeUndefined();
+    },
+  );
+});

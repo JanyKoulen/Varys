@@ -3,6 +3,7 @@ import { createComputerView } from "./computer-view";
 import { connectConsole } from "./connection";
 import { create, element, relativeTime } from "./dom";
 import { createPairingView } from "./pairing-view";
+import { placeItems } from "./places-view";
 import { timelineItems, usageRows } from "./timeline-view";
 
 const status = element("status", HTMLElement);
@@ -11,6 +12,7 @@ const deviceList = element("device-list", HTMLUListElement);
 const networkAddress = element("network-address", HTMLElement);
 const activityList = element("activity-list", HTMLOListElement);
 const usageBody = element("usage-rows", HTMLTableSectionElement);
+const placeList = element("place-list", HTMLElement);
 
 const connection = connectConsole({
   onMessage: render,
@@ -65,6 +67,11 @@ function render(message: ConsoleServerMessage): void {
         ...(message.devices.length === 0
           ? [create("li", { text: "No phones yet.", className: "empty" })]
           : message.devices.map(deviceItem)),
+      );
+      break;
+    case "places":
+      placeList.replaceChildren(
+        ...placeItems(message.places, (request) => connection.send(request)),
       );
       break;
     case "pairing":

@@ -8,6 +8,7 @@ import {
   type SensorStatus,
   type SpeakingSignal,
 } from "../sensors/hub.js";
+import { COMPUTER_DEVICE_ID } from "../sensors/protocol.js";
 import { type ActivityLog, createActivityLog } from "./activity.js";
 import { loadOrCreateCertificate } from "./certificate.js";
 import { createConsoleChannel } from "./console-channel.js";
@@ -15,6 +16,7 @@ import { type DeviceInfo, openDeviceStore } from "./devices.js";
 import { createHttpsServer } from "./https-server.js";
 import { lanAddresses } from "./network.js";
 import { createPairingTokens } from "./pairing.js";
+import { createPlaces, type PlaceSettings, type Places, type Role } from "./places.js";
 import { createSensorChannel } from "./sensor-channel.js";
 import { openUsageLog, type UsageLog } from "./usage.js";
 
@@ -30,6 +32,10 @@ export interface StartOptions {
   pagesDir?: string;
   /** LAN addresses to put in the certificate and pairing links; detected when omitted. */
   addresses?: string[];
+  /** Places from config.json; one place with every device when omitted. */
+  places?: Record<string, PlaceSettings>;
+  /** Keeps a device picked in the console for the next start. */
+  savePlace?: (place: string, role: Role, ref: string | undefined) => Promise<void>;
   log?: (line: string) => void;
 }
 
@@ -37,13 +43,15 @@ export interface RunningServer {
   port: number;
   consoleUrl: string;
   sensorUrls: string[];
-  /** Latest camera frame per device. */
+  /** Which device is each place's microphone, camera and speaker. */
+  places: Places;
+  /** Latest camera frame per place or device. */
   frames: FrameSource;
-  /** Plays audio on a device's speaker. */
+  /** Plays audio on a place's or a device's speaker. */
   speakers: AudioSink;
-  /** Microphone audio per device, PCM16 mono 16 kHz. */
+  /** Microphone audio per place or device, PCM16 mono 16 kHz. */
   microphones: AudioSource;
-  /** Whether Varys's speech is playing on a device right now. */
+  /** Whether Varys's speech is playing in a place or on a device right now. */
   speaking: SpeakingSignal;
   /** Frame rate, repeats and size per camera over the last few seconds; for diagnostics. */
   frameStats(deviceId: string): FrameStats | undefined;
@@ -88,6 +96,25 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
   const pairing = createPairingTokens();
   const hub = createSensorHub();
   const sensors = createSensorChannel({ devices, pairing, hub, log });
+  const places = createPlaces({
+    places: options.places ?? {},
+    // The console on this computer streams as its own device, which is never in the paired list.
+    devices: () => [
+      { id: COMPUTER_DEVICE_ID, name: "This computer" },
+      ...devices.list().map(({ id, name }) => ({ id, name })),
+    ],
+    status: (deviceId) => hub.status(deviceId),
+    frames: hub.frameSource,
+    speakers: hub.audioSink,
+    microphones: hub.audioSource,
+    speaking: hub.speaking,
+    frameStats: (deviceId) => hub.frameStats(deviceId),
+    ...(options.savePlace === undefined ? {} : { save: options.savePlace }),
+    log,
+  });
+  // Before anyone else hears of a change, so they see the roles as they now are.
+  hub.onChange(() => places.refresh());
+  sensors.onChange(() => places.refresh());
   const activity = createActivityLog();
   const usage = await openUsageLog(join(home, "usage.json"), { log });
 
@@ -102,6 +129,7 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
         pairing,
         sensors,
         hub,
+        places,
         activity,
         usage,
         log,
@@ -123,20 +151,23 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
     port,
     consoleUrl: `https://localhost:${port}/console/`,
     sensorUrls: sensorUrls(),
-    frames: hub.frameSource,
-    speakers: hub.audioSink,
-    microphones: hub.audioSource,
-    speaking: hub.speaking,
-    frameStats: (deviceId) => hub.frameStats(deviceId),
+    places,
+    frames: places.frames,
+    speakers: places.speakers,
+    microphones: places.microphones,
+    speaking: places.speaking,
+    frameStats: (id) => places.frameStats(id),
     sensorStatus: (deviceId) => hub.status(deviceId),
     devices: {
       list: () => devices.list(),
       onChange(listener) {
         const stopSensors = sensors.onChange(listener);
         const stopHub = hub.onChange(listener);
+        const stopPlaces = places.onChange(listener);
         return () => {
           stopSensors();
           stopHub();
+          stopPlaces();
         };
       },
     },
@@ -148,6 +179,7 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
         closeSockets();
         server.closeAllConnections();
       });
+      places.close();
       // Closing sensor sockets records "last seen"; let those writes land before returning.
       await new Promise((resolve) => setImmediate(resolve));
       await devices.flush();

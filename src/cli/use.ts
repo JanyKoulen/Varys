@@ -1,0 +1,122 @@
+import { join } from "node:path";
+import type { VarysPaths } from "../core/paths.js";
+import { COMPUTER_DEVICE_ID } from "../sensors/protocol.js";
+import { openDeviceStore } from "../server/devices.js";
+import { findChoice, parseRole, type Role, roles } from "../server/places.js";
+import type { Output } from "./commands.js";
+import { parseAppConfig, readConfigFile, savePlaceChoice } from "./config.js";
+import { type ControlClient, NotRunningError } from "./control-client.js";
+
+export const useUsage =
+  "Usage: varys use [<mic|camera|speaker> <device|auto>] [--place <place>], e.g. varys use camera phone";
+
+interface UseContext {
+  output: Output;
+  paths: VarysPaths;
+  client: ControlClient;
+}
+
+const roleNames: Record<Role, string> = {
+  microphone: "Microphone",
+  camera: "Camera",
+  speaker: "Speaker",
+};
+
+async function printPlaces({ output, paths, client }: UseContext): Promise<number> {
+  try {
+    const places = await client.places();
+    for (const place of places) {
+      if (places.length > 1) output.out(`${place.id}:`);
+      for (const role of roles) {
+        const chosen = place.chosen[role];
+        const using = place.using[role];
+        const now = using === undefined ? "none on" : `using ${using.name}`;
+        const picked =
+          using !== undefined &&
+          (using.id === chosen || using.name.toLowerCase() === chosen?.toLowerCase());
+        const line =
+          chosen === undefined
+            ? `automatic (${now})`
+            : picked
+              ? chosen
+              : `${chosen}, not on (${now})`;
+        output.out(`${places.length > 1 ? "  " : ""}${roleNames[role]}: ${line}`);
+      }
+    }
+    return 0;
+  } catch (error) {
+    if (!(error instanceof NotRunningError)) throw error;
+  }
+  // Not running: what config.json picks, without what is connected.
+  const { places } = parseAppConfig(await readConfigFile(paths.config));
+  const several = Object.keys(places).length > 1;
+  for (const [id, place] of Object.entries(places)) {
+    if (several) output.out(`${id}:`);
+    for (const role of roles) {
+      output.out(`${several ? "  " : ""}${roleNames[role]}: ${place[role] ?? "automatic"}`);
+    }
+  }
+  output.out("(Varys isn't running, so this shows only what config.json picks.)");
+  return 0;
+}
+
+/** Picks the microphone, camera or speaker for a place, live when Varys runs. */
+export async function use(
+  role: string | undefined,
+  device: string,
+  place: string | undefined,
+  context: UseContext,
+): Promise<number> {
+  const { output, paths, client } = context;
+  if (role === undefined) return printPlaces(context);
+  const parsed = parseRole(role);
+  if (parsed === undefined || device === "") {
+    output.err(useUsage);
+    return 2;
+  }
+  const ref = /^(auto|automatic)$/i.test(device) ? undefined : device;
+  const label = roleNames[parsed].toLowerCase();
+  try {
+    const choice = await client.use({
+      role: parsed,
+      ...(ref === undefined ? {} : { device: ref }),
+      ...(place === undefined ? {} : { place }),
+    });
+    const where = place === undefined ? "" : ` in ${choice.place}`;
+    if (choice.device === undefined) {
+      output.out(`The ${label}${where} is automatic: Varys uses one that is on.`);
+    } else if (choice.ready) {
+      output.out(`Using the ${label} of ${choice.device.name}${where}.`);
+    } else {
+      output.out(
+        `Picked the ${label} of ${choice.device.name}${where}; Varys uses it once it is on.`,
+      );
+    }
+    return 0;
+  } catch (error) {
+    if (!(error instanceof NotRunningError)) {
+      output.err(error instanceof Error ? error.message : String(error));
+      return 1;
+    }
+  }
+  // Varys isn't running: check the name against the paired devices and keep the pick.
+  try {
+    const config = parseAppConfig(await readConfigFile(paths.config));
+    const store = await openDeviceStore(join(paths.home, "devices.json"));
+    const devices = [
+      { id: COMPUTER_DEVICE_ID, name: "This computer" },
+      ...store.list().map(({ id, name }) => ({ id, name })),
+    ];
+    const picked = findChoice(new Map(Object.entries(config.places)), devices, ref, place);
+    await savePlaceChoice(paths.config, picked.place, parsed, picked.stored);
+    output.out(
+      picked.device === undefined
+        ? `The ${label} is automatic from the next start.`
+        : `Varys uses the ${label} of ${picked.device.name} from the next start.`,
+    );
+    return 0;
+  } catch (error) {
+    output.err(error instanceof Error ? error.message : String(error));
+    return 1;
+  }
+}

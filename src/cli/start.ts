@@ -1,10 +1,11 @@
+import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { createClaudeCodeAgent } from "../agents/claude-code.js";
 import { createCodexAgent } from "../agents/codex.js";
 import { createRunQueue } from "../agents/run-queue.js";
 import { createEventBus } from "../core/event-bus.js";
-import type { VarysPaths } from "../core/paths.js";
+import { placeTasksFolder, type VarysPaths } from "../core/paths.js";
 import type { Agent, TextToSpeech } from "../core/providers.js";
 import { addFastModel } from "../routines/fast-model.js";
 import { profileFileName, readProfile } from "../routines/profile.js";
@@ -13,6 +14,7 @@ import { createDelegate, type VoiceDelegate } from "../routines/runner.js";
 import { ensureAgentWorkspace } from "../routines/workspace.js";
 import { COMPUTER_DEVICE_ID } from "../sensors/protocol.js";
 import { startServer } from "../server/index.js";
+import { useByVoice } from "../server/places.js";
 import {
   attachFrame,
   createLightWatcher,
@@ -38,7 +40,7 @@ import { type App, createApp, type Device, type DeviceListener } from "./app.js"
 import { describeCamera } from "./camera-stats.js";
 import type { Output } from "./commands.js";
 import { createConductor } from "./conductor.js";
-import { parseAppConfig, readConfigFile, switchLiveToAgent } from "./config.js";
+import { parseAppConfig, readConfigFile, savePlaceChoice, switchLiveToAgent } from "./config.js";
 import { startControlServer } from "./control-server.js";
 import { defaultCliCommand } from "./doctor.js";
 import { claudeApproveCommand } from "./hooks.js";
@@ -145,6 +147,9 @@ export async function start(
   const raw = await readConfigFile(paths.config);
   const config = parseAppConfig(raw);
   await ensureAgentWorkspace(paths);
+  for (const place of Object.keys(config.places)) {
+    await mkdir(placeTasksFolder(paths, place), { recursive: true, mode: 0o700 });
+  }
   await removeLeftoverFrames(paths.agent);
 
   traceFile.write(`\n==== Varys started ${new Date().toString()}`);
@@ -152,6 +157,8 @@ export async function start(
   const server = await startServer({
     home: paths.home,
     ...(options.port === undefined ? {} : { port: options.port }),
+    places: config.places,
+    savePlace: (place, role, device) => savePlaceChoice(paths.config, place, role, device),
     log: (line) => print(`  server: ${line}`),
   });
   const bus = createEventBus({
@@ -172,6 +179,10 @@ export async function start(
     const cameras = new Set<string>();
     // A light switched on in a dark room: someone is probably about to walk in.
     const lights = createLightWatcher({ publish: (event) => bus.publish(event) });
+    // A place that switches to another camera sees another room: that isn't a light coming on.
+    const stopCameraMoves = server.places.onChange(() => {
+      for (const place of server.places.ids()) lights.forget(place);
+    });
     const monitor = createPresenceMonitor({
       detector,
       frames: server.frames,
@@ -214,6 +225,7 @@ export async function start(
         };
       },
       close: () => {
+        stopCameraMoves();
         clearInterval(cameraReport);
         monitor.close();
         void detector.close();
@@ -245,14 +257,15 @@ export async function start(
     });
     return delegate;
   };
-  const voiceTask = (task: string, onText?: (text: string) => void) => {
+  const voiceTask = async (task: string, onText?: (text: string) => void) => {
+    // "Use the phone camera" is Varys's own business, without a run of the agent.
+    const used = await useByVoice(server.places, task);
+    if (used !== undefined) return used;
     // Words for another agent go straight to it, without a run of this one.
     const routed = app?.switchboard.route(task);
-    if (routed !== undefined) return Promise.resolve(routed);
+    if (routed !== undefined) return routed;
     const agent = voiceDelegate();
-    if (agent === undefined || app === undefined) {
-      return Promise.resolve("Varys is still starting.");
-    }
+    if (agent === undefined || app === undefined) return "Varys is still starting.";
     return app.task(spokenRequest(task), () => agent(task, onText));
   };
 
@@ -434,10 +447,14 @@ export async function start(
   }
 
   // The console on this computer streams as its own device, which is never in the paired list.
-  const listDevices = async (): Promise<Device[]> => [
+  const physicalDevices = (): Device[] => [
     { id: COMPUTER_DEVICE_ID, name: "This computer" },
     ...server.devices.list().map(({ id, name }) => ({ id, name })),
   ];
+  // Listeners follow places: each hears its microphone, looks through its camera and speaks
+  // through its speaker, whichever devices those are right now.
+  const listPlaces = async (): Promise<Device[]> =>
+    server.places.list().map(({ id, name }) => ({ id, name }));
 
   app = createApp({
     conductor,
@@ -448,7 +465,8 @@ export async function start(
     config,
     bus,
     sensors: { frames: server.frames, speakers: server.speakers, microphones: server.microphones },
-    listDevices,
+    listDevices: listPlaces,
+    places: server.places,
     onDevicesChange: (listener) => server.devices.onChange(listener),
     activity: (text, detail) => server.activity.add(text, detail),
     usage: (agent, tokens) => server.usage.record(agent, tokens),
@@ -478,7 +496,7 @@ export async function start(
     {
       ...app.control,
       sensors: async () =>
-        (await listDevices()).map(({ id, name }) => {
+        physicalDevices().map(({ id, name }) => {
           const status = server.sensorStatus(id);
           return {
             name,
