@@ -22,10 +22,12 @@ import {
   removeLeftoverFrames,
 } from "../vision/index.js";
 import { type AnswerCapture, createAnswerCapture } from "../voice/answer-capture.js";
-import { wakeChime } from "../voice/chime.js";
+import { createEars, type Ears } from "../voice/attention.js";
+import { closingTone, wakeChime } from "../voice/chime.js";
 import { createLiveConversation, createWakeWord, parseVoiceConfig } from "../voice/index.js";
 import { createMicDiagnostics, observeMicrophones } from "../voice/mic-diagnostics.js";
 import { unheardSpeech } from "../voice/speech.js";
+import { loadSpeechDetectors } from "../voice/speech-detector.js";
 import { agentLabel, loginAdvice } from "./agent-messages.js";
 import { type App, createApp, type Device, type DeviceListener } from "./app.js";
 import { describeCamera } from "./camera-stats.js";
@@ -304,6 +306,24 @@ export async function start(
           `"Hey Varys" opens a conversation with ${agentLabel(config.agent.default)}, without the live voice`,
         );
       }
+      // Each device gets its own speech detector, to hear close speech without the wake word.
+      let ears: ((deviceId: string) => Ears) | undefined;
+      if (conversation !== undefined && config.conversation.attention) {
+        try {
+          const detectors = await loadSpeechDetectors(
+            voiceConfig.modelsDir,
+            voiceConfig.settings.commandCapture,
+          );
+          ears = () => createEars(detectors());
+        } catch (error) {
+          traceFile.write(
+            `  speech detector unavailable, attention goes by loudness: ${message(error)}`,
+          );
+          ears = () => createEars();
+        }
+        status.push("clear speech gets attention without the wake word");
+      }
+      const speechToText = voice.speechToText;
       if (conversation === undefined) {
         warn("Conversations are off: they need an OpenAI key or local speech-to-text.");
       } else {
@@ -335,8 +355,13 @@ export async function start(
             nameOf: (deviceId) => app?.nameOf(deviceId) ?? deviceId,
             showTranscripts: options.verbose,
             trace: (line) => app?.record(line),
-            idleMs: config.conversation.idleSeconds * 1000,
+            quietMs: config.conversation.quietSeconds * 1000,
+            ...(ears === undefined ? {} : { ears }),
+            ...(speechToText === undefined
+              ? {}
+              : { transcribe: (audio) => speechToText.transcribe(audio) }),
             chime: wakeChime(),
+            closingTone: closingTone(),
           }),
         );
         // Someone switching on the light will likely talk soon; start Claude now.

@@ -72,8 +72,16 @@ export const conversationConfigSchema = z
     /** How the live voice addresses the user. */
     userName: z.string().min(1).max(60).default("the user"),
     tone: z.string().min(1).max(500).optional(),
-    /** A conversation closes after this long without anyone speaking. */
-    idleSeconds: z.number().int().min(5).max(600).default(30),
+    /**
+     * A conversation stays open this long after Varys last answered, so a follow-up after a
+     * pause needs no wake word. It closes sooner on "that's all" or when the user leaves.
+     */
+    quietSeconds: z.number().int().min(5).max(600).default(180),
+    /**
+     * Clear speech close to a device gets Varys's attention without the wake word: it answers
+     * what was for it and asks "Was that for me?" when it can't tell.
+     */
+    attention: z.boolean().default(true),
   })
   .strict();
 
@@ -97,16 +105,21 @@ export class ConfigError extends Error {}
 
 /**
  * `conversation.mode` picked one of three ways to talk ("agent", "command", "live"); there is
- * one now, so the setting is dropped.
+ * one now, so the setting is dropped. `idleSeconds` closed a conversation after 30 seconds of
+ * quiet; conversations now stay open for minutes (`quietSeconds`), so it is dropped too.
  */
 function withoutMode(raw: unknown): unknown {
   if (typeof raw !== "object" || raw === null) return raw;
   const root = raw as Record<string, unknown>;
   const conversation = root.conversation;
-  if (typeof conversation !== "object" || conversation === null || !("mode" in conversation)) {
+  if (
+    typeof conversation !== "object" ||
+    conversation === null ||
+    !("mode" in conversation || "idleSeconds" in conversation)
+  ) {
     return raw;
   }
-  const { mode: _mode, ...rest } = conversation as Record<string, unknown>;
+  const { mode: _mode, idleSeconds: _idle, ...rest } = conversation as Record<string, unknown>;
   return { ...root, conversation: rest };
 }
 

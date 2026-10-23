@@ -1,0 +1,70 @@
+import { describe, expect, it } from "vitest";
+import { forVarys, saysGoodbye } from "../../src/cli/attention.js";
+
+const quietRoom = { busyRoom: false, recentlyTalked: false };
+
+describe("forVarys", () => {
+  it("answers words said to Varys by name, first or last", () => {
+    for (const words of ["Varys, what's the weather?", "hey Varys play jazz", "thanks, Varys"]) {
+      expect(forVarys(words, quietRoom).verdict).toBe("yes");
+    }
+    // Even with the TV on.
+    expect(forVarys("Varys turn it down", { ...quietRoom, busyRoom: true }).verdict).toBe("yes");
+  });
+
+  it("doesn't take the name inside a sentence as talking to Varys", () => {
+    expect(forVarys("I'm working on the Varys project", quietRoom)).toEqual({
+      verdict: "no",
+      reason: "it didn't sound like a question or a request",
+    });
+  });
+
+  it("asks about a question or request it wasn't sure was for it", () => {
+    for (const words of ["what's the weather", "can you pass the salt", "play some jazz"]) {
+      expect(forVarys(words, quietRoom).verdict).toBe("unsure");
+    }
+  });
+
+  it("takes a request just after a conversation as more of it", () => {
+    expect(forVarys("and is it raining", { ...quietRoom, recentlyTalked: true }).verdict).toBe(
+      "yes",
+    );
+  });
+
+  it("leaves statements, and anything said over the TV without the name, alone", () => {
+    expect(forVarys("I'm going to make some tea", quietRoom).verdict).toBe("no");
+    expect(forVarys("what's the weather", { ...quietRoom, busyRoom: true })).toEqual({
+      verdict: "no",
+      reason: "a TV or music was on, and it didn't name Varys",
+    });
+    expect(forVarys("  ", quietRoom).reason).toBe("nothing in it came through as words");
+  });
+});
+
+describe("saysGoodbye", () => {
+  it("hears the user being done", () => {
+    for (const words of [
+      "that's all",
+      "Thanks Varys.",
+      "thank you, Varys",
+      "okay, that's it for now",
+      "no that's all thanks",
+      "bye",
+      "Goodbye Varys!",
+    ]) {
+      expect(saysGoodbye(words)).toBe(true);
+    }
+  });
+
+  it("doesn't end on thanks alone or on a request that starts like a goodbye", () => {
+    for (const words of [
+      "thanks",
+      "great thanks",
+      "that's it, make it blue",
+      "is that all you found",
+      "",
+    ]) {
+      expect(saysGoodbye(words)).toBe(false);
+    }
+  });
+});

@@ -74,6 +74,8 @@ export interface DeviceListener {
   inform?(deviceId: string, text: string): void;
   /** Ends any open conversation, so the next one starts fresh. */
   reset?(): void;
+  /** The camera saw the user leave the place. */
+  left?(deviceId: string): void;
   close(): void;
 }
 
@@ -515,6 +517,9 @@ export function createApp(parts: AppParts): App {
     // Agents' news waits while the room is empty and is said when someone comes back.
     if (event.type === "person_entered" || event.type === "person_left") {
       switchboard.presence(event.type === "person_entered");
+    }
+    if (event.type === "person_left" && event.deviceId !== undefined) {
+      for (const listener of parts.listeners) listener.left?.(event.deviceId);
     }
     if (event.type === "user_said" && answerAsk(event)) {
       recent.recordEvent(event);

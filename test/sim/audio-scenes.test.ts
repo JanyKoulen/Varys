@@ -28,7 +28,7 @@ describe("audio scenes", () => {
   });
 
   async function start(options: Partial<SimOptions> = {}): Promise<Sim> {
-    sim = await createSim({ live: brain, agent, idleSeconds: 60, ...options });
+    sim = await createSim({ live: brain, agent, quietSeconds: 60, ...options });
     await sim.user.says("Hey Varys");
     await sim.wait(1500);
     return sim;

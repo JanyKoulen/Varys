@@ -47,7 +47,7 @@ describe("config", () => {
         codex: {},
       },
       places: { home: { devices: "all", folders: "all" } },
-      conversation: { userName: "the user", idleSeconds: 30 },
+      conversation: { userName: "the user", quietSeconds: 180, attention: true },
     });
   });
 
@@ -55,9 +55,18 @@ describe("config", () => {
     for (const mode of ["agent", "command", "live"]) {
       expect(parseAppConfig({ conversation: { mode, userName: "User One" } }).conversation).toEqual({
         userName: "User One",
-        idleSeconds: 30,
+        quietSeconds: 180,
+        attention: true,
       });
     }
+  });
+
+  it("drops the old 30 second idle time, since conversations now stay open for minutes", () => {
+    expect(parseAppConfig({ conversation: { idleSeconds: 30 } }).conversation).toEqual({
+      userName: "the user",
+      quietSeconds: 180,
+      attention: true,
+    });
   });
 
   it("rejects unknown agent settings", () => {

@@ -22,6 +22,7 @@ import { ensureAgentWorkspace } from "../../src/routines/workspace.js";
 import { MIC_SAMPLE_RATE } from "../../src/sensors/binary.js";
 import { createSensorHub } from "../../src/sensors/hub.js";
 import { createPlaces, type PlaceSettings, type Role } from "../../src/server/places.js";
+import type { Ears } from "../../src/voice/attention.js";
 import { createOpenAILiveConversation } from "../../src/voice/live-conversation/openai.js";
 import { Secret } from "../../src/voice/secret.js";
 import { unheardSpeech } from "../../src/voice/speech.js";
@@ -39,8 +40,10 @@ export interface SimOptions {
   liveOptions?: ScriptedLiveOptions;
   /** How the coding agent handles routine runs and voice requests. */
   agent: AgentScript;
-  /** Seconds of silence before a live conversation closes. */
-  idleSeconds?: number;
+  /** Seconds after Varys last answered before a live conversation closes. */
+  quietSeconds?: number;
+  /** Whether clear close speech gets attention without the wake word; on by default. */
+  attention?: boolean;
   /**
    * Who hears the user in a conversation: the live voice (default), or speech-to-text, as
    * without an OpenAI key. Either way Claude answers itself.
@@ -94,7 +97,11 @@ export async function createSim(options: SimOptions) {
   });
   const bus = createEventBus();
   const config = parseAppConfig({
-    conversation: { userName: "Alex", idleSeconds: options.idleSeconds ?? 30 },
+    conversation: {
+      userName: "Alex",
+      quietSeconds: options.quietSeconds ?? 30,
+      attention: options.attention ?? true,
+    },
     ...(options.places === undefined ? {} : { places: options.places }),
   });
   const devices = [{ id: phoneId, name: "Phone" }, ...(options.devices ?? [])];
@@ -202,6 +209,29 @@ export async function createSim(options: SimOptions) {
       signal?.addEventListener("abort", () => done(""), { once: true });
     });
 
+  /**
+   * How loud each kind of sound reaches a microphone: the user talks close to it, a TV or music
+   * plays across the room, and Varys's own voice leaks through the echo canceller faintly.
+   */
+  const levels: Record<string, number> = { user: -18, tv: -40, music: -40 };
+  const ears: Ears = (audio) => {
+    let level = -70;
+    for (const run of sounds.runs(audio)) {
+      if (run.sound === undefined || run.samples <= 2) continue;
+      level = Math.max(level, levels[run.sound.source] ?? -45);
+    }
+    return { speech: level > -70, levelDb: level };
+  };
+  /** Speech-to-text, as it would hear the audio: every sound's words, in order. */
+  const transcribe = (audio: Int16Array) => {
+    const heard: string[] = [];
+    for (const run of sounds.runs(audio)) {
+      if (run.sound === undefined || run.samples <= 2) continue;
+      if (heard.at(-1) !== run.sound.text) heard.push(run.sound.text);
+    }
+    return heard.join(" ");
+  };
+
   const scripted = createScriptedLive(sounds, options.live, options.liveOptions);
   const conversation = createOpenAILiveConversation({
     apiKey: new Secret("sk-sim"),
@@ -251,8 +281,15 @@ export async function createSim(options: SimOptions) {
     nameOf: (deviceId) => app?.nameOf(deviceId) ?? deviceId,
     showTranscripts: true,
     trace: (line) => app?.record(line),
-    idleMs: config.conversation.idleSeconds * 1000,
+    quietMs: config.conversation.quietSeconds * 1000,
+    ...(config.conversation.attention ? { ears: () => ears } : {}),
+    transcribe: async (audio) => transcribe(audio),
     chime: chime(),
+    closingTone: {
+      sampleRate: ttsRate,
+      channels: 1,
+      samples: sounds.make("tone", "closing", ttsRate, 180).samples,
+    },
   });
 
   // Each session's inbox socket, as Claude Code binds one per session: the user's words, as
@@ -378,6 +415,14 @@ export async function createSim(options: SimOptions) {
           phoneOf().hear(samples);
           await wait(speechMs(line) + gapMs);
         }
+      },
+    },
+    tv: {
+      /** A TV across the room says something; the scene goes on meanwhile. */
+      says(text: string): number {
+        const { samples } = sounds.make("tv", text, MIC_SAMPLE_RATE);
+        phoneOf().hear(samples);
+        return speechMs(text);
       },
     },
     camera: {

@@ -64,12 +64,15 @@ describe("device and place scenes", () => {
     await s.wait(500);
     await s.user.says("what's the weather", "garage");
     await s.wait(5000);
-    // No conversation is open at the desk, so this needs the wake word there.
+    // No conversation is open at the desk: Varys asks there before doing anything.
     await s.user.says("turn on the lights");
     await s.wait(5000);
 
     expect(s.tasks.map((task) => task.request)).toEqual(["what's the weather"]);
-    expect(new Set(s.played.map((entry) => entry.device))).toEqual(new Set(["garage"]));
+    expect(s.played.filter((entry) => entry.device === "phone").map((entry) => entry.text)).toEqual(
+      ["Was that for me?"],
+    );
+    expect(s.played.filter((entry) => entry.device === "garage").length).toBeGreaterThan(0);
     expect(s.lines.some((line) => line.includes("conversation started on garage"))).toBe(true);
   });
 

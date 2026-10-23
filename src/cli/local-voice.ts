@@ -103,6 +103,12 @@ export function createLocalVoice(parts: LocalVoiceParts) {
 
       return {
         sendAudio() {},
+        hear(words) {
+          if (endReason !== undefined || words.trim() === "") return;
+          emit({ speaker: "user", text: words });
+          queue.push(words);
+          void work();
+        },
         onTranscript(handler) {
           handlers.add(handler);
           return () => {

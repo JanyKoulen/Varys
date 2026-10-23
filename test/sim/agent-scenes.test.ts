@@ -158,7 +158,12 @@ describe("conversations without the live voice", () => {
     await s.wait(35_000);
 
     expect(s.remembered).toHaveLength(1);
-    expect(s.heard()).toEqual(["chime:", "tts: Twelve degrees and dry in Example City."]);
+    // A soft tone says Varys stopped listening.
+    expect(s.heard()).toEqual([
+      "chime:",
+      "tts: Twelve degrees and dry in Example City.",
+      "tone: closing",
+    ]);
   });
 
   it("music isn't answered and closes the conversation within a minute and a half", async () => {
@@ -170,7 +175,7 @@ describe("conversations without the live voice", () => {
     expect(ended).toContain("likely music, TV or other people");
     const endedAt = Number(ended?.match(/^\+([\d.]+)s/)?.[1]) * 1000;
     expect(endedAt - opened).toBeLessThan(100_000);
-    expect(s.heard()).toEqual(["chime:"]);
+    expect(s.heard()).toEqual(["chime:", "tone: closing"]);
   });
 
   it("an agent's question during a conversation is answered to that agent, not as a task", async () => {

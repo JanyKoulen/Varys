@@ -1,0 +1,276 @@
+import { afterEach, describe, expect, it } from "vitest";
+import type { AgentScript } from "./agent.js";
+import type { LiveBrain } from "./gpt-live.js";
+import { createSim, type Sim, type SimOptions } from "./sim.js";
+
+// Staying in the conversation and paying attention: no wake word through long pauses, clear
+// speech close to the device gets an answer or "Was that for me?", far sound is ignored, the
+// user can talk over Varys, and whatever Varys hears and doesn't answer is traced with why.
+
+/** Small talk and goodbyes are the live voice's own; it lets pass what it thinks isn't for it. */
+const brain: LiveBrain = (heard) => {
+  if (/^(hi|hello|how are you)/i.test(heard)) return { say: "Hi Alex, all good here." };
+  if (/thanks varys|that's all/i.test(heard)) return { say: "Anytime." };
+  if (/tea|news anchor|is it raining/i.test(heard)) return {};
+  // Told what "Was that for me?" was about, it passes the answer on without a word.
+  if (/^(yes|no)$/i.test(heard)) return { handOff: true };
+  return { say: "On it.", handOff: true };
+};
+
+const story =
+  "Here is the news. The build went green at noon. Sam merged the login fix after lunch. " +
+  "Two reviews are still waiting on you. That's everything for now.";
+
+const agent: AgentScript = async (task, { work, write }) => {
+  if (/news/i.test(task.request)) {
+    await work(1000);
+    for (const sentence of story.split(/(?<=\.) /)) {
+      write(`${sentence} `);
+      await work(300);
+    }
+    return { ok: true, spoken: story };
+  }
+  if (/weather/i.test(task.request)) {
+    await work(1500);
+    return { ok: true, spoken: "Twelve degrees and dry." };
+  }
+  if (/raining/i.test(task.request)) {
+    await work(1500);
+    return { ok: true, spoken: "No, it's dry outside." };
+  }
+  if (/shorter/i.test(task.request)) {
+    await work(1500);
+    return { ok: true, spoken: "Done, it's two lines now." };
+  }
+  await work(1500);
+  return { ok: true, spoken: "Done." };
+};
+
+/** Trace lines where Varys heard something and said why it stayed quiet. */
+const quiet = (s: Sim) => s.trace.filter((line) => line.includes("stayed quiet about"));
+
+describe("attention scenes", () => {
+  let sim: Sim | undefined;
+
+  afterEach(async () => {
+    await sim?.stop();
+    sim = undefined;
+  });
+
+  async function start(options: Partial<SimOptions> = {}): Promise<Sim> {
+    sim = await createSim({ live: brain, agent, quietSeconds: 180, ...options });
+    return sim;
+  }
+
+  async function wake(s: Sim) {
+    await s.user.says("Hey Varys");
+    await s.wait(1500);
+  }
+
+  it("a follow-up two minutes later needs no wake word", async () => {
+    const s = await start();
+    await wake(s);
+    await s.user.says("what's the weather");
+    await s.wait(6000);
+    await s.wait(120_000);
+    await s.user.says("and is it raining");
+    await s.wait(6000);
+
+    expect(s.live).toHaveLength(1);
+    expect(s.tasks.map((task) => task.request)).toEqual(["what's the weather"]);
+    // The live voice let it pass, but it was close, clear and a question: Varys checks.
+    expect(s.heard()).toContain("live: Was that for me?");
+    await s.user.says("yes");
+    await s.wait(6000);
+    expect(s.tasks.map((task) => task.request)).toEqual([
+      "what's the weather",
+      "and is it raining",
+    ]);
+    expect(s.heard()).toContain("tts: No, it's dry outside.");
+  });
+
+  it("closes after three quiet minutes, with a soft tone", async () => {
+    const s = await start();
+    await wake(s);
+    await s.user.says("what's the weather");
+    await s.wait(185_000);
+
+    expect(s.lines.some((line) => line.includes("conversation ended (nobody spoke for 180s"))).toBe(
+      true,
+    );
+    expect(s.heard().at(-1)).toBe("tone: closing");
+  });
+
+  it("a TV across the room is ignored, and the trace says why", async () => {
+    const s = await start();
+    await s.wait(s.tv.says("what's the weather like tomorrow in the north"));
+    await s.wait(3000);
+
+    expect(s.live).toHaveLength(0);
+    expect(s.heard()).toEqual([]);
+    expect(quiet(s)).toEqual([
+      expect.stringContaining("it was quiet or far away, like another room, a TV or music"),
+    ]);
+  });
+
+  it("a question said close to the device without the wake word gets 'Was that for me?'", async () => {
+    const s = await start();
+    await s.user.says("what's the weather");
+    await s.wait(3000);
+    expect(s.heard()).toEqual(["live: Was that for me?"]);
+    expect(s.tasks).toEqual([]);
+
+    await s.user.says("yes");
+    await s.wait(6000);
+    expect(s.tasks.map((task) => task.request)).toEqual(["what's the weather"]);
+    expect(s.heard()).toContain("tts: Twelve degrees and dry.");
+  });
+
+  it("'no' to 'Was that for me?' closes the conversation without a task", async () => {
+    const s = await start();
+    await s.user.says("can you pass me the salt");
+    await s.wait(3000);
+    await s.user.says("no");
+    await s.wait(8000);
+
+    expect(s.tasks).toEqual([]);
+    expect(s.heard()).toEqual(["live: Was that for me?", "live: Okay.", "tone: closing"]);
+    expect(s.lines.some((line) => line.includes("the user said it wasn't for Varys"))).toBe(true);
+  });
+
+  it("no answer to 'Was that for me?' closes it soon after", async () => {
+    const s = await start();
+    await s.user.says("what's the weather");
+    await s.wait(15_000);
+
+    expect(s.tasks).toEqual([]);
+    expect(s.lines.some((line) => line.includes('nobody answered "Was that for me?"'))).toBe(true);
+  });
+
+  it("naming Varys without the wake word is answered at once", async () => {
+    const s = await start();
+    await s.user.says("Varys what's the weather");
+    await s.wait(6000);
+
+    expect(s.heard()).not.toContain("live: Was that for me?");
+    expect(s.live[0]?.heard).toEqual(["Varys what's the weather"]);
+    expect(s.heard()).toContain("tts: Twelve degrees and dry.");
+  });
+
+  it("close speech that isn't a request is left alone, and the trace says why", async () => {
+    const s = await start();
+    await s.user.says("I'm going to make some tea");
+    await s.wait(3000);
+
+    expect(s.live).toHaveLength(0);
+    expect(quiet(s)).toEqual([
+      expect.stringContaining(
+        `stayed quiet about "I'm going to make some tea" on Phone: it didn't sound like a question or a request`,
+      ),
+    ]);
+  });
+
+  it("in a conversation, what the live voice lets pass is traced with the reason", async () => {
+    const s = await start();
+    await wake(s);
+    await s.user.says("I'm going to make some tea");
+    await s.wait(6000);
+    await s.wait(s.tv.says("this is your news anchor tonight"));
+    await s.wait(6000);
+
+    expect(quiet(s)).toEqual([
+      expect.stringContaining(
+        `stayed quiet about "I'm going to make some tea": it didn't sound like a question or a request`,
+      ),
+      expect.stringContaining(
+        `stayed quiet about "this is your news anchor tonight": it sounded far away, like a TV, music or someone else`,
+      ),
+    ]);
+    expect(s.tasks).toEqual([]);
+  });
+
+  it("talking over Claude's answer stops it, and the live voice hears what was said", async () => {
+    const s = await start();
+    await wake(s);
+    await s.user.says("read me the news");
+    await s.wait(3500);
+    expect(s.heard().at(-1)).toMatch(/^tts: Here is the news/);
+
+    await s.user.says("make it shorter");
+    await s.wait(500);
+    const stoppedAt = s.played.findLast((entry) => entry.source === "tts")?.end ?? 0;
+    // Stopped within a moment of the user starting to talk over it.
+    expect(s.now() - stoppedAt).toBeGreaterThan(500);
+    expect(s.lines.some((line) => line.includes("the user talked over Varys, so it stopped"))).toBe(
+      true,
+    );
+    await s.wait(6000);
+    expect(s.heard().join("\n")).not.toContain("That's everything for now.");
+    expect(s.live[0]?.heard.at(-1)).toBe("make it shorter");
+    expect(s.tasks.map((task) => task.request)).toEqual(["read me the news", "make it shorter"]);
+    expect(s.heard()).toContain("tts: Done, it's two lines now.");
+  });
+
+  it("'stop' said over Claude's answer stops it, 'okay great' lets it go on", async () => {
+    const s = await start();
+    await wake(s);
+    await s.user.says("read me the news");
+    await s.wait(3500);
+    await s.user.says("okay great");
+    await s.wait(2500);
+    expect(s.lines.some((line) => line.includes("the user talked over Varys"))).toBe(false);
+    expect(quiet(s)).toEqual([
+      expect.stringContaining(
+        `stayed quiet about "okay great", said over Varys: it sounded like an acknowledgement`,
+      ),
+    ]);
+
+    await s.user.says("stop");
+    await s.wait(4000);
+    expect(s.lines.some((line) => line.includes("the user talked over Varys, so it stopped"))).toBe(
+      true,
+    );
+    expect(s.heard()).toContain("live: Okay, I stopped.");
+    expect(s.heard().join("\n")).not.toContain("That's everything for now.");
+  });
+
+  it("'thanks Varys' closes the conversation once Varys has replied", async () => {
+    const s = await start();
+    await wake(s);
+    await s.user.says("thanks Varys that's all");
+    await s.wait(8000);
+
+    expect(s.heard()).toEqual(["chime:", "live: Anytime.", "tone: closing"]);
+    expect(s.lines.some((line) => line.includes("conversation ended (the user said goodbye"))).toBe(
+      true,
+    );
+  });
+
+  it("closes when the camera sees the user leave, after Claude has answered", async () => {
+    const s = await start();
+    await wake(s);
+    await s.user.says("what's the weather");
+    await s.wait(500);
+    s.camera.personLeft();
+    await s.wait(10_000);
+
+    expect(s.heard()).toEqual([
+      "chime:",
+      "live: On it.",
+      "tts: Twelve degrees and dry.",
+      "tone: closing",
+    ]);
+    expect(
+      s.lines.some((line) => line.includes("conversation ended (the camera saw the user leave")),
+    ).toBe(true);
+  });
+
+  it("with attention off, only the wake word opens a conversation", async () => {
+    const s = await start({ attention: false });
+    await s.user.says("what's the weather");
+    await s.wait(3000);
+
+    expect(s.live).toHaveLength(0);
+    expect(s.heard()).toEqual([]);
+  });
+});

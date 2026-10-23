@@ -163,7 +163,7 @@ describe("live voice", () => {
       log: (line) => lines.push(line),
       nameOf: (id) => (id === "computer" ? "This computer" : id),
       showTranscripts: false,
-      idleMs: 30_000,
+      quietMs: 30_000,
       ...overrides,
     });
     return {
@@ -622,7 +622,7 @@ describe("live voice", () => {
     await flush();
     t.conversation.sessions[0]?.say({ speaker: "assistant", text: "Okay." });
     await vi.advanceTimersByTimeAsync(25_000);
-    t.conversation.sessions[0]?.say({ speaker: "user", text: "and inside the Varys project " });
+    t.conversation.sessions[0]?.say({ speaker: "user", text: "and inside the game project " });
     await vi.advanceTimersByTimeAsync(25_000);
     expect(t.conversation.sessions[0]?.closed).toBe(false);
     await vi.advanceTimersByTimeAsync(6_000);
@@ -654,7 +654,7 @@ describe("live voice", () => {
     await flush();
     t.conversation.sessions[0]?.say({ speaker: "assistant", text: "Okay." });
     await vi.advanceTimersByTimeAsync(25_000);
-    t.conversation.sessions[0]?.say({ speaker: "user", text: "and in the Varys project " });
+    t.conversation.sessions[0]?.say({ speaker: "user", text: "and in the game project " });
     await vi.advanceTimersByTimeAsync(30_000);
     expect(t.lines.at(-1)).toBe(
       "conversation ended (nobody spoke for 30s; Varys last spoke 55s ago, the user 30s ago)",
