@@ -17,6 +17,11 @@ export interface VoiceChoice {
   transcription?: string;
   /** False when OpenAI can't be used: no key, or the key was rejected. */
   openaiUsable: boolean;
+  /**
+   * Whether conversations use the OpenAI live voice: there is a working key and the voices are
+   * OpenAI's. With local voices, nothing said goes to OpenAI.
+   */
+  liveVoice: boolean;
   status: string[];
 }
 
@@ -72,7 +77,6 @@ export async function chooseVoice(
     keySource?: string;
     /** The key is a copied placeholder: treat OpenAI as unusable without asking it. */
     keyIsPlaceholder?: boolean;
-    liveConversation: boolean;
     warn: (line: string) => void;
     log: (line: string) => void;
   },
@@ -81,9 +85,7 @@ export async function chooseVoice(
   const { warn, log } = options;
   const settings = config.settings;
   const usesOpenAI =
-    settings.textToSpeech.provider === "openai" ||
-    settings.speechToText.provider === "openai" ||
-    options.liveConversation;
+    settings.textToSpeech.provider === "openai" || settings.speechToText.provider === "openai";
 
   let openaiUsable = config.openaiApiKey !== undefined && options.keyIsPlaceholder !== true;
   if (usesOpenAI && openaiUsable && config.openaiApiKey !== undefined) {
@@ -101,7 +103,7 @@ export async function chooseVoice(
   }
 
   const local = usesOpenAI ? await deps.localModels() : { kokoro: false, parakeet: false };
-  const choice: VoiceChoice = { openaiUsable, status: [] };
+  const choice: VoiceChoice = { openaiUsable, liveVoice: usesOpenAI && openaiUsable, status: [] };
 
   if (settings.textToSpeech.provider === "kokoro") {
     try {

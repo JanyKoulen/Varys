@@ -3,8 +3,8 @@ import type { InboxResult } from "../../src/agents/session-inbox.js";
 import { createAgentRegistry } from "../../src/cli/agent-registry.js";
 import { bundle, createSwitchboard, pick, spokenRequest } from "../../src/cli/switchboard.js";
 
-const task = (said: string) =>
-  `The user asked Varys, by voice: "${said}"\n\nRecent conversation (transcribed speech, may contain mistakes):\nUser: ${said}`;
+/** What the live voice hands on: the user's words, as heard. */
+const task = (said: string) => said;
 
 function setup(reply: (socket: string) => InboxResult = () => ({ sent: true })) {
   let clock = 0;
@@ -43,8 +43,8 @@ function setup(reply: (socket: string) => InboxResult = () => ({ sent: true })) 
 const words = (text: string | undefined) => /"(.*)"/.exec(text ?? "")?.[1];
 
 describe("switchboard", () => {
-  it("reads the request out of the conversation's task", () => {
-    expect(spokenRequest(task("Okay, please tell it to stop"))).toBe("tell it to stop");
+  it("reads the request without what the user said in front of it", () => {
+    expect(spokenRequest("Okay, please tell it to stop")).toBe("tell it to stop");
   });
 
   it("leaves requests that aren't for a known agent to the voice agent", async () => {
@@ -59,7 +59,7 @@ describe("switchboard", () => {
   it("writes 'let the tester know…' and 'ask the tester…' to its inbox", async () => {
     const { switchboard, sent } = setup();
     expect(await switchboard.route(task("let the tester know that main is green"))).toContain(
-      "Say only: Okay, told tester in web.",
+      "Okay, told tester in web.",
     );
     await switchboard.route(task("ask the tester whether the flaky test is fixed"));
     expect(sent.map((message) => message.socket)).toEqual(["/sock/web", "/sock/web"]);
@@ -119,9 +119,9 @@ describe("switchboard", () => {
     agents.update({ sessionId: "g2", folder: "/code/game", state: "idle", socket: "/sock/g2" });
 
     const question = await switchboard.route(task("tell the game the jump feels floaty"));
-    expect(question).toContain("2 sessions fit");
-    expect(question).toContain("game is working: Fixing the jump");
-    expect(question).toContain("Ask the user which one they mean");
+    expect(question).toBe(
+      "There are 2: game is working: Fixing the jump, or game is idle. Which one?",
+    );
     expect(sent).toEqual([]);
 
     expect(await switchboard.route(task("the one fixing the jump"))).toContain("told game");
@@ -154,9 +154,8 @@ describe("switchboard", () => {
     expect(await switchboard.route(task("let me talk to the tester"))).toContain(
       "you're talking to tester in web",
     );
-    expect(await switchboard.route(task("what failed last time?"))).toContain(
-      "Don't say anything about it",
-    );
+    // Its answer is the reply, so Varys says nothing itself.
+    expect(await switchboard.route(task("what failed last time?"))).toBe("");
     expect(words(sent[0]?.text)).toBe("what failed last time?");
     const tester = agents.match("tester")[0];
     if (tester === undefined) throw new Error("no tester");

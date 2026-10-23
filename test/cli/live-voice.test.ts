@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createConductor } from "../../src/cli/conductor.js";
+import type { Routed, TaskRun } from "../../src/cli/conversation-router.js";
 import {
   createLiveVoice,
   type LiveTranscript,
@@ -13,13 +14,15 @@ import {
   fakeWakeWord,
   silence,
 } from "../../src/core/fakes.js";
-import type { Delegate, VoiceProfile } from "../../src/core/providers.js";
+import type { HandOff, VoiceProfile } from "../../src/core/providers.js";
+import type { Speech } from "../../src/voice/speech.js";
 
 interface FakeSession extends LiveVoiceSession {
   sent: Int16Array[];
   told: string[];
+  informed: string[];
   profile: VoiceProfile;
-  delegate: Delegate;
+  handOff: HandOff;
   say(update: LiveTranscript): void;
   end(reason: string): void;
   closed: boolean;
@@ -29,7 +32,7 @@ function fakeConversation() {
   const sessions: FakeSession[] = [];
   return {
     sessions,
-    start(profile: VoiceProfile, delegate: Delegate): LiveVoiceSession {
+    start(profile: VoiceProfile, handOff: HandOff): LiveVoiceSession {
       const handlers = new Set<(update: LiveTranscript) => void>();
       let resolve = () => {};
       const ended = new Promise<void>((done) => {
@@ -38,8 +41,9 @@ function fakeConversation() {
       const session: FakeSession = {
         sent: [],
         told: [],
+        informed: [],
         profile,
-        delegate,
+        handOff,
         closed: false,
         endReason: undefined,
         audio: audioStreamOf([silence(160, 16_000)]),
@@ -49,6 +53,10 @@ function fakeConversation() {
         },
         tell(text) {
           session.told.push(text);
+          return true;
+        },
+        inform(text) {
+          session.informed.push(text);
           return true;
         },
         onTranscript(handler) {
@@ -73,9 +81,44 @@ function fakeConversation() {
   };
 }
 
+/** Claude's words as said, kept as a list; each speech is done once it ends. */
+function fakeSpeech(said: string[]): Speech {
+  let text = "";
+  let stopped = false;
+  let finish = () => {};
+  const done = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  return {
+    write(piece) {
+      text += piece;
+    },
+    end(whole) {
+      text = whole ?? text;
+      if (text !== "") said.push(text);
+      finish();
+    },
+    stop() {
+      stopped = true;
+      finish();
+    },
+    get stopped() {
+      return stopped;
+    },
+    done,
+    said: () => text,
+  };
+}
+
 async function flush(): Promise<void> {
   await vi.advanceTimersByTimeAsync(0);
 }
+
+/** Claude's answer, written in two pieces. */
+const answering: TaskRun = async (onText) => {
+  onText("Done, ");
+  return "Done, the issue is created.";
+};
 
 describe("live voice", () => {
   beforeEach(() => {
@@ -97,7 +140,9 @@ describe("live voice", () => {
     };
     const conversation = fakeConversation();
     const lines: string[] = [];
-    const delegated: string[] = [];
+    const routed: string[] = [];
+    const spoken: string[] = [];
+    const speeches: Speech[] = [];
     let speaking = false;
     const live = createLiveVoice({
       microphones,
@@ -106,9 +151,14 @@ describe("live voice", () => {
       wakeWord,
       conversation,
       profile: () => ({ userName: "alex", digest: "- 08:30 someone came in" }),
-      delegate: async (task) => {
-        delegated.push(task);
-        return "Done, the issue is created.";
+      route: async (words): Promise<Routed> => {
+        routed.push(words);
+        return { answer: answering };
+      },
+      startSpeech: () => {
+        const speech = fakeSpeech(spoken);
+        speeches.push(speech);
+        return speech;
       },
       log: (line) => lines.push(line),
       nameOf: (id) => (id === "computer" ? "This computer" : id),
@@ -124,7 +174,9 @@ describe("live voice", () => {
       wake: base.wake,
       conversation,
       lines,
-      delegated,
+      routed,
+      spoken,
+      speeches,
       setSpeaking: (value: boolean) => {
         speaking = value;
       },
@@ -296,7 +348,7 @@ describe("live voice", () => {
     expect(second).toBe("");
   });
 
-  it("doesn't hand an answer to the agent as a new task", async () => {
+  it("doesn't hand an answer to an agent's question on anywhere else", async () => {
     const t = setup();
     t.live.watch("computer");
     t.wake("computer");
@@ -305,15 +357,15 @@ describe("live voice", () => {
     void t.live.ask?.("computer", "What are you working on?", new AbortController().signal);
     session?.say({ speaker: "assistant", text: "What are you working on?" });
     session?.say({ speaker: "user", text: "Testing Varys." });
-    expect(await session?.delegate("Testing Varys.")).toContain("already has it");
+    expect((await session?.handOff("Testing Varys."))?.context).toContain("already has it");
     session?.say({ speaker: "assistant", text: "Mhm." });
     await flush();
-    expect(await session?.delegate("Testing Varys.")).toContain("already has it");
-    expect(t.delegated).toEqual([]);
+    expect((await session?.handOff("Testing Varys."))?.say).toBe("");
+    expect(t.routed).toEqual([]);
 
     await vi.advanceTimersByTimeAsync(9000);
-    await session?.delegate("Check my email.");
-    expect(t.delegated).toHaveLength(1);
+    await session?.handOff("Check my email.");
+    expect(t.routed).toEqual(["Check my email."]);
   });
 
   it("asks once Varys has stopped talking, or gives the question back if it can't", async () => {
@@ -352,20 +404,22 @@ describe("live voice", () => {
     let finish = (_text: string) => {};
     const t = setup({
       conductor,
-      delegate: () =>
-        new Promise((resolve) => {
-          finish = resolve;
-        }),
+      route: async () => ({
+        answer: () =>
+          new Promise((resolve) => {
+            finish = resolve;
+          }),
+      }),
     });
     t.live.watch("computer");
     t.wake("computer");
     await flush();
     expect(conductor.state("computer")).toBe("talking");
     const session = t.conversation.sessions[0];
-    const task = session?.delegate("Check my email.");
+    await session?.handOff("Check my email.");
     expect(conductor.state("computer")).toBe("working");
     finish("No new email.");
-    await task;
+    await flush();
     expect(conductor.state("computer")).toBe("talking");
     void t.live.ask?.("computer", "Allow?", new AbortController().signal);
     expect(conductor.state("computer")).toBe("asking");
@@ -376,7 +430,7 @@ describe("live voice", () => {
     expect(conductor.state("computer")).toBe("idle");
   });
 
-  it("hands tasks to the agent and logs what Varys says, not what was heard", async () => {
+  it("has Claude answer out loud while the live voice keeps quiet, and tells it what was said", async () => {
     const t = setup();
     t.live.watch("computer");
     t.wake("computer");
@@ -386,22 +440,91 @@ describe("live voice", () => {
     session?.say({ speaker: "user", text: "create an issue " });
     session?.say({ speaker: "user", text: "about the flaky test" });
     session?.say({ speaker: "assistant", text: "On it." });
-    expect(await session?.delegate("create an issue about the flaky test")).toBe(
-      "Done, the issue is created.",
-    );
+    const result = await session?.handOff("create an issue about the flaky test");
+    expect(result?.say).toBe("");
+    expect(result?.context).toContain("Claude is answering out loud itself");
+    await flush();
+    expect(t.spoken).toEqual(["Done, the issue is created."]);
+    expect(session?.informed).toEqual([
+      'Claude just told alex, out loud: "Done, the issue is created."',
+    ]);
     session?.end("closed");
     await flush();
 
-    expect(t.delegated).toEqual(["create an issue about the flaky test"]);
+    expect(t.routed).toEqual(["create an issue about the flaky test"]);
     expect(t.lines).toEqual([
       "heard Hey Varys on This computer, listening…",
       "conversation started on This computer",
       'Varys: "On it."',
-      "handing a task to the agent…",
+      "handing it to Claude…",
       "conversation ended (closed; Varys last spoke 0s ago, the user 0s ago)",
     ]);
     t.microphones.emit("computer", new Int16Array(160));
     expect(t.accepted).toEqual(["computer"]);
+  });
+
+  it("has the live voice say Varys's own reply word for word", async () => {
+    const t = setup({ route: async () => ({ say: "Okay, told the game." }) });
+    t.live.watch("computer");
+    t.wake("computer");
+    await flush();
+    expect(await t.conversation.sessions[0]?.handOff("tell the game the jump is floaty")).toEqual({
+      say: "Okay, told the game.",
+    });
+    expect(t.spoken).toEqual([]);
+  });
+
+  it("stops Claude and what it is saying when the user says stop", async () => {
+    let signal: AbortSignal | undefined;
+    const states: boolean[] = [];
+    const t = setup({
+      route: async (words, state) => {
+        states.push(state.working);
+        if (words === "stop") return { stop: true };
+        return {
+          answer: (onText, aborted) => {
+            signal = aborted;
+            onText("I'm opening the pull request. ");
+            return new Promise((resolve) => aborted.addEventListener("abort", () => resolve("")));
+          },
+        };
+      },
+    });
+    t.live.watch("computer");
+    t.wake("computer");
+    await flush();
+    const session = t.conversation.sessions[0];
+    await session?.handOff("open a pull request");
+    expect(await session?.handOff("stop")).toEqual({ say: "Okay, I stopped." });
+    await flush();
+    expect(states).toEqual([false, true]);
+    expect(signal?.aborted).toBe(true);
+    expect(t.speeches[0]?.stopped).toBe(true);
+    expect(t.lines).toContain("stopped Claude's task, as the user asked");
+  });
+
+  it("doesn't let the live voice hear Claude's answer while it plays", async () => {
+    let finish = (_text: string) => {};
+    const t = setup({
+      route: async () => ({
+        answer: () =>
+          new Promise((resolve) => {
+            finish = resolve;
+          }),
+      }),
+    });
+    t.live.watch("computer");
+    t.wake("computer");
+    await flush();
+    const session = t.conversation.sessions[0];
+    await session?.handOff("what's the weather");
+    t.setSpeaking(true);
+    t.microphones.emit("computer", new Int16Array(160));
+    expect(session?.sent).toEqual([]);
+    finish("Twelve degrees.");
+    await flush();
+    t.microphones.emit("computer", new Int16Array(160));
+    expect(session?.sent).toHaveLength(1);
   });
 
   it("shows what was heard with --verbose", async () => {
@@ -427,14 +550,11 @@ describe("live voice", () => {
     clock = 1200;
     session?.say({ speaker: "assistant", text: "On it." });
     clock = 2000;
-    const task = session?.delegate("check my calendar");
-    clock = 9500;
-    await task;
+    await session?.handOff("check my calendar");
+    await flush();
     expect(t.lines).toContain("+1.2s Varys starts replying");
-    expect(t.lines).toContain("+2.0s handing a task to the agent…");
-    expect(t.lines).toContain(
-      "+9.5s the agent answered, for the live model to say:\n    Done, the issue is created.",
-    );
+    expect(t.lines).toContain("+2.0s the user's words, as handed on:\n    check my calendar");
+    expect(t.lines).toContain("+2.0s Claude's first words");
   });
 
   it("starts fresh when asked, after saying so", async () => {
@@ -444,9 +564,10 @@ describe("live voice", () => {
     t.wake("computer");
     await flush();
     const session = t.conversation.sessions[0];
-    session?.say({ speaker: "user", text: "Okay, clear the cache please." });
-    session?.say({ speaker: "assistant", text: "Sure." });
-    expect(session?.told).toEqual(["Starting fresh. Say only: Okay, starting fresh."]);
+    expect(await session?.handOff("Okay, clear the cache please.")).toEqual({
+      say: "Okay, starting fresh.",
+    });
+    expect(t.routed).toEqual([]);
     expect(fresh).toBe(0);
     await vi.advanceTimersByTimeAsync(6000);
     expect(fresh).toBe(1);
@@ -455,25 +576,28 @@ describe("live voice", () => {
     expect(session?.closed).toBe(true);
   });
 
-  it("closes a quiet conversation, but not while the agent is working", async () => {
+  it("closes a quiet conversation, but not while Claude is working", async () => {
     let finishTask = (_answer: string) => {};
     const t = setup({
-      delegate: () =>
-        new Promise<string>((resolve) => {
-          finishTask = resolve;
-        }),
+      route: async () => ({
+        answer: () =>
+          new Promise<string>((resolve) => {
+            finishTask = resolve;
+          }),
+      }),
     });
     t.live.watch("computer");
     t.wake("computer");
     await flush();
     const session = t.conversation.sessions[0];
 
-    const task = session?.delegate("check my calendar");
+    await session?.handOff("check my calendar");
     await vi.advanceTimersByTimeAsync(60_000);
     expect(session?.closed).toBe(false);
 
     finishTask("You have no meetings today.");
-    expect(await task).toBe("You have no meetings today.");
+    await flush();
+    expect(t.spoken).toEqual(["You have no meetings today."]);
     await vi.advanceTimersByTimeAsync(31_000);
     expect(session?.closed).toBe(true);
   });
@@ -537,7 +661,7 @@ describe("live voice", () => {
     );
   });
 
-  it("keeps what was heard and what the agent was asked out of the log, in the trace", async () => {
+  it("keeps what was heard and handed on out of the log, in the trace", async () => {
     const traced: string[] = [];
     const t = setup({ trace: (line) => traced.push(line) });
     t.live.watch("computer");
@@ -545,18 +669,11 @@ describe("live voice", () => {
     await flush();
     const session = t.conversation.sessions[0];
     session?.say({ speaker: "user", text: "check my calendar" });
-    await session?.delegate("check my calendar");
+    await session?.handOff("check my calendar");
     expect(t.lines.join("\n")).not.toContain("check my calendar");
     expect(traced).toContain('This computer heard: "check my calendar"');
     expect(
-      traced.some((line) =>
-        /the task, as the live model handed it over:\n {4}check my calendar$/.test(line),
-      ),
-    ).toBe(true);
-    expect(
-      traced.some((line) =>
-        line.endsWith("for the live model to say:\n    Done, the issue is created."),
-      ),
+      traced.some((line) => /the user's words, as handed on:\n {4}check my calendar$/.test(line)),
     ).toBe(true);
   });
 

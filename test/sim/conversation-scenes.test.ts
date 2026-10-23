@@ -1,0 +1,182 @@
+import { afterEach, describe, expect, it } from "vitest";
+import type { AgentScript } from "./agent.js";
+import type { LiveBrain } from "./gpt-live.js";
+import { createSim, type Sim, type SimOptions } from "./sim.js";
+
+// One conversation path: the live voice replies at once and hands the user's words on, Varys
+// decides where they go, and Claude answers out loud in its own words.
+
+/** The live voice answers small talk itself and hands everything else on. */
+const brain: LiveBrain = (heard) => {
+  if (/^(hi|hello|how are you|thanks)/i.test(heard)) return { say: "Hi Alex, all good here." };
+  return { say: "On it.", handOff: true };
+};
+
+const goodNight = `---
+on: user_said
+phrases: [good night]
+---
+Wish the user good night.
+`;
+
+const agent: AgentScript = async (task, { work, write, signal }) => {
+  if (task.kind === "routine") {
+    await work(1000);
+    return { ok: true, spoken: "Good night, Alex." };
+  }
+  if (/email to my sister/i.test(task.request)) {
+    await work(2000);
+    write("I wrote the email to Sam. ");
+    await work(1500);
+    return { ok: true, spoken: "I wrote the email to Sam. Should I send it?" };
+  }
+  if (/shorter/i.test(task.request)) {
+    await work(1500);
+    return { ok: true, spoken: "Done, it's two lines now." };
+  }
+  if (/pause menu/i.test(task.request)) {
+    await work(2000);
+    return { ok: true, spoken: "I added a pause menu." };
+  }
+  if (/pull request/i.test(task.request)) {
+    write("Opening the pull request now. ");
+    await work(20_000);
+    if (signal?.aborted === true) return { ok: false, spoken: "", error: "cancelled" };
+    return { ok: true, spoken: "I opened the pull request." };
+  }
+  await work(1000);
+  return { ok: true, spoken: "Done." };
+};
+
+describe("conversation scenes", () => {
+  let sim: Sim | undefined;
+
+  afterEach(async () => {
+    await sim?.stop();
+    sim = undefined;
+  });
+
+  async function start(options: Partial<SimOptions> = {}): Promise<Sim> {
+    sim = await createSim({ live: brain, agent, ...options });
+    await sim.user.says("Hey Varys");
+    await sim.wait(1500);
+    return sim;
+  }
+
+  it("small talk is answered at once by the live voice, without Claude", async () => {
+    const s = await start();
+    await s.user.says("hi Varys how are you");
+    await s.wait(3000);
+
+    expect(s.heard()).toEqual(["chime:", "live: Hi Alex, all good here."]);
+    expect(s.tasks).toEqual([]);
+  });
+
+  it("'write an email to my sister' starts Claude, whose own words are said as it writes", async () => {
+    const s = await start();
+    await s.user.says("write an email to my sister");
+    await s.wait(10_000);
+
+    expect(s.tasks.map((task) => [task.request, task.folder])).toEqual([
+      ["write an email to my sister", undefined],
+    ]);
+    // The new task gets what is going on in the place as background.
+    expect(s.tasks[0]?.prompt).toContain("What is going on in this place");
+    expect(s.heard()).toEqual([
+      "chime:",
+      "live: On it.",
+      "tts: I wrote the email to Sam. Should I send it?",
+    ]);
+    expect(s.live[0]?.said).toEqual(["On it."]);
+    expect(s.overlaps()).toEqual([]);
+    // On the shelf, as a task Varys started.
+    expect(s.app.shelf.entries().filter((entry) => entry.kind === "task")).toEqual([
+      expect.objectContaining({ title: "write an email to my sister", state: "done" }),
+    ]);
+  });
+
+  it("a follow-up goes into the same task, which keeps its context", async () => {
+    const s = await start();
+    await s.user.says("write an email to my sister");
+    await s.wait(10_000);
+    await s.user.says("make it shorter");
+    await s.wait(6000);
+
+    expect(s.tasks.map((task) => [task.request, task.via])).toEqual([
+      ["write an email to my sister", "session"],
+      ["make it shorter", "session"],
+    ]);
+    // A follow-up continues the session: the profile and background aren't sent again.
+    expect(s.tasks[1]?.prompt).not.toContain("What is going on in this place");
+    expect(s.heard()).toContain("tts: Done, it's two lines now.");
+    // The live voice knows what Claude said, for "what did it say?", and said none of it.
+    expect(s.live[0]?.notes).toEqual([
+      'Claude just told Alex, out loud: "I wrote the email to Sam. Should I send it?"',
+      `Claude just told Alex, out loud: "Done, it's two lines now."`,
+    ]);
+    expect(s.live[0]?.said).toEqual(["On it.", "On it."]);
+  });
+
+  it("'what's running?' is answered from the shelf, without Claude", async () => {
+    const s = await start();
+    const game = s.sessionHooks("g1", "/Users/alex/code/game", 501);
+    await game.prompts("fix the jump");
+    await s.user.says("what's running");
+    await s.wait(5000);
+
+    expect(s.tasks).toEqual([]);
+    expect(s.heard()).toContain("live: game is working: fix the jump.");
+  });
+
+  it("'start a task in the game' starts Claude in that project's folder", async () => {
+    const s = await start();
+    const game = s.sessionHooks("g1", "/Users/alex/code/game", 501);
+    await game.starts();
+    await s.user.says("start a task in the game add a pause menu");
+    await s.wait(8000);
+
+    expect(s.tasks.map((task) => [task.request, task.folder])).toEqual([
+      ["add a pause menu", "/Users/alex/code/game"],
+    ]);
+    // A new task, not words for the open session.
+    expect(game.inbox).toEqual([]);
+    expect(s.heard()).toContain("tts: I added a pause menu.");
+  });
+
+  it("asks which project when two folders fit, and starts the task in the one picked", async () => {
+    const s = await start();
+    await s.sessionHooks("g1", "/Users/alex/code/game", 501).starts();
+    await s.sessionHooks("g2", "/Users/alex/old/game", 502).starts();
+    await s.user.says("start a task in the game add a pause menu");
+    await s.wait(4000);
+    expect(s.heard()).toContain("live: There are 2: game in code, or game in old. Which one?");
+    expect(s.tasks).toEqual([]);
+
+    await s.user.says("the one in code");
+    await s.wait(6000);
+    expect(s.tasks.map((task) => task.folder)).toEqual(["/Users/alex/code/game"]);
+  });
+
+  it("'stop' stops Claude's task and what it is saying", async () => {
+    const s = await start({ echo: false });
+    await s.user.says("open a pull request for the fix");
+    await s.wait(6000);
+    await s.user.says("stop");
+    await s.wait(4000);
+    expect(s.heard()).toContain("live: Okay, I stopped.");
+
+    // Once Claude's run has wound down, it was called off and nothing more was said.
+    await s.wait(15_000);
+    expect(s.tasks[0]?.cancelled).toBe(true);
+    expect(s.heard().join("\n")).not.toContain("I opened the pull request");
+  });
+
+  it("a phrase routine runs for what the user says, without a task", async () => {
+    const s = await start({ routines: { "good-night": goodNight } });
+    await s.user.says("good night");
+    await s.waitWhileReading(8000, () => !s.tasks.some((task) => task.kind === "routine"));
+
+    expect(s.tasks.map((task) => task.kind)).toEqual(["routine"]);
+    expect(s.heard().join("\n")).toContain("Good night, Alex.");
+  });
+});

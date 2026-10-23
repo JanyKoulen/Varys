@@ -43,7 +43,7 @@ describe("delivery scenes", () => {
     await game.prompts("the jump feels floaty");
     await game.stops("I lowered the jump gravity by **20%**. Try it now.");
     await s.wait(5000);
-    expect(s.heard()).toContain("live: game says: I lowered the jump gravity by 20%. Try it now.");
+    expect(s.heard()).toContain("tts: game says: I lowered the jump gravity by 20%. Try it now.");
 
     // A turn the user didn't ask for isn't read out.
     await api.stops("Refactored the client.");
@@ -64,7 +64,9 @@ describe("delivery scenes", () => {
     await s.wait(12_000);
     expect(first.inbox).toEqual([]);
     expect(second.inbox).toEqual([]);
-    expect(s.heard().join("\n")).toContain("2 sessions fit");
+    expect(s.heard().join("\n")).toContain(
+      "There are 2: game is working: fix the jump, or game is idle. Which one?",
+    );
 
     await s.user.says("the one working on the jump");
     await s.wait(4000);

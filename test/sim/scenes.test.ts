@@ -83,7 +83,7 @@ describe("scenes", () => {
     await s.wait(1500);
   }
 
-  it("opens a conversation and hands a task to the agent", async () => {
+  it("the live voice replies at once and Claude answers in its own words", async () => {
     const s = await start();
     await openConversation(s);
     await s.user.says("what's on my calendar tonight");
@@ -93,9 +93,14 @@ describe("scenes", () => {
     expect(s.heard()).toEqual([
       "chime:",
       "live: On it.",
-      "live: You have a call with Sam at seven.",
+      "tts: You have a call with Sam at seven.",
     ]);
     expect(s.overlaps()).toEqual([]);
+    // The live voice kept quiet about it, and knows what was said for a follow-up.
+    expect(s.live[0]?.said).toEqual(["On it."]);
+    expect(s.live[0]?.notes).toEqual([
+      'Claude just told Alex, out loud: "You have a call with Sam at seven."',
+    ]);
   });
 
   it("a conversation leaves a trace of what was heard, asked, done and said", async () => {
@@ -107,9 +112,7 @@ describe("scenes", () => {
 
     const trace = s.trace.join("\n");
     expect(trace).toContain('Phone heard: "what\'s on my calendar tonight"');
-    expect(trace).toContain(
-      'handed it over:\n    The user asked Varys, by voice: "what\'s on my calendar tonight"',
-    );
+    expect(trace).toContain("the user's words, as handed on:\n    what's on my calendar tonight");
     expect(trace).toMatch(/asked claude-code[^\n]*\n {4}/);
     expect(trace).toMatch(/claude-code answered after \d+\.\ds\n {4}You have a call with Sam/);
     expect(trace).toContain('Varys: "You have a call with Sam at seven."');
@@ -144,7 +147,7 @@ describe("scenes", () => {
     expect(s.overlaps()).toEqual([]);
     expect(s.heard()).toEqual(
       expect.arrayContaining([
-        "live: You have a call with Sam at seven.",
+        "tts: You have a call with Sam at seven.",
         "live: The build failed: three tests.",
       ]),
     );
@@ -183,7 +186,7 @@ describe("scenes", () => {
     expect(s.overlaps()).toEqual([]);
     expect(s.heard()).toEqual(
       expect.arrayContaining([
-        "live: You have a call with Sam at seven.",
+        "tts: You have a call with Sam at seven.",
         "live: Welcome back",
         "live: You have two new emails.",
       ]),
@@ -288,12 +291,11 @@ describe("scenes", () => {
     await s.user.says("yes");
     await s.wait(5000);
 
-    // The question waits until Varys has stopped talking, including its reply to the
-    // "great thanks", so it is never asked over another line.
+    // The question waits until Varys has stopped talking, so it is never asked over another
+    // line. The live voice doesn't hear what is said while Claude's answer plays.
     expect(s.heard().slice(1)).toEqual([
       "live: On it.",
-      "live: You have a call with Sam at seven.",
-      "live: Okay.",
+      "tts: You have a call with Sam at seven.",
       "live: Claude in Varys asks: Can I push the branch?",
       "live: Okay.",
     ]);
@@ -306,7 +308,7 @@ describe("scenes", () => {
     await openConversation(s);
     await s.user.says("play some music");
     await s.wait(8000);
-    expect(s.heard()).toContain("live: Playing your playlist.");
+    expect(s.heard()).toContain("tts: Playing your playlist.");
 
     const lastLine = s.now();
     await s.room.playsSong(Array.from({ length: 10 }, () => lyrics).flat());
@@ -349,8 +351,8 @@ describe("scenes", () => {
 
     const opening = s.tasks.find((task) => task.request.startsWith("open a pull request"));
     expect(opening?.cancelled).toBe(true);
-    expect(s.heard()).toContain("live: I pushed the branch.");
-    expect(s.heard()).not.toContain("live: I opened the pull request.");
+    expect(s.heard()).toContain("tts: I pushed the branch.");
+    expect(s.heard()).not.toContain("tts: I opened the pull request.");
   });
 });
 

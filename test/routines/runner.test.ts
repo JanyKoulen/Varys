@@ -504,7 +504,7 @@ describe("delegate", () => {
       tools: [{ kind: "mcp", server: "github" }],
     });
     expect(agent.requests[0]?.prompt).toContain(
-      "<task>create an issue about the flaky test</task>",
+      'The user said to Varys, out loud: "create an issue about the flaky test"',
     );
     expect(agent.requests[0]?.prompt).toContain("asking the user to confirm");
     expect(recent.entries()).toHaveLength(3);

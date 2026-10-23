@@ -24,8 +24,10 @@ export interface ScriptedLiveSession {
   heard: string[];
   /** Messages Varys asked the model to say, e.g. an agent's question. */
   told: string[];
-  /** Results the agent sent back for a hand-off. */
+  /** What Varys sent back for a hand-off, to say or as background. */
   results: string[];
+  /** Background Varys gave the model, never said, e.g. what Claude told the user. */
+  notes: string[];
   /** What the model said out loud. */
   said: string[];
   closed: boolean;
@@ -33,6 +35,7 @@ export interface ScriptedLiveSession {
 
 const sampleRate = 16_000;
 const tellPrefix = /^Say this to .+? now, keeping its meaning: /;
+const exactPrefix = /^Say exactly this to .+?, and nothing else: /;
 
 function toBase64(samples: Int16Array): string {
   return Buffer.from(samples.buffer, samples.byteOffset, samples.byteLength).toString("base64");
@@ -65,6 +68,7 @@ export function createScriptedLive(
       heard: [],
       told: [],
       results: [],
+      notes: [],
       said: [],
       closed: false,
     };
@@ -143,11 +147,16 @@ export function createScriptedLive(
               speak(said.includes("Say only: ") ? (said.split("Say only: ")[1] ?? said) : said);
             } else {
               record.results.push(content);
-              // The model follows an instruction to stay quiet about a result, or to say only
-              // a few words.
-              if (content.includes("Say only: ")) speak(content.split("Say only: ")[1] ?? content);
-              else if (!content.includes("Don't say anything")) speak(content);
+              // Varys's own reply, word for word.
+              speak(content.replace(exactPrefix, ""));
             }
+            return;
+          }
+          case "session.thinking.append": {
+            // Background, never said.
+            const content = String(event.content);
+            if (event.delegation_id === null) record.notes.push(content);
+            else record.results.push(content);
             return;
           }
           case "session.close":

@@ -52,7 +52,7 @@ describe("switchboard scenes", () => {
 
     tester.says("All 212 tests pass.");
     await s.wait(5000);
-    expect(s.heard()).toContain("live: Claude in web says: All 212 tests pass.");
+    expect(s.heard()).toContain("tts: Claude in web says: All 212 tests pass.");
     expect(s.overlaps()).toEqual([]);
   });
 
@@ -92,9 +92,9 @@ describe("switchboard scenes", () => {
     expect(s.heard()).toEqual(
       expect.arrayContaining([
         "live: Okay, you're talking to Claude in api.",
-        "live: It retries too fast.",
+        "tts: It retries too fast.",
         "live: Okay, back with you.",
-        "live: You have a call at seven.",
+        "tts: You have a call at seven.",
       ]),
     );
     expect(s.tasks.map((task) => task.request)).toEqual(["what's on my calendar tonight"]);

@@ -1,13 +1,19 @@
 import type { AudioSource, SpeechToText } from "../core/index.js";
 import { floatToPcm16, pcm16ToFloat } from "./audio.js";
-import { type SpeakingSignal, startsWithWakePhrase, withoutWakePhrase } from "./command-capture.js";
 import type { CommandCaptureSettings, VoiceConfig } from "./config.js";
 import { loadSpeechDetectors, type SpeechDetector, type SpeechSegment } from "./speech-detector.js";
+import { startsWithWakePhrase, withoutWakePhrase } from "./wake-phrase.js";
 
 const sampleRate = 16_000;
 /** The room still echoes the question for a moment after playback ends. */
 const playbackTailMs = 750;
 const maxAnswerChars = 2000;
+
+/** Reports when Varys's own speech is playing on a device (the sensors hub provides one). */
+export interface SpeakingSignal {
+  isSpeaking(deviceId: string): boolean;
+  onSpeaking(handler: (deviceId: string, speaking: boolean) => void): () => void;
+}
 
 export interface AnswerCaptureParts {
   audioSource: AudioSource;

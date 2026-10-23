@@ -39,13 +39,12 @@ async function choose(
   raw: unknown,
   key: string | undefined,
   d: ReturnType<typeof deps>,
-  extra: { keyIsPlaceholder?: boolean; liveConversation?: boolean } = {},
+  extra: { keyIsPlaceholder?: boolean } = {},
 ) {
   const warnings: string[] = [];
   const choice = await chooseVoice(
     config(raw, key),
     {
-      liveConversation: extra.liveConversation ?? false,
       warn: (line) => warnings.push(line),
       log: () => {},
       keySource: "the OPENAI_API_KEY environment variable",
@@ -74,7 +73,7 @@ describe("chooseVoice", () => {
       parakeet: true,
       check: { ok: false, rejected: true, detail: "HTTP 401" },
     });
-    const { choice, warnings } = await choose({}, "sk-stale", d, { liveConversation: true });
+    const { choice, warnings } = await choose({}, "sk-stale", d);
     expect(warnings[0]).toContain(
       "OpenAI rejected the API key from the OPENAI_API_KEY environment variable",
     );

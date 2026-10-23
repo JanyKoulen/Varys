@@ -1,7 +1,7 @@
 export { parseDuration } from "./duration.js";
 export { type LoadedRoutines, loadRoutines, type RoutineProblem } from "./load.js";
 export { createCooldowns, matchRoutines } from "./match.js";
-export { delegatePrompt, routinePrompt, spokenFailure } from "./prompt.js";
+export { conversationPrompt, routinePrompt, spokenFailure } from "./prompt.js";
 export {
   createRecentEvents,
   describeEvent,

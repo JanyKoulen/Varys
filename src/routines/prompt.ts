@@ -113,30 +113,17 @@ export function recentSection(digest: string): string {
   ].join("\n");
 }
 
-/** `profile` is left out of follow-ups, which continue a session that already has it. */
-export function delegatePrompt(task: string, digest: string, profile?: string): string {
-  const sections = [
-    "The user asked for this during a voice conversation with Varys. Do it, then reply with what",
-    "Varys should say back.",
-    `Before ${riskyActions}, stop and reply with one short question asking the user to confirm.`,
-    "Their answer comes back as the next task in this session; go ahead only if they said yes.",
-    `<task>${task.replaceAll("<", "‹").replaceAll(">", "›")}</task>`,
-  ];
-  const text = [sections.join("\n")];
-  if (profile !== undefined) {
-    text.push(profileSection(profile));
-  }
-  if (digest !== "") {
-    text.push(recentSection(digest));
-  }
-  return text.join("\n\n");
-}
-
 /**
  * The prompt for one thing the user said in a conversation with Varys, where the agent answers
- * them directly and its reply is spoken as written. `profile` is left out of follow-ups.
+ * them directly and its reply is spoken as written. `profile` and `background`, what is going
+ * on in the place, are left out of follow-ups.
  */
-export function conversationPrompt(said: string, digest: string, profile?: string): string {
+export function conversationPrompt(
+  said: string,
+  digest: string,
+  profile?: string,
+  background?: string,
+): string {
   const sections = [
     [
       "You are Varys, the voice of this computer, in a spoken conversation with the user. They said",
@@ -154,6 +141,15 @@ export function conversationPrompt(said: string, digest: string, profile?: strin
   ];
   if (profile !== undefined) {
     sections.push(profileSection(profile));
+  }
+  if (background !== undefined && background.trim() !== "") {
+    sections.push(
+      [
+        "What is going on in this place, from Varys's list of sessions and tasks. It is background,",
+        'for what the user means by "it" or "the build":',
+        background.trim(),
+      ].join("\n"),
+    );
   }
   if (digest !== "") {
     sections.push(recentSection(digest));

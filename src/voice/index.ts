@@ -1,9 +1,4 @@
-export {
-  type CommandCapture,
-  type CommandCaptureParts,
-  createCommandCapture,
-  type SpeakingSignal,
-} from "./command-capture.js";
+export type { SpeakingSignal } from "./answer-capture.js";
 export {
   loadVoiceConfig,
   parseVoiceConfig,

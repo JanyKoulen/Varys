@@ -69,16 +69,10 @@ export const placesConfigSchema = z
 
 export const conversationConfigSchema = z
   .object({
-    /**
-     * What "Hey Varys" starts. "agent" opens a conversation in which the coding agent answers
-     * directly, in Varys's one voice. "command" transcribes one request and runs the matching
-     * user_said routine. "live" opens a GPT-Live conversation that hands tasks to the agent.
-     */
-    mode: z.enum(["agent", "command", "live"]).default("command"),
-    /** How the live conversation addresses the user. */
+    /** How the live voice addresses the user. */
     userName: z.string().min(1).max(60).default("the user"),
     tone: z.string().min(1).max(500).optional(),
-    /** A live conversation closes after this long without anyone speaking. */
+    /** A conversation closes after this long without anyone speaking. */
     idleSeconds: z.number().int().min(5).max(600).default(30),
   })
   .strict();
@@ -102,6 +96,21 @@ export interface AppConfig {
 export class ConfigError extends Error {}
 
 /**
+ * `conversation.mode` picked one of three ways to talk ("agent", "command", "live"); there is
+ * one now, so the setting is dropped.
+ */
+function withoutMode(raw: unknown): unknown {
+  if (typeof raw !== "object" || raw === null) return raw;
+  const root = raw as Record<string, unknown>;
+  const conversation = root.conversation;
+  if (typeof conversation !== "object" || conversation === null || !("mode" in conversation)) {
+    return raw;
+  }
+  const { mode: _mode, ...rest } = conversation as Record<string, unknown>;
+  return { ...root, conversation: rest };
+}
+
+/**
  * Before places, `devices.speaker` and `devices.camera` named the speaker and camera for
  * events without a device. They become the one place's picks.
  */
@@ -118,7 +127,7 @@ function withPlaces(raw: unknown): unknown {
 }
 
 export function parseAppConfig(raw: unknown): AppConfig {
-  const result = fileSchema.safeParse(withPlaces(raw ?? {}));
+  const result = fileSchema.safeParse(withPlaces(withoutMode(raw ?? {})));
   if (!result.success) {
     throw new ConfigError(`config.json has problems:\n${z.prettifyError(result.error)}`);
   }
@@ -183,21 +192,6 @@ export async function readConfigFile(path: string): Promise<unknown> {
   }
 }
 
-/**
- * Moves a config from a GPT-Live conversation to one the agent answers itself. Returns true
- * if it changed the file.
- */
-export async function switchLiveToAgent(path: string): Promise<boolean> {
-  const raw = await readConfigFile(path);
-  if (typeof raw !== "object" || raw === null) return false;
-  const root = raw as Record<string, unknown>;
-  const conversation = root.conversation;
-  if (typeof conversation !== "object" || conversation === null) return false;
-  if ((conversation as Record<string, unknown>).mode !== "live") return false;
-  await writeConfigFile(path, { ...root, conversation: { ...conversation, mode: "agent" } });
-  return true;
-}
-
 export type SpeechMode = "openai" | "local";
 
 /** Whether the config uses any OpenAI service, so it needs a key. */
@@ -205,19 +199,17 @@ export function usesOpenAI(config: unknown): boolean {
   const root =
     typeof config === "object" && config !== null ? (config as Record<string, unknown>) : {};
   const voice = (root.voice ?? {}) as Record<string, Record<string, unknown> | undefined>;
-  const conversation = (root.conversation ?? {}) as Record<string, unknown>;
   return (
     (voice.textToSpeech?.provider ?? "openai") === "openai" ||
-    (voice.speechToText?.provider ?? "openai") === "openai" ||
-    conversation.mode === "live"
+    (voice.speechToText?.provider ?? "openai") === "openai"
   );
 }
 
 /**
  * The config `varys setup` writes. OpenAI voices are the default because they sound best; local
  * mode runs speech recognition and synthesis on this computer instead. With OpenAI voices it
- * includes an empty `openai.apiKey` so the user can see where their key goes. "Hey Varys" opens
- * a conversation in which the agent answers directly.
+ * includes an empty `openai.apiKey` so the user can see where their key goes; with a key, the
+ * live voice replies at once in conversations.
  */
 export function defaultConfig(
   mode: SpeechMode,
@@ -231,6 +223,5 @@ export function defaultConfig(
       speechToText: { provider: mode === "local" ? "parakeet" : "openai" },
     },
     vision: { detector: { provider: "rf-detr-nano" } },
-    conversation: { mode: "agent" },
   };
 }

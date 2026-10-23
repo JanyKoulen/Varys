@@ -24,7 +24,7 @@ describe("device and place scenes", () => {
   });
 
   async function start(options: Partial<SimOptions> = {}): Promise<Sim> {
-    sim = await createSim({ live: unused, agent, mode: "agent", ...options });
+    sim = await createSim({ live: unused, agent, voice: "local", ...options });
     return sim;
   }
 

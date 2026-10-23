@@ -41,11 +41,16 @@ export interface VoiceProfile {
   digest: string;
 }
 
-/**
- * Hands a task to the coding agent and resolves with the text to say back. Agents that write
- * their answer as a stream also give it to `onText`, piece by piece, while it is written.
- */
-export type Delegate = (task: string, onText?: (text: string) => void) => Promise<string>;
+/** What the live voice does once Varys has dealt with what the user said. */
+export interface HandOffResult {
+  /** Said word for word in the live voice; "" says nothing. */
+  say: string;
+  /** Background for the live model that is never said, e.g. that Claude is answering. */
+  context?: string;
+}
+
+/** Gives Varys the user's words, as heard, when the live voice hands them on. */
+export type HandOff = (words: string) => Promise<HandOffResult>;
 
 export interface LiveSession {
   /** Resolves when the session has ended, for whatever reason. */
@@ -54,7 +59,7 @@ export interface LiveSession {
 }
 
 export interface LiveConversation {
-  start(profile: VoiceProfile, delegate: Delegate): LiveSession;
+  start(profile: VoiceProfile, handOff: HandOff): LiveSession;
 }
 
 export interface PersonDetection {

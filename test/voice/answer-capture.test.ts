@@ -1,6 +1,10 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { AudioSource } from "../../src/core/index.js";
-import { createAnswerCaptureWith } from "../../src/voice/answer-capture.js";
+import { createAnswerCapture, createAnswerCaptureWith } from "../../src/voice/answer-capture.js";
+import { parseVoiceConfig } from "../../src/voice/config.js";
 import type { SpeechDetector, SpeechSegment } from "../../src/voice/speech-detector.js";
 
 const chunkSize = 1600;
@@ -183,5 +187,20 @@ describe("answer capture", () => {
     second.tick(1000);
     second.emit("phone", loud(), quiet());
     expect(await okay).toBe("Okay.");
+  });
+
+  it("asks the user to run setup when the speech detector model is missing", async () => {
+    const modelsDir = await mkdtemp(join(tmpdir(), "varys-models-"));
+    try {
+      const config = parseVoiceConfig({}, { env: {}, modelsDir });
+      await expect(
+        createAnswerCapture(config, {
+          audioSource: { onAudio: () => () => {} },
+          speechToText: { transcribe: async () => "" },
+        }),
+      ).rejects.toThrow("The speech-detector model is not installed");
+    } finally {
+      await rm(modelsDir, { recursive: true, force: true });
+    }
   });
 });

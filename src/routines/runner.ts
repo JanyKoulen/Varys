@@ -9,14 +9,13 @@ import type {
   AgentReply,
   AgentRequest,
   AgentSession,
-  Delegate,
   FrameSource,
   ToolGrant,
 } from "../core/providers.js";
 import { traceBlock } from "../core/trace.js";
 import { createCooldowns, matchRoutines } from "./match.js";
 import { profileFileName } from "./profile.js";
-import { delegatePrompt, routinePrompt, spokenFailure } from "./prompt.js";
+import { conversationPrompt, routinePrompt, spokenFailure } from "./prompt.js";
 import type { RecentEvents } from "./recent-events.js";
 import type { Routine, Trigger } from "./routine.js";
 
@@ -332,8 +331,8 @@ export interface DelegateOptions {
   trace?: (line: string) => void;
   /** Told the full prompt and answer of every hand-off, for the trace. */
   record?: (text: string) => void;
-  /** Builds each hand-off's prompt. Defaults to a task handed over by a live voice model. */
-  prompt?: (task: string, digest: string, profile: string | undefined) => string;
+  /** What is going on in the place, e.g. its shelf, given to each new session with the profile. */
+  background?: () => string;
   /** Told about every reply, e.g. to count its tokens. */
   onReply?: (reply: AgentReply) => void;
   now?: () => number;
@@ -341,7 +340,12 @@ export interface DelegateOptions {
 }
 
 /** A delegate that keeps the agent warm between hand-offs. */
-export interface VoiceDelegate extends Delegate {
+export interface VoiceDelegate {
+  /**
+   * Gives the agent the user's words and resolves with its answer to say. The answer also goes
+   * to `onText` as it is written. Once `signal` aborts the agent stops and this resolves.
+   */
+  (words: string, onText?: (text: string) => void, signal?: AbortSignal): Promise<string>;
   /** Starts the agent ahead of the first hand-off, e.g. when a conversation opens. */
   warm(): void;
   /** Forgets the conversation so far; the next hand-off starts fresh. */
@@ -363,10 +367,10 @@ export const rememberPrompt = [
 ].join("\n");
 
 /**
- * The `delegate` a live voice conversation uses to hand work to the agent. Requests close
- * together share one agent session, so follow-ups like "and the other one?" make sense. When
- * the agent supports it, that session's process stays running between hand-offs, so a
- * follow-up skips the agent's start-up.
+ * Claude's side of a voice conversation: what the user says goes to the agent word for word,
+ * and its answer is spoken as written. Requests close together share one agent session, so
+ * follow-ups like "and the other one?" make sense. When the agent supports it, that session's
+ * process stays running between hand-offs, so a follow-up skips the agent's start-up.
  */
 export function createDelegate(options: DelegateOptions): VoiceDelegate {
   const followUpMs = options.followUpMs ?? 10 * 60_000;
@@ -431,7 +435,12 @@ export function createDelegate(options: DelegateOptions): VoiceDelegate {
     };
   };
 
-  const runCold = (prompt: string, timeoutMs: number, onText?: (text: string) => void) => {
+  const runCold = (
+    prompt: string,
+    timeoutMs: number,
+    onText?: (text: string) => void,
+    signal?: AbortSignal,
+  ) => {
     const request: AgentRequest = {
       runId: newRunId(),
       prompt,
@@ -445,7 +454,7 @@ export function createDelegate(options: DelegateOptions): VoiceDelegate {
     }
     const watch = progress(request.resumeSessionId !== undefined);
     if (watch !== undefined) request.onProgress = watch;
-    return agent.run(request);
+    return agent.run(request, signal);
   };
 
   /** Requests since the last look back at the conversation. */
@@ -459,6 +468,7 @@ export function createDelegate(options: DelegateOptions): VoiceDelegate {
     prompt: string,
     followUp: boolean,
     onText?: (text: string) => void,
+    signal?: AbortSignal,
   ): Promise<AgentReply> => {
     const timeoutMs = options.timeoutMs ?? 300_000;
     const live = openWarm();
@@ -474,28 +484,36 @@ export function createDelegate(options: DelegateOptions): VoiceDelegate {
       warm.used = true;
       const watch = progress(followUp);
       let wrote = false;
-      reply = await live.send({
-        prompt,
-        timeoutMs,
-        ...(watch === undefined ? {} : { onProgress: watch }),
-        ...(onText === undefined
-          ? {}
-          : {
-              onText: (text: string) => {
-                wrote = true;
-                onText(text);
-              },
-            }),
-      });
+      reply = await live.send(
+        {
+          prompt,
+          timeoutMs,
+          ...(watch === undefined ? {} : { onProgress: watch }),
+          ...(onText === undefined
+            ? {}
+            : {
+                onText: (text: string) => {
+                  wrote = true;
+                  onText(text);
+                },
+              }),
+        },
+        signal,
+      );
       closeWhenIdle();
       // The warm agent died before answering: try once the usual way, unless part of its
       // answer was already said.
-      if (!reply.ok && !wrote && (reply.error === "crash" || reply.error === "unavailable")) {
+      if (
+        !reply.ok &&
+        !wrote &&
+        signal?.aborted !== true &&
+        (reply.error === "crash" || reply.error === "unavailable")
+      ) {
         closeWarm();
         reply = undefined;
       }
     }
-    reply ??= await runCold(prompt, timeoutMs, onText);
+    reply ??= await runCold(prompt, timeoutMs, onText, signal);
     options.record?.(answerBlock(agent.name, reply, startedAt, now()));
     options.onReply?.(reply);
     if (reply.sessionId !== undefined) {
@@ -504,12 +522,17 @@ export function createDelegate(options: DelegateOptions): VoiceDelegate {
     return reply;
   };
 
-  const delegate = async (task: string, onText?: (text: string) => void) => {
+  const delegate = async (words: string, onText?: (text: string) => void, signal?: AbortSignal) => {
     const followUp = recent();
     const profile = followUp || options.profile === undefined ? undefined : await options.profile();
-    const prompt = (options.prompt ?? delegatePrompt)(task, options.recent.digest(), profile);
+    const prompt = conversationPrompt(
+      words,
+      options.recent.digest(),
+      profile,
+      followUp ? undefined : options.background?.(),
+    );
     unremembered += 1;
-    const reply = await send(prompt, followUp, onText);
+    const reply = await send(prompt, followUp, onText, signal);
     const spoken = reply.ok
       ? reply.spoken
       : reply.error === undefined

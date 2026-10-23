@@ -53,7 +53,7 @@ const agent: AgentScript = async (task, { work, write }) => {
   return { ok: true, spoken: "Done." };
 };
 
-describe("agent conversation scenes", () => {
+describe("conversations without the live voice", () => {
   let sim: Sim | undefined;
 
   afterEach(async () => {
@@ -62,7 +62,7 @@ describe("agent conversation scenes", () => {
   });
 
   async function start(options: Partial<SimOptions> = {}): Promise<Sim> {
-    sim = await createSim({ live: unused, agent, mode: "agent", ...options });
+    sim = await createSim({ live: unused, agent, voice: "local", ...options });
     return sim;
   }
 
@@ -103,7 +103,7 @@ describe("agent conversation scenes", () => {
     expect(said.map((entry) => entry.text)).toEqual(story);
     // One voice: never two sentences at once.
     expect(s.overlaps()).toEqual([]);
-    expect(s.trace.some((line) => line.includes("the agent's first words after"))).toBe(true);
+    expect(s.trace.some((line) => line.includes("Claude's first words"))).toBe(true);
   });
 
   it("stopping mid-answer is silent within 200 ms", async () => {

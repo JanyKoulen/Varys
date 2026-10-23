@@ -15,6 +15,7 @@ import type {
   TokenUsage,
 } from "../core/providers.js";
 import { loadRoutines } from "../routines/load.js";
+import { matchRoutines } from "../routines/match.js";
 import { profileFileName, readProfile } from "../routines/profile.js";
 import { createRecentEvents, describeEvent, type RecentEvents } from "../routines/recent-events.js";
 import type { Routine } from "../routines/routine.js";
@@ -26,7 +27,7 @@ import type { ActivityDetail } from "../server/activity.js";
 import type { Places } from "../server/places.js";
 import { createSpeech, type Speech } from "../voice/speech.js";
 import { agentLabel, failureMessage } from "./agent-messages.js";
-import { agentName, createAgentRegistry } from "./agent-registry.js";
+import { type AgentRegistry, agentName, createAgentRegistry } from "./agent-registry.js";
 import { approveAnswerMs, askApproval, describeToolUse } from "./approve.js";
 import { type Conductor, createConductor } from "./conductor.js";
 import type { AppConfig } from "./config.js";
@@ -65,6 +66,11 @@ export interface DeviceListener {
     question: string,
     signal: AbortSignal,
   ): Promise<string | undefined> | undefined;
+  /**
+   * Background for an open conversation on the device: words Varys said word for word outside
+   * it, e.g. a session's answer, so a follow-up about them makes sense.
+   */
+  inform?(deviceId: string, text: string): void;
   /** Ends any open conversation, so the next one starts fresh. */
   reset?(): void;
   close(): void;
@@ -117,7 +123,8 @@ export interface AppParts {
 export interface App {
   start(): Promise<void>;
   stop(): Promise<void>;
-  speak(text: string, deviceId?: string): Promise<void>;
+  /** `exact` text is said word for word in Varys's voice, never by the live voice. */
+  speak(text: string, deviceId?: string, options?: { exact?: boolean }): Promise<void>;
   /**
    * Starts saying text that is still being written, such as an agent's answer: each sentence
    * plays as soon as it is ready, in turn with everything else said on the device.
@@ -149,6 +156,13 @@ export interface App {
   conductor: Conductor;
   /** Passes what the user says to agents, and says what agents say, at the right moment. */
   switchboard: Switchboard;
+  /** The user's Claude Code and Codex sessions, from their hooks. */
+  agents: AgentRegistry;
+  /**
+   * Runs the `user_said` routines whose phrases are in what the user said on the device, e.g.
+   * "good night". False when none has a phrase that fits.
+   */
+  fireSpoken(words: string, deviceId?: string): boolean;
 }
 
 interface PendingAsk {
@@ -220,7 +234,8 @@ export function createApp(parts: AppParts): App {
   const nameOf = (deviceId: string) => names.get(deviceId) ?? deviceId;
   const switchboard = createSwitchboard({
     agents,
-    speak: (text, deviceId) => speak(text, deviceId),
+    // A session's words are said as it wrote them.
+    speak: (text, deviceId) => speak(text, deviceId, { exact: true }),
     busy: (deviceId) => {
       const target = speakerFor(deviceId);
       return target !== undefined && !["idle", "talking"].includes(conductor.state(target));
@@ -307,16 +322,26 @@ export function createApp(parts: AppParts): App {
   }
 
   /** Says it in turn on the device, after anything already queued there. */
-  function speak(text: string, deviceId?: string): Promise<void> {
+  function speak(
+    text: string,
+    deviceId?: string,
+    options: { exact?: boolean } = {},
+  ): Promise<void> {
     const target = speakerFor(deviceId);
     trace(`said ${JSON.stringify(text)}`);
     // Without a live conversation to say it, synthesis starts now; only playback waits.
     if (!parts.listeners.some((listener) => listener.say !== undefined)) {
       const speech = startSpeech(target);
       speech.end(text);
-      return speech.done;
+      return speech.done.then(() => inform(text, target));
     }
-    return conductor.turn(target, () => sayNow(text, target));
+    return conductor.turn(target, () => sayNow(text, target, options));
+  }
+
+  /** Lets an open conversation know what Varys said outside it. */
+  function inform(text: string, target: string | undefined): void {
+    if (target === undefined) return;
+    for (const listener of parts.listeners) listener.inform?.(target, text);
   }
 
   /**
@@ -328,10 +353,11 @@ export function createApp(parts: AppParts): App {
     target: string | undefined,
     options: { exact?: boolean } = {},
   ): Promise<void> {
-    const voice = () => {
+    const voice = async () => {
       const speech = startSpeech(target, { queued: false });
       speech.end(text);
-      return speech.done;
+      await speech.done;
+      inform(text, target);
     };
     const live =
       options.exact === true || target === undefined
@@ -778,6 +804,24 @@ export function createApp(parts: AppParts): App {
     },
     conductor,
     switchboard,
+    agents,
+
+    fireSpoken(words, deviceId) {
+      const where = speakerFor(deviceId);
+      if (where === undefined) return false;
+      const event: UserSaid = {
+        type: "user_said",
+        deviceId: where,
+        at: timestampNow(),
+        transcript: words.slice(0, 2000),
+      };
+      const phrased = matchRoutines(event, routines).filter(
+        ({ trigger }) => trigger.on === "user_said" && trigger.phrases !== undefined,
+      );
+      if (phrased.length === 0) return false;
+      parts.bus.publish(event);
+      return true;
+    },
 
     async start() {
       // Sessions from before a restart stay listed until their hooks say more.

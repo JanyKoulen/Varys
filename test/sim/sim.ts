@@ -2,34 +2,28 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { vi } from "vitest";
-import { createAgentVoice } from "../../src/cli/agent-voice.js";
 import { type App, createApp } from "../../src/cli/app.js";
 import { hookOutput } from "../../src/cli/approve.js";
 import { createConductor } from "../../src/cli/conductor.js";
 import { parseAppConfig } from "../../src/cli/config.js";
-import { createLiveVoice } from "../../src/cli/live-voice.js";
+import { createConversationTasks } from "../../src/cli/conversation-tasks.js";
+import { createLiveVoice, type LiveVoiceParts } from "../../src/cli/live-voice.js";
+import { createLocalVoice } from "../../src/cli/local-voice.js";
 import { hookStatus } from "../../src/cli/notify.js";
-import { spokenRequest, type Urgency } from "../../src/cli/switchboard.js";
+import type { Urgency } from "../../src/cli/switchboard.js";
 import type { Unsubscribe } from "../../src/core/event-bus.js";
 import { createEventBus } from "../../src/core/event-bus.js";
 import { timestampNow } from "../../src/core/events.js";
 import { varysPaths } from "../../src/core/paths.js";
 import type { TextToSpeech, WakeDetection } from "../../src/core/providers.js";
-import { conversationPrompt } from "../../src/routines/prompt.js";
-import { createDelegate, type VoiceDelegate } from "../../src/routines/runner.js";
 import { ensureAgentWorkspace } from "../../src/routines/workspace.js";
 import { MIC_SAMPLE_RATE } from "../../src/sensors/binary.js";
 import { createSensorHub } from "../../src/sensors/hub.js";
-import {
-  createPlaces,
-  type PlaceSettings,
-  type Role,
-  useByVoice,
-} from "../../src/server/places.js";
-import { startsWithWakePhrase, withoutWakePhrase } from "../../src/voice/command-capture.js";
+import { createPlaces, type PlaceSettings, type Role } from "../../src/server/places.js";
 import { createOpenAILiveConversation } from "../../src/voice/live-conversation/openai.js";
 import { Secret } from "../../src/voice/secret.js";
 import { unheardSpeech } from "../../src/voice/speech.js";
+import { startsWithWakePhrase, withoutWakePhrase } from "../../src/voice/wake-phrase.js";
 import { type AgentScript, createSimAgent } from "./agent.js";
 import { createScriptedLive, type LiveBrain, type ScriptedLiveOptions } from "./gpt-live.js";
 import { createPhone, type Overlap, type Played } from "./phone.js";
@@ -45,8 +39,11 @@ export interface SimOptions {
   agent: AgentScript;
   /** Seconds of silence before a live conversation closes. */
   idleSeconds?: number;
-  /** Who answers in a conversation: GPT-Live handing tasks over (default), or the agent itself. */
-  mode?: "live" | "agent";
+  /**
+   * Who hears the user in a conversation: the live voice (default), or speech-to-text, as
+   * without an OpenAI key. Either way Claude answers itself.
+   */
+  voice?: "live" | "local";
   /** More devices beside the phone, e.g. a speaker in the kitchen. */
   devices?: Array<{ id: string; name: string }>;
   /** Places as in config.json; one place with every device by default. */
@@ -95,7 +92,7 @@ export async function createSim(options: SimOptions) {
   });
   const bus = createEventBus();
   const config = parseAppConfig({
-    conversation: { mode: "live", userName: "Alex", idleSeconds: options.idleSeconds ?? 30 },
+    conversation: { userName: "Alex", idleSeconds: options.idleSeconds ?? 30 },
     ...(options.places === undefined ? {} : { places: options.places }),
   });
   const devices = [{ id: phoneId, name: "Phone" }, ...(options.devices ?? [])];
@@ -211,72 +208,41 @@ export async function createSim(options: SimOptions) {
     connect: scripted.connect,
     onError: (text) => lines.push(`live conversation: ${text}`),
   });
-  const { agent, tasks, remembered } = createSimAgent(options.agent);
+  const { agent, inFolder, tasks, remembered } = createSimAgent(options.agent);
 
   let app: App | undefined;
-  let delegate: VoiceDelegate | undefined;
-  const agentAnswers = options.mode === "agent";
-  const voiceDelegate = () => {
-    if (app === undefined) return undefined;
-    const recent = app.recent;
-    delegate ??= createDelegate({
-      agent,
-      tools: config.agent.conversationTools,
-      recent: agentAnswers ? { ...recent, recordSpoken: () => {} } : recent,
-      ...(agentAnswers ? { prompt: conversationPrompt } : {}),
-      trace: (line) => app?.trace(line),
-      record: (text) => app?.record(text),
-    });
-    return delegate;
-  };
-
   const conductor = createConductor();
-  const voiceTask = async (task: string, onText?: (text: string) => void) => {
-    const used = await useByVoice(places, task);
-    if (used !== undefined) return used;
-    const routed = await app?.switchboard.route(task);
-    if (routed !== undefined) return routed;
-    const agent = voiceDelegate();
-    if (agent === undefined || app === undefined) return "Varys is still starting.";
-    return app.task(spokenRequest(task), () => agent(task, onText));
-  };
-  const agentVoice = createAgentVoice({
-    microphones: places.microphones,
-    speakers: places.speakers,
-    speaking: places.speaking,
-    conductor,
-    wakeWord,
-    listen: listenForAnswer,
-    startSpeech: (deviceId) => app?.startSpeech(deviceId) ?? unheardSpeech(),
-    delegate: voiceTask,
-    onOpen: () => voiceDelegate()?.warm(),
-    onClose: () => {
-      app?.switchboard.conversationEnded();
-      // What the conversation taught the agent goes into the profile, quietly.
-      void voiceDelegate()?.remember();
-    },
-    onStartFresh: () => void app?.control.reset(),
-    log: (line) => (app === undefined ? lines.push(line) : app.log(line)),
-    trace: (line) => app?.record(line),
-    nameOf: (deviceId) => app?.nameOf(deviceId) ?? deviceId,
-    showTranscripts: true,
-    idleMs: config.conversation.idleSeconds * 1000,
-    chime: chime(),
+  const conversationTasks = createConversationTasks({
+    app: () => app,
+    agentIn: (folder) => (folder === paths.agent ? agent : inFolder(folder)),
+    home: paths.agent,
+    agentName: "claude-code",
+    tools: config.agent.conversationTools,
+    profile: async () => "",
+    places,
+    placeFolders: () => [],
   });
+  const startSpeech = (deviceId: string) => app?.startSpeech(deviceId) ?? unheardSpeech();
+  const voice: LiveVoiceParts["conversation"] =
+    options.voice === "local"
+      ? createLocalVoice({ listen: listenForAnswer, startSpeech, conductor })
+      : conversation;
   const liveVoice = createLiveVoice({
     microphones: places.microphones,
     speakers: places.speakers,
     speaking: places.speaking,
     conductor,
     wakeWord,
-    conversation,
+    conversation: voice,
     profile: () => ({ userName: config.conversation.userName, digest: app?.recent.digest() ?? "" }),
-    delegate: voiceTask,
-    onOpen: () => voiceDelegate()?.warm(),
+    route: conversationTasks.route,
+    startSpeech,
+    onOpen: () => conversationTasks.delegate()?.warm(),
     onClose: () => {
       app?.switchboard.conversationEnded();
-      // What the conversation taught the agent goes into the profile, quietly.
-      void voiceDelegate()?.remember();
+      conversationTasks.ended();
+      // What the conversation taught Claude goes into the profile, quietly.
+      void conversationTasks.delegate()?.remember();
     },
     onStartFresh: () => void app?.control.reset(),
     log: (line) => (app === undefined ? lines.push(line) : app.log(line)),
@@ -298,9 +264,7 @@ export async function createSim(options: SimOptions) {
       return { sent: true };
     },
     conductor,
-    onReset: async () => {
-      await delegate?.reset();
-    },
+    onReset: () => conversationTasks.reset(),
     paths,
     config,
     bus,
@@ -311,7 +275,7 @@ export async function createSim(options: SimOptions) {
     },
     listDevices: async () => places.list().map(({ id, name }) => ({ id, name })),
     places,
-    listeners: [agentAnswers ? agentVoice : liveVoice],
+    listeners: [liveVoice],
     agents: { "claude-code": agent },
     attachFrame: async () => ({ path: join(paths.frames, "sim.jpg"), release: async () => {} }),
     log: (line) => {

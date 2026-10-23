@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type {
   AudioStream,
-  Delegate,
+  HandOff,
   LiveConversation,
   LiveSession,
   VoiceProfile,
@@ -22,8 +22,7 @@ const maxAppendChars = 1800;
 /** Transcript deltas can trail the delegation event slightly. */
 const defaultTranscriptSettleMs = 300;
 const defaultCloseTimeoutMs = 15_000;
-const maxTaskChars = 2000;
-const contextTurns = 6;
+const maxWordsChars = 2000;
 
 export interface LiveSocket {
   send(text: string): void;
@@ -52,12 +51,17 @@ export interface OpenAILiveSession extends LiveSession {
    * message. False when the session isn't ready to speak.
    */
   tell(text: string): boolean;
+  /**
+   * Gives the model background it doesn't say, e.g. what Claude just told the user, so it can
+   * answer "what did it say?". False when the session isn't ready.
+   */
+  inform(text: string): boolean;
   /** Why the session ended, once it has: OpenAI's close reason, or "connection_lost". */
   readonly endReason: string | undefined;
 }
 
 export interface OpenAILiveConversation extends LiveConversation {
-  start(profile: VoiceProfile, delegate: Delegate): OpenAILiveSession;
+  start(profile: VoiceProfile, handOff: HandOff): OpenAILiveSession;
 }
 
 export interface OpenAILiveConversationOptions extends OpenAILiveConversationSettings {
@@ -72,19 +76,14 @@ export function createOpenAILiveConversation(
   options: OpenAILiveConversationOptions,
 ): OpenAILiveConversation {
   return {
-    start: (profile, delegate) => startSession(options, profile, delegate),
+    start: (profile, handOff) => startSession(options, profile, handOff),
   };
-}
-
-interface Turn {
-  speaker: "user" | "assistant";
-  text: string;
 }
 
 function startSession(
   options: OpenAILiveConversationOptions,
   profile: VoiceProfile,
-  delegate: Delegate,
+  handOff: HandOff,
 ): OpenAILiveSession {
   const connect = options.connect ?? connectWebSocket;
   const onError =
@@ -92,7 +91,8 @@ function startSession(
   const settleMs = options.transcriptSettleMs ?? defaultTranscriptSettleMs;
   const audio = createAsyncQueue<{ samples: Int16Array; sampleRate: number; channels: number }>();
   const transcriptHandlers = new Set<(update: TranscriptUpdate) => void>();
-  const turns: Turn[] = [];
+  let lastUserTurn = "";
+  let lastSpeaker: TranscriptUpdate["speaker"] | undefined;
   let pendingAudio: Int16Array[] = [];
   let requestSinceHandoff = "";
   let started = false;
@@ -132,12 +132,12 @@ function startSession(
   });
   const sendAudioNow = (samples: Int16Array) => pacer.push(samples);
 
-  const recordTranscript = (speaker: Turn["speaker"], text: string) => {
-    const last = turns.at(-1);
-    if (last !== undefined && last.speaker === speaker) last.text += text;
-    else turns.push({ speaker, text });
-    if (turns.length > 50) turns.shift();
-    if (speaker === "user") requestSinceHandoff += text;
+  const recordTranscript = (speaker: TranscriptUpdate["speaker"], text: string) => {
+    if (speaker === "user") {
+      lastUserTurn = lastSpeaker === "user" ? lastUserTurn + text : text;
+      requestSinceHandoff += text;
+    }
+    lastSpeaker = speaker;
     for (const handler of [...transcriptHandlers]) {
       try {
         handler({ speaker, text });
@@ -149,26 +149,40 @@ function startSession(
     }
   };
 
+  /**
+   * The delegation event carries no text, so the words are what the user said since the
+   * previous hand-off, as heard. Varys gets them unchanged: an open session gets them word for
+   * word, and Claude reads them as the user said them.
+   */
   const handleDelegation = async (delegationId: string) => {
     await new Promise((resolve) => setTimeout(resolve, settleMs));
-    const request = requestSinceHandoff.trim();
+    const words = (requestSinceHandoff.trim() || lastUserTurn.trim()).slice(0, maxWordsChars);
     requestSinceHandoff = "";
-    const task = buildTask(request, turns);
-    let content: string;
+    let result: { say: string; context?: string };
     try {
-      const result = (await delegate(task)).trim();
-      content = result === "" ? "The task is done; there is nothing to report." : result;
+      result = await handOff(words);
     } catch (error) {
-      onError(
-        `the delegated task failed: ${error instanceof Error ? error.message : String(error)}`,
-      );
-      content = "The agent couldn't finish that task, so it has not been done.";
+      onError(`handing on failed: ${error instanceof Error ? error.message : String(error)}`);
+      result = { say: "Sorry, something went wrong there." };
     }
     if (ended || closing) return;
+    const say = result.say.trim();
+    if (say !== "") {
+      send({
+        type: "session.commentary.append",
+        delegation_id: delegationId,
+        content: sayExactly(profile, say),
+      });
+      return;
+    }
+    // Nothing to say, e.g. Claude is answering out loud itself: the model stays quiet.
     send({
-      type: "session.commentary.append",
+      type: "session.thinking.append",
       delegation_id: delegationId,
-      content: content.slice(0, maxAppendChars),
+      content: (result.context ?? "Varys has dealt with it. Say nothing about it.").slice(
+        0,
+        maxAppendChars,
+      ),
     });
   };
 
@@ -259,6 +273,15 @@ function startSession(
     get endReason() {
       return endReason;
     },
+    inform(text) {
+      if (ended || closing || !started) return false;
+      send({
+        type: "session.thinking.append",
+        delegation_id: null,
+        content: text.slice(0, maxAppendChars),
+      });
+      return true;
+    },
     tell(text) {
       if (ended || closing || !started) return false;
       send({
@@ -302,19 +325,12 @@ function startSession(
   };
 }
 
-/**
- * The delegation event carries no task text, so the task is rebuilt from what the user said
- * since the previous handoff, plus a little earlier conversation for context.
- */
-function buildTask(request: string, turns: readonly Turn[]): string {
-  const lines = turns
-    .slice(-contextTurns)
-    .filter((turn) => turn.text.trim() !== "")
-    .map((turn) => `${turn.speaker === "user" ? "User" : "Varys"}: ${turn.text.trim()}`);
-  const lastUserTurn = turns.findLast((turn) => turn.speaker === "user")?.text.trim() ?? "";
-  const spoken = `"${request === "" ? lastUserTurn : request}"`;
-  const task = `The user asked Varys, by voice: ${spoken}\n\nRecent conversation (transcribed speech, may contain mistakes):\n${lines.join("\n")}`;
-  return task.slice(0, maxTaskChars);
+/** Varys's own words for the model to say, e.g. "Okay, told the game.", unchanged. */
+export function sayExactly(profile: VoiceProfile, text: string): string {
+  return `Say exactly this to ${profile.userName}, and nothing else: ${text}`.slice(
+    0,
+    maxAppendChars,
+  );
 }
 
 function describeError(error: unknown): string {

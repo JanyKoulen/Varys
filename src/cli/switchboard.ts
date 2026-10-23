@@ -48,10 +48,10 @@ export type Passed =
  */
 export interface Switchboard {
   /**
-   * A hand-off from the conversation. Resolves with what the conversation should say when it
-   * was for an agent or about the agents, or undefined when it is a task for the voice agent.
+   * What the user said in the conversation. Resolves with Varys's reply, word for word ("" for
+   * none), when it was for an agent or about the agents, or undefined when it is neither.
    */
-  route(task: string): Promise<string | undefined>;
+  route(words: string): Promise<string | undefined>;
   /**
    * Passes the user's words to a session, the one `to` names or the one "it" means, e.g. typed
    * with `varys tell`. Resolves with what happened, in a sentence for the user.
@@ -80,7 +80,6 @@ interface Message {
 }
 
 const maxKept = 20;
-const voiceRequest = /^The user asked Varys, by voice: "([^\n]*)"/;
 const lead = /^(?:(?:and|so|okay|ok|hey|please|can you|could you|would you|varys)[,\s]+)*/i;
 const backToVarys =
   /\b(back to varys|talk to varys|that'?s all for now|stop talking to (it|them|the agent))\b/i;
@@ -133,10 +132,9 @@ export function statusLine(agent: AgentStatus): string {
   }
 }
 
-/** What the user said, from the task the conversation built for the agent. */
-export function spokenRequest(task: string): string {
-  const request = voiceRequest.exec(task)?.[1] ?? task;
-  return request.trim().replace(lead, "").trim();
+/** What the user said, without "okay, can you…" in front. */
+export function spokenRequest(words: string): string {
+  return words.trim().replace(lead, "").trim();
 }
 
 /** "the first", "number two", "the other one": a pick among `count` sessions. */
@@ -305,23 +303,21 @@ export function createSwitchboard(parts: SwitchboardParts): Switchboard {
     return sendTo(found[0] as AgentStatus, sentence(message), asks);
   };
 
-  /** What the conversation should say about it. */
+  /** What Varys says about it in the conversation, word for word. */
   const forConversation = (passed: Passed): string => {
     switch (passed.result) {
-      case "sent": {
-        const busy = passed.agent.state === "working" ? ", once it finishes what it's doing" : "";
-        return `Passed it to ${passed.agent.name}; its answer comes by itself${busy}. Say only: Okay, told ${passed.agent.name}.`;
-      }
+      case "sent":
+        return `Okay, told ${passed.agent.name}.`;
       case "none":
-        return "No agent session is open to pass that to. Tell the user so in a few words.";
+        return "No session is open to pass that to.";
       case "several":
-        return `${passed.agents.length} sessions fit: ${passed.agents.map((agent, index) => `${index + 1}. ${describe(agent)}`).join("; ")}. Ask the user which one they mean, in a few words, naming each briefly.`;
+        return `There are ${passed.agents.length}: ${passed.agents.map(describe).join(", or ")}. Which one?`;
       case "deaf":
-        return `${unreachable(passed.agent)}. Tell the user so in a few words.`;
+        return `${unreachable(passed.agent)}.`;
       case "gone":
-        return `${passed.agent.name} isn't open any more. Tell the user so in a few words.`;
+        return `${passed.agent.name} isn't open any more.`;
       case "failed":
-        return `Couldn't reach ${passed.agent.name}: ${passed.error}. Tell the user so in a few words.`;
+        return `I couldn't reach ${passed.agent.name}.`;
     }
   };
 
@@ -344,12 +340,10 @@ export function createSwitchboard(parts: SwitchboardParts): Switchboard {
   };
 
   const focusOn = (agent: AgentStatus): string => {
-    if (agent.socket === undefined) {
-      return `${unreachable(agent)}. Tell the user so in a few words.`;
-    }
+    if (agent.socket === undefined) return `${unreachable(agent)}.`;
     focused = agent.id;
     parts.log(`talking to ${agent.name} until "back to Varys"`);
-    return `From now on, hand off everything the user says, word for word: it goes to ${agent.name}, until they say "back to Varys". Say only: Okay, you're talking to ${agent.name}.`;
+    return `Okay, you're talking to ${agent.name}.`;
   };
 
   /** The answer to "which one?", if this is one. */
@@ -390,8 +384,8 @@ export function createSwitchboard(parts: SwitchboardParts): Switchboard {
   };
 
   return {
-    async route(task) {
-      const request = spokenRequest(task);
+    async route(words) {
+      const request = spokenRequest(words);
       if (request === "") return undefined;
 
       const answer = await chosen(request);
@@ -401,7 +395,7 @@ export function createSwitchboard(parts: SwitchboardParts): Switchboard {
         const agent = focusedAgent();
         focused = undefined;
         if (agent !== undefined) parts.log(`stopped talking to ${agent.name}`);
-        return "The user is talking to you again, not to an agent. Say only: Okay, back with you.";
+        return "Okay, back with you.";
       }
 
       if (checkAll.test(request)) {
@@ -409,7 +403,7 @@ export function createSwitchboard(parts: SwitchboardParts): Switchboard {
         const board =
           agents.length === 0 ? "No agent sessions are open." : agents.map(statusLine).join(" ");
         const news = kept.length === 0 ? "" : ` Kept for later: ${bundle(kept.splice(0))}`;
-        return `The agents' status, from Varys's board: ${board}${news} Sum it up for the user in a sentence or two.`;
+        return `${board}${news}`;
       }
 
       const wanted = focusStart.exec(request)?.[1];
@@ -434,9 +428,8 @@ export function createSwitchboard(parts: SwitchboardParts): Switchboard {
       const agent = focusedAgent();
       if (agent !== undefined) {
         const passed = await sendTo(agent, sentence(request));
-        return passed.result === "sent"
-          ? `Passed it to ${agent.name}; its answer comes by itself. Don't say anything about it.`
-          : forConversation(passed);
+        // Talking to one session: its answer is the reply.
+        return passed.result === "sent" ? "" : forConversation(passed);
       }
       if (text !== undefined) return forConversation(await pass(text, undefined, asks));
       return undefined;

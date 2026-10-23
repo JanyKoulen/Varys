@@ -1,0 +1,235 @@
+import { basename } from "node:path";
+import type { ShelfEntry } from "../routines/shelf.js";
+import type { AgentStatus } from "./agent-registry.js";
+import { type Switchboard, statusLine } from "./switchboard.js";
+
+/** Claude's work on one request: streams its answer to `onText` and resolves with all of it. */
+export type TaskRun = (onText: (text: string) => void, signal: AbortSignal) => Promise<string>;
+
+/** Where the user's words went. */
+export type Routed =
+  /** Varys's own reply, said word for word; "" says nothing. */
+  | { say: string }
+  /** Claude answers out loud itself, in Varys's voice, as it writes. */
+  | { answer: TaskRun }
+  /** The user wants the task in progress stopped. */
+  | { stop: true };
+
+/** Starts Claude on the user's words, for a shelf entry called `title`. */
+export type StartTask = (
+  words: string,
+  options: {
+    /** A project folder; undefined is the conversation's own task in Varys's folder. */
+    folder?: string;
+    /** A new session, rather than the one follow-ups share. */
+    fresh: boolean;
+    title: string;
+  },
+) => TaskRun;
+
+export interface RouterParts {
+  /** "Use the phone camera": what was done, or undefined when the words are something else. */
+  use: (words: string) => Promise<string | undefined>;
+  switchboard: Pick<Switchboard, "route">;
+  /** The user's sessions open now, for "what's running?". */
+  sessions: () => AgentStatus[];
+  /** This place's shelf: tasks Varys started, sessions and what the user asked today. */
+  shelf: () => ShelfEntry[];
+  /** Project folders a task can start in: those of the user's sessions and the place's own. */
+  folders: () => string[];
+  task: StartTask;
+  /** Runs a `user_said` routine whose phrase was said on the device. True if one was. */
+  routine?: (words: string, deviceId: string | undefined) => boolean;
+  log?: (line: string) => void;
+  now?: () => number;
+}
+
+export interface RouteState {
+  working: boolean;
+  /** Where it was said. */
+  deviceId?: string;
+}
+
+/** Decides where each thing the user says goes, without a model call. */
+export interface Router {
+  /** `working` is true while Claude works on something the user asked in this conversation. */
+  route(words: string, state: RouteState): Promise<Routed>;
+  /** The conversation closed: the next one starts with the conversation's own task again. */
+  conversationEnded(): void;
+}
+
+const lead = /^(?:(?:and|so|okay|ok|hey|please|can you|could you|would you|varys)[,\s]+)*/i;
+const stopTask =
+  /^(?:(?:no|okay|ok|actually|wait|please)[,\s]+)*(?:stop|cancel|never ?mind|forget it|stop it|stop that|cancel (?:it|that|the task))[\s.!]*(?:please)?[\s.!]*$/i;
+const whatsRunning =
+  /\b(what'?s running|what is running|what'?s going on|what is going on|anything running|what are you (?:doing|working on)|what'?s happening)\b/i;
+const startIn =
+  /^(?:start|begin|open|create|make)\s+(?:a\s+)?(?:new\s+)?(?:task|session|chat|job)\s+(?:in|for|on|at)\s+(.+)$/i;
+const maxNameWords = 4;
+const statusWindowMs = 5 * 3_600_000;
+const maxStatusLines = 6;
+
+function sentence(text: string): string {
+  const trimmed = text.trim();
+  return /[.!?]$/.test(trimmed) ? trimmed : `${trimmed}.`;
+}
+
+function wordsOf(text: string): string[] {
+  return text
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter((word) => word.length > 0 && word !== "the");
+}
+
+/** Whether a folder is the project the user named, e.g. "the game" for ~/code/my-game. */
+export function folderMatches(name: string, folder: string): boolean {
+  const said = wordsOf(name);
+  if (said.length === 0) return false;
+  const own = wordsOf(basename(folder));
+  return said.join("") === own.join("") || said.every((word) => own.includes(word));
+}
+
+/** "Game is working: fix the jump. Your task "email Sam" is done." from what Varys knows. */
+export function statusReport(
+  sessions: readonly AgentStatus[],
+  shelf: readonly ShelfEntry[],
+  now: number,
+): string {
+  const lines = sessions.filter((agent) => agent.state !== "ended").map(statusLine);
+  const recent = shelf.filter((entry) => now - entry.at <= statusWindowMs).reverse();
+  for (const entry of recent) {
+    if (entry.kind === "task") {
+      const state = entry.state === "working" ? "is working" : `is ${entry.state ?? "done"}`;
+      lines.push(sentence(`The task "${entry.title}" ${state}`));
+    } else if (entry.kind === "session" && entry.state === "ended") {
+      lines.push(sentence(`${entry.title} ended earlier`));
+    }
+  }
+  if (lines.length === 0) return "Nothing is running, and nothing happened in the last five hours.";
+  const shown = lines.slice(0, maxStatusLines);
+  const more = lines.length - shown.length;
+  return [...shown, ...(more > 0 ? [`And ${more} more.`] : [])].join(" ");
+}
+
+/** The folder picked from `folders` by its place in the list or by words of its path. */
+function pickFolder(request: string, folders: readonly string[]): string | undefined {
+  const text = request.toLowerCase();
+  const ordinals: [RegExp, number][] = [
+    [/\b(first|1st|number one)\b/, 0],
+    [/\b(second|2nd|number two)\b/, 1],
+    [/\b(third|3rd|number three)\b/, 2],
+  ];
+  for (const [pattern, index] of ordinals) {
+    if (pattern.test(text) && index < folders.length) return folders[index];
+  }
+  if (/\b(last|other)\b/.test(text)) return folders.at(-1);
+  const said = new Set(wordsOf(request));
+  const scores = folders.map((folder) => wordsOf(folder).filter((word) => said.has(word)).length);
+  const best = Math.max(...scores);
+  if (best === 0 || scores.filter((score) => score === best).length > 1) return undefined;
+  return folders[scores.indexOf(best)];
+}
+
+/** "/Users/a/code/my-game" → "my-game in code", to tell same-named folders apart. */
+function describeFolder(folder: string): string {
+  const parent = basename(folder.slice(0, folder.length - basename(folder).length - 1));
+  return parent === "" ? basename(folder) : `${basename(folder)} in ${parent}`;
+}
+
+/**
+ * The live voice hands on what the user said, and this decides where it goes: Varys's own
+ * business (devices, status, stopping), an open session through the switchboard, a new task
+ * in a project folder, or else the conversation's own task, where follow-ups keep their
+ * context. Open sessions get the user's words only; a new task gets them with the profile.
+ */
+export function createRouter(parts: RouterParts): Router {
+  const now = parts.now ?? Date.now;
+  /** A project task started in this conversation: what the user says next goes there too. */
+  let current: string | undefined;
+  /** Words for a task waiting for the user to say which of several folders they meant. */
+  let choice: { words: string; folders: string[]; at: number } | undefined;
+
+  const startTask = (words: string, folder: string): Routed => {
+    current = folder;
+    parts.log?.(`starting a task in ${folder}`);
+    return { answer: parts.task(words, { folder, fresh: true, title: words }) };
+  };
+
+  /** "the game add a pause menu" → the game folder and "add a pause menu". */
+  const inFolder = (rest: string): Routed => {
+    const words = rest.split(/\s+/);
+    for (let count = Math.min(maxNameWords, words.length - 1); count >= 1; count -= 1) {
+      const name = words
+        .slice(0, count)
+        .join(" ")
+        .replace(/[,:;]$/, "");
+      const found = parts.folders().filter((folder) => folderMatches(name, folder));
+      if (found.length === 0) continue;
+      const task = words
+        .slice(count)
+        .join(" ")
+        .replace(/^[,:;-]\s*/, "")
+        .replace(/^(?:to|and)\s+/i, "")
+        .trim();
+      if (task === "") return { say: "What should the task be?" };
+      // Never guess between folders: the user says which.
+      if (found.length > 1) {
+        choice = { words: task, folders: found, at: now() };
+        return {
+          say: `There are ${found.length}: ${found.map(describeFolder).join(", or ")}. Which one?`,
+        };
+      }
+      return startTask(task, found[0] as string);
+    }
+    const name = rest.split(/[,:;]/)[0]?.split(/\s+/).slice(0, 2).join(" ") ?? rest;
+    return { say: `I don't know a project called ${name.replace(/^the\s+/i, "")}.` };
+  };
+
+  return {
+    async route(said, state) {
+      const words = said.trim().replace(lead, "").trim();
+      if (words === "") return { say: "" };
+
+      const open = choice;
+      choice = undefined;
+      if (open !== undefined && now() - open.at <= 2 * 60_000) {
+        const folder = pickFolder(words, open.folders);
+        if (folder !== undefined) return startTask(open.words, folder);
+        parts.log?.("the user didn't pick one of the folders; dropped the task");
+      }
+
+      if (state.working && stopTask.test(words)) return { stop: true };
+      if (whatsRunning.test(words)) {
+        return { say: statusReport(parts.sessions(), parts.shelf(), now()) };
+      }
+      const used = await parts.use(words);
+      if (used !== undefined) return { say: used };
+
+      const routed = await parts.switchboard.route(said.trim());
+      if (routed !== undefined) {
+        // "Back to Varys" ends a project task's turn too.
+        if (/\bback to varys\b/i.test(words)) current = undefined;
+        return { say: routed };
+      }
+
+      const started = startIn.exec(words);
+      if (started !== null) return inFolder(started[1] ?? "");
+
+      if (parts.routine?.(words, state.deviceId) === true) return { say: "" };
+
+      // Claude gets the user's words as they said them, "and tomorrow?" included.
+      return {
+        answer: parts.task(said.trim(), {
+          ...(current === undefined ? {} : { folder: current }),
+          fresh: false,
+          title: words,
+        }),
+      };
+    },
+
+    conversationEnded() {
+      current = undefined;
+      choice = undefined;
+    },
+  };
+}

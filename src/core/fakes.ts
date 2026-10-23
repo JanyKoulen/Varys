@@ -8,8 +8,8 @@ import type {
   AudioSink,
   AudioSource,
   AudioStream,
-  Delegate,
   FrameSource,
+  HandOff,
   JpegBytes,
   LiveConversation,
   LiveSession,
@@ -79,21 +79,21 @@ export function fakeWakeWord() {
 
 export interface FakeLiveSession extends LiveSession {
   profile: VoiceProfile;
-  delegate: Delegate;
+  handOff: HandOff;
   closed: boolean;
 }
 
 export function fakeLiveConversation() {
   const sessions: FakeLiveSession[] = [];
   const provider: LiveConversation = {
-    start(profile, delegate) {
+    start(profile, handOff) {
       let end = () => {};
       const ended = new Promise<void>((resolve) => {
         end = resolve;
       });
       const session: FakeLiveSession = {
         profile,
-        delegate,
+        handOff,
         closed: false,
         ended,
         async close() {
