@@ -1,0 +1,71 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`terminal view > draws the mockup's frame at 80 columns 1`] = `
+"
+  ◆ VARYS   ● listening  ▁▂▄▇▅█▄▃▅▃▁▁   mic MacBook · cam iPhone · out MacBook
+  ────────────────────────────────────────────────────────────────────────────
+
+  LIVE NOW · 3
+▌ ● backend       ~/code/api        needs you   allow git push? (asked…    now
+  ● game          ~/code/my-game    working     adding the pause menu       2m
+  ○ frontend      ~/code/web        idle        fixed the login form       12m
+
+  STARTED BY VARYS · 2
+  ● play someth…  ~/.varys/agent    working     calm piano on Spotify       5m
+  ○ email my si…  ~/.varys/agent    done        Sent “see you Sunday” t…   40m
+
+  EARLIER TODAY
+  ○ varys         ~/code/Varys      ended       voice rethink               3h
+
+  ROUTINES · 2
+    walk-in       when you come in                                   ran 18:02
+    good-night    every day at 23:00                                next 23:00
+
+  ────────────────────────────────────────────────────────────────────────────
+
+
+  you      tell the game the jump feels floaty
+  varys    Sent to the game.
+  game     Got it, lowering the jump gravity and trying again. I'll tell you
+           when it's ready to play.
+  ╭──────────────────────────────────────────────────────────────────────────╮
+  │ › █ just talk, or type here                                              │
+  ╰──────────────────────────────────────────────────────────────────────────╯
+  enter send · tab log · esc quit                                         desk
+"
+`;
+
+exports[`terminal view > draws the mockup's frame at 120 columns 1`] = `
+"
+  ◆ VARYS   ● listening  ▁▂▄▇▅█▄▃▅▃▁▁                                           mic MacBook · cam iPhone · out MacBook
+  ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+  LIVE NOW · 3
+▌ ● backend             ~/code/api                needs you   allow git push? (asked out loud)                     now
+  ● game                ~/code/my-game            working     adding the pause menu                                 2m
+  ○ frontend            ~/code/web                idle        fixed the login form                                 12m
+
+  STARTED BY VARYS · 2
+  ● play something ca…  ~/.varys/agent            working     calm piano on Spotify                                 5m
+  ○ email my sister     ~/.varys/agent            done        Sent “see you Sunday” to Contact One.                      40m
+
+  EARLIER TODAY
+  ○ varys               ~/code/Varys              ended       voice rethink                                         3h
+
+  ROUTINES · 2
+    walk-in             when you come in                                                                     ran 18:02
+    good-night          every day at 23:00                                                                  next 23:00
+
+  ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+
+
+  you      tell the game the jump feels floaty
+  varys    Sent to the game.
+  game     Got it, lowering the jump gravity and trying again. I'll tell you when it's ready to play.
+  ╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+  │ › █ just talk, or type here                                                                                      │
+  ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+  enter send · tab log · esc quit                                                                                 desk
+"
+`;

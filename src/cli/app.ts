@@ -32,6 +32,7 @@ import { approveAnswerMs, askApproval, describeToolUse } from "./approve.js";
 import { type Conductor, createConductor } from "./conductor.js";
 import type { AppConfig } from "./config.js";
 import type { ControlHandlers } from "./control-server.js";
+import { type ConversationLog, createConversationLog, speakerName } from "./conversation-log.js";
 import { resumeCommand } from "./resume.js";
 import { createSwitchboard, type Switchboard } from "./switchboard.js";
 
@@ -149,8 +150,10 @@ export interface App {
   recent: RecentEvents;
   /** The user's sessions, tasks Varys started and what the user asked, over the last day. */
   shelf: Shelf;
-  /** Runs a task Varys started, e.g. a voice request, keeping it on the shelf. */
-  task(title: string, work: () => Promise<string>): Promise<string>;
+  /** Runs a task Varys started, e.g. a voice request, in `folder`, keeping it on the shelf. */
+  task(title: string, work: () => Promise<string>, folder?: string): Promise<string>;
+  /** What the user, Varys and sessions said lately, for the terminal view. */
+  conversation: ConversationLog;
   nameOf(deviceId: string): string;
   /** Who speaks and who listens on each device, e.g. "asking" until a question is answered. */
   conductor: Conductor;
@@ -171,6 +174,9 @@ interface PendingAsk {
   target?: string | undefined;
   resolve: (answer: string) => void;
 }
+
+/** Shelf ids of tasks Varys started, as against runs of routines. */
+export const taskIdPrefix = "task-";
 
 /** Time to transcribe an answer that was still being spoken when the window closed. */
 const answerGraceMs = 10_000;
@@ -213,6 +219,7 @@ export function createApp(parts: AppParts): App {
   const conductor = parts.conductor ?? createConductor();
   const agents = createAgentRegistry({ now: () => now().getTime() });
   const shelf = createShelf({ file: shelfFile(parts.paths), now: () => now().getTime() });
+  const conversation = createConversationLog(() => now().getTime());
   /** The shelf's id for each routine's run in progress. */
   const runIds = new Map<string, string>();
   let tasksStarted = 0;
@@ -474,6 +481,7 @@ export function createApp(parts: AppParts): App {
         parts.onLogin?.(run.agent, run.reply.ok);
       }
       if (run.spoken !== "") {
+        conversation.add("varys", run.spoken);
         void speak(run.spoken, whereFrom(run.event, run.routine));
       }
       trace("finished");
@@ -557,6 +565,7 @@ export function createApp(parts: AppParts): App {
     say: (text, deviceId, agent, urgency) => {
       if (agent === undefined) return speak(text, deviceId);
       agents.spoke(agent);
+      conversation.add(speakerName(agent.name), text);
       return switchboard.deliver(agent, text, urgency ?? "reply", deviceId);
     },
     look: async (deviceId): Promise<JpegBytes> => {
@@ -568,11 +577,18 @@ export function createApp(parts: AppParts): App {
     },
     ask: (question, options) => {
       if (options.agent !== undefined) agents.spoke(options.agent);
+      const asker = options.from ?? options.agent?.name;
+      conversation.add(asker === undefined ? "varys" : speakerName(asker), question);
       // Listen where the question was spoken, even if another device is used meanwhile.
       const target = speakerFor(options.deviceId);
       // A question is a turn that lasts until it is answered, so one answer can't settle two
       // questions and nothing else is said between a question and its answer.
-      return conductor.turn(target, () => askNow(question, options, target));
+      return conductor
+        .turn(target, () => askNow(question, options, target))
+        .then((answer) => {
+          conversation.add("you", answer);
+          return answer;
+        });
     },
     approve: async ({ toolName, toolInput, sessionId, folder, run }, signal) => {
       const agent = agents.whose({
@@ -660,6 +676,9 @@ export function createApp(parts: AppParts): App {
       // Not awaited: the hook that reported it mustn't wait for the speech.
       void switchboard
         .finished(agent, update.reply)
+        .then((said) => {
+          if (said) conversation.add(speakerName(agent.name), update.reply ?? "Done.");
+        })
         .catch((error: unknown) =>
           log(`couldn't say ${agent.name}'s answer: ${(error as Error).message}`),
         );
@@ -789,19 +808,20 @@ export function createApp(parts: AppParts): App {
     shelf,
     nameOf,
 
-    async task(title, work) {
+    async task(title, work, folder) {
       tasksStarted += 1;
-      const id = `task-${now().getTime()}-${tasksStarted}`;
-      shelf.task(id, title, "working");
+      const id = `${taskIdPrefix}${now().getTime()}-${tasksStarted}`;
+      shelf.task(id, title, "working", undefined, folder);
       try {
         const answer = await work();
-        shelf.task(id, title, "done", answer);
+        shelf.task(id, title, "done", answer, folder);
         return answer;
       } catch (error) {
-        shelf.task(id, title, "failed");
+        shelf.task(id, title, "failed", undefined, folder);
         throw error;
       }
     },
+    conversation,
     conductor,
     switchboard,
     agents,

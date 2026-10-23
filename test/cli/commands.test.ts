@@ -112,6 +112,13 @@ function fakeClient(
         },
       ];
     },
+    async type(text) {
+      calls.push(["type", text]);
+      check();
+    },
+    async watch() {
+      check();
+    },
   };
   return { client, calls };
 }

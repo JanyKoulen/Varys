@@ -32,6 +32,8 @@ import {
   type UseRequest,
   type UseResponse,
   useResponseSchema,
+  type ViewState,
+  viewStateSchema,
 } from "./control-protocol.js";
 
 /** Time allowed for Varys to wait for a reply in progress and say the question. */
@@ -69,6 +71,13 @@ export interface ControlClient {
   places(): Promise<PlacesResponse["places"]>;
   /** Each device with whether it is connected and its camera and microphone are on. */
   sensors(): Promise<SensorsResponse["devices"]>;
+  /** Words typed in the terminal view: they go where spoken words would. */
+  type(text: string): Promise<void>;
+  /**
+   * Calls `onState` with what the terminal view shows, again on each change. Resolves when
+   * Varys stops or `signal` aborts.
+   */
+  watch(onState: (state: ViewState) => void, signal: AbortSignal): Promise<void>;
 }
 
 async function readControlInfo(paths: Pick<VarysPaths, "home">): Promise<ControlInfo> {
@@ -92,20 +101,21 @@ export function createControlClient(paths: Pick<VarysPaths, "home">): ControlCli
   async function post(
     path: string,
     body: unknown,
-    timeoutMs: number,
+    timeoutMs: number | undefined,
     stop?: AbortSignal,
   ): Promise<Response> {
     const info = await readControlInfo(paths);
+    const signals = [
+      ...(timeoutMs === undefined ? [] : [AbortSignal.timeout(timeoutMs)]),
+      ...(stop === undefined ? [] : [stop]),
+    ];
     let response: Response;
     try {
       response = await fetch(`http://127.0.0.1:${info.port}${path}`, {
         method: "POST",
         headers: { authorization: `Bearer ${info.token}`, "content-type": "application/json" },
         body: JSON.stringify(body),
-        signal:
-          stop === undefined
-            ? AbortSignal.timeout(timeoutMs)
-            : AbortSignal.any([AbortSignal.timeout(timeoutMs), stop]),
+        ...(signals.length === 0 ? {} : { signal: AbortSignal.any(signals) }),
       });
     } catch (error) {
       if (error instanceof Error && error.name === "TimeoutError") {
@@ -200,6 +210,31 @@ export function createControlClient(paths: Pick<VarysPaths, "home">): ControlCli
     },
     async reset() {
       await post("/reset", {}, 15_000);
+    },
+    async type(text) {
+      await post("/type", { text }, 10_000);
+    },
+    async watch(onState, signal) {
+      const response = await post("/view", {}, undefined, signal);
+      if (response.body === null) return;
+      const decoder = new TextDecoder();
+      let buffered = "";
+      try {
+        for await (const chunk of response.body) {
+          buffered += decoder.decode(chunk, { stream: true });
+          let end = buffered.indexOf("\n");
+          while (end !== -1) {
+            const parsed = viewStateSchema.safeParse(JSON.parse(buffered.slice(0, end)));
+            buffered = buffered.slice(end + 1);
+            if (parsed.success) onState(parsed.data);
+            end = buffered.indexOf("\n");
+          }
+        }
+      } catch (error) {
+        // Varys stopped, or the view hung up.
+        if (signal.aborted || error instanceof TypeError) return;
+        throw error;
+      }
     },
     async emit(request) {
       await post("/emit", request, 5000);

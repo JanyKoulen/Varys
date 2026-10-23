@@ -173,6 +173,56 @@ export const placesResponseSchema = z.object({
     }),
   ),
 });
+/** Words typed in the terminal view, which go where spoken words would. */
+export const typeRequestSchema = z.object({ text: z.string().min(1).max(4000) });
+/** What the voice is doing in the place the view shows. */
+export const voiceStateSchema = z.enum([
+  "no mic",
+  "ready",
+  "listening",
+  "working",
+  "asking",
+  "speaking",
+]);
+const viewSessionSchema = z.object({
+  name: z.string(),
+  folder: z.string().optional(),
+  state: agentStateSchema.optional(),
+  note: z.string().optional(),
+  harness,
+  /** Milliseconds since the epoch. */
+  lastActive: z.number(),
+});
+const viewTaskSchema = z.object({
+  title: z.string(),
+  folder: z.string().optional(),
+  state: z.string().optional(),
+  note: z.string().optional(),
+  since: z.number(),
+  at: z.number(),
+});
+const viewRoutineSchema = z.object({
+  name: z.string(),
+  /** When it runs, in words, e.g. "when you come in". */
+  when: z.string(),
+  enabled: z.boolean(),
+  lastRun: z.object({ at: z.number(), state: z.string().optional() }).optional(),
+  nextRun: z.number().optional(),
+});
+/** Everything the terminal view shows, sent again whenever it changes. */
+export const viewStateSchema = z.object({
+  place: z.object({ id: z.string(), name: z.string() }),
+  voice: voiceStateSchema,
+  /** The microphone's level over the last moments, oldest first, each 0 to 1. */
+  levels: z.array(z.number().min(0).max(1)),
+  devices: perRole(z.string()),
+  sessions: z.array(viewSessionSchema),
+  tasks: z.array(viewTaskSchema),
+  routines: z.array(viewRoutineSchema),
+  conversation: z.array(z.object({ at: z.number(), who: z.string(), text: z.string() })),
+  /** The latest log lines, oldest first. */
+  log: z.array(z.object({ at: z.string(), text: z.string() })),
+});
 export const askResponseSchema = z.object({ answer: z.string() });
 export const errorResponseSchema = z.object({ error: z.string() });
 
@@ -193,3 +243,5 @@ export type SensorsResponse = z.infer<typeof sensorsResponseSchema>;
 export type UseRequest = z.infer<typeof useRequestSchema>;
 export type UseResponse = z.infer<typeof useResponseSchema>;
 export type PlacesResponse = z.infer<typeof placesResponseSchema>;
+export type ViewState = z.infer<typeof viewStateSchema>;
+export type VoiceState = z.infer<typeof voiceStateSchema>;

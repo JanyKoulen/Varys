@@ -2,9 +2,9 @@ import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import { request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ControlError, createControlClient } from "../../src/cli/control-client.js";
-import { controlFilePath } from "../../src/cli/control-protocol.js";
+import { controlFilePath, type ViewState } from "../../src/cli/control-protocol.js";
 import {
   type ControlHandlers,
   type ControlServer,
@@ -26,7 +26,20 @@ function rawRequest(
   });
 }
 
+const emptyView: ViewState = {
+  place: { id: "home", name: "home" },
+  voice: "ready",
+  levels: [0, 0],
+  devices: {},
+  sessions: [],
+  tasks: [],
+  routines: [],
+  conversation: [],
+  log: [],
+};
+
 describe("control endpoint", () => {
+  let viewState: ViewState;
   let home: string;
   let server: ControlServer;
   let calls: unknown[][];
@@ -99,7 +112,12 @@ describe("control endpoint", () => {
       async sensors() {
         return [{ name: "This computer", connected: true, camera: true, microphone: false }];
       },
+      view: () => viewState,
+      async type(text) {
+        calls.push(["type", text]);
+      },
     };
+    viewState = { ...emptyView };
     server = await startControlServer(handlers, { home });
   });
 
@@ -196,6 +214,37 @@ describe("control endpoint", () => {
     await expect(client.say({ text: "" })).rejects.toThrow(ControlError);
     await expect(client.emit({ name: "schedule_tick" })).rejects.toThrow("Varys's own events");
     expect(calls).toEqual([]);
+  });
+
+  it("streams the view as it changes, and passes on typed words", async () => {
+    const client = createControlClient({ home });
+    const seen: ViewState[] = [];
+    const stop = new AbortController();
+    const watching = client.watch((state) => seen.push(state), stop.signal);
+    await vi.waitFor(() => expect(seen).toHaveLength(1));
+    viewState = {
+      ...emptyView,
+      voice: "listening",
+      conversation: [{ at: 1, who: "you", text: "what's running?" }],
+    };
+    await vi.waitFor(() => expect(seen).toHaveLength(2));
+    // Nothing changed: nothing more is sent.
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    expect(seen.map((state) => state.voice)).toEqual(["ready", "listening"]);
+
+    await client.type("tell the game hello");
+    expect(calls).toEqual([["type", "tell the game hello"]]);
+
+    stop.abort();
+    await watching;
+  });
+
+  it("ends open views when it closes", async () => {
+    const client = createControlClient({ home });
+    const watching = client.watch(() => {}, new AbortController().signal);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    await server.close();
+    await expect(watching).resolves.toBeUndefined();
   });
 
   it("writes the port and token to a private file and removes it on close", async () => {

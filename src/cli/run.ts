@@ -6,9 +6,14 @@ import { createControlClient } from "./control-client.js";
 
 export type { Output } from "./commands.js";
 
-const usage = `Usage: varys <command> [options]
+const usage = `Usage: varys [<command>] [options]
+
+\`varys\` alone, in a terminal, opens the live view: sessions running now and in the last
+5 hours, tasks Varys started, routines and the conversation, with a line to type instead of
+talking. It starts Varys if it isn't running (--verbose, --port as for start).
 
 Commands:
+  view                Open the live view (what \`varys\` alone does in a terminal)
   setup               Create ~/.varys, download local models, connect your agents and
                       check it all (--local for on-device voices, --agent codex,
                       --skip-models)
@@ -88,6 +93,7 @@ export function defaultContext(output: Output): CommandContext {
     client: createControlClient(paths),
     env: process.env,
     readStdin,
+    interactive: process.stdin.isTTY === true && process.stdout.isTTY === true,
   };
 }
 
@@ -97,6 +103,13 @@ export async function run(
   context: CommandContext = defaultContext(output),
 ): Promise<number> {
   const [first, ...rest] = args;
+  // In a terminal, `varys` alone (or with view options such as --verbose) opens the live view.
+  const viewing =
+    context.interactive === true &&
+    (first === undefined || first === "--verbose" || first === "--port");
+  if (viewing && commands.view !== undefined) {
+    return commands.view([...args], { ...context, output });
+  }
   if (first === undefined || first === "--help" || first === "-h" || first === "help") {
     output.out(usage);
     return 0;

@@ -15,7 +15,7 @@ import type { ActivityDetail } from "../server/activity.js";
 import type { Speech } from "../voice/speech.js";
 import type { DeviceListener } from "./app.js";
 import { type Conductor, createConductor } from "./conductor.js";
-import type { Routed, RouteState } from "./conversation-router.js";
+import { type Routed, type RouteState, stoppedReply } from "./conversation-router.js";
 
 export interface LiveTranscript {
   speaker: "user" | "assistant";
@@ -308,7 +308,7 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
           stopTasks(current);
           parts.log("stopped Claude's task, as the user asked");
           answered = true;
-          return { say: "Okay, I stopped." };
+          return { say: stoppedReply };
         }
         if ("say" in routed) {
           detail(timed(routed.say === "" ? "nothing to say back" : `Varys replies: ${routed.say}`));

@@ -28,6 +28,8 @@ export interface CommandContext {
   answered?: typeof answeredOnScreen;
   /** Finds the Claude Code or Codex process a hook runs under. */
   findHarness?: () => Promise<Harness | undefined>;
+  /** True when a person is at the terminal, so `varys` alone opens the live view. */
+  interactive?: boolean;
 }
 
 type Command = (args: string[], context: CommandContext) => Promise<number>;
@@ -405,6 +407,37 @@ const startCommand: Command = async (args, { output, paths, env }) => {
   return start(parseStartArgs(args), { paths, output, env });
 };
 
+/** The live view in the terminal; it can start Varys itself, with `start`'s options. */
+const viewCommand: Command = async (args, { output, client, env }) => {
+  const { values } = parseArgs({
+    args,
+    options: { port: { type: "string" }, verbose: { type: "boolean", default: false } },
+  });
+  if (!process.stdin.isTTY || !process.stdout.isTTY) {
+    output.err("The live view needs a terminal. `varys agents` lists sessions as text.");
+    return 1;
+  }
+  const { spawn } = await import("node:child_process");
+  const { runView } = await import("./view/terminal.js");
+  const script = process.argv[1] ?? "";
+  const startArgs = [
+    "start",
+    ...(values.port === undefined ? [] : ["--port", values.port]),
+    ...(values.verbose ? ["--verbose"] : []),
+  ];
+  return runView({
+    client,
+    stdin: process.stdin,
+    stdout: process.stdout,
+    env,
+    startVarys: () =>
+      spawn(process.execPath, [script, ...startArgs], {
+        env,
+        stdio: ["ignore", "pipe", "pipe"],
+      }),
+  });
+};
+
 const hooksCommand: Command = async (args, { output, env }) => {
   const { defaultCliCommand } = await import("./doctor.js");
   const { hookLocations, hookStatus, updateHooks } = await import("./hooks.js");
@@ -430,6 +463,7 @@ const hooksCommand: Command = async (args, { output, env }) => {
 };
 
 export const commands: Record<string, Command> = {
+  view: viewCommand,
   agents,
   hooks: hooksCommand,
   start: startCommand,

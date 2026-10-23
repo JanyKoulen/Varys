@@ -1,8 +1,15 @@
+import { basename } from "node:path";
 import type { Agent, ToolGrant } from "../core/providers.js";
 import { createDelegate, type VoiceDelegate } from "../routines/runner.js";
 import { type Places, useByVoice } from "../server/places.js";
 import type { App } from "./app.js";
-import { createRouter, type Router, type StartTask, statusReport } from "./conversation-router.js";
+import {
+  createRouter,
+  type Router,
+  type StartTask,
+  statusReport,
+  stoppedReply,
+} from "./conversation-router.js";
 import type { LiveVoiceParts } from "./live-voice.js";
 
 export interface ConversationTasksParts {
@@ -71,7 +78,11 @@ export function createConversationTasks(parts: ConversationTasksParts): Conversa
       const delegate = delegateIn(folder);
       if (app === undefined || delegate === undefined) return "Varys is still starting.";
       if (fresh) await delegate.reset();
-      return app.task(title, () => delegate(words, onText, signal));
+      const where = folder ?? parts.home;
+      const answer = await app.task(title, () => delegate(words, onText, signal), where);
+      // Claude's answer in the conversation's own task is said in Varys's voice.
+      app.conversation.add(folder === undefined ? "varys" : basename(folder), answer);
+      return answer;
     };
   };
 
@@ -97,7 +108,12 @@ export function createConversationTasks(parts: ConversationTasksParts): Conversa
         log: (line) => app.log(line),
         now,
       });
-      return router.route(words, state);
+      app.conversation.add("you", words);
+      return router.route(words, state).then((routed) => {
+        if ("say" in routed) app.conversation.add("varys", routed.say);
+        if ("stop" in routed) app.conversation.add("varys", stoppedReply);
+        return routed;
+      });
     },
     delegate: () => delegateIn(),
     ended() {

@@ -29,7 +29,9 @@ import {
   sayRequestSchema,
   statusRequestSchema,
   tellRequestSchema,
+  typeRequestSchema,
   useRequestSchema,
+  type ViewState,
 } from "./control-protocol.js";
 import type { Urgency } from "./switchboard.js";
 
@@ -79,6 +81,10 @@ export interface ControlHandlers {
   reset(): Promise<void>;
   /** Which devices are connected and whether their camera and microphone are on. */
   sensors?(): Promise<SensorsResponse["devices"]>;
+  /** What the terminal view shows right now. */
+  view?(): ViewState;
+  /** Words typed in the terminal view: they go where spoken words would. */
+  type?(text: string): Promise<void>;
 }
 
 export interface ControlServer {
@@ -87,6 +93,8 @@ export interface ControlServer {
 }
 
 const maxBodyBytes = 16 * 1024;
+/** How often the view's stream checks for a change to send. */
+const viewEveryMs = 100;
 const loopback = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
 
 class HttpError extends Error {
@@ -143,6 +151,7 @@ export async function startControlServer(
   const token = randomBytes(32).toString("hex");
   const expected = digest(`Bearer ${token}`);
   let port = 0;
+  const views = new Set<ServerResponse>();
 
   const server = createServer(async (request, response) => {
     try {
@@ -251,6 +260,37 @@ export async function startControlServer(
           }
           return;
         }
+        case "/view": {
+          const view = handlers.view;
+          if (view === undefined) throw new HttpError(404, "unknown endpoint");
+          // One JSON line per change, until the viewer hangs up.
+          response.writeHead(200, {
+            "content-type": "application/x-ndjson",
+            "cache-control": "no-store",
+          });
+          let sent = "";
+          const send = () => {
+            const line = JSON.stringify(view());
+            if (line === sent) return;
+            sent = line;
+            response.write(`${line}\n`);
+          };
+          send();
+          const timer = setInterval(send, viewEveryMs);
+          views.add(response);
+          response.on("close", () => {
+            clearInterval(timer);
+            views.delete(response);
+          });
+          return;
+        }
+        case "/type": {
+          const { text } = parse(typeRequestSchema, body);
+          if (handlers.type === undefined) throw new HttpError(404, "unknown endpoint");
+          await handlers.type(text);
+          sendJson(response, 200, {});
+          return;
+        }
         case "/places": {
           sendJson(response, 200, { places: await handlers.places() });
           return;
@@ -305,6 +345,8 @@ export async function startControlServer(
   return {
     port,
     async close() {
+      // Open views would otherwise hold the server open.
+      for (const view of views) view.end();
       await new Promise<void>((resolve) => server.close(() => resolve()));
       await rm(file, { force: true });
     },

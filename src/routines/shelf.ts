@@ -60,7 +60,8 @@ export interface Shelf {
   /** Reads the file, so a restart keeps the day so far. A missing or broken file starts empty. */
   load(): Promise<void>;
   session(session: ShelfSession): void;
-  task(id: string, title: string, state: TaskState, note?: string): void;
+  /** `folder` is where the task runs, e.g. a project's folder. */
+  task(id: string, title: string, state: TaskState, note?: string, folder?: string): void;
   asked(text: string): void;
   /** Everything from the last day, oldest first. */
   entries(): ShelfEntry[];
@@ -158,13 +159,14 @@ export function createShelf(options: ShelfOptions): Shelf {
       });
     },
 
-    task(id, title, state, note) {
+    task(id, title, state, note, folder) {
       put({
         kind: "task",
         id,
         at: now(),
         title,
         state,
+        ...(folder === undefined ? {} : { folder }),
         ...(note === undefined || note.trim() === "" ? {} : { note: short(note) }),
       });
     },

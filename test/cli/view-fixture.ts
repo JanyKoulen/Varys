@@ -1,0 +1,90 @@
+import type { ViewState } from "../../src/cli/control-protocol.js";
+
+/** An evening at the desk: three sessions, two tasks Varys started, routines and a conversation. */
+export const viewNow = new Date(2026, 9, 23, 18, 30, 0).getTime();
+const minute = 60_000;
+
+export const viewState: ViewState = {
+  place: { id: "home", name: "desk" },
+  voice: "listening",
+  levels: [0.05, 0.2, 0.45, 0.8, 0.6, 0.9, 0.4, 0.25, 0.5, 0.3, 0.1, 0.05],
+  devices: { microphone: "MacBook", camera: "iPhone", speaker: "MacBook" },
+  sessions: [
+    {
+      name: "game",
+      folder: "/Users/alex/code/my-game",
+      state: "working",
+      note: "adding the pause menu",
+      harness: "claude-code",
+      lastActive: viewNow - 2 * minute,
+    },
+    {
+      name: "backend",
+      folder: "/Users/alex/code/api",
+      state: "approval",
+      note: "allow git push? (asked out loud)",
+      harness: "claude-code",
+      lastActive: viewNow - 10_000,
+    },
+    {
+      name: "frontend",
+      folder: "/Users/alex/code/web",
+      state: "idle",
+      note: "fixed the login form",
+      harness: "claude-code",
+      lastActive: viewNow - 12 * minute,
+    },
+    {
+      name: "varys",
+      folder: "/Users/alex/code/Varys",
+      state: "ended",
+      note: "voice rethink",
+      harness: "claude-code",
+      lastActive: viewNow - 180 * minute,
+    },
+  ],
+  tasks: [
+    {
+      title: "play something calm",
+      folder: "/Users/alex/.varys/agent",
+      state: "working",
+      note: "calm piano on Spotify",
+      since: viewNow - 5 * minute,
+      at: viewNow - 5 * minute,
+    },
+    {
+      title: "email my sister",
+      folder: "/Users/alex/.varys/agent",
+      state: "done",
+      note: "Sent “see you Sunday” to Contact One.",
+      since: viewNow - 42 * minute,
+      at: viewNow - 40 * minute,
+    },
+  ],
+  routines: [
+    {
+      name: "walk-in",
+      when: "when you come in",
+      enabled: true,
+      lastRun: { at: new Date(2026, 9, 23, 18, 2).getTime(), state: "done" },
+    },
+    {
+      name: "good-night",
+      when: "every day at 23:00",
+      enabled: true,
+      nextRun: new Date(2026, 9, 23, 23, 0).getTime(),
+    },
+  ],
+  conversation: [
+    { at: viewNow - 30_000, who: "you", text: "tell the game the jump feels floaty" },
+    { at: viewNow - 29_000, who: "varys", text: "Sent to the game." },
+    {
+      at: viewNow - 5_000,
+      who: "game",
+      text: "Got it, lowering the jump gravity and trying again. I'll tell you when it's ready to play.",
+    },
+  ],
+  log: [
+    { at: new Date(viewNow - 60_000).toISOString(), text: "heard Hey Varys on desk, listening…" },
+  ],
+};

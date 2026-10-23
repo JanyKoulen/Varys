@@ -66,6 +66,8 @@ const whatsRunning =
 const startIn =
   /^(?:start|begin|open|create|make)\s+(?:a\s+)?(?:new\s+)?(?:task|session|chat|job)\s+(?:in|for|on|at)\s+(.+)$/i;
 const maxNameWords = 4;
+/** What Varys says when the user stops Claude's task. */
+export const stoppedReply = "Okay, I stopped.";
 const statusWindowMs = 5 * 3_600_000;
 const maxStatusLines = 6;
 
