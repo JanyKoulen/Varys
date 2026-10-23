@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import WebSocket from "ws";
-import { createDownsampler } from "../../src/sensors/resample.js";
+import { createDownsampler } from "../../src/sensors/pcm.js";
 import { pcm16ToFloat } from "../../src/voice/audio.js";
 import { parseVoiceConfig } from "../../src/voice/config.js";
 import {

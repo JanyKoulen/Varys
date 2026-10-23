@@ -232,7 +232,8 @@ describe("scenes", () => {
   it("an agent's question with no conversation open is asked aloud and answered", async () => {
     const s = await start();
     const asked = s.agentAsks("Claude in Varys", "Can I push the branch?");
-    await s.wait(2000);
+    // The question takes 2.7 s to say; the user answers once it has played.
+    await s.wait(3000);
     await s.user.says("yes go ahead");
     await s.wait(1000);
 

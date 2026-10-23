@@ -1,4 +1,3 @@
-import { type PlaybackChunk, playbackMessage } from "../binary";
 import {
   CLOSE_REJECTED,
   CLOSE_REPLACED,
@@ -21,9 +20,7 @@ export type LinkState =
 
 export interface LinkHandlers {
   onState(state: LinkState): void;
-  onPlayback?(chunk: PlaybackChunk): void;
-  onPlayEnd?(streamId: number): void;
-  onPlayStop?(streamId: number): void;
+  onCallAnswer?(callId: number, sdp: string): void;
 }
 
 export interface SensorLink {
@@ -102,11 +99,6 @@ export function openSensorLink(initialAuth: LinkAuth, handlers: LinkHandlers): S
     });
 
     next.addEventListener("message", (event) => {
-      if (event.data instanceof ArrayBuffer) {
-        const chunk = playbackMessage.safeParse(new Uint8Array(event.data));
-        if (chunk.success) handlers.onPlayback?.(chunk.data);
-        return;
-      }
       const message = parse(event.data);
       if (message === undefined) return;
       switch (message.type) {
@@ -130,11 +122,8 @@ export function openSensorLink(initialAuth: LinkAuth, handlers: LinkHandlers): S
           localStorage.removeItem(TOKEN_KEY);
           stop({ kind: "revoked" });
           break;
-        case "play-end":
-          handlers.onPlayEnd?.(message.streamId);
-          break;
-        case "play-stop":
-          handlers.onPlayStop?.(message.streamId);
+        case "call-answer":
+          handlers.onCallAnswer?.(message.callId, message.sdp);
           break;
       }
     });

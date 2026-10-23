@@ -16,6 +16,7 @@ import type { DeviceInfo, DeviceStore } from "./devices.js";
 import type { SocketChannel } from "./https-server.js";
 import type { PairingTokens } from "./pairing.js";
 import { createInvalidMessageLimiter, parseJsonMessage, sendJson, toBuffer } from "./socket.js";
+import type { CallAnswerer } from "./webrtc.js";
 
 const COMPUTER_NAME = "This computer";
 
@@ -30,6 +31,8 @@ export interface SensorChannelOptions {
   devices: DeviceStore;
   pairing: PairingTokens;
   hub: SensorHub;
+  /** Sets up each device's audio call. */
+  calls: CallAnswerer;
   log: (line: string) => void;
   authTimeoutMs?: number;
 }
@@ -56,10 +59,6 @@ export function createSensorChannel(
     previous?.close(CLOSE_REPLACED, "Replaced by a newer connection");
     const sensor = options.hub.attach(device.id, {
       sendJson: (message) => sendJson(socket, message),
-      sendBinary: (bytes) => {
-        if (socket.readyState === socket.OPEN) socket.send(bytes);
-      },
-      bufferedAmount: () => socket.bufferedAmount,
     });
     socket.once("close", () => {
       sensor.detach();
@@ -73,7 +72,33 @@ export function createSensorChannel(
     return sensor;
   };
 
+  const answerCall = (
+    socket: WebSocket,
+    sensor: AttachedSensor,
+    device: DeviceInfo,
+    callId: number,
+    offer: string,
+  ) => {
+    options.calls.answer(offer).then(
+      ({ sdp, peer }) => {
+        if (socket.readyState !== socket.OPEN) {
+          peer.close();
+          return;
+        }
+        peer.onClose(() => options.log(`${device.name}: audio call ended`));
+        sensor.call(peer);
+        sendJson(socket, { type: "call-answer", callId, sdp } satisfies SensorServerMessage);
+      },
+      (error: unknown) => {
+        options.log(
+          `${device.name}: could not set up the audio call: ${error instanceof Error ? error.message : error}`,
+        );
+      },
+    );
+  };
+
   const route = (
+    socket: WebSocket,
     sensor: AttachedSensor,
     device: DeviceInfo,
     data: RawData,
@@ -82,21 +107,25 @@ export function createSensorChannel(
     if (isBinary) {
       const parsed = sensorBinaryMessage.safeParse(toBuffer(data));
       if (!parsed.success) return false;
-      if (parsed.data.kind === "frame") sensor.frame(parsed.data.jpeg);
-      else sensor.audio(parsed.data.samples);
+      sensor.frame(parsed.data.jpeg);
       return true;
     }
     const message = parseJsonMessage(sensorUpdateMessage, data, isBinary);
     if (message === undefined) return false;
-    if (message.type === "status") {
-      sensor.status({ camera: message.camera, microphone: message.microphone });
-    } else {
-      if (message.gaps !== undefined && message.gaps > 0) {
-        options.log(
-          `${device.name} ran out of Varys's speech ${message.gaps} time${message.gaps === 1 ? "" : "s"} while playing it; the audio arrived too slowly`,
-        );
-      }
-      sensor.played(message.streamId);
+    switch (message.type) {
+      case "status":
+        sensor.status({ camera: message.camera, microphone: message.microphone });
+        break;
+      case "call-offer":
+        answerCall(socket, sensor, device, message.callId, message.sdp);
+        break;
+      case "audio-gaps":
+        if (message.events > 0) {
+          options.log(
+            `${device.name} lost Varys's audio on the network ${message.events} time${message.events === 1 ? "" : "s"} (${message.ms} ms filled in)`,
+          );
+        }
+        break;
     }
     return true;
   };
@@ -158,7 +187,7 @@ export function createSensorChannel(
 
       socket.on("message", (data, isBinary) => {
         if (sensor !== undefined) {
-          if (!route(sensor.attached, sensor.device, data, isBinary)) invalid();
+          if (!route(socket, sensor.attached, sensor.device, data, isBinary)) invalid();
           return;
         }
         if (state !== "waiting") {

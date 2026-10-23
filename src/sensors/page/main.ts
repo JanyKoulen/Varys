@@ -7,7 +7,6 @@ import {
   storedDeviceToken,
   takePairingToken,
 } from "./link";
-import { createPlayer, type Player } from "./playback";
 import { type CaptureStatus, type Streaming, startStreaming } from "./streaming";
 
 function element<T extends HTMLElement>(id: string, type: new () => T): T {
@@ -28,8 +27,9 @@ const preview = element("preview", HTMLVideoElement);
 
 let link: SensorLink | undefined;
 let streaming: Streaming | undefined;
-let context: AudioContext | undefined;
-let player: Player | undefined;
+/** Plays Varys's voice from the audio call. */
+const voice = document.createElement("audio");
+voice.autoplay = true;
 
 function showPickerError(error: unknown): void {
   showError(`Could not list cameras: ${error instanceof Error ? error.message : error}`);
@@ -82,7 +82,11 @@ function showState(state: LinkState): void {
     case "ready":
       status.textContent = `Connected as ${state.name}.`;
       controls.hidden = false;
-      if (streaming !== undefined) link?.send({ type: "status", ...streaming.status });
+      if (streaming !== undefined) {
+        link?.send({ type: "status", ...streaming.status });
+        // Varys dropped the old call along with the old connection.
+        streaming.redial();
+      }
       break;
     case "offline":
       status.textContent = "Lost the connection to your computer. Retrying…";
@@ -102,28 +106,22 @@ function showState(state: LinkState): void {
 function stopStreaming(): void {
   streaming?.stop();
   streaming = undefined;
-  player?.stop();
 }
 
 function connect(auth: LinkAuth): void {
   link = openSensorLink(auth, {
     onState: showState,
-    onPlayback: (chunk) => player?.play(chunk),
-    onPlayStop: (streamId) => player?.cancel(streamId),
-    onPlayEnd(streamId) {
-      const done = player?.finished(streamId) ?? Promise.resolve({ gaps: 0 });
-      done.then(({ gaps }) => link?.send({ type: "played", streamId, gaps }));
-    },
+    onCallAnswer: (callId, sdp) => streaming?.answered(callId, sdp),
   });
 }
 
 function begin(): void {
-  if (link === undefined || context === undefined) return;
+  if (link === undefined) return;
   startButton.disabled = true;
   startStreaming(link, {
-    context,
     cameraId: picker.choice().cameraId,
     preview,
+    voice,
     keepAwake: true,
     onStatus: showCapture,
     onError: showError,
@@ -148,12 +146,9 @@ function begin(): void {
 startButton.addEventListener("click", () => {
   if (link === undefined || streaming !== undefined) return;
   showError(undefined);
-  // Created inside the click so mobile browsers allow audio output.
-  context ??= new AudioContext();
-  player ??= createPlayer(context);
-  context.resume().catch((error: unknown) => {
-    showError(`Audio is blocked: ${error instanceof Error ? error.message : error}`);
-  });
+  // Started inside the click so mobile browsers allow it to play once the call is up.
+  voice.srcObject = new MediaStream();
+  voice.play().catch(() => undefined);
   begin();
 });
 

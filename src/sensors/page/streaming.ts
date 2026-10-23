@@ -1,7 +1,7 @@
-import { encodeAudio, encodeFrame } from "../binary";
+import { encodeFrame } from "../binary";
+import { type Call, startCall } from "./call";
 import { captureFrames } from "./camera";
 import type { SensorLink } from "./link";
-import { captureMicrophone } from "./microphone";
 import { keepScreenAwake } from "./wake-lock";
 
 /** Frames are skipped while this much data is still waiting to go out. */
@@ -12,12 +12,16 @@ export interface CaptureStatus {
   microphone: boolean;
 }
 
+/** A broken call is set up again after this long. */
+const REDIAL_MS = 2000;
+
 export interface StreamingOptions {
-  context: AudioContext;
   cameraId?: string;
   microphoneId?: string;
   /** Visible element that shows the camera; frames are taken from it. */
   preview: HTMLVideoElement;
+  /** Plays Varys's voice. */
+  voice: HTMLAudioElement;
   /** Hold a Screen Wake Lock while streaming. Phones need it; a computer usually doesn't. */
   keepAwake: boolean;
   onStatus(status: CaptureStatus): void;
@@ -26,6 +30,10 @@ export interface StreamingOptions {
 
 export interface Streaming {
   readonly status: CaptureStatus;
+  /** Varys answered the audio call. */
+  answered(callId: number, sdp: string): void;
+  /** Sets the audio call up again, e.g. after the connection to Varys came back. */
+  redial(): void;
   stop(): void;
 }
 
@@ -38,7 +46,10 @@ function deviceConstraint(
   return id === undefined ? { ...base, ...fallback } : { ...base, deviceId: { exact: id } };
 }
 
-/** Starts camera and microphone and streams both over `link` until stopped. */
+/**
+ * Starts camera and microphone and streams both until stopped: frames over `link`, the
+ * microphone and Varys's voice over an audio call.
+ */
 export async function startStreaming(
   link: SensorLink,
   options: StreamingOptions,
@@ -70,15 +81,22 @@ export async function startStreaming(
   const stopFrames = captureFrames(options.preview, stream, (jpeg) => {
     if (link.bufferedAmount() < FRAME_BACKLOG_BYTES) link.sendBinary(encodeFrame(jpeg));
   });
-  let stopMicrophone: () => void = () => {};
-  try {
-    stopMicrophone = await captureMicrophone(options.context, stream, (samples) => {
-      link.sendBinary(encodeAudio(samples));
+  let call: Call | undefined;
+  let redialTimer: ReturnType<typeof setTimeout> | undefined;
+  const dial = () => {
+    clearTimeout(redialTimer);
+    call?.stop();
+    call = startCall(link, {
+      microphone: stream.getAudioTracks()[0],
+      output: options.voice,
+      onFailed() {
+        clearTimeout(redialTimer);
+        redialTimer = setTimeout(dial, REDIAL_MS);
+      },
+      onError: options.onError,
     });
-  } catch (error) {
-    status.microphone = false;
-    options.onError(`Microphone unavailable: ${error instanceof Error ? error.message : error}`);
-  }
+  };
+  dial();
   const screen = options.keepAwake ? keepScreenAwake(options.onError) : undefined;
 
   for (const track of stream.getTracks()) {
@@ -94,9 +112,13 @@ export async function startStreaming(
     get status() {
       return { ...status };
     },
+    answered: (callId, sdp) => call?.answered(callId, sdp),
+    redial: dial,
     stop() {
       stopFrames();
-      stopMicrophone();
+      clearTimeout(redialTimer);
+      call?.stop();
+      call = undefined;
       screen?.release();
       for (const track of stream.getTracks()) track.stop();
       status.camera = false;

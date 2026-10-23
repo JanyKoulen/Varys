@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { consoleClientMessage } from "../../src/console/protocol.js";
-import { sensorClientMessage } from "../../src/sensors/protocol.js";
+import { sensorClientMessage, sensorUpdateMessage } from "../../src/sensors/protocol.js";
 
 const token = "a".repeat(43);
 
@@ -24,6 +24,28 @@ describe("sensor client messages", () => {
     null,
   ])("reject %j", (message) => {
     expect(sensorClientMessage.safeParse(message).success).toBe(false);
+  });
+});
+
+describe("sensor update messages", () => {
+  it("accept status, call offers and audio gap reports", () => {
+    for (const message of [
+      { type: "status", camera: true, microphone: false },
+      { type: "call-offer", callId: 3, sdp: "v=0" },
+      { type: "audio-gaps", events: 2, ms: 120 },
+    ]) {
+      expect(sensorUpdateMessage.safeParse(message).success).toBe(true);
+    }
+  });
+
+  it.each([
+    { type: "call-offer", callId: 1, sdp: "" },
+    { type: "call-offer", callId: 1, sdp: "x".repeat(20_001) },
+    { type: "call-offer", callId: -1, sdp: "v=0" },
+    { type: "audio-gaps", events: 1.5, ms: 0 },
+    { type: "played", streamId: 1 },
+  ])("reject %j", (message) => {
+    expect(sensorUpdateMessage.safeParse(message).success).toBe(false);
   });
 });
 

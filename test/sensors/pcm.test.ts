@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createDownsampler, createResampler, pcm16ToFloat } from "../../src/sensors/resample.js";
+import { createDownsampler, createResampler, pcm16ToFloat } from "../../src/sensors/pcm.js";
 
 describe("createDownsampler", () => {
   it("produces a third of the samples from 48 kHz, across chunk boundaries", () => {

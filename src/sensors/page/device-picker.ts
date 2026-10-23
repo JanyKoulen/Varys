@@ -18,16 +18,19 @@ export interface DevicePicker {
   readonly speakerSelectable: boolean;
 }
 
-type SinkCapable = AudioContext & { setSinkId(id: string): Promise<void> };
+type SinkCapable = { setSinkId(id: string): Promise<void> };
 
 function canChooseSpeaker(): boolean {
-  return typeof AudioContext !== "undefined" && "setSinkId" in AudioContext.prototype;
+  return typeof HTMLMediaElement !== "undefined" && "setSinkId" in HTMLMediaElement.prototype;
 }
 
-/** Routes the context's output to a speaker; an empty id means the system default. */
-export async function useSpeaker(context: AudioContext, speakerId: string | undefined) {
-  if (!("setSinkId" in context)) return;
-  await (context as SinkCapable).setSinkId(speakerId ?? "");
+/** Routes a context's or element's output to a speaker; an empty id means the default. */
+export async function useSpeaker(
+  output: AudioContext | HTMLMediaElement,
+  speakerId: string | undefined,
+) {
+  if (!("setSinkId" in output)) return;
+  await (output as SinkCapable).setSinkId(speakerId ?? "");
 }
 
 const KINDS = {

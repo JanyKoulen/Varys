@@ -18,21 +18,24 @@ export const sensorClientMessage = z.discriminatedUnion("type", [
 ]);
 export type SensorClientMessage = z.infer<typeof sensorClientMessage>;
 
-const streamId = z.number().check(z.int(), z.nonnegative(), z.lte(0xffffffff));
+const callId = z.number().check(z.int(), z.nonnegative(), z.lte(0xffffffff));
+const sdp = z.string().check(z.minLength(1), z.maxLength(20_000));
+const count = z.number().check(z.int(), z.nonnegative());
 
 /** JSON messages a sensor page sends once it is connected. */
 export const sensorUpdateMessage = z.discriminatedUnion("type", [
   /** What the page is capturing right now, shown in the console. */
   z.object({ type: z.literal("status"), camera: z.boolean(), microphone: z.boolean() }),
   /**
-   * Everything sent for this playback stream has finished playing. `gaps` counts the times
-   * the page ran out of audio partway through, which the user hears as a break or a tick.
+   * Starts the device's audio call: microphone and speaker over WebRTC, with all ICE
+   * candidates in the offer. A new offer replaces the earlier call.
    */
-  z.object({
-    type: z.literal("played"),
-    streamId,
-    gaps: z.optional(z.number().check(z.int(), z.nonnegative())),
-  }),
+  z.object({ type: z.literal("call-offer"), callId, sdp }),
+  /**
+   * The browser filled in Varys's audio because packets arrived late or not at all, which
+   * the user hears as a break. Sent when it happens, at most every few seconds.
+   */
+  z.object({ type: z.literal("audio-gaps"), events: count, ms: count }),
 ]);
 export type SensorUpdateMessage = z.infer<typeof sensorUpdateMessage>;
 
@@ -53,10 +56,8 @@ export const sensorServerMessage = z.discriminatedUnion("type", [
   z.object({ type: z.literal("welcome"), deviceId: z.string(), name: z.string() }),
   z.object({ type: z.literal("rejected"), reason: rejectionReason }),
   z.object({ type: z.literal("revoked") }),
-  /** No more chunks follow for this stream; reply with `played` once they finish. */
-  z.object({ type: z.literal("play-end"), streamId }),
-  /** Stop playing this stream now, including what is already queued; no `played` is needed. */
-  z.object({ type: z.literal("play-stop"), streamId }),
+  /** Varys's side of the call, answering the offer with the same id. */
+  z.object({ type: z.literal("call-answer"), callId, sdp }),
 ]);
 export type SensorServerMessage = z.infer<typeof sensorServerMessage>;
 

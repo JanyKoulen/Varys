@@ -1,8 +1,9 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type WebSocket from "ws";
-import { audioStreamOf, silence } from "../../src/core/fakes.js";
-import { encodeAudio, encodeFrame, playbackMessage } from "../../src/sensors/binary.js";
+import { audioStreamOf } from "../../src/core/fakes.js";
+import { encodeFrame } from "../../src/sensors/binary.js";
 import { fakeJpeg } from "../sensors/fixtures.js";
+import { dialVarys, peak, sine } from "./call-phone.js";
 import { messageQueue, ofType, openSocket, startTestServer, type TestServer } from "./helpers.js";
 
 describe("sensor streaming", () => {
@@ -11,6 +12,7 @@ describe("sensor streaming", () => {
   let phoneMessages: ReturnType<typeof messageQueue>;
   let consoleMessages: ReturnType<typeof messageQueue>;
   let deviceId: string;
+  let call: Awaited<ReturnType<typeof dialVarys>>;
   const logged: string[] = [];
 
   beforeAll(async () => {
@@ -33,6 +35,7 @@ describe("sensor streaming", () => {
     ({ deviceId } = await phoneMessages.next<{ deviceId: string }>(ofType("paired")));
   });
   afterAll(async () => {
+    await call?.hangUp();
     await t.cleanup();
   });
 
@@ -58,37 +61,49 @@ describe("sensor streaming", () => {
       .toEqual([...jpeg]);
   });
 
-  it("passes microphone audio to listeners", async () => {
-    const heard = new Promise<Int16Array>((resolve) => {
-      const stop = t.server.microphones.onAudio(deviceId, (samples) => {
-        stop();
-        resolve(samples);
-      });
+  it("sets up the audio call the phone offers", async () => {
+    let callId = 7;
+    call = await dialVarys(async (sdp) => {
+      callId += 1;
+      phone.send(JSON.stringify({ type: "call-offer", callId, sdp }));
+      const answer = await phoneMessages.next<{ callId: number; sdp: string }>(
+        ofType("call-answer"),
+      );
+      expect(answer.callId).toBe(callId);
+      return answer.sdp;
     });
-    phone.send(encodeAudio(Int16Array.from([1, -2, 3])));
-    expect([...(await heard)]).toEqual([1, -2, 3]);
   });
 
-  it("plays audio on the phone and waits until it has played", async () => {
-    const done = t.server.speakers.play(deviceId, audioStreamOf([silence(480, 24_000)]));
-    const chunk = await phoneMessages.next<Buffer>((message) => Buffer.isBuffer(message));
-    expect(playbackMessage.parse(chunk)).toMatchObject({ sampleRate: 24_000, channels: 1 });
-    const end = await phoneMessages.next<{ streamId: number }>(ofType("play-end"));
-    phone.send(JSON.stringify({ type: "played", streamId: end.streamId }));
-    await done;
+  it("passes what the phone's microphone hears to listeners, at 16 kHz", async () => {
+    const heard: number[] = [];
+    const stop = t.server.microphones.onAudio(deviceId, (samples) => heard.push(...samples));
+    await call.say(sine(440, 400, 48_000));
+    await expect.poll(() => heard.length, { timeout: 2000 }).toBeGreaterThanOrEqual(4800);
+    stop();
+    expect(peak(heard)).toBeGreaterThan(5000);
   });
 
-  it("logs when the phone ran out of speech partway through", async () => {
-    const done = t.server.speakers.play(deviceId, audioStreamOf([silence(480, 24_000)]));
-    const end = await phoneMessages.next<{ streamId: number }>(ofType("play-end"));
-    phone.send(JSON.stringify({ type: "played", streamId: end.streamId, gaps: 2 }));
-    await done;
-    expect(logged).toContain(
-      "Desk phone ran out of Varys's speech 2 times while playing it; the audio arrived too slowly",
+  it("plays speech on the phone over the call and waits until it has played", async () => {
+    const before = call.heard.length;
+    const started = Date.now();
+    await t.server.speakers.play(
+      deviceId,
+      audioStreamOf([{ sampleRate: 24_000, channels: 1, samples: sine(440, 500, 24_000) }]),
     );
+    expect(Date.now() - started).toBeGreaterThanOrEqual(500);
+    await expect
+      .poll(() => peak(call.heard.slice(before)), { timeout: 2000 })
+      .toBeGreaterThan(5000);
   });
 
-  it("drops binary messages that are not frames or audio", async () => {
+  it("logs the times the phone filled in audio lost on the network", async () => {
+    phone.send(JSON.stringify({ type: "audio-gaps", events: 2, ms: 60 }));
+    await expect
+      .poll(() => logged)
+      .toContain("Desk phone lost Varys's audio on the network 2 times (60 ms filled in)");
+  });
+
+  it("drops binary messages that are not frames", async () => {
     phone.send(Buffer.from([1, 0x89, 0x50, 0x4e, 0x47]));
     phone.send(Buffer.from([7, 7, 7]));
     phone.send(JSON.stringify({ type: "status", camera: "yes" }));

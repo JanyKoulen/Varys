@@ -1,0 +1,260 @@
+import type { AudioChunk } from "../core/index.js";
+import { MIC_SAMPLE_RATE } from "./binary.js";
+import {
+  createDownsampler,
+  createResampler,
+  floatToPcm16,
+  pcm16ToFloat,
+  pcm16ToMono,
+} from "./pcm.js";
+
+/** Calls carry 48 kHz mono audio in 20 ms frames, as Opus does. */
+export const CALL_SAMPLE_RATE = 48_000;
+export const FRAME_SAMPLES = CALL_SAMPLE_RATE / 50;
+
+/** A stream starts playing once this much is queued, so a slow provider doesn't stutter. */
+const PREBUFFER_SAMPLES = CALL_SAMPLE_RATE / 10;
+/** Audio read from a provider ahead of what has played; ending a stream cuts it this soon. */
+const READ_AHEAD_SAMPLES = CALL_SAMPLE_RATE;
+/** Running dry for less than this mid-stream is a gap the user hears, not a pause. */
+const GAP_MS = 1000;
+/** Microphone audio is handed on in 100 ms pieces. */
+const MIC_PIECE_SAMPLES = MIC_SAMPLE_RATE / 10;
+
+/** What the hub gives a call: audio to send, and somewhere to put what the device heard. */
+export interface CallAudio {
+  /** The next 20 ms to play on the device; silence when Varys has nothing to say. */
+  nextFrame(): Int16Array;
+  /** Audio the device's microphone heard, 48 kHz mono. */
+  heard(samples: Int16Array): void;
+}
+
+/** One device's audio connection, e.g. WebRTC to its browser. */
+export interface AudioPeer {
+  /** Starts exchanging audio. The peer takes one frame every 20 ms, in real time. */
+  start(audio: CallAudio): void;
+  /** Called once when the connection is gone for good. */
+  onClose(handler: () => void): void;
+  close(): void;
+}
+
+export interface MixerStream {
+  push(chunk: AudioChunk): void;
+  /** Nothing more follows; `played` resolves once the rest has played. */
+  end(): void;
+  /** Resolves when the stream can take more audio without reading too far ahead. */
+  room(): Promise<void>;
+  readonly played: Promise<void>;
+  /** Times the stream ran dry partway through and the user heard a break. */
+  readonly gaps: number;
+  /** Drops the stream, played or not. */
+  close(): void;
+}
+
+export interface Mixer {
+  open(): MixerStream;
+  nextFrame(): Int16Array;
+  /** Whether any stream has audio playing or about to play. */
+  speaking(): boolean;
+  /** Ends every open stream with `error`. */
+  fail(error: Error): void;
+}
+
+interface Stream {
+  queue: Float32Array[];
+  /** Read position in `queue[0]`. */
+  offset: number;
+  queued: number;
+  started: boolean;
+  ended: boolean;
+  finishing: boolean;
+  starvedAt: number | undefined;
+  lastAudioAt: number | undefined;
+  gaps: number;
+  resample: { rate: number; convert: (input: Float32Array) => Float32Array<ArrayBuffer> };
+  waiters: Array<() => void>;
+  resolve(): void;
+  reject(error: Error): void;
+}
+
+/**
+ * Mixes every stream playing on one device into a single run of 20 ms frames, in real time:
+ * the call takes a frame every 20 ms, and the browser's jitter buffer smooths the network.
+ * Each stream is converted to 48 kHz as one continuous wave.
+ */
+export function createMixer(options: {
+  now: () => number;
+  /** How long the device takes to play a frame after the call sent it. */
+  playoutMs: number;
+}): Mixer {
+  const { now, playoutMs } = options;
+  const streams = new Set<Stream>();
+
+  const wake = (stream: Stream) => {
+    for (const waiter of stream.waiters.splice(0)) waiter();
+  };
+
+  const take = (stream: Stream, into: Float32Array): number => {
+    let filled = 0;
+    while (filled < into.length) {
+      const head = stream.queue[0];
+      if (head === undefined) break;
+      const count = Math.min(into.length - filled, head.length - stream.offset);
+      for (let i = 0; i < count; i++) {
+        into[filled + i] = (into[filled + i] ?? 0) + (head[stream.offset + i] ?? 0);
+      }
+      filled += count;
+      stream.offset += count;
+      if (stream.offset >= head.length) {
+        stream.queue.shift();
+        stream.offset = 0;
+      }
+    }
+    stream.queued -= filled;
+    return filled;
+  };
+
+  const finish = (stream: Stream) => {
+    stream.finishing = true;
+    setTimeout(() => {
+      streams.delete(stream);
+      stream.resolve();
+    }, playoutMs);
+  };
+
+  return {
+    open() {
+      let resolve = () => {};
+      let reject: (error: Error) => void = () => {};
+      const played = new Promise<void>((done, fail) => {
+        resolve = done;
+        reject = fail;
+      });
+      // Callers await `played` after the last chunk; until then a failure shows in `room`.
+      played.catch(() => {});
+      let failure: Error | undefined;
+      const stream: Stream = {
+        queue: [],
+        offset: 0,
+        queued: 0,
+        started: false,
+        ended: false,
+        finishing: false,
+        starvedAt: undefined,
+        lastAudioAt: undefined,
+        gaps: 0,
+        resample: { rate: 0, convert: (input) => Float32Array.from(input) },
+        waiters: [],
+        resolve,
+        reject: (error) => {
+          failure ??= error;
+          streams.delete(stream);
+          wake(stream);
+          reject(error);
+        },
+      };
+      streams.add(stream);
+      return {
+        push(chunk) {
+          if (failure !== undefined) throw failure;
+          if (stream.resample.rate !== chunk.sampleRate) {
+            stream.resample = {
+              rate: chunk.sampleRate,
+              convert: createResampler(chunk.sampleRate, CALL_SAMPLE_RATE),
+            };
+          }
+          const samples = stream.resample.convert(pcm16ToMono(chunk.samples, chunk.channels));
+          if (samples.length === 0) return;
+          stream.queue.push(samples);
+          stream.queued += samples.length;
+        },
+        end() {
+          if (failure !== undefined) throw failure;
+          stream.ended = true;
+          if (stream.queued === 0 && !stream.finishing) {
+            // Nothing left to play; if nothing was ever heard, there is nothing to wait for.
+            if (stream.lastAudioAt === undefined) {
+              streams.delete(stream);
+              stream.resolve();
+            } else {
+              finish(stream);
+            }
+          }
+        },
+        room() {
+          if (failure !== undefined) return Promise.reject(failure);
+          if (stream.queued < READ_AHEAD_SAMPLES) return Promise.resolve();
+          return new Promise<void>((done) => stream.waiters.push(done)).then(() => {
+            if (failure !== undefined) throw failure;
+          });
+        },
+        played,
+        get gaps() {
+          return stream.gaps;
+        },
+        close() {
+          failure ??= new Error("The stream was stopped");
+          streams.delete(stream);
+          wake(stream);
+        },
+      };
+    },
+    nextFrame() {
+      const mix = new Float32Array(FRAME_SAMPLES);
+      const at = now();
+      for (const stream of streams) {
+        if (stream.finishing) continue;
+        if (!stream.started) {
+          if (stream.queued < PREBUFFER_SAMPLES && !stream.ended) continue;
+          stream.started = true;
+          if (stream.starvedAt !== undefined && at - stream.starvedAt < GAP_MS) stream.gaps += 1;
+          stream.starvedAt = undefined;
+        }
+        const filled = take(stream, mix);
+        if (filled > 0) stream.lastAudioAt = at;
+        if (stream.queued < READ_AHEAD_SAMPLES) wake(stream);
+        if (stream.queued > 0) continue;
+        if (stream.ended) {
+          finish(stream);
+        } else if (filled < FRAME_SAMPLES) {
+          stream.started = false;
+          stream.starvedAt = at;
+        }
+      }
+      return floatToPcm16(mix);
+    },
+    speaking() {
+      const at = now();
+      for (const stream of streams) {
+        if (stream.finishing || (stream.started && stream.queued > 0)) return true;
+        if (stream.lastAudioAt !== undefined && at - stream.lastAudioAt < playoutMs) return true;
+      }
+      return false;
+    },
+    fail(error) {
+      for (const stream of [...streams]) stream.reject(error);
+    },
+  };
+}
+
+/** Turns a call's 48 kHz microphone audio into 16 kHz PCM16 in 100 ms pieces. */
+export function createMicrophoneInput(deliver: (samples: Int16Array) => void) {
+  const downsample = createDownsampler(CALL_SAMPLE_RATE, MIC_SAMPLE_RATE);
+  let pending: Int16Array[] = [];
+  let pendingLength = 0;
+  return (samples: Int16Array) => {
+    const piece = downsample(pcm16ToFloat(samples, 1)[0] ?? new Float32Array(0));
+    pending.push(piece);
+    pendingLength += piece.length;
+    if (pendingLength < MIC_PIECE_SAMPLES) return;
+    const joined = new Int16Array(pendingLength);
+    let offset = 0;
+    for (const part of pending) {
+      joined.set(part, offset);
+      offset += part.length;
+    }
+    pending = [];
+    pendingLength = 0;
+    deliver(joined);
+  };
+}

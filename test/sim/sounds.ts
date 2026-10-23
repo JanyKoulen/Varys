@@ -15,12 +15,12 @@ export interface Sound {
 }
 
 export interface SoundRun {
-  /** Undefined for audio no scene made, such as the wake chime. */
+  /** Undefined for audio no scene made: silence, or two sounds mixed together. */
   sound: Sound | undefined;
   samples: number;
 }
 
-/** Above the wake chime's loudest sample, so the chime is never taken for a sound. */
+/** Two sounds mixed together add up past the loudest sample, so a mix is never a sound. */
 const firstId = 20_000;
 
 export function wordsOf(text: string): string[] {
@@ -36,9 +36,14 @@ export function createSounds() {
   let next = firstId;
 
   return {
-    /** A new utterance and its audio at `sampleRate`. */
-    make(source: string, text: string, sampleRate: number): { sound: Sound; samples: Int16Array } {
-      const length = Math.round((speechMs(text) / 1000) * sampleRate);
+    /** A new utterance and its audio at `sampleRate`, as long as saying `text` takes. */
+    make(
+      source: string,
+      text: string,
+      sampleRate: number,
+      ms = speechMs(text),
+    ): { sound: Sound; samples: Int16Array } {
+      const length = Math.round((ms / 1000) * sampleRate);
       const sound: Sound = { id: next, source, text, length };
       next += 1;
       sounds.set(sound.id, sound);

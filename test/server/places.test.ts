@@ -7,27 +7,31 @@ import {
   type PoolDevice,
   parseUseRequest,
 } from "../../src/server/places.js";
+import { createFakePeer } from "../sensors/fake-peer.js";
 
 const computer = { id: "computer", name: "This computer" };
 const phone = { id: "p1", name: "User One's iPhone" };
 const webcam = { id: "w1", name: "Garage webcam" };
 
-/** The real sensor hub with devices that report every stream as played at once. */
+/** The real sensor hub with devices whose calls play faster than real time. */
 function pool(devices: PoolDevice[] = [computer, phone, webcam]) {
   const hub = createSensorHub();
   const played: string[] = [];
   const attached = new Map<string, ReturnType<typeof hub.attach>>();
   const connect = (id: string, status = { camera: true, microphone: true }) => {
-    const sensor = hub.attach(id, {
-      sendJson(message) {
-        if (message.type === "play-end") queueMicrotask(() => sensor.played(message.streamId));
-      },
-      sendBinary: () => played.push(id),
-      bufferedAmount: () => 0,
-    });
+    const sensor = hub.attach(id, { sendJson() {} });
     sensor.status(status);
+    const peer = createFakePeer();
+    sensor.call(peer);
+    const call = setInterval(() => {
+      if (peer.closed) clearInterval(call);
+      else if (peer.pull(10).some((value) => value !== 0)) played.push(id);
+    }, 2);
+    call.unref();
     attached.set(id, sensor);
-    return sensor;
+    // The device's microphone hears `value` for 100 ms.
+    const audio = (value: number) => peer.hear(new Int16Array(4800).fill(value));
+    return { ...sensor, audio };
   };
   const saved: unknown[] = [];
   const logs: string[] = [];
@@ -52,9 +56,8 @@ function pool(devices: PoolDevice[] = [computer, phone, webcam]) {
   return { hub, played, connect, attached, open, saved, logs };
 }
 
-const tone = (value: number) => new Int16Array([value]);
 async function* speech() {
-  yield { sampleRate: 24_000, channels: 1, samples: new Int16Array(2400) };
+  yield { sampleRate: 24_000, channels: 1, samples: new Int16Array(2400).fill(1000) };
 }
 
 describe("places", () => {
@@ -65,8 +68,8 @@ describe("places", () => {
     const places = open();
     const heard: number[] = [];
     places.microphones.onAudio("home", (audio) => heard.push(audio[0] ?? 0));
-    computerSensor.audio(tone(1));
-    phoneSensor.audio(tone(2));
+    computerSensor.audio(1);
+    phoneSensor.audio(2);
     expect(heard).toEqual([1]);
     expect(places.device("home", "microphone")).toEqual(computer);
   });
@@ -80,13 +83,13 @@ describe("places", () => {
     places.microphones.onAudio("home", (audio) => heard.push(audio[0] ?? 0));
     const choice = await places.choose("microphone", "phone");
     expect(choice).toEqual({ place: "home", device: phone, ready: true });
-    computerSensor.audio(tone(1));
-    phoneSensor.audio(tone(2));
+    computerSensor.audio(1);
+    phoneSensor.audio(2);
     expect(heard).toEqual([2]);
     expect(saved).toEqual([["home", "microphone", "User One's iPhone"]]);
     await places.choose("microphone", undefined);
-    phoneSensor.audio(tone(3));
-    computerSensor.audio(tone(4));
+    phoneSensor.audio(3);
+    computerSensor.audio(4);
     expect(heard).toEqual([2, 3]);
     expect(saved.at(-1)).toEqual(["home", "microphone", undefined]);
   });
@@ -98,13 +101,13 @@ describe("places", () => {
     const places = open({ home: { devices: "all", folders: "all", microphone: "User One's iPhone" } });
     const heard: number[] = [];
     places.microphones.onAudio("home", (audio) => heard.push(audio[0] ?? 0));
-    phoneSensor.audio(tone(1));
+    phoneSensor.audio(1);
     phoneSensor.detach();
     expect(places.device("home", "microphone")).toEqual(computer);
-    computerSensor.audio(tone(2));
+    computerSensor.audio(2);
     const back = connect("p1");
-    back.audio(tone(3));
-    computerSensor.audio(tone(4));
+    back.audio(3);
+    computerSensor.audio(4);
     expect(heard).toEqual([1, 2, 3]);
     expect(logs).toContain("using the microphone of This computer");
   });
@@ -145,8 +148,8 @@ describe("places", () => {
     const heard: string[] = [];
     places.microphones.onAudio("desk", () => heard.push("desk"));
     places.microphones.onAudio("garage", () => heard.push("garage"));
-    garage.audio(tone(1));
-    desk.audio(tone(2));
+    garage.audio(1);
+    desk.audio(2);
     expect(heard).toEqual(["garage", "desk"]);
     expect(places.placeOf("w1")).toBe("garage");
     expect(places.list().map((place) => place.name)).toEqual(["desk", "garage"]);

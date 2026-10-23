@@ -26,14 +26,13 @@ import {
   type Role,
   useByVoice,
 } from "../../src/server/places.js";
-import { wakeChime } from "../../src/voice/chime.js";
 import { startsWithWakePhrase, withoutWakePhrase } from "../../src/voice/command-capture.js";
 import { createOpenAILiveConversation } from "../../src/voice/live-conversation/openai.js";
 import { Secret } from "../../src/voice/secret.js";
 import { unheardSpeech } from "../../src/voice/speech.js";
 import { type AgentScript, createSimAgent } from "./agent.js";
 import { createScriptedLive, type LiveBrain, type ScriptedLiveOptions } from "./gpt-live.js";
-import { createPhone, type Played } from "./phone.js";
+import { createPhone, type Overlap, type Played } from "./phone.js";
 import { createSounds, type Sound, speechMs } from "./sounds.js";
 
 export interface SimOptions {
@@ -52,12 +51,8 @@ export interface SimOptions {
   devices?: Array<{ id: string; name: string }>;
   /** Places as in config.json; one place with every device by default. */
   places?: Record<string, PlaceSettings>;
-}
-
-/** Two stretches of audio from different streams playing on one device at the same time. */
-export interface Overlap {
-  first: Played;
-  second: Played;
+  /** The phones' microphones pick up Varys's voice between the user's words. */
+  echo?: boolean;
 }
 
 const phoneId = "phone";
@@ -92,9 +87,12 @@ export async function createSim(options: SimOptions) {
   /** What the trace file would hold: the log, plus each run's whole prompt and answer. */
   const trace: string[] = [];
   const played: Played[] = [];
+  const overlaps: Overlap[] = [];
   const sounds = createSounds();
-  const hub = createSensorHub();
   const sceneNow = () => Date.now() - startedAt;
+  const hub = createSensorHub({
+    log: (deviceId, line) => lines.push(`${seconds(sceneNow())} ${deviceId} ${line}`),
+  });
   const bus = createEventBus();
   const config = parseAppConfig({
     conversation: { mode: "live", userName: "Alex", idleSeconds: options.idleSeconds ?? 30 },
@@ -114,8 +112,26 @@ export async function createSim(options: SimOptions) {
   });
   hub.onChange(() => places.refresh());
   const phones = new Map(
-    devices.map(({ id }) => [id, createPhone(hub, id, sounds, played, sceneNow)] as const),
+    devices.map(
+      ({ id }) =>
+        [id, createPhone(hub, id, sounds, played, overlaps, sceneNow, options.echo)] as const,
+    ),
   );
+  /** What the phone's microphone delivered to Varys, one entry per stretch of a sound. */
+  const microphone: string[] = [];
+  hub.audioSource.onAudio(phoneId, (audio) => {
+    for (const run of sounds.runs(audio)) {
+      if (run.sound === undefined || run.samples <= 2) continue;
+      const line = `${run.sound.source}: ${run.sound.text}`;
+      if (microphone.at(-1) !== line) microphone.push(line);
+    }
+  });
+  // The wake chime, as a sound the phones can tell apart from speech.
+  const chime = () => ({
+    sampleRate: ttsRate,
+    channels: 1,
+    samples: sounds.make("chime", "", ttsRate, 140).samples,
+  });
   const phoneOf = (deviceId = phoneId) => {
     const found = phones.get(deviceId);
     if (found === undefined) throw new Error(`no sim device ${deviceId}`);
@@ -245,7 +261,7 @@ export async function createSim(options: SimOptions) {
     nameOf: (deviceId) => app?.nameOf(deviceId) ?? deviceId,
     showTranscripts: true,
     idleMs: config.conversation.idleSeconds * 1000,
-    chime: wakeChime(),
+    chime: chime(),
   });
   const liveVoice = createLiveVoice({
     microphones: places.microphones,
@@ -268,7 +284,7 @@ export async function createSim(options: SimOptions) {
     showTranscripts: true,
     trace: (line) => app?.record(line),
     idleMs: config.conversation.idleSeconds * 1000,
-    chime: wakeChime(),
+    chime: chime(),
   });
 
   app = createApp({
@@ -507,19 +523,12 @@ export async function createSim(options: SimOptions) {
         });
       return asked;
     },
-    /** Stretches where two streams played on the phone at the same time. */
+    /** Stretches where a phone played two sounds at the same time. */
     overlaps(): Overlap[] {
-      const found: Overlap[] = [];
-      for (const [index, first] of played.entries()) {
-        for (const second of played.slice(index + 1)) {
-          const together = first.start < second.end && second.start < first.end;
-          if (together && first.device === second.device && first.stream !== second.stream) {
-            found.push({ first, second });
-          }
-        }
-      }
-      return found;
+      return overlaps;
     },
+    /** What the phone's microphone passed on to Varys, as "source: text" lines. */
+    microphone,
     /**
      * What the phone played, as "source: text" lines, for readable assertions. Speech said
      * sentence by sentence without a break between them reads as one line.
@@ -530,7 +539,7 @@ export async function createSim(options: SimOptions) {
         const last = heard.at(-1);
         const follows =
           last !== undefined &&
-          last.stream === entry.stream &&
+          last.device === entry.device &&
           last.source === entry.source &&
           entry.source === "tts" &&
           Math.abs(entry.start - last.end) < 1;
@@ -547,6 +556,7 @@ export async function createSim(options: SimOptions) {
       await wait(60_000);
       await stopping;
       places.close();
+      for (const phone of phones.values()) phone.hangUp();
       vi.useRealTimers();
       await rm(home, { recursive: true, force: true });
     },

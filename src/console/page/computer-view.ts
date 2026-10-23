@@ -1,6 +1,5 @@
 import { createDevicePicker, useSpeaker } from "../../sensors/page/device-picker";
 import { openSensorLink, type SensorLink } from "../../sensors/page/link";
-import { createPlayer, type Player } from "../../sensors/page/playback";
 import { type CaptureStatus, type Streaming, startStreaming } from "../../sensors/page/streaming";
 import { element } from "./dom";
 
@@ -19,8 +18,10 @@ export function createComputerView(): void {
 
   let link: SensorLink | undefined;
   let streaming: Streaming | undefined;
+  /** Only for the speaker test; Varys's voice plays from the call on `voice`. */
   let context: AudioContext | undefined;
-  let player: Player | undefined;
+  const voice = document.createElement("audio");
+  voice.autoplay = true;
 
   const showMessage = (text: string) => {
     message.textContent = text;
@@ -49,6 +50,7 @@ export function createComputerView(): void {
     },
     "varys.computer",
     (choice) => {
+      applySpeaker(voice, choice.speakerId);
       if (context !== undefined) applySpeaker(context, choice.speakerId);
       if (streaming !== undefined) restart();
     },
@@ -60,8 +62,9 @@ export function createComputerView(): void {
     });
   };
   refreshDevices();
+  applySpeaker(voice, picker.choice().speakerId);
 
-  function applySpeaker(audio: AudioContext, speakerId: string | undefined) {
+  function applySpeaker(audio: AudioContext | HTMLMediaElement, speakerId: string | undefined) {
     useSpeaker(audio, speakerId).catch((error: unknown) => {
       showMessage(`Could not switch speaker: ${error instanceof Error ? error.message : error}`);
     });
@@ -70,7 +73,6 @@ export function createComputerView(): void {
   function audioContext(): AudioContext {
     if (context === undefined) {
       context = new AudioContext();
-      player = createPlayer(context);
       applySpeaker(context, picker.choice().speakerId);
     }
     context.resume().catch((error: unknown) => {
@@ -79,13 +81,13 @@ export function createComputerView(): void {
     return context;
   }
 
-  function beginCapture(activeLink: SensorLink, audio: AudioContext) {
+  function beginCapture(activeLink: SensorLink) {
     const { cameraId, microphoneId } = picker.choice();
     startStreaming(activeLink, {
-      context: audio,
       cameraId,
       microphoneId,
       preview,
+      voice,
       keepAwake: false,
       onStatus: showCapture,
       onError: showMessage,
@@ -113,14 +115,21 @@ export function createComputerView(): void {
   function start() {
     if (link !== undefined) return;
     showMessage("");
-    const audio = audioContext();
+    // Started inside the click so the browser lets it play once the call is up.
+    voice.srcObject = new MediaStream();
+    voice.play().catch(() => undefined);
     const activeLink = openSensorLink(
       { local: true },
       {
         onState(state) {
           if (state.kind === "ready") {
-            if (streaming === undefined) beginCapture(activeLink, audio);
-            else activeLink.send({ type: "status", ...streaming.status });
+            if (streaming === undefined) {
+              beginCapture(activeLink);
+            } else {
+              activeLink.send({ type: "status", ...streaming.status });
+              // Varys dropped the old call along with the old connection.
+              streaming.redial();
+            }
           } else if (state.kind === "rejected" || state.kind === "revoked") {
             showMessage(state.kind === "rejected" ? state.message : "Disconnected.");
             stop();
@@ -128,12 +137,7 @@ export function createComputerView(): void {
             showMessage("Lost the connection to Varys. Retrying…");
           }
         },
-        onPlayback: (chunk) => player?.play(chunk),
-        onPlayStop: (streamId) => player?.cancel(streamId),
-        onPlayEnd(streamId) {
-          const done = player?.finished(streamId) ?? Promise.resolve({ gaps: 0 });
-          done.then(({ gaps }) => activeLink.send({ type: "played", streamId, gaps }));
-        },
+        onCallAnswer: (callId, sdp) => streaming?.answered(callId, sdp),
       },
     );
     link = activeLink;
@@ -143,7 +147,6 @@ export function createComputerView(): void {
   function stop() {
     streaming?.stop();
     streaming = undefined;
-    player?.stop();
     link?.close();
     link = undefined;
     showCapture({ camera: false, microphone: false });
@@ -151,10 +154,10 @@ export function createComputerView(): void {
 
   function restart() {
     const activeLink = link;
-    if (activeLink === undefined || context === undefined) return;
+    if (activeLink === undefined) return;
     streaming?.stop();
     streaming = undefined;
-    beginCapture(activeLink, context);
+    beginCapture(activeLink);
   }
 
   startButton.addEventListener("click", start);

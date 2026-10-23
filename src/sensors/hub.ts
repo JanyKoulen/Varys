@@ -1,12 +1,11 @@
-import type {
-  AudioChunk,
-  AudioSink,
-  AudioSource,
-  AudioStream,
-  FrameSource,
-  JpegBytes,
-} from "../core/index.js";
-import { encodePlayback, MAX_PLAYBACK_SAMPLES } from "./binary.js";
+import type { AudioSink, AudioSource, AudioStream, FrameSource, JpegBytes } from "../core/index.js";
+import {
+  type AudioPeer,
+  createMicrophoneInput,
+  createMixer,
+  FRAME_SAMPLES,
+  type Mixer,
+} from "./call-audio.js";
 import { jpegSize } from "./jpeg-size.js";
 import type { SensorServerMessage } from "./protocol.js";
 
@@ -14,19 +13,13 @@ import type { SensorServerMessage } from "./protocol.js";
 export const FRAME_MAX_AGE_MS = 10_000;
 /** Frames arriving faster than this are dropped. */
 const MIN_FRAME_INTERVAL_MS = 100;
-const PLAYED_GRACE_MS = 10_000;
-/**
- * Speech providers stream audio in pieces of a few milliseconds. Each piece the page plays is a
- * separate buffer, and a late or tiny one leaves an audible click, so pieces are merged first.
- */
-const MIN_PLAYBACK_MS = 150;
-const HIGH_WATER_BYTES = 1_000_000;
+/** How long a device takes to play what the call sent: its jitter buffer and speaker. */
+export const PLAYOUT_MS = 200;
+/** A device that just connected gets this long to set up its call before speech fails. */
+export const CALL_WAIT_MS = 5000;
 
 export interface SensorConnection {
   sendJson(message: SensorServerMessage): void;
-  sendBinary(bytes: Uint8Array): void;
-  /** Bytes queued but not yet sent. */
-  bufferedAmount(): number;
 }
 
 export interface SensorStatus {
@@ -36,15 +29,16 @@ export interface SensorStatus {
 
 export interface AttachedSensor {
   frame(jpeg: Uint8Array): void;
-  audio(samples: Int16Array): void;
   status(status: SensorStatus): void;
-  played(streamId: number): void;
+  /** The device's audio call is up; it replaces an earlier one. */
+  call(peer: AudioPeer): void;
   detach(): void;
 }
 
 /**
- * Whether Varys's own speech is playing on a device, from the first chunk until the page
- * reports it has finished. The browser's echo canceller does the real work; this lets
+ * Whether Varys's own speech is playing on a device, until the last of it has had time to
+ * play. A live conversation keeps its stream open between replies, so this is off while the
+ * stream has nothing to say. The browser's echo canceller does the real work; this lets
  * listeners such as the wake word ignore the microphone while Varys talks.
  */
 export interface SpeakingSignal {
@@ -83,7 +77,10 @@ interface Session {
   received: Array<{ at: number; repeated: boolean }>;
   lastReceived?: Uint8Array;
   size?: { width: number; height: number };
-  pending: Map<number, { resolve(): void; reject(error: Error): void }>;
+  mixer: Mixer;
+  peer?: AudioPeer;
+  /** Speech waiting for the call to come up. */
+  callWaiters: Set<{ resolve(): void; reject(error: Error): void }>;
 }
 
 function sameBytes(left: Uint8Array | undefined, right: Uint8Array): boolean {
@@ -92,66 +89,19 @@ function sameBytes(left: Uint8Array | undefined, right: Uint8Array): boolean {
   return true;
 }
 
-/** Merges consecutive chunks until each holds at least `minMs` of audio, or the format changes. */
-export async function* coalesceChunks(
-  audio: AudioStream,
-  minMs: number,
-): AsyncGenerator<AudioChunk> {
-  let pending: AudioChunk[] = [];
-  let pendingSamples = 0;
-  const flush = (): AudioChunk | undefined => {
-    const [first] = pending;
-    if (first === undefined) return undefined;
-    const samples = new Int16Array(pendingSamples);
-    let offset = 0;
-    for (const chunk of pending) {
-      samples.set(chunk.samples, offset);
-      offset += chunk.samples.length;
-    }
-    pending = [];
-    pendingSamples = 0;
-    return { sampleRate: first.sampleRate, channels: first.channels, samples };
-  };
-  for await (const chunk of audio) {
-    const first = pending[0];
-    if (
-      first !== undefined &&
-      (first.sampleRate !== chunk.sampleRate || first.channels !== chunk.channels)
-    ) {
-      const merged = flush();
-      if (merged !== undefined) yield merged;
-    }
-    pending.push(chunk);
-    pendingSamples += chunk.samples.length;
-    const ms = (pendingSamples / chunk.channels / chunk.sampleRate) * 1000;
-    if (ms >= minMs) {
-      const merged = flush();
-      if (merged !== undefined) yield merged;
-    }
-  }
-  const rest = flush();
-  if (rest !== undefined) yield rest;
+export interface SensorHubOptions {
+  now?: () => number;
+  /** Things worth knowing about one device's audio, e.g. speech that arrived too slowly. */
+  log?: (deviceId: string, line: string) => void;
 }
 
-function* splitChunk(chunk: AudioChunk): Generator<AudioChunk> {
-  const step = Math.floor(MAX_PLAYBACK_SAMPLES / chunk.channels) * chunk.channels;
-  for (let start = 0; start < chunk.samples.length; start += step) {
-    yield { ...chunk, samples: chunk.samples.subarray(start, start + step) };
-  }
-}
-
-export function createSensorHub(now: () => number = Date.now): SensorHub {
+export function createSensorHub(options: SensorHubOptions = {}): SensorHub {
+  const now = options.now ?? Date.now;
   const sessions = new Map<string, Session>();
   const audioHandlers = new Map<string, Set<(samples: Int16Array) => void>>();
   const changeListeners = new Set<() => void>();
   const speakingHandlers = new Set<(deviceId: string, speaking: boolean) => void>();
   const activePlayback = new Map<string, number>();
-  /**
-   * Open streams per device. A live conversation keeps its stream open between replies, so a
-   * device counts as speaking only while a stream has audio left to play.
-   */
-  const playheads = new Map<string, Set<{ until: number; sentAll: boolean }>>();
-  let nextStreamId = 1;
 
   const setSpeaking = (deviceId: string, delta: 1 | -1) => {
     const before = activePlayback.get(deviceId) ?? 0;
@@ -167,13 +117,26 @@ export function createSensorHub(now: () => number = Date.now): SensorHub {
     for (const listener of changeListeners) listener();
   };
 
-  const waitForDrain = async (deviceId: string, session: Session) => {
-    while (
-      sessions.get(deviceId) === session &&
-      session.connection.bufferedAmount() > HIGH_WATER_BYTES
-    ) {
-      await new Promise((resolve) => setTimeout(resolve, 20));
-    }
+  /** Resolves once the device's call is up, so speech has somewhere to go. */
+  const callReady = (deviceId: string, session: Session) => {
+    if (session.peer !== undefined) return Promise.resolve();
+    return new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        session.callWaiters.delete(waiter);
+        reject(new Error(`Device ${deviceId} has no audio connection`));
+      }, CALL_WAIT_MS);
+      const waiter = {
+        resolve() {
+          clearTimeout(timer);
+          resolve();
+        },
+        reject(error: Error) {
+          clearTimeout(timer);
+          reject(error);
+        },
+      };
+      session.callWaiters.add(waiter);
+    });
   };
 
   const frameSource: FrameSource = {
@@ -193,64 +156,37 @@ export function createSensorHub(now: () => number = Date.now): SensorHub {
     async play(deviceId: string, audio: AudioStream, signal?: AbortSignal) {
       const session = sessions.get(deviceId);
       if (session === undefined) throw new Error(`Device ${deviceId} is not connected`);
-      const stopped = () => signal?.aborted === true;
-      if (stopped()) return;
-      const streamId = nextStreamId;
-      nextStreamId = nextStreamId >= 0xffffffff ? 1 : nextStreamId + 1;
-      let durationMs = 0;
-
-      let detached: Error | undefined;
-      let resolvePlayed = () => {};
-      const played = new Promise<void>((resolve, reject) => {
-        resolvePlayed = resolve;
-        session.pending.set(streamId, {
-          resolve,
-          reject: (error) => {
-            detached = error;
-            reject(error);
-          },
-        });
+      const aborted = () => signal?.aborted === true;
+      if (aborted()) return;
+      await callReady(deviceId, session);
+      if (aborted()) return;
+      const stream = session.mixer.open();
+      // Stopped: what is queued is dropped at once, and nothing more is read or waited for.
+      const stopped = new Promise<void>((resolve) => {
+        signal?.addEventListener("abort", () => resolve(), { once: true });
       });
-      // `played` is awaited below; until then a disconnect is checked through `detached`.
-      played.catch(() => {});
-
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      const playhead = { until: 0, sentAll: false };
-      const streams = playheads.get(deviceId) ?? new Set();
-      playheads.set(deviceId, streams.add(playhead));
-      // Stopped: the page drops what it has queued, and nothing more is sent or waited for.
-      const stop = () => {
-        session.connection.sendJson({ type: "play-stop", streamId });
-        resolvePlayed();
-      };
-      signal?.addEventListener("abort", stop, { once: true });
       setSpeaking(deviceId, 1);
       try {
-        for await (const chunk of coalesceChunks(audio, MIN_PLAYBACK_MS)) {
-          if (stopped()) return;
-          if (detached !== undefined) throw detached;
-          for (const piece of splitChunk(chunk)) {
-            session.connection.sendBinary(encodePlayback({ streamId, ...piece }));
-            const pieceMs = (piece.samples.length / piece.channels / piece.sampleRate) * 1000;
-            durationMs += pieceMs;
-            playhead.until = Math.max(playhead.until, now()) + pieceMs;
+        const playing = (async () => {
+          for await (const chunk of audio) {
+            stream.push(chunk);
+            await stream.room();
           }
-          await waitForDrain(deviceId, session);
-        }
-        if (stopped()) return;
-        if (detached !== undefined) throw detached;
-        playhead.sentAll = true;
-        session.connection.sendJson({ type: "play-end", streamId });
-        // A page in a background tab may never report back; don't wait forever.
-        timer = setTimeout(resolvePlayed, durationMs + PLAYED_GRACE_MS);
-        await played;
+          stream.end();
+          await stream.played;
+        })();
+        // A stopped stream fails its reads; that is expected and not worth reporting.
+        if (signal !== undefined) void stopped.then(() => playing.catch(() => {}));
+        await Promise.race([playing, stopped]);
       } finally {
-        signal?.removeEventListener("abort", stop);
-        clearTimeout(timer);
-        session.pending.delete(streamId);
-        streams.delete(playhead);
-        if (streams.size === 0) playheads.delete(deviceId);
+        stream.close();
         setSpeaking(deviceId, -1);
+        if (stream.gaps > 0) {
+          options.log?.(
+            deviceId,
+            `ran out of Varys's speech ${stream.gaps} time${stream.gaps === 1 ? "" : "s"} while playing it; the audio arrived too slowly`,
+          );
+        }
       }
     },
   };
@@ -259,10 +195,7 @@ export function createSensorHub(now: () => number = Date.now): SensorHub {
     frameSource,
     audioSink,
     speaking: {
-      isSpeaking: (deviceId) =>
-        [...(playheads.get(deviceId) ?? [])].some(
-          (stream) => stream.sentAll || stream.until > now(),
-        ),
+      isSpeaking: (deviceId) => sessions.get(deviceId)?.mixer.speaking() ?? false,
       onSpeaking(handler) {
         speakingHandlers.add(handler);
         return () => speakingHandlers.delete(handler);
@@ -273,7 +206,8 @@ export function createSensorHub(now: () => number = Date.now): SensorHub {
         connection,
         status: { camera: false, microphone: false },
         received: [],
-        pending: new Map(),
+        mixer: createMixer({ now, playoutMs: PLAYOUT_MS }),
+        callWaiters: new Set(),
       };
       sessions.set(deviceId, session);
       changed();
@@ -289,25 +223,45 @@ export function createSensorHub(now: () => number = Date.now): SensorHub {
           if (session.frame !== undefined && at - session.frame.at < MIN_FRAME_INTERVAL_MS) return;
           session.frame = { jpeg, at };
         },
-        audio(samples) {
-          if (!current()) return;
-          for (const handler of audioHandlers.get(deviceId) ?? []) handler(samples);
-        },
         status(status) {
           if (!current()) return;
           session.status = status;
           if (!status.camera) delete session.frame;
           changed();
         },
-        played(streamId) {
-          session.pending.get(streamId)?.resolve();
-          session.pending.delete(streamId);
+        call(peer) {
+          if (!current()) {
+            peer.close();
+            return;
+          }
+          const previous = session.peer;
+          session.peer = peer;
+          previous?.close();
+          const live = () => current() && session.peer === peer;
+          const hear = createMicrophoneInput((samples) => {
+            if (!live()) return;
+            for (const handler of audioHandlers.get(deviceId) ?? []) handler(samples);
+          });
+          peer.onClose(() => {
+            if (session.peer !== peer) return;
+            delete session.peer;
+            session.mixer.fail(new Error(`Device ${deviceId} lost its audio connection`));
+          });
+          peer.start({
+            nextFrame: () => (live() ? session.mixer.nextFrame() : new Int16Array(FRAME_SAMPLES)),
+            heard: hear,
+          });
+          for (const waiter of session.callWaiters) waiter.resolve();
+          session.callWaiters.clear();
         },
         detach() {
-          for (const { reject } of session.pending.values()) {
-            reject(new Error(`Device ${deviceId} disconnected during playback`));
-          }
-          session.pending.clear();
+          const error = new Error(`Device ${deviceId} disconnected during playback`);
+          session.mixer.fail(error);
+          for (const waiter of session.callWaiters) waiter.reject(error);
+          session.callWaiters.clear();
+          const peer = session.peer;
+          delete session.peer;
+          peer?.close();
           if (!current()) return;
           sessions.delete(deviceId);
           changed();

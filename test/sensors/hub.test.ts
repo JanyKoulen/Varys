@@ -1,25 +1,45 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { audioStreamOf, silence } from "../../src/core/fakes.js";
 import type { AudioStream } from "../../src/core/providers.js";
-import { playbackMessage } from "../../src/sensors/binary.js";
+import { FRAME_SAMPLES } from "../../src/sensors/call-audio.js";
 import {
-  coalesceChunks,
+  CALL_WAIT_MS,
   createSensorHub,
   FRAME_MAX_AGE_MS,
+  PLAYOUT_MS,
   type SensorConnection,
 } from "../../src/sensors/hub.js";
 import type { SensorServerMessage } from "../../src/sensors/protocol.js";
+import { createFakePeer } from "./fake-peer.js";
 import { fakeJpeg } from "./fixtures.js";
 
 function fakeConnection() {
   const json: SensorServerMessage[] = [];
-  const binary: Uint8Array[] = [];
-  const connection: SensorConnection = {
-    sendJson: (message) => json.push(message),
-    sendBinary: (bytes) => binary.push(bytes),
-    bufferedAmount: () => 0,
-  };
-  return { connection, json, binary };
+  const connection: SensorConnection = { sendJson: (message) => json.push(message) };
+  return { connection, json };
+}
+
+/** A device with its call up. */
+function connected(hub: ReturnType<typeof createSensorHub>, deviceId = "phone") {
+  const sensor = hub.attach(deviceId, fakeConnection().connection);
+  const peer = createFakePeer();
+  sensor.call(peer);
+  return { sensor, peer };
+}
+
+function tone(value: number, samples: number, sampleRate = 24_000, channels = 1) {
+  return { sampleRate, channels, samples: new Int16Array(samples * channels).fill(value) };
+}
+
+/** Distinct sample values in order, each with how many samples it lasted. */
+function runs(samples: Int16Array): Array<[number, number]> {
+  const out: Array<[number, number]> = [];
+  for (const value of samples) {
+    const last = out.at(-1);
+    if (last !== undefined && last[0] === value) last[1] += 1;
+    else out.push([value, 1]);
+  }
+  return out;
 }
 
 const tick = () => new Promise((resolve) => setImmediate(resolve));
@@ -31,7 +51,7 @@ afterEach(() => {
 describe("frame source", () => {
   it("returns the latest frame of a connected device", async () => {
     let time = 0;
-    const hub = createSensorHub(() => time);
+    const hub = createSensorHub({ now: () => time });
     const sensor = hub.attach("phone", fakeConnection().connection);
     const first = fakeJpeg(10);
     const second = fakeJpeg(20);
@@ -43,7 +63,7 @@ describe("frame source", () => {
 
   it("drops frames that arrive faster than ten per second", async () => {
     let time = 0;
-    const hub = createSensorHub(() => time);
+    const hub = createSensorHub({ now: () => time });
     const sensor = hub.attach("phone", fakeConnection().connection);
     const first = fakeJpeg(10);
     sensor.frame(first);
@@ -54,7 +74,7 @@ describe("frame source", () => {
 
   it("rejects unknown devices, devices without frames, and stale frames", async () => {
     let time = 0;
-    const hub = createSensorHub(() => time);
+    const hub = createSensorHub({ now: () => time });
     await expect(hub.frameSource.latestFrame("nope")).rejects.toThrow("not connected");
     const sensor = hub.attach("phone", fakeConnection().connection);
     await expect(hub.frameSource.latestFrame("phone")).rejects.toThrow("not sent a frame yet");
@@ -77,7 +97,7 @@ describe("frame source", () => {
 describe("frame stats", () => {
   it("counts frames and repeats over the last five seconds", () => {
     let time = 0;
-    const hub = createSensorHub(() => time);
+    const hub = createSensorHub({ now: () => time });
     expect(hub.frameStats("phone")).toBeUndefined();
     const sensor = hub.attach("phone", fakeConnection().connection);
     const still = fakeJpeg(40);
@@ -101,93 +121,169 @@ describe("frame stats", () => {
 });
 
 describe("microphone audio", () => {
-  it("is delivered to the handlers of that device only, until unsubscribed", () => {
+  it("is delivered at 16 kHz in 100 ms pieces to that device's handlers, until unsubscribed", () => {
     const hub = createSensorHub();
     const heard: number[] = [];
     const other: number[] = [];
     const stop = hub.audioSource.onAudio("phone", (samples) => heard.push(samples.length));
     hub.audioSource.onAudio("computer", (samples) => other.push(samples.length));
-    const sensor = hub.attach("phone", fakeConnection().connection);
-    sensor.audio(new Int16Array(1600));
+    const { peer } = connected(hub);
+    for (let i = 0; i < 5; i++) peer.hear(new Int16Array(FRAME_SAMPLES));
     stop();
-    sensor.audio(new Int16Array(1600));
+    for (let i = 0; i < 5; i++) peer.hear(new Int16Array(FRAME_SAMPLES));
     expect(heard).toEqual([1600]);
     expect(other).toEqual([]);
+  });
+
+  it("keeps the level of what was heard", () => {
+    const hub = createSensorHub();
+    const heard: Int16Array[] = [];
+    hub.audioSource.onAudio("phone", (samples) => heard.push(samples));
+    const { peer } = connected(hub);
+    peer.hear(new Int16Array(4800).fill(1234));
+    expect(runs(heard[0] ?? new Int16Array(0))).toEqual([[1234, 1600]]);
   });
 
   it("keeps a subscription across reconnects", () => {
     const hub = createSensorHub();
     const heard: number[] = [];
     hub.audioSource.onAudio("phone", (samples) => heard.push(samples.length));
-    hub.attach("phone", fakeConnection().connection).detach();
-    hub.attach("phone", fakeConnection().connection).audio(new Int16Array(5));
-    expect(heard).toEqual([5]);
+    connected(hub).sensor.detach();
+    connected(hub).peer.hear(new Int16Array(4800));
+    expect(heard).toEqual([1600]);
   });
 
-  it("ignores a connection that was replaced", () => {
+  it("ignores a connection or call that was replaced", () => {
     const hub = createSensorHub();
     const heard: number[] = [];
     hub.audioSource.onAudio("phone", (samples) => heard.push(samples.length));
-    const old = hub.attach("phone", fakeConnection().connection);
-    hub.attach("phone", fakeConnection().connection);
-    old.audio(new Int16Array(10));
-    old.detach();
-    expect(heard).toEqual([]);
+    const old = connected(hub);
+    const newer = hub.attach("phone", fakeConnection().connection);
+    old.peer.hear(new Int16Array(4800));
+    old.sensor.detach();
     expect(hub.status("phone")).toBeDefined();
+
+    const first = createFakePeer();
+    newer.call(first);
+    newer.call(createFakePeer());
+    expect(first.closed).toBe(true);
+    first.hear(new Int16Array(4800));
+    expect(heard).toEqual([]);
   });
 });
 
 describe("audio sink", () => {
-  it("streams chunks and resolves when the device has played them", async () => {
+  it("plays speech in 20 ms frames at 48 kHz and resolves once it has had time to play", async () => {
+    vi.useFakeTimers();
     const hub = createSensorHub();
-    const { connection, json, binary } = fakeConnection();
-    const sensor = hub.attach("phone", connection);
-    const done = hub.audioSink.play("phone", audioStreamOf([silence(2400), silence(2400)]));
-    await tick();
-
-    // Two 100 ms chunks are merged into one buffer for the page.
-    expect(binary.map((bytes) => playbackMessage.parse(bytes).samples.length)).toEqual([4800]);
-    const end = json.find((message) => message.type === "play-end");
-    expect(end).toBeDefined();
+    const { peer } = connected(hub);
     let resolved = false;
-    done.then(() => {
+    const done = hub.audioSink.play("phone", audioStreamOf([tone(1000, 1200), tone(1000, 1200)]));
+    void done.then(() => {
       resolved = true;
     });
-    await tick();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(peer.pull().length).toBe(FRAME_SAMPLES);
+    // The half step after the last sample blends into audio that never comes.
+    expect(runs(peer.pull(5))).toEqual([
+      [1000, 4799 - FRAME_SAMPLES],
+      [0, FRAME_SAMPLES * 5 - (4799 - FRAME_SAMPLES)],
+    ]);
+    await vi.advanceTimersByTimeAsync(PLAYOUT_MS - 1);
     expect(resolved).toBe(false);
-
-    sensor.played(end?.type === "play-end" ? end.streamId : -1);
-    await done;
+    await vi.advanceTimersByTimeAsync(1);
+    expect(resolved).toBe(true);
   });
 
-  it("splits long chunks into pieces the page accepts", async () => {
+  it("sends silence while there is nothing to say", () => {
+    const { peer } = connected(createSensorHub());
+    expect(runs(peer.pull(3))).toEqual([[0, FRAME_SAMPLES * 3]]);
+  });
+
+  it("turns stereo and other rates into one continuous 48 kHz channel", async () => {
+    vi.useFakeTimers();
     const hub = createSensorHub();
-    const { connection, json, binary } = fakeConnection();
-    const sensor = hub.attach("phone", connection);
-    const done = hub.audioSink.play("phone", audioStreamOf([silence(24_000 * 10)]));
-    await tick();
-    expect(binary.length).toBe(2);
-    const end = json.find((message) => message.type === "play-end");
-    sensor.played(end?.type === "play-end" ? end.streamId : -1);
+    const { peer } = connected(hub);
+    const stereo = tone(0, 1600, 16_000, 2);
+    for (let i = 0; i < stereo.samples.length; i += 2) {
+      stereo.samples[i] = 3000;
+      stereo.samples[i + 1] = 1000;
+    }
+    const done = hub.audioSink.play("phone", audioStreamOf([stereo]));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(runs(peer.pull(6))).toEqual([
+      [2000, 4798],
+      [0, FRAME_SAMPLES + 2],
+    ]);
+    await vi.advanceTimersByTimeAsync(PLAYOUT_MS);
     await done;
   });
 
-  it("rejects when the device is not connected or leaves mid-playback", async () => {
+  it("mixes two streams that play at once", async () => {
+    vi.useFakeTimers();
+    const hub = createSensorHub();
+    const { peer } = connected(hub);
+    const first = hub.audioSink.play("phone", audioStreamOf([tone(1000, 2400)]));
+    const second = hub.audioSink.play("phone", audioStreamOf([tone(500, 2400)]));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(runs(peer.pull(5))).toEqual([
+      [1500, 4799],
+      [0, 1],
+    ]);
+    await vi.advanceTimersByTimeAsync(PLAYOUT_MS);
+    await Promise.all([first, second]);
+  });
+
+  it("waits a moment for the call of a device that just connected", async () => {
+    vi.useFakeTimers();
+    const hub = createSensorHub();
+    const sensor = hub.attach("phone", fakeConnection().connection);
+    const done = hub.audioSink.play("phone", audioStreamOf([tone(1000, 2400)]));
+    await vi.advanceTimersByTimeAsync(1000);
+    const peer = createFakePeer();
+    sensor.call(peer);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(runs(peer.pull(5))).toEqual([
+      [1000, 4799],
+      [0, 1],
+    ]);
+    await vi.advanceTimersByTimeAsync(PLAYOUT_MS);
+    await done;
+  });
+
+  it("rejects when the device is not connected or has no call", async () => {
+    vi.useFakeTimers();
     const hub = createSensorHub();
     await expect(hub.audioSink.play("nope", audioStreamOf([silence(10)]))).rejects.toThrow(
       "not connected",
     );
-    const sensor = hub.attach("phone", fakeConnection().connection);
+    hub.attach("phone", fakeConnection().connection);
     const done = hub.audioSink.play("phone", audioStreamOf([silence(10)]));
-    await tick();
-    sensor.detach();
-    await expect(done).rejects.toThrow("disconnected");
+    const failed = expect(done).rejects.toThrow("no audio connection");
+    await vi.advanceTimersByTimeAsync(CALL_WAIT_MS);
+    await failed;
   });
 
-  it("stops at once when told to, also audio the device already has", async () => {
+  it("rejects when the device leaves or its call drops mid-playback", async () => {
     const hub = createSensorHub();
-    const { connection, json, binary } = fakeConnection();
-    hub.attach("phone", connection);
+    const left = connected(hub);
+    const first = hub.audioSink.play("phone", audioStreamOf([tone(1000, 24_000)]));
+    await tick();
+    left.sensor.detach();
+    await expect(first).rejects.toThrow("disconnected");
+    expect(left.peer.closed).toBe(true);
+
+    const dropped = connected(hub);
+    const second = hub.audioSink.play("phone", audioStreamOf([tone(1000, 24_000)]));
+    await tick();
+    dropped.peer.close();
+    await expect(second).rejects.toThrow("lost its audio connection");
+  });
+
+  it("stops at once when told to, dropping what is queued", async () => {
+    const hub = createSensorHub();
+    const { peer } = connected(hub);
     const stop = new AbortController();
     let more = () => {};
     const waiting = new Promise<void>((resolve) => {
@@ -195,60 +291,109 @@ describe("audio sink", () => {
     });
     // A speech whose next sentence isn't ready yet.
     const audio = (async function* () {
-      yield silence(24_000);
+      yield tone(1000, 24_000);
       await waiting;
-      yield silence(24_000);
+      yield tone(1000, 24_000);
     })();
     const done = hub.audioSink.play("phone", audio, stop.signal);
     await tick();
+    peer.pull();
     expect(hub.speaking.isSpeaking("phone")).toBe(true);
     stop.abort();
-    const stopped = json.find((message) => message.type === "play-stop");
-    expect(stopped).toBeDefined();
-    more();
     await done;
-    expect(binary).toHaveLength(1);
-    expect(json.some((message) => message.type === "play-end")).toBe(false);
+    more();
+    await tick();
+    expect(runs(peer.pull(5))).toEqual([[0, FRAME_SAMPLES * 5]]);
     expect(hub.speaking.isSpeaking("phone")).toBe(false);
   });
 
   it("plays nothing once already stopped", async () => {
     const hub = createSensorHub();
-    const { connection, binary } = fakeConnection();
-    hub.attach("phone", connection);
-    await hub.audioSink.play("phone", audioStreamOf([silence(10)]), AbortSignal.abort());
-    expect(binary).toHaveLength(0);
+    const { peer } = connected(hub);
+    await hub.audioSink.play("phone", audioStreamOf([tone(1000, 2400)]), AbortSignal.abort());
+    expect(runs(peer.pull(5))).toEqual([[0, FRAME_SAMPLES * 5]]);
   });
 
-  it("gives up waiting for the device after the audio length plus a grace period", async () => {
+  it("reads no more than about a second ahead of what has played", async () => {
     vi.useFakeTimers();
     const hub = createSensorHub();
-    hub.attach("phone", fakeConnection().connection);
-    const done = hub.audioSink.play("phone", audioStreamOf([silence(24_000)]));
-    await vi.advanceTimersByTimeAsync(11_100);
-    await expect(done).resolves.toBeUndefined();
+    const { peer } = connected(hub);
+    let read = 0;
+    const stream: AudioStream = {
+      async *[Symbol.asyncIterator]() {
+        for (let i = 0; i < 50; i++) {
+          read += 1;
+          yield tone(1000, 2400);
+        }
+      },
+    };
+    const done = hub.audioSink.play("phone", stream);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(read).toBe(11);
+    peer.pull(10);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(read).toBe(13);
+    for (let i = 0; i < 250; i++) {
+      peer.pull();
+      await vi.advanceTimersByTimeAsync(0);
+    }
+    await vi.advanceTimersByTimeAsync(PLAYOUT_MS);
+    await done;
+  });
+
+  it("logs the breaks heard when speech arrives slower than it plays", async () => {
+    vi.useFakeTimers();
+    const lines: string[] = [];
+    let time = 0;
+    const hub = createSensorHub({
+      now: () => time,
+      log: (id, line) => lines.push(`${id} ${line}`),
+    });
+    const { peer } = connected(hub);
+    const stream: AudioStream = {
+      async *[Symbol.asyncIterator]() {
+        // 200 ms of speech every 300 ms.
+        for (let i = 0; i < 3; i++) {
+          yield tone(1000, 4800);
+          await new Promise((resolve) => setTimeout(resolve, 300));
+        }
+      },
+    };
+    const done = hub.audioSink.play("phone", stream);
+    for (let i = 0; i < 60; i++) {
+      await vi.advanceTimersByTimeAsync(20);
+      time += 20;
+      peer.pull();
+    }
+    await vi.advanceTimersByTimeAsync(PLAYOUT_MS);
+    await done;
+    expect(lines).toEqual([
+      "phone ran out of Varys's speech 2 times while playing it; the audio arrived too slowly",
+    ]);
   });
 });
 
 describe("speaking signal", () => {
-  it("is on from the first chunk until the device has played everything", async () => {
+  it("is on from the first chunk until the device has had time to play everything", async () => {
+    vi.useFakeTimers();
     const hub = createSensorHub();
-    const { connection, json } = fakeConnection();
-    const sensor = hub.attach("phone", connection);
+    const { peer } = connected(hub);
     const changes: Array<[string, boolean]> = [];
     hub.speaking.onSpeaking((deviceId, speaking) => changes.push([deviceId, speaking]));
 
-    const first = hub.audioSink.play("phone", audioStreamOf([silence(100)]));
-    const second = hub.audioSink.play("phone", audioStreamOf([silence(100)]));
-    await tick();
+    const first = hub.audioSink.play("phone", audioStreamOf([tone(1000, 2400)]));
+    const second = hub.audioSink.play("phone", audioStreamOf([tone(1000, 4800)]));
+    await vi.advanceTimersByTimeAsync(0);
+    peer.pull();
     expect(hub.speaking.isSpeaking("phone")).toBe(true);
     expect(hub.speaking.isSpeaking("computer")).toBe(false);
 
-    const ends = json.flatMap((message) => (message.type === "play-end" ? [message.streamId] : []));
-    sensor.played(ends[0] ?? -1);
+    peer.pull(4);
+    await vi.advanceTimersByTimeAsync(PLAYOUT_MS);
     await first;
     expect(hub.speaking.isSpeaking("phone")).toBe(true);
-    sensor.played(ends[1] ?? -1);
+    peer.pull(5);
+    await vi.advanceTimersByTimeAsync(PLAYOUT_MS);
     await second;
     expect(hub.speaking.isSpeaking("phone")).toBe(false);
     expect(changes).toEqual([
@@ -259,8 +404,8 @@ describe("speaking signal", () => {
 
   it("is off between replies of a stream that stays open", async () => {
     let clock = 0;
-    const hub = createSensorHub(() => clock);
-    hub.attach("phone", fakeConnection().connection);
+    const hub = createSensorHub({ now: () => clock });
+    const { peer } = connected(hub);
     let push = (_samples: Int16Array) => {};
     let end = () => {};
     const stream: AudioStream = {
@@ -292,20 +437,24 @@ describe("speaking signal", () => {
     const done = hub.audioSink.play("phone", stream);
     await tick();
     expect(hub.speaking.isSpeaking("phone")).toBe(false);
-    push(new Int16Array(16_000));
+    push(new Int16Array(16_000).fill(1000));
     await tick();
+    peer.pull();
     expect(hub.speaking.isSpeaking("phone")).toBe(true);
+    peer.pull(60);
     clock += 1500;
     expect(hub.speaking.isSpeaking("phone")).toBe(false);
+    push(new Int16Array(1600).fill(1000));
     end();
     await tick();
+    peer.pull();
     expect(hub.speaking.isSpeaking("phone")).toBe(true);
     void done.catch(() => {});
   });
 
   it("turns off when playback fails", async () => {
     const hub = createSensorHub();
-    const sensor = hub.attach("phone", fakeConnection().connection);
+    const { sensor } = connected(hub);
     const done = hub.audioSink.play("phone", audioStreamOf([silence(10)]));
     await tick();
     sensor.detach();
@@ -324,39 +473,5 @@ describe("change notifications", () => {
     expect(hub.status("phone")).toEqual({ camera: true, microphone: true });
     sensor.detach();
     expect(changes).toBe(3);
-  });
-});
-
-describe("coalesceChunks", () => {
-  const lengths = async (chunks: AsyncIterable<{ samples: Int16Array; sampleRate: number }>) => {
-    const out: string[] = [];
-    for await (const chunk of chunks) out.push(`${chunk.samples.length}@${chunk.sampleRate}`);
-    return out;
-  };
-
-  it("merges small chunks until each holds the minimum, then flushes the rest", async () => {
-    // 1200 samples at 24 kHz is 50 ms.
-    const audio = audioStreamOf([1200, 1200, 1200, 1200, 600].map((n) => silence(n)));
-    expect(await lengths(coalesceChunks(audio, 150))).toEqual(["3600@24000", "1800@24000"]);
-  });
-
-  it("passes a chunk that is already long enough through on its own", async () => {
-    const audio = audioStreamOf([silence(24_000), silence(100)]);
-    expect(await lengths(coalesceChunks(audio, 150))).toEqual(["24000@24000", "100@24000"]);
-  });
-
-  it("does not merge chunks with different sample rates", async () => {
-    const audio = audioStreamOf([silence(100, 24_000), silence(100, 16_000)]);
-    expect(await lengths(coalesceChunks(audio, 150))).toEqual(["100@24000", "100@16000"]);
-  });
-
-  it("keeps the samples in order", async () => {
-    const audio = audioStreamOf([
-      { sampleRate: 1000, channels: 1, samples: new Int16Array([1, 2]) },
-      { sampleRate: 1000, channels: 1, samples: new Int16Array([3]) },
-    ]);
-    const out: number[] = [];
-    for await (const chunk of coalesceChunks(audio, 10)) out.push(...chunk.samples);
-    expect(out).toEqual([1, 2, 3]);
   });
 });

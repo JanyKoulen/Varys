@@ -19,6 +19,7 @@ import { createPairingTokens } from "./pairing.js";
 import { createPlaces, type PlaceSettings, type Places, type Role } from "./places.js";
 import { createSensorChannel } from "./sensor-channel.js";
 import { openUsageLog, type UsageLog } from "./usage.js";
+import { type CallAnswerer, createWebRtcCalls } from "./webrtc.js";
 
 export const DEFAULT_PORT = 8443;
 
@@ -37,6 +38,8 @@ export interface StartOptions {
   /** Keeps a device picked in the console for the next start. */
   savePlace?: (place: string, role: Role, ref: string | undefined) => Promise<void>;
   log?: (line: string) => void;
+  /** Sets up devices' audio calls; WebRTC unless a test swaps it. */
+  calls?: CallAnswerer;
 }
 
 export interface RunningServer {
@@ -94,8 +97,16 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
 
   const devices = await openDeviceStore(join(home, "devices.json"));
   const pairing = createPairingTokens();
-  const hub = createSensorHub();
-  const sensors = createSensorChannel({ devices, pairing, hub, log });
+  const nameOf = (deviceId: string) =>
+    devices.list().find((device) => device.id === deviceId)?.name ?? "This computer";
+  const hub = createSensorHub({ log: (deviceId, line) => log(`${nameOf(deviceId)} ${line}`) });
+  const sensors = createSensorChannel({
+    devices,
+    pairing,
+    hub,
+    calls: options.calls ?? createWebRtcCalls(),
+    log,
+  });
   const places = createPlaces({
     places: options.places ?? {},
     // The console on this computer streams as its own device, which is never in the paired list.
