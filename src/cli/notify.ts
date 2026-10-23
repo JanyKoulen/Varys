@@ -1,4 +1,5 @@
 import { basename } from "node:path";
+import type { AgentState } from "./agent-registry.js";
 
 const agentNames: Record<string, string> = { "claude-code": "Claude Code", codex: "Codex" };
 const maxSentence = 200;
@@ -73,20 +74,23 @@ export function notificationMessage(source: string, payload: unknown): string | 
   }
 }
 
-/** What a hook says about its session, for Varys's list of agents. */
+/** What a hook says about its session, for Varys's list of sessions. */
 export type HookStatus =
   | {
       end: false;
+      /** The hook event, e.g. "Stop", so Varys can say "finished" only when a turn ends. */
+      event: string;
       sessionId?: string;
       folder?: string;
-      state: "working" | "done" | "waiting";
+      state: Exclude<AgentState, "ended">;
+      /** One line on what it's doing or said last. */
       note?: string;
       task?: string;
     }
-  | { end: true; sessionId?: string; folder?: string };
+  | { end: true; event: string; sessionId?: string; folder?: string };
 
 /** Claude Code events that only update the list, rather than being said out loud. */
-export const quietEvents = new Set(["UserPromptSubmit", "Stop", "SessionEnd"]);
+export const quietEvents = new Set(["SessionStart", "UserPromptSubmit", "Stop", "SessionEnd"]);
 
 /** Turns a hook payload into a status update for its session; undefined for other events. */
 export function hookStatus(payload: unknown): HookStatus | undefined {
@@ -96,14 +100,19 @@ export function hookStatus(payload: unknown): HookStatus | undefined {
   const data = payload as Record<string, unknown>;
   const sessionId = field(data, "session_id", "thread-id");
   const folder = field(data, "cwd");
+  const event = field(data, "hook_event_name", "type");
+  if (event === undefined) return undefined;
   const origin = {
+    event,
     ...(sessionId === undefined ? {} : { sessionId }),
     ...(folder === undefined ? {} : { folder }),
   };
   const note = (text: string | undefined) =>
     text === undefined || firstSentence(text) === "" ? {} : { note: firstSentence(text) };
 
-  switch (field(data, "hook_event_name", "type")) {
+  switch (event) {
+    case "SessionStart":
+      return { end: false, ...origin, state: "idle" };
     case "UserPromptSubmit": {
       const prompt = field(data, "prompt");
       return {
@@ -119,20 +128,23 @@ export function hookStatus(payload: unknown): HookStatus | undefined {
       return {
         end: false,
         ...origin,
-        state: "done",
+        state: "waiting",
         ...note(field(data, "last_assistant_message", "last-assistant-message")),
       };
     case "Notification": {
       const kind = field(data, "notification_type");
-      if (kind === "idle_prompt") return { end: false, ...origin, state: "done" };
+      if (kind === "idle_prompt") return { end: false, ...origin, state: "idle" };
+      if (kind === "permission_prompt") {
+        return { end: false, ...origin, state: "approval", ...note(field(data, "message")) };
+      }
       return { end: false, ...origin, state: "waiting", ...note(field(data, "message")) };
     }
     case "PermissionRequest":
-      return { end: false, ...origin, state: "waiting", note: "Needs your permission." };
+      return { end: false, ...origin, state: "approval", note: "Needs your permission." };
     case "StopFailure":
       return { end: false, ...origin, state: "waiting", note: "Stopped because of an error." };
     case "SessionEnd":
-      // After /clear the session goes on, with the same MCP server.
+      // After /clear the session goes on in the same process, under a new id.
       return field(data, "reason") === "clear" ? undefined : { end: true, ...origin };
     default:
       return undefined;

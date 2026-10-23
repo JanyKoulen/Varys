@@ -2,18 +2,23 @@ import { access, readFile, rename, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 
-// Agent hooks that call `varys notify`, so Varys can say "Claude Code finished" or "Codex needs
-// you". `varys notify` stays silent inside runs Varys started itself (VARYS_RUN), always prints
-// `{}` and always exits 0, so a hook can never break the user's session.
+// Agent hooks that call `varys notify`, so Varys knows every session the user has (its folder,
+// what it is doing and its last line) and can say "Claude Code needs you". `varys notify` stays
+// silent inside runs Varys started itself (VARYS_RUN), always prints `{}` and always exits 0, so
+// a hook can never break the user's session.
 
 const claudeEvents = [
   "Notification",
   "StopFailure",
-  // Quiet: they only keep Varys's list of agents up to date.
+  // Quiet: they only keep Varys's list of sessions up to date.
+  "SessionStart",
   "UserPromptSubmit",
   "Stop",
   "SessionEnd",
 ] as const;
+
+/** Seconds Claude Code gives a hook; `varys notify` itself gives up on Varys after one. */
+const hookTimeout = 5;
 
 export interface HookLocations {
   /** Claude Code's user settings, `~/.claude/settings.json` (or under CLAUDE_CONFIG_DIR). */
@@ -106,7 +111,9 @@ async function updateClaude(path: string, cli: readonly string[] | undefined): P
   for (const event of claudeEvents) {
     const kept = withoutVarys(hooks[event]);
     if (cli !== undefined) {
-      kept.push({ hooks: [{ type: "command", command: claudeHookCommand(cli), timeout: 10 }] });
+      kept.push({
+        hooks: [{ type: "command", command: claudeHookCommand(cli), timeout: hookTimeout }],
+      });
     }
     if (kept.length === 0) {
       delete hooks[event];

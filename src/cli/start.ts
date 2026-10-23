@@ -47,6 +47,7 @@ import {
   placeholderWarning,
   withoutEmptyKey,
 } from "./openai-key.js";
+import { spokenRequest } from "./switchboard.js";
 import { createTraceFile } from "./trace-file.js";
 import { chooseVoice } from "./voice-setup.js";
 
@@ -245,7 +246,10 @@ export async function start(
     const routed = app?.switchboard.route(task);
     if (routed !== undefined) return Promise.resolve(routed);
     const agent = voiceDelegate();
-    return agent === undefined ? Promise.resolve("Varys is still starting.") : agent(task);
+    if (agent === undefined || app === undefined) {
+      return Promise.resolve("Varys is still starting.");
+    }
+    return app.task(spokenRequest(task), () => agent(task));
   };
 
   let textToSpeech: TextToSpeech | undefined;

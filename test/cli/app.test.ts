@@ -624,7 +624,8 @@ describe("app", () => {
     await app?.control.status({
       folder: "/home/alex/my app",
       sessionId: "abc",
-      state: "done",
+      state: "waiting",
+      event: "Stop",
       note: "Fixed the test.",
       harness: "claude-code",
     });
@@ -633,6 +634,34 @@ describe("app", () => {
       kind: "done",
       resume: "cd '/home/alex/my app' && claude --resume abc",
     });
+  });
+
+  it("keeps sessions on the shelf, and lists them again after a restart", async () => {
+    await setup();
+    await app?.control.status({
+      sessionId: "g1",
+      folder: "/home/alex/my-game",
+      state: "idle",
+      event: "SessionStart",
+      harness: "claude-code",
+    });
+    await app?.control.status({ sessionId: "g1", state: "working", note: "Fix the jump." });
+    await app?.stop();
+    app = undefined;
+
+    const { app: restarted } = await setup();
+    expect(await restarted.control.agents()).toMatchObject([
+      { id: "g1", name: "my-game", state: "working", note: "Fix the jump." },
+    ]);
+    expect(restarted.shelf.entries()).toMatchObject([
+      {
+        kind: "session",
+        id: "g1",
+        title: "my-game",
+        state: "working",
+        folder: "/home/alex/my-game",
+      },
+    ]);
   });
 
   it("counts and lists a voice request Varys ran", async () => {

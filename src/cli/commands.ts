@@ -133,12 +133,15 @@ const notify: Command = async (args, { output, client, env, readStdin, findHarne
           const harness = await (findHarness ?? harnessOf)();
           const pid = harness === undefined ? {} : { harnessPid: harness.pid };
           const from = source === "claude-code" || source === "codex" ? source : undefined;
+          // Claude Code gives its hooks the session's messaging socket.
+          const socket = env.CLAUDE_CODE_MESSAGING_SOCKET;
           await (status.end
             ? client.checkOut({ ...status, ...pid })
             : client.status({
                 ...status,
                 ...pid,
                 ...(from === undefined ? {} : { harness: from }),
+                ...(socket === undefined || socket === "" ? {} : { socket }),
               }));
         })(),
       );
@@ -156,18 +159,25 @@ const notify: Command = async (args, { output, client, env, readStdin, findHarne
   return 0;
 };
 
-const stateWords = { working: "working", done: "done", waiting: "waiting for you" } as const;
+const stateWords = {
+  working: "working",
+  waiting: "done, waiting for you",
+  approval: "needs your approval",
+  idle: "idle",
+  ended: "ended",
+} as const;
 
-/** The open agent sessions and what each is doing; `rename <agent> <name>` renames one. */
+/**
+ * The open agent sessions and what each is doing; `--hours <n>` lists every session active in
+ * the last n hours, ended ones too. `rename <agent> <name>` renames one.
+ */
 const agents: Command = async (args, { output, client }) => {
   try {
     if (args[0] === "rename") {
       const [, who, ...rest] = args;
       const name = rest.join(" ").trim();
       if (who === undefined || name === "") {
-        output.err(
-          'Usage: varys agents rename <agent> <new name>, e.g. rename "Claude in my-app" Zapper',
-        );
+        output.err("Usage: varys agents rename <agent> <new name>, e.g. rename my-app Zapper");
         return 2;
       }
       const old = await client.rename(who, name);
@@ -178,9 +188,21 @@ const agents: Command = async (args, { output, client }) => {
       output.out(`Renamed ${old} to ${name}.`);
       return 0;
     }
-    const list = await client.agents();
+    const { values } = parseArgs({ args, options: { hours: { type: "string" } } });
+    const hours = values.hours === undefined ? undefined : Number(values.hours);
+    if (hours !== undefined && !(hours > 0)) {
+      output.err("Usage: varys agents [--hours <n>], e.g. --hours 5");
+      return 2;
+    }
+    const list = await client.agents(
+      hours === undefined ? {} : { withinMs: Math.round(hours * 3_600_000) },
+    );
     if (list.length === 0) {
-      output.out("No agent sessions are connected.");
+      output.out(
+        hours === undefined
+          ? "No agent sessions are open."
+          : `No agent sessions in the last ${hours} hours.`,
+      );
     }
     for (const agent of list) {
       const state = agent.state === undefined ? "" : `: ${stateWords[agent.state]}`;

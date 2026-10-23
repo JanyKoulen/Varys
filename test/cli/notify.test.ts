@@ -61,8 +61,16 @@ describe("notificationMessage", () => {
 });
 
 describe("hook status", () => {
+  const origin = { session_id: "s1", cwd: "/work/app" };
+
   it("turns hook events into what the session is doing", () => {
-    const origin = { session_id: "s1", cwd: "/work/app" };
+    expect(hookStatus({ ...origin, hook_event_name: "SessionStart", source: "startup" })).toEqual({
+      end: false,
+      event: "SessionStart",
+      sessionId: "s1",
+      folder: "/work/app",
+      state: "idle",
+    });
     expect(
       hookStatus({
         ...origin,
@@ -71,6 +79,7 @@ describe("hook status", () => {
       }),
     ).toEqual({
       end: false,
+      event: "UserPromptSubmit",
       sessionId: "s1",
       folder: "/work/app",
       state: "working",
@@ -79,35 +88,44 @@ describe("hook status", () => {
     });
     expect(
       hookStatus({ hook_event_name: "Stop", last_assistant_message: "**Done.** Pushed." }),
-    ).toEqual({
+    ).toEqual({ end: false, event: "Stop", state: "waiting", note: "Done." });
+    expect(hookStatus({ "thread-id": "t1", type: "agent-turn-complete" })).toEqual({
       end: false,
-      state: "done",
-      note: "Done.",
+      event: "agent-turn-complete",
+      sessionId: "t1",
+      state: "waiting",
     });
+  });
+
+  it("tells a permission prompt and a long wait apart from other notifications", () => {
     expect(
       hookStatus({ hook_event_name: "Notification", notification_type: "idle_prompt" }),
-    ).toMatchObject({ state: "done" });
+    ).toMatchObject({ state: "idle" });
     expect(
       hookStatus({
         hook_event_name: "Notification",
+        notification_type: "permission_prompt",
         message: "Claude needs your permission to use Bash",
       }),
-    ).toMatchObject({
-      state: "waiting",
-      note: "Claude needs your permission to use Bash",
+    ).toMatchObject({ state: "approval", note: "Claude needs your permission to use Bash" });
+    expect(
+      hookStatus({ hook_event_name: "Notification", message: "Pick a database." }),
+    ).toMatchObject({ state: "waiting", note: "Pick a database." });
+    expect(hookStatus({ hook_event_name: "PermissionRequest" })).toMatchObject({
+      state: "approval",
     });
-    expect(hookStatus({ "thread-id": "t1", type: "agent-turn-complete" })).toEqual({
-      end: false,
-      sessionId: "t1",
-      state: "done",
-    });
+  });
+
+  it("ends a session on exit, but not on /clear", () => {
     expect(hookStatus({ ...origin, hook_event_name: "SessionEnd" })).toEqual({
       end: true,
+      event: "SessionEnd",
       sessionId: "s1",
       folder: "/work/app",
     });
     expect(hookStatus({ hook_event_name: "SessionEnd", reason: "clear" })).toBeUndefined();
     expect(hookStatus({ hook_event_name: "PreToolUse" })).toBeUndefined();
+    expect(hookStatus({ cwd: "/work/app" })).toBeUndefined();
     expect(hookStatus(null)).toBeUndefined();
   });
 });

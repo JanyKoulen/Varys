@@ -7,7 +7,8 @@ import { type App, createApp } from "../../src/cli/app.js";
 import { createConductor } from "../../src/cli/conductor.js";
 import { parseAppConfig } from "../../src/cli/config.js";
 import { createLiveVoice } from "../../src/cli/live-voice.js";
-import type { Urgency } from "../../src/cli/switchboard.js";
+import { hookStatus } from "../../src/cli/notify.js";
+import { spokenRequest, type Urgency } from "../../src/cli/switchboard.js";
 import type { Unsubscribe } from "../../src/core/event-bus.js";
 import { createEventBus } from "../../src/core/event-bus.js";
 import { timestampNow } from "../../src/core/events.js";
@@ -182,7 +183,11 @@ export async function createSim(options: SimOptions) {
   const voiceTask = (task: string) => {
     const routed = app?.switchboard.route(task);
     if (routed !== undefined) return Promise.resolve(routed);
-    return voiceDelegate()?.(task) ?? Promise.resolve("Varys is still starting.");
+    const agent = voiceDelegate();
+    if (agent === undefined || app === undefined) {
+      return Promise.resolve("Varys is still starting.");
+    }
+    return app.task(spokenRequest(task), () => agent(task));
   };
   const agentVoice = createAgentVoice({
     microphones: hub.audioSource,
@@ -355,13 +360,44 @@ export async function createSim(options: SimOptions) {
         says(text: string, urgency?: Urgency) {
           void running.control.say(text, undefined, agent, urgency);
         },
-        status(state: "working" | "done" | "waiting", note?: string) {
+        status(state: "working" | "waiting" | "approval" | "idle", note?: string) {
           void running.control.status({
             harnessPid,
             state,
+            ...(state === "waiting" ? { event: "Stop" } : {}),
             ...(note === undefined ? {} : { note }),
           });
         },
+      };
+    },
+    /**
+     * A Claude Code session the user opened themselves, terminal or desktop app, known to Varys
+     * only through its hooks: each step sends the payload Claude Code gives its hooks, turned
+     * into a report as `varys notify` does.
+     */
+    sessionHooks(sessionId: string, folder: string, harnessPid?: number) {
+      const report = async (payload: Record<string, unknown>) => {
+        const status = hookStatus({ session_id: sessionId, cwd: folder, ...payload });
+        if (status === undefined) return;
+        const pid = harnessPid === undefined ? {} : { harnessPid };
+        if (status.end) {
+          await running.control.checkOut(undefined, { ...status, ...pid });
+          return;
+        }
+        await running.control.status({ ...status, ...pid, harness: "claude-code" });
+      };
+      return {
+        starts: () => report({ hook_event_name: "SessionStart", source: "startup" }),
+        prompts: (prompt: string) => report({ hook_event_name: "UserPromptSubmit", prompt }),
+        asksApproval: (message: string) =>
+          report({
+            hook_event_name: "Notification",
+            notification_type: "permission_prompt",
+            message,
+          }),
+        stops: (lastLine: string) =>
+          report({ hook_event_name: "Stop", last_assistant_message: lastLine }),
+        ends: () => report({ hook_event_name: "SessionEnd", reason: "prompt_input_exit" }),
       };
     },
     /**

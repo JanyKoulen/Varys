@@ -66,12 +66,13 @@ describe("agent hooks", () => {
           {
             type: "command",
             command: "/usr/bin/node /home/user/Varys/dist/cli/main.js notify --source claude-code",
-            timeout: 10,
+            timeout: 5,
           },
         ],
       },
     ]);
     expect(settings.hooks.StopFailure).toHaveLength(1);
+    expect(settings.hooks.SessionStart).toHaveLength(1);
     expect(lines.at(-1)).toBe("Claude Code hooks: already installed.");
     expect(await hookStatus(locations())).toEqual({ claude: true, codex: false });
   });

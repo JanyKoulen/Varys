@@ -1,0 +1,196 @@
+import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import { z } from "zod";
+import type { VarysPaths } from "../core/paths.js";
+
+/** The place everything belongs to until places can be set up. */
+export const defaultPlace = "home";
+
+/** `~/.varys/places/<place>/shelf.json`. */
+export function shelfFile(paths: Pick<VarysPaths, "home">, place = defaultPlace): string {
+  return join(paths.home, "places", place, "shelf.json");
+}
+
+const sessionSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  sessionId: z.string().optional(),
+  folder: z.string().optional(),
+  harness: z.enum(["claude-code", "codex"]).optional(),
+  socket: z.string().optional(),
+  ownName: z.string().optional(),
+  role: z.string().optional(),
+  state: z.enum(["working", "waiting", "approval", "idle", "ended"]).optional(),
+  note: z.string().optional(),
+  lastActive: z.number(),
+});
+
+/** A session as the shelf keeps it, enough to list it again after Varys restarts. */
+export type ShelfSession = z.infer<typeof sessionSchema>;
+
+export type TaskState = "working" | "done" | "failed";
+
+const entrySchema = z.object({
+  /** A session the user has, a task Varys started, or something the user asked. */
+  kind: z.enum(["session", "task", "asked"]),
+  id: z.string(),
+  /** When it started, in milliseconds since the epoch. */
+  since: z.number(),
+  /** When it last changed. It drops off the shelf a day after that. */
+  at: z.number(),
+  /** The session's name, the task's name, or the user's words. */
+  title: z.string(),
+  state: z.string().optional(),
+  folder: z.string().optional(),
+  /** One line on what it's doing or said last. */
+  note: z.string().optional(),
+  session: sessionSchema.optional(),
+});
+
+export type ShelfEntry = z.infer<typeof entrySchema>;
+
+const fileSchema = z.object({ entries: z.array(entrySchema) });
+
+/**
+ * What is running in a place and what happened there in the last day: the user's sessions,
+ * tasks Varys started and what the user asked. Varys writes it from what it sees, with no
+ * model call, and agents can read the file.
+ */
+export interface Shelf {
+  /** Reads the file, so a restart keeps the day so far. A missing or broken file starts empty. */
+  load(): Promise<void>;
+  session(session: ShelfSession): void;
+  task(id: string, title: string, state: TaskState, note?: string): void;
+  asked(text: string): void;
+  /** Everything from the last day, oldest first. */
+  entries(): ShelfEntry[];
+  /** The sessions on the shelf, to list them again after a restart. */
+  sessions(): ShelfSession[];
+  /** Writes what is waiting now; resolves once the file reflects everything recorded so far. */
+  flush(): Promise<void>;
+}
+
+export interface ShelfOptions {
+  file: string;
+  now?: () => number;
+  keepMs?: number;
+  limit?: number;
+}
+
+const maxText = 300;
+const writeDelayMs = 1000;
+
+function short(text: string): string {
+  const flat = text.replace(/\s+/g, " ").trim();
+  return flat.length > maxText ? `${flat.slice(0, maxText - 1)}…` : flat;
+}
+
+export function createShelf(options: ShelfOptions): Shelf {
+  const now = options.now ?? Date.now;
+  const keepMs = options.keepMs ?? 24 * 3_600_000;
+  const limit = options.limit ?? 300;
+  let entries: ShelfEntry[] = [];
+  let asked = 0;
+  let writing: Promise<void> = Promise.resolve();
+  let timer: NodeJS.Timeout | undefined;
+
+  const prune = () => {
+    const cutoff = now() - keepMs;
+    entries = entries.filter((entry) => entry.at >= cutoff).sort((a, b) => a.at - b.at);
+    entries.splice(0, Math.max(0, entries.length - limit));
+  };
+
+  const write = () => {
+    timer = undefined;
+    const file = options.file;
+    const contents = `${JSON.stringify({ entries }, null, 2)}\n`;
+    writing = writing
+      .then(async () => {
+        await mkdir(dirname(file), { recursive: true });
+        const temporary = `${file}.${process.pid}.tmp`;
+        await writeFile(temporary, contents);
+        await rename(temporary, file);
+      })
+      .catch((error: unknown) => {
+        const message = error instanceof Error ? error.message : String(error);
+        console.error(`could not write the shelf: ${message}`);
+      });
+  };
+
+  /** Changes come in bursts, e.g. a hook per prompt; write once they settle. */
+  const persist = () => {
+    if (timer !== undefined) return;
+    timer = setTimeout(write, writeDelayMs);
+    timer.unref?.();
+  };
+
+  const put = (entry: Omit<ShelfEntry, "since">) => {
+    const index = entries.findIndex((old) => old.kind === entry.kind && old.id === entry.id);
+    const since = index === -1 ? entry.at : (entries[index]?.since ?? entry.at);
+    if (index !== -1) entries.splice(index, 1);
+    entries.push({ ...entry, since });
+    prune();
+    persist();
+  };
+
+  return {
+    async load() {
+      try {
+        const parsed = fileSchema.safeParse(JSON.parse(await readFile(options.file, "utf8")));
+        if (parsed.success) entries = parsed.data.entries;
+      } catch {
+        // Nothing on the shelf yet.
+      }
+      prune();
+    },
+
+    session(session) {
+      put({
+        kind: "session",
+        // Hooks know a session by its id; the registry's id can change when its MCP server checks in.
+        id: session.sessionId ?? session.id,
+        at: session.lastActive,
+        title: session.name,
+        ...(session.state === undefined ? {} : { state: session.state }),
+        ...(session.folder === undefined ? {} : { folder: session.folder }),
+        ...(session.note === undefined ? {} : { note: short(session.note) }),
+        session,
+      });
+    },
+
+    task(id, title, state, note) {
+      put({
+        kind: "task",
+        id,
+        at: now(),
+        title,
+        state,
+        ...(note === undefined || note.trim() === "" ? {} : { note: short(note) }),
+      });
+    },
+
+    asked(text) {
+      const at = now();
+      asked += 1;
+      put({ kind: "asked", id: `${at}-${asked}`, at, title: short(text) });
+    },
+
+    entries() {
+      prune();
+      return entries.map((entry) => ({ ...entry }));
+    },
+
+    sessions() {
+      prune();
+      return entries.flatMap((entry) => (entry.session === undefined ? [] : [entry.session]));
+    },
+
+    flush() {
+      if (timer !== undefined) {
+        clearTimeout(timer);
+        write();
+      }
+      return writing;
+    },
+  };
+}

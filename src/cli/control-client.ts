@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import type { VarysPaths } from "../core/paths.js";
 import {
+  type AgentsRequest,
   type AgentsResponse,
   type AskRequest,
   agentsResponseSchema,
@@ -49,7 +50,7 @@ export interface ControlClient {
   checkOut(request: CheckOutRequest, timeoutMs?: number): Promise<void>;
   /** A hook's report of what its session is doing. */
   status(request: StatusRequest, timeoutMs?: number): Promise<void>;
-  agents(): Promise<AgentsResponse["agents"]>;
+  agents(request?: AgentsRequest): Promise<AgentsResponse["agents"]>;
   /** Resolves with the old name, or undefined when no agent fits. */
   rename(agent: string, name: string): Promise<string | undefined>;
   /** Each device with whether it is connected and its camera and microphone are on. */
@@ -147,8 +148,8 @@ export function createControlClient(paths: Pick<VarysPaths, "home">): ControlCli
     async status(request, timeoutMs = 1000) {
       await post("/status", request, timeoutMs);
     },
-    async agents() {
-      const response = await post("/agents", {}, 5000);
+    async agents(request = {}) {
+      const response = await post("/agents", request, 5000);
       const parsed = agentsResponseSchema.safeParse(await response.json());
       return parsed.success ? parsed.data.agents : [];
     },

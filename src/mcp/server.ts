@@ -75,14 +75,14 @@ const tools = [
   {
     name: "tell_agent",
     description:
-      'Pass a message from the user to another agent session that uses Varys, e.g. when they say "tell the same agent…" or "tell Claude in my-app…". Without `agent`, it goes to the session that last spoke to them.',
+      'Pass a message from the user to another agent session that uses Varys, e.g. when they say "tell the same agent…" or "tell my-app…". Without `agent`, it goes to the session that last spoke to them.',
     inputSchema: {
       type: "object",
       properties: {
         text: { type: "string", description: "The user's message, in their words" },
         agent: {
           type: "string",
-          description: 'Which session, e.g. "Claude in my-app"; omit for the one that spoke last',
+          description: 'Which session, e.g. "my-app"; omit for the one that spoke last',
         },
       },
       required: ["text"],
@@ -337,7 +337,7 @@ async function callTool(
           question: parsed.question,
           timeoutMs: parsed.timeout_seconds * 1000,
           ...device(parsed.device),
-          // "Claude in my-app asks…", so the user knows which session is asking.
+          // "my-app asks…", so the user knows which session is asking.
           ...(agent !== undefined ? { from: agent.name } : from === undefined ? {} : { from }),
           ...(agent === undefined ? {} : { agent }),
         });

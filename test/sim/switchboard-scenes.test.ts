@@ -148,7 +148,7 @@ describe("switchboard scenes", () => {
     const tester = s.agentOpens("Claude in web", "tester");
     const reviewer = s.agentOpens("Claude in api", "reviewer");
     tester.status("working", "running the suite");
-    reviewer.status("waiting", "needs a yes to push");
+    reviewer.status("approval", "needs a yes to push");
     reviewer.says("Found an old TODO", "fyi");
     await s.wait(500);
     await openConversation(s);
@@ -160,7 +160,7 @@ describe("switchboard scenes", () => {
     expect(s.tasks).toEqual([]);
     const result = s.live.at(-1)?.results.at(-1) ?? "";
     expect(result).toContain("Claude in web is working: running the suite.");
-    expect(result).toContain("Claude in api is waiting for you: needs a yes to push.");
+    expect(result).toContain("Claude in api needs your approval: needs a yes to push.");
     expect(result).toContain("Claude in api says: Found an old TODO.");
   });
 });

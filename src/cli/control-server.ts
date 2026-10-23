@@ -13,6 +13,7 @@ import type {
   StatusUpdate,
 } from "./agent-registry.js";
 import {
+  agentsRequestSchema,
   askRequestSchema,
   checkInRequestSchema,
   checkOutRequestSchema,
@@ -54,7 +55,8 @@ export interface ControlHandlers {
   checkIn(checkIn: CheckIn): Promise<string>;
   checkOut(id: string | undefined, origin: HookOrigin): Promise<void>;
   status(update: StatusUpdate): Promise<void>;
-  agents(): Promise<AgentStatus[]>;
+  /** Open sessions; with `withinMs`, every session active that recently, ended ones too. */
+  agents(withinMs?: number): Promise<AgentStatus[]>;
   /** Resolves with the old name, or undefined when no agent fits. */
   rename(agent: string, name: string): Promise<string | undefined>;
   notify(source: string, message: string): Promise<void>;
@@ -217,7 +219,8 @@ export async function startControlServer(
           return;
         }
         case "/agents": {
-          sendJson(response, 200, { agents: await handlers.agents() });
+          const { withinMs } = parse(agentsRequestSchema, body);
+          sendJson(response, 200, { agents: await handlers.agents(withinMs) });
           return;
         }
         case "/rename": {

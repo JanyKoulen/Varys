@@ -46,7 +46,7 @@ export const customEventNamePattern = /^[a-z][a-z0-9_-]{0,63}$/;
 export const customEventSchema = z.object({
   type: z.literal("custom"),
   name: z.string().regex(customEventNamePattern, "use lowercase letters, digits, _ or -"),
-  /** Who emitted it, e.g. "camera" or "Claude in my-app". */
+  /** Who emitted it, e.g. "camera" or "my-app". */
   source: z.string().min(1).max(80).optional(),
   data: z.string().max(2000).optional(),
   /** The device it happened on, if any, so a routine can attach its frame or speak there. */

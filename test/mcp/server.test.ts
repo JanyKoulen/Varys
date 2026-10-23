@@ -165,7 +165,7 @@ describe("MCP handler", () => {
     expect(calls).toContainEqual([
       "checkIn",
       {
-        agent: { id: "a1", name: "Claude in my-app" },
+        agent: { id: "a1", name: "my-app" },
         folder: "/home/alex/my-app",
         canReceive: true,
         harnessPid: 99,
@@ -173,7 +173,7 @@ describe("MCP handler", () => {
     ]);
     expect(calls).toContainEqual([
       "inbox",
-      { agent: { id: "a1", name: "Claude in my-app" }, waitMs: 25_000 },
+      { agent: { id: "a1", name: "my-app" }, waitMs: 25_000 },
     ]);
     expect(sent).toContainEqual({
       jsonrpc: "2.0",
@@ -194,7 +194,7 @@ describe("MCP handler", () => {
     await new Promise((resolve) => setTimeout(resolve, 10));
     expect(calls).toContainEqual([
       "ask",
-      { question: "Claude in my-app wants to run ls. Allow?", timeoutMs: 30_000, exact: true },
+      { question: "my-app wants to run ls. Allow?", timeoutMs: 30_000, exact: true },
     ]);
     expect(sent).toContainEqual({
       jsonrpc: "2.0",
@@ -204,10 +204,7 @@ describe("MCP handler", () => {
 
     // Says and asks carry the session, so "the same agent" can find it.
     await handle(call(2, "tools/call", { name: "say", arguments: { text: "Done." } }));
-    expect(calls).toContainEqual([
-      "say",
-      { text: "Done.", agent: { id: "a1", name: "Claude in my-app" } },
-    ]);
+    expect(calls).toContainEqual(["say", { text: "Done.", agent: { id: "a1", name: "my-app" } }]);
     await handle.close();
     expect(calls.at(-1)).toEqual(["checkOut", { id: "a1" }]);
   });
@@ -228,7 +225,7 @@ describe("MCP handler", () => {
     const beats = calls.filter(([kind]) => kind === "checkIn");
     // It keeps checking in, and never waits for messages it can't get.
     expect(beats.length).toBeGreaterThan(1);
-    expect(beats[0]?.[1]).toMatchObject({ agent: { name: "Codex in site" }, canReceive: false });
+    expect(beats[0]?.[1]).toMatchObject({ agent: { name: "site" }, canReceive: false });
     expect(calls.some(([kind]) => kind === "inbox")).toBe(false);
 
     const response = (await handle(
@@ -241,7 +238,7 @@ describe("MCP handler", () => {
     expect(calls).toContainEqual([
       "checkIn",
       {
-        agent: { id: "a2", name: "Codex in site" },
+        agent: { id: "a2", name: "site" },
         folder: "/home/alex/site",
         canReceive: false,
         harnessPid: 7,
@@ -277,12 +274,12 @@ describe("MCP handler", () => {
     const beats = calls.filter(([kind]) => kind === "checkIn");
     expect(beats.length).toBeGreaterThan(1);
     for (const [, request] of beats) {
-      expect(request).toMatchObject({ agent: { name: "Claude in site" } });
+      expect(request).toMatchObject({ agent: { name: "site" } });
     }
     await handle(call(2, "tools/call", { name: "say", arguments: { text: "Hi." } }));
     expect(calls).toContainEqual([
       "say",
-      { text: "Hi.", agent: { id: "a3", name: "Claude in site, fix the zap" } },
+      { text: "Hi.", agent: { id: "a3", name: "site, fix the zap" } },
     ]);
     await handle.close();
   });

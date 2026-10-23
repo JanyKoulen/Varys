@@ -19,6 +19,7 @@ import { createRecentEvents, describeEvent, type RecentEvents } from "../routine
 import type { Routine } from "../routines/routine.js";
 import { createRoutineRunner, type FrameAttacher, type RoutineRun } from "../routines/runner.js";
 import { createScheduler } from "../routines/schedule.js";
+import { createShelf, type Shelf, shelfFile } from "../routines/shelf.js";
 import { recentFileName } from "../routines/workspace.js";
 import type { ActivityDetail } from "../server/activity.js";
 import { agentLabel, failureMessage } from "./agent-messages.js";
@@ -123,6 +124,10 @@ export interface App {
    */
   ran(agent: string, reply: AgentReply, line: string): void;
   recent: RecentEvents;
+  /** The user's sessions, tasks Varys started and what the user asked, over the last day. */
+  shelf: Shelf;
+  /** Runs a task Varys started, e.g. a voice request, keeping it on the shelf. */
+  task(title: string, work: () => Promise<string>): Promise<string>;
   nameOf(deviceId: string): string;
   /** Who speaks and who listens on each device, e.g. "asking" until a question is answered. */
   conductor: Conductor;
@@ -176,7 +181,11 @@ export function createApp(parts: AppParts): App {
   const watching = new Map<string, Unsubscribe[]>();
   const pendingAsks: PendingAsk[] = [];
   const conductor = parts.conductor ?? createConductor();
-  const agents = createAgentRegistry();
+  const agents = createAgentRegistry({ now: () => now().getTime() });
+  const shelf = createShelf({ file: shelfFile(parts.paths), now: () => now().getTime() });
+  /** The shelf's id for each routine's run in progress. */
+  const runIds = new Map<string, string>();
+  let tasksStarted = 0;
   const timers: NodeJS.Timeout[] = [];
   const cleanups: Unsubscribe[] = [];
   let routines: Routine[] = [];
@@ -347,6 +356,9 @@ export function createApp(parts: AppParts): App {
     ...(parts.attachFrame === undefined ? {} : { attachFrame: parts.attachFrame }),
     onFire: (routine, event) => {
       activeRun = { name: routine.name, startedAt: now().getTime(), sawTool: false };
+      const runId = `${routine.name}-${activeRun.startedAt}`;
+      runIds.set(routine.name, runId);
+      shelf.task(runId, routine.name, "working");
       trace("fired");
       if (routine.greeting !== undefined) {
         const deviceId = "deviceId" in event ? event.deviceId : undefined;
@@ -357,6 +369,11 @@ export function createApp(parts: AppParts): App {
     onProgress: followProgress,
     record,
     onRun: (run: RoutineRun) => {
+      const runId = runIds.get(run.routine.name);
+      if (runId !== undefined) {
+        runIds.delete(run.routine.name);
+        shelf.task(runId, run.routine.name, run.reply.ok ? "done" : "failed", run.spoken);
+      }
       if (run.reply.ok || run.reply.error === undefined) {
         ran(
           run.agent,
@@ -408,6 +425,7 @@ export function createApp(parts: AppParts): App {
       recent.recordEvent(event);
       return;
     }
+    if (event.type === "user_said") shelf.asked(event.transcript);
     // Someone switching on the light will likely walk in soon: start the walk-in's agent now.
     if (event.type === "custom" && event.name === "lights_on") {
       const prepared = runner.prepare("person_entered");
@@ -489,17 +507,25 @@ export function createApp(parts: AppParts): App {
       return agent === undefined ? undefined : { name: agent.name, delivered: agent.delivered };
     },
     checkIn: async (checkIn) => {
-      const known = agents.list().some((agent) => agent.id === checkIn.agent.id);
-      const { name } = agents.checkIn(checkIn);
+      const before = agents.get(checkIn.agent.id);
+      const known = before !== undefined && before.state !== "ended";
+      const { id, name } = agents.checkIn(checkIn);
       if (!known) log(`${name} checked in${checkIn.canReceive ? "" : " (can't take messages)"}`);
+      const after = agents.get(id);
+      // Only news: the heartbeat checks in every half minute.
+      if (after !== undefined && (!known || before?.name !== name)) shelf.session(after);
       return name;
     },
     checkOut: async (id, origin) => {
-      agents.checkOut(id, origin);
+      const ended = agents.checkOut(id, origin);
+      if (ended !== undefined) shelf.session(ended);
     },
     status: async (update) => {
       const agent = agents.update(update);
-      if (agent === undefined || update.state !== "done") return;
+      if (agent === undefined) return;
+      shelf.session(agent);
+      if (update.event === "SessionStart") log(`${agent.name} session started`);
+      if (update.event !== "Stop" && update.event !== "agent-turn-complete") return;
       const resume =
         update.harness === undefined || update.sessionId === undefined
           ? undefined
@@ -509,10 +535,14 @@ export function createApp(parts: AppParts): App {
         ...(resume === undefined ? {} : { resume }),
       });
     },
-    agents: async () => agents.list(),
+    agents: async (withinMs) => (withinMs === undefined ? agents.list() : agents.active(withinMs)),
     rename: async (who, name) => {
       const old = agents.rename(who, name);
-      if (old !== undefined) log(`renamed ${old} to ${name}`);
+      if (old !== undefined) {
+        log(`renamed ${old} to ${name}`);
+        const renamed = agents.find(name);
+        if (renamed !== undefined) shelf.session(renamed);
+      }
       return old;
     },
     reset: async () => {
@@ -612,11 +642,29 @@ export function createApp(parts: AppParts): App {
     record,
     ran,
     recent,
+    shelf,
     nameOf,
+
+    async task(title, work) {
+      tasksStarted += 1;
+      const id = `task-${now().getTime()}-${tasksStarted}`;
+      shelf.task(id, title, "working");
+      try {
+        const answer = await work();
+        shelf.task(id, title, "done", answer);
+        return answer;
+      } catch (error) {
+        shelf.task(id, title, "failed");
+        throw error;
+      }
+    },
     conductor,
     switchboard,
 
     async start() {
+      // Sessions from before a restart stay listed until their hooks say more.
+      await shelf.load();
+      agents.restore(shelf.sessions());
       await refreshRoutines();
       await refreshDevices();
       unsubscribeBus = parts.bus.subscribeAll((event) => onEvent(event));
@@ -655,6 +703,7 @@ export function createApp(parts: AppParts): App {
       await runner.close();
       await conductor.settled();
       await recent.flush();
+      await shelf.flush();
     },
   };
 }

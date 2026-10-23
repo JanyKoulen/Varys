@@ -90,10 +90,14 @@ export function statusLine(agent: AgentStatus): string {
   switch (agent.state) {
     case "working":
       return sentence(`${agent.name} is working${note}`);
-    case "done":
-      return sentence(`${agent.name} is done${note}`);
     case "waiting":
-      return sentence(`${agent.name} is waiting for you${note}`);
+      return sentence(`${agent.name} is done and waiting for you${note}`);
+    case "approval":
+      return sentence(`${agent.name} needs your approval${note}`);
+    case "idle":
+      return sentence(`${agent.name} is idle${note}`);
+    case "ended":
+      return sentence(`${agent.name} has ended${note}`);
     default:
       return sentence(`${agent.name} is open${note}`);
   }

@@ -51,7 +51,7 @@ export const inboxRequestSchema = z.object({
 export const inboxResponseSchema = z.object({ messages: z.array(z.string()) });
 export const tellRequestSchema = z.object({
   text: z.string().min(1).max(4000),
-  /** Which agent, e.g. "Claude in Varys"; omitted means the one that spoke last. */
+  /** Which agent, e.g. "my-app"; omitted means the one that spoke last. */
   to: z.string().min(1).max(80).optional(),
 });
 export const tellResponseSchema = z.object({
@@ -77,15 +77,24 @@ export const checkOutRequestSchema = z.object({
   folder,
   harnessPid,
 });
-export const agentStateSchema = z.enum(["working", "done", "waiting"]);
+export const agentStateSchema = z.enum(["working", "waiting", "approval", "idle", "ended"]);
+const harness = z.enum(["claude-code", "codex"]).optional();
 export const statusRequestSchema = z.object({
   sessionId: z.string().min(1).max(200).optional(),
   folder,
   harnessPid,
-  state: agentStateSchema,
+  state: agentStateSchema.exclude(["ended"]),
+  /** The hook event, e.g. "Stop". */
+  event: z.string().min(1).max(64).optional(),
   note: z.string().min(1).max(200).optional(),
   task: z.string().min(1).max(4000).optional(),
-  harness: z.enum(["claude-code", "codex"]).optional(),
+  harness,
+  /** Claude Code's messaging socket for the session, from its hooks' environment. */
+  socket: z.string().min(1).max(1024).optional(),
+});
+/** With `withinMs`: every session active that recently, ended ones too, newest first. */
+export const agentsRequestSchema = z.object({
+  withinMs: z.number().int().positive().optional(),
 });
 export const agentsResponseSchema = z.object({
   agents: z.array(
@@ -94,6 +103,11 @@ export const agentsResponseSchema = z.object({
       folder: z.string().optional(),
       state: agentStateSchema.optional(),
       note: z.string().optional(),
+      sessionId: z.string().optional(),
+      harness,
+      socket: z.string().optional(),
+      /** Milliseconds since the epoch. */
+      lastActive: z.number(),
       canReceive: z.boolean(),
     }),
   ),
@@ -137,5 +151,6 @@ export type EmitRequest = z.infer<typeof emitRequestSchema>;
 export type CheckInRequest = z.infer<typeof checkInRequestSchema>;
 export type CheckOutRequest = z.infer<typeof checkOutRequestSchema>;
 export type StatusRequest = z.infer<typeof statusRequestSchema>;
+export type AgentsRequest = z.infer<typeof agentsRequestSchema>;
 export type AgentsResponse = z.infer<typeof agentsResponseSchema>;
 export type SensorsResponse = z.infer<typeof sensorsResponseSchema>;

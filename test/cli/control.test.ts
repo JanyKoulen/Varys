@@ -76,8 +76,9 @@ describe("control endpoint", () => {
       async status(update) {
         calls.push(["status", update]);
       },
-      async agents() {
-        return [{ id: "a1", name: "Claude in app", state: "done", canReceive: true }];
+      async agents(withinMs) {
+        calls.push(["agents", withinMs]);
+        return [{ id: "a1", name: "app", state: "waiting", lastActive: 1000, canReceive: true }];
       },
       async rename(agent, name) {
         calls.push(["rename", agent, name]);
@@ -117,8 +118,9 @@ describe("control endpoint", () => {
     await client.status({ sessionId: "s1", folder: "/work/app", state: "working", task: "Fix it" });
     await client.checkOut({ id: "a1" });
     expect(await client.agents()).toEqual([
-      { id: "a1", name: "Claude in app", state: "done", canReceive: true },
+      { id: "a1", name: "app", state: "waiting", lastActive: 1000, canReceive: true },
     ]);
+    await client.agents({ withinMs: 5 * 3_600_000 });
     expect(await client.rename("app", "Zapper")).toBe("Claude in app");
     expect(await client.sensors()).toEqual([
       { name: "This computer", connected: true, camera: true, microphone: false },
@@ -136,6 +138,8 @@ describe("control endpoint", () => {
       ["checkIn", { agent, folder: "/work/app", harnessPid: 7, canReceive: true }],
       ["status", { sessionId: "s1", folder: "/work/app", state: "working", task: "Fix it" }],
       ["checkOut", "a1", {}],
+      ["agents", undefined],
+      ["agents", 18_000_000],
       ["rename", "app", "Zapper"],
     ]);
   });

@@ -58,19 +58,23 @@ function fakeClient(options: { failWith?: Error } = {}) {
       calls.push(["status", request]);
       check();
     },
-    async agents() {
-      calls.push(["agents"]);
+    async agents(request) {
+      calls.push(["agents", request]);
       check();
-      return [
+      const open = [
         {
           id: "a1",
-          name: "Claude in app, fix the zap",
-          state: "working",
+          name: "app",
+          state: "working" as const,
           note: "Fix the zap.",
+          lastActive: 2000,
           canReceive: true,
         },
-        { id: "a2", name: "Codex in site", canReceive: false },
+        { id: "a2", name: "site", lastActive: 1000, canReceive: false },
       ];
+      return request?.withinMs === undefined
+        ? open
+        : [...open, { id: "a3", name: "api", state: "ended", lastActive: 500, canReceive: false }];
     },
     async rename(agent, name) {
       calls.push(["rename", agent, name]);
@@ -225,6 +229,7 @@ describe("varys commands", () => {
       const result = await exec(["notify", "--source", "claude-code"], {
         client,
         stdin: permission,
+        env: { CLAUDE_CODE_MESSAGING_SOCKET: "/tmp/claude-s1.sock" },
       });
       expect(result).toMatchObject({ code: 0, out: "{}" });
       expect(calls).toEqual([
@@ -233,18 +238,29 @@ describe("varys commands", () => {
           "status",
           {
             end: false,
+            event: "Notification",
             sessionId: "s1",
             folder: "/home/alex/app",
-            state: "waiting",
+            state: "approval",
             harnessPid: 4242,
             harness: "claude-code",
+            socket: "/tmp/claude-s1.sock",
           },
         ],
       ]);
     });
 
-    it("only updates the agent list when Claude Code finishes, and ends it on exit", async () => {
+    it("only updates the agent list when a session starts or finishes, and ends it on exit", async () => {
       const { client, calls } = fakeClient();
+      await exec(["notify", "--source", "claude-code"], {
+        client,
+        stdin: JSON.stringify({
+          hook_event_name: "SessionStart",
+          source: "startup",
+          session_id: "s1",
+          cwd: "/home/alex/app",
+        }),
+      });
       await exec(["notify", "--source", "claude-code"], { client, stdin: stop });
       await exec(["notify", "--source", "claude-code"], {
         client,
@@ -255,13 +271,26 @@ describe("varys commands", () => {
           "status",
           {
             end: false,
-            state: "done",
+            event: "SessionStart",
+            sessionId: "s1",
+            folder: "/home/alex/app",
+            state: "idle",
+            harnessPid: 4242,
+            harness: "claude-code",
+          },
+        ],
+        [
+          "status",
+          {
+            end: false,
+            event: "Stop",
+            state: "waiting",
             note: "All done.",
             harnessPid: 4242,
             harness: "claude-code",
           },
         ],
-        ["checkOut", { end: true, sessionId: "s1", harnessPid: 4242 }],
+        ["checkOut", { end: true, event: "SessionEnd", sessionId: "s1", harnessPid: 4242 }],
       ]);
     });
 
@@ -271,7 +300,16 @@ describe("varys commands", () => {
       await exec(["notify", "--source", "codex", payload], { client });
       expect(calls).toEqual([
         ["notify", { source: "codex", message: "Codex finished." }],
-        ["status", { end: false, state: "done", harnessPid: 4242, harness: "codex" }],
+        [
+          "status",
+          {
+            end: false,
+            event: "agent-turn-complete",
+            state: "waiting",
+            harnessPid: 4242,
+            harness: "codex",
+          },
+        ],
       ]);
     });
 
@@ -304,8 +342,16 @@ describe("varys commands", () => {
       const result = await exec(["agents"]);
       expect(result).toMatchObject({
         code: 0,
-        out: "Claude in app, fix the zap: working, Fix the zap.\nCodex in site (can't take messages)",
+        out: "app: working, Fix the zap.\nsite (can't take messages)",
       });
+    });
+
+    it("lists every session from the last hours, ended ones too", async () => {
+      const { client, calls } = fakeClient();
+      const result = await exec(["agents", "--hours", "5"], { client });
+      expect(result.out.split("\n").at(-1)).toBe("api: ended (can't take messages)");
+      expect(calls).toEqual([["agents", { withinMs: 18_000_000 }]]);
+      expect((await exec(["agents", "--hours", "soon"], { client })).code).toBe(2);
     });
 
     it("renames a session", async () => {
