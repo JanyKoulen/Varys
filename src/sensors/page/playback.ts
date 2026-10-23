@@ -8,6 +8,8 @@ export interface Player {
    * stream ran dry partway through.
    */
   finished(streamId: number): Promise<{ gaps: number }>;
+  /** Silences one stream at once, including what it has queued. */
+  cancel(streamId: number): void;
   stop(): void;
 }
 
@@ -34,6 +36,8 @@ interface Stream {
    * the stream plays as one continuous wave instead of separately converted pieces.
    */
   resample: { rate: number; channels: ((input: Float32Array) => Float32Array<ArrayBuffer>)[] };
+  /** Scheduled buffers that haven't finished yet, so the stream can be cut off. */
+  sources: Set<AudioBufferSourceNode>;
 }
 
 /**
@@ -44,9 +48,12 @@ interface Stream {
 export function createPlayer(context: AudioContext): Player {
   const streams = new Map<number, Stream>();
   const sources = new Set<AudioBufferSourceNode>();
+  /** Streams cut off; chunks still in flight for them are dropped. */
+  const cancelled = new Set<number>();
 
   return {
     play(chunk) {
+      if (cancelled.has(chunk.streamId)) return;
       const now = context.currentTime;
       let stream = streams.get(chunk.streamId);
       const fresh = stream === undefined;
@@ -62,6 +69,7 @@ export function createPlayer(context: AudioContext): Player {
         gaps: 0,
         last: undefined,
         resample: resamplers(),
+        sources: new Set(),
       };
       if (
         stream.resample.rate !== chunk.sampleRate ||
@@ -113,8 +121,11 @@ export function createPlayer(context: AudioContext): Player {
       source.connect(gain);
       source.start(start);
       sources.add(source);
+      const own = stream.sources;
+      own.add(source);
       source.onended = () => {
         sources.delete(source);
+        own.delete(source);
         gain.disconnect();
       };
       stream.nextStart = end;
@@ -127,6 +138,17 @@ export function createPlayer(context: AudioContext): Player {
       streams.delete(streamId);
       const remainingMs = Math.max(0, (end - context.currentTime) * 1000);
       return new Promise((resolve) => setTimeout(() => resolve({ gaps }), remainingMs));
+    },
+    cancel(streamId) {
+      const stream = streams.get(streamId);
+      streams.delete(streamId);
+      cancelled.add(streamId);
+      // Stream ids only grow, so a few recent ones are enough to drop late chunks.
+      if (cancelled.size > 32) cancelled.delete(cancelled.values().next().value ?? streamId);
+      for (const source of stream?.sources ?? []) {
+        source.stop();
+        sources.delete(source);
+      }
     },
     stop() {
       for (const source of sources) source.stop();

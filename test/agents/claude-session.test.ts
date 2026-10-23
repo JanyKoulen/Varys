@@ -62,6 +62,25 @@ describe("Claude Code session", () => {
     expect(recorded.args.slice(recorded.args.indexOf("--output-format"))[1]).toBe("stream-json");
   });
 
+  it("gives the answer piece by piece while it is written", async () => {
+    const live = open();
+    const pieces: string[] = [];
+    const events: string[] = [];
+    const reply = await live.send({
+      prompt: 'say "hi" ⇒ there',
+      timeoutMs: 5000,
+      onText: (text) => pieces.push(text),
+      onProgress: (event) => events.push(event.type === "started" ? "started" : event.name),
+    });
+    expect(pieces.length).toBeGreaterThan(1);
+    expect(pieces.join("")).toBe('Turn 1: say "hi" ⇒ there');
+    expect(reply.spoken).toBe('Turn 1: say "hi" ⇒ there');
+    // A partial message doesn't count a tool call twice.
+    expect(events).toEqual(["started", "Read"]);
+    const recorded = JSON.parse(await readFile(record, "utf8")) as { args: string[] };
+    expect(recorded.args).toContain("--include-partial-messages");
+  });
+
   it("runs turns one at a time", async () => {
     const live = open();
     const [a, b] = await Promise.all([

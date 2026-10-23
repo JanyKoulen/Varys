@@ -1,6 +1,7 @@
 // Stands in for a long-lived `claude -p --input-format stream-json`. Each user message gets one
 // result; a message containing "hang" gets none and "die" ends the process. FAKE_RECORD
-// receives the arguments.
+// receives the arguments. With --include-partial-messages, the reply is also streamed as it is
+// written, in small pieces of JSON, as Claude Code does.
 import { writeFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 
@@ -30,16 +31,37 @@ createInterface({ input: process.stdin }).on("line", (line) => {
   if (content.includes("die")) process.exit(3);
   if (content.includes("hang")) return;
   turn += 1;
+  const spoken = `Turn ${turn}: ${content}`;
+  const partial = process.argv.includes("--include-partial-messages");
+  const stream = (index, event) =>
+    write({ type: "stream_event", event: { index, ...event }, parent_tool_use_id: null });
+  if (partial) {
+    stream(0, { type: "content_block_start", content_block: { type: "tool_use", name: "Read" } });
+    stream(0, { type: "content_block_stop" });
+  }
   write({
     type: "assistant",
     message: { content: [{ type: "tool_use", name: "Read", input: {} }] },
   });
+  if (partial) {
+    const json = JSON.stringify({ ok: true, spoken });
+    const block = { type: "tool_use", name: "StructuredOutput", input: {} };
+    stream(1, { type: "content_block_start", content_block: block });
+    for (let at = 0; at < json.length; at += 5) {
+      const piece = json.slice(at, at + 5);
+      stream(1, {
+        type: "content_block_delta",
+        delta: { type: "input_json_delta", partial_json: piece },
+      });
+    }
+    stream(1, { type: "content_block_stop" });
+  }
   write({
     type: "result",
     subtype: "success",
     is_error: false,
     result: "",
     session_id: "session-1",
-    structured_output: { ok: true, spoken: `Turn ${turn}: ${content}` },
+    structured_output: { ok: true, spoken },
   });
 });

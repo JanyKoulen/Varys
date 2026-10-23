@@ -42,19 +42,22 @@ export function createKokoroTextToSpeech(options: KokoroTextToSpeechOptions): Te
   };
 
   return {
-    async synthesize(text, voice) {
+    async synthesize(text, voice, signal) {
       const speaker = voice === undefined ? defaultSpeaker : kokoroSpeakerId(voice);
       const ready = await getEngine();
       const queue = createAsyncQueue<AudioChunk>();
-      const run = previous.then(() =>
-        ready.generate(text, speaker, options.speed, (samples) => {
+      signal?.addEventListener("abort", () => queue.end(), { once: true });
+      const run = previous.then(async () => {
+        // Stopped while waiting its turn: skip it, so the next speech isn't held up.
+        if (signal?.aborted === true) return;
+        await ready.generate(text, speaker, options.speed, (samples) => {
           queue.push({
             samples: floatToPcm16(samples),
             sampleRate: ready.sampleRate,
             channels: 1,
           });
-        }),
-      );
+        });
+      });
       previous = run.catch(() => undefined);
       run.then(
         () => queue.end(),

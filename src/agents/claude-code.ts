@@ -15,6 +15,7 @@ import { type CommandResult, consumeLines, runCommand } from "./process.js";
 import {
   clampSpoken,
   classifyFailure,
+  createSpokenFieldReader,
   outputTail,
   parseStructuredReply,
   replyInstructions,
@@ -201,8 +202,9 @@ export function claudeCodeArgs(
     permissions.allowed.push(`Read(${relative(options.cwd, image).split(sep).join("/")})`);
   }
 
-  // Streaming is only for timing a run. One JSON result stays the normal path.
-  const streaming = request.onProgress !== undefined;
+  // Streaming is only for timing a run or hearing its answer as it is written. One JSON result
+  // stays the normal path.
+  const streaming = request.onProgress !== undefined || request.onText !== undefined;
   const model = request.model ?? options.model;
   const args = [
     "-p",
@@ -249,6 +251,9 @@ export function claudeCodeArgs(
   if (streaming) {
     // Print mode refuses stream-json unless this is set.
     args.push("--verbose");
+  }
+  if (request.onText !== undefined) {
+    args.push("--include-partial-messages");
   }
   if (permissions.chrome) {
     args.push("--chrome");
@@ -322,6 +327,10 @@ export function claudeToolCalls(line: string): ToolCall[] {
     return [];
   }
   const event = asRecord(parsed);
+  // A partial message only repeats, piece by piece, a call its whole message reports.
+  if (event?.type === "stream_event") {
+    return [];
+  }
   const content = event?.type === "assistant" ? asRecord(event.message)?.content : undefined;
   if (!Array.isArray(content)) {
     const name = claudeToolName(line);
@@ -335,6 +344,55 @@ export function claudeToolCalls(line: string): ToolCall[] {
     calls.push({ name: record.name, ...(input === undefined ? {} : { input }) });
   }
   return calls;
+}
+
+/** The tool Claude Code gives the model for the `--json-schema` reply. */
+const structuredOutputTool = "StructuredOutput";
+
+/**
+ * Follows `--include-partial-messages` lines and gives `onText` the reply's `spoken` text as
+ * the model writes it. Only the main conversation's first structured reply is read.
+ */
+export function createClaudeAnswerReader(onText: (text: string) => void): (line: string) => void {
+  let block: number | undefined;
+  let done = false;
+  const read = createSpokenFieldReader();
+  return (line) => {
+    if (done || !line.includes('"stream_event"')) {
+      return;
+    }
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(line);
+    } catch {
+      return;
+    }
+    const event = asRecord(parsed);
+    if (event?.parent_tool_use_id !== undefined && event.parent_tool_use_id !== null) {
+      return;
+    }
+    const inner = asRecord(event?.event);
+    const index = inner?.index;
+    if (inner?.type === "content_block_start") {
+      const started = asRecord(inner.content_block);
+      if (started?.type === "tool_use" && started.name === structuredOutputTool) {
+        block = typeof index === "number" ? index : undefined;
+      }
+      return;
+    }
+    if (block === undefined || index !== block) {
+      return;
+    }
+    if (inner?.type === "content_block_stop") {
+      done = true;
+      return;
+    }
+    const delta = asRecord(inner?.delta);
+    if (delta?.type === "input_json_delta" && typeof delta.partial_json === "string") {
+      const text = read(delta.partial_json);
+      if (text !== "") onText(text);
+    }
+  };
 }
 
 /** The tool name in one Claude stream-json line, if that line starts a tool call. */
@@ -526,6 +584,8 @@ export function createClaudeCodeAgent(options: ClaudeCodeOptions): Agent {
       }
       let lines = "";
       const watch = request.onProgress;
+      const answer =
+        request.onText === undefined ? undefined : createClaudeAnswerReader(request.onText);
       const result = await runCommand(command, [...prefix, ...built.args], {
         ...commandOptions,
         env: agentEnvironment(baseEnv, request.runId, {
@@ -535,12 +595,14 @@ export function createClaudeCodeAgent(options: ClaudeCodeOptions): Agent {
         input: claudeCodePrompt(request),
         timeoutMs: request.timeoutMs,
         ...(signal === undefined ? {} : { signal }),
-        ...(watch === undefined
+        ...(watch === undefined ? {} : { onSpawn: () => watch({ type: "started" }) }),
+        ...(watch === undefined && answer === undefined
           ? {}
           : {
-              onSpawn: () => watch({ type: "started" }),
               onStdout: (chunk) => {
                 lines = consumeLines(lines, chunk.toString("utf8"), (line) => {
+                  answer?.(line);
+                  if (watch === undefined) return;
                   for (const call of claudeToolCalls(line)) watch({ type: "tool", ...call });
                 });
               },

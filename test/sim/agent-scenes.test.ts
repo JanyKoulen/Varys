@@ -14,7 +14,24 @@ const longAnswer =
   "You have two new LinkedIn messages. Sam asks whether you're free on Friday for a call about the launch. " +
   "Priya sent the deck she mentioned and wants your notes by Monday. Nothing else is waiting.";
 
-const agent: AgentScript = async (task, { work }) => {
+const story = [
+  "Here is what happened today.",
+  "The build went green at noon.",
+  "Sam merged the login fix after lunch.",
+  "Two reviews are still waiting on you.",
+  "That's everything for now.",
+];
+
+const agent: AgentScript = async (task, { work, write }) => {
+  // Claude writes its answer a sentence at a time, as it streams it.
+  if (/what happened/i.test(task.request)) {
+    await work(2000);
+    for (const sentence of story) {
+      write(`${sentence} `);
+      await work(1500);
+    }
+    return { ok: true, spoken: story.join(" ") };
+  }
   if (task.kind === "routine") {
     await work(3000);
     return { ok: true, spoken: "You have two new emails." };
@@ -66,6 +83,44 @@ describe("agent conversation scenes", () => {
     expect(s.heard()).toEqual(["chime:", `tts: ${longAnswer}`]);
     expect(s.heard().every((line) => line === "chime:" || line.startsWith("tts: "))).toBe(true);
     expect(s.overlaps()).toEqual([]);
+  });
+
+  it("the answer is said sentence by sentence while the agent is still writing it", async () => {
+    const s = await start();
+    await wake(s);
+    await s.user.says("tell me what happened today");
+    const handedAt = s.now();
+    await s.wait(20_000);
+
+    const [task] = s.tasks;
+    const offset = Date.now() - s.now();
+    const finishedAt = (task?.endedAt ?? 0) - offset;
+    const said = s.played.filter((entry) => entry.source === "tts");
+    // The agent starts writing about 2.5 s after the hand-off; its first words follow at once.
+    expect(said[0]?.start).toBeLessThan(handedAt + 2500 + 1000);
+    expect(said[0]?.start).toBeLessThan(finishedAt);
+    expect(said.map((entry) => entry.text)).toEqual(story);
+    // One voice, one stream: never two sentences at once.
+    expect(new Set(said.map((entry) => entry.stream)).size).toBe(1);
+    expect(s.overlaps()).toEqual([]);
+    expect(s.trace.some((line) => line.includes("the agent's first words after"))).toBe(true);
+  });
+
+  it("stopping mid-answer is silent within 200 ms", async () => {
+    const s = await start();
+    await wake(s);
+    await s.user.says("tell me what happened today");
+    // Two sentences in: the agent is still writing the rest.
+    await s.wait(5000);
+    expect(s.played.some((entry) => entry.source === "tts")).toBe(true);
+    const stoppedAt = s.now();
+    s.app.stopSpeaking("phone");
+    await s.wait(200);
+    expect(s.played.every((entry) => entry.end <= stoppedAt + 200)).toBe(true);
+    await s.wait(15_000);
+    // What the agent wrote after the stop is never said.
+    expect(s.played.every((entry) => entry.end <= stoppedAt + 200)).toBe(true);
+    expect(s.lines.some((line) => line.includes("(stopped)"))).toBe(true);
   });
 
   it("a follow-up needs no wake word", async () => {

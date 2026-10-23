@@ -8,6 +8,7 @@ import {
   claudeCodeArgs,
   claudeToolCalls,
   claudeToolName,
+  createClaudeAnswerReader,
   createClaudeCodeAgent,
 } from "../../src/agents/claude-code.js";
 import type { AgentRequest, ToolGrant } from "../../src/core/providers.js";
@@ -197,6 +198,59 @@ describe("claudeCodeArgs", () => {
       { name: "mcp__varys__look" },
     ]);
     expect(claudeToolCalls("not json")).toEqual([]);
+    // A partial message only repeats a call its whole message reports.
+    const partial = JSON.stringify({
+      type: "stream_event",
+      event: { type: "content_block_start", content_block: { type: "tool_use", name: "Bash" } },
+    });
+    expect(claudeToolCalls(partial)).toEqual([]);
+  });
+
+  it("streams partial messages when the answer is wanted as it is written", () => {
+    const args = argsFor([], { onText: () => {} });
+    expect(valueAfter(args, "--output-format")).toBe("stream-json");
+    expect(args).toContain("--verbose");
+    expect(args).toContain("--include-partial-messages");
+    expect(argsFor([], { onProgress: () => {} })).not.toContain("--include-partial-messages");
+  });
+
+  it("reads the structured reply's spoken text from partial messages", () => {
+    const pieces: string[] = [];
+    const read = createClaudeAnswerReader((text) => pieces.push(text));
+    const event = (index: number, inner: object, parent: string | null = null) =>
+      JSON.stringify({
+        type: "stream_event",
+        event: { index, ...inner },
+        parent_tool_use_id: parent,
+      });
+    const start = (index: number, name: string, parent: string | null = null) =>
+      event(
+        index,
+        { type: "content_block_start", content_block: { type: "tool_use", name } },
+        parent,
+      );
+    const json = (index: number, partial: string, parent: string | null = null) =>
+      event(
+        index,
+        { type: "content_block_delta", delta: { type: "input_json_delta", partial_json: partial } },
+        parent,
+      );
+
+    read(start(0, "Bash"));
+    read(json(0, '{"spoken":"not this'));
+    // A subagent's reply isn't the answer either.
+    read(start(0, "StructuredOutput", "toolu_1"));
+    read(json(0, '{"spoken":"nor this', "toolu_1"));
+    read(event(1, { type: "content_block_delta", delta: { type: "text_delta", text: "Let me" } }));
+    read(start(2, "StructuredOutput"));
+    read(json(2, '{"ok":true,"spo'));
+    read(json(2, 'ken":"Two new'));
+    read(json(2, ' emails.\\nOne from Sam."}'));
+    read(event(2, { type: "content_block_stop" }));
+    read(start(3, "StructuredOutput"));
+    read(json(3, '{"ok":true,"spoken":"again"}'));
+    read("not json");
+    expect(pieces.join("")).toBe("Two new emails.\nOne from Sam.");
   });
 
   it("allows reading attached images only", () => {

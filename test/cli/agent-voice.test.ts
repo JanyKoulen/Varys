@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createAgentVoice } from "../../src/cli/agent-voice.js";
 import { createConductor } from "../../src/cli/conductor.js";
 import { fakeAudioSink, fakeAudioSource, fakeWakeWord } from "../../src/core/fakes.js";
+import { createSpeech, remainder } from "../../src/voice/speech.js";
 
 /** A listen whose next result the test decides, like hearing the next thing said. */
 function fakeListen() {
@@ -48,8 +49,24 @@ describe("agent voice", () => {
       speakers: fakeAudioSink(),
       wakeWord,
       listen: ears.listen,
-      speak: async (text) => {
-        said.push(text);
+      startSpeech: () => {
+        let text = "";
+        const speech = createSpeech({
+          synthesize: async () => (async function* () {})(),
+          play: async () => {},
+        });
+        return {
+          ...speech,
+          write: (piece: string) => {
+            text += piece;
+          },
+          end: (whole?: string) => {
+            text += remainder(text, whole ?? "");
+            if (text.trim() !== "") said.push(text.trim());
+            speech.end();
+          },
+          said: () => text.trim(),
+        };
       },
       delegate: async (words) => {
         tasks.push(words);

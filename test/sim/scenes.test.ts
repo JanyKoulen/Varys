@@ -138,7 +138,7 @@ describe("scenes", () => {
     await s.user.says("what's on my calendar tonight");
     await s.wait(500);
     s.agentEmits("Claude in my-app", "build_failed", "3 tests fail");
-    await s.wait(15_000);
+    await s.waitWhileReading(15_000, () => !s.tasks.some((task) => task.kind === "routine"));
 
     expect(s.tasks.some((task) => task.prompt.includes("<data>3 tests fail</data>"))).toBe(true);
     expect(s.overlaps()).toEqual([]);
@@ -167,8 +167,7 @@ describe("scenes", () => {
     expect(s.heard()).toEqual([]);
 
     s.camera.personEntered();
-    // In small steps: the run reads the profile from disk, which the fake clock doesn't wait for.
-    for (let i = 0; i < 20; i++) await s.wait(500);
+    await s.waitWhileReading(10_000, () => s.tasks.length === 0);
     expect(s.tasks.map((task) => [task.kind, task.via])).toEqual([["routine", "session"]]);
     expect(s.heard()).toEqual(["tts: Welcome back", "tts: You have two new emails."]);
   });

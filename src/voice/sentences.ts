@@ -1,0 +1,154 @@
+/**
+ * Splits text that arrives in pieces, such as an agent's answer as it is written, into
+ * sentences that can be spoken one at a time. A sentence ends at ".", "!", "?" or "…" followed
+ * by a space, or at a line break. A full stop inside a number, a web address or a file name is
+ * never followed by a space, so those are never split; common abbreviations and initials don't
+ * end a sentence either. Markdown, code blocks and tags are dropped from what is returned.
+ */
+export interface SentenceSplitter {
+  /** Adds text and returns the sentences it completed. */
+  push(text: string): string[];
+  /** The writer paused: returns what is waiting if it already ends like a sentence. */
+  pause(): string[];
+  /** No more text follows: returns everything still waiting. */
+  flush(): string[];
+}
+
+const enders = ".!?…";
+const closers = "\"'”’)]*_";
+const fence = "```";
+/** Words that end with a full stop without ending the sentence. */
+const abbreviations = new Set([
+  "mr",
+  "mrs",
+  "ms",
+  "dr",
+  "prof",
+  "sr",
+  "jr",
+  "st",
+  "vs",
+  "approx",
+  "dept",
+  "fig",
+  "inc",
+  "ltd",
+  "mt",
+]);
+
+export function createSentenceSplitter(): SentenceSplitter {
+  let buffer = "";
+
+  const take = (end: number): string[] => {
+    const piece = buffer.slice(0, end);
+    buffer = buffer.slice(end);
+    const spoken = speakable(piece);
+    return spoken === "" ? [] : [spoken];
+  };
+
+  const drain = (): string[] => {
+    const sentences: string[] = [];
+    for (let end = nextBoundary(buffer); end !== undefined; end = nextBoundary(buffer)) {
+      sentences.push(...take(end));
+    }
+    return sentences;
+  };
+
+  return {
+    push(text) {
+      buffer += text;
+      return drain();
+    },
+    pause() {
+      const sentences = drain();
+      const waiting = buffer.trimEnd();
+      if (!buffer.includes(fence) && endsSentence(waiting, waiting.length)) {
+        sentences.push(...take(buffer.length));
+      }
+      return sentences;
+    },
+    flush() {
+      const sentences = drain();
+      sentences.push(...take(buffer.length));
+      return sentences;
+    },
+  };
+}
+
+/** Where the first complete sentence in `text` ends, or undefined if none has ended yet. */
+function nextBoundary(text: string): number | undefined {
+  let lineStart = 0;
+  for (let i = 0; i < text.length; i++) {
+    if (text.startsWith(fence, i)) {
+      // A code block is never spoken; it ends the sentence before it, and itself once closed.
+      if (text.slice(0, i).trim() !== "") return i;
+      const close = text.indexOf(fence, i + fence.length);
+      if (close === -1) return undefined;
+      return close + fence.length;
+    }
+    const char = text[i] ?? "";
+    if (char === "\n") {
+      if (text.slice(0, i).trim() !== "") return i + 1;
+      lineStart = i + 1;
+      continue;
+    }
+    if (!enders.includes(char)) continue;
+    let end = i + 1;
+    while (end < text.length && enders.includes(text[end] ?? "")) end++;
+    while (end < text.length && closers.includes(text[end] ?? "")) end++;
+    if (end >= text.length) return undefined;
+    if (!/\s/.test(text[end] ?? "")) {
+      i = end - 1;
+      continue;
+    }
+    // "1. " at the start of a line numbers a list item.
+    if (char === "." && /^\s*\d+$/.test(text.slice(lineStart, i))) continue;
+    if (char === "." && isAbbreviation(text.slice(lineStart, i))) continue;
+    return end;
+  }
+  return undefined;
+}
+
+/** Whether `text` ends like a sentence at `end`, e.g. before a pause. */
+function endsSentence(text: string, end: number): boolean {
+  let i = end;
+  while (i > 0 && closers.includes(text[i - 1] ?? "")) i--;
+  if (i === 0 || !enders.includes(text[i - 1] ?? "")) return false;
+  const last = i - 1;
+  if (text[last] !== ".") return true;
+  const lineStart = text.lastIndexOf("\n", last) + 1;
+  return !isAbbreviation(text.slice(lineStart, last));
+}
+
+/** Whether the word right before a full stop is an abbreviation or an initial. */
+function isAbbreviation(before: string): boolean {
+  const word = /([\p{L}.]+)$/u.exec(before)?.[1];
+  if (word === undefined) return false;
+  if (/^\p{Lu}$/u.test(word)) return true;
+  // "e.g", "i.e", "U.S": letters with full stops between them.
+  if (/^(\p{L}\.)+\p{L}$/u.test(word)) return true;
+  return abbreviations.has(word.toLowerCase());
+}
+
+/**
+ * Text as it should be said: no code blocks, tool notes, tags, markdown marks or list bullets,
+ * links as their words and web addresses as their site.
+ */
+export function speakable(text: string): string {
+  const spoken = text
+    .replace(/```[\s\S]*?(```|$)/g, " ")
+    // Blocks such as <system-reminder> or <function_calls> are notes, not words to say.
+    .replace(/<([a-z]\w*[-_][\w-]*)\b[^>]*>[\s\S]*?<\/\1>/gi, " ")
+    .replace(/<\/?[a-z][\w-]*\b[^>]*>/gi, " ")
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/\bhttps?:\/\/(?:www\.)?([^\s/?#]+)\S*/g, "$1")
+    .replace(/`([^`]*)`/g, "$1")
+    .replace(/^\s*#{1,6}\s+/gm, "")
+    .replace(/^\s*>\s?/gm, "")
+    .replace(/^\s*(?:[-*+•]|\d+[.)])\s+/gm, "")
+    .replace(/\*\*|__|~~|\*/g, "")
+    .replace(/\|/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  return /[\p{L}\p{N}]/u.test(spoken) ? spoken : "";
+}

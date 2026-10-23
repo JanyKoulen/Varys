@@ -109,6 +109,7 @@ function connect(auth: LinkAuth): void {
   link = openSensorLink(auth, {
     onState: showState,
     onPlayback: (chunk) => player?.play(chunk),
+    onPlayStop: (streamId) => player?.cancel(streamId),
     onPlayEnd(streamId) {
       const done = player?.finished(streamId) ?? Promise.resolve({ gaps: 0 });
       done.then(({ gaps }) => link?.send({ type: "played", streamId, gaps }));

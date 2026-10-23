@@ -55,6 +55,8 @@ export const sensorServerMessage = z.discriminatedUnion("type", [
   z.object({ type: z.literal("revoked") }),
   /** No more chunks follow for this stream; reply with `played` once they finish. */
   z.object({ type: z.literal("play-end"), streamId }),
+  /** Stop playing this stream now, including what is already queued; no `played` is needed. */
+  z.object({ type: z.literal("play-stop"), streamId }),
 ]);
 export type SensorServerMessage = z.infer<typeof sensorServerMessage>;
 

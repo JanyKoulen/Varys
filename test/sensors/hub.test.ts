@@ -184,6 +184,42 @@ describe("audio sink", () => {
     await expect(done).rejects.toThrow("disconnected");
   });
 
+  it("stops at once when told to, also audio the device already has", async () => {
+    const hub = createSensorHub();
+    const { connection, json, binary } = fakeConnection();
+    hub.attach("phone", connection);
+    const stop = new AbortController();
+    let more = () => {};
+    const waiting = new Promise<void>((resolve) => {
+      more = resolve;
+    });
+    // A speech whose next sentence isn't ready yet.
+    const audio = (async function* () {
+      yield silence(24_000);
+      await waiting;
+      yield silence(24_000);
+    })();
+    const done = hub.audioSink.play("phone", audio, stop.signal);
+    await tick();
+    expect(hub.speaking.isSpeaking("phone")).toBe(true);
+    stop.abort();
+    const stopped = json.find((message) => message.type === "play-stop");
+    expect(stopped).toBeDefined();
+    more();
+    await done;
+    expect(binary).toHaveLength(1);
+    expect(json.some((message) => message.type === "play-end")).toBe(false);
+    expect(hub.speaking.isSpeaking("phone")).toBe(false);
+  });
+
+  it("plays nothing once already stopped", async () => {
+    const hub = createSensorHub();
+    const { connection, binary } = fakeConnection();
+    hub.attach("phone", connection);
+    await hub.audioSink.play("phone", audioStreamOf([silence(10)]), AbortSignal.abort());
+    expect(binary).toHaveLength(0);
+  });
+
   it("gives up waiting for the device after the audio length plus a grace period", async () => {
     vi.useFakeTimers();
     const hub = createSensorHub();

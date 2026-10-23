@@ -1,0 +1,158 @@
+import type { AudioChunk, AudioStream } from "../core/providers.js";
+import { createAsyncQueue } from "./async-queue.js";
+import { createSentenceSplitter } from "./sentences.js";
+
+/**
+ * Something Varys is saying, fed as it is written. Each sentence is synthesized as soon as it
+ * is complete and plays right after the one before, as one stream, so the first words are
+ * heard while the rest is still being written.
+ */
+export interface Speech {
+  /** Adds the next piece of text. */
+  write(text: string): void;
+  /**
+   * No more text follows. `whole`, the full text when it is known, fills in whatever was not
+   * written, e.g. from an agent that only gives its answer at the end.
+   */
+  end(whole?: string): void;
+  /** Stops at once: nothing more is synthesized or played. */
+  stop(): void;
+  readonly stopped: boolean;
+  /** Resolves once everything has played, or as soon as it is stopped. */
+  readonly done: Promise<void>;
+  /** The text handed to the voice so far, sentence by sentence. */
+  said(): string;
+}
+
+export interface SpeechOptions {
+  synthesize: (text: string, signal: AbortSignal) => Promise<AudioStream>;
+  /**
+   * Plays the speech. Called once, when the first sentence is ready; the stream ends after
+   * the last sentence, or early once the signal aborts.
+   */
+  play: (audio: AudioStream, signal: AbortSignal) => Promise<void>;
+  /** Told about a sentence that could not be synthesized; the rest still plays. */
+  onError?: (error: unknown) => void;
+  /** Text that ends like a sentence is said after the writer pauses this long. */
+  pauseMs?: number;
+  /** About a minute of speech: anything after this is not said. */
+  maxChars?: number;
+}
+
+interface Sentence {
+  text: string;
+  audio: Promise<AudioStream>;
+}
+
+const collapse = (text: string) => text.replace(/\s+/g, " ").trim();
+
+/** What `whole` adds to `written`, or "" if `whole` doesn't start with it. */
+export function remainder(written: string, whole: string): string {
+  const before = collapse(written);
+  const after = collapse(whole);
+  if (before === "") return after;
+  return after.startsWith(before) ? after.slice(before.length) : "";
+}
+
+export function createSpeech(options: SpeechOptions): Speech {
+  const pauseMs = options.pauseMs ?? 600;
+  const maxChars = options.maxChars ?? 1200;
+  const splitter = createSentenceSplitter();
+  const sentences = createAsyncQueue<Sentence>();
+  const abort = new AbortController();
+  let written = "";
+  let said = "";
+  let ended = false;
+  let started = false;
+  let pause: ReturnType<typeof setTimeout> | undefined;
+  let finish = () => {};
+  const done = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+
+  async function* audio(): AsyncGenerator<AudioChunk> {
+    for await (const sentence of sentences) {
+      if (abort.signal.aborted) return;
+      let stream: AudioStream;
+      try {
+        stream = await sentence.audio;
+      } catch (error) {
+        if (!abort.signal.aborted) options.onError?.(error);
+        continue;
+      }
+      try {
+        for await (const chunk of stream) {
+          if (abort.signal.aborted) return;
+          yield chunk;
+        }
+      } catch (error) {
+        if (!abort.signal.aborted) options.onError?.(error);
+      }
+    }
+  }
+
+  const say = (texts: string[]) => {
+    for (const text of texts) {
+      if (abort.signal.aborted || said.length >= maxChars) return;
+      const room = maxChars - said.length;
+      // Cut at a word, so the last sentence doesn't end halfway through one.
+      const cut = text.slice(0, room + 1).replace(/\s*\S*$/, "");
+      const sentence = text.length <= room ? text : `${cut}…`;
+      said = said === "" ? sentence : `${said} ${sentence}`;
+      const synthesis = options.synthesize(sentence, abort.signal);
+      synthesis.catch(() => {});
+      sentences.push({ text: sentence, audio: synthesis });
+      if (!started) {
+        started = true;
+        options.play(audio(), abort.signal).then(finish, finish);
+      }
+    }
+  };
+
+  const close = () => {
+    clearTimeout(pause);
+    sentences.end();
+    if (!started) finish();
+  };
+
+  return {
+    write(text) {
+      if (ended || abort.signal.aborted || text === "") return;
+      written += text;
+      say(splitter.push(text));
+      clearTimeout(pause);
+      pause = setTimeout(() => say(splitter.pause()), pauseMs);
+    },
+    end(whole) {
+      if (ended) return;
+      if (whole !== undefined && !abort.signal.aborted) {
+        const rest = remainder(written, whole);
+        written += rest;
+        say(splitter.push(rest === "" ? "" : ` ${rest}`));
+      }
+      ended = true;
+      if (!abort.signal.aborted) say(splitter.flush());
+      close();
+    },
+    stop() {
+      if (abort.signal.aborted) return;
+      ended = true;
+      abort.abort();
+      close();
+      finish();
+    },
+    get stopped() {
+      return abort.signal.aborted;
+    },
+    done,
+    said: () => said,
+  };
+}
+
+/** Speech that goes nowhere, for while Varys is still starting. */
+export function unheardSpeech(): Speech {
+  return createSpeech({
+    synthesize: async () => (async function* () {})(),
+    play: async () => {},
+  });
+}

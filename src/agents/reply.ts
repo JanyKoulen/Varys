@@ -80,3 +80,50 @@ export function classifyFailure(text: string): AgentError {
 export function outputTail(text: string, lines = 5): string {
   return text.trim().split(/\r?\n/).slice(-lines).join("\n");
 }
+
+/**
+ * Reads the `spoken` text out of the structured reply while its JSON is still being written:
+ * each call takes the next piece of JSON and returns the newly written part of `spoken`. An
+ * escape cut in half waits for the next piece.
+ */
+export function createSpokenFieldReader(): (json: string) => string {
+  let buffer = "";
+  let at = -1;
+  let closed = false;
+  return (json) => {
+    buffer += json;
+    if (closed) return "";
+    if (at === -1) {
+      const start = /"spoken"\s*:\s*"/.exec(buffer);
+      if (start === null) return "";
+      at = start.index + start[0].length;
+    }
+    let text = "";
+    while (at < buffer.length) {
+      const char = buffer[at] ?? "";
+      if (char === '"') {
+        closed = true;
+        break;
+      }
+      if (char !== "\\") {
+        text += char;
+        at += 1;
+        continue;
+      }
+      const escaped = buffer[at + 1];
+      if (escaped === undefined) break;
+      if (escaped === "u") {
+        const hex = buffer.slice(at + 2, at + 6);
+        if (hex.length < 4) break;
+        text += String.fromCharCode(Number.parseInt(hex, 16));
+        at += 6;
+        continue;
+      }
+      text += jsonEscapes[escaped] ?? escaped;
+      at += 2;
+    }
+    return text;
+  };
+}
+
+const jsonEscapes: Record<string, string> = { n: "\n", t: "\t", r: "\r", b: "\b", f: "\f" };

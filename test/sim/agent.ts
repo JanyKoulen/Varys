@@ -19,6 +19,8 @@ export interface AgentTask {
 export interface AgentWork {
   /** Spends time on the task, on the scene's clock. */
   work(ms: number): Promise<void>;
+  /** Writes the next piece of the answer, as Claude streams it while it is still writing. */
+  write(text: string): void;
   signal: AbortSignal | undefined;
 }
 
@@ -41,6 +43,7 @@ export function createSimAgent(script: AgentScript, name = "claude-code") {
     prompt: string,
     via: AgentTask["via"],
     signal?: AbortSignal,
+    onText?: (text: string) => void,
   ): Promise<AgentReply> => {
     if (prompt === rememberPrompt) {
       remembered.push(prompt);
@@ -57,7 +60,10 @@ export function createSimAgent(script: AgentScript, name = "claude-code") {
     };
     tasks.push(task);
     const work = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
-    const reply = await script(task, { work, signal });
+    const write = (text: string) => {
+      if (signal?.aborted !== true) onText?.(text);
+    };
+    const reply = await script(task, { work, write, signal });
     task.endedAt = Date.now();
     task.cancelled = signal?.aborted === true;
     task.reply = task.cancelled ? { ok: false, spoken: "", error: "cancelled" } : reply;
@@ -67,13 +73,13 @@ export function createSimAgent(script: AgentScript, name = "claude-code") {
   const agent: Agent = {
     name,
     available: async () => ({ ok: true }),
-    run: (request, signal) => perform(request.prompt, "run", signal),
+    run: (request, signal) => perform(request.prompt, "run", signal, request.onText),
     openSession(): AgentSession {
       let turns = Promise.resolve();
       const session: AgentSession = {
         alive: true,
         send(turn, signal) {
-          const reply = turns.then(() => perform(turn.prompt, "session", signal));
+          const reply = turns.then(() => perform(turn.prompt, "session", signal, turn.onText));
           turns = reply.then(
             () => {},
             () => {},

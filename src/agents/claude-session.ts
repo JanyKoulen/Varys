@@ -12,6 +12,7 @@ import {
   claudeCodeArgs,
   claudeCodeReply,
   claudeToolCalls,
+  createClaudeAnswerReader,
 } from "./claude-code.js";
 import { agentEnvironment } from "./environment.js";
 import { consumeLines, isWindows, sendSignal } from "./process.js";
@@ -19,6 +20,8 @@ import { consumeLines, isWindows, sendSignal } from "./process.js";
 interface Turn {
   resolve: (reply: AgentReply) => void;
   onProgress: AgentTurn["onProgress"];
+  /** Reads the answer as it is written, for a turn that wants it. */
+  answer: ((line: string) => void) | undefined;
   timer: NodeJS.Timeout;
   signal: AbortSignal | undefined;
   onAbort: () => void;
@@ -79,8 +82,10 @@ export function openClaudeCodeSession(
         : { resumeSessionId: session.resumeSessionId }),
       ...(session.model === undefined ? {} : { model: session.model }),
       ...(session.maxTurns === undefined ? {} : { maxTurns: session.maxTurns }),
-      // Streams events, which a long-lived session needs anyway.
+      // Streams events, which a long-lived session needs anyway, with the answer as it is
+      // written for turns that want it.
       onProgress: () => {},
+      onText: () => {},
     },
     options,
   );
@@ -122,6 +127,7 @@ export function openClaudeCodeSession(
     lines = consumeLines(lines, chunk.toString("utf8"), (line) => {
       const turn = current;
       if (turn === undefined) return;
+      turn.answer?.(line);
       for (const call of claudeToolCalls(line)) turn.onProgress?.({ type: "tool", ...call });
       if (isResult(line)) {
         const reply = claudeCodeReply({
@@ -203,6 +209,7 @@ export function openClaudeCodeSession(
       current = {
         resolve,
         onProgress: turn.onProgress,
+        answer: turn.onText === undefined ? undefined : createClaudeAnswerReader(turn.onText),
         timer: setTimeout(() => end({ ok: false, spoken: "", error: "timeout" }), turn.timeoutMs),
         signal,
         onAbort: () => end({ ok: false, spoken: "", error: "cancelled" }),

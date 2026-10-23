@@ -431,13 +431,14 @@ export function createDelegate(options: DelegateOptions): VoiceDelegate {
     };
   };
 
-  const runCold = (prompt: string, timeoutMs: number) => {
+  const runCold = (prompt: string, timeoutMs: number, onText?: (text: string) => void) => {
     const request: AgentRequest = {
       runId: newRunId(),
       prompt,
       tools: options.tools,
       persist: true,
       timeoutMs,
+      ...(onText === undefined ? {} : { onText }),
     };
     if (recent() && session !== undefined) {
       request.resumeSessionId = session.id;
@@ -450,8 +451,15 @@ export function createDelegate(options: DelegateOptions): VoiceDelegate {
   /** Requests since the last look back at the conversation. */
   let unremembered = 0;
 
-  /** Sends one prompt in the conversation's session, warm if it can, and returns the reply. */
-  const send = async (prompt: string, followUp: boolean): Promise<AgentReply> => {
+  /**
+   * Sends one prompt in the conversation's session, warm if it can, and returns the reply.
+   * `onText` gets the answer while it is written, when the agent streams it.
+   */
+  const send = async (
+    prompt: string,
+    followUp: boolean,
+    onText?: (text: string) => void,
+  ): Promise<AgentReply> => {
     const timeoutMs = options.timeoutMs ?? 300_000;
     const live = openWarm();
     const startedAt = now();
@@ -465,19 +473,29 @@ export function createDelegate(options: DelegateOptions): VoiceDelegate {
     if (live !== undefined && warm !== undefined) {
       warm.used = true;
       const watch = progress(followUp);
+      let wrote = false;
       reply = await live.send({
         prompt,
         timeoutMs,
         ...(watch === undefined ? {} : { onProgress: watch }),
+        ...(onText === undefined
+          ? {}
+          : {
+              onText: (text: string) => {
+                wrote = true;
+                onText(text);
+              },
+            }),
       });
       closeWhenIdle();
-      // The warm agent died before answering: try once the usual way.
-      if (!reply.ok && (reply.error === "crash" || reply.error === "unavailable")) {
+      // The warm agent died before answering: try once the usual way, unless part of its
+      // answer was already said.
+      if (!reply.ok && !wrote && (reply.error === "crash" || reply.error === "unavailable")) {
         closeWarm();
         reply = undefined;
       }
     }
-    reply ??= await runCold(prompt, timeoutMs);
+    reply ??= await runCold(prompt, timeoutMs, onText);
     options.record?.(answerBlock(agent.name, reply, startedAt, now()));
     options.onReply?.(reply);
     if (reply.sessionId !== undefined) {
@@ -486,12 +504,12 @@ export function createDelegate(options: DelegateOptions): VoiceDelegate {
     return reply;
   };
 
-  const delegate = async (task: string) => {
+  const delegate = async (task: string, onText?: (text: string) => void) => {
     const followUp = recent();
     const profile = followUp || options.profile === undefined ? undefined : await options.profile();
     const prompt = (options.prompt ?? delegatePrompt)(task, options.recent.digest(), profile);
     unremembered += 1;
-    const reply = await send(prompt, followUp);
+    const reply = await send(prompt, followUp, onText);
     const spoken = reply.ok
       ? reply.spoken
       : reply.error === undefined

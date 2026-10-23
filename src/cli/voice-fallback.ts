@@ -44,14 +44,19 @@ export function withSpeechFallback(
 ): TextToSpeech {
   const state = createSwitch(options);
 
-  async function* guarded(stream: AudioStream, text: string): AudioStream {
+  async function* guarded(
+    stream: AudioStream,
+    text: string,
+    signal: AbortSignal | undefined,
+  ): AudioStream {
     const iterator = stream[Symbol.asyncIterator]();
     let first: IteratorResult<AudioChunk>;
     try {
       first = await iterator.next();
     } catch (error) {
+      if (signal?.aborted === true) return;
       state.failed(error);
-      yield* await fallback.synthesize(text);
+      yield* await fallback.synthesize(text, undefined, signal);
       return;
     }
     if (first.done) {
@@ -64,15 +69,16 @@ export function withSpeechFallback(
   }
 
   return {
-    async synthesize(text, voice) {
+    async synthesize(text, voice, signal) {
       if (state.useFallback()) {
-        return fallback.synthesize(text);
+        return fallback.synthesize(text, undefined, signal);
       }
       try {
-        return guarded(await primary.synthesize(text, voice), text);
+        return guarded(await primary.synthesize(text, voice, signal), text, signal);
       } catch (error) {
+        if (signal?.aborted === true) throw error;
         state.failed(error);
-        return fallback.synthesize(text);
+        return fallback.synthesize(text, undefined, signal);
       }
     },
   };

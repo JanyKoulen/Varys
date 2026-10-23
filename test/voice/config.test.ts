@@ -19,6 +19,17 @@ describe("voice config", () => {
     expect(config.openaiApiKey).toBeUndefined();
   });
 
+  it("speaks answers in the live voice's own voice unless another is set", () => {
+    const live = { liveConversation: { openai: { voice: "cedar" } } };
+    const same = parseVoiceConfig({ voice: live }, { env: {}, modelsDir });
+    expect(same.settings.textToSpeech.openai.voice).toBe("cedar");
+    const own = parseVoiceConfig(
+      { voice: { ...live, textToSpeech: { openai: { voice: "ash" } } } },
+      { env: {}, modelsDir },
+    );
+    expect(own.settings.textToSpeech.openai.voice).toBe("ash");
+  });
+
   it("defaults to OpenAI transcription with Varys as a keyword hint", () => {
     const config = parseVoiceConfig({}, { env: {}, modelsDir });
     expect(config.settings.speechToText).toEqual({

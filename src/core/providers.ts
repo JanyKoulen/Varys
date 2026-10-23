@@ -20,7 +20,8 @@ export interface SpeechToText {
 }
 
 export interface TextToSpeech {
-  synthesize(text: string, voice?: string): Promise<AudioStream>;
+  /** Once `signal` aborts, the audio stops and nothing more is downloaded or generated. */
+  synthesize(text: string, voice?: string, signal?: AbortSignal): Promise<AudioStream>;
 }
 
 export interface WakeDetection {
@@ -40,8 +41,11 @@ export interface VoiceProfile {
   digest: string;
 }
 
-/** Hands a task to the coding agent and resolves with the text to say back. */
-export type Delegate = (task: string) => Promise<string>;
+/**
+ * Hands a task to the coding agent and resolves with the text to say back. Agents that write
+ * their answer as a stream also give it to `onText`, piece by piece, while it is written.
+ */
+export type Delegate = (task: string, onText?: (text: string) => void) => Promise<string>;
 
 export interface LiveSession {
   /** Resolves when the session has ended, for whatever reason. */
@@ -74,8 +78,11 @@ export interface AudioSource {
 }
 
 export interface AudioSink {
-  /** Resolves when playback has finished. */
-  play(deviceId: string, audio: AudioStream): Promise<void>;
+  /**
+   * Resolves when playback has finished. Once `signal` aborts, the device goes quiet at once,
+   * including audio it was already sent, and this resolves.
+   */
+  play(deviceId: string, audio: AudioStream, signal?: AbortSignal): Promise<void>;
 }
 
 /**
@@ -124,6 +131,8 @@ export interface AgentRequest {
    * Set only while timing a run: Claude then streams events instead of one JSON result.
    */
   onProgress?: (event: AgentProgress) => void;
+  /** Gets the spoken answer piece by piece while it is written, when the agent can stream it. */
+  onText?: (text: string) => void;
 }
 
 export type AgentError =
@@ -191,6 +200,8 @@ export interface AgentTurn {
   images?: string[];
   timeoutMs: number;
   onProgress?: (event: AgentProgress) => void;
+  /** Gets the spoken answer piece by piece while it is written, when the agent can stream it. */
+  onText?: (text: string) => void;
 }
 
 /**

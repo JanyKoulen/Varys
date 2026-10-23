@@ -31,6 +31,7 @@ import {
   parseVoiceConfig,
 } from "../voice/index.js";
 import { createMicDiagnostics, observeMicrophones } from "../voice/mic-diagnostics.js";
+import { unheardSpeech } from "../voice/speech.js";
 import { agentLabel, loginAdvice } from "./agent-messages.js";
 import { createAgentVoice } from "./agent-voice.js";
 import { type App, createApp, type Device, type DeviceListener } from "./app.js";
@@ -241,7 +242,7 @@ export async function start(
     });
     return delegate;
   };
-  const voiceTask = (task: string) => {
+  const voiceTask = (task: string, onText?: (text: string) => void) => {
     // Words for another agent go straight to it, without a run of this one.
     const routed = app?.switchboard.route(task);
     if (routed !== undefined) return Promise.resolve(routed);
@@ -249,7 +250,7 @@ export async function start(
     if (agent === undefined || app === undefined) {
       return Promise.resolve("Varys is still starting.");
     }
-    return app.task(spokenRequest(task), () => agent(task));
+    return app.task(spokenRequest(task), () => agent(task, onText));
   };
 
   let textToSpeech: TextToSpeech | undefined;
@@ -314,7 +315,7 @@ export async function start(
             conductor,
             wakeWord,
             listen: answers.listen,
-            speak: (text, deviceId) => app?.speak(text, deviceId) ?? Promise.resolve(),
+            startSpeech: (deviceId) => app?.startSpeech(deviceId) ?? unheardSpeech(),
             delegate: voiceTask,
             onOpen: () => voiceDelegate()?.warm(),
             onClose: () => {

@@ -16,8 +16,10 @@ export interface OpenAITextToSpeechOptions extends OpenAITextToSpeechSettings {
 
 export function createOpenAITextToSpeech(options: OpenAITextToSpeechOptions): TextToSpeech {
   return {
-    async synthesize(text, voice) {
+    async synthesize(text, voice, signal) {
       const download = new AbortController();
+      if (signal?.aborted === true) download.abort();
+      signal?.addEventListener("abort", () => download.abort(), { once: true });
       const response = await postOpenAI({
         apiKey: options.apiKey,
         path: "/audio/speech",

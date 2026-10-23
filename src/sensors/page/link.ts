@@ -23,6 +23,7 @@ export interface LinkHandlers {
   onState(state: LinkState): void;
   onPlayback?(chunk: PlaybackChunk): void;
   onPlayEnd?(streamId: number): void;
+  onPlayStop?(streamId: number): void;
 }
 
 export interface SensorLink {
@@ -131,6 +132,9 @@ export function openSensorLink(initialAuth: LinkAuth, handlers: LinkHandlers): S
           break;
         case "play-end":
           handlers.onPlayEnd?.(message.streamId);
+          break;
+        case "play-stop":
+          handlers.onPlayStop?.(message.streamId);
           break;
       }
     });

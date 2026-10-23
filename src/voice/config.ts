@@ -114,10 +114,12 @@ export function parseVoiceConfig(
 ): VoiceConfig {
   const root = optionalObject(raw, "config");
   const voice = optionalObject(root.voice, "voice");
+  const liveConversation = parseLiveConversation(voice.liveConversation);
   const settings: VoiceSettings = {
-    textToSpeech: parseTextToSpeech(voice.textToSpeech),
+    // Answers are spoken in the live voice's own voice unless another one is set.
+    textToSpeech: parseTextToSpeech(voice.textToSpeech, liveConversation.openai.voice),
     speechToText: parseSpeechToText(voice.speechToText),
-    liveConversation: parseLiveConversation(voice.liveConversation),
+    liveConversation,
     wakeWord: parseWakeWord(voice.wakeWord),
     commandCapture: parseCommandCapture(voice.commandCapture),
   };
@@ -129,7 +131,7 @@ export function parseVoiceConfig(
   };
 }
 
-function parseTextToSpeech(raw: unknown): TextToSpeechSettings {
+function parseTextToSpeech(raw: unknown, liveVoice: string): TextToSpeechSettings {
   const path = "voice.textToSpeech";
   const section = optionalObject(raw, path);
   const openai = optionalObject(section.openai, `${path}.openai`);
@@ -139,7 +141,7 @@ function parseTextToSpeech(raw: unknown): TextToSpeechSettings {
     provider: optionalChoice(section.provider, `${path}.provider`, ["openai", "kokoro"], "openai"),
     openai: {
       model: optionalString(openai.model, `${path}.openai.model`) ?? "gpt-4o-mini-tts",
-      voice: optionalString(openai.voice, `${path}.openai.voice`) ?? "marin",
+      voice: optionalString(openai.voice, `${path}.openai.voice`) ?? liveVoice,
       ...(instructions === undefined ? {} : { instructions }),
     },
     kokoro: {

@@ -129,6 +129,7 @@ export function createComputerView(): void {
           }
         },
         onPlayback: (chunk) => player?.play(chunk),
+        onPlayStop: (streamId) => player?.cancel(streamId),
         onPlayEnd(streamId) {
           const done = player?.finished(streamId) ?? Promise.resolve({ gaps: 0 });
           done.then(({ gaps }) => activeLink.send({ type: "played", streamId, gaps }));

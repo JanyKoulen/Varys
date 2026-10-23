@@ -574,6 +574,33 @@ describe("delegate", () => {
     expect(opened[2]?.resumeSessionId).toBeUndefined();
   });
 
+  it("passes the answer on as it is written, and doesn't run again once part of it was said", async () => {
+    let crash = false;
+    const agent = {
+      ...fakeAgent({ ok: true, spoken: "Cold." }),
+      openSession() {
+        return {
+          alive: true,
+          async send(turn: AgentTurn) {
+            turn.onText?.("Two new ");
+            turn.onText?.("emails.");
+            if (crash) return { ok: false, spoken: "", error: "crash" } satisfies AgentReply;
+            return { ok: true, spoken: "Two new emails." } satisfies AgentReply;
+          },
+          async close() {},
+        };
+      },
+    };
+    const delegate = createDelegate({ agent, tools: [], recent: createRecentEvents() });
+    const pieces: string[] = [];
+    expect(await delegate("check mail", (text) => pieces.push(text))).toBe("Two new emails.");
+    expect(pieces).toEqual(["Two new ", "emails."]);
+
+    crash = true;
+    await delegate("and again", () => {});
+    expect(agent.requests).toHaveLength(0);
+  });
+
   it("loads the profile when a session starts, not into follow-ups", async () => {
     let now = 0;
     let reads = 0;

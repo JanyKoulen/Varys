@@ -35,6 +35,18 @@ export function createPhone(
 
   const sensor = hub.attach(deviceId, {
     sendJson(message) {
+      if (message.type === "play-stop") {
+        // The phone goes quiet at once: what was queued for the stream never plays.
+        const at = now();
+        for (let i = played.length - 1; i >= 0; i--) {
+          const entry = played[i];
+          if (entry === undefined || entry.stream !== message.streamId) continue;
+          if (entry.start >= at) played.splice(i, 1);
+          else entry.end = Math.min(entry.end, at);
+        }
+        playheads.delete(message.streamId);
+        return;
+      }
       if (message.type !== "play-end") return;
       const { streamId } = message;
       const end = playheads.get(streamId) ?? now();

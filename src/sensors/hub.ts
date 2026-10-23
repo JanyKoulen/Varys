@@ -190,9 +190,11 @@ export function createSensorHub(now: () => number = Date.now): SensorHub {
   };
 
   const audioSink: AudioSink = {
-    async play(deviceId: string, audio: AudioStream) {
+    async play(deviceId: string, audio: AudioStream, signal?: AbortSignal) {
       const session = sessions.get(deviceId);
       if (session === undefined) throw new Error(`Device ${deviceId} is not connected`);
+      const stopped = () => signal?.aborted === true;
+      if (stopped()) return;
       const streamId = nextStreamId;
       nextStreamId = nextStreamId >= 0xffffffff ? 1 : nextStreamId + 1;
       let durationMs = 0;
@@ -216,9 +218,16 @@ export function createSensorHub(now: () => number = Date.now): SensorHub {
       const playhead = { until: 0, sentAll: false };
       const streams = playheads.get(deviceId) ?? new Set();
       playheads.set(deviceId, streams.add(playhead));
+      // Stopped: the page drops what it has queued, and nothing more is sent or waited for.
+      const stop = () => {
+        session.connection.sendJson({ type: "play-stop", streamId });
+        resolvePlayed();
+      };
+      signal?.addEventListener("abort", stop, { once: true });
       setSpeaking(deviceId, 1);
       try {
         for await (const chunk of coalesceChunks(audio, MIN_PLAYBACK_MS)) {
+          if (stopped()) return;
           if (detached !== undefined) throw detached;
           for (const piece of splitChunk(chunk)) {
             session.connection.sendBinary(encodePlayback({ streamId, ...piece }));
@@ -228,6 +237,7 @@ export function createSensorHub(now: () => number = Date.now): SensorHub {
           }
           await waitForDrain(deviceId, session);
         }
+        if (stopped()) return;
         if (detached !== undefined) throw detached;
         playhead.sentAll = true;
         session.connection.sendJson({ type: "play-end", streamId });
@@ -235,6 +245,7 @@ export function createSensorHub(now: () => number = Date.now): SensorHub {
         timer = setTimeout(resolvePlayed, durationMs + PLAYED_GRACE_MS);
         await played;
       } finally {
+        signal?.removeEventListener("abort", stop);
         clearTimeout(timer);
         session.pending.delete(streamId);
         streams.delete(playhead);

@@ -22,6 +22,7 @@ import { createScheduler } from "../routines/schedule.js";
 import { createShelf, type Shelf, shelfFile } from "../routines/shelf.js";
 import { recentFileName } from "../routines/workspace.js";
 import type { ActivityDetail } from "../server/activity.js";
+import { createSpeech, type Speech } from "../voice/speech.js";
 import { agentLabel, failureMessage } from "./agent-messages.js";
 import { createAgentRegistry } from "./agent-registry.js";
 import { type Conductor, createConductor } from "./conductor.js";
@@ -109,6 +110,13 @@ export interface App {
   start(): Promise<void>;
   stop(): Promise<void>;
   speak(text: string, deviceId?: string): Promise<void>;
+  /**
+   * Starts saying text that is still being written, such as an agent's answer: each sentence
+   * plays as soon as it is ready, in turn with everything else said on the device.
+   */
+  startSpeech(deviceId?: string): Speech;
+  /** Stops at once whatever Varys is saying on the device, or everywhere. */
+  stopSpeaking(deviceId?: string): void;
   /** Handlers for the localhost control endpoint used by the CLI and MCP server. */
   control: ControlHandlers;
   routines(): readonly Routine[];
@@ -193,6 +201,8 @@ export function createApp(parts: AppParts): App {
   let lastDevice: string | undefined;
   let unsubscribeBus: Unsubscribe | undefined;
   let activeRun: { name: string; startedAt: number; sawTool: boolean } | undefined;
+  /** What is being said on each device, so it can be stopped. */
+  const speeches = new Set<{ target: string | undefined; speech: Speech }>();
   /** Ends every question still waiting, so stopping isn't held up by one. */
   const stopAsking = new AbortController();
 
@@ -276,9 +286,12 @@ export function createApp(parts: AppParts): App {
     const target = speakerFor(deviceId);
     trace(`said ${JSON.stringify(text)}`);
     // Without a live conversation to say it, synthesis starts now; only playback waits.
-    const canSayLive = parts.listeners.some((listener) => listener.say !== undefined);
-    const voice = canSayLive ? undefined : speakWithVoice(text, target);
-    return conductor.turn(target, () => sayNow(text, target, { voice }));
+    if (!parts.listeners.some((listener) => listener.say !== undefined)) {
+      const speech = startSpeech(target);
+      speech.end(text);
+      return speech.done;
+    }
+    return conductor.turn(target, () => sayNow(text, target));
   }
 
   /**
@@ -288,9 +301,13 @@ export function createApp(parts: AppParts): App {
   async function sayNow(
     text: string,
     target: string | undefined,
-    options: { voice?: (() => Promise<void>) | undefined; exact?: boolean } = {},
+    options: { exact?: boolean } = {},
   ): Promise<void> {
-    const voice = options.voice ?? (() => speakWithVoice(text, target)());
+    const voice = () => {
+      const speech = startSpeech(target, { queued: false });
+      speech.end(text);
+      return speech.done;
+    };
     const live =
       options.exact === true || target === undefined
         ? undefined
@@ -304,32 +321,50 @@ export function createApp(parts: AppParts): App {
     if (!(await live)) await voice();
   }
 
-  /** Starts synthesis at once and returns the playback step. */
-  function speakWithVoice(text: string, target: string | undefined): () => Promise<void> {
-    // Start synthesis now, before playback and before the agent, so a greeting isn't stuck
-    // behind the rest of the run. Playback stays one sentence at a time.
-    const synthesis =
-      target === undefined || parts.textToSpeech === undefined
-        ? undefined
-        : parts.textToSpeech.synthesize(text);
-    if (synthesis !== undefined) {
-      void synthesis.catch(() => {});
+  /**
+   * Says text as it is written, in Varys's one voice. Synthesis starts with the first
+   * sentence, before playback and before the rest of an agent's run, so a greeting isn't stuck
+   * behind it; playback waits its turn on the device unless `queued` is false.
+   */
+  function startSpeech(deviceId?: string, options: { queued?: boolean } = {}): Speech {
+    const target = speakerFor(deviceId);
+    const voice = target === undefined ? undefined : parts.textToSpeech;
+    const speech = createSpeech({
+      synthesize: (text, signal) =>
+        voice === undefined
+          ? Promise.resolve((async function* () {})())
+          : voice.synthesize(text, undefined, signal),
+      play: (audio, signal) => {
+        const play = async () => {
+          if (target === undefined || voice === undefined) return;
+          try {
+            await parts.sensors.speakers.play(target, audio, signal);
+          } catch (error) {
+            log(`could not speak on ${nameOf(target)}: ${(error as Error).message}`);
+          }
+        };
+        return options.queued === false ? play() : conductor.turn(target, play);
+      },
+      onError: (error) => log(`could not say a sentence: ${(error as Error).message}`),
+    });
+    const entry = { target, speech };
+    speeches.add(entry);
+    void speech.done.then(() => {
+      speeches.delete(entry);
+      const said = speech.said();
+      if (said === "") return;
+      const where = target === undefined ? " (no speaker connected)" : "";
+      log(`Varys: "${said}"${where}${speech.stopped ? " (stopped)" : ""}`, { kind: "said" });
+      recent.recordSpoken(said);
+    });
+    return speech;
+  }
+
+  function stopSpeaking(deviceId?: string): void {
+    const target = deviceId === undefined ? undefined : speakerFor(deviceId);
+    for (const entry of [...speeches]) {
+      if (deviceId === undefined || entry.target === target) entry.speech.stop();
     }
-    const say = async () => {
-      log(`Varys: "${text}"${target === undefined ? " (no speaker connected)" : ""}`, {
-        kind: "said",
-      });
-      recent.recordSpoken(text);
-      if (target === undefined || synthesis === undefined) {
-        return;
-      }
-      try {
-        await parts.sensors.speakers.play(target, await synthesis);
-      } catch (error) {
-        log(`could not speak on ${nameOf(target)}: ${(error as Error).message}`);
-      }
-    };
-    return say;
   }
 
   function followProgress(routine: Routine, progress: AgentProgress): void {
@@ -636,6 +671,8 @@ export function createApp(parts: AppParts): App {
   return {
     control,
     speak,
+    startSpeech: (deviceId) => startSpeech(deviceId),
+    stopSpeaking,
     routines: () => routines,
     log,
     trace: traceLine,

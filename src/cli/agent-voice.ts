@@ -9,6 +9,7 @@ import type {
 } from "../core/providers.js";
 import { traceBlock } from "../core/trace.js";
 import type { ActivityDetail } from "../server/activity.js";
+import type { Speech } from "../voice/speech.js";
 import type { DeviceListener } from "./app.js";
 import type { Conductor } from "./conductor.js";
 import { startFresh } from "./live-voice.js";
@@ -26,9 +27,15 @@ export interface AgentVoiceParts {
    * signal aborts. It ignores the device while Varys speaks there.
    */
   listen: (deviceId: string, timeoutMs: number, signal: AbortSignal) => Promise<string>;
-  /** Says it on the device in Varys's one voice, in turn with everything else said there. */
-  speak: (text: string, deviceId: string) => Promise<void>;
-  /** Gives the agent the user's words, as heard, and resolves with its answer to say. */
+  /**
+   * Starts saying text on the device in Varys's one voice, sentence by sentence as it is
+   * written, in turn with everything else said there.
+   */
+  startSpeech: (deviceId: string) => Speech;
+  /**
+   * Gives the agent the user's words, as heard, and resolves with its answer to say. An agent
+   * that streams its answer also writes it to `onText` as it goes.
+   */
   delegate: Delegate;
   conductor: Conductor;
   log: (line: string, detail?: ActivityDetail) => void;
@@ -105,11 +112,17 @@ export function createAgentVoice(parts: AgentVoiceParts): DeviceListener {
     parts.onClose?.(deviceId);
   }
 
-  async function say(deviceId: string, conversation: Conversation, text: string): Promise<void> {
-    await parts.speak(text, deviceId);
+  /** Waits until Varys has said it, then listens again with the quiet time counted from there. */
+  async function said(conversation: Conversation, speech: Speech): Promise<void> {
+    await speech.done;
     conversation.lastSaidAt = now();
-    // Listening starts over once Varys is done, so the quiet time counts from there.
     conversation.listening?.abort();
+  }
+
+  async function say(deviceId: string, conversation: Conversation, text: string): Promise<void> {
+    const speech = parts.startSpeech(deviceId);
+    speech.end(text);
+    await said(conversation, speech);
   }
 
   /** Hands what the user said to the agent, one request at a time, and says each answer. */
@@ -129,20 +142,36 @@ export function createAgentVoice(parts: AgentVoiceParts): DeviceListener {
         }
         parts.log("handing a task to the agent…");
         detail(traceBlock("the user's words, as handed to the agent:", words));
+        // The answer is said sentence by sentence while the agent is still writing it.
+        const speech = parts.startSpeech(deviceId);
+        const handedAt = now();
         let answer: string;
         try {
-          answer = (await parts.delegate(words)).trim();
+          answer = (
+            await parts.delegate(words, (text) => {
+              if (speech.said() === "" && text.trim() !== "") {
+                parts.trace?.(
+                  `the agent's first words after ${((now() - handedAt) / 1000).toFixed(1)}s`,
+                );
+              }
+              speech.write(text);
+            })
+          ).trim();
         } catch (error) {
           parts.log(`the agent failed: ${(error as Error).message}`);
-          answer = "Sorry, something went wrong there.";
+          answer = speech.said() === "" ? "Sorry, something went wrong there." : "";
         }
-        if (conversation.ended) return;
-        if (answer === "") {
+        if (conversation.ended) {
+          speech.stop();
+          return;
+        }
+        speech.end(answer);
+        if (speech.said() === "") {
           detail("the agent had nothing to say");
           continue;
         }
         conversation.answeredAt = now();
-        await say(deviceId, conversation, answer);
+        await said(conversation, speech);
       }
     } finally {
       conversation.working = false;

@@ -1,0 +1,116 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { AudioChunk, AudioStream } from "../../src/core/providers.js";
+import { createSpeech, remainder } from "../../src/voice/speech.js";
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+/** Speech whose sentences become numbered chunks, played as fast as they arrive. */
+function speechFor(options: { failOn?: string; maxChars?: number } = {}) {
+  const synthesized: string[] = [];
+  const played: string[] = [];
+  const aborted: string[] = [];
+  let plays = 0;
+  const speech = createSpeech({
+    synthesize: async (text, signal) => {
+      synthesized.push(text);
+      signal.addEventListener("abort", () => aborted.push(text));
+      if (text === options.failOn) throw new Error("voice down");
+      const index = synthesized.length;
+      return (async function* (): AudioStream {
+        yield { sampleRate: 24_000, channels: 1, samples: Int16Array.of(index) };
+      })();
+    },
+    play: async (audio: AsyncIterable<AudioChunk>) => {
+      plays += 1;
+      for await (const chunk of audio) played.push(synthesized[(chunk.samples[0] ?? 0) - 1] ?? "");
+    },
+    ...(options.maxChars === undefined ? {} : { maxChars: options.maxChars }),
+  });
+  return { speech, synthesized, played, aborted, plays: () => plays };
+}
+
+describe("createSpeech", () => {
+  it("synthesizes each sentence once it is written and plays them in order as one stream", async () => {
+    const { speech, synthesized, played, plays } = speechFor();
+    speech.write("The build is ");
+    expect(synthesized).toEqual([]);
+    speech.write("green. Sam merged");
+    expect(synthesized).toEqual(["The build is green."]);
+    speech.write(" the fix. Two reviews wait.");
+    speech.end("The build is green. Sam merged the fix. Two reviews wait.");
+    await speech.done;
+    expect(played).toEqual(["The build is green.", "Sam merged the fix.", "Two reviews wait."]);
+    expect(plays()).toBe(1);
+    expect(speech.said()).toBe("The build is green. Sam merged the fix. Two reviews wait.");
+  });
+
+  it("says the whole answer when nothing was written while it ran", async () => {
+    const { speech, played } = speechFor();
+    speech.end("Done. All good.");
+    await speech.done;
+    expect(played).toEqual(["Done.", "All good."]);
+  });
+
+  it("adds only what the whole answer has beyond what was written", async () => {
+    const { speech, played } = speechFor();
+    speech.write("First part.");
+    speech.end("First part. Second part.");
+    await speech.done;
+    expect(played).toEqual(["First part.", "Second part."]);
+  });
+
+  it("says nothing for an empty answer and resolves at once", async () => {
+    const { speech, plays } = speechFor();
+    speech.end("");
+    await speech.done;
+    expect(plays()).toBe(0);
+    expect(speech.said()).toBe("");
+  });
+
+  it("stops at once: nothing more is synthesized or played", async () => {
+    const { speech, synthesized, played, aborted } = speechFor();
+    speech.write("One. Two. ");
+    speech.stop();
+    await speech.done;
+    speech.write("Three. ");
+    speech.end("One. Two. Three. Four.");
+    expect(synthesized).toEqual(["One.", "Two."]);
+    expect(aborted).toEqual(["One.", "Two."]);
+    expect(played).toEqual([]);
+    expect(speech.stopped).toBe(true);
+  });
+
+  it("skips a sentence the voice fails on and goes on", async () => {
+    const { speech, played } = speechFor({ failOn: "Two." });
+    speech.end("One. Two. Three.");
+    await speech.done;
+    expect(played).toEqual(["One.", "Three."]);
+  });
+
+  it("says a finished sentence when the writer pauses", async () => {
+    vi.useFakeTimers();
+    const { speech, synthesized } = speechFor();
+    speech.write("Let me check that.");
+    expect(synthesized).toEqual([]);
+    await vi.advanceTimersByTimeAsync(600);
+    expect(synthesized).toEqual(["Let me check that."]);
+    speech.end();
+  });
+
+  it("stops after about a minute of speech", async () => {
+    const { speech, played } = speechFor({ maxChars: 20 });
+    speech.end("A short one. Then a much longer sentence. And more.");
+    await speech.done;
+    expect(played).toEqual(["A short one.", "Then a…"]);
+  });
+});
+
+describe("remainder", () => {
+  it("is what the whole text adds, ignoring spacing", () => {
+    expect(remainder("", "All of it.")).toBe("All of it.");
+    expect(remainder("Hello\nthere.", "Hello there. More.")).toBe(" More.");
+    expect(remainder("Something else.", "Hello there.")).toBe("");
+  });
+});

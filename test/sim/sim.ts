@@ -23,6 +23,7 @@ import { wakeChime } from "../../src/voice/chime.js";
 import { startsWithWakePhrase, withoutWakePhrase } from "../../src/voice/command-capture.js";
 import { createOpenAILiveConversation } from "../../src/voice/live-conversation/openai.js";
 import { Secret } from "../../src/voice/secret.js";
+import { unheardSpeech } from "../../src/voice/speech.js";
 import { type AgentScript, createSimAgent } from "./agent.js";
 import { createScriptedLive, type LiveBrain, type ScriptedLiveOptions } from "./gpt-live.js";
 import { createPhone, type Played } from "./phone.js";
@@ -180,14 +181,14 @@ export async function createSim(options: SimOptions) {
   };
 
   const conductor = createConductor();
-  const voiceTask = (task: string) => {
+  const voiceTask = (task: string, onText?: (text: string) => void) => {
     const routed = app?.switchboard.route(task);
     if (routed !== undefined) return Promise.resolve(routed);
     const agent = voiceDelegate();
     if (agent === undefined || app === undefined) {
       return Promise.resolve("Varys is still starting.");
     }
-    return app.task(spokenRequest(task), () => agent(task));
+    return app.task(spokenRequest(task), () => agent(task, onText));
   };
   const agentVoice = createAgentVoice({
     microphones: hub.audioSource,
@@ -196,7 +197,7 @@ export async function createSim(options: SimOptions) {
     conductor,
     wakeWord,
     listen: listenForAnswer,
-    speak: (text, deviceId) => app?.speak(text, deviceId) ?? Promise.resolve(),
+    startSpeech: (deviceId) => app?.startSpeech(deviceId) ?? unheardSpeech(),
     delegate: voiceTask,
     onOpen: () => voiceDelegate()?.warm(),
     onClose: () => {
@@ -287,6 +288,20 @@ export async function createSim(options: SimOptions) {
     /** Milliseconds since the scene started. */
     now: sceneNow,
     wait,
+    /**
+     * Waits `ms` of scene time in half-second steps. While `reading()` holds, each step first
+     * gives the disk a moment of real time, since the fake clock doesn't wait for a file read
+     * such as a routine's profile.
+     */
+    async waitWhileReading(ms: number, reading: () => boolean): Promise<void> {
+      for (let waited = 0; waited < ms; waited += 500) {
+        const until = performance.now() + 1000;
+        while (reading() && performance.now() < until) {
+          await new Promise((resolve) => setImmediate(resolve));
+        }
+        await wait(Math.min(500, ms - waited));
+      }
+    },
     user: {
       /** The user starts talking to the phone; the scene goes on meanwhile. */
       startsSaying(text: string): number {
@@ -431,9 +446,25 @@ export async function createSim(options: SimOptions) {
       }
       return found;
     },
-    /** What the phone played, as "source: text" lines, for readable assertions. */
+    /**
+     * What the phone played, as "source: text" lines, for readable assertions. Speech said
+     * sentence by sentence without a break between them reads as one line.
+     */
     heard(): string[] {
-      return played.map((entry) => `${entry.source}: ${entry.text}`.trimEnd());
+      const heard: Played[] = [];
+      for (const entry of played) {
+        const last = heard.at(-1);
+        const follows =
+          last !== undefined &&
+          last.stream === entry.stream &&
+          last.source === entry.source &&
+          entry.source === "tts" &&
+          Math.abs(entry.start - last.end) < 1;
+        if (follows)
+          heard[heard.length - 1] = { ...last, text: `${last.text} ${entry.text}`, end: entry.end };
+        else heard.push(entry);
+      }
+      return heard.map((entry) => `${entry.source}: ${entry.text}`.trimEnd());
     },
     async stop() {
       closing.abort();
