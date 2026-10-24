@@ -55,7 +55,9 @@ function fakeClient(fail = false) {
     async sensors() {
       return [];
     },
-    async type() {},
+    async pair() {
+      return { links: [], expiresAt: 0 };
+    },
     async watch() {},
   };
   return { client, calls };

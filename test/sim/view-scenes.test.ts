@@ -1,13 +1,12 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { renderView } from "../../src/cli/view/render.js";
-import { painter } from "../../src/cli/view/text.js";
 import type { AgentScript } from "./agent.js";
 import type { LiveBrain } from "./gpt-live.js";
 import { createSim, type Sim } from "./sim.js";
 
 // `varys` opens a live view in the terminal: what runs where, what Varys started, routines and
-// the conversation. It is drawn from what Varys already knows, and typed words go where
-// spoken ones would.
+// step by step what Varys sends to agents and what comes back. It is drawn from what Varys
+// already knows. There is no typing: the view is for watching, talking is how to reach Varys.
 
 const brain: LiveBrain = () => ({ say: "Sure.", handOff: true });
 const agent: AgentScript = async (task) => ({
@@ -29,22 +28,23 @@ describe("terminal view scenes", () => {
       {
         connection: "connected",
         state: s.view.snapshot(),
-        input: "",
-        pane: "conversation",
+        selected: 0,
+        pane: "flow",
         ownsVarys: false,
       },
-      { columns, rows, now: Date.now(), paint: painter("none"), home: "/Users/alex" },
+      { columns, rows, now: Date.now(), level: "none", theme: "neon", home: "/Users/alex" },
     ).join("\n");
 
-  /** The view's row for `name`, squeezed to single spaces. */
+  /** The view's row for `name`, squeezed to single spaces, without the box. */
   const row = (text: string, name: string) =>
     text
       .split("\n")
-      .find((line) => line.includes(` ${name} `))
+      .find((line) => line.startsWith("│") && line.includes(` ${name} `))
+      ?.split("│")[1]
       ?.replace(/\s+/g, " ")
       .trim();
 
-  it("follows sessions, a task Varys started, routines and the conversation", async () => {
+  it("follows sessions, a task Varys started, routines and the flow", async () => {
     const s = await createSim({
       live: brain,
       agent,
@@ -65,48 +65,50 @@ describe("terminal view scenes", () => {
     await s.wait(3 * minute);
 
     let text = screen(s);
-    expect(text).toContain("LIVE NOW · 2");
-    // The session that needs the user comes first, marked with a bar.
-    const live = text.split("\n").filter((line) => /my-game|api/.test(line));
-    expect(live[0]?.startsWith("▌ ● api")).toBe(true);
-    expect(row(text, "api")).toBe(
-      "▌ ● api ~/code/api needs you Claude needs your permission to use Bash 3m",
+    expect(text).toContain("AGENTS · 3");
+    expect(text).toContain("NOW ▸ api needs you");
+    // Varys's own conversation first, then the session that needs the user.
+    const agents = text.split("\n").filter((line) => /◆ varys|my-game|~\/code\/api/.test(line));
+    expect(agents[0]).toContain("◆ varys");
+    expect(row(text, "api")).toBe("● api needs you ~/code/api Claude needs your permiss… 3m");
+    expect(row(text, "my-game")).toMatch(
+      /^\S my-game working ~\/code\/my-game Add a pause menu\. 3m$/,
     );
-    expect(row(text, "my-game")).toBe("● my-game ~/code/my-game working Add a pause menu. 3m");
-    expect(row(text, "good-night")).toBe("good-night every day at 23:00 next 23:00");
-    expect(row(text, "walk-in")).toBe("walk-in when you come in");
-    expect(text).not.toContain("STARTED BY VARYS");
+    expect(row(text, "good-night")).toBe("· good-night next 23:00 every day at 23:00");
+    expect(row(text, "walk-in")).toBe("· walk-in when you come in");
 
-    // Typed instead of said: Claude answers out loud, and the task joins the view.
-    await s.types("what's on my calendar");
+    // Claude answers out loud, and the flow shows each step.
+    await s.user.says("Hey Varys");
+    await s.wait(1500);
+    await s.user.says("what's on my calendar");
     await s.wait(10_000);
     text = screen(s);
-    expect(text).toContain("STARTED BY VARYS");
-    expect(row(text, "what's on my cale…")).toMatch(
-      /^○ what's on my cale… \S+ done Dentist at nine tomorrow\. now$/,
+    expect(row(text, "↳ what's on my calendar")).toBe(
+      "↳ what's on my calendar done Dentist at nine tomorrow.",
     );
     expect(s.heard()).toContain("tts: Dentist at nine tomorrow.");
-    expect(text).toMatch(/you +what's on my calendar\n +varys +Dentist at nine tomorrow\./);
+    expect(text).toMatch(/you +─▶ varys +what's on my calendar/);
+    expect(text).toMatch(/varys +─▶ claude +started: what's on my calendar/);
+    expect(text).toMatch(/varys +─◉ says +Dentist at nine tomorrow\./);
 
-    // The api session ends: it moves to "earlier today".
+    // The api session ends: it moves below the open ones.
     await api.ends();
     await s.wait(minute);
     text = screen(s);
-    expect(text).toContain("LIVE NOW\n");
-    expect(text).toContain("EARLIER TODAY");
-    expect(row(text, "api")).toBe(
-      "○ api ~/code/api ended Claude needs your permission to use Bash 1m",
-    );
+    expect(row(text, "api")).toBe("○ api ended ~/code/api Claude needs your permiss… 1m");
+    expect(text.indexOf("my-game")).toBeLessThan(text.indexOf("~/code/api"));
   });
 
-  it("passes typed words to a session, and shows its answer when it comes", async () => {
+  it("shows what Varys passed to a session, and its answer when it comes", async () => {
     const s = await createSim({ live: brain, agent });
     sim = s;
     const game = s.sessionHooks("g1", "/Users/alex/code/my-game", 501);
     await game.starts();
     await game.stops("Ready.");
 
-    await s.types("tell my-game the jump feels floaty");
+    await s.user.says("Hey Varys");
+    await s.wait(1500);
+    await s.user.says("tell my-game the jump feels floaty");
     await s.wait(1000);
     expect(game.inbox).toEqual(["the jump feels floaty."]);
     await game.prompts("the jump feels floaty");
@@ -114,12 +116,13 @@ describe("terminal view scenes", () => {
     await game.stops("Lowered the jump gravity. Try it now.");
     await s.wait(10_000);
 
-    expect(s.heard().at(-1)).toBe("tts: my-game says: Lowered the jump gravity. Try it now.");
+    expect(s.heard()).toContain("tts: my-game says: Lowered the jump gravity. Try it now.");
     const text = screen(s);
-    expect(text).toMatch(/you +tell my-game the jump feels floaty\n +varys +\S.*\n/);
-    expect(text).toMatch(/my-game +Lowered the jump gravity\. Try it now\./);
-    expect(row(text, "my-game")).toBe(
-      "● my-game ~/code/my-game your turn Lowered the jump gravity. now",
+    expect(text).toMatch(/you +─▶ varys +tell my-game the jump feels floaty/);
+    expect(text).toMatch(/varys +─▶ my-game +“the jump feels floaty\.” +✓ sent/);
+    expect(text).toMatch(/my-game +─▶ varys +Lowered the jump gravity\. Try it now\./);
+    expect(row(text, "my-game")).toMatch(
+      /^● my-game your turn ~\/code\/my-game Lowered the jump gravity\. now$/,
     );
   });
 
@@ -140,6 +143,6 @@ describe("terminal view scenes", () => {
     const state = s.view.snapshot();
     expect(state.voice).toBe("listening");
     expect(Math.max(...state.levels)).toBeGreaterThan(0.2);
-    expect(screen(s)).toContain("● listening");
+    expect(screen(s)).toContain("LISTENING");
   });
 });

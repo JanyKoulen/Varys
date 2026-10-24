@@ -18,7 +18,7 @@ import { lanAddresses } from "./network.js";
 import { createPairingTokens } from "./pairing.js";
 import { createPlaces, type PlaceSettings, type Places, type Role } from "./places.js";
 import { createSensorChannel } from "./sensor-channel.js";
-import { openUsageLog, type UsageLog } from "./usage.js";
+import { localDate, openUsageLog, type UsageLog } from "./usage.js";
 import { type CallAnswerer, createWebRtcCalls } from "./webrtc.js";
 
 export const DEFAULT_PORT = 8443;
@@ -60,6 +60,10 @@ export interface RunningServer {
   frameStats(deviceId: string): FrameStats | undefined;
   /** Whether a device is sending camera and microphone; undefined while it isn't connected. */
   sensorStatus(deviceId: string): SensorStatus | undefined;
+  /** One-time links a phone opens to pair, one per address, as the console's QR code has. */
+  pairingLinks(): { links: string[]; expiresAt: number };
+  /** Tokens Varys's own runs used today. */
+  tokensToday(): number;
   /** Paired devices, and a way to hear about pairing, removal and reconnects. */
   devices: {
     list(): DeviceInfo[];
@@ -169,6 +173,17 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
     speaking: places.speaking,
     frameStats: (id) => places.frameStats(id),
     sensorStatus: (deviceId) => hub.status(deviceId),
+    pairingLinks() {
+      const { token, expiresAt } = pairing.create();
+      return { links: sensorUrls().map((url) => `${url}#pair=${token}`), expiresAt };
+    },
+    tokensToday() {
+      const today = usage.days().find((day) => day.date === localDate(new Date()));
+      return (today?.agents ?? []).reduce(
+        (sum, agent) => sum + agent.inputTokens + agent.outputTokens,
+        0,
+      );
+    },
     devices: {
       list: () => devices.list(),
       onChange(listener) {

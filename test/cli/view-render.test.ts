@@ -1,14 +1,23 @@
 import { describe, expect, it } from "vitest";
-import { ago, type Frame, renderView } from "../../src/cli/view/render.js";
-import { keyAction } from "../../src/cli/view/terminal.js";
-import { cell, colorLevel, painter, tail, width, wrap } from "../../src/cli/view/text.js";
+import { ago, type Frame, openables, renderBoot, renderView } from "../../src/cli/view/render.js";
+import { keyAction, openCommand, setupCommand } from "../../src/cli/view/terminal.js";
+import {
+  type ColorLevel,
+  cell,
+  colorLevel,
+  painter,
+  type Theme,
+  tail,
+  width,
+  wrap,
+} from "../../src/cli/view/text.js";
 import { viewNow, viewState } from "./view-fixture.js";
 
 const frame: Frame = {
   connection: "connected",
   state: viewState,
-  input: "",
-  pane: "conversation",
+  selected: 0,
+  pane: "flow",
   ownsVarys: false,
 };
 
@@ -16,68 +25,110 @@ function render(
   columns: number,
   rows: number,
   changes: Partial<Frame> = {},
-  color = painter("none"),
+  level: ColorLevel = "none",
+  theme: Theme = "neon",
 ) {
   return renderView(
     { ...frame, ...changes },
-    { columns, rows, now: viewNow, paint: color, home: "/Users/alex" },
+    { columns, rows, now: viewNow, level, theme, home: "/Users/alex", tick: 0 },
   );
 }
 
+/** The row that holds `text`, squeezed to single spaces. */
+const row = (lines: string[], text: string) =>
+  lines
+    .find((line) => line.includes(text))
+    ?.replace(/\s+/g, " ")
+    .trim();
+
 describe("terminal view", () => {
-  it("draws the mockup's frame at 80 columns", () => {
-    expect(`\n${render(80, 30).join("\n")}\n`).toMatchSnapshot();
+  it("draws the wide layout at 120 columns", () => {
+    expect(`\n${render(120, 40).join("\n")}\n`).toMatchSnapshot();
   });
 
-  it("draws the mockup's frame at 120 columns", () => {
-    expect(`\n${render(120, 30).join("\n")}\n`).toMatchSnapshot();
+  it("draws the narrow layout at 80 columns", () => {
+    expect(`\n${render(80, 24).join("\n")}\n`).toMatchSnapshot();
   });
 
-  it("fills the terminal exactly, without a line too wide, at any size", () => {
+  it("fills the terminal exactly, every line its full width, at any size and in any theme", () => {
     for (const [columns, rows] of [
       [80, 24],
       [120, 40],
+      [100, 30],
       [60, 16],
       [40, 12],
       [200, 60],
+      [20, 6],
     ] as const) {
-      const lines = render(columns, rows, { input: "a very long line ".repeat(20) });
-      expect(lines).toHaveLength(rows);
-      for (const line of lines) expect(width(line)).toBeLessThanOrEqual(columns);
+      for (const level of ["none", "basic", "256", "true"] as const) {
+        for (const pane of ["flow", "log"] as const) {
+          const lines = render(columns, rows, { pane }, level);
+          expect(lines).toHaveLength(rows);
+          for (const line of lines) expect(width(line)).toBe(columns);
+        }
+      }
     }
   });
 
-  it("keeps the sessions that need the user when the terminal is short", () => {
-    const lines = render(80, 18);
-    expect(lines.join("\n")).toContain("needs you");
-    expect(lines.join("\n")).not.toContain("ROUTINES");
-    // The conversation still has its lines above the input.
-    expect(lines.join("\n")).toContain("Sent to the game.");
+  it("puts the session that needs the user first, and says so on the NOW line", () => {
+    const lines = render(120, 40);
+    expect(row(lines, "NOW")).toContain("backend needs you");
+    const agents = lines.filter((line) => /│ +. ◆ varys|│ +. [○●⠋-⣿] /.test(line));
+    expect(agents[0]).toContain("varys");
+    expect(row(lines, "~/code/api")).toContain("backend needs you");
   });
 
-  it("marks a session that needs approval with a bar, in colour", () => {
-    const lines = render(80, 30, {}, painter("256"));
-    const row = lines.find((line) => line.includes("backend"));
-    expect(row?.startsWith("\x1b[38;5;214m▌")).toBe(true);
-    expect(row).toContain("needs you");
+  it("shows step by step what Varys sends where and what comes back", () => {
+    const text = render(120, 40).join("\n");
+    expect(text).toMatch(/you +─▶ varys +tell the game the jump feels floaty/);
+    expect(text).toMatch(/varys +─▶ game +“the jump feels floaty” +✓ sent/);
+    expect(text).toMatch(/varys +─▶ claude +started: play something calm/);
+    expect(text).toMatch(/varys +\?▶ you +Push the fix to main\?/);
+    expect(text).toMatch(/varys +─◉ says +Sent to the game\./);
+    expect(text).toMatch(/game +─▶ varys +Got it, lowering the jump gravity/);
+    // A session still at work keeps a moving line at the bottom.
+    expect(text).toMatch(/game +\S +working · adding the pause menu/);
   });
 
-  it("uses only the basic colours where the terminal has no more, and none with NO_COLOR", () => {
-    const basic = render(80, 30, {}, painter("basic")).join("\n");
+  it("shows devices grouped by place, with what is off", () => {
+    const text = render(120, 40).join("\n");
+    expect(text).toContain("DEVICES");
+    expect(text).toMatch(/◆ desk/);
+    expect(text).toMatch(/◇ kitchen/);
+    expect(text).toMatch(/mic +○ iPad \(off\)/);
+    expect(text).toContain("EYE · iPhone");
+  });
+
+  it("marks the picked agent, and moves the mark", () => {
+    expect(row(render(120, 40, { selected: 0 }), "│ ▸")).toContain("varys");
+    expect(row(render(120, 40, { selected: 1 }), "│ ▸")).toContain("backend");
+  });
+
+  it("uses true colour, 256 or basic colours as the terminal allows, and none with NO_COLOR", () => {
+    expect(render(120, 40, {}, "true").join("\n")).toContain("38;2;");
+    const ansi256 = render(120, 40, {}, "256").join("\n");
+    expect(ansi256).toContain("38;5;");
+    expect(ansi256).not.toContain("38;2;");
+    const basic = render(120, 40, {}, "basic").join("\n");
     expect(basic).not.toContain("38;5;");
-    expect(basic).toContain("\x1b[33m");
-    expect(render(80, 30, {}, painter("none")).join("\n")).not.toContain("\x1b");
+    expect(basic).not.toContain("38;2;");
+    expect(basic).toContain("\x1b[");
+    expect(render(120, 40, {}, "none").join("\n")).not.toContain("\x1b");
+    expect(render(120, 40, {}, "true", "amber").join("\n")).not.toBe(
+      render(120, 40, {}, "true", "neon").join("\n"),
+    );
+    expect(colorLevel(24, {})).toBe("true");
     expect(colorLevel(8, {})).toBe("256");
     expect(colorLevel(4, {})).toBe("basic");
     expect(colorLevel(24, { NO_COLOR: "1" })).toBe("none");
     expect(colorLevel(1, {})).toBe("none");
   });
 
-  it("shows the log instead of the conversation", () => {
+  it("shows the log instead of the flow", () => {
     const text = render(80, 30, { pane: "log" }).join("\n");
     expect(text).toContain("heard Hey Varys on desk");
-    expect(text).not.toContain("Sent to the game.");
-    expect(text).toContain("tab conversation");
+    expect(text).not.toContain("─◉ says");
+    expect(text).toContain("LOG");
   });
 
   it("offers to start Varys when it isn't running, with what it said if it stopped", () => {
@@ -86,19 +137,42 @@ describe("terminal view", () => {
       startLog: ["Starting Varys…", "Error: port 8443 is in use"],
     }).join("\n");
     expect(text).toContain("Varys isn't running.");
-    expect(text).toContain("enter starts it here");
     expect(text).toContain("port 8443 is in use");
-    expect(text).toContain("enter start · esc quit");
+    expect(text).toContain("↵ start Varys · esc quit");
   });
 
   it("says quitting stops Varys when this view started it", () => {
-    expect(render(80, 24, { ownsVarys: true }).join("\n")).toContain("esc stop Varys and quit");
+    expect(render(120, 24, { ownsVarys: true }).join("\n")).toContain("esc stop Varys and quit");
   });
 
-  it("shows the end of a long typed line, next to the cursor", () => {
-    const line = render(80, 24, { input: `start ${"word ".repeat(30)}end` }).at(-3) ?? "";
-    expect(line).toContain("…");
-    expect(line).toContain("end█");
+  it("shows a phone pairing code over the view, whole even on a short terminal", () => {
+    const size = 25;
+    const modules = Array.from({ length: size }, (_, y) =>
+      Array.from({ length: size }, (_, x) => (x + y) % 3 === 0),
+    );
+    const pairing = {
+      link: "https://192.168.1.20:8443/#pair=abc",
+      expiresAt: viewNow + 5 * 60_000,
+      modules,
+    };
+    const tall = render(120, 40, { pairing }).join("\n");
+    expect(tall).toContain("PAIR A PHONE");
+    expect(tall).toContain("https://192.168.1.20:8443/#pair=abc");
+    expect(tall).toContain("5 more minutes");
+    expect(tall).toContain("p or esc close");
+    const short = render(80, 24, { pairing });
+    expect(short).toHaveLength(24);
+    // Two rows of modules per line, plus the quiet zone.
+    expect(short.filter((line) => /[█▀▄]{20}/.test(line)).length).toBeGreaterThanOrEqual(13);
+  });
+
+  it("draws the start-up logo, growing as it loads", () => {
+    const options = { columns: 80, rows: 20, now: viewNow, level: "none", theme: "neon" } as const;
+    const done = renderBoot(1, options);
+    expect(done).toHaveLength(20);
+    for (const line of done) expect(width(line)).toBe(80);
+    expect(done.join("\n")).toContain("██╗   ██╗");
+    expect(renderBoot(0, options).join("").trim()).toBe("");
   });
 });
 
@@ -106,11 +180,13 @@ describe("terminal view text", () => {
   it("counts wide characters and colour codes right", () => {
     expect(width("game")).toBe(4);
     expect(width("\x1b[1mgame\x1b[0m")).toBe(4);
+    expect(width("\x1b[38;2;1;2;3mgame\x1b[0m")).toBe(4);
     expect(width("日本")).toBe(4);
     expect(width("🎵 calm")).toBe(7);
     expect(cell("play something calm", 10)).toBe("play some…");
     expect(cell("2m", 4, "right")).toBe("  2m");
     expect(tail("hello world", 6)).toBe("…world");
+    expect(painter("none")("x", "brand")).toBe("x");
   });
 
   it("wraps at spaces and breaks words longer than a line", () => {
@@ -135,46 +211,87 @@ describe("terminal view text", () => {
 });
 
 describe("terminal view keys", () => {
-  it("types, sends on enter and clears with escape", () => {
-    expect(keyAction({ name: "g" }, "g", "", "connected")).toEqual({ type: "input", input: "g" });
-    expect(keyAction({ name: "return" }, "\r", " tell the game hi ", "connected")).toEqual({
-      type: "send",
-      text: "tell the game hi",
-    });
-    expect(keyAction({ name: "return" }, "\r", "  ", "connected")).toEqual({ type: "none" });
-    expect(keyAction({ name: "backspace" }, undefined, "hi🎵", "connected")).toEqual({
-      type: "input",
-      input: "hi",
-    });
-    expect(keyAction({ name: "w", ctrl: true }, undefined, "tell the game", "connected")).toEqual({
-      type: "input",
-      input: "tell the ",
-    });
-    expect(keyAction({ name: "escape" }, undefined, "tell", "connected")).toEqual({
-      type: "input",
-      input: "",
-    });
+  it("has no typing: letters are commands, and the rest does nothing", () => {
+    expect(keyAction({ name: "up" }, "connected", false)).toEqual({ type: "move", by: -1 });
+    expect(keyAction({ name: "j" }, "connected", false)).toEqual({ type: "move", by: 1 });
+    expect(keyAction({ name: "return" }, "connected", false)).toEqual({ type: "open" });
+    expect(keyAction({ name: "n" }, "connected", false)).toEqual({ type: "routine" });
+    expect(keyAction({ name: "e" }, "connected", false)).toEqual({ type: "behaviour" });
+    expect(keyAction({ name: "c" }, "connected", false)).toEqual({ type: "camera" });
+    expect(keyAction({ name: "p" }, "connected", false)).toEqual({ type: "pair" });
+    expect(keyAction({ name: "t" }, "connected", false)).toEqual({ type: "theme" });
+    expect(keyAction({ name: "tab" }, "connected", false)).toEqual({ type: "toggle" });
+    expect(keyAction({ name: "g" }, "connected", false)).toEqual({ type: "none" });
+    expect(keyAction({}, "connected", false)).toEqual({ type: "none" });
   });
 
-  it("quits with escape on an empty line or Ctrl+C, and lets q be typed", () => {
-    expect(keyAction({ name: "escape" }, undefined, "", "connected")).toEqual({ type: "quit" });
-    expect(keyAction({ name: "c", ctrl: true }, undefined, "words", "connected")).toEqual({
-      type: "quit",
-    });
-    expect(keyAction({ name: "q" }, "q", "", "connected")).toEqual({ type: "input", input: "q" });
-    expect(keyAction({ name: "q" }, "q", "", "not running")).toEqual({ type: "quit" });
+  it("quits with escape, q or Ctrl+C, and closes the pairing code first", () => {
+    expect(keyAction({ name: "escape" }, "connected", false)).toEqual({ type: "quit" });
+    expect(keyAction({ name: "q" }, "connected", false)).toEqual({ type: "quit" });
+    expect(keyAction({ name: "c", ctrl: true }, "connected", false)).toEqual({ type: "quit" });
+    expect(keyAction({ name: "escape" }, "connected", true)).toEqual({ type: "unpair" });
+    expect(keyAction({ name: "p" }, "connected", true)).toEqual({ type: "unpair" });
+    expect(keyAction({ name: "n" }, "connected", true)).toEqual({ type: "none" });
   });
 
-  it("starts Varys from the not-running screen, and toggles the log with tab", () => {
-    expect(keyAction({ name: "return" }, "\r", "", "not running")).toEqual({ type: "start" });
-    expect(keyAction({ name: "x" }, "x", "", "not running")).toEqual({ type: "none" });
-    expect(keyAction({ name: "tab" }, "\t", "", "connected")).toEqual({ type: "toggle" });
+  it("starts Varys from the not-running screen", () => {
+    expect(keyAction({ name: "return" }, "not running", false)).toEqual({ type: "start" });
+    expect(keyAction({ name: "s" }, "not running", false)).toEqual({ type: "start" });
+    expect(keyAction({ name: "n" }, "not running", false)).toEqual({ type: "none" });
+    expect(keyAction({ name: "return" }, "connecting", false)).toEqual({ type: "none" });
+  });
+});
+
+describe("opening from the view", () => {
+  const paths = {
+    home: "/Users/alex/.varys",
+    routines: "/Users/alex/.varys/routines",
+    agent: "/Users/alex/.varys/agent",
+  };
+
+  it("reopens a session where it left off, and Varys's own conversation", () => {
+    const rows = openables(viewState);
+    expect(rows[0]).toEqual({ kind: "varys" });
+    expect(openCommand(rows[0] ?? { kind: "varys" }, paths)).toEqual({
+      folder: "/Users/alex/.varys/agent",
+      command: "claude --continue",
+    });
+    const backend = rows.find((each) => each.kind === "session" && each.session.name === "backend");
+    expect(backend && openCommand(backend, paths)).toEqual({
+      folder: "/Users/alex/code/api",
+      command: "claude --resume 'sess-backend'",
+    });
+    expect(
+      openCommand(
+        {
+          kind: "session",
+          session: {
+            id: "c",
+            name: "x",
+            folder: "/w",
+            harness: "codex",
+            sessionId: "it's",
+            lastActive: 0,
+          },
+        },
+        paths,
+      ),
+    ).toEqual({ folder: "/w", command: "codex resume 'it'\\''s'" });
+    expect(
+      openCommand({ kind: "session", session: { id: "c", name: "x", lastActive: 0 } }, paths),
+    ).toBe(undefined);
   });
 
-  it("turns a pasted line break into a space", () => {
-    expect(keyAction({}, "two\nlines", "", "connected")).toEqual({
-      type: "input",
-      input: "two lines",
-    });
+  it("opens Claude Code told how routines and Varys's behaviour are kept", () => {
+    const routine = setupCommand("routine", paths);
+    expect(routine.folder).toBe("/Users/alex/.varys");
+    expect(routine.command).toMatch(
+      /^claude --append-system-prompt '.*' 'I'\\''d like to make a new routine\.'$/,
+    );
+    expect(routine.command).toContain("/Users/alex/.varys/routines");
+    expect(routine.command).toContain("routine-format.md");
+    expect(setupCommand("behaviour", paths).command).toContain(
+      "/Users/alex/.varys/agent/AGENTS.md",
+    );
   });
 });

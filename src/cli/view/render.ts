@@ -1,68 +1,78 @@
 import type { ViewState } from "../control-protocol.js";
-import { cell, clip, type Paint, type Tone, tail, width, wrap } from "./text.js";
+import {
+  agentTone,
+  type ColorLevel,
+  clip,
+  gradient,
+  type Paint,
+  painter,
+  pixelPair,
+  type Theme,
+  type Tone,
+  width,
+  wrap,
+} from "./text.js";
 
 /** Whether the view reaches a running Varys. */
 export type Connection = "connecting" | "connected" | "not running" | "starting" | "stopping";
+
+/** A phone pairing link and its QR code, shown over the view. */
+export interface Pairing {
+  link: string;
+  expiresAt: number;
+  /** The QR code's modules, row by row, true for dark. */
+  modules: boolean[][];
+}
 
 /** Everything one frame of the view is drawn from. */
 export interface Frame {
   connection: Connection;
   /** What Varys last sent; kept while reconnecting. */
   state?: ViewState;
-  /** What the user is typing. */
-  input: string;
-  /** The conversation, or Varys's log lines. */
-  pane: "conversation" | "log";
+  /** Which row of AGENTS is picked, to open with enter: 0 is Varys's own conversation. */
+  selected: number;
+  /** The flow of messages, or Varys's log lines. */
+  pane: "flow" | "log";
   /** True when this view started Varys, so quitting stops it. */
   ownsVarys: boolean;
-  /** A short message at the foot, e.g. that typed words were sent. */
+  /** A short message at the foot, e.g. that a session was opened. */
   notice?: string;
   /** What Varys printed while starting, shown until it answers. */
   startLog?: readonly string[];
+  /** Shown over the view while pairing a phone. */
+  pairing?: Pairing;
 }
 
 export interface RenderOptions {
   columns: number;
   rows: number;
   now: number;
-  paint: Paint;
+  level: ColorLevel;
+  theme: Theme;
   /** The user's home folder, shown as "~". */
   home?: string;
+  /** Counts up on each redraw, for what moves: the orb and the spinners. */
+  tick?: number;
 }
 
 type Session = ViewState["sessions"][number];
-type Task = ViewState["tasks"][number];
-type Routine = ViewState["routines"][number];
 
-/** One row of a list: a dot, a name, where it runs, its state, a note and a time. */
-interface Row {
-  dot: "full" | "hollow" | "none";
-  tone: Tone;
-  name: string;
-  nameTone: Tone;
-  folder: string;
-  state: string;
-  stateTone: Tone;
-  stateBold?: boolean;
-  note: string;
-  noteTone: Tone;
-  time: string;
-  /** Needs the user: drawn with a bar in front. */
-  flagged?: boolean;
-}
+/** What a row of AGENTS opens. */
+export type Openable = { kind: "varys" } | { kind: "session"; session: Session };
 
-interface Section {
-  title: string;
-  rows: Row[];
-  /** Lower goes first when space runs out. */
-  priority: number;
-  /** Shown even with no rows, with this line. */
-  empty?: string;
-}
+/** A piece of a line: plain text in a tone, or text already coloured, with its width. */
+type Seg = { text: string; tone?: Tone; bold?: boolean } | { raw: string; w: number };
 
-const margin = 2;
 const bars = "▁▂▃▄▅▆▇█";
-const minConversation = 4;
+const spinner = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏";
+const logo = "▓▒░ V A R Y S ░▒▓";
+/** The camera picture's panel: 32 pixels wide, plus its frame. */
+const eyePanelWidth = 36;
+const wideColumns = 100;
+const minFlow = 4;
+const keysWide =
+  "↑↓ agent · ↵ open · n routine · e behaviour · c camera · p pair phone · t theme · tab log · esc quit";
+const keysNarrow = "↑↓ · ↵ open · n · e · c · p · t · tab · esc";
 
 /** "now", "4m", "3h" or "2d" since `at`. */
 export function ago(now: number, at: number): string {
@@ -75,9 +85,11 @@ export function ago(now: number, at: number): string {
   return `${Math.round(hours / 24)}d`;
 }
 
-function clock(at: number): string {
+function clock(at: number, seconds = false): string {
   const date = new Date(at);
-  return `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
+  const pad = (value: number) => String(value).padStart(2, "0");
+  const time = `${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  return seconds ? `${time}:${pad(date.getSeconds())}` : time;
 }
 
 function dayClock(now: number, at: number): string {
@@ -86,7 +98,7 @@ function dayClock(now: number, at: number): string {
   return `${day.toLocaleDateString("en-GB", { weekday: "short" })} ${clock(at)}`;
 }
 
-function shortFolder(folder: string | undefined, home: string | undefined): string {
+export function shortFolder(folder: string | undefined, home: string | undefined): string {
   if (folder === undefined) return "";
   if (home !== undefined && home !== "" && (folder === home || folder.startsWith(`${home}/`))) {
     return `~${folder.slice(home.length)}`;
@@ -94,373 +106,820 @@ function shortFolder(folder: string | undefined, home: string | undefined): stri
   return folder;
 }
 
+/** "41k", "1.2M": tokens in a few characters. */
+function tokens(count: number): string {
+  if (count < 1000) return String(count);
+  if (count < 1_000_000) return `${Math.round(count / 1000)}k`;
+  return `${(count / 1_000_000).toFixed(1)}M`;
+}
+
 const sessionOrder = { approval: 0, working: 1, waiting: 2, idle: 3, ended: 4 } as const;
 
-function sessionRow(session: Session, now: number, home: string | undefined): Row {
-  const folder = shortFolder(session.folder, home);
-  const base = {
-    name: session.name.split(", ")[0] ?? session.name,
-    folder,
-    note: session.note ?? "",
-    time: ago(now, session.lastActive),
-  };
-  switch (session.state) {
-    case "approval":
-      return {
-        ...base,
-        dot: "full",
-        tone: "warn",
-        nameTone: "ink",
-        state: "needs you",
-        stateTone: "warn",
-        stateBold: true,
-        noteTone: "ink",
-        flagged: true,
-      };
+/** Sessions open now, the one that needs the user first, then those that ended. */
+function sortedSessions(state: ViewState): Session[] {
+  const live = state.sessions
+    .filter((session) => session.state !== "ended")
+    .sort(
+      (a, b) =>
+        sessionOrder[a.state ?? "idle"] - sessionOrder[b.state ?? "idle"] ||
+        b.lastActive - a.lastActive,
+    );
+  return [...live, ...state.sessions.filter((session) => session.state === "ended")];
+}
+
+/** The rows of AGENTS that enter opens, in order: Varys's own conversation, then sessions. */
+export function openables(state: ViewState | undefined): Openable[] {
+  if (state === undefined) return [];
+  return [
+    { kind: "varys" },
+    ...sortedSessions(state).map((session) => ({ kind: "session" as const, session })),
+  ];
+}
+
+/** The segments as one line exactly `w` columns wide: cut where they run out, then padded. */
+function line(segs: readonly Seg[], w: number, paint: Paint): string {
+  let out = "";
+  let used = 0;
+  for (const seg of segs) {
+    const room = w - used;
+    if (room <= 0) break;
+    if ("raw" in seg) {
+      if (seg.w > room) break;
+      out += seg.raw;
+      used += seg.w;
+      continue;
+    }
+    const text = width(seg.text) <= room ? seg.text : clip(seg.text, room);
+    out += seg.tone === undefined ? text : paint(text, seg.tone, seg.bold === true);
+    used += width(text);
+  }
+  return out + " ".repeat(Math.max(0, w - used));
+}
+
+/** Text cut or padded to exactly `w` columns. */
+function fixed(text: string, w: number): string {
+  const cut = clip(text, w);
+  return cut + " ".repeat(Math.max(0, w - width(cut)));
+}
+
+/** A panel: a rounded frame `w` wide with its title in the top edge, around `body` lines. */
+function box(title: Seg[], body: readonly Seg[][], w: number, paint: Paint): string[] {
+  const inner = w - 4;
+  const head = line([{ text: "╭─ ", tone: "frame" }, ...title, { text: " " }], w - 1, paint);
+  const top = head.trimEnd();
+  const fill = w - 1 - width(top);
+  const lines = [
+    `${top}${paint(`${fill > 0 ? " " : ""}${"─".repeat(Math.max(0, fill - 1))}╮`, "frame")}`,
+  ];
+  for (const segs of body) {
+    lines.push(`${paint("│", "frame")} ${line(segs, inner, paint)} ${paint("│", "frame")}`);
+  }
+  lines.push(paint(`╰${"─".repeat(Math.max(0, w - 2))}╯`, "frame"));
+  return lines;
+}
+
+/** What the voice is doing, in a word and a colour, with a moving orb. */
+function voiceLook(state: ViewState, tick: number): { orb: string; word: string; tone: Tone } {
+  switch (state.voice) {
+    case "listening":
+      return { orb: tick % 6 < 3 ? "◉" : "◎", word: "LISTENING", tone: "listen" };
+    case "speaking":
+      return { orb: ["◉", "◎", "●", "◎"][tick % 4] ?? "◉", word: "SPEAKING", tone: "speak" };
     case "working":
-      return {
-        ...base,
-        dot: "full",
-        tone: "accent",
-        nameTone: "ink",
-        state: "working",
-        stateTone: "accent",
-        noteTone: "ink",
-      };
-    case "waiting":
-      return {
-        ...base,
-        dot: "full",
-        tone: "good",
-        nameTone: "ink",
-        state: "your turn",
-        stateTone: "good",
-        noteTone: "ink",
-      };
-    case "ended":
-      return {
-        ...base,
-        dot: "hollow",
-        tone: "quiet",
-        nameTone: "quiet",
-        state: "ended",
-        stateTone: "quiet",
-        noteTone: "quiet",
-      };
+      return { orb: spinner[tick % spinner.length] ?? "⠋", word: "WORKING", tone: "work" };
+    case "asking":
+      return { orb: tick % 4 < 2 ? "◉" : "○", word: "ASKING YOU", tone: "bad" };
+    case "no mic":
+      return { orb: "○", word: "NO MIC", tone: "bad" };
     default:
-      return {
-        ...base,
-        dot: "hollow",
-        tone: "quiet",
-        nameTone: "ink",
-        state: "idle",
-        stateTone: "quiet",
-        noteTone: "quiet",
-      };
+      return { orb: "◉", word: "READY", tone: "listen" };
   }
 }
 
-function taskRow(task: Task, now: number, home: string | undefined): Row {
-  const base = {
-    name: task.title,
-    folder: shortFolder(task.folder, home),
-    note: task.note ?? "",
-    time: ago(now, task.at),
+/** One AGENTS row: what the session is doing, in its colour and the colour of its state. */
+function sessionRow(
+  session: Session,
+  picked: boolean,
+  inner: number,
+  options: RenderOptions,
+): Seg[] {
+  const tick = options.tick ?? 0;
+  const name = session.name.split(", ")[0] ?? session.name;
+  const look: Record<string, { dot: string; word: string; tone: Tone; bold?: boolean }> = {
+    approval: { dot: tick % 4 < 2 ? "●" : "○", word: "needs you", tone: "bad", bold: true },
+    working: { dot: spinner[tick % spinner.length] ?? "●", word: "working", tone: "work" },
+    waiting: { dot: "●", word: "your turn", tone: "good" },
+    idle: { dot: "●", word: "all good", tone: "good" },
+    ended: { dot: "○", word: "ended", tone: "faint" },
   };
-  if (task.state === "working") {
-    return {
-      ...base,
-      dot: "full",
-      tone: "accent",
-      nameTone: "ink",
-      state: "working",
-      stateTone: "accent",
-      noteTone: "ink",
+  const state = look[session.state ?? "idle"] ?? { dot: "●", word: "all good", tone: "good" };
+  const ended = session.state === "ended";
+  const time = ago(options.now, session.lastActive);
+  const folderWidth = inner >= 74 ? 18 : 0;
+  const noteWidth = Math.max(0, inner - 2 - 2 - 14 - 1 - 10 - 1 - folderWidth - 5);
+  return [
+    { text: picked ? "▸ " : "  ", tone: "listen", bold: true },
+    { text: `${state.dot} `, tone: state.tone },
+    { text: fixed(name, 14), tone: ended ? "faint" : agentTone(name), bold: !ended },
+    { text: " " },
+    { text: fixed(state.word, 10), tone: state.tone, ...(state.bold ? { bold: true } : {}) },
+    { text: " " },
+    ...(folderWidth > 0
+      ? [
+          {
+            text: fixed(shortFolder(session.folder, options.home), folderWidth),
+            tone: "faint" as Tone,
+          },
+        ]
+      : []),
+    { text: fixed(session.note ?? "", noteWidth), tone: ended ? "faint" : "ink" },
+    { text: fixed(time, 5).replace(/^(\S*)(\s*)$/, "$2$1"), tone: "quiet" },
+  ];
+}
+
+/** Varys's own conversation, the first row of AGENTS. */
+function varysRow(state: ViewState, picked: boolean, inner: number, options: RenderOptions): Seg[] {
+  const look = voiceLook(state, options.tick ?? 0);
+  const said = [...state.conversation].reverse().find((entry) => entry.who === "varys");
+  const noteWidth = Math.max(0, inner - 2 - 2 - 14 - 1 - 10 - 1 - 5);
+  return [
+    { text: picked ? "▸ " : "  ", tone: "listen", bold: true },
+    { text: "◆ ", tone: look.tone },
+    { text: fixed("varys", 14), tone: "brand", bold: true },
+    { text: " " },
+    { text: fixed(look.word.toLowerCase(), 10), tone: look.tone },
+    { text: " " },
+    {
+      text: fixed(said === undefined ? "your conversation" : `“${said.text}”`, noteWidth),
+      tone: "ink",
+    },
+    {
+      text: fixed(said === undefined ? "" : ago(options.now, said.at), 5).replace(
+        /^(\S*)(\s*)$/,
+        "$2$1",
+      ),
+      tone: "quiet",
+    },
+  ];
+}
+
+function agentsBody(
+  state: ViewState,
+  frame: Frame,
+  inner: number,
+  options: RenderOptions,
+): Seg[][] {
+  const rows: Seg[][] = [];
+  openables(state).forEach((item, index) => {
+    const picked = frame.selected === index;
+    rows.push(
+      item.kind === "varys"
+        ? varysRow(state, picked, inner, options)
+        : sessionRow(item.session, picked, inner, options),
+    );
+  });
+  for (const task of state.tasks) {
+    const working = task.state === "working";
+    const failed = task.state === "failed";
+    const tone: Tone = working ? "work" : failed ? "bad" : "quiet";
+    rows.push([
+      { text: "    ↳ ", tone: "faint" },
+      { text: fixed(task.title, 24), tone: working ? "ink" : "quiet" },
+      { text: " " },
+      { text: fixed(working ? "working" : failed ? "failed" : "done", 8), tone },
+      { text: task.note ?? "", tone: "quiet" },
+    ]);
+  }
+  return rows;
+}
+
+function routinesBody(state: ViewState, now: number): Seg[][] {
+  const rows: Seg[][] = state.routines.map((routine) => {
+    const running = routine.lastRun?.state === "working";
+    const when = !routine.enabled
+      ? "off"
+      : running
+        ? "running"
+        : routine.nextRun !== undefined
+          ? `next ${dayClock(now, routine.nextRun)}`
+          : routine.lastRun !== undefined
+            ? `ran ${dayClock(now, routine.lastRun.at)}`
+            : "";
+    return [
+      { text: running ? "◷ " : "· ", tone: running ? "work" : "faint" },
+      {
+        text: fixed(routine.name, 16),
+        tone: routine.enabled ? "ink" : "quiet",
+        bold: routine.enabled,
+      },
+      { text: " " },
+      { text: fixed(when, 13), tone: running ? "work" : "listen" },
+      { text: routine.when, tone: "quiet" },
+    ];
+  });
+  if (rows.length === 0) rows.push([{ text: "No routines yet.", tone: "quiet" }]);
+  rows.push([
+    { text: "n", tone: "brand", bold: true },
+    { text: " new routine  ", tone: "quiet" },
+    { text: "e", tone: "brand", bold: true },
+    { text: " change how Varys behaves", tone: "quiet" },
+  ]);
+  return rows;
+}
+
+const roleWords = { microphone: "mic", camera: "cam", speaker: "out" } as const;
+
+function devicesBody(state: ViewState, inner: number): Seg[][] {
+  const rows: Seg[][] = [];
+  const places = state.places.length > 0 ? state.places : [];
+  for (const place of places) {
+    const current = place.id === state.place.id;
+    rows.push([
+      { text: current ? "◆ " : "◇ ", tone: current ? "listen" : "quiet" },
+      { text: place.name, tone: current ? "ink" : "quiet", bold: current },
+    ]);
+    for (const role of ["microphone", "camera", "speaker"] as const) {
+      const device = place.devices[role];
+      rows.push([
+        { text: `  ${roleWords[role]}  `, tone: "quiet" },
+        device === undefined
+          ? { text: "— none", tone: "faint" }
+          : { text: device.on ? "● " : "○ ", tone: device.on ? "good" : "bad" },
+        ...(device === undefined
+          ? []
+          : [
+              {
+                text: device.on ? device.name : `${device.name} (off)`,
+                tone: (device.on ? "ink" : "bad") as Tone,
+              },
+            ]),
+      ]);
+    }
+  }
+  if (places.length === 0) rows.push([{ text: "No devices yet.", tone: "quiet" }]);
+  const here = places.find((place) => place.id === state.place.id);
+  if (here !== undefined && here.devices.camera?.on !== true && state.consoleUrl !== undefined) {
+    rows.push([{ text: "Turn a camera on in the console:", tone: "work" }]);
+    rows.push([{ text: clip(state.consoleUrl, inner), tone: "listen" }]);
+  }
+  rows.push([
+    { text: "c", tone: "brand", bold: true },
+    { text: " camera  ", tone: "quiet" },
+    { text: "p", tone: "brand", bold: true },
+    { text: " pair a phone", tone: "quiet" },
+  ]);
+  return rows;
+}
+
+function eyeBody(state: ViewState, options: RenderOptions): Seg[][] {
+  const eye = state.eye;
+  if (eye === undefined) {
+    return [
+      [{ text: "the camera is off", tone: "quiet" }],
+      [{ text: "or not sending yet", tone: "faint" }],
+    ];
+  }
+  const rows: Seg[][] = [];
+  for (let y = 0; y + 1 < eye.height; y += 2) {
+    let raw = "";
+    for (let x = 0; x < eye.width; x += 1) {
+      raw += pixelPair(
+        eye.pixels[y * eye.width + x] ?? 0,
+        eye.pixels[(y + 1) * eye.width + x] ?? 0,
+        options.level,
+        options.theme,
+      );
+    }
+    rows.push([{ raw, w: eye.width }]);
+  }
+  return rows;
+}
+
+/** One step of the flow, e.g. "you ─▶ varys" with the words, or "varys ─▶ website  ✓ sent". */
+function flowRows(
+  entry: ViewState["conversation"][number],
+  inner: number,
+  showTime: boolean,
+): Seg[][] {
+  const time: Seg[] = showTime ? [{ text: `${clock(entry.at, true)}  `, tone: "faint" }] : [];
+  const nameWidth = 9;
+  const who = entry.who;
+  const toneOf = (name: string): Tone =>
+    name === "you" ? "ink" : name === "varys" ? "brand" : agentTone(name);
+  let from = who;
+  let arrow = " ─▶ ";
+  let to = "varys";
+  let text = entry.text;
+  let textTone: Tone = "ink";
+  let tail: Seg[] = [];
+  switch (entry.kind) {
+    case "sent":
+      to = entry.to ?? "agent";
+      tail = [{ text: "  ✓ sent", tone: "good" }];
+      text = `“${entry.text}”`;
+      break;
+    case "started":
+      to = entry.to ?? "claude";
+      arrow = " ─▶ ";
+      text = `started: ${entry.text}`;
+      textTone = "work";
+      break;
+    case "asked":
+      to = "you";
+      arrow = " ?▶ ";
+      textTone = "bad";
+      break;
+    default:
+      if (who === "varys") {
+        arrow = " ─◉ ";
+        to = "says";
+        textTone = "speak";
+      } else if (who !== "you") {
+        to = "varys";
+      }
+  }
+  if (from.length > nameWidth) from = clip(from, nameWidth);
+  const lead: Seg[] = [
+    ...time,
+    { text: fixed(from, nameWidth), tone: toneOf(who), bold: true },
+    { text: arrow, tone: "faint" },
+    { text: fixed(to, nameWidth), tone: to === "says" ? "speak" : toneOf(to) },
+    { text: " " },
+  ];
+  const leadWidth = (showTime ? 10 : 0) + nameWidth * 2 + width(arrow) + 1;
+  const room = Math.max(8, inner - leadWidth);
+  const pieces = wrap(text, room);
+  const rows: Seg[][] = [];
+  pieces.forEach((piece, index) => {
+    const last = index === pieces.length - 1;
+    rows.push([
+      ...(index === 0 ? lead : [{ text: " ".repeat(leadWidth) }]),
+      { text: piece, tone: textTone },
+      ...(last ? tail : []),
+    ]);
+  });
+  return rows;
+}
+
+function flowBody(state: ViewState, frame: Frame, inner: number, options: RenderOptions): Seg[][] {
+  if (frame.pane === "log") {
+    const rows: Seg[][] = [];
+    for (const entry of state.log) {
+      const time = new Date(entry.at).toTimeString().slice(0, 8);
+      for (const [index, piece] of wrap(entry.text, inner - 10).entries()) {
+        rows.push([
+          { text: index === 0 ? `${time}  ` : "          ", tone: "faint" },
+          { text: piece, tone: "quiet" },
+        ]);
+      }
+    }
+    if (rows.length === 0) rows.push([{ text: "Nothing logged yet.", tone: "quiet" }]);
+    return rows;
+  }
+  const rows: Seg[][] = [];
+  const showTime = inner >= 60;
+  for (const entry of state.conversation) rows.push(...flowRows(entry, inner, showTime));
+  const tick = options.tick ?? 0;
+  const working = state.sessions.filter((session) => session.state === "working");
+  for (const session of working) {
+    const name = session.name.split(", ")[0] ?? session.name;
+    rows.push([
+      { text: showTime ? " ".repeat(10) : "" },
+      { text: fixed(name, 9), tone: agentTone(name), bold: true },
+      { text: ` ${spinner[tick % spinner.length]}  `, tone: "work" },
+      { text: `working${session.note === undefined ? "" : ` · ${session.note}`}`, tone: "work" },
+    ]);
+  }
+  if (rows.length === 0) {
+    rows.push([
+      { text: "Say “Hey Varys”. What you say, what Varys sends to your agents", tone: "quiet" },
+    ]);
+    rows.push([{ text: "and what they send back shows up here, step by step.", tone: "quiet" }]);
+  }
+  return rows;
+}
+
+/** The NOW line: what Varys is doing this moment, in a few words. */
+function nowLine(state: ViewState, options: RenderOptions): Seg[] {
+  const tick = options.tick ?? 0;
+  const latest = state.conversation.at(-1);
+  const recent = latest !== undefined && options.now - latest.at < 20_000 ? latest : undefined;
+  const needs = state.sessions.find((session) => session.state === "approval");
+  const working = state.sessions.find((session) => session.state === "working");
+  let words: Seg[];
+  if (state.voice === "asking") {
+    words = [{ text: "waiting for your answer", tone: "bad", bold: true }];
+  } else if (recent?.kind === "sent") {
+    words = [
+      { text: "sent to ", tone: "ink" },
+      { text: recent.to ?? "an agent", tone: agentTone(recent.to ?? ""), bold: true },
+      { text: " ✓", tone: "good" },
+    ];
+  } else if (state.voice === "speaking") {
+    words = [{ text: "speaking", tone: "speak" }];
+  } else if (state.voice === "working" || recent?.kind === "started") {
+    words = [{ text: `working ${spinner[tick % spinner.length]}`, tone: "work" }];
+  } else if (needs !== undefined) {
+    const name = needs.name.split(", ")[0] ?? needs.name;
+    words = [
+      { text: name, tone: agentTone(name), bold: true },
+      { text: " needs you", tone: "bad", bold: true },
+      { text: needs.note === undefined ? "" : ` · ${needs.note}`, tone: "quiet" },
+    ];
+  } else if (working !== undefined) {
+    const name = working.name.split(", ")[0] ?? working.name;
+    words = [
+      { text: name, tone: agentTone(name), bold: true },
+      { text: " working", tone: "work" },
+      { text: working.note === undefined ? "" : ` · ${working.note}`, tone: "quiet" },
+    ];
+  } else if (state.voice === "listening") {
+    words = [{ text: "listening", tone: "listen" }];
+  } else if (state.voice === "no mic") {
+    words = [{ text: "no microphone is on; turn one on in the console", tone: "bad" }];
+  } else {
+    words = [{ text: "ready · say “Hey Varys”", tone: "quiet" }];
+  }
+  return [{ text: " NOW ", tone: "brand", bold: true }, { text: "▸ ", tone: "faint" }, ...words];
+}
+
+function header(frame: Frame, options: RenderOptions, paint: Paint): string {
+  const { columns, now, level, theme } = options;
+  const state = frame.state;
+  const left: Seg[] = [
+    { raw: gradient(logo, "brand", "speak", level, theme), w: width(logo) },
+    { text: "  " },
+  ];
+  if (frame.connection !== "connected" || state === undefined) {
+    const words: Record<Connection, string> = {
+      connecting: "connecting",
+      connected: "connecting",
+      "not running": "not running",
+      starting: "starting",
+      stopping: "stopping",
     };
+    left.push({
+      text: `○ ${words[frame.connection]}`,
+      tone: frame.connection === "not running" ? "bad" : "quiet",
+    });
+    return line(left, columns, paint);
   }
-  const failed = task.state === "failed";
-  return {
-    ...base,
-    dot: "hollow",
-    tone: failed ? "bad" : "quiet",
-    nameTone: "ink",
-    state: failed ? "failed" : "done",
-    stateTone: failed ? "bad" : "quiet",
-    noteTone: "quiet",
-  };
+  const look = voiceLook(state, options.tick ?? 0);
+  const level0 = state.levels
+    .map((value) => bars.charAt(Math.min(bars.length - 1, Math.floor(value * bars.length))))
+    .join("");
+  const live = state.voice === "listening" || state.voice === "speaking";
+  left.push(
+    { text: `${look.orb} `, tone: look.tone },
+    { text: look.word, tone: look.tone, bold: true },
+    { text: "  " },
+    { text: level0, tone: live ? look.tone : "faint" },
+  );
+  const open = state.sessions.filter((session) => session.state !== "ended").length;
+  const right: Seg[] = [
+    ...(state.place.name === ""
+      ? []
+      : [
+          { text: state.place.name, tone: "quiet" as Tone },
+          { text: " ◆ ", tone: "faint" as Tone },
+        ]),
+    { text: clock(now, true), tone: "ink" },
+    { text: "   ⟐ ", tone: "faint" },
+    { text: `${open} agent${open === 1 ? "" : "s"}`, tone: "quiet" },
+    ...(state.tokensToday === undefined
+      ? []
+      : [{ text: ` · ${tokens(state.tokensToday)} tok today`, tone: "quiet" as Tone }]),
+  ];
+  const segWidth = (segs: Seg[]) =>
+    segs.reduce((sum, seg) => sum + ("raw" in seg ? seg.w : width(seg.text)), 0);
+  const gap = columns - segWidth(left) - segWidth(right);
+  if (gap < 2) return line(left, columns, paint);
+  return line([...left, { text: " ".repeat(gap) }, ...right], columns, paint);
 }
 
-function routineRow(routine: Routine, now: number): Row {
-  const running = routine.lastRun?.state === "working";
-  const time = !routine.enabled
-    ? "off"
-    : running
-      ? "running"
-      : routine.nextRun !== undefined
-        ? `next ${dayClock(now, routine.nextRun)}`
-        : routine.lastRun !== undefined
-          ? `ran ${dayClock(now, routine.lastRun.at)}`
-          : "";
-  return {
-    dot: running ? "full" : "none",
-    tone: "accent",
-    name: routine.name,
-    nameTone: routine.enabled ? "ink" : "quiet",
-    folder: "",
-    state: "",
-    stateTone: "quiet",
-    note: routine.when,
-    noteTone: "quiet",
-    time,
-  };
+function footer(frame: Frame, options: RenderOptions, paint: Paint): string {
+  const { columns } = options;
+  const quit = frame.ownsVarys ? "esc stop Varys and quit" : "esc quit";
+  const keys =
+    frame.connection === "connected"
+      ? frame.pairing !== undefined
+        ? "p or esc close"
+        : columns >= 110
+          ? keysWide.replace("esc quit", quit)
+          : keysNarrow
+      : frame.connection === "not running"
+        ? "↵ start Varys · esc quit"
+        : quit;
+  const notice = frame.notice ?? "";
+  const room = columns - 1 - width(notice) - 2;
+  return line(
+    [
+      { text: " " },
+      { text: clip(keys, Math.max(0, room)), tone: "quiet" },
+      { text: " ".repeat(Math.max(2, room - width(clip(keys, Math.max(0, room))) + 2)) },
+      { text: notice, tone: "listen", bold: true },
+    ],
+    columns,
+    paint,
+  );
 }
 
-/** The view, as `rows` lines of at most `columns` each. */
+/** The QR code in half blocks: two rows of modules per line, with a quiet zone around it. */
+function qrLines(modules: boolean[][]): string[] {
+  const size = modules.length;
+  const dark = (y: number, x: number) => modules[y]?.[x] === true;
+  const lines: string[] = [];
+  for (let y = -2; y < size + 2; y += 2) {
+    let out = "";
+    for (let x = -2; x < size + 2; x += 1) {
+      const top = dark(y, x);
+      const bottom = dark(y + 1, x);
+      // Light modules are drawn, dark ones left as the dark background: phones read it either way.
+      out += !top && !bottom ? "█" : !top ? "▀" : !bottom ? "▄" : " ";
+    }
+    lines.push(out);
+  }
+  return lines;
+}
+
+function pairingOverlay(pairing: Pairing, options: RenderOptions, paint: Paint): string[] {
+  const qr = qrLines(pairing.modules);
+  const qrWidth = width(qr[0] ?? "");
+  const w = Math.min(options.columns, Math.max(qrWidth + 4, 60));
+  const left = Math.max(0, Math.floor((w - 4 - qrWidth) / 2));
+  const minutes = Math.max(0, Math.round((pairing.expiresAt - options.now) / 60_000));
+  const code = qr.map((row): Seg[] => [{ text: " ".repeat(left) }, { text: row, tone: "ink" }]);
+  // On a short terminal the code itself comes first: it has to be whole to scan.
+  const roomy = qr.length + 8 <= options.rows - 1;
+  const body: Seg[][] = roomy
+    ? [
+        [
+          {
+            text: "Scan with the phone's camera, on the same Wi-Fi as this computer.",
+            tone: "ink",
+          },
+        ],
+        [],
+        ...code,
+        [],
+        [{ text: pairing.link, tone: "listen" }],
+        [
+          {
+            text: `The link works once, for ${minutes} more minute${minutes === 1 ? "" : "s"}.`,
+            tone: "quiet",
+          },
+        ],
+      ]
+    : code;
+  return box([{ text: "PAIR A PHONE", tone: "brand", bold: true }], body, w, paint);
+}
+
+/** Lays out boxes side by side: each column is `w` wide; shorter columns are padded. */
+function sideBySide(columns: { lines: string[]; w: number }[], gap: number): string[] {
+  const height = Math.max(...columns.map((column) => column.lines.length));
+  const out: string[] = [];
+  for (let index = 0; index < height; index += 1) {
+    out.push(
+      columns.map((column) => column.lines[index] ?? " ".repeat(column.w)).join(" ".repeat(gap)),
+    );
+  }
+  return out;
+}
+
+/** The view, as `rows` lines of exactly `columns` each. */
 export function renderView(frame: Frame, options: RenderOptions): string[] {
-  const { columns, rows, now, paint } = options;
-  const inner = Math.max(10, columns - 2 * margin);
-  const pad = " ".repeat(margin);
+  const { columns, rows, now } = options;
+  const paint = painter(options.level, options.theme);
   const state = frame.state;
   const connected = frame.connection === "connected" && state !== undefined;
+  const lines: string[] = [header(frame, options, paint)];
 
-  const header = (): string => {
-    const brand = paint("◆ VARYS", "brand");
-    let pill: string;
-    if (!connected) {
-      const words: Record<Connection, string> = {
-        connecting: "connecting",
-        connected: "connecting",
-        "not running": "not running",
-        starting: "starting",
-        stopping: "stopping",
-      };
-      const tone: Tone = frame.connection === "not running" ? "bad" : "quiet";
-      pill = `${paint("●", tone)} ${paint(words[frame.connection], tone)}`;
-    } else {
-      const voice = state.voice;
-      const tone: Tone =
-        voice === "listening"
-          ? "good"
-          : voice === "no mic"
-            ? "bad"
-            : voice === "asking"
-              ? "warn"
-              : voice === "ready"
-                ? "good"
-                : "accent";
-      const word = voice === "asking" ? "asking you" : voice;
-      const level = state.levels
-        .map((value) => bars.charAt(Math.min(bars.length - 1, Math.floor(value * bars.length))))
-        .join("");
-      const live = voice === "listening" || voice === "asking";
-      pill = `${paint("●", tone)} ${paint(word, live ? tone : "ink", live)}  ${paint(level, live ? tone : "faint")}`;
-    }
-    const left = `${brand}   ${pill}`;
-    if (!connected) return left;
-    const named = [
-      state.devices.microphone === undefined ? undefined : `mic ${state.devices.microphone}`,
-      state.devices.camera === undefined ? undefined : `cam ${state.devices.camera}`,
-      state.devices.speaker === undefined ? undefined : `out ${state.devices.speaker}`,
-    ].filter((part) => part !== undefined);
-    const room = inner - width(left) - 3;
-    if (named.length === 0 || room < 12) return left;
-    const right = clip(named.join(" · "), room);
-    return `${left}${" ".repeat(inner - width(left) - width(right))}${paint(right, "quiet")}`;
-  };
-
-  const rule = () => paint("─".repeat(inner), "faint");
-
-  // Columns of a list row; the folder goes first on a narrow terminal.
-  const nameWidth = Math.min(18, Math.max(10, Math.floor(columns * 0.15)));
-  const folderWidth = columns >= 70 ? Math.min(28, Math.max(12, Math.floor(columns * 0.2))) : 0;
-  const stateWidth = 10;
-
-  const drawRow = (row: Row): string => {
-    const lead = row.flagged ? `${paint("▌", "warn")} ` : pad;
-    const dot =
-      row.dot === "full" ? paint("●", row.tone) : row.dot === "hollow" ? paint("○", row.tone) : " ";
-    // Sessions and tasks show "12m"; routines "next Sat 08:00".
-    const timeWidth = row.state === "" ? 16 : 4;
-    const timeCell = cell(row.time, timeWidth, "right");
-    let used = 2 + nameWidth + 2;
-    let line = `${dot} ${paint(cell(row.name, nameWidth), row.nameTone, row.nameTone === "ink")}  `;
-    if (folderWidth > 0 && row.state !== "") {
-      line += `${paint(cell(row.folder, folderWidth), "quiet")}  `;
-      used += folderWidth + 2;
-    }
-    if (row.state !== "") {
-      line += `${paint(cell(row.state, stateWidth), row.stateTone, row.stateBold === true)}  `;
-      used += stateWidth + 2;
-    }
-    const noteWidth = Math.max(0, inner - used - timeWidth - 2);
-    line += `${paint(cell(row.note, noteWidth), row.noteTone)}  `;
-    line += paint(timeCell, row.time === "running" ? "accent" : "quiet");
-    return `${lead}${line}`;
-  };
-
-  const lines: string[] = [];
-  const push = (line = "") => lines.push(line);
-
-  push(`${pad}${header()}`);
-  push(`${pad}${rule()}`);
-  push();
-
-  // Fixed: header, rule, a blank line, the input box (3) and the foot.
-  const fixed = 7;
-
-  if (!connected) {
-    const body: string[] = [];
+  if (!connected || state === undefined) {
+    lines.push(" ".repeat(columns));
+    const body: Seg[][] = [];
     if (frame.connection === "not running") {
-      body.push(paint("Varys isn't running.", "ink", true));
-      body.push("");
-      body.push(
-        `${paint("enter", "brand")} ${paint("starts it here, and quitting this view stops it.", "quiet")}`,
-      );
-      body.push(paint("Or run `varys start` in another terminal; this view joins it.", "quiet"));
-      const said = (frame.startLog ?? []).slice(-Math.max(0, rows - fixed - 6));
+      body.push([{ text: "Varys isn't running.", tone: "ink", bold: true }]);
+      body.push([]);
+      body.push([
+        { text: "↵ ", tone: "brand", bold: true },
+        { text: "starts it here, and quitting this view stops it.", tone: "quiet" },
+      ]);
+      body.push([
+        { text: "Or run `varys start` in another terminal; this view joins it.", tone: "quiet" },
+      ]);
+      const said = (frame.startLog ?? []).slice(-Math.max(0, rows - 12));
       if (said.length > 0) {
-        body.push("");
-        body.push(paint("It stopped. Its last words:", "warn"));
-        for (const line of said) body.push(paint(clip(line, inner), "quiet"));
+        body.push([]);
+        body.push([{ text: "It stopped. Its last words:", tone: "work" }]);
+        for (const text of said) body.push([{ text, tone: "quiet" }]);
       }
     } else if (frame.connection === "starting") {
-      body.push(paint("Starting Varys…", "ink", true));
-      body.push("");
-      for (const line of (frame.startLog ?? []).slice(-Math.max(0, rows - fixed - 4))) {
-        body.push(paint(clip(line, inner), "quiet"));
+      body.push([
+        {
+          text: `Starting Varys ${spinner[(options.tick ?? 0) % spinner.length]}`,
+          tone: "listen",
+          bold: true,
+        },
+      ]);
+      body.push([]);
+      for (const text of (frame.startLog ?? []).slice(-Math.max(0, rows - 9))) {
+        body.push([{ text, tone: "quiet" }]);
       }
     } else if (frame.connection === "stopping") {
-      body.push(paint("Stopping Varys…", "ink", true));
+      body.push([{ text: "Stopping Varys…", tone: "ink", bold: true }]);
     } else {
-      body.push(paint("Connecting to Varys…", "quiet"));
+      body.push([{ text: "Connecting to Varys…", tone: "quiet" }]);
     }
-    for (const line of body) push(`${pad}${line}`);
+    lines.push(...box([{ text: "VARYS", tone: "brand", bold: true }], body, columns, paint));
   } else {
-    const live = state.sessions
-      .filter((session) => session.state !== "ended")
-      .sort(
-        (a, b) =>
-          sessionOrder[a.state ?? "idle"] - sessionOrder[b.state ?? "idle"] ||
-          b.lastActive - a.lastActive,
-      );
-    const earlier = state.sessions.filter((session) => session.state === "ended");
-    const sections: Section[] = [
-      {
-        title: "LIVE NOW",
-        rows: live.map((session) => sessionRow(session, now, options.home)),
-        priority: 4,
-        empty: "No sessions open. Start one with “Hey Varys, start a task in …”.",
-      },
-      {
-        title: "STARTED BY VARYS",
-        rows: state.tasks.map((task) => taskRow(task, now, options.home)),
-        priority: 3,
-      },
-      {
-        title: "EARLIER TODAY",
-        rows: earlier.map((session) => sessionRow(session, now, options.home)),
-        priority: 1,
-      },
-      {
-        title: "ROUTINES",
-        rows: state.routines.map((routine) => routineRow(routine, now)),
-        priority: 2,
-      },
-    ].filter((section) => section.rows.length > 0 || section.empty !== undefined);
+    lines.push(line(nowLine(state, options), columns, paint));
+    const available = rows - lines.length - 1;
+    const wide = columns >= wideColumns;
+    const rightWidth = wide ? eyePanelWidth : 0;
+    const leftWidth = wide ? columns - rightWidth - 1 : columns;
+    const flowMin = minFlow + 2;
+    const topBudget = Math.max(0, available - flowMin);
 
-    // Each section: title, rows (or "+N more" for those left out), and a blank line.
-    const shown = new Map(sections.map((section) => [section, section.rows.length]));
-    const height = (section: Section) => {
-      const count = shown.get(section) ?? 0;
-      const rowsShown = section.rows.length === 0 ? 1 : count;
-      return 2 + rowsShown + (count < section.rows.length ? 1 : 0);
-    };
-    const budget = rows - fixed - 1 - minConversation;
-    const total = () => sections.reduce((sum, section) => sum + height(section), 0);
-    const byPriority = [...sections].sort((a, b) => a.priority - b.priority);
-    // The least important section gives way first: fewer rows, then not at all.
-    for (const section of byPriority) {
-      while (total() > budget && (shown.get(section) ?? 0) > 1) {
-        shown.set(section, (shown.get(section) ?? 0) - 1);
-      }
-      if (total() > budget && section.priority !== 4) {
-        sections.splice(sections.indexOf(section), 1);
-        shown.delete(section);
-      }
-    }
-
-    for (const section of sections) {
-      const count = section.rows.length;
-      const counted = count > 1 ? ` ${paint(`· ${count}`, "faint")}` : "";
-      push(`${pad}${paint(section.title, "quiet", true)}${counted}`);
-      if (count === 0) push(`${pad}${paint(clip(section.empty ?? "", inner), "quiet")}`);
-      const visible = shown.get(section) ?? count;
-      for (const row of section.rows.slice(0, visible)) push(drawRow(row));
-      if (visible < count) push(`${pad}  ${paint(`+${count - visible} more`, "faint")}`);
-      push();
-    }
-
-    // The conversation, or the log, fills what is left above the input.
-    // Below: a rule, then the input box and the foot.
-    const space = Math.max(1, rows - 4 - lines.length - 1);
-    push(`${pad}${rule()}`);
-    const body: string[] = [];
-    if (frame.pane === "log") {
-      for (const entry of state.log) {
-        const time = new Date(entry.at).toTimeString().slice(0, 8);
-        for (const [index, piece] of wrap(entry.text, inner - 10).entries()) {
-          body.push(
-            `${paint(index === 0 ? time : "", "faint")}${index === 0 ? "  " : "          "}${piece}`,
-          );
-        }
-      }
-      if (body.length === 0) body.push(paint("Nothing logged yet.", "quiet"));
+    // Left: AGENTS, then ROUTINES while they fit.
+    const agentRows = agentsBody(state, frame, leftWidth - 4, options);
+    const routineRows = routinesBody(state, now);
+    const agentTitle: Seg[] = [
+      { text: "AGENTS", tone: "brand", bold: true },
+      { text: ` · ${openables(state).length}`, tone: "faint" },
+    ];
+    let left: string[];
+    const withRoutines = agentRows.length + 2 + routineRows.length + 2;
+    if (withRoutines <= topBudget) {
+      left = [
+        ...box(agentTitle, agentRows, leftWidth, paint),
+        ...box([{ text: "ROUTINES", tone: "brand", bold: true }], routineRows, leftWidth, paint),
+      ];
     } else {
-      const whoWidth = 8;
-      for (const line of state.conversation) {
-        const tone: Tone = line.who === "you" ? "ink" : line.who === "varys" ? "brand" : "session";
-        const pieces = wrap(line.text, inner - whoWidth - 1);
-        for (const [index, piece] of pieces.entries()) {
-          const who = index === 0 ? cell(line.who, whoWidth) : " ".repeat(whoWidth);
-          body.push(`${paint(who, tone, true)} ${piece}`);
-        }
+      const room = Math.max(1, topBudget - 2);
+      const shown = agentRows.slice(0, room);
+      if (shown.length < agentRows.length && shown.length > 0) {
+        shown[shown.length - 1] = [
+          { text: `  +${agentRows.length - shown.length + 1} more`, tone: "faint" },
+        ];
       }
-      if (body.length === 0) {
-        body.push(
-          paint(clip("Say “Hey Varys”, or type below. Try “what's running?”", inner), "quiet"),
+      left = box(agentTitle, shown, leftWidth, paint);
+    }
+
+    let top: string[];
+    if (wide) {
+      // Right: the camera picture, then the devices, while they fit.
+      const deviceRows = devicesBody(state, rightWidth - 4);
+      const eyeRows = eyeBody(state, options);
+      const eyeTitle: Seg[] = [
+        { text: "EYE", tone: "brand", bold: true },
+        ...(state.eye === undefined
+          ? []
+          : [
+              { text: ` · ${state.eye.camera}`, tone: "quiet" as Tone },
+              {
+                text: now - state.eye.at < 5000 ? " · ● live" : " · stale",
+                tone: (now - state.eye.at < 5000 ? "good" : "work") as Tone,
+              },
+            ]),
+      ];
+      const leftHeight = Math.min(left.length, topBudget);
+      const budget = Math.max(
+        leftHeight,
+        Math.min(topBudget, deviceRows.length + 2 + eyeRows.length + 2),
+      );
+      let right: string[] = [];
+      if (deviceRows.length + 2 + eyeRows.length + 2 <= budget) {
+        right = [
+          ...box(eyeTitle, eyeRows, rightWidth, paint),
+          ...box([{ text: "DEVICES", tone: "brand", bold: true }], deviceRows, rightWidth, paint),
+        ];
+      } else if (budget >= 3) {
+        right = box(
+          [{ text: "DEVICES", tone: "brand", bold: true }],
+          deviceRows.slice(0, Math.max(1, budget - 2)),
+          rightWidth,
+          paint,
         );
       }
+      top = sideBySide(
+        [
+          { lines: left, w: leftWidth },
+          { lines: right, w: rightWidth },
+        ],
+        1,
+      );
+    } else {
+      // Narrow: one line per place for the devices, under the agents.
+      const compact: Seg[][] = state.places.map((place) => [
+        {
+          text: place.id === state.place.id ? "◆ " : "◇ ",
+          tone: place.id === state.place.id ? "listen" : "quiet",
+        },
+        { text: `${place.name}  `, tone: "ink" },
+        ...(["microphone", "camera", "speaker"] as const).flatMap((role): Seg[] => {
+          const device = place.devices[role];
+          return [
+            { text: `${roleWords[role]} `, tone: "quiet" },
+            {
+              text: device === undefined ? "— " : device.on ? "● " : "○ ",
+              tone: device === undefined ? "faint" : device.on ? "good" : "bad",
+            },
+          ];
+        }),
+      ]);
+      top = left;
+      if (top.length + compact.length + 2 <= topBudget && compact.length > 0) {
+        top = [
+          ...top,
+          ...box([{ text: "DEVICES", tone: "brand", bold: true }], compact, columns, paint),
+        ];
+      }
     }
-    // The latest lines sit just above the input, as in a chat.
-    const shownBody = body.slice(-space);
-    for (let blank = shownBody.length; blank < space; blank += 1) push();
-    for (const line of shownBody) push(`${pad}${line}`);
+    top = top.slice(0, topBudget);
+    lines.push(...top);
+
+    // The flow fills what is left, its latest steps at the bottom.
+    const flowHeight = rows - lines.length - 1;
+    if (flowHeight >= 3) {
+      const inner = columns - 4;
+      const body = flowBody(state, frame, inner, options);
+      const shown = body.slice(-(flowHeight - 2));
+      while (shown.length < flowHeight - 2) shown.unshift([]);
+      const title: Seg[] =
+        frame.pane === "log"
+          ? [
+              { text: "LOG", tone: "brand", bold: true },
+              { text: " · tab for the flow", tone: "faint" },
+            ]
+          : [
+              { text: "FLOW", tone: "brand", bold: true },
+              { text: " · you ─▶ varys ─▶ agents ─▶ back", tone: "faint" },
+            ];
+      lines.push(...box(title, shown, columns, paint));
+    }
+
+    if (frame.pairing !== undefined) {
+      const overlay = pairingOverlay(frame.pairing, options, paint);
+      const startRow = Math.max(
+        0,
+        Math.min(2, rows - 1 - overlay.length),
+        Math.floor((rows - overlay.length) / 2),
+      );
+      const leftPad = Math.max(0, Math.floor((columns - width(overlay[0] ?? "")) / 2));
+      overlay.forEach((text, index) => {
+        const at = startRow + index;
+        if (at >= rows - 1) return;
+        const w = width(text);
+        lines[at] =
+          `${" ".repeat(leftPad)}${text}${" ".repeat(Math.max(0, columns - leftPad - w))}`;
+      });
+    }
   }
 
-  // Input box at the foot, then the key hints.
-  while (lines.length < rows - 4) push();
-  lines.length = Math.max(0, rows - 4);
-  // "│ › " and " │" around what is typed, with a block for the cursor.
-  const room = inner - 6;
-  const cursor = paint("█", "accent");
-  const inside =
-    frame.input === ""
-      ? `${cursor} ${paint(cell(connected ? "just talk, or type here" : "", room - 2), "quiet")}`
-      : `${tail(frame.input, room - 1)}${cursor}${" ".repeat(Math.max(0, room - 1 - width(tail(frame.input, room - 1))))}`;
-  push(`${pad}${paint(`╭${"─".repeat(inner - 2)}╮`, "faint")}`);
-  push(`${pad}${paint("│", "faint")} ${paint("›", "brand")} ${inside} ${paint("│", "faint")}`);
-  push(`${pad}${paint(`╰${"─".repeat(inner - 2)}╯`, "faint")}`);
-
-  const quit = frame.ownsVarys ? "esc stop Varys and quit" : "esc quit";
-  const keys = connected
-    ? `enter send · tab ${frame.pane === "log" ? "conversation" : "log"} · ${quit}`
-    : frame.connection === "not running"
-      ? "enter start · esc quit"
-      : quit;
-  const status = frame.notice ?? (connected && state.place.name !== "" ? state.place.name : "");
-  const right = clip(status, Math.max(0, inner - width(keys) - 2));
-  push(
-    `${pad}${paint(keys, "quiet")}${" ".repeat(Math.max(1, inner - width(keys) - width(right)))}${paint(right, frame.notice === undefined ? "quiet" : "accent")}`,
-  );
+  while (lines.length < rows - 1) lines.push(" ".repeat(columns));
+  lines.length = Math.max(0, rows - 1);
+  lines.push(footer(frame, options, paint));
   return lines.slice(0, rows);
+}
+
+/** The first moment of the view: the name appears, line by line, for under a second. */
+export function renderBoot(progress: number, options: RenderOptions): string[] {
+  const { columns, rows } = options;
+  const paint = painter(options.level, options.theme);
+  const art = [
+    "██╗   ██╗ █████╗ ██████╗ ██╗   ██╗███████╗",
+    "██║   ██║██╔══██╗██╔══██╗╚██╗ ██╔╝██╔════╝",
+    "██║   ██║███████║██████╔╝ ╚████╔╝ ███████╗",
+    "╚██╗ ██╔╝██╔══██║██╔══██╗  ╚██╔╝  ╚════██║",
+    " ╚████╔╝ ██║  ██║██║  ██║   ██║   ███████║",
+    "  ╚═══╝  ╚═╝  ╚═╝╚═╝  ╚═╝   ╚═╝   ╚══════╝",
+  ];
+  const tagline = "voice · eyes · ears for your agents";
+  const artWidth = width(art[0] ?? "");
+  const lines: string[] = [];
+  const top = Math.max(0, Math.floor((rows - art.length - 2) / 2));
+  for (let index = 0; index < rows; index += 1) {
+    const at = index - top;
+    let text = "";
+    if (at >= 0 && at < art.length && artWidth <= columns) {
+      const shown = at / art.length < progress;
+      const row = art[at] ?? "";
+      text = shown ? gradient(row, "brand", "speak", options.level, options.theme) : "";
+      const pad = Math.floor((columns - artWidth) / 2);
+      lines.push(
+        `${" ".repeat(pad)}${text}${" ".repeat(Math.max(0, columns - pad - (shown ? artWidth : 0)))}`,
+      );
+      continue;
+    }
+    if (at === art.length + 1 && progress > 0.6) {
+      const shown = clip(tagline, columns);
+      const pad = Math.floor((columns - width(shown)) / 2);
+      lines.push(
+        `${" ".repeat(pad)}${paint(shown, "quiet")}${" ".repeat(Math.max(0, columns - pad - width(shown)))}`,
+      );
+      continue;
+    }
+    lines.push(" ".repeat(columns));
+  }
+  return lines;
 }

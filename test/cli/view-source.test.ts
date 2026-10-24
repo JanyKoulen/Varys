@@ -1,9 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { createConversationLog, speakerName } from "../../src/cli/conversation-log.js";
-import type { Routed } from "../../src/cli/conversation-router.js";
-import { createTypedInput } from "../../src/cli/typed-input.js";
-import { audioLevel, describeTrigger } from "../../src/cli/view-source.js";
-import { unheardSpeech } from "../../src/voice/speech.js";
+import { audioLevel, createViewSource, describeTrigger } from "../../src/cli/view-source.js";
+import { encodeJpeg } from "../../src/vision/image.js";
 
 describe("view source", () => {
   it("says when each routine runs, in words", () => {
@@ -51,65 +49,88 @@ describe("conversation log", () => {
     expect(createConversationLog(() => 1).lines()).toEqual([]);
     expect(speakerName("my-app, fix the zap")).toBe("my-app");
   });
+
+  it("marks what Varys sent, started and asked, and to whom", () => {
+    const log = createConversationLog(() => 7);
+    log.add("varys", "run the suite", "sent", "tester");
+    log.add("varys", "check my calendar", "started", "claude");
+    log.add("varys", "Push to main?", "asked");
+    log.add("varys", "Done.", "said");
+    expect(log.lines()).toEqual([
+      { at: 7, who: "varys", text: "run the suite", kind: "sent", to: "tester" },
+      { at: 7, who: "varys", text: "check my calendar", kind: "started", to: "claude" },
+      { at: 7, who: "varys", text: "Push to main?", kind: "asked" },
+      { at: 7, who: "varys", text: "Done." },
+    ]);
+  });
 });
 
-describe("typed input", () => {
-  function setup(routed: (words: string) => Routed) {
-    const said: string[] = [];
-    const logs: string[] = [];
-    const states: boolean[] = [];
-    const speeches = [] as ReturnType<typeof unheardSpeech>[];
-    const typed = createTypedInput({
-      route: async (words, state) => {
-        states.push(state.working);
-        return routed(words);
-      },
-      speak: async (text) => {
-        said.push(text);
-      },
-      startSpeech: () => {
-        const speech = unheardSpeech();
-        speeches.push(speech);
-        return speech;
-      },
-      log: (line) => logs.push(line),
-    });
-    return { typed, said, logs, states, speeches };
-  }
-
-  it("says Varys's own reply", async () => {
-    const { typed, said } = setup(() => ({ say: "Told my-game." }));
-    await typed.submit("tell my-game hi");
-    expect(said).toEqual(["Told my-game."]);
-  });
-
-  it("says Claude's answer as it is written, and stops it when asked", async () => {
-    let release = () => {};
-    const { typed, said, states, speeches } = setup((words) =>
-      words === "stop"
-        ? { stop: true }
-        : {
-            answer: (onText, signal) =>
-              new Promise<string>((resolve) => {
-                onText("Looking. ");
-                release = () => resolve("Looking. Found it.");
-                signal.addEventListener("abort", () => resolve(""));
-              }),
+describe("view source places", () => {
+  it("groups devices by place, says which are on, and takes a small picture while watched", async () => {
+    vi.useFakeTimers();
+    try {
+      const width = 64;
+      const height = 32;
+      const data = new Uint8Array(width * height * 3).fill(200);
+      const jpeg = encodeJpeg({ width, height, data }, 80);
+      const latestFrame = vi.fn(async () => jpeg);
+      const source = createViewSource({
+        app: () => undefined,
+        places: {
+          list: () =>
+            [
+              {
+                id: "home",
+                name: "desk",
+                using: {
+                  microphone: { id: "mac", name: "MacBook" },
+                  camera: { id: "phone", name: "iPhone" },
+                },
+              },
+              { id: "kitchen", name: "kitchen", using: { speaker: { id: "pad", name: "iPad" } } },
+            ] as never,
+        },
+        microphones: { onAudio: () => () => {} },
+        conductor: { state: () => "idle" },
+        sensorStatus: (id) =>
+          id === "phone"
+            ? { camera: true, microphone: false }
+            : id === "mac"
+              ? { camera: false, microphone: true }
+              : undefined,
+        frames: { latestFrame } as never,
+        consoleUrl: "https://10.0.0.2:8443",
+        tokensToday: () => 1234,
+      });
+      let state = source.snapshot();
+      expect(state.places).toEqual([
+        {
+          id: "home",
+          name: "desk",
+          devices: {
+            microphone: { name: "MacBook", on: true },
+            camera: { name: "iPhone", on: true },
           },
-    );
-    await typed.submit("find the bug");
-    await vi.waitFor(() => expect(speeches).toHaveLength(1));
-    await typed.submit("stop");
-    expect(states).toEqual([false, true]);
-    expect(said).toEqual(["Okay, I stopped."]);
-    await speeches[0]?.done;
-    expect(speeches[0]?.stopped).toBe(true);
-    release();
+        },
+        { id: "kitchen", name: "kitchen", devices: { speaker: { name: "iPad", on: false } } },
+      ]);
+      expect(state.consoleUrl).toBe("https://10.0.0.2:8443");
+      expect(state.tokensToday).toBe(1234);
+      expect(state.eye).toBeUndefined();
 
-    await typed.submit("find it again");
-    await vi.waitFor(() => expect(speeches).toHaveLength(2));
-    release();
-    await speeches[1]?.done;
-    expect(speeches[1]?.said()).toBe("Looking. Found it.");
+      await vi.advanceTimersByTimeAsync(1000);
+      state = source.snapshot();
+      expect(state.eye?.camera).toBe("iPhone");
+      expect(state.eye?.pixels).toHaveLength(32 * 16);
+      expect(Math.abs((state.eye?.pixels[0] ?? 0) - 200)).toBeLessThan(10);
+
+      // Nobody watching: no more pictures are taken.
+      const taken = latestFrame.mock.calls.length;
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(latestFrame.mock.calls.length).toBeLessThanOrEqual(taken + 3);
+      source.close();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

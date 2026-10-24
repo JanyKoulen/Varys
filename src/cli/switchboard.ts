@@ -12,8 +12,8 @@ export type Urgency = "reply" | "update" | "fyi";
 
 export interface SwitchboardParts {
   agents: AgentRegistry;
-  /** Writes a message to a session's inbox socket. */
-  send: (socket: string, text: string) => Promise<InboxResult>;
+  /** Writes a message to a session's inbox socket; `words` are what the user said, for the view. */
+  send: (socket: string, text: string, words: string) => Promise<InboxResult>;
   /** Says it in turn on the device, as the app's speech queue does. */
   speak: (text: string, deviceId?: string) => Promise<void>;
   /** True while the device is talking to the user or waiting on them, so updates wait. */
@@ -267,7 +267,7 @@ export function createSwitchboard(parts: SwitchboardParts): Switchboard {
   /** Writes the words to the session's inbox, so they reach it as the user's request. */
   const sendTo = async (agent: AgentStatus, text: string, asks = false): Promise<Passed> => {
     if (agent.socket === undefined) return { result: "deaf", agent };
-    const sent = await parts.send(agent.socket, inboxMessage(text, asks));
+    const sent = await parts.send(agent.socket, inboxMessage(text, asks), text);
     if (!sent.sent) {
       parts.log(
         sent.reason === "gone"

@@ -59,7 +59,7 @@ Varys is running.
 Press Ctrl+C to stop.
 ```
 
-Any line starting with `!` says what is switched off and why (a missing model, key or login). Typing just `varys` instead opens a live view in the terminal: the voice's state, which devices it uses, the sessions that are live and what they need, and a line to type to Varys as you would speak. Enter starts Varys if it isn't running, and Esc quits.
+Any line starting with `!` says what is switched off and why (a missing model, key or login). Typing just `varys` instead opens a live view in the terminal: the voice's state, your agents and sessions and what they need, routines, devices grouped by place, a small picture of what the camera sees, and step by step what Varys sends to agents and what comes back. There is no typing in it; you talk to Varys. Keys: ↑↓ and Enter reopen a session (or Varys's own conversation) in a new Terminal window, `n` and `e` open Claude Code set up to make a routine or change how Varys behaves, `c` switches camera, `p` shows a QR code to pair a phone, `t` changes the colours, Tab shows the log. Enter starts Varys if it isn't running, and Esc quits.
 
 Then:
 

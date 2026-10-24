@@ -48,7 +48,6 @@ import {
   withoutEmptyKey,
 } from "./openai-key.js";
 import { createTraceFile } from "./trace-file.js";
-import { createTypedInput } from "./typed-input.js";
 import { createViewSource } from "./view-source.js";
 import { chooseVoice } from "./voice-setup.js";
 
@@ -436,26 +435,22 @@ export async function start(
     ...(textToSpeech === undefined ? {} : { textToSpeech }),
     ...(answers === undefined ? {} : { listenForAnswer: answers.listen }),
   });
-  const running = app;
   const view = createViewSource({
     app: () => app,
     places: server.places,
     microphones: server.microphones,
     conductor,
     log: () => server.activity.entries(),
-  });
-  // Typed in the terminal view: routed like spoken words, answered out loud.
-  const typed = createTypedInput({
-    route: tasks.route,
-    speak: (text) => running.speak(text),
-    startSpeech: () => running.startSpeech(),
-    log: (line) => running.log(line),
+    sensorStatus: (deviceId) => server.sensorStatus(deviceId),
+    frames: server.frames,
+    consoleUrl: server.consoleUrl,
+    tokensToday: () => server.tokensToday(),
   });
   const control = await startControlServer(
     {
       ...app.control,
       view: () => view.snapshot(),
-      type: (text) => typed.submit(text),
+      pair: () => server.pairingLinks(),
       sensors: async () =>
         physicalDevices().map(({ id, name }) => {
           const status = server.sensorStatus(id);
@@ -503,7 +498,6 @@ export async function start(
     process.once("SIGTERM", resolve);
   });
   print("Stopping Varys…");
-  typed.stop();
   view.close();
   await app.stop();
   await control.close();

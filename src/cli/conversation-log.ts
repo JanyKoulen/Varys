@@ -1,16 +1,25 @@
 /** Who said a line: the user, Varys, or a session or routine by name. */
 export type Speaker = "you" | "varys" | (string & {});
 
+/**
+ * What a line is in the flow: said out loud (the default), words Varys sent to a session, a task
+ * Varys started, or a question asked of the user.
+ */
+export type LineKind = "said" | "sent" | "started" | "asked";
+
 export interface ConversationLine {
   /** Milliseconds since the epoch. */
   at: number;
   who: Speaker;
   text: string;
+  kind?: LineKind;
+  /** Who words were sent to, for a "sent" line. */
+  to?: string;
 }
 
 /** What was said lately, kept in memory only, for the terminal view. */
 export interface ConversationLog {
-  add(who: Speaker, text: string): void;
+  add(who: Speaker, text: string, kind?: LineKind, to?: string): void;
   /** Oldest first. */
   lines(): ConversationLine[];
 }
@@ -21,10 +30,16 @@ const maxText = 1000;
 export function createConversationLog(now: () => number = Date.now): ConversationLog {
   const lines: ConversationLine[] = [];
   return {
-    add(who, text) {
+    add(who, text, kind, to) {
       const flat = text.replace(/\s+/g, " ").trim();
       if (flat === "") return;
-      lines.push({ at: now(), who, text: flat.slice(0, maxText) });
+      lines.push({
+        at: now(),
+        who,
+        text: flat.slice(0, maxText),
+        ...(kind === undefined || kind === "said" ? {} : { kind }),
+        ...(to === undefined ? {} : { to }),
+      });
       lines.splice(0, Math.max(0, lines.length - maxLines));
     },
     lines: () => lines.map((line) => ({ ...line })),

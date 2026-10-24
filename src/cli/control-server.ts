@@ -24,12 +24,12 @@ import {
   emitRequestSchema,
   lookRequestSchema,
   notifyRequestSchema,
+  type PairResponse,
   renameRequestSchema,
   type SensorsResponse,
   sayRequestSchema,
   statusRequestSchema,
   tellRequestSchema,
-  typeRequestSchema,
   useRequestSchema,
   type ViewState,
 } from "./control-protocol.js";
@@ -83,8 +83,8 @@ export interface ControlHandlers {
   sensors?(): Promise<SensorsResponse["devices"]>;
   /** What the terminal view shows right now. */
   view?(): ViewState;
-  /** Words typed in the terminal view: they go where spoken words would. */
-  type?(text: string): Promise<void>;
+  /** One-time links to pair a phone, for the terminal view's QR code. */
+  pair?(): PairResponse;
 }
 
 export interface ControlServer {
@@ -284,11 +284,9 @@ export async function startControlServer(
           });
           return;
         }
-        case "/type": {
-          const { text } = parse(typeRequestSchema, body);
-          if (handlers.type === undefined) throw new HttpError(404, "unknown endpoint");
-          await handlers.type(text);
-          sendJson(response, 200, {});
+        case "/pair": {
+          if (handlers.pair === undefined) throw new HttpError(404, "unknown endpoint");
+          sendJson(response, 200, handlers.pair());
           return;
         }
         case "/places": {

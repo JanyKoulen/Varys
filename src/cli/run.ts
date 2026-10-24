@@ -8,9 +8,9 @@ export type { Output } from "./commands.js";
 
 const usage = `Usage: varys [<command>] [options]
 
-\`varys\` alone, in a terminal, opens the live view: sessions running now and in the last
-5 hours, tasks Varys started, routines and the conversation, with a line to type instead of
-talking. It starts Varys if it isn't running (--verbose, --port as for start).
+\`varys\` alone, in a terminal, opens the live view: your agents and sessions, routines,
+devices by place, what the camera sees, and step by step what Varys sends to agents and
+what comes back. It starts Varys if it isn't running (--verbose, --port as for start).
 
 Commands:
   view                Open the live view (what \`varys\` alone does in a terminal)

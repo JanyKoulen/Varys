@@ -1,10 +1,22 @@
-import type { ChildProcess } from "node:child_process";
-import { homedir } from "node:os";
+import { type ChildProcess, spawn } from "node:child_process";
+import { writeFile } from "node:fs/promises";
+import { homedir, tmpdir } from "node:os";
+import { join } from "node:path";
 import { emitKeypressEvents } from "node:readline";
+import { fileURLToPath } from "node:url";
+import qrcode from "qrcode-generator";
+import type { VarysPaths } from "../../core/paths.js";
 import { type ControlClient, NotRunningError } from "../control-client.js";
 import type { ViewState } from "../control-protocol.js";
-import { type Connection, type Frame, renderView } from "./render.js";
-import { colorLevel, painter } from "./text.js";
+import {
+  type Connection,
+  type Frame,
+  type Openable,
+  openables,
+  renderBoot,
+  renderView,
+} from "./render.js";
+import { colorLevel, type Theme, themes } from "./text.js";
 
 /** A key as Node's readline reports it. */
 export interface Key {
@@ -15,49 +27,158 @@ export interface Key {
 }
 
 export type KeyAction =
-  | { type: "input"; input: string }
-  | { type: "send"; text: string }
+  | { type: "move"; by: number }
+  | { type: "open" }
+  | { type: "routine" }
+  | { type: "behaviour" }
+  | { type: "camera" }
+  | { type: "pair" }
+  | { type: "unpair" }
+  | { type: "theme" }
   | { type: "toggle" }
   | { type: "start" }
   | { type: "quit" }
   | { type: "none" };
 
-/** What a key press does, given what is typed and whether Varys is there. */
-export function keyAction(
-  key: Key,
-  text: string | undefined,
-  input: string,
-  connection: Connection,
-): KeyAction {
+/** What a key press does. There is no typing: talking is how to reach Varys. */
+export function keyAction(key: Key, connection: Connection, pairing: boolean): KeyAction {
   if (key.ctrl === true && (key.name === "c" || key.name === "d")) return { type: "quit" };
-  if (key.name === "escape") return input === "" ? { type: "quit" } : { type: "input", input: "" };
+  if (pairing) {
+    return key.name === "escape" || key.name === "p" || key.name === "q"
+      ? { type: "unpair" }
+      : { type: "none" };
+  }
+  if (key.name === "escape" || key.name === "q") return { type: "quit" };
+  if (key.name === "t") return { type: "theme" };
   if (connection === "not running") {
     if (key.name === "return" || key.name === "enter" || key.name === "s") return { type: "start" };
-    if (key.name === "q") return { type: "quit" };
     return { type: "none" };
   }
-  if (connection !== "connected") {
-    return key.name === "q" ? { type: "quit" } : { type: "none" };
+  if (connection !== "connected") return { type: "none" };
+  switch (key.name) {
+    case "up":
+    case "k":
+      return { type: "move", by: -1 };
+    case "down":
+    case "j":
+      return { type: "move", by: 1 };
+    case "return":
+    case "enter":
+      return { type: "open" };
+    case "n":
+      return { type: "routine" };
+    case "e":
+      return { type: "behaviour" };
+    case "c":
+      return { type: "camera" };
+    case "p":
+      return { type: "pair" };
+    case "tab":
+      return { type: "toggle" };
+    default:
+      return { type: "none" };
   }
-  if (key.name === "return" || key.name === "enter") {
-    const words = input.trim();
-    return words === "" ? { type: "none" } : { type: "send", text: words };
+}
+
+/** A shell word, quoted so the shell passes it on as is. */
+function quote(word: string): string {
+  return `'${word.replace(/'/g, `'\\''`)}'`;
+}
+
+/** A command to run in a new terminal window, in a folder. */
+export interface Launch {
+  folder: string;
+  command: string;
+}
+
+/** Where the routine format is described, beside the Varys skill. */
+const routineFormat = fileURLToPath(
+  new URL("../../../skills/varys/references/routine-format.md", import.meta.url),
+);
+
+/** The command that reopens a row of AGENTS: a session where it left off, or Varys's own. */
+export function openCommand(
+  target: Openable,
+  paths: Pick<VarysPaths, "agent">,
+): Launch | undefined {
+  if (target.kind === "varys") return { folder: paths.agent, command: "claude --continue" };
+  const session = target.session;
+  if (session.folder === undefined) return undefined;
+  if (session.harness === "codex") {
+    return {
+      folder: session.folder,
+      command:
+        session.sessionId === undefined
+          ? "codex resume --last"
+          : `codex resume ${quote(session.sessionId)}`,
+    };
   }
-  if (key.name === "tab") return { type: "toggle" };
-  if (key.name === "backspace") return { type: "input", input: [...input].slice(0, -1).join("") };
-  if (key.ctrl === true && key.name === "u") return { type: "input", input: "" };
-  if (key.ctrl === true && key.name === "w") {
-    return { type: "input", input: input.replace(/\S+\s*$/, "") };
-  }
-  if (key.ctrl === true || key.meta === true || text === undefined) return { type: "none" };
-  // Printable text, typed or pasted; line breaks in a paste become spaces.
-  const printable = [...text.replace(/[\r\n\t]+/g, " ")]
-    .filter((char) => {
-      const code = char.codePointAt(0) ?? 0;
-      return code >= 0x20 && code !== 0x7f;
-    })
-    .join("");
-  return printable === "" ? { type: "none" } : { type: "input", input: input + printable };
+  return {
+    folder: session.folder,
+    command:
+      session.sessionId === undefined
+        ? "claude --continue"
+        : `claude --resume ${quote(session.sessionId)}`,
+  };
+}
+
+/** Claude Code in Varys's folder, told how routines and Varys's behaviour are kept. */
+export function setupCommand(
+  what: "routine" | "behaviour",
+  paths: Pick<VarysPaths, "home" | "routines" | "agent">,
+): Launch {
+  const brief = [
+    "You help the user shape Varys, their voice assistant, by talking with them here.",
+    `Routines are Markdown files in ${paths.routines}, one per routine. Their format is described in ${routineFormat}; read it before writing one.`,
+    `How Varys behaves and speaks is written in ${join(paths.agent, "AGENTS.md")}.`,
+    "Ask what they want in plain words, show the change before saving it, and keep edits small.",
+    "Varys picks up saved routines by itself; a change to AGENTS.md applies from the next conversation.",
+  ].join(" ");
+  const ask =
+    what === "routine"
+      ? "I'd like to make a new routine."
+      : "I'd like to change how Varys behaves.";
+  return {
+    folder: paths.home,
+    command: `claude --append-system-prompt ${quote(brief)} ${quote(ask)}`,
+  };
+}
+
+/** Opens a new Terminal window running `launch`, on a Mac; elsewhere says what to run. */
+async function openWindow(launch: Launch): Promise<string> {
+  const line = `cd ${quote(launch.folder)} && ${launch.command}`;
+  if (process.platform !== "darwin") return `Run: ${line}`;
+  // A script file keeps the quoting out of AppleScript.
+  const script = join(tmpdir(), `varys-open-${process.pid}-${Date.now()}.sh`);
+  await writeFile(script, `#!/bin/sh\nrm -f ${quote(script)}\n${line}\n`, { mode: 0o700 });
+  await new Promise<void>((resolve, reject) => {
+    const child = spawn(
+      "osascript",
+      [
+        "-e",
+        `tell application "Terminal" to do script "sh ${script.replace(/["\\]/g, "\\$&")}"`,
+        "-e",
+        'tell application "Terminal" to activate',
+      ],
+      { stdio: "ignore" },
+    );
+    child.once("error", reject);
+    child.once("exit", (code) =>
+      code === 0 ? resolve() : reject(new Error(`osascript exited with ${code}`)),
+    );
+  });
+  return "opened in a new Terminal window";
+}
+
+/** The QR code's modules for `text`, row by row. */
+function qrModules(text: string): boolean[][] {
+  const code = qrcode(0, "M");
+  code.addData(text);
+  code.make();
+  const count = code.getModuleCount();
+  return Array.from({ length: count }, (_, row) =>
+    Array.from({ length: count }, (_, column) => code.isDark(row, column)),
+  );
 }
 
 export interface ViewOptions {
@@ -65,26 +186,30 @@ export interface ViewOptions {
   stdin: NodeJS.ReadStream;
   stdout: NodeJS.WriteStream;
   env: NodeJS.ProcessEnv;
+  paths: Pick<VarysPaths, "home" | "routines" | "agent">;
   /** Starts Varys in the background, for when it isn't running yet. */
   startVarys: () => ChildProcess;
 }
 
 const retryMs = 1000;
-const noticeMs = 2500;
+const noticeMs = 4000;
 const maxStartLog = 200;
 const stopWaitMs = 15_000;
+const tickMs = 150;
+const bootMs = 700;
 
 /**
- * The live view `varys` opens in a terminal: what is running, where, and what was said, with
- * a line to type instead of talking. Resolves with the exit code once the user quits.
+ * The live view `varys` opens in a terminal: who is talking, what Varys sends where and what
+ * comes back, the agents, routines and devices. Resolves with the exit code once the user quits.
  */
 export async function runView(options: ViewOptions): Promise<number> {
   const { client, stdin, stdout } = options;
-  const paint = painter(colorLevel(stdout.getColorDepth?.() ?? 1, options.env));
+  const level = colorLevel(stdout.getColorDepth?.() ?? 1, options.env);
+  let theme: Theme = level === "none" ? "plain" : "neon";
   const frame: Frame = {
     connection: "connecting",
-    input: "",
-    pane: "conversation",
+    selected: 0,
+    pane: "flow",
     ownsVarys: false,
   };
   const startLog: string[] = [];
@@ -92,20 +217,26 @@ export async function runView(options: ViewOptions): Promise<number> {
   let noticeTimer: NodeJS.Timeout | undefined;
   let drawing: NodeJS.Timeout | undefined;
   let quitting = false;
+  let tick = 0;
+  const bootStart = Date.now();
   const stopWatching = new AbortController();
 
   const draw = () => {
     drawing = undefined;
-    const lines = renderView(
-      { ...frame, ...(startLog.length === 0 ? {} : { startLog }) },
-      {
-        columns: stdout.columns ?? 80,
-        rows: stdout.rows ?? 24,
-        now: Date.now(),
-        paint,
-        home: homedir(),
-      },
-    );
+    const now = Date.now();
+    const sizes = {
+      columns: stdout.columns ?? 80,
+      rows: stdout.rows ?? 24,
+      now,
+      level,
+      theme,
+      home: homedir(),
+      tick,
+    };
+    const lines =
+      now - bootStart < bootMs
+        ? renderBoot((now - bootStart) / bootMs, sizes)
+        : renderView({ ...frame, ...(startLog.length === 0 ? {} : { startLog }) }, sizes);
     // Drawn in one write, inside a synchronized update where the terminal supports it.
     stdout.write(
       `\x1b[?2026h\x1b[H${lines.map((line) => `${line}\x1b[K`).join("\r\n")}\x1b[J\x1b[?2026l`,
@@ -124,11 +255,12 @@ export async function runView(options: ViewOptions): Promise<number> {
     }, noticeMs);
     redraw();
   };
+  const failed = (error: unknown) => notice(error instanceof Error ? error.message : String(error));
 
   const setState = (state: ViewState) => {
     frame.state = state;
     frame.connection = "connected";
-    stdout.write(`\x1b]0;varys${state.place.name === "" ? "" : ` · ${state.place.name}`}\x07`);
+    frame.selected = Math.min(frame.selected, Math.max(0, openables(state).length - 1));
     redraw();
   };
 
@@ -176,15 +308,59 @@ export async function runView(options: ViewOptions): Promise<number> {
     redraw();
   };
 
-  const send = async (text: string) => {
-    frame.input = "";
-    redraw();
+  const launch = async (what: Launch | undefined) => {
+    if (what === undefined) {
+      notice("that session's folder isn't known");
+      return;
+    }
     try {
-      await client.type(text);
-      notice("sent");
+      notice(await openWindow(what));
     } catch (error) {
-      frame.input = text;
-      notice(error instanceof Error ? error.message : String(error));
+      failed(error);
+    }
+  };
+
+  const open = () => {
+    const target = openables(frame.state)[frame.selected];
+    if (target !== undefined) void launch(openCommand(target, options.paths));
+  };
+
+  /** Moves the place's camera on to its next one. */
+  const nextCamera = async () => {
+    try {
+      const places = await client.places();
+      const place = places.find((each) => each.id === frame.state?.place.id) ?? places[0];
+      const cameras = place?.options.camera ?? [];
+      if (place === undefined || cameras.length === 0) {
+        notice("no camera yet: pair a phone with p, or open the console");
+        return;
+      }
+      const at = cameras.findIndex((camera) => camera.id === place.using.camera?.id);
+      const next = cameras[(at + 1) % cameras.length];
+      if (next === undefined) return;
+      if (cameras.length === 1 && at === 0) {
+        notice(`${next.name} is the only camera`);
+        return;
+      }
+      await client.use({ role: "camera", device: next.id, place: place.id });
+      notice(`camera: ${next.name}`);
+    } catch (error) {
+      failed(error);
+    }
+  };
+
+  const pair = async () => {
+    try {
+      const { links, expiresAt } = await client.pair();
+      const link = links[0];
+      if (link === undefined) {
+        notice("no address a phone can reach");
+        return;
+      }
+      frame.pairing = { link, expiresAt, modules: qrModules(link) };
+      redraw();
+    } catch (error) {
+      failed(error);
     }
   };
 
@@ -193,10 +369,14 @@ export async function runView(options: ViewOptions): Promise<number> {
   stdin.setRawMode?.(true);
   stdin.resume();
   stdout.write("\x1b[?1049h\x1b[?25l");
-  const restore = () => stdout.write("\x1b[?25h\x1b[?1049l\x1b]0;\x07");
+  const restore = () => stdout.write("\x1b[?25h\x1b[?1049l");
   process.once("exit", restore);
 
-  const clock = setInterval(redraw, 1000);
+  const clock = setInterval(() => {
+    tick += 1;
+    if (frame.pairing !== undefined && Date.now() > frame.pairing.expiresAt) delete frame.pairing;
+    redraw();
+  }, tickMs);
   stdout.on("resize", redraw);
   void watch();
   draw();
@@ -219,18 +399,38 @@ export async function runView(options: ViewOptions): Promise<number> {
       }
       resolve(0);
     };
-    const onKey = (text: string | undefined, key: Key | undefined) => {
-      const action = keyAction(key ?? {}, text, frame.input, frame.connection);
+    const onKey = (_text: string | undefined, key: Key | undefined) => {
+      const action = keyAction(key ?? {}, frame.connection, frame.pairing !== undefined);
       switch (action.type) {
-        case "input":
-          frame.input = action.input;
+        case "move": {
+          const count = openables(frame.state).length;
+          if (count > 0) frame.selected = (frame.selected + action.by + count) % count;
           redraw();
           return;
-        case "send":
-          void send(action.text);
+        }
+        case "open":
+          open();
+          return;
+        case "routine":
+        case "behaviour":
+          void launch(setupCommand(action.type, options.paths));
+          return;
+        case "camera":
+          void nextCamera();
+          return;
+        case "pair":
+          void pair();
+          return;
+        case "unpair":
+          delete frame.pairing;
+          redraw();
+          return;
+        case "theme":
+          theme = themes[(themes.indexOf(theme) + 1) % themes.length] ?? "neon";
+          notice(`theme: ${theme}`);
           return;
         case "toggle":
-          frame.pane = frame.pane === "log" ? "conversation" : "log";
+          frame.pane = frame.pane === "log" ? "flow" : "log";
           redraw();
           return;
         case "start":

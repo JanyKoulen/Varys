@@ -173,8 +173,8 @@ export const placesResponseSchema = z.object({
     }),
   ),
 });
-/** Words typed in the terminal view, which go where spoken words would. */
-export const typeRequestSchema = z.object({ text: z.string().min(1).max(4000) });
+/** One-time links a phone opens to pair, as the console's QR code has. */
+export const pairResponseSchema = z.object({ links: z.array(z.string()), expiresAt: z.number() });
 /** What the voice is doing in the place the view shows. */
 export const voiceStateSchema = z.enum([
   "no mic",
@@ -185,6 +185,10 @@ export const voiceStateSchema = z.enum([
   "speaking",
 ]);
 const viewSessionSchema = z.object({
+  /** Varys's id for the session. */
+  id: z.string(),
+  /** The harness's own session id, to resume it. */
+  sessionId: z.string().optional(),
   name: z.string(),
   folder: z.string().optional(),
   state: agentStateSchema.optional(),
@@ -209,9 +213,34 @@ const viewRoutineSchema = z.object({
   lastRun: z.object({ at: z.number(), state: z.string().optional() }).optional(),
   nextRun: z.number().optional(),
 });
+const viewDeviceSchema = z.object({
+  name: z.string(),
+  /** Connected and sending: for a microphone or camera, that it is on. */
+  on: z.boolean(),
+});
+const viewPlaceSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  devices: perRole(viewDeviceSchema),
+});
+/** A small grey picture of what the place's camera sees, row by row, each 0 to 255. */
+const viewEyeSchema = z.object({
+  camera: z.string(),
+  width: z.number().int().min(1).max(200),
+  height: z.number().int().min(1).max(200),
+  pixels: z.array(z.number().int().min(0).max(255)),
+  at: z.number(),
+});
 /** Everything the terminal view shows, sent again whenever it changes. */
 export const viewStateSchema = z.object({
   place: z.object({ id: z.string(), name: z.string() }),
+  /** Every place, with its devices. */
+  places: z.array(viewPlaceSchema).default([]),
+  /** The console, where cameras and microphones are turned on. */
+  consoleUrl: z.string().optional(),
+  /** Tokens Varys's own runs used today. */
+  tokensToday: z.number().optional(),
+  eye: viewEyeSchema.optional(),
   voice: voiceStateSchema,
   /** The microphone's level over the last moments, oldest first, each 0 to 1. */
   levels: z.array(z.number().min(0).max(1)),
@@ -219,7 +248,15 @@ export const viewStateSchema = z.object({
   sessions: z.array(viewSessionSchema),
   tasks: z.array(viewTaskSchema),
   routines: z.array(viewRoutineSchema),
-  conversation: z.array(z.object({ at: z.number(), who: z.string(), text: z.string() })),
+  conversation: z.array(
+    z.object({
+      at: z.number(),
+      who: z.string(),
+      text: z.string(),
+      kind: z.enum(["said", "sent", "started", "asked"]).optional(),
+      to: z.string().optional(),
+    }),
+  ),
   /** The latest log lines, oldest first. */
   log: z.array(z.object({ at: z.string(), text: z.string() })),
 });
@@ -244,4 +281,5 @@ export type UseRequest = z.infer<typeof useRequestSchema>;
 export type UseResponse = z.infer<typeof useResponseSchema>;
 export type PlacesResponse = z.infer<typeof placesResponseSchema>;
 export type ViewState = z.infer<typeof viewStateSchema>;
+export type PairResponse = z.infer<typeof pairResponseSchema>;
 export type VoiceState = z.infer<typeof voiceStateSchema>;

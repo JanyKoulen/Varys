@@ -20,7 +20,9 @@ import {
   errorResponseSchema,
   type LookRequest,
   type NotifyRequest,
+  type PairResponse,
   type PlacesResponse,
+  pairResponseSchema,
   placesResponseSchema,
   renameResponseSchema,
   type SayRequest,
@@ -71,8 +73,8 @@ export interface ControlClient {
   places(): Promise<PlacesResponse["places"]>;
   /** Each device with whether it is connected and its camera and microphone are on. */
   sensors(): Promise<SensorsResponse["devices"]>;
-  /** Words typed in the terminal view: they go where spoken words would. */
-  type(text: string): Promise<void>;
+  /** One-time links a phone opens to pair, as the console's QR code has. */
+  pair(): Promise<PairResponse>;
   /**
    * Calls `onState` with what the terminal view shows, again on each change. Resolves when
    * Varys stops or `signal` aborts.
@@ -211,8 +213,11 @@ export function createControlClient(paths: Pick<VarysPaths, "home">): ControlCli
     async reset() {
       await post("/reset", {}, 15_000);
     },
-    async type(text) {
-      await post("/type", { text }, 10_000);
+    async pair() {
+      const response = await post("/pair", {}, 5000);
+      const parsed = pairResponseSchema.safeParse(await response.json());
+      if (!parsed.success) throw new ControlError("Varys sent an invalid answer.");
+      return parsed.data;
     },
     async watch(onState, signal) {
       const response = await post("/view", {}, undefined, signal);

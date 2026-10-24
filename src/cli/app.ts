@@ -249,8 +249,12 @@ export function createApp(parts: AppParts): App {
       const target = speakerFor(deviceId);
       return target !== undefined && !["idle", "talking"].includes(conductor.state(target));
     },
-    send: async (socket, text) => {
+    send: async (socket, text, words) => {
       const sent = await (parts.sendToSession ?? sendToInbox)(socket, text);
+      const to = agents.list().find((agent) => agent.socket === socket);
+      if (sent.sent && to !== undefined) {
+        conversation.add("varys", words, "sent", speakerName(to.name));
+      }
       if (!sent.sent && sent.reason === "gone") {
         const session = agents.list().find((agent) => agent.socket === socket);
         const ended = session === undefined ? undefined : agents.checkOut(session.id);
@@ -583,7 +587,7 @@ export function createApp(parts: AppParts): App {
     ask: (question, options) => {
       if (options.agent !== undefined) agents.spoke(options.agent);
       const asker = options.from ?? options.agent?.name;
-      conversation.add(asker === undefined ? "varys" : speakerName(asker), question);
+      conversation.add(asker === undefined ? "varys" : speakerName(asker), question, "asked");
       // Listen where the question was spoken, even if another device is used meanwhile.
       const target = speakerFor(options.deviceId);
       // A question is a turn that lasts until it is answered, so one answer can't settle two
@@ -817,6 +821,7 @@ export function createApp(parts: AppParts): App {
       tasksStarted += 1;
       const id = `${taskIdPrefix}${now().getTime()}-${tasksStarted}`;
       shelf.task(id, title, "working", undefined, folder);
+      conversation.add("varys", title, "started", "claude");
       try {
         const answer = await work();
         shelf.task(id, title, "done", answer, folder);

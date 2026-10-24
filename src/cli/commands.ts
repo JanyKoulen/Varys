@@ -417,7 +417,7 @@ const startCommand: Command = async (args, { output, paths, env }) => {
 };
 
 /** The live view in the terminal; it can start Varys itself, with `start`'s options. */
-const viewCommand: Command = async (args, { output, client, env }) => {
+const viewCommand: Command = async (args, { output, client, env, paths }) => {
   const { values } = parseArgs({
     args,
     options: { port: { type: "string" }, verbose: { type: "boolean", default: false } },
@@ -439,6 +439,7 @@ const viewCommand: Command = async (args, { output, client, env }) => {
     stdin: process.stdin,
     stdout: process.stdout,
     env,
+    paths,
     startVarys: () =>
       spawn(process.execPath, [script, ...startArgs], {
         env,

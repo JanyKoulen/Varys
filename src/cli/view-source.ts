@@ -1,8 +1,9 @@
 import type { Unsubscribe } from "../core/event-bus.js";
-import type { AudioSource } from "../core/providers.js";
+import type { AudioSource, FrameSource } from "../core/providers.js";
 import type { Routine, Trigger } from "../routines/routine.js";
 import { nextFireTime } from "../routines/schedule.js";
-import type { Places } from "../server/places.js";
+import type { Places, Role } from "../server/places.js";
+import { decodeJpeg, resizeRgb } from "../vision/image.js";
 import { type App, taskIdPrefix } from "./app.js";
 import type { Conductor, VoiceState as DeviceState } from "./conductor.js";
 import type { ViewState, VoiceState } from "./control-protocol.js";
@@ -16,6 +17,12 @@ export interface ViewSourceParts {
   conductor: Pick<Conductor, "state">;
   /** The latest log lines, as the console's timeline has them. */
   log?: () => { at: string; text: string }[];
+  /** Whether a device is connected, and its camera and microphone are on. */
+  sensorStatus?: (deviceId: string) => { camera: boolean; microphone: boolean } | undefined;
+  /** The cameras' latest frames, for the view's small picture of what the camera sees. */
+  frames?: FrameSource;
+  consoleUrl?: string;
+  tokensToday?: () => number;
   now?: () => number;
 }
 
@@ -30,6 +37,12 @@ export const viewWindowMs = 5 * 3_600_000;
 const levelEveryMs = 100;
 const levelCount = 12;
 const maxLog = 40;
+/** The camera picture: its size in pixels, and how often it is taken while someone watches. */
+const eyeWidth = 32;
+const eyeHeight = 16;
+const eyeEveryMs = 1000;
+/** The picture is only taken while a view asked for the state this recently. */
+const watchedMs = 3000;
 
 const voiceWords: Record<DeviceState, VoiceState> = {
   idle: "ready",
@@ -113,6 +126,52 @@ export function createViewSource(parts: ViewSourceParts): ViewSource {
   }, levelEveryMs);
   timer.unref?.();
 
+  let eye: ViewState["eye"];
+  let askedAt = Number.NEGATIVE_INFINITY;
+  let looking = false;
+  /** A small grey picture of the place's camera, taken only while a view is open. */
+  const look = async () => {
+    const camera = place()?.using.camera;
+    if (looking || parts.frames === undefined || now() - askedAt > watchedMs) return;
+    if (camera === undefined) {
+      eye = undefined;
+      return;
+    }
+    looking = true;
+    try {
+      const frame = decodeJpeg(await parts.frames.latestFrame(camera.id));
+      const small = resizeRgb(frame, eyeWidth, eyeHeight);
+      const pixels: number[] = [];
+      for (let index = 0; index < eyeWidth * eyeHeight; index += 1) {
+        const r = small.data[index * 3] ?? 0;
+        const g = small.data[index * 3 + 1] ?? 0;
+        const b = small.data[index * 3 + 2] ?? 0;
+        pixels.push(Math.round(0.299 * r + 0.587 * g + 0.114 * b));
+      }
+      eye = { camera: camera.name, width: eyeWidth, height: eyeHeight, pixels, at: now() };
+    } catch {
+      // No frame yet, or the camera is off: the view says so instead.
+      eye = undefined;
+    } finally {
+      looking = false;
+    }
+  };
+  const eyeTimer = setInterval(() => void look(), eyeEveryMs);
+  eyeTimer.unref?.();
+
+  const device = (id: string, name: string, role: Role) => {
+    const status = parts.sensorStatus?.(id);
+    const on =
+      status === undefined
+        ? false
+        : role === "camera"
+          ? status.camera
+          : role === "microphone"
+            ? status.microphone
+            : true;
+    return { name, on };
+  };
+
   const routineRow = (routine: Routine, app: App, at: number) => {
     const last = app.shelf
       .entries()
@@ -151,6 +210,7 @@ export function createViewSource(parts: ViewSourceParts): ViewSource {
   return {
     snapshot() {
       const at = now();
+      askedAt = at;
       const current = place();
       const app = parts.app();
       const microphone = current?.using.microphone;
@@ -165,6 +225,8 @@ export function createViewSource(parts: ViewSourceParts): ViewSource {
       };
       const sessions =
         app?.agents.active(viewWindowMs).map((agent) => ({
+          id: agent.id,
+          ...(agent.sessionId === undefined ? {} : { sessionId: agent.sessionId }),
           name: agent.name,
           lastActive: agent.lastActive,
           ...(agent.folder === undefined ? {} : { folder: agent.folder }),
@@ -190,8 +252,21 @@ export function createViewSource(parts: ViewSourceParts): ViewSource {
             ...(entry.state === undefined ? {} : { state: entry.state }),
             ...(entry.note === undefined ? {} : { note: entry.note }),
           })) ?? [];
+      const places = parts.places.list().map((each) => {
+        const devices: ViewState["places"][number]["devices"] = {};
+        for (const role of ["microphone", "camera", "speaker"] as const) {
+          const using = each.using[role];
+          if (using !== undefined) devices[role] = device(using.id, using.name, role);
+        }
+        return { id: each.id, name: each.name, devices };
+      });
+      const tokensToday = parts.tokensToday?.();
       return {
         place: { id: current?.id ?? "", name: current?.name ?? "" },
+        places,
+        ...(parts.consoleUrl === undefined ? {} : { consoleUrl: parts.consoleUrl }),
+        ...(tokensToday === undefined ? {} : { tokensToday }),
+        ...(eye === undefined ? {} : { eye }),
         voice,
         levels: voice === "no mic" ? levels.map(() => 0) : [...levels],
         devices,
@@ -205,6 +280,7 @@ export function createViewSource(parts: ViewSourceParts): ViewSource {
 
     close() {
       clearInterval(timer);
+      clearInterval(eyeTimer);
       follow(undefined);
     },
   };

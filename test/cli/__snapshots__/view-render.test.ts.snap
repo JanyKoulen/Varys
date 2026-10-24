@@ -1,71 +1,75 @@
 // Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
 
-exports[`terminal view > draws the mockup's frame at 80 columns 1`] = `
+exports[`terminal view > draws the narrow layout at 80 columns 1`] = `
 "
-  ◆ VARYS   ● listening  ▁▂▄▇▅█▄▃▅▃▁▁   mic MacBook · cam iPhone · out MacBook
-  ────────────────────────────────────────────────────────────────────────────
-
-  LIVE NOW · 3
-▌ ● backend       ~/code/api        needs you   allow git push? (asked…    now
-  ● game          ~/code/my-game    working     adding the pause menu       2m
-  ○ frontend      ~/code/web        idle        fixed the login form       12m
-
-  STARTED BY VARYS · 2
-  ● play someth…  ~/.varys/agent    working     calm piano on Spotify       5m
-  ○ email my si…  ~/.varys/agent    done        Sent “see you Sunday” t…   40m
-
-  EARLIER TODAY
-  ○ varys         ~/code/Varys      ended       voice rethink               3h
-
-  ROUTINES · 2
-    walk-in       when you come in                                   ran 18:02
-    good-night    every day at 23:00                                next 23:00
-
-  ────────────────────────────────────────────────────────────────────────────
-
-
-  you      tell the game the jump feels floaty
-  varys    Sent to the game.
-  game     Got it, lowering the jump gravity and trying again. I'll tell you
-           when it's ready to play.
-  ╭──────────────────────────────────────────────────────────────────────────╮
-  │ › █ just talk, or type here                                              │
-  ╰──────────────────────────────────────────────────────────────────────────╯
-  enter send · tab log · esc quit                                         desk
+▓▒░ V A R Y S ░▒▓  ◉ LISTENING  ▁▂▄▇▅█▄▃▅▃▁▁                                    
+ NOW ▸ backend needs you · allow git push? (asked out loud)                     
+╭─ AGENTS · 5 ─────────────────────────────────────────────────────────────────╮
+│ ▸ ◆ varys          listening  “Sent to the game.”                        now │
+│   ● backend        needs you  ~/code/api        allow git push? (asked…  now │
+│   ⠋ game           working    ~/code/my-game    adding the pause menu     2m │
+│   ● frontend       all good   ~/code/web        fixed the login form     12m │
+│   ○ varys          ended      ~/code/Varys      voice rethink             3h │
+│     ↳ play something calm      working calm piano on Spotify                 │
+│     ↳ email my sister          done    Sent “see you Sunday” to Contact One.       │
+╰──────────────────────────────────────────────────────────────────────────────╯
+╭─ ROUTINES ───────────────────────────────────────────────────────────────────╮
+│ · walk-in          ran 18:02    when you come in                             │
+│ · good-night       next 23:00   every day at 23:00                           │
+│ n new routine  e change how Varys behaves                                    │
+╰──────────────────────────────────────────────────────────────────────────────╯
+╭─ FLOW · you ─▶ varys ─▶ agents ─▶ back ──────────────────────────────────────╮
+│ 18:29:48  varys     ─◉ says      Sent to the game.                           │
+│ 18:29:55  game      ─▶ varys     Got it, lowering the jump gravity and       │
+│                                  trying again. I'll tell you when it's ready │
+│                                  to play.                                    │
+│           game      ⠋  working · adding the pause menu                       │
+╰──────────────────────────────────────────────────────────────────────────────╯
+ ↑↓ · ↵ open · n · e · c · p · t · tab · esc                                    
 "
 `;
 
-exports[`terminal view > draws the mockup's frame at 120 columns 1`] = `
+exports[`terminal view > draws the wide layout at 120 columns 1`] = `
 "
-  ◆ VARYS   ● listening  ▁▂▄▇▅█▄▃▅▃▁▁                                           mic MacBook · cam iPhone · out MacBook
-  ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-
-  LIVE NOW · 3
-▌ ● backend             ~/code/api                needs you   allow git push? (asked out loud)                     now
-  ● game                ~/code/my-game            working     adding the pause menu                                 2m
-  ○ frontend            ~/code/web                idle        fixed the login form                                 12m
-
-  STARTED BY VARYS · 2
-  ● play something ca…  ~/.varys/agent            working     calm piano on Spotify                                 5m
-  ○ email my sister     ~/.varys/agent            done        Sent “see you Sunday” to Contact One.                      40m
-
-  EARLIER TODAY
-  ○ varys               ~/code/Varys              ended       voice rethink                                         3h
-
-  ROUTINES · 2
-    walk-in             when you come in                                                                     ran 18:02
-    good-night          every day at 23:00                                                                  next 23:00
-
-  ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
-
-
-
-  you      tell the game the jump feels floaty
-  varys    Sent to the game.
-  game     Got it, lowering the jump gravity and trying again. I'll tell you when it's ready to play.
-  ╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
-  │ › █ just talk, or type here                                                                                      │
-  ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
-  enter send · tab log · esc quit                                                                                 desk
+▓▒░ V A R Y S ░▒▓  ◉ LISTENING  ▁▂▄▇▅█▄▃▅▃▁▁                                desk ◆ 18:30:00   ⟐ 3 agents · 41k tok today
+ NOW ▸ backend needs you · allow git push? (asked out loud)                                                             
+╭─ AGENTS · 5 ────────────────────────────────────────────────────────────────────╮ ╭─ EYE · iPhone · ● live ──────────╮
+│ ▸ ◆ varys          listening  “Sent to the game.”                           now │ │    ....:::---===+++****###%%%@@@ │
+│   ● backend        needs you  ~/code/api        allow git push? (asked ou…  now │ │   ....:::---===+++****###%%%@@@  │
+│   ⠋ game           working    ~/code/my-game    adding the pause menu        2m │ │  ....:::---===+++****###%%%@@@   │
+│   ● frontend       all good   ~/code/web        fixed the login form        12m │ │ ....:::---===+++****###%%%@@@    │
+│   ○ varys          ended      ~/code/Varys      voice rethink                3h │ │ ...:::---===+++****###%%%@@@   . │
+│     ↳ play something calm      working calm piano on Spotify                    │ │ ..:::---===+++****###%%%@@@   .. │
+│     ↳ email my sister          done    Sent “see you Sunday” to Contact One.          │ │ .:::---===+++****###%%%@@@   ... │
+╰─────────────────────────────────────────────────────────────────────────────────╯ │ :::---===+++****###%%%@@@   .... │
+╭─ ROUTINES ──────────────────────────────────────────────────────────────────────╮ ╰──────────────────────────────────╯
+│ · walk-in          ran 18:02    when you come in                                │ ╭─ DEVICES ────────────────────────╮
+│ · good-night       next 23:00   every day at 23:00                              │ │ ◆ desk                           │
+│ n new routine  e change how Varys behaves                                       │ │   mic  ● MacBook                 │
+╰─────────────────────────────────────────────────────────────────────────────────╯ │   cam  ● iPhone                  │
+                                                                                    │   out  ● MacBook                 │
+                                                                                    │ ◇ kitchen                        │
+                                                                                    │   mic  ○ iPad (off)              │
+                                                                                    │   cam  — none                    │
+                                                                                    │   out  ○ iPad (off)              │
+                                                                                    │ c camera  p pair a phone         │
+                                                                                    ╰──────────────────────────────────╯
+╭─ FLOW · you ─▶ varys ─▶ agents ─▶ back ──────────────────────────────────────────────────────────────────────────────╮
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│ 18:29:30  you       ─▶ varys     tell the game the jump feels floaty                                                 │
+│ 18:29:31  varys     ─▶ game      “the jump feels floaty”  ✓ sent                                                     │
+│ 18:29:40  varys     ─▶ claude    started: play something calm                                                        │
+│ 18:29:45  varys     ?▶ you       Push the fix to main?                                                               │
+│ 18:29:48  varys     ─◉ says      Sent to the game.                                                                   │
+│ 18:29:55  game      ─▶ varys     Got it, lowering the jump gravity and trying again. I'll tell you when it's ready   │
+│                                  to play.                                                                            │
+│           game      ⠋  working · adding the pause menu                                                               │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+ ↑↓ agent · ↵ open · n routine · e behaviour · c camera · p pair phone · t theme · tab log · esc quit                   
 "
 `;

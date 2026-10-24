@@ -30,6 +30,7 @@ const emptyView: ViewState = {
   place: { id: "home", name: "home" },
   voice: "ready",
   levels: [0, 0],
+  places: [],
   devices: {},
   sessions: [],
   tasks: [],
@@ -113,8 +114,9 @@ describe("control endpoint", () => {
         return [{ name: "This computer", connected: true, camera: true, microphone: false }];
       },
       view: () => viewState,
-      async type(text) {
-        calls.push(["type", text]);
+      pair() {
+        calls.push(["pair"]);
+        return { links: ["https://10.0.0.2:8443/#pair=abc"], expiresAt: 5000 };
       },
     };
     viewState = { ...emptyView };
@@ -232,8 +234,11 @@ describe("control endpoint", () => {
     await new Promise((resolve) => setTimeout(resolve, 250));
     expect(seen.map((state) => state.voice)).toEqual(["ready", "listening"]);
 
-    await client.type("tell the game hello");
-    expect(calls).toEqual([["type", "tell the game hello"]]);
+    await expect(client.pair()).resolves.toEqual({
+      links: ["https://10.0.0.2:8443/#pair=abc"],
+      expiresAt: 5000,
+    });
+    expect(calls).toEqual([["pair"]]);
 
     stop.abort();
     await watching;

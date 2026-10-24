@@ -112,9 +112,9 @@ function fakeClient(
         },
       ];
     },
-    async type(text) {
-      calls.push(["type", text]);
+    async pair() {
       check();
+      return { links: [], expiresAt: 0 };
     },
     async watch() {
       check();

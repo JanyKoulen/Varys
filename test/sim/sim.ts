@@ -11,7 +11,6 @@ import { createLiveVoice, type LiveVoiceParts } from "../../src/cli/live-voice.j
 import { createLocalVoice } from "../../src/cli/local-voice.js";
 import { hookStatus } from "../../src/cli/notify.js";
 import type { Urgency } from "../../src/cli/switchboard.js";
-import { createTypedInput } from "../../src/cli/typed-input.js";
 import { createViewSource } from "../../src/cli/view-source.js";
 import type { Unsubscribe } from "../../src/core/event-bus.js";
 import { createEventBus } from "../../src/core/event-bus.js";
@@ -332,19 +331,13 @@ export async function createSim(options: SimOptions) {
   });
   await app.start();
   const running = app;
-  // As `varys start` wires the terminal view and what is typed in it.
+  // As `varys start` wires the terminal view.
   const view = createViewSource({
     app: () => app,
     places,
     microphones: places.microphones,
     conductor,
     log: () => [],
-  });
-  const typed = createTypedInput({
-    route: conversationTasks.route,
-    speak: (text) => running.speak(text),
-    startSpeech: () => running.startSpeech(),
-    log: (line) => running.log(line),
   });
 
   const wait = (ms: number) => vi.advanceTimersByTimeAsync(ms);
@@ -375,8 +368,6 @@ export async function createSim(options: SimOptions) {
     now: sceneNow,
     /** What the terminal view shows. */
     view,
-    /** The user types in the terminal view instead of talking. */
-    types: (text: string) => typed.submit(text),
     /** Which device hears, sees and speaks in each place. */
     places,
     /** Picks a device for a role, as the console, `varys use` or "use the ... speaker" do. */
@@ -621,7 +612,6 @@ export async function createSim(options: SimOptions) {
     },
     async stop() {
       closing.abort();
-      typed.stop();
       view.close();
       // Stopping waits for speech and sessions to close, which takes time on the fake clock.
       const stopping = running.stop();
