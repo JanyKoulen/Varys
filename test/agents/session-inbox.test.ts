@@ -3,7 +3,12 @@ import { createServer, type Server } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { inboxLine, inboxMessage, sendToInbox } from "../../src/agents/session-inbox.js";
+import {
+  inboxAnswers,
+  inboxLine,
+  inboxMessage,
+  sendToInbox,
+} from "../../src/agents/session-inbox.js";
 
 /** A stand-in for a Claude Code session's inbox: collects each line it is sent. */
 function fakeInbox(path: string): Promise<{ server: Server; lines: string[] }> {
@@ -51,6 +56,16 @@ describe("session inbox", () => {
     const line = inboxLine('two\nlines and "quotes"');
     expect(line.endsWith("\n")).toBe(true);
     expect(line.slice(0, -1)).not.toContain("\n");
+  });
+
+  it("checks that an inbox answers without sending it anything", async () => {
+    const socket = join(folder, "2.sock");
+    const inbox = await fakeInbox(socket);
+    server = inbox.server;
+    expect(await inboxAnswers(socket)).toBe(true);
+    expect(await inboxAnswers(join(folder, "none.sock"))).toBe(false);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(inbox.lines).toEqual([]);
   });
 
   it("says the session is gone when nothing listens", async () => {

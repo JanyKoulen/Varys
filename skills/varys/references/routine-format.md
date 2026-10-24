@@ -13,7 +13,7 @@ Unknown keys and settings that don't fit the trigger are errors, so typos are ca
 |---|---|---|
 | `on` | `person_entered`, `person_left`, `user_said`, `agent_notification`, `schedule`, or a custom event name such as `lights_on` | Required |
 | `place` | a place name from `config.json`, e.g. `garage` | Fires only for what happens in that place, and speaks there when the event happened nowhere in particular (a schedule, an agent's notification). Unset means every place. Files from before places may still have `devices`; it is ignored. |
-| `phrases` | a phrase or a list | Only for `user_said`. Fires when one of the phrases is heard as whole words (case and punctuation don't matter). Routines with a matching phrase take precedence over `user_said` routines without phrases. |
+| `phrases` | a phrase or a list | Only for `user_said`. Fires when one of the phrases is heard as whole words (case and punctuation don't matter). Conversations answer everything else that is said, so a `user_said` routine needs phrases to run. |
 | `sources` | `claude-code`, `codex`, … or a list | Only for `agent_notification`. Which agent's notifications to react to. |
 | `every` | a duration such as `30m`, `3h`, `1d` | Only for `schedule`; at least `1m`. Counts from when Varys started or the last run. |
 | `at` | `"08:30"` or a list of times | Only for `schedule`. Local 24-hour time. Quote the times. |

@@ -354,6 +354,10 @@ export async function createSim(options: SimOptions) {
   return {
     app: running,
     bus,
+    /** The sim's own ~/.varys. */
+    paths,
+    /** Whether a session's inbox is there, as `varys doctor` checks it. */
+    inboxAnswers: async (socket: string) => inboxes.has(socket),
     /** The coding agent's tasks so far. */
     tasks,
     /** The quiet last turns of conversations, asking the agent to keep what it learned. */

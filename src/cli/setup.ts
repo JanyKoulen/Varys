@@ -12,7 +12,7 @@ import { defaultAgentStatus, defaultCliCommand, doctor } from "./doctor.js";
 import { hookLocations, updateHooks } from "./hooks.js";
 import { type ModelInstaller, modelInstallers } from "./models.js";
 import { removeOldAlias, shellRcFile } from "./old-alias.js";
-import { entranceRoutine, talkRoutine } from "./starter-routines.js";
+import { entranceRoutine } from "./starter-routines.js";
 
 export { defaultCliCommand } from "./doctor.js";
 
@@ -142,9 +142,7 @@ export async function setup(options: SetupOptions, deps: SetupDependencies): Pro
   const routines = (await readdir(paths.routines)).filter((file) => file.endsWith(".md"));
   if (routines.length === 0) {
     await writeFile(join(paths.routines, "walk-in.md"), entranceRoutine);
-    await writeFile(join(paths.routines, "talk.md"), talkRoutine);
-    say("Added routines/walk-in.md (greets you when you walk in)");
-    say('  and routines/talk.md (answers "Hey Varys, …").');
+    say("Added routines/walk-in.md (greets you when you walk in).");
   }
 
   const userHome = deps.userHome ?? homedir();
@@ -196,6 +194,7 @@ export async function setup(options: SetupOptions, deps: SetupDependencies): Pro
       say,
     });
     say("  Remove them any time with `varys hooks remove`.");
+    say("  Restart open Claude Code sessions (quit and reopen the desktop app) to load them.");
   }
 
   if (options.register) {
@@ -225,11 +224,15 @@ export async function setup(options: SetupOptions, deps: SetupDependencies): Pro
       : `Setup finished with ${problems} problem${problems === 1 ? "" : "s"}; see above.`,
   );
   say("Next:");
-  say("  1. Run `varys start` and open the console link it prints in Chrome.");
-  say("  2. Pick your camera, microphone and speaker, then click Start camera and microphone.");
-  say("  3. To add a phone, click Add a phone in the console and scan the QR code with a phone");
-  say("     on the same Wi-Fi.");
-  say("  4. Run `varys doctor` while Varys runs to check everything, camera and microphone too.");
+  say("  1. Run `varys` for the live view (Enter starts Varys), or `varys start`, and open the");
+  say("     console link it prints in Chrome. On macOS, choose Allow if asked whether node may");
+  say("     accept incoming network connections: phones get Varys's voice through it.");
+  say("  2. Click Start camera and microphone. To add a phone, click Add a phone and scan the QR");
+  say("     code with a phone on the same Wi-Fi.");
+  say("  3. Under Microphone, camera and speaker, pick which device hears, sees and speaks.");
+  say("     Everything is one place. For more, such as a garage with its own devices, ask");
+  say('     Claude "help me set up Varys".');
+  say("  4. Run `varys doctor` while Varys runs to check devices, audio and your sessions too.");
   return problems === 0 ? 0 : 1;
 }
 

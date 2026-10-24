@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { defaultConfig, parseAppConfig } from "../../src/cli/config.js";
 import { parseSetupArgs, type SetupDependencies, setup } from "../../src/cli/setup.js";
-import { entranceRoutine, talkRoutine } from "../../src/cli/starter-routines.js";
+import { entranceRoutine } from "../../src/cli/starter-routines.js";
 import { varysPaths } from "../../src/core/paths.js";
 import { parseRoutine } from "../../src/routines/routine.js";
 
@@ -75,12 +75,6 @@ describe("config", () => {
   });
 
   it("ships a valid entrance routine", () => {
-    const talk = parseRoutine("talk", talkRoutine);
-    expect(talk.ok && talk.routine.trigger).toEqual({ on: "user_said" });
-    expect(talk.ok && talk.routine.tools).toEqual([
-      { kind: "user" },
-      { kind: "mcp", server: "varys", tools: ["ask"] },
-    ]);
     const result = parseRoutine("walk-in", entranceRoutine);
     expect(result.ok).toBe(true);
     expect(result.ok && result.routine.trigger.on).toBe("person_entered");
@@ -165,7 +159,8 @@ describe("setup", () => {
       expect((await stat(join(home, "config.json"))).mode & 0o777).toBe(0o600);
     }
     expect(await readFile(join(home, "routines", "walk-in.md"), "utf8")).toBe(entranceRoutine);
-    expect(await readFile(join(home, "routines", "talk.md"), "utf8")).toBe(talkRoutine);
+    // Conversations answer "Hey Varys" themselves, so there is no routine for it.
+    await expect(stat(join(home, "routines", "talk.md"))).rejects.toThrow();
     expect(await readFile(join(home, "agent", "CLAUDE.md"), "utf8")).toBe("@AGENTS.md\n");
     expect(await readFile(join(home, "agent", "memory", "profile.md"), "utf8")).toBe("");
     expect(
@@ -197,6 +192,11 @@ describe("setup", () => {
     expect(errors).toEqual([]);
     expect(verified).toBe(1);
     expect(lines).toContain("Setup finished.");
+    // New hooks reach a session only when it starts, and more places are the skill's job.
+    expect(lines).toContain(
+      "  Restart open Claude Code sessions (quit and reopen the desktop app) to load them.",
+    );
+    expect(lines.join("\n")).toContain('"help me set up Varys"');
   });
 
   it("keeps a profile the agent has written", async () => {

@@ -372,6 +372,15 @@ const check: Command = async (args, { output, paths }) => {
   return 0;
 };
 
+/** What the doctor asks the running Varys: devices, places and the sessions it knows. */
+function runningChecks(client: ControlClient) {
+  return {
+    sensors: () => client.sensors(),
+    places: () => client.places(),
+    agents: () => client.agents(),
+  };
+}
+
 const setupCommand: Command = async (args, { output, paths, env, client }) => {
   // Loaded on demand: it pulls in the native model runtimes, which hooks like `notify` must not wait for.
   const { parseSetupArgs, setup } = await import("./setup.js");
@@ -381,14 +390,14 @@ const setupCommand: Command = async (args, { output, paths, env, client }) => {
     env,
     verify: async () => {
       const { doctor } = await import("./doctor.js");
-      return doctor({ paths, output, env, sensors: () => client.sensors() });
+      return doctor({ paths, output, env, ...runningChecks(client) });
     },
   });
 };
 
 const doctorCommand: Command = async (_args, { output, paths, env, client }) => {
   const { doctor } = await import("./doctor.js");
-  return (await doctor({ paths, output, env, sensors: () => client.sensors() })) === 0 ? 0 : 1;
+  return (await doctor({ paths, output, env, ...runningChecks(client) })) === 0 ? 0 : 1;
 };
 
 const useCommand: Command = async (args, { output, paths, client }) => {

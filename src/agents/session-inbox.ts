@@ -60,3 +60,17 @@ export function sendToInbox(
     connection.on("close", () => finish({ sent: true }));
   });
 }
+
+/** Whether a session's inbox takes connections, without writing anything to it. Never throws. */
+export function inboxAnswers(socket: string, { timeoutMs = 3000 } = {}): Promise<boolean> {
+  return new Promise((resolve) => {
+    const connection = createConnection({ path: socket });
+    const finish = (answers: boolean) => {
+      connection.destroy();
+      resolve(answers);
+    };
+    connection.setTimeout(timeoutMs, () => finish(false));
+    connection.on("error", () => finish(false));
+    connection.on("connect", () => finish(true));
+  });
+}

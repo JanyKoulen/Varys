@@ -5,16 +5,18 @@ import { fileURLToPath } from "node:url";
 import { createClaudeCodeAgent } from "../agents/claude-code.js";
 import { createCodexAgent } from "../agents/codex.js";
 import { runCommand } from "../agents/process.js";
+import { inboxAnswers } from "../agents/session-inbox.js";
 import type { VarysPaths } from "../core/paths.js";
 import { loadRoutines } from "../routines/load.js";
 import { profileFileName, profileMaxChars } from "../routines/profile.js";
 import type { Output } from "./commands.js";
 import { parseAppConfig, readConfigFile, usesOpenAI } from "./config.js";
-import type { SensorsResponse } from "./control-protocol.js";
+import type { AgentsResponse, PlacesResponse, SensorsResponse } from "./control-protocol.js";
 import { codexNotifyLine, hookLocations, hookStatus, varysEntryIn } from "./hooks.js";
 import { shellRcFile, withoutOldAlias } from "./old-alias.js";
 import { checkOpenAIKey, type KeyCheck } from "./openai-check.js";
 import { describeKeySource, findOpenAIKey, placeholderWarning } from "./openai-key.js";
+import { traceFilePath } from "./trace-file.js";
 
 export type AgentName = "claude-code" | "codex";
 
@@ -32,6 +34,13 @@ export interface DoctorDependencies {
   checkKey?: (key: string) => Promise<KeyCheck>;
   /** Devices from the running Varys; rejects when it isn't running. */
   sensors?: () => Promise<SensorsResponse["devices"]>;
+  /** The places and the device each uses per role, from the running Varys. */
+  places?: () => Promise<PlacesResponse["places"]>;
+  /** The sessions the running Varys knows. */
+  agents?: () => Promise<AgentsResponse["agents"]>;
+  /** Whether a session's inbox takes connections; nothing is written to it. */
+  probeInbox?: (socket: string) => Promise<boolean>;
+  now?: () => Date;
 }
 
 /** The first Claude Code with cross-session messaging, which Varys delivers the user's words by. */
@@ -193,10 +202,19 @@ export async function doctor(deps: DoctorDependencies): Promise<number> {
         hookFix,
       );
     } else if (!hooks.claudeCurrent && hooks.claudeRuns === undefined) {
-      // Installed before Varys answered permission prompts out loud.
+      // Installed by an older Varys, before some of the hooks existed.
+      const missing = hooks.claudeMissing ?? [];
+      const effects = [
+        ...(missing.includes("PermissionRequest")
+          ? ["permission prompts aren't asked out loud"]
+          : []),
+        ...(missing.some((event) => event !== "PermissionRequest")
+          ? ["Varys can't follow every session or pass it your words"]
+          : []),
+      ];
       problem(
-        "Claude Code's hooks are out of date: permission prompts aren't asked out loud.",
-        hookFix,
+        `Claude Code's hooks are out of date${effects.length === 0 ? "" : `: ${effects.join(", and ")}`}.`,
+        "run `varys hooks install`, then restart open sessions (quit and reopen the desktop app).",
       );
     } else if (!hooks.claudeCurrent) {
       problem(`Claude Code's hooks run ${elsewhere(hooks.claudeRuns)}.`, hookFix);
@@ -275,6 +293,12 @@ export async function doctor(deps: DoctorDependencies): Promise<number> {
     const greets =
       routine.greeting === undefined ? "" : `, greets at once with "${routine.greeting}"`;
     note(`Routine ${routine.name}: ${label} on ${model}${greets}`);
+    if (routine.trigger.on === "user_said" && routine.trigger.phrases === undefined) {
+      note(
+        `  ${routine.name} never runs: conversations answer what you say now. Delete ` +
+          `${join(paths.routines, `${routine.name}.md`)}, or give it \`phrases\` to run on.`,
+      );
+    }
     if (routine.trigger.on === "person_entered" && routine.greeting === undefined) {
       note(
         `  You hear nothing from ${routine.name} until the agent finishes. Add a line like ` +
@@ -314,6 +338,9 @@ export async function doctor(deps: DoctorDependencies): Promise<number> {
         pass(`${sensor === "camera" ? "Camera" : "Microphone"} on: ${on.join(", ")}`);
       }
     }
+    await checkPlaces(deps, { pass, note, problem });
+    await checkAudio(deps, { pass, note, problem });
+    await checkInboxes(deps, { pass, note, problem });
   }
 
   output.out(
@@ -322,4 +349,88 @@ export async function doctor(deps: DoctorDependencies): Promise<number> {
       : `${problems} problem${problems === 1 ? "" : "s"} to fix; see the ! lines.`,
   );
   return problems;
+}
+
+interface Report {
+  pass: (text: string) => void;
+  note: (text: string) => void;
+  problem: (text: string, fix: string) => void;
+}
+
+/** Each place hears through one microphone and speaks through one speaker; a camera is optional. */
+async function checkPlaces(deps: DoctorDependencies, { pass, note, problem }: Report) {
+  const places = await deps.places?.().catch(() => undefined);
+  if (places === undefined) return;
+  for (const place of places) {
+    const parts = (["microphone", "camera", "speaker"] as const).map((role) => {
+      const device = place.using[role];
+      const how = place.chosen[role] === undefined ? " (automatic)" : "";
+      return `${role} ${device === undefined ? "none" : `${device.name}${how}`}`;
+    });
+    const fix = `open the console and pick one under Microphone, camera and speaker, or run \`varys use <mic|camera|speaker> <device>\`.`;
+    const missing = (["microphone", "speaker"] as const).filter((role) => !place.using[role]);
+    if (missing.length > 0) {
+      problem(`${place.name} has no ${missing.join(" or ")} to use.`, fix);
+    } else {
+      pass(`${place.name}: ${parts.join(", ")}`);
+    }
+    if (place.using.camera === undefined) {
+      note(`${place.name} has no camera, so walk-in and leave routines don't fire there.`);
+    }
+  }
+}
+
+/** Audio problems Varys logged today: calls that failed to start, and gaps in its speech. */
+async function checkAudio(deps: DoctorDependencies, { pass, note, problem }: Report) {
+  const today = traceFilePath(deps.paths.logs, (deps.now ?? (() => new Date()))());
+  const lines = (await readFile(today, "utf8").catch(() => "")).split("\n");
+  const failed = lines.filter((line) => line.includes("could not set up the audio call"));
+  const gaps = lines.filter(
+    (line) => line.includes("ran out of Varys's speech") || line.includes("lost Varys's audio"),
+  );
+  if (failed.length > 0) {
+    problem(
+      `An audio call to a device failed ${failed.length} time${failed.length === 1 ? "" : "s"} today.`,
+      "on macOS, allow node to accept incoming network connections when asked (System " +
+        "Settings › Network › Firewall), and keep phones on the same Wi-Fi.",
+    );
+  }
+  if (gaps.length > 0) {
+    note(
+      `Varys's speech broke up ${gaps.length} time${gaps.length === 1 ? "" : "s"} today; ` +
+        "`varys trace --all` shows where. A weak Wi-Fi signal is the usual cause.",
+    );
+  }
+  if (failed.length === 0 && gaps.length === 0) pass("Audio: no failed calls or dropouts today");
+}
+
+/** Every open Claude Code session can take the user's words, checked without sending any. */
+async function checkInboxes(deps: DoctorDependencies, { pass, note }: Report) {
+  const agents = await deps.agents?.().catch(() => undefined);
+  if (agents === undefined) return;
+  const open = agents.filter(
+    (agent) => agent.state !== "ended" && agent.harness !== "codex" && agent.sessionId,
+  );
+  if (open.length === 0) {
+    note(
+      "No Claude Code session is open, so no inbox was checked. Open one, send it a prompt " +
+        "and run `varys doctor` again.",
+    );
+    return;
+  }
+  const probe = deps.probeInbox ?? inboxAnswers;
+  const reachable: string[] = [];
+  for (const agent of open) {
+    if (agent.socket === undefined) {
+      note(
+        `${agent.name} can't take messages. Restart it after \`varys hooks install\`; if it still ` +
+          "can't, update Claude Code with `claude update`.",
+      );
+    } else if (await probe(agent.socket)) {
+      reachable.push(agent.name);
+    } else {
+      note(`${agent.name}'s inbox doesn't answer; the session may have closed.`);
+    }
+  }
+  if (reachable.length > 0) pass(`Sessions that take your words: ${reachable.join(", ")}`);
 }

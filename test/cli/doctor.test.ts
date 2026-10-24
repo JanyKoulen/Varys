@@ -6,7 +6,7 @@ import { defaultConfig } from "../../src/cli/config.js";
 import { type DoctorDependencies, doctor, supportsAutoMode } from "../../src/cli/doctor.js";
 import { hookLocations, updateHooks } from "../../src/cli/hooks.js";
 import { shellRcFile, withoutOldAlias } from "../../src/cli/old-alias.js";
-import { entranceRoutine, talkRoutine } from "../../src/cli/starter-routines.js";
+import { entranceRoutine } from "../../src/cli/starter-routines.js";
 import { varysPaths } from "../../src/core/paths.js";
 
 const cli = ["node", "/opt/varys/cli/main.js"];
@@ -37,7 +37,7 @@ describe("doctor", () => {
     await mkdir(memory, { recursive: true });
     await mkdir(join(user(), ".claude"), { recursive: true });
     await writeFile(config, JSON.stringify(defaultConfig("local", "claude-code")));
-    await writeFile(join(routines, "talk.md"), talkRoutine);
+    await writeFile(join(routines, "walk-in.md"), entranceRoutine);
     await writeFile(join(memory, "profile.md"), "Likes tea.\n");
     await updateHooks({ locations: hookLocations({}, user()), cli, say: () => {} });
   }
@@ -60,6 +60,31 @@ describe("doctor", () => {
         { name: "This computer", connected: true, camera: true, microphone: true },
         { name: "Kitchen phone", connected: true, camera: true, microphone: false },
       ],
+      places: async () => [
+        {
+          id: "home",
+          name: "Home",
+          chosen: { camera: "Kitchen phone" },
+          using: {
+            microphone: { id: "computer", name: "This computer" },
+            camera: { id: "p1", name: "Kitchen phone" },
+            speaker: { id: "computer", name: "This computer" },
+          },
+          options: { microphone: [], camera: [], speaker: [] },
+        },
+      ],
+      agents: async () => [
+        {
+          id: "a",
+          name: "my-app",
+          sessionId: "s1",
+          state: "waiting",
+          socket: "/s/a",
+          lastActive: 1,
+        },
+      ],
+      probeInbox: async () => true,
+      now: () => new Date(2026, 9, 23, 12),
       ...overrides,
     };
   }
@@ -84,10 +109,13 @@ describe("doctor", () => {
       "✓ Claude Code hooks installed",
       "✓ Local voices: no OpenAI key needed",
       "✓ 1 routine OK",
-      "- Routine talk: Claude Code on its default model",
+      '- Routine walk-in: Claude Code on haiku, greets at once with "Welcome back"',
       "✓ Profile: 10 of 2000 characters",
       "✓ Camera on: This computer, Kitchen phone",
       "✓ Microphone on: This computer",
+      "✓ Home: microphone This computer (automatic), camera Kitchen phone, speaker This computer (automatic)",
+      "✓ Audio: no failed calls or dropouts today",
+      "✓ Sessions that take your words: my-app",
       "Everything looks good.",
     ]);
   });
@@ -100,6 +128,15 @@ describe("doctor", () => {
     );
     expect(await doctor(deps())).toBe(0);
     expect(lines.join("\n")).toContain("still has the `claude` alias an older Varys added");
+  });
+
+  it("notes a routine for anything said, which conversations answer now", async () => {
+    await healthy();
+    await writeFile(join(paths().routines, "talk.md"), "---\non: user_said\n---\nAnswer it.\n");
+    expect(await doctor(deps())).toBe(0);
+    expect(lines.join("\n")).toContain(
+      "talk never runs: conversations answer what you say now. Delete",
+    );
   });
 
   it("shows each routine's model and whether a walk-in greets at once", async () => {
@@ -173,8 +210,111 @@ describe("doctor", () => {
     expect(await doctor(deps())).toBe(1);
     expect(errors).toEqual([
       "! Claude Code's hooks are out of date: permission prompts aren't asked out loud.",
-      "  Fix: run `varys hooks install`.",
+      "  Fix: run `varys hooks install`, then restart open sessions (quit and reopen the desktop app).",
     ]);
+  });
+
+  it("asks to reinstall hooks from before Varys followed every session", async () => {
+    await healthy();
+    const file = join(user(), ".claude", "settings.json");
+    const settings = JSON.parse(await readFile(file, "utf8"));
+    delete settings.hooks.SessionStart;
+    await writeFile(file, JSON.stringify(settings));
+    expect(await doctor(deps())).toBe(1);
+    expect(errors[0]).toBe(
+      "! Claude Code's hooks are out of date: Varys can't follow every session or pass it your words.",
+    );
+  });
+
+  it("flags a place without a speaker and notes one without a camera", async () => {
+    await healthy();
+    const problems = await doctor(
+      deps({
+        places: async () => [
+          {
+            id: "garage",
+            name: "Garage",
+            chosen: {},
+            using: { microphone: { id: "p2", name: "Garage phone" } },
+            options: { microphone: [], camera: [], speaker: [] },
+          },
+        ],
+      }),
+    );
+    expect(problems).toBe(1);
+    expect(errors).toEqual([
+      "! Garage has no speaker to use.",
+      "  Fix: open the console and pick one under Microphone, camera and speaker, or run `varys use <mic|camera|speaker> <device>`.",
+    ]);
+    expect(lines).toContain(
+      "- Garage has no camera, so walk-in and leave routines don't fire there.",
+    );
+  });
+
+  it("reads today's trace for failed audio calls and dropouts", async () => {
+    await healthy();
+    const { logs } = paths();
+    await mkdir(logs, { recursive: true });
+    await writeFile(
+      join(logs, "varys-2026-10-23.log"),
+      [
+        "12:00:01 Kitchen phone: could not set up the audio call: timed out",
+        "12:00:09 Kitchen phone lost Varys's audio on the network 2 times (180 ms filled in)",
+      ].join("\n"),
+    );
+    expect(await doctor(deps())).toBe(1);
+    expect(errors[0]).toBe("! An audio call to a device failed 1 time today.");
+    expect(lines.join("\n")).toContain("Varys's speech broke up 1 time today");
+    expect(lines.join("\n")).not.toContain("✓ Audio");
+  });
+
+  it("checks each open session's inbox without writing to it", async () => {
+    await healthy();
+    const probed: string[] = [];
+    expect(
+      await doctor(
+        deps({
+          agents: async () => [
+            {
+              id: "a",
+              name: "api",
+              sessionId: "s1",
+              state: "working",
+              socket: "/s/a",
+              lastActive: 1,
+            },
+            { id: "b", name: "web", sessionId: "s2", state: "idle", socket: "/s/b", lastActive: 1 },
+            { id: "c", name: "old", sessionId: "s3", state: "waiting", lastActive: 1 },
+            {
+              id: "d",
+              name: "gone",
+              sessionId: "s4",
+              state: "ended",
+              socket: "/s/d",
+              lastActive: 1,
+            },
+            { id: "e", name: "cx", sessionId: "s5", harness: "codex", lastActive: 1 },
+          ],
+          probeInbox: async (socket) => {
+            probed.push(socket);
+            return socket === "/s/a";
+          },
+        }),
+      ),
+    ).toBe(0);
+    expect(probed).toEqual(["/s/a", "/s/b"]);
+    const text = lines.join("\n");
+    expect(text).toContain("✓ Sessions that take your words: api");
+    expect(text).toContain("- web's inbox doesn't answer; the session may have closed.");
+    expect(text).toContain("- old can't take messages. Restart it after `varys hooks install`");
+    expect(text).not.toContain("gone");
+    expect(text).not.toContain("cx");
+  });
+
+  it("says when no session is open to check", async () => {
+    await healthy();
+    expect(await doctor(deps({ agents: async () => [] }))).toBe(0);
+    expect(lines.join("\n")).toContain("No Claude Code session is open, so no inbox was checked.");
   });
 
   it("reports a missing MCP server, missing hooks, a missing agent and dark sensors", async () => {

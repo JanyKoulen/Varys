@@ -252,6 +252,8 @@ export interface HookState {
   /** The entry point the existing hooks run, when it isn't this copy. */
   claudeRuns?: string;
   codexRuns?: string;
+  /** Hook events this copy of Varys installs that have no Varys hook yet, e.g. from an older setup. */
+  claudeMissing?: string[];
   /** Codex has someone else's notify program (this line), and it only allows one. */
   codexTaken?: string;
 }
@@ -274,6 +276,8 @@ export async function hookStatus(
       JSON.stringify(installed[event] ?? []).includes(JSON.stringify(hook.command)),
     );
     state.codexCurrent = codexText.includes(codexNotifyLine(cli));
+    const missing = allClaudeEvents.filter((event) => !hasVarys(installed[event]));
+    if (state.claude && missing.length > 0) state.claudeMissing = missing;
     if (state.claude && !state.claudeCurrent) {
       const ours = allClaudeEvents.flatMap((event) =>
         JSON.stringify(installed[event] ?? [])

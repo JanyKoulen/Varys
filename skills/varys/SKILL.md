@@ -1,6 +1,6 @@
 ---
 name: varys
-description: Talk to the user out loud, look through their camera and manage Varys routines. Use when the user mentions Varys, asks to be told or reminded of something by voice, asks what you can see, or wants to add or change what happens when they walk in, leave, say something, switch on the light, on a schedule, or when an event of their own (such as a failed build) happens.
+description: Talk to the user out loud, look through their camera, set Varys up and manage its routines. Use when the user mentions Varys, asks for help setting it up (devices, places, routines), asks to be told or reminded of something by voice, asks what you can see, or wants to add or change what happens when they walk in, leave, say something, switch on the light, on a schedule, or when an event of their own (such as a failed build) happens.
 license: MIT
 ---
 
@@ -8,8 +8,8 @@ license: MIT
 
 Varys is a voice assistant that runs on the user's computer. It watches for events from the
 camera and microphone (someone walks in, the user says "Hey Varys …"), runs you, the coding
-agent, to do the actual work, and speaks your reply. This skill covers two things: using
-Varys's tools, and editing routines.
+agent, to do the actual work, and speaks your reply. This skill covers using Varys's tools,
+helping the user set Varys up, and editing routines.
 
 ## Tools
 
@@ -89,8 +89,40 @@ not creating a second routine.
 
 To turn a routine off without deleting it, set `enabled: false`.
 
+## Setting up Varys
+
+When the user asks for help setting Varys up ("help me set up Varys", "add my phone", "use the
+kitchen speaker"), work through what they ask for, one step at a time, and run `varys doctor`
+at the end. It changes nothing, and each `!` line it prints comes with the fix.
+
+1. **First install.** In the Varys folder: `npm install`, `npm run build`, then
+   `npx varys setup` (`--local` for voices that run on the computer, without an OpenAI key).
+   Setup is safe to run again: it keeps the config, routines and profile, installs the hooks
+   and takes out the `claude` alias older versions added. Tell the user to restart open Claude
+   Code sessions (quit and reopen the desktop app) so they load the hooks.
+2. **Devices.** A phone is added from the console (Add a phone, then scan the QR code on the
+   same Wi-Fi). `varys use` lists which microphone, camera and speaker Varys uses;
+   `varys use <mic|camera|speaker> <device> [--place <place>]` picks one by its name, and `auto` lets
+   Varys pick one that is on. On macOS, the user should choose Allow when asked whether node may
+   accept incoming network connections, or phones get no audio.
+3. **Places.** Everything is one place, `home`, by default; don't add places unless the user
+   wants a separate area with its own devices and routines. A place is an entry under
+   `"places"` in `~/.varys/config.json`, for example
+   `"places": { "desk": { "devices": ["This computer"] }, "garage": { "devices": ["Garage phone"] } }`.
+   Read the file first and keep everything else in it. `devices` names devices as the console
+   shows them; `"all"` means every device. A place can also pick `microphone`, `camera` and
+   `speaker`, and limit `folders` to project folders sessions started from there may reach.
+   Restart Varys after changing places, and give routines that belong to one place a
+   `place:` line.
+4. **Routines.** See below. Varys starts with `walk-in.md` and `talk.md`.
+5. **Check.** `varys doctor` while Varys runs also checks each place's devices, today's audio
+   and that open sessions can take the user's words.
+
+Don't put the user's keys in files other than `~/.varys/config.json`, and don't print them.
+
 ## Memory
 
-Varys runs agents in `~/.varys/agent/`. Notes that should survive between runs live in
-`~/.varys/agent/memory/` as short Markdown files, one topic per file. `memory/recent.md` is
-written by Varys (what happened recently and what it said); read it but don't edit it.
+Varys runs agents in `~/.varys/agent/`. `memory/profile.md` is Varys's one short profile of
+the user (under 2000 characters), which every Varys run reads; replace outdated lines instead of
+adding. `memory/recent.md` is written by Varys (what happened recently and what it said); read
+it but don't edit it.
