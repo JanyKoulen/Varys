@@ -54,6 +54,8 @@ export interface SensorHub {
   readonly audioSource: AudioSource;
   readonly speaking: SpeakingSignal;
   status(deviceId: string): SensorStatus | undefined;
+  /** Whether the device's audio call is up, so speech played there is heard. */
+  calling(deviceId: string): boolean;
   frameStats(deviceId: string): FrameStats | undefined;
   /** Called when a sensor attaches, detaches or changes what it captures. */
   onChange(listener: () => void): () => void;
@@ -246,6 +248,8 @@ export function createSensorHub(options: SensorHubOptions = {}): SensorHub {
             if (session.peer !== peer) return;
             delete session.peer;
             session.mixer.fail(new Error(`Device ${deviceId} lost its audio connection`));
+            // The speaker moves to a device that can still be heard.
+            if (current()) changed();
           });
           peer.start({
             nextFrame: () => (live() ? session.mixer.nextFrame() : new Int16Array(FRAME_SAMPLES)),
@@ -253,6 +257,7 @@ export function createSensorHub(options: SensorHubOptions = {}): SensorHub {
           });
           for (const waiter of session.callWaiters) waiter.resolve();
           session.callWaiters.clear();
+          changed();
         },
         detach() {
           const error = new Error(`Device ${deviceId} disconnected during playback`);
@@ -280,6 +285,7 @@ export function createSensorHub(options: SensorHubOptions = {}): SensorHub {
       },
     },
     status: (deviceId) => sessions.get(deviceId)?.status,
+    calling: (deviceId) => sessions.get(deviceId)?.peer !== undefined,
     frameStats(deviceId) {
       const session = sessions.get(deviceId);
       if (session === undefined) return undefined;

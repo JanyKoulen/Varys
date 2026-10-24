@@ -119,6 +119,7 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
       ...devices.list().map(({ id, name }) => ({ id, name })),
     ],
     status: (deviceId) => hub.status(deviceId),
+    calling: (deviceId) => hub.calling(deviceId),
     frames: hub.frameSource,
     speakers: hub.audioSink,
     microphones: hub.audioSource,

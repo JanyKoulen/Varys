@@ -250,7 +250,7 @@ describe("attention scenes", () => {
     const s = await start();
     await wake(s);
     await s.user.says("what's the weather");
-    await s.wait(500);
+    await s.wait(21_000);
     s.camera.personLeft();
     await s.wait(10_000);
 
@@ -263,6 +263,22 @@ describe("attention scenes", () => {
     expect(
       s.lines.some((line) => line.includes("conversation ended (the camera saw the user leave")),
     ).toBe(true);
+  });
+
+  it("stays open when the camera misses the user while they are still talking", async () => {
+    const s = await start();
+    await wake(s);
+    await s.user.says("what's the weather");
+    await s.wait(500);
+    // A camera at a desk loses sight of the user mid-conversation.
+    s.camera.personLeft();
+    await s.wait(10_000);
+    await s.user.says("and tomorrow");
+    await s.wait(10_000);
+
+    expect(s.lines.some((line) => line.includes("conversation ended"))).toBe(false);
+    expect(s.lines.some((line) => line.includes("the user spoke just now"))).toBe(true);
+    expect(s.heard()).not.toContain("tone: closing");
   });
 
   it("with attention off, only the wake word opens a conversation", async () => {

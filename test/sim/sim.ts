@@ -109,6 +109,7 @@ export async function createSim(options: SimOptions) {
     places: config.places,
     devices: () => devices,
     status: (deviceId) => hub.status(deviceId),
+    calling: (deviceId) => hub.calling(deviceId),
     frames: hub.frameSource,
     speakers: hub.audioSink,
     microphones: hub.audioSource,

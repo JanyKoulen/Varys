@@ -79,6 +79,8 @@ export interface PlacesOptions {
   devices: () => PoolDevice[];
   /** What a device sends now; undefined while it isn't connected. */
   status: (deviceId: string) => SensorStatus | undefined;
+  /** Whether a device's audio call is up; a speaker without one isn't heard. */
+  calling?: (deviceId: string) => boolean;
   frames: FrameSource;
   speakers: AudioSink;
   microphones: AudioSource;
@@ -249,14 +251,32 @@ export function createPlaces(options: PlacesOptions): Places {
     return roleDevices.microphone?.name ?? roleDevices.speaker?.name ?? place;
   };
 
-  /** The device a role should use: the chosen one if it can, else the one in use, else the first. */
-  const pick = (place: string, role: Role): PoolDevice | undefined => {
+  /** Connected devices that can speak; those whose audio call is up, while any is. */
+  const speakers = (own: PoolDevice[]): PoolDevice[] => {
+    const connected = own.filter((device) => capable(device, "speaker"));
+    const calling = options.calling;
+    if (calling === undefined) return connected;
+    const heard = connected.filter((device) => calling(device.id));
+    return heard.length > 0 ? heard : connected;
+  };
+
+  /**
+   * The device a role should use: the chosen one if it can, else for the speaker the device
+   * that hears the user, so Varys answers where it was spoken to, else the one in use, else the
+   * first.
+   */
+  const pick = (place: string, role: Role, hears?: PoolDevice): PoolDevice | undefined => {
     const own = members(place);
-    const ready = own.filter((device) => capable(device, role));
+    const ready =
+      role === "speaker" ? speakers(own) : own.filter((device) => capable(device, role));
     const chosen = settings.get(place)?.[role];
     if (chosen !== undefined) {
-      const wanted = matchDevice(chosen, own).find((device) => capable(device, role));
+      const wanted = matchDevice(chosen, own).find((device) => ready.includes(device));
       if (wanted !== undefined) return wanted;
+    }
+    if (role === "speaker" && hears !== undefined) {
+      const near = ready.find((device) => device.id === hears.id);
+      if (near !== undefined) return near;
     }
     const current = using.get(place)?.[role];
     return ready.find((device) => device.id === current?.id) ?? ready[0];
@@ -282,7 +302,7 @@ export function createPlaces(options: PlacesOptions): Places {
       const before = using.get(place) ?? {};
       const after: Partial<Record<Role, PoolDevice>> = {};
       for (const role of roles) {
-        const device = pick(place, role);
+        const device = pick(place, role, after.microphone);
         if (device !== undefined) after[role] = device;
       }
       using.set(place, after);

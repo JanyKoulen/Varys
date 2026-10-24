@@ -182,6 +182,13 @@ const pollMs = 100;
 const answerPauseMs = 1500;
 /** A hand-off this soon after an answer was heard is the model passing on that answer. */
 const answerEchoMs = 8000;
+/** Why a conversation closes when the camera sees the room empty. */
+const sawLeave = "the camera saw the user leave";
+/**
+ * The camera seeing nobody does not end a conversation the user spoke in this recently: a
+ * camera can miss someone sitting at a desk.
+ */
+const stillHereMs = 20_000;
 /**
  * How long past the quiet time the user's speech can hold a conversation open while Varys
  * doesn't answer it, e.g. a song playing in the room.
@@ -282,10 +289,18 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
   async function closeWhenDone(conversation: Conversation, reason: string): Promise<void> {
     if (conversation.closing !== undefined) return;
     conversation.closing = reason;
+    const since = now();
     const { deviceId } = conversation;
     await playedOut(deviceId, speakingOn(deviceId));
     while (conversation.tasks.size > 0 && conversation.closing === reason) await pause(pollMs);
-    if (conversation.closing === reason) closeSoftly(conversation, reason);
+    if (conversation.closing !== reason) return;
+    // The camera can miss someone at a desk; the user talking meanwhile says they are there.
+    if (reason === sawLeave && (conversation.lastHeardAt ?? 0) > since) {
+      conversation.closing = undefined;
+      detail("the user spoke after the camera saw nobody, so the conversation stays open");
+      return;
+    }
+    closeSoftly(conversation, reason);
   }
 
   /** Keeps the live voice silent until the user says something new. */
@@ -1014,8 +1029,15 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
     },
     left(deviceId) {
       const conversation = conversations.get(deviceId);
-      if (conversation !== undefined)
-        void closeWhenDone(conversation, "the camera saw the user leave");
+      if (conversation === undefined) return;
+      const heard = conversation.lastHeardAt;
+      if (heard !== undefined && now() - heard < stillHereMs) {
+        detail(
+          "the camera saw nobody, but the user spoke just now, so the conversation stays open",
+        );
+        return;
+      }
+      void closeWhenDone(conversation, sawLeave);
     },
     watch(deviceId): Unsubscribe {
       watched.add(deviceId);

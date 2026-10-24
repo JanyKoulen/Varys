@@ -31,7 +31,7 @@ function pool(devices: PoolDevice[] = [computer, phone, webcam]) {
     attached.set(id, sensor);
     // The device's microphone hears `value` for 100 ms.
     const audio = (value: number) => peer.hear(new Int16Array(4800).fill(value));
-    return { ...sensor, audio };
+    return { ...sensor, audio, peer };
   };
   const saved: unknown[] = [];
   const logs: string[] = [];
@@ -40,6 +40,7 @@ function pool(devices: PoolDevice[] = [computer, phone, webcam]) {
       places,
       devices: () => devices,
       status: (id) => hub.status(id),
+      calling: (id) => hub.calling(id),
       frames: hub.frameSource,
       speakers: hub.audioSink,
       microphones: hub.audioSource,
@@ -202,4 +203,31 @@ describe("parseUseRequest", () => {
       expect(parseUseRequest(text)).toBeUndefined();
     },
   );
+});
+
+describe("the speaker", () => {
+  it("follows the microphone, so Varys answers where it was spoken to", () => {
+    const { connect, open, logs } = pool([phone, computer]);
+    const phoneSensor = connect("p1");
+    connect("computer");
+    const places = open();
+    expect(places.device("home", "speaker")).toEqual(phone);
+    // The phone is locked: its microphone and camera go off, and both roles move to the computer.
+    phoneSensor.status({ camera: false, microphone: false });
+    expect(places.device("home", "microphone")).toEqual(computer);
+    expect(places.device("home", "speaker")).toEqual(computer);
+    expect(logs).toContain("using the speaker of This computer");
+  });
+
+  it("leaves a device whose audio call ended, and comes back when it is up again", () => {
+    const { connect, open } = pool([phone, computer]);
+    const phoneSensor = connect("p1", { camera: true, microphone: false });
+    connect("computer", { camera: false, microphone: false });
+    const places = open({ home: { devices: "all", folders: "all", speaker: "User One's iPhone" } });
+    expect(places.device("home", "speaker")).toEqual(phone);
+    phoneSensor.peer.close();
+    expect(places.device("home", "speaker")).toEqual(computer);
+    phoneSensor.call(createFakePeer());
+    expect(places.device("home", "speaker")).toEqual(phone);
+  });
 });
