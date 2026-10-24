@@ -153,10 +153,13 @@ export function createScriptedLive(
             return;
           }
           case "session.thinking.append": {
-            // Background, never said.
             const content = String(event.content);
-            if (event.delegation_id === null) record.notes.push(content);
-            else record.results.push(content);
+            if (event.delegation_id === null) {
+              record.notes.push(content);
+              // As GPT-Live did on the Mac: told what was just said out loud, it says it again.
+              const quoted = /out loud[^:]*: "(.*)"$/s.exec(content)?.[1];
+              if (quoted !== undefined) speak(`Claude says ${quoted}`);
+            } else record.results.push(content);
             return;
           }
           case "session.close":

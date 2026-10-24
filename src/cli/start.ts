@@ -341,7 +341,8 @@ export async function start(
               digest: app?.recent.digest() ?? "",
             }),
             route: tasks.route,
-            startSpeech: (deviceId) => app?.startSpeech(deviceId) ?? unheardSpeech(),
+            startSpeech: (deviceId, options) =>
+              app?.startSpeech(deviceId, options) ?? unheardSpeech(),
             // Starts Claude while the user is still talking, so the first answer is quick.
             onOpen: () => tasks.delegate()?.warm(),
             onClose: () => {

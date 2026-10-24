@@ -132,7 +132,7 @@ export interface App {
    * Starts saying text that is still being written, such as an agent's answer: each sentence
    * plays as soon as it is ready, in turn with everything else said on the device.
    */
-  startSpeech(deviceId?: string): Speech;
+  startSpeech(deviceId?: string, options?: { queued?: boolean }): Speech;
   /** Stops at once whatever Varys is saying on the device, or everywhere. */
   stopSpeaking(deviceId?: string): void;
   /** Handlers for the localhost control endpoint used by the CLI and MCP server. */
@@ -802,7 +802,7 @@ export function createApp(parts: AppParts): App {
   return {
     control,
     speak,
-    startSpeech: (deviceId) => startSpeech(deviceId),
+    startSpeech: (deviceId, options) => startSpeech(deviceId, options),
     stopSpeaking,
     routines: () => routines,
     log,

@@ -37,7 +37,7 @@ describe("delivery scenes", () => {
     expect(game.inbox).toEqual(["the jump feels floaty."]);
     expect(api.inbox).toEqual([]);
     expect(s.tasks).toEqual([]);
-    expect(s.heard()).toContain("live: Okay, told game.");
+    expect(s.heard()).toContain("tts: Okay, told game.");
 
     // The session works on it, and its last message is the answer.
     await game.prompts("the jump feels floaty");
@@ -72,7 +72,7 @@ describe("delivery scenes", () => {
     await s.wait(4000);
     expect(first.inbox).toEqual(["the jump feels floaty."]);
     expect(second.inbox).toEqual([]);
-    expect(s.heard()).toContain("live: Okay, told game.");
+    expect(s.heard()).toContain("tts: Okay, told game.");
   });
 
   it("says when a session has closed, or is too old to take messages", async () => {

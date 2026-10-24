@@ -138,7 +138,9 @@ describe("live voice", () => {
       accept: (deviceId: string) => accepted.push(deviceId),
       forget: () => {},
     };
-    const conversation = fakeConversation();
+    const conversation =
+      (overrides.conversation as ReturnType<typeof fakeConversation> | undefined) ??
+      fakeConversation();
     const lines: string[] = [];
     const routed: string[] = [];
     const spoken: string[] = [];
@@ -201,7 +203,8 @@ describe("live voice", () => {
     t.microphones.emit("computer", new Int16Array(320));
     expect(t.accepted).toEqual(["computer"]);
     expect(t.conversation.sessions[0]?.sent.map((audio) => audio.length)).toEqual([320]);
-    expect(t.speakers.played.map((play) => play.deviceId)).toEqual(["computer"]);
+    // Varys speaks in one voice: the live voice's own audio is never played.
+    expect(t.speakers.played).toEqual([]);
     expect(t.lines).toContain("heard Hey Varys on This computer, listening…");
     expect(t.lines).toContain("conversation started on This computer");
   });
@@ -230,63 +233,19 @@ describe("live voice", () => {
     expect(t.conversation.sessions[0]?.sent.map((audio) => audio.length)).toEqual([320]);
   });
 
-  it("says an agent's message in the open conversation's voice", async () => {
+  it("leaves an agent's message to Varys's one voice, and keeps the live voice quiet after it", async () => {
     const t = setup();
     t.live.watch("computer");
-    expect(t.live.say?.("computer", "Claude asks: ready?")).toBeUndefined();
-
-    t.wake("computer");
-    await flush();
-    let said = false;
-    void t.live.say?.("computer", "Claude asks: ready?")?.then(() => {
-      said = true;
-    });
-    expect(t.conversation.sessions[0]?.told).toEqual(["Claude asks: ready?"]);
-    t.setSpeaking(true);
-    await vi.advanceTimersByTimeAsync(500);
-    // A pause between sentences isn't the end.
-    t.setSpeaking(false);
-    await vi.advanceTimersByTimeAsync(300);
-    t.setSpeaking(true);
-    await vi.advanceTimersByTimeAsync(500);
-    expect(said).toBe(false);
-    t.setSpeaking(false);
-    await vi.advanceTimersByTimeAsync(900);
-    expect(said).toBe(true);
-  });
-
-  it("waits for a connecting conversation instead of speaking over it", async () => {
-    const t = setup();
-    t.live.watch("computer");
+    expect(t.live.say).toBeUndefined();
     t.wake("computer");
     await flush();
     const session = t.conversation.sessions[0];
-    const ready = { now: false };
-    if (session !== undefined) {
-      session.tell = (text) => {
-        if (!ready.now) return false;
-        session.told.push(text);
-        return true;
-      };
-    }
-    let said: boolean | undefined;
-    void t.live.say?.("computer", "You have one new email.")?.then((value) => {
-      said = value;
-    });
-    await vi.advanceTimersByTimeAsync(1000);
-    expect(session?.told).toEqual([]);
-    ready.now = true;
-    await vi.advanceTimersByTimeAsync(7000);
-    expect(session?.told).toEqual(["You have one new email."]);
-    expect(said).toBe(true);
-
-    ready.now = false;
-    let second: boolean | undefined;
-    void t.live.say?.("computer", "Never ready.")?.then((value) => {
-      second = value;
-    });
-    await vi.advanceTimersByTimeAsync(6000);
-    expect(second).toBe(false);
+    t.live.inform?.("computer", "Claude asks: ready?");
+    session?.say({ speaker: "assistant", text: "Claude asks if you're ready." });
+    session?.say({ speaker: "user", text: "yes" });
+    session?.say({ speaker: "assistant", text: "Okay." });
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(t.spoken).toEqual(["Okay."]);
   });
 
   it("asks an agent's question in the conversation and hears the answer there", async () => {
@@ -306,10 +265,10 @@ describe("live voice", () => {
         answer = text;
       });
     const session = t.conversation.sessions[0];
-    expect(session?.told).toEqual(["Claude wants to save the photo. Allow?"]);
-    // Said before the question, so about something else.
-    session?.say({ speaker: "user", text: "hm" });
-    session?.say({ speaker: "assistant", text: "Claude wants to save the photo. Allow?" });
+    // Said in Varys's one voice, word for word, not by the live voice.
+    expect(t.spoken).toEqual(["Claude wants to save the photo. Allow?"]);
+    expect(session?.told).toEqual([]);
+    await flush();
     // The microphone keeps going to the conversation, which hears the answer, even a quick one.
     t.microphones.emit("computer", new Int16Array(160));
     expect(session?.sent).toHaveLength(1);
@@ -355,7 +314,7 @@ describe("live voice", () => {
     await flush();
     const session = t.conversation.sessions[0];
     void t.live.ask?.("computer", "What are you working on?", new AbortController().signal);
-    session?.say({ speaker: "assistant", text: "What are you working on?" });
+    await flush();
     session?.say({ speaker: "user", text: "Testing Varys." });
     expect((await session?.handOff("Testing Varys."))?.context).toContain("already has it");
     session?.say({ speaker: "assistant", text: "Mhm." });
@@ -381,22 +340,17 @@ describe("live voice", () => {
     });
     session?.say({ speaker: "user", text: "great thanks" });
     await vi.advanceTimersByTimeAsync(1000);
-    expect(session?.told).toEqual([]);
+    expect(t.spoken).toEqual([]);
     t.setSpeaking(false);
     await vi.advanceTimersByTimeAsync(100);
-    expect(session?.told).toEqual(["Allow?"]);
-    session?.say({ speaker: "assistant", text: "Allow?" });
+    expect(t.spoken).toEqual(["Allow?"]);
     session?.say({ speaker: "user", text: "yes" });
     await vi.advanceTimersByTimeAsync(2000);
     expect(answer).toBe("yes");
 
-    if (session !== undefined) session.tell = () => false;
-    let given: string | undefined = "not yet";
-    void t.live.ask?.("computer", "Still there?", new AbortController().signal)?.then((text) => {
-      given = text;
-    });
-    await vi.advanceTimersByTimeAsync(6000);
-    expect(given).toBeUndefined();
+    // Without a live voice, the question is asked the usual way.
+    if (session !== undefined) session.tell = undefined;
+    expect(t.live.ask?.("computer", "Still there?", new AbortController().signal)).toBeUndefined();
   });
 
   it("tells the conductor when it talks, works and asks", async () => {
@@ -430,7 +384,7 @@ describe("live voice", () => {
     expect(conductor.state("computer")).toBe("idle");
   });
 
-  it("has Claude answer out loud while the live voice keeps quiet, and tells it what was said", async () => {
+  it("has Claude answer out loud while the live voice keeps quiet", async () => {
     const t = setup();
     t.live.watch("computer");
     t.wake("computer");
@@ -444,10 +398,10 @@ describe("live voice", () => {
     expect(result?.say).toBe("");
     expect(result?.context).toContain("Claude is answering out loud itself");
     await flush();
-    expect(t.spoken).toEqual(["Done, the issue is created."]);
-    expect(session?.informed).toEqual([
-      'Claude just told alex, out loud: "Done, the issue is created."',
-    ]);
+    // One voice says the live voice's words and Claude's answer, one after the other.
+    expect(t.spoken).toEqual(["On it.", "Done, the issue is created."]);
+    // Told what Claude said, the live voice said it again: it isn't told any more.
+    expect(session?.informed).toEqual([]);
     session?.end("closed");
     await flush();
 
@@ -455,7 +409,6 @@ describe("live voice", () => {
     expect(t.lines).toEqual([
       "heard Hey Varys on This computer, listening…",
       "conversation started on This computer",
-      'Varys: "On it."',
       "handing it to Claude…",
       "conversation ended (closed; Varys last spoke 0s ago, the user 0s ago)",
     ]);
@@ -463,15 +416,40 @@ describe("live voice", () => {
     expect(t.accepted).toEqual(["computer"]);
   });
 
+  it("keeps the live voice from repeating Claude's answer until the user speaks again", async () => {
+    const t = setup();
+    t.live.watch("computer");
+    t.wake("computer");
+    await flush();
+    const session = t.conversation.sessions[0];
+
+    session?.say({ speaker: "user", text: "what chats are open?" });
+    await session?.handOff("what chats are open?");
+    await flush();
+    expect(t.spoken).toEqual(["Done, the issue is created."]);
+
+    // As on the Mac: some seconds after Claude's answer, the live voice says it again.
+    session?.say({ speaker: "assistant", text: "Claude says the issue is created." });
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(t.spoken).toEqual(["Done, the issue is created."]);
+
+    // Once the user speaks, the live voice replies as usual.
+    session?.say({ speaker: "user", text: "thanks" });
+    session?.say({ speaker: "assistant", text: "You're welcome." });
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(t.spoken).toEqual(["Done, the issue is created.", "You're welcome."]);
+  });
+
   it("has the live voice say Varys's own reply word for word", async () => {
     const t = setup({ route: async () => ({ say: "Okay, told the game." }) });
     t.live.watch("computer");
     t.wake("computer");
     await flush();
-    expect(await t.conversation.sessions[0]?.handOff("tell the game the jump is floaty")).toEqual({
-      say: "Okay, told the game.",
-    });
-    expect(t.spoken).toEqual([]);
+    const result = await t.conversation.sessions[0]?.handOff("tell the game the jump is floaty");
+    // Varys says it itself, in its one voice; the live voice only hears that it was said.
+    expect(result?.say).toBe("");
+    expect(result?.context).toContain("Say nothing");
+    expect(t.spoken).toEqual(["Okay, told the game."]);
   });
 
   it("stops Claude and what it is saying when the user says stop", async () => {
@@ -495,8 +473,9 @@ describe("live voice", () => {
     await flush();
     const session = t.conversation.sessions[0];
     await session?.handOff("open a pull request");
-    expect(await session?.handOff("stop")).toEqual({ say: "Okay, I stopped." });
+    expect((await session?.handOff("stop"))?.say).toBe("");
     await flush();
+    expect(t.spoken).toContain("Okay, I stopped.");
     expect(states).toEqual([false, true]);
     expect(signal?.aborted).toBe(true);
     expect(t.speeches[0]?.stopped).toBe(true);
@@ -564,9 +543,8 @@ describe("live voice", () => {
     t.wake("computer");
     await flush();
     const session = t.conversation.sessions[0];
-    expect(await session?.handOff("Okay, clear the cache please.")).toEqual({
-      say: "Okay, starting fresh.",
-    });
+    expect((await session?.handOff("Okay, clear the cache please."))?.say).toBe("");
+    expect(t.spoken).toEqual(["Okay, starting fresh."]);
     expect(t.routed).toEqual([]);
     expect(fresh).toBe(0);
     await vi.advanceTimersByTimeAsync(6000);

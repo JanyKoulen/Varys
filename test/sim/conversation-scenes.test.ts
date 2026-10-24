@@ -68,7 +68,7 @@ describe("conversation scenes", () => {
     await s.user.says("hi Varys how are you");
     await s.wait(3000);
 
-    expect(s.heard()).toEqual(["chime:", "live: Hi Alex, all good here."]);
+    expect(s.heard()).toEqual(["chime:", "tts: Hi Alex, all good here."]);
     expect(s.tasks).toEqual([]);
   });
 
@@ -84,7 +84,7 @@ describe("conversation scenes", () => {
     expect(s.tasks[0]?.prompt).toContain("What is going on in this place");
     expect(s.heard()).toEqual([
       "chime:",
-      "live: On it.",
+      "tts: On it.",
       "tts: I wrote the email to Sam. Should I send it?",
     ]);
     expect(s.live[0]?.said).toEqual(["On it."]);
@@ -109,12 +109,12 @@ describe("conversation scenes", () => {
     // A follow-up continues the session: the profile and background aren't sent again.
     expect(s.tasks[1]?.prompt).not.toContain("What is going on in this place");
     expect(s.heard()).toContain("tts: Done, it's two lines now.");
-    // The live voice knows what Claude said, for "what did it say?", and said none of it.
-    expect(s.live[0]?.notes).toEqual([
-      'Claude just told Alex, out loud: "I wrote the email to Sam. Should I send it?"',
-      `Claude just told Alex, out loud: "Done, it's two lines now."`,
-    ]);
+    // The live voice isn't told what Claude said, so it never says it again.
+    expect(s.live[0]?.notes).toEqual([]);
     expect(s.live[0]?.said).toEqual(["On it.", "On it."]);
+    expect(s.heard().filter((line) => line.includes("two lines"))).toEqual([
+      "tts: Done, it's two lines now.",
+    ]);
   });
 
   it("'what's running?' is answered from the shelf, without Claude", async () => {
@@ -125,7 +125,7 @@ describe("conversation scenes", () => {
     await s.wait(5000);
 
     expect(s.tasks).toEqual([]);
-    expect(s.heard()).toContain("live: game is working: fix the jump.");
+    expect(s.heard()).toContain("tts: game is working: fix the jump.");
   });
 
   it("'start a task in the game' starts Claude in that project's folder", async () => {
@@ -149,7 +149,7 @@ describe("conversation scenes", () => {
     await s.sessionHooks("g2", "/Users/alex/old/game", 502).starts();
     await s.user.says("start a task in the game add a pause menu");
     await s.wait(4000);
-    expect(s.heard()).toContain("live: There are 2: game in code, or game in old. Which one?");
+    expect(s.heard()).toContain("tts: There are 2: game in code, or game in old.");
     expect(s.tasks).toEqual([]);
 
     await s.user.says("the one in code");
@@ -163,7 +163,7 @@ describe("conversation scenes", () => {
     await s.wait(6000);
     await s.user.says("stop");
     await s.wait(4000);
-    expect(s.heard()).toContain("live: Okay, I stopped.");
+    expect(s.heard()).toContain("tts: Okay, I stopped.");
 
     // Once Claude's run has wound down, it was called off and nothing more was said.
     await s.wait(15_000);

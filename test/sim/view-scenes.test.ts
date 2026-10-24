@@ -135,7 +135,8 @@ describe("terminal view scenes", () => {
     });
 
     await s.user.says("Hey Varys");
-    await s.wait(300);
+    // Once the chime has played.
+    await s.wait(600);
     const state = s.view.snapshot();
     expect(state.voice).toBe("listening");
     expect(Math.max(...state.levels)).toBeGreaterThan(0.2);

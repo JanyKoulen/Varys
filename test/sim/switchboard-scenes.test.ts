@@ -48,7 +48,7 @@ describe("switchboard scenes", () => {
     expect(reviewer.inbox).toEqual([]);
     // No run of the voice agent just to pass a message on.
     expect(s.tasks).toEqual([]);
-    expect(s.heard()).toContain("live: Okay, told Claude in web.");
+    expect(s.heard()).toContain("tts: Okay, told Claude in web.");
 
     tester.says("All 212 tests pass.");
     await s.wait(5000);
@@ -91,9 +91,9 @@ describe("switchboard scenes", () => {
     expect(reviewer.inbox).toEqual(["what do you think of the retry logic."]);
     expect(s.heard()).toEqual(
       expect.arrayContaining([
-        "live: Okay, you're talking to Claude in api.",
+        "tts: Okay, you're talking to Claude in api.",
         "tts: It retries too fast.",
-        "live: Okay, back with you.",
+        "tts: Okay, back with you.",
         "tts: You have a call at seven.",
       ]),
     );
@@ -158,7 +158,8 @@ describe("switchboard scenes", () => {
     expect(tester.inbox).toEqual([]);
     expect(reviewer.inbox).toEqual([]);
     expect(s.tasks).toEqual([]);
-    const result = s.live.at(-1)?.results.at(-1) ?? "";
+    // Said by Varys itself, in its one voice.
+    const result = s.heard().join(" ");
     expect(result).toContain("Claude in web is working: running the suite.");
     expect(result).toContain("Claude in api needs your approval: needs a yes to push.");
     expect(result).toContain("Claude in api says: Found an old TODO.");

@@ -254,7 +254,8 @@ export async function createSim(options: SimOptions) {
     places,
     placeFolders: () => [],
   });
-  const startSpeech = (deviceId: string) => app?.startSpeech(deviceId) ?? unheardSpeech();
+  const startSpeech = (deviceId: string, options?: { queued?: boolean }) =>
+    app?.startSpeech(deviceId, options) ?? unheardSpeech();
   const voice: LiveVoiceParts["conversation"] =
     options.voice === "local"
       ? createLocalVoice({ listen: listenForAnswer, startSpeech, conductor })

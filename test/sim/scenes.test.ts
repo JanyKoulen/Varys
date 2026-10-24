@@ -90,17 +90,11 @@ describe("scenes", () => {
     await s.wait(10_000);
 
     expect(s.tasks.map((task) => task.request)).toEqual(["what's on my calendar tonight"]);
-    expect(s.heard()).toEqual([
-      "chime:",
-      "live: On it.",
-      "tts: You have a call with Sam at seven.",
-    ]);
+    expect(s.heard()).toEqual(["chime:", "tts: On it.", "tts: You have a call with Sam at seven."]);
     expect(s.overlaps()).toEqual([]);
-    // The live voice kept quiet about it, and knows what was said for a follow-up.
+    // The live voice kept quiet about it, and isn't told it, so it can't say it again.
     expect(s.live[0]?.said).toEqual(["On it."]);
-    expect(s.live[0]?.notes).toEqual([
-      'Claude just told Alex, out loud: "You have a call with Sam at seven."',
-    ]);
+    expect(s.live[0]?.notes).toEqual([]);
   });
 
   it("a conversation leaves a trace of what was heard, asked, done and said", async () => {
@@ -130,7 +124,7 @@ describe("scenes", () => {
 
     expect(s.overlaps()).toEqual([]);
     expect(s.heard()).toEqual(
-      expect.arrayContaining(["live: Welcome back", "live: You have two new emails."]),
+      expect.arrayContaining(["tts: Welcome back", "tts: You have two new emails."]),
     );
   });
 
@@ -148,7 +142,7 @@ describe("scenes", () => {
     expect(s.heard()).toEqual(
       expect.arrayContaining([
         "tts: You have a call with Sam at seven.",
-        "live: The build failed: three tests.",
+        "tts: The build failed: three tests.",
       ]),
     );
   });
@@ -187,8 +181,8 @@ describe("scenes", () => {
     expect(s.heard()).toEqual(
       expect.arrayContaining([
         "tts: You have a call with Sam at seven.",
-        "live: Welcome back",
-        "live: You have two new emails.",
+        "tts: Welcome back",
+        "tts: You have two new emails.",
       ]),
     );
   });
@@ -259,8 +253,8 @@ describe("scenes", () => {
     expect(codex.answer).toBe("no keep it");
     const questions = s.heard().filter((line) => line.includes("asks:"));
     expect(questions).toEqual([
-      "live: Claude in Varys asks: Can I push the branch?",
-      "live: Codex in web asks: Should I delete the old build?",
+      "tts: Claude in Varys asks: Can I push the branch?",
+      "tts: Codex in web asks: Should I delete the old build?",
     ]);
     expect(s.overlaps()).toEqual([]);
   });
@@ -274,7 +268,7 @@ describe("scenes", () => {
     await s.wait(5000);
 
     expect(asked.answer).toBe("yes");
-    expect(s.heard()).toContain("live: Claude in Varys asks: Can I push the branch?");
+    expect(s.heard()).toContain("tts: Claude in Varys asks: Can I push the branch?");
     expect(s.overlaps()).toEqual([]);
   });
 
@@ -294,10 +288,10 @@ describe("scenes", () => {
     // The question waits until Varys has stopped talking, so it is never asked over another
     // line. The live voice doesn't hear what is said while Claude's answer plays.
     expect(s.heard().slice(1)).toEqual([
-      "live: On it.",
+      "tts: On it.",
       "tts: You have a call with Sam at seven.",
-      "live: Claude in Varys asks: Can I push the branch?",
-      "live: Okay.",
+      "tts: Claude in Varys asks: Can I push the branch?",
+      "tts: Okay.",
     ]);
     expect(asked.answer).toBe("yes");
     expect(s.overlaps()).toEqual([]);

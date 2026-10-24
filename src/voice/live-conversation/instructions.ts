@@ -37,7 +37,7 @@ Do not delegate to the backend when:
 
 When you delegate, first say only a few words, like "On it." or "Sending that to the game.", then stay quiet. Never answer a question of fact or do a task yourself, and never guess a result.
 
-Backend results: When the backend says to say something exactly, say exactly those words and nothing else. Claude answers ${name} out loud itself, in your voice, sentence by sentence. Never repeat, summarise or reword what Claude says, and never speak while it does. You get what Claude said as background notes, only so you can answer a follow-up like "what did it say?" in a sentence.
+Backend results: Varys says its own replies and Claude's answers out loud itself, in your voice. After you hand something on, say nothing more about it. Never repeat, summarise or reword what Varys or Claude said, and never speak while they do.
 
 Agent questions: You will sometimes be asked to put an agent's question to ${name}, such as whether to allow something. Their answer goes back to that agent by itself, so acknowledge it in a word or two, like "Okay.", and do not delegate it.`;
 }

@@ -79,7 +79,7 @@ describe("attention scenes", () => {
     expect(s.live).toHaveLength(1);
     expect(s.tasks.map((task) => task.request)).toEqual(["what's the weather"]);
     // The live voice let it pass, but it was close, clear and a question: Varys checks.
-    expect(s.heard()).toContain("live: Was that for me?");
+    expect(s.heard()).toContain("tts: Was that for me?");
     await s.user.says("yes");
     await s.wait(6000);
     expect(s.tasks.map((task) => task.request)).toEqual([
@@ -117,7 +117,7 @@ describe("attention scenes", () => {
     const s = await start();
     await s.user.says("what's the weather");
     await s.wait(3000);
-    expect(s.heard()).toEqual(["live: Was that for me?"]);
+    expect(s.heard()).toEqual(["tts: Was that for me?"]);
     expect(s.tasks).toEqual([]);
 
     await s.user.says("yes");
@@ -134,7 +134,7 @@ describe("attention scenes", () => {
     await s.wait(8000);
 
     expect(s.tasks).toEqual([]);
-    expect(s.heard()).toEqual(["live: Was that for me?", "live: Okay.", "tone: closing"]);
+    expect(s.heard()).toEqual(["tts: Was that for me?", "tts: Okay.", "tone: closing"]);
     expect(s.lines.some((line) => line.includes("the user said it wasn't for Varys"))).toBe(true);
   });
 
@@ -152,7 +152,7 @@ describe("attention scenes", () => {
     await s.user.says("Varys what's the weather");
     await s.wait(6000);
 
-    expect(s.heard()).not.toContain("live: Was that for me?");
+    expect(s.heard()).not.toContain("tts: Was that for me?");
     expect(s.live[0]?.heard).toEqual(["Varys what's the weather"]);
     expect(s.heard()).toContain("tts: Twelve degrees and dry.");
   });
@@ -230,7 +230,7 @@ describe("attention scenes", () => {
     expect(s.lines.some((line) => line.includes("the user talked over Varys, so it stopped"))).toBe(
       true,
     );
-    expect(s.heard()).toContain("live: Okay, I stopped.");
+    expect(s.heard()).toContain("tts: Okay, I stopped.");
     expect(s.heard().join("\n")).not.toContain("That's everything for now.");
   });
 
@@ -240,7 +240,7 @@ describe("attention scenes", () => {
     await s.user.says("thanks Varys that's all");
     await s.wait(8000);
 
-    expect(s.heard()).toEqual(["chime:", "live: Anytime.", "tone: closing"]);
+    expect(s.heard()).toEqual(["chime:", "tts: Anytime.", "tone: closing"]);
     expect(s.lines.some((line) => line.includes("conversation ended (the user said goodbye"))).toBe(
       true,
     );
@@ -256,7 +256,7 @@ describe("attention scenes", () => {
 
     expect(s.heard()).toEqual([
       "chime:",
-      "live: On it.",
+      "tts: On it.",
       "tts: Twelve degrees and dry.",
       "tone: closing",
     ]);

@@ -13,11 +13,12 @@ const longAnswer = Array.from(
   (_, i) => ["the", "forecast", "says", "rain", "until", "noon", "then", "sun"][i % 8],
 ).join(" ");
 
-/** Answers the weather question only; whatever else it hears, e.g. its own echo, it lets pass. */
+/** Hands on the weather question only; whatever else it hears, e.g. its own echo, it lets pass. */
 const brain: LiveBrain = (heard) =>
-  heard.trim() === "what's the weather tomorrow" ? { say: longAnswer } : {};
+  heard.trim() === "what's the weather tomorrow" ? { handOff: true } : {};
 
-const agent: AgentScript = async () => ({ ok: true, spoken: "Done." });
+/** Claude gives the long answer, which Varys says in its one voice. */
+const agent: AgentScript = async () => ({ ok: true, spoken: longAnswer });
 
 describe("audio scenes", () => {
   let sim: Sim | undefined;
@@ -39,8 +40,8 @@ describe("audio scenes", () => {
     await s.user.says("what's the weather tomorrow");
     await s.wait(25_000);
 
-    expect(s.heard()).toEqual(["chime:", `live: ${longAnswer}`]);
-    const answer = s.played.find((entry) => entry.source === "live");
+    expect(s.heard()).toEqual(["chime:", `tts: ${longAnswer}`]);
+    const answer = s.played.find((entry) => entry.source === "tts");
     expect(answer).toBeDefined();
     expect((answer?.end ?? 0) - (answer?.start ?? 0)).toBeCloseTo(speechMs(longAnswer), -1);
     expect(s.lines.filter((line) => line.includes("ran out of"))).toEqual([]);
@@ -59,8 +60,8 @@ describe("audio scenes", () => {
     expect(s.microphone.filter((line) => line.startsWith("user: hang on"))).toEqual([
       "user: hang on is that for Example City",
     ]);
-    expect(s.microphone).toContain(`live: ${longAnswer}`);
-    expect(s.heard()).toEqual(["chime:", `live: ${longAnswer}`]);
+    expect(s.microphone).toContain(`tts: ${longAnswer}`);
+    expect(s.heard().slice(0, 2)).toEqual(["chime:", `tts: ${longAnswer}`]);
     expect(s.lines.filter((line) => line.includes("ran out of"))).toEqual([]);
     expect(s.overlaps()).toEqual([]);
   });

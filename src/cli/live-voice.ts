@@ -37,7 +37,7 @@ export interface LiveTranscript {
  */
 export interface LiveVoiceSession {
   sendAudio(samples: Pcm16Mono16k): void;
-  /** The live voice's own speech, played on the device while the conversation is open. */
+  /** The live voice's own audio. Never played: its words are said in Varys's one voice. */
   readonly audio?: AudioStream;
   onTranscript(handler: (update: LiveTranscript) => void): () => void;
   readonly ended: Promise<void>;
@@ -72,7 +72,11 @@ export interface LiveVoiceParts {
    * Starts saying Claude's words on the device in Varys's one voice, sentence by sentence as
    * they are written, in turn with everything else said there.
    */
-  startSpeech: (deviceId: string) => Speech;
+  /**
+   * Says text in Varys's one voice, after whatever is being said on the device; `queued: false`
+   * says it now, for a caller that already has the device's turn.
+   */
+  startSpeech: (deviceId: string, options?: { queued?: boolean }) => Speech;
   log: (line: string, detail?: ActivityDetail) => void;
   nameOf: (deviceId: string) => string;
   showTranscripts: boolean;
@@ -157,6 +161,15 @@ interface Conversation {
   line: string;
   /** Logs what Varys said once it pauses, so the log shows when it was said. */
   saidPause: NodeJS.Timeout | undefined;
+  /**
+   * Someone else just spoke for Varys, e.g. Claude's answer: the live voice stays silent until
+   * the user says something new or Varys asks it to speak, so it can't repeat what was said.
+   */
+  held: boolean;
+  /** The live voice was heard speaking while held, once per hold, for the log. */
+  heldNoted: boolean;
+  /** What the live voice is saying now, in Varys's one voice. */
+  words: Speech | undefined;
 }
 
 /** How long the model may take to start saying an agent's message. */
@@ -206,6 +219,9 @@ const acknowledgement =
 export const startFresh =
   /\b(start (fresh|over|again from scratch)|clear (the |your )?(cache|context|conversation)|(start a |a )?new conversation|forget (this|the|our) conversation|reset (the |this )?conversation)\b/i;
 
+/** What the live voice is told when Varys has replied out loud itself. */
+const saidByVarys = "Varys has replied out loud itself. Say nothing about it.";
+
 /** What the live voice is told when Claude answers out loud itself. */
 const claudeAnswers: HandOffResult = {
   say: "",
@@ -213,11 +229,12 @@ const claudeAnswers: HandOffResult = {
 };
 
 /**
- * "Hey Varys" opens a conversation on the device that heard it. The live voice replies at once
- * and hands on what the user says; Varys decides where it goes. Varys's own replies ("Okay,
- * told the game.") are said word for word by the live voice, and Claude's answers are spoken
- * as Claude writes them, in the same voice, while the live voice keeps quiet and only gets them
- * as background. Once open, the conversation needs no wake word: it closes after a quiet spell
+ * "Hey Varys" opens a conversation on the device that heard it. The live voice listens, replies
+ * at once and hands on what the user says; Varys decides where it goes. Everything is said in
+ * Varys's one voice, one thing at a time: the live voice's words (its audio is never played),
+ * Varys's own replies ("Okay, told the game.") word for word, and Claude's answers as Claude
+ * writes them. Once Varys or Claude has spoken, the live voice keeps quiet until the user says
+ * something new, so it never says an answer again. Once open, the conversation needs no wake word: it closes after a quiet spell
  * with nothing being worked on, when the user says goodbye, when the camera sees them leave, or
  * when the model ends it.
  *
@@ -271,15 +288,35 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
     if (conversation.closing === reason) closeSoftly(conversation, reason);
   }
 
+  /** Keeps the live voice silent until the user says something new. */
+  function hold(conversation: Conversation): void {
+    conversation.held = true;
+    conversation.heldNoted = false;
+  }
+
+  /**
+   * Says Varys's own words, word for word, in its one voice, after whatever is being said on
+   * the device. The live voice keeps quiet, so it doesn't add its own version.
+   */
+  function tell(
+    conversation: Conversation,
+    text: string,
+    options: { queued?: boolean } = {},
+  ): Speech {
+    hold(conversation);
+    const speech = parts.startSpeech(conversation.deviceId, options);
+    speech.end(text);
+    return speech;
+  }
+
   function flush(deviceId: string, conversation: Conversation): void {
     const text = conversation.line.trim();
-    if (text !== "") {
-      if (conversation.speaker === "assistant") {
-        parts.log(`Varys: "${text}"`, { kind: "said" });
-      } else {
-        detail(`${parts.nameOf(deviceId)} heard: "${text}"`, { kind: "heard" });
-      }
+    // What the live voice said is logged by the speech that says it.
+    if (text !== "" && conversation.speaker !== "assistant") {
+      detail(`${parts.nameOf(deviceId)} heard: "${text}"`, { kind: "heard" });
     }
+    conversation.words?.end();
+    conversation.words = undefined;
     conversation.line = "";
   }
 
@@ -352,29 +389,39 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
     const working = conductor.enter(deviceId, "working");
     parts.log("handing it to Claude…");
     const { speech, controller } = task;
+    let started = false;
     try {
       const text = await run((piece) => {
-        if (speech.said() === "" && piece.trim() !== "") detail(timed("Claude's first words"));
+        if (!started && piece.trim() !== "") {
+          started = true;
+          detail(timed("Claude's first words"));
+          // Claude answers in its own words: the live voice neither talks over it nor says
+          // it again afterwards.
+          hold(conversation);
+        }
         speech.write(piece);
       }, controller.signal);
       if (controller.signal.aborted) speech.stop();
-      else speech.end(text.trim());
+      else {
+        if (!started && text.trim() !== "") hold(conversation);
+        speech.end(text.trim());
+      }
     } catch (error) {
       parts.log(`Claude failed: ${(error as Error).message}`);
+      hold(conversation);
       speech.end(speech.said() === "" ? "Sorry, something went wrong there." : undefined);
     } finally {
       working();
     }
     await speech.done;
     conversation.tasks.delete(task);
+    // The live voice isn't told what Claude said: it reads such a note as something to say,
+    // and says the answer again.
     const said = speech.said();
     if (said === "") {
       detail(timed("Claude had nothing to say"));
     } else {
       conversation.lastSaidAt = now();
-      // Only background: the user has already heard it, in Claude's own words.
-      const cut = speech.stopped && !controller.signal.aborted ? " (the user cut it short)" : "";
-      conversation.session.inform?.(`Claude just told ${userName()}, out loud${cut}: "${said}"`);
     }
     conversation.delegating -= 1;
     restartIdle(conversation, said === "" ? "busy" : "answered");
@@ -398,8 +445,8 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
     }
     const { deviceId, session } = conversation;
     detail(`asking "${wasThatForMe}" on ${parts.nameOf(deviceId)}`);
-    if (session.tell === undefined) {
-      parts.startSpeech(deviceId).end(wasThatForMe);
+    if (session.inform === undefined) {
+      tell(conversation, wasThatForMe);
       return;
     }
     const context = `${userName()} just said "${words}" near you, without saying your name. You are asking whether it was meant for you. If they say yes, hand it on; if not, just say okay.`;
@@ -407,7 +454,10 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
       // A conversation that is still connecting asks once it can.
       for (let waited = 0; waited < startWaitMs; waited += pollMs) {
         if (conversations.get(deviceId) !== conversation) return;
-        if (session.inform?.(context) === true && session.tell?.(wasThatForMe) === true) return;
+        if (session.inform?.(context) === true) {
+          tell(conversation, wasThatForMe);
+          return;
+        }
         await pause(pollMs);
       }
     })();
@@ -520,7 +570,7 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
     }
     detail(timed(`the live voice didn't answer "${words}", but ${decided.reason}`));
     const result = await handle(deviceId, current, words, timed);
-    if (result.say !== "") current.session.tell?.(result.say);
+    if (result.say !== "") tell(current, result.say);
   }
 
   /**
@@ -540,7 +590,7 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
       if (current.pending !== undefined && parseApproval(turn.text) !== "unclear") {
         // The live voice heard the answer to "Was that for me?" without handing it on.
         void handle(current.deviceId, current, turn.text.trim(), timed).then((result) => {
-          if (result.say !== "" && !turn.replied) current.session.tell?.(result.say);
+          if (result.say !== "" && !turn.replied) tell(current, result.say);
         });
         return;
       }
@@ -562,12 +612,15 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
     const timed = (line: string) => `+${((now() - wokeAt) / 1000).toFixed(1)}s ${line}`;
     if (parts.chime !== undefined && from === undefined) {
       const chime = parts.chime;
-      parts.speakers
-        .play(
-          deviceId,
-          (async function* () {
-            yield chime;
-          })(),
+      // In turn, like everything Varys says, so a greeting waiting to be said doesn't play over it.
+      conductor
+        .turn(deviceId, () =>
+          parts.speakers.play(
+            deviceId,
+            (async function* () {
+              yield chime;
+            })(),
+          ),
         )
         .catch(() => {});
     }
@@ -591,7 +644,10 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
       if (current.turn !== undefined) current.turn.handedOn = true;
       flush(deviceId, current);
       detail(traceBlock(timed("the user's words, as handed on:"), words));
-      return handle(deviceId, current, words, timed);
+      const result = await handle(deviceId, current, words, timed);
+      if (result.say === "") return result;
+      tell(current, result.say);
+      return { say: "", context: saidByVarys };
     };
 
     parts.log(
@@ -627,6 +683,9 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
       speaker: undefined,
       line: "",
       saidPause: undefined,
+      held: false,
+      heldNoted: false,
+      words: undefined,
     };
     conversation = current;
     conversations.set(deviceId, current);
@@ -636,6 +695,14 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
 
     let replied = false;
     const stopTranscripts = session.onTranscript((update) => {
+      if (update.speaker === "user") current.held = false;
+      else if (current.held) {
+        if (!current.heldNoted) {
+          current.heldNoted = true;
+          detail(timed("the live voice started talking on its own, kept it quiet"));
+        }
+        return;
+      }
       if (update.speaker === "assistant" && !replied) {
         replied = true;
         detail(timed("Varys starts replying"));
@@ -670,6 +737,8 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
         turn.settle = setTimeout(() => endTurn(current, turn, timed), turnPauseMs);
         turn.settle.unref?.();
       } else {
+        current.words ??= parts.startSpeech(deviceId);
+        current.words.write(update.text);
         if (current.turn !== undefined) current.turn.replied = true;
         current.lastSaidAt = now();
         current.saidPause = setTimeout(() => flush(deviceId, current), saidPauseMs);
@@ -679,13 +748,13 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
       restartIdle(current, update.speaker === "user" ? "heard" : "answered");
     });
 
+    // Varys speaks in one voice: the live voice's own audio is never played, only its words,
+    // said by the same voice as everything else, one thing at a time.
     if (session.audio !== undefined) {
-      parts.speakers.play(deviceId, session.audio).catch((error: unknown) => {
-        parts.log(
-          `could not play the conversation on ${parts.nameOf(deviceId)}: ${(error as Error).message}`,
-        );
-        void session.close();
-      });
+      const audio = session.audio;
+      void (async () => {
+        for await (const _ of audio);
+      })().catch(() => {});
     }
 
     if (from?.confirm === true) {
@@ -743,6 +812,7 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
     conversation.bargedIn = true;
     conversation.stoppedAt = now();
     for (const task of conversation.tasks) task.speech.stop();
+    conversation.words?.stop();
     parts.log("the user talked over Varys, so it stopped talking");
     for (const piece of audio) conversation.session.sendAudio(piece);
   }
@@ -862,20 +932,23 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
    * starts saying it, until Varys replies or they pause. "" if the conversation ends or the
    * signal aborts first.
    */
-  const nextAnswer = (conversation: Conversation, signal: AbortSignal) => {
+  const nextAnswer = (conversation: Conversation, signal: AbortSignal, question: Speech) => {
     let cancel = () => {};
     const text = new Promise<string>((resolve) => {
       let heard = "";
-      // Words from before the question are about something else.
+      // Words from before the question are about something else; from when it plays, they
+      // are the answer, even over its end.
       let asked = false;
       let pause: NodeJS.Timeout | undefined;
-      // If the model never says it, take what comes after it should have.
-      const started = setTimeout(() => {
+      const playing = setInterval(() => {
+        if (speakingOn(conversation.deviceId)) asked = true;
+      }, pollMs);
+      void question.done.then(() => {
         asked = true;
-      }, startWaitMs);
+      });
       const done = () => {
         clearTimeout(pause);
-        clearTimeout(started);
+        clearInterval(playing);
         stop();
         signal.removeEventListener("abort", done);
         resolve(heard.trim());
@@ -883,7 +956,6 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
       const stop = conversation.session.onTranscript((update) => {
         if (update.speaker === "assistant") {
           if (heard.trim() !== "") done();
-          else asked = true;
           return;
         }
         if (!asked) return;
@@ -905,32 +977,14 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
         closeBecause(conversation, "the user asked to start fresh");
       }
     },
-    inform(deviceId, text) {
-      conversations
-        .get(deviceId)
-        ?.session.inform?.(`Varys just said to ${userName()}, out loud: "${text}"`);
-    },
-    say(deviceId, text) {
+    inform(deviceId) {
+      // Varys said something in another voice: the live voice keeps quiet rather than repeat it.
       const conversation = conversations.get(deviceId);
-      if (conversation?.session.tell === undefined) return undefined;
-      // A conversation that is still connecting says it once it can, so a routine's news
-      // doesn't play in a second voice over it.
-      return (async () => {
-        for (let waited = 0; conversations.get(deviceId) === conversation; waited += pollMs) {
-          const wasSpeaking = parts.speaking?.isSpeaking(deviceId) === true;
-          if (conversation.session.tell?.(text) === true) {
-            restartIdle(conversation);
-            await playedOut(deviceId, wasSpeaking);
-            return true;
-          }
-          if (waited >= startWaitMs) break;
-          await new Promise((resolve) => setTimeout(resolve, pollMs));
-        }
-        return false;
-      })();
+      if (conversation !== undefined) hold(conversation);
     },
     ask(deviceId, question, signal) {
       const conversation = conversations.get(deviceId);
+      // Without a live voice, the answer is heard the usual way.
       if (conversation?.session.tell === undefined || signal.aborted) return undefined;
       conversation.delegating += 1;
       const asking = conductor.enter(deviceId, "asking");
@@ -942,13 +996,10 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
         for (let waited = 0; ; waited += pollMs) {
           if (conversations.get(deviceId) !== conversation || signal.aborted) return "";
           if (!speaking()) {
-            // Listening starts before the question is said, so a quick "yes" isn't missed.
-            const answer = nextAnswer(conversation, signal);
-            // Said by the conversation's own voice, so the model knows what the answer is about.
-            if (conversation.session.tell?.(question) === true) return answer.text;
-            answer.cancel();
-            // Not connected after all; the question is asked another way.
-            if (waited >= startWaitMs) return undefined;
+            // Listening starts with the question, so a quick "yes" isn't missed. The asker
+            // already has the device's turn, so the question is said now.
+            const said = tell(conversation, question, { queued: false });
+            return nextAnswer(conversation, signal, said).text;
           } else if (waited >= maxSayMs) {
             return undefined;
           }
