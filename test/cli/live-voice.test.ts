@@ -482,6 +482,85 @@ describe("live voice", () => {
     expect(t.lines).toContain("stopped Claude's task, as the user asked");
   });
 
+  it("holds short bits said while Claude works, and passes them on together once it is done", async () => {
+    const ran: string[] = [];
+    let finish = (_text: string) => {};
+    const t = setup({
+      route: async (words) => ({
+        answer: () => {
+          ran.push(words);
+          return ran.length === 1
+            ? new Promise((resolve) => {
+                finish = resolve;
+              })
+            : Promise.resolve("Got it, 120ft Factory.");
+        },
+      }),
+    });
+    t.live.watch("computer");
+    t.wake("computer");
+    await flush();
+    const session = t.conversation.sessions[0];
+    await session?.handOff("find the internship and draft answers");
+    expect((await session?.handOff("It's called like"))?.context).toContain("Say nothing");
+    await session?.handOff("Yeah.");
+    await session?.handOff("120ft Factory.");
+    expect(ran).toEqual(["find the internship and draft answers"]);
+    finish("Found it.");
+    await flush();
+    await flush();
+    // One more turn with what was added, not one per bit; "yeah" was only an acknowledgement.
+    expect(ran).toEqual([
+      "find the internship and draft answers",
+      "It's called like 120ft Factory.",
+    ]);
+    expect(t.spoken).toEqual(["Found it.", "Got it, 120ft Factory."]);
+  });
+
+  it("lets 'yeah' after an answer go by, but takes 'yes' to Claude's question", async () => {
+    const ran: string[] = [];
+    const t = setup({
+      route: async (words) => ({
+        answer: async () => {
+          ran.push(words);
+          return words === "draft the email" ? "Should I send it?" : "Sent.";
+        },
+      }),
+    });
+    t.live.watch("computer");
+    t.wake("computer");
+    await flush();
+    const session = t.conversation.sessions[0];
+    await session?.handOff("what's the weather");
+    await flush();
+    await session?.handOff("yeah");
+    await session?.handOff("draft the email");
+    await flush();
+    await session?.handOff("yes");
+    await flush();
+    expect(ran).toEqual(["what's the weather", "draft the email", "yes"]);
+  });
+
+  it("lets go of words handed on that weren't said close to the device, like a TV", async () => {
+    let close = false;
+    const t = setup({ ears: () => () => ({ speech: close, levelDb: close ? -10 : -60 }) });
+    t.live.watch("computer");
+    t.wake("computer");
+    await flush();
+    const session = t.conversation.sessions[0];
+    session?.say({ speaker: "user", text: "and in other news tonight" });
+    t.microphones.emit("computer", new Int16Array(1600));
+    expect((await session?.handOff("and in other news tonight"))?.say).toBe("");
+    expect(t.routed).toEqual([]);
+
+    await vi.advanceTimersByTimeAsync(5000);
+    close = true;
+    session?.say({ speaker: "user", text: "what's the weather" });
+    t.microphones.emit("computer", new Int16Array(1600));
+    await session?.handOff("what's the weather");
+    expect(t.routed).toEqual(["what's the weather"]);
+  });
+
   it("doesn't let the live voice hear Claude's answer while it plays", async () => {
     let finish = (_text: string) => {};
     const t = setup({

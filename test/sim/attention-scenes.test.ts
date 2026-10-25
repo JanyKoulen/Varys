@@ -196,11 +196,13 @@ describe("attention scenes", () => {
     await s.wait(3500);
     expect(s.heard().at(-1)).toMatch(/^tts: Here is the news/);
 
+    const saidAt = s.now();
     await s.user.says("make it shorter");
-    await s.wait(500);
+    await s.wait(2500);
     const stoppedAt = s.played.findLast((entry) => entry.source === "tts")?.end ?? 0;
-    // Stopped within a moment of the user starting to talk over it.
-    expect(s.now() - stoppedAt).toBeGreaterThan(500);
+    // A few words over it are heard out first, so a quick "yeah" doesn't stop it; real words do.
+    expect(stoppedAt - saidAt).toBeLessThan(3500);
+    expect(s.now() - stoppedAt).toBeGreaterThan(0);
     expect(s.lines.some((line) => line.includes("the user talked over Varys, so it stopped"))).toBe(
       true,
     );

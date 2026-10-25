@@ -115,6 +115,8 @@ export interface LiveVoiceParts {
 interface Task {
   controller: AbortController;
   speech: Speech;
+  /** Claude is still working on it; once false, only its answer is being said. */
+  running: boolean;
 }
 
 /** One thing the user said in a conversation, until Varys has dealt with it. */
@@ -170,6 +172,13 @@ interface Conversation {
   heldNoted: boolean;
   /** What the live voice is saying now, in Varys's one voice. */
   words: Speech | undefined;
+  /**
+   * Short bits the user said while Claude was working on their request, e.g. "it's called
+   * like…": passed on together once it is done, instead of each starting its own turn.
+   */
+  extra: string[];
+  /** Claude's last answer ended in a question, so a "yes" or "okay" answers it. */
+  claudeAsked: boolean;
 }
 
 /** How long the model may take to start saying an agent's message. */
@@ -204,7 +213,13 @@ const replyWaitMs = 3500;
  * Close speech for this long over Claude's answer stops it at once. Anything shorter is
  * checked once said: "stop" stops it, "okay, great" lets it go on.
  */
-const bargeInMs = 700;
+const bargeInMs = 1000;
+/** Said while Claude works, this many words or fewer join the request instead of a new turn. */
+const extraWords = 4;
+/** Bits said meanwhile are passed on once Claude is done only if they add up to this many words. */
+const extraMinWords = 2;
+/** "Yeah" this soon after Claude's answer is the user acknowledging it, not a new request. */
+const acknowledgeMs = 30_000;
 /** "Stop" this soon after the user talked over Claude means the answer they just stopped. */
 const stopWindowMs = 10_000;
 /** Short words said over Varys that stop it. */
@@ -225,6 +240,19 @@ const acknowledgement =
 /** "Start fresh", "clear the cache", "new conversation", "forget this conversation". */
 export const startFresh =
   /\b(start (fresh|over|again from scratch)|clear (the |your )?(cache|context|conversation)|(start a |a )?new conversation|forget (this|the|our) conversation|reset (the |this )?conversation)\b/i;
+
+/** What the live voice is told when Varys lets words go by without a reply. */
+const quietResult: HandOffResult = {
+  say: "",
+  context: "Varys heard that and needs no reply now. Say nothing.",
+};
+
+function wordCount(text: string): number {
+  return text.split(/\s+/).filter((word) => /[\p{L}\p{N}]/u.test(word)).length;
+}
+
+/** Claude's answer so far ends in a question. */
+const saysQuestion = (task: Task) => task.speech.said().trim().endsWith("?");
 
 /** What the live voice is told when Varys has replied out loud itself. */
 const saidByVarys = "Varys has replied out loud itself. Say nothing about it.";
@@ -397,7 +425,11 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
     run: Extract<Routed, { answer: unknown }>["answer"],
     timed: (line: string) => string,
   ): Promise<void> {
-    const task: Task = { controller: new AbortController(), speech: parts.startSpeech(deviceId) };
+    const task: Task = {
+      controller: new AbortController(),
+      speech: parts.startSpeech(deviceId),
+      running: true,
+    };
     conversation.tasks.add(task);
     conversation.delegating += 1;
     restartIdle(conversation, "busy");
@@ -426,6 +458,7 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
       hold(conversation);
       speech.end(speech.said() === "" ? "Sorry, something went wrong there." : undefined);
     } finally {
+      task.running = false;
       working();
     }
     await speech.done;
@@ -437,9 +470,28 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
       detail(timed("Claude had nothing to say"));
     } else {
       conversation.lastSaidAt = now();
+      conversation.claudeAsked = said.trim().endsWith("?");
     }
     conversation.delegating -= 1;
     restartIdle(conversation, said === "" ? "busy" : "answered");
+    if (conversation.tasks.size === 0) await passOnExtra(deviceId, conversation, timed);
+  }
+
+  /** What the user added while Claude worked, passed on as one turn once it is done. */
+  async function passOnExtra(
+    deviceId: string,
+    conversation: Conversation,
+    timed: (line: string) => string,
+  ): Promise<void> {
+    const extra = conversation.extra.splice(0).join(" ").trim();
+    if (extra === "" || conversations.get(deviceId) !== conversation) return;
+    if (wordCount(extra) < extraMinWords) {
+      detail(timed(`let go of "${extra}", said while Claude worked: too little to act on`));
+      return;
+    }
+    detail(timed(`passing on "${extra}", said while Claude worked`));
+    const result = await handle(deviceId, conversation, extra, timed);
+    if (result.say !== "") tell(conversation, result.say);
   }
 
   /**
@@ -536,6 +588,22 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
         answered = routed.say !== "";
         return routed;
       }
+      const working = current.tasks.size > 0;
+      const asked = current.claudeAsked || [...current.tasks].some(saysQuestion);
+      // "Yeah" or "mm" while Claude works or just after its answer acknowledges it.
+      const recent = current.lastSaidAt !== undefined && now() - current.lastSaidAt < acknowledgeMs;
+      if ((working || recent) && !asked && acknowledgement.test(words)) {
+        detail(timed(`stayed quiet about "${words}": it sounded like an acknowledgement`));
+        return quietResult;
+      }
+      // A short bit while Claude works joins the request: passed on once Claude is done.
+      const busy = [...current.tasks].some((task) => task.running);
+      if (busy && wordCount(words) <= extraWords) {
+        current.extra.push(words);
+        detail(timed(`kept "${words}" until Claude is done with the request`));
+        return quietResult;
+      }
+      current.claudeAsked = false;
       void answer(deviceId, current, routed.answer, timed);
       return claudeAnswers;
     } catch (error) {
@@ -656,9 +724,25 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
       const words = heard.trim();
       if (conversation === undefined || words === "") return { say: "" };
       const current = conversation;
-      if (current.turn !== undefined) current.turn.handedOn = true;
+      const turn = current.turn;
+      if (turn !== undefined) turn.handedOn = true;
       flush(deviceId, current);
       detail(traceBlock(timed("the user's words, as handed on:"), words));
+      // Inside a conversation the microphone hears the TV and music too, and the live voice
+      // hands those on: words with no close speech while they were said aren't the user's.
+      const lastClose = hearings.get(deviceId)?.lastCloseAt();
+      if (
+        turn !== undefined &&
+        hearings.has(deviceId) &&
+        (lastClose === undefined || lastClose < turn.startedAt - 4000)
+      ) {
+        detail(
+          timed(
+            `stayed quiet about "${words}": it sounded far away, like a TV, music or someone else`,
+          ),
+        );
+        return quietResult;
+      }
       const result = await handle(deviceId, current, words, timed);
       if (result.say === "") return result;
       tell(current, result.say);
@@ -701,6 +785,8 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
       held: false,
       heldNoted: false,
       words: undefined,
+      extra: [],
+      claudeAsked: false,
     };
     conversation = current;
     conversations.set(deviceId, current);
