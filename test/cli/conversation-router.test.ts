@@ -219,6 +219,12 @@ describe("folderMatches", () => {
       ]);
     });
 
+    it("leaves 'my chat in the website' to Claude, which knows the user's chats", async () => {
+      const t = setup({ projects });
+      await t.route("send that to my chat in the website");
+      expect(t.started).toEqual([{ words: "send that to my chat in the website", fresh: false }]);
+    });
+
     it("follows a project Claude handed a request to", async () => {
       const t = setup({ projects });
       t.router.follow(site.folder);

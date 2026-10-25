@@ -352,6 +352,8 @@ export interface VoiceDelegate {
   reset(): Promise<void>;
   /** The agent session the conversation runs in, once the agent has said. */
   sessionId(): string | undefined;
+  /** The next request continues this session, e.g. the user's own chat in a project. */
+  continueFrom(sessionId: string): Promise<void>;
   /**
    * Once a conversation has ended, asks the agent to keep what it learned about the user in
    * the profile. Says nothing; does nothing if there was no request since the last time.
@@ -558,6 +560,20 @@ export function createDelegate(options: DelegateOptions): VoiceDelegate {
       await send(rememberPrompt, true);
     },
     sessionId: () => session?.id,
+    continueFrom: async (id: string) => {
+      if (session?.id === id) {
+        session.lastAt = now();
+        return;
+      }
+      // A warm agent runs another session: the next request opens one that resumes `id`.
+      const current = warm;
+      warm = undefined;
+      if (current !== undefined) {
+        clearTimeout(current.idle);
+        await current.session.close();
+      }
+      session = { id, lastAt: now() };
+    },
     reset: async () => {
       session = undefined;
       const current = warm;

@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, readFile, rm, utimes, writeFile } from "node:fs/promise
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { createProjects, parseProjects } from "../../src/cli/projects.js";
+import { createProjects, parseProjects, savedSessions } from "../../src/cli/projects.js";
 
 describe("parseProjects", () => {
   it("reads a section per project, with ~ for the home folder", () => {
@@ -161,5 +161,26 @@ describe("folders whose name ends in a space", () => {
     const list = createProjects({ file, exclude: [general], claudeProjects: history, home });
     await list.refresh();
     expect(list.list()).toEqual([{ name: "Example folder", folder, words: [] }]);
+  });
+});
+
+describe("savedSessions", () => {
+  it("lists a folder's Claude Code chats, newest first", async () => {
+    const projects = await mkdtemp(join(tmpdir(), "varys-claude-"));
+    try {
+      const dir = join(projects, "-Users-a-Example-folder-");
+      await mkdir(dir);
+      await writeFile(join(dir, "old.jsonl"), "{}\n");
+      await writeFile(join(dir, "new.jsonl"), "{}\n");
+      await utimes(join(dir, "old.jsonl"), 1000, 1000);
+      await utimes(join(dir, "new.jsonl"), 2000, 2000);
+      expect(await savedSessions("/Users/a/Example folder ", projects)).toEqual([
+        "new",
+        "old",
+      ]);
+      expect(await savedSessions("/Users/a/none", projects)).toEqual([]);
+    } finally {
+      await rm(projects, { recursive: true, force: true });
+    }
   });
 });

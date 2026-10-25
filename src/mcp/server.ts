@@ -116,6 +116,11 @@ const tools = [
           description:
             "What the user asked, in their words, with anything the project needs to know",
         },
+        same_chat: {
+          type: "boolean",
+          description:
+            "True to put it in the user's own chat in the project (the open one, else their latest), when they ask for that or it carries on what they are doing there. Leave out for a task that stands on its own: it gets a new chat.",
+        },
       },
       required: ["project", "request"],
       additionalProperties: false,
@@ -139,7 +144,11 @@ const tools = [
 
 const tellArgs = z.object({ to: z.string().min(1).max(80), text: z.string().min(1).max(4000) });
 
-const handOffArgs = z.object({ project: z.string().min(1), request: z.string().min(1).max(4000) });
+const handOffArgs = z.object({
+  project: z.string().min(1),
+  request: z.string().min(1).max(4000),
+  same_chat: z.boolean().optional(),
+});
 
 const sayArgs = z.object({
   text: z.string().min(1).max(2000),
@@ -246,7 +255,13 @@ async function callTool(
         // Only Varys's own runs hand requests on; a session the user opened is already in place.
         if (canEmit) return text("Only Varys's own runs hand requests on.", true);
         const parsed = handOffArgs.parse(args ?? {});
-        return text(await client.handOff(parsed));
+        return text(
+          await client.handOff({
+            project: parsed.project,
+            request: parsed.request,
+            ...(parsed.same_chat === true ? { sameChat: true } : {}),
+          }),
+        );
       }
       case "tell": {
         // Varys's own runs pass words on; a session the user opened talks to them itself.

@@ -140,6 +140,30 @@ async function historyFolder(dir: string): Promise<{ folder: string; at: number 
   }
 }
 
+/**
+ * The Claude Code sessions saved for a folder, newest first, by id. Claude Code keeps them in a
+ * folder named after the path, every character but letters and digits made "-".
+ */
+export async function savedSessions(
+  folder: string,
+  claudeProjects = join(homedir(), ".claude", "projects"),
+): Promise<string[]> {
+  const dir = join(claudeProjects, folder.replace(/[^A-Za-z0-9]/g, "-"));
+  const found: { id: string; at: number }[] = [];
+  try {
+    for (const name of await readdir(dir)) {
+      if (!name.endsWith(".jsonl")) continue;
+      found.push({
+        id: name.slice(0, -".jsonl".length),
+        at: (await stat(join(dir, name))).mtimeMs,
+      });
+    }
+  } catch {
+    return [];
+  }
+  return found.sort((a, b) => b.at - a.at).map((each) => each.id);
+}
+
 /** Words a folder's name gives, e.g. "personal-website" → "personal website". */
 function wordsFor(folder: string): string[] {
   const name = basename(folder).trim().toLowerCase();

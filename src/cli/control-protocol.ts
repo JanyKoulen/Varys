@@ -179,6 +179,8 @@ export const pairResponseSchema = z.object({ links: z.array(z.string()), expires
 export const handOffRequestSchema = z.object({
   project: z.string().min(1).max(200),
   request: z.string().min(1).max(4000),
+  /** Into the user's own chat in the project, rather than a new one. */
+  sameChat: z.boolean().optional(),
 });
 export const handOffResponseSchema = z.object({ text: z.string() });
 /** What the voice is doing in the place the view shows. */

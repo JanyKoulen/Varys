@@ -57,6 +57,8 @@ export interface Switchboard {
    * with `varys tell`. Resolves with what happened, in a sentence for the user.
    */
   tell(text: string, to?: string): Promise<string>;
+  /** Passes words to this session's inbox; its answer is said when it comes. */
+  tellAgent(agent: AgentStatus, text: string): Promise<Passed>;
   /**
    * A session finished a turn, with its last message. When it was answering something the user
    * told it, the answer is said; resolves with whether it was.
@@ -474,6 +476,12 @@ export function createSwitchboard(parts: SwitchboardParts): Switchboard {
 
     async tell(text, to) {
       return forUser(await pass(text, to));
+    },
+
+    async tellAgent(agent, text) {
+      const passed = await sendTo(agent, sentence(text));
+      if (passed.result === "sent") mentioned = { id: agent.id, at: now() };
+      return passed;
     },
 
     async finished(agent, reply) {

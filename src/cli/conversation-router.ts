@@ -24,6 +24,8 @@ export type StartTask = (
     /** A new session, rather than the one follow-ups share. */
     fresh: boolean;
     title: string;
+    /** Continues this Claude Code session, e.g. the user's own chat in the project. */
+    resume?: string;
   },
 ) => TaskRun;
 
@@ -154,6 +156,10 @@ function describeFolder(folder: string): string {
 const nameOnly =
   /^(?:hey |hi |ok |okay )?(?:varys|varis|varies|various|very|verys|vary|baris|barys|paris|ferris)[\s.,!?]*$/i;
 
+/** The user means a chat they already have, not a new task. */
+const sameChat =
+  /\b(?:same|that|this|my|the|existing|running|open|current) (?:chat|thread|conversation|session|agent)\b/i;
+
 /** Words that only carry on the request before: "and…", "also…", "make it shorter". */
 const followUp =
   /^(?:(?:and|also|plus|then|but|actually|oh and)\b|(?:make|change|send|push|fix|add|remove|undo|shorten|keep|try) (?:it|that|this|them)\b)/i;
@@ -250,7 +256,8 @@ export function createRouter(parts: RouterParts): Router {
 
       if (parts.routine?.(words, state.deviceId) === true) return { say: "" };
 
-      const named = parts.projects?.(words) ?? [];
+      // "Send it to my chat in the website": Claude works out which chat, with the handoff tool.
+      const named = sameChat.test(words) ? [] : (parts.projects?.(words) ?? []);
       if (named.length > 1) {
         // Never guess between projects: the user says which.
         choice = { words: said.trim(), folders: named.map((project) => project.folder), at: now() };

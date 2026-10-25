@@ -47,7 +47,7 @@ import {
   placeholderWarning,
   withoutEmptyKey,
 } from "./openai-key.js";
-import { createProjects } from "./projects.js";
+import { createProjects, savedSessions } from "./projects.js";
 import { createTraceFile } from "./trace-file.js";
 import { createViewSource } from "./view-source.js";
 import { chooseVoice } from "./voice-setup.js";
@@ -234,6 +234,7 @@ export async function start(
   // Claude's side of conversations: Varys's own folder, and projects where a task starts.
   const tasks = createConversationTasks({
     projects,
+    savedSessions: (folder) => savedSessions(folder),
     app: () => app,
     agentIn: (folder) =>
       (folder === paths.agent ? agentMap : agents(config, folder))[config.agent.default],
@@ -466,7 +467,7 @@ export async function start(
       ...app.control,
       view: () => view.snapshot(),
       pair: () => server.pairingLinks(),
-      handOff: (project, request) => tasks.handOff(project, request),
+      handOff: (project, request, sameChat) => tasks.handOff(project, request, sameChat),
       sensors: async () =>
         physicalDevices().map(({ id, name }) => {
           const status = server.sensorStatus(id);

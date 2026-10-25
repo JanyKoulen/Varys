@@ -35,6 +35,8 @@ export type TaskState = "working" | "approval" | "done" | "failed";
 export interface TaskSession {
   sessionId?: string;
   harness?: "claude-code" | "codex";
+  /** The session is the user's own chat, which Varys added to, not one it started. */
+  userChat?: boolean;
 }
 
 const entrySchema = z.object({
@@ -55,6 +57,8 @@ const entrySchema = z.object({
   /** The agent session a task ran in. */
   sessionId: z.string().optional(),
   harness: z.enum(["claude-code", "codex"]).optional(),
+  /** The task's session is the user's own chat, which Varys added to. */
+  userChat: z.boolean().optional(),
 });
 
 export type ShelfEntry = z.infer<typeof entrySchema>;
@@ -186,6 +190,7 @@ export function createShelf(options: ShelfOptions): Shelf {
         ...(folder === undefined ? {} : { folder }),
         ...(session?.sessionId === undefined ? {} : { sessionId: session.sessionId }),
         ...(session?.harness === undefined ? {} : { harness: session.harness }),
+        ...(session?.userChat === true ? { userChat: true } : {}),
         ...(note === undefined || note.trim() === "" ? {} : { note: short(note) }),
       });
     },
