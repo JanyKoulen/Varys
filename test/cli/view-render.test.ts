@@ -282,9 +282,19 @@ describe("opening from the view", () => {
     ).toBe(undefined);
   });
 
+  it("opens a task Varys started in the folder it ran in", () => {
+    const tasks = openables(viewState).filter((each) => each.kind === "task");
+    expect(tasks.map((each) => openCommand(each, paths))).toEqual([
+      // Its session isn't known yet: the latest one in its folder.
+      { folder: "/Users/alex/Varys General", command: "claude --continue" },
+      { folder: "/Users/alex/code/personal-website", command: "claude --resume 's-site'" },
+    ]);
+  });
+
   it("opens Claude Code told how routines and Varys's behaviour are kept", () => {
     const routine = setupCommand("routine", paths);
-    expect(routine.folder).toBe("/Users/alex/.varys");
+    // In the general folder, so the session is listed with Varys's others.
+    expect(routine.folder).toBe("/Users/alex/.varys/agent");
     expect(routine.command).toMatch(
       /^claude --append-system-prompt '.*' 'I'\\''d like to make a new routine\.'$/,
     );

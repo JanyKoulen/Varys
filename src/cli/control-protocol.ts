@@ -206,6 +206,9 @@ const viewSessionSchema = z.object({
 const viewTaskSchema = z.object({
   title: z.string(),
   folder: z.string().optional(),
+  /** The agent session it runs in, to reopen it. */
+  sessionId: z.string().optional(),
+  harness: z.enum(["claude-code", "codex"]).optional(),
   state: z.string().optional(),
   note: z.string().optional(),
   since: z.number(),
@@ -261,6 +264,7 @@ export const viewStateSchema = z.object({
       text: z.string(),
       kind: z.enum(["said", "sent", "started", "asked"]).optional(),
       to: z.string().optional(),
+      folder: z.string().optional(),
     }),
   ),
   /** The latest log lines, oldest first. */

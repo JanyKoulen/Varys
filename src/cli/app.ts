@@ -1,4 +1,4 @@
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { type SendToInbox, sendToInbox } from "../agents/session-inbox.js";
 import type { EventBus, Unsubscribe } from "../core/event-bus.js";
 import { timestampNow, type UserSaid, type VarysEvent } from "../core/events.js";
@@ -21,7 +21,7 @@ import { createRecentEvents, describeEvent, type RecentEvents } from "../routine
 import type { Routine } from "../routines/routine.js";
 import { createRoutineRunner, type FrameAttacher, type RoutineRun } from "../routines/runner.js";
 import { createScheduler } from "../routines/schedule.js";
-import { createShelf, type Shelf, shelfFile } from "../routines/shelf.js";
+import { createShelf, type Shelf, shelfFile, type TaskSession } from "../routines/shelf.js";
 import { recentFileName } from "../routines/workspace.js";
 import type { ActivityDetail } from "../server/activity.js";
 import type { Places } from "../server/places.js";
@@ -146,14 +146,22 @@ export interface App {
   record(text: string): void;
   /**
    * An agent run Varys started has finished, e.g. a voice request: counts its tokens and adds
-   * it to the timeline with the command that reopens its session.
+   * it to the timeline with the command that reopens its session in `folder`.
    */
-  ran(agent: string, reply: AgentReply, line: string): void;
+  ran(agent: string, reply: AgentReply, line: string, folder?: string): void;
   recent: RecentEvents;
   /** The user's sessions, tasks Varys started and what the user asked, over the last day. */
   shelf: Shelf;
-  /** Runs a task Varys started, e.g. a voice request, in `folder`, keeping it on the shelf. */
-  task(title: string, work: () => Promise<string>, folder?: string): Promise<string>;
+  /**
+   * Runs a task Varys started, e.g. a voice request, in `folder`, keeping it on the shelf with
+   * the agent session it runs in, so the view can show where it runs and reopen it.
+   */
+  task(
+    title: string,
+    work: () => Promise<string>,
+    folder?: string,
+    session?: () => TaskSession,
+  ): Promise<string>;
   /** What the user, Varys and sessions said lately, for the terminal view. */
   conversation: ConversationLog;
   nameOf(deviceId: string): string;
@@ -204,14 +212,14 @@ export function createApp(parts: AppParts): App {
   };
 
   /** Counts a run that reached the agent, and logs it with a way to reopen its session. */
-  function ran(agent: string, reply: AgentReply, line: string): void {
+  function ran(agent: string, reply: AgentReply, line: string, folder?: string): void {
     if (reply.sessionId !== undefined || reply.usage !== undefined) {
       parts.usage?.(agent, reply.usage);
     }
     const resume =
       reply.sessionId === undefined
         ? undefined
-        : resumeCommand(agent, reply.sessionId, parts.paths.agent);
+        : resumeCommand(agent, reply.sessionId, folder ?? parts.paths.agent);
     log(line, { kind: "done", ...(resume === undefined ? {} : { resume }) });
   }
   const recent = createRecentEvents({ file: join(parts.paths.memory, recentFileName) });
@@ -224,6 +232,11 @@ export function createApp(parts: AppParts): App {
   const conversation = createConversationLog(() => now().getTime());
   /** The shelf's id for each routine's run in progress. */
   const runIds = new Map<string, string>();
+  /** Tasks Varys started that are still running, so a permission they ask for marks them. */
+  const running = new Map<
+    string,
+    { title: string; folder: string | undefined; session: () => TaskSession }
+  >();
   let tasksStarted = 0;
   const timers: NodeJS.Timeout[] = [];
   const cleanups: Unsubscribe[] = [];
@@ -609,6 +622,18 @@ export function createApp(parts: AppParts): App {
         agent?.name.split(", ")[0] ??
         (run === true || folder === undefined ? "Claude" : agentName("Claude", folder));
       const action = describeToolUse(toolName, toolInput);
+      // A task Varys started asks too: it shows as needing the user until answered.
+      const task =
+        run === true
+          ? [...running].reverse().find(([, each]) => {
+              const where = each.folder ?? parts.paths.agent;
+              return folder === undefined || folder === where;
+            })
+          : undefined;
+      if (task !== undefined) {
+        const [id, each] = task;
+        shelf.task(id, each.title, "approval", `asks to ${action}`, each.folder, each.session());
+      }
       const asking = new AbortController();
       const stop = () => asking.abort();
       signal.addEventListener("abort", stop, { once: true });
@@ -642,6 +667,10 @@ export function createApp(parts: AppParts): App {
         return asking.signal.aborted ? { decision: "unclear", answer: "" } : result;
       } finally {
         signal.removeEventListener("abort", stop);
+        if (task !== undefined && running.has(task[0])) {
+          const [id, each] = task;
+          shelf.task(id, each.title, "working", undefined, each.folder, each.session());
+        }
         pending?.delete(asking);
         if (sessionId !== undefined && pending?.size === 0) approvals.delete(sessionId);
       }
@@ -817,18 +846,24 @@ export function createApp(parts: AppParts): App {
     shelf,
     nameOf,
 
-    async task(title, work, folder) {
+    async task(title, work, folder, session = () => ({})) {
       tasksStarted += 1;
       const id = `${taskIdPrefix}${now().getTime()}-${tasksStarted}`;
-      shelf.task(id, title, "working", undefined, folder);
-      conversation.add("varys", title, "started", "claude");
+      shelf.task(id, title, "working", undefined, folder, session());
+      // "varys ─▶ website", or "general" for Varys's own folder.
+      const where =
+        folder === undefined || folder === parts.paths.agent ? "general" : basename(folder);
+      conversation.add("varys", title, "started", where, folder ?? parts.paths.agent);
+      running.set(id, { title, folder, session });
       try {
         const answer = await work();
-        shelf.task(id, title, "done", answer, folder);
+        shelf.task(id, title, "done", answer, folder, session());
         return answer;
       } catch (error) {
-        shelf.task(id, title, "failed", undefined, folder);
+        shelf.task(id, title, "failed", undefined, folder, session());
         throw error;
+      } finally {
+        running.delete(id);
       }
     },
     conversation,

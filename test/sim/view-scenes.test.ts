@@ -83,12 +83,13 @@ describe("terminal view scenes", () => {
     await s.user.says("what's on my calendar");
     await s.wait(10_000);
     text = screen(s);
-    expect(row(text, "↳ what's on my calendar")).toBe(
-      "↳ what's on my calendar done Dentist at nine tomorrow.",
+    // The task shows the folder it ran in: Varys's general folder.
+    expect(row(text, "↳ what's on my calendar")).toMatch(
+      /^↳ what's on my calendar done …\S* General Dentist at nine… now$/,
     );
     expect(s.heard()).toContain("tts: Dentist at nine tomorrow.");
     expect(text).toMatch(/you +─▶ varys +what's on my calendar/);
-    expect(text).toMatch(/varys +─▶ claude +started: what's on my calendar/);
+    expect(text).toMatch(/varys +─▶ general +started: what's on my calendar +· \S*Varys General/);
     expect(text).toMatch(/varys +─◉ says +Dentist at nine tomorrow\./);
 
     // The api session ends: it moves below the open ones.

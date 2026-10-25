@@ -96,13 +96,18 @@ const routineFormat = fileURLToPath(
   new URL("../../../skills/varys/references/routine-format.md", import.meta.url),
 );
 
-/** The command that reopens a row of AGENTS: a session where it left off, or Varys's own. */
+/** The command that reopens a row of AGENTS: a session or task where it left off, or Varys's own. */
 export function openCommand(
   target: Openable,
   paths: Pick<VarysPaths, "agent">,
 ): Launch | undefined {
   if (target.kind === "varys") return { folder: paths.agent, command: "claude --continue" };
-  const session = target.session;
+  // A task Varys started runs in a project's folder or its own; until its session is known,
+  // the latest session there is the closest.
+  const session =
+    target.kind === "session"
+      ? target.session
+      : { ...target.task, folder: target.task.folder ?? paths.agent };
   if (session.folder === undefined) return undefined;
   if (session.harness === "codex") {
     return {
@@ -139,7 +144,7 @@ export function setupCommand(
       ? "I'd like to make a new routine."
       : "I'd like to change how Varys behaves.";
   return {
-    folder: paths.home,
+    folder: paths.agent,
     command: `claude --append-system-prompt ${quote(brief)} ${quote(ask)}`,
   };
 }

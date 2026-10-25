@@ -350,6 +350,8 @@ export interface VoiceDelegate {
   warm(): void;
   /** Forgets the conversation so far; the next hand-off starts fresh. */
   reset(): Promise<void>;
+  /** The agent session the conversation runs in, once the agent has said. */
+  sessionId(): string | undefined;
   /**
    * Once a conversation has ended, asks the agent to keep what it learned about the user in
    * the profile. Says nothing; does nothing if there was no request since the last time.
@@ -555,6 +557,7 @@ export function createDelegate(options: DelegateOptions): VoiceDelegate {
       unremembered = 0;
       await send(rememberPrompt, true);
     },
+    sessionId: () => session?.id,
     reset: async () => {
       session = undefined;
       const current = warm;

@@ -336,6 +336,56 @@ describe("app", () => {
     expect(lines).toContain("backend asked to push the branch to GitHub: allowed");
   });
 
+  it("marks a task Varys started as needing the user while it asks permission", async () => {
+    let answer: (said: string) => void = () => {};
+    await setup({
+      overrides: {
+        listenForAnswer: () =>
+          new Promise((resolve) => {
+            answer = resolve;
+          }),
+      },
+    });
+    let finish: (text: string) => void = () => {};
+    const running = app?.task(
+      "check the PR",
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+      "/home/alex/site",
+      () => ({ sessionId: "s-site", harness: "claude-code" }),
+    );
+    const asking = app?.control.approve(
+      {
+        toolName: "Bash",
+        toolInput: { command: "gh pr view" },
+        folder: "/home/alex/site",
+        run: true,
+      },
+      new AbortController().signal,
+    );
+    await settle();
+    const task = () => app?.shelf.entries().find((entry) => entry.title === "check the PR");
+    expect(task()).toMatchObject({
+      state: "approval",
+      note: "asks to run gh pr view",
+      folder: "/home/alex/site",
+      sessionId: "s-site",
+    });
+    answer("yes");
+    await asking;
+    expect(task()?.state).toBe("working");
+    finish("Green.");
+    await running;
+    expect(task()).toMatchObject({ state: "done", note: "Green.", harness: "claude-code" });
+    expect(app?.conversation.lines().find((line) => line.kind === "started")).toMatchObject({
+      kind: "started",
+      to: "site",
+      folder: "/home/alex/site",
+    });
+  });
+
   it("uses the session's own name, without the words of its first task", async () => {
     const { tts } = await setup({ overrides: { listenForAnswer: async () => "no" } });
     app?.control.checkIn({

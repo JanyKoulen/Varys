@@ -82,17 +82,19 @@ export const viewState: ViewState = {
   tasks: [
     {
       title: "play something calm",
-      folder: "/Users/alex/.varys/agent",
+      folder: "/Users/alex/Varys General",
       state: "working",
       note: "calm piano on Spotify",
       since: viewNow - 5 * minute,
       at: viewNow - 5 * minute,
     },
     {
-      title: "email my sister",
-      folder: "/Users/alex/.varys/agent",
+      title: "check the PR on my site",
+      folder: "/Users/alex/code/personal-website",
+      sessionId: "s-site",
+      harness: "claude-code",
       state: "done",
-      note: "Sent “see you Sunday” to Contact One.",
+      note: "The PR is green and ready to merge.",
       since: viewNow - 42 * minute,
       at: viewNow - 40 * minute,
     },

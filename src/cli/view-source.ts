@@ -244,11 +244,19 @@ export function createViewSource(parts: ViewSourceParts): ViewSource {
               at - entry.at <= viewWindowMs,
           )
           .reverse()
+          // One row per session: a follow-up shows as its session's latest request.
+          .filter(
+            (entry, index, all) =>
+              entry.sessionId === undefined ||
+              all.findIndex((other) => other.sessionId === entry.sessionId) === index,
+          )
           .map((entry) => ({
             title: entry.title,
             since: entry.since,
             at: entry.at,
             ...(entry.folder === undefined ? {} : { folder: entry.folder }),
+            ...(entry.sessionId === undefined ? {} : { sessionId: entry.sessionId }),
+            ...(entry.harness === undefined ? {} : { harness: entry.harness }),
             ...(entry.state === undefined ? {} : { state: entry.state }),
             ...(entry.note === undefined ? {} : { note: entry.note }),
           })) ?? [];

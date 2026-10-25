@@ -56,9 +56,13 @@ export interface RenderOptions {
 }
 
 type Session = ViewState["sessions"][number];
+type Task = ViewState["tasks"][number];
 
-/** What a row of AGENTS opens. */
-export type Openable = { kind: "varys" } | { kind: "session"; session: Session };
+/** What a row of AGENTS opens: Varys's own conversation, a session, or a task Varys started. */
+export type Openable =
+  | { kind: "varys" }
+  | { kind: "session"; session: Session }
+  | { kind: "task"; task: Task };
 
 /** A piece of a line: plain text in a tone, or text already coloured, with its width. */
 type Seg = { text: string; tone?: Tone; bold?: boolean } | { raw: string; w: number };
@@ -71,7 +75,7 @@ const eyePanelWidth = 36;
 const wideColumns = 100;
 const minFlow = 4;
 const keysWide =
-  "↑↓ agent · ↵ open · n routine · e behaviour · c camera · p pair phone · t theme · tab log · esc quit";
+  "↑↓ pick · ↵ open · n routine · e behaviour · c camera · p pair phone · t theme · tab log · esc quit";
 const keysNarrow = "↑↓ · ↵ open · n · e · c · p · t · tab · esc";
 
 /** "now", "4m", "3h" or "2d" since `at`. */
@@ -127,12 +131,16 @@ function sortedSessions(state: ViewState): Session[] {
   return [...live, ...state.sessions.filter((session) => session.state === "ended")];
 }
 
-/** The rows of AGENTS that enter opens, in order: Varys's own conversation, then sessions. */
+/**
+ * The rows of AGENTS that enter opens, in order: Varys's own conversation, the user's sessions,
+ * then the tasks Varys started, each in the folder it runs in.
+ */
 export function openables(state: ViewState | undefined): Openable[] {
   if (state === undefined) return [];
   return [
     { kind: "varys" },
     ...sortedSessions(state).map((session) => ({ kind: "session" as const, session })),
+    ...state.tasks.map((task) => ({ kind: "task" as const, task })),
   ];
 }
 
@@ -275,22 +283,49 @@ function agentsBody(
     rows.push(
       item.kind === "varys"
         ? varysRow(state, picked, inner, options)
-        : sessionRow(item.session, picked, inner, options),
+        : item.kind === "session"
+          ? sessionRow(item.session, picked, inner, options)
+          : taskRow(item.task, picked, inner, options),
     );
   });
-  for (const task of state.tasks) {
-    const working = task.state === "working";
-    const failed = task.state === "failed";
-    const tone: Tone = working ? "work" : failed ? "bad" : "quiet";
-    rows.push([
-      { text: "    ↳ ", tone: "faint" },
-      { text: fixed(task.title, 24), tone: working ? "ink" : "quiet" },
-      { text: " " },
-      { text: fixed(working ? "working" : failed ? "failed" : "done", 8), tone },
-      { text: task.note ?? "", tone: "quiet" },
-    ]);
-  }
   return rows;
+}
+
+/** A task Varys started: what was asked, how it's going and the folder it runs in. */
+function taskRow(task: Task, picked: boolean, inner: number, options: RenderOptions): Seg[] {
+  const tick = options.tick ?? 0;
+  const look: Record<string, { word: string; tone: Tone; bold?: boolean }> = {
+    approval: { word: "needs you", tone: "bad", bold: true },
+    working: { word: "working", tone: "work" },
+    failed: { word: "failed", tone: "bad" },
+    done: { word: "done", tone: "quiet" },
+  };
+  const state = look[task.state ?? "done"] ?? { word: "done", tone: "quiet" };
+  const active = task.state === "working" || task.state === "approval";
+  const mark =
+    task.state === "approval"
+      ? tick % 4 < 2
+        ? "●"
+        : "○"
+      : task.state === "working"
+        ? (spinner[tick % spinner.length] ?? "↳")
+        : "↳";
+  const folderWidth = inner >= 74 ? 18 : 0;
+  // The end of the folder says which project it is, so a long one loses its start.
+  const whole = shortFolder(task.folder, options.home);
+  const folder = whole.length < folderWidth ? whole : `…${whole.slice(-(folderWidth - 2))}`;
+  const noteWidth = Math.max(0, inner - 6 - 22 - 1 - 10 - 1 - folderWidth - 5);
+  return [
+    { text: picked ? "▸   " : "    ", tone: "listen", bold: true },
+    { text: `${mark} `, tone: active ? state.tone : "faint" },
+    { text: fixed(task.title, 22), tone: active ? "ink" : "quiet" },
+    { text: " " },
+    { text: fixed(state.word, 10), tone: state.tone, ...(state.bold ? { bold: true } : {}) },
+    { text: " " },
+    ...(folderWidth > 0 ? [{ text: fixed(folder, folderWidth), tone: "faint" as Tone }] : []),
+    { text: fixed(task.note ?? "", noteWidth), tone: "quiet" },
+    { text: fixed(ago(options.now, task.at), 5).replace(/^(\S*)(\s*)$/, "$2$1"), tone: "quiet" },
+  ];
 }
 
 function routinesBody(state: ViewState, now: number): Seg[][] {
@@ -400,6 +435,7 @@ function flowRows(
   entry: ViewState["conversation"][number],
   inner: number,
   showTime: boolean,
+  home?: string,
 ): Seg[][] {
   const time: Seg[] = showTime ? [{ text: `${clock(entry.at, true)}  `, tone: "faint" }] : [];
   const nameWidth = 9;
@@ -423,6 +459,9 @@ function flowRows(
       arrow = " ─▶ ";
       text = `started: ${entry.text}`;
       textTone = "work";
+      if (entry.folder !== undefined) {
+        tail = [{ text: `  · ${shortFolder(entry.folder, home)}`, tone: "faint" }];
+      }
       break;
     case "asked":
       to = "you";
@@ -478,7 +517,9 @@ function flowBody(state: ViewState, frame: Frame, inner: number, options: Render
   }
   const rows: Seg[][] = [];
   const showTime = inner >= 60;
-  for (const entry of state.conversation) rows.push(...flowRows(entry, inner, showTime));
+  for (const entry of state.conversation) {
+    rows.push(...flowRows(entry, inner, showTime, options.home));
+  }
   const tick = options.tick ?? 0;
   const working = state.sessions.filter((session) => session.state === "working");
   for (const session of working) {

@@ -28,7 +28,14 @@ const sessionSchema = z.object({
 /** A session as the shelf keeps it, enough to list it again after Varys restarts. */
 export type ShelfSession = z.infer<typeof sessionSchema>;
 
-export type TaskState = "working" | "done" | "failed";
+/** "approval" while the task waits for the user to allow something. */
+export type TaskState = "working" | "approval" | "done" | "failed";
+
+/** The agent session a task ran in, so it can be reopened. */
+export interface TaskSession {
+  sessionId?: string;
+  harness?: "claude-code" | "codex";
+}
 
 const entrySchema = z.object({
   /** A session the user has, a task Varys started, or something the user asked. */
@@ -45,6 +52,9 @@ const entrySchema = z.object({
   /** One line on what it's doing or said last. */
   note: z.string().optional(),
   session: sessionSchema.optional(),
+  /** The agent session a task ran in. */
+  sessionId: z.string().optional(),
+  harness: z.enum(["claude-code", "codex"]).optional(),
 });
 
 export type ShelfEntry = z.infer<typeof entrySchema>;
@@ -60,8 +70,15 @@ export interface Shelf {
   /** Reads the file, so a restart keeps the day so far. A missing or broken file starts empty. */
   load(): Promise<void>;
   session(session: ShelfSession): void;
-  /** `folder` is where the task runs, e.g. a project's folder. */
-  task(id: string, title: string, state: TaskState, note?: string, folder?: string): void;
+  /** `folder` is where the task runs, e.g. a project's folder; `session` is its agent session. */
+  task(
+    id: string,
+    title: string,
+    state: TaskState,
+    note?: string,
+    folder?: string,
+    session?: TaskSession,
+  ): void;
   asked(text: string): void;
   /** Everything from the last day, oldest first. */
   entries(): ShelfEntry[];
@@ -159,7 +176,7 @@ export function createShelf(options: ShelfOptions): Shelf {
       });
     },
 
-    task(id, title, state, note, folder) {
+    task(id, title, state, note, folder, session) {
       put({
         kind: "task",
         id,
@@ -167,6 +184,8 @@ export function createShelf(options: ShelfOptions): Shelf {
         title,
         state,
         ...(folder === undefined ? {} : { folder }),
+        ...(session?.sessionId === undefined ? {} : { sessionId: session.sessionId }),
+        ...(session?.harness === undefined ? {} : { harness: session.harness }),
         ...(note === undefined || note.trim() === "" ? {} : { note: short(note) }),
       });
     },

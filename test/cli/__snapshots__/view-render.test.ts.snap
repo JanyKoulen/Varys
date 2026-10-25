@@ -4,14 +4,14 @@ exports[`terminal view > draws the narrow layout at 80 columns 1`] = `
 "
 ▓▒░ V A R Y S ░▒▓  ◉ LISTENING  ▁▂▄▇▅█▄▃▅▃▁▁                                    
  NOW ▸ backend needs you · allow git push? (asked out loud)                     
-╭─ AGENTS · 5 ─────────────────────────────────────────────────────────────────╮
+╭─ AGENTS · 7 ─────────────────────────────────────────────────────────────────╮
 │ ▸ ◆ varys          listening  “Sent to the game.”                        now │
 │   ● backend        needs you  ~/code/api        allow git push? (asked…  now │
 │   ⠋ game           working    ~/code/my-game    adding the pause menu     2m │
 │   ● frontend       all good   ~/code/web        fixed the login form     12m │
 │   ○ varys          ended      ~/code/Varys      voice rethink             3h │
-│     ↳ play something calm      working calm piano on Spotify                 │
-│     ↳ email my sister          done    Sent “see you Sunday” to Contact One.       │
+│     ⠋ play something calm    working    ~/Varys General   calm piano o…   5m │
+│     ↳ check the PR on my si… done       …personal-website The PR is gr…  40m │
 ╰──────────────────────────────────────────────────────────────────────────────╯
 ╭─ ROUTINES ───────────────────────────────────────────────────────────────────╮
 │ · walk-in          ran 18:02    when you come in                             │
@@ -33,14 +33,14 @@ exports[`terminal view > draws the wide layout at 120 columns 1`] = `
 "
 ▓▒░ V A R Y S ░▒▓  ◉ LISTENING  ▁▂▄▇▅█▄▃▅▃▁▁                                desk ◆ 18:30:00   ⟐ 3 agents · 41k tok today
  NOW ▸ backend needs you · allow git push? (asked out loud)                                                             
-╭─ AGENTS · 5 ────────────────────────────────────────────────────────────────────╮ ╭─ EYE · iPhone · ● live ──────────╮
+╭─ AGENTS · 7 ────────────────────────────────────────────────────────────────────╮ ╭─ EYE · iPhone · ● live ──────────╮
 │ ▸ ◆ varys          listening  “Sent to the game.”                           now │ │    ....:::---===+++****###%%%@@@ │
 │   ● backend        needs you  ~/code/api        allow git push? (asked ou…  now │ │   ....:::---===+++****###%%%@@@  │
 │   ⠋ game           working    ~/code/my-game    adding the pause menu        2m │ │  ....:::---===+++****###%%%@@@   │
 │   ● frontend       all good   ~/code/web        fixed the login form        12m │ │ ....:::---===+++****###%%%@@@    │
 │   ○ varys          ended      ~/code/Varys      voice rethink                3h │ │ ...:::---===+++****###%%%@@@   . │
-│     ↳ play something calm      working calm piano on Spotify                    │ │ ..:::---===+++****###%%%@@@   .. │
-│     ↳ email my sister          done    Sent “see you Sunday” to Contact One.          │ │ .:::---===+++****###%%%@@@   ... │
+│     ⠋ play something calm    working    ~/Varys General   calm piano on S…   5m │ │ ..:::---===+++****###%%%@@@   .. │
+│     ↳ check the PR on my si… done       …personal-website The PR is green…  40m │ │ .:::---===+++****###%%%@@@   ... │
 ╰─────────────────────────────────────────────────────────────────────────────────╯ │ :::---===+++****###%%%@@@   .... │
 ╭─ ROUTINES ──────────────────────────────────────────────────────────────────────╮ ╰──────────────────────────────────╯
 │ · walk-in          ran 18:02    when you come in                                │ ╭─ DEVICES ────────────────────────╮
@@ -70,6 +70,6 @@ exports[`terminal view > draws the wide layout at 120 columns 1`] = `
 │                                  to play.                                                                            │
 │           game      ⠋  working · adding the pause menu                                                               │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
- ↑↓ agent · ↵ open · n routine · e behaviour · c camera · p pair phone · t theme · tab log · esc quit                   
+ ↑↓ pick · ↵ open · n routine · e behaviour · c camera · p pair phone · t theme · tab log · esc quit                    
 "
 `;

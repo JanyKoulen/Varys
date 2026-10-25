@@ -62,6 +62,11 @@ export function projectsNote(projects: readonly { name: string; about?: string }
 
 const dayMs = 24 * 3_600_000;
 
+/** The harness a task's session can be reopened with. */
+function harnessOf(agentName: string): { harness: "claude-code" | "codex" } | undefined {
+  return agentName === "claude-code" || agentName === "codex" ? { harness: agentName } : undefined;
+}
+
 export function createConversationTasks(parts: ConversationTasksParts): ConversationTasks {
   const now = parts.now ?? Date.now;
   const delegates = new Map<string, VoiceDelegate>();
@@ -88,7 +93,7 @@ export function createConversationTasks(parts: ConversationTasksParts): Conversa
       },
       trace: (line) => app.trace(line),
       record: (text) => app.record(text),
-      onReply: (reply) => app.ran(parts.agentName, reply, "voice request done"),
+      onReply: (reply) => app.ran(parts.agentName, reply, "voice request done", folder),
       now,
     });
     delegates.set(folder, delegate);
@@ -102,7 +107,20 @@ export function createConversationTasks(parts: ConversationTasksParts): Conversa
       if (app === undefined || delegate === undefined) return "Varys is still starting.";
       if (fresh) await delegate.reset();
       const where = folder ?? parts.home;
-      const answer = await app.task(title, () => delegate(words, onText, signal), where);
+      const sessionId = delegate.sessionId;
+      const answer = await app.task(
+        title,
+        () => delegate(words, onText, signal),
+        where,
+        () => {
+          // A fresh task has no session until the agent answers; a follow-up has its own.
+          const id = sessionId();
+          return {
+            ...(id === undefined ? {} : { sessionId: id }),
+            ...(harnessOf(parts.agentName) ?? {}),
+          };
+        },
+      );
       // Claude's answer in the conversation's own task is said in Varys's voice.
       app.conversation.add(folder === undefined ? "varys" : basename(folder), answer);
       return answer;
