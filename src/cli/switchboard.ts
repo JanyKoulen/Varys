@@ -80,6 +80,8 @@ interface Message {
 }
 
 const maxKept = 20;
+/** "Ask it" means the session the user named or checked on this recently. */
+const mentionedMs = 10 * 60_000;
 const lead = /^(?:(?:and|so|okay|ok|hey|please|can you|could you|would you|varys)[,\s]+)*/i;
 const backToVarys =
   /\b(back to varys|talk to varys|that'?s all for now|stop talking to (it|them|the agent))\b/i;
@@ -96,6 +98,14 @@ const currentLine =
   /^(it|them|that one|the same agent|that agent|the same one|the last one)\b[,:]?\s*/i;
 const maxNameWords = 5;
 const nameEnd = /^(the|a|an|to|that|and|is|it)$/i;
+
+/** "to run the tests" or "know that main is green" → what to pass on. */
+function messageOf(text: string): string {
+  return text
+    .replace(/^(?:know\s+)?(?:to|that)\b\s*/i, "")
+    .replace(/^[,:]\s*/, "")
+    .trim();
+}
 
 /** "run the tests.", so bundled lines read as sentences. */
 function sentence(text: string): string {
@@ -212,6 +222,8 @@ export function createSwitchboard(parts: SwitchboardParts): Switchboard {
     | { words: { text: string; asks: boolean } | undefined; agents: AgentStatus[]; at: number }
     | undefined;
   let focused: string | undefined;
+  /** The session the user last named or checked on: what "ask it" means. */
+  let mentioned: { id: string; at: number } | undefined;
   let away = false;
   let timer: NodeJS.Timeout | undefined;
 
@@ -288,10 +300,7 @@ export function createSwitchboard(parts: SwitchboardParts): Switchboard {
   };
 
   const pass = async (text: string, to: string | undefined, asks = false): Promise<Passed> => {
-    const message = text
-      .replace(/^(?:know\s+)?(?:to|that)\b\s*/i, "")
-      .replace(/^[,:]\s*/, "")
-      .trim();
+    const message = messageOf(text);
     const found = parts.agents.match(to);
     if (found.length === 0) {
       parts.log(`no agent session to pass a message to: "${message}"`);
@@ -369,6 +378,8 @@ export function createSwitchboard(parts: SwitchboardParts): Switchboard {
       keep(kept, message);
       return;
     }
+    // "Tell it…" now means the session that just spoke.
+    mentioned = { id: agent.id, at: now() };
     if (away) {
       keep(waiting, message);
       return;
@@ -415,6 +426,7 @@ export function createSwitchboard(parts: SwitchboardParts): Switchboard {
         const found = parts.agents.match(who);
         if (found.length === 1 && found[0] !== undefined) {
           const agent = found[0];
+          mentioned = { id: agent.id, at: now() };
           const news = kept.filter((message) => message.agent.id === agent.id);
           for (const message of news) kept.splice(kept.indexOf(message), 1);
           return `${statusLine(agent)}${news.length === 0 ? "" : ` ${bundle(news)}`}`;
@@ -437,7 +449,9 @@ export function createSwitchboard(parts: SwitchboardParts): Switchboard {
       const asks = told?.[1]?.toLowerCase() === "ask";
       // Naming another agent works while talking to one; "tell it" means the one in focus.
       if (text !== undefined && target?.to !== undefined) {
-        return forConversation(await pass(text, target.to, asks));
+        const passed = await pass(text, target.to, asks);
+        if (passed.result === "sent") mentioned = { id: passed.agent.id, at: now() };
+        return forConversation(passed);
       }
 
       const agent = focusedAgent();
@@ -446,7 +460,15 @@ export function createSwitchboard(parts: SwitchboardParts): Switchboard {
         // Talking to one session: its answer is the reply.
         return passed.result === "sent" ? "" : forConversation(passed);
       }
-      if (text !== undefined) return forConversation(await pass(text, undefined, asks));
+      // "Ask it…" means the session the user just named or checked on. Without one, Claude
+      // works out which they mean, rather than Varys guessing the last session that spoke.
+      const named =
+        mentioned !== undefined && now() - mentioned.at <= mentionedMs
+          ? parts.agents.get(mentioned.id)
+          : undefined;
+      if (text !== undefined && named !== undefined) {
+        return forConversation(await sendTo(named, sentence(messageOf(text)), asks));
+      }
       return undefined;
     },
 

@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { basename } from "node:path";
 import type { Agent, ToolGrant } from "../core/providers.js";
 import { createDelegate, type VoiceDelegate } from "../routines/runner.js";
@@ -57,7 +58,7 @@ export function projectsNote(projects: readonly { name: string; about?: string }
     .slice(0, 30)
     .map((project) => `${project.name}${project.about === undefined ? "" : ` (${project.about})`}`)
     .join("; ");
-  return `The user's projects, each with its own folder: ${listed}. If the request is about one of them (its code, a PR, its files, or work on it), don't do it here: hand it on with the varys handoff tool, then say in a few words where it went.`;
+  return `The user's projects, each with its own folder: ${listed}. If the request is about one of them (its code, a PR, its files, or work on it), don't do it here: hand it on with the varys handoff tool, then say in a few words where it went. To pass something on to a session that is open (listed above), use the varys tell tool.`;
 }
 
 const dayMs = 24 * 3_600_000;
@@ -103,6 +104,12 @@ export function createConversationTasks(parts: ConversationTasksParts): Conversa
   const task: StartTask = (words, { folder, fresh, title }) => {
     return async (onText, signal) => {
       const app = parts.app();
+      // A project's folder may have moved or been renamed since it was listed.
+      const project = parts.projects?.list().find((each) => each.folder === folder);
+      if (project !== undefined && !existsSync(project.folder)) {
+        app?.log(`can't run it in ${project.folder}: that folder isn't there`);
+        return `I can't find the folder for ${project.name}. Check its line in projects.md.`;
+      }
       const delegate = delegateIn(folder);
       if (app === undefined || delegate === undefined) return "Varys is still starting.";
       if (fresh) await delegate.reset();
@@ -181,7 +188,8 @@ export function createConversationTasks(parts: ConversationTasksParts): Conversa
       }
       app.log(`Claude handed it to ${project.name}, in ${project.folder}`);
       router?.follow(project.folder);
-      const run = task(request, { folder: project.folder, fresh: true, title: request });
+      // A request handed on soon after another there continues that session.
+      const run = task(request, { folder: project.folder, fresh: false, title: request });
       void run(() => {}, new AbortController().signal)
         .then((answer) =>
           answer === "" ? undefined : app.speak(`${project.name} says: ${answer}`),

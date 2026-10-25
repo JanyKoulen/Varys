@@ -121,7 +121,23 @@ const tools = [
       additionalProperties: false,
     },
   },
+  {
+    name: "tell",
+    description:
+      "Pass the user's words on to one of their open agent sessions (listed in your background), e.g. information they want it to have. Its answer is said to the user when it comes.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        to: { type: "string", description: "The session's name, as Varys listed it" },
+        text: { type: "string", description: "What to pass on, in the user's words" },
+      },
+      required: ["to", "text"],
+      additionalProperties: false,
+    },
+  },
 ] as const;
+
+const tellArgs = z.object({ to: z.string().min(1).max(80), text: z.string().min(1).max(4000) });
 
 const handOffArgs = z.object({ project: z.string().min(1), request: z.string().min(1).max(4000) });
 
@@ -231,6 +247,12 @@ async function callTool(
         if (canEmit) return text("Only Varys's own runs hand requests on.", true);
         const parsed = handOffArgs.parse(args ?? {});
         return text(await client.handOff(parsed));
+      }
+      case "tell": {
+        // Varys's own runs pass words on; a session the user opened talks to them itself.
+        if (canEmit) return text("Only Varys's own runs pass messages on.", true);
+        const parsed = tellArgs.parse(args ?? {});
+        return text(await client.tell(parsed));
       }
       case "emit": {
         if (!canEmit) {
@@ -379,7 +401,9 @@ export function createMcpHandler(options: McpServerOptions): McpHandler {
         return reply({});
       case "tools/list":
         return reply({
-          tools: tools.filter((tool) => tool.name !== (canEmit ? "handoff" : "emit")),
+          tools: tools.filter((tool) =>
+            canEmit ? tool.name !== "handoff" && tool.name !== "tell" : tool.name !== "emit",
+          ),
         });
       case "tools/call":
         return reply(

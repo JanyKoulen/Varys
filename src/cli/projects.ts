@@ -61,8 +61,13 @@ function tilde(folder: string, home: string): string {
 }
 
 function untilde(folder: string, home: string): string {
-  return folder === "~" || folder.startsWith("~/") ? join(home, folder.slice(1)) : resolve(folder);
+  // Not join or resolve: they would drop a space at the end of the name.
+  if (folder === "~" || folder.startsWith("~/")) return `${home}${folder.slice(1)}`;
+  return folder.startsWith("/") ? folder : resolve(folder);
 }
+
+/** The same folder, whatever spaces its name was written with at the end. */
+const sameFolder = (a: string, b: string) => a.trimEnd() === b.trimEnd();
 
 /** The projects in projects.md: a "## name" section each, with folder, words and about lines. */
 export function parseProjects(text: string, home = homedir()): Project[] {
@@ -70,6 +75,8 @@ export function parseProjects(text: string, home = homedir()): Project[] {
   let current: Project | undefined;
   for (const raw of text.split(/\r?\n/)) {
     const line = raw.trim();
+    // A folder in backticks is taken as is, so a name that ends in a space keeps it.
+    const exact = /^(?:[-*]\s*)?folder:\s*`([^`]+)`\s*$/i.exec(line)?.[1];
     const title = /^##\s+(.+)$/.exec(line);
     if (title !== null) {
       current = { name: (title[1] ?? "").trim(), folder: "", words: [] };
@@ -82,7 +89,7 @@ export function parseProjects(text: string, home = homedir()): Project[] {
     const value = (field[2] ?? "").trim();
     switch (field[1]?.toLowerCase()) {
       case "folder":
-        current.folder = untilde(value.replace(/^`|`$/g, ""), home);
+        current.folder = untilde(exact ?? value, home);
         break;
       case "words":
         current.words = value
@@ -101,7 +108,8 @@ export function parseProjects(text: string, home = homedir()): Project[] {
 function section(project: Project, home: string): string {
   return [
     `## ${project.name}`,
-    `folder: ${tilde(project.folder, home)}`,
+    // Backticks keep a space at either end of the folder's name.
+    `folder: ${project.folder === project.folder.trim() ? tilde(project.folder, home) : `\`${tilde(project.folder, home)}\``}`,
     `words: ${project.words.join(", ")}`,
     ...(project.about === undefined ? [] : [`about: ${project.about}`]),
   ].join("\n");
@@ -134,8 +142,34 @@ async function historyFolder(dir: string): Promise<{ folder: string; at: number 
 
 /** Words a folder's name gives, e.g. "personal-website" → "personal website". */
 function wordsFor(folder: string): string[] {
-  const spaced = normalize(basename(folder));
-  return spaced !== "" && spaced !== basename(folder).toLowerCase() ? [spaced] : [];
+  const name = basename(folder).trim().toLowerCase();
+  const spaced = normalize(name);
+  return spaced !== "" && spaced !== name ? [spaced] : [];
+}
+
+async function exists(folder: string): Promise<boolean> {
+  try {
+    return (await stat(folder)).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Each project once, in a folder that is there. A list written before folders kept a space at
+ * the end of their name points next to the real folder: the one Claude Code used is taken.
+ */
+async function resolveFolders(projects: Project[], seen: string[]): Promise<Project[]> {
+  const out: Project[] = [];
+  for (const project of projects) {
+    let folder = project.folder;
+    if (!(await exists(folder))) {
+      folder = seen.find((each) => each !== folder && sameFolder(each, folder)) ?? folder;
+    }
+    if (out.some((other) => sameFolder(other.folder, folder))) continue;
+    out.push({ ...project, folder });
+  }
+  return out;
 }
 
 export function createProjects(options: ProjectsOptions): Projects {
@@ -154,6 +188,8 @@ export function createProjects(options: ProjectsOptions): Projects {
     );
   };
   let projects: Project[] = [];
+  /** Every folder Claude Code was seen in, exactly as it was. */
+  const seen = new Set<string>();
 
   const read = async (): Promise<string | undefined> => {
     try {
@@ -169,16 +205,17 @@ export function createProjects(options: ProjectsOptions): Projects {
     const known = parseProjects(text ?? "", home);
     const fresh: Project[] = [];
     for (const folder of folders) {
-      if (excluded(folder) || known.some((project) => project.folder === folder)) continue;
-      if (fresh.some((project) => project.folder === folder)) continue;
+      if (excluded(folder) || known.some((project) => sameFolder(project.folder, folder))) continue;
+      if (fresh.some((project) => sameFolder(project.folder, folder))) continue;
       try {
         if (!(await stat(folder)).isDirectory()) continue;
       } catch {
         continue;
       }
       const names = new Set([...known, ...fresh].map((project) => project.name));
-      let name = basename(folder);
-      for (let count = 2; names.has(name); count += 1) name = `${basename(folder)}-${count}`;
+      const base = basename(folder).trim();
+      let name = base;
+      for (let count = 2; names.has(name); count += 1) name = `${base}-${count}`;
       fresh.push({ name, folder, words: wordsFor(folder) });
     }
     if (fresh.length > 0 || text === undefined) {
@@ -189,7 +226,8 @@ export function createProjects(options: ProjectsOptions): Projects {
         `${before.trimEnd()}\n${sections === "" ? "" : `\n${sections}\n`}`,
       );
     }
-    projects = parseProjects((await read()) ?? "", home);
+    for (const folder of folders) seen.add(folder);
+    projects = await resolveFolders(parseProjects((await read()) ?? "", home), [...seen]);
   };
 
   return {

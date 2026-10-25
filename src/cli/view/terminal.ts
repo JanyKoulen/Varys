@@ -1,5 +1,5 @@
 import { type ChildProcess, spawn } from "node:child_process";
-import { writeFile } from "node:fs/promises";
+import { open as openFile, readdir, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { emitKeypressEvents } from "node:readline";
@@ -162,6 +162,61 @@ export function openCommand(
         ? "claude --continue"
         : `claude --resume ${quote(session.sessionId)}`,
   };
+}
+
+/**
+ * Where Claude Code saved a session: the folder it ran in, from its transcript, or undefined
+ * if no transcript has that id. `claude --resume` only finds a session from that folder.
+ */
+export async function savedSession(
+  sessionId: string,
+  claudeProjects = join(homedir(), ".claude", "projects"),
+): Promise<{ folder: string | undefined } | undefined> {
+  let dirs: string[];
+  try {
+    dirs = await readdir(claudeProjects);
+  } catch {
+    return undefined;
+  }
+  for (const dir of dirs) {
+    let handle: Awaited<ReturnType<typeof openFile>>;
+    try {
+      handle = await openFile(join(claudeProjects, dir, `${sessionId}.jsonl`), "r");
+    } catch {
+      continue;
+    }
+    try {
+      const buffer = Buffer.alloc(64 * 1024);
+      const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
+      const cwd = /"cwd":"((?:[^"\\]|\\.)*)"/.exec(buffer.toString("utf8", 0, bytesRead))?.[1];
+      return { folder: cwd === undefined ? undefined : (JSON.parse(`"${cwd}"`) as string) };
+    } finally {
+      await handle.close();
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Opens a Claude Code session where Claude Code saved it. A session it never saved (say it was
+ * stopped before its first answer) opens the list of the folder's sessions instead.
+ */
+export async function resumable(
+  launch: Launch,
+  claudeProjects?: string,
+): Promise<{ launch: Launch; note?: string }> {
+  const id = /^claude --resume '((?:[^']|'\\'')*)'$/
+    .exec(launch.command)?.[1]
+    ?.replace(/'\\''/g, "'");
+  if (id === undefined) return { launch };
+  const saved = await savedSession(id, claudeProjects);
+  if (saved === undefined) {
+    return {
+      launch: { folder: launch.folder, command: "claude --resume" },
+      note: "that session wasn't saved; pick one from the list",
+    };
+  }
+  return { launch: { ...launch, folder: saved.folder ?? launch.folder } };
 }
 
 /** Claude Code in Varys's folder, told how routines and Varys's behaviour are kept. */
@@ -362,9 +417,17 @@ export async function runView(options: ViewOptions): Promise<number> {
     }
   };
 
-  const open = () => {
+  const open = async () => {
     const target = openables(frame.state)[frame.selected];
-    if (target !== undefined) void launch(openCommand(target, options.paths));
+    if (target === undefined) return;
+    const command = openCommand(target, options.paths);
+    if (command === undefined) {
+      await launch(undefined);
+      return;
+    }
+    const checked = await resumable(command);
+    await launch(checked.launch);
+    if (checked.note !== undefined) notice(checked.note);
   };
 
   /** Moves the place's camera on to its next one. */
@@ -495,7 +558,7 @@ export async function runView(options: ViewOptions): Promise<number> {
           return;
         }
         case "open":
-          open();
+          void open();
           return;
         case "routine":
         case "behaviour":

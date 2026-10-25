@@ -150,6 +150,14 @@ function describeFolder(folder: string): string {
  * in a project folder, or else the conversation's own task, where follow-ups keep their
  * context. Open sessions get the user's words only; a new task gets them with the profile.
  */
+/** Varys's name, said on its own and as it is often misheard. */
+const nameOnly =
+  /^(?:hey |hi |ok |okay )?(?:varys|varis|varies|various|very|verys|vary|baris|barys|paris|ferris)[\s.,!?]*$/i;
+
+/** Words that only carry on the request before: "and…", "also…", "make it shorter". */
+const followUp =
+  /^(?:(?:and|also|plus|then|but|actually|oh and)\b|(?:make|change|send|push|fix|add|remove|undo|shorten|keep|try) (?:it|that|this|them)\b)/i;
+
 export function createRouter(parts: RouterParts): Router {
   const now = parts.now ?? Date.now;
   /** A project task started in this conversation: what the user says next goes there too. */
@@ -212,6 +220,8 @@ export function createRouter(parts: RouterParts): Router {
     async route(said, state) {
       const words = said.trim().replace(lead, "").trim();
       if (words === "") return { say: "" };
+      // "Very." on its own is Varys's name, misheard: the user is getting its attention.
+      if (nameOnly.test(words)) return { say: "Yes?" };
 
       const open = choice;
       choice = undefined;
@@ -249,9 +259,11 @@ export function createRouter(parts: RouterParts): Router {
       }
       if (named[0] !== undefined) return inProject(said.trim(), words, named[0].folder);
 
-      // A follow-up goes to the project the user was just talking about; the rest to the
-      // conversation's own task, in the general folder.
-      const following = current !== undefined && now() - currentAt <= followMs;
+      // "And make it shorter" right after a project request goes on there. Anything else that
+      // names no project goes to the conversation's own task, in the general folder: it knows
+      // the projects, and hands a request on to one when that is meant.
+      const following =
+        current !== undefined && now() - currentAt <= followMs && followUp.test(words);
       if (following) currentAt = now();
       // Claude gets the user's words as they said them, "and tomorrow?" included.
       return {

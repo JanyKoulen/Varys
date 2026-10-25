@@ -1,3 +1,6 @@
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   ago,
@@ -7,7 +10,7 @@ import {
   renderBoot,
   renderView,
 } from "../../src/cli/view/render.js";
-import { keyAction, openCommand, setupCommand } from "../../src/cli/view/terminal.js";
+import { keyAction, openCommand, resumable, setupCommand } from "../../src/cli/view/terminal.js";
 import {
   type ColorLevel,
   cell,
@@ -369,5 +372,36 @@ describe("devices panel", () => {
     expect(nextDevice(place, "camera", 1)).toEqual({ id: "phone", name: "User One's iPhone" });
     expect(nextDevice(place, "camera", -1)).toBeUndefined();
     expect(nextDevice(place, "microphone", -1)).toEqual({ id: "phone", name: "User One's iPhone" });
+  });
+});
+
+describe("resuming a session", () => {
+  it("opens it in the folder Claude Code saved it from, or the list if it wasn't saved", async () => {
+    const projects = await mkdtemp(join(tmpdir(), "varys-claude-"));
+    try {
+      await mkdir(join(projects, "-Users-alex-Varys-General"));
+      await writeFile(
+        join(projects, "-Users-alex-Varys-General", "s1.jsonl"),
+        `${JSON.stringify({ type: "user", cwd: "/Users/alex/Varys General" })}\n`,
+      );
+      expect(
+        await resumable({ folder: "/somewhere", command: "claude --resume 's1'" }, projects),
+      ).toEqual({
+        launch: { folder: "/Users/alex/Varys General", command: "claude --resume 's1'" },
+      });
+      expect(
+        await resumable(
+          { folder: "/Users/alex/site", command: "claude --resume 'gone'" },
+          projects,
+        ),
+      ).toEqual({
+        launch: { folder: "/Users/alex/site", command: "claude --resume" },
+        note: "that session wasn't saved; pick one from the list",
+      });
+      const other = { folder: "/w", command: "codex resume 'x'" };
+      expect(await resumable(other, projects)).toEqual({ launch: other });
+    } finally {
+      await rm(projects, { recursive: true, force: true });
+    }
   });
 });

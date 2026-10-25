@@ -197,6 +197,11 @@ describe("folderMatches", () => {
         { words: "and make it shorter", folder: site.folder, fresh: false },
         { words: "on the website, add a contact page", folder: site.folder, fresh: false },
       ]);
+      // Anything that doesn't carry on the request goes to the general session.
+      await t.route("how is it going?");
+      expect(t.started.at(-1)).toEqual({ words: "how is it going?", fresh: false });
+      await t.route("Very.");
+      expect(t.started).toHaveLength(4);
       // Later, a request naming nothing is general again.
       clock += 11 * 60_000;
       await t.route("play some music");

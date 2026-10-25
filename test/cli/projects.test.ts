@@ -108,3 +108,58 @@ describe("createProjects", () => {
     expect(named("fix the build in the Varys repo")).toEqual(["Varys"]);
   });
 });
+
+describe("folders whose name ends in a space", () => {
+  let home: string;
+  let history: string;
+  let file: string;
+  let general: string;
+
+  beforeEach(async () => {
+    home = await mkdtemp(join(tmpdir(), "varys-projects-"));
+    history = join(home, ".claude", "projects");
+    general = join(home, "Varys General");
+    file = join(general, "projects.md");
+    await mkdir(general, { recursive: true });
+  });
+
+  afterEach(async () => {
+    await rm(home, { recursive: true, force: true });
+  });
+
+  const ran = async (folder: string) => {
+    const dir = join(history, folder.replace(/[^A-Za-z0-9]/g, "-"));
+    await mkdir(dir, { recursive: true });
+    await mkdir(folder, { recursive: true });
+    await writeFile(join(dir, "s.jsonl"), `${JSON.stringify({ cwd: folder })}\n`);
+  };
+
+  it("keeps the space, so the folder is found", async () => {
+    const folder = join(home, "Example folder ");
+    await ran(folder);
+    const list = createProjects({ file, exclude: [general], claudeProjects: history, home });
+    await list.refresh();
+    expect(list.list()).toEqual([{ name: "Example folder", folder, words: [] }]);
+    expect(await readFile(file, "utf8")).toContain("folder: `~/Example folder `");
+    // Read again, it is the same folder, and isn't added twice.
+    await list.refresh();
+    expect(list.list().map((project) => project.folder)).toEqual([folder]);
+  });
+
+  it("mends a list written without the space, and its duplicate", async () => {
+    const folder = join(home, "Example folder ");
+    await ran(folder);
+    await writeFile(
+      file,
+      [
+        "## Example folder",
+        "folder: ~/Example folder",
+        "## Example folder-2",
+        "folder: ~/Example folder",
+      ].join("\n"),
+    );
+    const list = createProjects({ file, exclude: [general], claudeProjects: history, home });
+    await list.refresh();
+    expect(list.list()).toEqual([{ name: "Example folder", folder, words: [] }]);
+  });
+});

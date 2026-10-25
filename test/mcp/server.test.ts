@@ -252,6 +252,25 @@ describe("MCP handler", () => {
     expect(calls).toEqual([]);
   });
 
+  it("lets Varys's own runs pass the user's words on to an open session", async () => {
+    const { client, calls } = fakeClient();
+    const handle = createMcpHandler({ client, version: "0", canEmit: false });
+    const list = (await handle(call(1, "tools/list"))) as {
+      result: { tools: { name: string }[] };
+    };
+    expect(list.result.tools.map((tool) => tool.name)).toContain("tell");
+    expect(
+      await handle(
+        call(2, "tools/call", { name: "tell", arguments: { to: "app", text: "use port 3001" } }),
+      ),
+    ).toMatchObject({ result: { content: [{ text: "Told app." }] } });
+    expect(calls).toEqual([["tell", { to: "app", text: "use port 3001" }]]);
+    // A session the user opened talks to the others itself.
+    const own = createMcpHandler({ client, version: "0" });
+    const tools = (await own(call(3, "tools/list"))) as { result: { tools: { name: string }[] } };
+    expect(tools.result.tools.map((tool) => tool.name)).not.toContain("tell");
+  });
+
   it("lets Varys's own runs hand a request to a project", async () => {
     const { client, calls } = fakeClient();
     const handle = createMcpHandler({ client, version: "0", canEmit: false });
