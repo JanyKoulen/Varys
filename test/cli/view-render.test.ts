@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { ago, type Frame, openables, renderBoot, renderView } from "../../src/cli/view/render.js";
+import {
+  ago,
+  type Frame,
+  nextDevice,
+  openables,
+  renderBoot,
+  renderView,
+} from "../../src/cli/view/render.js";
 import { keyAction, openCommand, setupCommand } from "../../src/cli/view/terminal.js";
 import {
   type ColorLevel,
@@ -232,6 +239,25 @@ describe("terminal view keys", () => {
     expect(keyAction({ name: "escape" }, "connected", true)).toEqual({ type: "unpair" });
     expect(keyAction({ name: "p" }, "connected", true)).toEqual({ type: "unpair" });
     expect(keyAction({ name: "n" }, "connected", true)).toEqual({ type: "none" });
+    expect(keyAction({ name: "d" }, "connected", false)).toEqual({ type: "devices" });
+    // In the devices panel, arrows pick the role and the device.
+    expect(keyAction({ name: "down" }, "connected", false, true)).toEqual({
+      type: "deviceRole",
+      by: 1,
+    });
+    expect(keyAction({ name: "left" }, "connected", false, true)).toEqual({
+      type: "deviceCycle",
+      by: -1,
+    });
+    expect(keyAction({ name: "right" }, "connected", false, true)).toEqual({
+      type: "deviceCycle",
+      by: 1,
+    });
+    expect(keyAction({ name: "escape" }, "connected", false, true)).toEqual({
+      type: "closeDevices",
+    });
+    expect(keyAction({ name: "d" }, "connected", false, true)).toEqual({ type: "closeDevices" });
+    expect(keyAction({ name: "n" }, "connected", false, true)).toEqual({ type: "none" });
   });
 
   it("starts Varys from the not-running screen", () => {
@@ -303,5 +329,45 @@ describe("opening from the view", () => {
     expect(setupCommand("behaviour", paths).command).toContain(
       "/Users/alex/.varys/agent/AGENTS.md",
     );
+  });
+});
+
+describe("devices panel", () => {
+  const place = {
+    id: "desk",
+    name: "desk",
+    chosen: { camera: "mac", speaker: "iPad" },
+    using: {
+      microphone: { id: "phone", name: "User One's iPhone" },
+      camera: { id: "computer", name: "Mac" },
+      speaker: { id: "computer", name: "Mac" },
+    },
+    options: {
+      microphone: [
+        { id: "computer", name: "Mac" },
+        { id: "phone", name: "User One's iPhone" },
+      ],
+      camera: [
+        { id: "computer", name: "Mac" },
+        { id: "phone", name: "User One's iPhone" },
+      ],
+      speaker: [{ id: "computer", name: "Mac" }],
+    },
+  };
+
+  it("shows each role's device, auto, and a chosen device that is off", () => {
+    const text = render(100, 30, { devices: { role: 1, place } }).join("\n");
+    expect(text).toContain("DEVICES · desk");
+    expect(text).toMatch(/mic +auto +User One's iPhone/);
+    expect(text).toMatch(/▸ camera +◂ Mac ▸/);
+    expect(text).toMatch(/speaker +iPad +off, using Mac/);
+    expect(text).toContain("←→ device");
+  });
+
+  it("moves through auto and each device that is on", () => {
+    expect(nextDevice(place, "microphone", 1)).toEqual({ id: "computer", name: "Mac" });
+    expect(nextDevice(place, "camera", 1)).toEqual({ id: "phone", name: "User One's iPhone" });
+    expect(nextDevice(place, "camera", -1)).toBeUndefined();
+    expect(nextDevice(place, "microphone", -1)).toEqual({ id: "phone", name: "User One's iPhone" });
   });
 });

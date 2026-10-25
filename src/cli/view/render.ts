@@ -1,4 +1,4 @@
-import type { ViewState } from "../control-protocol.js";
+import type { PlacesResponse, ViewState } from "../control-protocol.js";
 import {
   agentTone,
   type ColorLevel,
@@ -24,6 +24,16 @@ export interface Pairing {
   modules: boolean[][];
 }
 
+/** The roles the devices panel picks a device for, in its order. */
+export const panelRoles = ["microphone", "camera", "speaker"] as const;
+
+/** The devices panel: which role is picked, and the place's devices as Varys last said. */
+export interface DevicePanel {
+  /** Index into `panelRoles`. */
+  role: number;
+  place?: PlacesResponse["places"][number];
+}
+
 /** Everything one frame of the view is drawn from. */
 export interface Frame {
   connection: Connection;
@@ -41,6 +51,8 @@ export interface Frame {
   startLog?: readonly string[];
   /** Shown over the view while pairing a phone. */
   pairing?: Pairing;
+  /** Shown over the view while picking the microphone, camera and speaker. */
+  devices?: DevicePanel;
 }
 
 export interface RenderOptions {
@@ -75,8 +87,8 @@ const eyePanelWidth = 36;
 const wideColumns = 100;
 const minFlow = 4;
 const keysWide =
-  "↑↓ pick · ↵ open · n routine · e behaviour · c camera · p pair phone · t theme · tab log · esc quit";
-const keysNarrow = "↑↓ · ↵ open · n · e · c · p · t · tab · esc";
+  "↑↓ pick · ↵ open · n routine · e behaviour · d devices · p pair · t theme · tab log · esc quit";
+const keysNarrow = "↑↓ · ↵ open · n · e · d · p · t · tab · esc";
 
 /** "now", "4m", "3h" or "2d" since `at`. */
 export function ago(now: number, at: number): string {
@@ -398,8 +410,8 @@ function devicesBody(state: ViewState, inner: number): Seg[][] {
     rows.push([{ text: clip(state.consoleUrl, inner), tone: "listen" }]);
   }
   rows.push([
-    { text: "c", tone: "brand", bold: true },
-    { text: " camera  ", tone: "quiet" },
+    { text: "d", tone: "brand", bold: true },
+    { text: " pick devices  ", tone: "quiet" },
     { text: "p", tone: "brand", bold: true },
     { text: " pair a phone", tone: "quiet" },
   ]);
@@ -645,9 +657,11 @@ function footer(frame: Frame, options: RenderOptions, paint: Paint): string {
     frame.connection === "connected"
       ? frame.pairing !== undefined
         ? "p or esc close"
-        : columns >= 110
-          ? keysWide.replace("esc quit", quit)
-          : keysNarrow
+        : frame.devices !== undefined
+          ? "↑↓ mic, camera or speaker · ←→ device · d or esc close"
+          : columns >= 110
+            ? keysWide.replace("esc quit", quit)
+            : keysNarrow
       : frame.connection === "not running"
         ? "↵ start Varys · esc quit"
         : quit;
@@ -713,6 +727,87 @@ function pairingOverlay(pairing: Pairing, options: RenderOptions, paint: Paint):
       ]
     : code;
   return box([{ text: "PAIR A PHONE", tone: "brand", bold: true }], body, w, paint);
+}
+
+const panelWords = { microphone: "mic", camera: "camera", speaker: "speaker" } as const;
+
+/** Whether a choice kept in config.json, by id or (part of) a name, means this device. */
+function means(chosen: string, device: { id: string; name: string } | undefined): boolean {
+  if (device === undefined) return false;
+  const flat = (text: string) =>
+    text
+      .toLowerCase()
+      .replace(/[^\p{L}\p{N}]+/gu, " ")
+      .trim();
+  return device.id === chosen || (flat(chosen) !== "" && flat(device.name).includes(flat(chosen)));
+}
+
+/**
+ * The devices panel: each role with the device it uses, the choices ←→ moves between, and a
+ * chosen device that is off in red.
+ */
+function devicesOverlay(panel: DevicePanel, options: RenderOptions, paint: Paint): string[] {
+  const w = Math.min(options.columns, 64);
+  const place = panel.place;
+  const body: Seg[][] = [];
+  if (place === undefined) {
+    body.push([{ text: "Asking Varys for its devices…", tone: "quiet" }]);
+  } else {
+    panelRoles.forEach((role, index) => {
+      const picked = index === panel.role;
+      const using = place.using[role];
+      const chosen = place.chosen[role];
+      // A device the user chose that isn't there now: Varys uses another until it is.
+      const off = chosen !== undefined && !means(chosen, using);
+      const shown =
+        chosen === undefined
+          ? "auto"
+          : (place.options[role].find((device) => means(chosen, device))?.name ?? chosen);
+      const choices = place.options[role].length;
+      body.push([
+        { text: picked ? "▸ " : "  ", tone: "listen", bold: true },
+        { text: fixed(panelWords[role], 8), tone: picked ? "ink" : "quiet", bold: picked },
+        { text: picked ? "◂ " : "  ", tone: "listen" },
+        {
+          text: shown,
+          tone: off ? "bad" : picked ? "listen" : "ink",
+          bold: picked,
+        },
+        { text: picked ? " ▸" : "  ", tone: "listen" },
+        ...(off
+          ? [{ text: `  off, using ${using?.name ?? "nothing"}`, tone: "bad" as Tone }]
+          : chosen === undefined
+            ? [{ text: `  ${using?.name ?? "none on"}`, tone: "quiet" as Tone }]
+            : []),
+        ...(choices === 0 ? [] : [{ text: `  · ${choices} on`, tone: "faint" as Tone }]),
+      ]);
+    });
+    body.push([]);
+    body.push([{ text: "auto picks for you; a pick is kept for the next start.", tone: "quiet" }]);
+  }
+  const title: Seg[] = [
+    { text: "DEVICES", tone: "brand", bold: true },
+    ...(place === undefined ? [] : [{ text: ` · ${place.name}`, tone: "faint" as Tone }]),
+  ];
+  return box(title, body, w, paint);
+}
+
+/** The device ←→ moves to: "auto" (undefined), then each device that is on, and round again. */
+export function nextDevice(
+  place: PlacesResponse["places"][number],
+  role: (typeof panelRoles)[number],
+  by: number,
+): { id: string; name: string } | undefined {
+  const choices: ({ id: string; name: string } | undefined)[] = [undefined, ...place.options[role]];
+  const chosen = place.chosen[role];
+  const at =
+    chosen === undefined
+      ? 0
+      : Math.max(
+          0,
+          choices.findIndex((each) => each !== undefined && means(chosen, each)),
+        );
+  return choices[(at + by + choices.length) % choices.length];
 }
 
 /** Lays out boxes side by side: each column is `w` wide; shorter columns are padded. */
@@ -899,8 +994,13 @@ export function renderView(frame: Frame, options: RenderOptions): string[] {
       lines.push(...box(title, shown, columns, paint));
     }
 
-    if (frame.pairing !== undefined) {
-      const overlay = pairingOverlay(frame.pairing, options, paint);
+    const overlay =
+      frame.pairing !== undefined
+        ? pairingOverlay(frame.pairing, options, paint)
+        : frame.devices !== undefined
+          ? devicesOverlay(frame.devices, options, paint)
+          : undefined;
+    if (overlay !== undefined) {
       const startRow = Math.max(
         0,
         Math.min(2, rows - 1 - overlay.length),

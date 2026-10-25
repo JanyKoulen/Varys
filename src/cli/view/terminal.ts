@@ -11,8 +11,10 @@ import type { ViewState } from "../control-protocol.js";
 import {
   type Connection,
   type Frame,
+  nextDevice,
   type Openable,
   openables,
+  panelRoles,
   renderBoot,
   renderView,
 } from "./render.js";
@@ -32,6 +34,10 @@ export type KeyAction =
   | { type: "routine" }
   | { type: "behaviour" }
   | { type: "camera" }
+  | { type: "devices" }
+  | { type: "closeDevices" }
+  | { type: "deviceRole"; by: number }
+  | { type: "deviceCycle"; by: number }
   | { type: "pair" }
   | { type: "unpair" }
   | { type: "theme" }
@@ -41,12 +47,41 @@ export type KeyAction =
   | { type: "none" };
 
 /** What a key press does. There is no typing: talking is how to reach Varys. */
-export function keyAction(key: Key, connection: Connection, pairing: boolean): KeyAction {
+export function keyAction(
+  key: Key,
+  connection: Connection,
+  pairing: boolean,
+  devices = false,
+): KeyAction {
   if (key.ctrl === true && (key.name === "c" || key.name === "d")) return { type: "quit" };
   if (pairing) {
     return key.name === "escape" || key.name === "p" || key.name === "q"
       ? { type: "unpair" }
       : { type: "none" };
+  }
+  if (devices) {
+    switch (key.name) {
+      case "escape":
+      case "d":
+      case "q":
+        return { type: "closeDevices" };
+      case "up":
+      case "k":
+        return { type: "deviceRole", by: -1 };
+      case "down":
+      case "j":
+        return { type: "deviceRole", by: 1 };
+      case "left":
+      case "h":
+        return { type: "deviceCycle", by: -1 };
+      case "right":
+      case "l":
+      case "return":
+      case "enter":
+        return { type: "deviceCycle", by: 1 };
+      default:
+        return { type: "none" };
+    }
   }
   if (key.name === "escape" || key.name === "q") return { type: "quit" };
   if (key.name === "t") return { type: "theme" };
@@ -71,6 +106,8 @@ export function keyAction(key: Key, connection: Connection, pairing: boolean): K
       return { type: "behaviour" };
     case "c":
       return { type: "camera" };
+    case "d":
+      return { type: "devices" };
     case "p":
       return { type: "pair" };
     case "tab":
@@ -354,6 +391,43 @@ export async function runView(options: ViewOptions): Promise<number> {
     }
   };
 
+  /** Asks Varys for the place's devices again, for the devices panel. */
+  const loadDevices = async () => {
+    try {
+      const places = await client.places();
+      const place = places.find((each) => each.id === frame.state?.place.id) ?? places[0];
+      if (frame.devices === undefined) return;
+      if (place === undefined) {
+        notice("no devices yet: pair a phone with p, or open the console");
+        delete frame.devices;
+      } else {
+        frame.devices.place = place;
+      }
+      redraw();
+    } catch (error) {
+      failed(error);
+    }
+  };
+
+  /** Moves the picked role on to its next device, or back to automatic, and keeps it. */
+  const cycleDevice = async (by: number) => {
+    const panel = frame.devices;
+    const place = panel?.place;
+    const role = panelRoles[panel?.role ?? 0];
+    if (panel === undefined || place === undefined || role === undefined) return;
+    const next = nextDevice(place, role, by);
+    try {
+      await client.use({
+        role,
+        place: place.id,
+        ...(next === undefined ? {} : { device: next.id }),
+      });
+      await loadDevices();
+    } catch (error) {
+      failed(error);
+    }
+  };
+
   const pair = async () => {
     try {
       const { links, expiresAt } = await client.pair();
@@ -380,6 +454,8 @@ export async function runView(options: ViewOptions): Promise<number> {
   const clock = setInterval(() => {
     tick += 1;
     if (frame.pairing !== undefined && Date.now() > frame.pairing.expiresAt) delete frame.pairing;
+    // A phone that connects or turns its camera on shows up in the panel within two seconds.
+    if (frame.devices !== undefined && tick % 13 === 0) void loadDevices();
     redraw();
   }, tickMs);
   stdout.on("resize", redraw);
@@ -405,7 +481,12 @@ export async function runView(options: ViewOptions): Promise<number> {
       resolve(0);
     };
     const onKey = (_text: string | undefined, key: Key | undefined) => {
-      const action = keyAction(key ?? {}, frame.connection, frame.pairing !== undefined);
+      const action = keyAction(
+        key ?? {},
+        frame.connection,
+        frame.pairing !== undefined,
+        frame.devices !== undefined,
+      );
       switch (action.type) {
         case "move": {
           const count = openables(frame.state).length;
@@ -425,6 +506,25 @@ export async function runView(options: ViewOptions): Promise<number> {
           return;
         case "pair":
           void pair();
+          return;
+        case "devices":
+          frame.devices = { role: 0 };
+          redraw();
+          void loadDevices();
+          return;
+        case "closeDevices":
+          delete frame.devices;
+          redraw();
+          return;
+        case "deviceRole":
+          if (frame.devices !== undefined) {
+            const count = panelRoles.length;
+            frame.devices.role = (frame.devices.role + action.by + count) % count;
+            redraw();
+          }
+          return;
+        case "deviceCycle":
+          void cycleDevice(action.by);
           return;
         case "unpair":
           delete frame.pairing;
