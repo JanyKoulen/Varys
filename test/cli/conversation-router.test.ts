@@ -167,4 +167,58 @@ describe("folderMatches", () => {
     expect(folderMatches("game", "/code/website")).toBe(false);
     expect(folderMatches("the", "/code/the-game")).toBe(false);
   });
+
+  describe("projects", () => {
+    const site = { name: "personal-website", folder: "/Users/a/code/site" };
+    const shop = { name: "shop", folder: "/Users/a/code/shop" };
+    const projects = (words: string) =>
+      [site, shop].filter((project) =>
+        words.includes(project.name === "personal-website" ? "website" : project.name),
+      );
+
+    it("runs a request about a project in its folder, in a new session", async () => {
+      const t = setup({ projects });
+      await t.route("check the open PR on my website");
+      expect(t.started).toEqual([
+        { words: "check the open PR on my website", folder: site.folder, fresh: true },
+      ]);
+    });
+
+    it("continues the project's session while the user keeps talking about it", async () => {
+      let clock = 10 * hour;
+      const t = setup({ projects, now: () => clock });
+      await t.route("what does my website say about internships");
+      clock += 60_000;
+      await t.route("and make it shorter");
+      clock += 60_000;
+      await t.route("on the website, add a contact page");
+      expect(t.started).toEqual([
+        { words: "what does my website say about internships", folder: site.folder, fresh: true },
+        { words: "and make it shorter", folder: site.folder, fresh: false },
+        { words: "on the website, add a contact page", folder: site.folder, fresh: false },
+      ]);
+      // Later, a request naming nothing is general again.
+      clock += 11 * 60_000;
+      await t.route("play some music");
+      expect(t.started.at(-1)).toEqual({ words: "play some music", fresh: false });
+    });
+
+    it("asks which project when the words name two, and runs it where the user says", async () => {
+      const t = setup({ projects });
+      expect(says(await t.route("compare the website and the shop"))).toBe(
+        "Your personal-website or shop?",
+      );
+      await t.route("the shop");
+      expect(t.started).toEqual([
+        { words: "compare the website and the shop", folder: shop.folder, fresh: true },
+      ]);
+    });
+
+    it("follows a project Claude handed a request to", async () => {
+      const t = setup({ projects });
+      t.router.follow(site.folder);
+      await t.route("and push it");
+      expect(t.started).toEqual([{ words: "and push it", folder: site.folder, fresh: false }]);
+    });
+  });
 });

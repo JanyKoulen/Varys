@@ -47,6 +47,7 @@ import {
   placeholderWarning,
   withoutEmptyKey,
 } from "./openai-key.js";
+import { createProjects } from "./projects.js";
 import { createTraceFile } from "./trace-file.js";
 import { createViewSource } from "./view-source.js";
 import { chooseVoice } from "./voice-setup.js";
@@ -220,8 +221,19 @@ export async function start(
   const agentMap = agents(config, paths.agent);
   const defaultAgent = agentMap[config.agent.default];
   let app: App | undefined;
+  // The folders the user works in, from Claude Code's history: requests about one run there.
+  const projects = createProjects({
+    file: join(paths.agent, "projects.md"),
+    exclude: [paths.agent, paths.home],
+  });
+  await projects
+    .refresh()
+    .catch((error: unknown) => warn(`Could not list projects: ${message(error)}`));
+  const projectRefresh = setInterval(() => void projects.refresh().catch(() => {}), 10 * 60_000);
+  projectRefresh.unref();
   // Claude's side of conversations: Varys's own folder, and projects where a task starts.
   const tasks = createConversationTasks({
+    projects,
     app: () => app,
     agentIn: (folder) =>
       (folder === paths.agent ? agentMap : agents(config, folder))[config.agent.default],
@@ -454,6 +466,7 @@ export async function start(
       ...app.control,
       view: () => view.snapshot(),
       pair: () => server.pairingLinks(),
+      handOff: (project, request) => tasks.handOff(project, request),
       sensors: async () =>
         physicalDevices().map(({ id, name }) => {
           const status = server.sensorStatus(id);
@@ -476,6 +489,9 @@ export async function start(
   }
   print(`  Status:  ${status.join(", ") || "nothing is enabled"}`);
   print(`  Folder:  ${paths.agent}  (routines, profile, general sessions)`);
+  print(
+    `  Projects: ${projects.list().length}, listed in projects.md there; requests about one run in its folder`,
+  );
   print(`  Trace:   ${traceFile.path}  (varys trace prints the last conversation)`);
   print("  View:    run `varys` in another terminal to see what is running");
   print("Press Ctrl+C to stop.");

@@ -18,6 +18,8 @@ import {
   controlInfoSchema,
   type EmitRequest,
   errorResponseSchema,
+  type HandOffRequest,
+  handOffResponseSchema,
   type LookRequest,
   type NotifyRequest,
   type PairResponse,
@@ -75,6 +77,8 @@ export interface ControlClient {
   sensors(): Promise<SensorsResponse["devices"]>;
   /** One-time links a phone opens to pair, as the console's QR code has. */
   pair(): Promise<PairResponse>;
+  /** Runs a request in a project's folder; resolves with what to tell the user meanwhile. */
+  handOff(request: HandOffRequest): Promise<string>;
   /**
    * Calls `onState` with what the terminal view shows, again on each change. Resolves when
    * Varys stops or `signal` aborts.
@@ -218,6 +222,12 @@ export function createControlClient(paths: Pick<VarysPaths, "home">): ControlCli
       const parsed = pairResponseSchema.safeParse(await response.json());
       if (!parsed.success) throw new ControlError("Varys sent an invalid answer.");
       return parsed.data;
+    },
+    async handOff(request) {
+      const response = await post("/handoff", request, 10_000);
+      const parsed = handOffResponseSchema.safeParse(await response.json());
+      if (!parsed.success) throw new ControlError("Varys sent an invalid answer.");
+      return parsed.data.text;
     },
     async watch(onState, signal) {
       const response = await post("/view", {}, undefined, signal);

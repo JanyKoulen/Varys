@@ -1,0 +1,231 @@
+import { open, readdir, readFile, stat, writeFile } from "node:fs/promises";
+import { homedir } from "node:os";
+import { basename, join, resolve } from "node:path";
+
+/** A folder the user works on with Claude Code, and the words they use for it. */
+export interface Project {
+  name: string;
+  folder: string;
+  /** Words that mean this project when said, e.g. "website" or "portfolio". */
+  words: string[];
+  /** One line on what it is, for Claude choosing where a request belongs. */
+  about?: string;
+}
+
+export interface ProjectsOptions {
+  /** projects.md, in the general folder. */
+  file: string;
+  /** Folders that are never projects: the general folder and Varys's own. */
+  exclude: string[];
+  /** Claude Code's history: one folder per project, named after its path. */
+  claudeProjects?: string;
+  home?: string;
+}
+
+export interface Projects {
+  list(): Project[];
+  /** Reads projects.md again and adds folders found in Claude Code's history. */
+  refresh(): Promise<void>;
+  /** Adds a folder a session was seen in, if it is new. */
+  learn(folder: string): Promise<void>;
+  /** The projects the words name, by name or one of their words. */
+  named(words: string): Project[];
+}
+
+const header = `# Projects
+
+Varys keeps this list from the folders you use Claude Code in. When you name a project, or ask
+about one, Varys runs the request in its folder, so the session is listed with that project.
+Edit it freely: add \`words:\` you call a project by, a line \`about:\` it, or remove a project
+you never want Varys to work in. Varys only adds new folders; it never changes what you wrote.
+`;
+
+/** Words too common to mean a project on their own. */
+const common = new Set(
+  "a an and app apps code it my the this that to on in of for project projects test tests src main web home work docs notes new old tmp play music".split(
+    " ",
+  ),
+);
+
+function normalize(text: string): string {
+  return text
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim();
+}
+
+function tilde(folder: string, home: string): string {
+  return folder === home || folder.startsWith(`${home}/`)
+    ? `~${folder.slice(home.length)}`
+    : folder;
+}
+
+function untilde(folder: string, home: string): string {
+  return folder === "~" || folder.startsWith("~/") ? join(home, folder.slice(1)) : resolve(folder);
+}
+
+/** The projects in projects.md: a "## name" section each, with folder, words and about lines. */
+export function parseProjects(text: string, home = homedir()): Project[] {
+  const projects: Project[] = [];
+  let current: Project | undefined;
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim();
+    const title = /^##\s+(.+)$/.exec(line);
+    if (title !== null) {
+      current = { name: (title[1] ?? "").trim(), folder: "", words: [] };
+      projects.push(current);
+      continue;
+    }
+    if (current === undefined) continue;
+    const field = /^(?:[-*]\s*)?(folder|words|about):\s*(.*)$/i.exec(line);
+    if (field === null) continue;
+    const value = (field[2] ?? "").trim();
+    switch (field[1]?.toLowerCase()) {
+      case "folder":
+        current.folder = untilde(value.replace(/^`|`$/g, ""), home);
+        break;
+      case "words":
+        current.words = value
+          .split(",")
+          .map((word) => word.trim())
+          .filter((word) => word !== "");
+        break;
+      case "about":
+        if (value !== "") current.about = value;
+        break;
+    }
+  }
+  return projects.filter((project) => project.name !== "" && project.folder !== "");
+}
+
+function section(project: Project, home: string): string {
+  return [
+    `## ${project.name}`,
+    `folder: ${tilde(project.folder, home)}`,
+    `words: ${project.words.join(", ")}`,
+    ...(project.about === undefined ? [] : [`about: ${project.about}`]),
+  ].join("\n");
+}
+
+/** The folder a Claude Code history folder belongs to, from the cwd its transcripts record. */
+async function historyFolder(dir: string): Promise<{ folder: string; at: number } | undefined> {
+  let newest: { file: string; at: number } | undefined;
+  try {
+    for (const name of await readdir(dir)) {
+      if (!name.endsWith(".jsonl")) continue;
+      const at = (await stat(join(dir, name))).mtimeMs;
+      if (newest === undefined || at > newest.at) newest = { file: join(dir, name), at };
+    }
+  } catch {
+    return undefined;
+  }
+  if (newest === undefined) return undefined;
+  const handle = await open(newest.file, "r");
+  try {
+    const buffer = Buffer.alloc(64 * 1024);
+    const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
+    const cwd = /"cwd":"((?:[^"\\]|\\.)*)"/.exec(buffer.toString("utf8", 0, bytesRead))?.[1];
+    if (cwd === undefined) return undefined;
+    return { folder: JSON.parse(`"${cwd}"`) as string, at: newest.at };
+  } finally {
+    await handle.close();
+  }
+}
+
+/** Words a folder's name gives, e.g. "personal-website" → "personal website". */
+function wordsFor(folder: string): string[] {
+  const spaced = normalize(basename(folder));
+  return spaced !== "" && spaced !== basename(folder).toLowerCase() ? [spaced] : [];
+}
+
+export function createProjects(options: ProjectsOptions): Projects {
+  const home = options.home ?? homedir();
+  const history = options.claudeProjects ?? join(home, ".claude", "projects");
+  const excluded = (folder: string) => {
+    const inHome = folder.startsWith(`${home}/`);
+    return (
+      folder === home ||
+      folder === "/" ||
+      options.exclude.some((other) => folder === other || folder.startsWith(`${other}/`)) ||
+      (inHome ? folder.slice(home.length) : folder)
+        .split("/")
+        .some((part) => part.startsWith(".") && part.length > 1) ||
+      (!inHome && /^\/(tmp|private|var)\b/.test(folder))
+    );
+  };
+  let projects: Project[] = [];
+
+  const read = async (): Promise<string | undefined> => {
+    try {
+      return await readFile(options.file, "utf8");
+    } catch {
+      return undefined;
+    }
+  };
+
+  /** Adds new folders to projects.md, after what is there; never rewrites the user's lines. */
+  const add = async (folders: string[]) => {
+    const text = await read();
+    const known = parseProjects(text ?? "", home);
+    const fresh: Project[] = [];
+    for (const folder of folders) {
+      if (excluded(folder) || known.some((project) => project.folder === folder)) continue;
+      if (fresh.some((project) => project.folder === folder)) continue;
+      try {
+        if (!(await stat(folder)).isDirectory()) continue;
+      } catch {
+        continue;
+      }
+      const names = new Set([...known, ...fresh].map((project) => project.name));
+      let name = basename(folder);
+      for (let count = 2; names.has(name); count += 1) name = `${basename(folder)}-${count}`;
+      fresh.push({ name, folder, words: wordsFor(folder) });
+    }
+    if (fresh.length > 0 || text === undefined) {
+      const sections = fresh.map((project) => section(project, home)).join("\n\n");
+      const before = text ?? header;
+      await writeFile(
+        options.file,
+        `${before.trimEnd()}\n${sections === "" ? "" : `\n${sections}\n`}`,
+      );
+    }
+    projects = parseProjects((await read()) ?? "", home);
+  };
+
+  return {
+    list: () => projects.map((project) => ({ ...project, words: [...project.words] })),
+
+    async refresh() {
+      const found: { folder: string; at: number }[] = [];
+      try {
+        for (const name of await readdir(history)) {
+          const seen = await historyFolder(join(history, name));
+          if (seen !== undefined) found.push(seen);
+        }
+      } catch {
+        // No Claude Code history yet.
+      }
+      found.sort((a, b) => b.at - a.at);
+      await add(found.map((entry) => entry.folder));
+    },
+
+    async learn(folder) {
+      if (projects.some((project) => project.folder === folder)) return;
+      await add([folder]);
+    },
+
+    named(words) {
+      const said = ` ${normalize(words)} `;
+      return projects.filter((project) =>
+        [project.name, ...project.words].some((phrase) => {
+          const wanted = normalize(phrase);
+          if (wanted === "" || common.has(wanted) || wanted.length < 3) return false;
+          // "Varys" is said to wake Varys, so it means the project only as "the Varys repo".
+          if (wanted === "varys")
+            return /\bvarys (repo|repository|project|code|codebase)\b/.test(said);
+          return said.includes(` ${wanted} `);
+        }),
+      );
+    },
+  };
+}

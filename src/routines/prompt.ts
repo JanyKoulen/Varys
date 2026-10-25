@@ -124,11 +124,14 @@ export function conversationPrompt(
   profile?: string,
   background?: string,
 ): string {
+  const quoted = said.replaceAll('"', "'").replaceAll("<", "‹").replaceAll(">", "›");
   const sections = [
+    // First, so Claude Code's session list shows what the user asked.
+    quoted,
     [
       "You are Varys, the voice of this computer, in a spoken conversation with the user. They said",
       "this out loud; it was transcribed by speech recognition, so it may contain mistakes:",
-      `The user said to Varys, out loud: "${said.replaceAll('"', "'").replaceAll("<", "‹").replaceAll(">", "›")}"`,
+      `The user said to Varys, out loud: "${quoted}"`,
       "Answer them yourself, doing whatever it takes first. Your reply is spoken word for word, so",
       "talk the way a person would, and ask a short question if you're not sure what they mean.",
       "Earlier turns of this conversation are in this session. If the answer will take more than",

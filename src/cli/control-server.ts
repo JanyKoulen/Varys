@@ -22,6 +22,7 @@ import {
   checkOutRequestSchema,
   controlFilePath,
   emitRequestSchema,
+  handOffRequestSchema,
   lookRequestSchema,
   notifyRequestSchema,
   type PairResponse,
@@ -85,6 +86,8 @@ export interface ControlHandlers {
   view?(): ViewState;
   /** One-time links to pair a phone, for the terminal view's QR code. */
   pair?(): PairResponse;
+  /** Runs a request in a project's folder; resolves with what to tell the user meanwhile. */
+  handOff?(project: string, request: string): Promise<string>;
 }
 
 export interface ControlServer {
@@ -287,6 +290,12 @@ export async function startControlServer(
         case "/pair": {
           if (handlers.pair === undefined) throw new HttpError(404, "unknown endpoint");
           sendJson(response, 200, handlers.pair());
+          return;
+        }
+        case "/handoff": {
+          if (handlers.handOff === undefined) throw new HttpError(404, "unknown endpoint");
+          const { project, request } = parse(handOffRequestSchema, body);
+          sendJson(response, 200, { text: await handlers.handOff(project, request) });
           return;
         }
         case "/places": {

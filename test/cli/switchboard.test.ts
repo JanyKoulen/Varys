@@ -183,6 +183,18 @@ describe("switchboard", () => {
     expect(await switchboard.route(task("how are my agents doing"))).not.toContain("cache is warm");
   });
 
+  it("checks on one session and gives its kept news", async () => {
+    const { agents, switchboard, sent } = setup();
+    agents.update({ sessionId: "web", state: "working", note: "Running the suite." });
+    await switchboard.deliver({ id: "web", name: "tester in web" }, "cache is warm", "fyi");
+    const answer = await switchboard.route(task("how is the tester doing?"));
+    expect(answer).toContain("is working: Running the suite.");
+    expect(answer).toContain("cache is warm");
+    expect(await switchboard.route(task("check on the tester"))).not.toContain("cache is warm");
+    expect(await switchboard.route(task("how is the weather doing"))).toBeUndefined();
+    expect(sent).toEqual([]);
+  });
+
   it("bundles lines by agent", () => {
     const web = { id: "web", name: "Claude in web" };
     const api = { id: "api", name: "Claude in api" };

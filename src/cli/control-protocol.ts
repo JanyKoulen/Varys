@@ -175,6 +175,12 @@ export const placesResponseSchema = z.object({
 });
 /** One-time links a phone opens to pair, as the console's QR code has. */
 export const pairResponseSchema = z.object({ links: z.array(z.string()), expiresAt: z.number() });
+/** Varys's own Claude hands a request about a project on to that project's folder. */
+export const handOffRequestSchema = z.object({
+  project: z.string().min(1).max(200),
+  request: z.string().min(1).max(4000),
+});
+export const handOffResponseSchema = z.object({ text: z.string() });
 /** What the voice is doing in the place the view shows. */
 export const voiceStateSchema = z.enum([
   "no mic",
@@ -282,4 +288,5 @@ export type UseResponse = z.infer<typeof useResponseSchema>;
 export type PlacesResponse = z.infer<typeof placesResponseSchema>;
 export type ViewState = z.infer<typeof viewStateSchema>;
 export type PairResponse = z.infer<typeof pairResponseSchema>;
+export type HandOffRequest = z.infer<typeof handOffRequestSchema>;
 export type VoiceState = z.infer<typeof voiceStateSchema>;

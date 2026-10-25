@@ -40,6 +40,8 @@ export interface RouterParts {
   task: StartTask;
   /** Runs a `user_said` routine whose phrase was said on the device. True if one was. */
   routine?: (words: string, deviceId: string | undefined) => boolean;
+  /** The user's projects the words name, by name or by a word they call it. */
+  projects?: (words: string) => { name: string; folder: string }[];
   log?: (line: string) => void;
   now?: () => number;
 }
@@ -56,6 +58,8 @@ export interface Router {
   route(words: string, state: RouteState): Promise<Routed>;
   /** The conversation closed: the next one starts with the conversation's own task again. */
   conversationEnded(): void;
+  /** Follow-ups go to the project in `folder` for a while, e.g. after Claude handed it on. */
+  follow(folder: string): void;
 }
 
 const lead = /^(?:(?:and|so|okay|ok|hey|please|can you|could you|would you|varys)[,\s]+)*/i;
@@ -66,6 +70,8 @@ const whatsRunning =
 const startIn =
   /^(?:start|begin|open|create|make)\s+(?:a\s+)?(?:new\s+)?(?:task|session|chat|job)\s+(?:in|for|on|at)\s+(.+)$/i;
 const maxNameWords = 4;
+/** What the user says next goes to the project they were just talking about, this long. */
+const followMs = 10 * 60_000;
 /** What Varys says when the user stops Claude's task. */
 export const stoppedReply = "Okay, I stopped.";
 const statusWindowMs = 5 * 3_600_000;
@@ -148,13 +154,28 @@ export function createRouter(parts: RouterParts): Router {
   const now = parts.now ?? Date.now;
   /** A project task started in this conversation: what the user says next goes there too. */
   let current: string | undefined;
+  /** When the user last spoke about the current project. */
+  let currentAt = 0;
   /** Words for a task waiting for the user to say which of several folders they meant. */
   let choice: { words: string; folders: string[]; at: number } | undefined;
 
   const startTask = (words: string, folder: string): Routed => {
     current = folder;
+    currentAt = now();
     parts.log?.(`starting a task in ${folder}`);
     return { answer: parts.task(words, { folder, fresh: true, title: words }) };
+  };
+
+  /**
+   * A request about a project runs in its folder: a follow-up continues the session the user
+   * was just talking to there, anything else starts a new one.
+   */
+  const inProject = (said: string, words: string, folder: string): Routed => {
+    const followUp = current === folder && now() - currentAt <= followMs;
+    current = folder;
+    currentAt = now();
+    parts.log?.(`${followUp ? "continuing" : "starting"} a task in ${folder}`);
+    return { answer: parts.task(said, { folder, fresh: !followUp, title: words }) };
   };
 
   /** "the game add a pause menu" → the game folder and "add a pause menu". */
@@ -219,10 +240,23 @@ export function createRouter(parts: RouterParts): Router {
 
       if (parts.routine?.(words, state.deviceId) === true) return { say: "" };
 
+      const named = parts.projects?.(words) ?? [];
+      if (named.length > 1) {
+        // Never guess between projects: the user says which.
+        choice = { words: said.trim(), folders: named.map((project) => project.folder), at: now() };
+        const names = named.map((project) => project.name);
+        return { say: `Your ${names.slice(0, -1).join(", ")} or ${names.at(-1)}?` };
+      }
+      if (named[0] !== undefined) return inProject(said.trim(), words, named[0].folder);
+
+      // A follow-up goes to the project the user was just talking about; the rest to the
+      // conversation's own task, in the general folder.
+      const following = current !== undefined && now() - currentAt <= followMs;
+      if (following) currentAt = now();
       // Claude gets the user's words as they said them, "and tomorrow?" included.
       return {
         answer: parts.task(said.trim(), {
-          ...(current === undefined ? {} : { folder: current }),
+          ...(following && current !== undefined ? { folder: current } : {}),
           fresh: false,
           title: words,
         }),
@@ -232,6 +266,11 @@ export function createRouter(parts: RouterParts): Router {
     conversationEnded() {
       current = undefined;
       choice = undefined;
+    },
+
+    follow(folder) {
+      current = folder;
+      currentAt = now();
     },
   };
 }

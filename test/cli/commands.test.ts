@@ -112,6 +112,9 @@ function fakeClient(
         },
       ];
     },
+    async handOff() {
+      return "";
+    },
     async pair() {
       check();
       return { links: [], expiresAt: 0 };

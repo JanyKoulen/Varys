@@ -55,6 +55,10 @@ function fakeClient(fail = false) {
     async sensors() {
       return [];
     },
+    async handOff(request) {
+      calls.push(["handOff", request]);
+      return `Started in ${request.project}.`;
+    },
     async pair() {
       return { links: [], expiresAt: 0 };
     },
@@ -246,6 +250,24 @@ describe("MCP handler", () => {
       await handle(call(2, "tools/call", { name: "emit", arguments: { event: "again" } })),
     ).toMatchObject({ result: { isError: true } });
     expect(calls).toEqual([]);
+  });
+
+  it("lets Varys's own runs hand a request to a project", async () => {
+    const { client, calls } = fakeClient();
+    const handle = createMcpHandler({ client, version: "0", canEmit: false });
+    const list = (await handle(call(1, "tools/list"))) as {
+      result: { tools: { name: string }[] };
+    };
+    expect(list.result.tools.map((tool) => tool.name)).toContain("handoff");
+    expect(
+      await handle(
+        call(2, "tools/call", {
+          name: "handoff",
+          arguments: { project: "website", request: "check the PR" },
+        }),
+      ),
+    ).toMatchObject({ result: { content: [{ text: "Started in website." }] } });
+    expect(calls).toEqual([["handOff", { project: "website", request: "check the PR" }]]);
   });
 
   it("lists say, look, ask, checkin and emit", async () => {

@@ -85,6 +85,9 @@ const backToVarys =
   /\b(back to varys|talk to varys|that'?s all for now|stop talking to (it|them|the agent))\b/i;
 const checkAll =
   /\b(check on (all of them|all the agents|all agents|every agent|everyone|the agents|my agents)|how are (all )?(my|the) agents( doing)?|what are (my|the) agents (doing|up to)|status of (all )?(my|the) agents|anything new from (my|the) agents)\b/i;
+/** "How is the website chat doing?", "check on the tester": one session, from the status board. */
+const checkOne =
+  /^(?:how(?:'s| is| are) (.+?)(?: doing| going| getting on| coming along)|check on (.+?)|what(?:'s| is) (.+?) (?:doing|up to|working on)|any news from (.+?)|is (.+?) (?:done|finished|ready))[\s?.!]*$/i;
 const focusStart =
   /^(?:let me (?:talk|speak) (?:to|with)|put me through to|connect me (?:to|with)|switch me to|i want to (?:talk|speak) (?:to|with))\s+(.+)$/i;
 const tellStart = /^(tell|ask|let)\s+(.+)$/i;
@@ -404,6 +407,18 @@ export function createSwitchboard(parts: SwitchboardParts): Switchboard {
           agents.length === 0 ? "No agent sessions are open." : agents.map(statusLine).join(" ");
         const news = kept.length === 0 ? "" : ` Kept for later: ${bundle(kept.splice(0))}`;
         return `${board}${news}`;
+      }
+
+      const checked = checkOne.exec(request);
+      const who = checked?.slice(1).find((group) => group !== undefined);
+      if (who !== undefined) {
+        const found = parts.agents.match(who);
+        if (found.length === 1 && found[0] !== undefined) {
+          const agent = found[0];
+          const news = kept.filter((message) => message.agent.id === agent.id);
+          for (const message of news) kept.splice(kept.indexOf(message), 1);
+          return `${statusLine(agent)}${news.length === 0 ? "" : ` ${bundle(news)}`}`;
+        }
       }
 
       const wanted = focusStart.exec(request)?.[1];

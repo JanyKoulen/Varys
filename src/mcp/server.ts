@@ -103,7 +103,27 @@ const tools = [
       additionalProperties: false,
     },
   },
+  {
+    name: "handoff",
+    description:
+      "Run the user's request in one of their projects' folders instead of here, e.g. a question about its code or a PR. Its answer is said to the user when it comes.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        project: { type: "string", description: "The project's name, as Varys listed it" },
+        request: {
+          type: "string",
+          description:
+            "What the user asked, in their words, with anything the project needs to know",
+        },
+      },
+      required: ["project", "request"],
+      additionalProperties: false,
+    },
+  },
 ] as const;
+
+const handOffArgs = z.object({ project: z.string().min(1), request: z.string().min(1).max(4000) });
 
 const sayArgs = z.object({
   text: z.string().min(1).max(2000),
@@ -205,6 +225,12 @@ async function callTool(
         const parsed = checkinArgs.parse(args ?? {});
         if (checkIn === undefined) return text("Only sessions the user opened check in.", true);
         return text(`Listed as ${await checkIn(parsed.name, parsed.role)}.`);
+      }
+      case "handoff": {
+        // Only Varys's own runs hand requests on; a session the user opened is already in place.
+        if (canEmit) return text("Only Varys's own runs hand requests on.", true);
+        const parsed = handOffArgs.parse(args ?? {});
+        return text(await client.handOff(parsed));
       }
       case "emit": {
         if (!canEmit) {
@@ -353,7 +379,7 @@ export function createMcpHandler(options: McpServerOptions): McpHandler {
         return reply({});
       case "tools/list":
         return reply({
-          tools: canEmit ? tools : tools.filter((tool) => tool.name !== "emit"),
+          tools: tools.filter((tool) => tool.name !== (canEmit ? "handoff" : "emit")),
         });
       case "tools/call":
         return reply(

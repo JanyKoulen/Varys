@@ -11,6 +11,7 @@ import {
   stoppedReply,
 } from "./conversation-router.js";
 import type { LiveVoiceParts } from "./live-voice.js";
+import type { Projects } from "./projects.js";
 
 export interface ConversationTasksParts {
   /** Undefined until the app has started. */
@@ -28,6 +29,8 @@ export interface ConversationTasksParts {
   places: Pick<Places, "choose">;
   /** Project folders the user's places name, where a task may start too. */
   placeFolders: () => string[];
+  /** The user's projects, so requests about one run in its folder. */
+  projects?: Pick<Projects, "list" | "named">;
   now?: () => number;
 }
 
@@ -40,6 +43,21 @@ export interface ConversationTasks {
   ended(): void;
   /** Forgets every task's context, for "start fresh". */
   reset(): Promise<void>;
+  /**
+   * Claude, in the general folder, found the request is about a project: it runs there, and its
+   * answer is said when it comes. Resolves with what Claude tells the user meanwhile.
+   */
+  handOff(project: string, request: string): Promise<string>;
+}
+
+/** The projects, for the general task's background: where to hand a request on. */
+export function projectsNote(projects: readonly { name: string; about?: string }[]): string {
+  if (projects.length === 0) return "";
+  const listed = projects
+    .slice(0, 30)
+    .map((project) => `${project.name}${project.about === undefined ? "" : ` (${project.about})`}`)
+    .join("; ");
+  return `The user's projects, each with its own folder: ${listed}. If the request is about one of them (its code, a PR, its files, or work on it), don't do it here: hand it on with the varys handoff tool, then say in a few words where it went.`;
 }
 
 const dayMs = 24 * 3_600_000;
@@ -62,7 +80,12 @@ export function createConversationTasks(parts: ConversationTasksParts): Conversa
       // Varys says the answer as it is written, and records it then.
       recent: { ...app.recent, recordSpoken: () => {} },
       profile: parts.profile,
-      background: () => statusReport(app.agents.list(), app.shelf.entries(), now()),
+      background: () => {
+        const status = statusReport(app.agents.list(), app.shelf.entries(), now());
+        // Only the general task hands requests on; a project's task stays in its folder.
+        const note = folder === parts.home ? projectsNote(parts.projects?.list() ?? []) : "";
+        return note === "" ? status : `${status}\n\n${note}`;
+      },
       trace: (line) => app.trace(line),
       record: (text) => app.record(text),
       onReply: (reply) => app.ran(parts.agentName, reply, "voice request done"),
@@ -105,6 +128,9 @@ export function createConversationTasks(parts: ConversationTasksParts): Conversa
         },
         task,
         routine: (said, deviceId) => app.fireSpoken(said, deviceId),
+        ...(parts.projects === undefined
+          ? {}
+          : { projects: (said: string) => parts.projects?.named(said) ?? [] }),
         log: (line) => app.log(line),
         now,
       });
@@ -121,6 +147,31 @@ export function createConversationTasks(parts: ConversationTasksParts): Conversa
     },
     async reset() {
       await Promise.all([...delegates.values()].map((delegate) => delegate.reset()));
+    },
+
+    async handOff(name, request) {
+      const app = parts.app();
+      if (app === undefined) return "Varys is still starting.";
+      const wanted = name.trim().toLowerCase();
+      const projects = parts.projects?.list() ?? [];
+      const project =
+        projects.find((each) => each.name.toLowerCase() === wanted) ??
+        (parts.projects?.named(name) ?? [])[0];
+      if (project === undefined) {
+        const known = projects.map((each) => each.name).join(", ");
+        return `There is no project called ${name}.${known === "" ? "" : ` Projects: ${known}.`}`;
+      }
+      app.log(`Claude handed it to ${project.name}, in ${project.folder}`);
+      router?.follow(project.folder);
+      const run = task(request, { folder: project.folder, fresh: true, title: request });
+      void run(() => {}, new AbortController().signal)
+        .then((answer) =>
+          answer === "" ? undefined : app.speak(`${project.name} says: ${answer}`),
+        )
+        .catch((error: unknown) =>
+          app.log(`${project.name} failed: ${error instanceof Error ? error.message : error}`),
+        );
+      return `Started in ${project.name}. Its answer is said when it comes; tell the user in a few words where it went.`;
     },
   };
 }
