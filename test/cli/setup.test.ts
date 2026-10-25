@@ -158,11 +158,13 @@ describe("setup", () => {
     if (process.platform !== "win32") {
       expect((await stat(join(home, "config.json"))).mode & 0o777).toBe(0o600);
     }
-    expect(await readFile(join(home, "routines", "walk-in.md"), "utf8")).toBe(entranceRoutine);
+    expect(await readFile(join(home, "Varys General", "routines", "walk-in.md"), "utf8")).toBe(
+      entranceRoutine,
+    );
     // Conversations answer "Hey Varys" themselves, so there is no routine for it.
-    await expect(stat(join(home, "routines", "talk.md"))).rejects.toThrow();
-    expect(await readFile(join(home, "agent", "CLAUDE.md"), "utf8")).toBe("@AGENTS.md\n");
-    expect(await readFile(join(home, "agent", "memory", "profile.md"), "utf8")).toBe("");
+    await expect(stat(join(home, "Varys General", "routines", "talk.md"))).rejects.toThrow();
+    expect(await readFile(join(home, "Varys General", "CLAUDE.md"), "utf8")).toBe("@AGENTS.md\n");
+    expect(await readFile(join(home, "Varys General", "memory", "profile.md"), "utf8")).toBe("");
     expect(
       await readFile(join(root, "user", ".claude", "skills", "varys", "SKILL.md"), "utf8"),
     ).toContain("name: varys");

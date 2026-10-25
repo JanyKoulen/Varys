@@ -88,7 +88,7 @@ const tools = [
   {
     name: "emit",
     description:
-      "Send Varys a custom event, e.g. build_failed when tests fail. Varys runs the user's routines that start with `on: <event>`. To react to an event later, write a routine file in ~/.varys/routines with that `on:` line.",
+      "Send Varys a custom event, e.g. build_failed when tests fail. Varys runs the user's routines that start with `on: <event>`. To react to an event later, write a routine file in ~/Varys General/routines with that `on:` line.",
     inputSchema: {
       type: "object",
       properties: {

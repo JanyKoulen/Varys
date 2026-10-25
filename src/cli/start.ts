@@ -9,7 +9,7 @@ import { placeTasksFolder, type VarysPaths } from "../core/paths.js";
 import type { Agent, TextToSpeech } from "../core/providers.js";
 import { addFastModel } from "../routines/fast-model.js";
 import { profileFileName, readProfile } from "../routines/profile.js";
-import { ensureAgentWorkspace } from "../routines/workspace.js";
+import { ensureAgentWorkspace, moveToGeneralFolder } from "../routines/workspace.js";
 import { COMPUTER_DEVICE_ID } from "../sensors/protocol.js";
 import { startServer } from "../server/index.js";
 import {
@@ -124,6 +124,9 @@ export async function start(
 
   const raw = await readConfigFile(paths.config);
   const config = parseAppConfig(raw);
+  const moved = await moveToGeneralFolder(paths);
+  if (moved.length > 0)
+    print(`Moved ${moved.join(", ")} into ${paths.agent}, where you can see them.`);
   await ensureAgentWorkspace(paths);
   for (const place of Object.keys(config.places)) {
     await mkdir(placeTasksFolder(paths, place), { recursive: true, mode: 0o700 });
@@ -472,7 +475,7 @@ export async function start(
     print(`  Phones:  ${url}  (pair a phone from the console)`);
   }
   print(`  Status:  ${status.join(", ") || "nothing is enabled"}`);
-  print(`  Folder:  ${paths.home}`);
+  print(`  Folder:  ${paths.agent}  (routines, profile, general sessions)`);
   print(`  Trace:   ${traceFile.path}  (varys trace prints the last conversation)`);
   print("  View:    run `varys` in another terminal to see what is running");
   print("Press Ctrl+C to stop.");

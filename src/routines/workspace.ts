@@ -1,4 +1,4 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readdir, rename, rmdir, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { VarysPaths } from "../core/paths.js";
 import { profileFileName } from "./profile.js";
@@ -62,4 +62,56 @@ export async function ensureAgentWorkspace(
   await writeIfMissing(join(paths.agent, "CLAUDE.md"), claudeInstructions);
   // Empty until the agent learns something; it fills the profile in itself.
   await writeIfMissing(join(paths.memory, profileFileName), "");
+}
+
+async function exists(path: string): Promise<boolean> {
+  try {
+    await stat(path);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Moves each entry of `from` into `to` unless `to` has one by that name; removes `from` if empty. */
+async function moveEntries(
+  from: string,
+  to: string,
+  skip: readonly string[] = [],
+): Promise<string[]> {
+  if (!(await exists(from))) return [];
+  await mkdir(to, { recursive: true });
+  const moved: string[] = [];
+  for (const name of await readdir(from)) {
+    if (skip.includes(name) || (await exists(join(to, name)))) continue;
+    await rename(join(from, name), join(to, name));
+    moved.push(name);
+  }
+  try {
+    await rmdir(from);
+  } catch {
+    // Something stayed behind, e.g. old frames or a file both places have: the user can look.
+  }
+  return moved;
+}
+
+/**
+ * Moves what an older Varys kept out of sight, `~/.varys/agent` and `~/.varys/routines`, into
+ * the general folder, where the user can see it. Nothing there is overwritten. Resolves with
+ * what moved, empty when there was nothing to move.
+ */
+export async function moveToGeneralFolder(
+  paths: Pick<VarysPaths, "home" | "agent" | "routines">,
+): Promise<string[]> {
+  const oldAgent = join(paths.home, "agent");
+  const oldRoutines = join(paths.home, "routines");
+  const moved: string[] = [];
+  if (oldAgent !== paths.agent) {
+    for (const name of await moveEntries(oldAgent, paths.agent, ["frames"])) moved.push(name);
+  }
+  if (oldRoutines !== paths.routines) {
+    for (const name of await moveEntries(oldRoutines, paths.routines))
+      moved.push(`routines/${name}`);
+  }
+  return moved;
 }

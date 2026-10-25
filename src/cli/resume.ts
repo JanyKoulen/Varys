@@ -5,7 +5,7 @@ function shellQuote(text: string): string {
 
 /**
  * The command that reopens an agent session in a terminal, e.g.
- * `cd ~/.varys/agent && claude --resume 1234`. Undefined for an agent it doesn't know.
+ * `cd '~/Varys General' && claude --resume 1234`. Undefined for an agent it doesn't know.
  */
 export function resumeCommand(
   agent: string,

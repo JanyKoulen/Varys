@@ -44,7 +44,7 @@ Guidelines:
 ## Routines
 
 Routines tell Varys what to do when something happens. Each routine is one Markdown file in
-`~/.varys/routines/` (or `$VARYS_HOME/routines/`). Varys fires routines itself, exactly when
+`~/Varys General/routines/` (or `$VARYS_GENERAL/routines/`). Varys fires routines itself, exactly when
 the event happens, and runs an agent with the file's instructions.
 
 ```markdown
@@ -122,7 +122,7 @@ Don't put the user's keys in files other than `~/.varys/config.json`, and don't 
 
 ## Memory
 
-Varys runs agents in `~/.varys/agent/`. `memory/profile.md` is Varys's one short profile of
+Varys runs general requests in `~/Varys General/`. `memory/profile.md` is Varys's one short profile of
 the user (under 2000 characters), which every Varys run reads; replace outdated lines instead of
 adding. `memory/recent.md` is written by Varys (what happened recently and what it said); read
 it but don't edit it.

@@ -278,8 +278,8 @@ describe("varys commands", () => {
     const result = await exec(["look"]);
     const path = join(
       home,
-      "agent",
-      "frames",
+      "Varys General",
+      ".frames",
       `look-${new Date(2026, 9, 18, 8, 30).getTime()}.jpg`,
     );
     expect(result).toMatchObject({ code: 0, out: path });

@@ -1,6 +1,6 @@
 # Routine format
 
-A routine is a Markdown file in `~/.varys/routines/`. The file name (without `.md`) is the
+A routine is a Markdown file in `~/Varys General/routines/`. The file name (without `.md`) is the
 routine's name: lowercase letters, digits and dashes. The file starts with YAML frontmatter
 between `---` lines; everything after it is the instructions for the agent.
 
@@ -44,7 +44,7 @@ just never fires; `varys check` lists the custom events your routines wait for.
 | Entry | Gives |
 |---|---|
 | `user` | Whatever the user's own Claude Code or Codex settings allow: their permission rules, MCP servers and connectors. Nothing else is added and nothing prompts. |
-| `read` | Read files in the agent folder (`~/.varys/agent/`) |
+| `read` | Read files in the agent folder (`~/Varys General/`) |
 | `edit: memory/**` | Edit files matching the glob, relative to the agent folder. Must stay inside it. |
 | `shell: gh pr list` | Run commands that start with these words |
 | `mcp: github` | All tools of that MCP server |

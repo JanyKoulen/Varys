@@ -2,10 +2,16 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 
 export interface VarysPaths {
+  /** Varys's own settings, keys, models and logs, out of sight. */
   home: string;
   config: string;
+  /** Routines, in the general folder. */
   routines: string;
-  /** The agent's working folder. It holds only what agents may see: instructions, memory, frames. */
+  /**
+   * The general folder, "Varys General": what the user reads and changes (routines, the profile,
+   * how Varys behaves) and where general requests run, so their sessions show up in Claude
+   * Code's history like any project's. It holds only what agents may see.
+   */
   agent: string;
   memory: string;
   frames: string;
@@ -26,16 +32,28 @@ export function varysHome(env: NodeJS.ProcessEnv = process.env): string {
   return join(homedir(), ".varys");
 }
 
+/** The general folder: `~/Varys General`, or `VARYS_GENERAL`, or inside `VARYS_HOME` when set. */
+export function generalFolder(env: NodeJS.ProcessEnv = process.env): string {
+  const override = env.VARYS_GENERAL;
+  if (override !== undefined && override !== "") return resolve(override);
+  const home = env.VARYS_HOME;
+  if (home !== undefined && home !== "") return join(resolve(home), generalName);
+  return join(homedir(), generalName);
+}
+
+export const generalName = "Varys General";
+
 export function varysPaths(env: NodeJS.ProcessEnv = process.env): VarysPaths {
   const home = varysHome(env);
-  const agent = join(home, "agent");
+  const agent = generalFolder(env);
   return {
     home,
     config: join(home, "config.json"),
-    routines: join(home, "routines"),
+    routines: join(agent, "routines"),
     agent,
     memory: join(agent, "memory"),
-    frames: join(agent, "frames"),
+    // Hidden: pictures taken for agents, removed again after each run.
+    frames: join(agent, ".frames"),
     certs: join(home, "certs"),
     models: join(home, "models"),
     state: join(home, "state.json"),

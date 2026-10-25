@@ -699,7 +699,7 @@ describe("app", () => {
         {
           text: "walk-in finished",
           kind: "done",
-          resume: `cd ${paths.agent} && claude --resume s-42`,
+          resume: `cd '${paths.agent}' && claude --resume s-42`,
         },
         { text: 'Varys: "Welcome back."', kind: "said" },
       ]),

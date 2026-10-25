@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { runCommand } from "../agents/process.js";
 import type { VarysPaths } from "../core/paths.js";
-import { ensureAgentWorkspace } from "../routines/workspace.js";
+import { ensureAgentWorkspace, moveToGeneralFolder } from "../routines/workspace.js";
 import type { Output } from "./commands.js";
 import { defaultConfig, readConfigFile, type SpeechMode, usesOpenAI } from "./config.js";
 import { defaultAgentStatus, defaultCliCommand, doctor } from "./doctor.js";
@@ -100,9 +100,12 @@ export async function setup(options: SetupOptions, deps: SetupDependencies): Pro
   let problems = 0;
 
   await mkdir(paths.home, { recursive: true, mode: 0o700 });
+  const moved = await moveToGeneralFolder(paths);
   await mkdir(paths.routines, { recursive: true });
   await ensureAgentWorkspace(paths);
   say(`Varys folder: ${paths.home}`);
+  say(`Your routines, profile and Varys's instructions: ${paths.agent}`);
+  if (moved.length > 0) say(`  moved there from ${paths.home}: ${moved.join(", ")}`);
 
   if (await exists(paths.config)) {
     say("Kept the existing config.json.");
