@@ -3,20 +3,33 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { inspect } from "node:util";
 import { afterEach, describe, expect, it } from "vitest";
-import { loadVoiceConfig, parseVoiceConfig, VoiceConfigError } from "../../src/voice/config.js";
+import {
+  conversationalStyle,
+  loadVoiceConfig,
+  parseVoiceConfig,
+  VoiceConfigError,
+} from "../../src/voice/config.js";
 
 const fakeKey = "test-key-not-real";
 const modelsDir = "/home/user/.varys/models";
 
 describe("voice config", () => {
-  it("defaults to OpenAI speech with the marin voice", () => {
+  it("defaults to OpenAI speech with the marin voice, in a conversational style", () => {
     const config = parseVoiceConfig({}, { env: {}, modelsDir });
     expect(config.settings.textToSpeech).toEqual({
       provider: "openai",
-      openai: { model: "gpt-4o-mini-tts", voice: "marin" },
+      openai: { model: "gpt-4o-mini-tts", voice: "marin", instructions: conversationalStyle },
       kokoro: { voice: "af_heart", speed: 1 },
     });
     expect(config.openaiApiKey).toBeUndefined();
+  });
+
+  it("turns the speaking style off with an empty one", () => {
+    const config = parseVoiceConfig(
+      { voice: { textToSpeech: { openai: { instructions: "" } } } },
+      { env: {}, modelsDir },
+    );
+    expect(config.settings.textToSpeech.openai.instructions).toBeUndefined();
   });
 
   it("speaks answers in the live voice's own voice unless another is set", () => {

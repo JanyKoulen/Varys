@@ -131,18 +131,31 @@ export function parseVoiceConfig(
   };
 }
 
+/**
+ * How the OpenAI voice says things. Without it the model reads like a narrator; Varys is
+ * talking with someone in the room.
+ */
+export const conversationalStyle =
+  "You're talking with a friend in the same room. Sound relaxed, warm and natural, at an " +
+  "easy conversational pace, with the rise and fall of everyday speech. Don't sound like a " +
+  "narrator, an announcer or someone reading aloud.";
+
 function parseTextToSpeech(raw: unknown, liveVoice: string): TextToSpeechSettings {
   const path = "voice.textToSpeech";
   const section = optionalObject(raw, path);
   const openai = optionalObject(section.openai, `${path}.openai`);
   const kokoro = optionalObject(section.kokoro, `${path}.kokoro`);
-  const instructions = optionalString(openai.instructions, `${path}.openai.instructions`);
+  const instructions =
+    openai.instructions === ""
+      ? ""
+      : optionalString(openai.instructions, `${path}.openai.instructions`);
   return {
     provider: optionalChoice(section.provider, `${path}.provider`, ["openai", "kokoro"], "openai"),
     openai: {
       model: optionalString(openai.model, `${path}.openai.model`) ?? "gpt-4o-mini-tts",
       voice: optionalString(openai.voice, `${path}.openai.voice`) ?? liveVoice,
-      ...(instructions === undefined ? {} : { instructions }),
+      // An empty string turns the style off.
+      ...(instructions === "" ? {} : { instructions: instructions ?? conversationalStyle }),
     },
     kokoro: {
       voice: optionalString(kokoro.voice, `${path}.kokoro.voice`) ?? "af_heart",
