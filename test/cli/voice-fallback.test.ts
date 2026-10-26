@@ -7,6 +7,7 @@ import {
   silence,
 } from "../../src/core/fakes.js";
 import type { AudioChunk, AudioStream, TextToSpeech } from "../../src/core/providers.js";
+import { SpeechStalled } from "../../src/voice/audio.js";
 
 async function collect(stream: AudioStream): Promise<AudioChunk[]> {
   const chunks: AudioChunk[] = [];
@@ -80,6 +81,77 @@ describe("speech fallback", () => {
     });
     expect(await collect(await speech.synthesize("Hello."))).toHaveLength(1);
     expect(fallback.spoken).toEqual([{ text: "Hello." }]);
+  });
+
+  it("says the whole sentence in the fallback when the primary fails partway through", async () => {
+    const primary: TextToSpeech = {
+      async synthesize() {
+        return (async function* () {
+          yield silence(10);
+          throw new Error("socket hang up");
+        })();
+      },
+    };
+    const fallback = fakeTextToSpeech();
+    const lines: string[] = [];
+    const speech = withSpeechFallback(primary, fallback, {
+      primaryLabel: "OpenAI voice",
+      fallbackLabel: "local Kokoro voice",
+      log: (line) => lines.push(line),
+    });
+    // Nothing of the half-made sentence plays: only the fallback's whole sentence.
+    expect(await collect(await speech.synthesize("You have two unread emails."))).toHaveLength(1);
+    expect(fallback.spoken).toEqual([{ text: "You have two unread emails." }]);
+    expect(lines[0]).toContain("using the local Kokoro voice for now");
+  });
+
+  it("changes voice for one sentence only when the primary stalls", async () => {
+    let stall = true;
+    const primary: TextToSpeech = {
+      async synthesize() {
+        const stalls = stall;
+        return (async function* () {
+          yield silence(10);
+          if (stalls) throw new SpeechStalled("OpenAI speech stopped early");
+        })();
+      },
+    };
+    const fallback = fakeTextToSpeech();
+    const lines: string[] = [];
+    const speech = withSpeechFallback(primary, fallback, {
+      primaryLabel: "OpenAI voice",
+      fallbackLabel: "local Kokoro voice",
+      log: (line) => lines.push(line),
+    });
+    await collect(await speech.synthesize("First."));
+    stall = false;
+    await collect(await speech.synthesize("Second."));
+    expect(fallback.spoken).toEqual([{ text: "First." }]);
+    expect(lines).toEqual([
+      "OpenAI voice stalled partway through a sentence; said it in the local Kokoro voice",
+    ]);
+  });
+
+  it("starts making a sentence before the one before it has played", async () => {
+    const started: string[] = [];
+    const primary: TextToSpeech = {
+      async synthesize(text) {
+        return (async function* () {
+          started.push(text);
+          yield silence(10);
+        })();
+      },
+    };
+    const speech = withSpeechFallback(primary, fakeTextToSpeech(), {
+      primaryLabel: "a",
+      fallbackLabel: "b",
+      log: () => {},
+    });
+    const first = await speech.synthesize("One.");
+    await speech.synthesize("Two.");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(started).toEqual(["One.", "Two."]);
+    await collect(first);
   });
 
   it("surfaces the fallback's own failure", async () => {

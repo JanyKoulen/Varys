@@ -12,8 +12,13 @@ import {
 export const CALL_SAMPLE_RATE = 48_000;
 export const FRAME_SAMPLES = CALL_SAMPLE_RATE / 50;
 
-/** A stream starts playing once this much is queued, so a slow provider doesn't stutter. */
-const PREBUFFER_SAMPLES = CALL_SAMPLE_RATE / 10;
+/**
+ * A stream starts playing once this much is queued, so a provider that is slower than real
+ * time for a moment doesn't stutter. A short reply that never fills it plays after waiting
+ * as long.
+ */
+const PREBUFFER_SAMPLES = CALL_SAMPLE_RATE / 2;
+const PREBUFFER_MS = 500;
 /** Audio read from a provider ahead of what has played; ending a stream cuts it this soon. */
 const READ_AHEAD_SAMPLES = CALL_SAMPLE_RATE;
 /** Running dry for less than this mid-stream is a gap the user hears, not a pause. */
@@ -69,6 +74,8 @@ interface Stream {
   ended: boolean;
   finishing: boolean;
   starvedAt: number | undefined;
+  /** When the audio waiting for the stream to start began to arrive. */
+  waitingSince: number | undefined;
   lastAudioAt: number | undefined;
   gaps: number;
   resample: { rate: number; convert: (input: Float32Array) => Float32Array<ArrayBuffer> };
@@ -141,6 +148,7 @@ export function createMixer(options: {
         ended: false,
         finishing: false,
         starvedAt: undefined,
+        waitingSince: undefined,
         lastAudioAt: undefined,
         gaps: 0,
         resample: { rate: 0, convert: (input) => Float32Array.from(input) },
@@ -165,6 +173,7 @@ export function createMixer(options: {
           }
           const samples = stream.resample.convert(pcm16ToMono(chunk.samples, chunk.channels));
           if (samples.length === 0) return;
+          if (!stream.started && stream.queued === 0) stream.waitingSince = now();
           stream.queue.push(samples);
           stream.queued += samples.length;
         },
@@ -205,8 +214,13 @@ export function createMixer(options: {
       for (const stream of streams) {
         if (stream.finishing) continue;
         if (!stream.started) {
-          if (stream.queued < PREBUFFER_SAMPLES && !stream.ended) continue;
+          const waited =
+            stream.queued > 0 &&
+            stream.waitingSince !== undefined &&
+            at - stream.waitingSince >= PREBUFFER_MS;
+          if (stream.queued < PREBUFFER_SAMPLES && !stream.ended && !waited) continue;
           stream.started = true;
+          stream.waitingSince = undefined;
           if (stream.starvedAt !== undefined && at - stream.starvedAt < GAP_MS) stream.gaps += 1;
           stream.starvedAt = undefined;
         }

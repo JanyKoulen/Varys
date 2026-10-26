@@ -1,4 +1,5 @@
 import type { AudioChunk, AudioStream, SpeechToText, TextToSpeech } from "../core/providers.js";
+import { SpeechStalled } from "../voice/audio.js";
 
 export interface FallbackOptions {
   /** e.g. "OpenAI voice" and "local Kokoro voice", used in the log line. */
@@ -34,8 +35,9 @@ function createSwitch(options: FallbackOptions) {
 
 /**
  * Speech that keeps working when the cloud voice doesn't, so Varys can still say what went
- * wrong. Errors before the first audio chunk switch to the fallback; errors after that end the
- * sentence, since half of it has already been spoken.
+ * wrong. Each sentence is made in full before any of it plays, so a slow download never
+ * stutters or cuts a sentence short: if the cloud voice fails at any point, the whole sentence
+ * is said in the fallback voice instead.
  */
 export function withSpeechFallback(
   primary: TextToSpeech,
@@ -44,28 +46,36 @@ export function withSpeechFallback(
 ): TextToSpeech {
   const state = createSwitch(options);
 
-  async function* guarded(
-    stream: AudioStream,
-    text: string,
-    signal: AbortSignal | undefined,
-  ): AudioStream {
-    const iterator = stream[Symbol.asyncIterator]();
-    let first: IteratorResult<AudioChunk>;
-    try {
-      first = await iterator.next();
-    } catch (error) {
-      if (signal?.aborted === true) return;
-      state.failed(error);
-      yield* await fallback.synthesize(text, undefined, signal);
-      return;
-    }
-    if (first.done) {
-      return;
-    }
-    yield first.value;
-    for (let next = await iterator.next(); !next.done; next = await iterator.next()) {
-      yield next.value;
-    }
+  /**
+   * Reads the primary's audio right away, while earlier sentences are still playing, and
+   * hands it over once it is all there.
+   */
+  function whole(stream: AudioStream, text: string, signal: AbortSignal | undefined): AudioStream {
+    const made = (async () => {
+      const chunks: AudioChunk[] = [];
+      for await (const chunk of stream) chunks.push(chunk);
+      return chunks;
+    })();
+    made.catch(() => {});
+    return (async function* () {
+      let chunks: AudioChunk[];
+      try {
+        chunks = await made;
+      } catch (error) {
+        if (signal?.aborted === true) return;
+        if (error instanceof SpeechStalled) {
+          // A slow moment, not an outage: only this sentence changes voice.
+          options.log(
+            `${options.primaryLabel} stalled partway through a sentence; said it in the ${options.fallbackLabel}`,
+          );
+        } else {
+          state.failed(error);
+        }
+        yield* await fallback.synthesize(text, undefined, signal);
+        return;
+      }
+      yield* chunks;
+    })();
   }
 
   return {
@@ -74,7 +84,7 @@ export function withSpeechFallback(
         return fallback.synthesize(text, undefined, signal);
       }
       try {
-        return guarded(await primary.synthesize(text, voice, signal), text, signal);
+        return whole(await primary.synthesize(text, voice, signal), text, signal);
       } catch (error) {
         if (signal?.aborted === true) throw error;
         state.failed(error);

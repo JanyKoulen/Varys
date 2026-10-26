@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { parseVoiceConfig, VoiceConfigError } from "../../src/voice/config.js";
 import { OpenAIRequestError } from "../../src/voice/openai-http.js";
 import { createTextToSpeech } from "../../src/voice/text-to-speech/index.js";
@@ -54,6 +54,40 @@ describe("OpenAI text-to-speech", () => {
 
     expect(chunks.flatMap((chunk) => Array.from(chunk.samples))).toEqual([1, -1, -32768]);
     expect(chunks.every((chunk) => chunk.sampleRate === 24_000)).toBe(true);
+  });
+
+  it("fails a sentence whose audio stops partway, but not one that stays open after the end", async () => {
+    vi.useFakeTimers();
+    try {
+      const hanging = (bytes: number) =>
+        new Response(
+          new ReadableStream<Uint8Array>({
+            start(controller) {
+              controller.enqueue(new Uint8Array(bytes));
+            },
+          }),
+        );
+      // 0.1 s of audio for a sentence that needs a few seconds: the download stalled.
+      const cut = await createTextToSpeech(openaiConfig(), {
+        fetch: fakeFetch(hanging(4800)),
+      }).synthesize("You've got two unread emails, a receipt and a message from Boardy.");
+      const failed = collect(cut).then(
+        () => "done",
+        (error: Error) => error.name,
+      );
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(await failed).toBe("SpeechStalled");
+
+      // 2 s of audio for "Welcome back.": all there, the connection just stayed open.
+      const whole = await createTextToSpeech(openaiConfig(), {
+        fetch: fakeFetch(hanging(96_000)),
+      }).synthesize("Welcome back.");
+      const ended = collect(whole).then(() => "done");
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(await ended).toBe("done");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("rejects with the API's message and never includes the key", async () => {

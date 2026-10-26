@@ -83,22 +83,33 @@ export async function* pcm16Chunks(
   }
 }
 
+/** Speech that stopped arriving before it was all there; the caller can say it another way. */
+export class SpeechStalled extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "SpeechStalled";
+  }
+}
+
 /**
  * Ends `source` once no item has arrived for `idleMs` after the first, and calls `onStall` so
  * the caller can drop what it was waiting on. A download that stays open after its audio
- * would otherwise keep the speaker busy.
+ * would otherwise keep the speaker busy. With `firstMs`, waiting that long for the first item
+ * stalls too.
  */
 export async function* endWhenIdle<T>(
   source: AsyncIterable<T>,
   idleMs: number,
   onStall: () => void,
+  firstMs?: number,
 ): AsyncGenerator<T> {
   const iterator = source[Symbol.asyncIterator]();
   let started = false;
   for (;;) {
     let timer: ReturnType<typeof setTimeout> | undefined;
+    const wait = started ? idleMs : firstMs;
     const stalled = new Promise<"stalled">((resolve) => {
-      if (started) timer = setTimeout(() => resolve("stalled"), idleMs);
+      if (wait !== undefined) timer = setTimeout(() => resolve("stalled"), wait);
     });
     const next = await Promise.race([iterator.next(), stalled]).finally(() => clearTimeout(timer));
     if (next === "stalled") {

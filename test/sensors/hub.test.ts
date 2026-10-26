@@ -352,15 +352,15 @@ describe("audio sink", () => {
     const { peer } = connected(hub);
     const stream: AudioStream = {
       async *[Symbol.asyncIterator]() {
-        // 200 ms of speech every 300 ms.
+        // 200 ms of speech every 800 ms, more than the half second it buffers.
         for (let i = 0; i < 3; i++) {
           yield tone(1000, 4800);
-          await new Promise((resolve) => setTimeout(resolve, 300));
+          await new Promise((resolve) => setTimeout(resolve, 800));
         }
       },
     };
     const done = hub.audioSink.play("phone", stream);
-    for (let i = 0; i < 60; i++) {
+    for (let i = 0; i < 150; i++) {
       await vi.advanceTimersByTimeAsync(20);
       time += 20;
       peer.pull();
