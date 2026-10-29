@@ -267,6 +267,7 @@ export const viewStateSchema = z.object({
       kind: z.enum(["said", "sent", "started", "asked"]).optional(),
       to: z.string().optional(),
       folder: z.string().optional(),
+      chat: z.string().optional(),
     }),
   ),
   /** The latest log lines, oldest first. */

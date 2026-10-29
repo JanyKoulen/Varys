@@ -89,7 +89,9 @@ describe("terminal view scenes", () => {
     );
     expect(s.heard()).toContain("tts: Dentist at nine tomorrow.");
     expect(text).toMatch(/you +─▶ varys +what's on my calendar/);
-    expect(text).toMatch(/varys +─▶ general +started: what's on my calendar +· \S*Varys General/);
+    expect(text).toMatch(
+      /varys +─▶ general +started: what's on my calendar +· \S*Varys General · new chat/,
+    );
     expect(text).toMatch(/varys +─◉ says +Dentist at nine tomorrow\./);
 
     // The api session ends: it moves below the open ones.
@@ -120,7 +122,10 @@ describe("terminal view scenes", () => {
     expect(s.heard()).toContain("tts: my-game says: Lowered the jump gravity. Try it now.");
     const text = screen(s);
     expect(text).toMatch(/you +─▶ varys +tell my-game the jump feels floaty/);
-    expect(text).toMatch(/varys +─▶ my-game +“the jump feels floaty\.” +✓ sent/);
+    // Where the words went: the open chat in the session's folder.
+    expect(text).toMatch(
+      /varys +─▶ my-game +“the jump feels floaty\.” +✓ sent +· ~\/code\/my-game · open chat/,
+    );
     expect(text).toMatch(/my-game +─▶ varys +Lowered the jump gravity\. Try it now\./);
     expect(row(text, "my-game")).toMatch(
       /^● my-game your turn ~\/code\/my-game Lowered the jump gravity\. now$/,

@@ -442,6 +442,15 @@ function eyeBody(state: ViewState, options: RenderOptions): Seg[][] {
   return rows;
 }
 
+/** "  · ~/Example folder · new chat": the folder and the chat a line went to. */
+function where(entry: ViewState["conversation"][number], home?: string): Seg[] {
+  const parts = [
+    ...(entry.folder === undefined ? [] : [shortFolder(entry.folder, home)]),
+    ...(entry.chat === undefined ? [] : [entry.chat]),
+  ];
+  return parts.length === 0 ? [] : [{ text: `  · ${parts.join(" · ")}`, tone: "faint" }];
+}
+
 /** One step of the flow, e.g. "you ─▶ varys" with the words, or "varys ─▶ website  ✓ sent". */
 function flowRows(
   entry: ViewState["conversation"][number],
@@ -463,7 +472,7 @@ function flowRows(
   switch (entry.kind) {
     case "sent":
       to = entry.to ?? "agent";
-      tail = [{ text: "  ✓ sent", tone: "good" }];
+      tail = [{ text: "  ✓ sent", tone: "good" }, ...where(entry, home)];
       text = `“${entry.text}”`;
       break;
     case "started":
@@ -471,9 +480,7 @@ function flowRows(
       arrow = " ─▶ ";
       text = `started: ${entry.text}`;
       textTone = "work";
-      if (entry.folder !== undefined) {
-        tail = [{ text: `  · ${shortFolder(entry.folder, home)}`, tone: "faint" }];
-      }
+      tail = where(entry, home);
       break;
     case "asked":
       to = "you";

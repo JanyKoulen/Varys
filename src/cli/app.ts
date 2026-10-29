@@ -161,6 +161,8 @@ export interface App {
     work: () => Promise<string>,
     folder?: string,
     session?: () => TaskSession,
+    /** Which chat it runs in, e.g. "new chat", for the view. */
+    chat?: string,
   ): Promise<string>;
   /** What the user, Varys and sessions said lately, for the terminal view. */
   conversation: ConversationLog;
@@ -266,7 +268,7 @@ export function createApp(parts: AppParts): App {
       const sent = await (parts.sendToSession ?? sendToInbox)(socket, text);
       const to = agents.list().find((agent) => agent.socket === socket);
       if (sent.sent && to !== undefined) {
-        conversation.add("varys", words, "sent", speakerName(to.name));
+        conversation.add("varys", words, "sent", speakerName(to.name), to.folder, "open chat");
       }
       if (!sent.sent && sent.reason === "gone") {
         const session = agents.list().find((agent) => agent.socket === socket);
@@ -846,14 +848,14 @@ export function createApp(parts: AppParts): App {
     shelf,
     nameOf,
 
-    async task(title, work, folder, session = () => ({})) {
+    async task(title, work, folder, session = () => ({}), chat) {
       tasksStarted += 1;
       const id = `${taskIdPrefix}${now().getTime()}-${tasksStarted}`;
       shelf.task(id, title, "working", undefined, folder, session());
       // "varys ─▶ website", or "general" for Varys's own folder.
       const where =
         folder === undefined || folder === parts.paths.agent ? "general" : basename(folder);
-      conversation.add("varys", title, "started", where, folder ?? parts.paths.agent);
+      conversation.add("varys", title, "started", where, folder ?? parts.paths.agent, chat);
       running.set(id, { title, folder, session });
       try {
         const answer = await work();

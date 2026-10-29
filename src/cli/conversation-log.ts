@@ -15,13 +15,22 @@ export interface ConversationLine {
   kind?: LineKind;
   /** Who words were sent to, for a "sent" line, or where a task started. */
   to?: string;
-  /** The folder a task started in. */
+  /** The folder a task started in, or of the session words were sent to. */
   folder?: string;
+  /** Which chat it went into, e.g. "new chat" or "your chat". */
+  chat?: string;
 }
 
 /** What was said lately, kept in memory only, for the terminal view. */
 export interface ConversationLog {
-  add(who: Speaker, text: string, kind?: LineKind, to?: string, folder?: string): void;
+  add(
+    who: Speaker,
+    text: string,
+    kind?: LineKind,
+    to?: string,
+    folder?: string,
+    chat?: string,
+  ): void;
   /** Oldest first. */
   lines(): ConversationLine[];
 }
@@ -32,7 +41,7 @@ const maxText = 1000;
 export function createConversationLog(now: () => number = Date.now): ConversationLog {
   const lines: ConversationLine[] = [];
   return {
-    add(who, text, kind, to, folder) {
+    add(who, text, kind, to, folder, chat) {
       const flat = text.replace(/\s+/g, " ").trim();
       if (flat === "") return;
       lines.push({
@@ -42,6 +51,7 @@ export function createConversationLog(now: () => number = Date.now): Conversatio
         ...(kind === undefined || kind === "said" ? {} : { kind }),
         ...(to === undefined ? {} : { to }),
         ...(folder === undefined ? {} : { folder }),
+        ...(chat === undefined ? {} : { chat }),
       });
       lines.splice(0, Math.max(0, lines.length - maxLines));
     },

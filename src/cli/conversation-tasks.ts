@@ -118,6 +118,9 @@ export function createConversationTasks(parts: ConversationTasksParts): Conversa
       if (resume !== undefined) await delegate.continueFrom(resume);
       const where = folder ?? parts.home;
       const sessionId = delegate.sessionId;
+      // Shown in the view: whether the words went into a chat that was already going.
+      const chat =
+        resume !== undefined ? "your chat" : sessionId() === undefined ? "new chat" : "same chat";
       const answer = await app.task(
         title,
         () => delegate(words, onText, signal),
@@ -131,6 +134,7 @@ export function createConversationTasks(parts: ConversationTasksParts): Conversa
             ...(harnessOf(parts.agentName) ?? {}),
           };
         },
+        chat,
       );
       // Claude's answer in the conversation's own task is said in Varys's voice.
       app.conversation.add(folder === undefined ? "varys" : basename(folder), answer);

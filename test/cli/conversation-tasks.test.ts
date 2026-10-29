@@ -21,6 +21,7 @@ function setup(options: { open?: AgentStatus[]; saved?: string[]; shelf?: ShelfE
       return { ok: true, spoken: "Done.", sessionId: request.resumeSessionId ?? "new-chat" };
     },
   });
+  const chats: Array<string | undefined> = [];
   const app = {
     log: () => {},
     trace: () => {},
@@ -38,7 +39,16 @@ function setup(options: { open?: AgentStatus[]; saved?: string[]; shelf?: ShelfE
         return { result: "sent", agent };
       },
     },
-    task: (_title: string, work: () => Promise<string>) => work(),
+    task: (
+      _title: string,
+      work: () => Promise<string>,
+      _folder?: string,
+      _session?: unknown,
+      chat?: string,
+    ) => {
+      chats.push(chat);
+      return work();
+    },
     conversation: { add: () => {} },
   } as unknown as App;
   const tasks = createConversationTasks({
@@ -53,7 +63,7 @@ function setup(options: { open?: AgentStatus[]; saved?: string[]; shelf?: ShelfE
     projects: { list: () => [site], named: () => [] },
     savedSessions: async () => options.saved ?? [],
   });
-  return { tasks, runs, told, spoken };
+  return { tasks, runs, told, spoken, chats };
 }
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -69,6 +79,7 @@ describe("handing a request to a project", () => {
     expect(t.runs[0]?.folder).toBe(site.folder);
     expect(t.runs[0]?.request.resumeSessionId).toBeUndefined();
     expect(t.spoken).toEqual(["website says: Done."]);
+    expect(t.chats).toEqual(["new chat"]);
   });
 
   it("puts it in the user's open chat there when they ask for the same chat", async () => {
@@ -97,5 +108,6 @@ describe("handing a request to a project", () => {
     expect(await t.tasks.handOff("website", "add that to the plan", true)).toContain("latest chat");
     await settle();
     expect(t.runs.map((run) => run.request.resumeSessionId)).toEqual(["mine"]);
+    expect(t.chats).toEqual(["your chat"]);
   });
 });
