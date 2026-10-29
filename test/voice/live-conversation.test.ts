@@ -223,6 +223,24 @@ describe("GPT-Live conversation", () => {
     expect(tasks).toEqual(["Open my pull requests.", "Merge the first one."]);
   });
 
+  it("leaves out small talk the live voice answered, but keeps the answer to its question", async () => {
+    const { server, tasks } = setup();
+    server.emit({ type: "session.started" });
+    server.emit({ type: "session.input_transcript.delta", delta: "Are you still here?" });
+    server.emit({ type: "session.output_transcript.delta", delta: "Yes, I'm here." });
+    server.emit({ type: "session.input_transcript.delta", delta: "Book a table." });
+    server.emit({ type: "session.output_transcript.delta", delta: "Where?" });
+    server.emit({ type: "session.input_transcript.delta", delta: " At Luigi's." });
+    server.emit({
+      type: "session.delegation.created",
+      delegation: { id: "del_1", target: "client" },
+    });
+    await settle();
+    await settle();
+
+    expect(tasks).toEqual(["Book a table. At Luigi's."]);
+  });
+
   it("says something went wrong when handing on fails", async () => {
     const { server, errors } = setup({
       handOff: async () => {

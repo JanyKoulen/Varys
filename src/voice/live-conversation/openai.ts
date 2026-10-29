@@ -95,6 +95,8 @@ function startSession(
   let lastSpeaker: TranscriptUpdate["speaker"] | undefined;
   let pendingAudio: Int16Array[] = [];
   let requestSinceHandoff = "";
+  /** What the live voice last said, to tell whether it asked the user something. */
+  let lastAssistantTurn = "";
   let started = false;
   let closing = false;
   let ended = false;
@@ -134,8 +136,15 @@ function startSession(
 
   const recordTranscript = (speaker: TranscriptUpdate["speaker"], text: string) => {
     if (speaker === "user") {
+      // Words the live voice answered itself, without asking anything back, were small talk:
+      // they aren't part of the next request.
+      if (lastSpeaker === "assistant" && !lastAssistantTurn.trim().endsWith("?")) {
+        requestSinceHandoff = "";
+      }
       lastUserTurn = lastSpeaker === "user" ? lastUserTurn + text : text;
       requestSinceHandoff += text;
+    } else {
+      lastAssistantTurn = lastSpeaker === "assistant" ? lastAssistantTurn + text : text;
     }
     lastSpeaker = speaker;
     for (const handler of [...transcriptHandlers]) {
@@ -151,7 +160,7 @@ function startSession(
 
   /**
    * The delegation event carries no text, so the words are what the user said since the
-   * previous hand-off, as heard. Varys gets them unchanged: an open session gets them word for
+   * previous hand-off, as heard, leaving out what the live voice already answered. Varys gets them unchanged: an open session gets them word for
    * word, and Claude reads them as the user said them.
    */
   const handleDelegation = async (delegationId: string) => {
