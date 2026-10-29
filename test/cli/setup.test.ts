@@ -48,6 +48,7 @@ describe("config", () => {
       },
       places: { home: { devices: "all", folders: "all" } },
       conversation: { userName: "the user", quietSeconds: 180, attention: true },
+      macAudio: true,
     });
   });
 

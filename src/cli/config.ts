@@ -90,6 +90,11 @@ const fileSchema = z
     agent: agentConfigSchema.prefault({}),
     places: placesConfigSchema,
     conversation: conversationConfigSchema.prefault({}),
+    /**
+     * On a Mac, Varys hears and speaks through the Mac's own microphone and speaker, with its
+     * echo cancelling, instead of through the console page in Chrome. False goes back to Chrome.
+     */
+    macAudio: z.boolean().default(true),
   })
   .loose();
 
@@ -99,6 +104,7 @@ export interface AppConfig {
   agent: AgentConfig;
   places: Record<string, PlaceSettings>;
   conversation: ConversationConfig;
+  macAudio: boolean;
 }
 
 export class ConfigError extends Error {}
@@ -148,6 +154,7 @@ export function parseAppConfig(raw: unknown): AppConfig {
     agent: result.data.agent,
     places: result.data.places,
     conversation: result.data.conversation,
+    macAudio: result.data.macAudio,
   };
 }
 

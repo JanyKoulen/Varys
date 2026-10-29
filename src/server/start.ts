@@ -2,12 +2,14 @@ import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { type AudioSink, type AudioSource, type FrameSource, varysHome } from "../core/index.js";
+import type { AudioPeer } from "../sensors/call-audio.js";
 import {
   createSensorHub,
   type FrameStats,
   type SensorStatus,
   type SpeakingSignal,
 } from "../sensors/hub.js";
+import { MAC_AUDIO_DEVICE_ID, MAC_AUDIO_NAME } from "../sensors/mac-audio.js";
 import { COMPUTER_DEVICE_ID } from "../sensors/protocol.js";
 import { type ActivityLog, createActivityLog } from "./activity.js";
 import { loadOrCreateCertificate } from "./certificate.js";
@@ -40,6 +42,11 @@ export interface StartOptions {
   log?: (line: string) => void;
   /** Sets up devices' audio calls; WebRTC unless a test swaps it. */
   calls?: CallAnswerer;
+  /**
+   * The Mac's own microphone and speaker, once ready. They become a device of their own that
+   * places use for hearing and speaking unless another is picked.
+   */
+  macAudio?: Promise<AudioPeer | undefined>;
 }
 
 export interface RunningServer {
@@ -102,7 +109,10 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
   const devices = await openDeviceStore(join(home, "devices.json"));
   const pairing = createPairingTokens();
   const nameOf = (deviceId: string) =>
-    devices.list().find((device) => device.id === deviceId)?.name ?? "This computer";
+    deviceId === MAC_AUDIO_DEVICE_ID
+      ? MAC_AUDIO_NAME
+      : (devices.list().find((device) => device.id === deviceId)?.name ?? "This computer");
+  let macAudio = false;
   const hub = createSensorHub({ log: (deviceId, line) => log(`${nameOf(deviceId)} ${line}`) });
   const sensors = createSensorChannel({
     devices,
@@ -115,9 +125,12 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
     places: options.places ?? {},
     // The console on this computer streams as its own device, which is never in the paired list.
     devices: () => [
+      ...(macAudio ? [{ id: MAC_AUDIO_DEVICE_ID, name: MAC_AUDIO_NAME }] : []),
       { id: COMPUTER_DEVICE_ID, name: "This computer" },
       ...devices.list().map(({ id, name }) => ({ id, name })),
     ],
+    // The Mac's own audio hears and speaks unless another device is picked.
+    preferred: (role) => (macAudio && role !== "camera" ? MAC_AUDIO_DEVICE_ID : undefined),
     status: (deviceId) => hub.status(deviceId),
     calling: (deviceId) => hub.calling(deviceId),
     frames: hub.frameSource,
@@ -130,6 +143,17 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
   });
   // Before anyone else hears of a change, so they see the roles as they now are.
   hub.onChange(() => places.refresh());
+  void options.macAudio?.then((peer) => {
+    if (peer === undefined) return;
+    macAudio = true;
+    const sensor = hub.attach(MAC_AUDIO_DEVICE_ID, { sendJson: () => {} });
+    peer.onClose(() => {
+      macAudio = false;
+      sensor.detach();
+    });
+    sensor.status({ camera: false, microphone: true });
+    sensor.call(peer);
+  });
   sensors.onChange(() => places.refresh());
   const activity = createActivityLog();
   const usage = await openUsageLog(join(home, "usage.json"), { log });

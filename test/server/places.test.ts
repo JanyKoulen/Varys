@@ -35,9 +35,13 @@ function pool(devices: PoolDevice[] = [computer, phone, webcam]) {
   };
   const saved: unknown[] = [];
   const logs: string[] = [];
-  const open = (places: Record<string, PlaceSettings> = {}) => {
+  const open = (
+    places: Record<string, PlaceSettings> = {},
+    preferred?: (role: "microphone" | "camera" | "speaker") => string | undefined,
+  ) => {
     const created = createPlaces({
       places,
+      ...(preferred === undefined ? {} : { preferred }),
       devices: () => devices,
       status: (id) => hub.status(id),
       calling: (id) => hub.calling(id),
@@ -62,6 +66,20 @@ async function* speech() {
 }
 
 describe("places", () => {
+  it("hears and speaks through the Mac's own audio once it is there, and keeps the page's camera", () => {
+    const mac = { id: "mac-audio", name: "Mac speakers and mic" };
+    const { connect, open } = pool([mac, computer]);
+    connect("computer");
+    const places = open({}, (role) => (role === "camera" ? undefined : "mac-audio"));
+    expect(places.device("home", "microphone")).toEqual(computer);
+    connect("mac-audio", { camera: false, microphone: true });
+    expect(places.device("home", "microphone")).toEqual(mac);
+    expect(places.device("home", "speaker")).toEqual(mac);
+    expect(places.device("home", "camera")).toEqual(computer);
+    expect(matchDevice("mac", [mac, computer], "speaker")).toEqual([mac]);
+    expect(matchDevice("mac", [mac, computer], "camera")).toEqual([computer]);
+  });
+
   it("hears one microphone per place, not every device", () => {
     const { connect, open } = pool();
     const computerSensor = connect("computer");

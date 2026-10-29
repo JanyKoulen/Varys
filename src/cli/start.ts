@@ -10,6 +10,7 @@ import type { Agent, TextToSpeech } from "../core/providers.js";
 import { addFastModel } from "../routines/fast-model.js";
 import { profileFileName, readProfile } from "../routines/profile.js";
 import { ensureAgentWorkspace, moveToGeneralFolder } from "../routines/workspace.js";
+import { MAC_AUDIO_DEVICE_ID, MAC_AUDIO_NAME, startMacAudio } from "../sensors/mac-audio.js";
 import { COMPUTER_DEVICE_ID } from "../sensors/protocol.js";
 import { startServer } from "../server/index.js";
 import {
@@ -142,6 +143,9 @@ export async function start(
     places: config.places,
     savePlace: (place, role, device) => savePlaceChoice(paths.config, place, role, device),
     log: (line) => print(`  server: ${line}`),
+    ...(config.macAudio && process.platform === "darwin"
+      ? { macAudio: startMacAudio(join(paths.home, "bin"), (line) => print(`  ${line}`)) }
+      : {}),
   });
   const bus = createEventBus({
     onHandlerError: (error, event) => warn(`handling ${event.type} failed: ${message(error)}`),
@@ -409,6 +413,9 @@ export async function start(
 
   // The console on this computer streams as its own device, which is never in the paired list.
   const physicalDevices = (): Device[] => [
+    ...(server.sensorStatus(MAC_AUDIO_DEVICE_ID) === undefined
+      ? []
+      : [{ id: MAC_AUDIO_DEVICE_ID, name: MAC_AUDIO_NAME }]),
     { id: COMPUTER_DEVICE_ID, name: "This computer" },
     ...server.devices.list().map(({ id, name }) => ({ id, name })),
   ];

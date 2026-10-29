@@ -1,0 +1,133 @@
+import type { ChildProcess } from "node:child_process";
+import { EventEmitter } from "node:events";
+import { PassThrough } from "node:stream";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { FRAME_SAMPLES } from "../../src/sensors/call-audio.js";
+import { createMacAudioPeer } from "../../src/sensors/mac-audio.js";
+
+interface FakeHelper {
+  process: ChildProcess;
+  stdin: PassThrough;
+  stdout: PassThrough;
+  stderr: PassThrough;
+  levels: PassThrough;
+  written(): number;
+  exit(code: number): void;
+}
+
+function fakeHelper(): FakeHelper {
+  const stdin = new PassThrough();
+  const stdout = new PassThrough();
+  const stderr = new PassThrough();
+  const levels = new PassThrough();
+  let bytes = 0;
+  stdin.on("data", (chunk: Buffer) => {
+    bytes += chunk.length;
+  });
+  const emitter = new EventEmitter();
+  const process = Object.assign(emitter, {
+    stdin,
+    stdout,
+    stderr,
+    stdio: [stdin, stdout, stderr, levels],
+    kill: () => true,
+  }) as unknown as ChildProcess;
+  return {
+    process,
+    stdin,
+    stdout,
+    stderr,
+    levels,
+    written: () => bytes / 2,
+    exit: (code) => emitter.emit("exit", code),
+  };
+}
+
+function setup() {
+  const helpers: FakeHelper[] = [];
+  const lines: string[] = [];
+  const heard: Int16Array[] = [];
+  let pulled = 0;
+  const peer = createMacAudioPeer({
+    helper: "/bin/varys-audio",
+    log: (line) => lines.push(line),
+    spawn: () => {
+      const helper = fakeHelper();
+      helpers.push(helper);
+      return helper.process;
+    },
+  });
+  let closed = false;
+  peer.onClose(() => {
+    closed = true;
+  });
+  peer.start({
+    nextFrame: () => {
+      pulled += 1;
+      return new Int16Array(FRAME_SAMPLES);
+    },
+    heard: (samples) => heard.push(samples),
+  });
+  return { peer, helpers, lines, heard, pulled: () => pulled, closed: () => closed };
+}
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe("Mac audio", () => {
+  it("hands on what the microphone hears, even when a sample is split between reads", async () => {
+    const t = setup();
+    const helper = t.helpers[0];
+    helper?.stdout.write(Buffer.from([0x01, 0x00, 0xff]));
+    helper?.stdout.write(Buffer.from([0xff]));
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(t.heard.flatMap((samples) => Array.from(samples))).toEqual([1, -1]);
+    t.peer.close();
+  });
+
+  it("keeps just enough audio waiting, going by what the helper reports", async () => {
+    vi.useFakeTimers();
+    const t = setup();
+    const helper = t.helpers[0];
+    await vi.advanceTimersByTimeAsync(50);
+    // Nothing is sent before the helper says its audio runs.
+    expect(t.pulled()).toBe(0);
+    helper?.stderr.write("ready\n");
+    await vi.advanceTimersByTimeAsync(10);
+    // 120 ms ahead: six 20 ms frames.
+    expect(t.pulled()).toBe(6);
+    await vi.advanceTimersByTimeAsync(50);
+    expect(t.pulled()).toBe(6);
+    // 40 ms has played: two more frames.
+    helper?.levels.write(`level ${4 * FRAME_SAMPLES}\n`);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(t.pulled()).toBe(8);
+    t.peer.close();
+  });
+
+  it("starts the helper again when the Mac's audio devices change, and gives up without the microphone", async () => {
+    vi.useFakeTimers();
+    const t = setup();
+    t.helpers[0]?.exit(3);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(t.helpers).toHaveLength(2);
+    expect(t.closed()).toBe(false);
+    t.helpers[1]?.exit(2);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(t.helpers).toHaveLength(2);
+    expect(t.closed()).toBe(true);
+    expect(t.lines).toContain("Mac audio is off; using the console page in Chrome instead");
+  });
+
+  it("stops trying after it keeps failing", async () => {
+    vi.useFakeTimers();
+    const t = setup();
+    for (let attempt = 0; attempt < 6; attempt++) {
+      t.helpers.at(-1)?.exit(9);
+      await vi.advanceTimersByTimeAsync(2000);
+    }
+    expect(t.helpers).toHaveLength(6);
+    expect(t.closed()).toBe(true);
+  });
+});

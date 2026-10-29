@@ -1,5 +1,6 @@
 import type { AudioSink, AudioSource, FrameSource, Pcm16Mono16k } from "../core/index.js";
 import type { FrameStats, SensorStatus, SpeakingSignal } from "../sensors/hub.js";
+import { MAC_AUDIO_DEVICE_ID } from "../sensors/mac-audio.js";
 import { COMPUTER_DEVICE_ID } from "../sensors/protocol.js";
 
 /** What a device does for a place: hears (microphone), sees (camera) or speaks (speaker). */
@@ -81,6 +82,8 @@ export interface PlacesOptions {
   status: (deviceId: string) => SensorStatus | undefined;
   /** Whether a device's audio call is up; a speaker without one isn't heard. */
   calling?: (deviceId: string) => boolean;
+  /** The device a role uses whenever it can, unless one is picked for it. */
+  preferred?: (role: Role) => string | undefined;
   frames: FrameSource;
   speakers: AudioSink;
   microphones: AudioSource;
@@ -109,7 +112,11 @@ function normalize(text: string): string {
  * The devices a name or id could mean: the exact id, else the exact name, else names that
  * contain it ("phone" finds "User One's iPhone"). "computer" and "mac" mean this computer.
  */
-export function matchDevice(ref: string, devices: readonly PoolDevice[]): PoolDevice[] {
+export function matchDevice(
+  ref: string,
+  devices: readonly PoolDevice[],
+  role?: Role,
+): PoolDevice[] {
   const byId = devices.filter((device) => device.id === ref);
   if (byId.length > 0) return byId;
   const wanted = normalize(ref);
@@ -117,6 +124,9 @@ export function matchDevice(ref: string, devices: readonly PoolDevice[]): PoolDe
   const byName = devices.filter((device) => normalize(device.name) === wanted);
   if (byName.length > 0) return byName;
   if (computerWords.has(wanted)) {
+    // "The Mac" is its own speakers and microphone when Varys uses them.
+    const own = devices.filter((device) => device.id === MAC_AUDIO_DEVICE_ID);
+    if (wanted === "mac" && role !== "camera" && own.length > 0) return own;
     const computer = devices.filter((device) => device.id === COMPUTER_DEVICE_ID);
     if (computer.length > 0) return computer;
   }
@@ -191,6 +201,7 @@ export function findChoice(
   devices: PoolDevice[],
   ref: string | undefined,
   place?: string,
+  role?: Role,
 ): { place: string; device?: PoolDevice; stored?: string } {
   if (place !== undefined && !places.has(place)) {
     throw new Error(`There is no place called ${place}. Places: ${[...places.keys()].join(", ")}.`);
@@ -202,7 +213,7 @@ export function findChoice(
     return config === undefined ? [] : devices.filter((device) => belongs(config, device, devices));
   };
   for (const target of searched) {
-    const found = matchDevice(ref, own(target));
+    const found = matchDevice(ref, own(target), role);
     const [device] = found;
     if (device === undefined) continue;
     if (found.length > 1) {
@@ -271,9 +282,12 @@ export function createPlaces(options: PlacesOptions): Places {
       role === "speaker" ? speakers(own) : own.filter((device) => capable(device, role));
     const chosen = settings.get(place)?.[role];
     if (chosen !== undefined) {
-      const wanted = matchDevice(chosen, own).find((device) => ready.includes(device));
+      const wanted = matchDevice(chosen, own, role).find((device) => ready.includes(device));
       if (wanted !== undefined) return wanted;
     }
+    const preferred = options.preferred?.(role);
+    const first = ready.find((device) => device.id === preferred);
+    if (first !== undefined) return first;
     if (role === "speaker" && hears !== undefined) {
       const near = ready.find((device) => device.id === hears.id);
       if (near !== undefined) return near;
@@ -331,7 +345,7 @@ export function createPlaces(options: PlacesOptions): Places {
     );
 
   const choose = async (role: Role, ref: string | undefined, place?: string): Promise<Choice> => {
-    const picked = findChoice(settings, options.devices(), ref, place);
+    const picked = findChoice(settings, options.devices(), ref, place, role);
     const config = settings.get(picked.place);
     if (config !== undefined) {
       if (picked.stored === undefined) delete config[role];
