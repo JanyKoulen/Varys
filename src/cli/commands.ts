@@ -125,10 +125,22 @@ const ask: Command = async (args, { output, client }) => {
 };
 
 /**
+ * What a Claude Code session is told when it starts while Varys is running, so any session
+ * can reach the user out loud, not only the ones Varys started.
+ */
+export const varysNote = [
+  "Varys is running on this computer: the user's voice assistant, with the room's camera, microphone and speaker.",
+  "If you need the user (a question, a decision, or work they'd want to hear is done), you can reach them out loud with the varys MCP tools: look sees the room through the camera (to check whether they're at their desk), say speaks a short line, and ask asks a question out loud and returns their spoken answer.",
+  "Use them only when the user would want to hear it now, in one or two short spoken sentences.",
+].join("\n");
+
+/**
  * Called from Claude Code and Codex hooks. It must never block or fail the user's session, so
- * it always prints `{}` (Codex expects JSON from hooks) and exits 0.
+ * it always prints JSON (`{}` unless it has something to add; Codex expects JSON from hooks)
+ * and exits 0.
  */
 const notify: Command = async (args, { output, client, env, readStdin, findHarness }) => {
+  let result = "{}";
   try {
     if (env.VARYS_RUN !== undefined) {
       // A run Varys started itself; announcing it would talk back to Varys.
@@ -152,6 +164,7 @@ const notify: Command = async (args, { output, client, env, readStdin, findHarne
     }
     const status = hookStatus(payload);
     if (status !== undefined) {
+      const starting = source === "claude-code" && event === "SessionStart" && !status.end;
       tasks.push(
         (async () => {
           // Tells two sessions in one folder apart.
@@ -168,18 +181,24 @@ const notify: Command = async (args, { output, client, env, readStdin, findHarne
                 ...(from === undefined ? {} : { harness: from }),
                 ...(socket === undefined || socket === "" ? {} : { socket }),
               }));
+          // Varys answered, so it is running: tell the new session it can use it.
+          if (starting) {
+            result = JSON.stringify({
+              hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: varysNote },
+            });
+          }
         })(),
       );
     }
-    for (const result of await Promise.allSettled(tasks)) {
-      if (result.status === "rejected") throw result.reason;
+    for (const outcome of await Promise.allSettled(tasks)) {
+      if (outcome.status === "rejected") throw outcome.reason;
     }
   } catch (error) {
     if (!(error instanceof ControlError) && !(error instanceof SyntaxError)) {
       output.err(`varys notify: ${error instanceof Error ? error.message : String(error)}`);
     }
   } finally {
-    output.out("{}");
+    output.out(result);
   }
   return 0;
 };

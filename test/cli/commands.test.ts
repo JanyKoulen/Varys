@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { CommandContext } from "../../src/cli/commands.js";
+import { type CommandContext, varysNote } from "../../src/cli/commands.js";
 import { type ControlClient, ControlError, NotRunningError } from "../../src/cli/control-client.js";
 import { run } from "../../src/cli/run.js";
 import { varysPaths } from "../../src/core/paths.js";
@@ -349,7 +349,7 @@ describe("varys commands", () => {
 
     it("only updates the agent list when a session starts or finishes, and ends it on exit", async () => {
       const { client, calls } = fakeClient();
-      await exec(["notify", "--source", "claude-code"], {
+      const started = await exec(["notify", "--source", "claude-code"], {
         client,
         stdin: JSON.stringify({
           hook_event_name: "SessionStart",
@@ -358,7 +358,13 @@ describe("varys commands", () => {
           cwd: "/home/alex/app",
         }),
       });
-      await exec(["notify", "--source", "claude-code"], { client, stdin: stop });
+      // Varys is running, so the new session hears that it can reach the user out loud.
+      expect(JSON.parse(started.out)).toEqual({
+        hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: varysNote },
+      });
+      expect((await exec(["notify", "--source", "claude-code"], { client, stdin: stop })).out).toBe(
+        "{}",
+      );
       await exec(["notify", "--source", "claude-code"], {
         client,
         stdin: JSON.stringify({ hook_event_name: "SessionEnd", session_id: "s1" }),
@@ -409,6 +415,14 @@ describe("varys commands", () => {
           },
         ],
       ]);
+    });
+
+    it("adds nothing to a starting session when Varys isn't running", async () => {
+      const result = await exec(["notify", "--source", "claude-code"], {
+        client: fakeClient({ failWith: new NotRunningError() }).client,
+        stdin: JSON.stringify({ hook_event_name: "SessionStart", session_id: "s1", cwd: "/a" }),
+      });
+      expect(result).toEqual({ code: 0, out: "{}", err: "" });
     });
 
     it("stays silent inside runs Varys started", async () => {
