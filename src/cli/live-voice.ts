@@ -641,6 +641,13 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
       stayQuiet("it sounded far away, like a TV, music or someone else");
       return;
     }
+    // "Yes, do it" to Claude's "Should I send it?": the live voice lets a bare answer pass.
+    if (current.claudeAsked && parseApproval(words) !== "unclear") {
+      detail(timed(`the live voice didn't answer "${words}", but it answers Claude's question`));
+      const result = await handle(deviceId, current, words, timed);
+      if (result.say !== "") tell(current, result.say);
+      return;
+    }
     const decided = forVarys(words, { busyRoom: false, recentlyTalked: false });
     if (decided.verdict === "no") {
       stayQuiet(decided.reason);

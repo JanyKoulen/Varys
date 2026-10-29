@@ -11,7 +11,7 @@ import { createSim, type Sim, type SimOptions } from "./sim.js";
 const brain: LiveBrain = (heard) => {
   if (/^(hi|hello|how are you)/i.test(heard)) return { say: "Hi Alex, all good here." };
   if (/thanks varys|that's all/i.test(heard)) return { say: "Anytime." };
-  if (/tea|news anchor|is it raining/i.test(heard)) return {};
+  if (/tea|news anchor|is it raining|do it/i.test(heard)) return {};
   // Told what "Was that for me?" was about, it passes the answer on without a word.
   if (/^(yes|no)$/i.test(heard)) return { handOff: true };
   return { say: "On it.", handOff: true };
@@ -37,6 +37,14 @@ const agent: AgentScript = async (task, { work, write }) => {
   if (/raining/i.test(task.request)) {
     await work(1500);
     return { ok: true, spoken: "No, it's dry outside." };
+  }
+  if (/photo/i.test(task.request)) {
+    await work(1500);
+    return { ok: true, spoken: "I took it. Should I send it to Contact One?" };
+  }
+  if (/do it/i.test(task.request)) {
+    await work(1500);
+    return { ok: true, spoken: "Sent." };
   }
   if (/shorter/i.test(task.request)) {
     await work(1500);
@@ -87,6 +95,20 @@ describe("attention scenes", () => {
       "and is it raining",
     ]);
     expect(s.heard()).toContain("tts: No, it's dry outside.");
+  });
+
+  it("'yes, do it' to Claude's question goes to Claude, even when the live voice lets it pass", async () => {
+    const s = await start();
+    await wake(s);
+    await s.user.says("take a photo of me");
+    await s.wait(8000);
+    expect(s.heard()).toContain("tts: I took it. Should I send it to Contact One?");
+    await s.user.says("yes, do it");
+    await s.wait(8000);
+
+    expect(s.tasks.map((task) => task.request)).toEqual(["take a photo of me", "yes, do it"]);
+    expect(s.heard()).toContain("tts: Sent.");
+    expect(quiet(s)).toEqual([]);
   });
 
   it("closes after three quiet minutes, with a soft tone", async () => {
