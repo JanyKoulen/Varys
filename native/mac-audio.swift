@@ -5,26 +5,36 @@
 // fd 3:   "level <samples>" lines, how much is waiting to be played, every 50 ms.
 // stderr: "ready" once audio runs, then anything worth logging.
 //
-// Exits when stdin closes, and with code 3 when the Mac's audio devices change, so Varys
-// starts it again on the new ones.
+// It uses the voice processing audio unit directly, with one format for the microphone and the
+// speaker, so it also works when they are different devices (AVAudioEngine's voice processing
+// fails to start then, with error -10875).
+//
+// Exits when stdin closes, with code 1 when voice processing can't run here, 2 without
+// microphone access, and 3 when the Mac's audio devices change, so Varys starts it again.
 
 import AVFoundation
+import AudioToolbox
 import Foundation
-
-let sampleRate = 48_000.0
 
 func say(_ line: String) {
   FileHandle.standardError.write("\(line)\n".data(using: .utf8)!)
 }
 
+func check(_ status: OSStatus, _ what: String) {
+  if status != noErr {
+    say("could not start audio: \(what) failed (\(status))")
+    exit(1)
+  }
+}
+
 /// What is waiting to be played. Written from stdin, read by the audio thread.
 final class Ring {
-  private var samples = [Float](repeating: 0, count: 48_000 * 2)
+  private var samples = [Int16](repeating: 0, count: 48_000 * 2)
   private var start = 0
-  private(set) var count = 0
+  private var count = 0
   private let lock = NSLock()
 
-  func push(_ more: [Float]) {
+  func push(_ more: [Int16]) {
     lock.lock()
     defer { lock.unlock() }
     for sample in more {
@@ -39,7 +49,7 @@ final class Ring {
   }
 
   /// Fills `into` with the next samples, and silence for whatever hasn't arrived.
-  func pull(into: UnsafeMutablePointer<Float>, frames: Int) {
+  func pull(into: UnsafeMutablePointer<Int16>, frames: Int) {
     lock.lock()
     defer { lock.unlock() }
     let available = min(frames, count)
@@ -72,76 +82,126 @@ if !allowed {
   exit(2)
 }
 
-let engine = AVAudioEngine()
-let input = engine.inputNode
-do {
-  try input.setVoiceProcessingEnabled(true)
-} catch {
-  say("echo cancelling is unavailable: \(error.localizedDescription)")
-  exit(1)
-}
-if #available(macOS 14.0, *) {
-  // Music and videos playing on the Mac stay at their volume while Varys listens.
-  input.voiceProcessingOtherAudioDuckingConfiguration = AVAudioVoiceProcessingOtherAudioDuckingConfiguration(
-    enableAdvancedDucking: false, duckingLevel: .min)
-}
-
 let ring = Ring()
-let playFormat = AVAudioFormat(
-  commonFormat: .pcmFormatFloat32, sampleRate: sampleRate, channels: 1, interleaved: false)!
-let player = AVAudioSourceNode(format: playFormat) { _, _, frameCount, audioBufferList -> OSStatus in
-  let buffers = UnsafeMutableAudioBufferListPointer(audioBufferList)
-  let frames = Int(frameCount)
-  guard let first = buffers.first?.mData?.assumingMemoryBound(to: Float.self) else { return noErr }
-  ring.pull(into: first, frames: frames)
-  for buffer in buffers.dropFirst() {
-    buffer.mData?.copyMemory(from: first, byteCount: frames * MemoryLayout<Float>.size)
-  }
-  return noErr
-}
-engine.attach(player)
-engine.connect(player, to: engine.mainMixerNode, format: playFormat)
-
-let micFormat = input.outputFormat(forBus: 0)
-let heardFormat = AVAudioFormat(
-  commonFormat: .pcmFormatInt16, sampleRate: sampleRate, channels: 1, interleaved: true)!
-guard let converter = AVAudioConverter(from: micFormat, to: heardFormat) else {
-  say("can't convert the microphone's \(micFormat) audio")
-  exit(1)
-}
-converter.downmix = true
 let output = FileHandle.standardOutput
-input.installTap(onBus: 0, bufferSize: 960, format: micFormat) { buffer, _ in
-  let capacity = AVAudioFrameCount(Double(buffer.frameLength) * sampleRate / micFormat.sampleRate) + 64
-  guard let heard = AVAudioPCMBuffer(pcmFormat: heardFormat, frameCapacity: capacity) else { return }
-  var given = false
-  var error: NSError?
-  converter.convert(to: heard, error: &error) { _, status in
-    if given {
-      status.pointee = .noDataNow
-      return nil
-    }
-    given = true
-    status.pointee = .haveData
-    return buffer
-  }
-  guard error == nil, heard.frameLength > 0, let channel = heard.int16ChannelData else { return }
-  output.write(Data(bytes: channel[0], count: Int(heard.frameLength) * 2))
-}
+let writer = DispatchQueue(label: "varys.audio.heard")
+/// Where the microphone's audio is rendered into; far more than one callback ever asks for.
+let heardCapacity = 16_384
+let heard = UnsafeMutablePointer<Int16>.allocate(capacity: heardCapacity)
 
-NotificationCenter.default.addObserver(
-  forName: .AVAudioEngineConfigurationChange, object: engine, queue: nil
-) { _ in
-  say("the Mac's audio devices changed")
-  exit(3)
-}
-
-engine.prepare()
-do {
-  try engine.start()
-} catch {
-  say("could not start audio: \(error.localizedDescription)")
+var description = AudioComponentDescription(
+  componentType: kAudioUnitType_Output,
+  componentSubType: kAudioUnitSubType_VoiceProcessingIO,
+  componentManufacturer: kAudioUnitManufacturer_Apple,
+  componentFlags: 0,
+  componentFlagsMask: 0)
+guard let component = AudioComponentFindNext(nil, &description) else {
+  say("could not start audio: this Mac has no voice processing")
   exit(1)
+}
+var created: AudioUnit?
+check(AudioComponentInstanceNew(component, &created), "opening voice processing")
+guard let unit = created else { exit(1) }
+
+let microphone: AudioUnitElement = 1
+let speaker: AudioUnitElement = 0
+var on: UInt32 = 1
+let flagSize = UInt32(MemoryLayout<UInt32>.size)
+check(
+  AudioUnitSetProperty(
+    unit, kAudioOutputUnitProperty_EnableIO, kAudioUnitScope_Input, microphone, &on, flagSize),
+  "turning on the microphone")
+check(
+  AudioUnitSetProperty(
+    unit, kAudioOutputUnitProperty_EnableIO, kAudioUnitScope_Output, speaker, &on, flagSize),
+  "turning on the speaker")
+
+// The same format on both sides: what Varys sends and what the microphone hands back.
+var format = AudioStreamBasicDescription(
+  mSampleRate: 48_000,
+  mFormatID: kAudioFormatLinearPCM,
+  mFormatFlags: kAudioFormatFlagIsSignedInteger | kAudioFormatFlagIsPacked,
+  mBytesPerPacket: 2,
+  mFramesPerPacket: 1,
+  mBytesPerFrame: 2,
+  mChannelsPerFrame: 1,
+  mBitsPerChannel: 16,
+  mReserved: 0)
+let formatSize = UInt32(MemoryLayout<AudioStreamBasicDescription>.size)
+check(
+  AudioUnitSetProperty(
+    unit, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Output, microphone, &format, formatSize),
+  "setting the microphone's format")
+check(
+  AudioUnitSetProperty(
+    unit, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Input, speaker, &format, formatSize),
+  "setting the speaker's format")
+
+var play = AURenderCallbackStruct(
+  inputProc: { _, _, _, _, frames, data -> OSStatus in
+    guard let data = data else { return noErr }
+    let buffers = UnsafeMutableAudioBufferListPointer(data)
+    guard let first = buffers.first?.mData?.assumingMemoryBound(to: Int16.self) else {
+      return noErr
+    }
+    ring.pull(into: first, frames: Int(frames))
+    for buffer in buffers.dropFirst() {
+      buffer.mData?.copyMemory(from: first, byteCount: Int(frames) * 2)
+    }
+    return noErr
+  },
+  inputProcRefCon: nil)
+let callbackSize = UInt32(MemoryLayout<AURenderCallbackStruct>.size)
+check(
+  AudioUnitSetProperty(
+    unit, kAudioUnitProperty_SetRenderCallback, kAudioUnitScope_Input, speaker, &play, callbackSize),
+  "connecting the speaker")
+
+var hear = AURenderCallbackStruct(
+  inputProc: { _, flags, time, bus, frames, _ -> OSStatus in
+    let count = min(Int(frames), heardCapacity)
+    var list = AudioBufferList(
+      mNumberBuffers: 1,
+      mBuffers: AudioBuffer(
+        mNumberChannels: 1, mDataByteSize: UInt32(count * 2), mData: UnsafeMutableRawPointer(heard)))
+    let status = AudioUnitRender(unit, flags, time, bus, UInt32(count), &list)
+    if status == noErr {
+      let data = Data(bytes: heard, count: count * 2)
+      writer.async { output.write(data) }
+    }
+    return status
+  },
+  inputProcRefCon: nil)
+check(
+  AudioUnitSetProperty(
+    unit, kAudioOutputUnitProperty_SetInputCallback, kAudioUnitScope_Global, microphone, &hear,
+    callbackSize),
+  "connecting the microphone")
+
+if #available(macOS 14.0, *) {
+  // Music and videos playing on the Mac stay at their volume while Varys listens: no advanced
+  // ducking, and the lowest ducking level (10).
+  var ducking: [UInt32] = [0, 10]
+  let status = AudioUnitSetProperty(
+    unit, kAUVoiceIOProperty_OtherAudioDuckingConfiguration, kAudioUnitScope_Global, 0, &ducking,
+    UInt32(MemoryLayout<UInt32>.size * 2))
+  if status != noErr { say("could not keep other audio at its volume (\(status))") }
+}
+
+check(AudioUnitInitialize(unit), "starting voice processing")
+check(AudioOutputUnitStart(unit), "starting the microphone and speaker")
+
+// A different default microphone or speaker, as when headphones come in.
+for selector in [kAudioHardwarePropertyDefaultInputDevice, kAudioHardwarePropertyDefaultOutputDevice] {
+  var address = AudioObjectPropertyAddress(
+    mSelector: selector,
+    mScope: kAudioObjectPropertyScopeGlobal,
+    mElement: kAudioObjectPropertyElementMain)
+  AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &address, nil) {
+    _, _ in
+    say("the Mac's audio devices changed")
+    exit(3)
+  }
 }
 say("ready")
 
@@ -158,10 +218,9 @@ Thread.detachNewThread {
       odd = nil
     }
     if bytes.count % 2 == 1 { odd = bytes.removeLast() }
-    var samples = [Float](repeating: 0, count: bytes.count / 2)
+    var samples = [Int16](repeating: 0, count: bytes.count / 2)
     for index in 0..<samples.count {
-      let value = Int16(bitPattern: UInt16(bytes[2 * index]) | UInt16(bytes[2 * index + 1]) << 8)
-      samples[index] = Float(value) / 32768
+      samples[index] = Int16(bitPattern: UInt16(bytes[2 * index]) | UInt16(bytes[2 * index + 1]) << 8)
     }
     ring.push(samples)
   }
