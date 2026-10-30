@@ -63,6 +63,17 @@ describe("conversation scenes", () => {
     return sim;
   }
 
+  it("a request the live voice only promised to do still reaches Claude, once", async () => {
+    const promising: LiveBrain = (heard) =>
+      /last christmas/i.test(heard) ? { say: "Okay, getting that on." } : brain(heard);
+    const s = await start({ live: promising });
+    await s.user.says("play Last Christmas on Spotify");
+    await s.wait(8000);
+    expect(s.tasks.map((task) => task.request)).toEqual(["play Last Christmas on Spotify"]);
+    expect(s.heard()).toEqual(["chime:", "tts: Okay, getting that on.", "tts: Done."]);
+    expect(s.overlaps()).toEqual([]);
+  });
+
   it("small talk is answered at once by the live voice, without Claude", async () => {
     const s = await start();
     await s.user.says("hi Varys how are you");

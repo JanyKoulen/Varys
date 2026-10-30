@@ -210,7 +210,10 @@ describe("varys commands", () => {
     });
     const unknown = await exec(["use", "mic", "toaster"], { client });
     expect(unknown.code).toBe(1);
-    expect(unknown.err).toBe('No device called "toaster". Devices: This computer, Sam\'s iPhone.');
+    // A Mac also lists its own speakers and microphone.
+    expect(unknown.err).toMatch(
+      /^No device called "toaster"\. Devices: (Mac speakers and mic, )?This computer, Sam's iPhone\.$/,
+    );
   });
 
   it("starts fresh", async () => {

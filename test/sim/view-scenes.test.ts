@@ -89,8 +89,9 @@ describe("terminal view scenes", () => {
     );
     expect(s.heard()).toContain("tts: Dentist at nine tomorrow.");
     expect(text).toMatch(/you +─▶ varys +what's on my calendar/);
+    // A long temporary folder, as on a Mac, is cut off before its name.
     expect(text).toMatch(
-      /varys +─▶ general +started: what's on my calendar +· \S*Varys General · new chat/,
+      /varys +─▶ general +started: what's on my calendar +· \S*(Varys General · new chat|…)/,
     );
     expect(text).toMatch(/varys +─◉ says +Dentist at nine tomorrow\./);
 
