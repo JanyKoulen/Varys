@@ -81,7 +81,7 @@ describe("recent events", () => {
     const recent = createRecentEvents({ now: () => morning });
     recent.recordEvent({
       type: "agent_notification",
-      source: "Claude in example",
+      source: "Claude in sam",
       message: "finished: nothing new on LinkedIn",
       at: iso(8, 20),
     });
@@ -91,7 +91,7 @@ describe("recent events", () => {
       new Date(2026, 9, 18, 8, 21),
     );
     expect(recent.digest().split("\n")[0]).toBe(
-      '- 08:20 Claude in example reported "finished: nothing new on LinkedIn" (already told to the user)',
+      '- 08:20 Claude in sam reported "finished: nothing new on LinkedIn" (already told to the user)',
     );
   });
 

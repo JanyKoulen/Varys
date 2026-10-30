@@ -333,6 +333,13 @@ describe("opening from the view", () => {
       "/Users/alex/.varys/agent/AGENTS.md",
     );
   });
+
+  it("opens Codex instead when it is the user's agent", () => {
+    const routine = setupCommand("routine", paths, "codex");
+    expect(routine.folder).toBe("/Users/alex/.varys/agent");
+    expect(routine.command).toMatch(/^codex '.*I'\\''d like to make a new routine\.'$/s);
+    expect(routine.command).toContain("routine-format.md");
+  });
 });
 
 describe("devices panel", () => {
@@ -341,18 +348,18 @@ describe("devices panel", () => {
     name: "desk",
     chosen: { camera: "mac", speaker: "iPad" },
     using: {
-      microphone: { id: "phone", name: "User One's iPhone" },
+      microphone: { id: "phone", name: "Sam's iPhone" },
       camera: { id: "computer", name: "Mac" },
       speaker: { id: "computer", name: "Mac" },
     },
     options: {
       microphone: [
         { id: "computer", name: "Mac" },
-        { id: "phone", name: "User One's iPhone" },
+        { id: "phone", name: "Sam's iPhone" },
       ],
       camera: [
         { id: "computer", name: "Mac" },
-        { id: "phone", name: "User One's iPhone" },
+        { id: "phone", name: "Sam's iPhone" },
       ],
       speaker: [{ id: "computer", name: "Mac" }],
     },
@@ -361,7 +368,7 @@ describe("devices panel", () => {
   it("shows each role's device, auto, and a chosen device that is off", () => {
     const text = render(100, 30, { devices: { role: 1, place } }).join("\n");
     expect(text).toContain("DEVICES · desk");
-    expect(text).toMatch(/mic +auto +User One's iPhone/);
+    expect(text).toMatch(/mic +auto +Sam's iPhone/);
     expect(text).toMatch(/▸ camera +◂ Mac ▸/);
     expect(text).toMatch(/speaker +iPad +off, using Mac/);
     expect(text).toContain("←→ device");
@@ -369,9 +376,9 @@ describe("devices panel", () => {
 
   it("moves through auto and each device that is on", () => {
     expect(nextDevice(place, "microphone", 1)).toEqual({ id: "computer", name: "Mac" });
-    expect(nextDevice(place, "camera", 1)).toEqual({ id: "phone", name: "User One's iPhone" });
+    expect(nextDevice(place, "camera", 1)).toEqual({ id: "phone", name: "Sam's iPhone" });
     expect(nextDevice(place, "camera", -1)).toBeUndefined();
-    expect(nextDevice(place, "microphone", -1)).toEqual({ id: "phone", name: "User One's iPhone" });
+    expect(nextDevice(place, "microphone", -1)).toEqual({ id: "phone", name: "Sam's iPhone" });
   });
 });
 

@@ -98,7 +98,7 @@ function fakeClient(
       check();
       return request.device === undefined
         ? { place: "home", ready: true }
-        : { place: "home", device: { id: "p1", name: "User One's iPhone" }, ready: true };
+        : { place: "home", device: { id: "p1", name: "Sam's iPhone" }, ready: true };
     },
     async places() {
       check();
@@ -106,7 +106,7 @@ function fakeClient(
         {
           id: "home",
           name: "This computer",
-          chosen: { camera: "User One's iPhone" },
+          chosen: { camera: "Sam's iPhone" },
           using: { microphone: { id: "computer", name: "This computer" } },
           options: { microphone: [], camera: [], speaker: [] },
         },
@@ -175,7 +175,7 @@ describe("varys commands", () => {
     const result = await exec(["use", "cam", "phone"], { client });
     expect(result.code).toBe(0);
     expect(calls).toEqual([["use", { role: "camera", device: "phone" }]]);
-    expect(result.out).toBe("Using the camera of User One's iPhone.");
+    expect(result.out).toBe("Using the camera of Sam's iPhone.");
     await exec(["use", "speaker", "auto", "--place", "garage"], { client });
     expect(calls.at(-1)).toEqual(["use", { role: "speaker", place: "garage" }]);
     expect((await exec(["use", "nose", "phone"], { client })).code).toBe(2);
@@ -185,7 +185,7 @@ describe("varys commands", () => {
     const result = await exec(["use"]);
     expect(result.out.split("\n")).toEqual([
       "Microphone: automatic (using This computer)",
-      "Camera: User One's iPhone, not on (none on)",
+      "Camera: Sam's iPhone, not on (none on)",
       "Speaker: automatic (none on)",
     ]);
   });
@@ -193,7 +193,7 @@ describe("varys commands", () => {
   it("keeps a pick in config.json while Varys isn't running", async () => {
     const { openDeviceStore } = await import("../../src/server/devices.js");
     const store = await openDeviceStore(join(home, "devices.json"));
-    await store.add("User One's iPhone");
+    await store.add("Sam's iPhone");
     await writeFile(
       join(home, "config.json"),
       JSON.stringify({ agent: { default: "codex" }, devices: { speaker: "computer" } }),
@@ -201,16 +201,16 @@ describe("varys commands", () => {
     const { client } = fakeClient({ failWith: new NotRunningError() });
     const result = await exec(["use", "camera", "iphone"], { client });
     expect(result.code).toBe(0);
-    expect(result.out).toContain("User One's iPhone from the next start");
+    expect(result.out).toContain("Sam's iPhone from the next start");
     expect(JSON.parse(await readFile(join(home, "config.json"), "utf8"))).toEqual({
       agent: { default: "codex" },
       places: {
-        home: { devices: "all", folders: "all", camera: "User One's iPhone", speaker: "computer" },
+        home: { devices: "all", folders: "all", camera: "Sam's iPhone", speaker: "computer" },
       },
     });
     const unknown = await exec(["use", "mic", "toaster"], { client });
     expect(unknown.code).toBe(1);
-    expect(unknown.err).toBe('No device called "toaster". Devices: This computer, User One\'s iPhone.');
+    expect(unknown.err).toBe('No device called "toaster". Devices: This computer, Sam\'s iPhone.');
   });
 
   it("starts fresh", async () => {

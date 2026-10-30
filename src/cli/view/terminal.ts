@@ -219,10 +219,11 @@ export async function resumable(
   return { launch: { ...launch, folder: saved.folder ?? launch.folder } };
 }
 
-/** Claude Code in Varys's folder, told how routines and Varys's behaviour are kept. */
+/** The user's agent in Varys's folder, told how routines and Varys's behaviour are kept. */
 export function setupCommand(
   what: "routine" | "behaviour",
   paths: Pick<VarysPaths, "home" | "routines" | "agent">,
+  agent: "claude-code" | "codex" = "claude-code",
 ): Launch {
   const brief = [
     "You help the user shape Varys, their voice assistant, by talking with them here.",
@@ -237,7 +238,11 @@ export function setupCommand(
       : "I'd like to change how Varys behaves.";
   return {
     folder: paths.agent,
-    command: `claude --append-system-prompt ${quote(brief)} ${quote(ask)}`,
+    // Codex has no flag for extra instructions, so the brief opens its first message.
+    command:
+      agent === "codex"
+        ? `codex ${quote(`${brief}\n\n${ask}`)}`
+        : `claude --append-system-prompt ${quote(brief)} ${quote(ask)}`,
   };
 }
 
@@ -284,6 +289,8 @@ export interface ViewOptions {
   stdout: NodeJS.WriteStream;
   env: NodeJS.ProcessEnv;
   paths: Pick<VarysPaths, "home" | "routines" | "agent">;
+  /** The user's agent, which opens to make a routine or change how Varys behaves. */
+  agent?: "claude-code" | "codex";
   /** Starts Varys in the background, for when it isn't running yet. */
   startVarys: () => ChildProcess;
 }
@@ -562,7 +569,7 @@ export async function runView(options: ViewOptions): Promise<number> {
           return;
         case "routine":
         case "behaviour":
-          void launch(setupCommand(action.type, options.paths));
+          void launch(setupCommand(action.type, options.paths, options.agent));
           return;
         case "camera":
           void nextCamera();

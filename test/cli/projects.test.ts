@@ -17,10 +17,10 @@ describe("parseProjects", () => {
       "## no folder",
       "words: nothing",
     ].join("\n");
-    expect(parseProjects(text, "/home/example")).toEqual([
+    expect(parseProjects(text, "/home/sam")).toEqual([
       {
         name: "website",
-        folder: "/home/example/code/site",
+        folder: "/home/sam/code/site",
         words: ["personal site", "portfolio"],
         about: "My personal website.",
       },

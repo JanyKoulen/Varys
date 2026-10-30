@@ -54,8 +54,8 @@ describe("config", () => {
 
   it("drops the old conversation mode, since there is one way to talk now", () => {
     for (const mode of ["agent", "command", "live"]) {
-      expect(parseAppConfig({ conversation: { mode, userName: "User One" } }).conversation).toEqual({
-        userName: "User One",
+      expect(parseAppConfig({ conversation: { mode, userName: "Sam" } }).conversation).toEqual({
+        userName: "Sam",
         quietSeconds: 180,
         attention: true,
       });
@@ -263,36 +263,5 @@ describe("setup", () => {
     expect(code).toBe(1);
     expect(errors).toEqual(["Could not install Parakeet: HTTP 503"]);
     expect(lines).toContain("Setup finished with 3 problems; see above.");
-  });
-
-  describe("the old claude alias", () => {
-    const zsh = { SHELL: "/bin/zsh" };
-    const rc = () => join(root, "user", ".zshrc");
-    const fast = { ...options, installModels: false };
-    const old = [
-      "# Added by varys setup: Claude Code with the Varys channel. Delete both lines to undo.",
-      "alias claude='claude --dangerously-load-development-channels server:varys'",
-    ].join("\n");
-
-    it("takes out the lines an older Varys added, backing up the shell file", async () => {
-      await mkdir(join(root, "user"), { recursive: true });
-      const before = `export PATH=/opt/bin:$PATH\n\n${old}\nalias ll='ls -l'\n`;
-      await writeFile(rc(), before);
-      await setup(fast, deps({ env: zsh }));
-      expect(await readFile(rc(), "utf8")).toBe("export PATH=/opt/bin:$PATH\n\nalias ll='ls -l'\n");
-      const backup = lines.find((line) => line.startsWith("  Backup: "))?.slice(10) ?? "";
-      expect(await readFile(backup, "utf8")).toBe(before);
-    });
-
-    it("leaves a shell file without it, or with the user's own alias, alone", async () => {
-      await setup(fast, deps({ env: zsh }));
-      await expect(stat(rc())).rejects.toThrow();
-
-      await mkdir(join(root, "user"), { recursive: true });
-      await writeFile(rc(), "alias claude='claude --model opus'\n");
-      await setup(fast, deps({ env: zsh }));
-      expect(await readFile(rc(), "utf8")).toBe("alias claude='claude --model opus'\n");
-      expect(lines.join("\n")).not.toContain("Backup:");
-    });
   });
 });

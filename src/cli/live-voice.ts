@@ -268,10 +268,10 @@ const saysQuestion = (task: Task) => task.speech.said().trim().endsWith("?");
 /** What the live voice is told when Varys has replied out loud itself. */
 const saidByVarys = "Varys has replied out loud itself. Say nothing about it.";
 
-/** What the live voice is told when Claude answers out loud itself. */
+/** What the live voice is told when the user's agent answers out loud itself. */
 const claudeAnswers: HandOffResult = {
   say: "",
-  context: "Claude is answering out loud itself, in your voice. Say nothing until it is done.",
+  context: "The answer is being said out loud, in your voice. Say nothing until it is done.",
 };
 
 /**

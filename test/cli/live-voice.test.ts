@@ -401,7 +401,7 @@ describe("live voice", () => {
     session?.say({ speaker: "assistant", text: "On it." });
     const result = await session?.handOff("create an issue about the flaky test");
     expect(result?.say).toBe("");
-    expect(result?.context).toContain("Claude is answering out loud itself");
+    expect(result?.context).toContain("The answer is being said out loud");
     await flush();
     // One voice says the live voice's words and Claude's answer, one after the other.
     expect(t.spoken).toEqual(["On it.", "Done, the issue is created."]);

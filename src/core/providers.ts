@@ -37,6 +37,8 @@ export interface WakeWord {
 export interface VoiceProfile {
   userName: string;
   tone?: string;
+  /** The agent that does the work, e.g. "Codex"; Claude Code when not set. */
+  agentLabel?: string;
   /** Short summary of what is happening right now, e.g. "just got home, 2 PRs waiting". */
   digest: string;
 }

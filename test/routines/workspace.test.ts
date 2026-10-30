@@ -42,7 +42,7 @@ describe("ensureAgentWorkspace", () => {
     await mkdir(join(home, "agent", "frames"), { recursive: true });
     await mkdir(join(home, "routines"), { recursive: true });
     await writeFile(join(home, "agent", "AGENTS.md"), "My own rules.\n");
-    await writeFile(join(home, "agent", "memory", "profile.md"), "# User One\n");
+    await writeFile(join(home, "agent", "memory", "profile.md"), "# Sam\n");
     await writeFile(join(home, "routines", "walk-in.md"), "walk in\n");
     await writeFile(join(home, "routines", "play.md"), "old play\n");
     await mkdir(paths.routines, { recursive: true });
@@ -52,7 +52,7 @@ describe("ensureAgentWorkspace", () => {
 
     expect(moved.sort()).toEqual(["AGENTS.md", "memory", "routines/walk-in.md"]);
     expect(await readFile(join(paths.agent, "AGENTS.md"), "utf8")).toBe("My own rules.\n");
-    expect(await readFile(join(paths.memory, "profile.md"), "utf8")).toBe("# User One\n");
+    expect(await readFile(join(paths.memory, "profile.md"), "utf8")).toBe("# Sam\n");
     expect(await readFile(join(paths.routines, "walk-in.md"), "utf8")).toBe("walk in\n");
     expect(await readFile(join(paths.routines, "play.md"), "utf8")).toBe("new play\n");
     // What couldn't move stays where it was, for the user to look at.

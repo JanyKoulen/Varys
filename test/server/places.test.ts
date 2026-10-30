@@ -10,7 +10,7 @@ import {
 import { createFakePeer } from "../sensors/fake-peer.js";
 
 const computer = { id: "computer", name: "This computer" };
-const phone = { id: "p1", name: "User One's iPhone" };
+const phone = { id: "p1", name: "Sam's iPhone" };
 const webcam = { id: "w1", name: "Garage webcam" };
 
 /** The real sensor hub with devices whose calls play faster than real time. */
@@ -105,7 +105,7 @@ describe("places", () => {
     computerSensor.audio(1);
     phoneSensor.audio(2);
     expect(heard).toEqual([2]);
-    expect(saved).toEqual([["home", "microphone", "User One's iPhone"]]);
+    expect(saved).toEqual([["home", "microphone", "Sam's iPhone"]]);
     await places.choose("microphone", undefined);
     phoneSensor.audio(3);
     computerSensor.audio(4);
@@ -117,7 +117,7 @@ describe("places", () => {
     const { connect, open, logs } = pool();
     const computerSensor = connect("computer");
     const phoneSensor = connect("p1");
-    const places = open({ home: { devices: "all", folders: "all", microphone: "User One's iPhone" } });
+    const places = open({ home: { devices: "all", folders: "all", microphone: "Sam's iPhone" } });
     const heard: number[] = [];
     places.microphones.onAudio("home", (audio) => heard.push(audio[0] ?? 0));
     phoneSensor.audio(1);
@@ -177,7 +177,7 @@ describe("places", () => {
   it("names a single place after where it hears", () => {
     const { connect, open } = pool();
     connect("p1");
-    expect(open().list()[0]?.name).toBe("User One's iPhone");
+    expect(open().list()[0]?.name).toBe("Sam's iPhone");
   });
 
   it("says when a device is unknown or unclear", async () => {
@@ -185,7 +185,7 @@ describe("places", () => {
     const places = open();
     await expect(places.choose("camera", "toaster")).rejects.toThrow('No device called "toaster"');
     await expect(places.choose("camera", "iphone")).rejects.toThrow(
-      '"iphone" could be User One\'s iPhone or Work iPhone',
+      '"iphone" could be Sam\'s iPhone or Work iPhone',
     );
     await expect(places.choose("camera", "work", "garage")).rejects.toThrow("no place called");
     // Picked while away: used once it connects.
@@ -197,7 +197,7 @@ describe("matchDevice", () => {
   const devices = [computer, phone, webcam];
   it("finds devices by id, name, part of a name, or 'computer'", () => {
     expect(matchDevice("p1", devices)).toEqual([phone]);
-    expect(matchDevice("user one's iphone", devices)).toEqual([phone]);
+    expect(matchDevice("sam's iphone", devices)).toEqual([phone]);
     expect(matchDevice("phone", devices)).toEqual([phone]);
     expect(matchDevice("Mac", devices)).toEqual([computer]);
     expect(matchDevice("webcam", devices)).toEqual([webcam]);
@@ -241,7 +241,7 @@ describe("the speaker", () => {
     const { connect, open } = pool([phone, computer]);
     const phoneSensor = connect("p1", { camera: true, microphone: false });
     connect("computer", { camera: false, microphone: false });
-    const places = open({ home: { devices: "all", folders: "all", speaker: "User One's iPhone" } });
+    const places = open({ home: { devices: "all", folders: "all", speaker: "Sam's iPhone" } });
     expect(places.device("home", "speaker")).toEqual(phone);
     phoneSensor.peer.close();
     expect(places.device("home", "speaker")).toEqual(computer);

@@ -447,6 +447,11 @@ const viewCommand: Command = async (args, { output, client, env, paths }) => {
   }
   const { spawn } = await import("node:child_process");
   const { runView } = await import("./view/terminal.js");
+  const { parseAppConfig, readConfigFile } = await import("./config.js");
+  // A broken config.json is start's to report; the view still opens.
+  const agent = await readConfigFile(paths.config)
+    .then((raw) => parseAppConfig(raw).agent.default)
+    .catch(() => undefined);
   const script = process.argv[1] ?? "";
   const startArgs = [
     "start",
@@ -459,6 +464,7 @@ const viewCommand: Command = async (args, { output, client, env, paths }) => {
     stdout: process.stdout,
     env,
     paths,
+    ...(agent === undefined ? {} : { agent }),
     startVarys: () =>
       spawn(process.execPath, [script, ...startArgs], {
         env,

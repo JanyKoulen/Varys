@@ -5,7 +5,6 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { defaultConfig } from "../../src/cli/config.js";
 import { type DoctorDependencies, doctor, supportsAutoMode } from "../../src/cli/doctor.js";
 import { hookLocations, updateHooks } from "../../src/cli/hooks.js";
-import { shellRcFile, withoutOldAlias } from "../../src/cli/old-alias.js";
 import { entranceRoutine } from "../../src/cli/starter-routines.js";
 import { varysPaths } from "../../src/core/paths.js";
 
@@ -118,16 +117,6 @@ describe("doctor", () => {
       "✓ Sessions that take your words: my-app",
       "Everything looks good.",
     ]);
-  });
-
-  it("notes the old `claude` alias an older Varys added", async () => {
-    await healthy();
-    await writeFile(
-      join(user(), ".zshrc"),
-      "alias claude='claude --dangerously-load-development-channels server:varys'\n",
-    );
-    expect(await doctor(deps())).toBe(0);
-    expect(lines.join("\n")).toContain("still has the `claude` alias an older Varys added");
   });
 
   it("notes a routine for anything said, which conversations answer now", async () => {
@@ -467,26 +456,5 @@ describe("auto mode support", () => {
     ].join("\n");
     expect(supportsAutoMode(wrapped)).toBe(true);
     expect(supportsAutoMode(wrapped.replace('"auto",', ""))).toBe(false);
-  });
-});
-
-describe("shell alias", () => {
-  it("finds the shell's startup file", () => {
-    expect(shellRcFile({ SHELL: "/bin/zsh" }, "/home/a")).toBe("/home/a/.zshrc");
-    expect(shellRcFile({ SHELL: "/bin/zsh", ZDOTDIR: "/z" }, "/home/a")).toBe("/z/.zshrc");
-    expect(shellRcFile({ SHELL: "/bin/bash" }, "/home/a", "darwin")).toBe("/home/a/.bash_profile");
-    expect(shellRcFile({ SHELL: "/bin/bash" }, "/home/a", "linux")).toBe("/home/a/.bashrc");
-    expect(shellRcFile({ SHELL: "/usr/bin/fish" }, "/home/a")).toBeUndefined();
-    expect(shellRcFile({}, "/home/a")).toBeUndefined();
-  });
-
-  it("takes out only the lines an older Varys added", () => {
-    const old = [
-      "# Added by varys setup: Claude Code with the Varys channel. Delete both lines to undo.",
-      "alias claude='claude --dangerously-load-development-channels server:varys'",
-    ].join("\n");
-    expect(withoutOldAlias(`export A=1\n${old}\n`)).toBe("export A=1\n");
-    const own = "alias claude='claude --model opus'\n# alias claude=x\n";
-    expect(withoutOldAlias(own)).toBe(own);
   });
 });

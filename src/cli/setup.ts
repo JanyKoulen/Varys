@@ -11,7 +11,6 @@ import { defaultConfig, readConfigFile, type SpeechMode, usesOpenAI } from "./co
 import { defaultAgentStatus, defaultCliCommand, doctor } from "./doctor.js";
 import { hookLocations, updateHooks } from "./hooks.js";
 import { type ModelInstaller, modelInstallers } from "./models.js";
-import { removeOldAlias, shellRcFile } from "./old-alias.js";
 import { entranceRoutine } from "./starter-routines.js";
 
 export { defaultCliCommand } from "./doctor.js";
@@ -36,7 +35,6 @@ export interface SetupDependencies {
   skillSource?: string;
   /** How agents should run this CLI: the node binary and the entry point. */
   cliCommand?: string[];
-  platform?: NodeJS.Platform;
   /** Checks everything once setup is done; resolves with the number of problems. */
   verify?: () => Promise<number>;
 }
@@ -200,10 +198,6 @@ export async function setup(options: SetupOptions, deps: SetupDependencies): Pro
     say("  Restart open Claude Code sessions (quit and reopen the desktop app) to load them.");
   }
 
-  if (options.register) {
-    await removeChannelAlias(deps, userHome);
-  }
-
   say("");
   say("Checking everything…");
   problems += await (
@@ -216,7 +210,6 @@ export async function setup(options: SetupOptions, deps: SetupDependencies): Pro
         userHome,
         cliCommand: cli,
         agentStatus: status,
-        ...(deps.platform === undefined ? {} : { platform: deps.platform }),
       }))
   )();
 
@@ -237,23 +230,4 @@ export async function setup(options: SetupOptions, deps: SetupDependencies): Pro
   say('     Claude "help me set up Varys".');
   say("  4. Run `varys doctor` while Varys runs to check devices, audio and your sessions too.");
   return problems === 0 ? 0 : 1;
-}
-
-/** Claude Code sessions take the user's words without a launch flag now, so the old alias goes. */
-async function removeChannelAlias(deps: SetupDependencies, userHome: string): Promise<void> {
-  const rc = shellRcFile(deps.env, userHome, deps.platform);
-  if (rc === undefined) return;
-  try {
-    const backup = await removeOldAlias(rc);
-    if (backup !== undefined) {
-      deps.output.out(
-        `Took out the \`claude\` alias an older Varys added to ${rc}; sessions hear you without it.`,
-      );
-      deps.output.out(`  Backup: ${backup}`);
-    }
-  } catch (error) {
-    deps.output.out(
-      `Could not take the old \`claude\` alias out of ${rc}: ${(error as Error).message}`,
-    );
-  }
 }

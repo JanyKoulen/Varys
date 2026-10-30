@@ -110,7 +110,7 @@ function normalize(text: string): string {
 
 /**
  * The devices a name or id could mean: the exact id, else the exact name, else names that
- * contain it ("phone" finds "User One's iPhone"). "computer" and "mac" mean this computer.
+ * contain it ("phone" finds "Sam's iPhone"). "computer" and "mac" mean this computer.
  */
 export function matchDevice(
   ref: string,

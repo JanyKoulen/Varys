@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { HandOff, VoiceProfile } from "../../src/core/index.js";
 import { parseVoiceConfig, VoiceConfigError } from "../../src/voice/config.js";
 import { createLiveConversation } from "../../src/voice/live-conversation/index.js";
+import { liveInstructions } from "../../src/voice/live-conversation/instructions.js";
 import type { LiveSocket } from "../../src/voice/live-conversation/openai.js";
 
 const fakeKey = "test-key-not-real";
@@ -80,6 +81,13 @@ function base64Pcm(samples: number[]): string {
 }
 
 describe("GPT-Live conversation", () => {
+  it("names Codex, not Claude, when Codex does the work", () => {
+    const text = liveInstructions({ ...profile, agentLabel: "Codex" });
+    expect(text).toContain("to their Codex sessions or starts a new task for Codex.");
+    expect(text).toContain("Never repeat, summarise or reword what Varys or Codex said");
+    expect(text).not.toContain("Claude");
+  });
+
   it("starts a client-delegated session with the live profile", () => {
     const { server } = setup({ settings: { openai: { voice: "cedar" } } });
     server.socket.onopen?.();

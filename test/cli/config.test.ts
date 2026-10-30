@@ -58,16 +58,16 @@ describe("places in config.json", () => {
       file,
       JSON.stringify({ openai: { apiKey: "" }, devices: { speaker: "kitchen" } }, null, 2),
     );
-    await savePlaceChoice(file, "home", "camera", "User One's iPhone");
+    await savePlaceChoice(file, "home", "camera", "Sam's iPhone");
     expect(JSON.parse(await readFile(file, "utf8"))).toEqual({
       openai: { apiKey: "" },
       places: {
-        home: { devices: "all", folders: "all", camera: "User One's iPhone", speaker: "kitchen" },
+        home: { devices: "all", folders: "all", camera: "Sam's iPhone", speaker: "kitchen" },
       },
     });
     await savePlaceChoice(file, "home", "speaker", undefined);
     expect(JSON.parse(await readFile(file, "utf8")).places).toEqual({
-      home: { devices: "all", folders: "all", camera: "User One's iPhone" },
+      home: { devices: "all", folders: "all", camera: "Sam's iPhone" },
     });
   });
 });

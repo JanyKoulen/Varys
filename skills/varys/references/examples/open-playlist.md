@@ -7,7 +7,7 @@ tools:
   - mcp: claude_ai_Spotify/search
   - browser: [tabs_context_mcp, tabs_create_mcp, navigate, javascript_tool]
 ---
-Find the playlist with the Spotify search tool: the one named in memory/preferences.md, or
+Find the playlist with the Spotify search tool: the one named in memory/profile.md, or
 the one the user asked for. Open its open.spotify.com link in a new Chrome tab and start it by
 clicking the page's play button with JavaScript
 (`document.querySelector('[data-testid="play-button"]')?.click()`).

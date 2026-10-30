@@ -13,7 +13,6 @@ import type { Output } from "./commands.js";
 import { parseAppConfig, readConfigFile, usesOpenAI } from "./config.js";
 import type { AgentsResponse, PlacesResponse, SensorsResponse } from "./control-protocol.js";
 import { codexNotifyLine, hookLocations, hookStatus, varysEntryIn } from "./hooks.js";
-import { shellRcFile, withoutOldAlias } from "./old-alias.js";
 import { checkOpenAIKey, type KeyCheck } from "./openai-check.js";
 import { describeKeySource, findOpenAIKey, placeholderWarning } from "./openai-key.js";
 import { traceFilePath } from "./trace-file.js";
@@ -25,7 +24,6 @@ export interface DoctorDependencies {
   output: Output;
   env: NodeJS.ProcessEnv;
   userHome?: string;
-  platform?: NodeJS.Platform;
   /** Runs an agent CLI command and resolves with its exit code and output. */
   run?: (command: string, args: string[]) => Promise<{ code: number | null; stdout: string }>;
   agentStatus?: (name: AgentName) => Promise<{ ok: boolean; reason?: string }>;
@@ -235,17 +233,6 @@ export async function doctor(deps: DoctorDependencies): Promise<number> {
       problem(`Codex's notification runs ${elsewhere(hooks.codexRuns)}.`, hookFix);
     } else {
       pass("Codex notification installed");
-    }
-  }
-
-  if (ready.has("claude-code")) {
-    const rc = shellRcFile(deps.env, userHome, deps.platform);
-    const text = rc === undefined ? "" : await readFile(rc, "utf8").catch(() => "");
-    if (withoutOldAlias(text) !== text) {
-      note(
-        `${rc} still has the \`claude\` alias an older Varys added. Sessions hear you without it; ` +
-          "run `varys setup` to take it out.",
-      );
     }
   }
 

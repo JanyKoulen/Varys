@@ -106,7 +106,7 @@ describe("approvals", () => {
     ).toBe("copy the photo to Pictures/Varys");
     expect(
       describeToolUse("Bash", {
-        command: 'cp "/Users/example/.claude/projects/x/frames/photo.jpg" /Users/example/Pictures',
+        command: 'cp "/Users/sam/.claude/projects/x/frames/photo.jpg" /Users/sam/Pictures',
       }),
     ).toBe('run cp "frames/photo.jpg" ~/Pictures');
     expect(describeToolUse("Task", {})).toBe("use Task");

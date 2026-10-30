@@ -7,7 +7,6 @@ import { createRunQueue } from "../agents/run-queue.js";
 import { createEventBus } from "../core/event-bus.js";
 import { placeTasksFolder, type VarysPaths } from "../core/paths.js";
 import type { Agent, TextToSpeech } from "../core/providers.js";
-import { addFastModel } from "../routines/fast-model.js";
 import { profileFileName, readProfile } from "../routines/profile.js";
 import { ensureAgentWorkspace, moveToGeneralFolder } from "../routines/workspace.js";
 import { MAC_AUDIO_DEVICE_ID, MAC_AUDIO_NAME, startMacAudio } from "../sensors/mac-audio.js";
@@ -41,7 +40,7 @@ import { defaultCliCommand } from "./doctor.js";
 import { claudeApproveCommand } from "./hooks.js";
 import { createLiveVoice, type LiveVoiceParts } from "./live-voice.js";
 import { createLocalVoice } from "./local-voice.js";
-import { agentsNeedingLogin, markStepDone, recordLogin, stepDone } from "./login-state.js";
+import { agentsNeedingLogin, recordLogin } from "./login-state.js";
 import {
   describeKeySource,
   findOpenAIKey,
@@ -72,8 +71,6 @@ export function parseStartArgs(args: string[]): StartOptions {
   }
   return { ...(port === undefined ? {} : { port }), verbose: values.verbose };
 }
-
-const fastWalkIn = "walk-in-haiku";
 
 function message(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -357,6 +354,7 @@ export async function start(
             profile: () => ({
               userName: config.conversation.userName,
               ...(config.conversation.tone === undefined ? {} : { tone: config.conversation.tone }),
+              agentLabel: agentLabel(config.agent.default),
               digest: app?.recent.digest() ?? "",
             }),
             route: tasks.route,
@@ -504,19 +502,6 @@ export async function start(
   print("  View:    run `varys` in another terminal to see what is running");
   print("Press Ctrl+C to stop.");
   print("");
-
-  // Once: walk-in files copied before the starter used Haiku get it too. A user who removes
-  // the line afterwards keeps it removed.
-  if (config.agent.default === "claude-code" && !(await stepDone(paths.state, fastWalkIn))) {
-    try {
-      if (await addFastModel(join(paths.routines, "walk-in.md"))) {
-        print("  routines/walk-in.md now uses model: haiku, so the walk-in answers sooner.");
-      }
-      await markStepDone(paths.state, fastWalkIn);
-    } catch (error) {
-      warn(`Could not update routines/walk-in.md: ${message(error)}`);
-    }
-  }
 
   await app.start();
 
