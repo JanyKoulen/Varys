@@ -241,6 +241,39 @@ describe("GPT-Live conversation", () => {
     expect(tasks).toEqual(["Book a table. At Luigi's."]);
   });
 
+  it("keeps a request the live voice only promised to do", async () => {
+    const { server, tasks } = setup();
+    server.emit({ type: "session.started" });
+    server.emit({ type: "session.input_transcript.delta", delta: "Play Last Christmas." });
+    server.emit({ type: "session.output_transcript.delta", delta: "Okay, getting that on." });
+    server.emit({ type: "session.input_transcript.delta", delta: " Where's the music?" });
+    server.emit({
+      type: "session.delegation.created",
+      delegation: { id: "del_1", target: "client" },
+    });
+    await settle();
+    await settle();
+
+    expect(tasks).toEqual(["Play Last Christmas. Where's the music?"]);
+  });
+
+  it("forgets what Varys already dealt with", async () => {
+    const { server, session, tasks } = setup();
+    server.emit({ type: "session.started" });
+    server.emit({ type: "session.input_transcript.delta", delta: "Play Last Christmas." });
+    server.emit({ type: "session.output_transcript.delta", delta: "On it." });
+    session.forget();
+    server.emit({ type: "session.input_transcript.delta", delta: "Turn it up." });
+    server.emit({
+      type: "session.delegation.created",
+      delegation: { id: "del_1", target: "client" },
+    });
+    await settle();
+    await settle();
+
+    expect(tasks).toEqual(["Turn it up."]);
+  });
+
   it("says something went wrong when handing on fails", async () => {
     const { server, errors } = setup({
       handOff: async () => {

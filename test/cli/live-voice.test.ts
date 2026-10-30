@@ -21,6 +21,7 @@ interface FakeSession extends LiveVoiceSession {
   sent: Int16Array[];
   told: string[];
   informed: string[];
+  forgotten: number;
   profile: VoiceProfile;
   handOff: HandOff;
   say(update: LiveTranscript): void;
@@ -42,6 +43,7 @@ function fakeConversation() {
         sent: [],
         told: [],
         informed: [],
+        forgotten: 0,
         profile,
         handOff,
         closed: false,
@@ -58,6 +60,9 @@ function fakeConversation() {
         inform(text) {
           session.informed.push(text);
           return true;
+        },
+        forget() {
+          session.forgotten += 1;
         },
         onTranscript(handler) {
           handlers.add(handler);
@@ -559,6 +564,51 @@ describe("live voice", () => {
     t.microphones.emit("computer", new Int16Array(1600));
     await session?.handOff("what's the weather");
     expect(t.routed).toEqual(["what's the weather"]);
+  });
+
+  it("passes on what the live voice promised to do and never handed on", async () => {
+    const t = setup();
+    t.live.watch("computer");
+    t.wake("computer");
+    await flush();
+    const session = t.conversation.sessions[0];
+    session?.say({ speaker: "user", text: "play Last Christmas" });
+    session?.say({ speaker: "assistant", text: "Okay, getting that on." });
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(t.routed).toEqual([]);
+
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(t.routed).toEqual(["play Last Christmas"]);
+    expect(session?.forgotten).toBe(1);
+
+    // The live voice got to it after all: once is enough.
+    await session?.handOff("play Last Christmas");
+    expect(t.routed).toEqual(["play Last Christmas"]);
+  });
+
+  it("leaves it to the live voice when its hand-off follows its promise", async () => {
+    const t = setup();
+    t.live.watch("computer");
+    t.wake("computer");
+    await flush();
+    const session = t.conversation.sessions[0];
+    session?.say({ speaker: "user", text: "play Last Christmas" });
+    session?.say({ speaker: "assistant", text: "On it." });
+    await session?.handOff("play Last Christmas");
+    await vi.advanceTimersByTimeAsync(6000);
+    expect(t.routed).toEqual(["play Last Christmas"]);
+  });
+
+  it("promises nothing with small talk or a question", async () => {
+    const t = setup();
+    t.live.watch("computer");
+    t.wake("computer");
+    await flush();
+    const session = t.conversation.sessions[0];
+    session?.say({ speaker: "user", text: "good morning" });
+    session?.say({ speaker: "assistant", text: "Morning! How are you?" });
+    await vi.advanceTimersByTimeAsync(6000);
+    expect(t.routed).toEqual([]);
   });
 
   it("doesn't let the live voice hear Claude's answer while it plays", async () => {

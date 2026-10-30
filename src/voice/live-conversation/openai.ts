@@ -13,6 +13,7 @@ import type { OpenAILiveConversationSettings } from "../config.js";
 import { redactKeys } from "../openai-http.js";
 import type { Secret } from "../secret.js";
 import { liveContextMessage, liveInstructions } from "./instructions.js";
+import { promisesWork } from "./promises.js";
 
 const liveUrl = "wss://api.openai.com/v1/live/sessions";
 /** The session runs at the microphone pipeline's rate, so input needs no resampling. */
@@ -56,6 +57,8 @@ export interface OpenAILiveSession extends LiveSession {
    * answer "what did it say?". False when the session isn't ready.
    */
   inform(text: string): boolean;
+  /** Leaves what the user said so far out of the next hand-off: Varys dealt with it. */
+  forget(): void;
   /** Why the session ended, once it has: OpenAI's close reason, or "connection_lost". */
   readonly endReason: string | undefined;
 }
@@ -137,8 +140,12 @@ function startSession(
   const recordTranscript = (speaker: TranscriptUpdate["speaker"], text: string) => {
     if (speaker === "user") {
       // Words the live voice answered itself, without asking anything back, were small talk:
-      // they aren't part of the next request.
-      if (lastSpeaker === "assistant" && !lastAssistantTurn.trim().endsWith("?")) {
+      // they aren't part of the next request. "On it." didn't answer them, so they stay.
+      if (
+        lastSpeaker === "assistant" &&
+        !lastAssistantTurn.trim().endsWith("?") &&
+        !promisesWork(lastAssistantTurn)
+      ) {
         requestSinceHandoff = "";
       }
       lastUserTurn = lastSpeaker === "user" ? lastUserTurn + text : text;
@@ -302,6 +309,9 @@ function startSession(
         ),
       });
       return true;
+    },
+    forget() {
+      requestSinceHandoff = "";
     },
     sendAudio(samples) {
       if (ended || closing || samples.length === 0) return;

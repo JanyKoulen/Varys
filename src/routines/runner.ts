@@ -256,9 +256,10 @@ export function createRoutineRunner(options: RoutineRunnerOptions): RoutineRunne
       reply ??= await agent.run(request);
       options.record?.(answerBlock(`${routine.name}: ${agent.name}`, reply, startedAt, clock()));
       let spoken = "";
-      if (reply.ok) {
+      if (reply.ok || reply.error === undefined) {
+        // An agent reporting failure can still have something to tell the user.
         spoken = reply.spoken;
-      } else if (reply.error !== undefined) {
+      } else {
         spoken = spokenFailure(reply.error, agent.name);
       }
       if (spoken !== "") {

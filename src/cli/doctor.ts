@@ -384,6 +384,16 @@ async function checkPlaces(deps: DoctorDependencies, { pass, note, problem }: Re
 async function checkAudio(deps: DoctorDependencies, { pass, note, problem }: Report) {
   const today = traceFilePath(deps.paths.logs, (deps.now ?? (() => new Date()))());
   const lines = (await readFile(today, "utf8").catch(() => "")).split("\n");
+  const started = lines.findLastIndex((line) => line.startsWith("==== Varys started"));
+  const macAudioOff = lines
+    .slice(Math.max(started, 0))
+    .find((line) => line.includes("Mac audio is off"));
+  if (macAudioOff !== undefined) {
+    note(
+      `${macAudioOff.trim().slice(0, 200)}. Varys is using another microphone and speaker, ` +
+        "without the Mac's echo cancelling.",
+    );
+  }
   const failed = lines.filter((line) => line.includes("could not set up the audio call"));
   const gaps = lines.filter(
     (line) => line.includes("ran out of Varys's speech") || line.includes("lost Varys's audio"),

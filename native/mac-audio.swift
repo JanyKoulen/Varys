@@ -101,7 +101,9 @@ guard let component = AudioComponentFindNext(nil, &description) else {
 }
 var created: AudioUnit?
 check(AudioComponentInstanceNew(component, &created), "opening voice processing")
-guard let unit = created else { exit(1) }
+if created == nil { exit(1) }
+// A global, unlike a `guard let` here: the audio callbacks are C functions and can't capture it.
+let unit = created!
 
 let microphone: AudioUnitElement = 1
 let speaker: AudioUnitElement = 0

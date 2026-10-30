@@ -268,6 +268,22 @@ describe("doctor", () => {
     expect(lines.join("\n")).not.toContain("✓ Audio");
   });
 
+  it("notes Mac audio being off since the last start, not before it", async () => {
+    await healthy();
+    const { logs } = paths();
+    await mkdir(logs, { recursive: true });
+    const log = join(logs, "varys-2026-10-23.log");
+    const off = "  Mac audio is off (building it failed: mac-audio.swift:161: error)";
+    await writeFile(log, ["==== Varys started Fri", off, "Varys is running."].join("\n"));
+    await doctor(deps());
+    expect(lines.join("\n")).toContain("Mac audio is off (building it failed");
+
+    lines.length = 0;
+    await writeFile(log, ["==== Varys started Fri", off, "==== Varys started Sat"].join("\n"));
+    await doctor(deps());
+    expect(lines.join("\n")).not.toContain("Mac audio is off");
+  });
+
   it("checks each open session's inbox without writing to it", async () => {
     await healthy();
     const probed: string[] = [];

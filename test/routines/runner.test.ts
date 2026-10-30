@@ -313,6 +313,14 @@ describe("routine runner", () => {
     expect(quiet.recent.entries()).toHaveLength(1);
   });
 
+  it("says what an agent that failed wants to tell the user", async () => {
+    const { runner } = setup([routine("walk-in", { on: "person_entered" })], {
+      ok: false,
+      spoken: "Sorry, the music never started.",
+    });
+    expect((await runner.handle(entered))[0]?.spoken).toBe("Sorry, the music never started.");
+  });
+
   it("reports routines that name an unknown agent", async () => {
     const { runner } = setup([routine("walk-in", { on: "person_entered" }, { agent: "hermes" })]);
     const [run] = await runner.handle(entered);

@@ -19,6 +19,7 @@ import {
   joinAudio,
   type Utterance,
 } from "../voice/attention.js";
+import { promisesWork } from "../voice/live-conversation/promises.js";
 import type { Speech } from "../voice/speech.js";
 import type { DeviceListener } from "./app.js";
 import { parseApproval } from "./approve.js";
@@ -51,6 +52,8 @@ export interface LiveVoiceSession {
    * rather than audio. A voice without it is sent the audio instead.
    */
   hear?(words: string): void;
+  /** What the user said so far is dealt with, so it doesn't go with the next hand-off. */
+  forget?(): void;
   close(): Promise<void>;
 }
 
@@ -125,6 +128,8 @@ interface Turn {
   startedAt: number;
   /** The live voice replied to it. */
   replied: boolean;
+  /** What the live voice replied. */
+  reply: string;
   /** The live voice handed it on to Varys. */
   handedOn: boolean;
   /** The user paused; more words after the pause still belong to it while it is unanswered. */
@@ -179,6 +184,8 @@ interface Conversation {
   extra: string[];
   /** Claude's last answer ended in a question, so a "yes" or "okay" answers it. */
   claudeAsked: boolean;
+  /** What Varys passed on for a live voice that promised to and didn't, and when. */
+  rescued: { words: string; at: number } | undefined;
 }
 
 /** How long the model may take to start saying an agent's message. */
@@ -209,6 +216,10 @@ const saidPauseMs = 1500;
 const turnPauseMs = 1500;
 /** How long after the user's turn the live voice has to reply or hand it on. */
 const replyWaitMs = 3500;
+/** How long after "On it." the live voice has to actually hand the words on. */
+const promiseWaitMs = 1500;
+/** A hand-off of the same words this soon after Varys passed them on is the live voice, late. */
+const lateHandOffMs = 8000;
 /**
  * Close speech for this long over Claude's answer stops it at once. Anything shorter is
  * checked once said: "stop" stops it, "okay, great" lets it go on.
@@ -664,6 +675,51 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
   }
 
   /**
+   * The live voice said "On it." and never handed the words on. Nothing would happen, and the
+   * user would wait for something that never comes, so Varys passes them on itself.
+   */
+  async function promised(
+    current: Conversation,
+    turn: Turn,
+    timed: (line: string) => string,
+  ): Promise<void> {
+    const { deviceId } = current;
+    const words = turn.text.trim();
+    if (words === "" || conversations.get(deviceId) !== current) return;
+    if (conductor.state(deviceId) === "asking") return;
+    const lastClose = hearings.get(deviceId)?.lastCloseAt();
+    if (hearings.has(deviceId) && (lastClose === undefined || lastClose < turn.startedAt - 4000)) {
+      detail(
+        timed(
+          `stayed quiet about "${words}": it sounded far away, like a TV, music or someone else`,
+        ),
+      );
+      return;
+    }
+    turn.handedOn = true;
+    current.rescued = { words, at: now() };
+    current.session.forget?.();
+    detail(timed(`the live voice said "${turn.reply.trim()}" but didn't hand on "${words}"`));
+    const result = await handle(deviceId, current, words, timed);
+    if (result.say !== "") tell(current, result.say);
+  }
+
+  /** The time the live voice had to deal with the turn is up. */
+  function settled(current: Conversation, turn: Turn, timed: (line: string) => string): void {
+    if (current.turn === turn) current.turn = undefined;
+    if (turn.handedOn) return;
+    if (current.pending !== undefined && parseApproval(turn.text) !== "unclear") {
+      // The live voice heard the answer to "Was that for me?" without handing it on.
+      void handle(current.deviceId, current, turn.text.trim(), timed).then((result) => {
+        if (result.say !== "" && !turn.replied) tell(current, result.say);
+      });
+      return;
+    }
+    if (!turn.replied) void unanswered(current, turn, timed);
+    else if (promisesWork(turn.reply)) void promised(current, turn, timed);
+  }
+
+  /**
    * The user paused: decides whether they said goodbye, and gives the live voice a moment to
    * reply before Varys deals with what it left unanswered. Words after the pause join the turn
    * while it is unanswered, so a request with pauses is taken whole.
@@ -674,18 +730,8 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
       void closeWhenDone(current, saidGoodbye);
       return;
     }
-    turn.settle = setTimeout(() => {
-      if (current.turn === turn) current.turn = undefined;
-      if (turn.handedOn) return;
-      if (current.pending !== undefined && parseApproval(turn.text) !== "unclear") {
-        // The live voice heard the answer to "Was that for me?" without handing it on.
-        void handle(current.deviceId, current, turn.text.trim(), timed).then((result) => {
-          if (result.say !== "" && !turn.replied) tell(current, result.say);
-        });
-        return;
-      }
-      if (!turn.replied) void unanswered(current, turn, timed);
-    }, replyWaitMs);
+    const wait = promisesWork(turn.reply) ? promiseWaitMs : replyWaitMs;
+    turn.settle = setTimeout(() => settled(current, turn, timed), wait);
     turn.settle.unref?.();
   }
 
@@ -731,6 +777,11 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
       const words = heard.trim();
       if (conversation === undefined || words === "") return { say: "" };
       const current = conversation;
+      const rescued = current.rescued;
+      if (rescued?.words === words && now() - rescued.at < lateHandOffMs) {
+        detail(timed("the live voice handed on what Varys had already passed on"));
+        return quietResult;
+      }
       const turn = current.turn;
       if (turn !== undefined) turn.handedOn = true;
       flush(deviceId, current);
@@ -794,6 +845,7 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
       words: undefined,
       extra: [],
       claudeAsked: false,
+      rescued: undefined,
     };
     conversation = current;
     conversations.set(deviceId, current);
@@ -833,6 +885,7 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
                 text: "",
                 startedAt: now(),
                 replied: false,
+                reply: "",
                 handedOn: false,
                 paused: false,
                 settle: undefined,
@@ -847,7 +900,17 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
       } else {
         current.words ??= parts.startSpeech(deviceId);
         current.words.write(update.text);
-        if (current.turn !== undefined) current.turn.replied = true;
+        const turn = current.turn;
+        if (turn !== undefined) {
+          turn.replied = true;
+          turn.reply += update.text;
+          // The user is done and the live voice promised: it needn't wait out the reply time.
+          if (turn.paused && !turn.handedOn && promisesWork(turn.reply)) {
+            clearTimeout(turn.settle);
+            turn.settle = setTimeout(() => settled(current, turn, timed), promiseWaitMs);
+            turn.settle.unref?.();
+          }
+        }
         current.lastSaidAt = now();
         current.saidPause = setTimeout(() => flush(deviceId, current), saidPauseMs);
         current.saidPause.unref?.();
