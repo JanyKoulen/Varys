@@ -10,8 +10,9 @@ import type {
   AgentRequest,
   AgentSessionOptions,
   AgentTurn,
+  ToolGrant,
 } from "../../src/core/providers.js";
-import { routinePrompt, spokenFailure } from "../../src/routines/prompt.js";
+import { conversationPrompt, routinePrompt, spokenFailure } from "../../src/routines/prompt.js";
 import { createRecentEvents } from "../../src/routines/recent-events.js";
 import type { Routine, Trigger } from "../../src/routines/routine.js";
 import {
@@ -296,6 +297,28 @@ describe("routine runner", () => {
     await runner.handle(entered);
     await runner.handle(entered);
     expect(agent.requests).toHaveLength(1);
+  });
+
+  it("gives runs that can reach further tools the order to try them in", () => {
+    const parts = { event: entered, digest: "" };
+    const withTools = (tools: ToolGrant[]) =>
+      routine("walk-in", { on: "person_entered" }, { tools });
+    const order = "First a connector";
+    expect(routinePrompt({ ...parts, routine: withTools([{ kind: "browser" }]) })).toContain(order);
+    expect(routinePrompt({ ...parts, routine: withTools([{ kind: "user" }]) })).toContain(order);
+    expect(routinePrompt({ ...parts, routine: withTools([{ kind: "read" }]) })).not.toContain(
+      order,
+    );
+    expect(conversationPrompt("open X", "")).toContain(order);
+
+    const elsewhere = "with the varys tell tool";
+    expect(conversationPrompt("open X", "")).toContain(elsewhere);
+    expect(routinePrompt({ ...parts, routine: withTools([{ kind: "user" }]) })).toContain(
+      elsewhere,
+    );
+    expect(routinePrompt({ ...parts, routine: withTools([{ kind: "browser" }]) })).not.toContain(
+      elsewhere,
+    );
   });
 
   it("turns failures into a short spoken line and stays quiet when there's nothing to say", async () => {

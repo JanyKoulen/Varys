@@ -26,6 +26,21 @@ const riskyActions =
   "anything hard to undo or that reaches other people (sending a message or email, deleting, " +
   "buying, pushing code, changing settings)";
 
+/** The same order for every run, so what Varys can do doesn't depend on how it was asked. */
+const toolOrder = [
+  "Check what you have before you start, including connectors and MCP tools that aren't loaded",
+  "yet (search for them with ToolSearch), and use the most direct one that can do the job.",
+  "First a connector, MCP tool or API, such as email, calendar or music. Then the app on this",
+  "computer, if there is one, with shell commands or AppleScript. Then browser control, for websites.",
+  "Computer use is the last resort, for what nothing else can reach, and runs Varys starts can't",
+  "use it.",
+].join("\n");
+
+/** For runs with the user's own tools, which can reach the sessions the user has open. */
+const computerUseElsewhere =
+  "If only computer use can do the job, pass the request to one of the user's open sessions " +
+  "with the varys tell tool. If none is open, say so.";
+
 export interface PromptParts {
   routine: Routine;
   event: VarysEvent;
@@ -94,6 +109,11 @@ export function routinePrompt({
     );
   }
   if (routine.tools.some((grant) => grant.kind === "user")) {
+    sections.push(`${toolOrder}\n${computerUseElsewhere}`);
+  } else if (routine.tools.some((grant) => grant.kind === "browser")) {
+    sections.push(toolOrder);
+  }
+  if (routine.tools.some((grant) => grant.kind === "user")) {
     sections.push(
       grantsAsk(routine)
         ? `Before ${riskyActions}, ask the user out loud with the varys ask tool and only go ahead if they clearly say yes.`
@@ -136,6 +156,8 @@ export function conversationPrompt(
       "talk the way a person would, and ask a short question if you're not sure what they mean.",
       "Earlier turns of this conversation are in this session. If the answer will take more than",
       "a few seconds, first tell the user in a few words with the varys say tool.",
+      toolOrder,
+      computerUseElsewhere,
       `Before ${riskyActions}, stop and reply with one short question asking the user to confirm.`,
       "Their answer comes back as the next turn; go ahead only if they said yes.",
       "The microphone also hears music, TV and other people. If these words don't seem meant for",

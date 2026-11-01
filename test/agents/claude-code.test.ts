@@ -59,6 +59,12 @@ describe("claudeCodeArgs", () => {
     expect(args).not.toContain("--chrome");
   });
 
+  it("gives a run with the user's own settings Claude in Chrome, for auto mode to judge", () => {
+    const args = argsFor([{ kind: "user" }]);
+    expect(args).toContain("--chrome");
+    expect(args).not.toContain("mcp__claude-in-chrome");
+  });
+
   it("gives a run without grants no tools at all", () => {
     const args = argsFor([]);
     expect(valueAfter(args, "--tools")).toBe("");

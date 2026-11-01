@@ -87,6 +87,8 @@ function translateGrant(grant: ToolGrant, permissions: Permissions): string | un
   switch (grant.kind) {
     case "user":
       permissions.user = true;
+      // Claude in Chrome is one of the user's own tools. Auto mode judges each use of it.
+      permissions.chrome = true;
       // Varys's own tools are how a voice run talks to the user; they never need asking.
       allowed.push(...varysTools.map((tool) => `mcp__varys__${tool}`));
       // Finding a tool or loading a skill does nothing by itself; what they lead to still asks.

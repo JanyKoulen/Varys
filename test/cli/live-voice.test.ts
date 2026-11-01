@@ -722,6 +722,47 @@ describe("live voice", () => {
     expect(t.conversation.sessions[0]?.closed).toBe(true);
   });
 
+  it("waits for Claude's work at the time limit, then closes", async () => {
+    let finish = (_text: string) => {};
+    const t = setup({
+      maxMs: 60_000,
+      route: async () => ({
+        answer: () =>
+          new Promise<string>((resolve) => {
+            finish = resolve;
+          }),
+      }),
+    });
+    t.live.watch("computer");
+    t.wake("computer");
+    await flush();
+    const session = t.conversation.sessions[0];
+    await session?.handOff("open X and scroll");
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(session?.closed).toBe(false);
+
+    finish("Here's what's new on X.");
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(t.spoken).toEqual(["Here's what's new on X."]);
+    expect(session?.closed).toBe(true);
+    expect(t.lines.some((line) => line.includes("reached the 1 minute limit"))).toBe(true);
+  });
+
+  it("stops work that outlasts the time limit by too much, and says so", async () => {
+    const t = setup({
+      maxMs: 60_000,
+      route: async () => ({ answer: () => new Promise<string>(() => {}) }),
+    });
+    t.live.watch("computer");
+    t.wake("computer");
+    await flush();
+    const session = t.conversation.sessions[0];
+    await session?.handOff("open X and scroll");
+    await vi.advanceTimersByTimeAsync(60_000 + 5 * 60_000);
+    expect(t.spoken).toEqual(["Sorry, that took too long, so I stopped it."]);
+    expect(session?.closed).toBe(true);
+  });
+
   it("stays open while the user is still talking, after Varys last spoke", async () => {
     const t = setup();
     t.live.watch("computer");

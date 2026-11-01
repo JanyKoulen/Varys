@@ -198,6 +198,8 @@ const pollMs = 100;
 const answerPauseMs = 1500;
 /** A hand-off this soon after an answer was heard is the model passing on that answer. */
 const answerEchoMs = 8000;
+/** How long past its limit a conversation stays open for Claude: as long as a request can run. */
+const limitGraceMs = 5 * 60_000;
 /** Why a conversation closes when the camera sees the room empty. */
 const sawLeave = "the camera saw the user leave";
 /**
@@ -814,10 +816,21 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
       { kind: "heard" },
     );
     const session = parts.conversation.start(parts.profile(), handOff, deviceId);
-    const limit = setTimeout(
-      () => closeSoftly(current, `it reached the ${Math.round(maxMs / 60_000)} minute limit`),
-      maxMs,
-    );
+    const atLimit = `it reached the ${Math.round(maxMs / 60_000)} minute limit`;
+    const limit = setTimeout(() => {
+      if (current.tasks.size === 0) {
+        closeSoftly(current, atLimit);
+        return;
+      }
+      // The live voice can go, but not with Claude's work: it closes once that is done.
+      detail(timed("the time limit came while Claude was working, so it waits for Claude"));
+      void closeWhenDone(current, atLimit);
+      current.limit = setTimeout(() => {
+        if (current.tasks.size > 0) tell(current, "Sorry, that took too long, so I stopped it.");
+        closeSoftly(current, `${atLimit}, and Claude was still working`);
+      }, limitGraceMs);
+      current.limit.unref?.();
+    }, maxMs);
     limit.unref?.();
     const current: Conversation = {
       deviceId,

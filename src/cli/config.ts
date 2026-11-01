@@ -26,7 +26,8 @@ export const agentConfigSchema = z
     maxRunsPerDay: z.number().int().min(1).max(10_000).default(100),
     /**
      * Tools for requests made in a live voice conversation. By default the user's own agent
-     * settings decide, and the agent asks out loud before anything hard to undo.
+     * settings decide, Claude Code also gets Claude in Chrome, and the agent asks out loud
+     * before anything hard to undo.
      */
     conversationTools: z.array(toolEntry).default([{ kind: "user" }]),
     claudeCode: z
