@@ -1,7 +1,11 @@
-// Stands in for a long-lived `claude -p --input-format stream-json`. Each user message gets one
-// result; a message containing "hang" gets none and "die" ends the process. FAKE_RECORD
-// receives the arguments. With --include-partial-messages, the reply is also streamed as it is
-// written, in small pieces of JSON, as Claude Code does.
+// Stands in for a long-lived `claude -p --input-format stream-json`. Each user message starts a
+// turn with a system init event and gets one result. A message containing "hang" gets none
+// until it is interrupted, "deaf" ignores the interrupt too, and "die" ends the process. A
+// "slow" turn answers after a moment, and words sent meanwhile join its answer, as Claude Code
+// does with a message sent mid-turn. After a "later" turn the fake starts a turn of its own, as
+// Claude Code does when background work ends. FAKE_RECORD receives the arguments. With
+// --include-partial-messages, the reply is also streamed as it is written, in small pieces of
+// JSON, as Claude Code does.
 import { writeFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 
@@ -13,26 +17,12 @@ if (process.env.FAKE_RECORD) {
 }
 
 let turn = 0;
+/** The turn waiting on an interrupt or on words added to it, if any. */
+let running;
 const write = (event) => process.stdout.write(`${JSON.stringify(event)}\n`);
-write({ type: "system", subtype: "init" });
-createInterface({ input: process.stdin }).on("line", (line) => {
-  const sent = JSON.parse(line).message.content;
-  // Image blocks show up as "[image/jpeg 10 bytes]" in the reply.
-  const content =
-    typeof sent === "string"
-      ? sent
-      : sent
-          .map((block) =>
-            block.type === "text"
-              ? block.text
-              : `[${block.source.media_type} ${Buffer.from(block.source.data, "base64").length} bytes]`,
-          )
-          .join(" ");
-  if (content.includes("die")) process.exit(3);
-  if (content.includes("hang")) return;
-  turn += 1;
-  const spoken = `Turn ${turn}: ${content}`;
-  const partial = process.argv.includes("--include-partial-messages");
+const partial = process.argv.includes("--include-partial-messages");
+
+function reply(spoken) {
   const stream = (index, event) =>
     write({ type: "stream_event", event: { index, ...event }, parent_tool_use_id: null });
   if (partial) {
@@ -64,4 +54,56 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     session_id: "session-1",
     structured_output: { ok: true, spoken },
   });
+}
+
+createInterface({ input: process.stdin }).on("line", (line) => {
+  const message = JSON.parse(line);
+  if (message.type === "control_request") {
+    if (message.request.subtype !== "interrupt" || running?.deaf) return;
+    running = undefined;
+    write({
+      type: "control_response",
+      response: { subtype: "success", request_id: message.request_id, response: {} },
+    });
+    return;
+  }
+  const sent = message.message.content;
+  // Image blocks show up as "[image/jpeg 10 bytes]" in the reply.
+  const content =
+    typeof sent === "string"
+      ? sent
+      : sent
+          .map((block) =>
+            block.type === "text"
+              ? block.text
+              : `[${block.source.media_type} ${Buffer.from(block.source.data, "base64").length} bytes]`,
+          )
+          .join(" ");
+  if (running !== undefined) {
+    running.added.push(content);
+    return;
+  }
+  if (content.includes("die")) process.exit(3);
+  write({ type: "system", subtype: "init" });
+  if (content.includes("hang")) {
+    running = { added: [], deaf: content.includes("deaf") };
+    return;
+  }
+  turn += 1;
+  const number = turn;
+  if (content.includes("slow")) {
+    const current = { added: [] };
+    running = current;
+    setTimeout(() => {
+      if (running !== current) return;
+      running = undefined;
+      reply([`Turn ${number}: ${content}`, ...current.added].join(" + "));
+    }, 300);
+    return;
+  }
+  reply(`Turn ${number}: ${content}`);
+  if (content.includes("later")) {
+    setTimeout(() => write({ type: "system", subtype: "init" }), 50);
+    setTimeout(() => reply("Later: the background work is done"), 200);
+  }
 });

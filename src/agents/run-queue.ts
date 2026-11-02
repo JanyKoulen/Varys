@@ -95,6 +95,9 @@ export function createRunQueue(agent: Agent, options: RunQueueOptions = {}): Que
                 return session.alive;
               },
               close: () => session.close(),
+              ...(session.steer === undefined
+                ? {}
+                : { steer: (prompt: string) => session.steer?.(prompt) ?? false }),
               // Each turn counts as a run toward the daily limit.
               send(turn, signal) {
                 if (countToday() >= maxRunsPerDay) {

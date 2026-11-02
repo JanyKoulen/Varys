@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createClaudeCodeAgent } from "../../src/agents/claude-code.js";
-import type { AgentSession } from "../../src/core/providers.js";
+import type { AgentReply, AgentSession } from "../../src/core/providers.js";
 
 const fakeSession = fileURLToPath(new URL("./fixtures/fake-claude-session.mjs", import.meta.url));
 
@@ -23,7 +23,10 @@ describe("Claude Code session", () => {
     await rm(scratch, { recursive: true, force: true });
   });
 
-  function open(resumeSessionId?: string, extra: { model?: string; maxTurns?: number } = {}) {
+  function open(
+    resumeSessionId?: string,
+    extra: { model?: string; maxTurns?: number; onUnprompted?: (reply: AgentReply) => void } = {},
+  ) {
     const agent = createClaudeCodeAgent({
       cwd: scratch,
       command: process.execPath,
@@ -90,15 +93,51 @@ describe("Claude Code session", () => {
     expect([a.spoken, b.spoken]).toEqual(["Turn 1: one", "Turn 2: two"]);
   });
 
-  it("ends the process on a timeout and reports a crash as such", async () => {
+  it("stops a timed-out turn with an interrupt and keeps the process", async () => {
     const live = open();
     expect(await live.send({ prompt: "hang", timeoutMs: 100 })).toMatchObject({ error: "timeout" });
-    expect(live.alive).toBe(false);
+    expect(live.alive).toBe(true);
+    expect(await live.send({ prompt: "again", timeoutMs: 5000 })).toMatchObject({
+      ok: true,
+      spoken: "Turn 1: again",
+    });
+  });
+
+  it("ends the process when Claude doesn't confirm the interrupt, and reports a crash", async () => {
+    const live = open();
+    expect(await live.send({ prompt: "hang deaf", timeoutMs: 100 })).toMatchObject({
+      error: "timeout",
+    });
     expect(await live.send({ prompt: "again", timeoutMs: 1000 })).toMatchObject({ error: "crash" });
+    expect(live.alive).toBe(false);
 
     const dying = open();
     expect(await dying.send({ prompt: "die", timeoutMs: 5000 })).toMatchObject({ ok: false });
     expect(dying.alive).toBe(false);
+  });
+
+  it("adds words to the running turn", async () => {
+    const live = open();
+    expect(live.steer?.("too early")).toBe(false);
+    const reply = live.send({ prompt: "slow search", timeoutMs: 5000 });
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(live.steer?.("scroll a bit more")).toBe(true);
+    expect(await reply).toMatchObject({ spoken: "Turn 1: slow search + scroll a bit more" });
+    expect(await live.send({ prompt: "next", timeoutMs: 5000 })).toMatchObject({
+      spoken: "Turn 2: next",
+    });
+  });
+
+  it("passes on a turn Claude starts by itself, and the next turn waits for it", async () => {
+    const unprompted: AgentReply[] = [];
+    const live = open(undefined, { onUnprompted: (reply) => unprompted.push(reply) });
+    const first = await live.send({ prompt: "start it, report later", timeoutMs: 5000 });
+    // Sent while Claude's own turn runs: it waits for that turn's reply.
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    const second = await live.send({ prompt: "and now?", timeoutMs: 5000 });
+    expect(first.spoken).toBe("Turn 1: start it, report later");
+    expect(unprompted.map((reply) => reply.spoken)).toEqual(["Later: the background work is done"]);
+    expect(second.spoken).toBe("Turn 2: and now?");
   });
 
   it("sends a turn's images inline and passes the model and turn limit", async () => {
@@ -129,5 +168,10 @@ describe("Claude Code session", () => {
     const reply = live.send({ prompt: "hang", timeoutMs: 5000 }, cancel.signal);
     setTimeout(() => cancel.abort(), 50);
     expect(await reply).toMatchObject({ error: "cancelled" });
+    // The interrupt keeps the process: the next turn needs no new start.
+    expect(live.alive).toBe(true);
+    expect(await live.send({ prompt: "still here?", timeoutMs: 5000 })).toMatchObject({
+      spoken: "Turn 1: still here?",
+    });
   });
 });

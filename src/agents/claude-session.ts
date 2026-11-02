@@ -29,17 +29,41 @@ interface Turn {
 
 const maxStderr = 64 * 1024;
 
-function isResult(line: string): boolean {
-  if (!line.startsWith("{")) return false;
+/** What Varys needs to know about one line of Claude's stream-json output. */
+type LineKind =
+  | { kind: "result" }
+  /** A turn began: Claude sends this before each turn, including ones it starts by itself. */
+  | { kind: "turn" }
+  | { kind: "control"; requestId: string; ok: boolean }
+  | { kind: "other" };
+
+function lineKind(line: string): LineKind {
+  if (!line.startsWith("{")) return { kind: "other" };
+  let event: unknown;
   try {
-    const event: unknown = JSON.parse(line);
-    return (
-      typeof event === "object" && event !== null && "type" in event && event.type === "result"
-    );
+    event = JSON.parse(line);
   } catch {
-    return false;
+    return { kind: "other" };
   }
+  if (typeof event !== "object" || event === null) return { kind: "other" };
+  const record = event as Record<string, unknown>;
+  if (record.type === "result") return { kind: "result" };
+  if (record.type === "system" && record.subtype === "init") return { kind: "turn" };
+  if (record.type === "control_response") {
+    const response = record.response as Record<string, unknown> | undefined;
+    if (typeof response?.request_id === "string") {
+      return {
+        kind: "control",
+        requestId: response.request_id,
+        ok: response.subtype === "success",
+      };
+    }
+  }
+  return { kind: "other" };
 }
+
+/** How long a turn Claude started by itself may hold up the next one before it is stopped. */
+const unpromptedWaitMs = 60_000;
 
 /**
  * The user message for a turn. Images go inline, so the agent sees them without a Read call;
@@ -60,8 +84,10 @@ async function messageContent(turn: AgentTurn): Promise<string | unknown[]> {
 
 /**
  * Keeps one `claude -p` process running with stream-json input: each turn is one user message
- * on stdin, answered by one result event. A timeout or cancel ends the process; the caller
- * opens a new session that resumes the same conversation.
+ * on stdin, answered by one result event. Words can join a running turn. A timeout or cancel
+ * stops the turn with Claude Code's own interrupt, so the process stays ready for the next one;
+ * only when Claude doesn't confirm the interrupt in time does the process end. Replies Claude
+ * gives in turns it starts by itself go to `onUnprompted`.
  */
 export function openClaudeCodeSession(
   options: ClaudeCodeOptions,
@@ -95,6 +121,21 @@ export function openClaudeCodeSession(
   let queue: Promise<unknown> = Promise.resolve();
   let stderr = "";
   let lines = "";
+  /** Whether any turn was sent yet: only after that can Claude start a turn by itself. */
+  let sentAny = false;
+  /** A turn was sent and Claude hasn't said it began yet. */
+  let awaitingStart = false;
+  /** A turn Claude started by itself, which the next turn waits for. */
+  let unprompted: { done: Promise<void>; end: () => void } | undefined;
+  /**
+   * Set by an interrupt: a result that comes before the next turn begins belongs to the
+   * interrupted turn and is dropped.
+   */
+  let dropResult = false;
+  /** Resolves once the last interrupt was confirmed, or the process was ended instead. */
+  let settled: Promise<void> = Promise.resolve();
+  const interrupts = new Map<string, (ok: boolean) => void>();
+  let requests = 0;
 
   const finishTurn = (reply: AgentReply) => {
     const turn = current;
@@ -123,23 +164,105 @@ export function openClaudeCodeSession(
     setTimeout(() => sendSignal(child, "SIGKILL"), killGraceMs).unref();
   };
 
+  const write = (message: unknown) => {
+    child?.stdin?.write(`${JSON.stringify(message)}\n`);
+  };
+
+  const userMessage = (content: string | unknown[]) => ({
+    type: "user",
+    message: { role: "user", content },
+  });
+
+  /**
+   * Stops whatever Claude is doing with its own interrupt, which keeps the process. If Claude
+   * doesn't confirm it in time, the process ends instead.
+   */
+  const interrupt = () => {
+    if (!alive || child === undefined) return;
+    dropResult = true;
+    requests += 1;
+    const id = `varys-interrupt-${requests}`;
+    settled = new Promise<void>((resolve) => {
+      const timer = setTimeout(() => {
+        interrupts.delete(id);
+        alive = false;
+        stop();
+        resolve();
+      }, killGraceMs);
+      timer.unref();
+      interrupts.set(id, (ok) => {
+        clearTimeout(timer);
+        interrupts.delete(id);
+        if (!ok) {
+          alive = false;
+          stop();
+        }
+        resolve();
+      });
+    });
+    write({ type: "control_request", request_id: id, request: { subtype: "interrupt" } });
+  };
+
+  const endUnprompted = () => {
+    const turn = unprompted;
+    unprompted = undefined;
+    turn?.end();
+  };
+
+  const startUnprompted = () => {
+    let end = () => {};
+    const done = new Promise<void>((resolve) => {
+      end = resolve;
+    });
+    unprompted = { done, end };
+  };
+
+  const reply = (line: string) =>
+    claudeCodeReply({
+      exitCode: 0,
+      signal: null,
+      stdout: line,
+      stderr: "",
+      timedOut: false,
+      aborted: false,
+    });
+
   child?.stdout?.on("data", (chunk: Buffer) => {
     lines = consumeLines(lines, chunk.toString("utf8"), (line) => {
+      const kind = lineKind(line);
+      if (kind.kind === "control") {
+        interrupts.get(kind.requestId)?.(kind.ok);
+        return;
+      }
+      if (kind.kind === "turn") {
+        if (awaitingStart) {
+          awaitingStart = false;
+          // A turn stopped before it began still begins; its result is dropped.
+          if (current !== undefined) dropResult = false;
+          return;
+        }
+        dropResult = false;
+        if (current === undefined && unprompted === undefined && sentAny) startUnprompted();
+        return;
+      }
       const turn = current;
-      if (turn === undefined) return;
+      if (kind.kind === "result") {
+        if (dropResult) {
+          dropResult = false;
+          return;
+        }
+        if (turn !== undefined && unprompted === undefined) {
+          finishTurn(reply(line));
+          return;
+        }
+        endUnprompted();
+        const said = reply(line);
+        if (said.spoken !== "" || !said.ok) session.onUnprompted?.(said);
+        return;
+      }
+      if (turn === undefined || unprompted !== undefined) return;
       turn.answer?.(line);
       for (const call of claudeToolCalls(line)) turn.onProgress?.({ type: "tool", ...call });
-      if (isResult(line)) {
-        const reply = claudeCodeReply({
-          exitCode: 0,
-          signal: null,
-          stdout: line,
-          stderr: "",
-          timedOut: false,
-          aborted: false,
-        });
-        finishTurn(reply);
-      }
     });
   });
   child?.stderr?.on("data", (chunk: Buffer) => {
@@ -148,6 +271,7 @@ export function openClaudeCodeSession(
   child?.stdin?.on("error", () => {});
   child?.on("error", (error: NodeJS.ErrnoException) => {
     alive = false;
+    endUnprompted();
     finishTurn(
       claudeCodeReply({
         exitCode: null,
@@ -162,6 +286,8 @@ export function openClaudeCodeSession(
   });
   child?.on("close", (code, signal) => {
     alive = false;
+    endUnprompted();
+    for (const confirm of [...interrupts.values()]) confirm(false);
     finishTurn(
       claudeCodeReply({
         exitCode: code,
@@ -174,15 +300,35 @@ export function openClaudeCodeSession(
     );
   });
 
+  /** Waits for a turn Claude started by itself; one that runs too long is stopped. */
+  const waitForUnprompted = async () => {
+    const turn = unprompted;
+    if (turn === undefined) return;
+    let timer: NodeJS.Timeout | undefined;
+    const late = new Promise<"late">((resolve) => {
+      timer = setTimeout(() => resolve("late"), unpromptedWaitMs);
+      timer.unref();
+    });
+    const outcome = await Promise.race([turn.done.then(() => "done" as const), late]);
+    clearTimeout(timer);
+    if (outcome === "late" && unprompted === turn) {
+      endUnprompted();
+      interrupt();
+      await settled;
+    }
+  };
+
   const runTurn = async (turn: AgentTurn, signal: AbortSignal | undefined): Promise<AgentReply> => {
     if (!built.ok) {
-      return Promise.resolve({ ok: false, spoken: "", error: "denied", detail: built.reason });
+      return { ok: false, spoken: "", error: "denied", detail: built.reason };
     }
+    await settled;
+    await waitForUnprompted();
     if (!alive || child === undefined) {
-      return Promise.resolve({ ok: false, spoken: "", error: "crash", detail: "session ended" });
+      return { ok: false, spoken: "", error: "crash", detail: "session ended" };
     }
     if (signal?.aborted === true) {
-      return Promise.resolve({ ok: false, spoken: "", error: "cancelled" });
+      return { ok: false, spoken: "", error: "cancelled" };
     }
     let content: string | unknown[] = turn.prompt;
     try {
@@ -202,9 +348,9 @@ export function openClaudeCodeSession(
     return new Promise((resolve) => {
       const end = (reply: AgentReply) => {
         finishTurn(reply);
-        // The turn may still be running inside Claude; only a new process is safe to reuse.
-        alive = false;
-        stop();
+        // The turn may still be running inside Claude: stop it, and keep the process if Claude
+        // confirms. The next turn waits for that.
+        interrupt();
       };
       current = {
         resolve,
@@ -216,8 +362,9 @@ export function openClaudeCodeSession(
       };
       signal?.addEventListener("abort", current.onAbort, { once: true });
       turn.onProgress?.({ type: "started" });
-      const message = { type: "user", message: { role: "user", content } };
-      child.stdin?.write(`${JSON.stringify(message)}\n`);
+      sentAny = true;
+      awaitingStart = true;
+      write(userMessage(content));
     });
   };
 
@@ -229,6 +376,11 @@ export function openClaudeCodeSession(
       const reply = queue.then(() => runTurn(turn, signal));
       queue = reply.catch(() => {});
       return reply;
+    },
+    steer(prompt) {
+      if (!alive || current === undefined || prompt.trim() === "") return false;
+      write(userMessage(prompt));
+      return true;
     },
     async close() {
       if (child === undefined) return;

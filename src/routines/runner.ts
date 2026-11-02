@@ -416,6 +416,9 @@ export function createDelegate(options: DelegateOptions): VoiceDelegate {
         runId: newRunId(),
         tools: options.tools,
         ...(session === undefined ? {} : { resumeSessionId: session.id }),
+        // Not said yet: only kept in the trace, until Varys tracks the jobs these belong to.
+        onUnprompted: (reply) =>
+          options.record?.(answerBlock(`${agent.name}, by itself`, reply, now(), now())),
       }),
       used: false,
     };

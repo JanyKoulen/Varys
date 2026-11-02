@@ -199,6 +199,11 @@ export interface AgentSessionOptions {
   resumeSessionId?: string;
   model?: string;
   maxTurns?: number;
+  /**
+   * A reply no turn was waiting for: the agent started a turn by itself, e.g. to report on work
+   * it left running in the background, or to answer words added just as a turn ended.
+   */
+  onUnprompted?: (reply: AgentReply) => void;
 }
 
 export interface AgentTurn {
@@ -217,6 +222,12 @@ export interface AgentTurn {
  */
 export interface AgentSession {
   send(turn: AgentTurn, signal?: AbortSignal): Promise<AgentReply>;
+  /**
+   * Adds the user's words to the turn that is running, without starting another. The agent
+   * reads them at its next step and usually answers both in that turn's reply. False when no
+   * turn is running or the agent can't take words mid-turn: use `send` then.
+   */
+  steer?(prompt: string): boolean;
   /** False once the process has ended; a new session is needed then. */
   readonly alive: boolean;
   close(): Promise<void>;
