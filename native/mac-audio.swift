@@ -2,7 +2,8 @@
 //
 // stdin:  what to play, 48 kHz mono PCM16 little-endian.
 // stdout: what the microphone hears, 48 kHz mono PCM16 little-endian.
-// fd 3:   "level <samples>" lines, how much is waiting to be played, every 50 ms.
+// fd 3:   "level <samples> short <count>" lines every 50 ms: how much is waiting to be played,
+//         and how many times playing has run out because the audio came too late.
 // stderr: "ready" once audio runs, then anything worth logging.
 //
 // It uses the voice processing audio unit directly, with one format for the microphone and the
@@ -15,6 +16,7 @@
 import AVFoundation
 import AudioToolbox
 import Foundation
+import os
 
 func say(_ line: String) {
   FileHandle.standardError.write("\(line)\n".data(using: .utf8)!)
@@ -27,46 +29,116 @@ func check(_ status: OSStatus, _ what: String) {
   }
 }
 
-/// What is waiting to be played. Written from stdin, read by the audio thread.
+/// Audio on its way between two threads: one pushes, the other takes. The lock is held only for
+/// copies, never while waiting, and hands its priority on, so the audio thread can use it.
 final class Ring {
-  private var samples = [Int16](repeating: 0, count: 48_000 * 2)
+  let capacity: Int
+  /// How long the ease in and out of a break lasts: 5 ms.
+  private let fadeSamples = 240
+  /// After running out, playing starts again once this much is waiting: 60 ms.
+  private let resumeSamples = 2_880
+  private let samples: UnsafeMutablePointer<Int16>
+  private let lock: UnsafeMutablePointer<os_unfair_lock>
   private var start = 0
   private var count = 0
-  private let lock = NSLock()
+  /// Playing, as opposed to waiting for enough audio to start again.
+  private var playing = false
+  /// Times playing ran out of audio because Varys sent it too late.
+  private var shortfalls = 0
 
-  func push(_ more: [Int16]) {
-    lock.lock()
-    defer { lock.unlock() }
-    for sample in more {
-      if count == samples.count {
-        // Too far ahead: the oldest goes.
-        start = (start + 1) % samples.count
-        count -= 1
+  init(capacity: Int) {
+    self.capacity = capacity
+    samples = UnsafeMutablePointer<Int16>.allocate(capacity: capacity)
+    samples.initialize(repeating: 0, count: capacity)
+    lock = UnsafeMutablePointer<os_unfair_lock>.allocate(capacity: 1)
+    lock.initialize(to: os_unfair_lock())
+  }
+
+  /// Adds samples at the end. Too far ahead, the oldest go.
+  func push(_ from: UnsafePointer<Int16>, _ length: Int) {
+    os_unfair_lock_lock(lock)
+    defer { os_unfair_lock_unlock(lock) }
+    var source = from
+    var remaining = length
+    if remaining > capacity {
+      source += remaining - capacity
+      remaining = capacity
+    }
+    let overflow = count + remaining - capacity
+    if overflow > 0 {
+      start = (start + overflow) % capacity
+      count -= overflow
+    }
+    var end = (start + count) % capacity
+    while remaining > 0 {
+      let run = min(remaining, capacity - end)
+      (samples + end).update(from: source, count: run)
+      source += run
+      remaining -= run
+      count += run
+      end = (end + run) % capacity
+    }
+  }
+
+  /// Moves up to `length` samples into `into` and returns how many. Call with the lock held.
+  private func copyOut(_ into: UnsafeMutablePointer<Int16>, _ length: Int) -> Int {
+    let total = min(length, count)
+    var done = 0
+    while done < total {
+      let run = min(total - done, capacity - start)
+      (into + done).update(from: samples + start, count: run)
+      start = (start + run) % capacity
+      done += run
+    }
+    count -= total
+    return total
+  }
+
+  /// Moves up to `length` samples into `into` and returns how many.
+  func take(into: UnsafeMutablePointer<Int16>, _ length: Int) -> Int {
+    os_unfair_lock_lock(lock)
+    defer { os_unfair_lock_unlock(lock) }
+    return copyOut(into, length)
+  }
+
+  /// Fills `into` with what plays next. Running out mid-play, it eases the last few
+  /// milliseconds down to silence instead of stopping dead, which is heard as a click, and it
+  /// waits for a little audio to build up before easing back in.
+  func play(into: UnsafeMutablePointer<Int16>, frames: Int) {
+    os_unfair_lock_lock(lock)
+    defer { os_unfair_lock_unlock(lock) }
+    let resuming = !playing
+    if resuming {
+      if count < max(resumeSamples, frames) {
+        into.update(repeating: 0, count: frames)
+        return
       }
-      samples[(start + count) % samples.count] = sample
-      count += 1
+      playing = true
+    }
+    let got = copyOut(into, frames)
+    if resuming {
+      let fade = min(got, fadeSamples)
+      for index in 0..<fade {
+        into[index] = Int16(Float(into[index]) * Float(index + 1) / Float(fade + 1))
+      }
+    }
+    if got < frames {
+      let fade = min(got, fadeSamples)
+      for step in 0..<fade {
+        let index = got - fade + step
+        into[index] = Int16(Float(into[index]) * Float(fade - step) / Float(fade + 1))
+      }
+      (into + got).update(repeating: 0, count: frames - got)
+      playing = false
+      shortfalls += 1
     }
   }
 
-  /// Fills `into` with the next samples, and silence for whatever hasn't arrived.
-  func pull(into: UnsafeMutablePointer<Int16>, frames: Int) {
-    lock.lock()
-    defer { lock.unlock() }
-    let available = min(frames, count)
-    for index in 0..<available {
-      into[index] = samples[(start + index) % samples.count]
-    }
-    for index in available..<frames {
-      into[index] = 0
-    }
-    start = (start + available) % samples.count
-    count -= available
-  }
-
-  var level: Int {
-    lock.lock()
-    defer { lock.unlock() }
-    return count
+  /// What is waiting, and how many times playing has run out so far.
+  func report() -> (level: Int, shortfalls: Int) {
+    os_unfair_lock_lock(lock)
+    defer { os_unfair_lock_unlock(lock) }
+    return (count, shortfalls)
   }
 }
 
@@ -82,9 +154,11 @@ if !allowed {
   exit(2)
 }
 
-let ring = Ring()
-let output = FileHandle.standardOutput
-let writer = DispatchQueue(label: "varys.audio.heard")
+let ring = Ring(capacity: 48_000 * 2)
+/// What the microphone heard, on its way to stdout. The audio thread only copies it here, so
+/// writing never holds up what plays.
+let heardRing = Ring(capacity: 48_000)
+let heardReady = DispatchSemaphore(value: 0)
 /// Where the microphone's audio is rendered into; far more than one callback ever asks for.
 let heardCapacity = 16_384
 let heard = UnsafeMutablePointer<Int16>.allocate(capacity: heardCapacity)
@@ -146,7 +220,7 @@ var play = AURenderCallbackStruct(
     guard let first = buffers.first?.mData?.assumingMemoryBound(to: Int16.self) else {
       return noErr
     }
-    ring.pull(into: first, frames: Int(frames))
+    ring.play(into: first, frames: Int(frames))
     for buffer in buffers.dropFirst() {
       buffer.mData?.copyMemory(from: first, byteCount: Int(frames) * 2)
     }
@@ -168,8 +242,8 @@ var hear = AURenderCallbackStruct(
         mNumberChannels: 1, mDataByteSize: UInt32(count * 2), mData: UnsafeMutableRawPointer(heard)))
     let status = AudioUnitRender(unit, flags, time, bus, UInt32(count), &list)
     if status == noErr {
-      let data = Data(bytes: heard, count: count * 2)
-      writer.async { output.write(data) }
+      heardRing.push(heard, count)
+      heardReady.signal()
     }
     return status
   },
@@ -207,8 +281,24 @@ for selector in [kAudioHardwarePropertyDefaultInputDevice, kAudioHardwarePropert
 }
 say("ready")
 
+// What the microphone heard, out to Varys.
+let writer = Thread {
+  let output = FileHandle.standardOutput
+  let chunk = UnsafeMutablePointer<Int16>.allocate(capacity: heardCapacity)
+  while true {
+    heardReady.wait()
+    while true {
+      let got = heardRing.take(into: chunk, heardCapacity)
+      if got == 0 { break }
+      output.write(Data(bytes: chunk, count: got * 2))
+    }
+  }
+}
+writer.qualityOfService = .userInteractive
+writer.start()
+
 // What to play, from stdin.
-Thread.detachNewThread {
+let reader = Thread {
   let stdin = FileHandle.standardInput
   var odd: UInt8?
   while true {
@@ -220,17 +310,23 @@ Thread.detachNewThread {
       odd = nil
     }
     if bytes.count % 2 == 1 { odd = bytes.removeLast() }
+    if bytes.isEmpty { continue }
     var samples = [Int16](repeating: 0, count: bytes.count / 2)
     for index in 0..<samples.count {
       samples[index] = Int16(bitPattern: UInt16(bytes[2 * index]) | UInt16(bytes[2 * index + 1]) << 8)
     }
-    ring.push(samples)
+    samples.withUnsafeBufferPointer { buffer in
+      ring.push(buffer.baseAddress!, buffer.count)
+    }
   }
 }
+reader.qualityOfService = .userInteractive
+reader.start()
 
-// How much is waiting, so Varys sends just enough.
+// How much is waiting, so Varys sends just enough, and how often playing ran out.
 let levels = FileHandle(fileDescriptor: 3)
 Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { _ in
-  levels.write("level \(ring.level)\n".data(using: .utf8)!)
+  let now = ring.report()
+  levels.write("level \(now.level) short \(now.shortfalls)\n".data(using: .utf8)!)
 }
 RunLoop.main.run()

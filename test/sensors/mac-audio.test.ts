@@ -86,7 +86,7 @@ describe("Mac audio", () => {
     t.peer.close();
   });
 
-  it("keeps just enough audio waiting, going by what the helper reports", async () => {
+  it("keeps about 200 ms waiting, going by what the helper reports", async () => {
     vi.useFakeTimers();
     const t = setup();
     const helper = t.helpers[0];
@@ -95,14 +95,53 @@ describe("Mac audio", () => {
     expect(t.pulled()).toBe(0);
     helper?.stderr.write("ready\n");
     await vi.advanceTimersByTimeAsync(10);
-    // 120 ms ahead: six 20 ms frames.
-    expect(t.pulled()).toBe(6);
+    // 200 ms ahead: ten 20 ms frames.
+    expect(t.pulled()).toBe(10);
+    // Without a report, nothing is taken to have played yet.
     await vi.advanceTimersByTimeAsync(50);
-    expect(t.pulled()).toBe(6);
-    // 40 ms has played: two more frames.
-    helper?.levels.write(`level ${4 * FRAME_SAMPLES}\n`);
+    expect(t.pulled()).toBe(10);
+    // 40 ms had played by the report, and 10 ms more by the next tick: three more frames.
+    helper?.levels.write(`level ${8 * FRAME_SAMPLES} short 0\n`);
+    await vi.advanceTimersByTimeAsync(0);
     await vi.advanceTimersByTimeAsync(10);
-    expect(t.pulled()).toBe(8);
+    expect(t.pulled()).toBe(13);
+    t.peer.close();
+  });
+
+  it("keeps topping up between reports as time passes, but not for a helper that stopped reporting", async () => {
+    vi.useFakeTimers();
+    const t = setup();
+    const helper = t.helpers[0];
+    helper?.stderr.write("ready\n");
+    await vi.advanceTimersByTimeAsync(10);
+    helper?.levels.write(`level ${10 * FRAME_SAMPLES} short 0\n`);
+    await vi.advanceTimersByTimeAsync(0);
+    const before = t.pulled();
+    // 60 ms on, about three frames have played.
+    await vi.advanceTimersByTimeAsync(60);
+    expect(t.pulled() - before).toBe(3);
+    // Long after, no more than 100 ms counts as played.
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(t.pulled() - before).toBe(5);
+    t.peer.close();
+  });
+
+  it("logs the breaks the helper eased over, at most every ten seconds", async () => {
+    vi.useFakeTimers();
+    const t = setup();
+    const helper = t.helpers[0];
+    helper?.stderr.write("ready\n");
+    helper?.levels.write("level 0 short 2\n");
+    await vi.advanceTimersByTimeAsync(10);
+    const logged = () => t.lines.filter((line) => line.startsWith("Mac audio ran out"));
+    expect(logged()).toHaveLength(1);
+    expect(logged()[0]).toMatch(/^Mac audio ran out of Varys's speech 2 times and eased over it/);
+    helper?.levels.write("level 0 short 3\n");
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(logged()).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(logged()).toHaveLength(2);
+    expect(logged()[1]).toMatch(/^Mac audio ran out of Varys's speech 1 time and eased over it/);
     t.peer.close();
   });
 

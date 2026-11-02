@@ -17,9 +17,18 @@ const run = promisify(execFile);
 export const MAC_AUDIO_DEVICE_ID = "mac-audio";
 export const MAC_AUDIO_NAME = "Mac speakers and mic";
 
-/** How far ahead of what is playing Varys keeps the helper. */
-const AHEAD_SAMPLES = (CALL_SAMPLE_RATE * 120) / 1000;
+/**
+ * How far ahead of what is playing Varys keeps the helper: enough to ride out a busy moment in
+ * Varys, as when it loads a model, and little enough that a stopped answer stops soon after.
+ */
+const AHEAD_SAMPLES = (CALL_SAMPLE_RATE * 200) / 1000;
 const TICK_MS = 10;
+/** The helper reports what it has waiting this often. */
+const REPORT_MS = 50;
+/** Past this, a report isn't trusted to have kept playing, so a stuck helper isn't flooded. */
+const MAX_REPORT_AGE_MS = 2 * REPORT_MS;
+/** Breaks in what played are logged at most this often, each with how many there were. */
+const SHORTFALL_LOG_MS = 10_000;
 /** A helper that dies is started again after this, up to `MAX_RESTARTS` times in a row. */
 const RESTART_MS = 2000;
 const MAX_RESTARTS = 5;
@@ -138,11 +147,31 @@ export function createMacAudioPeer(options: MacAudioOptions): AudioPeer {
     const helper = start(options.helper);
     child = helper;
     startedAt = now();
-    // What the helper has waiting, as last reported, and what was sent since.
+    // What the helper has waiting, as last reported, when, and what was sent since.
     let level = 0;
+    let reportedAt = now();
     let sentSince = 0;
     let ready = false;
     let carry: Buffer | undefined;
+    // Times the helper ran out of audio to play, as it reports them, and how many are logged.
+    let shortfalls = 0;
+    let loggedShortfalls = 0;
+    let loggedAt = 0;
+    // The longest wait between two pacer ticks since the last log: Varys being busy.
+    let lastTick: number | undefined;
+    let longestWait = 0;
+
+    const logShortfalls = (force: boolean) => {
+      const count = shortfalls - loggedShortfalls;
+      if (count <= 0 || (!force && now() - loggedAt < SHORTFALL_LOG_MS)) return;
+      options.log(
+        `Mac audio ran out of Varys's speech ${count} time${count === 1 ? "" : "s"} and eased over it; ` +
+          `Varys was busy for up to ${Math.round(longestWait)} ms`,
+      );
+      loggedShortfalls = shortfalls;
+      loggedAt = now();
+      longestWait = 0;
+    };
 
     helper.stdout?.on("data", (chunk: Buffer) => {
       const bytes = carry === undefined ? chunk : Buffer.concat([carry, chunk]);
@@ -155,12 +184,19 @@ export function createMacAudioPeer(options: MacAudioOptions): AudioPeer {
       }
       call.heard(samples);
     });
+    let reports = "";
     helper.stdio[3]?.on("data", (chunk: Buffer) => {
-      const last = chunk.toString("utf8").trim().split("\n").at(-1) ?? "";
-      const match = /^level (\d+)$/.exec(last);
-      if (match === null) return;
-      level = Number(match[1]);
-      sentSince = 0;
+      reports += chunk.toString("utf8");
+      const lines = reports.split("\n");
+      reports = lines.pop() ?? "";
+      for (const line of lines) {
+        const match = /^level (\d+)(?: short (\d+))?$/.exec(line.trim());
+        if (match === null) continue;
+        level = Number(match[1]);
+        reportedAt = now();
+        sentSince = 0;
+        if (match[2] !== undefined) shortfalls = Number(match[2]);
+      }
     });
     let lines = "";
     helper.stderr?.on("data", (chunk: Buffer) => {
@@ -180,13 +216,21 @@ export function createMacAudioPeer(options: MacAudioOptions): AudioPeer {
 
     clearInterval(pacer);
     pacer = setInterval(() => {
+      const at = now();
+      if (lastTick !== undefined) longestWait = Math.max(longestWait, at - lastTick);
+      lastTick = at;
+      logShortfalls(false);
       if (!ready || helper.stdin === null || helper.stdin.writableNeedDrain) return;
-      // Enough to stay just ahead of what plays, so a stopped answer stops at once.
+      // What has played since the last report comes off what it said was waiting.
+      const age = Math.min(Math.max(0, at - reportedAt), MAX_REPORT_AGE_MS);
+      const waiting = Math.max(0, level - (age * CALL_SAMPLE_RATE) / 1000) + sentSince;
       const frames: Int16Array[] = [];
-      while (level + sentSince < AHEAD_SAMPLES) {
+      let sent = 0;
+      while (waiting + sent < AHEAD_SAMPLES) {
         frames.push(call.nextFrame());
-        sentSince += FRAME_SAMPLES;
+        sent += FRAME_SAMPLES;
       }
+      sentSince += sent;
       if (frames.length > 0) helper.stdin.write(Buffer.concat(frames.map(bytesOf)));
     }, TICK_MS);
     pacer.unref?.();
@@ -194,6 +238,7 @@ export function createMacAudioPeer(options: MacAudioOptions): AudioPeer {
     helper.on("exit", (code) => {
       if (child !== helper) return;
       clearInterval(pacer);
+      logShortfalls(true);
       if (closed) return;
       // Code 1: no echo cancelling here; code 2: no microphone access. Trying again won't help.
       if (code === 1 || code === 2) {
