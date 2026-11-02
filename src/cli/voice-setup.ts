@@ -103,6 +103,12 @@ export async function chooseVoice(
   }
 
   const local = usesOpenAI ? await deps.localModels() : { kokoro: false, parakeet: false };
+  if (usesOpenAI && config.openaiApiKey === undefined && (local.kokoro || local.parakeet)) {
+    // Without this, a forgotten key only shows as "instead of OpenAI" in the status line.
+    warn(
+      'No OpenAI key, so Varys uses the voices on this computer and has no live voice. Put your key in "openai.apiKey" in ~/.varys/config.json or set OPENAI_API_KEY (keys are at https://platform.openai.com/api-keys), or run `varys setup --local` to stay local.',
+    );
+  }
   const choice: VoiceChoice = { openaiUsable, liveVoice: usesOpenAI && openaiUsable, status: [] };
 
   if (settings.textToSpeech.provider === "kokoro") {

@@ -103,6 +103,18 @@ describe("chooseVoice", () => {
     expect(choice.status).toEqual(["kokoro voice (instead of OpenAI)"]);
   });
 
+  it("says why it uses the local voices when there is no key", async () => {
+    const { choice, warnings } = await choose(
+      {},
+      undefined,
+      deps({ kokoro: true, parakeet: true }),
+    );
+    expect(choice.status).toEqual(["kokoro voice (instead of OpenAI)"]);
+    expect(warnings).toEqual([
+      expect.stringContaining("No OpenAI key, so Varys uses the voices on this computer"),
+    ]);
+  });
+
   it("explains a missing key", async () => {
     const { warnings } = await choose({}, undefined, deps());
     expect(warnings[0]).toContain("OpenAI voices need an API key");
