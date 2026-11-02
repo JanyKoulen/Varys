@@ -207,8 +207,8 @@ function startSession(
       case "session.started": {
         started = true;
         // What was said while the session started is the start of the request, so none of it
-        // is dropped.
-        for (const samples of pendingAudio) pacer.push(samples, { keep: true });
+        // is dropped, and it goes out at once, so the session isn't left hearing the user late.
+        pacer.pushHeld(pendingAudio);
         pendingAudio = [];
         return;
       }

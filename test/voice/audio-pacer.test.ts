@@ -2,13 +2,14 @@ import { describe, expect, it } from "vitest";
 import { createAudioPacer } from "../../src/voice/audio-pacer.js";
 
 // 1 sample per millisecond keeps the numbers readable.
-function setup(options: { burstMs?: number; maxBacklogMs?: number } = {}) {
+function setup(options: { burstMs?: number; heldBurstMs?: number; maxBacklogMs?: number } = {}) {
   let clock = 0;
   const timers: Array<{ at: number; callback: () => void; cancelled: boolean }> = [];
   const sent: number[] = [];
   const pacer = createAudioPacer({
     sampleRate: 1000,
     burstMs: options.burstMs ?? 100,
+    heldBurstMs: options.heldBurstMs ?? 400,
     maxBacklogMs: options.maxBacklogMs ?? 300,
     speed: 1,
     tickMs: 10,
@@ -89,5 +90,38 @@ describe("audio pacer", () => {
     advance(1000);
     expect(sent).toEqual([20]);
     expect(pending()).toEqual([]);
+  });
+
+  it("sends what was held while the session started at once, up to the held burst", () => {
+    const { pacer, sent, advance } = setup({ maxBacklogMs: 300 });
+    // 380 ms said before the session was ready: under the held burst, so none of it waits.
+    pacer.pushHeld(Array.from({ length: 19 }, () => new Int16Array(20)));
+    expect(sent.reduce((a, b) => a + b, 0)).toBe(380);
+    // What is said next is paced as usual and arrives in real time.
+    for (let i = 0; i < 5; i++) {
+      advance(20);
+      pacer.push(new Int16Array(20));
+    }
+    advance(20);
+    expect(sent.reduce((a, b) => a + b, 0)).toBe(480);
+  });
+
+  it("keeps held audio beyond the held burst and paces it", () => {
+    const { pacer, sent, advance } = setup({ maxBacklogMs: 60 });
+    pacer.pushHeld(Array.from({ length: 30 }, () => new Int16Array(20)));
+    expect(sent.reduce((a, b) => a + b, 0)).toBe(400);
+    // The other 200 ms are kept, however far behind, and go out at real-time speed.
+    advance(100);
+    expect(sent.reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(520);
+    advance(1000);
+    expect(sent.reduce((a, b) => a + b, 0)).toBe(600);
+  });
+
+  it("leaves the usual burst for a little held audio", () => {
+    const { pacer, sent } = setup();
+    pacer.pushHeld([new Int16Array(20)]);
+    // 80 ms of the 100 ms burst are left for what comes next.
+    for (let i = 0; i < 5; i++) pacer.push(new Int16Array(20));
+    expect(sent.reduce((a, b) => a + b, 0)).toBe(100);
   });
 });

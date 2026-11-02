@@ -7,6 +7,12 @@
 export interface AudioPacer {
   /** `keep` audio is never dropped, e.g. what was said before the session was ready. */
   push(samples: Int16Array, options?: { keep?: boolean }): void;
+  /**
+   * Audio held while the session started, e.g. what the user said before it opened. Up to
+   * `heldBurstMs` of it goes out at once, so the session hears the user now rather than
+   * seconds late; the rest is kept and paced like any backlog.
+   */
+  pushHeld(pieces: Int16Array[]): void;
   /** Drops anything still waiting and stops the timer. */
   clear(): void;
 }
@@ -16,6 +22,8 @@ export interface AudioPacerOptions {
   send: (samples: Int16Array) => void;
   /** Audio that may go out at once before pacing starts. */
   burstMs?: number;
+  /** Held audio that may go out at once when the session starts. */
+  heldBurstMs?: number;
   /** Waiting audio beyond this is dropped, oldest first. */
   maxBacklogMs?: number;
   /** How fast waiting audio goes out, relative to real time. */
@@ -36,6 +44,8 @@ export function createAudioPacer(options: AudioPacerOptions): AudioPacer {
   const setTimer = options.setTimer ?? defaultTimer;
   const perMs = options.sampleRate / 1000;
   const burst = (options.burstMs ?? 1000) * perMs;
+  // Under GPT-Live's 5 second limit, with room for the network bunching it up.
+  const heldBurst = (options.heldBurstMs ?? 4000) * perMs;
   const maxBacklog = (options.maxBacklogMs ?? 3000) * perMs;
   const rate = (options.speed ?? 1.1) * perMs;
   const tickMs = options.tickMs ?? 50;
@@ -69,11 +79,31 @@ export function createAudioPacer(options: AudioPacerOptions): AudioPacer {
     }
   };
 
+  const enqueue = (samples: Int16Array, keep: boolean) => {
+    queue.push({ samples, keep });
+    queued += samples.length;
+  };
+
   return {
+    pushHeld(pieces) {
+      let room = heldBurst;
+      for (const samples of pieces) {
+        if (samples.length === 0) continue;
+        if (queue.length === 0 && samples.length <= room) {
+          room -= samples.length;
+          options.send(samples);
+        } else {
+          enqueue(samples, true);
+        }
+      }
+      // The burst used up what could go out early: what follows is paced from now.
+      refill();
+      allowance = Math.min(allowance, Math.max(0, room - (heldBurst - burst)));
+      if (timer === undefined && queue.length > 0) timer = setTimer(drain, tickMs);
+    },
     push(samples, { keep = false } = {}) {
       if (samples.length === 0) return;
-      queue.push({ samples, keep });
-      queued += samples.length;
+      enqueue(samples, keep);
       for (let i = 0; queued > maxBacklog && i < queue.length - 1; ) {
         const entry = queue[i];
         if (entry === undefined || entry.keep) {
