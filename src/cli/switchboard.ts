@@ -84,7 +84,7 @@ interface Message {
 const maxKept = 20;
 /** "Ask it" means the session the user named or checked on this recently. */
 const mentionedMs = 10 * 60_000;
-const lead = /^(?:(?:and|so|okay|ok|hey|please|can you|could you|would you|varys)[,\s]+)*/i;
+const lead = /^(?:(?:and|so|okay|ok|hey|please|can you|could you|would you|varys)[\s,.!?…-]+)*/i;
 const backToVarys =
   /\b(back to varys|talk to varys|that'?s all for now|stop talking to (it|them|the agent))\b/i;
 const checkAll =

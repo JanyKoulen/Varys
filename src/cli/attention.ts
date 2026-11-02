@@ -7,6 +7,8 @@ export interface ForVarys {
   reason: string;
 }
 
+/** What speech-to-text puts between words: "Okay, could you…", "Um... what's…". */
+const gap = "[\\s,.!?…-]+";
 /** Varys's name, and how speech-to-text tends to hear it. */
 const name = "(?:varys|varis|vares|verys|veris|verus|vary's)";
 /**
@@ -14,12 +16,14 @@ const name = "(?:varys|varis|vares|verys|veris|verus|vary's)";
  * the name inside a sentence, as in "the Varys project".
  */
 const named = new RegExp(
-  `^(?:(?:hey|hi|ok|okay|so|and|um|uh|oh)\\s+)*${name}\\b|\\b${name}\\W*$`,
+  `^(?:(?:hey|hi|ok|okay|so|and|um|uh|oh)${gap})*${name}\\b|\\b${name}\\W*$`,
   "i",
 );
 /** Questions and requests, as the user puts them to an assistant. */
-const request =
-  /^(?:(?:hey|hi|ok|okay|so|and|also|um|uh|oh|actually|please)\s+)*(?:(?:can|could|would|will)\s+you|i\s+(?:need|want)|i'd\s+like|let's|please|tell|show|play|pause|stop|resume|skip|turn|set|remind|send|call|text|email|message|open|close|find|search|look|check|start|write|read|add|put|make|order|book|what|what's|whats|how|where|when|who|why|is|are|do|does|did|should)\b/i;
+const request = new RegExp(
+  `^(?:(?:hey|hi|ok|okay|so|and|also|um|uh|oh|actually|please)${gap})*(?:(?:can|could|would|will)\\s+you|i\\s+(?:need|want)|i'd\\s+like|let's|please|tell|show|play|pause|stop|resume|skip|turn|set|remind|send|call|text|email|message|open|close|find|search|look|check|start|write|read|add|put|make|order|book|what|what's|whats|how|where|when|who|why|is|are|do|does|did|should)\\b`,
+  "i",
+);
 
 /**
  * `busyRoom`: a TV or music was on, so only Varys's name counts. `recentlyTalked`: a

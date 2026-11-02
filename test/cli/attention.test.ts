@@ -25,6 +25,17 @@ describe("forVarys", () => {
     }
   });
 
+  it("reads past fillers with punctuation, as speech-to-text writes them", () => {
+    for (const words of [
+      "Okay, could you try? Do you remember about my internship?",
+      "So... what's on my calendar",
+      "Um, can you play something",
+    ]) {
+      expect(forVarys(words, quietRoom).verdict).toBe("unsure");
+    }
+    expect(forVarys("Okay, Varys, what's the weather", quietRoom).verdict).toBe("yes");
+  });
+
   it("takes a request just after a conversation as more of it", () => {
     expect(forVarys("and is it raining", { ...quietRoom, recentlyTalked: true }).verdict).toBe(
       "yes",

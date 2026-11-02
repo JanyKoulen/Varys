@@ -64,9 +64,9 @@ export interface Router {
   follow(folder: string): void;
 }
 
-const lead = /^(?:(?:and|so|okay|ok|hey|please|can you|could you|would you|varys)[,\s]+)*/i;
+const lead = /^(?:(?:and|so|okay|ok|hey|please|can you|could you|would you|varys)[\s,.!?…-]+)*/i;
 const stopTask =
-  /^(?:(?:no|okay|ok|actually|wait|please)[,\s]+)*(?:stop|cancel|never ?mind|forget it|stop it|stop that|cancel (?:it|that|the task))[\s.!]*(?:please)?[\s.!]*$/i;
+  /^(?:(?:no|okay|ok|actually|wait|please)[\s,.!?…-]+)*(?:stop|cancel|never ?mind|forget it|stop it|stop that|cancel (?:it|that|the task))[\s.!]*(?:please)?[\s.!]*$/i;
 const whatsRunning =
   /\b(what'?s running|what is running|what'?s going on|what is going on|anything running|what are you (?:doing|working on)|what'?s happening)\b/i;
 const startIn =

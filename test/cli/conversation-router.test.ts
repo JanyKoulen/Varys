@@ -122,6 +122,9 @@ describe("conversation router", () => {
     expect(says(await t.route("what's running?"))).toBe(
       'game is working: fixing the jump. The task "email my sister" is done.',
     );
+    expect(says(await t.route("So... what's running?"))).toBe(
+      'game is working: fixing the jump. The task "email my sister" is done.',
+    );
     expect(t.started).toEqual([]);
   });
 
@@ -129,6 +132,7 @@ describe("conversation router", () => {
     const t = setup();
     expect(await t.route("stop", true)).toEqual({ stop: true });
     expect(await t.route("okay, cancel that", true)).toEqual({ stop: true });
+    expect(await t.route("Okay... stop.", true)).toEqual({ stop: true });
     // Nothing of Varys's is running: maybe the music, which is Claude's to stop.
     expect("answer" in (await t.route("stop", false))).toBe(true);
     expect("answer" in (await t.route("stop the music", true))).toBe(true);
