@@ -196,6 +196,47 @@ async function resolveFolders(projects: Project[], seen: string[]): Promise<Proj
   return out;
 }
 
+const maxAbout = 120;
+
+/**
+ * One line on what a folder's project is, from its README or CLAUDE.md: the first line of
+ * prose, without headings, badges or markup. Undefined when neither file says.
+ */
+export async function aboutFromFolder(folder: string): Promise<string | undefined> {
+  for (const name of ["README.md", "readme.md", "Readme.md", "CLAUDE.md"]) {
+    let text: string;
+    try {
+      const handle = await open(join(folder, name), "r");
+      try {
+        const buffer = Buffer.alloc(8 * 1024);
+        const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
+        text = buffer.toString("utf8", 0, bytesRead);
+      } finally {
+        await handle.close();
+      }
+    } catch {
+      continue;
+    }
+    let fenced = false;
+    for (const raw of text.split(/\r?\n/)) {
+      const line = raw.trim();
+      if (line.startsWith("```")) {
+        fenced = !fenced;
+        continue;
+      }
+      if (fenced || line === "" || /^(?:#|!\[|\[!\[|<|>|---|===|\||[-*] \[)/.test(line)) continue;
+      const plain = line
+        .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
+        .replace(/[*_`]/g, "")
+        .replace(/\s+/g, " ")
+        .trim();
+      if (plain.length < 12) continue;
+      return plain.length > maxAbout ? `${plain.slice(0, maxAbout - 1)}…` : plain;
+    }
+  }
+  return undefined;
+}
+
 export function createProjects(options: ProjectsOptions): Projects {
   const home = options.home ?? homedir();
   const history = options.claudeProjects ?? join(home, ".claude", "projects");
@@ -212,6 +253,8 @@ export function createProjects(options: ProjectsOptions): Projects {
     );
   };
   let projects: Project[] = [];
+  /** What each folder's README says it is, read once. */
+  const abouts = new Map<string, string | undefined>();
   /** Every folder Claude Code was seen in, exactly as it was. */
   const seen = new Set<string>();
 
@@ -251,7 +294,20 @@ export function createProjects(options: ProjectsOptions): Projects {
       );
     }
     for (const folder of folders) seen.add(folder);
-    projects = await resolveFolders(parseProjects((await read()) ?? "", home), [...seen]);
+    const listed = await resolveFolders(parseProjects((await read()) ?? "", home), [...seen]);
+    // A project without an about line is described by its own README, for Claude choosing
+    // where a request belongs. Only in memory: projects.md stays as the user wrote it.
+    projects = await Promise.all(
+      listed.map(async (project) => {
+        if (project.about !== undefined) return project;
+        let about = abouts.get(project.folder);
+        if (!abouts.has(project.folder)) {
+          about = await aboutFromFolder(project.folder);
+          abouts.set(project.folder, about);
+        }
+        return about === undefined ? project : { ...project, about };
+      }),
+    );
   };
 
   return {

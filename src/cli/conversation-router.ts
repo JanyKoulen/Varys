@@ -63,6 +63,13 @@ export interface RouteState {
   deviceId?: string;
 }
 
+/** How long the last project is kept in mind for the general chat. */
+const recentMs = 30 * 60_000;
+
+/** The user wants the general chat again, not the project they were just in. */
+const toGeneral =
+  /\b(?:back to (?:varys|general|the general (?:chat|one))|(?:the |my )?general (?:chat|one|session)|(?:the )?varys chat|main chat)\b/i;
+
 /** Decides where each thing the user says goes, without a model call. */
 export interface Router {
   /** `working` is true while Claude works on something the user asked in this conversation. */
@@ -70,7 +77,19 @@ export interface Router {
   /** The conversation closed: the next one starts with the conversation's own task again. */
   conversationEnded(): void;
   /** Follow-ups go to the project in `folder` for a while, e.g. after Claude handed it on. */
-  follow(folder: string): void;
+  follow(folder: string, words?: string): void;
+  /**
+   * The project the user last had Varys work in, and what they asked there, for a while after:
+   * the general chat is told, so it can hand on a request that carries that work on even when
+   * it names nothing.
+   */
+  recentProject(): RecentProject | undefined;
+}
+
+export interface RecentProject {
+  folder: string;
+  words: string;
+  at: number;
 }
 
 const lead = /^(?:(?:and|so|okay|ok|hey|please|can you|could you|would you|varys)[\s,.!?…-]+)*/i;
@@ -217,12 +236,18 @@ export function createRouter(parts: RouterParts): Router {
   let current: string | undefined;
   /** When the user last spoke about the current project. */
   let currentAt = 0;
+  /** The last project request, for the general chat to know about. */
+  let recent: RecentProject | undefined;
+  const remember = (folder: string, words: string) => {
+    recent = { folder, words, at: now() };
+  };
   /** Words for a task waiting for the user to say which of several folders they meant. */
   let choice: { words: string; folders: string[]; at: number } | undefined;
 
   const startTask = (words: string, folder: string): Routed => {
     current = folder;
     currentAt = now();
+    remember(folder, words);
     parts.log?.(`starting a task in ${folder}`);
     return { answer: parts.task(words, { folder, fresh: true, title: taskName(words) }) };
   };
@@ -235,6 +260,7 @@ export function createRouter(parts: RouterParts): Router {
     const followUp = current === folder && now() - currentAt <= followMs;
     current = folder;
     currentAt = now();
+    remember(folder, said);
     parts.log?.(`${followUp ? "continuing" : "starting"} a task in ${folder}`);
     return { answer: parts.task(said, { folder, fresh: !followUp, title: taskName(words) }) };
   };
@@ -316,9 +342,17 @@ export function createRouter(parts: RouterParts): Router {
       // "And make it shorter" right after a project request goes on there. Anything else that
       // names no project goes to the conversation's own task, in the general folder: it knows
       // the projects, and hands a request on to one when that is meant.
+      // "Back to the general chat": the project is left, here and for the general chat.
+      if (toGeneral.test(words)) {
+        current = undefined;
+        recent = undefined;
+      }
       const following =
         current !== undefined && now() - currentAt <= followMs && followUp.test(words);
-      if (following) currentAt = now();
+      if (following && current !== undefined) {
+        currentAt = now();
+        remember(current, said.trim());
+      }
       // Claude gets the user's words as they said them, "and tomorrow?" included.
       return {
         answer: parts.task(said.trim(), {
@@ -335,9 +369,15 @@ export function createRouter(parts: RouterParts): Router {
       choice = undefined;
     },
 
-    follow(folder) {
+    follow(folder, words) {
       current = folder;
       currentAt = now();
+      if (words !== undefined) remember(folder, words);
+    },
+
+    recentProject() {
+      if (recent === undefined || now() - recent.at > recentMs) return undefined;
+      return { ...recent };
     },
   };
 }

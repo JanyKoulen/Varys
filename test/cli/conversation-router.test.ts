@@ -239,6 +239,29 @@ describe("folderMatches", () => {
       expect(t.started.at(-1)).toEqual({ words: "play some music", fresh: false });
     });
 
+    it("keeps the last project in mind for the general chat, until the user leaves it", async () => {
+      let clock = 10 * hour;
+      const t = setup({ projects, now: () => clock });
+      expect(t.router.recentProject()).toBeUndefined();
+      await t.route("fix the signup wizard on my website");
+      expect(t.router.recentProject()).toEqual({
+        folder: site.folder,
+        words: "fix the signup wizard on my website",
+        at: clock,
+      });
+      await t.route("and make it blue");
+      expect(t.router.recentProject()?.words).toBe("and make it blue");
+      // Something else goes to the general chat, which still knows where the user was.
+      await t.route("what does the error on the second step mean");
+      expect(t.started.at(-1)?.folder).toBeUndefined();
+      expect(t.router.recentProject()?.folder).toBe(site.folder);
+      await t.route("back to the general chat, what's on today");
+      expect(t.router.recentProject()).toBeUndefined();
+      await t.route("on the website, add a footer");
+      clock += 31 * 60_000;
+      expect(t.router.recentProject()).toBeUndefined();
+    });
+
     it("asks which project when the words name two, and runs it where the user says", async () => {
       const t = setup({ projects });
       expect(says(await t.route("compare the website and the shop"))).toBe(

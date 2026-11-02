@@ -2,7 +2,11 @@ import { tmpdir } from "node:os";
 import { describe, expect, it, vi } from "vitest";
 import type { AgentStatus } from "../../src/cli/agent-registry.js";
 import type { App } from "../../src/cli/app.js";
-import { createConversationTasks, toolActivity } from "../../src/cli/conversation-tasks.js";
+import {
+  createConversationTasks,
+  recentProjectNote,
+  toolActivity,
+} from "../../src/cli/conversation-tasks.js";
 import type { Agent, AgentRequest } from "../../src/core/providers.js";
 import type { ShelfEntry } from "../../src/routines/shelf.js";
 
@@ -31,9 +35,11 @@ function setup(options: { open?: AgentStatus[]; saved?: string[]; shelf?: ShelfE
       spoken.push(text);
     },
     recent: { digest: () => "", recordSpoken: () => {}, recordEvent: () => {}, entries: () => [] },
-    agents: { list: () => options.open ?? [] },
+    agents: { list: () => options.open ?? [], active: () => [] },
+    fireSpoken: () => false,
     shelf: { entries: () => options.shelf ?? [] },
     switchboard: {
+      route: async () => undefined,
       tellAgent: async (agent: AgentStatus, text: string) => {
         told.push({ agent: agent.name, text });
         return { result: "sent", agent };
@@ -60,7 +66,10 @@ function setup(options: { open?: AgentStatus[]; saved?: string[]; shelf?: ShelfE
     profile: async () => "",
     places: { choose: vi.fn() },
     placeFolders: () => [],
-    projects: { list: () => [site], named: () => [] },
+    projects: {
+      list: () => [site],
+      named: (words: string) => (/\bwebsite\b/.test(words) ? [site] : []),
+    },
     savedSessions: async () => options.saved ?? [],
   });
   return { tasks, runs, told, spoken, chats };
@@ -109,6 +118,29 @@ describe("handing a request to a project", () => {
     await settle();
     expect(t.runs.map((run) => run.request.resumeSessionId)).toEqual(["mine"]);
     expect(t.chats).toEqual(["your chat"]);
+  });
+});
+
+describe("the project the user was just working in", () => {
+  it("goes on in Varys's own task there when Claude hands a request back", async () => {
+    const t = setup({ saved: ["mine"] });
+    const routed = await t.tasks.route("check the header on my website", { working: false });
+    if (!("answer" in routed)) throw new Error("expected Claude to answer");
+    await routed.answer(() => {}, new AbortController().signal);
+    expect(await t.tasks.handOff("website", "make it blue", true)).toContain(
+      "the work the user was just doing there",
+    );
+    await settle();
+    expect(t.runs.map((run) => run.request.resumeSessionId)).toEqual([undefined, "new-chat"]);
+    expect(t.spoken).toEqual(["website says: Done."]);
+  });
+
+  it("tells the general chat about it in a line", () => {
+    const note = recentProjectNote("website", "fix the signup wizard", 3);
+    expect(note).toContain(
+      'project website through Varys (3 min ago), asking: "fix the signup wizard"',
+    );
+    expect(note).toContain("hand it on to website with same_chat");
   });
 });
 

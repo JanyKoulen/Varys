@@ -2,7 +2,12 @@ import { mkdir, mkdtemp, readFile, rm, utimes, writeFile } from "node:fs/promise
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { createProjects, parseProjects, savedSessions } from "../../src/cli/projects.js";
+import {
+  aboutFromFolder,
+  createProjects,
+  parseProjects,
+  savedSessions,
+} from "../../src/cli/projects.js";
 
 describe("parseProjects", () => {
   it("reads a section per project, with ~ for the home folder", () => {
@@ -181,6 +186,22 @@ describe("savedSessions", () => {
       expect(await savedSessions("/Users/a/none", projects)).toEqual([]);
     } finally {
       await rm(projects, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("aboutFromFolder", () => {
+  it("takes the first line of prose from the README", async () => {
+    const folder = await mkdtemp(join(tmpdir(), "varys-about-"));
+    try {
+      expect(await aboutFromFolder(folder)).toBeUndefined();
+      await writeFile(
+        join(folder, "README.md"),
+        "# Site\n\n[![build](x.svg)](ci)\n\n```sh\nnpm i\n```\n\nMy **personal** site, built with [Astro](https://astro.build).\n",
+      );
+      expect(await aboutFromFolder(folder)).toBe("My personal site, built with Astro.");
+    } finally {
+      await rm(folder, { recursive: true, force: true });
     }
   });
 });

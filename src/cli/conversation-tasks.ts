@@ -64,6 +64,16 @@ export function projectsNote(projects: readonly { name: string; about?: string }
   return `The user's projects, each with its own folder: ${listed}. If the request is about one of them (its code, a PR, its files, or work on it), don't do it here: hand it on with the varys handoff tool, then say in a few words where it went. Decide from what they say whether it belongs in their own chat there: set same_chat when they ask for "the same chat", "that thread" or "the agent", or when it carries on something they are working on or planning there; leave it off for a task that stands on its own, like "check this video and write a note about it", which gets a new chat. To pass something to an open session that isn't a project's, use the varys tell tool.`;
 }
 
+/**
+ * The project the user last had Varys work in, for the general task's background: a request
+ * that carries that work on goes back there, even when it names nothing.
+ */
+export function recentProjectNote(name: string, words: string, minutesAgo: number): string {
+  const when = minutesAgo < 1 ? "just now" : `${Math.round(minutesAgo)} min ago`;
+  const asked = words.length > 160 ? `${words.slice(0, 159)}…` : words;
+  return `The user was last working in the project ${name} through Varys (${when}), asking: "${asked}". If this request carries on that work or is about ${name}, even without naming it, hand it on to ${name} with same_chat. Anything else, answer here as usual.`;
+}
+
 const dayMs = 24 * 3_600_000;
 
 /** What a tool call says the task is doing, e.g. "using Chrome", for "how's it going?". */
@@ -109,8 +119,17 @@ export function createConversationTasks(parts: ConversationTasksParts): Conversa
       background: () => {
         const status = statusReport(app.agents.list(), app.shelf.entries(), now());
         // Only the general task hands requests on; a project's task stays in its folder.
-        const note = folder === parts.home ? projectsNote(parts.projects?.list() ?? []) : "";
-        return note === "" ? status : `${status}\n\n${note}`;
+        if (folder !== parts.home) return status;
+        const projects = parts.projects?.list() ?? [];
+        const notes = [status, projectsNote(projects)];
+        const recent = router?.recentProject();
+        if (recent !== undefined) {
+          const name =
+            projects.find((project) => project.folder === recent.folder)?.name ??
+            basename(recent.folder);
+          notes.push(recentProjectNote(name, recent.words, (now() - recent.at) / 60_000));
+        }
+        return notes.filter((note) => note !== "").join("\n\n");
       },
       trace: (line) => app.trace(line),
       record: (text) => app.record(text),
@@ -219,7 +238,25 @@ export function createConversationTasks(parts: ConversationTasksParts): Conversa
         const known = projects.map((each) => each.name).join(", ");
         return `There is no project called ${name}.${known === "" ? "" : ` Projects: ${known}.`}`;
       }
-      router?.follow(project.folder);
+      // The project task Varys was just running for the user there goes on, in the same chat.
+      const recent = router?.recentProject();
+      router?.follow(project.folder, request);
+      if (sameChat && recent !== undefined && recent.folder === project.folder) {
+        app.log(`Claude handed it back to ${project.name}, where the user was just working`);
+        const run = task(request, {
+          folder: project.folder,
+          fresh: false,
+          title: taskName(request),
+        });
+        void run(() => {}, new AbortController().signal)
+          .then((answer) =>
+            answer === "" ? undefined : app.speak(`${project.name} says: ${answer}`),
+          )
+          .catch((error: unknown) =>
+            app.log(`${project.name} failed: ${error instanceof Error ? error.message : error}`),
+          );
+        return `Passed to ${project.name}, the work the user was just doing there. Its answer is said when it comes; tell the user in a few words.`;
+      }
       const same = (folder: string | undefined) =>
         folder !== undefined && folder.trimEnd() === project.folder.trimEnd();
       /** Sessions Varys started itself, which aren't the user's chats. */
