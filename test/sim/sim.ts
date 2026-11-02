@@ -301,10 +301,17 @@ export async function createSim(options: SimOptions) {
     options.voice === "local"
       ? createLocalVoice({ listen: listenForAnswer, startSpeech, conductor })
       : conversation;
+  /** When Varys turned itself down ("down") or back up ("up") because the user talked over it. */
+  const ducks: string[] = [];
   const liveVoice = createLiveVoice({
     microphones: places.microphones,
     speakers: places.speakers,
-    speaking: places.speaking,
+    // Turning the volume down would change the samples that tell scene sounds apart, so the
+    // scene notes when it happens instead.
+    speaking: {
+      isSpeaking: (deviceId) => places.speaking.isSpeaking(deviceId),
+      duck: (_deviceId, ducked) => ducks.push(ducked ? "down" : "up"),
+    },
     conductor,
     wakeWord,
     conversation: voice,
@@ -629,6 +636,8 @@ export async function createSim(options: SimOptions) {
         });
       return asked;
     },
+    /** When Varys turned itself down or back up because the user talked over it. */
+    ducks,
     /** Stretches where a phone played two sounds at the same time. */
     overlaps(): Overlap[] {
       return overlaps;

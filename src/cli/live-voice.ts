@@ -63,7 +63,11 @@ export interface LiveVoiceSession {
 export interface LiveVoiceParts {
   microphones: AudioSource;
   speakers: AudioSink;
-  speaking?: { isSpeaking(deviceId: string): boolean };
+  speaking?: {
+    isSpeaking(deviceId: string): boolean;
+    /** Plays Varys quieter on the device while the user talks over it. */
+    duck?(deviceId: string, ducked: boolean): void;
+  };
   wakeWord: WakeWord & {
     accept(deviceId: string, audio: Pcm16Mono16k): void;
     forget(deviceId: string): void;
@@ -278,6 +282,15 @@ const lateHandOffMs = 8000;
  * checked once said: "stop" stops it, "okay, great" lets it go on.
  */
 const bargeInMs = 1000;
+/** Close speech for this long over Varys turns it down at once, before anything is decided. */
+const duckAfterMs = 250;
+/**
+ * It stays down this long after the user's last close speech, long enough for "stop" to be
+ * understood and stop it; then it comes back up and goes on.
+ */
+const duckHoldMs = 1500;
+/** Close speech this recent means the user is talking now: the microphone sends 100 ms pieces. */
+const talkingNowMs = 250;
 /** Said while Claude works, this many words or fewer join the request instead of a new turn. */
 const extraWords = 4;
 /** Bits said meanwhile are passed on once Claude is done only if they add up to this many words. */
@@ -1212,6 +1225,58 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
     parts.log("the user talked over Varys, so it stopped talking");
   }
 
+  /**
+   * Devices where Varys is turned down because the user is talking over it, each with the
+   * timer that checks whether to turn it back up: the microphone may send nothing in a silence.
+   */
+  const ducked = new Map<string, ReturnType<typeof setTimeout> | undefined>();
+
+  /** When Varys was first seen speaking on each device, in what it is saying now. */
+  const speakingSince = new Map<string, number>();
+
+  const unduck = (deviceId: string) => {
+    if (!ducked.has(deviceId)) return;
+    clearTimeout(ducked.get(deviceId));
+    ducked.delete(deviceId);
+    parts.speaking?.duck?.(deviceId, false);
+  };
+
+  /**
+   * The moment the user talks over Varys it gets quieter, the way a person stops to listen,
+   * while what they said is worked out: "stop" then stops it, "okay" lets it go on at full
+   * volume. A voice Varys can tell isn't the user's doesn't turn it down.
+   */
+  function duckOver(deviceId: string, hearing: Hearing): void {
+    const duck = parts.speaking?.duck;
+    if (duck === undefined) return;
+    const speaking = speakingOn(deviceId);
+    if (!speaking) speakingSince.delete(deviceId);
+    else if (!speakingSince.has(deviceId)) speakingSince.set(deviceId, now());
+    if (!ducked.has(deviceId)) {
+      if (!speaking || hearing.closeSpeechMs() < duckAfterMs) return;
+      // Not the chime, or the first sound of a reply the user is just finishing their words over.
+      if (now() - (speakingSince.get(deviceId) ?? now()) < duckAfterMs) return;
+      // Talking now, not just before Varys started, e.g. "Hey Varys" as the chime plays.
+      const lastClose = hearing.lastCloseAt();
+      if (lastClose === undefined || now() - lastClose > talkingNowMs) return;
+      if (hearing.voiceNow() === "other") return;
+      duck(deviceId, true);
+    } else if (!speaking) {
+      unduck(deviceId);
+      return;
+    }
+    const lastClose = hearing.lastCloseAt() ?? now();
+    const left = duckHoldMs - (now() - lastClose);
+    if (left <= 0) {
+      unduck(deviceId);
+      return;
+    }
+    clearTimeout(ducked.get(deviceId));
+    const timer = setTimeout(() => duckOver(deviceId, hearing), left);
+    timer.unref?.();
+    ducked.set(deviceId, timer);
+  }
+
   /** Claude's answer is playing, so the live voice doesn't hear the microphone. */
   const claudeTalking = (conversation: Conversation) =>
     conversation.tasks.size > 0 && speakingOn(conversation.deviceId);
@@ -1496,6 +1561,7 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
       if (hearing !== undefined) hearings.set(deviceId, hearing);
       const stopAudio = parts.microphones.onAudio(deviceId, (audio) => {
         hearing?.accept(audio);
+        if (hearing !== undefined) duckOver(deviceId, hearing);
         // An agent is hearing its answer here; that answer isn't meant for the conversation.
         if (conductor.mic(deviceId) === "answer") {
           return;
@@ -1524,6 +1590,8 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
       return () => {
         watched.delete(deviceId);
         hearings.delete(deviceId);
+        unduck(deviceId);
+        speakingSince.delete(deviceId);
         stopAudio();
         parts.wakeWord.forget(deviceId);
         const conversation = conversations.get(deviceId);

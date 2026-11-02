@@ -567,6 +567,47 @@ describe("live voice", () => {
     expect(t.routed).toEqual(["what's the weather"]);
   });
 
+  it("turns itself down the moment the user talks over it, and back up if they don't stop it", async () => {
+    let close = false;
+    let speaking = true;
+    const ducks: boolean[] = [];
+    const t = setup({
+      ears: () => () => ({ speech: close, levelDb: close ? -10 : -60 }),
+      speaking: { isSpeaking: () => speaking, duck: (_id, ducked) => ducks.push(ducked) },
+    });
+    t.live.watch("computer");
+    const piece = async () => {
+      t.microphones.emit("computer", new Int16Array(1600));
+      await vi.advanceTimersByTimeAsync(100);
+    };
+    // Quiet room while Varys talks: nothing changes.
+    for (let i = 0; i < 5; i++) await piece();
+    expect(ducks).toEqual([]);
+
+    // A cough is too short; speech isn't.
+    close = true;
+    await piece();
+    await piece();
+    expect(ducks).toEqual([]);
+    await piece();
+    expect(ducks).toEqual([true]);
+
+    // "Okay": the user goes quiet, and Varys comes back up once it's clear they're done.
+    close = false;
+    for (let i = 0; i < 10; i++) await piece();
+    expect(ducks).toEqual([true]);
+    for (let i = 0; i < 6; i++) await piece();
+    expect(ducks).toEqual([true, false]);
+
+    // Stopped by what the user said: it's back to normal for what it says next.
+    close = true;
+    for (let i = 0; i < 3; i++) await piece();
+    expect(ducks).toEqual([true, false, true]);
+    speaking = false;
+    await piece();
+    expect(ducks).toEqual([true, false, true, false]);
+  });
+
   it("passes on what the live voice promised to do and never handed on", async () => {
     const t = setup();
     t.live.watch("computer");

@@ -322,6 +322,8 @@ describe("attention scenes", () => {
     await s.user.says("okay great");
     await s.wait(2500);
     expect(s.lines.some((line) => line.includes("the user talked over Varys"))).toBe(false);
+    // Varys turned itself down as soon as the user spoke, and back up once it was only "okay".
+    expect(s.ducks).toEqual(["down", "up"]);
     expect(quiet(s)).toEqual([
       expect.stringContaining(
         `stayed quiet about "okay great", said over Varys: it sounded like an acknowledgement`,
@@ -335,6 +337,7 @@ describe("attention scenes", () => {
     );
     expect(s.heard()).toContain("tts: Okay, I stopped.");
     expect(s.heard().join("\n")).not.toContain("That's everything for now.");
+    expect(s.ducks.slice(2, 3)).toEqual(["down"]);
   });
 
   it("'thanks Varys' closes the conversation once Varys has replied", async () => {

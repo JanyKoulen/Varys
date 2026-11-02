@@ -415,6 +415,10 @@ export function createPlaces(options: PlacesOptions): Places {
         const speaker = roleDevice(id, "speaker");
         return speaker !== undefined && options.speaking.isSpeaking(speaker);
       },
+      duck(id, ducked) {
+        const speaker = roleDevice(id, "speaker");
+        if (speaker !== undefined) options.speaking.duck(speaker, ducked);
+      },
       onSpeaking(handler) {
         return options.speaking.onSpeaking((deviceId, speaking) => {
           handler(deviceId, speaking);

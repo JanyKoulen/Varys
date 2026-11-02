@@ -45,6 +45,8 @@ export interface AttachedSensor {
  */
 export interface SpeakingSignal {
   isSpeaking(deviceId: string): boolean;
+  /** Plays Varys's speech on the device quieter while the user talks over it, or as before. */
+  duck(deviceId: string, ducked: boolean): void;
   onSpeaking(handler: (deviceId: string, speaking: boolean) => void): () => void;
 }
 
@@ -214,6 +216,7 @@ export function createSensorHub(options: SensorHubOptions = {}): SensorHub {
     audioSink,
     speaking: {
       isSpeaking: (deviceId) => sessions.get(deviceId)?.mixer.speaking() ?? false,
+      duck: (deviceId, ducked) => sessions.get(deviceId)?.mixer.duck(ducked),
       onSpeaking(handler) {
         speakingHandlers.add(handler);
         return () => speakingHandlers.delete(handler);

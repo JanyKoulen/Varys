@@ -23,6 +23,12 @@ const PREBUFFER_MS = 500;
 const READ_AHEAD_SAMPLES = CALL_SAMPLE_RATE;
 /** Running dry for less than this mid-stream is a gap the user hears, not a pause. */
 const GAP_MS = 1000;
+/** How loud Varys stays while the user talks over it: low enough to be heard over. */
+export const DUCKED_GAIN = 0.3;
+/** Varys gets quieter this fast, so the user hears it react as they start to speak... */
+const DUCK_RAMP_MS = 80;
+/** ...and comes back this gently, so it doesn't jump. */
+const RESTORE_RAMP_MS = 300;
 /** Microphone audio is handed on in 100 ms pieces. */
 const MIC_PIECE_SAMPLES = MIC_SAMPLE_RATE / 10;
 
@@ -68,6 +74,12 @@ export interface Mixer {
   speaking(): boolean;
   /** Ends every open stream with `error`. */
   fail(error: Error): void;
+  /**
+   * The user is talking over Varys: what plays gets quieter until `ducked` is false again, as
+   * a person stops to listen. A device that has finished talking plays its next words at full
+   * volume.
+   */
+  duck(ducked: boolean): void;
 }
 
 interface Stream {
@@ -103,6 +115,23 @@ export function createMixer(options: {
 }): Mixer {
   const { now, playoutMs } = options;
   const streams = new Set<Stream>();
+  let gain = 1;
+  let ducked = false;
+  /** When any audio was last mixed in. */
+  let mixedAt: number | undefined;
+  const sampleStep = (ms: number) => (1 - DUCKED_GAIN) / ((ms / 1000) * CALL_SAMPLE_RATE);
+
+  /** Turns the mix down or up towards where it should be, a little each sample. */
+  const applyGain = (mix: Float32Array) => {
+    const target = ducked ? DUCKED_GAIN : 1;
+    if (gain === 1 && target === 1) return;
+    const step = sampleStep(ducked ? DUCK_RAMP_MS : RESTORE_RAMP_MS);
+    for (let i = 0; i < mix.length; i++) {
+      if (gain > target) gain = Math.max(target, gain - step);
+      else if (gain < target) gain = Math.min(target, gain + step);
+      mix[i] = (mix[i] ?? 0) * gain;
+    }
+  };
 
   const wake = (stream: Stream) => {
     for (const waiter of stream.waiters.splice(0)) waiter();
@@ -239,7 +268,10 @@ export function createMixer(options: {
           stream.starvedAt = undefined;
         }
         const filled = take(stream, mix);
-        if (filled > 0) stream.lastAudioAt = at;
+        if (filled > 0) {
+          stream.lastAudioAt = at;
+          mixedAt = at;
+        }
         if (stream.queued < READ_AHEAD_SAMPLES) wake(stream);
         if (stream.queued > 0) continue;
         if (stream.ended) {
@@ -249,7 +281,16 @@ export function createMixer(options: {
           stream.starvedAt = at;
         }
       }
+      // Done talking for a while: whatever Varys says next starts at full volume.
+      if (mixedAt === undefined || at - mixedAt >= GAP_MS) {
+        ducked = false;
+        gain = 1;
+      }
+      applyGain(mix);
       return floatToPcm16(mix);
+    },
+    duck(on) {
+      ducked = on;
     },
     speaking() {
       const at = now();

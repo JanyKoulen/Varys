@@ -62,6 +62,8 @@ describe("audio scenes", () => {
     ]);
     expect(s.microphone).toContain(`tts: ${longAnswer}`);
     expect(s.heard().slice(0, 2)).toEqual(["chime:", `tts: ${longAnswer}`]);
+    // Varys turned itself down for the user's words only, not for its own echo.
+    expect(s.ducks).toEqual(["down", "up"]);
     expect(s.lines.filter((line) => line.includes("ran out of"))).toEqual([]);
     expect(s.overlaps()).toEqual([]);
   });
