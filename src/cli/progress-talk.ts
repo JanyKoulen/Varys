@@ -63,8 +63,16 @@ export interface ProgressTalkOptions {
   /** Says a line in Varys's voice, after whatever is being said. */
   say: (text: string) => void;
   now: () => number;
+  /**
+   * Whether Varys is speaking right now. A line fills a silence: it waits until Varys has been
+   * quiet for `quietMs`, so it doesn't follow straight on from the live voice's "On it." and
+   * hold up an answer that comes a moment later.
+   */
+  speaking?: () => boolean;
   /** Nothing is said this soon after the hand-off: a quick answer needs no filler. */
   firstAfterMs?: number;
+  /** How long Varys has to have been quiet before a line is said, with `speaking`. */
+  quietMs?: number;
   /** Lines are at least this far apart. */
   gapMs?: number;
   /** At most this many lines for one request. */
@@ -78,17 +86,25 @@ export interface ProgressTalk {
   stop(): void;
 }
 
+/** How often Varys's speaking is checked, while it is watched. */
+const watchMs = 200;
+
 /** Says what Claude is doing while the user waits, sparingly. */
 export function createProgressTalk(options: ProgressTalkOptions): ProgressTalk {
   const firstAfterMs = options.firstAfterMs ?? 2000;
+  // Without a way to tell, the hand-off is taken as the start of the silence.
+  const quietMs = options.speaking === undefined ? 0 : (options.quietMs ?? 3000);
   const gapMs = options.gapMs ?? 10_000;
   const maxLines = options.maxLines ?? 2;
   const startedAt = options.now();
   const said = new Set<string>();
   let lastAt: number | undefined;
   let stopped = false;
-  /** A line held back because the work had only just started: said if it is still going. */
-  let held: { line: string; timer: ReturnType<typeof setTimeout> } | undefined;
+  /** Since when Varys has been quiet, or undefined while it speaks. */
+  let quietSince: number | undefined = startedAt;
+  /** The line for what Claude is doing now, said once the wait is long and quiet enough. */
+  let pending: string | undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
 
   const say = (line: string) => {
     if (stopped || said.has(line) || said.size >= maxLines) return;
@@ -98,6 +114,50 @@ export function createProgressTalk(options: ProgressTalkOptions): ProgressTalk {
     said.add(line);
     options.say(line);
   };
+
+  const listen = () => {
+    if (options.speaking?.() === true) quietSince = undefined;
+    else quietSince ??= options.now();
+  };
+
+  /** Says the pending line if it is time, or checks again when it may be. */
+  const check = () => {
+    clearTimeout(timer);
+    timer = undefined;
+    if (stopped || pending === undefined) return;
+    listen();
+    const at = options.now();
+    const early = Math.max(
+      firstAfterMs - (at - startedAt),
+      quietSince === undefined ? watchMs : quietMs - (at - quietSince),
+    );
+    if (early <= 0) {
+      const line = pending;
+      pending = undefined;
+      say(line);
+      return;
+    }
+    // Without a way to tell whether Varys speaks, only the time matters: the line is due then.
+    timer =
+      options.speaking === undefined
+        ? setTimeout(() => {
+            const line = pending;
+            pending = undefined;
+            if (line !== undefined) say(line);
+          }, early)
+        : setTimeout(check, Math.min(early, watchMs));
+    timer.unref?.();
+  };
+
+  // Varys's own words while Claude starts, e.g. the live voice's "On it.", are noticed even
+  // before there is a line to say.
+  const watcher =
+    options.speaking === undefined
+      ? undefined
+      : setInterval(() => {
+          if (pending === undefined) listen();
+        }, watchMs);
+  watcher?.unref?.();
 
   return {
     tool(name, input) {
@@ -109,23 +169,15 @@ export function createProgressTalk(options: ProgressTalkOptions): ProgressTalk {
       }
       const line = progressLine(name, input);
       if (line === undefined) return;
-      const early = firstAfterMs - (options.now() - startedAt);
-      if (early <= 0) {
-        say(line);
-        return;
-      }
-      if (held !== undefined) return;
-      const timer = setTimeout(() => {
-        held = undefined;
-        say(line);
-      }, early);
-      timer.unref?.();
-      held = { line, timer };
+      // The latest step is what Claude is doing now.
+      pending = line;
+      check();
     },
     stop() {
       stopped = true;
-      clearTimeout(held?.timer);
-      held = undefined;
+      pending = undefined;
+      clearTimeout(timer);
+      clearInterval(watcher);
     },
   };
 }

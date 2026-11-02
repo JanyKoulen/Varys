@@ -597,6 +597,7 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
     // Until Claude's own words come, a few words about what it is doing fill the wait.
     const progress = createProgressTalk({
       now,
+      speaking: () => speakingOn(deviceId),
       say: (line) => {
         if (started || controller.signal.aborted || conversations.get(deviceId) !== conversation) {
           return;

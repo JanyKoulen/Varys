@@ -737,7 +737,7 @@ describe("live voice", () => {
       route: async () => ({
         answer: async (onText, _signal, onTool) => {
           onTool?.("mcp__claude_ai_Gmail__search_threads", "is:unread");
-          await new Promise((resolve) => setTimeout(resolve, 3000));
+          await new Promise((resolve) => setTimeout(resolve, 5000));
           onText("You have two new emails.");
           onTool?.("WebSearch", "anything");
           return "You have two new emails.";
@@ -748,11 +748,15 @@ describe("live voice", () => {
     t.wake("computer");
     await flush();
     await t.conversation.sessions[0]?.handOff("any new email?");
+    // Varys has said nothing since the hand-off: after three quiet seconds it says what's going on.
     clock = 2000;
     await vi.advanceTimersByTimeAsync(2000);
-    expect(t.spoken).toEqual(["Checking your email."]);
+    expect(t.spoken).toEqual([]);
     clock = 3000;
     await vi.advanceTimersByTimeAsync(1000);
+    expect(t.spoken).toEqual(["Checking your email."]);
+    clock = 5000;
+    await vi.advanceTimersByTimeAsync(2000);
     // Once Claude's own words come, nothing more is said about what it is doing.
     expect(t.spoken).toEqual(["Checking your email.", "You have two new emails."]);
   });

@@ -83,6 +83,59 @@ describe("createProgressTalk", () => {
     expect(said).toEqual(["Finding it on Spotify.", "Opening Spotify."]);
   });
 
+  it("waits for a real silence, not straight after the live voice's 'On it.'", async () => {
+    vi.useFakeTimers();
+    let clock = 0;
+    let speaking = false;
+    const said: Array<[string, number]> = [];
+    const talk = createProgressTalk({
+      now: () => clock,
+      speaking: () => speaking,
+      say: (line) => said.push([line, clock]),
+    });
+    const at = async (ms: number) => {
+      while (clock < ms) {
+        await vi.advanceTimersByTimeAsync(100);
+        clock += 100;
+      }
+    };
+    // "On it." plays from 0.5 s to 1.5 s, and Claude starts a step at 1.7 s.
+    await at(500);
+    speaking = true;
+    await at(1500);
+    speaking = false;
+    await at(1700);
+    talk.tool("Bash", "osascript -e 'set volume output volume 100'");
+    await at(4000);
+    expect(said).toEqual([]);
+    // Three seconds after "On it." ended, the wait is long enough to say something.
+    await at(5000);
+    expect(said).toEqual([["Working on it.", 4500]]);
+    talk.stop();
+  });
+
+  it("says nothing if the answer comes before the silence is long enough", async () => {
+    vi.useFakeTimers();
+    let clock = 0;
+    let speaking = true;
+    const said: string[] = [];
+    const talk = createProgressTalk({
+      now: () => clock,
+      speaking: () => speaking,
+      say: (line) => said.push(line),
+    });
+    talk.tool("Bash", "ls");
+    clock = 2500;
+    await vi.advanceTimersByTimeAsync(2500);
+    speaking = false;
+    clock = 4000;
+    await vi.advanceTimersByTimeAsync(1500);
+    talk.stop();
+    clock = 9000;
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(said).toEqual([]);
+  });
+
   it("stays quiet a while after Claude speaks to the user itself", async () => {
     const { talk, said, at } = setup();
     await at(3000);
