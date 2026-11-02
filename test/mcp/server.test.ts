@@ -259,6 +259,19 @@ describe("MCP handler", () => {
     expect(calls).toEqual([]);
   });
 
+  it("keeps the tools loaded in Varys's own runs, so using one skips a search step", async () => {
+    const { client } = fakeClient();
+    type Listed = { result: { tools: { name: string; _meta?: Record<string, unknown> }[] } };
+    const own = createMcpHandler({ client, version: "0", canEmit: false, alwaysLoad: true });
+    const ownTools = ((await own(call(1, "tools/list"))) as Listed).result.tools;
+    expect(ownTools.map((tool) => tool.name)).toContain("look");
+    for (const tool of ownTools) expect(tool._meta).toEqual({ "anthropic/alwaysLoad": true });
+    // The user's own sessions find them when needed, so they don't pay for them every turn.
+    const theirs = createMcpHandler({ client, version: "0" });
+    const theirTools = ((await theirs(call(2, "tools/list"))) as Listed).result.tools;
+    for (const tool of theirTools) expect(tool._meta).toBeUndefined();
+  });
+
   it("lets Varys's own runs pass the user's words on to an open session", async () => {
     const { client, calls } = fakeClient();
     const handle = createMcpHandler({ client, version: "0", canEmit: false });

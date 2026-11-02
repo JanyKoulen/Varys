@@ -371,6 +371,12 @@ export interface McpServerOptions {
   inbox?: boolean;
   /** Whether the `emit` tool is offered. Off for Varys's own runs. */
   canEmit?: boolean;
+  /**
+   * Whether Claude Code keeps the tools loaded instead of finding them with a search first,
+   * which costs a whole step. On for Varys's own runs, whose answers often start with `look` or
+   * `say`; off in the user's sessions, which use them rarely and pay for each loaded tool.
+   */
+  alwaysLoad?: boolean;
   /** The session's folder, for its spoken name. */
   folder?: string;
   newId?: () => string;
@@ -474,12 +480,17 @@ export function createMcpHandler(options: McpServerOptions): McpHandler {
       }
       case "ping":
         return reply({});
-      case "tools/list":
+      case "tools/list": {
+        const offered = tools.filter((tool) =>
+          canEmit ? tool.name !== "handoff" && tool.name !== "tell" : tool.name !== "emit",
+        );
         return reply({
-          tools: tools.filter((tool) =>
-            canEmit ? tool.name !== "handoff" && tool.name !== "tell" : tool.name !== "emit",
-          ),
+          tools:
+            options.alwaysLoad === true
+              ? offered.map((tool) => ({ ...tool, _meta: { "anthropic/alwaysLoad": true } }))
+              : offered,
         });
+      }
       case "tools/call":
         return reply(
           await callTool(options.client, params?.name, params?.arguments, {

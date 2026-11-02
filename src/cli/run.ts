@@ -131,6 +131,9 @@ export async function run(
       inbox: context.env.VARYS_RUN === undefined,
       // A routine that emits could set itself off again and again.
       canEmit: context.env.VARYS_RUN === undefined,
+      // Varys's own runs keep its tools loaded: the "alwaysLoad" in the config Varys passes is
+      // not enough when the user registered the server under the same name without it.
+      alwaysLoad: context.env.VARYS_RUN !== undefined,
     });
     return 0;
   }
