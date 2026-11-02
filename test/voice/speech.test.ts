@@ -139,6 +139,21 @@ describe("createSpeech", () => {
     expect(agent.synthesized).toEqual(["You have three"]);
   });
 
+  it("says an opening 'Sure,' at once while the rest is written, but not in a line said whole", async () => {
+    vi.useFakeTimers();
+    const streamed = speechFor();
+    streamed.speech.write("Sure, ");
+    streamed.speech.write("I'll check");
+    expect(streamed.synthesized).toEqual(["Sure,"]);
+    streamed.speech.write(" the weather.");
+    streamed.speech.end();
+    expect(streamed.synthesized).toEqual(["Sure,", "I'll check the weather."]);
+
+    const whole = speechFor();
+    whole.speech.end("Okay, talk soon.");
+    expect(whole.synthesized).toEqual(["Okay, talk soon."]);
+  });
+
   it("stops after about a minute of speech", async () => {
     const { speech, played } = speechFor({ maxChars: 20 });
     speech.end("A short one. Then a much longer sentence. And more.");

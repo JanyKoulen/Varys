@@ -6,8 +6,12 @@
  * end a sentence either. Markdown, code blocks and tags are dropped from what is returned.
  */
 export interface SentenceSplitter {
-  /** Adds text and returns the sentences it completed. */
-  push(text: string): string[];
+  /**
+   * Adds text and returns the sentences it completed. With `leadIn`, a reply that opens with a
+   * word like "Sure," or "Got it," gives that word back on its own: it can be said while the
+   * rest of the sentence is still being written.
+   */
+  push(text: string, leadIn?: boolean): string[];
   /** The writer paused: returns what is waiting if it already ends like a sentence. */
   pause(): string[];
   /** No more text follows: returns everything still waiting. */
@@ -36,10 +40,17 @@ const abbreviations = new Set([
   "mt",
 ]);
 
+/** Words a reply opens with before a comma, said on their own as a person would. */
+const leadIn =
+  /^\s*(?:okay|ok|sure|yes|yeah|yep|yup|no|nope|done|got it|alright|all right|right|well|so|ah|oh|hmm|great|nice|perfect|cool|thanks|thank you|sorry|of course|good|absolutely|actually|honestly)\s*,(?=\s+\S)/i;
+
 export function createSentenceSplitter(): SentenceSplitter {
   let buffer = "";
+  /** Nothing was given back yet: only the very start of a reply can be a lead-in. */
+  let atStart = true;
 
   const take = (end: number): string[] => {
+    atStart = false;
     const piece = buffer.slice(0, end);
     buffer = buffer.slice(end);
     const spoken = speakable(piece);
@@ -55,8 +66,11 @@ export function createSentenceSplitter(): SentenceSplitter {
   };
 
   return {
-    push(text) {
+    push(text, wantLeadIn = false) {
       buffer += text;
+      const lead = wantLeadIn && atStart ? leadIn.exec(buffer) : null;
+      // Only once more has come after the comma, so "Sure, " isn't cut from "Sure,thing".
+      if (lead !== null) return [...take(lead[0].length), ...drain()];
       return drain();
     },
     pause() {

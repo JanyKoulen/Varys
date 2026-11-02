@@ -12,6 +12,18 @@ function split(text: string, size = 1): string[] {
 }
 
 describe("createSentenceSplitter", () => {
+  it("gives an opening 'Sure,' on its own when asked, once more has come", () => {
+    const splitter = createSentenceSplitter();
+    expect(splitter.push("Got it,", true)).toEqual([]);
+    expect(splitter.push(" so it's not about", true)).toEqual(["Got it,"]);
+    expect(splitter.push(" money. Okay, then", true)).toEqual(["so it's not about money."]);
+    // Only the very start of a reply.
+    expect(splitter.flush()).toEqual(["Okay, then"]);
+
+    expect(createSentenceSplitter().push("Robotics and AI, nice.", true)).toEqual([]);
+    expect(createSentenceSplitter().push("Sure, I can.", false)).toEqual([]);
+  });
+
   it("splits at sentence ends, whatever the pieces", () => {
     const text = "It's twelve degrees. Will it rain? No! Maybe later…";
     const expected = ["It's twelve degrees.", "Will it rain?", "No!", "Maybe later…"];

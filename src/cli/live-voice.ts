@@ -86,7 +86,10 @@ export interface LiveVoiceParts {
    * Says text in Varys's one voice, after whatever is being said on the device; `queued: false`
    * says it now, for a caller that already has the device's turn.
    */
-  startSpeech: (deviceId: string, options?: { queued?: boolean; idleMs?: number }) => Speech;
+  startSpeech: (
+    deviceId: string,
+    options?: { queued?: boolean; idleMs?: number; leadIn?: boolean },
+  ) => Speech;
   log: (line: string, detail?: ActivityDetail) => void;
   nameOf: (deviceId: string) => string;
   showTranscripts: boolean;
@@ -1123,7 +1126,8 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
         turn.settle.unref?.();
       } else {
         if (current.words === undefined) {
-          const words = parts.startSpeech(deviceId, { idleMs: liveIdleMs });
+          // Its words come at the pace it speaks, so a lead-in said alone would leave a gap.
+          const words = parts.startSpeech(deviceId, { idleMs: liveIdleMs, leadIn: false });
           current.words = words;
           current.playing = words;
           void words.done.then(() => {

@@ -37,10 +37,11 @@ import { resumeCommand } from "./resume.js";
 import { createSwitchboard, type Switchboard } from "./switchboard.js";
 import { createWatches, defaultWatchMs, type Watch, watchMessage } from "./watches.js";
 
-/** How a speech is said: `queued` false plays at once, `idleMs` as in `SpeechOptions`. */
+/** How a speech is said: `queued` false plays at once; `idleMs` and `leadIn` as in `SpeechOptions`. */
 export interface SpeechStart {
   queued?: boolean;
   idleMs?: number;
+  leadIn?: boolean;
 }
 
 export interface Device {
@@ -425,6 +426,7 @@ export function createApp(parts: AppParts): App {
     const speech = createSpeech({
       now: () => now().getTime(),
       ...(options.idleMs === undefined ? {} : { idleMs: options.idleMs }),
+      ...(options.leadIn === undefined ? {} : { leadIn: options.leadIn }),
       synthesize: (text, signal) =>
         voice === undefined
           ? Promise.resolve((async function* () {})())

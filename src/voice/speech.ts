@@ -58,6 +58,11 @@ export interface SpeechOptions {
    * that may pause mid-sentence, like an agent between steps.
    */
   idleMs?: number;
+  /**
+   * A reply that opens with "Sure," or "Got it," says that on its own at once, while the rest
+   * is written: right for a writer much faster than speech, like an agent. On by default.
+   */
+  leadIn?: boolean;
   /** About a minute of speech: anything after this is not said. */
   maxChars?: number;
   now?: () => number;
@@ -82,6 +87,7 @@ export function createSpeech(options: SpeechOptions): Speech {
   const pauseMs = options.pauseMs ?? 600;
   const sentenceEndMs = options.sentenceEndMs ?? 150;
   const maxChars = options.maxChars ?? 1200;
+  const leadIn = options.leadIn ?? true;
   const now = options.now ?? Date.now;
   const marks: SpeechMarks = {};
   const splitter = createSentenceSplitter();
@@ -149,7 +155,8 @@ export function createSpeech(options: SpeechOptions): Speech {
       if (ended || abort.signal.aborted || text === "") return;
       marks.text ??= now();
       written += text;
-      say(splitter.push(text));
+      // Text written as it comes may open with "Sure,": that is said at once.
+      say(splitter.push(text, leadIn));
       clearTimeout(pause);
       const wait = endsClearly(written) ? sentenceEndMs : pauseMs;
       pause = setTimeout(() => {

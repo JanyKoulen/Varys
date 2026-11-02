@@ -28,6 +28,12 @@ export const commonPhrases: readonly string[] = [
   "Was that for me?",
   "Okay, talk soon.",
   "Okay, I stopped.",
+  // How Claude's answers often open, said on their own while the rest is written.
+  "Okay,",
+  "Sure,",
+  "Got it,",
+  "Done,",
+  "Yeah,",
 ];
 
 const collapse = (text: string) => text.replace(/\s+/g, " ").trim();
