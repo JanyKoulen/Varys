@@ -311,6 +311,14 @@ describe("routine runner", () => {
     );
     expect(conversationPrompt("open X", "")).toContain(order);
 
+    // Websites go through the browser tools, never a shell command that opens Chrome.
+    const conversation = conversationPrompt("open LinkedIn", "");
+    expect(conversation).toContain("use the browser tools (Claude in\nChrome");
+    expect(conversation).toContain("Never open a website with shell commands");
+    expect(conversation.indexOf("browser tools")).toBeLessThan(
+      conversation.indexOf("Computer use is the last resort"),
+    );
+
     const elsewhere = "with the varys tell tool";
     expect(conversationPrompt("open X", "")).toContain(elsewhere);
     expect(routinePrompt({ ...parts, routine: withTools([{ kind: "user" }]) })).toContain(

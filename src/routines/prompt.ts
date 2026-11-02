@@ -26,12 +26,20 @@ const riskyActions =
   "anything hard to undo or that reaches other people (sending a message or email, deleting, " +
   "buying, pushing code, changing settings)";
 
-/** The same order for every run, so what Varys can do doesn't depend on how it was asked. */
+/**
+ * The same order for every run, so what Varys can do doesn't depend on how it was asked.
+ * Websites get their own line: a browser is an app too, and a run that opened LinkedIn with a
+ * shell command could neither read nor use the page.
+ */
 const toolOrder = [
   "Check what you have before you start, including connectors and MCP tools that aren't loaded",
   "yet (search for them with ToolSearch), and use the most direct one that can do the job.",
-  "First a connector, MCP tool or API, such as email, calendar or music. Then the app on this",
-  "computer, if there is one, with shell commands or AppleScript. Then browser control, for websites.",
+  "First a connector, MCP tool or API, such as email, calendar or music.",
+  "For a website without one, such as LinkedIn or YouTube, use the browser tools (Claude in",
+  "Chrome, mcp__claude-in-chrome; load them with ToolSearch): open the page in a new tab and",
+  "read or use it there. Never open a website with shell commands, AppleScript or `open`, not",
+  "even in Chrome, because you can't see or use the page that way.",
+  "For an app on this computer that isn't a website, use shell commands or AppleScript.",
   "Computer use is the last resort, for what nothing else can reach, and runs Varys starts can't",
   "use it.",
 ].join("\n");
