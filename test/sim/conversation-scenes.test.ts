@@ -128,6 +128,26 @@ describe("conversation scenes", () => {
     ]);
   });
 
+  it("a session the user opens mid-conversation is in the next follow-up, once", async () => {
+    const s = await start();
+    await s.user.says("write an email to my sister");
+    await s.wait(10_000);
+    const site = s.sessionHooks("w1", "/Users/alex/code/website", 502);
+    await site.prompts("redo the landing page");
+    await s.user.says("make it shorter");
+    await s.wait(6000);
+    await s.user.says("and add a greeting");
+    await s.wait(6000);
+
+    expect(s.tasks.map((task) => task.via)).toEqual(["session", "session", "session"]);
+    expect(s.tasks[1]?.prompt).toContain(
+      "The user's open agent sessions now: website is working: redo the landing page.",
+    );
+    expect(s.tasks[1]?.prompt).toContain("varys tell tool");
+    // Nothing changed since: not sent again.
+    expect(s.tasks[2]?.prompt).not.toContain("open agent sessions");
+  });
+
   it("'what's running?' is answered from the shelf, without Claude", async () => {
     const s = await start();
     const game = s.sessionHooks("g1", "/Users/alex/code/game", 501);

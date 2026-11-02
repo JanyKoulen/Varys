@@ -163,6 +163,15 @@ export function spokenDuration(ms: number): string {
   return `${minutes} minute${minutes === 1 ? "" : "s"}`;
 }
 
+/** The user's open sessions, one sentence each: "game is working: fix the jump." */
+export function sessionsNote(sessions: readonly AgentStatus[]): string {
+  return sessions
+    .filter((agent) => agent.state !== "ended")
+    .slice(0, maxStatusLines)
+    .map(statusLine)
+    .join(" ");
+}
+
 /** "Game is working: fix the jump. Your task "email Sam" is done." from what Varys knows. */
 export function statusReport(
   sessions: readonly AgentStatus[],

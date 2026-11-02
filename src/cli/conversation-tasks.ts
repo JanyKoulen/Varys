@@ -8,6 +8,7 @@ import {
   createRouter,
   type Router,
   type StartTask,
+  sessionsNote,
   statusReport,
   stoppedReply,
   taskName,
@@ -115,13 +116,29 @@ export function createConversationTasks(parts: ConversationTasksParts): Conversa
     if (known !== undefined) return known;
     const agent = parts.agentIn(folder);
     if (agent === undefined) return undefined;
+    /** The user's open sessions as this task was last told them. */
+    let toldSessions: string | undefined;
     const delegate = createDelegate({
       agent,
       tools: parts.tools,
       // Varys says the answer as it is written, and records it then.
       recent: { ...app.recent, recordSpoken: () => {} },
       profile: parts.profile,
-      background: () => {
+      background: (followUp) => {
+        const sessions = sessionsNote(app.agents.list());
+        if (followUp) {
+          // Earlier turns already have the rest. A session the user opened, or one that finished,
+          // since then is news: without it Claude can't pass words to it or say what it answered.
+          if (sessions === toldSessions) return "";
+          toldSessions = sessions;
+          if (sessions === "") return "The user has no open agent sessions now.";
+          const how =
+            folder === parts.home
+              ? " To pass something on to one of them, use the varys tell tool, or handoff with same_chat for a project's chat."
+              : "";
+          return `The user's open agent sessions now: ${sessions}${how}`;
+        }
+        toldSessions = sessions;
         const status = statusReport(app.agents.list(), app.shelf.entries(), now());
         // Only the general task hands requests on; a project's task stays in its folder.
         if (folder !== parts.home) return status;

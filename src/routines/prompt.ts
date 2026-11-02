@@ -143,8 +143,8 @@ export function recentSection(digest: string): string {
 
 /**
  * The prompt for one thing the user said in a conversation with Varys, where the agent answers
- * them directly and its reply is spoken as written. `profile` and `background`, what is going
- * on in the place, are left out of follow-ups.
+ * them directly and its reply is spoken as written. `profile` is left out of follow-ups, and
+ * `background`, what is going on in the place, holds only what changed since.
  */
 export function conversationPrompt(
   said: string,

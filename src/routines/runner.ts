@@ -337,8 +337,12 @@ export interface DelegateOptions {
   trace?: (line: string) => void;
   /** Told the full prompt and answer of every hand-off, for the trace. */
   record?: (text: string) => void;
-  /** What is going on in the place, e.g. its shelf, given to each new session with the profile. */
-  background?: () => string;
+  /**
+   * What is going on in the place, e.g. its shelf, given to each new session with the profile.
+   * For a follow-up, only what changed since it was last given ("" for nothing new), so a session
+   * the user opened mid-conversation is known without the whole note again.
+   */
+  background?: (followUp: boolean) => string;
   /** Told about every reply, e.g. to count its tokens. */
   onReply?: (reply: AgentReply) => void;
   /**
@@ -594,7 +598,7 @@ export function createDelegate(options: DelegateOptions): VoiceDelegate {
       words,
       options.recent.digest(),
       profile,
-      followUp ? undefined : options.background?.(),
+      options.background?.(followUp),
     );
     unremembered += 1;
     const reply = await send(prompt, followUp, onText, signal, onTool);
