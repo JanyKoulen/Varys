@@ -689,6 +689,33 @@ describe("live voice", () => {
     );
   });
 
+  it("says what Claude is doing while it works, until its own words come", async () => {
+    let clock = 0;
+    const t = setup({
+      now: () => clock,
+      route: async () => ({
+        answer: async (onText, _signal, onTool) => {
+          onTool?.("mcp__claude_ai_Gmail__search_threads", "is:unread");
+          await new Promise((resolve) => setTimeout(resolve, 3000));
+          onText("You have two new emails.");
+          onTool?.("WebSearch", "anything");
+          return "You have two new emails.";
+        },
+      }),
+    });
+    t.live.watch("computer");
+    t.wake("computer");
+    await flush();
+    await t.conversation.sessions[0]?.handOff("any new email?");
+    clock = 2000;
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(t.spoken).toEqual(["Checking your email."]);
+    clock = 3000;
+    await vi.advanceTimersByTimeAsync(1000);
+    // Once Claude's own words come, nothing more is said about what it is doing.
+    expect(t.spoken).toEqual(["Checking your email.", "You have two new emails."]);
+  });
+
   it("starts fresh when asked, after saying so", async () => {
     let fresh = 0;
     const t = setup({ onStartFresh: () => fresh++ });

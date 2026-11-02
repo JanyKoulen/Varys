@@ -361,7 +361,7 @@ export interface VoiceDelegate {
     onText?: (text: string) => void,
     signal?: AbortSignal,
     /** Told each tool the agent uses, e.g. to say what it is doing. */
-    onTool?: (name: string) => void,
+    onTool?: (name: string, input?: string) => void,
   ): Promise<string>;
   /** Starts the agent ahead of the first hand-off, e.g. when a conversation opens. */
   warm(): void;
@@ -460,7 +460,7 @@ export function createDelegate(options: DelegateOptions): VoiceDelegate {
     return warm.session;
   };
 
-  const progress = (resumed: boolean, onTool?: (name: string) => void) => {
+  const progress = (resumed: boolean, onTool?: (name: string, input?: string) => void) => {
     if (options.trace === undefined && onTool === undefined) return undefined;
     const trace = options.trace ?? (() => {});
     const handedAt = now();
@@ -475,7 +475,9 @@ export function createDelegate(options: DelegateOptions): VoiceDelegate {
       trace(`agent ${elapsed()} ${sawTool ? "tool" : "first tool"} ${event.name}${input}`);
       sawTool = true;
       // Finding a tool or writing the reply says nothing about what the task is doing.
-      if (event.name !== "ToolSearch" && event.name !== "StructuredOutput") onTool?.(event.name);
+      if (event.name !== "ToolSearch" && event.name !== "StructuredOutput") {
+        onTool?.(event.name, event.input);
+      }
     };
   };
 
@@ -484,7 +486,7 @@ export function createDelegate(options: DelegateOptions): VoiceDelegate {
     timeoutMs: number,
     onText?: (text: string) => void,
     signal?: AbortSignal,
-    onTool?: (name: string) => void,
+    onTool?: (name: string, input?: string) => void,
   ) => {
     const request: AgentRequest = {
       runId: newRunId(),
@@ -516,7 +518,7 @@ export function createDelegate(options: DelegateOptions): VoiceDelegate {
     followUp: boolean,
     onText?: (text: string) => void,
     signal?: AbortSignal,
-    onTool?: (name: string) => void,
+    onTool?: (name: string, input?: string) => void,
   ): Promise<AgentReply> => {
     const timeoutMs = options.timeoutMs ?? 300_000;
     const live = openWarm();
@@ -579,7 +581,7 @@ export function createDelegate(options: DelegateOptions): VoiceDelegate {
     words: string,
     onText?: (text: string) => void,
     signal?: AbortSignal,
-    onTool?: (name: string) => void,
+    onTool?: (name: string, input?: string) => void,
   ) => {
     const followUp = recent();
     const profile = followUp || options.profile === undefined ? undefined : await options.profile();

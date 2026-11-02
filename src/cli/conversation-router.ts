@@ -3,8 +3,15 @@ import type { ShelfEntry } from "../routines/shelf.js";
 import type { AgentStatus } from "./agent-registry.js";
 import { type Switchboard, statusLine } from "./switchboard.js";
 
-/** Claude's work on one request: streams its answer to `onText` and resolves with all of it. */
-export type TaskRun = (onText: (text: string) => void, signal: AbortSignal) => Promise<string>;
+/**
+ * Claude's work on one request: streams its answer to `onText` and resolves with all of it.
+ * `onTool` is told each tool it uses, with a short note of the input.
+ */
+export type TaskRun = (
+  onText: (text: string) => void,
+  signal: AbortSignal,
+  onTool?: (name: string, input?: string) => void,
+) => Promise<string>;
 
 /** Where the user's words went. */
 export type Routed =

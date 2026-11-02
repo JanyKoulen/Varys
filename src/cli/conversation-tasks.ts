@@ -146,7 +146,7 @@ export function createConversationTasks(parts: ConversationTasksParts): Conversa
   };
 
   const task: StartTask = (words, { folder, fresh, title, resume }) => {
-    return async (onText, signal) => {
+    return async (onText, signal, onTool) => {
       const app = parts.app();
       // A project's folder may have moved or been renamed since it was listed.
       const project = parts.projects?.list().find((each) => each.folder === folder);
@@ -165,7 +165,11 @@ export function createConversationTasks(parts: ConversationTasksParts): Conversa
         resume !== undefined ? "your chat" : sessionId() === undefined ? "new chat" : "same chat";
       const answer = await app.task(
         title,
-        (note) => delegate(words, onText, signal, (tool) => note(toolActivity(tool))),
+        (note) =>
+          delegate(words, onText, signal, (tool, input) => {
+            note(toolActivity(tool));
+            onTool?.(tool, input);
+          }),
         where,
         () => {
           // A fresh task has no session until the agent answers; a follow-up has its own.

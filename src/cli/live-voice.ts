@@ -28,6 +28,7 @@ import { parseApproval } from "./approve.js";
 import { forVarys, namesVarys, saysGoodbye } from "./attention.js";
 import { type Conductor, createConductor } from "./conductor.js";
 import { type Routed, type RouteState, stoppedReply } from "./conversation-router.js";
+import { createProgressTalk } from "./progress-talk.js";
 
 export interface LiveTranscript {
   speaker: "user" | "assistant";
@@ -572,18 +573,35 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
     parts.log("handing it to Claude…");
     const { controller } = task;
     let started = false;
-    try {
-      const text = await run((piece) => {
-        if (!started && piece.trim() !== "") {
-          started = true;
-          detail(timed("Claude's first words"));
-          // Claude answers in its own words: the live voice neither talks over it nor says
-          // it again afterwards.
-          hold(conversation);
+    // Until Claude's own words come, a few words about what it is doing fill the wait.
+    const progress = createProgressTalk({
+      now,
+      say: (line) => {
+        if (started || controller.signal.aborted || conversations.get(deviceId) !== conversation) {
+          return;
         }
-        task.written += piece;
-        task.speech.write(piece);
-      }, controller.signal);
+        detail(timed(`says while Claude works: "${line}"`));
+        tell(conversation, line);
+      },
+    });
+    try {
+      const text = await run(
+        (piece) => {
+          if (!started && piece.trim() !== "") {
+            started = true;
+            progress.stop();
+            detail(timed("Claude's first words"));
+            // Claude answers in its own words: the live voice neither talks over it nor says
+            // it again afterwards.
+            hold(conversation);
+          }
+          task.written += piece;
+          task.speech.write(piece);
+        },
+        controller.signal,
+        (tool, input) => progress.tool(tool, input),
+      );
+      progress.stop();
       task.answer = text.trim();
       if (controller.signal.aborted) task.speech.stop();
       else {
@@ -592,6 +610,7 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
         task.speech.end(task.skipped === "" ? text.trim() : unsaid(task.skipped, text));
       }
     } catch (error) {
+      progress.stop();
       parts.log(`Claude failed: ${(error as Error).message}`);
       hold(conversation);
       task.speech.end(task.speech.said() === "" ? "Sorry, something went wrong there." : undefined);
