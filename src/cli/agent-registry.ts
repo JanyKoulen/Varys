@@ -30,6 +30,8 @@ export interface AgentStatus extends AgentInfo {
   ownName?: string;
   /** When a hook last reported, in milliseconds since the epoch. */
   lastActive: number;
+  /** When its current or last turn started, from the user's prompt. */
+  workingSince?: number;
 }
 
 export interface CheckIn {
@@ -287,6 +289,7 @@ export function createAgentRegistry(
     ...(entry.harness === undefined ? {} : { harness: entry.harness }),
     ...(entry.socket === undefined ? {} : { socket: entry.socket }),
     ...(entry.ownName === undefined ? {} : { ownName: entry.ownName }),
+    ...(entry.workingSince === undefined ? {} : { workingSince: entry.workingSince }),
   });
 
   const placeIn = (entry: Entry, folder: string, harness: string | undefined) => {
@@ -342,6 +345,7 @@ export function createAgentRegistry(
       if (update.harnessPid !== undefined) entry.harnessPid = update.harnessPid;
       if (update.harness !== undefined) entry.harness = update.harness;
       if (update.socket !== undefined) entry.socket = update.socket;
+      if (update.state === "working" && entry.state !== "working") entry.workingSince = now();
       entry.state = update.state;
       if (update.note !== undefined) entry.note = update.note;
       if (update.task !== undefined && entry.scratch && entry.topic === undefined) {

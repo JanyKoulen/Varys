@@ -1,7 +1,13 @@
 import { describe, expect, it } from "vitest";
 import type { InboxResult } from "../../src/agents/session-inbox.js";
 import { createAgentRegistry } from "../../src/cli/agent-registry.js";
-import { bundle, createSwitchboard, pick, spokenRequest } from "../../src/cli/switchboard.js";
+import {
+  bundle,
+  createSwitchboard,
+  doneLine,
+  pick,
+  spokenRequest,
+} from "../../src/cli/switchboard.js";
 
 /** What the live voice hands on: the user's words, as heard. */
 const task = (said: string) => said;
@@ -105,6 +111,57 @@ describe("switchboard", () => {
     await switchboard.route(task("tell the tester to run it again"));
     tick(60 * 60_000);
     expect(await switchboard.finished(tester, "Passed again.")).toBe(false);
+  });
+
+  it("says the outcome of a long turn the user started at the session's screen", async () => {
+    let clock = 0;
+    const agents = createAgentRegistry({ now: () => clock });
+    const spoken: string[] = [];
+    const switchboard = createSwitchboard({
+      agents,
+      send: async () => ({ sent: true }),
+      speak: async (text) => {
+        spoken.push(text);
+      },
+      busy: () => false,
+      log: () => {},
+      bundleMs: 1,
+      now: () => clock,
+    });
+    const report = (state: "working" | "waiting") =>
+      agents.update({ sessionId: "site", folder: "/code/website", state, harness: "claude-code" });
+
+    // A quick turn: the user is still at its screen.
+    report("working");
+    clock += 20_000;
+    expect(await switchboard.finished(report("waiting") as never, "Fixed the typo.")).toBe(false);
+
+    report("working");
+    clock += 5 * 60_000;
+    const done = report("waiting");
+    if (done === undefined) throw new Error("no session");
+    expect(
+      await switchboard.finished(
+        done,
+        "The new design is in. It builds cleanly. Should I deploy it?",
+      ),
+    ).toBe(true);
+    // Said at the next pause, after other updates have had a moment to join it.
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(spoken).toEqual(["website says: I'm done. The new design is in. Should I deploy it?"]);
+
+    // It already told the user itself during the turn: not said twice.
+    report("working");
+    clock += 2 * 60_000;
+    await switchboard.deliver(done, "Deployed.", "reply");
+    clock += 60_000;
+    expect(await switchboard.finished(report("waiting") as never, "Deployed.")).toBe(false);
+  });
+
+  it("makes a short line of a session's last message", () => {
+    expect(doneLine(undefined)).toBe("I'm done.");
+    expect(doneLine("All green.")).toBe("I'm done. All green.");
+    expect(doneLine("Want me to push it?")).toBe("I'm done. Want me to push it?");
   });
 
   it("asks which session when two fit, and sends to the one the user picks", async () => {

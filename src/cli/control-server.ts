@@ -81,6 +81,8 @@ export interface ControlHandlers {
   when(request: WhenRequest): Promise<WatchState>;
   /** What Varys is waiting for. */
   watches(): Promise<WatchState[]>;
+  /** Whether someone is in the room, from the cameras, in a sentence. */
+  here?(): Promise<string>;
   /** Picks the device for a role, or automatic without one. */
   use(role: Role, device?: string, place?: string): Promise<Choice>;
   /** Each place with the device picked and used for each role. */
@@ -329,6 +331,12 @@ export async function startControlServer(
           } catch (error) {
             throw new HttpError(400, error instanceof Error ? error.message : String(error));
           }
+          return;
+        }
+        case "/here": {
+          const text =
+            handlers.here === undefined ? "Varys can't tell who is here." : await handlers.here();
+          sendJson(response, 200, { text });
           return;
         }
         case "/watches": {

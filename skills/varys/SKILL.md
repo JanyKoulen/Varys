@@ -20,6 +20,7 @@ the MCP tools aren't available.
 |---|---|---|
 | Say something out loud | `say` with `text` | `varys say "The build is green."` |
 | See the room | `look` (returns an image) | `varys look` prints the path of a saved JPEG; open it to see it |
+| Is someone in the room? | `here` | |
 | Ask and wait for a spoken answer | `ask` with `question` | `varys ask "Which branch?"` prints the answer |
 | Send an event to routines | `emit` with `event` and optional `data` | `varys emit build_failed "3 tests fail"` |
 | Wait for something Varys senses | `when` with `event`, optional `say`, `place`, `within_minutes` | `varys when doorbell --say "Someone's at the door."` |

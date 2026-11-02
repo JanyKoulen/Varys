@@ -54,6 +54,9 @@ function fakeClient(
       check();
       return { id: "w1", by: "a script", until: Date.UTC(2026, 10, 2, 18, 0), ...request };
     },
+    async here() {
+      return "Someone is in the room, since 21:40.";
+    },
     async watches() {
       return [
         { id: "w1", event: "doorbell", say: "Someone's at the door.", by: "Claude", until: 0 },

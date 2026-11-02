@@ -80,6 +80,8 @@ describe("sessions from hooks", () => {
         state: "waiting",
         note: "Jump is 20% higher.",
         lastActive: 3000,
+        // When its turn began, so a long one is said when it ends.
+        workingSince: 2000,
       },
       {
         id: "s2",
@@ -89,6 +91,7 @@ describe("sessions from hooks", () => {
         state: "approval",
         note: "Needs your permission.",
         lastActive: 3000,
+        workingSince: 1000,
       },
     ]);
     // A report that can't say which session it is adds nothing.

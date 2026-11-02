@@ -157,6 +157,7 @@ export const watchSchema = z.object({
   until: z.number(),
 });
 export const whenResponseSchema = z.object({ watch: watchSchema });
+export const hereResponseSchema = z.object({ text: z.string() });
 export const watchesResponseSchema = z.object({ watches: z.array(watchSchema) });
 /** What each device's sensors are sending right now; for `varys doctor`. */
 export const sensorsResponseSchema = z.object({

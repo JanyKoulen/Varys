@@ -20,6 +20,7 @@ import {
   errorResponseSchema,
   type HandOffRequest,
   handOffResponseSchema,
+  hereResponseSchema,
   type LookRequest,
   type NotifyRequest,
   type PairResponse,
@@ -66,6 +67,8 @@ export interface ControlClient {
   /** Waits once for an event, then says a line and tells the session that asked. */
   when(request: WhenRequest): Promise<WatchState>;
   watches(): Promise<WatchState[]>;
+  /** Whether someone is in the room, in a sentence. */
+  here(): Promise<string>;
   reset(): Promise<void>;
   /** Passes the user's words to a running session; resolves with what happened, in a sentence. */
   tell(request: TellRequest): Promise<string>;
@@ -272,6 +275,12 @@ export function createControlClient(paths: Pick<VarysPaths, "home">): ControlCli
       const parsed = watchesResponseSchema.safeParse(await response.json());
       if (!parsed.success) throw new ControlError("Varys sent an invalid answer.");
       return parsed.data.watches;
+    },
+    async here() {
+      const response = await post("/here", {}, 5000);
+      const parsed = hereResponseSchema.safeParse(await response.json());
+      if (!parsed.success) throw new ControlError("Varys sent an invalid answer.");
+      return parsed.data.text;
     },
     async notify(request, timeoutMs = 1000) {
       await post("/notify", request, timeoutMs);

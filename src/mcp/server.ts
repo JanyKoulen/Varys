@@ -54,6 +54,12 @@ const tools = [
     },
   },
   {
+    name: "here",
+    description:
+      "Whether someone is in the room now, from Varys's cameras, e.g. to check the user is at their desk before saying something or asking.",
+    inputSchema: { type: "object", properties: {}, additionalProperties: false },
+  },
+  {
     name: "ask",
     description:
       "Ask the user a short question out loud and wait for the spoken answer (transcribed, may be misheard).",
@@ -167,6 +173,21 @@ const tools = [
   },
 ] as const;
 
+/**
+ * Told to a session the user opened (Claude Code puts it in the session's instructions), so it
+ * knows the user may hear it rather than read it.
+ */
+export const sessionInstructions = [
+  "Varys is the user's voice assistant on this computer. The user may have left this screen and",
+  "hear you through Varys instead. When a turn that took a while ends, Varys says the first",
+  "sentence of your last message out loud, with this session's name, and the question you end",
+  "on, if any: so start your last message with the outcome in one plain sentence. If you need",
+  "the user's decision to go on, end your turn with one short question, or use ask when an",
+  "answer is needed now. To pass the user a message, use say; here tells you whether someone",
+  "is in the room, and when waits for them to come back. Use say only for something they'd",
+  "want to hear right away, not for progress.",
+].join(" ");
+
 const tellArgs = z.object({ to: z.string().min(1).max(80), text: z.string().min(1).max(4000) });
 
 const handOffArgs = z.object({
@@ -265,6 +286,8 @@ async function callTool(
           ],
         };
       }
+      case "here":
+        return text(await client.here());
       case "ask": {
         const parsed = askArgs.parse(args ?? {});
         const answer = await client.ask({
@@ -476,6 +499,7 @@ export function createMcpHandler(options: McpServerOptions): McpHandler {
           protocolVersion,
           capabilities: { tools: {} },
           serverInfo: { name: "varys", version: options.version },
+          ...(options.inbox === true ? { instructions: sessionInstructions } : {}),
         });
       }
       case "ping":

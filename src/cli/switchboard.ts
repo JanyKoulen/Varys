@@ -25,6 +25,11 @@ export interface SwitchboardParts {
   retryMs?: number;
   /** How long a session's answer to the user's words is still said when it comes. */
   answerMs?: number;
+  /**
+   * A turn of a session the user opened that ran this long is said when it ends: the user has
+   * likely left its screen by then.
+   */
+  longTurnMs?: number;
   now?: () => number;
 }
 
@@ -61,7 +66,8 @@ export interface Switchboard {
   tellAgent(agent: AgentStatus, text: string): Promise<Passed>;
   /**
    * A session finished a turn, with its last message. When it was answering something the user
-   * told it, the answer is said; resolves with whether it was.
+   * told it, the answer is said; after a long turn, its outcome is said at the next pause.
+   * Resolves with whether anything was said.
    */
   finished(agent: AgentStatus, reply: string | undefined): Promise<boolean>;
   /** An agent said something out loud. Resolves once it is said, or kept for later. */
@@ -113,6 +119,27 @@ function messageOf(text: string): string {
 function sentence(text: string): string {
   const trimmed = text.trim();
   return /[.!?]$/.test(trimmed) ? trimmed : `${trimmed}.`;
+}
+
+const maxDoneSentence = 200;
+
+/**
+ * What a session that finished a long turn has Varys say: its first sentence, and the question
+ * it ends on, if any, so the user knows it is waiting on them.
+ */
+export function doneLine(reply: string | undefined): string {
+  const text = (reply ?? "").replace(/\s+/g, " ").trim();
+  if (text === "") return "I'm done.";
+  const sentences = (text.match(/[^.!?]+(?:[.!?]+(?=\s|$)|$)/g) ?? [text])
+    .map((part) => part.trim())
+    .filter((part) => part !== "");
+  const cut = (part: string) =>
+    part.length > maxDoneSentence ? `${part.slice(0, maxDoneSentence - 1)}…` : part;
+  const first = cut(sentences[0] ?? text);
+  const question = [...sentences].reverse().find((part) => part.endsWith("?"));
+  return question === undefined || cut(question) === first
+    ? `I'm done. ${first}`
+    : `I'm done. ${first} ${cut(question)}`;
 }
 
 /** "Tester says: the build passed. Reviewer says: two comments are open." */
@@ -213,6 +240,9 @@ export function createSwitchboard(parts: SwitchboardParts): Switchboard {
   const bundleMs = parts.bundleMs ?? 4000;
   const retryMs = parts.retryMs ?? 1000;
   const answerMs = parts.answerMs ?? 30 * 60_000;
+  const longTurnMs = parts.longTurnMs ?? 60_000;
+  /** When each session last spoke out loud through Varys, by id. */
+  const spoke = new Map<string, number>();
   const now = parts.now ?? Date.now;
   /** Updates waiting for a pause, and anything said while nobody was in the room. */
   const waiting: Message[] = [];
@@ -376,6 +406,7 @@ export function createSwitchboard(parts: SwitchboardParts): Switchboard {
 
   const deliver: Switchboard["deliver"] = async (agent, text, urgency, deviceId) => {
     const message = { agent, text, deviceId };
+    spoke.set(agent.id, now());
     if (urgency === "fyi") {
       keep(kept, message);
       return;
@@ -486,10 +517,19 @@ export function createSwitchboard(parts: SwitchboardParts): Switchboard {
 
     async finished(agent, reply) {
       const at = asked.get(agent.id);
-      if (at === undefined) return false;
-      asked.delete(agent.id);
-      if (now() - at > answerMs) return false;
-      await deliver(agent, reply ?? `${agent.name} is done.`, "reply");
+      if (at !== undefined) {
+        asked.delete(agent.id);
+        if (now() - at <= answerMs) {
+          await deliver(agent, reply ?? `${agent.name} is done.`, "reply");
+          return true;
+        }
+      }
+      // A long turn the user started at its screen: they have likely walked away, so its outcome
+      // reaches them through Varys, at a pause and with its name. Not when it already spoke.
+      const since = agent.workingSince;
+      if (since === undefined || now() - since < longTurnMs) return false;
+      if ((spoke.get(agent.id) ?? 0) >= since) return false;
+      await deliver(agent, doneLine(reply), "update");
       return true;
     },
 

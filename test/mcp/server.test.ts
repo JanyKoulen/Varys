@@ -31,6 +31,9 @@ function fakeClient(fail = false) {
       calls.push(["when", request]);
       return { id: "w1", by: "Claude", until: Date.now() + 3_600_000, ...request };
     },
+    async here() {
+      return "Someone is in the room, since 21:40.";
+    },
     async watches() {
       return [];
     },
@@ -111,7 +114,7 @@ describe("MCP handler", () => {
     };
     // No channel: the user's words reach the session through Claude Code's own inbox.
     expect(init.result.capabilities).toEqual({ tools: {} });
-    expect(init.result.instructions).toBeUndefined();
+    expect(init.result.instructions).toContain("start your last message with the outcome");
     await new Promise((resolve) => setTimeout(resolve, 10));
     expect(calls).toContainEqual([
       "checkIn",
@@ -291,6 +294,18 @@ describe("MCP handler", () => {
     expect(tools.result.tools.map((tool) => tool.name)).not.toContain("tell");
   });
 
+  it("tells a session whether someone is in the room", async () => {
+    const { client } = fakeClient();
+    const handle = createMcpHandler({ client, version: "0" });
+    const list = (await handle(call(1, "tools/list"))) as {
+      result: { tools: { name: string }[] };
+    };
+    expect(list.result.tools.map((tool) => tool.name)).toContain("here");
+    expect(await handle(call(2, "tools/call", { name: "here", arguments: {} }))).toMatchObject({
+      result: { content: [{ text: "Someone is in the room, since 21:40." }] },
+    });
+  });
+
   it("waits for an event: Varys's own runs give a line to say, a session is told", async () => {
     const { client, calls } = fakeClient();
     const own = createMcpHandler({ client, version: "0", canEmit: false });
@@ -353,7 +368,7 @@ describe("MCP handler", () => {
     expect(calls).toEqual([["handOff", { project: "website", request: "check the PR" }]]);
   });
 
-  it("lists say, look, ask, checkin, emit and when", async () => {
+  it("lists say, look, here, ask, checkin, emit and when", async () => {
     const handle = createMcpHandler({ client: fakeClient().client, version: "0" });
     const response = (await handle(call(1, "tools/list"))) as {
       result: { tools: { name: string }[] };
@@ -361,6 +376,7 @@ describe("MCP handler", () => {
     expect(response.result.tools.map((tool) => tool.name)).toEqual([
       "say",
       "look",
+      "here",
       "ask",
       "checkin",
       "emit",

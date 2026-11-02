@@ -2,7 +2,13 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { type App, type AppParts, createApp, type Device } from "../../src/cli/app.js";
+import {
+  type App,
+  type AppParts,
+  createApp,
+  type Device,
+  presenceSentence,
+} from "../../src/cli/app.js";
 import { parseAppConfig } from "../../src/cli/config.js";
 import { createEventBus } from "../../src/core/event-bus.js";
 import {
@@ -884,5 +890,18 @@ describe("app", () => {
     await app?.stop();
     app = undefined;
     expect(watched).toEqual(["+phone", "-phone", "closed"]);
+  });
+});
+
+describe("presenceSentence", () => {
+  it("says whether someone is in the room, and from which camera", () => {
+    const at = new Date(2026, 10, 2, 21, 40).getTime();
+    expect(presenceSentence(undefined)).toContain("may be off");
+    expect(presenceSentence({ present: true, at, deviceId: "d1" }, () => "desk")).toMatch(
+      /^Someone is in the room, seen by desk, since \S+( PM)?\. It may not be the user/,
+    );
+    expect(presenceSentence({ present: false, at })).toMatch(
+      /^Nobody has been in the room since \S+( PM)?\.$/,
+    );
   });
 });
