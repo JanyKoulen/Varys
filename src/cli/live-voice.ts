@@ -192,6 +192,8 @@ interface Conversation {
   heldNoted: boolean;
   /** What the live voice is saying now, in Varys's one voice. */
   words: Speech | undefined;
+  /** The live voice's reply still playing, which the user can talk over to stop. */
+  playing: Speech | undefined;
   /**
    * Short bits the user said while Claude was working on their request, e.g. "it's called
    * like…": passed on together once it is done, instead of each starting its own turn.
@@ -262,7 +264,7 @@ const acknowledgeMs = 30_000;
 const stopWindowMs = 10_000;
 /** Short words said over Varys that stop it. */
 const stopWords =
-  /^(?:(?:no|oh|okay|ok)\W+)*(stop|wait|hold on|pause|enough|cancel|quiet|be quiet|shut up|shush|sorry)\b/i;
+  /^(?:(?:no|oh|okay|ok|hey|varys)\W+)*(stop|wait|hold on|pause|enough|cancel|quiet|be quiet|shut up|shush|sorry)\b/i;
 /** How long Varys waits for an answer to "Was that for me?". */
 const confirmMs = 10_000;
 /** Speech heard this soon after a conversation closed is likely more of it. */
@@ -1000,6 +1002,7 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
       held: false,
       heldNoted: false,
       words: undefined,
+      playing: undefined,
       extra: [],
       claudeAsked: false,
       rescued: undefined,
@@ -1052,13 +1055,19 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
         if (turn.paused && turn.text !== "" && !/\s$/.test(turn.text)) turn.text += " ";
         turn.paused = false;
         turn.text += update.text;
+        stopOverVoice(current, turn.text);
         clearTimeout(turn.settle);
         turn.settle = setTimeout(() => endTurn(current, turn, timed), turnPauseMs);
         turn.settle.unref?.();
       } else {
         if (current.words === undefined) {
-          current.words = parts.startSpeech(deviceId);
-          traceTiming("the live voice's reply", userStoppedAt(current), current.words);
+          const words = parts.startSpeech(deviceId);
+          current.words = words;
+          current.playing = words;
+          void words.done.then(() => {
+            if (current.playing === words) current.playing = undefined;
+          });
+          traceTiming("the live voice's reply", userStoppedAt(current), words);
         }
         current.words.write(update.text);
         const turn = current.turn;
@@ -1134,6 +1143,30 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
       at === undefined ? "never" : `${Math.round((now() - at) / 1000)}s ago`;
     return `${reason}; Varys last spoke ${ago(conversation.lastSaidAt)}, the user ${ago(conversation.lastHeardAt)}`;
   };
+
+  /**
+   * The user talks over the live voice's own reply, e.g. "stop" during a long story. The live
+   * voice hears them and stops its reply, but what it already wrote would still be said, so
+   * Varys stops saying it. An acknowledgement such as "okay" lets it go on, and so does sound
+   * from across the room.
+   */
+  function stopOverVoice(conversation: Conversation, said: string): void {
+    const playing = conversation.playing;
+    if (playing === undefined || playing.stopped || !speakingOn(conversation.deviceId)) return;
+    const words = said.trim();
+    const wanted = stopWords.test(words) || (wordCount(words) >= 3 && !acknowledgement.test(words));
+    if (!wanted) return;
+    const lastClose = hearings.get(conversation.deviceId)?.lastCloseAt();
+    if (
+      hearings.has(conversation.deviceId) &&
+      (lastClose === undefined || now() - lastClose > 4000)
+    ) {
+      return;
+    }
+    playing.stop();
+    conversation.playing = undefined;
+    parts.log("the user talked over Varys, so it stopped talking");
+  }
 
   /** Claude's answer is playing, so the live voice doesn't hear the microphone. */
   const claudeTalking = (conversation: Conversation) =>

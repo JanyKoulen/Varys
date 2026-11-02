@@ -76,6 +76,8 @@ export function createScriptedLive(
     let turn: Sound[] = [];
     let endOfTurn: NodeJS.Timeout | undefined;
     let speaking = Promise.resolve();
+    /** Goes up each time the user finishes a turn: like the real service, that cuts off a reply. */
+    let turns = 0;
     let delegations = 0;
 
     const emit = (event: Record<string, unknown>) => {
@@ -83,12 +85,14 @@ export function createScriptedLive(
     };
 
     const speak = (text: string) => {
+      const during = turns;
       speaking = speaking.then(async () => {
         if (record.closed) return;
         record.said.push(text);
         const { samples } = sounds.make("live", text, sampleRate);
         const perWord = (sampleRate * wordMs) / 1000;
         for (const [index, word] of wordsOf(text).entries()) {
+          if (turns !== during) return;
           emit({ type: "session.output_transcript.delta", delta: index === 0 ? word : ` ${word}` });
           const piece = samples.subarray(index * perWord, (index + 1) * perWord);
           emit({ type: "session.output_audio.delta", delta: toBase64(piece) });
@@ -102,6 +106,7 @@ export function createScriptedLive(
       endOfTurn = undefined;
       const text = turn.map((sound) => sound.text).join(" ");
       turn = [];
+      turns += 1;
       record.heard.push(text);
       for (const [index, word] of wordsOf(text).entries()) {
         emit({ type: "session.input_transcript.delta", delta: index === 0 ? word : ` ${word}` });

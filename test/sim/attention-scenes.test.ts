@@ -11,6 +11,7 @@ import { createSim, type Sim, type SimOptions } from "./sim.js";
 const brain: LiveBrain = (heard) => {
   if (/^(hi|hello|how are you)/i.test(heard)) return { say: "Hi Alex, all good here." };
   if (/thanks varys|that's all/i.test(heard)) return { say: "Anytime." };
+  if (/long story/i.test(heard)) return { say: tale };
   if (/tea|news anchor|is it raining|do it/i.test(heard)) return {};
   // Told what "Was that for me?" was about, it passes the answer on without a word.
   if (/^(yes|no)$/i.test(heard)) return { handOff: true };
@@ -20,6 +21,11 @@ const brain: LiveBrain = (heard) => {
 const story =
   "Here is the news. The build went green at noon. Sam merged the login fix after lunch. " +
   "Two reviews are still waiting on you. That's everything for now.";
+
+const tale =
+  "Once there was a lighthouse on a cliff above a restless sea. Its keeper polished the lens " +
+  "every night, though no ships had passed for years. One winter a storm came in from the west, " +
+  "and a small boat appeared in the dark, and the keeper lit the lamp and waited.";
 
 const agent: AgentScript = async (task, { work, write }) => {
   if (/open x/i.test(task.request)) {
@@ -276,6 +282,36 @@ describe("attention scenes", () => {
     await s.user.says("yes");
     await s.wait(10_000);
     expect(s.heard().at(-1)).toBe(`tts: ${story}`);
+  });
+
+  it("'stop' said over the live voice's long story stops it at once", async () => {
+    const s = await start();
+    await wake(s);
+    await s.user.says("tell me a long story");
+    await s.wait(4000);
+    expect(s.heard().at(-1)).toMatch(/^tts: Once there was a lighthouse/);
+    const saidAt = s.now();
+    await s.user.says("stop");
+    await s.wait(3000);
+    const stoppedAt =
+      s.played.findLast((entry) => entry.source === "tts" && tale.includes(entry.text.trim()))
+        ?.end ?? 0;
+    expect(stoppedAt - saidAt).toBeLessThan(2000);
+    expect(s.lines.some((line) => line.includes("the user talked over Varys, so it stopped"))).toBe(
+      true,
+    );
+  });
+
+  it("'okay' said over the live voice's story lets it go on", async () => {
+    const s = await start();
+    await wake(s);
+    await s.user.says("tell me a long story");
+    await s.wait(4000);
+    await s.user.says("okay");
+    await s.wait(3000);
+    expect(s.lines.some((line) => line.includes("the user talked over Varys, so it stopped"))).toBe(
+      false,
+    );
   });
 
   it("'stop' said over Claude's answer stops it, 'okay great' lets it go on", async () => {
