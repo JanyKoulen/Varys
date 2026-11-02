@@ -494,6 +494,17 @@ describe("varys commands", () => {
       ]);
     });
 
+    it("allows removing a scratch file in the temp folder without asking", async () => {
+      const { client, calls } = fakeClient({ approval: "deny" });
+      const scratch = JSON.stringify({
+        ...JSON.parse(request),
+        tool_input: { command: "rm -f /tmp/varys-shot.png" },
+      });
+      const result = await exec(["approve"], { client, stdin: scratch, answered: notYet });
+      expect(JSON.parse(result.out)).toEqual(allow);
+      expect(calls).toEqual([]);
+    });
+
     it("denies on a no", async () => {
       const { client } = fakeClient({ approval: "deny" });
       const result = await exec(["approve"], { client, stdin: request, answered: notYet });

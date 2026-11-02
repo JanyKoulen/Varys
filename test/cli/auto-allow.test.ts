@@ -1,0 +1,88 @@
+import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { homedir, tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { autoAllowed, plainWords, tempRoots } from "../../src/cli/auto-allow.js";
+
+describe("plainWords", () => {
+  it("splits a plain command, and refuses anything more", () => {
+    expect(plainWords(`rm -f '/tmp/a b.png' "/tmp/c"`)).toEqual([
+      "rm",
+      "-f",
+      "/tmp/a b.png",
+      "/tmp/c",
+    ]);
+    expect(plainWords("rm /tmp/a && rm ~/b")).toBeUndefined();
+    expect(plainWords("rm /tmp/a; rm -rf ~")).toBeUndefined();
+    expect(plainWords("rm $(cat list)")).toBeUndefined();
+    expect(plainWords("rm /tmp/a > /dev/null")).toBeUndefined();
+    expect(plainWords("X=1 rm /tmp/a")).toBeUndefined();
+    expect(plainWords("rm 'unclosed")).toBeUndefined();
+  });
+});
+
+describe("autoAllowed", () => {
+  let scratch: string;
+  let roots: string[];
+  const project = join(homedir(), "varys-auto-allow-test-never-created");
+
+  beforeEach(async () => {
+    roots = await tempRoots();
+    scratch = await mkdtemp(join(tmpdir(), "varys-auto-allow-"));
+    await writeFile(join(scratch, "shot.png"), "x");
+  });
+
+  afterEach(async () => {
+    await rm(scratch, { recursive: true, force: true });
+  });
+
+  const bash = (command: string, cwd = project) => autoAllowed("Bash", { command }, cwd, roots);
+
+  it("allows removing Claude's scratch files in the temp folder", async () => {
+    expect(await bash(`rm ${join(scratch, "shot.png")}`)).toBeDefined();
+    expect(await bash(`rm -rf ${scratch}`)).toBeDefined();
+    expect(await bash(`rm -f ${join(scratch, "gone-already.txt")}`)).toBeDefined();
+    expect(await bash(`rm ${join(scratch, "*.png")}`)).toBeDefined();
+    expect(await bash("rm shot.png", scratch)).toBeDefined();
+    expect(await bash(`mkdir -p ${join(scratch, "new")}`)).toBeDefined();
+    expect(
+      await autoAllowed("Write", { file_path: join(scratch, "n.txt") }, project, roots),
+    ).toBeDefined();
+  });
+
+  it("asks for anything outside the temp folder", async () => {
+    expect(await bash(`rm ${join(homedir(), "notes.txt")}`)).toBeUndefined();
+    expect(await bash("rm notes.txt")).toBeUndefined();
+    expect(
+      await bash(`rm ${join(scratch, "shot.png")} ${join(homedir(), "notes.txt")}`),
+    ).toBeUndefined();
+    expect(await bash(`rm -rf ${join(scratch, "..", "..", "home")}`)).toBeUndefined();
+    expect(await bash(`rm -rf ${roots[0]}`)).toBeUndefined();
+    expect(await bash(`rm -rf ${join(roots[0] ?? "/tmp", "*")}`)).toBeUndefined();
+    expect(await bash(`rm -rf ${scratch} && rm -rf ${homedir()}`)).toBeUndefined();
+    expect(await bash(`rm --no-preserve-root ${scratch}`)).toBeUndefined();
+    expect(await bash(`cp ${join(scratch, "shot.png")} ${scratch}/b.png`)).toBeUndefined();
+    expect(await bash("rm")).toBeUndefined();
+    expect(
+      await autoAllowed("Write", { file_path: join(project, "a.ts") }, project, roots),
+    ).toBeUndefined();
+  });
+
+  it("follows links out of the temp folder, and then asks", async () => {
+    const outside = await mkdtemp(join(process.cwd(), ".auto-allow-outside-"));
+    try {
+      await mkdir(join(outside, "keep"));
+      await symlink(outside, join(scratch, "link"));
+      expect(await bash(`rm -rf ${join(scratch, "link", "keep")}`)).toBeUndefined();
+      expect(await bash(`rm -rf ${join(scratch, "link")}/`)).toBeUndefined();
+    } finally {
+      await rm(outside, { recursive: true, force: true });
+    }
+  });
+
+  it("lets Varys's own say and ask through, but not look", async () => {
+    expect(await autoAllowed("mcp__varys__say", {}, project, roots)).toBeDefined();
+    expect(await autoAllowed("mcp__varys__look", {}, project, roots)).toBeUndefined();
+    expect(await autoAllowed("mcp__gmail__send", {}, project, roots)).toBeUndefined();
+  });
+});

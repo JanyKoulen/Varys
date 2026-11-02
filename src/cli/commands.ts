@@ -7,6 +7,7 @@ import { soundKind } from "../core/sounds.js";
 import { parseDuration } from "../routines/duration.js";
 import { loadRoutines } from "../routines/load.js";
 import { answeredOnScreen, hookOutput, permissionRequestSchema } from "./approve.js";
+import { autoAllowed, tempRoots } from "./auto-allow.js";
 import { type ControlClient, ControlError } from "./control-client.js";
 import { type Harness, harnessOf } from "./harness.js";
 import { hookStatus, notificationMessage, quietEvents } from "./notify.js";
@@ -218,6 +219,14 @@ const approve: Command = async (_args, { output, client, env, readStdin, answere
     const parsed = permissionRequestSchema.safeParse(JSON.parse((await readStdin()) || "null"));
     if (!parsed.success) return 0;
     const request = parsed.data;
+    // Cleaning up a scratch file in the temp folder isn't worth asking about out loud.
+    const roots = await tempRoots(env);
+    if (
+      (await autoAllowed(request.tool_name, request.tool_input, request.cwd, roots)) !== undefined
+    ) {
+      result = hookOutput("allow");
+      return 0;
+    }
     const onScreen = new AbortController();
     if (request.transcript_path !== undefined) {
       void (answered ?? answeredOnScreen)(request.transcript_path, request, done.signal).then(() =>
