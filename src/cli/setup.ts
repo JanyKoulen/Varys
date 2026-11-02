@@ -3,6 +3,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import { varysMcpConfig } from "../agents/claude-code.js";
 import { runCommand } from "../agents/process.js";
 import type { VarysPaths } from "../core/paths.js";
 import { ensureAgentWorkspace, moveToGeneralFolder } from "../routines/workspace.js";
@@ -179,7 +180,20 @@ export async function setup(options: SetupOptions, deps: SetupDependencies): Pro
       const scope = name === "codex" ? [] : ["--scope", "user"];
       // Replaces an earlier registration, which may point at another copy of Varys.
       await exec(command, ["mcp", "remove", ...scope, "varys"]);
-      const code = await exec(command, ["mcp", "add", ...scope, "varys", "--", ...mcp]);
+      // Claude Code keeps Varys's few tools always loaded, so a session using one doesn't first
+      // spend a step looking it up.
+      const [mcpCommand = "", ...mcpArgs] = mcp;
+      const add =
+        name === "codex"
+          ? ["mcp", "add", "varys", "--", ...mcp]
+          : [
+              "mcp",
+              "add-json",
+              ...scope,
+              "varys",
+              JSON.stringify(varysMcpConfig(mcpCommand, mcpArgs).mcpServers.varys),
+            ];
+      const code = await exec(command, add);
       say(
         code === 0
           ? `  Registered the varys MCP server with ${label}.`

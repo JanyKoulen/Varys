@@ -64,6 +64,11 @@ export interface ClaudeCodeOptions {
    * out loud. Without it, ask-first tools are denied in runs with the user's own settings.
    */
   approveCommand?: string;
+  /**
+   * The command that runs Varys's MCP server, e.g. `node main.js mcp`. Varys's runs get it with
+   * its tools always loaded, so using `say` or `look` doesn't first cost a ToolSearch step.
+   */
+  varysMcp?: readonly string[];
   env?: NodeJS.ProcessEnv;
   killGraceMs?: number;
 }
@@ -184,7 +189,10 @@ function translateGrant(grant: ToolGrant, permissions: Permissions): string | un
  */
 export function claudeCodeArgs(
   request: AgentRequest,
-  options: Pick<ClaudeCodeOptions, "cwd" | "model" | "maxBudgetUsd" | "approveCommand">,
+  options: Pick<
+    ClaudeCodeOptions,
+    "cwd" | "model" | "maxBudgetUsd" | "approveCommand" | "varysMcp"
+  >,
 ): ClaudeArgs {
   const permissions: Permissions = {
     builtIn: new Set(),
@@ -275,11 +283,23 @@ export function claudeCodeArgs(
   if (permissions.chrome) {
     args.push("--chrome");
   }
+  const [mcpCommand, ...mcpArgs] = options.varysMcp ?? [];
+  if (mcpCommand !== undefined) {
+    // Takes the place of the varys server the user registered, with the same command.
+    args.push("--mcp-config", JSON.stringify(varysMcpConfig(mcpCommand, mcpArgs)));
+  }
   const allowed = [...new Set(permissions.allowed)];
   if (allowed.length > 0) {
     args.push("--allowedTools", ...allowed);
   }
   return { ok: true, args };
+}
+
+/** Varys's MCP server with its tools always loaded, as Claude Code's MCP config takes it. */
+export function varysMcpConfig(command: string, args: readonly string[]) {
+  return {
+    mcpServers: { varys: { type: "stdio", command, args: [...args], alwaysLoad: true } },
+  };
 }
 
 export function claudeCodePrompt(request: AgentRequest): string {

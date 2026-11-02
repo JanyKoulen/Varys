@@ -65,6 +65,25 @@ describe("claudeCodeArgs", () => {
     expect(args).not.toContain("mcp__claude-in-chrome");
   });
 
+  it("gives Varys's own MCP server with its tools always loaded, in place of the user's", () => {
+    const built = claudeCodeArgs(request({ tools: [{ kind: "user" }] }), {
+      cwd,
+      varysMcp: ["node", "/opt/varys/main.js", "mcp"],
+    });
+    if (!built.ok) throw new Error(built.reason);
+    expect(JSON.parse(valueAfter(built.args, "--mcp-config") ?? "{}")).toEqual({
+      mcpServers: {
+        varys: {
+          type: "stdio",
+          command: "node",
+          args: ["/opt/varys/main.js", "mcp"],
+          alwaysLoad: true,
+        },
+      },
+    });
+    expect(argsFor([{ kind: "user" }])).not.toContain("--mcp-config");
+  });
+
   it("gives a run without grants no tools at all", () => {
     const args = argsFor([]);
     expect(valueAfter(args, "--tools")).toBe("");

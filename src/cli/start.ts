@@ -86,6 +86,7 @@ function agents(config: ReturnType<typeof parseAppConfig>, cwd: string): Record<
       createClaudeCodeAgent({
         cwd,
         approveCommand: claudeApproveCommand(defaultCliCommand()),
+        varysMcp: [...defaultCliCommand(), "mcp"],
         ...(claude.model === undefined ? {} : { model: claude.model }),
         ...(claude.maxBudgetUsd === undefined ? {} : { maxBudgetUsd: claude.maxBudgetUsd }),
       }),

@@ -181,14 +181,16 @@ describe("setup", () => {
       [
         "claude",
         "mcp",
-        "add",
+        "add-json",
         "--scope",
         "user",
         "varys",
-        "--",
-        "node",
-        "/opt/varys/cli/main.js",
-        "mcp",
+        JSON.stringify({
+          type: "stdio",
+          command: "node",
+          args: ["/opt/varys/cli/main.js", "mcp"],
+          alwaysLoad: true,
+        }),
       ],
     ]);
     expect(lines).toContain("Codex: Codex is not installed; skipped.");
