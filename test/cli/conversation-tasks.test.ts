@@ -2,7 +2,7 @@ import { tmpdir } from "node:os";
 import { describe, expect, it, vi } from "vitest";
 import type { AgentStatus } from "../../src/cli/agent-registry.js";
 import type { App } from "../../src/cli/app.js";
-import { createConversationTasks } from "../../src/cli/conversation-tasks.js";
+import { createConversationTasks, toolActivity } from "../../src/cli/conversation-tasks.js";
 import type { Agent, AgentRequest } from "../../src/core/providers.js";
 import type { ShelfEntry } from "../../src/routines/shelf.js";
 
@@ -109,5 +109,16 @@ describe("handing a request to a project", () => {
     await settle();
     expect(t.runs.map((run) => run.request.resumeSessionId)).toEqual(["mine"]);
     expect(t.chats).toEqual(["your chat"]);
+  });
+});
+
+describe("toolActivity", () => {
+  it("says in plain words what a tool call means the task is doing", () => {
+    expect(toolActivity("mcp__claude-in-chrome__navigate")).toBe("using Chrome");
+    expect(toolActivity("mcp__varys__say")).toBe("talking to you");
+    expect(toolActivity("mcp__google_calendar__list_events")).toBe("using google calendar");
+    expect(toolActivity("Bash")).toBe("running commands");
+    expect(toolActivity("WebSearch")).toBe("searching the web");
+    expect(toolActivity("Something")).toBe("working on it");
   });
 });

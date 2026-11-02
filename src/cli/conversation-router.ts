@@ -77,7 +77,7 @@ const lead = /^(?:(?:and|so|okay|ok|hey|please|can you|could you|would you|varys
 const stopTask =
   /^(?:(?:no|okay|ok|actually|wait|please)[\s,.!?…-]+)*(?:stop|cancel|never ?mind|forget it|stop it|stop that|cancel (?:it|that|the task))[\s.!]*(?:please)?[\s.!]*$/i;
 const whatsRunning =
-  /\b(what'?s running|what is running|what'?s going on|what is going on|anything running|what are you (?:doing|working on)|what'?s happening)\b/i;
+  /\b(what'?s running|what is running|what'?s going on|what is going on|anything running|what are you (?:doing|working on)|what'?s happening|how'?s it going|how is it going|how far (?:are you|along)|are you (?:done|finished) yet|is it (?:done|finished) yet)\b/i;
 const startIn =
   /^(?:start|begin|open|create|make)\s+(?:a\s+)?(?:new\s+)?(?:task|session|chat|job)\s+(?:in|for|on|at)\s+(.+)$/i;
 const maxNameWords = 4;
@@ -108,6 +108,14 @@ export function folderMatches(name: string, folder: string): boolean {
   return said.join("") === own.join("") || said.every((word) => own.includes(word));
 }
 
+/** "40 seconds", "2 minutes", for how long something has run. */
+export function spokenDuration(ms: number): string {
+  const seconds = Math.max(1, Math.round(ms / 1000));
+  if (seconds < 60) return `${seconds} second${seconds === 1 ? "" : "s"}`;
+  const minutes = Math.round(seconds / 60);
+  return `${minutes} minute${minutes === 1 ? "" : "s"}`;
+}
+
 /** "Game is working: fix the jump. Your task "email Sam" is done." from what Varys knows. */
 export function statusReport(
   sessions: readonly AgentStatus[],
@@ -118,8 +126,17 @@ export function statusReport(
   const recent = shelf.filter((entry) => now - entry.at <= statusWindowMs).reverse();
   for (const entry of recent) {
     if (entry.kind === "task") {
-      const state = entry.state === "working" ? "is working" : `is ${entry.state ?? "done"}`;
-      lines.push(sentence(`The task "${entry.title}" ${state}`));
+      if (entry.state === "working") {
+        // "How's it going?" gets how long it has run and what it is doing, from the task itself.
+        const doing = entry.note === undefined ? "" : `, ${entry.note}`;
+        lines.push(
+          sentence(
+            `The task "${entry.title}" is working, ${spokenDuration(now - entry.since)} in${doing}`,
+          ),
+        );
+        continue;
+      }
+      lines.push(sentence(`The task "${entry.title}" is ${entry.state ?? "done"}`));
     } else if (entry.kind === "session" && entry.state === "ended") {
       lines.push(sentence(`${entry.title} ended earlier`));
     }

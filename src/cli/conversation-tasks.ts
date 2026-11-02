@@ -65,6 +65,20 @@ export function projectsNote(projects: readonly { name: string; about?: string }
 
 const dayMs = 24 * 3_600_000;
 
+/** What a tool call says the task is doing, e.g. "using Chrome", for "how's it going?". */
+export function toolActivity(tool: string): string {
+  if (tool.startsWith("mcp__claude-in-chrome__")) return "using Chrome";
+  const server = /^mcp__([^_]+(?:_[^_]+)*)__/.exec(tool)?.[1];
+  if (server === "varys") return "talking to you";
+  if (server !== undefined) return `using ${server.replace(/[-_]+/g, " ")}`;
+  if (tool === "Bash") return "running commands";
+  if (tool === "WebSearch" || tool === "WebFetch") return "searching the web";
+  if (tool === "Read" || tool === "Grep" || tool === "Glob") return "reading files";
+  if (tool === "Edit" || tool === "Write") return "editing files";
+  if (tool === "Agent" || tool === "Task") return "working with a helper";
+  return "working on it";
+}
+
 /** The harness a task's session can be reopened with. */
 function harnessOf(agentName: string): { harness: "claude-code" | "codex" } | undefined {
   return agentName === "claude-code" || agentName === "codex" ? { harness: agentName } : undefined;
@@ -128,7 +142,7 @@ export function createConversationTasks(parts: ConversationTasksParts): Conversa
         resume !== undefined ? "your chat" : sessionId() === undefined ? "new chat" : "same chat";
       const answer = await app.task(
         title,
-        () => delegate(words, onText, signal),
+        (note) => delegate(words, onText, signal, (tool) => note(toolActivity(tool))),
         where,
         () => {
           // A fresh task has no session until the agent answers; a follow-up has its own.

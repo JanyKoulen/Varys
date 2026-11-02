@@ -161,6 +161,29 @@ describe("statusReport", () => {
     ];
     expect(statusReport([], shelf, 6 * hour)).toBe("website ended earlier.");
   });
+
+  it("says how long a task has run and what it is doing", () => {
+    const shelf: ShelfEntry[] = [
+      {
+        kind: "task",
+        id: "x",
+        since: 0,
+        at: 30_000,
+        title: "open X",
+        state: "working",
+        note: "using Chrome",
+      },
+    ];
+    expect(statusReport([], shelf, 40_000)).toBe(
+      'The task "open X" is working, 40 seconds in, using Chrome.',
+    );
+  });
+
+  it("answers 'how's it going?' from what Varys knows, without Claude", async () => {
+    const t = setup();
+    expect(says(await t.route("how's it going?"))).toMatch(/^Nothing is running/);
+    expect(t.started).toEqual([]);
+  });
 });
 
 describe("folderMatches", () => {
@@ -202,8 +225,8 @@ describe("folderMatches", () => {
         { words: "on the website, add a contact page", folder: site.folder, fresh: false },
       ]);
       // Anything that doesn't carry on the request goes to the general session.
-      await t.route("how is it going?");
-      expect(t.started.at(-1)).toEqual({ words: "how is it going?", fresh: false });
+      await t.route("what is the weather like?");
+      expect(t.started.at(-1)).toEqual({ words: "what is the weather like?", fresh: false });
       await t.route("Very.");
       expect(t.started).toHaveLength(4);
       // Later, a request naming nothing is general again.

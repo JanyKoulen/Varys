@@ -158,7 +158,8 @@ export interface App {
    */
   task(
     title: string,
-    work: () => Promise<string>,
+    /** `note` tells the shelf what the task is doing now, e.g. "using Chrome". */
+    work: (note: (text: string) => void) => Promise<string>,
     folder?: string,
     session?: () => TaskSession,
     /** Which chat it runs in, e.g. "new chat", for the view. */
@@ -863,7 +864,9 @@ export function createApp(parts: AppParts): App {
       conversation.add("varys", title, "started", where, folder ?? parts.paths.agent, chat);
       running.set(id, { title, folder, session });
       try {
-        const answer = await work();
+        const answer = await work((note) =>
+          shelf.task(id, title, "working", note, folder, session()),
+        );
         shelf.task(id, title, "done", answer, folder, session());
         return answer;
       } catch (error) {

@@ -351,7 +351,13 @@ export interface VoiceDelegate {
    * Gives the agent the user's words and resolves with its answer to say. The answer also goes
    * to `onText` as it is written. Once `signal` aborts the agent stops and this resolves.
    */
-  (words: string, onText?: (text: string) => void, signal?: AbortSignal): Promise<string>;
+  (
+    words: string,
+    onText?: (text: string) => void,
+    signal?: AbortSignal,
+    /** Told each tool the agent uses, e.g. to say what it is doing. */
+    onTool?: (name: string) => void,
+  ): Promise<string>;
   /** Starts the agent ahead of the first hand-off, e.g. when a conversation opens. */
   warm(): void;
   /** Forgets the conversation so far; the next hand-off starts fresh. */
@@ -449,9 +455,9 @@ export function createDelegate(options: DelegateOptions): VoiceDelegate {
     return warm.session;
   };
 
-  const progress = (resumed: boolean) => {
-    if (options.trace === undefined) return undefined;
-    const trace = options.trace;
+  const progress = (resumed: boolean, onTool?: (name: string) => void) => {
+    if (options.trace === undefined && onTool === undefined) return undefined;
+    const trace = options.trace ?? (() => {});
     const handedAt = now();
     const elapsed = () => `+${((now() - handedAt) / 1000).toFixed(1)}s`;
     let sawTool = false;
@@ -463,6 +469,8 @@ export function createDelegate(options: DelegateOptions): VoiceDelegate {
       const input = event.input === undefined ? "" : `: ${event.input}`;
       trace(`agent ${elapsed()} ${sawTool ? "tool" : "first tool"} ${event.name}${input}`);
       sawTool = true;
+      // Finding a tool or writing the reply says nothing about what the task is doing.
+      if (event.name !== "ToolSearch" && event.name !== "StructuredOutput") onTool?.(event.name);
     };
   };
 
@@ -471,6 +479,7 @@ export function createDelegate(options: DelegateOptions): VoiceDelegate {
     timeoutMs: number,
     onText?: (text: string) => void,
     signal?: AbortSignal,
+    onTool?: (name: string) => void,
   ) => {
     const request: AgentRequest = {
       runId: newRunId(),
@@ -483,7 +492,7 @@ export function createDelegate(options: DelegateOptions): VoiceDelegate {
     if (recent() && session !== undefined) {
       request.resumeSessionId = session.id;
     }
-    const watch = progress(request.resumeSessionId !== undefined);
+    const watch = progress(request.resumeSessionId !== undefined, onTool);
     if (watch !== undefined) request.onProgress = watch;
     return agent.run(request, signal);
   };
@@ -502,6 +511,7 @@ export function createDelegate(options: DelegateOptions): VoiceDelegate {
     followUp: boolean,
     onText?: (text: string) => void,
     signal?: AbortSignal,
+    onTool?: (name: string) => void,
   ): Promise<AgentReply> => {
     const timeoutMs = options.timeoutMs ?? 300_000;
     const live = openWarm();
@@ -515,7 +525,7 @@ export function createDelegate(options: DelegateOptions): VoiceDelegate {
     let reply: AgentReply | undefined;
     if (live !== undefined && warm !== undefined) {
       warm.used = true;
-      const watch = progress(followUp);
+      const watch = progress(followUp, onTool);
       let wrote = false;
       working += 1;
       reply = await live
@@ -551,7 +561,7 @@ export function createDelegate(options: DelegateOptions): VoiceDelegate {
         reply = undefined;
       }
     }
-    reply ??= await runCold(prompt, timeoutMs, onText, signal);
+    reply ??= await runCold(prompt, timeoutMs, onText, signal, onTool);
     options.record?.(answerBlock(agent.name, reply, startedAt, now()));
     options.onReply?.(reply);
     if (reply.sessionId !== undefined) {
@@ -560,7 +570,12 @@ export function createDelegate(options: DelegateOptions): VoiceDelegate {
     return reply;
   };
 
-  const delegate = async (words: string, onText?: (text: string) => void, signal?: AbortSignal) => {
+  const delegate = async (
+    words: string,
+    onText?: (text: string) => void,
+    signal?: AbortSignal,
+    onTool?: (name: string) => void,
+  ) => {
     const followUp = recent();
     const profile = followUp || options.profile === undefined ? undefined : await options.profile();
     const prompt = conversationPrompt(
@@ -570,7 +585,7 @@ export function createDelegate(options: DelegateOptions): VoiceDelegate {
       followUp ? undefined : options.background?.(),
     );
     unremembered += 1;
-    const reply = await send(prompt, followUp, onText, signal);
+    const reply = await send(prompt, followUp, onText, signal, onTool);
     const spoken = reply.ok
       ? reply.spoken
       : reply.error === undefined
