@@ -26,6 +26,7 @@ import { createOpenAILiveConversation } from "../../src/voice/live-conversation/
 import { Secret } from "../../src/voice/secret.js";
 import { unheardSpeech } from "../../src/voice/speech.js";
 import { startsWithWakePhrase, withoutWakePhrase } from "../../src/voice/wake-phrase.js";
+import type { VoiceCheck } from "../../src/voice/your-voice.js";
 import { type AgentScript, createSimAgent } from "./agent.js";
 import { createScriptedLive, type LiveBrain, type ScriptedLiveOptions } from "./gpt-live.js";
 import { createPhone, type Overlap, type Played } from "./phone.js";
@@ -54,6 +55,13 @@ export interface SimOptions {
   places?: Record<string, PlaceSettings>;
   /** The phones' microphones pick up Varys's voice between the user's words. */
   echo?: boolean;
+  /**
+   * How well Varys knows the user's voice: "known" from the start, "learning" from what it
+   * hears, after three times. Without it, Varys goes by loudness alone.
+   */
+  yourVoice?: "known" | "learning";
+  /** How loud the TV reaches the microphone; across the room by default, -40 dB. */
+  tvLevelDb?: number;
 }
 
 const phoneId = "phone";
@@ -213,7 +221,11 @@ export async function createSim(options: SimOptions) {
    * How loud each kind of sound reaches a microphone: the user talks close to it, a TV or music
    * plays across the room, and Varys's own voice leaks through the echo canceller faintly.
    */
-  const levels: Record<string, number> = { user: -18, tv: -40, music: -40 };
+  const levels: Record<string, number> = {
+    user: -18,
+    tv: options.tvLevelDb ?? -40,
+    music: -40,
+  };
   const ears: Ears = (audio) => {
     let level = -70;
     for (const run of sounds.runs(audio)) {
@@ -222,6 +234,35 @@ export async function createSim(options: SimOptions) {
     }
     return { speech: level > -70, levelDb: level };
   };
+  /**
+   * Tells voices apart as a speaker model would: speech that is mostly the user's is alike
+   * their voice, anything else isn't. Learning keeps what it learned from, by who said it.
+   */
+  const learnedFrom: string[] = [];
+  const mostlyUser = (speech: Int16Array[]) => {
+    let user = 0;
+    let total = 0;
+    for (const piece of speech) {
+      for (const run of sounds.runs(piece)) {
+        if (run.sound === undefined) continue;
+        total += run.samples;
+        if (run.sound.source === "user") user += run.samples;
+      }
+    }
+    return total > 0 && user / total > 0.5;
+  };
+  const yourVoice: VoiceCheck | undefined =
+    options.yourVoice === undefined
+      ? undefined
+      : {
+          threshold: 0.4,
+          ready: () => options.yourVoice === "known" || learnedFrom.length >= 3,
+          score: (speech) => (mostlyUser(speech) ? 0.8 : 0.05),
+          learn: (speech) => {
+            learnedFrom.push(mostlyUser(speech) ? "user" : "someone else");
+            return `learning your voice (${learnedFrom.length} samples)`;
+          },
+        };
   /** Speech-to-text, as it would hear the audio: every sound's words, in order. */
   const transcribe = (audio: Int16Array) => {
     const heard: string[] = [];
@@ -284,6 +325,7 @@ export async function createSim(options: SimOptions) {
     trace: (line) => app?.record(line),
     quietMs: config.conversation.quietSeconds * 1000,
     ...(config.conversation.attention ? { ears: () => ears } : {}),
+    ...(yourVoice === undefined ? {} : { voice: yourVoice }),
     transcribe: async (audio) => transcribe(audio),
     chime: chime(),
     closingTone: {
@@ -355,6 +397,8 @@ export async function createSim(options: SimOptions) {
     inboxAnswers: async (socket: string) => inboxes.has(socket),
     /** The coding agent's tasks so far. */
     tasks,
+    /** Who said each bit of speech Varys learned the user's voice from. */
+    learnedFrom,
     /** The quiet last turns of conversations, asking the agent to keep what it learned. */
     remembered,
     /** Each GPT-Live session so far, with what it heard, was told and said. */

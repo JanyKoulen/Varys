@@ -1,11 +1,13 @@
 import type { Pcm16Mono16k } from "../core/providers.js";
 import type { SpeechDetector } from "./speech-detector.js";
+import type { VoiceCheck } from "./your-voice.js";
 
 // Outside a conversation, clear close speech gets Varys's attention without the wake word; in
 // one, the user talking over Varys stops it. Both need to tell the user, close to the device,
 // from a TV across the room, music, or Varys's own voice left over after echo cancellation.
 // The browser's gain control evens out loudness over time, so loudness is judged against the
-// room's own quiet as well as on its own.
+// room's own quiet as well as on its own. Once Varys has learned the user's voice, it goes by
+// the voice instead: a TV close to the microphone is loud, but it isn't the user.
 
 /** What one piece of microphone audio holds. */
 export interface Heard {
@@ -18,18 +20,38 @@ export interface Heard {
 /** Hears one device's microphone piece by piece; it may keep state between pieces. */
 export type Ears = (audio: Pcm16Mono16k) => Heard;
 
+/**
+ * Whose voice a stretch of speech is in: the user's, someone else's (a TV, a guest), or
+ * "unknown" when Varys hasn't learned the user's voice yet or there was too little to tell.
+ */
+export type Voice = "user" | "other" | "unknown";
+
 /** A stretch of speech, ended by a pause. */
 export interface Utterance {
   startedAt: number;
   endedAt: number;
   /** Clear and close to the device: words, loud, and well above the room's quiet. */
   close: boolean;
+  /** Whose voice it was in. */
+  voice: Voice;
+  /** How alike it was to the user's voice at best, when that was checked. */
+  voiceScore?: number;
+  /** The user said it, as far as Varys can tell: in their voice, or close if it can't tell. */
+  mine: boolean;
   /** Sound filled the room before it, as when a TV or music is on. */
   busyRoom: boolean;
   /** Why it wasn't close, for the trace. */
   why?: string;
   /** Its audio, with a moment from before it started. */
   audio: Pcm16Mono16k[];
+  /** Only its speech, for telling whose voice it is. */
+  speech: Pcm16Mono16k[];
+}
+
+/** Whether the user spoke lately, and if not, why it seems not. */
+export interface HeardUser {
+  heard: boolean;
+  why: string;
 }
 
 export interface Hearing {
@@ -41,6 +63,26 @@ export interface Hearing {
   current(): Pcm16Mono16k[];
   /** When close speech was last heard, if ever. */
   lastCloseAt(): number | undefined;
+  /**
+   * Whether the user spoke since then: in their voice once Varys knows it, else close to the
+   * device. Words that reach Varys later, e.g. from the live voice, are the user's only if so.
+   */
+  userSince(since: number): HeardUser;
+  /** Whose voice the utterance going on now is in, so far. */
+  voiceNow(): Voice;
+  /**
+   * The utterance going on now, or one that just ended, was the user's, e.g. "Hey Varys":
+   * Varys learns their voice from it, unless a TV or music was on.
+   */
+  vouch(): void;
+  /** Varys learns the user's voice from an utterance known to be theirs. */
+  learn(utterance: Utterance): void;
+}
+
+export interface HearingOptions {
+  /** Tells the user's voice from others once it has learned it. */
+  voice?: VoiceCheck;
+  trace?: (line: string) => void;
 }
 
 /** Close speech is at least this loud, whatever the room. */
@@ -61,6 +103,31 @@ const busyWindowMs = 20_000;
 /** Speech in more than this share of the time before means something is playing. */
 const busyShare = 0.6;
 const sampleRate = 16_000;
+/** Speech at least this loud is checked for the user's voice, near or not. */
+const voicedMinDb = closeMinDb - 10;
+/** Less speech than this is too little to tell a voice by. */
+const voiceMinMs = 800;
+/** This much speech tells a voice reliably. */
+const voiceSureMs = 1500;
+/** A check of the voice listens to the last this much speech. */
+const voiceWindowMs = 2000;
+/** In a long utterance, the voice is checked again after this much more speech. */
+const voiceEveryMs = 1000;
+/** Asked about the voice now, it is checked again after this much more speech. */
+const askedEveryMs = 250;
+/** "Hey Varys" heard this soon after an utterance ended still vouches for it. */
+const vouchMs = 2000;
+const farWhy = "it sounded far away, like a TV, music or someone else";
+
+/**
+ * Whose voice speech is in, from how alike it is to the user's and how long it is: a short bit
+ * is only taken as someone else's if it is clearly unlike the user.
+ */
+export function judgeVoice(score: number, ms: number, threshold: number): Voice {
+  if (ms < voiceMinMs) return "unknown";
+  if (score >= threshold) return "user";
+  return ms >= voiceSureMs || score < threshold / 2 ? "other" : "unknown";
+}
 
 /** RMS loudness of 16-bit samples in dB below full scale. */
 export function levelDb(samples: Pcm16Mono16k): number {
@@ -92,25 +159,47 @@ interface Piece {
   heard: Heard;
 }
 
+interface Going {
+  startedAt: number;
+  audio: Pcm16Mono16k[];
+  closeMs: number;
+  ms: number;
+  quietMs: number;
+  lastClose: number | undefined;
+  speech: Pcm16Mono16k[];
+  speechMs: number;
+  /** How much of its speech had been heard when its voice was last checked. */
+  checkedMs: number;
+  voice: Voice;
+  score: number | undefined;
+  vouched: boolean;
+}
+
 /**
- * Follows one device's microphone and tells close speech from the rest. `onUtterance` gets
- * each utterance once a pause, or the microphone going quiet, ends it.
+ * Follows one device's microphone and tells close speech from the rest, and once it knows the
+ * user's voice, the user from everyone else. `onUtterance` gets each utterance once a pause, or
+ * the microphone going quiet, ends it.
  */
 export function createHearing(
   ears: Ears,
   onUtterance: (utterance: Utterance) => void,
   now: () => number = Date.now,
+  options: HearingOptions = {},
 ): Hearing {
+  const { voice, trace } = options;
   /** Recent pieces, for the room's quiet and how busy it was. */
   const room: Piece[] = [];
   let before: Pcm16Mono16k[] = [];
   let beforeLength = 0;
-  let utterance:
-    | { startedAt: number; audio: Pcm16Mono16k[]; closeMs: number; ms: number; quietMs: number }
-    | undefined;
+  let utterance: Going | undefined;
   let busyBefore = false;
   let lastClose: number | undefined;
   let lastPieceEnd: number | undefined;
+  /** When the user's voice, someone else's, and close speech in no telling voice were last heard. */
+  let lastUser: number | undefined;
+  let lastOther: number | undefined;
+  let lastUntold: number | undefined;
+  let lastEnded: Utterance | undefined;
   /** Ends the utterance when no more audio comes, e.g. the page stopped sending. */
   let silence: ReturnType<typeof setTimeout> | undefined;
 
@@ -135,26 +224,90 @@ export function createHearing(
     return total >= busyWindowMs / 2 && speech / total > busyShare;
   };
 
+  const knowsVoice = () => voice?.ready() === true;
+
+  /**
+   * Checks whose voice the latest speech of the utterance is in, if at least `newMs` more of it
+   * was heard since the last check: each check takes a few tens of milliseconds.
+   */
+  const check = (going: Going, newMs: number) => {
+    if (voice === undefined || !knowsVoice()) return;
+    if (going.speechMs - going.checkedMs < Math.max(newMs, 1)) return;
+    const window: Pcm16Mono16k[] = [];
+    let ms = 0;
+    for (let i = going.speech.length - 1; i >= 0 && ms < voiceWindowMs; i--) {
+      const piece = going.speech[i] as Pcm16Mono16k;
+      window.unshift(piece);
+      ms += (piece.length / sampleRate) * 1000;
+    }
+    if (ms < voiceMinMs) return;
+    going.checkedMs = going.speechMs;
+    let score: number;
+    try {
+      score = voice.score(window);
+    } catch (error) {
+      trace?.(`could not tell whose voice it was: ${(error as Error).message}`);
+      return;
+    }
+    going.score = Math.max(going.score ?? -1, score);
+    const verdict = judgeVoice(score, ms, voice.threshold);
+    if (verdict === "user") {
+      going.voice = "user";
+      lastUser = now();
+    } else if (verdict === "other") {
+      if (going.voice === "unknown") going.voice = "other";
+      lastOther = now();
+    }
+  };
+
+  const learn = (heard: Utterance) => {
+    if (voice === undefined) return;
+    if (heard.busyRoom) {
+      trace?.("didn't learn your voice: a TV or music was on");
+      return;
+    }
+    try {
+      const learned = voice.learn(heard.speech);
+      trace?.(learned);
+    } catch (error) {
+      trace?.(`could not learn your voice: ${(error as Error).message}`);
+    }
+  };
+
   const end = () => {
     clearTimeout(silence);
     const ended = utterance;
     utterance = undefined;
     if (ended === undefined) return;
+    check(ended, 0);
     const speechMs = ended.ms - ended.quietMs;
     let why: string | undefined;
     if (speechMs > maxUtteranceMs) {
       why = `it went on for ${Math.round(speechMs / 1000)}s without a pause, like TV or music`;
-    } else if (ended.closeMs < minCloseMs) {
+    } else if (ended.voice === "other") {
+      why = `it wasn't your voice (${(ended.score ?? 0).toFixed(2)} alike)`;
+    } else if (ended.voice === "unknown" && ended.closeMs < minCloseMs) {
       why = "it was quiet or far away, like another room, a TV or music";
     }
-    onUtterance({
+    const close = ended.closeMs >= minCloseMs && speechMs <= maxUtteranceMs;
+    if (ended.voice === "unknown" && close && ended.lastClose !== undefined) {
+      lastUntold = ended.lastClose;
+    }
+    const heard: Utterance = {
       startedAt: ended.startedAt,
       endedAt: now(),
-      close: why === undefined,
+      close,
+      voice: ended.voice,
+      ...(ended.score === undefined ? {} : { voiceScore: ended.score }),
+      mine: why === undefined,
       busyRoom: busyBefore,
       ...(why === undefined ? {} : { why }),
       audio: ended.audio,
-    });
+      speech: ended.speech,
+    };
+    lastEnded = heard;
+    if (ended.vouched) learn(heard);
+    onUtterance(heard);
   };
 
   return {
@@ -176,12 +329,33 @@ export function createHearing(
       if (close) lastClose = at;
       if (heard.speech && utterance === undefined) {
         busyBefore = busy();
-        utterance = { startedAt: at, audio: [...before], closeMs: 0, ms: 0, quietMs: 0 };
+        utterance = {
+          startedAt: at,
+          audio: [...before],
+          closeMs: 0,
+          ms: 0,
+          quietMs: 0,
+          lastClose: undefined,
+          speech: [],
+          speechMs: 0,
+          checkedMs: 0,
+          voice: "unknown",
+          score: undefined,
+          vouched: false,
+        };
       }
       if (utterance !== undefined) {
         utterance.audio.push(audio);
         utterance.ms += ms;
-        if (close) utterance.closeMs += ms;
+        if (close) {
+          utterance.closeMs += ms;
+          utterance.lastClose = at;
+        }
+        if (heard.speech && heard.levelDb >= voicedMinDb) {
+          utterance.speech.push(audio);
+          utterance.speechMs += ms;
+          check(utterance, voiceEveryMs);
+        }
         utterance.quietMs = heard.speech ? 0 : utterance.quietMs + ms;
         // Sound that never pauses is ended anyway, so it isn't kept forever.
         if (utterance.quietMs >= endPauseMs || utterance.ms > maxUtteranceMs + endPauseMs) {
@@ -207,6 +381,38 @@ export function createHearing(
     closeSpeechMs: () => utterance?.closeMs ?? 0,
     current: () => utterance?.audio ?? [],
     lastCloseAt: () => lastClose,
+    userSince(since) {
+      if (!knowsVoice()) {
+        return lastClose !== undefined && lastClose >= since
+          ? { heard: true, why: "it was close to the device" }
+          : { heard: false, why: farWhy };
+      }
+      if (utterance !== undefined) check(utterance, askedEveryMs);
+      if (lastUser !== undefined && lastUser >= since) {
+        return { heard: true, why: "it was in your voice" };
+      }
+      if (lastOther !== undefined && lastOther >= since) {
+        return { heard: false, why: "it wasn't your voice, like a TV or someone else" };
+      }
+      // Too short to tell by the voice, e.g. "yes": close is as good as it gets.
+      const untold =
+        utterance?.voice === "unknown" && utterance.lastClose !== undefined
+          ? utterance.lastClose
+          : lastUntold;
+      return untold !== undefined && untold >= since
+        ? { heard: true, why: "it was close to the device" }
+        : { heard: false, why: farWhy };
+    },
+    voiceNow() {
+      if (utterance === undefined) return "unknown";
+      check(utterance, askedEveryMs);
+      return utterance.voice;
+    },
+    vouch() {
+      if (utterance !== undefined) utterance.vouched = true;
+      else if (lastEnded !== undefined && now() - lastEnded.endedAt <= vouchMs) learn(lastEnded);
+    },
+    learn,
   };
 }
 

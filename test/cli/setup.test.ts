@@ -47,7 +47,12 @@ describe("config", () => {
         codex: {},
       },
       places: { home: { devices: "all", folders: "all" } },
-      conversation: { userName: "the user", quietSeconds: 180, attention: true },
+      conversation: {
+        userName: "the user",
+        quietSeconds: 180,
+        attention: true,
+        onlyYourVoice: true,
+      },
       macAudio: true,
       sounds: { enabled: true },
     });
@@ -67,6 +72,7 @@ describe("config", () => {
         userName: "Sam",
         quietSeconds: 180,
         attention: true,
+        onlyYourVoice: true,
       });
     }
   });
@@ -76,6 +82,7 @@ describe("config", () => {
       userName: "the user",
       quietSeconds: 180,
       attention: true,
+      onlyYourVoice: true,
     });
   });
 

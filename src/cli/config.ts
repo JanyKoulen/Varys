@@ -84,6 +84,12 @@ export const conversationConfigSchema = z
      * what was for it and asks "Was that for me?" when it can't tell.
      */
     attention: z.boolean().default(true),
+    /**
+     * Varys learns the user's voice from "Hey Varys" and from speech that names it, and from
+     * then on only speech in that voice gets its attention or reaches the agent: a TV or a
+     * guest doesn't, however close. False goes by loudness alone, as before it knew the voice.
+     */
+    onlyYourVoice: z.boolean().default(true),
   })
   .strict();
 

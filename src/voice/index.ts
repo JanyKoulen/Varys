@@ -20,6 +20,7 @@ export {
   kokoroModel,
   parakeetModel,
   soundTaggerModel,
+  speakerModel,
   speechDetectorModel,
 } from "./model-catalog.js";
 export {

@@ -15,15 +15,17 @@ import type { ActivityDetail } from "../server/activity.js";
 import {
   createHearing,
   type Ears,
+  type HeardUser,
   type Hearing,
   joinAudio,
   type Utterance,
 } from "../voice/attention.js";
 import { promisesWork } from "../voice/live-conversation/promises.js";
 import { remainder, type Speech } from "../voice/speech.js";
+import type { VoiceCheck } from "../voice/your-voice.js";
 import type { DeviceListener } from "./app.js";
 import { parseApproval } from "./approve.js";
-import { forVarys, saysGoodbye } from "./attention.js";
+import { forVarys, namesVarys, saysGoodbye } from "./attention.js";
 import { type Conductor, createConductor } from "./conductor.js";
 import { type Routed, type RouteState, stoppedReply } from "./conversation-router.js";
 
@@ -95,6 +97,11 @@ export interface LiveVoiceParts {
    * word gets Varys's attention, and talking over Claude's answer stops it.
    */
   ears?: (deviceId: string) => Ears;
+  /**
+   * Tells the user's voice from others once it has learned it, from "Hey Varys" and speech
+   * that names Varys. With it, a TV or a guest doesn't get Varys's attention however close.
+   */
+  voice?: VoiceCheck;
   /** Turns speech heard outside a conversation into words, to tell whether it was for Varys. */
   transcribe?: (audio: Pcm16Mono16k) => Promise<string>;
   /** Decides where each device's microphone goes; shared with the app's speech queue. */
@@ -147,6 +154,11 @@ interface Turn {
   /** The user paused; more words after the pause still belong to it while it is unanswered. */
   paused: boolean;
   settle: NodeJS.Timeout | undefined;
+  /**
+   * Varys already knows the user said it: the words that opened the conversation, which the
+   * live voice hears again a while after they were said.
+   */
+  vouched: boolean;
 }
 
 interface Conversation {
@@ -203,6 +215,13 @@ interface Conversation {
   claudeAsked: boolean;
   /** What Varys passed on for a live voice that promised to and didn't, and when. */
   rescued: { words: string; at: number } | undefined;
+  /** It opened on the user's own words, which its first turn is about. */
+  openedOnWords: boolean;
+  /**
+   * It opened on "Hey Varys": what the user starts saying next, in this time, is theirs too,
+   * and Varys learns their voice from it.
+   */
+  learnNext: { from: number; until: number } | undefined;
   /**
    * Claude's answer the user talked over before it was all said: kept, so Varys can offer it
    * once it is free. `offered` once Varys has asked whether to say it.
@@ -247,6 +266,10 @@ const turnPauseMs = 1500;
 const replyWaitMs = 3500;
 /** How long after "On it." the live voice has to actually hand the words on. */
 const promiseWaitMs = 1500;
+/** What is said this soon after "Hey Varys" is the user's request, in their voice. */
+const learnAfterWakeMs = 8000;
+/** Words in the live voice's transcript are the user's if they spoke this soon before them. */
+const heardBeforeMs = 4000;
 /** A hand-off of the same words this soon after Varys passed them on is the live voice, late. */
 const lateHandOffMs = 8000;
 /**
@@ -765,6 +788,18 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
   }
 
   /**
+   * Whether the user said a turn's words, or a TV, music or someone else did: their voice, or
+   * close speech, was heard while they were said. The words reach the live voice's transcript a
+   * moment after they were heard, so a little before the turn counts too.
+   */
+  function saidByUser(current: Conversation, turn: Turn): HeardUser {
+    if (turn.vouched) return { heard: true, why: "it opened the conversation" };
+    const hearing = hearings.get(current.deviceId);
+    if (hearing === undefined) return { heard: true, why: "nothing tells voices apart here" };
+    return hearing.userSince(turn.startedAt - heardBeforeMs);
+  }
+
+  /**
    * What the user said and the live voice neither answered nor handed on. Speech close to the
    * device that sounds like it was for Varys is dealt with anyway, or Varys asks; the rest is
    * traced with the reason, so nothing is heard and silently dropped.
@@ -782,11 +817,9 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
       stayQuiet("it was the answer to a question, and went to whoever asked");
       return;
     }
-    const lastClose = hearings.get(deviceId)?.lastCloseAt();
-    const hearing = parts.ears !== undefined;
-    // The words reach the live voice's transcript a moment after they were heard.
-    if (hearing && (lastClose === undefined || lastClose < turn.startedAt - 4000)) {
-      stayQuiet("it sounded far away, like a TV, music or someone else");
+    const user = saidByUser(current, turn);
+    if (!user.heard) {
+      stayQuiet(user.why);
       return;
     }
     // "Yes, do it" to Claude's "Should I send it?": the live voice lets a bare answer pass.
@@ -824,13 +857,9 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
     const words = turn.text.trim();
     if (words === "" || conversations.get(deviceId) !== current) return;
     if (conductor.state(deviceId) === "asking") return;
-    const lastClose = hearings.get(deviceId)?.lastCloseAt();
-    if (hearings.has(deviceId) && (lastClose === undefined || lastClose < turn.startedAt - 4000)) {
-      detail(
-        timed(
-          `stayed quiet about "${words}": it sounded far away, like a TV, music or someone else`,
-        ),
-      );
+    const user = saidByUser(current, turn);
+    if (!user.heard) {
+      detail(timed(`stayed quiet about "${words}": ${user.why}`));
       return;
     }
     turn.handedOn = true;
@@ -924,18 +953,10 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
       flush(deviceId, current);
       detail(traceBlock(timed("the user's words, as handed on:"), words));
       // Inside a conversation the microphone hears the TV and music too, and the live voice
-      // hands those on: words with no close speech while they were said aren't the user's.
-      const lastClose = hearings.get(deviceId)?.lastCloseAt();
-      if (
-        turn !== undefined &&
-        hearings.has(deviceId) &&
-        (lastClose === undefined || lastClose < turn.startedAt - 4000)
-      ) {
-        detail(
-          timed(
-            `stayed quiet about "${words}": it sounded far away, like a TV, music or someone else`,
-          ),
-        );
+      // hands those on: words not in the user's voice, or far away, aren't the user's.
+      const user = turn === undefined ? undefined : saidByUser(current, turn);
+      if (user?.heard === false) {
+        detail(timed(`stayed quiet about "${words}": ${user.why}`));
         return quietResult;
       }
       const result = await handle(deviceId, current, words, timed);
@@ -1007,6 +1028,8 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
       claudeAsked: false,
       rescued: undefined,
       unheard: undefined,
+      openedOnWords: from !== undefined && from.confirm !== true,
+      learnNext: from === undefined ? { from: now(), until: now() + learnAfterWakeMs } : undefined,
     };
     conversation = current;
     conversations.set(deviceId, current);
@@ -1050,7 +1073,9 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
                 handedOn: false,
                 paused: false,
                 settle: undefined,
+                vouched: current.openedOnWords,
               };
+        current.openedOnWords = false;
         current.turn = turn;
         if (turn.paused && turn.text !== "" && !/\s$/.test(turn.text)) turn.text += " ";
         turn.paused = false;
@@ -1221,7 +1246,7 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
    */
   async function notice(deviceId: string, utterance: Utterance): Promise<void> {
     const name = parts.nameOf(deviceId);
-    if (!utterance.close) {
+    if (!utterance.mine) {
       const seen = far.get(deviceId) ?? { count: 0, tracedAt: 0 };
       seen.count += 1;
       far.set(deviceId, seen);
@@ -1264,9 +1289,12 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
     if (conversations.has(deviceId) || !watched.has(deviceId)) return;
     const ended = closedAt.get(deviceId);
     const decided = forVarys(words, {
-      busyRoom: utterance.busyRoom,
+      // In the user's own voice, it isn't the TV that was on.
+      busyRoom: utterance.busyRoom && utterance.voice !== "user",
       recentlyTalked: ended !== undefined && now() - ended < afterConversationMs,
     });
+    // Called by name, it was the user: Varys learns their voice from it.
+    if (namesVarys(words)) hearings.get(deviceId)?.learn(utterance);
     if (decided.verdict === "no") {
       stayQuiet(decided.reason, words);
       return;
@@ -1278,6 +1306,8 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
   const stopWaking = parts.wakeWord.onWake((wake) => {
     const busy = conductor.state(wake.deviceId) !== "idle" || speakingOn(wake.deviceId);
     if (watched.has(wake.deviceId) && !busy && !conversations.has(wake.deviceId)) {
+      // "Hey Varys" is the user: Varys learns their voice from it.
+      hearings.get(wake.deviceId)?.vouch();
       open(wake.deviceId);
     }
   });
@@ -1312,6 +1342,7 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
     let cancel = () => {};
     const text = new Promise<string>((resolve) => {
       let heard = "";
+      let heardAt: number | undefined;
       // Words from before the question are about something else; from when it plays, they
       // are the answer, even over its end.
       let asked = false;
@@ -1327,7 +1358,18 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
         clearInterval(playing);
         stop();
         signal.removeEventListener("abort", done);
-        resolve(heard.trim());
+        const answer = heard.trim();
+        // A TV saying "yes" doesn't answer for the user.
+        const user =
+          answer === "" || heardAt === undefined
+            ? undefined
+            : hearings.get(conversation.deviceId)?.userSince(heardAt - heardBeforeMs);
+        if (user?.heard === false) {
+          detail(`stayed quiet about "${answer}" as the answer: ${user.why}`);
+          resolve("");
+          return;
+        }
+        resolve(answer);
       };
       const stop = conversation.session.onTranscript((update) => {
         if (update.speaker === "assistant") {
@@ -1335,6 +1377,7 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
           return;
         }
         if (!asked) return;
+        heardAt ??= now();
         heard += update.text;
         clearTimeout(pause);
         pause = setTimeout(done, answerPauseMs);
@@ -1411,12 +1454,25 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
               (utterance) => {
                 if (conductor.mic(deviceId) === "answer") return;
                 const conversation = conversations.get(deviceId);
-                if (conversation === undefined) void notice(deviceId, utterance);
-                else if (utterance.close && claudeTalking(conversation)) {
+                if (conversation === undefined) {
+                  void notice(deviceId, utterance);
+                } else if (utterance.mine && claudeTalking(conversation)) {
                   void interrupted(conversation, utterance);
+                } else if (
+                  conversation.learnNext !== undefined &&
+                  utterance.startedAt >= conversation.learnNext.from &&
+                  utterance.startedAt <= conversation.learnNext.until
+                ) {
+                  // What the user asked right after "Hey Varys", unless Varys was talking.
+                  conversation.learnNext = undefined;
+                  if (!speakingOn(deviceId)) hearings.get(deviceId)?.learn(utterance);
                 }
               },
               now,
+              {
+                ...(parts.voice === undefined ? {} : { voice: parts.voice }),
+                ...(parts.trace === undefined ? {} : { trace: parts.trace }),
+              },
             );
       if (hearing !== undefined) hearings.set(deviceId, hearing);
       const stopAudio = parts.microphones.onAudio(deviceId, (audio) => {
@@ -1435,9 +1491,13 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
           conversation.session.sendAudio(audio);
         } else if (conversation.bargedIn) {
           conversation.session.sendAudio(audio);
-        } else if (hearing !== undefined && hearing.closeSpeechMs() >= bargeInMs) {
+        } else if (
+          hearing !== undefined &&
+          hearing.closeSpeechMs() >= bargeInMs &&
+          (parts.voice?.ready() === true ? hearing.voiceNow() === "user" : true)
+        ) {
           // The user talks over Claude's answer: it stops, and the live voice hears them from
-          // the start of what they said.
+          // the start of what they said. Once Varys knows their voice, only their voice does.
           bargeIn(conversation, hearing.current());
         }
         // Otherwise, while Claude's answer plays, the live voice doesn't hear it and answer it too.

@@ -58,3 +58,17 @@ export const soundTaggerModel: ModelSpec = {
   kind: "archive",
   target: "sherpa-onnx-ced-tiny-audio-tagging-2024-04-19",
 };
+
+/**
+ * NVIDIA TitaNet small (CC-BY-4.0), which tells one voice from another, so Varys acts on the
+ * user's voice and not a TV's. The release publishes no digest, so the checksum was recorded
+ * from the downloaded file.
+ */
+export const speakerModel: ModelSpec = {
+  id: "voice-recognition",
+  url: `${sherpaReleases}/speaker-recongition-models/nemo_en_titanet_small.onnx`,
+  sha256: "ad4a1802485d8b34c722d2a9d04249662f2ece5d28a7a039063ca22f515a789e",
+  size: 40_257_283,
+  kind: "file",
+  target: "nemo_en_titanet_small.onnx",
+};

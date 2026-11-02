@@ -40,6 +40,7 @@ import {
 import { createMicDiagnostics, observeMicrophones } from "../voice/mic-diagnostics.js";
 import { unheardSpeech } from "../voice/speech.js";
 import { loadSpeechDetectors } from "../voice/speech-detector.js";
+import { openYourVoice, type YourVoice } from "../voice/your-voice.js";
 import { agentLabel, loginAdvice } from "./agent-messages.js";
 import { type App, createApp, type Device, type DeviceListener } from "./app.js";
 import { describeCamera } from "./camera-stats.js";
@@ -407,6 +408,25 @@ export async function start(
         }
         status.push("clear speech gets attention without the wake word");
       }
+      // Learns the user's voice, so a TV or a guest doesn't reach the agent.
+      let yourVoice: YourVoice | undefined;
+      if (ears !== undefined && config.conversation.onlyYourVoice) {
+        yourVoice = await openYourVoice({
+          file: join(paths.home, "your-voice.json"),
+          modelsDir: voiceConfig.modelsDir,
+          trace: (line) => {
+            // Once the voice is learned, the log says so; the rest is for the trace.
+            if (line.startsWith("learned your voice:")) app?.log(line);
+            else if (app === undefined) traceFile.write(`  ${line}`);
+            else app.record(line);
+          },
+        });
+        status.push(
+          yourVoice.ready()
+            ? "only your voice gets attention"
+            : `learning your voice from "Hey Varys" (${yourVoice.samples()} of 3 times so far)`,
+        );
+      }
       const speechToText = voice.speechToText;
       if (conversation === undefined) {
         warn("Conversations are off: they need an OpenAI key or local speech-to-text.");
@@ -443,6 +463,7 @@ export async function start(
             trace: (line) => app?.record(line),
             quietMs: config.conversation.quietSeconds * 1000,
             ...(ears === undefined ? {} : { ears }),
+            ...(yourVoice === undefined ? {} : { voice: yourVoice }),
             ...(speechToText === undefined
               ? {}
               : { transcribe: (audio) => speechToText.transcribe(audio) }),

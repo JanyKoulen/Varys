@@ -62,6 +62,17 @@ export interface SherpaOnlineStream {
   acceptWaveform(waveform: SherpaWaveform): void;
 }
 
+export interface SherpaSpeakerStream extends SherpaOnlineStream {
+  inputFinished(): void;
+}
+
+export interface SherpaSpeakerEmbeddingExtractor {
+  readonly dim: number;
+  createStream(): SherpaSpeakerStream;
+  /** Pass false to get a copy that stays valid. */
+  compute(stream: SherpaSpeakerStream, enableExternalBuffer: false): Float32Array;
+}
+
 export interface SherpaKeywordSpotter {
   createStream(): SherpaOnlineStream;
   isReady(stream: SherpaOnlineStream): boolean;
@@ -124,6 +135,10 @@ export interface SherpaModule {
   KeywordSpotter: new (config: SherpaKeywordSpotterConfig) => SherpaKeywordSpotter;
   Vad: new (config: SherpaVadConfig, bufferSizeInSeconds: number) => SherpaVad;
   AudioTagging: new (config: SherpaAudioTaggingConfig) => SherpaAudioTagging;
+  SpeakerEmbeddingExtractor: new (config: {
+    model: string;
+    numThreads?: number;
+  }) => SherpaSpeakerEmbeddingExtractor;
 }
 
 let cached: SherpaModule | undefined;

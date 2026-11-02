@@ -14,6 +14,7 @@ describe("modelInstallers", () => {
       expect(labels).toEqual([
         "wake word (wake-word)",
         "speech detector (speech-detector)",
+        "voice recognition (voice-recognition)",
         "Kokoro voice (kokoro)",
         "Parakeet speech recognition (parakeet)",
         "sound detector (sounds)",

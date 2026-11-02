@@ -9,6 +9,7 @@ import {
   type Utterance,
 } from "../../src/voice/attention.js";
 import type { SpeechDetector } from "../../src/voice/speech-detector.js";
+import type { VoiceCheck } from "../../src/voice/your-voice.js";
 
 /** 100 ms of 16 kHz audio at about this level. */
 function piece(db: number): Int16Array {
@@ -159,5 +160,136 @@ describe("ears", () => {
     speaking = true;
     expect(hear(piece(-70)).speech).toBe(true);
     expect(fed).toEqual([1600, 1600]);
+  });
+});
+
+describe("hearing, once it knows the user's voice", () => {
+  let clock = 0;
+  const now = () => clock;
+  let heard: Utterance[];
+  let learned: string[];
+  let ready: boolean;
+  let hearing: ReturnType<typeof createHearing>;
+
+  /** 100 ms of the user's voice, or someone else's, at about this level. */
+  function voiced(db: number, who: "user" | "tv"): Int16Array {
+    const amplitude = Math.round(10 ** (db / 20) * 0x8000);
+    return new Int16Array(1600).fill((amplitude & ~1) | (who === "tv" ? 1 : 0));
+  }
+  const whose = (speech: Int16Array[]) =>
+    speech.filter((piece) => (piece[0] ?? 0) % 2 === 0).length * 2 > speech.length ? "user" : "tv";
+  const voice: VoiceCheck = {
+    threshold: 0.4,
+    ready: () => ready,
+    score: (speech) => (whose(speech) === "user" ? 0.8 : 0.05),
+    learn: (speech) => {
+      learned.push(whose(speech));
+      return "learned";
+    },
+  };
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    clock = 0;
+    heard = [];
+    learned = [];
+    ready = true;
+    hearing = createHearing(ears, (utterance) => heard.push(utterance), now, { voice });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  function play(db: number, ms: number, who: "user" | "tv" = "user") {
+    for (let at = 0; at < ms; at += 100) {
+      clock += 100;
+      hearing.accept(db <= -70 ? piece(db) : voiced(db, who));
+    }
+  }
+
+  it("takes a TV as loud as the user for someone else", () => {
+    play(-75, 2000);
+    play(-20, 1500, "tv");
+    play(-75, 1000);
+    play(-20, 1500);
+    play(-75, 1000);
+
+    expect(heard.map((utterance) => [utterance.voice, utterance.mine])).toEqual([
+      ["other", false],
+      ["user", true],
+    ]);
+    expect(heard[0]?.why).toBe("it wasn't your voice (0.05 alike)");
+  });
+
+  it("knows the user across the room, where loudness alone wouldn't", () => {
+    play(-75, 2000);
+    play(-42, 1500);
+    play(-75, 1000);
+    expect(heard[0]).toEqual(expect.objectContaining({ voice: "user", close: false, mine: true }));
+  });
+
+  it("says whether words heard since then were the user's", () => {
+    play(-75, 2000);
+    const before = clock;
+    play(-20, 1500, "tv");
+    expect(hearing.userSince(before)).toEqual({
+      heard: false,
+      why: expect.stringContaining("wasn't your voice"),
+    });
+    play(-20, 1500);
+    expect(hearing.userSince(before)).toEqual({ heard: true, why: "it was in your voice" });
+  });
+
+  it("goes by loudness for a word too short to tell, unless someone else spoke meanwhile", () => {
+    play(-75, 2000);
+    const before = clock;
+    play(-20, 400);
+    play(-75, 1000);
+    expect(heard[0]?.voice).toBe("unknown");
+    expect(hearing.userSince(before).heard).toBe(true);
+    play(-20, 1500, "tv");
+    expect(hearing.userSince(before).heard).toBe(false);
+  });
+
+  it("checks the voice as speech goes on, for barge-in", () => {
+    play(-75, 2000);
+    play(-20, 500);
+    expect(hearing.voiceNow()).toBe("unknown");
+    play(-20, 600, "tv");
+    expect(hearing.voiceNow()).toBe("other");
+  });
+
+  it("learns from what 'Hey Varys' vouches for, unless a TV or music was on", () => {
+    ready = false;
+    play(-75, 2000);
+    play(-20, 800);
+    hearing.vouch();
+    play(-75, 1000);
+    expect(learned).toEqual(["user"]);
+
+    // Vouched just after it ended, it still counts.
+    play(-20, 800);
+    play(-75, 1000);
+    hearing.vouch();
+    expect(learned).toEqual(["user", "user"]);
+
+    for (let i = 0; i < 10; i++) {
+      play(-45, 1800, "tv");
+      play(-75, 200);
+    }
+    play(-75, 800);
+    play(-20, 1000);
+    hearing.vouch();
+    play(-75, 1000);
+    expect(learned).toEqual(["user", "user"]);
+  });
+
+  it("goes by loudness alone until it knows the voice", () => {
+    ready = false;
+    play(-75, 2000);
+    play(-20, 1500, "tv");
+    play(-75, 1000);
+    expect(heard[0]).toEqual(expect.objectContaining({ voice: "unknown", mine: true }));
   });
 });

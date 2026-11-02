@@ -13,6 +13,7 @@ import {
   type ModelSpec,
   parakeetModel,
   soundTaggerModel,
+  speakerModel,
   speechDetectorModel,
 } from "../voice/index.js";
 
@@ -46,6 +47,7 @@ export async function modelInstallers(
   const voiceModels: [ModelSpec, string][] = [
     [keywordSpotterModel, "wake word"],
     [speechDetectorModel, "speech detector"],
+    [speakerModel, "voice recognition"],
     [kokoroModel, "Kokoro voice"],
     [parakeetModel, "Parakeet speech recognition"],
     [soundTaggerModel, "sound detector"],

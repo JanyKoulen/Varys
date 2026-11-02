@@ -25,6 +25,11 @@ const request = new RegExp(
   "i",
 );
 
+/** Said to Varys by name, first or last. */
+export function namesVarys(words: string): boolean {
+  return named.test(words.trim());
+}
+
 /**
  * `busyRoom`: a TV or music was on, so only Varys's name counts. `recentlyTalked`: a
  * conversation with Varys ended moments ago, so a request is likely more of it.
