@@ -97,6 +97,11 @@ export function createConversationTasks(parts: ConversationTasksParts): Conversa
       trace: (line) => app.trace(line),
       record: (text) => app.record(text),
       onReply: (reply) => app.ran(parts.agentName, reply, "voice request done", folder),
+      // Claude reporting by itself, e.g. once background work is done: said when it comes.
+      onUnprompted: (spoken) => {
+        app.conversation.add(folder === undefined ? "varys" : basename(folder), spoken);
+        void app.speak(spoken).catch(() => {});
+      },
       now,
     });
     delegates.set(folder, delegate);
@@ -160,6 +165,8 @@ export function createConversationTasks(parts: ConversationTasksParts): Conversa
           );
         },
         task,
+        // Words said while Claude works join its request, in whichever folder it runs.
+        steer: (words) => [...delegates.values()].some((delegate) => delegate.steer(words)),
         routine: (said, deviceId) => app.fireSpoken(said, deviceId),
         ...(parts.projects === undefined
           ? {}

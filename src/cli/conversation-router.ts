@@ -10,8 +10,12 @@ export type TaskRun = (onText: (text: string) => void, signal: AbortSignal) => P
 export type Routed =
   /** Varys's own reply, said word for word; "" says nothing. */
   | { say: string }
-  /** Claude answers out loud itself, in Varys's voice, as it writes. */
-  | { answer: TaskRun }
+  /**
+   * Claude answers out loud itself, in Varys's voice, as it writes. `steer`: the words go to
+   * the task already running, if there is one, rather than starting another; true for words
+   * that name no project, which the conversation's own task would get anyway.
+   */
+  | { answer: TaskRun; steer?: (words: string) => boolean }
   /** The user wants the task in progress stopped. */
   | { stop: true };
 
@@ -30,6 +34,11 @@ export type StartTask = (
 ) => TaskRun;
 
 export interface RouterParts {
+  /**
+   * Adds the user's words to the task that is running, so they join its answer. False when
+   * none is running or it can't take them.
+   */
+  steer?: (words: string) => boolean;
   /** "Use the phone camera": what was done, or undefined when the words are something else. */
   use: (words: string) => Promise<string | undefined>;
   switchboard: Pick<Switchboard, "route">;
@@ -279,6 +288,7 @@ export function createRouter(parts: RouterParts): Router {
           fresh: false,
           title: words,
         }),
+        ...(parts.steer === undefined ? {} : { steer: parts.steer }),
       };
     },
 

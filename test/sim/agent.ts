@@ -15,6 +15,8 @@ export interface AgentTask {
   via: "session" | "run";
   /** True when Varys called the task off before it finished. */
   cancelled: boolean;
+  /** Words the user added while the agent worked on it, as Varys passed them on. */
+  added: string[];
   reply?: AgentReply;
 }
 
@@ -30,6 +32,7 @@ export interface AgentWork {
 export type AgentScript = (task: AgentTask, work: AgentWork) => AgentReply | Promise<AgentReply>;
 
 const voiceRequest = /The user said to Varys, out loud: "([^\n]*)"\n/;
+const addedWords = /the user added, out loud: "([^\n]*)"/;
 
 /**
  * A coding agent that follows the scene's script instead of running Claude Code. It keeps one
@@ -40,6 +43,8 @@ export function createSimAgent(script: AgentScript, name = "claude-code") {
   const tasks: AgentTask[] = [];
   /** The quiet last turns of conversations, which ask the agent to update the profile. */
   const remembered: string[] = [];
+  /** The task a session is working on, which takes words added meanwhile. */
+  let running: AgentTask | undefined;
 
   const perform = async (
     prompt: string,
@@ -61,13 +66,16 @@ export function createSimAgent(script: AgentScript, name = "claude-code") {
       ...(folder === undefined ? {} : { folder }),
       startedAt: Date.now(),
       cancelled: false,
+      added: [],
     };
     tasks.push(task);
+    running = task;
     const work = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
     const write = (text: string) => {
       if (signal?.aborted !== true) onText?.(text);
     };
     const reply = await script(task, { work, write, signal });
+    if (running === task) running = undefined;
     task.endedAt = Date.now();
     task.cancelled = signal?.aborted === true;
     task.reply = task.cancelled ? { ok: false, spoken: "", error: "cancelled" } : reply;
@@ -95,6 +103,11 @@ export function createSimAgent(script: AgentScript, name = "claude-code") {
             () => {},
           );
           return reply;
+        },
+        steer(prompt) {
+          if (running === undefined || running.via !== "session") return false;
+          running.added.push(addedWords.exec(prompt)?.[1] ?? prompt);
+          return true;
         },
         async close() {
           (session as { alive: boolean }).alive = false;

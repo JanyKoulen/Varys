@@ -613,6 +613,53 @@ describe("delegate", () => {
     expect(opened[2]?.resumeSessionId).toBeUndefined();
   });
 
+  it("adds words to the request the warm agent is working on, and says what it reports by itself", async () => {
+    const steered: string[] = [];
+    let finish: (reply: AgentReply) => void = () => {};
+    let unprompted: ((reply: AgentReply) => void) | undefined;
+    const agent = {
+      ...fakeAgent({ ok: true, spoken: "Cold." }),
+      openSession(options: AgentSessionOptions) {
+        unprompted = options.onUnprompted;
+        return {
+          alive: true,
+          send: () =>
+            new Promise<AgentReply>((resolve) => {
+              finish = resolve;
+            }),
+          steer(prompt: string) {
+            steered.push(prompt);
+            return true;
+          },
+          async close() {},
+        };
+      },
+    };
+    const said: string[] = [];
+    const delegate = createDelegate({
+      agent,
+      tools: [],
+      recent: createRecentEvents(),
+      onUnprompted: (spoken) => said.push(spoken),
+    });
+    // Nothing is being worked on yet.
+    delegate.warm();
+    expect(delegate.steer("and the other one")).toBe(false);
+
+    const answer = delegate("open X");
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(delegate.steer("scroll a bit more")).toBe(true);
+    expect(steered[0]).toContain('the user added, out loud: "scroll a bit more"');
+    finish({ ok: true, spoken: "Scrolled." });
+    expect(await answer).toBe("Scrolled.");
+    expect(delegate.steer("too late")).toBe(false);
+
+    unprompted?.({ ok: true, spoken: "The upload finished." });
+    unprompted?.({ ok: true, spoken: "" });
+    expect(said).toEqual(["The upload finished."]);
+  });
+
   it("passes the answer on as it is written, and doesn't run again once part of it was said", async () => {
     let crash = false;
     const agent = {

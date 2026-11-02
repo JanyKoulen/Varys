@@ -336,6 +336,11 @@ export interface DelegateOptions {
   background?: () => string;
   /** Told about every reply, e.g. to count its tokens. */
   onReply?: (reply: AgentReply) => void;
+  /**
+   * What the agent says in a turn it starts by itself, e.g. once work it left running in the
+   * background is done, or to answer words added just as its answer ended.
+   */
+  onUnprompted?: (spoken: string) => void;
   now?: () => number;
   newRunId?: () => string;
 }
@@ -353,6 +358,11 @@ export interface VoiceDelegate {
   reset(): Promise<void>;
   /** The agent session the conversation runs in, once the agent has said. */
   sessionId(): string | undefined;
+  /**
+   * Adds the user's words to the request the agent is working on, so its answer covers them
+   * too. False when it is working on none, or can't take words mid-request.
+   */
+  steer(words: string): boolean;
   /** The next request continues this session, e.g. the user's own chat in a project. */
   continueFrom(sessionId: string): Promise<void>;
   /**
@@ -360,6 +370,14 @@ export interface VoiceDelegate {
    * the profile. Says nothing; does nothing if there was no request since the last time.
    */
   remember(): Promise<void>;
+}
+
+/** Words the user said while the agent was working on their request. */
+export function addedPrompt(words: string): string {
+  return [
+    `While you work on this, the user added, out loud: "${words}"`,
+    "Take it into account in what you are doing, and answer it in the same reply.",
+  ].join("\n");
 }
 
 /** The last turn of a conversation: keep what is worth keeping, say nothing. */
@@ -416,9 +434,14 @@ export function createDelegate(options: DelegateOptions): VoiceDelegate {
         runId: newRunId(),
         tools: options.tools,
         ...(session === undefined ? {} : { resumeSessionId: session.id }),
-        // Not said yet: only kept in the trace, until Varys tracks the jobs these belong to.
-        onUnprompted: (reply) =>
-          options.record?.(answerBlock(`${agent.name}, by itself`, reply, now(), now())),
+        onUnprompted: (reply) => {
+          options.record?.(answerBlock(`${agent.name}, by itself`, reply, now(), now()));
+          options.onReply?.(reply);
+          const spoken = reply.ok || reply.error === undefined ? reply.spoken : "";
+          if (spoken === "") return;
+          options.recent.recordSpoken(spoken);
+          options.onUnprompted?.(spoken);
+        },
       }),
       used: false,
     };
@@ -467,6 +490,8 @@ export function createDelegate(options: DelegateOptions): VoiceDelegate {
 
   /** Requests since the last look back at the conversation. */
   let unremembered = 0;
+  /** Requests the warm agent is working on now. */
+  let working = 0;
 
   /**
    * Sends one prompt in the conversation's session, warm if it can, and returns the reply.
@@ -492,22 +517,27 @@ export function createDelegate(options: DelegateOptions): VoiceDelegate {
       warm.used = true;
       const watch = progress(followUp);
       let wrote = false;
-      reply = await live.send(
-        {
-          prompt,
-          timeoutMs,
-          ...(watch === undefined ? {} : { onProgress: watch }),
-          ...(onText === undefined
-            ? {}
-            : {
-                onText: (text: string) => {
-                  wrote = true;
-                  onText(text);
-                },
-              }),
-        },
-        signal,
-      );
+      working += 1;
+      reply = await live
+        .send(
+          {
+            prompt,
+            timeoutMs,
+            ...(watch === undefined ? {} : { onProgress: watch }),
+            ...(onText === undefined
+              ? {}
+              : {
+                  onText: (text: string) => {
+                    wrote = true;
+                    onText(text);
+                  },
+                }),
+          },
+          signal,
+        )
+        .finally(() => {
+          working -= 1;
+        });
       closeWhenIdle();
       // The warm agent died before answering: try once the usual way, unless part of its
       // answer was already said.
@@ -564,6 +594,16 @@ export function createDelegate(options: DelegateOptions): VoiceDelegate {
       await send(rememberPrompt, true);
     },
     sessionId: () => session?.id,
+    steer: (words: string) => {
+      const live = warm?.session;
+      if (working === 0 || live?.steer === undefined || !live.alive) return false;
+      const added = live.steer(addedPrompt(words));
+      if (added) {
+        unremembered += 1;
+        options.record?.(traceBlock(`added to ${agent.name}'s request`, words));
+      }
+      return added;
+    },
     continueFrom: async (id: string) => {
       if (session?.id === id) {
         session.lastAt = now();

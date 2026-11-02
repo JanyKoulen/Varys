@@ -22,6 +22,12 @@ const story =
   "Two reviews are still waiting on you. That's everything for now.";
 
 const agent: AgentScript = async (task, { work, write }) => {
+  if (/open x/i.test(task.request)) {
+    write("Opening X now, and I'll scroll through it. ");
+    await work(8000);
+    const added = task.added.length > 0 ? " I'm done scrolling, so no more waiting." : "";
+    return { ok: true, spoken: `The top post on X is about the launch.${added}` };
+  }
   if (/news/i.test(task.request)) {
     await work(1000);
     for (const sentence of story.split(/(?<=\.) /)) {
@@ -233,6 +239,43 @@ describe("attention scenes", () => {
     expect(s.live[0]?.heard.at(-1)).toBe("make it shorter");
     expect(s.tasks.map((task) => task.request)).toEqual(["read me the news", "make it shorter"]);
     expect(s.heard()).toContain("tts: Done, it's two lines now.");
+  });
+
+  it("talking over Claude while it still works doesn't lose its answer, and the words join the request", async () => {
+    const s = await start();
+    await wake(s);
+    await s.user.says("open X and scroll through it");
+    await s.wait(2500);
+    expect(s.heard().at(-1)).toMatch(/^tts: Opening X now/);
+
+    await s.user.says("how long is this going to take");
+    await s.wait(12_000);
+    expect(s.lines.some((line) => line.includes("the user talked over Varys, so it stopped"))).toBe(
+      true,
+    );
+    // One run: what was said over it joined the request instead of starting another.
+    expect(s.tasks.map((task) => [task.request, task.added])).toEqual([
+      ["open X and scroll through it", ["how long is this going to take"]],
+    ]);
+    // Its answer still came, after the interruption, without the part already said.
+    expect(s.heard()).toContain(
+      "tts: The top post on X is about the launch. I'm done scrolling, so no more waiting.",
+    );
+    expect(s.heard().filter((line) => line.includes("Opening X now"))).toHaveLength(1);
+  });
+
+  it("an answer talked over for Varys's own reply is offered after it, and said on a yes", async () => {
+    const s = await start();
+    await wake(s);
+    await s.user.says("read me the news");
+    await s.wait(3500);
+    await s.user.says("what's running right now");
+    await s.wait(6000);
+    expect(s.heard()).toContain("tts: You talked over my earlier answer. Want to hear it?");
+
+    await s.user.says("yes");
+    await s.wait(10_000);
+    expect(s.heard().at(-1)).toBe(`tts: ${story}`);
   });
 
   it("'stop' said over Claude's answer stops it, 'okay great' lets it go on", async () => {

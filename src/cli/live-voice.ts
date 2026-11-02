@@ -20,7 +20,7 @@ import {
   type Utterance,
 } from "../voice/attention.js";
 import { promisesWork } from "../voice/live-conversation/promises.js";
-import type { Speech } from "../voice/speech.js";
+import { remainder, type Speech } from "../voice/speech.js";
 import type { DeviceListener } from "./app.js";
 import { parseApproval } from "./approve.js";
 import { forVarys, saysGoodbye } from "./attention.js";
@@ -122,9 +122,16 @@ export interface LiveVoiceParts {
 /** Claude working on something the user asked, and saying its answer. */
 interface Task {
   controller: AbortController;
+  /** Says its answer. Replaced when the user talks over it while Claude is still working. */
   speech: Speech;
   /** Claude is still working on it; once false, only its answer is being said. */
   running: boolean;
+  /** Everything Claude has written so far. */
+  written: string;
+  /** What was written before the user talked over it: not said again. */
+  skipped: string;
+  /** Claude's whole answer, once it is done. */
+  answer: string | undefined;
 }
 
 /** One thing the user said in a conversation, until Varys has dealt with it. */
@@ -194,6 +201,11 @@ interface Conversation {
   claudeAsked: boolean;
   /** What Varys passed on for a live voice that promised to and didn't, and when. */
   rescued: { words: string; at: number } | undefined;
+  /**
+   * Claude's answer the user talked over before it was all said: kept, so Varys can offer it
+   * once it is free. `offered` once Varys has asked whether to say it.
+   */
+  unheard: { text: string; offered: boolean } | undefined;
 }
 
 /** How long the model may take to start saying an agent's message. */
@@ -258,6 +270,7 @@ const afterConversationMs = 120_000;
 /** Far sound outside a conversation is traced at most this often per device, in one line. */
 const farTraceMs = 60_000;
 const wasThatForMe = "Was that for me?";
+const offerUnheardWords = "You talked over my earlier answer. Want to hear it?";
 const saidGoodbye = "the user said goodbye";
 /** Said over Varys without wanting it to stop. */
 const acknowledgement =
@@ -273,12 +286,26 @@ const quietResult: HandOffResult = {
   context: "Varys heard that and needs no reply now. Say nothing.",
 };
 
+/** What of `answer` is left to say, once `skipped` was cut off: all of it if it isn't a sequel. */
+function unsaid(skipped: string, answer: string): string {
+  const collapse = (text: string) => text.replace(/\s+/g, " ").trim();
+  if (collapse(answer) === collapse(skipped)) return "";
+  return remainder(skipped, answer) || answer.trim();
+}
+
 function wordCount(text: string): number {
   return text.split(/\s+/).filter((word) => /[\p{L}\p{N}]/u.test(word)).length;
 }
 
 /** Claude's answer so far ends in a question. */
 const saysQuestion = (task: Task) => task.speech.said().trim().endsWith("?");
+
+/** What the live voice is told when the user's words joined the request Claude is working on. */
+const addedResult: HandOffResult = {
+  say: "",
+  context:
+    "Claude is already working on the request, and got these words too: its answer covers them. Say nothing.",
+};
 
 /** What the live voice is told when Varys has replied out loud itself. */
 const saidByVarys = "Varys has replied out loud itself. Say nothing about it.";
@@ -474,13 +501,16 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
       controller: new AbortController(),
       speech: parts.startSpeech(deviceId),
       running: true,
+      written: "",
+      skipped: "",
+      answer: undefined,
     };
     conversation.tasks.add(task);
     conversation.delegating += 1;
     restartIdle(conversation, "busy");
     const working = conductor.enter(deviceId, "working");
     parts.log("handing it to Claude…");
-    const { speech, controller } = task;
+    const { controller } = task;
     let started = false;
     try {
       const text = await run((piece) => {
@@ -491,26 +521,29 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
           // it again afterwards.
           hold(conversation);
         }
-        speech.write(piece);
+        task.written += piece;
+        task.speech.write(piece);
       }, controller.signal);
-      if (controller.signal.aborted) speech.stop();
+      task.answer = text.trim();
+      if (controller.signal.aborted) task.speech.stop();
       else {
         if (!started && text.trim() !== "") hold(conversation);
-        speech.end(text.trim());
+        // After the user talked over it, only what came since is said, after their reply.
+        task.speech.end(task.skipped === "" ? text.trim() : unsaid(task.skipped, text));
       }
     } catch (error) {
       parts.log(`Claude failed: ${(error as Error).message}`);
       hold(conversation);
-      speech.end(speech.said() === "" ? "Sorry, something went wrong there." : undefined);
+      task.speech.end(task.speech.said() === "" ? "Sorry, something went wrong there." : undefined);
     } finally {
       task.running = false;
       working();
     }
-    await speech.done;
+    await task.speech.done;
     conversation.tasks.delete(task);
     // The live voice isn't told what Claude said: it reads such a note as something to say,
     // and says the answer again.
-    const said = speech.said();
+    const said = task.speech.said();
     if (said === "") {
       detail(timed("Claude had nothing to say"));
     } else {
@@ -520,6 +553,21 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
     conversation.delegating -= 1;
     restartIdle(conversation, said === "" ? "busy" : "answered");
     if (conversation.tasks.size === 0) await passOnExtra(deviceId, conversation, timed);
+    // Claude answering what the user said over its answer knows that answer: nothing to offer.
+    if (conversation.unheard?.text !== task.answer) conversation.unheard = undefined;
+  }
+
+  /**
+   * Once Varys has replied to what the user said over Claude's answer, asks whether to say that
+   * answer. A yes says it; anything else lets it go.
+   */
+  function offerUnheard(conversation: Conversation): void {
+    const unheard = conversation.unheard;
+    if (unheard === undefined || unheard.offered || conversation.tasks.size > 0) return;
+    if (conversations.get(conversation.deviceId) !== conversation) return;
+    unheard.offered = true;
+    detail("offering the answer the user talked over");
+    tell(conversation, offerUnheardWords);
   }
 
   /** What the user added while Claude worked, passed on as one turn once it is done. */
@@ -599,6 +647,18 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
         words = asked;
       }
     }
+    const unheard = current.unheard;
+    if (unheard !== undefined) {
+      if (unheard.offered) {
+        current.unheard = undefined;
+        if (parseApproval(words) === "allow") {
+          detail(timed("saying the answer the user talked over, as they asked"));
+          return { say: unheard.text };
+        }
+      } else if (stopWords.test(words)) {
+        current.unheard = undefined;
+      }
+    }
     if (saysGoodbye(words)) {
       void closeWhenDone(current, saidGoodbye);
       return { say: "Okay, talk soon." };
@@ -641,8 +701,14 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
         detail(timed(`stayed quiet about "${words}": it sounded like an acknowledgement`));
         return quietResult;
       }
-      // A short bit while Claude works joins the request: passed on once Claude is done.
+      // While Claude works, what the user adds joins that request: Claude reads it at its next
+      // step and answers it with the rest, instead of a second run piling on.
       const busy = [...current.tasks].some((task) => task.running);
+      if (busy && routed.steer?.(words) === true) {
+        detail(timed(`added "${words}" to the request Claude is working on`));
+        return addedResult;
+      }
+      // A short bit while Claude works joins the request: passed on once Claude is done.
       if (busy && wordCount(words) <= extraWords) {
         current.extra.push(words);
         detail(timed(`kept "${words}" until Claude is done with the request`));
@@ -838,6 +904,7 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
       const result = await handle(deviceId, current, words, timed);
       if (result.say === "") return result;
       tell(current, result.say);
+      offerUnheard(current);
       return { say: "", context: saidByVarys };
     };
 
@@ -901,6 +968,7 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
       extra: [],
       claudeAsked: false,
       rescued: undefined,
+      unheard: undefined,
     };
     conversation = current;
     conversations.set(deviceId, current);
@@ -1038,7 +1106,17 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
     if (conversation.bargedIn) return;
     conversation.bargedIn = true;
     conversation.stoppedAt = now();
-    for (const task of conversation.tasks) task.speech.stop();
+    for (const task of conversation.tasks) {
+      task.speech.stop();
+      if (task.running) {
+        // Claude is still working: what it writes from now on is said after the user's reply,
+        // instead of going nowhere.
+        task.skipped = task.written;
+        task.speech = parts.startSpeech(conversation.deviceId);
+      } else if (task.answer !== undefined && task.answer !== "") {
+        conversation.unheard = { text: task.answer, offered: false };
+      }
+    }
     conversation.words?.stop();
     parts.log("the user talked over Varys, so it stopped talking");
     for (const piece of audio) conversation.session.sendAudio(piece);
