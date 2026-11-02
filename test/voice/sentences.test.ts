@@ -24,6 +24,39 @@ describe("createSentenceSplitter", () => {
     expect(createSentenceSplitter().push("Sure, I can.", false)).toEqual([]);
   });
 
+  it("gives a long first sentence back up to its first comma, when asked", () => {
+    const splitter = createSentenceSplitter();
+    expect(splitter.push("That's One of the Girls by The Weeknd with Jennie,", true)).toEqual([]);
+    expect(splitter.push(" and it's playing", true)).toEqual([
+      "That's One of the Girls by The Weeknd with Jennie,",
+    ]);
+    expect(splitter.push(" on Spotify now, at full volume. Want another one, or", true)).toEqual([
+      "and it's playing on Spotify now, at full volume.",
+    ]);
+    expect(splitter.flush()).toEqual(["Want another one, or"]);
+
+    // After an opening "Okay," too.
+    const after = createSentenceSplitter();
+    expect(
+      after.push("Okay, I hung up the call on FaceTime for you, and the music is back on.", true),
+    ).toEqual(["Okay,", "I hung up the call on FaceTime for you,"]);
+    expect(after.flush()).toEqual(["and the music is back on."]);
+
+    // A short sentence, a short clause, or text said whole stays as it is.
+    expect(createSentenceSplitter().push("Your call, Contact One didn't answer. Next", true)).toEqual([
+      "Your call, Contact One didn't answer.",
+    ]);
+    expect(createSentenceSplitter().push("It's done, and it went well too. Next", true)).toEqual([
+      "It's done, and it went well too.",
+    ]);
+    expect(
+      createSentenceSplitter().push(
+        "That's One of the Girls by The Weeknd with Jennie, and",
+        false,
+      ),
+    ).toEqual([]);
+  });
+
   it("splits at sentence ends, whatever the pieces", () => {
     const text = "It's twelve degrees. Will it rain? No! Maybe later…";
     const expected = ["It's twelve degrees.", "Will it rain?", "No!", "Maybe later…"];

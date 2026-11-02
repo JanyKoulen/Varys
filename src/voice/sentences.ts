@@ -9,7 +9,8 @@ export interface SentenceSplitter {
   /**
    * Adds text and returns the sentences it completed. With `leadIn`, a reply that opens with a
    * word like "Sure," or "Got it," gives that word back on its own: it can be said while the
-   * rest of the sentence is still being written.
+   * rest of the sentence is still being written. A long first sentence is also given back up to
+   * its first comma, since the voice takes longer to start a long sentence than a short one.
    */
   push(text: string, leadIn?: boolean): string[];
   /** The writer paused: returns what is waiting if it already ends like a sentence. */
@@ -44,13 +45,43 @@ const abbreviations = new Set([
 const leadIn =
   /^\s*(?:okay|ok|sure|yes|yeah|yep|yup|no|nope|done|got it|alright|all right|right|well|so|ah|oh|hmm|great|nice|perfect|cool|thanks|thank you|sorry|of course|good|absolutely|actually|honestly)\s*,(?=\s+\S)/i;
 
+/** A first clause shorter than this isn't worth saying alone. */
+const minClauseChars = 20;
+/** A first clause longer than this takes as long to start as the whole sentence. */
+const maxClauseChars = 90;
+/** A first sentence this short starts quickly whole, so it isn't split. */
+const shortSentenceChars = 80;
+
+/**
+ * Where the first clause of a long first sentence ends, after its comma, or undefined if the
+ * sentence is short, has no comma where it helps, or hasn't come far enough to tell.
+ */
+function firstClause(text: string): number | undefined {
+  if (text.includes(fence)) return undefined;
+  const comma = /,(?=\s+\S)/.exec(text);
+  if (comma === null) return undefined;
+  const end = comma.index + 1;
+  const clause = text.slice(0, end).trim();
+  if (clause.length < minClauseChars || clause.length > maxClauseChars) return undefined;
+  if (clause.includes("\n")) return undefined;
+  const boundary = nextBoundary(text);
+  // The sentence ended before the comma, or is short enough to say whole.
+  if (boundary !== undefined && (boundary <= end || boundary <= shortSentenceChars)) {
+    return undefined;
+  }
+  return end;
+}
+
 export function createSentenceSplitter(): SentenceSplitter {
   let buffer = "";
   /** Nothing was given back yet: only the very start of a reply can be a lead-in. */
   let atStart = true;
+  /** Only a lead-in was given back yet: the first sentence may still be split at a comma. */
+  let firstSentence = true;
 
-  const take = (end: number): string[] => {
+  const take = (end: number, lead = false): string[] => {
     atStart = false;
+    if (!lead) firstSentence = false;
     const piece = buffer.slice(0, end);
     buffer = buffer.slice(end);
     const spoken = speakable(piece);
@@ -70,8 +101,10 @@ export function createSentenceSplitter(): SentenceSplitter {
       buffer += text;
       const lead = wantLeadIn && atStart ? leadIn.exec(buffer) : null;
       // Only once more has come after the comma, so "Sure, " isn't cut from "Sure,thing".
-      if (lead !== null) return [...take(lead[0].length), ...drain()];
-      return drain();
+      const said = lead === null ? [] : take(lead[0].length, true);
+      const clause = wantLeadIn && firstSentence ? firstClause(buffer) : undefined;
+      if (clause !== undefined) said.push(...take(clause));
+      return [...said, ...drain()];
     },
     pause() {
       const sentences = drain();
