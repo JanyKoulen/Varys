@@ -7,6 +7,7 @@ import {
   parakeetModel,
   type VoiceConfig,
 } from "../voice/index.js";
+import { commonPhrases, withSpeechCache } from "../voice/text-to-speech/cache.js";
 import { checkOpenAIKey, type KeyCheck } from "./openai-check.js";
 import { withSpeechFallback, withTranscriptionFallback } from "./voice-fallback.js";
 
@@ -134,7 +135,9 @@ export async function chooseVoice(
         choice.status.push("kokoro voice (instead of OpenAI)");
       }
     } else {
-      const openai = deps.createTextToSpeech(config);
+      // Short things said again and again play at once; the common ones are said ahead.
+      const openai = withSpeechCache(deps.createTextToSpeech(config));
+      void openai.warm(commonPhrases);
       choice.textToSpeech =
         kokoro === undefined
           ? openai
