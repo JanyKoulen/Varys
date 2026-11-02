@@ -7,7 +7,7 @@ afterEach(() => {
 });
 
 /** Speech whose sentences become numbered chunks, played as fast as they arrive. */
-function speechFor(options: { failOn?: string; maxChars?: number } = {}) {
+function speechFor(options: { failOn?: string; maxChars?: number; idleMs?: number } = {}) {
   const synthesized: string[] = [];
   const played: string[] = [];
   const aborted: string[] = [];
@@ -27,6 +27,7 @@ function speechFor(options: { failOn?: string; maxChars?: number } = {}) {
       for await (const chunk of audio) played.push(synthesized[(chunk.samples[0] ?? 0) - 1] ?? "");
     },
     ...(options.maxChars === undefined ? {} : { maxChars: options.maxChars }),
+    ...(options.idleMs === undefined ? {} : { idleMs: options.idleMs }),
   });
   return { speech, synthesized, played, aborted, plays: () => plays };
 }
@@ -113,6 +114,29 @@ describe("createSpeech", () => {
     await vi.advanceTimersByTimeAsync(150);
     expect(synthesized).toEqual(["On it.", "The version is 3.5 now!"]);
     speech.end();
+  });
+
+  it("says words without a full stop once the writer has gone quiet, if asked to", async () => {
+    vi.useFakeTimers();
+    const live = speechFor({ idleMs: 700 });
+    live.speech.write("On it");
+    await vi.advanceTimersByTimeAsync(600);
+    expect(live.synthesized).toEqual([]);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(live.synthesized).toEqual(["On it"]);
+    // It goes on with whatever comes next.
+    live.speech.write(" Checking the weather.");
+    await vi.advanceTimersByTimeAsync(150);
+    expect(live.synthesized).toEqual(["On it", "Checking the weather."]);
+    live.speech.end();
+
+    // An agent may pause mid-sentence between steps: its words wait for the rest.
+    const agent = speechFor();
+    agent.speech.write("You have three");
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(agent.synthesized).toEqual([]);
+    agent.speech.end();
+    expect(agent.synthesized).toEqual(["You have three"]);
   });
 
   it("stops after about a minute of speech", async () => {

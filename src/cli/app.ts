@@ -37,6 +37,12 @@ import { resumeCommand } from "./resume.js";
 import { createSwitchboard, type Switchboard } from "./switchboard.js";
 import { createWatches, defaultWatchMs, type Watch, watchMessage } from "./watches.js";
 
+/** How a speech is said: `queued` false plays at once, `idleMs` as in `SpeechOptions`. */
+export interface SpeechStart {
+  queued?: boolean;
+  idleMs?: number;
+}
+
 export interface Device {
   id: string;
   name: string;
@@ -133,7 +139,7 @@ export interface App {
    * Starts saying text that is still being written, such as an agent's answer: each sentence
    * plays as soon as it is ready, in turn with everything else said on the device.
    */
-  startSpeech(deviceId?: string, options?: { queued?: boolean }): Speech;
+  startSpeech(deviceId?: string, options?: SpeechStart): Speech;
   /** Stops at once whatever Varys is saying on the device, or everywhere. */
   stopSpeaking(deviceId?: string): void;
   /** Handlers for the localhost control endpoint used by the CLI and MCP server. */
@@ -413,11 +419,12 @@ export function createApp(parts: AppParts): App {
    * sentence, before playback and before the rest of an agent's run, so a greeting isn't stuck
    * behind it; playback waits its turn on the device unless `queued` is false.
    */
-  function startSpeech(deviceId?: string, options: { queued?: boolean } = {}): Speech {
+  function startSpeech(deviceId?: string, options: SpeechStart = {}): Speech {
     const target = speakerFor(deviceId);
     const voice = target === undefined ? undefined : parts.textToSpeech;
     const speech = createSpeech({
       now: () => now().getTime(),
+      ...(options.idleMs === undefined ? {} : { idleMs: options.idleMs }),
       synthesize: (text, signal) =>
         voice === undefined
           ? Promise.resolve((async function* () {})())

@@ -86,7 +86,7 @@ export interface LiveVoiceParts {
    * Says text in Varys's one voice, after whatever is being said on the device; `queued: false`
    * says it now, for a caller that already has the device's turn.
    */
-  startSpeech: (deviceId: string, options?: { queued?: boolean }) => Speech;
+  startSpeech: (deviceId: string, options?: { queued?: boolean; idleMs?: number }) => Speech;
   log: (line: string, detail?: ActivityDetail) => void;
   nameOf: (deviceId: string) => string;
   showTranscripts: boolean;
@@ -265,6 +265,11 @@ const stillHereMs = 20_000;
 const unansweredMs = 60_000;
 /** Varys's words are logged once it has paused this long. */
 const saidPauseMs = 1500;
+/**
+ * The live voice's words come as it says them. Once they stop this long, what it said is said
+ * out loud even without a full stop, e.g. "On it": no transcript event says the reply is done.
+ */
+const liveIdleMs = 700;
 /** The user's turn is over once they have paused this long. */
 const turnPauseMs = 1500;
 /** How long after the user's turn the live voice has to reply or hand it on. */
@@ -1118,7 +1123,7 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
         turn.settle.unref?.();
       } else {
         if (current.words === undefined) {
-          const words = parts.startSpeech(deviceId);
+          const words = parts.startSpeech(deviceId, { idleMs: liveIdleMs });
           current.words = words;
           current.playing = words;
           void words.done.then(() => {

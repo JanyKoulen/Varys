@@ -52,6 +52,12 @@ export interface SpeechOptions {
    * short a pause: more text could only start a new sentence.
    */
   sentenceEndMs?: number;
+  /**
+   * Text that doesn't end like a sentence, e.g. "On it" with no full stop, is said anyway once
+   * nothing more has been written for this long. Unset, it waits for the end: right for a writer
+   * that may pause mid-sentence, like an agent between steps.
+   */
+  idleMs?: number;
   /** About a minute of speech: anything after this is not said. */
   maxChars?: number;
   now?: () => number;
@@ -146,7 +152,12 @@ export function createSpeech(options: SpeechOptions): Speech {
       say(splitter.push(text));
       clearTimeout(pause);
       const wait = endsClearly(written) ? sentenceEndMs : pauseMs;
-      pause = setTimeout(() => say(splitter.pause()), wait);
+      pause = setTimeout(() => {
+        say(splitter.pause());
+        const idleMs = options.idleMs;
+        if (idleMs === undefined) return;
+        pause = setTimeout(() => say(splitter.flush()), Math.max(0, idleMs - wait));
+      }, wait);
     },
     end(whole) {
       if (ended) return;
