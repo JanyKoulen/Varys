@@ -6,6 +6,7 @@ import {
   type Routed,
   type RouterParts,
   statusReport,
+  taskName,
 } from "../../src/cli/conversation-router.js";
 import type { ShelfEntry } from "../../src/routines/shelf.js";
 
@@ -258,5 +259,31 @@ describe("folderMatches", () => {
       await t.route("and push it");
       expect(t.started).toEqual([{ words: "and push it", folder: site.folder, fresh: false }]);
     });
+  });
+});
+
+describe("taskName", () => {
+  it("names a task in a few words from the request", () => {
+    expect(taskName("Okay, can you write an email to my sister about Sunday please")).toBe(
+      "write an email to my sister",
+    );
+    expect(taskName("open X for me.")).toBe("open X");
+    expect(taskName("I want you to check the open PR on my website")).toBe(
+      "check the open PR on my website",
+    );
+    expect(taskName("play some music")).toBe("play some music");
+    expect(taskName("Please...")).toBe("Please...");
+  });
+
+  it("titles a task by its short name", async () => {
+    const titles: string[] = [];
+    const t = setup({
+      task: (_words, options) => {
+        titles.push(options.title);
+        return async () => "";
+      },
+    });
+    await t.route("Hey Varys, could you book a table for two at the Thai place tonight");
+    expect(titles).toEqual(["book a table for two"]);
   });
 });

@@ -10,6 +10,7 @@ import {
   type StartTask,
   statusReport,
   stoppedReply,
+  taskName,
 } from "./conversation-router.js";
 import type { LiveVoiceParts } from "./live-voice.js";
 import type { Projects } from "./projects.js";
@@ -258,7 +259,7 @@ export function createConversationTasks(parts: ConversationTasksParts): Conversa
         folder: project.folder,
         // A task of its own gets a new chat; "the same chat" goes on in one.
         fresh: !sameChat,
-        title: request,
+        title: taskName(request),
         ...(resume === undefined ? {} : { resume }),
       });
       void run(() => {}, new AbortController().signal)

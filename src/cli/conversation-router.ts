@@ -93,6 +93,27 @@ function sentence(text: string): string {
   return /[.!?]$/.test(trimmed) ? trimmed : `${trimmed}.`;
 }
 
+const askLead =
+  /^(?:(?:and|so|okay|ok|hey|please|um|uh|varys|can you|could you|would you|will you|i want you to|i need you to|i'd like you to|go and|go)[\s,.!?…-]+)*/i;
+const askTail = /[\s,]*(?:for me|please|now|right now|thanks|thank you)?[\s.!?…]*$/i;
+const maxTaskWords = 7;
+/** Small words a short name shouldn't end on. */
+const dangling = /^(?:a|an|the|to|of|in|on|at|for|and|or|with|my|your|about|from|that|this|is)$/i;
+
+/**
+ * A short name for a task, from the user's request: "Okay, can you write an email to my sister
+ * about Sunday please" → "write an email to my sister". Used in "how's it going?" and the view.
+ */
+export function taskName(request: string): string {
+  const core = request.trim().replace(askLead, "").replace(askTail, "").trim();
+  const words = core.split(/\s+/).filter((word) => word !== "");
+  if (words.length === 0) return request.trim();
+  const kept = words.slice(0, maxTaskWords);
+  while (kept.length > 1 && dangling.test((kept.at(-1) ?? "").replace(/[,.;:!?]+$/, "")))
+    kept.pop();
+  return kept.join(" ").replace(/[,.;:!?…]+$/, "");
+}
+
 function wordsOf(text: string): string[] {
   return text
     .toLowerCase()
@@ -203,7 +224,7 @@ export function createRouter(parts: RouterParts): Router {
     current = folder;
     currentAt = now();
     parts.log?.(`starting a task in ${folder}`);
-    return { answer: parts.task(words, { folder, fresh: true, title: words }) };
+    return { answer: parts.task(words, { folder, fresh: true, title: taskName(words) }) };
   };
 
   /**
@@ -215,7 +236,7 @@ export function createRouter(parts: RouterParts): Router {
     current = folder;
     currentAt = now();
     parts.log?.(`${followUp ? "continuing" : "starting"} a task in ${folder}`);
-    return { answer: parts.task(said, { folder, fresh: !followUp, title: words }) };
+    return { answer: parts.task(said, { folder, fresh: !followUp, title: taskName(words) }) };
   };
 
   /** "the game add a pause menu" → the game folder and "add a pause menu". */
@@ -303,7 +324,7 @@ export function createRouter(parts: RouterParts): Router {
         answer: parts.task(said.trim(), {
           ...(following && current !== undefined ? { folder: current } : {}),
           fresh: false,
-          title: words,
+          title: taskName(words),
         }),
         ...(parts.steer === undefined ? {} : { steer: parts.steer }),
       };
