@@ -99,8 +99,13 @@ export interface LiveVoiceParts {
   transcribe?: (audio: Pcm16Mono16k) => Promise<string>;
   /** Decides where each device's microphone goes; shared with the app's speech queue. */
   conductor?: Conductor;
-  /** Hard limit on one conversation, since a live session costs money while it is open. */
+  /**
+   * How long a conversation runs before it closes at the next pause, since a live session
+   * costs money while it is open. A conversation still going back and forth carries on.
+   */
   maxMs?: number;
+  /** Hard limit on one conversation, however lively; three times `maxMs` by default. */
+  hardMaxMs?: number;
   /** The user asked to start fresh, e.g. "clear the cache". Called once Varys confirmed it. */
   onStartFresh?: () => void;
   /** Called when a conversation opens, before the user has said what they want. */
@@ -160,6 +165,9 @@ interface Conversation {
   /** When Varys last spoke or worked for the user: what was heard after it is unanswered. */
   answeredAt: number;
   idle: NodeJS.Timeout | undefined;
+  /** Past `maxMs`: it closes at the next pause instead of after the whole quiet time. */
+  windingDown: boolean;
+  windDown: NodeJS.Timeout;
   limit: NodeJS.Timeout;
   /** Hand-offs and tasks in progress; the conversation stays open while there are any. */
   delegating: number;
@@ -200,6 +208,11 @@ const answerPauseMs = 1500;
 const answerEchoMs = 8000;
 /** How long past its limit a conversation stays open for Claude: as long as a request can run. */
 const limitGraceMs = 5 * 60_000;
+/**
+ * The pause that closes a conversation past `maxMs`, unless Claude just asked a question: long
+ * enough for the user to answer what Varys said, short enough not to stay open for nothing.
+ */
+const windDownQuietMs = 30_000;
 /** Why a conversation closes when the camera sees the room empty. */
 const sawLeave = "the camera saw the user leave";
 /**
@@ -300,6 +313,8 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
   const closedAt = new Map<string, number>();
   const far = new Map<string, { count: number; tracedAt: number }>();
   const maxMs = parts.maxMs ?? 10 * 60_000;
+  const hardMaxMs = Math.max(maxMs, parts.hardMaxMs ?? 3 * maxMs);
+  const minutes = (ms: number) => Math.round(ms / 60_000);
   const now = parts.now ?? Date.now;
   const conductor = parts.conductor ?? createConductor();
   const userName = () => parts.profile().userName;
@@ -393,7 +408,12 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
     conversation: Conversation,
     why: "answered" | "heard" | "busy" = "answered",
   ): void {
-    const quietMs = conversation.quietMs;
+    // Past the time limit it closes at the next pause, but a question Claude asked gets the
+    // usual time for an answer.
+    const quietMs =
+      conversation.windingDown && !conversation.claudeAsked
+        ? Math.min(conversation.quietMs, windDownQuietMs)
+        : conversation.quietMs;
     let wait = quietMs;
     if (why === "answered") {
       conversation.answeredAt = now();
@@ -411,6 +431,18 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
       const heard = conversation.lastHeardAt;
       if (conversation.pending !== undefined) {
         closeSoftly(conversation, `nobody answered "${wasThatForMe}"`);
+        return;
+      }
+      if (conversation.windingDown) {
+        // A long story can take longer to say than the pause: the pause starts once it ends.
+        if (speakingOn(conversation.deviceId)) {
+          restartIdle(conversation);
+          return;
+        }
+        closeSoftly(
+          conversation,
+          `it went quiet for ${Math.round(quietMs / 1000)}s after the ${minutes(maxMs)} minute mark`,
+        );
         return;
       }
       closeSoftly(
@@ -816,7 +848,15 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
       { kind: "heard" },
     );
     const session = parts.conversation.start(parts.profile(), handOff, deviceId);
-    const atLimit = `it reached the ${Math.round(maxMs / 60_000)} minute limit`;
+    // Past `maxMs` the conversation closes at the next pause, so the user isn't cut off in the
+    // middle of a sentence or just after Varys asked something.
+    const windDown = setTimeout(() => {
+      current.windingDown = true;
+      detail(timed(`past ${minutes(maxMs)} minutes: the conversation closes at the next pause`));
+      if (current.delegating === 0) restartIdle(current, "busy");
+    }, maxMs);
+    windDown.unref?.();
+    const atLimit = `it reached the ${minutes(hardMaxMs)} minute limit`;
     const limit = setTimeout(() => {
       if (current.tasks.size === 0) {
         closeSoftly(current, atLimit);
@@ -830,7 +870,7 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
         closeSoftly(current, `${atLimit}, and Claude was still working`);
       }, limitGraceMs);
       current.limit.unref?.();
-    }, maxMs);
+    }, hardMaxMs);
     limit.unref?.();
     const current: Conversation = {
       deviceId,
@@ -847,6 +887,8 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
       lastHeardAt: undefined,
       answeredAt: now(),
       idle: undefined,
+      windingDown: false,
+      windDown,
       limit,
       delegating: 0,
       tasks: new Set(),
@@ -956,6 +998,7 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
       clearTimeout(current.turn?.settle);
       flush(deviceId, current);
       clearTimeout(current.idle);
+      clearTimeout(current.windDown);
       clearTimeout(current.limit);
       if (conversations.get(deviceId) === current) {
         conversations.delete(deviceId);

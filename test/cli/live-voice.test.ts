@@ -722,10 +722,11 @@ describe("live voice", () => {
     expect(t.conversation.sessions[0]?.closed).toBe(true);
   });
 
-  it("waits for Claude's work at the time limit, then closes", async () => {
+  it("waits for Claude's work at the time limit, then closes at the next pause", async () => {
     let finish = (_text: string) => {};
     const t = setup({
       maxMs: 60_000,
+      quietMs: 120_000,
       route: async () => ({
         answer: () =>
           new Promise<string>((resolve) => {
@@ -744,13 +745,69 @@ describe("live voice", () => {
     finish("Here's what's new on X.");
     await vi.advanceTimersByTimeAsync(10_000);
     expect(t.spoken).toEqual(["Here's what's new on X."]);
+    expect(session?.closed).toBe(false);
+    await vi.advanceTimersByTimeAsync(21_000);
     expect(session?.closed).toBe(true);
-    expect(t.lines.some((line) => line.includes("reached the 1 minute limit"))).toBe(true);
+    expect(t.lines.at(-1)).toContain("it went quiet for 30s after the 1 minute mark");
+  });
+
+  it("keeps a lively conversation open past the time limit, until the next pause", async () => {
+    const t = setup({ maxMs: 60_000, quietMs: 120_000 });
+    t.live.watch("computer");
+    t.wake("computer");
+    await flush();
+    const session = t.conversation.sessions[0];
+    for (let i = 0; i < 8; i++) {
+      session?.say({ speaker: "user", text: "and what about tomorrow " });
+      await vi.advanceTimersByTimeAsync(2_000);
+      session?.say({ speaker: "assistant", text: "Sunny all day." });
+      await vi.advanceTimersByTimeAsync(18_000);
+    }
+    // Past the limit, quiet for 18 seconds: still open.
+    expect(session?.closed).toBe(false);
+    await vi.advanceTimersByTimeAsync(13_000);
+    expect(session?.closed).toBe(true);
+  });
+
+  it("gives the user the usual time to answer a question Claude asked past the time limit", async () => {
+    const t = setup({
+      maxMs: 60_000,
+      quietMs: 120_000,
+      route: async () => ({ answer: async () => "Should I ask it which PRs are left?" }),
+    });
+    t.live.watch("computer");
+    t.wake("computer");
+    await flush();
+    const session = t.conversation.sessions[0];
+    await vi.advanceTimersByTimeAsync(59_000);
+    await session?.handOff("which PRs are left");
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(t.spoken).toEqual(["Should I ask it which PRs are left?"]);
+    expect(session?.closed).toBe(false);
+    await vi.advanceTimersByTimeAsync(61_000);
+    expect(session?.closed).toBe(true);
+  });
+
+  it("ends even a lively conversation at the hard limit", async () => {
+    const t = setup({ maxMs: 60_000, hardMaxMs: 120_000, quietMs: 120_000 });
+    t.live.watch("computer");
+    t.wake("computer");
+    await flush();
+    const session = t.conversation.sessions[0];
+    for (let i = 0; i < 7; i++) {
+      session?.say({ speaker: "user", text: "and another thing " });
+      await vi.advanceTimersByTimeAsync(2_000);
+      session?.say({ speaker: "assistant", text: "Sure." });
+      await vi.advanceTimersByTimeAsync(18_000);
+    }
+    expect(session?.closed).toBe(true);
+    expect(t.lines.at(-1)).toContain("it reached the 2 minute limit");
   });
 
   it("stops work that outlasts the time limit by too much, and says so", async () => {
     const t = setup({
       maxMs: 60_000,
+      hardMaxMs: 60_000,
       route: async () => ({ answer: () => new Promise<string>(() => {}) }),
     });
     t.live.watch("computer");
@@ -825,12 +882,12 @@ describe("live voice", () => {
     ).toBe(true);
   });
 
-  it("ends a conversation at the time limit even while people keep talking", async () => {
-    const t = setup({ maxMs: 60_000 });
+  it("ends a conversation soon after the time limit while sound Varys doesn't answer goes on", async () => {
+    const t = setup({ maxMs: 60_000, quietMs: 120_000 });
     t.live.watch("computer");
     t.wake("computer");
     await flush();
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < 7; i++) {
       t.conversation.sessions[0]?.say({ speaker: "user", text: "and another thing " });
       await vi.advanceTimersByTimeAsync(16_000);
     }
