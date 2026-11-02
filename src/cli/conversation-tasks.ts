@@ -43,6 +43,11 @@ export interface ConversationTasks {
   route: LiveVoiceParts["route"];
   /** The conversation's own task, in Varys's folder. */
   delegate(): VoiceDelegate | undefined;
+  /**
+   * Starts Claude ahead of the first words, e.g. as a conversation opens: in the general folder,
+   * and in the project the user was just working in, where a request is likely to go.
+   */
+  warm(): void;
   /** A conversation closed. */
   ended(): void;
   /** Forgets every task's context, for "start fresh". */
@@ -223,6 +228,11 @@ export function createConversationTasks(parts: ConversationTasksParts): Conversa
       });
     },
     delegate: () => delegateIn(),
+    warm() {
+      delegateIn()?.warm();
+      const recent = router?.recentProject();
+      if (recent !== undefined && recent.folder !== parts.home) delegateIn(recent.folder)?.warm();
+    },
     ended() {
       router?.conversationEnded();
     },

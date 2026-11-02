@@ -613,6 +613,62 @@ describe("delegate", () => {
     expect(opened[2]?.resumeSessionId).toBeUndefined();
   });
 
+  it("keeps a warm agent nobody has used when the conversation starts fresh", async () => {
+    let now = 0;
+    const opened: AgentSessionOptions[] = [];
+    const closed: number[] = [];
+    const agent = {
+      ...fakeAgent({ ok: true, spoken: "Cold." }),
+      openSession(options: AgentSessionOptions) {
+        const index = opened.push(options) - 1;
+        let alive = true;
+        return {
+          get alive() {
+            return alive;
+          },
+          async send() {
+            return {
+              ok: true,
+              spoken: `Warm ${index}.`,
+              sessionId: `session-${index}`,
+            } satisfies AgentReply;
+          },
+          async close() {
+            alive = false;
+            closed.push(index);
+          },
+        };
+      },
+    };
+    const delegate = createDelegate({
+      agent,
+      tools: [{ kind: "user" }],
+      recent: createRecentEvents(),
+      now: () => now,
+    });
+
+    // Started as the conversation opened; the first request is a fresh task.
+    delegate.warm();
+    await delegate.reset();
+    expect(closed).toEqual([]);
+    expect(await delegate("build the menu")).toBe("Warm 0.");
+    expect(opened).toHaveLength(1);
+
+    // Once used, it knows the old task: a fresh one gets a new agent.
+    await delegate.reset();
+    expect(closed).toEqual([0]);
+
+    // One opened to carry on an old session isn't kept either.
+    now = 60_000;
+    await delegate.continueFrom("session-old");
+    delegate.warm();
+    expect(opened[1]?.resumeSessionId).toBe("session-old");
+    await delegate.reset();
+    expect(closed).toEqual([0, 1]);
+    expect(await delegate("hello")).toBe("Warm 2.");
+    expect(opened[2]?.resumeSessionId).toBeUndefined();
+  });
+
   it("adds words to the request the warm agent is working on, and says what it reports by itself", async () => {
     const steered: string[] = [];
     let finish: (reply: AgentReply) => void = () => {};

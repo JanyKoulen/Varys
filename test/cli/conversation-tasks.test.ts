@@ -13,8 +13,17 @@ import type { ShelfEntry } from "../../src/routines/shelf.js";
 /** A real folder: a project whose folder is gone isn't run. */
 const site = { name: "website", folder: tmpdir(), words: [] };
 
-function setup(options: { open?: AgentStatus[]; saved?: string[]; shelf?: ShelfEntry[] } = {}) {
+function setup(
+  options: {
+    open?: AgentStatus[];
+    saved?: string[];
+    shelf?: ShelfEntry[];
+    warmable?: boolean;
+  } = {},
+) {
   const runs: { folder: string; request: AgentRequest }[] = [];
+  /** Folders an agent process was started in. */
+  const warmed: string[] = [];
   const told: { agent: string; text: string }[] = [];
   const spoken: string[] = [];
   const agentIn = (folder: string): Agent => ({
@@ -24,6 +33,27 @@ function setup(options: { open?: AgentStatus[]; saved?: string[]; shelf?: ShelfE
       runs.push({ folder, request });
       return { ok: true, spoken: "Done.", sessionId: request.resumeSessionId ?? "new-chat" };
     },
+    ...(options.warmable === true
+      ? {
+          openSession: () => {
+            warmed.push(folder);
+            // Each agent process here answers once and then stops.
+            let alive = true;
+            return {
+              get alive() {
+                return alive;
+              },
+              send: async () => {
+                alive = false;
+                return { ok: true, spoken: "Warm.", sessionId: "warm-chat" };
+              },
+              close: async () => {
+                alive = false;
+              },
+            };
+          },
+        }
+      : {}),
   });
   const chats: Array<string | undefined> = [];
   const app = {
@@ -72,7 +102,7 @@ function setup(options: { open?: AgentStatus[]; saved?: string[]; shelf?: ShelfE
     },
     savedSessions: async () => options.saved ?? [],
   });
-  return { tasks, runs, told, spoken, chats };
+  return { tasks, runs, told, spoken, chats, warmed };
 }
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -122,6 +152,22 @@ describe("handing a request to a project", () => {
 });
 
 describe("the project the user was just working in", () => {
+  it("is started with the general chat when a conversation opens", async () => {
+    const t = setup({ warmable: true });
+    t.tasks.warm();
+    expect(t.warmed).toEqual(["/Users/a/Varys General"]);
+
+    const routed = await t.tasks.route("check the header on my website", { working: false });
+    if (!("answer" in routed)) throw new Error("expected Claude to answer");
+    expect(await routed.answer(() => {}, new AbortController().signal)).toBe("Warm.");
+    expect(t.warmed).toEqual(["/Users/a/Varys General", site.folder]);
+
+    // The next conversation starts Claude there too, so a request about it skips the start-up.
+    t.tasks.ended();
+    t.tasks.warm();
+    expect(t.warmed).toEqual(["/Users/a/Varys General", site.folder, site.folder]);
+  });
+
   it("goes on in Varys's own task there when Claude hands a request back", async () => {
     const t = setup({ saved: ["mine"] });
     const routed = await t.tasks.route("check the header on my website", { working: false });

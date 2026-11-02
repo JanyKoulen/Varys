@@ -449,7 +449,7 @@ export async function start(
             startSpeech: (deviceId, options) =>
               app?.startSpeech(deviceId, options) ?? unheardSpeech(),
             // Starts Claude while the user is still talking, so the first answer is quick.
-            onOpen: () => tasks.delegate()?.warm(),
+            onOpen: () => tasks.warm(),
             onClose: () => {
               app?.switchboard.conversationEnded();
               tasks.ended();
@@ -473,7 +473,7 @@ export async function start(
         );
         // Someone switching on the light will likely talk soon; start Claude now.
         bus.subscribe("custom", (event) => {
-          if (event.name === "lights_on") tasks.delegate()?.warm();
+          if (event.name === "lights_on") tasks.warm();
         });
       }
     } catch (error) {

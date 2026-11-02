@@ -412,7 +412,10 @@ export function createDelegate(options: DelegateOptions): VoiceDelegate {
   const newRunId = options.newRunId ?? randomUUID;
   const agent = options.agent;
   let session: { id: string; lastAt: number } | undefined;
-  let warm: { session: AgentSession; used: boolean; idle?: NodeJS.Timeout } | undefined;
+  /** The running agent process; `resumes` when it was opened to carry on an earlier session. */
+  let warm:
+    | { session: AgentSession; used: boolean; resumes: boolean; idle?: NodeJS.Timeout }
+    | undefined;
 
   const recent = () => session !== undefined && now() - session.lastAt <= followUpMs;
 
@@ -455,6 +458,7 @@ export function createDelegate(options: DelegateOptions): VoiceDelegate {
         },
       }),
       used: false,
+      resumes: session !== undefined,
     };
     closeWhenIdle();
     return warm.session;
@@ -643,6 +647,11 @@ export function createDelegate(options: DelegateOptions): VoiceDelegate {
     reset: async () => {
       session = undefined;
       const current = warm;
+      // A warm agent nobody has talked to yet knows nothing of the old session: the fresh
+      // request uses it, and skips the agent's start-up.
+      if (current !== undefined && !current.used && !current.resumes && current.session.alive) {
+        return;
+      }
       warm = undefined;
       if (current !== undefined) {
         clearTimeout(current.idle);
