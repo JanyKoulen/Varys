@@ -6,6 +6,7 @@ import {
   kokoroModel,
   type ModelSpec,
   parakeetModel,
+  soundTaggerModel,
   speechDetectorModel,
 } from "../voice/index.js";
 
@@ -39,6 +40,7 @@ export async function modelInstallers(
     [speechDetectorModel, "speech detector"],
     [kokoroModel, "Kokoro voice"],
     [parakeetModel, "Parakeet speech recognition"],
+    [soundTaggerModel, "sound detector"],
   ];
   const installers: ModelInstaller[] = voiceModels.map(([spec, label]) => ({
     label: `${label} (${spec.id})`,

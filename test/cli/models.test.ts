@@ -16,6 +16,7 @@ describe("modelInstallers", () => {
         "speech detector (speech-detector)",
         "Kokoro voice (kokoro)",
         "Parakeet speech recognition (parakeet)",
+        "sound detector (sounds)",
         "person detector (rf-detr-nano-int8)",
       ]);
     }

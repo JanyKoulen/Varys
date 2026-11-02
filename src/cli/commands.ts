@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { customEventNameProblem } from "../core/events.js";
 import type { VarysPaths } from "../core/paths.js";
+import { soundKind } from "../core/sounds.js";
 import { parseDuration } from "../routines/duration.js";
 import { loadRoutines } from "../routines/load.js";
 import { answeredOnScreen, hookOutput, permissionRequestSchema } from "./approve.js";
@@ -384,10 +385,11 @@ const check: Command = async (args, { output, paths }) => {
   const events = [
     ...new Set(routines.flatMap(({ trigger }) => (trigger.on === "event" ? [trigger.event] : []))),
   ].sort();
-  if (events.length > 0) {
-    // A misspelled event name never fires, so show which ones the routines wait for.
-    output.out(`Custom events: ${events.join(", ")}`);
-  }
+  // A misspelled event name never fires, so show which ones the routines wait for.
+  const sounds = events.filter((event) => soundKind(event) !== undefined);
+  const others = events.filter((event) => soundKind(event) === undefined);
+  if (sounds.length > 0) output.out(`Sounds Varys listens for: ${sounds.join(", ")}`);
+  if (others.length > 0) output.out(`Custom events: ${others.join(", ")}`);
   return 0;
 };
 

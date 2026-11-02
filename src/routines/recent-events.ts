@@ -1,5 +1,6 @@
 import { writeFile } from "node:fs/promises";
 import type { VarysEvent } from "../core/events.js";
+import { soundKind } from "../core/sounds.js";
 
 export interface RecentEntry {
   at: Date;
@@ -52,6 +53,12 @@ export function describeEvent(event: VarysEvent): string {
     case "schedule_tick":
       return `the "${event.routine}" schedule fired`;
     case "custom": {
+      const sound = event.source === "microphone" ? soundKind(event.name) : undefined;
+      if (sound !== undefined) {
+        const where = event.deviceId === undefined ? "" : ` on ${event.deviceId}`;
+        const sure = /^\d{1,3}% sure$/.test(event.data ?? "") ? `, ${event.data}` : "";
+        return `heard ${sound.words} (${event.name}${where}${sure})`;
+      }
       const from = event.source === undefined ? "" : ` from ${event.source}`;
       const where = event.deviceId === undefined ? "" : ` (on ${event.deviceId})`;
       const data =

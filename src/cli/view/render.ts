@@ -634,6 +634,9 @@ function header(frame: Frame, options: RenderOptions, paint: Paint): string {
     { text: look.word, tone: look.tone, bold: true },
     { text: "  " },
     { text: level0, tone: live ? look.tone : "faint" },
+    ...(state.hears === undefined || state.hears.length === 0
+      ? []
+      : [{ text: `  ♪ ${state.hears.slice(0, 2).join(" · ")}`, tone: "quiet" as Tone }]),
   );
   const open = state.sessions.filter((session) => session.state !== "ended").length;
   const right: Seg[] = [

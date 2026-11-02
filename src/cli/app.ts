@@ -292,7 +292,11 @@ export function createApp(parts: AppParts): App {
       case "schedule_tick":
         return {};
       case "custom":
-        return event.source === "camera" ? { kind: "seen" } : {};
+        return event.source === "camera"
+          ? { kind: "seen" }
+          : event.source === "microphone"
+            ? { kind: "heard" }
+            : {};
     }
   }
 

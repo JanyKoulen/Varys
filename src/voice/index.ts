@@ -19,6 +19,7 @@ export {
   keywordSpotterModel,
   kokoroModel,
   parakeetModel,
+  soundTaggerModel,
   speechDetectorModel,
 } from "./model-catalog.js";
 export {
@@ -29,6 +30,12 @@ export {
   type ModelSpec,
 } from "./model-store.js";
 export { OpenAIRequestError } from "./openai-http.js";
+export {
+  createSoundWatcher,
+  loadSoundTagger,
+  type SoundTagger,
+  type SoundWatcher,
+} from "./sounds.js";
 export { createSpeechToText, type SpeechToTextDependencies } from "./speech-to-text/index.js";
 export { createTextToSpeech, type TextToSpeechDependencies } from "./text-to-speech/index.js";
 export {

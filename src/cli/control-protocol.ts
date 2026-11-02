@@ -255,6 +255,8 @@ export const viewStateSchema = z.object({
   voice: voiceStateSchema,
   /** The microphone's level over the last moments, oldest first, each 0 to 1. */
   levels: z.array(z.number().min(0).max(1)),
+  /** What the microphone hears right now, most likely first, e.g. `["speech", "music"]`. */
+  hears: z.array(z.string().max(60)).max(5).optional(),
   devices: perRole(z.string()),
   sessions: z.array(viewSessionSchema),
   tasks: z.array(viewTaskSchema),

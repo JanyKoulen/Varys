@@ -80,8 +80,11 @@ the agent CLI for that routine.
 6. Tell the user in one sentence what the routine will now do and when.
 
 Besides Varys's own events, `on:` can name any event of lowercase letters, digits, `_` or `-`.
-Varys emits `lights_on` itself when a camera's picture jumps from dark to bright; anything
-else comes from `varys emit` or the `emit` tool. Routines Varys starts can't emit events.
+Varys emits `lights_on` itself when a camera's picture jumps from dark to bright, and a
+sound's name when a microphone hears it: `doorbell`, `knock`, `smoke_alarm`, `alarm_clock`,
+`phone_ringing`, `baby_crying`, `dog_barking`, `cat_meowing`, `glass_breaking` or `siren`
+(see [references/examples/doorbell.md](references/examples/doorbell.md)). Anything else
+comes from `varys emit` or the `emit` tool. Routines Varys starts can't emit events.
 
 For example, "also tell me the weather when I come in" means adding `- web` to the tools of
 the existing `person_entered` routine and a sentence about the weather to its instructions,

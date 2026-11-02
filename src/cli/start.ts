@@ -7,6 +7,7 @@ import { createRunQueue } from "../agents/run-queue.js";
 import { createEventBus } from "../core/event-bus.js";
 import { placeTasksFolder, type VarysPaths } from "../core/paths.js";
 import type { Agent, TextToSpeech } from "../core/providers.js";
+import { soundKind, soundKinds } from "../core/sounds.js";
 import { profileFileName, readProfile } from "../routines/profile.js";
 import { ensureAgentWorkspace, moveToGeneralFolder } from "../routines/workspace.js";
 import { MAC_AUDIO_DEVICE_ID, MAC_AUDIO_NAME, startMacAudio } from "../sensors/mac-audio.js";
@@ -24,7 +25,18 @@ import {
 import { type AnswerCapture, createAnswerCapture } from "../voice/answer-capture.js";
 import { createEars, type Ears } from "../voice/attention.js";
 import { closingTone, wakeChime } from "../voice/chime.js";
-import { createLiveConversation, createWakeWord, parseVoiceConfig } from "../voice/index.js";
+import {
+  createLiveConversation,
+  createSoundWatcher,
+  createWakeWord,
+  installModel,
+  isModelInstalled,
+  loadSoundTagger,
+  parseVoiceConfig,
+  type SoundTagger,
+  type SoundWatcher,
+  soundTaggerModel,
+} from "../voice/index.js";
 import { createMicDiagnostics, observeMicrophones } from "../voice/mic-diagnostics.js";
 import { unheardSpeech } from "../voice/speech.js";
 import { loadSpeechDetectors } from "../voice/speech-detector.js";
@@ -220,9 +232,64 @@ export async function start(
     warn(`Person detection is off: ${message(error)}`);
   }
 
+  let app: App | undefined;
+  // Everyday sounds, such as a doorbell or a smoke alarm, heard on this computer.
+  let sounds: SoundWatcher | undefined;
+  if (config.sounds.enabled) {
+    let tagger: SoundTagger | undefined;
+    const watcher = createSoundWatcher({
+      tagger: { tag: (samples) => tagger?.tag(samples) ?? [] },
+      publish: (event) => bus.publish(event),
+      speaking: server.speaking,
+      ...(config.sounds.listen === undefined ? {} : { listen: config.sounds.listen }),
+    });
+    sounds = watcher;
+    listeners.push({
+      label: "sounds",
+      watch: (deviceId) => {
+        const stop = server.microphones.onAudio(deviceId, (audio) => {
+          if (tagger !== undefined) watcher.accept(deviceId, audio);
+        });
+        return () => {
+          stop();
+          watcher.forget(deviceId);
+        };
+      },
+      close: () => {},
+    });
+    const listened = config.sounds.listen ?? soundKinds.map((kind) => kind.event);
+    const named = listened.map((event) => soundKind(event)?.words.replace(/^an? /, "") ?? event);
+    const hears = `hears ${named.length > 3 ? `${named.slice(0, 3).join(", ")} and more` : named.join(", ")}`;
+    if (await isModelInstalled(paths.models, soundTaggerModel)) {
+      try {
+        tagger = await loadSoundTagger(paths.models);
+        status.push(hears);
+      } catch (error) {
+        warn(`Sound events are off: ${message(error)}`);
+      }
+    } else {
+      // A Varys set up before sounds existed: fetch the small model now rather than ask for setup.
+      print(
+        `  Downloading the sound detector (${Math.round(soundTaggerModel.size / 1e6)} MB) in the background…`,
+      );
+      void installModel(soundTaggerModel, { modelsDir: paths.models })
+        .then(() => loadSoundTagger(paths.models))
+        .then((loaded) => {
+          tagger = loaded;
+          const line = `sound detector ready: Varys ${hears}`;
+          if (app === undefined) print(`  ${line}`);
+          else app.log(line);
+        })
+        .catch((error: unknown) => {
+          const line = `Sound events are off: ${message(error)} (varys setup tries again)`;
+          if (app === undefined) warn(line);
+          else app.log(line);
+        });
+    }
+  }
+
   const agentMap = agents(config, paths.agent);
   const defaultAgent = agentMap[config.agent.default];
-  let app: App | undefined;
   // The folders the user works in, from Claude Code's history: requests about one run there.
   const projects = createProjects({
     file: join(paths.agent, "projects.md"),
@@ -457,6 +524,7 @@ export async function start(
     ...(textToSpeech === undefined ? {} : { textToSpeech }),
     ...(answers === undefined ? {} : { listenForAnswer: answers.listen }),
   });
+  const heard = sounds;
   const view = createViewSource({
     app: () => app,
     places: server.places,
@@ -467,6 +535,7 @@ export async function start(
     frames: server.frames,
     consoleUrl: server.consoleUrl,
     tokensToday: () => server.tokensToday(),
+    ...(heard === undefined ? {} : { hearing: (place: string) => heard.hearing(place) }),
   });
   const control = await startControlServer(
     {

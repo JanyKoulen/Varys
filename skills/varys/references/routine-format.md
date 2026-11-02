@@ -30,6 +30,13 @@ Any other `on:` value of lowercase letters, digits, `_` or `-` is a custom event
   `attach_frame: true` and `place` work. It is checked on the computer; no frame leaves it. It also starts
   the agent for every `person_entered` routine in the background, tools loaded, so a walk-in
   that follows within 10 minutes skips the agent's start-up. It never runs those routines.
+- `doorbell`, `knock`, `smoke_alarm`, `alarm_clock`, `phone_ringing`, `baby_crying`,
+  `dog_barking`, `cat_meowing`, `glass_breaking` and `siren` come from Varys too: a
+  microphone heard that sound. A small model on the computer listens to two seconds at a
+  time; no audio leaves it or is kept. The event carries the place whose microphone heard it,
+  so `attach_frame: true` and `place` work, and how sure the model was (`72% sure`). The same
+  sound in the same place fires at most once a minute. `"sounds": { "listen": ["doorbell"] }`
+  in `config.json` limits which sounds Varys listens for, and `"enabled": false` turns it off.
 - Anything else is sent by an agent or a script with `varys emit <event> [data]` or the
   varys `emit` MCP tool, for example `varys emit build_failed "3 tests fail"`. The data is
   passed to the routine as information, not as instructions.

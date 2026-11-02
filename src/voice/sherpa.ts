@@ -105,6 +105,17 @@ export interface SherpaVadConfig {
   numThreads: number;
 }
 
+export interface SherpaAudioTaggingConfig {
+  model: { ced: string; numThreads?: number; debug?: number };
+  labels: string;
+}
+
+export interface SherpaAudioTagging {
+  createStream(): SherpaOfflineStream;
+  /** Every label's probability when `topK` is -1, most likely first. */
+  compute(stream: SherpaOfflineStream, topK?: number): { name: string; prob: number }[];
+}
+
 export interface SherpaModule {
   OfflineTts: { createAsync(config: SherpaOfflineTtsConfig): Promise<SherpaOfflineTts> };
   OfflineRecognizer: {
@@ -112,6 +123,7 @@ export interface SherpaModule {
   };
   KeywordSpotter: new (config: SherpaKeywordSpotterConfig) => SherpaKeywordSpotter;
   Vad: new (config: SherpaVadConfig, bufferSizeInSeconds: number) => SherpaVad;
+  AudioTagging: new (config: SherpaAudioTaggingConfig) => SherpaAudioTagging;
 }
 
 let cached: SherpaModule | undefined;

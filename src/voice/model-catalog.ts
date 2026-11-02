@@ -44,3 +44,17 @@ export const speechDetectorModel: ModelSpec = {
   kind: "file",
   target: "silero_vad.onnx",
 };
+
+/**
+ * CED-tiny (Apache-2.0), a 5.5M-parameter audio tagger trained on AudioSet's 527 everyday
+ * sounds, such as a doorbell, a smoke alarm or a baby crying. The release publishes no digest,
+ * so the checksum was recorded from the downloaded archive.
+ */
+export const soundTaggerModel: ModelSpec = {
+  id: "sounds",
+  url: `${sherpaReleases}/audio-tagging-models/sherpa-onnx-ced-tiny-audio-tagging-2024-04-19.tar.bz2`,
+  sha256: "84baf315b57d61aa69480c4fee878dab54cbc7be3e877db334e65d8b087e23c3",
+  size: 28_531_989,
+  kind: "archive",
+  target: "sherpa-onnx-ced-tiny-audio-tagging-2024-04-19",
+};

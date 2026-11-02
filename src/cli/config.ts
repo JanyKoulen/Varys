@@ -1,5 +1,6 @@
 import { readFile, rename, writeFile } from "node:fs/promises";
 import { z } from "zod";
+import { soundEventNames } from "../core/sounds.js";
 import { type PlaceSettings, type Role, roles } from "../server/places.js";
 
 // The agent, places and conversation sections of ~/.varys/config.json. Voice and vision read
@@ -86,6 +87,24 @@ export const conversationConfigSchema = z
   })
   .strict();
 
+export const soundsConfigSchema = z
+  .object({
+    /**
+     * Microphones listen for everyday sounds, such as a doorbell or a smoke alarm, on this
+     * computer, and each one heard becomes an event routines can run on.
+     */
+    enabled: z.boolean().default(true),
+    /** Which sounds to listen for, e.g. `["doorbell", "smoke_alarm"]`. Unset means all. */
+    listen: z
+      .array(
+        z.string().refine((name) => soundEventNames.includes(name), {
+          message: `must be one of ${soundEventNames.join(", ")}`,
+        }),
+      )
+      .optional(),
+  })
+  .strict();
+
 const fileSchema = z
   .object({
     agent: agentConfigSchema.prefault({}),
@@ -96,16 +115,19 @@ const fileSchema = z
      * echo cancelling, instead of through the console page in Chrome. False goes back to Chrome.
      */
     macAudio: z.boolean().default(true),
+    sounds: soundsConfigSchema.prefault({}),
   })
   .loose();
 
 export type AgentConfig = z.infer<typeof agentConfigSchema>;
 export type ConversationConfig = z.infer<typeof conversationConfigSchema>;
+export type SoundsConfig = z.infer<typeof soundsConfigSchema>;
 export interface AppConfig {
   agent: AgentConfig;
   places: Record<string, PlaceSettings>;
   conversation: ConversationConfig;
   macAudio: boolean;
+  sounds: SoundsConfig;
 }
 
 export class ConfigError extends Error {}
@@ -156,6 +178,7 @@ export function parseAppConfig(raw: unknown): AppConfig {
     places: result.data.places,
     conversation: result.data.conversation,
     macAudio: result.data.macAudio,
+    sounds: result.data.sounds,
   };
 }
 

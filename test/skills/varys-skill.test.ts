@@ -39,6 +39,7 @@ describe("varys skill", () => {
     expect(walkIn?.instructions).toContain("Last Christmas is playing");
     expect(routines.map((routine) => routine.trigger.on).sort()).toEqual([
       "agent_notification",
+      "event",
       "person_entered",
       "person_left",
       "schedule",

@@ -23,6 +23,8 @@ export interface ViewSourceParts {
   frames?: FrameSource;
   consoleUrl?: string;
   tokensToday?: () => number;
+  /** What a place's microphone hears right now, such as `["speech", "music"]`. */
+  hearing?: (placeId: string) => string[];
   now?: () => number;
 }
 
@@ -269,6 +271,7 @@ export function createViewSource(parts: ViewSourceParts): ViewSource {
         return { id: each.id, name: each.name, devices };
       });
       const tokensToday = parts.tokensToday?.();
+      const hears = current === undefined ? [] : (parts.hearing?.(current.id) ?? []);
       return {
         place: { id: current?.id ?? "", name: current?.name ?? "" },
         places,
@@ -277,6 +280,7 @@ export function createViewSource(parts: ViewSourceParts): ViewSource {
         ...(eye === undefined ? {} : { eye }),
         voice,
         levels: voice === "no mic" ? levels.map(() => 0) : [...levels],
+        ...(hears.length === 0 || voice === "no mic" ? {} : { hears }),
         devices,
         sessions,
         tasks,

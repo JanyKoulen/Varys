@@ -1,0 +1,90 @@
+/**
+ * A sound Varys listens for. It becomes a custom event of the same name, so a routine with
+ * `on: doorbell` runs when a microphone hears a doorbell.
+ */
+export interface SoundKind {
+  /** The event name, e.g. `doorbell`. */
+  event: string;
+  /** How the log and the agent's prompt name it, e.g. "a doorbell". */
+  words: string;
+  /** AudioSet labels that count as this sound. The most likely one decides. */
+  labels: readonly string[];
+  /** How likely, from 0 to 1, one check must find it. */
+  threshold: number;
+  /**
+   * How many of the last three checks must find it. Two for sounds that go on, like an alarm,
+   * so a single moment that merely resembles one isn't an event; one for short sounds.
+   */
+  hits: 1 | 2;
+}
+
+/**
+ * The sounds Varys can hear, tuned on AudioSet clips with CED-tiny. Each check looks at two
+ * seconds of audio, once a second.
+ */
+export const soundKinds: readonly SoundKind[] = [
+  {
+    event: "doorbell",
+    words: "a doorbell",
+    labels: ["Doorbell", "Ding-dong"],
+    threshold: 0.35,
+    hits: 1,
+  },
+  { event: "knock", words: "a knock", labels: ["Knock"], threshold: 0.45, hits: 1 },
+  {
+    event: "smoke_alarm",
+    words: "a smoke alarm",
+    labels: ["Smoke detector, smoke alarm", "Fire alarm"],
+    threshold: 0.4,
+    hits: 2,
+  },
+  {
+    event: "alarm_clock",
+    words: "an alarm clock",
+    labels: ["Alarm clock"],
+    threshold: 0.45,
+    hits: 2,
+  },
+  {
+    event: "phone_ringing",
+    words: "a phone ringing",
+    labels: ["Telephone bell ringing", "Ringtone"],
+    threshold: 0.45,
+    hits: 2,
+  },
+  {
+    event: "baby_crying",
+    words: "a baby crying",
+    labels: ["Baby cry, infant cry"],
+    threshold: 0.45,
+    hits: 2,
+  },
+  { event: "dog_barking", words: "a dog barking", labels: ["Bark"], threshold: 0.3, hits: 2 },
+  { event: "cat_meowing", words: "a cat meowing", labels: ["Meow"], threshold: 0.5, hits: 1 },
+  {
+    event: "glass_breaking",
+    words: "glass breaking",
+    labels: ["Shatter"],
+    threshold: 0.4,
+    hits: 1,
+  },
+  {
+    event: "siren",
+    words: "a siren",
+    labels: [
+      "Siren",
+      "Civil defense siren",
+      "Police car (siren)",
+      "Ambulance (siren)",
+      "Fire engine, fire truck (siren)",
+    ],
+    threshold: 0.5,
+    hits: 2,
+  },
+];
+
+export const soundEventNames: readonly string[] = soundKinds.map((kind) => kind.event);
+
+export function soundKind(event: string): SoundKind | undefined {
+  return soundKinds.find((kind) => kind.event === event);
+}

@@ -49,7 +49,16 @@ describe("config", () => {
       places: { home: { devices: "all", folders: "all" } },
       conversation: { userName: "the user", quietSeconds: 180, attention: true },
       macAudio: true,
+      sounds: { enabled: true },
     });
+  });
+
+  it("listens for every sound by default and refuses one it doesn't know", () => {
+    expect(parseAppConfig({ sounds: { listen: ["doorbell", "smoke_alarm"] } }).sounds).toEqual({
+      enabled: true,
+      listen: ["doorbell", "smoke_alarm"],
+    });
+    expect(() => parseAppConfig({ sounds: { listen: ["doorbel"] } })).toThrow(/must be one of/);
   });
 
   it("drops the old conversation mode, since there is one way to talk now", () => {

@@ -109,6 +109,14 @@ describe("terminal view", () => {
     expect(text).toContain("EYE · iPhone");
   });
 
+  it("shows what the microphone hears next to its level", () => {
+    const state = { ...viewState, hears: ["speech", "doorbell", "music"] };
+    const header = render(120, 40, { state })[0] ?? "";
+    expect(header).toContain("♪ speech · doorbell");
+    expect(header).not.toContain("music");
+    expect(render(120, 40)[0]).not.toContain("♪");
+  });
+
   it("marks the picked agent, and moves the mark", () => {
     expect(row(render(120, 40, { selected: 0 }), "│ ▸")).toContain("varys");
     expect(row(render(120, 40, { selected: 1 }), "│ ▸")).toContain("backend");

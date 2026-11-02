@@ -573,6 +573,16 @@ describe("varys commands", () => {
       });
     });
 
+    it("lists the sounds routines wait for apart from other events", async () => {
+      await writeFile(join(home, "door.md"), "---\non: doorbell\n---\nWho is it?\n");
+      await writeFile(join(home, "build.md"), "---\non: build_failed\n---\nTell me.\n");
+      const result = await exec(["check", home]);
+      expect(result).toMatchObject({
+        code: 0,
+        out: "2 routines OK.\nSounds Varys listens for: doorbell\nCustom events: build_failed",
+      });
+    });
+
     it("lists problems per file and fails", async () => {
       await writeFile(join(home, "walk-in.md"), "---\non: person_entered\n---\nGreet me.\n");
       await writeFile(join(home, "broken.md"), "---\non: schedule\n---\nCheck mail.\n");
