@@ -359,6 +359,38 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
     void conversation.session.close();
   };
 
+  /** When the user last spoke: their last close speech, or else their last words heard. */
+  const userStoppedAt = (conversation: Conversation) =>
+    hearings.get(conversation.deviceId)?.lastCloseAt() ?? conversation.lastHeardAt;
+
+  /**
+   * Once `speech` has been said, traces when each step of it came after the user stopped
+   * talking, to see where the time to answer goes: e.g. the live voice's first words, the
+   * first sentence going to the voice, and its first sound going to the speaker.
+   */
+  function traceTiming(
+    who: string,
+    stoppedAt: number | undefined,
+    speech: Speech,
+    before: Array<[string, number]> = [],
+  ): void {
+    if (stoppedAt === undefined) return;
+    void speech.done.then(() => {
+      const marks = speech.marks();
+      if (marks.audio === undefined) return;
+      const steps: Array<[string, number | undefined]> = [
+        ...before,
+        ["words", marks.text],
+        ["sentence ready", marks.sentence],
+        ["sound", marks.audio],
+      ];
+      const shown = steps
+        .filter((step): step is [string, number] => step[1] !== undefined && step[1] >= stoppedAt)
+        .map(([name, at]) => `${name} +${((at - stoppedAt) / 1000).toFixed(1)}s`);
+      detail(`timing of ${who}, from when the user stopped: ${shown.join(", ")}`);
+    });
+  }
+
   /** Closes it with the closing tone, since Varys decided the user is done. */
   const closeSoftly = (conversation: Conversation, reason: string) => {
     if (conversation.closedBecause === undefined) conversation.softClose = true;
@@ -506,6 +538,9 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
       answer: undefined,
     };
     conversation.tasks.add(task);
+    traceTiming("Claude's answer", userStoppedAt(conversation), task.speech, [
+      ["handed to Claude", now()],
+    ]);
     conversation.delegating += 1;
     restartIdle(conversation, "busy");
     const working = conductor.enter(deviceId, "working");
@@ -1021,7 +1056,10 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
         turn.settle = setTimeout(() => endTurn(current, turn, timed), turnPauseMs);
         turn.settle.unref?.();
       } else {
-        current.words ??= parts.startSpeech(deviceId);
+        if (current.words === undefined) {
+          current.words = parts.startSpeech(deviceId);
+          traceTiming("the live voice's reply", userStoppedAt(current), current.words);
+        }
         current.words.write(update.text);
         const turn = current.turn;
         if (turn !== undefined) {

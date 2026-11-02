@@ -22,6 +22,18 @@ export interface Speech {
   readonly done: Promise<void>;
   /** The text handed to the voice so far, sentence by sentence. */
   said(): string;
+  /** When each step first happened, to see where time goes before Varys is heard. */
+  marks(): SpeechMarks;
+}
+
+/** Times in milliseconds, from the speech's clock. */
+export interface SpeechMarks {
+  /** The first text was written. */
+  text?: number;
+  /** The first sentence was complete and went to the voice. */
+  sentence?: number;
+  /** The first audio went to the speaker. */
+  audio?: number;
 }
 
 export interface SpeechOptions {
@@ -42,6 +54,7 @@ export interface SpeechOptions {
   sentenceEndMs?: number;
   /** About a minute of speech: anything after this is not said. */
   maxChars?: number;
+  now?: () => number;
 }
 
 interface Sentence {
@@ -63,6 +76,8 @@ export function createSpeech(options: SpeechOptions): Speech {
   const pauseMs = options.pauseMs ?? 600;
   const sentenceEndMs = options.sentenceEndMs ?? 150;
   const maxChars = options.maxChars ?? 1200;
+  const now = options.now ?? Date.now;
+  const marks: SpeechMarks = {};
   const splitter = createSentenceSplitter();
   const sentences = createAsyncQueue<Sentence>();
   const abort = new AbortController();
@@ -89,6 +104,7 @@ export function createSpeech(options: SpeechOptions): Speech {
       try {
         for await (const chunk of stream) {
           if (abort.signal.aborted) return;
+          marks.audio ??= now();
           yield chunk;
         }
       } catch (error) {
@@ -105,6 +121,7 @@ export function createSpeech(options: SpeechOptions): Speech {
       const cut = text.slice(0, room + 1).replace(/\s*\S*$/, "");
       const sentence = text.length <= room ? text : `${cut}…`;
       said = said === "" ? sentence : `${said} ${sentence}`;
+      marks.sentence ??= now();
       const synthesis = options.synthesize(sentence, abort.signal);
       synthesis.catch(() => {});
       sentences.push({ text: sentence, audio: synthesis });
@@ -124,6 +141,7 @@ export function createSpeech(options: SpeechOptions): Speech {
   return {
     write(text) {
       if (ended || abort.signal.aborted || text === "") return;
+      marks.text ??= now();
       written += text;
       say(splitter.push(text));
       clearTimeout(pause);
@@ -133,6 +151,7 @@ export function createSpeech(options: SpeechOptions): Speech {
     end(whole) {
       if (ended) return;
       if (whole !== undefined && !abort.signal.aborted) {
+        if (whole.trim() !== "") marks.text ??= now();
         const rest = remainder(written, whole);
         written += rest;
         say(splitter.push(rest === "" ? "" : ` ${rest}`));
@@ -153,6 +172,7 @@ export function createSpeech(options: SpeechOptions): Speech {
     },
     done,
     said: () => said,
+    marks: () => ({ ...marks }),
   };
 }
 

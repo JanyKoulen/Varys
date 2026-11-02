@@ -123,6 +123,30 @@ describe("createSpeech", () => {
   });
 });
 
+describe("speech marks", () => {
+  it("note when the first words, sentence and audio came", async () => {
+    let clock = 0;
+    const speech = createSpeech({
+      now: () => clock,
+      synthesize: async () => {
+        clock = 300;
+        return (async function* (): AudioStream {
+          yield { sampleRate: 24_000, channels: 1, samples: Int16Array.of(1) };
+        })();
+      },
+      play: async (audio) => {
+        for await (const _ of audio);
+      },
+    });
+    clock = 100;
+    speech.write("Hello ");
+    clock = 200;
+    speech.end("Hello there.");
+    await speech.done;
+    expect(speech.marks()).toEqual({ text: 100, sentence: 200, audio: 300 });
+  });
+});
+
 describe("remainder", () => {
   it("is what the whole text adds, ignoring spacing", () => {
     expect(remainder("", "All of it.")).toBe("All of it.");

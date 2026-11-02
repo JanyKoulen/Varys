@@ -413,6 +413,7 @@ export function createApp(parts: AppParts): App {
     const target = speakerFor(deviceId);
     const voice = target === undefined ? undefined : parts.textToSpeech;
     const speech = createSpeech({
+      now: () => now().getTime(),
       synthesize: (text, signal) =>
         voice === undefined
           ? Promise.resolve((async function* () {})())

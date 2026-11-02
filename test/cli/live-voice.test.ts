@@ -15,7 +15,7 @@ import {
   silence,
 } from "../../src/core/fakes.js";
 import type { HandOff, VoiceProfile } from "../../src/core/providers.js";
-import type { Speech } from "../../src/voice/speech.js";
+import type { Speech, SpeechMarks } from "../../src/voice/speech.js";
 
 interface FakeSession extends LiveVoiceSession {
   sent: Int16Array[];
@@ -87,7 +87,7 @@ function fakeConversation() {
 }
 
 /** Claude's words as said, kept as a list; each speech is done once it ends. */
-function fakeSpeech(said: string[]): Speech {
+function fakeSpeech(said: string[], marks: () => SpeechMarks = () => ({})): Speech {
   let text = "";
   let stopped = false;
   let finish = () => {};
@@ -112,6 +112,7 @@ function fakeSpeech(said: string[]): Speech {
     },
     done,
     said: () => text,
+    marks,
   };
 }
 
@@ -663,6 +664,29 @@ describe("live voice", () => {
     expect(t.lines).toContain("+1.2s Varys starts replying");
     expect(t.lines).toContain("+2.0s the user's words, as handed on:\n    check my calendar");
     expect(t.lines).toContain("+2.0s Claude's first words");
+  });
+
+  it("traces when each step of a reply came after the user stopped talking", async () => {
+    let clock = 0;
+    const spoken: string[] = [];
+    const t = setup({
+      showTranscripts: true,
+      now: () => clock,
+      startSpeech: () => fakeSpeech(spoken, () => ({ text: 1600, sentence: 1800, audio: 2300 })),
+    });
+    t.live.watch("computer");
+    t.wake("computer");
+    await flush();
+    const session = t.conversation.sessions[0];
+    clock = 1000;
+    session?.say({ speaker: "user", text: "What time is it?" });
+    clock = 1600;
+    session?.say({ speaker: "assistant", text: "It's nine." });
+    session?.end("closed");
+    await flush();
+    expect(t.lines).toContain(
+      "timing of the live voice's reply, from when the user stopped: words +0.6s, sentence ready +0.8s, sound +1.3s",
+    );
   });
 
   it("starts fresh when asked, after saying so", async () => {
