@@ -173,7 +173,7 @@ export function conversationPrompt(
     ].join("\n"),
   ];
   if (profile !== undefined) {
-    sections.push(profileSection(profile));
+    sections.push(profileSection(profile, true));
   }
   if (background !== undefined && background.trim() !== "") {
     sections.push(

@@ -299,6 +299,23 @@ describe("routine runner", () => {
     expect(agent.requests).toHaveLength(1);
   });
 
+  it("keeps the profile up to date after a conversation, not while the user waits", () => {
+    const parts = { event: entered, digest: "" };
+    const spoken = conversationPrompt("my sister is Sam", "", "- Lives in Example City");
+    expect(spoken).toContain("- Lives in Example City");
+    expect(spoken).toContain("Don't read or change memory/profile.md while the user waits");
+    expect(spoken).not.toContain("update it.");
+    // A routine runs with nobody waiting on it, so it updates the profile as it goes.
+    expect(
+      routinePrompt({
+        ...parts,
+        routine: routine("walk-in", { on: "person_entered" }),
+        profile: "",
+      }),
+    ).toContain("you may edit memory/profile.md, update it.");
+    expect(rememberPrompt).toContain("replace outdated lines instead of adding");
+  });
+
   it("gives runs that can reach further tools the order to try them in", () => {
     const parts = { event: entered, digest: "" };
     const withTools = (tools: ToolGrant[]) =>

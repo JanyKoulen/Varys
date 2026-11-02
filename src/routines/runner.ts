@@ -14,7 +14,7 @@ import type {
 } from "../core/providers.js";
 import { traceBlock } from "../core/trace.js";
 import { createCooldowns, matchRoutines } from "./match.js";
-import { profileFileName } from "./profile.js";
+import { profileFileName, profileRules } from "./profile.js";
 import { conversationPrompt, routinePrompt, spokenFailure } from "./prompt.js";
 import type { RecentEvents } from "./recent-events.js";
 import type { Routine, Trigger } from "./routine.js";
@@ -396,8 +396,9 @@ export const rememberPrompt = [
   "The voice conversation with the user has ended. Look back over it. If you learned something",
   'lasting that the next conversation should know, such as who someone is ("my sister" is',
   "Sam Lee in Contacts), a place, a preference or what they are working on, update",
-  `memory/${profileFileName} now, following its rules. If not, change nothing. Either way, finish`,
-  "with ok set to false and nothing to say: the user won't hear this turn.",
+  `memory/${profileFileName} now. If not, change nothing.`,
+  profileRules,
+  "Either way, finish with ok set to false and nothing to say: the user won't hear this turn.",
 ].join("\n");
 
 /**
