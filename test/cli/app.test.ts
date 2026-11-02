@@ -119,6 +119,48 @@ describe("app", () => {
     );
   });
 
+  it("drops a short reply that would only be heard long after it was ready", async () => {
+    let clock = 0;
+    let release = () => {};
+    const released = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const played: number[] = [];
+    const { app, lines } = await setup({
+      overrides: {
+        now: () => new Date(2026, 9, 18, 8, 30, 0, clock),
+        sensors: {
+          frames: fakeFrameSource({}),
+          microphones: fakeAudioSource(),
+          speakers: {
+            async play(_deviceId, audio) {
+              let samples = 0;
+              for await (const chunk of audio) samples += chunk.samples.length;
+              played.push(samples);
+              // The first answer takes a long time to say.
+              if (played.length === 1) await released;
+            },
+          },
+        },
+      },
+    });
+    const answer = app.startSpeech("phone");
+    answer.end("Here is a long answer about your phone.");
+    const late = app.startSpeech("phone", { lateAfterMs: 3000 });
+    late.end("Okay, checking.");
+    const story = app.startSpeech("phone", { lateAfterMs: 3000 });
+    story.end("A longer reply that is still worth hearing even when it comes late, so it is said.");
+    await settle();
+    clock = 5000;
+    release();
+    await Promise.all([answer.done, late.done, story.done]);
+    expect(played).toHaveLength(2);
+    expect(lines).not.toContain('Varys: "Okay, checking."');
+    expect(lines).toContain(
+      'Varys: "A longer reply that is still worth hearing even when it comes late, so it is said."',
+    );
+  });
+
   it("says the greeting before the agent starts", async () => {
     const order: string[] = [];
     const { bus } = await setup({

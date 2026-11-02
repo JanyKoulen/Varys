@@ -88,7 +88,7 @@ export interface LiveVoiceParts {
    */
   startSpeech: (
     deviceId: string,
-    options?: { queued?: boolean; idleMs?: number; leadIn?: boolean },
+    options?: { queued?: boolean; idleMs?: number; leadIn?: boolean; lateAfterMs?: number },
   ) => Speech;
   log: (line: string, detail?: ActivityDetail) => void;
   nameOf: (deviceId: string) => string;
@@ -273,6 +273,11 @@ const saidPauseMs = 1500;
  * out loud even without a full stop, e.g. "On it": no transcript event says the reply is done.
  */
 const liveIdleMs = 700;
+/**
+ * A short reply from the live voice, e.g. "Okay, checking that.", is dropped if it would wait
+ * longer than this behind Claude's answer: by then it no longer fits.
+ */
+const liveLateMs = 3000;
 /** The user's turn is over once they have paused this long. */
 const turnPauseMs = 1500;
 /** How long after the user's turn the live voice has to reply or hand it on. */
@@ -1128,7 +1133,11 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
       } else {
         if (current.words === undefined) {
           // Its words come at the pace it speaks, so a lead-in said alone would leave a gap.
-          const words = parts.startSpeech(deviceId, { idleMs: liveIdleMs, leadIn: false });
+          const words = parts.startSpeech(deviceId, {
+            idleMs: liveIdleMs,
+            leadIn: false,
+            lateAfterMs: liveLateMs,
+          });
           current.words = words;
           current.playing = words;
           void words.done.then(() => {

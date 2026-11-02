@@ -42,7 +42,15 @@ export interface SpeechStart {
   queued?: boolean;
   idleMs?: number;
   leadIn?: boolean;
+  /**
+   * A short reply that would wait longer than this for its turn, behind something else Varys
+   * is saying, is dropped: "On it." heard twenty seconds late no longer fits.
+   */
+  lateAfterMs?: number;
 }
+
+/** Only a reply this short is dropped for coming late; anything longer is still said. */
+const lateMaxChars = 60;
 
 export interface Device {
   id: string;
@@ -445,6 +453,7 @@ export function createApp(parts: AppParts): App {
   function startSpeech(deviceId?: string, options: SpeechStart = {}): Speech {
     const target = speakerFor(deviceId);
     const voice = target === undefined ? undefined : parts.textToSpeech;
+    let late = false;
     const speech = createSpeech({
       now: () => now().getTime(),
       ...(options.idleMs === undefined ? {} : { idleMs: options.idleMs }),
@@ -454,8 +463,19 @@ export function createApp(parts: AppParts): App {
           ? Promise.resolve((async function* () {})())
           : voice.synthesize(text, undefined, signal),
       play: (audio, signal) => {
+        const readyAt = now().getTime();
         const play = async () => {
           if (target === undefined || voice === undefined) return;
+          const waited = now().getTime() - readyAt;
+          if (
+            options.lateAfterMs !== undefined &&
+            waited > options.lateAfterMs &&
+            speech.said().length <= lateMaxChars
+          ) {
+            late = true;
+            speech.stop();
+            return;
+          }
           try {
             await parts.sensors.speakers.play(target, audio, signal);
           } catch (error) {
@@ -473,6 +493,10 @@ export function createApp(parts: AppParts): App {
       const said = speech.said();
       if (said === "") return;
       const where = target === undefined ? " (no speaker connected)" : "";
+      if (late) {
+        traceLine(`not said, as it came too late: "${said}"`);
+        return;
+      }
       log(`Varys: "${said}"${where}${speech.stopped ? " (stopped)" : ""}`, { kind: "said" });
       recent.recordSpoken(said);
     });
