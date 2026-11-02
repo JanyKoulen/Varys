@@ -123,6 +123,9 @@ describe("conversation router", () => {
     expect(says(await t.route("what's running?"))).toBe(
       'game is working: fixing the jump. The task "email my sister" is done.',
     );
+    expect(says(await t.route("What local sessions do I have running right now?"))).toBe(
+      'game is working: fixing the jump. The task "email my sister" is done.',
+    );
     expect(says(await t.route("So... what's running?"))).toBe(
       'game is working: fixing the jump. The task "email my sister" is done.',
     );

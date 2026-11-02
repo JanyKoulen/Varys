@@ -77,7 +77,7 @@ const lead = /^(?:(?:and|so|okay|ok|hey|please|can you|could you|would you|varys
 const stopTask =
   /^(?:(?:no|okay|ok|actually|wait|please)[\s,.!?…-]+)*(?:stop|cancel|never ?mind|forget it|stop it|stop that|cancel (?:it|that|the task))[\s.!]*(?:please)?[\s.!]*$/i;
 const whatsRunning =
-  /\b(what'?s running|what is running|what'?s going on|what is going on|anything running|what are you (?:doing|working on)|what'?s happening|how'?s it going|how is it going|how far (?:are you|along)|are you (?:done|finished) yet|is it (?:done|finished) yet)\b/i;
+  /\b(what'?s running|what is running|what'?s going on|what is going on|anything running|what are you (?:doing|working on)|what'?s happening|how'?s it going|how is it going|how far (?:are you|along)|are you (?:done|finished) yet|is it (?:done|finished) yet|(?:what|which) (?:\w+ )?(?:sessions|agents|chats|tasks) (?:do i have |have i got |are |i have )?(?:open|running))\b/i;
 const startIn =
   /^(?:start|begin|open|create|make)\s+(?:a\s+)?(?:new\s+)?(?:task|session|chat|job)\s+(?:in|for|on|at)\s+(.+)$/i;
 const maxNameWords = 4;
