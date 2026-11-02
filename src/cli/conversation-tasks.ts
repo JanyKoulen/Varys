@@ -72,10 +72,13 @@ export function toolActivity(tool: string): string {
   const server = /^mcp__([^_]+(?:_[^_]+)*)__/.exec(tool)?.[1];
   if (server === "varys") return "talking to you";
   if (server !== undefined) return `using ${server.replace(/[-_]+/g, " ")}`;
-  if (tool === "Bash") return "running commands";
-  if (tool === "WebSearch" || tool === "WebFetch") return "searching the web";
+  // Claude Code's tool names, and Codex's.
+  if (tool === "Bash" || tool === "shell") return "running commands";
+  if (tool === "WebSearch" || tool === "WebFetch" || tool === "web_search") {
+    return "searching the web";
+  }
   if (tool === "Read" || tool === "Grep" || tool === "Glob") return "reading files";
-  if (tool === "Edit" || tool === "Write") return "editing files";
+  if (tool === "Edit" || tool === "Write" || tool === "file_change") return "editing files";
   if (tool === "Agent" || tool === "Task") return "working with a helper";
   return "working on it";
 }

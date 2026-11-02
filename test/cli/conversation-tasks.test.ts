@@ -119,6 +119,8 @@ describe("toolActivity", () => {
     expect(toolActivity("mcp__google_calendar__list_events")).toBe("using google calendar");
     expect(toolActivity("Bash")).toBe("running commands");
     expect(toolActivity("WebSearch")).toBe("searching the web");
+    expect(toolActivity("shell")).toBe("running commands");
+    expect(toolActivity("file_change")).toBe("editing files");
     expect(toolActivity("Something")).toBe("working on it");
   });
 });

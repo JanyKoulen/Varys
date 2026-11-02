@@ -1,0 +1,191 @@
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { createCodexAgent } from "../../src/agents/codex.js";
+import { codexItemTool, codexTurnReply } from "../../src/agents/codex-session.js";
+import type { AgentSession, ToolGrant } from "../../src/core/providers.js";
+
+const fakeServer = fileURLToPath(new URL("./fixtures/fake-codex-app-server.mjs", import.meta.url));
+
+interface Recorded {
+  args: string[];
+  run: string;
+  requests: Array<{ method: string; params: Record<string, unknown> }>;
+}
+
+describe("Codex session", () => {
+  let scratch: string;
+  let record: string;
+  let session: AgentSession | undefined;
+
+  beforeEach(async () => {
+    scratch = await mkdtemp(join(tmpdir(), "varys-codex-session-"));
+    record = join(scratch, "record.json");
+  });
+
+  afterEach(async () => {
+    await session?.close();
+    await rm(scratch, { recursive: true, force: true });
+  });
+
+  function open(resumeSessionId?: string, tools: ToolGrant[] = [{ kind: "read" }]) {
+    const agent = createCodexAgent({
+      cwd: scratch,
+      command: process.execPath,
+      commandArgs: [fakeServer],
+      env: { ...process.env, FAKE_RECORD: record },
+      killGraceMs: 200,
+    });
+    session = agent.openSession?.({
+      runId: "run-1",
+      tools,
+      ...(resumeSessionId === undefined ? {} : { resumeSessionId }),
+    });
+    if (session === undefined) throw new Error("no session support");
+    return session;
+  }
+
+  const recorded = async () => JSON.parse(await readFile(record, "utf8")) as Recorded;
+
+  it("answers several turns in one thread, streaming the spoken words", async () => {
+    const live = open();
+    const streamed: string[] = [];
+    const first = await live.send({
+      prompt: "check mail",
+      timeoutMs: 5000,
+      onText: (text) => streamed.push(text),
+    });
+    expect(first).toMatchObject({ ok: true, spoken: "Turn 1: check mail", sessionId: "thread-1" });
+    expect(first.usage).toEqual({ inputTokens: 40, cachedTokens: 60, outputTokens: 10 });
+    expect(streamed.join("")).toBe("Turn 1: check mail");
+    const second = await live.send({ prompt: "and tomorrow?", timeoutMs: 5000 });
+    expect(second).toMatchObject({ spoken: "Turn 2: and tomorrow?" });
+    // Each turn counts only its own tokens.
+    expect(second.usage).toEqual({ inputTokens: 40, cachedTokens: 60, outputTokens: 10 });
+
+    const log = await recorded();
+    expect(log.args).toEqual(["app-server"]);
+    expect(log.run).toBe("run-1");
+    const start = log.requests.find((each) => each.method === "thread/start");
+    expect(start?.params).toMatchObject({
+      cwd: scratch,
+      approvalPolicy: "never",
+      sandbox: "read-only",
+      config: { web_search: "disabled" },
+    });
+    expect(String(start?.params.developerInstructions)).toMatch(/structured reply/);
+    const turn = log.requests.find((each) => each.method === "turn/start");
+    expect(turn?.params.outputSchema).toMatchObject({ required: ["ok", "spoken"] });
+  });
+
+  it("resumes the earlier thread, or starts anew when it is gone", async () => {
+    expect(await open("earlier").send({ prompt: "hi", timeoutMs: 5000 })).toMatchObject({
+      sessionId: "earlier",
+    });
+    await session?.close();
+    expect(await open("gone").send({ prompt: "hi", timeoutMs: 5000 })).toMatchObject({
+      ok: true,
+      sessionId: "thread-1",
+    });
+  });
+
+  it("reports tools in Varys's names", async () => {
+    const live = open();
+    const tools: string[] = [];
+    await live.send({
+      prompt: "tool time",
+      timeoutMs: 5000,
+      onProgress: (event) => {
+        if (event.type === "tool") tools.push(event.name);
+      },
+    });
+    expect(tools).toEqual(["shell", "mcp__calendar__list_events"]);
+  });
+
+  it("adds words to the running turn", async () => {
+    const live = open();
+    const reply = live.send({ prompt: "slow one", timeoutMs: 5000 });
+    expect(live.steer?.("also tomorrow")).toBe(false); // Codex hasn't started the turn yet.
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(live.steer?.("also tomorrow")).toBe(true);
+    expect((await reply).spoken).toBe("Turn 1: slow one + also tomorrow");
+    expect(live.steer?.("too late")).toBe(false);
+  });
+
+  it("stops a turn on timeout and keeps the process for the next", async () => {
+    const live = open();
+    expect(await live.send({ prompt: "hang", timeoutMs: 150 })).toMatchObject({
+      error: "timeout",
+    });
+    expect(live.alive).toBe(true);
+    expect(await live.send({ prompt: "next", timeoutMs: 5000 })).toMatchObject({
+      spoken: "Turn 2: next",
+    });
+    expect((await recorded()).requests.map((each) => each.method)).toContain("turn/interrupt");
+  });
+
+  it("cancels through the signal", async () => {
+    const live = open();
+    const controller = new AbortController();
+    const reply = live.send({ prompt: "hang", timeoutMs: 5000 }, controller.signal);
+    setTimeout(() => controller.abort(), 100);
+    expect(await reply).toMatchObject({ error: "cancelled" });
+    expect(live.alive).toBe(true);
+  });
+
+  it("ends the process when Codex ignores the interrupt", async () => {
+    const live = open();
+    expect(await live.send({ prompt: "hang deaf", timeoutMs: 100 })).toMatchObject({
+      error: "timeout",
+    });
+    expect(await live.send({ prompt: "next", timeoutMs: 5000 })).toMatchObject({
+      error: "crash",
+    });
+    expect(live.alive).toBe(false);
+  });
+
+  it("says why a turn failed", async () => {
+    const reply = await open().send({ prompt: "fail", timeoutMs: 5000 });
+    expect(reply).toMatchObject({ ok: false, error: "rate_limit" });
+  });
+
+  it("refuses grants Codex can't hold to", async () => {
+    const reply = await open(undefined, [{ kind: "browser" }]).send({
+      prompt: "hi",
+      timeoutMs: 5000,
+    });
+    expect(reply).toMatchObject({ ok: false, error: "denied" });
+  });
+
+  it("is unavailable when codex isn't installed", async () => {
+    const agent = createCodexAgent({ cwd: scratch, command: "varys-no-such-codex" });
+    session = agent.openSession?.({ runId: "r", tools: [{ kind: "read" }] });
+    expect(await session?.send({ prompt: "hi", timeoutMs: 5000 })).toMatchObject({ ok: false });
+    expect(session?.alive).toBe(false);
+  });
+});
+
+describe("codexItemTool", () => {
+  it("names items the way Varys names tools", () => {
+    expect(codexItemTool({ type: "agentMessage" })).toBeUndefined();
+    expect(codexItemTool({ type: "webSearch", query: "weather" })).toMatchObject({
+      name: "web_search",
+    });
+    expect(codexItemTool({ type: "fileChange" })).toEqual({ name: "file_change" });
+  });
+});
+
+describe("codexTurnReply", () => {
+  it("falls back to plain text when the reply isn't the structured one", () => {
+    expect(codexTurnReply({ status: "completed" }, "Done.", "t", undefined)).toMatchObject({
+      ok: true,
+      spoken: "Done.",
+      sessionId: "t",
+    });
+    expect(codexTurnReply({ status: "interrupted" }, undefined, "t", undefined)).toMatchObject({
+      error: "cancelled",
+    });
+  });
+});

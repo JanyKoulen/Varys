@@ -1,0 +1,128 @@
+// A stand-in for `codex app-server`: JSON-RPC lines on stdio, shaped like Codex 0.166's.
+// Prompts steer it: "hang" never finishes (until interrupted), "hang deaf" ignores the
+// interrupt too, "slow" finishes after 300 ms and folds in words steered in meanwhile,
+// "fail" ends the turn failed, "tool" runs a command and an MCP call first.
+import { writeFileSync } from "node:fs";
+import { createInterface } from "node:readline";
+
+const record = process.env.FAKE_RECORD;
+const log = { args: process.argv.slice(2), run: process.env.VARYS_RUN, requests: [] };
+const save = () => record && writeFileSync(record, JSON.stringify(log));
+
+const send = (message) => process.stdout.write(`${JSON.stringify(message)}\n`);
+const notify = (method, params) => send({ method, params });
+
+let threadId;
+let turns = 0;
+/** The running turn: { id, words: [], deaf, finish }. */
+let active;
+let total = { inputTokens: 0, cachedInputTokens: 0, outputTokens: 0 };
+
+const textOf = (input) =>
+  input
+    .filter((part) => part.type === "text")
+    .map((part) => part.text)
+    .join(" ");
+
+function finish(turn, status, text, error = null) {
+  if (active !== turn) return;
+  active = undefined;
+  if (text !== undefined) {
+    const json = JSON.stringify({ ok: true, spoken: text });
+    // The reply's JSON streams in pieces, then completes as one item.
+    const half = Math.floor(json.length / 2);
+    for (const delta of [json.slice(0, half), json.slice(half)]) {
+      notify("item/agentMessage/delta", { threadId, turnId: turn.id, itemId: "m", delta });
+    }
+    notify("item/completed", {
+      threadId,
+      turnId: turn.id,
+      item: { type: "agentMessage", id: "m", text: json, phase: null },
+    });
+  }
+  total = {
+    inputTokens: total.inputTokens + 100,
+    cachedInputTokens: total.cachedInputTokens + 60,
+    outputTokens: total.outputTokens + 10,
+  };
+  notify("thread/tokenUsage/updated", {
+    threadId,
+    turnId: turn.id,
+    tokenUsage: { total, last: total, modelContextWindow: null },
+  });
+  notify("turn/completed", { threadId, turn: { id: turn.id, status, error, items: [] } });
+}
+
+createInterface({ input: process.stdin }).on("line", (line) => {
+  const message = JSON.parse(line);
+  if (message.method !== undefined)
+    log.requests.push({ method: message.method, params: message.params });
+  save();
+  const { id, method, params } = message;
+  if (id === undefined) return;
+  if (method === "initialize") return send({ id, result: { userAgent: "fake" } });
+  if (method === "thread/start" || method === "thread/resume") {
+    if (method === "thread/resume" && params.threadId === "gone") {
+      return send({ id, error: { code: -32600, message: "no rollout found" } });
+    }
+    threadId = method === "thread/resume" ? params.threadId : "thread-1";
+    return send({ id, result: { thread: { id: threadId } } });
+  }
+  if (method === "turn/start") {
+    turns += 1;
+    const words = textOf(params.input);
+    const turn = { id: `turn-${turns}`, words: [], deaf: /deaf/.test(words) };
+    active = turn;
+    send({ id, result: { turn: { id: turn.id, status: "inProgress" } } });
+    notify("turn/started", { threadId, turn: { id: turn.id, status: "inProgress" } });
+    if (/hang/.test(words)) return;
+    if (/fail/.test(words)) {
+      return finish(turn, "failed", undefined, {
+        message: "usage limit reached",
+        additionalDetails: null,
+      });
+    }
+    if (/tool/.test(words)) {
+      notify("item/started", {
+        threadId,
+        turnId: turn.id,
+        item: { type: "commandExecution", id: "c", command: "ls -la" },
+      });
+      notify("item/started", {
+        threadId,
+        turnId: turn.id,
+        item: {
+          type: "mcpToolCall",
+          id: "t",
+          server: "calendar",
+          tool: "list_events",
+          arguments: {},
+        },
+      });
+    }
+    if (/slow/.test(words)) {
+      setTimeout(
+        () => finish(turn, "completed", [`Turn ${turns}: ${words}`, ...turn.words].join(" + ")),
+        300,
+      );
+      return;
+    }
+    return finish(turn, "completed", `Turn ${turns}: ${words}`);
+  }
+  if (method === "turn/steer") {
+    if (active === undefined || active.id !== params.expectedTurnId) {
+      return send({ id, error: { code: -32600, message: "no active turn to steer" } });
+    }
+    active.words.push(textOf(params.input));
+    return send({ id, result: { turnId: active.id } });
+  }
+  if (method === "turn/interrupt") {
+    if (active === undefined)
+      return send({ id, error: { code: -32600, message: "no active turn" } });
+    if (active.deaf) return;
+    const turn = active;
+    send({ id, result: {} });
+    return finish(turn, "interrupted");
+  }
+  send({ id, error: { code: -32601, message: `unknown ${method}` } });
+});

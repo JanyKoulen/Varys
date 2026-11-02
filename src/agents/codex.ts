@@ -8,6 +8,7 @@ import type {
   AgentRequest,
   TokenUsage,
 } from "../core/providers.js";
+import { openCodexSession } from "./codex-session.js";
 import { agentEnvironment } from "./environment.js";
 import { checkEditPath, checkImage, checkName } from "./grants.js";
 import { type CommandResult, consumeLines, runCommand } from "./process.js";
@@ -39,24 +40,32 @@ export interface CodexFiles {
 
 export type CodexArgs = { ok: true; args: string[] } | { ok: false; reason: string };
 
+/** What a run's grants come to in Codex's terms. */
+export interface CodexPolicy {
+  /** Unset leaves the sandbox to the user's own Codex config. */
+  sandbox?: "read-only" | "workspace-write";
+  /** Unset leaves web search to the user's own Codex config. */
+  webSearch?: "live" | "disabled";
+  /** Config overrides, as `-c` takes them: dotted keys and TOML-like values. */
+  config: Record<string, unknown>;
+}
+
 /**
- * Builds the `codex exec` arguments. Codex has no per-tool allowlist: its sandbox is the
+ * Turns grants into Codex settings. Codex has no per-tool allowlist: its sandbox is the
  * boundary. Every run may read files and run read-only commands; an edit grant switches the
  * whole working folder to writable. A user grant leaves the sandbox and web search to the
  * user's own Codex config. Grants it can't express (shell prefixes, the browser) are refused
  * rather than widened.
  */
-export function codexArgs(
-  request: AgentRequest,
-  options: Pick<CodexOptions, "cwd" | "model">,
-  files: CodexFiles,
-): CodexArgs {
-  let sandbox: string | undefined;
+export function codexPolicy(
+  tools: AgentRequest["tools"],
+): { ok: true; policy: CodexPolicy } | { ok: false; reason: string } {
+  let sandbox: CodexPolicy["sandbox"];
   let web = false;
   let user = false;
-  const mcpConfig: string[] = [];
+  const config: Record<string, unknown> = {};
 
-  for (const grant of request.tools) {
+  for (const grant of tools) {
     switch (grant.kind) {
       case "user":
         user = true;
@@ -87,10 +96,7 @@ export function codexArgs(
           if (badTool !== undefined) {
             return { ok: false, reason: badTool };
           }
-          mcpConfig.push(
-            "-c",
-            `mcp_servers.${grant.server}.enabled_tools=${JSON.stringify(grant.tools)}`,
-          );
+          config[`mcp_servers.${grant.server}.enabled_tools`] = grant.tools;
         }
         break;
       }
@@ -101,6 +107,27 @@ export function codexArgs(
         return { ok: false, reason: "Codex has no browser control" };
     }
   }
+
+  const policy: CodexPolicy = { config };
+  const mode = sandbox ?? (user ? undefined : "read-only");
+  if (mode !== undefined) policy.sandbox = mode;
+  if (web || !user) policy.webSearch = web ? "live" : "disabled";
+  return { ok: true, policy };
+}
+
+/** Builds the `codex exec` arguments, from the grants as `codexPolicy` reads them. */
+export function codexArgs(
+  request: AgentRequest,
+  options: Pick<CodexOptions, "cwd" | "model">,
+  files: CodexFiles,
+): CodexArgs {
+  const read = codexPolicy(request.tools);
+  if (!read.ok) return read;
+  const { policy } = read;
+  const mcpConfig = Object.entries(policy.config).flatMap(([key, value]) => [
+    "-c",
+    `${key}=${JSON.stringify(value)}`,
+  ]);
 
   const images = request.images ?? [];
   for (const image of images) {
@@ -121,7 +148,7 @@ export function codexArgs(
     files.outputPath,
     "-c",
     'approval_policy="never"',
-    ...(web || !user ? ["-c", `web_search="${web ? "live" : "disabled"}"`] : []),
+    ...(policy.webSearch === undefined ? [] : ["-c", `web_search="${policy.webSearch}"`]),
     ...mcpConfig,
   ];
   if (!request.persist) {
@@ -134,9 +161,8 @@ export function codexArgs(
 
   // `exec resume` doesn't accept --cd or --sandbox, so they go before the subcommand.
   const parent = ["exec", "--cd", options.cwd];
-  const mode = sandbox ?? (user ? undefined : "read-only");
-  if (mode !== undefined) {
-    parent.push("--sandbox", mode);
+  if (policy.sandbox !== undefined) {
+    parent.push("--sandbox", policy.sandbox);
   }
   if (request.resumeSessionId !== undefined) {
     return { ok: true, args: [...parent, "resume", ...shared, request.resumeSessionId, "-"] };
@@ -331,6 +357,8 @@ export function createCodexAgent(options: CodexOptions): Agent {
 
   return {
     name: "codex",
+
+    openSession: (session) => openCodexSession(options, session),
 
     async available() {
       // Only asks the CLI; Varys never reads Codex's credential files.
