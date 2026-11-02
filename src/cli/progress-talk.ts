@@ -5,6 +5,23 @@
  * going on ("Checking your email."), taken from the tools Claude uses, without a model call.
  */
 
+/** The lines said about the work that don't name a site, to have them ready to play at once. */
+export const progressPhrases: readonly string[] = [
+  "Working in Chrome.",
+  "Checking your email.",
+  "Looking at your calendar.",
+  "Finding it on Spotify.",
+  "Looking in your Drive.",
+  "Checking Slack.",
+  "Checking GitHub.",
+  "Looking that up.",
+  "Searching the web.",
+  "Reading a web page.",
+  "Looking through the files.",
+  "Making the changes.",
+  "Working on it.",
+];
+
 /** A few words about what a tool call is doing, or undefined for one not worth saying. */
 export function progressLine(tool: string, input?: string): string | undefined {
   const name = tool.toLowerCase();

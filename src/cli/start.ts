@@ -335,6 +335,7 @@ export async function start(
     const voice = await chooseVoice(voiceConfig, {
       ...(key === undefined ? {} : { keySource: describeKeySource(key.source) }),
       keyIsPlaceholder: key?.placeholder === true,
+      speechCacheDir: join(paths.home, "cache", "speech"),
       warn,
       log: (line) => (app === undefined ? print(`  ${line}`) : app.log(line)),
     });

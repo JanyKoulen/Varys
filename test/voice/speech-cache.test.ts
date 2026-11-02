@@ -1,6 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { mkdtemp, readdir, rm, utimes } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
 import type { AudioChunk, AudioStream, TextToSpeech } from "../../src/core/providers.js";
-import { withSpeechCache } from "../../src/voice/text-to-speech/cache.js";
+import { createSpeechStore, withSpeechCache } from "../../src/voice/text-to-speech/cache.js";
 
 /** A cloud voice that counts what it was asked to say, and can fail partway. */
 function countingVoice() {
@@ -73,5 +76,63 @@ describe("short sentences said again", () => {
     await read(await cached.synthesize("Okay."));
     await read(await cached.synthesize("On it."));
     expect(t.asked).toEqual(["Okay.", "On it.", "Sure.", "On it."]);
+  });
+});
+
+describe("short sentences kept on disk", () => {
+  const dirs: string[] = [];
+  const tempDir = async () => {
+    const dir = await mkdtemp(join(tmpdir(), "varys-speech-"));
+    dirs.push(dir);
+    return join(dir, "speech");
+  };
+  afterEach(async () => {
+    for (const dir of dirs.splice(0)) await rm(dir, { recursive: true, force: true });
+  });
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
+  const samplesOf = (chunks: AudioChunk[]) => chunks.flatMap((chunk) => [...chunk.samples]);
+
+  it("play at once after a restart, without asking the cloud voice", async () => {
+    const dir = await tempDir();
+    const before = countingVoice();
+    const first = withSpeechCache(before.voice, { store: createSpeechStore(dir, { voice: "a" }) });
+    const said = await read(await first.synthesize("On it."));
+    await settle();
+
+    const after = countingVoice();
+    const again = withSpeechCache(after.voice, { store: createSpeechStore(dir, { voice: "a" }) });
+    await again.warm(["On it."]);
+    const replayed = await read(await again.synthesize("On it."));
+    expect(after.asked).toEqual([]);
+    expect(samplesOf(replayed)).toEqual(samplesOf(said));
+    expect(replayed[0]).toMatchObject({ sampleRate: 24_000, channels: 1 });
+
+    // Another voice, or other instructions for it, says it afresh.
+    const other = countingVoice();
+    const changed = withSpeechCache(other.voice, { store: createSpeechStore(dir, { voice: "b" }) });
+    await read(await changed.synthesize("On it."));
+    expect(other.asked).toEqual(["On it."]);
+  });
+
+  it("forget the least recently said once there are too many", async () => {
+    const dir = await tempDir();
+    const store = createSpeechStore(dir, { voice: "a", maxFiles: 2 });
+    const chunk = (n: number): AudioChunk => ({
+      samples: Int16Array.of(n),
+      sampleRate: 24_000,
+      channels: 1,
+    });
+    await store.write("one", [chunk(1)]);
+    await store.write("two", [chunk(2)]);
+    // Both were said a minute ago; then "two" is said again.
+    const old = new Date(Date.now() - 60_000);
+    for (const name of await readdir(dir)) await utimes(join(dir, name), old, old);
+    await store.read("two");
+    await settle();
+    await store.write("three", [chunk(3)]);
+    expect(await readdir(dir)).toHaveLength(2);
+    expect(await store.read("one")).toBeUndefined();
+    expect(samplesOf((await store.read("two")) ?? [])).toEqual([2]);
+    expect(samplesOf((await store.read("three")) ?? [])).toEqual([3]);
   });
 });

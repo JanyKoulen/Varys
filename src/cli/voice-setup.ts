@@ -7,8 +7,13 @@ import {
   parakeetModel,
   type VoiceConfig,
 } from "../voice/index.js";
-import { commonPhrases, withSpeechCache } from "../voice/text-to-speech/cache.js";
+import {
+  commonPhrases,
+  createSpeechStore,
+  withSpeechCache,
+} from "../voice/text-to-speech/cache.js";
 import { checkOpenAIKey, type KeyCheck } from "./openai-check.js";
+import { progressPhrases } from "./progress-talk.js";
 import { withSpeechFallback, withTranscriptionFallback } from "./voice-fallback.js";
 
 export interface VoiceChoice {
@@ -78,6 +83,8 @@ export async function chooseVoice(
     keySource?: string;
     /** The key is a copied placeholder: treat OpenAI as unusable without asking it. */
     keyIsPlaceholder?: boolean;
+    /** Where short sentences said in the OpenAI voice are kept between runs. */
+    speechCacheDir?: string;
     warn: (line: string) => void;
     log: (line: string) => void;
   },
@@ -136,8 +143,18 @@ export async function chooseVoice(
       }
     } else {
       // Short things said again and again play at once; the common ones are said ahead.
-      const openai = withSpeechCache(deps.createTextToSpeech(config));
-      void openai.warm(commonPhrases);
+      // They are kept on disk too, so they play at once from the first time each day.
+      const tts = config.settings.textToSpeech.openai;
+      const openai = withSpeechCache(deps.createTextToSpeech(config), {
+        ...(options.speechCacheDir === undefined
+          ? {}
+          : {
+              store: createSpeechStore(options.speechCacheDir, {
+                voice: JSON.stringify([tts.model, tts.voice, tts.instructions ?? ""]),
+              }),
+            }),
+      });
+      void openai.warm([...commonPhrases, ...progressPhrases]);
       choice.textToSpeech =
         kokoro === undefined
           ? openai

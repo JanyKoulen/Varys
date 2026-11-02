@@ -1,3 +1,6 @@
+import { createHash } from "node:crypto";
+import { mkdir, readdir, readFile, rm, stat, utimes, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import type { AudioChunk, AudioStream, TextToSpeech } from "../../core/providers.js";
 
 /**
@@ -15,16 +18,121 @@ export interface SpeechCacheOptions {
   maxChars?: number;
   /** How many sentences are kept; the least recently said goes first. */
   maxEntries?: number;
+  /**
+   * Where sentences are kept between runs, so they play at once from the first time each
+   * day too, without asking the cloud voice again.
+   */
+  store?: SpeechStore;
+}
+
+/** Sentences kept on disk, by key. Nothing here ever fails: a miss is said the slow way. */
+export interface SpeechStore {
+  read(key: string): Promise<AudioChunk[] | undefined>;
+  write(key: string, chunks: readonly AudioChunk[]): Promise<void>;
+}
+
+/** Played from disk in pieces this long, like audio coming from the cloud voice. */
+const pieceSeconds = 0.2;
+
+/**
+ * A folder of sentences, one file each, named after a hash of the voice and the words, so a
+ * change of voice or of its instructions starts afresh. The least recently said go first.
+ */
+export function createSpeechStore(
+  dir: string,
+  options: {
+    /** The voice: model, voice and instructions. A sentence is only kept for the same one. */
+    voice: string;
+    maxFiles?: number;
+  },
+): SpeechStore {
+  const maxFiles = options.maxFiles ?? 400;
+  const fileOf = (key: string) =>
+    join(
+      dir,
+      `${createHash("sha256").update(`${options.voice}\n${key}`).digest("hex").slice(0, 32)}.pcm`,
+    );
+
+  const prune = async () => {
+    const names = (await readdir(dir)).filter((name) => name.endsWith(".pcm"));
+    if (names.length <= maxFiles) return;
+    const dated = await Promise.all(
+      names.map(async (name) => ({ name, at: (await stat(join(dir, name))).mtimeMs })),
+    );
+    dated.sort((a, b) => a.at - b.at);
+    for (const { name } of dated.slice(0, dated.length - maxFiles)) {
+      await rm(join(dir, name), { force: true });
+    }
+  };
+
+  return {
+    async read(key) {
+      try {
+        const file = fileOf(key);
+        const bytes = await readFile(file);
+        if (bytes.byteLength < 8 || (bytes.byteLength - 8) % 2 !== 0) return undefined;
+        const sampleRate = bytes.readUInt32LE(0);
+        const channels = bytes.readUInt32LE(4);
+        if (sampleRate === 0 || channels === 0) return undefined;
+        const all = new Int16Array(bytes.byteLength / 2 - 4);
+        for (let i = 0; i < all.length; i++) all[i] = bytes.readInt16LE(8 + i * 2);
+        const piece = Math.max(channels, Math.round(sampleRate * pieceSeconds) * channels);
+        const chunks: AudioChunk[] = [];
+        for (let at = 0; at < all.length; at += piece) {
+          chunks.push({ samples: all.slice(at, at + piece), sampleRate, channels });
+        }
+        // Said again: it is the last to go.
+        const now = new Date();
+        void utimes(file, now, now).catch(() => {});
+        return chunks.length === 0 ? undefined : chunks;
+      } catch {
+        return undefined;
+      }
+    },
+    async write(key, chunks) {
+      const first = chunks[0];
+      if (first === undefined) return;
+      if (chunks.some((c) => c.sampleRate !== first.sampleRate || c.channels !== first.channels)) {
+        return;
+      }
+      const total = chunks.reduce((sum, chunk) => sum + chunk.samples.length, 0);
+      const bytes = Buffer.alloc(8 + total * 2);
+      bytes.writeUInt32LE(first.sampleRate, 0);
+      bytes.writeUInt32LE(first.channels, 4);
+      let offset = 8;
+      for (const chunk of chunks) {
+        for (const sample of chunk.samples) {
+          bytes.writeInt16LE(sample, offset);
+          offset += 2;
+        }
+      }
+      try {
+        await mkdir(dir, { recursive: true });
+        await writeFile(fileOf(key), bytes);
+        await prune();
+      } catch {
+        // Kept for this run only.
+      }
+    },
+  };
 }
 
 /** What Varys and its live voice say most, from its logs. */
 export const commonPhrases: readonly string[] = [
   "Okay.",
   "On it.",
+  "I'm on it.",
   "Checking.",
+  "Checking that.",
+  "Okay, checking.",
   "Sure.",
+  "Sure, on it.",
   "Yeah.",
+  "Yes.",
+  "Yep.",
+  "Mhm.",
   "Got it.",
+  "Right, got it.",
   "Was that for me?",
   "Okay, talk soon.",
   "Okay, I stopped.",
@@ -61,7 +169,7 @@ export function withSpeechCache(
   const synthesize: TextToSpeech["synthesize"] = async (text, name, signal) => {
     if (collapse(text).length > maxChars) return voice.synthesize(text, name, signal);
     const key = keyOf(text, name);
-    const known = kept.get(key);
+    const known = kept.get(key) ?? (await options.store?.read(key));
     if (known !== undefined) {
       // Said again: it moves to the back of the line to go.
       keep(key, known);
@@ -80,7 +188,10 @@ export function withSpeechCache(
         yield chunk;
       }
       // Only a sentence said whole is kept: not one cut short or stopped.
-      if (signal?.aborted !== true && chunks.length > 0) keep(key, chunks);
+      if (signal?.aborted !== true && chunks.length > 0) {
+        keep(key, chunks);
+        void options.store?.write(key, chunks);
+      }
     })();
   };
 
