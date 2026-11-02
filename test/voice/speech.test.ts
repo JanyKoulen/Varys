@@ -99,6 +99,22 @@ describe("createSpeech", () => {
     speech.end();
   });
 
+  it("says a sentence that clearly ended after a short pause, and waits longer otherwise", async () => {
+    vi.useFakeTimers();
+    const { speech, synthesized } = speechFor();
+    speech.write("On it.");
+    await vi.advanceTimersByTimeAsync(150);
+    expect(synthesized).toEqual(["On it."]);
+    // "3." may go on as "3.5", so it waits the full pause.
+    speech.write(" The version is 3.");
+    await vi.advanceTimersByTimeAsync(150);
+    expect(synthesized).toEqual(["On it."]);
+    speech.write("5 now!");
+    await vi.advanceTimersByTimeAsync(150);
+    expect(synthesized).toEqual(["On it.", "The version is 3.5 now!"]);
+    speech.end();
+  });
+
   it("stops after about a minute of speech", async () => {
     const { speech, played } = speechFor({ maxChars: 20 });
     speech.end("A short one. Then a much longer sentence. And more.");

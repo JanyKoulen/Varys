@@ -109,6 +109,22 @@ function nextBoundary(text: string): number | undefined {
   return undefined;
 }
 
+/**
+ * Whether `text` ends a sentence beyond doubt: "?", "!" or "…", or a full stop right after a
+ * word that isn't an abbreviation. Text that ends at a full stop after a number, as in "3.",
+ * may go on as "3.5", so it doesn't count.
+ */
+export function endsClearly(text: string): boolean {
+  const trimmed = text.trimEnd();
+  // Inside a code block nothing is said.
+  if ((trimmed.split(fence).length - 1) % 2 === 1) return false;
+  if (!endsSentence(trimmed, trimmed.length)) return false;
+  let i = trimmed.length;
+  while (i > 0 && closers.includes(trimmed[i - 1] ?? "")) i--;
+  if (trimmed[i - 1] !== ".") return true;
+  return /\p{L}/u.test(trimmed[i - 2] ?? "");
+}
+
 /** Whether `text` ends like a sentence at `end`, e.g. before a pause. */
 function endsSentence(text: string, end: number): boolean {
   let i = end;

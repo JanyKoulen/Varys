@@ -15,6 +15,8 @@ export const FRAME_MAX_AGE_MS = 10_000;
 const MIN_FRAME_INTERVAL_MS = 100;
 /** How long a device takes to play what the call sent: its jitter buffer and speaker. */
 export const PLAYOUT_MS = 200;
+/** A provider that gives no audio for this long has nothing more for now. */
+const IDLE_MS = 30;
 /** A device that just connected gets this long to set up its call before speech fails. */
 export const CALL_WAIT_MS = 5000;
 
@@ -170,9 +172,23 @@ export function createSensorHub(options: SensorHubOptions = {}): SensorHub {
       setSpeaking(deviceId, 1);
       try {
         const playing = (async () => {
-          for await (const chunk of audio) {
-            stream.push(chunk);
+          const chunks = audio[Symbol.asyncIterator]();
+          let next = chunks.next();
+          for (;;) {
+            // A provider that has nothing more right away, e.g. after a whole short sentence,
+            // lets what it gave play now rather than wait to fill the prebuffer.
+            let idle: ReturnType<typeof setTimeout> | undefined;
+            const waited = new Promise<"idle">((resolve) => {
+              idle = setTimeout(() => resolve("idle"), IDLE_MS);
+            });
+            const first = await Promise.race([next, waited]);
+            clearTimeout(idle);
+            if (first === "idle") stream.flush();
+            const result = first === "idle" ? await next : first;
+            if (result.done === true) break;
+            stream.push(result.value);
             await stream.room();
+            next = chunks.next();
           }
           stream.end();
           await stream.played;

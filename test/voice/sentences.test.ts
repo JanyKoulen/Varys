@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createSentenceSplitter, speakable } from "../../src/voice/sentences.js";
+import { createSentenceSplitter, endsClearly, speakable } from "../../src/voice/sentences.js";
 
 /** Pushes the text in pieces of `size` characters, then flushes. */
 function split(text: string, size = 1): string[] {
@@ -76,6 +76,18 @@ describe("createSentenceSplitter", () => {
     expect(splitter.pause()).toEqual(["Okay, let me think about it."]);
     splitter.push("I met Dr.");
     expect(splitter.pause()).toEqual([]);
+  });
+});
+
+describe("endsClearly", () => {
+  it("is true only where more text could only start a new sentence", () => {
+    expect(endsClearly("On it.")).toBe(true);
+    expect(endsClearly("Ready?")).toBe(true);
+    expect(endsClearly('He said "go!"')).toBe(true);
+    expect(endsClearly("The version is 3.")).toBe(false);
+    expect(endsClearly("I met Dr.")).toBe(false);
+    expect(endsClearly("Okay, let me")).toBe(false);
+    expect(endsClearly("```\nDone.")).toBe(false);
   });
 });
 

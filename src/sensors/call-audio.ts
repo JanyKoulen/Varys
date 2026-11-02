@@ -14,8 +14,8 @@ export const FRAME_SAMPLES = CALL_SAMPLE_RATE / 50;
 
 /**
  * A stream starts playing once this much is queued, so a provider that is slower than real
- * time for a moment doesn't stutter. A short reply that never fills it plays after waiting
- * as long.
+ * time for a moment doesn't stutter. A short reply that never fills it plays as soon as the
+ * provider says nothing more is coming for now, or after waiting as long.
  */
 const PREBUFFER_SAMPLES = CALL_SAMPLE_RATE / 2;
 const PREBUFFER_MS = 500;
@@ -47,6 +47,11 @@ export interface MixerStream {
   push(chunk: AudioChunk): void;
   /** Nothing more follows; `played` resolves once the rest has played. */
   end(): void;
+  /**
+   * Nothing more is coming for now, e.g. a whole short sentence is in: what is queued plays
+   * at once instead of waiting to fill the prebuffer.
+   */
+  flush(): void;
   /** Resolves when the stream can take more audio without reading too far ahead. */
   room(): Promise<void>;
   readonly played: Promise<void>;
@@ -72,6 +77,8 @@ interface Stream {
   queued: number;
   started: boolean;
   ended: boolean;
+  /** The provider has nothing more for now, so what is queued needn't fill the prebuffer. */
+  flushed: boolean;
   finishing: boolean;
   starvedAt: number | undefined;
   /** When the audio waiting for the stream to start began to arrive. */
@@ -146,6 +153,7 @@ export function createMixer(options: {
         queued: 0,
         started: false,
         ended: false,
+        flushed: false,
         finishing: false,
         starvedAt: undefined,
         waitingSince: undefined,
@@ -174,6 +182,7 @@ export function createMixer(options: {
           const samples = stream.resample.convert(pcm16ToMono(chunk.samples, chunk.channels));
           if (samples.length === 0) return;
           if (!stream.started && stream.queued === 0) stream.waitingSince = now();
+          stream.flushed = false;
           stream.queue.push(samples);
           stream.queued += samples.length;
         },
@@ -189,6 +198,9 @@ export function createMixer(options: {
               finish(stream);
             }
           }
+        },
+        flush() {
+          if (stream.queued > 0) stream.flushed = true;
         },
         room() {
           if (failure !== undefined) return Promise.reject(failure);
@@ -218,8 +230,10 @@ export function createMixer(options: {
             stream.queued > 0 &&
             stream.waitingSince !== undefined &&
             at - stream.waitingSince >= PREBUFFER_MS;
-          if (stream.queued < PREBUFFER_SAMPLES && !stream.ended && !waited) continue;
+          const full = stream.queued >= PREBUFFER_SAMPLES || stream.ended || stream.flushed;
+          if (!full && !waited) continue;
           stream.started = true;
+          stream.flushed = false;
           stream.waitingSince = undefined;
           if (stream.starvedAt !== undefined && at - stream.starvedAt < GAP_MS) stream.gaps += 1;
           stream.starvedAt = undefined;

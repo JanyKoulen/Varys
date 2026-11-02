@@ -341,6 +341,32 @@ describe("audio sink", () => {
     await done;
   });
 
+  it("plays a short sentence at once when nothing more is coming right away", async () => {
+    vi.useFakeTimers();
+    let time = 0;
+    const hub = createSensorHub({ now: () => time });
+    const { peer } = connected(hub);
+    const stream: AudioStream = {
+      async *[Symbol.asyncIterator]() {
+        // "Okay." is 300 ms, under the half second the device buffers; the next sentence
+        // is still being made.
+        yield tone(1000, 7200);
+        await new Promise((resolve) => setTimeout(resolve, 2000));
+      },
+    };
+    const done = hub.audioSink.play("phone", stream);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(runs(peer.pull())).toEqual([[0, FRAME_SAMPLES]]);
+    await vi.advanceTimersByTimeAsync(40);
+    time += 40;
+    expect(runs(peer.pull())).toEqual([[1000, FRAME_SAMPLES]]);
+    await vi.advanceTimersByTimeAsync(3000);
+    time += 3000;
+    peer.pull(20);
+    await vi.advanceTimersByTimeAsync(PLAYOUT_MS);
+    await done;
+  });
+
   it("logs the breaks heard when speech arrives slower than it plays", async () => {
     vi.useFakeTimers();
     const lines: string[] = [];

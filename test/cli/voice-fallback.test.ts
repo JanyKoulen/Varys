@@ -7,6 +7,7 @@ import {
   silence,
 } from "../../src/core/fakes.js";
 import type { AudioChunk, AudioStream, TextToSpeech } from "../../src/core/providers.js";
+import { createAsyncQueue } from "../../src/voice/async-queue.js";
 import { SpeechStalled } from "../../src/voice/audio.js";
 
 async function collect(stream: AudioStream): Promise<AudioChunk[]> {
@@ -152,6 +153,75 @@ describe("speech fallback", () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(started).toEqual(["One.", "Two."]);
     await collect(first);
+  });
+
+  it("starts a long sentence early once its audio arrives well ahead of real time", async () => {
+    let now = 0;
+    const download = createAsyncQueue<AudioChunk>();
+    const primary: TextToSpeech = {
+      async synthesize() {
+        return download;
+      },
+    };
+    const speech = withSpeechFallback(primary, fakeTextToSpeech(), {
+      primaryLabel: "a",
+      fallbackLabel: "b",
+      log: () => {},
+      now: () => now,
+    });
+    // About 4 s of speech; half a second of audio arrives every 100 ms, five times real time.
+    const stream = await speech.synthesize("Forty characters of text are said here..");
+    const played: AudioChunk[] = [];
+    const playing = (async () => {
+      for await (const chunk of stream) played.push(chunk);
+    })();
+    const arrive = async () => {
+      download.push(silence(12_000));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      now += 100;
+    };
+    await arrive();
+    await arrive();
+    expect(played).toHaveLength(0);
+    await arrive();
+    // 1.5 s in hand, and the other 2.5 s will be in within 0.5 s: it starts.
+    expect(played).toHaveLength(3);
+    for (let i = 0; i < 5; i++) await arrive();
+    download.end();
+    await playing;
+    expect(played).toHaveLength(8);
+  });
+
+  it("waits for the whole sentence when its audio comes barely faster than real time", async () => {
+    let now = 0;
+    const download = createAsyncQueue<AudioChunk>();
+    const primary: TextToSpeech = {
+      async synthesize() {
+        return download;
+      },
+    };
+    const speech = withSpeechFallback(primary, fakeTextToSpeech(), {
+      primaryLabel: "a",
+      fallbackLabel: "b",
+      log: () => {},
+      now: () => now,
+    });
+    const stream = await speech.synthesize("Forty characters of text are said here..");
+    const played: AudioChunk[] = [];
+    const playing = (async () => {
+      for await (const chunk of stream) played.push(chunk);
+    })();
+    // Half a second of audio every 450 ms: too close to real time to risk running dry.
+    for (let i = 0; i < 4; i++) {
+      download.push(silence(12_000));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      now += 450;
+    }
+    expect(played).toHaveLength(0);
+    for (let i = 0; i < 4; i++) download.push(silence(12_000));
+    download.end();
+    await playing;
+    expect(played).toHaveLength(8);
   });
 
   it("surfaces the fallback's own failure", async () => {

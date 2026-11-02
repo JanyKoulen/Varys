@@ -33,11 +33,26 @@ function createSwitch(options: FallbackOptions) {
   };
 }
 
+/** Conversational speech says at most about this many characters a second; slower is safer. */
+const slowCharsPerSecond = 10;
+/** Playback starts early only with at least this much of a sentence's audio in hand. */
+const minLeadSeconds = 0.5;
+/**
+ * Playback starts early once the rest of the sentence should arrive in this share of the time
+ * the audio in hand takes to play, so it never runs dry partway through.
+ */
+const safetyShare = 0.5;
+
+/** Seconds of audio in a chunk. */
+const secondsOf = (chunk: AudioChunk) =>
+  chunk.samples.length / Math.max(1, chunk.channels) / chunk.sampleRate;
+
 /**
  * Speech that keeps working when the cloud voice doesn't, so Varys can still say what went
- * wrong. Each sentence is made in full before any of it plays, so a slow download never
- * stutters or cuts a sentence short: if the cloud voice fails at any point, the whole sentence
- * is said in the fallback voice instead.
+ * wrong. A sentence plays once it is all there, or earlier once the audio arrives so far ahead
+ * of real time that the rest is sure to be in before what is in hand has played, so a slow
+ * download never stutters. If the cloud voice fails before any of a sentence played, the whole
+ * sentence is said in the fallback voice instead.
  */
 export function withSpeechFallback(
   primary: TextToSpeech,
@@ -45,36 +60,84 @@ export function withSpeechFallback(
   options: FallbackOptions,
 ): TextToSpeech {
   const state = createSwitch(options);
+  const clock = options.now ?? Date.now;
 
   /**
    * Reads the primary's audio right away, while earlier sentences are still playing, and
-   * hands it over once it is all there.
+   * hands it over once it is all there or safely ahead.
    */
-  function whole(stream: AudioStream, text: string, signal: AbortSignal | undefined): AudioStream {
-    const made = (async () => {
-      const chunks: AudioChunk[] = [];
-      for await (const chunk of stream) chunks.push(chunk);
-      return chunks;
-    })();
-    made.catch(() => {});
-    return (async function* () {
-      let chunks: AudioChunk[];
+  function ahead(stream: AudioStream, text: string, signal: AbortSignal | undefined): AudioStream {
+    const chunks: AudioChunk[] = [];
+    let finished = false;
+    let failure: unknown;
+    let wake = () => {};
+    let firstAt: number | undefined;
+    let firstSeconds = 0;
+    let seconds = 0;
+    const expected = text.length / slowCharsPerSecond;
+    void (async () => {
       try {
-        chunks = await made;
+        for await (const chunk of stream) {
+          const at = clock();
+          if (firstAt === undefined) {
+            firstAt = at;
+            firstSeconds = secondsOf(chunk);
+          }
+          seconds += secondsOf(chunk);
+          chunks.push(chunk);
+          wake();
+        }
       } catch (error) {
+        failure = error;
+      }
+      finished = true;
+      wake();
+    })();
+
+    /** The rest of the sentence will be in well before the audio in hand has played. */
+    const safe = () => {
+      if (firstAt === undefined || seconds < minLeadSeconds) return false;
+      const elapsed = (clock() - firstAt) / 1000;
+      // How fast audio arrives, after the first chunk, in seconds of audio per second.
+      const rate = elapsed <= 0 ? 0 : (seconds - firstSeconds) / elapsed;
+      if (rate <= 1) return false;
+      return Math.max(0, expected - seconds) / rate <= safetyShare * seconds;
+    };
+    const next = () =>
+      new Promise<void>((resolve) => {
+        wake = resolve;
+      });
+
+    return (async function* () {
+      while (!finished && !safe()) await next();
+      if (failure !== undefined) {
         if (signal?.aborted === true) return;
-        if (error instanceof SpeechStalled) {
+        if (failure instanceof SpeechStalled) {
           // A slow moment, not an outage: only this sentence changes voice.
           options.log(
             `${options.primaryLabel} stalled partway through a sentence; said it in the ${options.fallbackLabel}`,
           );
         } else {
-          state.failed(error);
+          state.failed(failure);
         }
         yield* await fallback.synthesize(text, undefined, signal);
         return;
       }
-      yield* chunks;
+      let played = 0;
+      for (;;) {
+        while (played < chunks.length) {
+          const chunk = chunks[played++];
+          if (chunk !== undefined) yield chunk;
+        }
+        if (finished) break;
+        await next();
+      }
+      if (failure !== undefined && signal?.aborted !== true) {
+        // Already partly said: the rest of this sentence is lost, the next one goes on.
+        options.log(
+          `${options.primaryLabel} stopped partway through a sentence it had started saying`,
+        );
+      }
     })();
   }
 
@@ -84,7 +147,7 @@ export function withSpeechFallback(
         return fallback.synthesize(text, undefined, signal);
       }
       try {
-        return whole(await primary.synthesize(text, voice, signal), text, signal);
+        return ahead(await primary.synthesize(text, voice, signal), text, signal);
       } catch (error) {
         if (signal?.aborted === true) throw error;
         state.failed(error);

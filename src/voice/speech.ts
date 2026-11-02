@@ -1,6 +1,6 @@
 import type { AudioChunk, AudioStream } from "../core/providers.js";
 import { createAsyncQueue } from "./async-queue.js";
-import { createSentenceSplitter } from "./sentences.js";
+import { createSentenceSplitter, endsClearly } from "./sentences.js";
 
 /**
  * Something Varys is saying, fed as it is written. Each sentence is synthesized as soon as it
@@ -35,6 +35,11 @@ export interface SpeechOptions {
   onError?: (error: unknown) => void;
   /** Text that ends like a sentence is said after the writer pauses this long. */
   pauseMs?: number;
+  /**
+   * Text that ends a sentence beyond doubt, e.g. "On it." or "Ready?", is said after this
+   * short a pause: more text could only start a new sentence.
+   */
+  sentenceEndMs?: number;
   /** About a minute of speech: anything after this is not said. */
   maxChars?: number;
 }
@@ -56,6 +61,7 @@ export function remainder(written: string, whole: string): string {
 
 export function createSpeech(options: SpeechOptions): Speech {
   const pauseMs = options.pauseMs ?? 600;
+  const sentenceEndMs = options.sentenceEndMs ?? 150;
   const maxChars = options.maxChars ?? 1200;
   const splitter = createSentenceSplitter();
   const sentences = createAsyncQueue<Sentence>();
@@ -121,7 +127,8 @@ export function createSpeech(options: SpeechOptions): Speech {
       written += text;
       say(splitter.push(text));
       clearTimeout(pause);
-      pause = setTimeout(() => say(splitter.pause()), pauseMs);
+      const wait = endsClearly(written) ? sentenceEndMs : pauseMs;
+      pause = setTimeout(() => say(splitter.pause()), wait);
     },
     end(whole) {
       if (ended) return;
