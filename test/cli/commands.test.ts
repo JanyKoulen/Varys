@@ -254,6 +254,36 @@ describe("varys commands", () => {
     expect((await exec(["trace", "--all"])).out).toContain("08:00:05");
   });
 
+  it("sums up how fast Varys answered over the last week's traces", async () => {
+    const logs = join(home, "logs");
+    await mkdir(logs, { recursive: true });
+    await writeFile(
+      join(logs, "varys-2026-10-16.log"),
+      [
+        "22:15:48  +9.9s the user's words, as handed on:",
+        "22:15:52  +13.9s Claude's first words",
+        "",
+      ].join("\n"),
+    );
+    await writeFile(
+      join(logs, "varys-2026-10-18.log"),
+      [
+        "08:10:03  timing of the live voice's reply, from when the user stopped: words +0.8s, sentence ready +1.0s, sound +1.4s",
+        "08:10:09  timing of Claude's answer, from when the user stopped: handed to Claude +1.2s, words +3.0s, sentence ready +3.2s, sound +3.9s",
+        "08:11:03  timing of the live voice's reply, from when the user stopped: words +0.6s, sentence ready +0.7s, sound +1.0s",
+        "",
+      ].join("\n"),
+    );
+    const result = await exec(["trace", "--timing"]);
+    expect(result.code).toBe(0);
+    expect(result.out).toContain(
+      "The live voice's reply:\n  words: middle 0.6s, slow end 0.8s (2 replies)",
+    );
+    expect(result.out).toContain("  handed to Claude: middle 1.2s");
+    expect(result.out).toContain("  sound: middle 3.9s, slow end 3.9s (1 reply)");
+    expect(result.out).toContain("Claude's answer, from the hand-off:\n  words: middle 4.0s");
+  });
+
   it("says when nothing was traced today", async () => {
     const result = await exec(["trace"]);
     expect(result.code).toBe(1);

@@ -12,6 +12,7 @@ import { type ControlClient, ControlError } from "./control-client.js";
 import { type Harness, harnessOf } from "./harness.js";
 import { hookStatus, notificationMessage, quietEvents } from "./notify.js";
 import { lastConversation, readTrace, traceFilePath } from "./trace-file.js";
+import { readTimings, type Timings, timingSummary } from "./trace-timing.js";
 import { maxWatchMs, watchEventProblem } from "./watches.js";
 
 export interface Output {
@@ -412,8 +413,31 @@ const when: Command = async (args, { output, client }) => {
 };
 
 const trace: Command = async (args, { output, paths, now }) => {
-  const { values } = parseArgs({ args, options: { all: { type: "boolean", default: false } } });
+  const { values } = parseArgs({
+    args,
+    options: {
+      all: { type: "boolean", default: false },
+      timing: { type: "boolean", default: false },
+    },
+  });
   const today = (now ?? (() => new Date()))();
+  if (values.timing) {
+    // Traces are kept for a week: how fast Varys answered over all of it.
+    const timings: Timings = new Map();
+    for (let back = 6; back >= 0; back--) {
+      const date = new Date(today);
+      date.setDate(date.getDate() - back);
+      const text = await readTrace(paths.logs, date);
+      if (text !== undefined) readTimings(text, timings);
+    }
+    if (timings.size === 0) {
+      output.err("No timed replies in the last week's traces yet. Talk to Varys, then try again.");
+      return 1;
+    }
+    output.out("How long after you stopped talking each step came, over the last week:");
+    for (const line of timingSummary(timings)) output.out(line);
+    return 0;
+  }
   const text = await readTrace(paths.logs, today);
   const file = traceFilePath(paths.logs, today);
   if (text === undefined || text.trim() === "") {

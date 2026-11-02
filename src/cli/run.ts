@@ -41,6 +41,8 @@ Commands:
   reset               Start fresh: end open conversations and forget the agent's context
   trace [--all]       Print the last conversation from today's trace: what was heard,
                       what the agent was asked, each tool it used and what it answered
+  trace --timing      How fast Varys answered over the last week: each step of a reply,
+                      from when you stopped talking
   hooks [install|remove|status]
                       Manage the Claude Code and Codex hooks that call \`varys notify\`
                       and \`varys approve\`
