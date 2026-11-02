@@ -1,0 +1,119 @@
+import { randomUUID } from "node:crypto";
+import { customEventNameProblem, type VarysEvent } from "../core/events.js";
+
+/**
+ * Waiting for something Varys can sense, once: "tell me when the doorbell rings", or a coding
+ * session that wants to carry on when the user is back at the desk. Nothing runs and no tokens
+ * are used until it happens; then Varys says a line and tells the session that asked.
+ */
+export interface Watch {
+  id: string;
+  /** `person_entered`, `person_left`, or a custom event's name such as `doorbell`. */
+  event: string;
+  /** Only what happens in this place counts. Unset means anywhere. */
+  place?: string;
+  /** Said out loud when it happens. */
+  say?: string;
+  /** The session to tell when it happens, through its inbox. */
+  agent?: { id: string; name: string };
+  /** Who asked, for the log, e.g. "Claude" or "a script". */
+  by: string;
+  /** Milliseconds since the epoch after which it is dropped unfired. */
+  until: number;
+}
+
+export type WatchRequest = Omit<Watch, "id" | "until"> & { withinMs: number };
+
+export interface Watches {
+  add(request: WatchRequest): Watch;
+  /** The watches this event fires. They are taken off the list. */
+  fire(event: VarysEvent): Watch[];
+  /** The watches still waiting, soonest to expire first. */
+  list(): Watch[];
+  cancel(id: string): boolean;
+}
+
+export const maxWatches = 20;
+export const defaultWatchMs = 12 * 3_600_000;
+export const maxWatchMs = 24 * 3_600_000;
+
+/** Why an event name can't be waited for, or undefined when it can. */
+export function watchEventProblem(name: string): string | undefined {
+  if (name === "person_entered" || name === "person_left") return undefined;
+  return customEventNameProblem(name);
+}
+
+/** The name a watch waits for that this event goes by, if any. */
+export function eventName(event: VarysEvent): string | undefined {
+  switch (event.type) {
+    case "person_entered":
+    case "person_left":
+      return event.type;
+    case "custom":
+      return event.name;
+    default:
+      return undefined;
+  }
+}
+
+/** What a session that waited is told, through its inbox, when it happens. */
+export function watchMessage(watch: Watch, happened: string, at: string): string {
+  const spoken = watch.say === undefined ? "" : ` Varys has already said "${watch.say}" out loud.`;
+  return [
+    `This is Varys, not the user. You asked to be told when ${watch.event} happens, and it just did, at ${at}: ${happened}.${spoken}`,
+    "Carry on with what you planned for this moment. To speak to the user, use Varys's say tool.",
+  ].join("\n");
+}
+
+export function createWatches(options: { now?: () => number; newId?: () => string } = {}): Watches {
+  const now = options.now ?? Date.now;
+  const newId = options.newId ?? (() => randomUUID().slice(0, 8));
+  let watches: Watch[] = [];
+
+  const prune = () => {
+    const time = now();
+    watches = watches.filter((watch) => watch.until > time);
+  };
+
+  return {
+    add(request) {
+      prune();
+      const problem = watchEventProblem(request.event);
+      if (problem !== undefined) throw new Error(problem);
+      if (request.say === undefined && request.agent === undefined) {
+        throw new Error("Nothing would happen: give a line to say, or ask from a session.");
+      }
+      if (watches.length >= maxWatches) {
+        throw new Error(`Varys already waits for ${maxWatches} things; that's the most it keeps.`);
+      }
+      const { withinMs, ...rest } = request;
+      const watch: Watch = {
+        ...rest,
+        id: newId(),
+        until: now() + Math.min(Math.max(withinMs, 60_000), maxWatchMs),
+      };
+      watches.push(watch);
+      return watch;
+    },
+    fire(event) {
+      prune();
+      const name = eventName(event);
+      if (name === undefined) return [];
+      const where = "deviceId" in event ? event.deviceId : undefined;
+      const fired = watches.filter(
+        (watch) => watch.event === name && (watch.place === undefined || watch.place === where),
+      );
+      watches = watches.filter((watch) => !fired.includes(watch));
+      return fired;
+    },
+    list() {
+      prune();
+      return [...watches].sort((left, right) => left.until - right.until);
+    },
+    cancel(id) {
+      const before = watches.length;
+      watches = watches.filter((watch) => watch.id !== id);
+      return watches.length < before;
+    },
+  };
+}

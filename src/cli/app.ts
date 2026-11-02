@@ -35,6 +35,7 @@ import type { ControlHandlers } from "./control-server.js";
 import { type ConversationLog, createConversationLog, speakerName } from "./conversation-log.js";
 import { resumeCommand } from "./resume.js";
 import { createSwitchboard, type Switchboard } from "./switchboard.js";
+import { createWatches, defaultWatchMs, type Watch, watchMessage } from "./watches.js";
 
 export interface Device {
   id: string;
@@ -257,6 +258,8 @@ export function createApp(parts: AppParts): App {
   const stopAsking = new AbortController();
 
   const nameOf = (deviceId: string) => names.get(deviceId) ?? deviceId;
+  // "Tell me when the doorbell rings": waits that cost nothing until they happen.
+  const watches = createWatches({ now: () => now().getTime() });
   const switchboard = createSwitchboard({
     agents,
     // A session's words are said as it wrote them.
@@ -551,12 +554,37 @@ export function createApp(parts: AppParts): App {
       return;
     }
     if (event.type === "user_said") shelf.asked(event.transcript);
+    for (const watch of watches.fire(event)) {
+      keepWatch(watch, event).catch((error: unknown) =>
+        log(`couldn't follow up on ${watch.event}: ${(error as Error).message}`),
+      );
+    }
     // Someone switching on the light will likely walk in soon: start the walk-in's agent now.
     if (event.type === "custom" && event.name === "lights_on") {
       const prepared = runner.prepare("person_entered");
       if (prepared.length > 0) log(`getting ${prepared.join(", ")} ready`);
     }
     await runner.handle(event);
+  }
+
+  /** What was waited for happened: say the line, and tell the session that waited. */
+  async function keepWatch(watch: Watch, event: VarysEvent): Promise<void> {
+    const where = ("deviceId" in event ? event.deviceId : undefined) ?? watch.place;
+    const session = watch.agent === undefined ? undefined : agents.get(watch.agent.id);
+    log(`${watch.event} happened, which ${watch.by} was waiting for`);
+    const telling =
+      session?.socket === undefined || session.state === "ended"
+        ? undefined
+        : (parts.sendToSession ?? sendToInbox)(
+            session.socket,
+            watchMessage(watch, describe(event), clock(now())),
+          );
+    // Said now and as asked: it is about this moment, whoever is in the room.
+    if (watch.say !== undefined) await speak(watch.say, where);
+    if (watch.agent === undefined) return;
+    const sent = await telling;
+    if (sent?.sent === true) log(`told ${watch.agent.name} that ${watch.event} happened`);
+    else log(`couldn't tell ${watch.agent.name} that ${watch.event} happened: it has closed`);
   }
 
   async function refreshDevices(): Promise<void> {
@@ -690,6 +718,26 @@ export function createApp(parts: AppParts): App {
       parts.bus.publish({ type: "custom", ...request, at: timestampNow() });
     },
     tell: (text, to) => switchboard.tell(text, to),
+    when: async (request) => {
+      const known = parts.places?.list().map((place) => place.id);
+      if (request.place !== undefined && known !== undefined && !known.includes(request.place)) {
+        throw new Error(`There is no place called ${request.place}; there is ${known.join(", ")}.`);
+      }
+      const by = request.agent?.name ?? request.by ?? "a script";
+      const watch = watches.add({
+        event: request.event,
+        ...(request.place === undefined ? {} : { place: request.place }),
+        ...(request.say === undefined ? {} : { say: request.say }),
+        ...(request.agent === undefined ? {} : { agent: request.agent }),
+        by,
+        withinMs: request.withinMs ?? defaultWatchMs,
+      });
+      const hours = Math.round(((watch.until - now().getTime()) / 3_600_000) * 10) / 10;
+      const place = watch.place === undefined ? "" : ` in ${nameOf(watch.place)}`;
+      log(`waiting for ${watch.event}${place} for ${by}, up to ${hours} h`);
+      return watch;
+    },
+    watches: async () => watches.list(),
     checkIn: async (checkIn) => {
       const before = agents.get(checkIn.agent.id);
       const known = before !== undefined && before.state !== "ended";

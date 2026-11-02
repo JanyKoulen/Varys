@@ -33,6 +33,9 @@ Commands:
   approve             Claude Code's PermissionRequest hook: ask "Allow?" out loud and
                       answer the prompt (reads the hook payload on stdin)
   emit <event> [data] Send a custom event to routines with a matching on: <event>
+  when [<event> --say <line>] [--place <place>] [--within 2h]
+                      Wait once for an event, such as doorbell or person_entered, and
+                      say the line when it happens; alone, list what Varys waits for
   agents [rename <agent> <name>]
                       List open agent sessions and what each is doing, or rename one
   reset               Start fresh: end open conversations and forget the agent's context
@@ -42,7 +45,7 @@ Commands:
                       Manage the Claude Code and Codex hooks that call \`varys notify\`
                       and \`varys approve\`
   check [folder]      Check routine files for problems
-  mcp                 Serve say, look, ask, checkin and emit as an MCP server on stdio
+  mcp                 Serve say, look, ask, when, checkin and emit as an MCP server on stdio
 
 Options:
   --device <id>       Pick a speaker, camera or microphone (say, look, ask)

@@ -11,6 +11,7 @@ import { type ControlClient, ControlError } from "./control-client.js";
 import { type Harness, harnessOf } from "./harness.js";
 import { hookStatus, notificationMessage, quietEvents } from "./notify.js";
 import { lastConversation, readTrace, traceFilePath } from "./trace-file.js";
+import { maxWatchMs, watchEventProblem } from "./watches.js";
 
 export interface Output {
   out: (line: string) => void;
@@ -131,7 +132,7 @@ const ask: Command = async (args, { output, client }) => {
  */
 export const varysNote = [
   "Varys is running on this computer: the user's voice assistant, with the room's camera, microphone and speaker.",
-  "If you need the user (a question, a decision, or work they'd want to hear is done), you can reach them out loud with the varys MCP tools: look sees the room through the camera (to check whether they're at their desk), say speaks a short line, and ask asks a question out loud and returns their spoken answer.",
+  "If you need the user (a question, a decision, or work they'd want to hear is done), you can reach them out loud with the varys MCP tools: look sees the room through the camera (to check whether they're at their desk), say speaks a short line, ask asks a question out loud and returns their spoken answer, and when waits (with no tokens used) for them to come back to their desk, a sound like the doorbell, or another event, then messages this session so you can carry on.",
   "Use them only when the user would want to hear it now, in one or two short spoken sentences.",
 ].join("\n");
 
@@ -342,6 +343,62 @@ const emit: Command = async (args, { output, client, env }) => {
   }
 };
 
+/**
+ * `varys when doorbell --say "Someone's at the door"`: Varys waits for the event, once, and
+ * says the line when it happens. Without an event, lists what Varys is waiting for.
+ */
+const when: Command = async (args, { output, client }) => {
+  const { values, positionals } = parseArgs({
+    args,
+    allowPositionals: true,
+    options: { say: { type: "string" }, place: { type: "string" }, within: { type: "string" } },
+  });
+  const [event] = positionals;
+  try {
+    if (event === undefined) {
+      const watches = await client.watches();
+      if (watches.length === 0) output.out("Varys isn't waiting for anything.");
+      for (const watch of watches) {
+        const until = new Date(watch.until).toLocaleTimeString([], {
+          hour: "2-digit",
+          minute: "2-digit",
+        });
+        const place = watch.place === undefined ? "" : ` in ${watch.place}`;
+        const say = watch.say === undefined ? "" : `, says "${watch.say}"`;
+        output.out(`${watch.event}${place}: for ${watch.by}${say}, until ${until}`);
+      }
+      return 0;
+    }
+    const problem = watchEventProblem(event);
+    const withinMs = values.within === undefined ? undefined : parseDuration(values.within);
+    if (problem !== undefined || values.say === undefined) {
+      output.err(
+        problem ?? 'Usage: varys when <event> --say "<line>" [--place <place>] [--within 2h]',
+      );
+      return 2;
+    }
+    if (values.within !== undefined && (withinMs === undefined || withinMs > maxWatchMs)) {
+      output.err("--within must be a duration of at most 24h, like 30m or 2h");
+      return 2;
+    }
+    const watch = await client.when({
+      event,
+      say: values.say,
+      ...(values.place === undefined ? {} : { place: values.place }),
+      ...(withinMs === undefined ? {} : { withinMs: Math.max(60_000, withinMs) }),
+      by: "a script",
+    });
+    const until = new Date(watch.until).toLocaleTimeString([], {
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+    output.out(`Waiting for ${watch.event} until ${until}.`);
+    return 0;
+  } catch (error) {
+    return fail(output, error);
+  }
+};
+
 const trace: Command = async (args, { output, paths, now }) => {
   const { values } = parseArgs({ args, options: { all: { type: "boolean", default: false } } });
   const today = (now ?? (() => new Date()))();
@@ -512,6 +569,7 @@ export const commands: Record<string, Command> = {
   notify,
   approve,
   emit,
+  when,
   reset,
   trace,
   check,

@@ -132,6 +132,32 @@ export const emitRequestSchema = z.object({
   source: z.string().min(1).max(80).optional(),
   deviceId,
 });
+/** Wait once for an event, then say a line and tell the session that asked. */
+export const whenRequestSchema = z.object({
+  event: z.string().min(1).max(64),
+  place: z.string().min(1).max(64).optional(),
+  say: z.string().min(1).max(300).optional(),
+  withinMs: z
+    .number()
+    .int()
+    .min(60_000)
+    .max(24 * 3_600_000)
+    .optional(),
+  agent,
+  /** Who asked, for the log, e.g. "Claude". */
+  by: z.string().min(1).max(80).optional(),
+});
+export const watchSchema = z.object({
+  id: z.string(),
+  event: z.string(),
+  place: z.string().optional(),
+  say: z.string().optional(),
+  agent: agentInfoSchema.optional(),
+  by: z.string(),
+  until: z.number(),
+});
+export const whenResponseSchema = z.object({ watch: watchSchema });
+export const watchesResponseSchema = z.object({ watches: z.array(watchSchema) });
 /** What each device's sensors are sending right now; for `varys doctor`. */
 export const sensorsResponseSchema = z.object({
   devices: z.array(
@@ -286,6 +312,8 @@ export type ApproveRequest = z.input<typeof approveRequestSchema>;
 export type ApproveResponse = z.infer<typeof approveResponseSchema>;
 export type TellRequest = z.infer<typeof tellRequestSchema>;
 export type EmitRequest = z.infer<typeof emitRequestSchema>;
+export type WhenRequest = z.infer<typeof whenRequestSchema>;
+export type WatchState = z.infer<typeof watchSchema>;
 export type CheckInRequest = z.infer<typeof checkInRequestSchema>;
 export type CheckOutRequest = z.infer<typeof checkOutRequestSchema>;
 export type StatusRequest = z.infer<typeof statusRequestSchema>;

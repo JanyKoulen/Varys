@@ -49,6 +49,16 @@ function fakeClient(
       calls.push(["emit", request]);
       check();
     },
+    async when(request) {
+      calls.push(["when", request]);
+      check();
+      return { id: "w1", by: "a script", until: Date.UTC(2026, 10, 2, 18, 0), ...request };
+    },
+    async watches() {
+      return [
+        { id: "w1", event: "doorbell", say: "Someone's at the door.", by: "Claude", until: 0 },
+      ];
+    },
     async reset() {
       calls.push(["reset"]);
       check();
@@ -553,6 +563,40 @@ describe("varys commands", () => {
       expect(calls).toEqual([["rename", "app", "Zapper"]]);
       expect((await exec(["agents", "rename", "nobody", "X"], { client })).code).toBe(1);
       expect((await exec(["agents", "rename", "app"], { client })).code).toBe(2);
+    });
+  });
+
+  describe("when", () => {
+    it("asks Varys to wait for an event and say a line", async () => {
+      const { client, calls } = fakeClient();
+      const result = await exec(
+        ["when", "doorbell", "--say", "Someone's at the door.", "--within", "2h"],
+        { client },
+      );
+      expect(result.code).toBe(0);
+      expect(result.out).toMatch(/^Waiting for doorbell until /);
+      expect(calls).toEqual([
+        [
+          "when",
+          { event: "doorbell", say: "Someone's at the door.", withinMs: 7_200_000, by: "a script" },
+        ],
+      ]);
+    });
+
+    it("lists what Varys waits for", async () => {
+      const { client } = fakeClient();
+      const result = await exec(["when"], { client });
+      expect(result.out).toMatch(/^doorbell: for Claude, says "Someone's at the door.", until /);
+    });
+
+    it("refuses a bad event, a missing line or too long a wait", async () => {
+      const { client, calls } = fakeClient();
+      expect((await exec(["when", "Door Bell", "--say", "hi"], { client })).code).toBe(2);
+      expect((await exec(["when", "doorbell"], { client })).code).toBe(2);
+      expect(
+        (await exec(["when", "doorbell", "--say", "hi", "--within", "2d"], { client })).code,
+      ).toBe(2);
+      expect(calls).toEqual([]);
     });
   });
 

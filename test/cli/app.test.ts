@@ -757,6 +757,59 @@ describe("app", () => {
     expect(counted).toEqual([["claude-code", usage]]);
   });
 
+  it("waits for an event, then says the line and tells the session that waited", async () => {
+    const sent: [string, string][] = [];
+    const { bus, tts, lines } = await setup({
+      overrides: {
+        sendToSession: async (socket, text) => {
+          sent.push([socket, text]);
+          return { sent: true };
+        },
+      },
+    });
+    await app?.control.checkIn({ agent: { id: "a1", name: "Claude in app" }, folder: "/code/app" });
+    await app?.control.status({
+      folder: "/code/app",
+      sessionId: "s1",
+      state: "idle",
+      socket: "/tmp/s1.sock",
+      harness: "claude-code",
+    });
+    const watch = await app?.control.when({
+      event: "doorbell",
+      say: "Someone's at the door.",
+      agent: { id: "a1", name: "Claude in app" },
+    });
+    expect(watch).toMatchObject({ event: "doorbell", by: "Claude in app" });
+    expect(await app?.control.watches()).toHaveLength(1);
+
+    bus.publish({ type: "custom", name: "knock", source: "microphone", deviceId: "phone", at });
+    await settle();
+    expect(sent).toEqual([]);
+
+    bus.publish({
+      type: "custom",
+      name: "doorbell",
+      source: "microphone",
+      deviceId: "phone",
+      data: "80% sure",
+      at,
+    });
+    await settle();
+    expect(tts.spoken.map((spoken) => spoken.text)).toContain("Someone's at the door.");
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.[0]).toBe("/tmp/s1.sock");
+    expect(sent[0]?.[1]).toContain("heard a doorbell (doorbell on Kitchen phone, 80% sure)");
+    expect(lines).toEqual(
+      expect.arrayContaining([
+        "waiting for doorbell for Claude in app, up to 12 h",
+        "doorbell happened, which Claude in app was waiting for",
+        "told Claude in app that doorbell happened",
+      ]),
+    );
+    expect(await app?.control.watches()).toEqual([]);
+  });
+
   it("adds a finished agent session to the timeline with its resume command", async () => {
     const timeline: (ActivityDetail & { text: string })[] = [];
     await setup({ overrides: { activity: (text, detail) => timeline.push({ text, ...detail }) } });

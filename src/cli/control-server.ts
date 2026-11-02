@@ -33,6 +33,9 @@ import {
   tellRequestSchema,
   useRequestSchema,
   type ViewState,
+  type WatchState,
+  type WhenRequest,
+  whenRequestSchema,
 } from "./control-protocol.js";
 import type { Urgency } from "./switchboard.js";
 
@@ -74,6 +77,10 @@ export interface ControlHandlers {
   notify(source: string, message: string): Promise<void>;
   /** Publishes a custom event; rejects a name Varys can't use. */
   emit(request: { name: string; data?: string; source?: string; deviceId?: string }): Promise<void>;
+  /** Waits once for an event; rejects one Varys can't wait for. */
+  when(request: WhenRequest): Promise<WatchState>;
+  /** What Varys is waiting for. */
+  watches(): Promise<WatchState[]>;
   /** Picks the device for a role, or automatic without one. */
   use(role: Role, device?: string, place?: string): Promise<Choice>;
   /** Each place with the device picked and used for each role. */
@@ -313,6 +320,19 @@ export async function startControlServer(
           const { source, message } = parse(notifyRequestSchema, body);
           await handlers.notify(source, message);
           sendJson(response, 200, {});
+          return;
+        }
+        case "/when": {
+          const request = parse(whenRequestSchema, body);
+          try {
+            sendJson(response, 200, { watch: await handlers.when(request) });
+          } catch (error) {
+            throw new HttpError(400, error instanceof Error ? error.message : String(error));
+          }
+          return;
+        }
+        case "/watches": {
+          sendJson(response, 200, { watches: await handlers.watches() });
           return;
         }
         case "/emit": {

@@ -22,12 +22,19 @@ the MCP tools aren't available.
 | See the room | `look` (returns an image) | `varys look` prints the path of a saved JPEG; open it to see it |
 | Ask and wait for a spoken answer | `ask` with `question` | `varys ask "Which branch?"` prints the answer |
 | Send an event to routines | `emit` with `event` and optional `data` | `varys emit build_failed "3 tests fail"` |
+| Wait for something Varys senses | `when` with `event`, optional `say`, `place`, `within_minutes` | `varys when doorbell --say "Someone's at the door."` |
 
-All four take an optional device id (`device` / `--device`) for a specific speaker, camera
+`say`, `look`, `ask` and `emit` take an optional device id (`device` / `--device`) for a specific speaker, camera
 or microphone, or a place name for that place's. Without one, Varys uses the place's own.
 `varys use <mic|camera|speaker> <device>` picks which device that is (`auto` lets Varys pick).
 
 Guidelines:
+
+- `when` waits once, using no tokens until it happens, for `person_entered`, `person_left`,
+  `lights_on`, a sound such as `doorbell` or `baby_crying`, or a custom event. Varys speaks
+  `say` at that moment and, in a session the user opened, sends the session a message so it
+  can carry on ("when I'm back at my desk, walk me through the diff"). After calling it,
+  end your turn rather than waiting. It gives up after 12 hours unless told otherwise.
 
 - Speak like a person: one or two short sentences, no markdown, links, file paths or code.
 - Use `say` when the user asked to be told, or for something they would want to hear

@@ -27,6 +27,13 @@ function fakeClient(fail = false) {
     async emit(request) {
       calls.push(["emit", request]);
     },
+    async when(request) {
+      calls.push(["when", request]);
+      return { id: "w1", by: "Claude", until: Date.now() + 3_600_000, ...request };
+    },
+    async watches() {
+      return [];
+    },
     async reset() {},
     async use() {
       return { place: "home", ready: true };
@@ -271,6 +278,50 @@ describe("MCP handler", () => {
     expect(tools.result.tools.map((tool) => tool.name)).not.toContain("tell");
   });
 
+  it("waits for an event: Varys's own runs give a line to say, a session is told", async () => {
+    const { client, calls } = fakeClient();
+    const own = createMcpHandler({ client, version: "0", canEmit: false });
+    const tools = (await own(call(1, "tools/list"))) as { result: { tools: { name: string }[] } };
+    expect(tools.result.tools.map((tool) => tool.name)).toContain("when");
+    expect(
+      await own(call(2, "tools/call", { name: "when", arguments: { event: "doorbell" } })),
+    ).toMatchObject({ result: { isError: true } });
+    expect(
+      await own(
+        call(3, "tools/call", {
+          name: "when",
+          arguments: { event: "doorbell", say: "Someone's at the door.", within_minutes: 60 },
+        }),
+      ),
+    ).toMatchObject({
+      result: { content: [{ text: expect.stringContaining("Waiting for doorbell") }] },
+    });
+    expect(calls).toEqual([
+      ["when", { event: "doorbell", say: "Someone's at the door.", withinMs: 3_600_000 }],
+    ]);
+
+    calls.length = 0;
+    const session = createMcpHandler({
+      client,
+      version: "0",
+      inbox: true,
+      newId: () => "s1",
+      folder: "/work/app",
+      harness: async () => undefined,
+      heartbeatMs: 60_000,
+    });
+    await session(call(4, "initialize", { clientInfo: { name: "claude-code" } }));
+    const answer = (await session(
+      call(5, "tools/call", { name: "when", arguments: { event: "person_entered" } }),
+    )) as { result: { content: { text: string }[] } };
+    expect(answer.result.content[0]?.text).toContain("end your turn");
+    expect(calls.find((each) => each[0] === "when")).toEqual([
+      "when",
+      { event: "person_entered", agent: { id: "s1", name: expect.any(String) }, by: "Claude" },
+    ]);
+    await session.close();
+  });
+
   it("lets Varys's own runs hand a request to a project", async () => {
     const { client, calls } = fakeClient();
     const handle = createMcpHandler({ client, version: "0", canEmit: false });
@@ -289,7 +340,7 @@ describe("MCP handler", () => {
     expect(calls).toEqual([["handOff", { project: "website", request: "check the PR" }]]);
   });
 
-  it("lists say, look, ask, checkin and emit", async () => {
+  it("lists say, look, ask, checkin, emit and when", async () => {
     const handle = createMcpHandler({ client: fakeClient().client, version: "0" });
     const response = (await handle(call(1, "tools/list"))) as {
       result: { tools: { name: string }[] };
@@ -300,6 +351,7 @@ describe("MCP handler", () => {
       "ask",
       "checkin",
       "emit",
+      "when",
     ]);
   });
 

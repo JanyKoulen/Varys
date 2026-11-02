@@ -38,6 +38,10 @@ import {
   useResponseSchema,
   type ViewState,
   viewStateSchema,
+  type WatchState,
+  type WhenRequest,
+  watchesResponseSchema,
+  whenResponseSchema,
 } from "./control-protocol.js";
 
 /** Time allowed for Varys to wait for a reply in progress and say the question. */
@@ -59,6 +63,9 @@ export interface ControlClient {
   notify(request: NotifyRequest, timeoutMs?: number): Promise<void>;
   /** Publishes a custom event for routines with a matching `on:`. */
   emit(request: EmitRequest): Promise<void>;
+  /** Waits once for an event, then says a line and tells the session that asked. */
+  when(request: WhenRequest): Promise<WatchState>;
+  watches(): Promise<WatchState[]>;
   reset(): Promise<void>;
   /** Passes the user's words to a running session; resolves with what happened, in a sentence. */
   tell(request: TellRequest): Promise<string>;
@@ -253,6 +260,18 @@ export function createControlClient(paths: Pick<VarysPaths, "home">): ControlCli
     },
     async emit(request) {
       await post("/emit", request, 5000);
+    },
+    async when(request) {
+      const response = await post("/when", request, 5000);
+      const parsed = whenResponseSchema.safeParse(await response.json());
+      if (!parsed.success) throw new ControlError("Varys sent an invalid answer.");
+      return parsed.data.watch;
+    },
+    async watches() {
+      const response = await post("/watches", {}, 5000);
+      const parsed = watchesResponseSchema.safeParse(await response.json());
+      if (!parsed.success) throw new ControlError("Varys sent an invalid answer.");
+      return parsed.data.watches;
     },
     async notify(request, timeoutMs = 1000) {
       await post("/notify", request, timeoutMs);

@@ -5,6 +5,7 @@ import { type AgentInfo, agentName } from "../cli/agent-registry.js";
 import type { ControlClient } from "../cli/control-client.js";
 import { type Harness, harnessOf } from "../cli/harness.js";
 import { customEventNameProblem } from "../core/events.js";
+import { soundEventNames } from "../core/sounds.js";
 
 // A minimal MCP server over stdio (newline-delimited JSON-RPC 2.0). Varys only needs a few
 // tools, which doesn't justify the official SDK and its HTTP server dependencies.
@@ -104,6 +105,30 @@ const tools = [
     },
   },
   {
+    name: "when",
+    description: `Wait for something Varys can sense, then act on it, with no tokens used while waiting. Use it for "tell me when the doorbell rings", or to carry on when the user is back at their desk. Events: person_entered (someone comes in), person_left (the room empties), lights_on, a sound (${soundEventNames.join(", ")}), or a custom event. When it happens, Varys speaks the say text and, in a session the user opened, sends this session a message so it can carry on. Fires once.`,
+    inputSchema: {
+      type: "object",
+      properties: {
+        event: { type: "string", description: "e.g. doorbell or person_entered" },
+        say: {
+          type: "string",
+          description:
+            'One short sentence Varys says when it happens, e.g. "Someone\'s at the door."',
+        },
+        place: { type: "string", description: "Only in this place; omit for anywhere" },
+        within_minutes: {
+          type: "integer",
+          minimum: 1,
+          maximum: 1440,
+          description: "Stop waiting after this long (default 720, at most 1440)",
+        },
+      },
+      required: ["event"],
+      additionalProperties: false,
+    },
+  },
+  {
     name: "handoff",
     description:
       "Run the user's request in one of their projects' folders instead of here, e.g. a question about its code or a PR. Its answer is said to the user when it comes.",
@@ -161,6 +186,12 @@ const emitArgs = z.object({
   device: z.string().optional(),
 });
 const lookArgs = z.object({ device: z.string().optional() });
+const whenArgs = z.object({
+  event: z.string().min(1).max(64),
+  say: z.string().min(1).max(300).optional(),
+  place: z.string().min(1).max(64).optional(),
+  within_minutes: z.number().int().min(1).max(1440).optional(),
+});
 const checkinArgs = z.object({
   name: z.string().min(1).max(80).optional(),
   role: z.string().min(1).max(200).optional(),
@@ -268,6 +299,35 @@ async function callTool(
         if (canEmit) return text("Only Varys's own runs pass messages on.", true);
         const parsed = tellArgs.parse(args ?? {});
         return text(await client.tell(parsed));
+      }
+      case "when": {
+        const parsed = whenArgs.parse(args ?? {});
+        // Only a session the user opened can be told later; Varys's own runs end.
+        const tellable = agent !== undefined && checkIn !== undefined;
+        if (parsed.say === undefined && !tellable) {
+          return text(
+            "Give `say`: this run will have ended by then, so only a spoken line can follow.",
+            true,
+          );
+        }
+        const watch = await client.when({
+          event: parsed.event,
+          ...(parsed.say === undefined ? {} : { say: parsed.say }),
+          ...(parsed.place === undefined ? {} : { place: parsed.place }),
+          ...(parsed.within_minutes === undefined
+            ? {}
+            : { withinMs: Math.max(1, parsed.within_minutes) * 60_000 }),
+          ...(tellable ? { agent } : {}),
+          ...(from === undefined ? {} : { by: from }),
+        });
+        const until = new Date(watch.until).toLocaleTimeString([], {
+          hour: "2-digit",
+          minute: "2-digit",
+        });
+        const then = tellable
+          ? " This session gets a message when it happens; end your turn now instead of waiting."
+          : "";
+        return text(`Waiting for ${watch.event} until ${until}.${then}`);
       }
       case "emit": {
         if (!canEmit) {

@@ -77,6 +77,14 @@ describe("control endpoint", () => {
       async emit(request) {
         calls.push(["emit", request]);
       },
+      async when(request) {
+        calls.push(["when", request]);
+        if (request.event === "never") throw new Error("Nothing would happen");
+        return { id: "w1", by: request.by ?? "a script", until: 1000, event: request.event };
+      },
+      async watches() {
+        return [{ id: "w1", event: "doorbell", by: "Claude", until: 1000 }];
+      },
       async reset() {
         calls.push(["reset"]);
       },
@@ -211,6 +219,20 @@ describe("control endpoint", () => {
     await expect(client.ask({ question: "fail?" })).rejects.toThrow("nobody answered");
   });
 
+  it("passes on what to wait for, and why Varys can't", async () => {
+    const client = createControlClient({ home });
+    expect(await client.when({ event: "doorbell", say: "Door!", by: "Claude" })).toEqual({
+      id: "w1",
+      event: "doorbell",
+      by: "Claude",
+      until: 1000,
+    });
+    await expect(client.when({ event: "never" })).rejects.toThrow("Nothing would happen");
+    expect(await client.watches()).toEqual([
+      { id: "w1", event: "doorbell", by: "Claude", until: 1000 },
+    ]);
+  });
+
   it("validates requests", async () => {
     const client = createControlClient({ home });
     await expect(client.say({ text: "" })).rejects.toThrow(ControlError);
@@ -291,6 +313,8 @@ describe("control endpoint", () => {
         approve: async () => ({ decision: "unclear", answer: "" }),
         notify: async () => {},
         emit: async () => {},
+        when: async () => ({ id: "", event: "", by: "", until: 0 }),
+        watches: async () => [],
         reset: async () => {},
         use: async () => ({ place: "home", ready: true }),
         places: async () => [],
