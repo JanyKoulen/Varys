@@ -130,6 +130,7 @@ describe("setup", () => {
             onProgress(100, 100);
             installed.push("wake word");
           },
+          installed: async () => installed.includes("wake word"),
         },
       ],
       exec: async (command, args) => {
@@ -266,6 +267,7 @@ describe("setup", () => {
             install: async () => {
               throw new Error("HTTP 503");
             },
+            installed: async () => false,
           },
         ],
         verify: async () => 2,
@@ -273,6 +275,6 @@ describe("setup", () => {
     );
     expect(code).toBe(1);
     expect(errors).toEqual(["Could not install Parakeet: HTTP 503"]);
-    expect(lines).toContain("Setup finished with 3 problems; see above.");
+    expect(lines).toContain("Setup finished with 2 problems; see above.");
   });
 });

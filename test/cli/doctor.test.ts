@@ -48,6 +48,7 @@ describe("doctor", () => {
       env: { SHELL: "/bin/zsh" },
       userHome: user(),
       cliCommand: cli,
+      models: async () => [{ label: "wake word (wake-word)", installed: true }],
       agentStatus: async (name) =>
         name === "claude-code" ? { ok: true } : { ok: false, reason: "codex was not found" },
       run: async (_command, args) => {
@@ -107,6 +108,7 @@ describe("doctor", () => {
       "- Codex: codex was not found (optional)",
       "✓ Claude Code hooks installed",
       "✓ Local voices: no OpenAI key needed",
+      "✓ Local models installed (1)",
       "✓ 1 routine OK",
       '- Routine walk-in: Claude Code on haiku, greets at once with "Welcome back"',
       "✓ Profile: 10 of 2000 characters",
@@ -116,6 +118,21 @@ describe("doctor", () => {
       "✓ Audio: no failed calls or dropouts today",
       "✓ Sessions that take your words: my-app",
       "Everything looks good.",
+    ]);
+  });
+
+  it("lists the local models that are missing, with how to get them", async () => {
+    await healthy();
+    const missing = deps({
+      models: async () => [
+        { label: "wake word (wake-word)", installed: true },
+        { label: "Kokoro voice (kokoro)", installed: false },
+      ],
+    });
+    expect(await doctor(missing)).toBe(1);
+    expect(errors).toEqual([
+      "! Missing a local model: Kokoro voice (kokoro).",
+      "  Fix: run `varys setup` again: it keeps your settings and downloads only what's missing.",
     ]);
   });
 

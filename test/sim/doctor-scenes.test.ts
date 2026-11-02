@@ -52,6 +52,7 @@ describe("doctor scenes", () => {
       places: () => s.app.control.places(),
       agents: () => s.app.control.agents(),
       probeInbox: s.inboxAnswers,
+      models: async () => [],
     });
 
     expect(errors).toEqual([]);

@@ -1,7 +1,13 @@
 import type { VarysPaths } from "../core/paths.js";
-import { detectorModel, ensureModel, parseVisionConfig } from "../vision/index.js";
+import {
+  detectorModel,
+  ensureModel,
+  isModelInstalled as isVisionModelInstalled,
+  parseVisionConfig,
+} from "../vision/index.js";
 import {
   installModel,
+  isModelInstalled,
   keywordSpotterModel,
   kokoroModel,
   type ModelSpec,
@@ -12,7 +18,9 @@ import {
 
 export interface ModelInstaller {
   label: string;
+  /** Downloads it; does nothing if it is already installed. */
   install(onProgress: (received: number, total: number) => void): Promise<void>;
+  installed(): Promise<boolean>;
 }
 
 function section(config: unknown, ...keys: string[]): unknown {
@@ -47,6 +55,7 @@ export async function modelInstallers(
     async install(onProgress) {
       await installModel(spec, { modelsDir: paths.models, onProgress });
     },
+    installed: () => isModelInstalled(paths.models, spec),
   }));
 
   const vision = parseVisionConfig(section(config, "vision") ?? {});
@@ -56,6 +65,7 @@ export async function modelInstallers(
     async install(onProgress) {
       await ensureModel(detector, { home: paths.home, onProgress });
     },
+    installed: () => isVisionModelInstalled(detector, paths.home),
   });
   return installers;
 }

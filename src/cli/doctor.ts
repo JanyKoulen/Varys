@@ -13,6 +13,7 @@ import type { Output } from "./commands.js";
 import { parseAppConfig, readConfigFile, usesOpenAI } from "./config.js";
 import type { AgentsResponse, PlacesResponse, SensorsResponse } from "./control-protocol.js";
 import { codexNotifyLine, hookLocations, hookStatus, varysEntryIn } from "./hooks.js";
+import { modelInstallers } from "./models.js";
 import { checkOpenAIKey, type KeyCheck } from "./openai-check.js";
 import { describeKeySource, findOpenAIKey, placeholderWarning } from "./openai-key.js";
 import { traceFilePath } from "./trace-file.js";
@@ -38,6 +39,8 @@ export interface DoctorDependencies {
   agents?: () => Promise<AgentsResponse["agents"]>;
   /** Whether a session's inbox takes connections; nothing is written to it. */
   probeInbox?: (socket: string) => Promise<boolean>;
+  /** Each local model and whether it is installed; by default, read from the models folder. */
+  models?: (config: unknown) => Promise<{ label: string; installed: boolean }[]>;
   now?: () => Date;
 }
 
@@ -265,6 +268,17 @@ export async function doctor(deps: DoctorDependencies): Promise<number> {
     pass("Local voices: no OpenAI key needed");
   }
 
+  const localModels = await (deps.models ?? installedModels(paths))(config);
+  const missing = localModels.filter((model) => !model.installed).map((model) => model.label);
+  if (missing.length > 0) {
+    problem(
+      `Missing ${missing.length === 1 ? "a local model" : "local models"}: ${missing.join(", ")}.`,
+      "run `varys setup` again: it keeps your settings and downloads only what's missing.",
+    );
+  } else if (localModels.length > 0) {
+    pass(`Local models installed (${localModels.length})`);
+  }
+
   const routines = await loadRoutines(paths.routines);
   if (routines.problems.length > 0) {
     const count = routines.problems.length;
@@ -336,6 +350,16 @@ export async function doctor(deps: DoctorDependencies): Promise<number> {
       : `${problems} problem${problems === 1 ? "" : "s"} to fix; see the ! lines.`,
   );
   return problems;
+}
+
+/** The local models setup installs, and whether each is there. */
+function installedModels(paths: VarysPaths) {
+  return async (config: unknown) => {
+    const installers = await modelInstallers(config, paths);
+    return Promise.all(
+      installers.map(async (model) => ({ label: model.label, installed: await model.installed() })),
+    );
+  };
 }
 
 interface Report {

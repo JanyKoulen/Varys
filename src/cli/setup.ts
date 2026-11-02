@@ -135,7 +135,7 @@ export async function setup(options: SetupOptions, deps: SetupDependencies): Pro
         });
         say(`Model ready: ${installer.label}`);
       } catch (error) {
-        problems += 1;
+        // Counted once, by the check below, which lists every missing model.
         output.err(`Could not install ${installer.label}: ${(error as Error).message}`);
       }
     }
