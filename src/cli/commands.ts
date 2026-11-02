@@ -412,29 +412,38 @@ const when: Command = async (args, { output, client }) => {
   }
 };
 
+/** The line `varys start` writes to the trace each time it starts. */
+const startMarker = "==== Varys started";
+
 const trace: Command = async (args, { output, paths, now }) => {
   const { values } = parseArgs({
     args,
     options: {
       all: { type: "boolean", default: false },
       timing: { type: "boolean", default: false },
+      "since-start": { type: "boolean", default: false },
     },
   });
   const today = (now ?? (() => new Date()))();
   if (values.timing) {
-    // Traces are kept for a week: how fast Varys answered over all of it.
-    const timings: Timings = new Map();
+    // Traces are kept for a week: how fast Varys answered over all of it, or since it last
+    // started, to see what an update changed.
+    const texts: string[] = [];
     for (let back = 6; back >= 0; back--) {
       const date = new Date(today);
       date.setDate(date.getDate() - back);
       const text = await readTrace(paths.logs, date);
-      if (text !== undefined) readTimings(text, timings);
+      if (text !== undefined) texts.push(text);
     }
+    let all = texts.join("\n");
+    if (values["since-start"]) all = all.slice(Math.max(0, all.lastIndexOf(startMarker)));
+    const timings = readTimings(all, new Map() as Timings);
+    const span = values["since-start"] ? "since Varys last started" : "over the last week";
     if (timings.size === 0) {
-      output.err("No timed replies in the last week's traces yet. Talk to Varys, then try again.");
+      output.err(`No timed replies ${span} yet. Talk to Varys, then try again.`);
       return 1;
     }
-    output.out("How long after you stopped talking each step came, over the last week:");
+    output.out(`How long after you stopped talking each step came, ${span}:`);
     for (const line of timingSummary(timings)) output.out(line);
     return 0;
   }

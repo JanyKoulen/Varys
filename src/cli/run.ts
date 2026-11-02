@@ -42,7 +42,8 @@ Commands:
   trace [--all]       Print the last conversation from today's trace: what was heard,
                       what the agent was asked, each tool it used and what it answered
   trace --timing      How fast Varys answered over the last week: each step of a reply,
-                      from when you stopped talking
+                      from when you stopped talking; add --since-start for only since
+                      Varys last started, e.g. after an update
   hooks [install|remove|status]
                       Manage the Claude Code and Codex hooks that call \`varys notify\`
                       and \`varys approve\`
