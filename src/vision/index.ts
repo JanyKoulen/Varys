@@ -22,6 +22,8 @@ export {
 export {
   type ClosablePersonDetector,
   createRfDetrDetector,
+  createThreadDetector,
+  type DetectorThread,
   detectorModel,
   loadPersonDetector,
 } from "./detector.js";

@@ -81,6 +81,17 @@ describe("lights watcher", () => {
     expect(events).toEqual([]);
   });
 
+  it("takes a brightness the detector already measured", () => {
+    const { watcher, events, advance } = harness();
+    advance(1000);
+    watcher.observe("desk", 12);
+    // Same instant: not checked.
+    watcher.observe("desk", 200);
+    advance(1000);
+    watcher.observe("desk", 150);
+    expect(events).toEqual([expect.objectContaining({ name: "lights_on", deviceId: "desk" })]);
+  });
+
   it("ignores frames it can't decode", () => {
     const { watcher, events } = harness();
     watcher.check("desk", new Uint8Array([1, 2, 3]));

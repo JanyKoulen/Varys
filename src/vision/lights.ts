@@ -13,6 +13,8 @@ export interface LightWatcherOptions {
 export interface LightWatcher {
   /** Looks at one frame. Cheap to call for every frame: most are skipped. */
   check(deviceId: string, frame: JpegBytes): void;
+  /** Like `check`, for a frame whose brightness was already measured, e.g. by the detector. */
+  observe(deviceId: string, level: number): void;
   forget(deviceId: string): void;
 }
 
@@ -54,36 +56,49 @@ export function createLightWatcher(options: LightWatcherOptions): LightWatcher {
   const cooldownMs = options.cooldownMs ?? 60_000;
   const cameras = new Map<string, { levels: number[]; checkedAt: number; firedAt?: number }>();
 
+  const due = (deviceId: string, time: number) => {
+    const camera = cameras.get(deviceId);
+    return camera === undefined || time - camera.checkedAt >= checkEveryMs;
+  };
+
+  const observe = (deviceId: string, level: number, time: number) => {
+    let camera = cameras.get(deviceId);
+    if (camera === undefined) {
+      camera = { levels: [], checkedAt: time };
+      cameras.set(deviceId, camera);
+    }
+    camera.checkedAt = time;
+    const before = camera.levels.length === 0 ? undefined : Math.min(...camera.levels);
+    camera.levels = [...camera.levels, level].slice(-recentChecks);
+    if (before === undefined || !lightsCameOn(before, level)) return;
+    if (camera.firedAt !== undefined && time - camera.firedAt < cooldownMs) return;
+    camera.firedAt = time;
+    // Measure the next jump from the new light, not the dark before it.
+    camera.levels = [level];
+    options.publish({
+      type: "custom",
+      name: "lights_on",
+      source: "camera",
+      deviceId,
+      at: new Date(time).toISOString(),
+    });
+  };
+
   return {
     check(deviceId, frame) {
       const time = now();
-      let camera = cameras.get(deviceId);
-      if (camera !== undefined && time - camera.checkedAt < checkEveryMs) return;
+      if (!due(deviceId, time)) return;
       let level: number;
       try {
         level = brightness(decodeJpeg(frame, { maxMegapixels: 4 }));
       } catch {
         return;
       }
-      if (camera === undefined) {
-        camera = { levels: [], checkedAt: time };
-        cameras.set(deviceId, camera);
-      }
-      camera.checkedAt = time;
-      const before = camera.levels.length === 0 ? undefined : Math.min(...camera.levels);
-      camera.levels = [...camera.levels, level].slice(-recentChecks);
-      if (before === undefined || !lightsCameOn(before, level)) return;
-      if (camera.firedAt !== undefined && time - camera.firedAt < cooldownMs) return;
-      camera.firedAt = time;
-      // Measure the next jump from the new light, not the dark before it.
-      camera.levels = [level];
-      options.publish({
-        type: "custom",
-        name: "lights_on",
-        source: "camera",
-        deviceId,
-        at: new Date(time).toISOString(),
-      });
+      observe(deviceId, level, time);
+    },
+    observe(deviceId, level) {
+      const time = now();
+      if (due(deviceId, time)) observe(deviceId, level, time);
     },
     forget(deviceId) {
       cameras.delete(deviceId);

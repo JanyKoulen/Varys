@@ -68,6 +68,8 @@ export interface PersonDetection {
   person: boolean;
   /** Confidence between 0 and 1. */
   score: number;
+  /** The frame's average brightness from 0 to 255, when the detector measured it. */
+  brightness?: number;
 }
 
 export interface PersonDetector {

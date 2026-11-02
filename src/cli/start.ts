@@ -184,8 +184,11 @@ export async function start(
       detector,
       frames: server.frames,
       publish: (event) => bus.publish(event),
-      onFrame: (deviceId, frame) => lights.check(deviceId, frame),
-      onDetection: (deviceId, detection) => scores.set(deviceId, detection.score),
+      onDetection: (deviceId, detection) => {
+        scores.set(deviceId, detection.score);
+        // The detector measured the picture's brightness while it had it decoded.
+        if (detection.brightness !== undefined) lights.observe(deviceId, detection.brightness);
+      },
       // A camera that is off or not connected fails every check; mention it once, if asked.
       onError: (deviceId, error) => {
         if (options.verbose && !reported.has(deviceId)) {

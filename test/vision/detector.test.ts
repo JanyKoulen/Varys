@@ -1,13 +1,18 @@
+import { EventEmitter } from "node:events";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { MessageChannel } from "node:worker_threads";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { parseVisionConfig } from "../../src/vision/config.js";
 import {
   createRfDetrDetector,
+  createThreadDetector,
+  type DetectorThread,
   detectorModel,
   loadPersonDetector,
 } from "../../src/vision/detector.js";
+import { type DetectorPort, serveDetector } from "../../src/vision/detector-host.js";
 import { encodeJpeg } from "../../src/vision/image.js";
 import { models } from "../../src/vision/models.js";
 import type { FloatTensor, ModelRunner } from "../../src/vision/onnx.js";
@@ -74,5 +79,77 @@ describe("loadPersonDetector", () => {
     expect(detectorModel(parseVisionConfig({}).detector)).toBe(models["rf-detr-nano-int8"]);
     const fp32 = parseVisionConfig({ detector: { provider: "rf-detr-nano", model: "fp32" } });
     expect(detectorModel(fp32.detector)).toBe(models["rf-detr-nano"]);
+  });
+});
+
+/** A detector thread served in this thread over a message channel, as a worker would be. */
+function channelThread(runner: ModelRunner | (() => Promise<ModelRunner>)) {
+  const { port1, port2 } = new MessageChannel();
+  const events = new EventEmitter();
+  serveDetector(
+    port2 as unknown as DetectorPort,
+    typeof runner === "function" ? runner : async () => runner,
+  );
+  const thread: DetectorThread = {
+    postMessage: (message) => port1.postMessage(message),
+    on: ((event: string, handler: (...args: unknown[]) => void) => {
+      if (event === "message") port1.on("message", handler);
+      else events.on(event, handler);
+    }) as DetectorThread["on"],
+    terminate: async () => {
+      port1.close();
+      port2.close();
+      events.emit("exit", 1);
+      return 1;
+    },
+  };
+  return { thread, crash: (error: Error) => events.emit("error", error) };
+}
+
+describe("createThreadDetector", () => {
+  it("checks frames in the detector thread and hands back the score and brightness", async () => {
+    const fake = fakeRunner(3);
+    const { thread } = channelThread(fake.runner);
+    const detector = await createThreadDetector({ start: () => thread, threshold: 0.5 });
+    const result = await detector.detect(frame);
+    expect(result.person).toBe(true);
+    expect(result.score).toBeCloseTo(1 / (1 + Math.exp(-3)), 6);
+    expect(result.brightness).toBeGreaterThan(0);
+    expect(fake.inputs[0]?.dims).toEqual([1, 3, 384, 384]);
+    await detector.close();
+    expect(fake.isClosed()).toBe(true);
+  });
+
+  it("fails to start when the model doesn't load", async () => {
+    const { thread } = channelThread(async () => {
+      throw new Error("bad model");
+    });
+    await expect(createThreadDetector({ start: () => thread, threshold: 0.5 })).rejects.toThrow(
+      "bad model",
+    );
+  });
+
+  it("passes on a frame that can't be checked", async () => {
+    const { thread } = channelThread(fakeRunner(0).runner);
+    const detector = await createThreadDetector({ start: () => thread, threshold: 0.5 });
+    await expect(detector.detect(Uint8Array.from([1, 2, 3]))).rejects.toThrow();
+    await detector.close();
+  });
+
+  it("starts a thread that died again, but not straight away", async () => {
+    let time = 0;
+    const threads = [channelThread(fakeRunner(3).runner), channelThread(fakeRunner(3).runner)];
+    let started = 0;
+    const detector = await createThreadDetector({
+      start: () => (threads[started++] as ReturnType<typeof channelThread>).thread,
+      threshold: 0.5,
+      now: () => time,
+    });
+    threads[0]?.crash(new Error("crashed"));
+    await expect(detector.detect(frame)).rejects.toThrow("starts again shortly");
+    time += 10_000;
+    expect((await detector.detect(frame)).person).toBe(true);
+    expect(started).toBe(2);
+    await detector.close();
   });
 });

@@ -1,8 +1,10 @@
-import type { PersonDetector } from "../core/index.js";
+import { Worker } from "node:worker_threads";
+import type { PersonDetection, PersonDetector } from "../core/index.js";
 import type { DetectorConfig } from "./config.js";
+import type { DetectorMessage, DetectorRequest } from "./detector-host.js";
 import { decodeJpeg } from "./image.js";
 import { isModelInstalled, type ModelSpec, modelPath, models } from "./models.js";
-import { loadOnnxModel, type ModelRunner } from "./onnx.js";
+import type { ModelRunner } from "./onnx.js";
 import { personScore, toModelInput } from "./rf-detr.js";
 
 export interface ClosablePersonDetector extends PersonDetector {
@@ -20,6 +22,126 @@ export function createRfDetrDetector(
       return { person: score >= options.threshold, score };
     },
     close: () => runner.close(),
+  };
+}
+
+/** What the client needs of the detector thread; a `Worker`, or a fake in tests. */
+export interface DetectorThread {
+  postMessage(message: DetectorRequest | { close: true }): void;
+  on(event: "message", handler: (message: DetectorMessage) => void): void;
+  on(event: "error", handler: (error: Error) => void): void;
+  on(event: "exit", handler: (code: number) => void): void;
+  terminate(): Promise<number>;
+}
+
+/** How long a closing detector thread gets to release its model before it is stopped. */
+const CLOSE_WAIT_MS = 2000;
+/** A thread that died is started again no sooner than this, so a broken model isn't reloaded on every frame. */
+const RESTART_MS = 10_000;
+
+/**
+ * A person detector that runs in its own thread, so checking a camera never holds up Varys's
+ * voice. A thread that dies is started again on the next check.
+ */
+export async function createThreadDetector(options: {
+  start: () => DetectorThread;
+  threshold: number;
+  now?: () => number;
+}): Promise<ClosablePersonDetector> {
+  const now = options.now ?? Date.now;
+  let lostAt: number | undefined;
+  let thread: DetectorThread | undefined;
+  let ready: Promise<void> | undefined;
+  let closing = false;
+  let nextId = 0;
+  const pending = new Map<
+    number,
+    { resolve: (result: PersonDetection) => void; reject: (error: Error) => void }
+  >();
+  let closed: (() => void) | undefined;
+
+  const failAll = (error: Error) => {
+    for (const waiter of pending.values()) waiter.reject(error);
+    pending.clear();
+  };
+
+  const connect = (): Promise<void> => {
+    if (ready !== undefined) return ready;
+    const started = options.start();
+    thread = started;
+    ready = new Promise<void>((resolve, reject) => {
+      const lost = (error: Error) => {
+        if (thread !== started) return;
+        thread = undefined;
+        ready = undefined;
+        lostAt = now();
+        reject(error);
+        failAll(error);
+      };
+      started.on("message", (message) => {
+        if ("ready" in message) resolve();
+        else if ("failed" in message) {
+          lost(new Error(message.failed));
+          void started.terminate();
+        } else if ("closed" in message) closed?.();
+        else {
+          const waiter = pending.get(message.id);
+          if (waiter === undefined) return;
+          pending.delete(message.id);
+          if ("error" in message) waiter.reject(new Error(message.error));
+          else {
+            waiter.resolve({
+              person: message.score >= options.threshold,
+              score: message.score,
+              brightness: message.brightness,
+            });
+          }
+        }
+      });
+      started.on("error", (error) => lost(error));
+      started.on("exit", (code) => {
+        if (!closing) lost(new Error(`The person check stopped (exit code ${code})`));
+      });
+    });
+    // Callers see the failure through their own check.
+    ready.catch(() => {});
+    return ready;
+  };
+
+  await connect();
+
+  return {
+    async detect(frame) {
+      if (closing) throw new Error("The person check is closed");
+      if (ready === undefined && lostAt !== undefined && now() - lostAt < RESTART_MS) {
+        throw new Error("The person check stopped; it starts again shortly");
+      }
+      await connect();
+      const current = thread;
+      if (current === undefined) throw new Error("The person check stopped");
+      const id = nextId++;
+      return new Promise<PersonDetection>((resolve, reject) => {
+        pending.set(id, { resolve, reject });
+        current.postMessage({ id, frame });
+      });
+    },
+    async close() {
+      if (closing) return;
+      closing = true;
+      const current = thread;
+      thread = undefined;
+      failAll(new Error("The person check is closed"));
+      if (current === undefined) return;
+      await new Promise<void>((resolve) => {
+        const timer = setTimeout(resolve, CLOSE_WAIT_MS);
+        closed = () => {
+          clearTimeout(timer);
+          resolve();
+        };
+        current.postMessage({ close: true });
+      });
+      await current.terminate();
+    },
   };
 }
 
@@ -41,10 +163,11 @@ export async function loadPersonDetector(
       if (!(await isModelInstalled(spec, options.home))) {
         throw new Error(`The ${spec.id} model is not installed. Run setup to download it.`);
       }
-      const runner = await loadOnnxModel(modelPath(spec, options.home), {
-        threads: config.threads,
+      const workerData = { model: modelPath(spec, options.home), threads: config.threads };
+      return createThreadDetector({
+        start: () => new Worker(new URL("./detector-worker.js", import.meta.url), { workerData }),
+        threshold: config.threshold,
       });
-      return createRfDetrDetector(runner, { threshold: config.threshold });
     }
   }
 }
