@@ -122,16 +122,24 @@ export const permissionRequestSchema = z.object({
 
 export type PermissionRequest = z.infer<typeof permissionRequestSchema>;
 
-/** The hook's answer. `{}` leaves the decision to the prompt on screen. */
-export function hookOutput(decision: Approval, answer = ""): string {
-  if (decision === "unclear") return "{}";
+/**
+ * The hook's answer. `{}` leaves the decision to the prompt on screen. A run Varys started has
+ * no screen, so there an unclear answer is a no, with a message that lets Claude tell the user.
+ */
+export function hookOutput(
+  decision: Approval,
+  answer = "",
+  options: { run?: boolean } = {},
+): string {
+  if (decision === "unclear" && options.run !== true) return "{}";
+  const message =
+    decision === "deny"
+      ? `The user said no out loud: "${answer}"`
+      : "The user didn't give a clear yes out loud, so this wasn't done. Tell them, and ask again if it's still needed.";
   return JSON.stringify({
     hookSpecificOutput: {
       hookEventName: "PermissionRequest",
-      decision:
-        decision === "allow"
-          ? { behavior: "allow" }
-          : { behavior: "deny", message: `The user said no out loud: "${answer}"` },
+      decision: decision === "allow" ? { behavior: "allow" } : { behavior: "deny", message },
     },
   });
 }

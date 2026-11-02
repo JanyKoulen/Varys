@@ -208,7 +208,8 @@ const notify: Command = async (args, { output, client, env, readStdin, findHarne
 /**
  * Claude Code's PermissionRequest hook. Asks the user out loud and prints the decision; prints
  * `{}` (the prompt stays on screen) when nobody answers clearly, the user answers on screen
- * first, or Varys isn't running. Always exits 0, so it can never break the session.
+ * first, or Varys isn't running. In a run Varys started, which has no screen, an unclear answer
+ * is a no. Always exits 0, so it can never break the session.
  */
 const approve: Command = async (_args, { output, client, env, readStdin, answered }) => {
   let result = "{}";
@@ -233,7 +234,9 @@ const approve: Command = async (_args, { output, client, env, readStdin, answere
       },
       onScreen.signal,
     );
-    if (!onScreen.signal.aborted) result = hookOutput(decision, answer);
+    if (!onScreen.signal.aborted) {
+      result = hookOutput(decision, answer, { run: env.VARYS_RUN !== undefined });
+    }
   } catch (error) {
     if (
       !(error instanceof ControlError) &&

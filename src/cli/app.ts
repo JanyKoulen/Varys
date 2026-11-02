@@ -698,7 +698,9 @@ export function createApp(parts: AppParts): App {
             ? "allowed"
             : result.decision === "deny"
               ? "not allowed"
-              : "no clear answer, left on screen";
+              : run === true
+                ? "no clear answer, so not allowed"
+                : "no clear answer, left on screen";
         log(`${who} asked to ${action}: ${outcome}`);
         return asking.signal.aborted ? { decision: "unclear", answer: "" } : result;
       } finally {

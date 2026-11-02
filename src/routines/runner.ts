@@ -311,7 +311,12 @@ export function createRoutineRunner(options: RoutineRunnerOptions): RoutineRunne
 /** The agent's whole answer, for the trace. */
 function answerBlock(who: string, reply: AgentReply, startedAt: number, at: number): string {
   const seconds = ((at - startedAt) / 1000).toFixed(1);
-  const outcome = reply.ok ? "answered" : `failed (${reply.error ?? "nothing to say"})`;
+  // ok false with no error is the agent choosing to say nothing, e.g. the quiet last turn.
+  const outcome = reply.ok
+    ? "answered"
+    : reply.error === undefined
+      ? "kept quiet"
+      : `failed (${reply.error})`;
   const body = [reply.spoken === "" ? "(nothing to say)" : reply.spoken];
   if (reply.detail !== undefined && reply.detail !== "") body.push(`detail: ${reply.detail}`);
   if (reply.sessionId !== undefined) body.push(`session: ${reply.sessionId}`);

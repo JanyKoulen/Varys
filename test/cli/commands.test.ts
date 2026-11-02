@@ -513,6 +513,24 @@ describe("varys commands", () => {
       expect(calls[0]?.[1]).toMatchObject({ run: true });
     });
 
+    it("says no, and why, when an unclear answer comes in a run Varys started", async () => {
+      const { client } = fakeClient({ approval: "unclear" });
+      const result = await exec(["approve"], {
+        client,
+        stdin: request,
+        env: { VARYS_RUN: "run-1" },
+        answered: notYet,
+      });
+      expect(JSON.parse(result.out)).toMatchObject({
+        hookSpecificOutput: {
+          decision: {
+            behavior: "deny",
+            message: expect.stringContaining("didn't give a clear yes out loud"),
+          },
+        },
+      });
+    });
+
     it("leaves the prompt on screen when the user answers there first", async () => {
       const { client } = fakeClient({ approval: "never" });
       const result = await exec(["approve"], {
