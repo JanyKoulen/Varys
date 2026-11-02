@@ -55,6 +55,27 @@ describe("matchRoutines", () => {
     expect(said("Good night, Varys!")).toEqual(["good-night"]);
     expect(said("what's the weather")).toEqual(["talk"]);
     expect(said("goodnightly")).toEqual(["talk"]);
+    expect(said("Okay Varys, could you say good night to everyone")).toEqual(["talk"]);
+  });
+
+  it("takes a phrase at the start or end of what was said, not inside a longer request", () => {
+    const play = [
+      routine("play", { on: "user_said", phrases: ["play"] }),
+      routine("talk", { on: "user_said" }),
+    ];
+    const said = (transcript: string) =>
+      matchRoutines({ type: "user_said", deviceId: "mic", at, transcript }, play).map(
+        (match) => match.name,
+      );
+    expect(said("Varys, could you play That Is Home by Usher")).toEqual(["play"]);
+    expect(said("play")).toEqual(["play"]);
+    expect(said("Varys, could you open HBO and play the latest episode")).toEqual(["talk"]);
+    expect(
+      matchRoutines(
+        { type: "user_said", deviceId: "mic", at, transcript: "I'm off to bed, good night Varys" },
+        routines,
+      ).map((match) => match.name),
+    ).toEqual(["good-night"]);
   });
 
   it("filters agent notifications by source", () => {

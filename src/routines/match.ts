@@ -8,11 +8,23 @@ function normalize(text: string): string {
     .trim();
 }
 
+/** Words around a request that don't change what it is: "Varys, could you…", "…, please". */
+const leadIn =
+  /^(?:(?:hey|hi|ok|okay|so|and|um|uh|oh|well|now|just|please|varys|can you|could you|would you|will you|let s|lets|i want to|i d like to)\s+)*/;
+const tail = /(?:\s+(?:varys|please|now|thanks|thank you|for me))*$/;
+
+/**
+ * Whether a phrase was said as the request itself: at its start, after words like "Varys,
+ * could you", or at its end, as in "I'm off to bed, good night". A phrase in the middle of a
+ * longer request, such as "play" in "open HBO and play the latest episode", is part of something
+ * else, which Claude handles.
+ */
 function saidPhrase(transcript: string, phrases: readonly string[]): boolean {
-  const heard = ` ${normalize(transcript)} `;
+  const heard = normalize(transcript).replace(leadIn, "").replace(tail, "");
   return phrases.some((phrase) => {
     const wanted = normalize(phrase);
-    return wanted !== "" && heard.includes(` ${wanted} `);
+    if (wanted === "") return false;
+    return heard === wanted || heard.startsWith(`${wanted} `) || heard.endsWith(` ${wanted}`);
   });
 }
 
