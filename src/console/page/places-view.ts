@@ -14,7 +14,7 @@ function roleSelect(
   const using = place.using[role];
   select.append(
     new Option(
-      using === undefined ? "Automatic (none connected)" : `Automatic (${using.name})`,
+      using === undefined ? "Automatic (none on)" : `Automatic (${using.name})`,
       automatic,
     ),
   );
