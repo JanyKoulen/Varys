@@ -607,6 +607,8 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
     parts.log("handing it to Claude…");
     const { controller } = task;
     let started = false;
+    /** The last line said while Claude works, dropped if Claude's words come before it plays. */
+    let filler: Speech | undefined;
     // Until Claude's own words come, a few words about what it is doing fill the wait.
     const progress = createProgressTalk({
       now,
@@ -616,15 +618,25 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
           return;
         }
         detail(timed(`says while Claude works: "${line}"`));
-        tell(conversation, line);
+        filler = tell(conversation, line);
       },
     });
+    const dropFiller = () => {
+      if (filler === undefined || filler.marks().audio !== undefined) return;
+      filler.stop();
+      detail(
+        timed(
+          `dropped "${filler.said().trim() || "the line"}" said while Claude worked: its answer is ready`,
+        ),
+      );
+    };
     try {
       const text = await run(
         (piece) => {
           if (!started && piece.trim() !== "") {
             started = true;
             progress.stop();
+            dropFiller();
             detail(timed("Claude's first words"));
             // Claude answers in its own words: the live voice neither talks over it nor says
             // it again afterwards.

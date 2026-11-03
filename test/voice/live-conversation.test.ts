@@ -310,6 +310,23 @@ describe("GPT-Live conversation", () => {
     expect(tasks).toEqual(["Play One of the Girls."]);
   });
 
+  it("doesn't take the user's late full stop as a new turn that cuts the reply in two", async () => {
+    const { server, session } = setup();
+    const updates: string[] = [];
+    session.onTranscript((update) => updates.push(`${update.speaker}:${update.text}`));
+    server.emit({ type: "session.started" });
+    server.emit({ type: "session.input_transcript.delta", delta: "What about the six number" });
+    server.emit({ type: "session.output_transcript.delta", delta: "Checking" });
+    server.emit({ type: "session.input_transcript.delta", delta: "." });
+    server.emit({ type: "session.output_transcript.delta", delta: " that." });
+
+    expect(updates).toEqual([
+      "user:What about the six number",
+      "assistant:Checking",
+      "assistant: that.",
+    ]);
+  });
+
   it("forgets what Varys already dealt with", async () => {
     const { server, session, tasks } = setup();
     server.emit({ type: "session.started" });

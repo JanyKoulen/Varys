@@ -150,6 +150,10 @@ function startSession(
   const sendAudioNow = (samples: Int16Array) => pacer.push(samples);
 
   const recordTranscript = (speaker: TranscriptUpdate["speaker"], text: string) => {
+    // The user's last full stop or comma can come on its own once the reply has begun. It is
+    // no new turn: taken as one, it cut the reply in two ("Checking" … "that.") and opened the
+    // next request with ". Uh,".
+    if (speaker === "user" && lastSpeaker === "assistant" && !/[\p{L}\p{N}]/u.test(text)) return;
     if (speaker === "user") {
       // Words the live voice answered itself, without asking anything back, were small talk:
       // they aren't part of the next request. "On it." didn't answer them, so they stay, and so

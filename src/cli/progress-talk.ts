@@ -22,6 +22,9 @@ export const progressPhrases: readonly string[] = [
   "Working on it.",
 ];
 
+/** The line that only says Claude is busy, not what it is doing. */
+const genericLine = "Working on it.";
+
 /** A few words about what a tool call is doing, or undefined for one not worth saying. */
 export function progressLine(tool: string, input?: string): string | undefined {
   const name = tool.toLowerCase();
@@ -51,7 +54,7 @@ export function progressLine(tool: string, input?: string): string | undefined {
   }
   if (name === "read" || name === "grep" || name === "glob") return "Looking through the files.";
   if (name === "edit" || name === "write" || name === "file_change") return "Making the changes.";
-  if (name === "bash" || name === "shell") return "Working on it.";
+  if (name === "bash" || name === "shell") return genericLine;
   return undefined;
 }
 
@@ -88,6 +91,11 @@ export interface ProgressTalkOptions {
   speaking?: () => boolean;
   /** Nothing is said this soon after the hand-off: a quick answer needs no filler. */
   firstAfterMs?: number;
+  /**
+   * "Working on it." says nothing the live voice's "On it." didn't, so it waits longer: only a
+   * long wait needs it.
+   */
+  genericAfterMs?: number;
   /** How long Varys has to have been quiet before a line is said, with `speaking`. */
   quietMs?: number;
   /** Lines are at least this far apart. */
@@ -109,6 +117,7 @@ const watchMs = 200;
 /** Says what Claude is doing while the user waits, sparingly. */
 export function createProgressTalk(options: ProgressTalkOptions): ProgressTalk {
   const firstAfterMs = options.firstAfterMs ?? 2000;
+  const genericAfterMs = Math.max(firstAfterMs, options.genericAfterMs ?? 8000);
   // Without a way to tell, the hand-off is taken as the start of the silence.
   const quietMs = options.speaking === undefined ? 0 : (options.quietMs ?? 3000);
   const gapMs = options.gapMs ?? 10_000;
@@ -144,8 +153,9 @@ export function createProgressTalk(options: ProgressTalkOptions): ProgressTalk {
     if (stopped || pending === undefined) return;
     listen();
     const at = options.now();
+    const after = pending === genericLine ? genericAfterMs : firstAfterMs;
     const early = Math.max(
-      firstAfterMs - (at - startedAt),
+      after - (at - startedAt),
       quietSince === undefined ? watchMs : quietMs - (at - quietSince),
     );
     if (early <= 0) {

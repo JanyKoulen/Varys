@@ -780,8 +780,11 @@ describe("live voice", () => {
     expect(t.spoken).toEqual(["Checking your email."]);
     clock = 5000;
     await vi.advanceTimersByTimeAsync(2000);
-    // Once Claude's own words come, nothing more is said about what it is doing.
+    // Once Claude's own words come, nothing more is said about what it is doing, and the line
+    // that hasn't started playing yet is dropped rather than holding up the answer.
     expect(t.spoken).toEqual(["Checking your email.", "You have two new emails."]);
+    const filler = t.speeches.find((speech) => speech.said() === "Checking your email.");
+    expect(filler?.stopped).toBe(true);
   });
 
   it("starts fresh when asked, after saying so", async () => {

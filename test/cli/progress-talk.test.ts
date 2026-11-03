@@ -105,12 +105,35 @@ describe("createProgressTalk", () => {
     await at(1500);
     speaking = false;
     await at(1700);
-    talk.tool("Bash", "osascript -e 'set volume output volume 100'");
+    talk.tool("mcp__claude_ai_Spotify__search", "One of the Girls");
     await at(4000);
     expect(said).toEqual([]);
     // Three seconds after "On it." ended, the wait is long enough to say something.
     await at(5000);
-    expect(said).toEqual([["Working on it.", 4500]]);
+    expect(said).toEqual([["Finding it on Spotify.", 4500]]);
+    talk.stop();
+  });
+
+  it("keeps the bare 'Working on it.' for a long wait, as 'On it.' already said that", async () => {
+    vi.useFakeTimers();
+    let clock = 0;
+    const said: Array<[string, number]> = [];
+    const talk = createProgressTalk({
+      now: () => clock,
+      speaking: () => false,
+      say: (line) => said.push([line, clock]),
+    });
+    const at = async (ms: number) => {
+      while (clock < ms) {
+        await vi.advanceTimersByTimeAsync(100);
+        clock += 100;
+      }
+    };
+    talk.tool("Bash", "osascript -e 'set volume output volume 100'");
+    await at(7500);
+    expect(said).toEqual([]);
+    await at(8500);
+    expect(said).toEqual([["Working on it.", 8000]]);
     talk.stop();
   });
 
