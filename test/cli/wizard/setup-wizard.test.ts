@@ -30,6 +30,10 @@ function scripted(answers: unknown[]) {
     secret: async (question) => next("secret", question) as string,
     text: async (question) => next("text", question) as string,
     enter: async (question) => next("enter", question) as boolean,
+    wait: async (text, task) => {
+      shown.push(`… ${text}`);
+      return task(new AbortController().signal);
+    },
     progress: () => ({ update: () => {}, end: (text) => shown.push(`✓ ${text}`) }),
     close: () => {},
   };
@@ -102,7 +106,7 @@ describe("setup wizard", () => {
 
   it("connects Claude Code, keeps a working key from the environment and saves the name", async () => {
     const { prompter, shown } = scripted(["openai", "User One"]);
-    const code = await runSetupWizard({
+    const { code } = await runSetupWizard({
       ...deps(prompter),
       env: { OPENAI_API_KEY: "sk-real-key" },
     });

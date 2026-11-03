@@ -1,19 +1,54 @@
+import { spawn } from "node:child_process";
 import type { VarysPaths } from "../../core/paths.js";
 import type { Output } from "../commands.js";
+import { parseAppConfig, readConfigFile } from "../config.js";
+import { createControlClient } from "../control-client.js";
 import { colorLevel } from "../view/text.js";
 import { createPrompter, WizardCancelled } from "./prompts.js";
 import { runSetupWizard } from "./setup-wizard.js";
 
-/** Runs the setup wizard on this process's terminal. */
+/** Opens a page in the default browser. */
+export function openUrl(url: string, platform: NodeJS.Platform = process.platform): Promise<void> {
+  const [command, args] =
+    platform === "darwin"
+      ? ["open", [url]]
+      : platform === "win32"
+        ? ["cmd", ["/c", "start", "", url]]
+        : ["xdg-open", [url]];
+  return new Promise((resolve, reject) => {
+    const child = spawn(command, args as string[], { stdio: "ignore", detached: true });
+    child.once("error", reject);
+    child.once("spawn", () => {
+      child.unref();
+      resolve();
+    });
+  });
+}
+
+/**
+ * Runs the setup wizard on this process's terminal, then opens the live view on the Varys it
+ * started.
+ */
 export async function runWizardInTerminal(context: {
   paths: VarysPaths;
   env: NodeJS.ProcessEnv;
   output: Output;
 }): Promise<number> {
-  const level = colorLevel(process.stdout.getColorDepth?.() ?? 1, context.env);
+  const { paths, env } = context;
+  const level = colorLevel(process.stdout.getColorDepth?.() ?? 1, env);
   const prompter = createPrompter(process.stdin, process.stdout, level);
+  const client = createControlClient(paths);
+  const script = process.argv[1] ?? "";
+  const startVarys = () =>
+    spawn(process.execPath, [script, "start"], { env, stdio: ["ignore", "pipe", "pipe"] });
+  let result: Awaited<ReturnType<typeof runSetupWizard>>;
   try {
-    return await runSetupWizard({ paths: context.paths, env: context.env, prompter });
+    result = await runSetupWizard({
+      paths,
+      env,
+      prompter,
+      tryIt: { startVarys, client, openUrl, platform: process.platform },
+    });
   } catch (error) {
     if (error instanceof WizardCancelled) {
       context.output.out("");
@@ -24,4 +59,19 @@ export async function runWizardInTerminal(context: {
   } finally {
     prompter.close();
   }
+  if (result.varys === undefined) return result.code;
+  const { runView } = await import("../view/terminal.js");
+  const agent = await readConfigFile(paths.config)
+    .then((raw) => parseAppConfig(raw).agent.default)
+    .catch(() => undefined);
+  return runView({
+    client,
+    stdin: process.stdin,
+    stdout: process.stdout,
+    env,
+    paths,
+    ...(agent === undefined ? {} : { agent }),
+    startVarys,
+    varys: result.varys,
+  });
 }

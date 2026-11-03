@@ -293,6 +293,8 @@ export interface ViewOptions {
   agent?: "claude-code" | "codex";
   /** Starts Varys in the background, for when it isn't running yet. */
   startVarys: () => ChildProcess;
+  /** A Varys already started for this view, e.g. by setup; the view stops it when it quits. */
+  varys?: ChildProcess;
 }
 
 const retryMs = 1000;
@@ -389,10 +391,12 @@ export async function runView(options: ViewOptions): Promise<number> {
 
   const start = () => {
     if (child !== undefined) return;
+    own(options.startVarys());
+  };
+  const own = (started: ChildProcess) => {
     startLog.length = 0;
     frame.connection = "starting";
     frame.ownsVarys = true;
-    const started = options.startVarys();
     child = started;
     const collect = (chunk: Buffer) => {
       for (const line of chunk.toString("utf8").split(/\r?\n/)) {
@@ -529,6 +533,7 @@ export async function runView(options: ViewOptions): Promise<number> {
     redraw();
   }, tickMs);
   stdout.on("resize", redraw);
+  if (options.varys !== undefined && options.varys.exitCode === null) own(options.varys);
   void watch();
   draw();
 

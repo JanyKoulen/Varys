@@ -1,0 +1,196 @@
+import type { ChildProcess } from "node:child_process";
+import { EventEmitter } from "node:events";
+import { describe, expect, it } from "vitest";
+import type { ViewState } from "../../../src/cli/control-protocol.js";
+import { type Prompter, skipped } from "../../../src/cli/wizard/prompts.js";
+import { tryIt } from "../../../src/cli/wizard/try-it.js";
+
+function view(overrides: Partial<ViewState> = {}): ViewState {
+  return {
+    place: { id: "home", name: "Home" },
+    places: [{ id: "home", name: "Home", devices: {} }],
+    consoleUrl: "http://localhost:8443/console/",
+    voice: "ready",
+    levels: [0.2],
+    devices: {},
+    sessions: [],
+    tasks: [],
+    routines: [],
+    conversation: [],
+    log: [],
+    ...overrides,
+  };
+}
+
+/** A running Varys whose state the test moves on. */
+function fakeVarys(running = false) {
+  let state = view();
+  const watchers = new Set<(state: ViewState) => void>();
+  let started = running;
+  const said: string[] = [];
+  const client = {
+    sensors: async () => {
+      if (!running) throw new Error("Varys isn't running.");
+      return [];
+    },
+    say: async ({ text }: { text: string }) => {
+      said.push(text);
+    },
+    watch: (onState: (state: ViewState) => void, signal: AbortSignal) =>
+      new Promise<void>((resolve, reject) => {
+        if (!started) {
+          reject(new Error("Varys isn't running."));
+          return;
+        }
+        signal.addEventListener("abort", () => {
+          watchers.delete(onState);
+          resolve();
+        });
+        watchers.add(onState);
+        onState(state);
+      }),
+  };
+  const child = Object.assign(new EventEmitter(), {
+    stdout: new EventEmitter(),
+    stderr: new EventEmitter(),
+    exitCode: null,
+    kill: () => true,
+  }) as unknown as ChildProcess;
+  return {
+    client,
+    child,
+    said,
+    start() {
+      started = true;
+      return child;
+    },
+    update(next: Partial<ViewState>) {
+      state = { ...state, ...next };
+      for (const watcher of watchers) watcher(state);
+    },
+  };
+}
+
+function scripted(answers: unknown[], onWait: (text: string) => void = () => {}) {
+  const shown: string[] = [];
+  const prompter: Prompter = {
+    paint: (text) => text,
+    say: (text) => shown.push(text),
+    done: (text) => shown.push(`✓ ${text}`),
+    problem: (text) => shown.push(`! ${text}`),
+    note: (text) => shown.push(`- ${text}`),
+    heading: (text) => shown.push(`# ${text}`),
+    select: async () => answers.shift() as never,
+    secret: async () => answers.shift() as string,
+    text: async () => answers.shift() as string,
+    enter: async () => answers.shift() as boolean,
+    wait: async (text, task) => {
+      shown.push(`… ${text}`);
+      const pending = task(new AbortController().signal);
+      setTimeout(() => onWait(text), 10);
+      return pending;
+    },
+    progress: () => ({ update: () => {}, end: () => {} }),
+    close: () => {},
+  };
+  return { prompter, shown };
+}
+
+const step = (n: number) => `setup ${n} of 6`;
+
+describe("trying Varys out at the end of setup", () => {
+  it("starts Varys, opens the camera page, and waits for the camera, the hi and Hey Varys", async () => {
+    const varys = fakeVarys();
+    const opened: string[] = [];
+    const { prompter, shown } = scripted([true, true], (text) => {
+      if (text.startsWith("Click Allow camera")) {
+        varys.update({
+          places: [
+            { id: "home", name: "Home", devices: { camera: { name: "This computer", on: true } } },
+          ],
+        });
+      } else if (text.startsWith('Say "Hey Varys"')) {
+        varys.update({
+          log: [
+            {
+              at: new Date().toISOString(),
+              text: "heard Hey Varys on Mac speakers and mic, listening…",
+            },
+          ],
+        });
+      } else if (text.startsWith("Now ask")) {
+        varys.update({
+          conversation: [{ at: Date.now() + 1, who: "varys", text: "It's ten past nine." }],
+        });
+      }
+    });
+    const child = await tryIt(
+      prompter,
+      {
+        startVarys: () => varys.start(),
+        client: varys.client,
+        openUrl: async (url) => {
+          opened.push(url);
+        },
+        platform: "darwin",
+      },
+      { name: "User One", step, first: 5 },
+    );
+    expect(child).toBe(varys.child);
+    expect(opened).toEqual(["http://localhost:8443/console/#setup"]);
+    expect(varys.said).toEqual(["Hi User One, I'm Varys."]);
+    expect(shown).toContain("✓ Varys is running");
+    expect(shown).toContain("✓ Camera connected. Keep that tab open so Varys can see you.");
+    expect(shown).toContain("✓ Varys heard you");
+    expect(shown).toContain("✓ Varys: It's ten past nine.");
+    expect(shown.some((line) => line.startsWith("macOS may ask"))).toBe(true);
+  });
+
+  it("uses a Varys that is already running and lets every step be skipped", async () => {
+    const varys = fakeVarys(true);
+    const { prompter, shown } = scripted([false, skipped]);
+    prompter.wait = async () => skipped;
+    const child = await tryIt(
+      prompter,
+      {
+        startVarys: () => varys.start(),
+        client: varys.client,
+        openUrl: async () => {},
+        platform: "linux",
+      },
+      { step, first: 5 },
+    );
+    expect(child).toBeUndefined();
+    expect(shown).toContain(
+      "- Varys is already running. Restart it later to use what you just set.",
+    );
+    expect(varys.said).toEqual(["Hi, I'm Varys."]);
+    expect(shown).toContain(
+      '- Say "Hey Varys" whenever you like; it also helps Varys learn your voice.',
+    );
+  });
+
+  it("says why when Varys stops while starting", async () => {
+    const varys = fakeVarys();
+    const { prompter, shown } = scripted([]);
+    const child = await tryIt(
+      prompter,
+      {
+        startVarys: () => {
+          setTimeout(() => {
+            varys.child.stderr?.emit("data", Buffer.from("Error: port 8443 is in use\n"));
+            varys.child.emit("exit", 1);
+          }, 5);
+          return varys.child;
+        },
+        client: varys.client,
+        openUrl: async () => {},
+        platform: "linux",
+      },
+      { step, first: 5 },
+    );
+    expect(child).toBeUndefined();
+    expect(shown).toContain("! Varys stopped while starting:");
+    expect(shown).toContain("Error: port 8443 is in use");
+  });
+});

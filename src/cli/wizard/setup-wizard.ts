@@ -1,3 +1,4 @@
+import type { ChildProcess } from "node:child_process";
 import { homedir } from "node:os";
 import type { VarysPaths } from "../../core/paths.js";
 import type { Output } from "../commands.js";
@@ -22,6 +23,7 @@ import {
   registerMcp,
 } from "../setup.js";
 import { type Prompter, skipped } from "./prompts.js";
+import { type TryItDependencies, tryIt } from "./try-it.js";
 
 type AgentName = "claude-code" | "codex";
 
@@ -38,10 +40,15 @@ export interface WizardDependencies {
   checkKey?: (key: string) => Promise<KeyCheck>;
   /** Checks everything at the end; resolves with the number of problems. */
   verify?: (output: Output) => Promise<number>;
+  /** Starts Varys afterwards and has the user try it; without it, setup ends at the checks. */
+  tryIt?: TryItDependencies;
 }
 
-const steps = 4;
-const step = (n: number) => `setup ${n} of ${steps}`;
+export interface WizardResult {
+  code: number;
+  /** The Varys the wizard started, still running, for the live view to keep. */
+  varys?: ChildProcess;
+}
 const keyPage = "https://platform.openai.com/api-keys";
 
 /** Downloads models one after another in the background, keeping count for a progress bar. */
@@ -102,8 +109,10 @@ function downloads(say: Prompter) {
  * asking, then asks only what it can't find out (which voice, the OpenAI key, the user's name),
  * downloading the models meanwhile. Esc skips a question; running it again keeps what's there.
  */
-export async function runSetupWizard(deps: WizardDependencies): Promise<number> {
+export async function runSetupWizard(deps: WizardDependencies): Promise<WizardResult> {
   const { paths, env, prompter: p } = deps;
+  const steps = deps.tryIt === undefined ? 4 : 6;
+  const step = (n: number) => `setup ${n} of ${steps}`;
   const userHome = deps.userHome ?? homedir();
   const cli = deps.cliCommand ?? defaultCliCommand();
   const status = deps.agentStatus ?? defaultAgentStatus(paths);
@@ -192,8 +201,9 @@ export async function runSetupWizard(deps: WizardDependencies): Promise<number> 
   // 3. The user's name.
   p.heading("What should Varys call you?", step(3));
   const known = parseAppConfig(config).conversation.userName;
-  const name = await p.text("Your name:", known === "the user" ? undefined : known);
-  if (name !== skipped && name.length <= 60) {
+  const answered = await p.text("Your name:", known === "the user" ? undefined : known);
+  const name = answered === skipped ? undefined : answered;
+  if (name !== undefined && name.length <= 60) {
     await saveUserName(paths.config, name);
     p.done(`Varys will call you ${name}`);
   } else {
@@ -220,15 +230,36 @@ export async function runSetupWizard(deps: WizardDependencies): Promise<number> 
     }
   }
 
+  const code = problems === 0 ? 0 : 1;
+  if (deps.tryIt === undefined) {
+    p.say("");
+    p.say("Varys is set up.", "good");
+    p.say(
+      "New Claude Code sessions can now reach you out loud through Varys. Restart the ones that are open.",
+    );
+    p.say("Run `varys` to start it and see what it's doing.");
+    p.say("");
+    return { code };
+  }
+
+  const varys = await tryIt(p, deps.tryIt, {
+    ...(name === undefined ? {} : { name }),
+    step,
+    first: 5,
+  });
   p.say("");
   p.say("Varys is set up.", "good");
+  p.say("Things to try out loud:", "ink");
+  p.say('  "Hey Varys, what\'s the weather like today?"', "quiet");
+  p.say('  "Hey Varys, tell me when someone rings the doorbell."', "quiet");
+  p.say('  "Hey Varys, what\'s running?"', "quiet");
   p.say(
-    "New Claude Code sessions can now reach you out loud through Varys. Restart the ones that are open.",
-    "ink",
+    "New Claude Code sessions can reach you out loud through Varys now; restart the ones that are open. When a session asks to do something risky, Varys asks you out loud too.",
   );
-  p.say("Run `varys` to start it and see what it's doing.", "ink");
-  p.say("");
-  return problems === 0 ? 0 : 1;
+  if (varys !== undefined) {
+    await p.enter("Press Enter for the live view. Varys keeps running there.");
+  }
+  return { code, ...(varys === undefined ? {} : { varys }) };
 }
 
 /** Uses the OpenAI key that is there when it works, or asks for one until one works. */

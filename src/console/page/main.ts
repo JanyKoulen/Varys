@@ -24,6 +24,14 @@ const pairing = createPairingView(() => connection.send({ type: "create-pairing"
 let knownDevices: Set<string> | undefined;
 createComputerView();
 
+// Opened from `varys setup`: point at the one button the terminal is waiting for.
+if (location.hash === "#setup") {
+  element("setup-note", HTMLElement).hidden = false;
+  const start = element("computer-start", HTMLButtonElement);
+  start.scrollIntoView({ block: "center" });
+  start.focus();
+}
+
 function captureText({ camera, microphone }: ConsoleDevice): string {
   if (camera && microphone) return "watching and listening";
   if (camera) return "watching";

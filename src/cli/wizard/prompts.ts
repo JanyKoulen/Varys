@@ -23,7 +23,7 @@ export class WizardCancelled extends Error {
 }
 
 /** What Esc gives back from a prompt: the user skips this step. */
-export const skipped = Symbol("skipped");
+export const skipped: unique symbol = Symbol("skipped");
 export type Skipped = typeof skipped;
 
 export interface Choice<T> {
@@ -104,6 +104,15 @@ export interface Prompter {
   text(question: string, fallback?: string): Promise<string | Skipped>;
   /** Waits for Enter (true) or Esc (false). */
   enter(question: string): Promise<boolean>;
+  /**
+   * Shows `text` until `task` resolves, or Esc skips. `live` adds a line redrawn a few times a
+   * second, e.g. the microphone's level.
+   */
+  wait<T>(
+    text: string,
+    task: (signal: AbortSignal) => Promise<T>,
+    live?: () => string,
+  ): Promise<T | Skipped>;
   /** A progress bar on one line, redrawn in place. */
   progress(label: string): {
     update(done: number, total: number): void;
@@ -132,12 +141,26 @@ export function createPrompter(input: WizardInput, output: WizardOutput, level: 
 
   /** Reads keys until `handle` returns a value. */
   function readUntil<T>(handle: (key: WizardKey) => T | undefined): Promise<T> {
+    return listen(handle) as Promise<T>;
+  }
+
+  /** Reads keys until `handle` returns a value, or `signal` aborts (then undefined). */
+  function listen<T>(
+    handle: (key: WizardKey) => T | undefined,
+    signal?: AbortSignal,
+  ): Promise<T | undefined> {
     if (!raw) {
       input.setRawMode?.(true);
       raw = true;
     }
     input.resume();
-    return new Promise<T>((resolve, reject) => {
+    return new Promise<T | undefined>((resolve, reject) => {
+      // Stops reading when the caller no longer needs a key.
+      signal?.addEventListener("abort", () => {
+        input.off("data", listener);
+        input.pause();
+        resolve(undefined);
+      });
       const listener = (chunk: Buffer | string) => {
         for (const key of readKeys(String(chunk))) {
           if (key.name === "cancel") {
@@ -254,6 +277,35 @@ export function createPrompter(input: WizardInput, output: WizardOutput, level: 
       return readUntil<boolean>((key) =>
         key.name === "enter" ? true : key.name === "escape" ? false : undefined,
       );
+    },
+
+    async wait<T>(text: string, task: (signal: AbortSignal) => Promise<T>, live?: () => string) {
+      const stop = new AbortController();
+      const view = () => [
+        `${indent}${paint("…", "listen", true)} ${paint(text, "ink")}  ${paint("(Esc to skip)", "faint")}`,
+        ...(live === undefined ? [] : [`${indent}  ${live()}`]),
+      ];
+      const shown = view();
+      redraw(0, shown);
+      const timer =
+        live === undefined ? undefined : setInterval(() => redraw(shown.length, view()), 100);
+      const skip = listen<Skipped>(
+        (key) => (key.name === "escape" ? skipped : undefined),
+        stop.signal,
+      );
+      try {
+        return await Promise.race<T | Skipped>([
+          task(stop.signal),
+          skip.then((key) => {
+            stop.abort();
+            return (key ?? skipped) as Skipped;
+          }),
+        ]);
+      } finally {
+        clearInterval(timer);
+        stop.abort();
+        redraw(shown.length, []);
+      }
     },
 
     progress(label) {
