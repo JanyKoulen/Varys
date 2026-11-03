@@ -63,6 +63,11 @@ describe("isSameOrigin", () => {
     expect(isSameOrigin(undefined, "localhost:8443")).toBe(false);
     expect(isSameOrigin("https://localhost:8443", undefined)).toBe(false);
   });
+
+  it("matches http pages when asked for plain http", () => {
+    expect(isSameOrigin("http://localhost:8443", "localhost:8443", "http")).toBe(true);
+    expect(isSameOrigin("https://localhost:8443", "localhost:8443", "http")).toBe(false);
+  });
 });
 
 describe("lanAddresses", () => {

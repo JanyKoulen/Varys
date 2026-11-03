@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { lanAddresses } from "../../src/server/network.js";
 import {
   closed,
+  httpGet,
   httpsGet,
   messageQueue,
   ofType,
@@ -115,6 +116,66 @@ describe("https server", () => {
   });
 });
 
+describe("plain http on the same port", () => {
+  let t: TestServer;
+  beforeAll(async () => {
+    t = await startTestServer();
+  });
+  afterAll(async () => {
+    await t.cleanup();
+  });
+
+  it("serves the console to this computer without a certificate", async () => {
+    expect(t.server.consoleUrl).toBe(`http://localhost:${t.server.port}/console/`);
+    const res = await httpGet(t.server.consoleUrl);
+    expect(res.status).toBe(200);
+    expect(res.body).toContain("<title>console</title>");
+    expect(res.headers["content-security-policy"]).toContain("default-src 'self'");
+    // HTTPS still answers on the same port.
+    expect((await httpsGet(`${t.origin}/console/`, { ca: t.ca })).status).toBe(200);
+  });
+
+  it("sends requests for other host names to https", async () => {
+    const res = await httpGet(`http://localhost:${t.server.port}/sensor/?x=1`, {
+      headers: { Host: `192.168.1.50:${t.server.port}` },
+    });
+    expect(res.status).toBe(302);
+    expect(res.headers.location).toBe(`https://192.168.1.50:${t.server.port}/sensor/?x=1`);
+    const bad = await httpGet(`http://localhost:${t.server.port}/`, {
+      headers: { Host: "a b" },
+    });
+    expect(bad.status).toBe(400);
+  });
+
+  it("accepts console sockets from the http console page only", async () => {
+    const origin = `http://localhost:${t.server.port}`;
+    const socket = await openSocket(`ws://localhost:${t.server.port}/ws/console`, { origin });
+    const messages = messageQueue(socket);
+    // Without TLS the first message can come in with the handshake, before the queue listens.
+    socket.send(JSON.stringify({ type: "refresh" }));
+    expect(await messages.next(ofType("status"))).toEqual({ type: "status", sensorUrls: [] });
+    socket.close();
+
+    // An https page can't open the plain socket, nor an http page the TLS one.
+    await expect(
+      openSocket(`ws://localhost:${t.server.port}/ws/console`, { origin: t.origin }),
+    ).rejects.toThrow("403");
+    await expect(
+      openSocket(`wss://localhost:${t.server.port}/ws/console`, { ca: t.ca, origin }),
+    ).rejects.toThrow("403");
+  });
+
+  it("refuses plain sensor sockets for other host names", async () => {
+    const host = `192.168.1.50:${t.server.port}`;
+    await expect(
+      openSocket(`ws://localhost:${t.server.port}/ws/sensor`, {
+        origin: `http://${host}`,
+        headers: { Host: host },
+      }),
+    ).rejects.toThrow("403");
+  });
+});
+
 const [lanAddress] = lanAddresses();
 
 describe.skipIf(lanAddress === undefined)("https server reached over the network", () => {
@@ -138,6 +199,14 @@ describe.skipIf(lanAddress === undefined)("https server reached over the network
         headers: { Host: host },
       }),
     ).rejects.toThrow("403");
+  });
+
+  it("sends plain http from the network to https", async () => {
+    const res = await httpGet(`http://${lanAddress}:${t.server.port}/console/`, {
+      headers: { Host: `localhost:${t.server.port}` },
+    });
+    expect(res.status).toBe(302);
+    expect(res.headers.location).toBe(`https://localhost:${t.server.port}/console/`);
   });
 
   it("serves the sensor page", async () => {

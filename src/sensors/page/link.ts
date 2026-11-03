@@ -82,7 +82,9 @@ export function openSensorLink(initialAuth: LinkAuth, handlers: LinkHandlers): S
 
   const open = () => {
     handlers.onState({ kind: "connecting" });
-    const next = new WebSocket(`wss://${location.host}/ws/sensor`);
+    const next = new WebSocket(
+      `${location.protocol === "http:" ? "ws" : "wss"}://${location.host}/ws/sensor`,
+    );
     next.binaryType = "arraybuffer";
     socket = next;
     ready = false;

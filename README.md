@@ -53,7 +53,7 @@ No key? Run `npx varys setup --local` instead, and the voice and transcription r
 
 ```
 Varys is running.
-  Console: https://localhost:8443/console/  (open it on this computer)
+  Console: http://localhost:8443/console/  (open it on this computer)
   Phones:  https://192.168.1.50:8443/sensor/  (pair a phone from the console)
   Status:  person detection on, openai voice, "Hey Varys" on (openai transcription), Claude Code ready
 Press Ctrl+C to stop.
@@ -63,7 +63,7 @@ Any line starting with `!` says what is switched off and why (a missing model, k
 
 Then:
 
-1. Open the console link in Chrome. The first time, Chrome warns about the certificate; Varys made it on your computer, so continue. On macOS, if a window asks whether `node` may accept incoming network connections, choose **Allow**: phones get Varys's voice through it.
+1. Open the console link in Chrome. On this computer it is plain `http://localhost`, which browsers already allow to use the camera and microphone, so there is no certificate warning; phones and other computers are sent to `https`. On macOS, if a window asks whether `node` may accept incoming network connections, choose **Allow**: phones get Varys's voice through it.
 2. Under **This computer**, click **Start camera and microphone** and allow access. **Test speaker** should play a sound. Keep the tab open. On a Mac, Varys hears and speaks through the Mac's own microphone and speakers, with the echo cancelling FaceTime uses, so its voice doesn't depend on the Chrome tab. They show up as **Mac speakers and mic**, while the camera still comes from the console page. The first start builds a small helper with the Swift compiler (`xcode-select --install` if it's missing; about half a minute, once), and macOS asks once whether your terminal may use the microphone. Without the compiler or that permission, Varys says so and uses the console page as before. `"macAudio": false` in `config.json` always uses the page.
 3. Walk out of the camera's view for about 10 seconds and come back. In the terminal and the console's **Activity** list you should see `someone came in`, then Varys says "Welcome back" straight away, then `running walk-in with Claude Code…`. The agent's reply follows when it finishes.
 4. Say "Hey Varys, what's the weather like today?" ("Hi Varys", "Okay Varys" and "Varys" work too). The log shows `heard Hey Varys on This computer, listening…`, then `handing it to Claude…`, and Varys answers. If nothing is logged, `npx varys start --verbose` prints the microphone level, speech, and wake-word near-misses. A microphone that stays silent warns once.

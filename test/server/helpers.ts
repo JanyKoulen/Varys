@@ -1,4 +1,5 @@
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { request as plainRequest } from "node:http";
 import { request } from "node:https";
 import { isIP } from "node:net";
 import { tmpdir } from "node:os";
@@ -75,6 +76,27 @@ export function httpsGet(
         );
       },
     );
+    req.on("error", reject);
+    req.end();
+  });
+}
+
+export function httpGet(
+  url: string,
+  options: { headers?: Record<string, string> } = {},
+): Promise<Response> {
+  return new Promise((resolve, reject) => {
+    const req = plainRequest(url, { headers: options.headers }, (res) => {
+      const chunks: Buffer[] = [];
+      res.on("data", (chunk: Buffer) => chunks.push(chunk));
+      res.on("end", () =>
+        resolve({
+          status: res.statusCode ?? 0,
+          headers: res.headers,
+          body: Buffer.concat(chunks).toString("utf8"),
+        }),
+      );
+    });
     req.on("error", reject);
     req.end();
   });

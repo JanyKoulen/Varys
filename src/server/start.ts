@@ -158,7 +158,7 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
   const activity = createActivityLog();
   const usage = await openUsageLog(join(home, "usage.json"), { log });
 
-  const { server, closeSockets } = createHttpsServer({
+  const { server, closeSockets, closeAllConnections } = createHttpsServer({
     credentials,
     pagesDir: options.pagesDir ?? defaultPagesDir(),
     log,
@@ -189,7 +189,9 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
 
   return {
     port,
-    consoleUrl: `https://localhost:${port}/console/`,
+    // Plain HTTP on this computer: browsers allow the camera and microphone there without a
+    // certificate, so the console opens without a warning.
+    consoleUrl: `http://localhost:${port}/console/`,
     sensorUrls: sensorUrls(),
     places,
     frames: places.frames,
@@ -231,7 +233,7 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
       await new Promise<void>((resolve, reject) => {
         server.close((error) => (error ? reject(error) : resolve()));
         closeSockets();
-        server.closeAllConnections();
+        closeAllConnections();
       });
       places.close();
       // Closing sensor sockets records "last seen"; let those writes land before returning.

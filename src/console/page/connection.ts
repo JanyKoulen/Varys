@@ -19,7 +19,9 @@ export function connectConsole(handlers: ConsoleConnectionHandlers): ConsoleConn
   let retryDelay = 500;
 
   const open = () => {
-    const next = new WebSocket(`wss://${location.host}/ws/console`);
+    const next = new WebSocket(
+      `${location.protocol === "http:" ? "ws" : "wss"}://${location.host}/ws/console`,
+    );
     socket = next;
     next.addEventListener("open", () => {
       retryDelay = 500;

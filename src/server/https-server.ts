@@ -1,9 +1,14 @@
-import type { IncomingMessage, ServerResponse } from "node:http";
-import { createServer, type Server } from "node:https";
+import {
+  createServer as createHttpServer,
+  type IncomingMessage,
+  type ServerResponse,
+} from "node:http";
+import { createServer as createTlsServer } from "node:https";
+import { createServer as createNetServer, type Server, type Socket } from "node:net";
 import { join } from "node:path";
 import type { Duplex } from "node:stream";
 import { type WebSocket, WebSocketServer } from "ws";
-import { isLocalRequest, isSameOrigin } from "./access.js";
+import { hostnameOf, isLocalRequest, isSameOrigin } from "./access.js";
 import type { TlsCredentials } from "./certificate.js";
 import { SECURITY_HEADERS, sendText, serveFile } from "./static-files.js";
 
@@ -46,11 +51,27 @@ function isLocal(request: IncomingMessage): boolean {
   });
 }
 
+/** The first byte of a TLS handshake; anything else on the port is plain HTTP. */
+const TLS_HANDSHAKE = 0x16;
+
 async function handleRequest(
   options: HttpsServerOptions,
   request: IncomingMessage,
   response: ServerResponse,
+  secure: boolean,
 ): Promise<void> {
+  const local = isLocal(request);
+  if (!secure && !local) {
+    // Plain HTTP is only for this computer, which browsers trust for the camera and microphone
+    // without a certificate. Phones and other computers are sent to HTTPS.
+    const host = request.headers.host;
+    if (hostnameOf(host) === undefined) {
+      sendText(response, 400, "Bad request");
+      return;
+    }
+    redirect(response, `https://${host}${request.url?.startsWith("/") ? request.url : "/"}`);
+    return;
+  }
   if (request.method !== "GET" && request.method !== "HEAD") {
     response.setHeader("Allow", "GET, HEAD");
     sendText(response, 405, "Method not allowed");
@@ -61,7 +82,6 @@ async function handleRequest(
     sendText(response, 400, "Bad request");
     return;
   }
-  const local = isLocal(request);
   const headOnly = request.method === "HEAD";
 
   if (path === "/") {
@@ -93,21 +113,33 @@ async function handleRequest(
 }
 
 export interface HttpsServer {
+  /**
+   * Listens on one port for both HTTPS and plain HTTP: plain HTTP serves this computer, which
+   * gets the console without a certificate warning, and sends everyone else to HTTPS.
+   */
   server: Server;
-  /** Drops every open WebSocket; HTTP keep-alive connections are closed by the caller. */
+  /** Drops every open WebSocket. */
   closeSockets(): void;
+  /** Drops every open HTTP and HTTPS connection, keep-alive ones too. */
+  closeAllConnections(): void;
 }
 
 export function createHttpsServer(options: HttpsServerOptions): HttpsServer {
-  const server = createServer({ cert: options.credentials.cert, key: options.credentials.key });
+  const tls = createTlsServer({ cert: options.credentials.cert, key: options.credentials.key });
+  const plain = createHttpServer();
 
-  server.on("request", (request, response) => {
-    handleRequest(options, request, response).catch((error: unknown) => {
-      options.log(`request failed: ${error instanceof Error ? error.message : String(error)}`);
-      if (!response.headersSent) sendText(response, 500, "Internal error");
-      else response.destroy();
+  for (const [web, secure] of [
+    [tls, true],
+    [plain, false],
+  ] as const) {
+    web.on("request", (request, response) => {
+      handleRequest(options, request, response, secure).catch((error: unknown) => {
+        options.log(`request failed: ${error instanceof Error ? error.message : String(error)}`);
+        if (!response.headersSent) sendText(response, 500, "Internal error");
+        else response.destroy();
+      });
     });
-  });
+  }
 
   const upgraders = new Map<string, { channel: SocketChannel; wss: WebSocketServer }>();
   for (const [path, channel] of Object.entries(options.channels)) {
@@ -117,26 +149,46 @@ export function createHttpsServer(options: HttpsServerOptions): HttpsServer {
     });
   }
 
-  server.on("upgrade", (request: IncomingMessage, socket: Duplex, head: Buffer) => {
+  const upgrade = (secure: boolean) => (request: IncomingMessage, socket: Duplex, head: Buffer) => {
     const path = requestPath(request);
     const upgrader = path === undefined ? undefined : upgraders.get(path);
     if (upgrader === undefined) {
       rejectUpgrade(socket, 404, "Not Found");
       return;
     }
-    if (!isSameOrigin(request.headers.origin, request.headers.host)) {
+    const scheme = secure ? "https" : "http";
+    if (!isSameOrigin(request.headers.origin, request.headers.host, scheme)) {
       rejectUpgrade(socket, 403, "Forbidden");
       return;
     }
-    if (upgrader.channel.localOnly && !isLocal(request)) {
+    // Plain HTTP carries nothing but this computer's own pages.
+    if ((upgrader.channel.localOnly || !secure) && !isLocal(request)) {
       rejectUpgrade(socket, 403, "Forbidden");
       return;
     }
     upgrader.wss.handleUpgrade(request, socket, head, (ws) => upgrader.channel.accept(ws, request));
-  });
+  };
+  tls.on("upgrade", upgrade(true));
+  plain.on("upgrade", upgrade(false));
 
   // Phones that have not accepted the certificate yet abort the handshake; that is expected.
-  server.on("tlsClientError", () => {});
+  tls.on("tlsClientError", () => {});
+
+  const connections = new Set<Socket>();
+  const server = createNetServer((socket) => {
+    connections.add(socket);
+    socket.once("close", () => connections.delete(socket));
+    // A connection that never says anything holds nothing open for long.
+    socket.setTimeout(30_000, () => socket.destroy());
+    socket.once("error", () => socket.destroy());
+    socket.once("data", (first: Buffer) => {
+      socket.setTimeout(0);
+      socket.pause();
+      socket.unshift(first);
+      (first[0] === TLS_HANDSHAKE ? tls : plain).emit("connection", socket);
+      process.nextTick(() => socket.resume());
+    });
+  });
 
   return {
     server,
@@ -145,6 +197,11 @@ export function createHttpsServer(options: HttpsServerOptions): HttpsServer {
         for (const client of wss.clients) client.terminate();
         wss.close();
       }
+    },
+    closeAllConnections() {
+      tls.closeAllConnections();
+      plain.closeAllConnections();
+      for (const socket of connections) socket.destroy();
     },
   };
 }

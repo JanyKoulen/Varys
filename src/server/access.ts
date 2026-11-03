@@ -30,7 +30,11 @@ export function isLocalRequest({ remoteAddress, host }: RequestOrigin): boolean 
 }
 
 /** Browsers send Origin on WebSocket upgrades; it must match the page we served. */
-export function isSameOrigin(origin: string | undefined, host: string | undefined): boolean {
+export function isSameOrigin(
+  origin: string | undefined,
+  host: string | undefined,
+  scheme: "https" | "http" = "https",
+): boolean {
   if (origin === undefined || hostnameOf(host) === undefined) return false;
-  return origin.toLowerCase() === `https://${host?.toLowerCase()}`;
+  return origin.toLowerCase() === `${scheme}://${host?.toLowerCase()}`;
 }
