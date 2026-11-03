@@ -1,0 +1,285 @@
+import { homedir } from "node:os";
+import type { VarysPaths } from "../../core/paths.js";
+import type { Output } from "../commands.js";
+import {
+  parseAppConfig,
+  readConfigFile,
+  type SpeechMode,
+  saveUserName,
+  saveVoiceChoice,
+  usesOpenAI,
+} from "../config.js";
+import { defaultAgentStatus, defaultCliCommand, doctor } from "../doctor.js";
+import { hookLocations, updateHooks } from "../hooks.js";
+import { type ModelInstaller, modelInstallers } from "../models.js";
+import { checkOpenAIKey, type KeyCheck } from "../openai-check.js";
+import { describeKeySource, findOpenAIKey } from "../openai-key.js";
+import {
+  addStarterRoutine,
+  defaultExec,
+  installSkill,
+  prepareHome,
+  registerMcp,
+} from "../setup.js";
+import { type Prompter, skipped } from "./prompts.js";
+
+type AgentName = "claude-code" | "codex";
+
+export interface WizardDependencies {
+  paths: VarysPaths;
+  env: NodeJS.ProcessEnv;
+  prompter: Prompter;
+  userHome?: string;
+  skillSource?: string;
+  cliCommand?: string[];
+  agentStatus?: (name: AgentName) => Promise<{ ok: boolean; reason?: string }>;
+  exec?: (command: string, args: string[]) => Promise<number | null>;
+  installers?: (config: unknown, paths: VarysPaths) => Promise<ModelInstaller[]>;
+  checkKey?: (key: string) => Promise<KeyCheck>;
+  /** Checks everything at the end; resolves with the number of problems. */
+  verify?: (output: Output) => Promise<number>;
+}
+
+const steps = 4;
+const step = (n: number) => `setup ${n} of ${steps}`;
+const keyPage = "https://platform.openai.com/api-keys";
+
+/** Downloads models one after another in the background, keeping count for a progress bar. */
+function downloads(say: Prompter) {
+  const queued: ModelInstaller[] = [];
+  const failed: string[] = [];
+  let total = 0;
+  let finished = 0;
+  let current = 0;
+  let onProgress = () => {};
+  let running: Promise<void> = Promise.resolve();
+  const add = (installers: ModelInstaller[]) => {
+    for (const installer of installers) {
+      if (queued.some((known) => known.label === installer.label)) continue;
+      queued.push(installer);
+      total += installer.bytes;
+      running = running.then(async () => {
+        try {
+          if (!(await installer.installed())) {
+            await installer.install((received) => {
+              current = received;
+              onProgress();
+            });
+          }
+        } catch (error) {
+          failed.push(`${installer.label}: ${error instanceof Error ? error.message : error}`);
+        }
+        current = 0;
+        finished += installer.bytes;
+        onProgress();
+      });
+    }
+  };
+  return {
+    add,
+    /** Shows a progress bar until every download is done; resolves with what failed. */
+    async wait(label: string): Promise<string[]> {
+      if (finished < total) {
+        const bar = say.progress(label);
+        onProgress = () => bar.update(Math.min(total, finished + current), total);
+        onProgress();
+        await running;
+        if (failed.length === 0) {
+          bar.end(`Downloaded what hears and sees you (${Math.round(total / 1e6)} MB)`);
+        } else {
+          bar.end("Some downloads didn't finish; see below", false);
+        }
+      } else {
+        await running;
+      }
+      return failed;
+    },
+  };
+}
+
+/**
+ * The first-run setup in the terminal: checks the computer and connects Claude Code without
+ * asking, then asks only what it can't find out (which voice, the OpenAI key, the user's name),
+ * downloading the models meanwhile. Esc skips a question; running it again keeps what's there.
+ */
+export async function runSetupWizard(deps: WizardDependencies): Promise<number> {
+  const { paths, env, prompter: p } = deps;
+  const userHome = deps.userHome ?? homedir();
+  const cli = deps.cliCommand ?? defaultCliCommand();
+  const status = deps.agentStatus ?? defaultAgentStatus(paths);
+  const exec = deps.exec ?? defaultExec;
+  const installers = deps.installers ?? modelInstallers;
+  const checkKey = deps.checkKey ?? ((key: string) => checkOpenAIKey(key));
+  const quiet = () => {};
+
+  p.say("");
+  p.say("VARYS  eyes, ears and a voice for Claude Code", "brand");
+  p.say("This sets Varys up in about two minutes. Esc skips a question, Ctrl+C stops.", "quiet");
+
+  // 1. What can be found out without asking.
+  p.heading("Checking this computer", step(1));
+  let config = await prepareHome(paths, "openai", "claude-code", quiet);
+  const download = downloads(p);
+  download.add((await installers(config, paths)).filter((installer) => !installer.background));
+
+  let claude = await status("claude-code");
+  while (!claude.ok) {
+    p.problem(
+      `Claude Code isn't ready: ${claude.reason ?? "not found"}.`,
+      "Install it from https://code.claude.com, then run `claude` once and sign in.",
+    );
+    if (!(await p.enter("Press Enter to check again, or Esc to go on without it."))) break;
+    claude = await status("claude-code");
+  }
+  const codex = await status("codex");
+  const ready: AgentName[] = [
+    ...(claude.ok ? (["claude-code"] as const) : []),
+    ...(codex.ok ? (["codex"] as const) : []),
+  ];
+  if (ready.length > 0) {
+    const connected = await Promise.all(ready.map((name) => registerMcp(name, exec, cli)));
+    await installSkill(userHome, deps.skillSource);
+    const hookProblems = await updateHooks({
+      locations: hookLocations(env, userHome),
+      cli,
+      say: quiet,
+    });
+    for (const [index, name] of ready.entries()) {
+      const label = name === "codex" ? "Codex" : "Claude Code";
+      if (connected[index] === true && hookProblems === 0) {
+        p.done(`${label} is ready and connected: voice tools, skill, session hooks`);
+      } else {
+        p.problem(
+          `${label} is ready, but connecting it to Varys didn't fully work.`,
+          "Run `varys doctor` after setup to see what's missing.",
+        );
+      }
+    }
+  }
+  await addStarterRoutine(paths, quiet);
+  p.done("Started downloading what hears and sees you, in the background");
+
+  // 2. The voice.
+  p.heading("Which voice should Varys use?", step(2));
+  const local = !usesOpenAI(config);
+  const mode = await p.select<SpeechMode>(
+    "",
+    [
+      {
+        value: "openai",
+        label: "OpenAI voice",
+        detail: "answers instantly, sounds natural. Paid per use with your OpenAI key.",
+      },
+      {
+        value: "local",
+        label: "On this computer",
+        detail: "free and private, a little slower. One 620 MB download.",
+      },
+    ],
+    local ? 1 : 0,
+  );
+  if (mode === "local") {
+    await saveVoiceChoice(paths.config, "local");
+    p.done("Varys speaks and listens on this computer; nothing you say goes to OpenAI");
+  } else if (mode === "openai") {
+    await chooseOpenAIKey(deps, checkKey, await readConfigFile(paths.config));
+  } else {
+    p.note("Kept the voice as it was.");
+  }
+  config = await readConfigFile(paths.config);
+  download.add((await installers(config, paths)).filter((installer) => !installer.background));
+
+  // 3. The user's name.
+  p.heading("What should Varys call you?", step(3));
+  const known = parseAppConfig(config).conversation.userName;
+  const name = await p.text("Your name:", known === "the user" ? undefined : known);
+  if (name !== skipped && name.length <= 60) {
+    await saveUserName(paths.config, name);
+    p.done(`Varys will call you ${name}`);
+  } else {
+    p.note('Varys will just say "you".');
+  }
+
+  // 4. Finish the downloads and check it all.
+  p.heading("Finishing up", step(4));
+  // A model that didn't download shows up in the check below, with how to get it.
+  await download.wait("Downloading what hears and sees you");
+  const found: string[] = [];
+  const check: Output = { out: quiet, err: (line) => found.push(line) };
+  const problems = await (
+    deps.verify ??
+    ((output: Output) =>
+      doctor({ paths, output, env, userHome, cliCommand: cli, agentStatus: status }))
+  )(check);
+  if (problems === 0) {
+    p.done("Checked everything: it all works");
+  } else {
+    for (const line of found) {
+      if (line.startsWith("! ")) p.problem(line.slice(2));
+      else p.say(line.trim(), "quiet");
+    }
+  }
+
+  p.say("");
+  p.say("Varys is set up.", "good");
+  p.say(
+    "New Claude Code sessions can now reach you out loud through Varys. Restart the ones that are open.",
+    "ink",
+  );
+  p.say("Run `varys` to start it and see what it's doing.", "ink");
+  p.say("");
+  return problems === 0 ? 0 : 1;
+}
+
+/** Uses the OpenAI key that is there when it works, or asks for one until one works. */
+async function chooseOpenAIKey(
+  deps: WizardDependencies,
+  checkKey: (key: string) => Promise<KeyCheck>,
+  config: unknown,
+): Promise<void> {
+  const { paths, env, prompter: p } = deps;
+  const found = findOpenAIKey(config, env);
+  if (found !== undefined && !found.placeholder) {
+    const check = await checkKey(found.key);
+    if (check.ok) {
+      await saveVoiceChoice(paths.config, "openai");
+      p.done(`Your OpenAI key works (from ${describeKeySource(found.source)})`);
+      return;
+    }
+    if (!check.rejected) {
+      await saveVoiceChoice(paths.config, "openai");
+      p.note(`Couldn't reach OpenAI to check your key (${check.detail}); keeping it.`);
+      return;
+    }
+    p.problem(`OpenAI turned down the key in ${describeKeySource(found.source)}.`);
+  }
+  p.say(`Make a key at ${keyPage} and paste it here.`, "quiet");
+  for (;;) {
+    const key = await p.secret("OpenAI key (hidden):");
+    if (key === skipped) {
+      await saveVoiceChoice(paths.config, "openai");
+      p.note(
+        `No key for now. Run \`varys setup\` again when you have one, or put it in ${paths.config}.`,
+      );
+      return;
+    }
+    const check = await checkKey(key);
+    if (check.ok || !check.rejected) {
+      await saveVoiceChoice(paths.config, "openai", key);
+      if (check.ok) p.done("Key works. Saved in config.json, which only you can read");
+      else p.note(`Couldn't reach OpenAI to check it (${check.detail}); saved it anyway.`);
+      return;
+    }
+    p.problem(`OpenAI turned that key down (${check.detail}).`);
+    const next = await p.select("", [
+      { value: "again", label: "Try another key" },
+      { value: "local", label: "Use the voice on this computer instead" },
+    ]);
+    if (next === "local") {
+      await saveVoiceChoice(paths.config, "local");
+      p.done("Varys speaks and listens on this computer; nothing you say goes to OpenAI");
+      return;
+    }
+    if (next === skipped) return;
+  }
+}

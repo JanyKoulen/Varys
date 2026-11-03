@@ -218,6 +218,50 @@ export async function savePlaceChoice(
   await writeConfigFile(path, { ...root, places: { ...places, [place]: ordered } });
 }
 
+/**
+ * Switches config.json to OpenAI's voices (with the key, when given) or to the voices on this
+ * computer, keeping every other setting, the voices' own settings too.
+ */
+export async function saveVoiceChoice(
+  path: string,
+  mode: SpeechMode,
+  apiKey?: string,
+): Promise<void> {
+  const raw = await readConfigFile(path);
+  const root = typeof raw === "object" && raw !== null ? (raw as Record<string, unknown>) : {};
+  const voice = (typeof root.voice === "object" && root.voice !== null ? root.voice : {}) as Record<
+    string,
+    unknown
+  >;
+  const part = (key: string) =>
+    (typeof voice[key] === "object" && voice[key] !== null ? voice[key] : {}) as Record<
+      string,
+      unknown
+    >;
+  const next: Record<string, unknown> = {
+    ...root,
+    voice: {
+      ...voice,
+      textToSpeech: { ...part("textToSpeech"), provider: mode === "local" ? "kokoro" : "openai" },
+      speechToText: { ...part("speechToText"), provider: mode === "local" ? "parakeet" : "openai" },
+    },
+  };
+  if (apiKey !== undefined) {
+    const openai = typeof root.openai === "object" && root.openai !== null ? root.openai : {};
+    next.openai = { ...openai, apiKey };
+  }
+  await writeConfigFile(path, next);
+}
+
+/** Keeps what the live voice calls the user. */
+export async function saveUserName(path: string, name: string): Promise<void> {
+  const raw = await readConfigFile(path);
+  const root = typeof raw === "object" && raw !== null ? (raw as Record<string, unknown>) : {};
+  const conversation =
+    typeof root.conversation === "object" && root.conversation !== null ? root.conversation : {};
+  await writeConfigFile(path, { ...root, conversation: { ...conversation, userName: name } });
+}
+
 const keyOrder = ["devices", "folders", ...roles];
 function order(key: string): number {
   const index = keyOrder.indexOf(key);

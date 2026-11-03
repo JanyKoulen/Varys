@@ -1,0 +1,160 @@
+import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { ModelInstaller } from "../../../src/cli/models.js";
+import type { KeyCheck } from "../../../src/cli/openai-check.js";
+import { type Prompter, skipped } from "../../../src/cli/wizard/prompts.js";
+import { runSetupWizard, type WizardDependencies } from "../../../src/cli/wizard/setup-wizard.js";
+import { varysPaths } from "../../../src/core/paths.js";
+
+/** Answers the wizard's questions in order and keeps what it showed. */
+function scripted(answers: unknown[]) {
+  const shown: string[] = [];
+  const next = (kind: string, question: string) => {
+    shown.push(`? ${question}`);
+    if (answers.length === 0) throw new Error(`No answer left for ${kind} "${question}"`);
+    return answers.shift();
+  };
+  const prompter: Prompter = {
+    paint: (text) => text,
+    say: (text) => shown.push(text),
+    done: (text) => shown.push(`✓ ${text}`),
+    problem: (text) => shown.push(`! ${text}`),
+    note: (text) => shown.push(`- ${text}`),
+    heading: (text) => shown.push(`# ${text}`),
+    select: async (question, choices) => {
+      const answer = next("select", question || choices.map((choice) => choice.label).join("/"));
+      return answer as never;
+    },
+    secret: async (question) => next("secret", question) as string,
+    text: async (question) => next("text", question) as string,
+    enter: async (question) => next("enter", question) as boolean,
+    progress: () => ({ update: () => {}, end: (text) => shown.push(`✓ ${text}`) }),
+    close: () => {},
+  };
+  return { prompter, shown };
+}
+
+describe("setup wizard", () => {
+  let root: string;
+  let installed: string[];
+  let execs: string[][];
+
+  beforeEach(async () => {
+    root = await mkdtemp(join(tmpdir(), "varys-wizard-"));
+    await mkdir(join(root, "user", ".claude"), { recursive: true });
+    installed = [];
+    execs = [];
+  });
+  afterEach(async () => {
+    await rm(root, { recursive: true, force: true });
+  });
+
+  const model = (label: string, background = false): ModelInstaller => ({
+    label,
+    background,
+    bytes: 1_000_000,
+    install: async () => {
+      installed.push(label);
+    },
+    installed: async () => installed.includes(label),
+  });
+
+  function deps(
+    prompter: Prompter,
+    overrides: Partial<WizardDependencies> & { claude?: boolean; check?: KeyCheck } = {},
+  ): WizardDependencies {
+    return {
+      paths: varysPaths({ VARYS_HOME: join(root, "varys") }),
+      env: {},
+      prompter,
+      userHome: join(root, "user"),
+      skillSource: join(root, "no-skill"),
+      cliCommand: ["node", "/opt/varys/cli/main.js"],
+      agentStatus: async (name) =>
+        name === "claude-code" && overrides.claude !== false
+          ? { ok: true }
+          : { ok: false, reason: `${name} is not installed` },
+      exec: async (command, args) => {
+        execs.push([command, ...args]);
+        return 0;
+      },
+      installers: async (config) => {
+        const voice = (config as { voice?: { textToSpeech?: { provider?: string } } }).voice;
+        return [
+          model("wake word"),
+          ...(voice?.textToSpeech?.provider === "kokoro" ? [model("Kokoro voice")] : []),
+          model("sound detector", true),
+        ];
+      },
+      checkKey: async () => overrides.check ?? { ok: true },
+      verify: async () => 0,
+      ...overrides,
+    };
+  }
+
+  const config = async () =>
+    JSON.parse(await readFile(join(root, "varys", "config.json"), "utf8")) as Record<
+      string,
+      Record<string, unknown>
+    >;
+
+  it("connects Claude Code, keeps a working key from the environment and saves the name", async () => {
+    const { prompter, shown } = scripted(["openai", "User One"]);
+    const code = await runSetupWizard({
+      ...deps(prompter),
+      env: { OPENAI_API_KEY: "sk-real-key" },
+    });
+    expect(code).toBe(0);
+    expect(shown).toContain(
+      "✓ Claude Code is ready and connected: voice tools, skill, session hooks",
+    );
+    expect(shown).toContain(
+      "✓ Your OpenAI key works (from the OPENAI_API_KEY environment variable)",
+    );
+    expect(shown).toContain("✓ Varys will call you User One");
+    expect(
+      execs.some((args) => args.join(" ").startsWith("claude mcp add-json --scope user")),
+    ).toBe(true);
+    // Sounds wait for Varys to start.
+    expect(installed).toEqual(["wake word"]);
+    const saved = await config();
+    expect(saved.conversation?.userName).toBe("User One");
+    // The key stays where it was.
+    expect(saved.openai?.apiKey).toBe("");
+  });
+
+  it("asks for a key, and moves to local voices when OpenAI turns it down", async () => {
+    const { prompter, shown } = scripted(["openai", "sk-wrong", "local", skipped]);
+    await runSetupWizard(
+      deps(prompter, { check: { ok: false, rejected: true, detail: "401 Unauthorized" } }),
+    );
+    expect(shown).toContain("! OpenAI turned that key down (401 Unauthorized).");
+    const saved = await config();
+    expect(saved.voice).toEqual({
+      textToSpeech: { provider: "kokoro" },
+      speechToText: { provider: "parakeet" },
+    });
+    expect(saved.openai?.apiKey).toBe("");
+    // The local voice is downloaded once it is picked.
+    expect(installed).toEqual(["wake word", "Kokoro voice"]);
+    expect(shown).toContain('- Varys will just say "you".');
+  });
+
+  it("saves a key that works", async () => {
+    const { prompter, shown } = scripted(["openai", "sk-good", "Sam"]);
+    await runSetupWizard(deps(prompter));
+    expect(shown).toContain("✓ Key works. Saved in config.json, which only you can read");
+    expect((await config()).openai?.apiKey).toBe("sk-good");
+    expect(shown.join("\n")).not.toContain("sk-good");
+  });
+
+  it("says how to get Claude Code, and goes on without it when asked", async () => {
+    const { prompter, shown } = scripted([false, skipped, skipped]);
+    await runSetupWizard(deps(prompter, { claude: false }));
+    expect(shown).toContain("! Claude Code isn't ready: claude-code is not installed.");
+    expect(execs).toEqual([]);
+    expect(shown).toContain("- Kept the voice as it was.");
+  });
+});

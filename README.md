@@ -27,7 +27,7 @@ npm run build
 npx varys setup
 ```
 
-**2. Add your OpenAI key.** Varys uses it for its voice and for transcribing what you say. Get one at [platform.openai.com/api-keys](https://platform.openai.com/api-keys), open `~/.varys/config.json` (setup created it, and only you can read it), and put your key between the empty quotes:
+**2. Add your OpenAI key.** Varys uses it for its voice and for transcribing what you say. Run in a terminal, `varys setup` is a short guided setup: it checks Claude Code and connects it, asks which voice you want (OpenAI's, or the voices on this computer), takes the key in a hidden field, checks it with OpenAI and saves it, and asks what Varys should call you. Esc skips a question, and running it again keeps what you set. Without a terminal, or with any option such as `--local`, setup runs straight through as described below. To add the key by hand, get one at [platform.openai.com/api-keys](https://platform.openai.com/api-keys), open `~/.varys/config.json` (setup created it, and only you can read it), and put your key between the empty quotes:
 
 ```json
 "openai": { "apiKey": "" },

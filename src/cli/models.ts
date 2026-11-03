@@ -25,6 +25,8 @@ export interface ModelInstaller {
    * and the feature it serves switches on once it is there.
    */
   background: boolean;
+  /** How big the download is. */
+  bytes: number;
   /** Downloads it; does nothing if it is already installed. */
   install(onProgress: (received: number, total: number) => void): Promise<void>;
   installed(): Promise<boolean>;
@@ -75,6 +77,7 @@ export async function modelInstallers(
   const installers: ModelInstaller[] = voiceModels.map(([spec, label, background]) => ({
     label: `${label} (${spec.id})`,
     background,
+    bytes: spec.size,
     async install(onProgress) {
       await installModel(spec, { modelsDir: paths.models, onProgress });
     },
@@ -86,6 +89,7 @@ export async function modelInstallers(
   installers.push({
     label: `person detector (${detector.id})`,
     background: false,
+    bytes: detector.bytes,
     async install(onProgress) {
       await ensureModel(detector, { home: paths.home, onProgress });
     },
@@ -96,6 +100,7 @@ export async function modelInstallers(
       installers.push({
         label: `face recognition (${spec.id})`,
         background: true,
+        bytes: spec.bytes,
         async install(onProgress) {
           await ensureModel(spec, { home: paths.home, onProgress });
         },

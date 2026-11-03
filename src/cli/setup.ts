@@ -78,7 +78,7 @@ async function exists(path: string): Promise<boolean> {
   }
 }
 
-function defaultExec(command: string, args: string[]): Promise<number | null> {
+export function defaultExec(command: string, args: string[]): Promise<number | null> {
   return runCommand(command, args, { cwd: homedir(), env: process.env, timeoutMs: 30_000 }).then(
     (result) => (result.spawnError === undefined ? result.exitCode : null),
   );
@@ -98,29 +98,7 @@ export async function setup(options: SetupOptions, deps: SetupDependencies): Pro
   const say = output.out;
   let problems = 0;
 
-  await mkdir(paths.home, { recursive: true, mode: 0o700 });
-  const moved = await moveToGeneralFolder(paths);
-  await mkdir(paths.routines, { recursive: true });
-  await ensureAgentWorkspace(paths);
-  say(`Varys folder: ${paths.home}`);
-  say(`Your routines, profile and Varys's instructions: ${paths.agent}`);
-  if (moved.length > 0) say(`  moved there from ${paths.home}: ${moved.join(", ")}`);
-
-  if (await exists(paths.config)) {
-    say("Kept the existing config.json.");
-  } else {
-    const config = defaultConfig(options.mode, options.agent);
-    await writeFile(paths.config, `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600 });
-    say(`Wrote config.json (${options.mode === "local" ? "local voices" : "OpenAI voices"}).`);
-  }
-  let config = await readConfigFile(paths.config);
-  if (usesOpenAI(config) && !hasKeySlot(config)) {
-    const root = config as Record<string, unknown>;
-    const openai = typeof root.openai === "object" && root.openai !== null ? root.openai : {};
-    config = { ...root, openai: { ...openai, apiKey: "" } };
-    await writeFile(paths.config, `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600 });
-    say('Added an empty "openai": { "apiKey": "" } to config.json for your OpenAI key.');
-  }
+  const config = await prepareHome(paths, options.mode, options.agent, say);
 
   if (options.installModels) {
     const all = await (deps.installers ?? modelInstallers)(config, paths);
@@ -149,31 +127,16 @@ export async function setup(options: SetupOptions, deps: SetupDependencies): Pro
     }
   }
 
-  const routines = (await readdir(paths.routines)).filter((file) => file.endsWith(".md"));
-  if (routines.length === 0) {
-    await writeFile(join(paths.routines, "walk-in.md"), entranceRoutine);
-    say("Added routines/walk-in.md (greets you when you walk in).");
-  }
+  await addStarterRoutine(paths, say);
 
   const userHome = deps.userHome ?? homedir();
-  const skillSource =
-    deps.skillSource ?? fileURLToPath(new URL("../../skills/varys/", import.meta.url));
-  if (await exists(skillSource)) {
-    for (const [agentHome, skills] of [
-      [".claude", join(userHome, ".claude", "skills", "varys")],
-      [".codex", join(userHome, ".agents", "skills", "varys")],
-    ] as const) {
-      if (await exists(join(userHome, agentHome))) {
-        await cp(skillSource, skills, { recursive: true, force: true });
-        say(`Installed the varys skill in ${skills}`);
-      }
-    }
+  for (const skills of await installSkill(userHome, deps.skillSource)) {
+    say(`Installed the varys skill in ${skills}`);
   }
 
   const status = deps.agentStatus ?? defaultAgentStatus(paths);
   const exec = deps.exec ?? defaultExec;
   const cli = deps.cliCommand ?? defaultCliCommand();
-  const mcp = [...cli, "mcp"];
   const ready: string[] = [];
   for (const name of ["claude-code", "codex"] as const) {
     const label = name === "codex" ? "Codex" : "Claude Code";
@@ -184,26 +147,9 @@ export async function setup(options: SetupOptions, deps: SetupDependencies): Pro
     }
     ready.push(name);
     if (options.register) {
-      const command = name === "codex" ? "codex" : "claude";
-      const scope = name === "codex" ? [] : ["--scope", "user"];
-      // Replaces an earlier registration, which may point at another copy of Varys.
-      await exec(command, ["mcp", "remove", ...scope, "varys"]);
-      // Claude Code keeps Varys's few tools always loaded, so a session using one doesn't first
-      // spend a step looking it up.
-      const [mcpCommand = "", ...mcpArgs] = mcp;
-      const add =
-        name === "codex"
-          ? ["mcp", "add", "varys", "--", ...mcp]
-          : [
-              "mcp",
-              "add-json",
-              ...scope,
-              "varys",
-              JSON.stringify(varysMcpConfig(mcpCommand, mcpArgs).mcpServers.varys),
-            ];
-      const code = await exec(command, add);
+      const registered = await registerMcp(name, exec, cli);
       say(
-        code === 0
+        registered
           ? `  Registered the varys MCP server with ${label}.`
           : `  Could not register the MCP server with ${label}.`,
       );
@@ -252,4 +198,95 @@ export async function setup(options: SetupOptions, deps: SetupDependencies): Pro
   say('     Claude "help me set up Varys".');
   say("  4. Run `varys doctor` while Varys runs to check devices, audio and your sessions too.");
   return problems === 0 ? 0 : 1;
+}
+
+/**
+ * Makes ~/.varys and the general folder, and writes config.json if there is none, with an empty
+ * key slot for OpenAI's voices. Resolves with the config as it now is.
+ */
+export async function prepareHome(
+  paths: VarysPaths,
+  mode: SpeechMode,
+  agent: SetupOptions["agent"],
+  say: (line: string) => void,
+): Promise<unknown> {
+  await mkdir(paths.home, { recursive: true, mode: 0o700 });
+  const moved = await moveToGeneralFolder(paths);
+  await mkdir(paths.routines, { recursive: true });
+  await ensureAgentWorkspace(paths);
+  say(`Varys folder: ${paths.home}`);
+  say(`Your routines, profile and Varys's instructions: ${paths.agent}`);
+  if (moved.length > 0) say(`  moved there from ${paths.home}: ${moved.join(", ")}`);
+
+  if (await exists(paths.config)) {
+    say("Kept the existing config.json.");
+  } else {
+    const config = defaultConfig(mode, agent);
+    await writeFile(paths.config, `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600 });
+    say(`Wrote config.json (${mode === "local" ? "local voices" : "OpenAI voices"}).`);
+  }
+  let config = await readConfigFile(paths.config);
+  if (usesOpenAI(config) && !hasKeySlot(config)) {
+    const root = config as Record<string, unknown>;
+    const openai = typeof root.openai === "object" && root.openai !== null ? root.openai : {};
+    config = { ...root, openai: { ...openai, apiKey: "" } };
+    await writeFile(paths.config, `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600 });
+    say('Added an empty "openai": { "apiKey": "" } to config.json for your OpenAI key.');
+  }
+  return config;
+}
+
+/** Adds the walk-in routine when there are no routines yet. */
+export async function addStarterRoutine(paths: VarysPaths, say: (line: string) => void) {
+  const routines = (await readdir(paths.routines)).filter((file) => file.endsWith(".md"));
+  if (routines.length === 0) {
+    await writeFile(join(paths.routines, "walk-in.md"), entranceRoutine);
+    say("Added routines/walk-in.md (greets you when you walk in).");
+  }
+}
+
+/** Copies the varys skill to each agent that is installed; resolves with where it went. */
+export async function installSkill(userHome: string, source?: string): Promise<string[]> {
+  const skillSource = source ?? fileURLToPath(new URL("../../skills/varys/", import.meta.url));
+  const installed: string[] = [];
+  if (!(await exists(skillSource))) return installed;
+  for (const [agentHome, skills] of [
+    [".claude", join(userHome, ".claude", "skills", "varys")],
+    [".codex", join(userHome, ".agents", "skills", "varys")],
+  ] as const) {
+    if (await exists(join(userHome, agentHome))) {
+      await cp(skillSource, skills, { recursive: true, force: true });
+      installed.push(skills);
+    }
+  }
+  return installed;
+}
+
+/**
+ * Registers the varys MCP server with an agent, replacing an earlier registration, which may
+ * point at another copy of Varys. Resolves with whether it worked.
+ */
+export async function registerMcp(
+  name: "claude-code" | "codex",
+  exec: (command: string, args: string[]) => Promise<number | null>,
+  cli: string[],
+): Promise<boolean> {
+  const mcp = [...cli, "mcp"];
+  const command = name === "codex" ? "codex" : "claude";
+  const scope = name === "codex" ? [] : ["--scope", "user"];
+  await exec(command, ["mcp", "remove", ...scope, "varys"]);
+  // Claude Code keeps Varys's few tools always loaded, so a session using one doesn't first
+  // spend a step looking it up.
+  const [mcpCommand = "", ...mcpArgs] = mcp;
+  const add =
+    name === "codex"
+      ? ["mcp", "add", "varys", "--", ...mcp]
+      : [
+          "mcp",
+          "add-json",
+          ...scope,
+          "varys",
+          JSON.stringify(varysMcpConfig(mcpCommand, mcpArgs).mcpServers.varys),
+        ];
+  return (await exec(command, add)) === 0;
 }

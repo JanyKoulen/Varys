@@ -504,7 +504,12 @@ function runningChecks(client: ControlClient) {
   };
 }
 
-const setupCommand: Command = async (args, { output, paths, env, client }) => {
+const setupCommand: Command = async (args, { output, paths, env, client, interactive }) => {
+  // A person at a terminal gets the wizard; agents, scripts and flags get the plain setup.
+  if (interactive === true && args.length === 0) {
+    const { runWizardInTerminal } = await import("./wizard/terminal.js");
+    return runWizardInTerminal({ paths, env, output });
+  }
   // Loaded on demand: it pulls in the native model runtimes, which hooks like `notify` must not wait for.
   const { parseSetupArgs, setup } = await import("./setup.js");
   return setup(parseSetupArgs(args), {

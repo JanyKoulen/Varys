@@ -133,6 +133,7 @@ describe("setup", () => {
         {
           label: "wake word",
           background: false,
+          bytes: 100,
           async install(onProgress) {
             onProgress(50, 100);
             onProgress(100, 100);
@@ -270,6 +271,7 @@ describe("setup", () => {
     const model = (label: string, background: boolean) => ({
       label,
       background,
+      bytes: 100,
       install: async () => {
         fetched.push(label);
       },
@@ -300,6 +302,7 @@ describe("setup", () => {
           {
             label: "Parakeet",
             background: false,
+            bytes: 100,
             install: async () => {
               throw new Error("HTTP 503");
             },

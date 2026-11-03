@@ -14,7 +14,9 @@ what comes back. It starts Varys if it isn't running (--verbose, --port as for s
 
 Commands:
   view                Open the live view (what \`varys\` alone does in a terminal)
-  setup               Create ~/.varys, download local models, connect your agents and
+  setup               Guided setup in a terminal: connect your agents, pick the voice,
+                      add the OpenAI key; with options or without a terminal, create
+                      ~/.varys, download local models, connect your agents and
                       check it all (--local for on-device voices, --agent codex,
                       --skip-models)
   doctor              Check each piece of the setup and print a fix for anything wrong
