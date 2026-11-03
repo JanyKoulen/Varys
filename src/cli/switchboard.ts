@@ -148,6 +148,14 @@ export function doneLine(reply: string | undefined): string {
     : `I'm done. ${first} ${cut(question)}`;
 }
 
+/**
+ * How a session is named out loud. One in a folder called Varys would be "Varys says: …", as if
+ * Varys itself spoke, so it is "Your Varys session".
+ */
+export function spokenName(name: string): string {
+  return /^varys$/i.test(name.trim()) ? "Your Varys session" : name;
+}
+
 /** "Tester says: the build passed. Reviewer says: two comments are open." */
 export function bundle(messages: readonly { agent: AgentInfo; text: string }[]): string {
   const byAgent = new Map<string, { name: string; texts: string[] }>();
@@ -157,7 +165,7 @@ export function bundle(messages: readonly { agent: AgentInfo; text: string }[]):
     byAgent.set(message.agent.id, entry);
   }
   return [...byAgent.values()]
-    .map(({ name, texts }) => `${name} says: ${texts.join(" ")}`)
+    .map(({ name, texts }) => `${spokenName(name)} says: ${texts.join(" ")}`)
     .join(" ");
 }
 

@@ -15,6 +15,7 @@ import {
 } from "./conversation-router.js";
 import type { LiveVoiceParts } from "./live-voice.js";
 import type { Projects } from "./projects.js";
+import { spokenName } from "./switchboard.js";
 
 export interface ConversationTasksParts {
   /** Undefined until the app has started. */
@@ -281,7 +282,7 @@ export function createConversationTasks(parts: ConversationTasksParts): Conversa
         });
         void run(() => {}, new AbortController().signal)
           .then((answer) =>
-            answer === "" ? undefined : app.speak(`${project.name} says: ${answer}`),
+            answer === "" ? undefined : app.speak(`${spokenName(project.name)} says: ${answer}`),
           )
           .catch((error: unknown) =>
             app.log(`${project.name} failed: ${error instanceof Error ? error.message : error}`),
@@ -335,7 +336,7 @@ export function createConversationTasks(parts: ConversationTasksParts): Conversa
       });
       void run(() => {}, new AbortController().signal)
         .then((answer) =>
-          answer === "" ? undefined : app.speak(`${project.name} says: ${answer}`),
+          answer === "" ? undefined : app.speak(`${spokenName(project.name)} says: ${answer}`),
         )
         .catch((error: unknown) =>
           app.log(`${project.name} failed: ${error instanceof Error ? error.message : error}`),

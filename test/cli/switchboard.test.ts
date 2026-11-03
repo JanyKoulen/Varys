@@ -301,4 +301,10 @@ describe("switchboard", () => {
       ]),
     ).toBe("Claude in web says: one. three. Claude in api says: two!");
   });
+
+  it("names a session in a folder called Varys so it isn't taken for Varys itself", () => {
+    expect(bundle([{ agent: { id: "v", name: "Varys" }, text: "3 tests failed" }])).toBe(
+      "Your Varys session says: 3 tests failed.",
+    );
+  });
 });
