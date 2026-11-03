@@ -30,6 +30,25 @@ export function namesVarys(words: string): boolean {
   return named.test(words.trim());
 }
 
+/** Small talk the live voice answers itself: "Varys, how are you?". */
+const smallTalk =
+  /^(?:how\s+are\s+you|how's\s+it\s+going|how\s+is\s+it\s+going|what's\s+up|whats\s+up|are\s+you\s+there|can\s+you\s+hear\s+me|good\s+(?:morning|evening|night))\b/i;
+
+/**
+ * A request or question put to Varys by name, e.g. "Varys, could you play some jazz?", with
+ * nothing more to work out before it is passed on: the words are already heard.
+ */
+export function asksVarys(words: string): boolean {
+  const text = words.trim();
+  if (!named.test(text)) return false;
+  const rest = text
+    .replace(new RegExp(`^(?:(?:hey|hi|ok|okay|so|and|um|uh|oh)${gap})*${name}\\b${gap}?`, "i"), "")
+    .replace(new RegExp(`${gap}?\\b${name}\\W*$`, "i"), "")
+    .trim();
+  if (rest === "" || smallTalk.test(rest)) return false;
+  return request.test(rest);
+}
+
 /**
  * `busyRoom`: a TV or music was on, so only Varys's name counts. `recentlyTalked`: a
  * conversation with Varys ended moments ago, so a request is likely more of it.

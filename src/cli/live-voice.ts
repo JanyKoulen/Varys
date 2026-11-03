@@ -25,7 +25,7 @@ import { remainder, type Speech } from "../voice/speech.js";
 import type { VoiceCheck } from "../voice/your-voice.js";
 import type { DeviceListener } from "./app.js";
 import { parseApproval } from "./approve.js";
-import { forVarys, namesVarys, saysGoodbye } from "./attention.js";
+import { asksVarys, forVarys, namesVarys, saysGoodbye } from "./attention.js";
 import { type Conductor, createConductor } from "./conductor.js";
 import { type Routed, type RouteState, stoppedReply } from "./conversation-router.js";
 import { createProgressTalk } from "./progress-talk.js";
@@ -282,6 +282,8 @@ const liveLateMs = 3000;
 const turnPauseMs = 1500;
 /** How long after the user's turn the live voice has to reply or hand it on. */
 const replyWaitMs = 3500;
+/** What Varys says as it passes on a request it heard before the conversation opened. */
+const passingOn = "On it.";
 /** How long after "On it." the live voice has to actually hand the words on. */
 const promiseWaitMs = 1500;
 /** What is said this soon after "Hey Varys" is the user's request, in their voice. */
@@ -916,6 +918,36 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
     if (result.say !== "") tell(current, result.say);
   }
 
+  /**
+   * Passes on a request Varys heard before the conversation opened, with a quick "On it.", and
+   * tells the live voice what was said, so it can follow the conversation without answering
+   * it again.
+   */
+  async function passOn(
+    current: Conversation,
+    words: string,
+    timed: (line: string) => string,
+  ): Promise<void> {
+    const { deviceId, session } = current;
+    current.lastHeardAt = now();
+    detail(`${parts.nameOf(deviceId)} heard: "${words}"`, { kind: "heard" });
+    detail(timed("Varys passes it on itself, as it already heard it"));
+    tell(current, passingOn);
+    const context = `${userName()} just said to you: "${words}". Varys has passed it on and the answer will be said out loud. Say nothing about it.`;
+    if (session.inform !== undefined) {
+      void (async () => {
+        // A conversation that is still connecting is told once it can be.
+        for (let waited = 0; waited < startWaitMs; waited += pollMs) {
+          if (conversations.get(deviceId) !== current) return;
+          if (session.inform?.(context) === true) return;
+          await pause(pollMs);
+        }
+      })();
+    }
+    const result = await handle(deviceId, current, words, timed);
+    if (result.say !== "") tell(current, result.say);
+  }
+
   /** The time the live voice had to deal with the turn is up. */
   function settled(current: Conversation, turn: Turn, timed: (line: string) => string): void {
     if (current.turn === turn) current.turn = undefined;
@@ -1176,6 +1208,10 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
 
     if (from?.confirm === true) {
       confirm(current, from.words, true);
+    } else if (from !== undefined && session.hear === undefined && asksVarys(from.words)) {
+      // "Varys, could you…": Varys already heard the request, so it goes on at once, rather
+      // than after the live voice has heard it again and decided to hand it on.
+      void passOn(current, from.words, timed);
     } else if (from !== undefined) {
       // The live voice hears the user's words as they said them, from a moment before.
       if (session.hear !== undefined) session.hear(from.words);

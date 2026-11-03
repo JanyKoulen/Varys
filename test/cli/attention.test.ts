@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { forVarys, saysGoodbye } from "../../src/cli/attention.js";
+import { asksVarys, forVarys, saysGoodbye } from "../../src/cli/attention.js";
 
 const quietRoom = { busyRoom: false, recentlyTalked: false };
 
@@ -49,6 +49,32 @@ describe("forVarys", () => {
       reason: "a TV or music was on, and it didn't name Varys",
     });
     expect(forVarys("  ", quietRoom).reason).toBe("nothing in it came through as words");
+  });
+});
+
+describe("asksVarys", () => {
+  it("is a request or question put to Varys by name", () => {
+    for (const words of [
+      "Varys, could you help me with changing the song to single version of Last Christmas on Spotify?",
+      "Hey Varys, what's the weather?",
+      "Okay Varys play some jazz",
+      "Could you turn the music down, Varys?",
+    ]) {
+      expect(asksVarys(words)).toBe(true);
+    }
+  });
+
+  it("isn't small talk, just the name, or words that don't ask anything", () => {
+    for (const words of [
+      "Varys, how are you?",
+      "Varys",
+      "Hey Varys",
+      "Thanks, Varys",
+      "Varys, I'm going to make some tea",
+      "Could you pass the salt?",
+    ]) {
+      expect(asksVarys(words)).toBe(false);
+    }
   });
 });
 

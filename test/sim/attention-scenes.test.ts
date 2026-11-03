@@ -187,8 +187,22 @@ describe("attention scenes", () => {
     await s.wait(6000);
 
     expect(s.heard()).not.toContain("tts: Was that for me?");
-    expect(s.live[0]?.heard).toEqual(["Varys what's the weather"]);
+    // Varys already heard the request, so it passes it on at once with "On it.", and the live
+    // voice is told what was said rather than hearing it again and answering it twice.
+    expect(s.live[0]?.heard).toEqual([]);
+    expect(s.live[0]?.notes.join(" ")).toContain("Varys what's the weather");
+    expect(s.heard()).toContain("tts: On it.");
     expect(s.heard()).toContain("tts: Twelve degrees and dry.");
+    expect(s.tasks).toHaveLength(1);
+  });
+
+  it("naming Varys for small talk leaves it to the live voice", async () => {
+    const s = await start();
+    await s.user.says("Varys how are you");
+    await s.wait(6000);
+
+    // The live voice hears it and answers it itself.
+    expect(s.live[0]?.heard).toEqual(["Varys how are you"]);
   });
 
   it("close speech that isn't a request is left alone, and the trace says why", async () => {
