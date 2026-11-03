@@ -10,6 +10,7 @@ export interface LiveConversationDependencies {
   onError?: (message: string) => void;
   transcriptSettleMs?: number;
   closeTimeoutMs?: number;
+  now?: () => number;
 }
 
 export function createLiveConversation(

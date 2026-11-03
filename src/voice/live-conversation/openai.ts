@@ -24,6 +24,14 @@ const maxAppendChars = 1800;
 const defaultTranscriptSettleMs = 300;
 const defaultCloseTimeoutMs = 15_000;
 const maxWordsChars = 2000;
+/**
+ * Words the user said this long before they spoke again are an older thought, not the start of
+ * the request they make now: a fragment Varys let go by a minute ago isn't part of it.
+ */
+const staleWordsMs = 45_000;
+/** "Mhm.", "Yeah.", "I see.": the live voice listening while the user thinks, not an answer. */
+const backchannel =
+  /^(?:(?:m+h?m+|mm+|hm+|uh[- ]?h?uh|uh-?h+|aha|ah|oh|yeah|yep|yes|right|i see|okay|ok|sure|go on|got it)[\s.,!…-]*)+$/i;
 
 export interface LiveSocket {
   send(text: string): void;
@@ -73,6 +81,7 @@ export interface OpenAILiveConversationOptions extends OpenAILiveConversationSet
   onError?: (message: string) => void;
   transcriptSettleMs?: number;
   closeTimeoutMs?: number;
+  now?: () => number;
 }
 
 export function createOpenAILiveConversation(
@@ -92,12 +101,15 @@ function startSession(
   const onError =
     options.onError ?? ((message: string) => console.error(`Live conversation: ${message}`));
   const settleMs = options.transcriptSettleMs ?? defaultTranscriptSettleMs;
+  const now = options.now ?? Date.now;
   const audio = createAsyncQueue<{ samples: Int16Array; sampleRate: number; channels: number }>();
   const transcriptHandlers = new Set<(update: TranscriptUpdate) => void>();
   let lastUserTurn = "";
   let lastSpeaker: TranscriptUpdate["speaker"] | undefined;
   let pendingAudio: Int16Array[] = [];
   let requestSinceHandoff = "";
+  /** When the user's words last came in. */
+  let lastUserAt = 0;
   /** What the live voice last said, to tell whether it asked the user something. */
   let lastAssistantTurn = "";
   let started = false;
@@ -140,14 +152,18 @@ function startSession(
   const recordTranscript = (speaker: TranscriptUpdate["speaker"], text: string) => {
     if (speaker === "user") {
       // Words the live voice answered itself, without asking anything back, were small talk:
-      // they aren't part of the next request. "On it." didn't answer them, so they stay.
+      // they aren't part of the next request. "On it." didn't answer them, so they stay, and so
+      // does a "Mhm." said while the user paused in the middle of a long request.
       if (
         lastSpeaker === "assistant" &&
         !lastAssistantTurn.trim().endsWith("?") &&
-        !promisesWork(lastAssistantTurn)
+        !promisesWork(lastAssistantTurn) &&
+        !backchannel.test(lastAssistantTurn.trim())
       ) {
         requestSinceHandoff = "";
       }
+      if (now() - lastUserAt > staleWordsMs) requestSinceHandoff = "";
+      lastUserAt = now();
       lastUserTurn = lastSpeaker === "user" ? lastUserTurn + text : text;
       requestSinceHandoff += text;
     } else {

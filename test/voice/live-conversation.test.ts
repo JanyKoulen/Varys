@@ -23,7 +23,12 @@ interface FakeServer {
 }
 
 function setup(
-  options: { handOff?: HandOff; closeTimeoutMs?: number; settings?: Record<string, unknown> } = {},
+  options: {
+    handOff?: HandOff;
+    closeTimeoutMs?: number;
+    settings?: Record<string, unknown>;
+    now?: () => number;
+  } = {},
 ) {
   const servers: FakeServer[] = [];
   const errors: string[] = [];
@@ -35,6 +40,7 @@ function setup(
     onError: (message) => errors.push(message),
     transcriptSettleMs: 0,
     closeTimeoutMs: options.closeTimeoutMs ?? 1000,
+    ...(options.now === undefined ? {} : { now: options.now }),
     connect: (url, headers) => {
       const server: FakeServer = {
         url,
@@ -264,6 +270,44 @@ describe("GPT-Live conversation", () => {
     await settle();
 
     expect(tasks).toEqual(["Play Last Christmas. Where's the music?"]);
+  });
+
+  it("keeps the start of a request the live voice only said 'Mhm.' to", async () => {
+    const { server, tasks } = setup();
+    server.emit({ type: "session.started" });
+    server.emit({
+      type: "session.input_transcript.delta",
+      delta: "What would be cool for a demo video, like the music part, and",
+    });
+    server.emit({ type: "session.output_transcript.delta", delta: "Mhm." });
+    server.emit({ type: "session.input_transcript.delta", delta: " you lowering the music." });
+    server.emit({
+      type: "session.delegation.created",
+      delegation: { id: "del_1", target: "client" },
+    });
+    await settle();
+    await settle();
+
+    expect(tasks).toEqual([
+      "What would be cool for a demo video, like the music part, and you lowering the music.",
+    ]);
+  });
+
+  it("leaves out words said long before the request", async () => {
+    let time = 0;
+    const { server, tasks } = setup({ now: () => time });
+    server.emit({ type: "session.started" });
+    server.emit({ type: "session.input_transcript.delta", delta: "Much as possible." });
+    time += 90_000;
+    server.emit({ type: "session.input_transcript.delta", delta: "Play One of the Girls." });
+    server.emit({
+      type: "session.delegation.created",
+      delegation: { id: "del_1", target: "client" },
+    });
+    await settle();
+    await settle();
+
+    expect(tasks).toEqual(["Play One of the Girls."]);
   });
 
   it("forgets what Varys already dealt with", async () => {

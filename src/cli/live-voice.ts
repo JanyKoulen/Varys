@@ -27,7 +27,7 @@ import type { DeviceListener } from "./app.js";
 import { parseApproval } from "./approve.js";
 import { asksVarys, forVarys, namesVarys, saysGoodbye } from "./attention.js";
 import { type Conductor, createConductor } from "./conductor.js";
-import { type Routed, type RouteState, stoppedReply } from "./conversation-router.js";
+import { type Routed, type RouteState, stoppedReply, stopTask } from "./conversation-router.js";
 import { createProgressTalk } from "./progress-talk.js";
 
 export interface LiveTranscript {
@@ -345,6 +345,12 @@ function unsaid(skipped: string, answer: string): string {
   const collapse = (text: string) => text.replace(/\s+/g, " ").trim();
   if (collapse(answer) === collapse(skipped)) return "";
   return remainder(skipped, answer) || answer.trim();
+}
+
+/** "Stop", or words that end with "Stop.": the user wants what Claude is doing stopped. */
+function saysStop(text: string): boolean {
+  const sentences = text.trim().split(/(?<=[.!?…])\s+/);
+  return stopTask.test(text.trim()) || stopTask.test(sentences.at(-1) ?? "");
 }
 
 function wordCount(text: string): number {
@@ -873,6 +879,7 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
     // "Yes, do it" to Claude's "Should I send it?": the live voice lets a bare answer pass.
     if (current.claudeAsked && parseApproval(words) !== "unclear") {
       detail(timed(`the live voice didn't answer "${words}", but it answers Claude's question`));
+      current.session.forget?.();
       const result = await handle(deviceId, current, words, timed);
       if (result.say !== "") tell(current, result.say);
       return;
@@ -888,6 +895,7 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
       return;
     }
     detail(timed(`the live voice didn't answer "${words}", but ${decided.reason}`));
+    current.session.forget?.();
     const result = await handle(deviceId, current, words, timed);
     if (result.say !== "") tell(current, result.say);
   }
@@ -952,8 +960,19 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
   function settled(current: Conversation, turn: Turn, timed: (line: string) => string): void {
     if (current.turn === turn) current.turn = undefined;
     if (turn.handedOn) return;
+    // "Stop" while Claude works: the live voice may say "Okay, stopping." without handing it
+    // on, and Claude would go on and answer anyway.
+    if ([...current.tasks].some((task) => task.running) && saysStop(turn.text)) {
+      turn.handedOn = true;
+      current.session.forget?.();
+      stopTasks(current);
+      parts.log("stopped Claude's task, as the user asked");
+      if (!turn.replied) tell(current, stoppedReply);
+      return;
+    }
     if (current.pending !== undefined && parseApproval(turn.text) !== "unclear") {
       // The live voice heard the answer to "Was that for me?" without handing it on.
+      current.session.forget?.();
       void handle(current.deviceId, current, turn.text.trim(), timed).then((result) => {
         if (result.say !== "" && !turn.replied) tell(current, result.say);
       });

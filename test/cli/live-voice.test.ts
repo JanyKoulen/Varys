@@ -488,6 +488,29 @@ describe("live voice", () => {
     expect(t.lines).toContain("stopped Claude's task, as the user asked");
   });
 
+  it("stops Claude when the live voice only says it stops and never hands 'stop' on", async () => {
+    let signal: AbortSignal | undefined;
+    const t = setup({
+      route: async () => ({
+        answer: (_onText, aborted) => {
+          signal = aborted;
+          return new Promise((resolve) => aborted.addEventListener("abort", () => resolve("")));
+        },
+      }),
+    });
+    t.live.watch("computer");
+    t.wake("computer");
+    await flush();
+    const session = t.conversation.sessions[0];
+    await session?.handOff("check who made the slides");
+    session?.say({ speaker: "user", text: "Stop." });
+    session?.say({ speaker: "assistant", text: "Okay. Stopping." });
+    await vi.advanceTimersByTimeAsync(6000);
+    expect(signal?.aborted).toBe(true);
+    expect(t.lines).toContain("stopped Claude's task, as the user asked");
+    expect(session?.forgotten).toBe(1);
+  });
+
   it("holds short bits said while Claude works, and passes them on together once it is done", async () => {
     const ran: string[] = [];
     let finish = (_text: string) => {};
