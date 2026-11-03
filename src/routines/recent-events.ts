@@ -12,6 +12,8 @@ export interface RecentEntry {
 export interface DigestOptions {
   maxEntries?: number;
   maxAgeMs?: number;
+  /** Only what happened after this, e.g. since an agent was last given the digest. */
+  since?: Date;
 }
 
 export interface RecentEvents {
@@ -127,8 +129,8 @@ export function createRecentEvents(options: RecentEventsOptions = {}): RecentEve
 
     entries: () => entries,
 
-    digest({ maxEntries = 10, maxAgeMs = 6 * 3_600_000 } = {}) {
-      const cutoff = now().getTime() - maxAgeMs;
+    digest({ maxEntries = 10, maxAgeMs = 6 * 3_600_000, since } = {}) {
+      const cutoff = Math.max(now().getTime() - maxAgeMs, (since?.getTime() ?? -1) + 1);
       const recent = entries.filter((entry) => entry.at.getTime() >= cutoff).slice(-maxEntries);
       return formatLines(recent);
     },

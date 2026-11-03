@@ -411,6 +411,9 @@ export const rememberPrompt = [
  * follow-ups like "and the other one?" make sense. When the agent supports it, that session's
  * process stays running between hand-offs, so a follow-up skips the agent's start-up.
  */
+/** A follow-up gets the full rules again after this many brief turns. */
+const fullRulesEvery = 8;
+
 export function createDelegate(options: DelegateOptions): VoiceDelegate {
   const followUpMs = options.followUpMs ?? 10 * 60_000;
   const now = options.now ?? Date.now;
@@ -517,6 +520,10 @@ export function createDelegate(options: DelegateOptions): VoiceDelegate {
   let unremembered = 0;
   /** Requests the warm agent is working on now. */
   let working = 0;
+  /** The session that was given the conversation's full rules, and turns since then. */
+  let ruled: { id: string; briefTurns: number } | undefined;
+  /** When the last answer was recorded: a follow-up's digest only has what came after. */
+  let answeredAt: Date | undefined;
 
   /**
    * Sends one prompt in the conversation's session, warm if it can, and returns the reply.
@@ -594,14 +601,29 @@ export function createDelegate(options: DelegateOptions): VoiceDelegate {
   ) => {
     const followUp = recent();
     const profile = followUp || options.profile === undefined ? undefined : await options.profile();
+    // The session has the rules and the events up to its last answer: a follow-up carries only
+    // the words, a reminder and what is new. Now and then it gets the full rules again.
+    const brief =
+      followUp &&
+      session !== undefined &&
+      ruled?.id === session.id &&
+      ruled.briefTurns < fullRulesEvery &&
+      answeredAt !== undefined;
     const prompt = conversationPrompt(
       words,
-      options.recent.digest(),
+      options.recent.digest(brief ? { since: answeredAt } : {}),
       profile,
       options.background?.(followUp),
+      { brief },
     );
     unremembered += 1;
     const reply = await send(prompt, followUp, onText, signal, onTool);
+    if (reply.sessionId !== undefined) {
+      ruled =
+        brief && ruled?.id === reply.sessionId
+          ? { id: reply.sessionId, briefTurns: ruled.briefTurns + 1 }
+          : { id: reply.sessionId, briefTurns: 0 };
+    }
     const spoken = reply.ok
       ? reply.spoken
       : reply.error === undefined
@@ -610,6 +632,7 @@ export function createDelegate(options: DelegateOptions): VoiceDelegate {
     if (spoken !== "") {
       options.recent.recordSpoken(spoken);
     }
+    answeredAt = new Date(now());
     return spoken;
   };
 

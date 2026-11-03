@@ -760,6 +760,59 @@ describe("delegate", () => {
     expect(agent.requests).toHaveLength(0);
   });
 
+  it("gives a follow-up the words, a reminder and only what is new, not all the rules again", async () => {
+    let now = 0;
+    const agent = fakeAgent({ ok: true, spoken: "Playing it.", sessionId: "session-1" });
+    const recent = createRecentEvents({ now: () => new Date(now) });
+    const delegate = createDelegate({ agent, tools: [], recent, now: () => now });
+    recent.recordSpoken("Welcome back.");
+    now = 1000;
+    await delegate("play One of the Girls");
+    now = 2000;
+    recent.recordSpoken("Okay.");
+    now = 3000;
+    await delegate("turn it up");
+
+    const [first, second] = agent.requests.map((request) => request.prompt);
+    expect(first).toContain("asking the user to confirm");
+    expect(first).toContain('Varys said "Welcome back."');
+    expect(second).toContain('The user said to Varys, out loud: "turn it up"');
+    expect(second).toContain("Same rules as earlier in this conversation");
+    expect(second).not.toContain("asking the user to confirm");
+    // Only what came after the last answer: not the greeting, nor the answer itself.
+    expect(second).toContain('Varys said "Okay."');
+    expect(second).not.toContain("Welcome back.");
+    expect(second).not.toContain("Playing it.");
+    expect((second?.length ?? 0) * 2).toBeLessThan(first?.length ?? 0);
+  });
+
+  it("gives the full rules again now and then, and to a session that never had them", async () => {
+    let now = 0;
+    let id = "session-1";
+    const agent = fakeAgent(() => ({ ok: true, spoken: "Done.", sessionId: id }));
+    const delegate = createDelegate({
+      agent,
+      tools: [],
+      recent: createRecentEvents(),
+      now: () => now,
+    });
+    for (let turn = 0; turn < 10; turn += 1) {
+      now += 1000;
+      await delegate(`request ${turn}`);
+    }
+    const full = agent.requests.map((request) =>
+      request.prompt.includes("asking the user to confirm"),
+    );
+    expect(full).toEqual([true, false, false, false, false, false, false, false, false, true]);
+
+    // The conversation moves to another session, which hasn't seen the rules.
+    await delegate.continueFrom("session-2");
+    id = "session-2";
+    now += 1000;
+    await delegate("what did my agent say");
+    expect(agent.requests.at(-1)?.prompt).toContain("asking the user to confirm");
+  });
+
   it("loads the profile when a session starts, not into follow-ups", async () => {
     let now = 0;
     let reads = 0;

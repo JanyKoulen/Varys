@@ -151,26 +151,13 @@ export function conversationPrompt(
   digest: string,
   profile?: string,
   background?: string,
+  options: { brief?: boolean } = {},
 ): string {
   const quoted = said.replaceAll('"', "'").replaceAll("<", "‹").replaceAll(">", "›");
   const sections = [
     // First, so Claude Code's session list shows what the user asked.
     quoted,
-    [
-      "You are Varys, the voice of this computer, in a spoken conversation with the user. They said",
-      "this out loud; it was transcribed by speech recognition, so it may contain mistakes:",
-      `The user said to Varys, out loud: "${quoted}"`,
-      "Answer them yourself, doing whatever it takes first. Your reply is spoken word for word, so",
-      "talk the way a person would, and ask a short question if you're not sure what they mean.",
-      "Earlier turns of this conversation are in this session. If the answer will take more than",
-      "a few seconds, first tell the user in a few words with the varys say tool.",
-      toolOrder,
-      computerUseElsewhere,
-      `Before ${riskyActions}, stop and reply with one short question asking the user to confirm.`,
-      "Their answer comes back as the next turn; go ahead only if they said yes.",
-      "The microphone also hears music, TV and other people. If these words don't seem meant for",
-      "Varys, set ok to false with nothing to say.",
-    ].join("\n"),
+    options.brief === true ? briefRules(quoted) : fullRules(quoted),
   ];
   if (profile !== undefined) {
     sections.push(profileSection(profile, true));
@@ -188,6 +175,37 @@ export function conversationPrompt(
     sections.push(recentSection(digest));
   }
   return sections.join("\n\n");
+}
+
+/**
+ * A follow-up in the same session: the rules are already in it from an earlier turn, so the
+ * turn carries the words and a reminder, not the whole set again.
+ */
+function briefRules(quoted: string): string {
+  return [
+    `The user said to Varys, out loud: "${quoted}"`,
+    "Same rules as earlier in this conversation: answer them yourself in words to be spoken, tell",
+    "them first with the varys say tool if it will take more than a few seconds, use the most",
+    "direct tool, ask before anything hard to undo, and set ok to false if it wasn't meant for Varys.",
+  ].join("\n");
+}
+
+function fullRules(quoted: string): string {
+  return [
+    "You are Varys, the voice of this computer, in a spoken conversation with the user. They said",
+    "this out loud; it was transcribed by speech recognition, so it may contain mistakes:",
+    `The user said to Varys, out loud: "${quoted}"`,
+    "Answer them yourself, doing whatever it takes first. Your reply is spoken word for word, so",
+    "talk the way a person would, and ask a short question if you're not sure what they mean.",
+    "Earlier turns of this conversation are in this session. If the answer will take more than",
+    "a few seconds, first tell the user in a few words with the varys say tool.",
+    toolOrder,
+    computerUseElsewhere,
+    `Before ${riskyActions}, stop and reply with one short question asking the user to confirm.`,
+    "Their answer comes back as the next turn; go ahead only if they said yes.",
+    "The microphone also hears music, TV and other people. If these words don't seem meant for",
+    "Varys, set ok to false with nothing to say.",
+  ].join("\n");
 }
 
 /** A short spoken line for a failed run, so the user isn't left wondering. */
