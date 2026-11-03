@@ -554,6 +554,13 @@ const viewCommand: Command = async (args, { output, client, env, paths }) => {
     output.err("The live view needs a terminal. `varys agents` lists sessions as text.");
     return 1;
   }
+  // On a computer that isn't set up yet, `varys` alone starts with the setup wizard, which
+  // ends in this same live view.
+  const { isFirstRun } = await import("./wizard/first-run.js");
+  if (await isFirstRun(paths, client)) {
+    const { runWizardInTerminal } = await import("./wizard/terminal.js");
+    return runWizardInTerminal({ paths, env, output });
+  }
   const { spawn } = await import("node:child_process");
   const { runView } = await import("./view/terminal.js");
   const { parseAppConfig, readConfigFile } = await import("./config.js");

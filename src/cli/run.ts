@@ -11,6 +11,7 @@ const usage = `Usage: varys [<command>] [options]
 \`varys\` alone, in a terminal, opens the live view: your agents and sessions, routines,
 devices by place, what the camera sees, and step by step what Varys sends to agents and
 what comes back. It starts Varys if it isn't running (--verbose, --port as for start).
+On a computer that isn't set up yet, it runs the guided setup first.
 
 Commands:
   view                Open the live view (what \`varys\` alone does in a terminal)

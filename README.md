@@ -24,10 +24,12 @@ You need Node.js 22 or newer, Chrome, [Claude Code](https://code.claude.com) 2.1
 git pull                  # first time: git clone https://github.com/JanyKoulen/Varys.git && cd Varys
 npm install
 npm run build
-npx varys setup
+npx varys
 ```
 
-**2. Add your OpenAI key.** Varys uses it for its voice and for transcribing what you say. Run in a terminal, `varys setup` is a short guided setup: it checks Claude Code and connects it, asks which voice you want (OpenAI's, or the voices on this computer), takes the key in a hidden field, checks it with OpenAI and saves it, and asks what Varys should call you. Esc skips a question, and running it again keeps what you set. Without a terminal, or with any option such as `--local`, setup runs straight through as described below. To add the key by hand, get one at [platform.openai.com/api-keys](https://platform.openai.com/api-keys), open `~/.varys/config.json` (setup created it, and only you can read it), and put your key between the empty quotes:
+**2. Set up.** The first time, `npx varys` runs a short guided setup in the terminal. It checks Claude Code and connects it, asks which voice you want (OpenAI's, or the voices on this computer), takes your OpenAI key in a hidden field and checks it, and asks what Varys should call you. Then it starts Varys, opens a browser tab once so Varys can use the camera, has Varys say hi, asks you to say "Hey Varys", and ends in the live view. Esc skips any step. `npx varys setup` goes through it again and keeps what you set. Without a terminal, or with any option such as `--local`, setup runs straight through as described below.
+
+Varys uses the OpenAI key for its voice and for transcribing what you say. To add the key by hand, get one at [platform.openai.com/api-keys](https://platform.openai.com/api-keys), open `~/.varys/config.json` (setup created it, and only you can read it), and put your key between the empty quotes:
 
 ```json
 "openai": { "apiKey": "" },
@@ -35,7 +37,7 @@ npx varys setup
 
 Setting `OPENAI_API_KEY` in your shell profile works too. Setup and start say which of the two they found, and a missing, placeholder or rejected key shows up as a `!` line with what to do.
 
-**3. Start:**
+**3. Start.** After setup, `npx varys` opens the live view and starts Varys if it isn't running. To run Varys without the view:
 
 ```sh
 npx varys start
