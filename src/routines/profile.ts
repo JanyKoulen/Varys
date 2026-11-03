@@ -20,6 +20,10 @@ export async function readProfile(file: string): Promise<string> {
 export const profileRules = [
   `Keep it under ${profileMaxChars} characters, replace outdated lines instead of adding, and`,
   "drop recent-days notes once they are old. Only what helps the next conversation.",
+  "Change just the lines that need it with a small edit, not a rewrite of the whole file. Start a",
+  'line that will go stale with its month, like "(Nov 2026) applying to 120ft Factory", and drop',
+  "it once it is a few weeks old unless it came up again. Leave out health, money, politics,",
+  "religion and other people's private matters unless the user asked you to remember them.",
 ].join("\n");
 
 const keepUpToDate = [

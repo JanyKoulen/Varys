@@ -408,14 +408,15 @@ export const rememberPrompt = [
   "Either way, finish with ok set to false and nothing to say: the user won't hear this turn.",
 ].join("\n");
 
+/** A follow-up gets the full rules again after this many brief turns. */
+const fullRulesEvery = 8;
+
 /**
  * Claude's side of a voice conversation: what the user says goes to the agent word for word,
  * and its answer is spoken as written. Requests close together share one agent session, so
  * follow-ups like "and the other one?" make sense. When the agent supports it, that session's
  * process stays running between hand-offs, so a follow-up skips the agent's start-up.
  */
-/** A follow-up gets the full rules again after this many brief turns. */
-const fullRulesEvery = 8;
 
 export function createDelegate(options: DelegateOptions): VoiceDelegate {
   const followUpMs = options.followUpMs ?? 10 * 60_000;
