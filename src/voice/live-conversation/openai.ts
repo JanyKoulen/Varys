@@ -13,7 +13,7 @@ import type { OpenAILiveConversationSettings } from "../config.js";
 import { redactKeys } from "../openai-http.js";
 import type { Secret } from "../secret.js";
 import { liveContextMessage, liveInstructions } from "./instructions.js";
-import { promisesWork } from "./promises.js";
+import { onlyListens, promisesWork } from "./promises.js";
 
 const liveUrl = "wss://api.openai.com/v1/live/sessions";
 /** The session runs at the microphone pipeline's rate, so input needs no resampling. */
@@ -29,9 +29,6 @@ const maxWordsChars = 2000;
  * the request they make now: a fragment Varys let go by a minute ago isn't part of it.
  */
 const staleWordsMs = 45_000;
-/** "Mhm.", "Yeah.", "I see.": the live voice listening while the user thinks, not an answer. */
-const backchannel =
-  /^(?:(?:m+h?m+|mm+|hm+|uh[- ]?h?uh|uh-?h+|aha|ah|oh|yeah|yep|yes|right|i see|okay|ok|sure|go on|got it)[\s.,!…-]*)+$/i;
 
 export interface LiveSocket {
   send(text: string): void;
@@ -162,7 +159,7 @@ function startSession(
         lastSpeaker === "assistant" &&
         !lastAssistantTurn.trim().endsWith("?") &&
         !promisesWork(lastAssistantTurn) &&
-        !backchannel.test(lastAssistantTurn.trim())
+        !onlyListens(lastAssistantTurn)
       ) {
         requestSinceHandoff = "";
       }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { asksVarys, forVarys, saysGoodbye } from "../../src/cli/attention.js";
+import { asksVarys, correctsVarys, forVarys, saysGoodbye } from "../../src/cli/attention.js";
 
 const quietRoom = { busyRoom: false, recentlyTalked: false };
 
@@ -74,6 +74,26 @@ describe("asksVarys", () => {
       "Could you pass the salt?",
     ]) {
       expect(asksVarys(words)).toBe(false);
+    }
+  });
+});
+
+describe("correctsVarys", () => {
+  it("hears the user putting Varys right", () => {
+    for (const words of [
+      "It's actually iPhone 18 Pro, with the new red",
+      "No, I meant my liked songs",
+      "Actually it was yesterday",
+      "That's wrong, it's on Friday",
+      "Not quite, the other one",
+    ]) {
+      expect(correctsVarys(words)).toBe(true);
+    }
+  });
+
+  it("leaves other remarks alone", () => {
+    for (const words of ["Mm, I see", "It's a classic", "Interesting", "I was wondering if"]) {
+      expect(correctsVarys(words)).toBe(false);
     }
   });
 });

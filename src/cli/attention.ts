@@ -25,6 +25,15 @@ const request = new RegExp(
   "i",
 );
 
+/** "It's actually the 18 Pro", "No, I meant my liked songs": the user puts Varys right. */
+const correction =
+  /^(?:(?:no|nope|nah|well|um|uh|oh)[\s,.!?…-]+)*(?:actually\b|(?:it'?s|it is|it was|that'?s|that is|they'?re|they are|he'?s|she'?s)\s+(?:actually|not)\b|i\s+(?:meant|said|mean)\b|you'?re\s+wrong\b|that'?s\s+(?:wrong|not\s+(?:right|it|true))\b|not\s+(?:that|quite)\b|wrong\b)/i;
+
+/** Words that correct what Varys just said: meant for Varys though they ask nothing. */
+export function correctsVarys(words: string): boolean {
+  return correction.test(words.trim());
+}
+
 /** Said to Varys by name, first or last. */
 export function namesVarys(words: string): boolean {
   return named.test(words.trim());

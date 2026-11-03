@@ -570,6 +570,38 @@ describe("live voice", () => {
     expect(ran).toEqual(["what's the weather", "draft the email", "yes"]);
   });
 
+  it("takes a correction of Claude's answer that the live voice let go by", async () => {
+    const t = setup();
+    t.live.watch("computer");
+    t.wake("computer");
+    await flush();
+    const session = t.conversation.sessions[0];
+    await session?.handOff("what iPhone is this");
+    await flush();
+    session?.say({ speaker: "user", text: "It's actually iPhone 18 Pro, with the new red" });
+    await vi.advanceTimersByTimeAsync(6000);
+    expect(t.routed).toEqual([
+      "what iPhone is this",
+      "It's actually iPhone 18 Pro, with the new red",
+    ]);
+  });
+
+  it("takes words said to Varys by name that the live voice only answered with 'Yes.'", async () => {
+    const t = setup();
+    t.live.watch("computer");
+    t.wake("computer");
+    await flush();
+    const session = t.conversation.sessions[0];
+    session?.say({ speaker: "user", text: "Varys" });
+    session?.say({ speaker: "assistant", text: "Yes." });
+    await vi.advanceTimersByTimeAsync(6000);
+    expect(t.routed).toEqual([]);
+    session?.say({ speaker: "user", text: "the new iPhone is red, Varys" });
+    session?.say({ speaker: "assistant", text: "Yes." });
+    await vi.advanceTimersByTimeAsync(6000);
+    expect(t.routed).toEqual(["the new iPhone is red, Varys"]);
+  });
+
   it("lets go of words handed on that weren't said close to the device, like a TV", async () => {
     let close = false;
     const t = setup({ ears: () => () => ({ speech: close, levelDb: close ? -10 : -60 }) });

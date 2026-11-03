@@ -20,12 +20,12 @@ import {
   joinAudio,
   type Utterance,
 } from "../voice/attention.js";
-import { promisesWork } from "../voice/live-conversation/promises.js";
+import { onlyListens, promisesWork } from "../voice/live-conversation/promises.js";
 import { remainder, type Speech } from "../voice/speech.js";
 import type { VoiceCheck } from "../voice/your-voice.js";
 import type { DeviceListener } from "./app.js";
 import { parseApproval } from "./approve.js";
-import { asksVarys, forVarys, namesVarys, saysGoodbye } from "./attention.js";
+import { asksVarys, correctsVarys, forVarys, namesVarys, saysGoodbye } from "./attention.js";
 import { type Conductor, createConductor } from "./conductor.js";
 import { type Routed, type RouteState, stoppedReply, stopTask } from "./conversation-router.js";
 import { createProgressTalk } from "./progress-talk.js";
@@ -351,6 +351,15 @@ function unsaid(skipped: string, answer: string): string {
 function saysStop(text: string): boolean {
   const sentences = text.trim().split(/(?<=[.!?…])\s+/);
   return stopTask.test(text.trim()) || stopTask.test(sentences.at(-1) ?? "");
+}
+
+/** More than Varys's name and a filler or two: "It's actually the 18 Pro, Varys". */
+function saysMore(text: string): boolean {
+  const rest = text.replace(
+    /\b(?:varys|varis|vares|verys|veris|verus|hey|hi|ok|okay|um|uh|oh)\b/gi,
+    "",
+  );
+  return wordCount(rest) >= 3;
 }
 
 function wordCount(text: string): number {
@@ -896,6 +905,16 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
       if (result.say !== "") tell(current, result.say);
       return;
     }
+    // "It's actually the 18 Pro" just after Varys answered puts that answer right.
+    const answeredJustNow =
+      current.lastSaidAt !== undefined && now() - current.lastSaidAt < acknowledgeMs;
+    if (answeredJustNow && correctsVarys(words)) {
+      detail(timed(`the live voice didn't answer "${words}", but it corrects what Varys said`));
+      current.session.forget?.();
+      const result = await handle(deviceId, current, words, timed);
+      if (result.say !== "") tell(current, result.say);
+      return;
+    }
     const decided = forVarys(words, { busyRoom: false, recentlyTalked: false });
     if (decided.verdict === "no") {
       stayQuiet(decided.reason);
@@ -990,8 +1009,10 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
       });
       return;
     }
-    if (!turn.replied) void unanswered(current, turn, timed);
-    else if (promisesWork(turn.reply)) void promised(current, turn, timed);
+    // "Yes." to "It's actually the 18 Pro, Varys" only shows the live voice heard its name.
+    if (!turn.replied || (onlyListens(turn.reply) && saysMore(turn.text))) {
+      void unanswered(current, turn, timed);
+    } else if (promisesWork(turn.reply)) void promised(current, turn, timed);
   }
 
   /**

@@ -19,3 +19,12 @@ export function promisesWork(reply: string): boolean {
   if (said.endsWith("?")) return false;
   return said.split(/(?<=[.!?])\s+/).some((sentence) => promise.test(sentence));
 }
+
+/** "Mhm.", "Yeah.", "I see.": the live voice listening while the user thinks, not an answer. */
+const listening =
+  /^(?:(?:m+h?m+|mm+|hm+|uh[- ]?h?uh|uh-?h+|aha|ah|oh|yeah|yep|yes|right|i see|okay|ok|sure|go on|got it)[\s.,!…-]*)+$/i;
+
+/** The live voice only showed it was listening: "Mhm.", "Yes.", "I see." */
+export function onlyListens(reply: string): boolean {
+  return listening.test(reply.trim());
+}
