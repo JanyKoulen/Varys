@@ -136,6 +136,22 @@ describe("doctor", () => {
     ]);
   });
 
+  it("notes models Varys fetches itself instead of calling them missing", async () => {
+    await healthy();
+    const later = deps({
+      models: async () => [
+        { label: "wake word (wake-word)", installed: true },
+        { label: "sound detector (sounds)", installed: false, background: true },
+      ],
+    });
+    expect(await doctor(later)).toBe(0);
+    expect(errors).toEqual([]);
+    expect(lines).toContain(
+      "- Downloaded in the background once Varys runs: sound detector (sounds).",
+    );
+    expect(lines).toContain("✓ Local models installed (1)");
+  });
+
   it("notes a routine for anything said, which conversations answer now", async () => {
     await healthy();
     await writeFile(join(paths().routines, "talk.md"), "---\non: user_said\n---\nAnswer it.\n");

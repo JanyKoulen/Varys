@@ -123,8 +123,9 @@ export async function setup(options: SetupOptions, deps: SetupDependencies): Pro
   }
 
   if (options.installModels) {
-    const installers = await (deps.installers ?? modelInstallers)(config, paths);
-    for (const installer of installers) {
+    const all = await (deps.installers ?? modelInstallers)(config, paths);
+    const later = all.filter((installer) => installer.background);
+    for (const installer of all.filter((installer) => !installer.background)) {
       try {
         let lastReported = 0;
         await installer.install((received, total) => {
@@ -138,6 +139,13 @@ export async function setup(options: SetupOptions, deps: SetupDependencies): Pro
         // Counted once, by the check below, which lists every missing model.
         output.err(`Could not install ${installer.label}: ${(error as Error).message}`);
       }
+    }
+    const missing: string[] = [];
+    for (const installer of later) {
+      if (!(await installer.installed())) missing.push(installer.label.replace(/ \(.*\)$/, ""));
+    }
+    if (missing.length > 0) {
+      say(`Varys downloads the ${[...new Set(missing)].join(" and ")} itself once it runs.`);
     }
   }
 

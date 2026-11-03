@@ -40,7 +40,9 @@ export interface DoctorDependencies {
   /** Whether a session's inbox takes connections; nothing is written to it. */
   probeInbox?: (socket: string) => Promise<boolean>;
   /** Each local model and whether it is installed; by default, read from the models folder. */
-  models?: (config: unknown) => Promise<{ label: string; installed: boolean }[]>;
+  models?: (
+    config: unknown,
+  ) => Promise<{ label: string; installed: boolean; background?: boolean }[]>;
   now?: () => Date;
 }
 
@@ -269,14 +271,22 @@ export async function doctor(deps: DoctorDependencies): Promise<number> {
   }
 
   const localModels = await (deps.models ?? installedModels(paths))(config);
-  const missing = localModels.filter((model) => !model.installed).map((model) => model.label);
+  const missing = localModels
+    .filter((model) => !model.installed && model.background !== true)
+    .map((model) => model.label);
+  const later = localModels
+    .filter((model) => !model.installed && model.background === true)
+    .map((model) => model.label);
+  if (later.length > 0) {
+    note(`Downloaded in the background once Varys runs: ${later.join(", ")}.`);
+  }
   if (missing.length > 0) {
     problem(
       `Missing ${missing.length === 1 ? "a local model" : "local models"}: ${missing.join(", ")}.`,
       "run `varys setup` again: it keeps your settings and downloads only what's missing.",
     );
-  } else if (localModels.length > 0) {
-    pass(`Local models installed (${localModels.length})`);
+  } else if (localModels.length > later.length) {
+    pass(`Local models installed (${localModels.length - later.length})`);
   }
 
   const routines = await loadRoutines(paths.routines);
@@ -357,7 +367,11 @@ function installedModels(paths: VarysPaths) {
   return async (config: unknown) => {
     const installers = await modelInstallers(config, paths);
     return Promise.all(
-      installers.map(async (model) => ({ label: model.label, installed: await model.installed() })),
+      installers.map(async (model) => ({
+        label: model.label,
+        installed: await model.installed(),
+        background: model.background,
+      })),
     );
   };
 }

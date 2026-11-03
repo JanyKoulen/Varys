@@ -20,6 +20,11 @@ import {
 
 export interface ModelInstaller {
   label: string;
+  /**
+   * Fetched after Varys starts rather than by setup: Varys hears and sees the user without it,
+   * and the feature it serves switches on once it is there.
+   */
+  background: boolean;
   /** Downloads it; does nothing if it is already installed. */
   install(onProgress: (received: number, total: number) => void): Promise<void>;
   installed(): Promise<boolean>;
@@ -36,25 +41,40 @@ function section(config: unknown, ...keys: string[]): unknown {
   return current;
 }
 
+/** Which voice and transcription the config picks; OpenAI's unless it says otherwise. */
+export function voiceProviders(config: unknown): { textToSpeech: string; speechToText: string } {
+  const provider = (key: string) => {
+    const value = section(config, "voice", key, "provider");
+    return typeof value === "string" ? value : "openai";
+  };
+  return { textToSpeech: provider("textToSpeech"), speechToText: provider("speechToText") };
+}
+
 /**
- * Every local model, each installed by the module that uses it. Kokoro and Parakeet are
- * installed even with OpenAI voices, so switching to local voices later works offline and
- * without running setup again.
+ * The local models this config needs, each installed by the module that uses it. The Kokoro
+ * voice and Parakeet transcription are only for local voices (620 MB), so a user of OpenAI's
+ * voices never downloads them.
  */
 export async function modelInstallers(
   config: unknown,
   paths: VarysPaths,
 ): Promise<ModelInstaller[]> {
-  const voiceModels: [ModelSpec, string][] = [
-    [keywordSpotterModel, "wake word"],
-    [speechDetectorModel, "speech detector"],
-    [speakerModel, "voice recognition"],
-    [kokoroModel, "Kokoro voice"],
-    [parakeetModel, "Parakeet speech recognition"],
-    [soundTaggerModel, "sound detector"],
+  const providers = voiceProviders(config);
+  const voiceModels: [ModelSpec, string, boolean][] = [
+    [keywordSpotterModel, "wake word", false],
+    [speechDetectorModel, "speech detector", false],
+    [speakerModel, "voice recognition", false],
+    ...(providers.textToSpeech === "kokoro"
+      ? [[kokoroModel, "Kokoro voice", false] as [ModelSpec, string, boolean]]
+      : []),
+    ...(providers.speechToText === "parakeet"
+      ? [[parakeetModel, "Parakeet speech recognition", false] as [ModelSpec, string, boolean]]
+      : []),
+    [soundTaggerModel, "sound detector", true],
   ];
-  const installers: ModelInstaller[] = voiceModels.map(([spec, label]) => ({
+  const installers: ModelInstaller[] = voiceModels.map(([spec, label, background]) => ({
     label: `${label} (${spec.id})`,
+    background,
     async install(onProgress) {
       await installModel(spec, { modelsDir: paths.models, onProgress });
     },
@@ -65,6 +85,7 @@ export async function modelInstallers(
   const detector = detectorModel(vision.detector);
   installers.push({
     label: `person detector (${detector.id})`,
+    background: false,
     async install(onProgress) {
       await ensureModel(detector, { home: paths.home, onProgress });
     },
@@ -74,6 +95,7 @@ export async function modelInstallers(
     for (const spec of faceModels) {
       installers.push({
         label: `face recognition (${spec.id})`,
+        background: true,
         async install(onProgress) {
           await ensureModel(spec, { home: paths.home, onProgress });
         },

@@ -12,6 +12,7 @@ import {
   createSpeechStore,
   withSpeechCache,
 } from "../voice/text-to-speech/cache.js";
+import { findSystemVoice } from "../voice/text-to-speech/system.js";
 import { checkOpenAIKey, type KeyCheck } from "./openai-check.js";
 import { progressPhrases } from "./progress-talk.js";
 import { withSpeechFallback, withTranscriptionFallback } from "./voice-fallback.js";
@@ -36,6 +37,11 @@ export interface VoiceSetupDependencies {
   createSpeechToText: (config: VoiceConfig) => SpeechToText;
   localModels: () => Promise<{ kokoro: boolean; parakeet: boolean }>;
   checkKey: (key: string) => Promise<KeyCheck>;
+  /**
+   * The voice built into the computer, such as macOS's `say`: the backup when the local Kokoro
+   * voice isn't installed, so Varys can still say that OpenAI is unreachable.
+   */
+  systemVoice?: () => Promise<{ label: string; textToSpeech: TextToSpeech } | undefined>;
 }
 
 function defaults(config: VoiceConfig): VoiceSetupDependencies {
@@ -47,6 +53,7 @@ function defaults(config: VoiceConfig): VoiceSetupDependencies {
       parakeet: await isModelInstalled(config.modelsDir, parakeetModel),
     }),
     checkKey: (key) => checkOpenAIKey(key),
+    systemVoice: () => findSystemVoice(),
   };
 }
 
@@ -128,8 +135,13 @@ export async function chooseVoice(
     }
   } else {
     const kokoro = local.kokoro
-      ? deps.createTextToSpeech(withTextToSpeech(config, "kokoro"))
-      : undefined;
+      ? {
+          label: "local Kokoro voice",
+          tts: deps.createTextToSpeech(withTextToSpeech(config, "kokoro")),
+        }
+      : await (deps.systemVoice ?? (async () => undefined))().then((found) =>
+          found === undefined ? undefined : { label: found.label, tts: found.textToSpeech },
+        );
     if (!openaiUsable) {
       if (kokoro === undefined) {
         warn(
@@ -138,8 +150,10 @@ export async function chooseVoice(
             : "Speech output is off until the OpenAI key is fixed, or install the local voice with `varys setup --local`.",
         );
       } else {
-        choice.textToSpeech = kokoro;
-        choice.status.push("kokoro voice (instead of OpenAI)");
+        choice.textToSpeech = kokoro.tts;
+        choice.status.push(
+          local.kokoro ? "kokoro voice (instead of OpenAI)" : `${kokoro.label} (instead of OpenAI)`,
+        );
       }
     } else {
       // Short things said again and again play at once; the common ones are said ahead.
@@ -158,12 +172,18 @@ export async function chooseVoice(
       choice.textToSpeech =
         kokoro === undefined
           ? openai
-          : withSpeechFallback(openai, kokoro, {
+          : withSpeechFallback(openai, kokoro.tts, {
               primaryLabel: "OpenAI voice",
-              fallbackLabel: "local Kokoro voice",
+              fallbackLabel: kokoro.label,
               log,
             });
-      choice.status.push(kokoro === undefined ? "openai voice" : "openai voice (kokoro as backup)");
+      choice.status.push(
+        kokoro === undefined
+          ? "openai voice"
+          : local.kokoro
+            ? "openai voice (kokoro as backup)"
+            : `openai voice (${kokoro.label} as backup)`,
+      );
     }
   }
 

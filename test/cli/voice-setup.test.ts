@@ -11,7 +11,9 @@ function config(raw: unknown, key?: string) {
   });
 }
 
-function deps(options: { kokoro?: boolean; parakeet?: boolean; check?: KeyCheck } = {}) {
+function deps(
+  options: { kokoro?: boolean; parakeet?: boolean; check?: KeyCheck; system?: boolean } = {},
+) {
   const created: string[] = [];
   const checked: string[] = [];
   const dependencies: VoiceSetupDependencies = {
@@ -31,6 +33,8 @@ function deps(options: { kokoro?: boolean; parakeet?: boolean; check?: KeyCheck 
       checked.push(key);
       return options.check ?? { ok: true };
     },
+    systemVoice: async () =>
+      options.system ? { label: "macOS voice", textToSpeech: fakeTextToSpeech() } : undefined,
   };
   return { dependencies, created, checked };
 }
@@ -65,6 +69,21 @@ describe("chooseVoice", () => {
     expect(choice.status).toEqual(["openai voice (kokoro as backup)"]);
     expect(choice.transcription).toBe("openai, parakeet as backup");
     expect(d.created.sort()).toEqual(["stt:openai", "stt:parakeet", "tts:kokoro", "tts:openai"]);
+  });
+
+  it("backs OpenAI up with the computer's own voice when Kokoro isn't installed", async () => {
+    const d = deps({ system: true });
+    const { choice, warnings } = await choose({}, "sk-test", d);
+    expect(choice.status).toContain("openai voice (macOS voice as backup)");
+    expect(choice.liveVoice).toBe(true);
+    expect(warnings).toEqual([]);
+  });
+
+  it("speaks with the computer's own voice when the key is rejected and Kokoro is missing", async () => {
+    const d = deps({ system: true, check: { ok: false, rejected: true, detail: "401" } });
+    const { choice } = await choose({}, "sk-bad", d);
+    expect(choice.textToSpeech).toBeDefined();
+    expect(choice.status).toContain("macOS voice (instead of OpenAI)");
   });
 
   it("switches to the local models when OpenAI rejects the key", async () => {

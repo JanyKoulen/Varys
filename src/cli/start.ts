@@ -15,9 +15,13 @@ import { COMPUTER_DEVICE_ID } from "../sensors/protocol.js";
 import { startServer } from "../server/index.js";
 import {
   attachFrame,
+  type ClosablePersonDetector,
   createLightWatcher,
   createPresenceMonitor,
   createYourFace,
+  ensureModel,
+  faceModels,
+  isModelInstalled as isVisionModelInstalled,
   loadFaceSamples,
   loadPersonDetector,
   parseVisionConfig,
@@ -185,15 +189,59 @@ export async function start(
       createYourFace({ file, samples: await loadFaceSamples(file), trace: faceTrace }),
     );
   }
+  /** Fetches the face models after start, when they are missing; set once the detector runs. */
+  let downloadFaces: (() => void) | undefined;
   try {
-    const detector = await loadPersonDetector(vision.detector, {
-      home: paths.home,
-      faces: faces !== undefined,
-      onFacesOff: (why) => {
-        faces = undefined;
-        warn(`Telling who is on camera is off: ${why}`);
+    const load = (withFaces: boolean) =>
+      loadPersonDetector(vision.detector, {
+        home: paths.home,
+        faces: withFaces,
+        onFacesOff: (why) => {
+          faces = undefined;
+          warn(`Telling who is on camera is off: ${why}`);
+        },
+      });
+    const facesInstalled =
+      faces !== undefined &&
+      (await Promise.all(faceModels.map((spec) => isVisionModelInstalled(spec, paths.home)))).every(
+        Boolean,
+      );
+    let current = await load(facesInstalled);
+    let detectorClosed = false;
+    // The monitor keeps this one; behind it, a detector that also knows faces can take over.
+    const detector: ClosablePersonDetector = {
+      detect: (frame) => current.detect(frame),
+      close: () => {
+        detectorClosed = true;
+        return current.close();
       },
-    });
+    };
+    if (faces !== undefined && !facesInstalled) {
+      const size = faceModels.reduce((sum, spec) => sum + spec.bytes, 0);
+      downloadFaces = () => {
+        print(`  Downloading face recognition (${Math.round(size / 1e6)} MB) in the background…`);
+        const say = (line: string) => (app === undefined ? print(`  ${line}`) : app.log(line));
+        void (async () => {
+          try {
+            for (const spec of faceModels) await ensureModel(spec, { home: paths.home });
+            if (detectorClosed) return;
+            const next = await load(true);
+            if (detectorClosed) {
+              await next.close();
+              return;
+            }
+            const old = current;
+            current = next;
+            void old.close();
+            if (faces !== undefined)
+              say("face recognition ready: Varys learns your face on camera");
+          } catch (error) {
+            faces = undefined;
+            say(`Telling who is on camera is off: ${message(error)} (varys setup tries again)`);
+          }
+        })();
+      };
+    }
     const reported = new Set<string>();
     const settings = presenceSettings(vision.presence);
     const scores = new Map<string, number>();
@@ -271,6 +319,7 @@ export async function start(
   }
 
   let app: App | undefined;
+  downloadFaces?.();
   // Everyday sounds, such as a doorbell or a smoke alarm, heard on this computer.
   let sounds: SoundWatcher | undefined;
   if (config.sounds.enabled) {

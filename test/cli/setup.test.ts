@@ -132,6 +132,7 @@ describe("setup", () => {
       installers: async () => [
         {
           label: "wake word",
+          background: false,
           async install(onProgress) {
             onProgress(50, 100);
             onProgress(100, 100);
@@ -264,6 +265,33 @@ describe("setup", () => {
     expect(execs).toEqual([]);
   });
 
+  it("leaves models Varys fetches itself for after start", async () => {
+    const fetched: string[] = [];
+    const model = (label: string, background: boolean) => ({
+      label,
+      background,
+      install: async () => {
+        fetched.push(label);
+      },
+      installed: async () => fetched.includes(label),
+    });
+    await setup(
+      options,
+      deps({
+        installers: async () => [
+          model("wake word (wake-word)", false),
+          model("sound detector (sounds)", true),
+          model("face recognition (face-detector-yunet)", true),
+          model("face recognition (face-embedder-sface)", true),
+        ],
+      }),
+    );
+    expect(fetched).toEqual(["wake word (wake-word)"]);
+    expect(lines).toContain(
+      "Varys downloads the sound detector and face recognition itself once it runs.",
+    );
+  });
+
   it("reports failed downloads and a missing default agent", async () => {
     const code = await setup(
       { ...options, agent: "codex" },
@@ -271,6 +299,7 @@ describe("setup", () => {
         installers: async () => [
           {
             label: "Parakeet",
+            background: false,
             install: async () => {
               throw new Error("HTTP 503");
             },

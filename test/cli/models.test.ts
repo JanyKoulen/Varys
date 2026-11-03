@@ -6,23 +6,37 @@ import { varysPaths } from "../../src/core/paths.js";
 const paths = varysPaths({ VARYS_HOME: "/home/user/.varys" });
 
 describe("modelInstallers", () => {
-  it("installs every voice model, the configured person detector and the face models", async () => {
-    for (const mode of ["openai", "local"] as const) {
-      const labels = (await modelInstallers(defaultConfig(mode, "claude-code"), paths)).map(
-        (installer) => installer.label,
+  it("fetches the local voices only for local voices, and sounds and faces after start", async () => {
+    const list = async (mode: "openai" | "local") =>
+      (await modelInstallers(defaultConfig(mode, "claude-code"), paths)).map(
+        ({ label, background }) => `${label}${background ? " later" : ""}`,
       );
-      expect(labels).toEqual([
-        "wake word (wake-word)",
-        "speech detector (speech-detector)",
-        "voice recognition (voice-recognition)",
-        "Kokoro voice (kokoro)",
-        "Parakeet speech recognition (parakeet)",
-        "sound detector (sounds)",
-        "person detector (rf-detr-nano-int8)",
-        "face recognition (face-detector-yunet)",
-        "face recognition (face-embedder-sface)",
-      ]);
-    }
+    const shared = [
+      "wake word (wake-word)",
+      "speech detector (speech-detector)",
+      "voice recognition (voice-recognition)",
+    ];
+    const after = [
+      "sound detector (sounds) later",
+      "person detector (rf-detr-nano-int8)",
+      "face recognition (face-detector-yunet) later",
+      "face recognition (face-embedder-sface) later",
+    ];
+    expect(await list("openai")).toEqual([...shared, ...after]);
+    expect(await list("local")).toEqual([
+      ...shared,
+      "Kokoro voice (kokoro)",
+      "Parakeet speech recognition (parakeet)",
+      ...after,
+    ]);
+  });
+
+  it("fetches only the local model a mixed config uses", async () => {
+    const labels = (
+      await modelInstallers({ voice: { speechToText: { provider: "parakeet" } } }, paths)
+    ).map((installer) => installer.label);
+    expect(labels).toContain("Parakeet speech recognition (parakeet)");
+    expect(labels).not.toContain("Kokoro voice (kokoro)");
   });
 
   it("follows the detector chosen in the config", async () => {
