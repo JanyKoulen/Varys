@@ -6,6 +6,7 @@ describe("parseVisionConfig", () => {
     expect(parseVisionConfig({})).toEqual({
       detector: { provider: "rf-detr-nano", model: "int8", threshold: 0.5, threads: 2 },
       presence: { framesPerSecond: 3, enterFrames: 3, leaveFrames: 3, leaveAfterSeconds: 10 },
+      faces: { enabled: true },
       look: { provider: "agent", maxSize: 1024, quality: 80 },
     });
     expect(parseVisionConfig()).toEqual(parseVisionConfig({}));

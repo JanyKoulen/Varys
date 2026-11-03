@@ -946,4 +946,15 @@ describe("presenceSentence", () => {
       /^Nobody has been in the room since \S+( PM)?\.$/,
     );
   });
+  it("says who it is when the faces in view tell", () => {
+    const at = new Date(2026, 10, 2, 21, 40).getTime();
+    const who = (deviceId: string) =>
+      deviceId === "d1" ? "Varys recognizes the user's face, facing the camera." : undefined;
+    expect(presenceSentence({ present: true, at, deviceId: "d1" }, () => "desk", who)).toMatch(
+      /^Someone is in the room, seen by desk, since \S+( PM)?\. Varys recognizes the user's face, facing the camera\.$/,
+    );
+    expect(presenceSentence({ present: true, at, deviceId: "d2" }, () => "hall", who)).toContain(
+      "It may not be the user",
+    );
+  });
 });

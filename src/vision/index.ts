@@ -11,6 +11,7 @@ export {
 export {
   type DetectorConfig,
   detectorConfigSchema,
+  type FacesConfig,
   type LookConfig,
   lookConfigSchema,
   type PresenceConfig,
@@ -37,6 +38,7 @@ export {
 export {
   type DownloadOptions,
   ensureModel,
+  faceModels,
   isModelInstalled,
   type ModelId,
   type ModelSpec,
@@ -55,3 +57,9 @@ export {
   type PresenceOptions,
   type PresenceTracker,
 } from "./presence.js";
+export {
+  createYourFace,
+  faceThreshold,
+  loadFaceSamples,
+  type YourFace,
+} from "./your-face.js";

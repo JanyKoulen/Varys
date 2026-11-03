@@ -17,6 +17,8 @@ import {
   attachFrame,
   createLightWatcher,
   createPresenceMonitor,
+  createYourFace,
+  loadFaceSamples,
   loadPersonDetector,
   parseVisionConfig,
   presenceSettings,
@@ -50,6 +52,7 @@ import { parseAppConfig, readConfigFile, savePlaceChoice } from "./config.js";
 import { startControlServer } from "./control-server.js";
 import { createConversationTasks } from "./conversation-tasks.js";
 import { defaultCliCommand } from "./doctor.js";
+import { createFacesInView, type FacesInView } from "./faces-in-view.js";
 import { claudeApproveCommand } from "./hooks.js";
 import { createLiveVoice, type LiveVoiceParts } from "./live-voice.js";
 import { createLocalVoice } from "./local-voice.js";
@@ -168,8 +171,29 @@ export async function start(
   conductor.onChange((deviceId, state) => app?.trace(`${app.nameOf(deviceId)} is ${state}`));
 
   const vision = parseVisionConfig((raw as { vision?: unknown }).vision ?? {});
+  /** Lines about learning the user's face; the app is made later. */
+  const faceTrace = (line: string) => {
+    if (line.startsWith("learned your face:")) app?.log(line);
+    else if (app === undefined) traceFile.write(`  ${line}`);
+    else app.record(line);
+  };
+  // Tells the user from others on camera by face, once it has learned theirs.
+  let faces: FacesInView | undefined;
+  if (vision.faces.enabled) {
+    const file = join(paths.home, "your-face.json");
+    faces = createFacesInView(
+      createYourFace({ file, samples: await loadFaceSamples(file), trace: faceTrace }),
+    );
+  }
   try {
-    const detector = await loadPersonDetector(vision.detector, { home: paths.home });
+    const detector = await loadPersonDetector(vision.detector, {
+      home: paths.home,
+      faces: faces !== undefined,
+      onFacesOff: (why) => {
+        faces = undefined;
+        warn(`Telling who is on camera is off: ${why}`);
+      },
+    });
     const reported = new Set<string>();
     const settings = presenceSettings(vision.presence);
     const scores = new Map<string, number>();
@@ -186,6 +210,7 @@ export async function start(
       publish: (event) => bus.publish(event),
       onDetection: (deviceId, detection) => {
         scores.set(deviceId, detection.score);
+        faces?.saw(deviceId, detection.faces ?? [], Date.now());
         // The detector measured the picture's brightness while it had it decoded.
         if (detection.brightness !== undefined) lights.observe(deviceId, detection.brightness);
       },
@@ -205,8 +230,9 @@ export async function start(
         const stats = server.frameStats(deviceId);
         if (stats === undefined) continue;
         const name = app?.nameOf(deviceId) ?? deviceId;
+        const seen = faces?.brief(deviceId, Date.now());
         print(
-          `  camera ${describeCamera(name, stats, scores.get(deviceId), vision.detector.threshold)}`,
+          `  camera ${describeCamera(name, stats, scores.get(deviceId), vision.detector.threshold)}${seen === undefined ? "" : `, ${seen}`}`,
         );
       }
     }, 5000);
@@ -222,6 +248,7 @@ export async function start(
           reported.delete(deviceId);
           cameras.delete(deviceId);
           scores.delete(deviceId);
+          faces?.forget(deviceId);
         };
       },
       close: () => {
@@ -232,6 +259,13 @@ export async function start(
       },
     });
     status.push("person detection on");
+    if (faces !== undefined) {
+      status.push(
+        faces.ready()
+          ? "knows your face on camera"
+          : "learns your face when you talk to Varys at a camera",
+      );
+    }
   } catch (error) {
     warn(`Person detection is off: ${message(error)}`);
   }
@@ -468,6 +502,10 @@ export async function start(
             quietMs: config.conversation.quietSeconds * 1000,
             ...(ears === undefined ? {} : { ears }),
             ...(yourVoice === undefined ? {} : { voice: yourVoice }),
+            onUserSpoke: (deviceId, startedAt) => {
+              const note = faces?.userSpoke(deviceId, startedAt, Date.now());
+              if (note !== undefined) faceTrace(note);
+            },
             ...(speechToText === undefined
               ? {}
               : { transcribe: (audio) => speechToText.transcribe(audio) }),
@@ -534,6 +572,7 @@ export async function start(
     },
     listeners,
     agents: agentMap,
+    who: (deviceId) => faces?.describe(deviceId, Date.now()),
     attachFrame: async (deviceId) => {
       const { frame, release } = await attachFrame(vision.look, {
         frames: server.frames,

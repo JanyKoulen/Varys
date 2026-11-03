@@ -70,6 +70,18 @@ export interface PersonDetection {
   score: number;
   /** The frame's average brightness from 0 to 255, when the detector measured it. */
   brightness?: number;
+  /** The faces in the frame, when the detector looked for them (only with a person in view). */
+  faces?: SeenFace[];
+}
+
+/** A face in a camera frame. Only numbers are kept, never the picture. */
+export interface SeenFace {
+  /** Width of the face in frame pixels. */
+  size: number;
+  /** How far the head is turned from the camera, in eye widths: about 0 facing it. */
+  turn: number;
+  /** 128 numbers, unit length, alike for the same person; only for faces big enough to tell. */
+  embedding?: number[];
 }
 
 export interface PersonDetector {

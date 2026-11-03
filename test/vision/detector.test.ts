@@ -13,6 +13,7 @@ import {
   loadPersonDetector,
 } from "../../src/vision/detector.js";
 import { type DetectorPort, serveDetector } from "../../src/vision/detector-host.js";
+import type { FaceModels } from "../../src/vision/faces.js";
 import { encodeJpeg } from "../../src/vision/image.js";
 import { models } from "../../src/vision/models.js";
 import type { FloatTensor, ModelRunner } from "../../src/vision/onnx.js";
@@ -83,12 +84,16 @@ describe("loadPersonDetector", () => {
 });
 
 /** A detector thread served in this thread over a message channel, as a worker would be. */
-function channelThread(runner: ModelRunner | (() => Promise<ModelRunner>)) {
+function channelThread(
+  runner: ModelRunner | (() => Promise<ModelRunner>),
+  loadFaces?: () => Promise<FaceModels>,
+) {
   const { port1, port2 } = new MessageChannel();
   const events = new EventEmitter();
   serveDetector(
     port2 as unknown as DetectorPort,
     typeof runner === "function" ? runner : async () => runner,
+    loadFaces,
   );
   const thread: DetectorThread = {
     postMessage: (message) => port1.postMessage(message),
@@ -150,6 +155,56 @@ describe("createThreadDetector", () => {
     time += 10_000;
     expect((await detector.detect(frame)).person).toBe(true);
     expect(started).toBe(2);
+    await detector.close();
+  });
+
+  it("hands back the faces in view when someone may be there", async () => {
+    const outputs: Record<string, FloatTensor> = {};
+    for (const stride of [8, 16, 32]) {
+      const cells = (640 / stride) ** 2;
+      outputs[`cls_${stride}`] = { data: new Float32Array(cells), dims: [1, cells, 1] };
+      outputs[`obj_${stride}`] = { data: new Float32Array(cells), dims: [1, cells, 1] };
+      outputs[`bbox_${stride}`] = { data: new Float32Array(cells * 4), dims: [1, cells, 4] };
+      outputs[`kps_${stride}`] = { data: new Float32Array(cells * 10), dims: [1, cells, 10] };
+    }
+    let looked = 0;
+    const faceModels: FaceModels = {
+      detector: {
+        run: async () => {
+          looked++;
+          return outputs;
+        },
+        close: async () => {},
+      },
+      embedder: { run: async () => ({}), close: async () => {} },
+    };
+    const { thread } = channelThread(fakeRunner(3).runner, async () => faceModels);
+    const detector = await createThreadDetector({ start: () => thread, threshold: 0.5 });
+    expect((await detector.detect(frame)).faces).toEqual([]);
+    await detector.close();
+
+    // Nobody in view: no face check.
+    const empty = channelThread(fakeRunner(-5).runner, async () => faceModels);
+    const quiet = await createThreadDetector({ start: () => empty.thread, threshold: 0.5 });
+    expect((await quiet.detect(frame)).faces).toBeUndefined();
+    expect(looked).toBe(1);
+    await quiet.close();
+  });
+
+  it("keeps checking for people when the face models don't load", async () => {
+    const off: string[] = [];
+    const { thread } = channelThread(fakeRunner(3).runner, async () => {
+      throw new Error("no face model");
+    });
+    const detector = await createThreadDetector({
+      start: () => thread,
+      threshold: 0.5,
+      onFacesOff: (why) => off.push(why),
+    });
+    expect(off).toEqual(["no face model"]);
+    const result = await detector.detect(frame);
+    expect(result.person).toBe(true);
+    expect(result.faces).toBeUndefined();
     await detector.close();
   });
 });

@@ -56,7 +56,7 @@ const tools = [
   {
     name: "here",
     description:
-      "Whether someone is in the room now, from Varys's cameras, e.g. to check the user is at their desk before saying something or asking.",
+      "Whether someone is in the room now, from Varys's cameras, and whether it's the user (by their face, once Varys knows it), e.g. to check the user is at their desk before saying something or asking.",
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
   },
   {

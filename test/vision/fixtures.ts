@@ -14,6 +14,14 @@ export function gradientImage(width: number, height: number): RgbImage {
   return { width, height, data };
 }
 
+/** A face embedding: person `who`, with a little of `noise` mixed in. */
+export function faceOf(who: number, noise = 0): number[] {
+  const vector = new Array<number>(128).fill(0);
+  vector[who] = 1;
+  vector[(who + 64) % 128] = noise;
+  return vector;
+}
+
 export function solidImage(width: number, height: number, rgb: [number, number, number]): RgbImage {
   const data = new Uint8Array(width * height * 3);
   for (let i = 0; i < width * height; i++) data.set(rgb, i * 3);

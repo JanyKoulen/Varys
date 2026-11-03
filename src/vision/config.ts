@@ -41,16 +41,26 @@ const agentLook = z
 
 export const lookConfigSchema = z.discriminatedUnion("provider", [agentLook]);
 
+// Telling the user from other people by face. Varys learns the face from the times the user's
+// voice is heard while one face is in view, and keeps only numbers for it, never a picture.
+export const facesConfigSchema = z
+  .object({
+    enabled: z.boolean().default(true),
+  })
+  .strict();
+
 export const visionConfigSchema = z
   .object({
     detector: detectorConfigSchema.prefault({ provider: "rf-detr-nano" }),
     presence: presenceConfigSchema.prefault({}),
+    faces: facesConfigSchema.prefault({}),
     look: lookConfigSchema.prefault({ provider: "agent" }),
   })
   .strict();
 
 export type DetectorConfig = z.infer<typeof detectorConfigSchema>;
 export type PresenceConfig = z.infer<typeof presenceConfigSchema>;
+export type FacesConfig = z.infer<typeof facesConfigSchema>;
 export type LookConfig = z.infer<typeof lookConfigSchema>;
 export type VisionConfig = z.infer<typeof visionConfigSchema>;
 

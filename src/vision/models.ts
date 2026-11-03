@@ -20,6 +20,10 @@ export interface ModelSpec {
 const rfDetrRevision = "eae21cee0687a91bcf9fa071605c48d7705d2d91";
 const rfDetrBase = `https://huggingface.co/onnx-community/rfdetr_nano-ONNX/resolve/${rfDetrRevision}/onnx`;
 
+// The OpenCV model zoo keeps its models in Git LFS; this is where GitHub serves those files.
+const openCvZooRevision = "48b10fa505aeb51fbd127fc60a5c660040e823b7";
+const openCvZooBase = `https://media.githubusercontent.com/media/opencv/opencv_zoo/${openCvZooRevision}/models`;
+
 export const models = {
   "rf-detr-nano": {
     id: "rf-detr-nano",
@@ -37,7 +41,31 @@ export const models = {
     bytes: 28_825_949,
     license: "Apache-2.0",
   },
+  // Faces: YuNet finds them, SFace tells whose they are. fp32 SFace, because on a CPU the int8
+  // file is slower (about 80 ms against 30 ms a face) for a quarter of the download.
+  "face-detector-yunet": {
+    id: "face-detector-yunet",
+    file: `face-detector-yunet-2023mar-${openCvZooRevision.slice(0, 7)}.onnx`,
+    url: `${openCvZooBase}/face_detection_yunet/face_detection_yunet_2023mar.onnx`,
+    sha256: "8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4",
+    bytes: 232_589,
+    license: "MIT",
+  },
+  "face-embedder-sface": {
+    id: "face-embedder-sface",
+    file: `face-embedder-sface-2021dec-${openCvZooRevision.slice(0, 7)}.onnx`,
+    url: `${openCvZooBase}/face_recognition_sface/face_recognition_sface_2021dec.onnx`,
+    sha256: "0ba9fbfa01b5270c96627c4ef784da859931e02f04419c829e83484087c34e79",
+    bytes: 38_696_353,
+    license: "Apache-2.0",
+  },
 } as const satisfies Record<string, ModelSpec>;
+
+/** The models that tell who is in view. */
+export const faceModels: readonly ModelSpec[] = [
+  models["face-detector-yunet"],
+  models["face-embedder-sface"],
+];
 
 export type ModelId = keyof typeof models;
 

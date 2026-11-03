@@ -110,6 +110,11 @@ export interface LiveVoiceParts {
    * that names Varys. With it, a TV or a guest doesn't get Varys's attention however close.
    */
   voice?: VoiceCheck;
+  /**
+   * Told when the user spoke on a device in their own voice (once Varys knows it), with when
+   * they started, e.g. to learn the face in view then.
+   */
+  onUserSpoke?: (deviceId: string, startedAt: number) => void;
   /** Turns speech heard outside a conversation into words, to tell whether it was for Varys. */
   transcribe?: (audio: Pcm16Mono16k) => Promise<string>;
   /** Decides where each device's microphone goes; shared with the app's speech queue. */
@@ -1643,6 +1648,9 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
           : createHearing(
               parts.ears(deviceId),
               (utterance) => {
+                if (utterance.voice === "user" && utterance.close) {
+                  parts.onUserSpoke?.(deviceId, utterance.startedAt);
+                }
                 if (conductor.mic(deviceId) === "answer") return;
                 const conversation = conversations.get(deviceId);
                 if (conversation === undefined) {

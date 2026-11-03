@@ -3,7 +3,7 @@ import type { PersonDetection, PersonDetector } from "../core/index.js";
 import type { DetectorConfig } from "./config.js";
 import type { DetectorMessage, DetectorRequest } from "./detector-host.js";
 import { decodeJpeg } from "./image.js";
-import { isModelInstalled, type ModelSpec, modelPath, models } from "./models.js";
+import { faceModels, isModelInstalled, type ModelSpec, modelPath, models } from "./models.js";
 import type { ModelRunner } from "./onnx.js";
 import { personScore, toModelInput } from "./rf-detr.js";
 
@@ -47,6 +47,8 @@ export async function createThreadDetector(options: {
   start: () => DetectorThread;
   threshold: number;
   now?: () => number;
+  /** Told why, when the thread was asked to look for faces and can't. */
+  onFacesOff?: (why: string) => void;
 }): Promise<ClosablePersonDetector> {
   const now = options.now ?? Date.now;
   let lostAt: number | undefined;
@@ -79,8 +81,10 @@ export async function createThreadDetector(options: {
         failAll(error);
       };
       started.on("message", (message) => {
-        if ("ready" in message) resolve();
-        else if ("failed" in message) {
+        if ("ready" in message) {
+          if (message.facesOff !== undefined) options.onFacesOff?.(message.facesOff);
+          resolve();
+        } else if ("failed" in message) {
           lost(new Error(message.failed));
           void started.terminate();
         } else if ("closed" in message) closed?.();
@@ -94,6 +98,7 @@ export async function createThreadDetector(options: {
               person: message.score >= options.threshold,
               score: message.score,
               brightness: message.brightness,
+              ...(message.faces === undefined ? {} : { faces: message.faces }),
             });
           }
         }
@@ -152,10 +157,13 @@ export function detectorModel(config: DetectorConfig): ModelSpec {
   }
 }
 
-/** Loads the configured detector. The model must already be downloaded (see `ensureModel`). */
+/**
+ * Loads the configured detector. The model must already be downloaded (see `ensureModel`).
+ * With `faces`, it also tells the faces in view, if the face models are downloaded.
+ */
 export async function loadPersonDetector(
   config: DetectorConfig,
-  options: { home?: string } = {},
+  options: { home?: string; faces?: boolean; onFacesOff?: (why: string) => void } = {},
 ): Promise<ClosablePersonDetector> {
   switch (config.provider) {
     case "rf-detr-nano": {
@@ -163,10 +171,29 @@ export async function loadPersonDetector(
       if (!(await isModelInstalled(spec, options.home))) {
         throw new Error(`The ${spec.id} model is not installed. Run setup to download it.`);
       }
-      const workerData = { model: modelPath(spec, options.home), threads: config.threads };
+      let faces: { detector: string; embedder: string } | undefined;
+      if (options.faces === true) {
+        const installed = await Promise.all(
+          faceModels.map((model) => isModelInstalled(model, options.home)),
+        );
+        if (installed.every(Boolean)) {
+          faces = {
+            detector: modelPath(models["face-detector-yunet"], options.home),
+            embedder: modelPath(models["face-embedder-sface"], options.home),
+          };
+        } else {
+          options.onFacesOff?.("the face models are not installed; run setup to download them");
+        }
+      }
+      const workerData = {
+        model: modelPath(spec, options.home),
+        threads: config.threads,
+        ...(faces === undefined ? {} : { faces }),
+      };
       return createThreadDetector({
         start: () => new Worker(new URL("./detector-worker.js", import.meta.url), { workerData }),
         threshold: config.threshold,
+        ...(options.onFacesOff === undefined ? {} : { onFacesOff: options.onFacesOff }),
       });
     }
   }

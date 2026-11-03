@@ -80,15 +80,16 @@ export interface Presence {
 export function presenceSentence(
   presence: Presence | undefined,
   nameOf: (deviceId: string) => string = (id) => id,
+  who?: (deviceId: string) => string | undefined,
 ): string {
   if (presence === undefined) {
     return "Varys hasn't seen anyone come or go since it started, so a camera may be off. Use look to check.";
   }
   const time = new Date(presence.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
   const by = presence.deviceId === undefined ? "" : `, seen by ${nameOf(presence.deviceId)}`;
-  return presence.present
-    ? `Someone is in the room${by}, since ${time}. It may not be the user; use look to be sure.`
-    : `Nobody has been in the room since ${time}${by}.`;
+  if (!presence.present) return `Nobody has been in the room since ${time}${by}.`;
+  const faces = presence.deviceId === undefined ? undefined : who?.(presence.deviceId);
+  return `Someone is in the room${by}, since ${time}. ${faces ?? "It may not be the user; use look to be sure."}`;
 }
 
 /** Something that follows a device while it is connected, such as presence or the wake word. */
@@ -152,6 +153,8 @@ export interface AppParts {
   /** Writes the user's words to a Claude Code session's inbox socket; a fake in tests. */
   sendToSession?: SendToInbox;
   attachFrame?: FrameAttacher;
+  /** Who is in view on a camera, in a sentence, when Varys can tell by their faces. */
+  who?: (deviceId: string) => string | undefined;
   log: (line: string) => void;
   /** Show what was heard in the log. Off by default, since transcripts are private. */
   showTranscripts?: boolean;
@@ -787,7 +790,7 @@ export function createApp(parts: AppParts): App {
         if (sessionId !== undefined && pending?.size === 0) approvals.delete(sessionId);
       }
     },
-    here: async () => presenceSentence(presence, nameOf),
+    here: async () => presenceSentence(presence, nameOf, parts.who),
     notify: async (source, message) => {
       parts.bus.publish({ type: "agent_notification", source, message, at: timestampNow() });
     },

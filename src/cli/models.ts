@@ -2,6 +2,7 @@ import type { VarysPaths } from "../core/paths.js";
 import {
   detectorModel,
   ensureModel,
+  faceModels,
   isModelInstalled as isVisionModelInstalled,
   parseVisionConfig,
 } from "../vision/index.js";
@@ -69,5 +70,16 @@ export async function modelInstallers(
     },
     installed: () => isVisionModelInstalled(detector, paths.home),
   });
+  if (vision.faces.enabled) {
+    for (const spec of faceModels) {
+      installers.push({
+        label: `face recognition (${spec.id})`,
+        async install(onProgress) {
+          await ensureModel(spec, { home: paths.home, onProgress });
+        },
+        installed: () => isVisionModelInstalled(spec, paths.home),
+      });
+    }
+  }
   return installers;
 }

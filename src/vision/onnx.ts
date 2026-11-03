@@ -27,6 +27,8 @@ export async function loadOnnxModel(
     intraOpNumThreads: options.threads ?? 2,
     interOpNumThreads: 1,
     graphOptimizationLevel: "all",
+    // Errors only: some exported models make the runtime warn at length about harmless things.
+    logSeverityLevel: 3,
   };
   const session =
     typeof model === "string"
