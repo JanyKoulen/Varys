@@ -70,6 +70,12 @@ export interface Switchboard {
    * Resolves with whether anything was said.
    */
   finished(agent: AgentStatus, reply: string | undefined): Promise<boolean>;
+  /**
+   * A session the user opened has waited a while for them after its turn (Claude Code's
+   * idle_prompt), so they didn't see it end: its outcome is said at the next pause, unless it
+   * already was. Resolves with whether it was.
+   */
+  unanswered(agent: AgentStatus): Promise<boolean>;
   /** An agent said something out loud. Resolves once it is said, or kept for later. */
   deliver(agent: AgentInfo, text: string, urgency: Urgency, deviceId?: string): Promise<void>;
   /** The camera saw someone come in, or saw the room empty. */
@@ -243,6 +249,20 @@ export function createSwitchboard(parts: SwitchboardParts): Switchboard {
   const longTurnMs = parts.longTurnMs ?? 60_000;
   /** When each session last spoke out loud through Varys, by id. */
   const spoke = new Map<string, number>();
+  /** Each session's last message, from the end of its turn, by id. */
+  const lastReply = new Map<string, string | undefined>();
+  /** The turn, by when it started, whose outcome the user has heard, by session id. */
+  const told = new Map<string, number>();
+  /** Says a session's outcome once per turn; false when it already reached the user. */
+  const tellOutcome = async (agent: AgentStatus): Promise<boolean> => {
+    const since = agent.workingSince;
+    if (since === undefined || told.get(agent.id) === since) return false;
+    const lastSpoke = spoke.get(agent.id);
+    if (lastSpoke !== undefined && lastSpoke >= since) return false;
+    told.set(agent.id, since);
+    await deliver(agent, doneLine(lastReply.get(agent.id)), "update");
+    return true;
+  };
   const now = parts.now ?? Date.now;
   /** Updates waiting for a pause, and anything said while nobody was in the room. */
   const waiting: Message[] = [];
@@ -516,22 +536,25 @@ export function createSwitchboard(parts: SwitchboardParts): Switchboard {
     },
 
     async finished(agent, reply) {
+      lastReply.set(agent.id, reply);
       const at = asked.get(agent.id);
       if (at !== undefined) {
         asked.delete(agent.id);
         if (now() - at <= answerMs) {
+          if (agent.workingSince !== undefined) told.set(agent.id, agent.workingSince);
           await deliver(agent, reply ?? `${agent.name} is done.`, "reply");
           return true;
         }
       }
       // A long turn the user started at its screen: they have likely walked away, so its outcome
-      // reaches them through Varys, at a pause and with its name. Not when it already spoke.
+      // reaches them through Varys, at a pause and with its name. A short one is said only if
+      // the user leaves it waiting (unanswered). Not when it already spoke.
       const since = agent.workingSince;
       if (since === undefined || now() - since < longTurnMs) return false;
-      if ((spoke.get(agent.id) ?? 0) >= since) return false;
-      await deliver(agent, doneLine(reply), "update");
-      return true;
+      return tellOutcome(agent);
     },
+
+    unanswered: (agent) => tellOutcome(agent),
 
     deliver,
 

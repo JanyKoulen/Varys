@@ -158,6 +158,44 @@ describe("switchboard", () => {
     expect(await switchboard.finished(report("waiting") as never, "Deployed.")).toBe(false);
   });
 
+  it("says a short turn's outcome once the session has waited for the user unseen", async () => {
+    let clock = 0;
+    const agents = createAgentRegistry({ now: () => clock });
+    const spoken: string[] = [];
+    const switchboard = createSwitchboard({
+      agents,
+      send: async () => ({ sent: true }),
+      speak: async (text) => {
+        spoken.push(text);
+      },
+      busy: () => false,
+      log: () => {},
+      bundleMs: 1,
+      now: () => clock,
+    });
+    const report = (state: "working" | "waiting" | "idle") =>
+      agents.update({ sessionId: "c", folder: "/code/consulting", state, harness: "claude-code" });
+
+    report("working");
+    clock += 15_000;
+    const done = report("waiting");
+    if (done === undefined) throw new Error("no session");
+    expect(await switchboard.finished(done, "The proposal is drafted. Want me to send it?")).toBe(
+      false,
+    );
+    // A minute later Claude Code says it is waiting for the user.
+    clock += 60_000;
+    const idle = report("idle");
+    if (idle === undefined) throw new Error("no session");
+    expect(await switchboard.unanswered(idle)).toBe(true);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(spoken).toEqual([
+      "consulting says: I'm done. The proposal is drafted. Want me to send it?",
+    ]);
+    // Once per turn.
+    expect(await switchboard.unanswered(idle)).toBe(false);
+  });
+
   it("makes a short line of a session's last message", () => {
     expect(doneLine(undefined)).toBe("I'm done.");
     expect(doneLine("All green.")).toBe("I'm done. All green.");

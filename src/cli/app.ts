@@ -831,6 +831,18 @@ export function createApp(parts: AppParts): App {
       if (agent === undefined) return;
       shelf.session(agent);
       if (update.event === "SessionStart") log(`${agent.name} session started`);
+      // It has waited a minute for the user since its turn ended: they didn't see it end.
+      if (update.event === "Notification" && update.state === "idle") {
+        void switchboard
+          .unanswered(agent)
+          .then((said) => {
+            if (said) log(`said ${agent.name}'s outcome: it was waiting for the user`);
+          })
+          .catch((error: unknown) =>
+            log(`couldn't say ${agent.name}'s outcome: ${(error as Error).message}`),
+          );
+        return;
+      }
       if (update.event !== "Stop" && update.event !== "agent-turn-complete") return;
       // Its answer to what the user told it is said; the log still shows it finished.
       // Not awaited: the hook that reported it mustn't wait for the speech.
