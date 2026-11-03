@@ -172,6 +172,7 @@ describe("routine runner", () => {
   function setup(
     routines: Routine[],
     reply: AgentReply = { ok: true, spoken: "Welcome back, alex." },
+    situation?: () => string | undefined,
   ) {
     const seenFrames: string[] = [];
     const agent = fakeAgent(async (request: AgentRequest) => {
@@ -191,9 +192,24 @@ describe("routine runner", () => {
       frames,
       onRun: (run) => runs.push(run),
       newRunId: () => `run-${++runIds}`,
+      ...(situation === undefined ? {} : { situation }),
     });
     return { agent, recent, runner, runs, seenFrames };
   }
+
+  it("tells a routine that the user is already talking with Varys, so it doesn't greet again", async () => {
+    let talking = true;
+    const { agent, runner } = setup(
+      [routine("walk-in", { on: "person_entered" })],
+      undefined,
+      () => (talking ? "The user is already talking with Varys right now." : undefined),
+    );
+    await runner.handle(entered);
+    talking = false;
+    await runner.handle({ ...entered, at: new Date(2026, 9, 18, 9, 30).toISOString() });
+    expect(agent.requests[0]?.prompt).toContain("already talking with Varys");
+    expect(agent.requests[1]?.prompt).not.toContain("already talking with Varys");
+  });
 
   it("runs matching routines with their tools and records what was said", async () => {
     const { agent, recent, runner, runs } = setup([

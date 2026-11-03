@@ -41,6 +41,8 @@ export interface RoutineRunnerOptions {
   attachFrame?: FrameAttacher;
   /** Called the instant a routine fires, before the agent is looked up or started. */
   onFire?: (routine: Routine, event: VarysEvent) => void;
+  /** What is going on as a routine runs that its agent should know, e.g. a conversation. */
+  situation?: (event: VarysEvent) => string | undefined;
   onStart?: (routine: Routine, agent: string) => void;
   /** Forwards agent process start and tool calls. Set while timing a run. */
   onProgress?: (routine: Routine, progress: AgentProgress) => void;
@@ -212,6 +214,7 @@ export function createRoutineRunner(options: RoutineRunnerOptions): RoutineRunne
           digest: options.recent.digest(),
           ...(options.profile === undefined ? {} : { profile: await options.profile() }),
           frameMissing: device !== undefined && frame === undefined,
+          situation: options.situation?.(event),
         }),
         tools: routine.tools,
         persist: true,

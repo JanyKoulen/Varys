@@ -57,6 +57,8 @@ export interface PromptParts {
   profile?: string;
   /** Set when the routine asked for a frame but none could be captured. */
   frameMissing?: boolean;
+  /** What is going on right now that changes how to answer, e.g. the user is talking to Varys. */
+  situation?: string;
 }
 
 function clockTime(at: string): string {
@@ -70,10 +72,12 @@ export function routinePrompt({
   digest,
   profile,
   frameMissing,
+  situation,
 }: PromptParts): string {
   const sections = [
     `Varys routine "${routine.name}" is running because ${describeEvent(event)} at ${clockTime(event.at)}.`,
   ];
+  if (situation !== undefined && situation !== "") sections.push(situation);
   if (profile !== undefined) {
     sections.push(profileSection(profile));
   }

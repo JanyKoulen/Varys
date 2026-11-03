@@ -38,6 +38,12 @@ import { createSwitchboard, type Switchboard } from "./switchboard.js";
 import { createWatches, defaultWatchMs, type Watch, watchMessage } from "./watches.js";
 
 /** How a speech is said: `queued` false plays at once; `idleMs` and `leadIn` as in `SpeechOptions`. */
+/** Told to a routine that runs while the user is already talking with Varys. */
+const alreadyTalking =
+  "The user is already talking with Varys right now and has been greeted. Don't greet or " +
+  "welcome them again: say only what is new and worth hearing, briefly, or set ok to false " +
+  "if nothing is.";
+
 export interface SpeechStart {
   queued?: boolean;
   idleMs?: number;
@@ -523,6 +529,10 @@ export function createApp(parts: AppParts): App {
     activeRun.sawTool = true;
   }
 
+  /** The user is in a conversation with Varys on some device right now. */
+  const talkingNow = () =>
+    [...watching.keys()].some((id) => ["talking", "working"].includes(conductor.state(id)));
+
   const runner = createRoutineRunner({
     routines: () => routines,
     agentFor: (name) => parts.agents[name ?? parts.config.agent.default],
@@ -545,6 +555,7 @@ export function createApp(parts: AppParts): App {
       }
     },
     onStart: (routine, agent) => log(`running ${routine.name} with ${agentLabel(agent)}…`),
+    situation: () => (talkingNow() ? alreadyTalking : undefined),
     onProgress: followProgress,
     record,
     onRun: (run: RoutineRun) => {
