@@ -3,6 +3,7 @@ import {
   type ConsoleClientMessage,
   type ConsoleServerMessage,
   consoleClientMessage,
+  type EyeState,
   type LiveState,
 } from "../console/protocol.js";
 import type { SensorHub } from "../sensors/hub.js";
@@ -26,11 +27,15 @@ export interface ConsoleChannelOptions {
   usage: Pick<UsageLog, "days" | "onChange">;
   /** What the live panel draws; undefined until Varys has started. */
   live?: () => LiveState | undefined;
+  /** The picture of what Varys sees; undefined when no camera is on. */
+  eye?: () => Promise<EyeState | undefined>;
   log: (line: string) => void;
 }
 
 /** How often the live panel is checked for a change, while a console is open. */
 const liveEveryMs = 100;
+/** How often the picture of what Varys sees is sent, while a console shows it. */
+const eyeEveryMs = 1000;
 
 export function createConsoleChannel(options: ConsoleChannelOptions): SocketChannel {
   const consoles = new Set<WebSocket>();
@@ -110,11 +115,44 @@ export function createConsoleChannel(options: ConsoleChannelOptions): SocketChan
     }
   };
 
+  // The picture of what Varys sees: taken only while a console asked to see it.
+  const watchers = new Set<WebSocket>();
+  let eyeTimer: ReturnType<typeof setInterval> | undefined;
+  let looking = false;
+  const sendEye = async () => {
+    if (looking || options.eye === undefined) return;
+    looking = true;
+    try {
+      const eye = await options.eye().catch(() => undefined);
+      const message: ConsoleServerMessage =
+        eye === undefined ? { type: "eye" } : { type: "eye", eye };
+      for (const socket of watchers) sendJson(socket, message);
+    } finally {
+      looking = false;
+    }
+  };
+  const followEye = () => {
+    if (watchers.size > 0 && eyeTimer === undefined) {
+      void sendEye();
+      eyeTimer = setInterval(() => void sendEye(), eyeEveryMs);
+      eyeTimer.unref?.();
+    } else if (watchers.size === 0 && eyeTimer !== undefined) {
+      clearInterval(eyeTimer);
+      eyeTimer = undefined;
+    }
+  };
+
   const handle = async (
     message: ConsoleClientMessage,
     send: (message: ConsoleServerMessage) => void,
+    socket: WebSocket,
   ) => {
     switch (message.type) {
+      case "eye":
+        if (message.on) watchers.add(socket);
+        else watchers.delete(socket);
+        followEye();
+        break;
       case "refresh":
         send({ type: "status", sensorUrls: options.sensorUrls() });
         send(deviceList());
@@ -156,7 +194,9 @@ export function createConsoleChannel(options: ConsoleChannelOptions): SocketChan
       followLive();
       socket.once("close", () => {
         consoles.delete(socket);
+        watchers.delete(socket);
         followLive();
+        followEye();
       });
 
       socket.on("message", (data, isBinary) => {
@@ -165,7 +205,7 @@ export function createConsoleChannel(options: ConsoleChannelOptions): SocketChan
           invalid();
           return;
         }
-        handle(message, send).catch((error: unknown) => {
+        handle(message, send, socket).catch((error: unknown) => {
           const reason = error instanceof Error ? error.message : String(error);
           options.log(`console request failed: ${reason}`);
           send({ type: "error", message: `Something went wrong: ${reason}` });

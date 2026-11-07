@@ -146,3 +146,41 @@ describe("console live panel, quiet room", () => {
     }
   });
 });
+
+describe("console picture of what Varys sees", () => {
+  it("sends the picture only to a console that asked, until it stops", async () => {
+    const t = await startTestServer();
+    try {
+      let taken = 0;
+      t.server.setEye(async () => {
+        taken += 1;
+        return {
+          camera: "iPhone",
+          image: "data:image/jpeg;base64,AA==",
+          faces: [],
+          knowsYou: false,
+          hears: [],
+          at: taken,
+        };
+      });
+      const socket = await openSocket(`wss://localhost:${t.server.port}/ws/console`, {
+        ca: t.ca,
+        origin: t.origin,
+      });
+      const messages = messageQueue(socket);
+      await messages.next(ofType("usage"));
+      expect(taken).toBe(0);
+      socket.send(JSON.stringify({ type: "eye", on: true }));
+      type Eye = { eye?: { camera: string } };
+      expect((await messages.next<Eye>(ofType("eye"))).eye?.camera).toBe("iPhone");
+      socket.send(JSON.stringify({ type: "eye", on: false }));
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      const after = taken;
+      await new Promise((resolve) => setTimeout(resolve, 1200));
+      expect(taken).toBe(after);
+      socket.close();
+    } finally {
+      await t.cleanup();
+    }
+  });
+});

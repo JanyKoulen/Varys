@@ -1,4 +1,4 @@
-import type { SeenFace } from "../core/index.js";
+import type { FaceBox, SeenFace } from "../core/index.js";
 import { facingTurn } from "../vision/faces.js";
 import { learnMaxTurn, learnMinSize, type YourFace } from "../vision/your-face.js";
 
@@ -30,6 +30,8 @@ export interface FacesInView {
   describe(deviceId: string, now: number): string | undefined;
   /** "you, facing the camera", for the verbose camera line. */
   brief(deviceId: string, now: number): string | undefined;
+  /** Where the faces are in this camera's latest frame, and which one is the user's. */
+  boxes(deviceId: string, now: number): { box: FaceBox; you: boolean }[];
   /** Whether Varys knows the user's face yet. */
   ready(): boolean;
   /** Forgets a camera that went away. */
@@ -136,6 +138,21 @@ export function createFacesInView(yourFace: YourFace): FacesInView {
           unclear === 1 ? "1 face too small to tell" : `${unclear} faces too small to tell`,
         );
       return parts.join(", ");
+    },
+    boxes(deviceId, now) {
+      const sighting = latest(deviceId, now);
+      if (sighting === undefined) return [];
+      let found = false;
+      return sighting.faces.flatMap((face) => {
+        if (face.box === undefined) return [];
+        const you =
+          !found &&
+          yourFace.ready() &&
+          face.embedding !== undefined &&
+          yourFace.isYou(face.embedding);
+        if (you) found = true;
+        return [{ box: face.box, you }];
+      });
     },
     ready: () => yourFace.ready(),
     forget(deviceId) {

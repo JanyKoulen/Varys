@@ -273,6 +273,29 @@
         opacity: 0.75;
         overflow-wrap: anywhere;
       }
+      #eye-head {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 0.5rem;
+      }
+      #eye-head h2 {
+        margin: 0;
+      }
+      #eye-stage {
+        margin-top: 0.75rem;
+      }
+      #eye-canvas {
+        display: block;
+        width: 100%;
+        max-width: 30rem;
+        border-radius: 0.5rem;
+        background: #05060c;
+      }
+      #eye-canvas[hidden] {
+        display: none;
+      }
       #pairing-qr:not([hidden]) {
         display: block;
         width: 256px;
@@ -295,6 +318,18 @@
           <p id="live-hint"></p>
         </div>
         <canvas id="live-board" aria-label="Agents Varys is working with" hidden></canvas>
+      </section>
+      <section id="eye">
+        <div id="eye-head">
+          <h2>What Varys sees</h2>
+          <button id="eye-toggle" type="button" aria-expanded="false" aria-controls="eye-stage">
+            Show what Varys sees
+          </button>
+        </div>
+        <div id="eye-stage" hidden>
+          <canvas id="eye-canvas" aria-label="What the camera sees, with the faces Varys found" hidden></canvas>
+          <p id="eye-note" class="hint"></p>
+        </div>
       </section>
       <p id="setup-note" class="setup-note" hidden>
         Click <strong>Start camera and microphone</strong> below and allow the camera. Then go

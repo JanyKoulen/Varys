@@ -2,6 +2,7 @@ import type { ConsoleDevice, ConsoleServerMessage } from "../protocol";
 import { createComputerView } from "./computer-view";
 import { connectConsole } from "./connection";
 import { create, element, relativeTime } from "./dom";
+import { createEyeView } from "./eye-view";
 import { createLiveView } from "./live-view";
 import { createPairingView } from "./pairing-view";
 import { placeItems } from "./places-view";
@@ -19,10 +20,12 @@ const connection = connectConsole({
   onMessage: render,
   onState(connected) {
     status.textContent = connected ? "Connected to Varys." : "Reconnecting…";
+    if (connected) eye.reconnected();
   },
 });
 const pairing = createPairingView(() => connection.send({ type: "create-pairing" }));
 const live = createLiveView();
+const eye = createEyeView((message) => connection.send(message));
 let knownDevices: Set<string> | undefined;
 createComputerView();
 
@@ -99,6 +102,9 @@ function render(message: ConsoleServerMessage): void {
       break;
     case "live":
       live.update(message.live);
+      break;
+    case "eye":
+      eye.update(message.eye);
       break;
   }
 }

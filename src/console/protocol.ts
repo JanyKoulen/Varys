@@ -8,6 +8,8 @@ export const consoleClientMessage = z.discriminatedUnion("type", [
     type: z.literal("revoke"),
     deviceId: z.string().check(z.minLength(1), z.maxLength(100)),
   }),
+  /** Starts or stops the small picture of what Varys sees. */
+  z.object({ type: z.literal("eye"), on: z.boolean() }),
   /** Picks the device for a role in a place; no device means Varys picks one. */
   z.object({
     type: z.literal("use"),
@@ -102,6 +104,29 @@ export const liveState = z.object({
 });
 export type LiveState = z.infer<typeof liveState>;
 
+/** A small picture of what the place's camera sees, with the faces and sounds Varys found. */
+export const eyeState = z.object({
+  camera: z.string(),
+  /** A small JPEG, as a data URL. */
+  image: z.string(),
+  faces: z.array(
+    z.object({
+      x: z.number(),
+      y: z.number(),
+      width: z.number(),
+      height: z.number(),
+      /** Varys recognizes it as the user's face. */
+      you: z.boolean(),
+    }),
+  ),
+  /** Whether Varys knows the user's face yet, so it can tell others apart. */
+  knowsYou: z.boolean(),
+  /** What the microphone hears, most likely first. */
+  hears: z.array(z.string()),
+  at: z.number(),
+});
+export type EyeState = z.infer<typeof eyeState>;
+
 /** Messages the server sends to the console page. */
 export const consoleServerMessage = z.discriminatedUnion("type", [
   z.object({
@@ -124,6 +149,8 @@ export const consoleServerMessage = z.discriminatedUnion("type", [
     entries: z.array(activityEntry),
   }),
   z.object({ type: z.literal("live"), live: liveState }),
+  /** No eye means no camera is on in the place. */
+  z.object({ type: z.literal("eye"), eye: z.optional(eyeState) }),
   z.object({
     type: z.literal("usage"),
     /** Tokens used by agent runs Varys started, newest day first. */

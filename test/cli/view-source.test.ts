@@ -215,3 +215,41 @@ describe("view source switchboard", () => {
     source.close();
   });
 });
+
+describe("view source eye for the console", () => {
+  it("sends a small picture with the faces and sounds, or nothing with no camera", async () => {
+    const width = 1280;
+    const height = 720;
+    const jpeg = encodeJpeg(
+      { width, height, data: new Uint8Array(width * height * 3).fill(90) },
+      80,
+    );
+    let camera: { id: string; name: string } | undefined = { id: "phone", name: "iPhone" };
+    const source = createViewSource({
+      app: () => undefined,
+      places: { list: () => [{ id: "home", name: "desk", using: { camera } }] as never },
+      microphones: { onAudio: () => () => {} },
+      conductor: { state: () => "idle" },
+      frames: { latestFrame: async () => jpeg } as never,
+      hearing: () => ["speech"],
+      faces: {
+        boxes: () => [{ box: { x: 0.4, y: 0.2, width: 0.2, height: 0.3 }, you: true }],
+        ready: () => true,
+      },
+      now: () => 5,
+    });
+    const eye = await source.eye();
+    expect(eye).toMatchObject({
+      camera: "iPhone",
+      faces: [{ x: 0.4, y: 0.2, width: 0.2, height: 0.3, you: true }],
+      knowsYou: true,
+      hears: ["speech"],
+      at: 5,
+    });
+    expect(eye?.image.startsWith("data:image/jpeg;base64,")).toBe(true);
+    expect(eye?.image.length).toBeLessThan(60_000);
+    camera = undefined;
+    expect(await source.eye()).toBeUndefined();
+    source.close();
+  });
+});

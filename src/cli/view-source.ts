@@ -1,14 +1,15 @@
-import type { LiveState } from "../console/protocol.js";
+import type { EyeState, LiveState } from "../console/protocol.js";
 import type { Unsubscribe } from "../core/event-bus.js";
 import type { AudioSource, FrameSource } from "../core/providers.js";
 import type { Routine, Trigger } from "../routines/routine.js";
 import { nextFireTime } from "../routines/schedule.js";
 import type { Places, Role } from "../server/places.js";
-import { decodeJpeg, resizeRgb } from "../vision/image.js";
+import { decodeJpeg, encodeJpeg, fitWithin, resizeRgb } from "../vision/image.js";
 import { type App, taskIdPrefix } from "./app.js";
 import type { Conductor, VoiceState as DeviceState } from "./conductor.js";
 import type { ViewState, VoiceState } from "./control-protocol.js";
 import { speakerName } from "./conversation-log.js";
+import type { FacesInView } from "./faces-in-view.js";
 
 export interface ViewSourceParts {
   /** Undefined until the app has started. */
@@ -27,6 +28,8 @@ export interface ViewSourceParts {
   tokensToday?: () => number;
   /** What a place's microphone hears right now, such as `["speech", "music"]`. */
   hearing?: (placeId: string) => string[];
+  /** The faces in a camera's latest frame, for the console's picture of what Varys sees. */
+  faces?: Pick<FacesInView, "boxes" | "ready">;
   now?: () => number;
 }
 
@@ -35,6 +38,8 @@ export interface ViewSource {
   snapshot(): ViewState;
   /** Just the voice and the microphone, for the console's live panel; takes no picture. */
   live(): LiveState;
+  /** A small picture of what the place's camera sees, for the console; none with no camera. */
+  eye(): Promise<EyeState | undefined>;
   close(): void;
 }
 
@@ -53,6 +58,9 @@ const maxLog = 40;
 const eyeWidth = 32;
 const eyeHeight = 16;
 const eyeEveryMs = 1000;
+/** The console's picture of what Varys sees: small, so it is cheap to send every second. */
+const consoleEyeWidth = 480;
+const consoleEyeHeight = 270;
 /** The picture is only taken while a view asked for the state this recently. */
 const watchedMs = 3000;
 
@@ -270,6 +278,32 @@ export function createViewSource(parts: ViewSourceParts): ViewSource {
               })),
             }),
         ...(moves.length === 0 ? {} : { moves }),
+      };
+    },
+
+    async eye() {
+      const current = place();
+      const camera = current?.using.camera;
+      if (current === undefined || camera === undefined || parts.frames === undefined) {
+        return undefined;
+      }
+      let frame: ReturnType<typeof decodeJpeg>;
+      try {
+        frame = decodeJpeg(await parts.frames.latestFrame(camera.id));
+      } catch {
+        return undefined;
+      }
+      const size = fitWithin(frame.width, frame.height, consoleEyeWidth, consoleEyeHeight);
+      const small = size.width === frame.width ? frame : resizeRgb(frame, size.width, size.height);
+      const jpeg = Buffer.from(encodeJpeg(small, 70)).toString("base64");
+      const at = now();
+      return {
+        camera: camera.name,
+        image: `data:image/jpeg;base64,${jpeg}`,
+        faces: (parts.faces?.boxes(camera.id, at) ?? []).map(({ box, you }) => ({ ...box, you })),
+        knowsYou: parts.faces?.ready() ?? false,
+        hears: parts.hearing?.(current.id) ?? [],
+        at,
       };
     },
 

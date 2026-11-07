@@ -1,7 +1,7 @@
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { LiveState } from "../console/protocol.js";
+import type { EyeState, LiveState } from "../console/protocol.js";
 import { type AudioSink, type AudioSource, type FrameSource, varysHome } from "../core/index.js";
 import type { AudioPeer } from "../sensors/call-audio.js";
 import {
@@ -83,6 +83,8 @@ export interface RunningServer {
   usage: Pick<UsageLog, "record">;
   /** Gives the console's live panel what to draw, once Varys knows it. */
   setLive(source: () => LiveState | undefined): void;
+  /** Gives the console the picture of what Varys sees, once Varys knows it. */
+  setEye(source: () => Promise<EyeState | undefined>): void;
   close(): Promise<void>;
 }
 
@@ -161,6 +163,7 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
   const activity = createActivityLog();
   const usage = await openUsageLog(join(home, "usage.json"), { log });
   let live: (() => LiveState | undefined) | undefined;
+  let eye: (() => Promise<EyeState | undefined>) | undefined;
 
   const { server, closeSockets, closeAllConnections } = createHttpsServer({
     credentials,
@@ -177,6 +180,7 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
         activity,
         usage,
         live: () => live?.(),
+        eye: async () => eye?.(),
         log,
       }),
       "/ws/sensor": sensors,
@@ -236,6 +240,9 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
     usage: { record: (agent, tokens, at) => usage.record(agent, tokens, at) },
     setLive(source) {
       live = source;
+    },
+    setEye(source) {
+      eye = source;
     },
     async close() {
       await new Promise<void>((resolve, reject) => {

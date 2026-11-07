@@ -82,6 +82,16 @@ export interface SeenFace {
   turn: number;
   /** 128 numbers, unit length, alike for the same person; only for faces big enough to tell. */
   embedding?: number[];
+  /** Where the face is, as fractions of the frame's width and height. */
+  box?: FaceBox;
+}
+
+/** A rectangle in a frame, as fractions of its width and height, from the top left. */
+export interface FaceBox {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
 }
 
 export interface PersonDetector {

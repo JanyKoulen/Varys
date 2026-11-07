@@ -254,15 +254,22 @@ export async function seeFaces(image: RgbImage, models: FaceModels): Promise<See
   const { input, letterbox } = toFaceDetectorInput(image);
   const faces = decodeFaces(await models.detector.run(input), letterbox, { maxFaces });
   const seen: SeenFace[] = [];
+  const fraction = (value: number) => Math.round(Math.min(1, Math.max(0, value)) * 1000) / 1000;
   for (const face of faces) {
     const size = Math.round(face.box.width);
     const turn = Math.round(headTurn(face) * 100) / 100;
+    const box = {
+      x: fraction(face.box.x / image.width),
+      y: fraction(face.box.y / image.height),
+      width: fraction(face.box.width / image.width),
+      height: fraction(face.box.height / image.height),
+    };
     if (size < minEmbedSize) {
-      seen.push({ size, turn });
+      seen.push({ size, turn, box });
       continue;
     }
     const embedding = faceEmbedding(await models.embedder.run(alignFace(image, face)));
-    seen.push({ size, turn, embedding });
+    seen.push({ size, turn, embedding, box });
   }
   return seen;
 }

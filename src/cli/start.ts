@@ -657,8 +657,13 @@ export async function start(
     consoleUrl: server.consoleUrl,
     tokensToday: () => server.tokensToday(),
     ...(heard === undefined ? {} : { hearing: (place: string) => heard.hearing(place) }),
+    faces: {
+      boxes: (deviceId, at) => faces?.boxes(deviceId, at) ?? [],
+      ready: () => faces?.ready() ?? false,
+    },
   });
   server.setLive(() => view.live());
+  server.setEye(() => view.eye());
   const control = await startControlServer(
     {
       ...app.control,

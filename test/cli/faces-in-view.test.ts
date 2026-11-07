@@ -86,3 +86,25 @@ describe("createFacesInView", () => {
     expect(faces.brief("desk", 0)).toBe("1 face, learning yours (0 of 3)");
   });
 });
+
+describe("face boxes for the console", () => {
+  it("says where each face is and which one is the user's", () => {
+    const faces = knowing();
+    const box = (x: number) => ({ x, y: 0.2, width: 0.1, height: 0.2 });
+    faces.saw(
+      "desk",
+      [
+        { ...seen(2), box: box(0.1) },
+        { ...seen(1), box: box(0.5) },
+        { size: 20, turn: 0 },
+      ],
+      1000,
+    );
+    expect(faces.boxes("desk", 2000)).toEqual([
+      { box: box(0.1), you: false },
+      { box: box(0.5), you: true },
+    ]);
+    expect(faces.boxes("desk", 60_000)).toEqual([]);
+    expect(faces.boxes("kitchen", 2000)).toEqual([]);
+  });
+});
