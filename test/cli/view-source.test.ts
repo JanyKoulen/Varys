@@ -143,7 +143,7 @@ describe("view source live panel", () => {
     conversation.add("varys", "On it.");
     let voice: "idle" | "speaking" = "idle";
     const source = createViewSource({
-      app: () => ({ conversation }) as never,
+      app: () => ({ conversation, agents: { active: () => [] } }) as never,
       places: {
         list: () =>
           [
@@ -169,6 +169,49 @@ describe("view source live panel", () => {
       conductor: { state: () => "talking" },
     });
     expect(source.live().voice).toBe("no mic");
+    source.close();
+  });
+});
+
+describe("view source switchboard", () => {
+  it("lists the agents and the messages that just went to and from them", () => {
+    let now = 100_000;
+    const conversation = createConversationLog(() => now);
+    conversation.add("varys", "run the tests", "sent", "site");
+    now += 3000;
+    conversation.add("site", "42 passed.");
+    conversation.add("you", "thanks");
+    const source = createViewSource({
+      app: () =>
+        ({
+          conversation,
+          agents: {
+            active: () => [
+              { name: "site, run the tests", state: "waiting" },
+              { name: "old", state: "ended" },
+              { name: "notes", state: "working" },
+            ],
+          },
+        }) as never,
+      places: { list: () => [] as never },
+      microphones: { onAudio: () => () => {} },
+      conductor: { state: () => "idle" },
+      now: () => now,
+    });
+    expect(source.live()).toMatchObject({
+      agents: [
+        { name: "site", state: "waiting" },
+        { name: "notes", state: "working" },
+      ],
+      moves: [
+        { at: 100_000, agent: "site", way: "out" },
+        { at: 103_000, agent: "site", way: "back" },
+      ],
+    });
+    now += 30_000;
+    const later = source.live();
+    expect(later.moves).toBeUndefined();
+    expect(later.agents?.map((agent) => agent.name)).toEqual(["site", "notes"]);
     source.close();
   });
 });

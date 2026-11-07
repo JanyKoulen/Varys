@@ -85,6 +85,20 @@ export const liveState = z.object({
   levels: z.array(z.number()),
   /** What Varys said last, shown while it speaks. */
   said: z.optional(z.string()),
+  /** The agents Varys is working with, most recent first. */
+  agents: z.optional(
+    z.array(
+      z.object({
+        name: z.string(),
+        /** working, waiting, approval or idle; unset for a run Varys started. */
+        state: z.optional(z.string()),
+      }),
+    ),
+  ),
+  /** Messages that just went out to an agent, or came back from one. */
+  moves: z.optional(
+    z.array(z.object({ at: z.number(), agent: z.string(), way: z.enum(["out", "back"]) })),
+  ),
 });
 export type LiveState = z.infer<typeof liveState>;
 

@@ -8,6 +8,7 @@ import { decodeJpeg, resizeRgb } from "../vision/image.js";
 import { type App, taskIdPrefix } from "./app.js";
 import type { Conductor, VoiceState as DeviceState } from "./conductor.js";
 import type { ViewState, VoiceState } from "./control-protocol.js";
+import { speakerName } from "./conversation-log.js";
 
 export interface ViewSourceParts {
   /** Undefined until the app has started. */
@@ -36,6 +37,12 @@ export interface ViewSource {
   live(): LiveState;
   close(): void;
 }
+
+/** A message to or from an agent shows on the console's switchboard this long. */
+export const liveMoveMs = 8000;
+/** The switchboard keeps a run's agent in view this long after its last message. */
+const liveAgentMs = 60_000;
+const maxLiveAgents = 6;
 
 /** Sessions and tasks the view lists: those active in the last 5 hours. */
 export const viewWindowMs = 5 * 3_600_000;
@@ -221,18 +228,48 @@ export function createViewSource(parts: ViewSourceParts): ViewSource {
 
   return {
     live() {
+      const at = now();
+      const app = parts.app();
       const voice = voiceNow();
+      const lines = app?.conversation.lines() ?? [];
       const said =
         voice === "speaking"
-          ? parts
-              .app()
-              ?.conversation.lines()
-              .findLast((entry) => entry.who === "varys" && entry.kind === undefined)?.text
+          ? lines.findLast((entry) => entry.who === "varys" && entry.kind === undefined)?.text
           : undefined;
+      // The switchboard: open sessions, and any agent a message just went to or came from.
+      const agents = new Map<string, string | undefined>();
+      for (const agent of app?.agents.active(viewWindowMs) ?? []) {
+        if (agent.state === "ended") continue;
+        agents.set(speakerName(agent.name), agent.state);
+      }
+      const moves: NonNullable<LiveState["moves"]> = [];
+      for (const entry of lines) {
+        if (at - entry.at > liveAgentMs) continue;
+        const sent = entry.who === "varys" && (entry.kind === "sent" || entry.kind === "started");
+        const agent = sent
+          ? entry.to
+          : entry.who === "varys" || entry.who === "you"
+            ? undefined
+            : entry.who;
+        if (agent === undefined) continue;
+        if (!agents.has(agent)) agents.set(agent, undefined);
+        if (at - entry.at <= liveMoveMs)
+          moves.push({ at: entry.at, agent, way: sent ? "out" : "back" });
+      }
+      const shown = [...agents].slice(0, maxLiveAgents);
       return {
         voice,
         levels: voice === "no mic" ? levels.map(() => 0) : [...levels],
         ...(said === undefined ? {} : { said }),
+        ...(shown.length === 0
+          ? {}
+          : {
+              agents: shown.map(([name, state]) => ({
+                name,
+                ...(state === undefined ? {} : { state }),
+              })),
+            }),
+        ...(moves.length === 0 ? {} : { moves }),
       };
     },
 

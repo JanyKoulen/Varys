@@ -240,6 +240,7 @@
       }
       #live:not([hidden]) {
         display: flex;
+        flex-wrap: wrap;
         align-items: center;
         gap: 1.25rem;
         background: #090b16;
@@ -250,6 +251,15 @@
         width: 7.5rem;
         height: 7.5rem;
         flex: none;
+      }
+      #live-text {
+        flex: 1 1 10rem;
+        min-width: 0;
+      }
+      #live-board:not([hidden]) {
+        display: block;
+        flex: 1 1 16rem;
+        min-width: 0;
       }
       #live-word {
         margin: 0;
@@ -280,10 +290,11 @@
       <p id="error" role="alert" hidden></p>
       <section id="live" aria-live="polite" hidden>
         <canvas id="live-orb" aria-hidden="true"></canvas>
-        <div>
+        <div id="live-text">
           <p id="live-word"></p>
           <p id="live-hint"></p>
         </div>
+        <canvas id="live-board" aria-label="Agents Varys is working with" hidden></canvas>
       </section>
       <p id="setup-note" class="setup-note" hidden>
         Click <strong>Start camera and microphone</strong> below and allow the camera. Then go
