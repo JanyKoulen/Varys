@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { CustomEvent } from "../../src/core/index.js";
 import { soundEventNames, soundKind } from "../../src/core/sounds.js";
-import { createSoundWatcher, type TaggedSound } from "../../src/voice/sounds.js";
+import { createSoundWatcher, parseSoundLabels, type TaggedSound } from "../../src/voice/sounds.js";
 
 /** A tenth of a second of 16 kHz audio at a steady level (0 is silence). */
 function chunk(level = 3000): Int16Array {
@@ -172,5 +172,17 @@ describe("sound kinds", () => {
       expect(name).toMatch(/^[a-z][a-z0-9_-]{0,63}$/);
       expect(soundKind(name)?.labels.length).toBeGreaterThan(0);
     }
+  });
+});
+
+describe("sound labels", () => {
+  it("reads the model's label file, names with commas included", () => {
+    const csv = [
+      "index,mid,display_name",
+      '0,/m/09x0r,"Speech"',
+      '23,/m/0463cq4,"Baby cry, infant cry"',
+      "",
+    ].join("\n");
+    expect(parseSoundLabels(csv)).toEqual(["Speech", "Baby cry, infant cry"]);
   });
 });

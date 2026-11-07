@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { CustomEvent, Pcm16Mono16k } from "../core/index.js";
 import { soundEventNames, soundKinds } from "../core/sounds.js";
@@ -15,20 +16,45 @@ export interface TaggedSound {
 /** Tags a piece of 16 kHz audio with how likely each AudioSet sound is in it. */
 export interface SoundTagger {
   tag(samples: Float32Array): TaggedSound[];
+  /** Every sound the model knows, e.g. "Doorbell", when it says. */
+  readonly labels?: readonly string[];
 }
+
+/**
+ * The sound names in the model's `class_labels_indices.csv`, in order. Its lines read
+ * `0,/m/09x0r,"Speech"`, and a name may hold commas, as in "Baby cry, infant cry".
+ */
+export function parseSoundLabels(csv: string): string[] {
+  const labels: string[] = [];
+  for (const line of csv.split(/\r?\n/).slice(1)) {
+    const match = /^\d+,[^,]*,(.*)$/.exec(line.trim());
+    if (match === null) continue;
+    const name = (match[1] ?? "").replace(/^"(.*)"$/, "$1").replaceAll('""', '"');
+    if (name !== "") labels.push(name);
+  }
+  return labels;
+}
+
+/** More than the model has: it returns them all. */
+const allLabels = 10_000;
 
 /** Loads CED-tiny from the models folder. Throws if `varys setup` hasn't downloaded it. */
 export async function loadSoundTagger(modelsDir: string): Promise<SoundTagger> {
   const dir = await requireModel(modelsDir, soundTaggerModel);
+  const labelsFile = join(dir, "class_labels_indices.csv");
+  const labels = parseSoundLabels(await readFile(labelsFile, "utf8"));
   const tagging = new (loadSherpa().AudioTagging)({
     model: { ced: join(dir, "model.int8.onnx"), numThreads: 1, debug: 0 },
-    labels: join(dir, "class_labels_indices.csv"),
+    labels: labelsFile,
   });
   return {
+    labels,
     tag(samples) {
       const stream = tagging.createStream();
       stream.acceptWaveform({ samples, sampleRate: sampleRate });
-      return tagging.compute(stream, -1);
+      // Every label: -1 means the model's default, its top five, which hides a doorbell
+      // whenever five broader labels such as "Music" or "Inside, small room" score higher.
+      return tagging.compute(stream, labels.length > 0 ? labels.length : allLabels);
     },
   };
 }

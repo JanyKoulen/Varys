@@ -123,7 +123,10 @@ export interface SherpaAudioTaggingConfig {
 
 export interface SherpaAudioTagging {
   createStream(): SherpaOfflineStream;
-  /** Every label's probability when `topK` is -1, most likely first. */
+  /**
+   * The `topK` most likely labels, most likely first. -1 gives the model's default top five,
+   * not every label: pass the number of labels for all of them.
+   */
   compute(stream: SherpaOfflineStream, topK?: number): { name: string; prob: number }[];
 }
 

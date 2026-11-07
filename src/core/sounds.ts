@@ -19,8 +19,10 @@ export interface SoundKind {
 }
 
 /**
- * The sounds Varys can hear, tuned on AudioSet clips with CED-tiny. Each check looks at two
- * seconds of audio, once a second.
+ * The sounds Varys can hear, with CED-tiny. Each check looks at two seconds of audio, once a
+ * second. Knock, alarm clock, baby crying, dog, cat and glass were tuned on real recordings
+ * (ESC-50 folds 1-3, with everyday noise) and checked on recordings kept apart (folds 4-5),
+ * with `scripts/eval-sounds.mjs`; the rest have no such recordings yet.
  */
 export const soundKinds: readonly SoundKind[] = [
   {
@@ -42,8 +44,8 @@ export const soundKinds: readonly SoundKind[] = [
     event: "alarm_clock",
     words: "an alarm clock",
     labels: ["Alarm clock"],
-    threshold: 0.45,
-    hits: 2,
+    threshold: 0.15,
+    hits: 1,
   },
   {
     event: "phone_ringing",
@@ -56,16 +58,29 @@ export const soundKinds: readonly SoundKind[] = [
     event: "baby_crying",
     words: "a baby crying",
     labels: ["Baby cry, infant cry"],
-    threshold: 0.45,
+    threshold: 0.2,
     hits: 2,
   },
-  { event: "dog_barking", words: "a dog barking", labels: ["Bark"], threshold: 0.3, hits: 2 },
-  { event: "cat_meowing", words: "a cat meowing", labels: ["Meow"], threshold: 0.5, hits: 1 },
+  {
+    event: "dog_barking",
+    words: "a dog barking",
+    labels: ["Bark", "Bow-wow"],
+    threshold: 0.25,
+    hits: 2,
+  },
+  {
+    event: "cat_meowing",
+    words: "a cat meowing",
+    labels: ["Meow", "Caterwaul"],
+    threshold: 0.25,
+    hits: 1,
+  },
   {
     event: "glass_breaking",
     words: "glass breaking",
-    labels: ["Shatter"],
-    threshold: 0.4,
+    // The model rarely says "Shatter" for breaking glass; "Breaking" and "Smash, crash" carry it.
+    labels: ["Shatter", "Breaking", "Smash, crash"],
+    threshold: 0.2,
     hits: 1,
   },
   {
