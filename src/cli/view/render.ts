@@ -216,6 +216,20 @@ function voiceLook(state: ViewState, tick: number): { orb: string; word: string;
   }
 }
 
+/** How long a row says "done" after its agent finished working. */
+export const doneFlashMs = 10_000;
+
+/** Whether this row's agent finished working a moment ago. */
+function justDone(item: { doneAt?: number; state?: string }, now: number): boolean {
+  return (
+    item.doneAt !== undefined &&
+    now - item.doneAt < doneFlashMs &&
+    item.state !== "failed" &&
+    item.state !== "ended" &&
+    item.state !== "approval"
+  );
+}
+
 /** One AGENTS row: what the session is doing, in its colour and the colour of its state. */
 function sessionRow(
   session: Session,
@@ -232,7 +246,9 @@ function sessionRow(
     idle: { dot: "●", word: "all good", tone: "good" },
     ended: { dot: "○", word: "ended", tone: "faint" },
   };
-  const state = look[session.state ?? "idle"] ?? { dot: "●", word: "all good", tone: "good" };
+  const state = justDone(session, options.now)
+    ? { dot: "✓", word: "✓ done", tone: "good" as Tone, bold: true }
+    : (look[session.state ?? "idle"] ?? { dot: "●", word: "all good", tone: "good" });
   const ended = session.state === "ended";
   const time = ago(options.now, session.lastActive);
   const folderWidth = inner >= 74 ? 18 : 0;
@@ -299,8 +315,28 @@ function agentsBody(
           ? sessionRow(item.session, picked, inner, options)
           : taskRow(item.task, picked, inner, options),
     );
+    if (picked && item.kind !== "varys") {
+      rows.push(...stepRows(item.kind === "session" ? item.session : item.task, inner));
+    }
   });
   return rows;
+}
+
+/**
+ * Under the picked row: what its agent said or did before, oldest first, as a small card in
+ * the agent's colour, so a glance shows how it got where it is.
+ */
+function stepRows(item: { steps?: string[]; name?: string }, inner: number): Seg[][] {
+  const steps = item.steps ?? [];
+  if (steps.length === 0) return [];
+  const tone: Tone =
+    item.name === undefined ? "quiet" : agentTone(item.name.split(", ")[0] ?? item.name);
+  const indent = 6;
+  return steps.map((step, index) => [
+    { text: " ".repeat(indent - 2) },
+    { text: index === steps.length - 1 ? "└ " : "│ ", tone },
+    { text: clip(step, Math.max(0, inner - indent)), tone: "quiet" },
+  ]);
 }
 
 /** A task Varys started: what was asked, how it's going and the folder it runs in. */
@@ -312,7 +348,9 @@ function taskRow(task: Task, picked: boolean, inner: number, options: RenderOpti
     failed: { word: "failed", tone: "bad" },
     done: { word: "done", tone: "quiet" },
   };
-  const state = look[task.state ?? "done"] ?? { word: "done", tone: "quiet" };
+  const state = justDone(task, options.now)
+    ? { word: "✓ done", tone: "good" as Tone, bold: true }
+    : (look[task.state ?? "done"] ?? { word: "done", tone: "quiet" });
   const active = task.state === "working" || task.state === "approval";
   const mark =
     task.state === "approval"

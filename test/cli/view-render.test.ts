@@ -420,3 +420,38 @@ describe("resuming a session", () => {
     }
   });
 });
+
+describe("glance at an agent", () => {
+  const withSteps = {
+    ...viewState,
+    sessions: viewState.sessions.map((session) =>
+      session.id === "s1"
+        ? { ...session, steps: ["make a pause menu", "Read src/menu.ts", "Edit src/menu.ts"] }
+        : session.id === "s3"
+          ? { ...session, doneAt: viewNow - 3000 }
+          : session,
+    ),
+  };
+
+  it("shows what the picked agent did before, under its row", () => {
+    const picked = openables(withSteps).findIndex(
+      (item) => item.kind === "session" && item.session.id === "s1",
+    );
+    const lines = render(120, 40, { state: withSteps, selected: picked });
+    const at = lines.findIndex((line) => line.includes("adding the pause menu"));
+    expect(lines[at + 1]).toContain("│ make a pause menu");
+    expect(lines[at + 3]).toContain("└ Edit src/menu.ts");
+    // Not picked: no card.
+    const other = render(120, 40, { state: withSteps, selected: 0 });
+    expect(other.some((line) => line.includes("make a pause menu"))).toBe(false);
+  });
+
+  it("says done for a moment after an agent finishes", () => {
+    expect(row(render(120, 40, { state: withSteps }), "frontend")).toContain("✓ done");
+    const later = {
+      ...withSteps,
+      sessions: withSteps.sessions.map((s) => ({ ...s, doneAt: viewNow - 60_000 })),
+    };
+    expect(row(render(120, 40, { state: later }), "frontend")).toContain("all good");
+  });
+});

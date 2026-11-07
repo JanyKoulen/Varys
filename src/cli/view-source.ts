@@ -49,6 +49,10 @@ export const liveMoveMs = 8000;
 const liveAgentMs = 60_000;
 const maxLiveAgents = 6;
 
+/** Earlier notes kept per session or task, for the picked row's card. */
+const maxSteps = 3;
+const maxTracked = 100;
+
 /** Sessions and tasks the view lists: those active in the last 5 hours. */
 export const viewWindowMs = 5 * 3_600_000;
 const levelEveryMs = 100;
@@ -227,6 +231,34 @@ export function createViewSource(parts: ViewSourceParts): ViewSource {
     };
   };
 
+  // What each session and task said before its current note, and when it last finished:
+  // gathered from one snapshot to the next while a view watches.
+  const tracks = new Map<
+    string,
+    { note?: string; steps: string[]; state?: string; doneAt?: number }
+  >();
+  const track = (key: string, note: string | undefined, state: string | undefined, at: number) => {
+    let entry = tracks.get(key);
+    if (entry === undefined) {
+      entry = { steps: [], ...(state === undefined ? {} : { state }) };
+      tracks.set(key, entry);
+      if (tracks.size > maxTracked) tracks.delete(tracks.keys().next().value ?? key);
+    }
+    if (note !== undefined && note !== entry.note) {
+      if (entry.note !== undefined) entry.steps = [...entry.steps, entry.note].slice(-maxSteps);
+      entry.note = note;
+    }
+    const finished = state !== "working" && state !== "approval";
+    if (entry.state === "working" && finished) entry.doneAt = at;
+    if (state === "working") delete entry.doneAt;
+    if (state === undefined) delete entry.state;
+    else entry.state = state;
+    return {
+      ...(entry.steps.length === 0 ? {} : { steps: [...entry.steps] }),
+      ...(entry.doneAt === undefined ? {} : { doneAt: entry.doneAt }),
+    };
+  };
+
   const voiceNow = (): VoiceState => {
     const current = place();
     return current === undefined || current.using.microphone === undefined
@@ -329,6 +361,7 @@ export function createViewSource(parts: ViewSourceParts): ViewSource {
           ...(agent.state === undefined ? {} : { state: agent.state }),
           ...(agent.note === undefined ? {} : { note: agent.note }),
           ...(agent.harness === undefined ? {} : { harness: agent.harness }),
+          ...track(`session:${agent.id}`, agent.note, agent.state, at),
         })) ?? [];
       const tasks =
         app?.shelf
@@ -355,6 +388,12 @@ export function createViewSource(parts: ViewSourceParts): ViewSource {
             ...(entry.harness === undefined ? {} : { harness: entry.harness }),
             ...(entry.state === undefined ? {} : { state: entry.state }),
             ...(entry.note === undefined ? {} : { note: entry.note }),
+            ...track(
+              `task:${entry.sessionId ?? `${entry.title}@${entry.since}`}`,
+              entry.note,
+              entry.state,
+              at,
+            ),
           })) ?? [];
       const places = parts.places.list().map((each) => {
         const devices: ViewState["places"][number]["devices"] = {};

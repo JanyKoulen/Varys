@@ -233,6 +233,10 @@ const viewSessionSchema = z.object({
   harness,
   /** Milliseconds since the epoch. */
   lastActive: z.number(),
+  /** What it said or did before its note, oldest first, for the picked row's card. */
+  steps: z.array(z.string()).optional(),
+  /** When it last finished working, so the view can say so for a moment. */
+  doneAt: z.number().optional(),
 });
 const viewTaskSchema = z.object({
   title: z.string(),
@@ -244,6 +248,8 @@ const viewTaskSchema = z.object({
   note: z.string().optional(),
   since: z.number(),
   at: z.number(),
+  steps: z.array(z.string()).optional(),
+  doneAt: z.number().optional(),
 });
 const viewRoutineSchema = z.object({
   name: z.string(),

@@ -253,3 +253,40 @@ describe("view source eye for the console", () => {
     source.close();
   });
 });
+
+describe("view source glance", () => {
+  it("keeps what each session said before, and when it finished", () => {
+    let now = 1000;
+    let agent: { id: string; name: string; state: string; note: string; lastActive: number } = {
+      id: "a1",
+      name: "game",
+      state: "working",
+      note: "make a pause menu",
+      lastActive: 0,
+    };
+    const source = createViewSource({
+      app: () =>
+        ({
+          agents: { active: () => [{ ...agent, lastActive: now }] },
+          shelf: { entries: () => [] },
+          routines: () => [],
+          conversation: createConversationLog(() => now),
+        }) as never,
+      places: { list: () => [] as never },
+      microphones: { onAudio: () => () => {} },
+      conductor: { state: () => "idle" },
+      now: () => now,
+    });
+    expect(source.snapshot().sessions[0]?.steps).toBeUndefined();
+    agent = { ...agent, note: "Read src/menu.ts" };
+    source.snapshot();
+    now = 5000;
+    agent = { ...agent, state: "waiting", note: "Added the pause menu." };
+    const done = source.snapshot().sessions[0];
+    expect(done?.steps).toEqual(["make a pause menu", "Read src/menu.ts"]);
+    expect(done?.doneAt).toBe(5000);
+    agent = { ...agent, state: "working", note: "now the settings" };
+    expect(source.snapshot().sessions[0]?.doneAt).toBeUndefined();
+    source.close();
+  });
+});
