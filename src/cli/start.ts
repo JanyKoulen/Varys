@@ -652,6 +652,7 @@ export async function start(
     microphones: server.microphones,
     conductor,
     log: () => server.activity.entries(),
+    marks: () => server.activity.marks(),
     sensorStatus: (deviceId) => server.sensorStatus(deviceId),
     frames: server.frames,
     consoleUrl: server.consoleUrl,

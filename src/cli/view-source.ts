@@ -20,6 +20,8 @@ export interface ViewSourceParts {
   conductor: Pick<Conductor, "state">;
   /** The latest log lines, as the console's timeline has them. */
   log?: () => { at: string; text: string }[];
+  /** When each heard, seen, done or said line happened, for the day's tape. */
+  marks?: () => NonNullable<ViewState["today"]>;
   /** Whether a device is connected, and its camera and microphone are on. */
   sensorStatus?: (deviceId: string) => { camera: boolean; microphone: boolean } | undefined;
   /** The cameras' latest frames, for the view's small picture of what the camera sees. */
@@ -404,6 +406,9 @@ export function createViewSource(parts: ViewSourceParts): ViewSource {
         return { id: each.id, name: each.name, devices };
       });
       const tokensToday = parts.tokensToday?.();
+      const midnight = new Date(at);
+      midnight.setHours(0, 0, 0, 0);
+      const today = (parts.marks?.() ?? []).filter((mark) => mark.at >= midnight.getTime());
       const hears = current === undefined ? [] : (parts.hearing?.(current.id) ?? []);
       return {
         place: { id: current?.id ?? "", name: current?.name ?? "" },
@@ -420,6 +425,7 @@ export function createViewSource(parts: ViewSourceParts): ViewSource {
         routines: app?.routines().map((routine) => routineRow(routine, app, at)) ?? [],
         conversation: app?.conversation.lines() ?? [],
         log: (parts.log?.() ?? []).slice(-maxLog),
+        ...(today.length === 0 ? {} : { today }),
       };
     },
 

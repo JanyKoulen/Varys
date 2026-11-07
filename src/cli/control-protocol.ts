@@ -309,6 +309,10 @@ export const viewStateSchema = z.object({
   ),
   /** The latest log lines, oldest first. */
   log: z.array(z.object({ at: z.string(), text: z.string() })),
+  /** What happened today, oldest first, for the day's tape: heard, seen, done or said. */
+  today: z
+    .array(z.object({ at: z.number(), kind: z.enum(["heard", "seen", "done", "said"]) }))
+    .optional(),
 });
 export const askResponseSchema = z.object({ answer: z.string() });
 export const errorResponseSchema = z.object({ error: z.string() });

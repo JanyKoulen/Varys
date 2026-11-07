@@ -455,3 +455,28 @@ describe("glance at an agent", () => {
     expect(row(render(120, 40, { state: later }), "frontend")).toContain("all good");
   });
 });
+
+describe("the day's tape", () => {
+  const hour = 3_600_000;
+  const today = [
+    { at: viewNow - 9 * hour, kind: "seen" as const },
+    { at: viewNow - 4 * hour, kind: "done" as const },
+    { at: viewNow - 4 * hour + 1000, kind: "heard" as const },
+    { at: viewNow - 10 * 60_000, kind: "said" as const },
+  ];
+
+  it("shows the day so far, with hour labels, when there is room", () => {
+    const lines = render(120, 44, { state: { ...viewState, today } });
+    const title = lines.findIndex((line) => line.includes("TODAY"));
+    expect(title).toBeGreaterThan(0);
+    expect(lines[title]).toContain("agent done");
+    expect((lines[title + 1]?.match(/●/g) ?? []).length).toBe(3);
+    expect(lines[title + 2]).toMatch(/09 .* now/);
+    expect(lines.some((line) => line.includes("FLOW"))).toBe(true);
+  });
+
+  it("stays out of a short terminal, and of a day with nothing yet", () => {
+    expect(render(120, 24, { state: { ...viewState, today } }).join("\n")).not.toContain("TODAY");
+    expect(render(120, 44).join("\n")).not.toContain("TODAY");
+  });
+});

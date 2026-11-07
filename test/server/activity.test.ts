@@ -184,3 +184,19 @@ describe("console picture of what Varys sees", () => {
     }
   });
 });
+
+describe("activity marks for the day's tape", () => {
+  it("keeps when each kind of line happened, beyond the entries", () => {
+    let time = Date.parse("2026-10-18T08:00:00.000Z");
+    const log = createActivityLog(() => new Date(time));
+    log.add("no kind");
+    for (let i = 0; i < ACTIVITY_LIMIT + 10; i++) {
+      time += 1000;
+      log.add(`heard ${i}`, { kind: "heard" });
+    }
+    expect(log.entries()).toHaveLength(ACTIVITY_LIMIT);
+    const marks = log.marks();
+    expect(marks).toHaveLength(ACTIVITY_LIMIT + 10);
+    expect(marks[0]).toEqual({ at: Date.parse("2026-10-18T08:00:01.000Z"), kind: "heard" });
+  });
+});

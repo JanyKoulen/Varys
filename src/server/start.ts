@@ -78,7 +78,7 @@ export interface RunningServer {
     onChange(listener: () => void): () => void;
   };
   /** Lines shown in the console's timeline. */
-  activity: Pick<ActivityLog, "add" | "entries">;
+  activity: Pick<ActivityLog, "add" | "entries" | "marks">;
   /** Tokens per agent per day, shown in the console. */
   usage: Pick<UsageLog, "record">;
   /** Gives the console's live panel what to draw, once Varys knows it. */
@@ -236,6 +236,7 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
     activity: {
       add: (text, detail, at) => activity.add(text, detail, at),
       entries: () => activity.entries(),
+      marks: () => activity.marks(),
     },
     usage: { record: (agent, tokens, at) => usage.record(agent, tokens, at) },
     setLive(source) {

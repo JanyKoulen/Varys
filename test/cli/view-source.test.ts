@@ -290,3 +290,23 @@ describe("view source glance", () => {
     source.close();
   });
 });
+
+describe("view source day tape", () => {
+  it("passes on only today's marks", () => {
+    const now = new Date(2026, 10, 7, 15, 0).getTime();
+    const yesterday = new Date(2026, 10, 6, 23, 0).getTime();
+    const source = createViewSource({
+      app: () => undefined,
+      places: { list: () => [] as never },
+      microphones: { onAudio: () => () => {} },
+      conductor: { state: () => "idle" },
+      marks: () => [
+        { at: yesterday, kind: "seen" },
+        { at: now - 60_000, kind: "done" },
+      ],
+      now: () => now,
+    });
+    expect(source.snapshot().today).toEqual([{ at: now - 60_000, kind: "done" }]);
+    source.close();
+  });
+});

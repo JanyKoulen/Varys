@@ -727,6 +727,69 @@ function footer(frame: Frame, options: RenderOptions, paint: Paint): string {
   );
 }
 
+type Mark = NonNullable<ViewState["today"]>[number];
+const markLooks: Record<Mark["kind"], { tone: Tone; rank: number; word: string }> = {
+  heard: { tone: "listen", rank: 0, word: "heard" },
+  said: { tone: "speak", rank: 1, word: "said" },
+  seen: { tone: "good", rank: 2, word: "seen" },
+  done: { tone: "agent0", rank: 3, word: "agent done" },
+};
+/** The tape covers at least this much of the day, so a quiet morning still reads as a day. */
+const tapeMinMs = 3 * 3_600_000;
+const tapeRows = 4;
+/** The flow keeps at least this many rows; the tape only shows when it does. */
+const tapeFlowMin = 10;
+
+/**
+ * TODAY: one line for the day so far, from the hour of the first thing that happened to now.
+ * Each column is a stretch of time with a dot for what happened in it; the most telling
+ * kind wins: an agent done, then someone seen, then Varys speaking, then something heard.
+ */
+function tapeBody(marks: readonly Mark[], inner: number, now: number): Seg[][] {
+  const first = Math.min(marks[0]?.at ?? now, now - tapeMinMs);
+  const start = new Date(first);
+  start.setMinutes(0, 0, 0);
+  const from = start.getTime();
+  const span = Math.max(1, now - from);
+  const columns = Math.max(1, inner);
+  const best: (Mark["kind"] | undefined)[] = Array.from({ length: columns }, () => undefined);
+  for (const mark of marks) {
+    if (mark.at < from || mark.at > now) continue;
+    const column = Math.min(columns - 1, Math.floor(((mark.at - from) / span) * columns));
+    const held = best[column];
+    if (held === undefined || markLooks[mark.kind].rank > markLooks[held].rank) {
+      best[column] = mark.kind;
+    }
+  }
+  const tape: Seg[] = best.map((kind) =>
+    kind === undefined ? { text: "─", tone: "faint" } : { text: "●", tone: markLooks[kind].tone },
+  );
+  // Hour labels under the tape, where they fit.
+  const axis = Array.from({ length: columns }, () => " ");
+  const hours = Math.ceil(span / 3_600_000);
+  const step = Math.max(1, Math.ceil(hours / Math.max(1, Math.floor(columns / 6))));
+  let lastEnd = -1;
+  for (let hour = 0; hour <= hours; hour += step) {
+    const at = from + hour * 3_600_000;
+    if (at > now) break;
+    const column = Math.floor(((at - from) / span) * columns);
+    const text = String(new Date(at).getHours()).padStart(2, "0");
+    if (column <= lastEnd || column + text.length > columns - 4) continue;
+    for (let index = 0; index < text.length; index += 1) axis[column + index] = text[index] ?? " ";
+    lastEnd = column + text.length;
+  }
+  axis.splice(columns - 3, 3, "n", "o", "w");
+  return [tape, [{ text: axis.join(""), tone: "quiet" }]];
+}
+
+function tapeTitle(): Seg[] {
+  const legend: Seg[] = (["heard", "said", "seen", "done"] as const).flatMap((kind) => [
+    { text: "  ● ", tone: markLooks[kind].tone },
+    { text: markLooks[kind].word, tone: "faint" as Tone },
+  ]);
+  return [{ text: "TODAY", tone: "brand", bold: true }, ...legend];
+}
+
 /** The QR code in half blocks: two rows of modules per line, with a quiet zone around it. */
 function qrLines(modules: boolean[][]): string[] {
   const size = modules.length;
@@ -1021,6 +1084,12 @@ export function renderView(frame: Frame, options: RenderOptions): string[] {
     }
     top = top.slice(0, topBudget);
     lines.push(...top);
+
+    // The day's tape, while the flow still has room under it.
+    const marks = state.today ?? [];
+    if (marks.length > 0 && rows - lines.length - 1 - tapeRows >= tapeFlowMin) {
+      lines.push(...box(tapeTitle(), tapeBody(marks, columns - 4, now), columns, paint));
+    }
 
     // The flow fills what is left, its latest steps at the bottom.
     const flowHeight = rows - lines.length - 1;
