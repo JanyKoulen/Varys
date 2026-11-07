@@ -134,3 +134,41 @@ describe("view source places", () => {
     }
   });
 });
+
+describe("view source live panel", () => {
+  it("gives the voice and what Varys says, without taking a picture", () => {
+    const latestFrame = vi.fn();
+    const conversation = createConversationLog(() => 1);
+    conversation.add("varys", "run the suite", "sent", "tester");
+    conversation.add("varys", "On it.");
+    let voice: "idle" | "speaking" = "idle";
+    const source = createViewSource({
+      app: () => ({ conversation }) as never,
+      places: {
+        list: () =>
+          [
+            { id: "home", name: "desk", using: { microphone: { id: "mac", name: "Mac" } } },
+          ] as never,
+      },
+      microphones: { onAudio: () => () => {} },
+      conductor: { state: () => voice },
+      frames: { latestFrame } as never,
+    });
+    expect(source.live()).toEqual({ voice: "ready", levels: Array(12).fill(0) });
+    voice = "speaking";
+    expect(source.live()).toMatchObject({ voice: "speaking", said: "On it." });
+    expect(latestFrame).not.toHaveBeenCalled();
+    source.close();
+  });
+
+  it("says when no microphone is on", () => {
+    const source = createViewSource({
+      app: () => undefined,
+      places: { list: () => [{ id: "home", name: "desk", using: {} }] as never },
+      microphones: { onAudio: () => () => {} },
+      conductor: { state: () => "talking" },
+    });
+    expect(source.live().voice).toBe("no mic");
+    source.close();
+  });
+});

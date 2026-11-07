@@ -3,6 +3,7 @@ import {
   type ConsoleClientMessage,
   type ConsoleServerMessage,
   consoleClientMessage,
+  type LiveState,
 } from "../console/protocol.js";
 import type { SensorHub } from "../sensors/hub.js";
 import type { ActivityLog } from "./activity.js";
@@ -23,8 +24,13 @@ export interface ConsoleChannelOptions {
   places: Places;
   activity: ActivityLog;
   usage: Pick<UsageLog, "days" | "onChange">;
+  /** What the live panel draws; undefined until Varys has started. */
+  live?: () => LiveState | undefined;
   log: (line: string) => void;
 }
+
+/** How often the live panel is checked for a change, while a console is open. */
+const liveEveryMs = 100;
 
 export function createConsoleChannel(options: ConsoleChannelOptions): SocketChannel {
   const consoles = new Set<WebSocket>();
@@ -82,6 +88,28 @@ export function createConsoleChannel(options: ConsoleChannelOptions): SocketChan
     for (const socket of consoles) sendJson(socket, message);
   });
 
+  // The live panel: sent only while a console is open, and only when it changed.
+  let lastLive = "";
+  let liveTimer: ReturnType<typeof setInterval> | undefined;
+  const sendLive = (force: boolean) => {
+    const live = options.live?.();
+    if (live === undefined) return;
+    const message: ConsoleServerMessage = { type: "live", live };
+    const text = JSON.stringify(message);
+    if (!force && text === lastLive) return;
+    lastLive = text;
+    for (const socket of consoles) sendJson(socket, message);
+  };
+  const followLive = () => {
+    if (consoles.size > 0 && liveTimer === undefined && options.live !== undefined) {
+      liveTimer = setInterval(() => sendLive(false), liveEveryMs);
+      liveTimer.unref?.();
+    } else if (consoles.size === 0 && liveTimer !== undefined) {
+      clearInterval(liveTimer);
+      liveTimer = undefined;
+    }
+  };
+
   const handle = async (
     message: ConsoleClientMessage,
     send: (message: ConsoleServerMessage) => void,
@@ -93,6 +121,7 @@ export function createConsoleChannel(options: ConsoleChannelOptions): SocketChan
         send(placeList());
         send(activity());
         send(usage());
+        sendLive(true);
         break;
       case "use": {
         const choice = await options.places.choose(message.role, message.deviceId, message.place);
@@ -124,7 +153,11 @@ export function createConsoleChannel(options: ConsoleChannelOptions): SocketChan
       const send = (message: ConsoleServerMessage) => sendJson(socket, message);
       const invalid = createInvalidMessageLimiter(socket);
       consoles.add(socket);
-      socket.once("close", () => consoles.delete(socket));
+      followLive();
+      socket.once("close", () => {
+        consoles.delete(socket);
+        followLive();
+      });
 
       socket.on("message", (data, isBinary) => {
         const message = parseJsonMessage(consoleClientMessage, data, isBinary);
@@ -143,6 +176,9 @@ export function createConsoleChannel(options: ConsoleChannelOptions): SocketChan
       send(placeList());
       send(activity());
       send(usage());
+      // The panel is otherwise sent only when it changes, which a quiet room may not do.
+      const live = options.live?.();
+      if (live !== undefined) send({ type: "live", live });
     },
   };
 }

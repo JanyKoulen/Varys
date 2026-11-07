@@ -2,6 +2,7 @@ import type { ConsoleDevice, ConsoleServerMessage } from "../protocol";
 import { createComputerView } from "./computer-view";
 import { connectConsole } from "./connection";
 import { create, element, relativeTime } from "./dom";
+import { createLiveView } from "./live-view";
 import { createPairingView } from "./pairing-view";
 import { placeItems } from "./places-view";
 import { timelineItems, usageRows } from "./timeline-view";
@@ -21,6 +22,7 @@ const connection = connectConsole({
   },
 });
 const pairing = createPairingView(() => connection.send({ type: "create-pairing" }));
+const live = createLiveView();
 let knownDevices: Set<string> | undefined;
 createComputerView();
 
@@ -94,6 +96,9 @@ function render(message: ConsoleServerMessage): void {
       break;
     case "usage":
       usageBody.replaceChildren(...usageRows(message.days));
+      break;
+    case "live":
+      live.update(message.live);
       break;
   }
 }

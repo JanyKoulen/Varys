@@ -1,3 +1,4 @@
+import type { LiveState } from "../console/protocol.js";
 import type { Unsubscribe } from "../core/event-bus.js";
 import type { AudioSource, FrameSource } from "../core/providers.js";
 import type { Routine, Trigger } from "../routines/routine.js";
@@ -31,6 +32,8 @@ export interface ViewSourceParts {
 /** What the terminal view shows, built from what Varys already knows, with no model call. */
 export interface ViewSource {
   snapshot(): ViewState;
+  /** Just the voice and the microphone, for the console's live panel; takes no picture. */
+  live(): LiveState;
   close(): void;
 }
 
@@ -209,17 +212,37 @@ export function createViewSource(parts: ViewSourceParts): ViewSource {
     };
   };
 
+  const voiceNow = (): VoiceState => {
+    const current = place();
+    return current === undefined || current.using.microphone === undefined
+      ? "no mic"
+      : voiceWords[parts.conductor.state(current.id)];
+  };
+
   return {
+    live() {
+      const voice = voiceNow();
+      const said =
+        voice === "speaking"
+          ? parts
+              .app()
+              ?.conversation.lines()
+              .findLast((entry) => entry.who === "varys" && entry.kind === undefined)?.text
+          : undefined;
+      return {
+        voice,
+        levels: voice === "no mic" ? levels.map(() => 0) : [...levels],
+        ...(said === undefined ? {} : { said }),
+      };
+    },
+
     snapshot() {
       const at = now();
       askedAt = at;
       const current = place();
       const app = parts.app();
       const microphone = current?.using.microphone;
-      const voice: VoiceState =
-        current === undefined || microphone === undefined
-          ? "no mic"
-          : voiceWords[parts.conductor.state(current.id)];
+      const voice = voiceNow();
       const devices = {
         ...(microphone === undefined ? {} : { microphone: microphone.name }),
         ...(current?.using.camera === undefined ? {} : { camera: current.using.camera.name }),

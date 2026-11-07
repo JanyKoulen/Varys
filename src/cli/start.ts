@@ -658,6 +658,7 @@ export async function start(
     tokensToday: () => server.tokensToday(),
     ...(heard === undefined ? {} : { hearing: (place: string) => heard.hearing(place) }),
   });
+  server.setLive(() => view.live());
   const control = await startControlServer(
     {
       ...app.control,

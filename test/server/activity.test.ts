@@ -93,3 +93,56 @@ describe("console activity", () => {
     stop();
   });
 });
+
+describe("console live panel", () => {
+  let t: TestServer;
+  beforeAll(async () => {
+    t = await startTestServer();
+  });
+  afterAll(async () => {
+    await t.cleanup();
+  });
+
+  it("streams what the voice is doing while a console is open", async () => {
+    let voice: "ready" | "listening" = "ready";
+    t.server.setLive(() => ({ voice, levels: [0, 0.5] }));
+    const socket = await openSocket(`wss://localhost:${t.server.port}/ws/console`, {
+      ca: t.ca,
+      origin: t.origin,
+    });
+    const messages = messageQueue(socket);
+    type Live = { live: { voice: string; levels: number[] } };
+    expect((await messages.next<Live>(ofType("live"))).live).toEqual({
+      voice: "ready",
+      levels: [0, 0.5],
+    });
+    voice = "listening";
+    expect((await messages.next<Live>(ofType("live"))).live.voice).toBe("listening");
+    socket.close();
+  });
+});
+
+describe("console live panel, quiet room", () => {
+  it("sends the panel to a console that opens while nothing changes", async () => {
+    const t = await startTestServer();
+    try {
+      t.server.setLive(() => ({ voice: "no mic", levels: [0, 0] }));
+      const open = async () => {
+        const socket = await openSocket(`wss://localhost:${t.server.port}/ws/console`, {
+          ca: t.ca,
+          origin: t.origin,
+        });
+        const messages = messageQueue(socket);
+        type Live = { live: { voice: string } };
+        expect((await messages.next<Live>(ofType("live"))).live.voice).toBe("no mic");
+        return socket;
+      };
+      const first = await open();
+      const second = await open();
+      first.close();
+      second.close();
+    } finally {
+      await t.cleanup();
+    }
+  });
+});

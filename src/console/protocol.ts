@@ -74,6 +74,20 @@ export type AgentUsage = z.infer<typeof agentUsage>;
 export const usageDay = z.object({ date: z.string(), agents: z.array(agentUsage) });
 export type UsageDay = z.infer<typeof usageDay>;
 
+/** What the voice is doing right now, as the terminal view says it. */
+export const liveVoice = z.enum(["no mic", "ready", "listening", "working", "asking", "speaking"]);
+export type LiveVoice = z.infer<typeof liveVoice>;
+
+/** What the console's live panel draws: the voice, and how loud the microphone is. */
+export const liveState = z.object({
+  voice: liveVoice,
+  /** The microphone's level over the last moments, oldest first, each 0 to 1. */
+  levels: z.array(z.number()),
+  /** What Varys said last, shown while it speaks. */
+  said: z.optional(z.string()),
+});
+export type LiveState = z.infer<typeof liveState>;
+
 /** Messages the server sends to the console page. */
 export const consoleServerMessage = z.discriminatedUnion("type", [
   z.object({
@@ -95,6 +109,7 @@ export const consoleServerMessage = z.discriminatedUnion("type", [
     /** Recent things Varys noticed or did, oldest first. */
     entries: z.array(activityEntry),
   }),
+  z.object({ type: z.literal("live"), live: liveState }),
   z.object({
     type: z.literal("usage"),
     /** Tokens used by agent runs Varys started, newest day first. */

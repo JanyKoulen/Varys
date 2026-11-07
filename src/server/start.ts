@@ -1,6 +1,7 @@
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import type { LiveState } from "../console/protocol.js";
 import { type AudioSink, type AudioSource, type FrameSource, varysHome } from "../core/index.js";
 import type { AudioPeer } from "../sensors/call-audio.js";
 import {
@@ -80,6 +81,8 @@ export interface RunningServer {
   activity: Pick<ActivityLog, "add" | "entries">;
   /** Tokens per agent per day, shown in the console. */
   usage: Pick<UsageLog, "record">;
+  /** Gives the console's live panel what to draw, once Varys knows it. */
+  setLive(source: () => LiveState | undefined): void;
   close(): Promise<void>;
 }
 
@@ -157,6 +160,7 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
   sensors.onChange(() => places.refresh());
   const activity = createActivityLog();
   const usage = await openUsageLog(join(home, "usage.json"), { log });
+  let live: (() => LiveState | undefined) | undefined;
 
   const { server, closeSockets, closeAllConnections } = createHttpsServer({
     credentials,
@@ -172,6 +176,7 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
         places,
         activity,
         usage,
+        live: () => live?.(),
         log,
       }),
       "/ws/sensor": sensors,
@@ -229,6 +234,9 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
       entries: () => activity.entries(),
     },
     usage: { record: (agent, tokens, at) => usage.record(agent, tokens, at) },
+    setLive(source) {
+      live = source;
+    },
     async close() {
       await new Promise<void>((resolve, reject) => {
         server.close((error) => (error ? reject(error) : resolve()));
