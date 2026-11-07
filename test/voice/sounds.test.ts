@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 import type { CustomEvent } from "../../src/core/index.js";
-import { soundEventNames, soundKind } from "../../src/core/sounds.js";
+import {
+  nearSoundNames,
+  soundEventNames,
+  soundKind,
+  soundLabelNames,
+} from "../../src/core/sounds.js";
 import { createSoundWatcher, parseSoundLabels, type TaggedSound } from "../../src/voice/sounds.js";
 
 /** A tenth of a second of 16 kHz audio at a steady level (0 is silence). */
@@ -8,7 +13,9 @@ function chunk(level = 3000): Int16Array {
   return new Int16Array(1600).fill(level);
 }
 
-function harness(options: { listen?: string[]; speaking?: () => boolean } = {}) {
+function harness(
+  options: { listen?: string[]; speaking?: () => boolean; wanted?: () => string[] } = {},
+) {
   let clock = 0;
   let tags: TaggedSound[] = [];
   let calls = 0;
@@ -20,10 +27,12 @@ function harness(options: { listen?: string[]; speaking?: () => boolean } = {}) 
         expect(samples.length).toBe(32_000);
         return tags;
       },
+      labels: ["Speech", "Music", "Microwave oven", "Doorbell", "Vehicle"],
     },
     publish: (event) => events.push(event),
     now: () => clock,
     ...(options.listen === undefined ? {} : { listen: options.listen }),
+    ...(options.wanted === undefined ? {} : { wanted: options.wanted }),
     ...(options.speaking === undefined
       ? {}
       : { speaking: { isSpeaking: () => options.speaking?.() ?? false } }),
@@ -157,6 +166,58 @@ describe("sound watcher", () => {
     expect(watcher.hearing("garage")).toEqual([]);
   });
 
+  it("listens for any sound the model knows while something waits for it by name", () => {
+    let wanted: string[] = [];
+    const { watcher, hear, sounds, events } = harness({ wanted: () => wanted });
+    sounds([{ name: "Microwave oven", prob: 0.6 }]);
+    hear(3);
+    expect(events).toEqual([]);
+    sounds([{ name: "Speech", prob: 0.6 }]);
+    hear(200);
+    wanted = ["microwave_oven", "build_failed"];
+    sounds([{ name: "Microwave oven", prob: 0.6 }]);
+    hear(1);
+    expect(events).toMatchObject([
+      { type: "custom", name: "microwave_oven", source: "microphone", data: "60% sure" },
+    ]);
+    expect(watcher.heardAs("microwave_oven")).toBe("Microwave oven");
+    expect(watcher.heardAs("doorbell")).toBe("a doorbell");
+    expect(watcher.heardAs("build_failed")).toBeUndefined();
+  });
+
+  it("hears a sound waited for by name when it starts, not while it goes on", () => {
+    const { hear, sounds, events } = harness({ wanted: () => ["music"] });
+    sounds([{ name: "Music", prob: 0.7 }]);
+    hear(2);
+    expect(events).toHaveLength(1);
+    // The music goes on: it already started.
+    hear(300);
+    expect(events).toHaveLength(1);
+    // A few minutes without it, then it starts again.
+    sounds([{ name: "Speech", prob: 0.6 }]);
+    hear(200);
+    sounds([{ name: "Music", prob: 0.7 }]);
+    hear(1);
+    expect(events).toHaveLength(2);
+    expect(events[1]?.data).toBe("70% sure");
+  });
+
+  it("keeps a tuned sound's own cutoff, whatever the place usually sounds like", () => {
+    const { hear, sounds, events, advance } = harness({ wanted: () => ["doorbell"] });
+    sounds([{ name: "Doorbell", prob: 0.5 }]);
+    hear(120);
+    events.length = 0;
+    advance(60_000);
+    hear(1);
+    expect(events.map((event) => event.name)).toEqual(["doorbell"]);
+  });
+
+  it("names sounds close to a name that isn't one", () => {
+    const { watcher } = harness();
+    expect(watcher.soundsNear("microwave_beep")).toEqual(["microwave_oven"]);
+    expect(watcher.soundsNear("microwave_oven")).toEqual([]);
+  });
+
   it("forgets a device", () => {
     const { watcher, hear, sounds } = harness();
     sounds([{ name: "Music", prob: 0.9 }]);
@@ -184,5 +245,42 @@ describe("sound labels", () => {
       "",
     ].join("\n");
     expect(parseSoundLabels(csv)).toEqual(["Speech", "Baby cry, infant cry"]);
+  });
+});
+
+describe("sound label names", () => {
+  const labels = [
+    "Microwave oven",
+    "Baby cry, infant cry",
+    "Inside, small room",
+    "Inside, large room or hall",
+    "Police car (siren)",
+    "Doorbell",
+    "Speech",
+  ];
+
+  it("names each sound by its whole name and each part, in snake_case", () => {
+    const names = soundLabelNames(labels);
+    expect(names.get("microwave_oven")).toBe("Microwave oven");
+    expect(names.get("baby_cry")).toBe("Baby cry, infant cry");
+    expect(names.get("infant_cry")).toBe("Baby cry, infant cry");
+    expect(names.get("police_car_siren")).toBe("Police car (siren)");
+    expect(names.get("small_room")).toBe("Inside, small room");
+  });
+
+  it("leaves out a part two sounds share, and the tuned sounds' own names", () => {
+    const names = soundLabelNames(labels);
+    expect(names.has("inside")).toBe(false);
+    expect(names.has("doorbell")).toBe(false);
+  });
+
+  it("finds names that share a word, most shared first", () => {
+    const names = ["microwave_oven", "beep", "oven_timer", "water_tap"];
+    expect(nearSoundNames("microwave_oven_beep", names)).toEqual([
+      "microwave_oven",
+      "beep",
+      "oven_timer",
+    ]);
+    expect(nearSoundNames("build_failed", names)).toEqual([]);
   });
 });

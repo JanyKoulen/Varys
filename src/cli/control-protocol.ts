@@ -150,6 +150,8 @@ export const whenRequestSchema = z.object({
 export const watchSchema = z.object({
   id: z.string(),
   event: z.string(),
+  hears: z.string().optional(),
+  soundsNear: z.array(z.string()).optional(),
   place: z.string().optional(),
   say: z.string().optional(),
   agent: agentInfoSchema.optional(),

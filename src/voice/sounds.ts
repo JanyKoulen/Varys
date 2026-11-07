@@ -1,7 +1,14 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { CustomEvent, Pcm16Mono16k } from "../core/index.js";
-import { soundEventNames, soundKinds } from "../core/sounds.js";
+import {
+  nearSoundNames,
+  type SoundKind,
+  soundEventNames,
+  soundKind,
+  soundKinds,
+  soundLabelNames,
+} from "../core/sounds.js";
 import type { SpeakingSignal } from "./answer-capture.js";
 import { pcm16ToFloat } from "./audio.js";
 import { soundTaggerModel } from "./model-catalog.js";
@@ -68,6 +75,11 @@ export interface SoundWatcherOptions {
   speaking?: Pick<SpeakingSignal, "isSpeaking">;
   /** The same sound in the same place stays quiet this long after it fired. Defaults to 60 s. */
   cooldownMs?: number;
+  /**
+   * The event names something waits for now, such as a `when` or a routine's `on:`. Any of
+   * them that names a sound the model knows, e.g. `microwave_oven`, is listened for too.
+   */
+  wanted?: () => Iterable<string>;
   now?: () => number;
 }
 
@@ -80,6 +92,13 @@ export interface SoundWatcher {
    */
   hearing(deviceId: string): string[];
   forget(deviceId: string): void;
+  /**
+   * What Varys listens for when something waits for this event name, e.g. "a doorbell" or
+   * "Microwave oven". Undefined when it isn't a sound, or the model hasn't loaded yet.
+   */
+  heardAs(name: string): string | undefined;
+  /** Sound names close to one that isn't a sound, e.g. `microwave_oven` for `microwave_beep`. */
+  soundsNear(name: string): string[];
 }
 
 const sampleRate = 16_000;
@@ -94,6 +113,29 @@ const hearingCount = 3;
 const hearingMaxAgeMs = 5000;
 /** Labels too broad to say anything about the room. */
 const vagueLabels = new Set(["Silence", "Inside, small room", "Sound effect", "Animal"]);
+/**
+ * A sound outside `soundKinds`, waited for by name, has no tuning of its own. It counts when
+ * it reaches this, and only when it starts: it must have been missing there lately, in less
+ * than a quarter of the checks, weighted toward the last two minutes. So waiting for music
+ * while music plays waits for the next time it starts, and a broad label such as "Vehicle" by
+ * a busy road doesn't fire at once.
+ */
+const anySoundThreshold = 0.3;
+/** How long "lately" is, in checks: about two minutes. */
+const recentChecks = 120;
+/** A sound heard in more of the recent checks than this has been going on; it didn't start. */
+const goingOnShare = 0.25;
+
+/** What a place has sounded like lately: the share of recent checks each label was in. */
+interface Lately {
+  checks: number;
+  share: Map<string, number>;
+}
+
+/** A sound being listened for: one of `soundKinds`, or any label waited for by name. */
+interface Listened extends SoundKind {
+  onlyNew: boolean;
+}
 
 interface DeviceEars {
   window: Float32Array;
@@ -103,6 +145,19 @@ interface DeviceEars {
   found: Map<string, boolean[]>;
   firedAt: Map<string, number>;
   hearing: { labels: string[]; at: number };
+  lately: Lately;
+}
+
+/** Takes one check into what the place sounded like lately; silence has no sound in it. */
+function learnLately(lately: Lately, probs: ReadonlyMap<string, number>): void {
+  lately.checks += 1;
+  const rate = Math.max(1 / lately.checks, 1 / recentChecks);
+  for (const label of new Set([...lately.share.keys(), ...probs.keys()])) {
+    const heard = (probs.get(label) ?? 0) >= anySoundThreshold ? 1 : 0;
+    const share = (lately.share.get(label) ?? 0) + rate * (heard - (lately.share.get(label) ?? 0));
+    if (share < 0.001) lately.share.delete(label);
+    else lately.share.set(label, share);
+  }
 }
 
 function rms(samples: Float32Array): number {
@@ -125,8 +180,41 @@ export function createSoundWatcher(options: SoundWatcherOptions): SoundWatcher {
   const now = options.now ?? Date.now;
   const cooldownMs = options.cooldownMs ?? 60_000;
   const listen = new Set(options.listen ?? soundEventNames);
-  const kinds = soundKinds.filter((kind) => listen.has(kind.event));
+  const kinds: Listened[] = soundKinds
+    .filter((kind) => listen.has(kind.event))
+    .map((kind) => ({ ...kind, onlyNew: false }));
   const devices = new Map<string, DeviceEars>();
+  let labelNames: { labels: readonly string[]; names: Map<string, string> } | undefined;
+  const namesOf = (): Map<string, string> => {
+    const labels = options.tagger.labels ?? [];
+    if (labelNames?.labels !== labels) labelNames = { labels, names: soundLabelNames(labels) };
+    return labelNames.names;
+  };
+  /** The sounds to check: the listened ones, and any sound something waits for by name. */
+  const listened = (): Listened[] => {
+    const wanted = options.wanted?.();
+    if (wanted === undefined) return kinds;
+    const all = [...kinds];
+    for (const name of new Set(wanted)) {
+      if (all.some((kind) => kind.event === name)) continue;
+      const tuned = soundKind(name);
+      if (tuned !== undefined) {
+        all.push({ ...tuned, onlyNew: false });
+        continue;
+      }
+      const label = namesOf().get(name);
+      if (label === undefined) continue;
+      all.push({
+        event: name,
+        words: label,
+        labels: [label],
+        threshold: anySoundThreshold,
+        hits: 1,
+        onlyNew: true,
+      });
+    }
+    return all;
+  };
 
   const check = (deviceId: string, ears: DeviceEars) => {
     const time = now();
@@ -152,13 +240,17 @@ export function createSoundWatcher(options: SoundWatcherOptions): SoundWatcher {
         .map((tag) => shortLabel(tag.name)),
       at: time,
     };
-    for (const kind of kinds) {
+    for (const kind of listened()) {
       let best: TaggedSound | undefined;
       for (const label of kind.labels) {
         const prob = probs.get(label) ?? 0;
         if (best === undefined || prob > best.prob) best = { name: label, prob };
       }
-      const hit = best !== undefined && best.prob >= kind.threshold;
+      const goingOn =
+        kind.onlyNew &&
+        best !== undefined &&
+        (ears.lately.share.get(best.name) ?? 0) > goingOnShare;
+      const hit = best !== undefined && best.prob >= kind.threshold && !goingOn;
       const recent = [...(ears.found.get(kind.event) ?? []), hit].slice(-3);
       ears.found.set(kind.event, recent);
       if (!hit || best === undefined) continue;
@@ -176,6 +268,8 @@ export function createSoundWatcher(options: SoundWatcherOptions): SoundWatcher {
         at: new Date(time).toISOString(),
       });
     }
+    // After the checks, so a sound is measured against the place as it was before it.
+    learnLately(ears.lately, probs);
   };
 
   return {
@@ -189,6 +283,7 @@ export function createSoundWatcher(options: SoundWatcherOptions): SoundWatcher {
           found: new Map(),
           firedAt: new Map(),
           hearing: { labels: [], at: 0 },
+          lately: { checks: 0, share: new Map() },
         };
         devices.set(deviceId, ears);
       }
@@ -211,6 +306,13 @@ export function createSoundWatcher(options: SoundWatcherOptions): SoundWatcher {
     },
     forget(deviceId) {
       devices.delete(deviceId);
+    },
+    heardAs(name) {
+      return soundKind(name)?.words ?? namesOf().get(name);
+    },
+    soundsNear(name) {
+      if (soundKind(name) !== undefined || namesOf().has(name)) return [];
+      return nearSoundNames(name, namesOf().keys());
     },
   };
 }

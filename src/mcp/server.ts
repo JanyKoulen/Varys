@@ -112,7 +112,7 @@ const tools = [
   },
   {
     name: "when",
-    description: `Wait for something Varys can sense, then act on it, with no tokens used while waiting. Use it for "tell me when the doorbell rings", or to carry on when the user is back at their desk. Events: person_entered (someone comes in), person_left (the room empties), lights_on, a sound (${soundEventNames.join(", ")}), or a custom event. When it happens, Varys speaks the say text and, in a session the user opened, sends this session a message so it can carry on. Fires once.`,
+    description: `Wait for something Varys can sense, then act on it, with no tokens used while waiting. Use it for "tell me when the doorbell rings", or to carry on when the user is back at their desk. Events: person_entered (someone comes in), person_left (the room empties), lights_on, a sound (${soundEventNames.join(", ")}), any other everyday sound by its name in snake_case, e.g. microwave_oven, vacuum_cleaner, water_tap, printer or music (it fires when the sound starts), or a custom event. When it happens, Varys speaks the say text and, in a session the user opened, sends this session a message so it can carry on. Fires once.`,
     inputSchema: {
       type: "object",
       properties: {
@@ -207,6 +207,13 @@ const emitArgs = z.object({
   device: z.string().optional(),
 });
 const lookArgs = z.object({ device: z.string().optional() });
+/** What `when` tells the agent about the sound it waits for, or a name close to one. */
+function heardAs(watch: { event: string; hears?: string; soundsNear?: string[] }): string {
+  if (watch.hears !== undefined) return ` Varys listens for ${watch.hears}.`;
+  if (watch.soundsNear === undefined || watch.soundsNear.length === 0) return "";
+  return ` ${watch.event} isn't a sound Varys knows, so only an event of that name fires it. To wait for a sound, call when again with ${watch.soundsNear.join(" or ")}.`;
+}
+
 const whenArgs = z.object({
   event: z.string().min(1).max(64),
   say: z.string().min(1).max(300).optional(),
@@ -350,7 +357,7 @@ async function callTool(
         const then = tellable
           ? " This session gets a message when it happens; end your turn now instead of waiting."
           : "";
-        return text(`Waiting for ${watch.event} until ${until}.${then}`);
+        return text(`Waiting for ${watch.event} until ${until}.${heardAs(watch)}${then}`);
       }
       case "emit": {
         if (!canEmit) {

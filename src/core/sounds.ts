@@ -1,3 +1,5 @@
+import { customEventNamePattern, reservedEventNames } from "./events.js";
+
 /**
  * A sound Varys listens for. It becomes a custom event of the same name, so a routine with
  * `on: doorbell` runs when a microphone hears a doorbell.
@@ -102,4 +104,56 @@ export const soundEventNames: readonly string[] = soundKinds.map((kind) => kind.
 
 export function soundKind(event: string): SoundKind | undefined {
   return soundKinds.find((kind) => kind.event === event);
+}
+
+/** Lowercase words joined by `_`: "Water tap" is `water_tap`, "Police car (siren)" `police_car_siren`. */
+function snake(text: string): string {
+  return text
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "");
+}
+
+/**
+ * The event names any sound the model knows can be waited for by, e.g. `microwave_oven` for
+ * "Microwave oven": its whole name, and each part of a name with commas, so "Baby cry, infant
+ * cry" is `baby_cry_infant_cry`, `baby_cry` and `infant_cry`. A part two sounds share, such as
+ * "inside", names neither. The sounds in `soundKinds` keep their own names and tuning.
+ */
+export function soundLabelNames(labels: readonly string[]): Map<string, string> {
+  const owners = new Map<string, Set<string>>();
+  for (const label of labels) {
+    for (const part of [label, ...label.split(",")]) {
+      const name = snake(part);
+      if (!customEventNamePattern.test(name) || reservedEventNames.includes(name)) continue;
+      const owner = owners.get(name) ?? new Set<string>();
+      owner.add(label);
+      owners.set(name, owner);
+    }
+  }
+  const names = new Map<string, string>();
+  for (const [name, owner] of owners) {
+    const [label] = owner;
+    if (owner.size === 1 && label !== undefined && soundKind(name) === undefined) {
+      names.set(name, label);
+    }
+  }
+  return names;
+}
+
+/**
+ * Sound names that share a word with `name`, most shared first, for a name that isn't one:
+ * `microwave_beep` is near `microwave_oven` and `beep`.
+ */
+export function nearSoundNames(name: string, names: Iterable<string>, count = 3): string[] {
+  const words = new Set(name.split(/[_-]/).filter((word) => word.length > 2));
+  const scored: { name: string; shared: number }[] = [];
+  for (const candidate of new Set([...names, ...soundEventNames])) {
+    const shared = candidate.split("_").filter((word) => words.has(word)).length;
+    if (shared > 0) scored.push({ name: candidate, shared });
+  }
+  return scored
+    .sort((left, right) => right.shared - left.shared || left.name.length - right.name.length)
+    .slice(0, count)
+    .map((entry) => entry.name);
 }

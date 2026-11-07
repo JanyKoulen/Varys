@@ -10,6 +10,10 @@ export interface Watch {
   id: string;
   /** `person_entered`, `person_left`, or a custom event's name such as `doorbell`. */
   event: string;
+  /** The sound microphones listen for, when the event is one, e.g. "a doorbell". */
+  hears?: string;
+  /** For a name that isn't a sound but is close to some, e.g. `microwave_oven`. */
+  soundsNear?: string[];
   /** Only what happens in this place counts. Unset means anywhere. */
   place?: string;
   /** Said out loud when it happens. */

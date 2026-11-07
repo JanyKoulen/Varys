@@ -805,6 +805,29 @@ describe("app", () => {
     expect(counted).toEqual([["claude-code", usage]]);
   });
 
+  it("tells which sound a wait listens for, and what is close to a name that isn't one", async () => {
+    const { app, lines } = await setup({
+      routines: { beep: "---\non: microwave_oven\n---\nSay the food is ready.\n" },
+      overrides: {
+        sounds: {
+          heardAs: (name) => (name === "microwave_oven" ? "Microwave oven" : undefined),
+          soundsNear: (name) => (name === "microwave_beep" ? ["microwave_oven", "beep"] : []),
+        },
+      },
+    });
+    await settle();
+    const heard = await app.control.when({ event: "microwave_oven", say: "Food's ready." });
+    expect(heard).toMatchObject({ event: "microwave_oven", hears: "Microwave oven" });
+    expect(lines.join("\n")).toContain("waiting for microwave_oven (listening for Microwave oven)");
+    const near = await app.control.when({ event: "microwave_beep", say: "Food's ready." });
+    expect(near).toMatchObject({ soundsNear: ["microwave_oven", "beep"] });
+    expect(near.hears).toBeUndefined();
+    await app.control.when({ event: "person_entered", say: "Hi." });
+    expect(app.waitingFor().sort()).toEqual(
+      ["microwave_beep", "microwave_oven", "person_entered"].sort(),
+    );
+  });
+
   it("waits for an event, then says the line and tells the session that waited", async () => {
     const sent: [string, string][] = [];
     const { bus, tts, lines } = await setup({

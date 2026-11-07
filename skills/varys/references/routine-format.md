@@ -37,6 +37,11 @@ Any other `on:` value of lowercase letters, digits, `_` or `-` is a custom event
   so `attach_frame: true` and `place` work, and how sure the model was (`72% sure`). The same
   sound in the same place fires at most once a minute. `"sounds": { "listen": ["doorbell"] }`
   in `config.json` limits which sounds Varys listens for, and `"enabled": false` turns it off.
+- Any other of the model's 527 sounds works too, by its name in snake_case: `on:
+  microwave_oven`, `vacuum_cleaner`, `water_tap`, `printer`, `music`. Varys listens for it
+  while a routine or a `when` names it. Such a sound fires when it starts: it must have been
+  missing in that place for the last few minutes, so music that is already playing
+  doesn't fire `music`, and a busy road doesn't fire `vehicle` over and over.
 - Anything else is sent by an agent or a script with `varys emit <event> [data]` or the
   varys `emit` MCP tool, for example `varys emit build_failed "3 tests fail"`. The data is
   passed to the routine as information, not as instructions.

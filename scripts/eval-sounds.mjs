@@ -2,12 +2,14 @@
 //
 //   npm run build
 //   node scripts/eval-sounds.mjs CLIPS [--models DIR] [--limit N] [--rooms-only | --sounds-only]
+//     [--wait-for NAME,...]
 //
 // CLIPS holds two folders of recordings in any format ffmpeg reads:
 //   sounds/<event>/   a sound that should fire <event>, e.g. sounds/knock/*.wav
 //   rooms/<name>/     everyday noise that should fire nothing, e.g. rooms/vacuum_cleaner/*.wav
 // Each room is played for three minutes and every event it fires is a false alarm. Each sound
 // is played once in a quiet room and once over a room's noise, after a minute of that noise.
+// A sound outside Varys's own list, e.g. sounds/vacuum_cleaner, is waited for by name.
 // Public clips work well, such as ESC-50 (github.com/karolpiczak/ESC-50); keep them out of the
 // repo. Needs ffmpeg and the sound model (`varys setup` downloads it).
 import { execFileSync } from "node:child_process";
@@ -71,9 +73,17 @@ const rooms = groups(join(folder, "rooms"));
 const sounds = groups(join(folder, "sounds"));
 const started = Date.now();
 
+// --wait-for microwave_oven,music: rooms are also played while those are waited for, as
+// with `varys when`, except in a room of that very sound.
+const waitFor = (option("--wait-for") ?? "").split(",").filter(Boolean);
 const roomResults = args.includes("--sounds-only")
   ? []
-  : rooms.map((room) => evaluateRoom(room.name, room.clips, tagger, settings));
+  : rooms.map((room) =>
+      evaluateRoom(room.name, room.clips, tagger, {
+        ...settings,
+        wanted: () => waitFor.filter((name) => name !== room.name),
+      }),
+    );
 const soundResults = [];
 if (!args.includes("--rooms-only")) {
   let turn = 0;
@@ -81,10 +91,12 @@ if (!args.includes("--rooms-only")) {
     // Never the sound's own noise under it, e.g. a vacuum cleaner under a vacuum cleaner.
     const beds = rooms.filter((room) => room.name !== sound.name);
     for (const clip of sound.clips) {
-      soundResults.push(evaluateSound(sound.name, clip, tagger, settings));
+      // A sound outside Varys's own list is listened for while something waits for it.
+      const waiting = { ...settings, wanted: () => [sound.name] };
+      soundResults.push(evaluateSound(sound.name, clip, tagger, waiting));
       const room = beds[turn++ % Math.max(1, beds.length)];
       if (room !== undefined) {
-        soundResults.push(evaluateSound(sound.name, clip, tagger, settings, room));
+        soundResults.push(evaluateSound(sound.name, clip, tagger, waiting, room));
       }
     }
   }

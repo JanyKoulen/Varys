@@ -405,7 +405,13 @@ const when: Command = async (args, { output, client }) => {
       hour: "2-digit",
       minute: "2-digit",
     });
-    output.out(`Waiting for ${watch.event} until ${until}.`);
+    const sound =
+      watch.hears !== undefined
+        ? ` Varys listens for ${watch.hears}.`
+        : watch.soundsNear !== undefined && watch.soundsNear.length > 0
+          ? ` It isn't a sound Varys knows; close ones: ${watch.soundsNear.join(", ")}.`
+          : "";
+    output.out(`Waiting for ${watch.event} until ${until}.${sound}`);
     return 0;
   } catch (error) {
     return fail(output, error);

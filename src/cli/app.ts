@@ -155,6 +155,11 @@ export interface AppParts {
   attachFrame?: FrameAttacher;
   /** Who is in view on a camera, in a sentence, when Varys can tell by their faces. */
   who?: (deviceId: string) => string | undefined;
+  /** Which sound an event name is, for `when`, e.g. "Microwave oven" for `microwave_oven`. */
+  sounds?: {
+    heardAs(name: string): string | undefined;
+    soundsNear(name: string): string[];
+  };
   log: (line: string) => void;
   /** Show what was heard in the log. Off by default, since transcripts are private. */
   showTranscripts?: boolean;
@@ -185,6 +190,11 @@ export interface App {
   /** Handlers for the localhost control endpoint used by the CLI and MCP server. */
   control: ControlHandlers;
   routines(): readonly Routine[];
+  /**
+   * The event names routines and waits are waiting for now, e.g. `microwave_oven`, so the
+   * microphones listen for any of them that is a sound.
+   */
+  waitingFor(): string[];
   /** Writes a timestamped line to the terminal and the console's timeline. */
   log(line: string, detail?: ActivityDetail): void;
   /** Detail such as what was heard: logged with --verbose, otherwise only in the trace file. */
@@ -804,8 +814,12 @@ export function createApp(parts: AppParts): App {
         throw new Error(`There is no place called ${request.place}; there is ${known.join(", ")}.`);
       }
       const by = request.agent?.name ?? request.by ?? "a script";
+      const hears = parts.sounds?.heardAs(request.event);
+      const near = hears === undefined ? (parts.sounds?.soundsNear(request.event) ?? []) : [];
       const watch = watches.add({
         event: request.event,
+        ...(hears === undefined ? {} : { hears }),
+        ...(near.length === 0 ? {} : { soundsNear: near }),
         ...(request.place === undefined ? {} : { place: request.place }),
         ...(request.say === undefined ? {} : { say: request.say }),
         ...(request.agent === undefined ? {} : { agent: request.agent }),
@@ -814,7 +828,8 @@ export function createApp(parts: AppParts): App {
       });
       const hours = Math.round(((watch.until - now().getTime()) / 3_600_000) * 10) / 10;
       const place = watch.place === undefined ? "" : ` in ${nameOf(watch.place)}`;
-      log(`waiting for ${watch.event}${place} for ${by}, up to ${hours} h`);
+      const sound = hears === undefined ? "" : ` (listening for ${hears})`;
+      log(`waiting for ${watch.event}${sound}${place} for ${by}, up to ${hours} h`);
       return watch;
     },
     watches: async () => watches.list(),
@@ -986,6 +1001,14 @@ export function createApp(parts: AppParts): App {
     startSpeech: (deviceId, options) => startSpeech(deviceId, options),
     stopSpeaking,
     routines: () => routines,
+    waitingFor: () => [
+      ...new Set([
+        ...watches.list().map((watch) => watch.event),
+        ...routines.flatMap((routine) =>
+          routine.trigger.on === "event" ? [routine.trigger.event] : [],
+        ),
+      ]),
+    ],
     log,
     trace: traceLine,
     record,

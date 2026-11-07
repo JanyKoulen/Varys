@@ -32,7 +32,8 @@ or microphone, or a place name for that place's. Without one, Varys uses the pla
 Guidelines:
 
 - `when` waits once, using no tokens until it happens, for `person_entered`, `person_left`,
-  `lights_on`, a sound such as `doorbell` or `baby_crying`, or a custom event. Varys speaks
+  `lights_on`, a sound such as `doorbell` or `baby_crying`, any other everyday sound by its
+  name in snake_case (`microwave_oven`, `vacuum_cleaner`, `water_tap`), or a custom event. Varys speaks
   `say` at that moment and, in a session the user opened, sends the session a message so it
   can carry on ("when I'm back at my desk, walk me through the diff"). After calling it,
   end your turn rather than waiting. It gives up after 12 hours unless told otherwise.
@@ -91,7 +92,8 @@ Besides Varys's own events, `on:` can name any event of lowercase letters, digit
 Varys emits `lights_on` itself when a camera's picture jumps from dark to bright, and a
 sound's name when a microphone hears it: `doorbell`, `knock`, `smoke_alarm`, `alarm_clock`,
 `phone_ringing`, `baby_crying`, `dog_barking`, `cat_meowing`, `glass_breaking` or `siren`
-(see [references/examples/doorbell.md](references/examples/doorbell.md)). Anything else
+(see [references/examples/doorbell.md](references/examples/doorbell.md)), and any other sound
+the model knows when a routine names it, such as `microwave_oven`. Anything else
 comes from `varys emit` or the `emit` tool. Routines Varys starts can't emit events.
 
 For example, "also tell me the weather when I come in" means adding `- web` to the tools of

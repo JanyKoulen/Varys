@@ -325,9 +325,16 @@ export async function start(
   if (config.sounds.enabled) {
     let tagger: SoundTagger | undefined;
     const watcher = createSoundWatcher({
-      tagger: { tag: (samples) => tagger?.tag(samples) ?? [] },
+      tagger: {
+        tag: (samples) => tagger?.tag(samples) ?? [],
+        get labels() {
+          return tagger?.labels;
+        },
+      },
       publish: (event) => bus.publish(event),
       speaking: server.speaking,
+      // "Tell me when the microwave beeps": any sound a wait or a routine names.
+      wanted: () => app?.waitingFor() ?? [],
       ...(config.sounds.listen === undefined ? {} : { listen: config.sounds.listen }),
     });
     sounds = watcher;
@@ -622,6 +629,7 @@ export async function start(
     listeners,
     agents: agentMap,
     who: (deviceId) => faces?.describe(deviceId, Date.now()),
+    ...(sounds === undefined ? {} : { sounds }),
     attachFrame: async (deviceId) => {
       const { frame, release } = await attachFrame(vision.look, {
         frames: server.frames,
