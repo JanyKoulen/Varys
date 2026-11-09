@@ -113,7 +113,10 @@ describe("GPT-Live conversation", () => {
     expect(session.instructions).toContain("Dry and friendly.");
     expect(session.instructions).toContain("Delegation policy:");
     expect(session.instructions).toContain("never say yes or no yourself");
-    expect(session.instructions).toContain("Never answer a question of fact or do a task yourself");
+    expect(session.instructions).toContain(
+      "Never do a task yourself, never answer what depends on today",
+    );
+    expect(session.instructions).toContain("Answer it yourself at once");
     expect(session.instructions).toContain(
       "Never repeat, summarise or reword what Varys or Claude said",
     );

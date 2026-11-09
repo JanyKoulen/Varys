@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { AgentStatus } from "../../src/cli/agent-registry.js";
 import {
+  clockAnswer,
   createRouter,
   folderMatches,
   type Routed,
@@ -311,5 +312,54 @@ describe("taskName", () => {
     });
     await t.route("Hey Varys, could you book a table for two at the Thai place tonight");
     expect(titles).toEqual(["book a table for two"]);
+  });
+});
+
+describe("clockAnswer", () => {
+  // Monday 9 November 2026, 14:05 UTC.
+  const at = new Date(Date.UTC(2026, 10, 9, 14, 5));
+
+  it("tells the time and the date from the clock", () => {
+    for (const words of [
+      "what time is it",
+      "What time is it?",
+      "Um, what time is it now?",
+      "what's the time",
+      "tell me the time please",
+      "do you know the time",
+      "Varys, what time is it",
+    ]) {
+      expect(clockAnswer(words, at, "UTC")).toBe("It's 2:05 PM.");
+    }
+    for (const words of [
+      "what's the date",
+      "what's today's date?",
+      "what day is it today",
+      "What day of the week is it?",
+      "what is today",
+    ]) {
+      expect(clockAnswer(words, at, "UTC")).toBe("It's Monday, November 9.");
+    }
+    expect(clockAnswer("what time is it", at, "Europe/Amsterdam")).toBe("It's 3:05 PM.");
+  });
+
+  it("leaves anything more to Claude", () => {
+    for (const words of [
+      "what time is it in Tokyo",
+      "what time is my meeting",
+      "what time does the store close",
+      "what's the date of the concert",
+      "what day is the dentist",
+      "remind me what time it is in an hour",
+    ]) {
+      expect(clockAnswer(words, at, "UTC")).toBeUndefined();
+    }
+  });
+
+  it("is answered by the router without Claude", async () => {
+    const t = setup({ now: () => Date.UTC(2026, 10, 9, 14, 5) });
+    expect(says(await t.route("Okay, what time is it?"))).toMatch(/^It's \d{1,2}:05 [AP]M\.$/);
+    expect(says(await t.route("can you tell me the time"))).toMatch(/^It's \d{1,2}:05 [AP]M\.$/);
+    expect(t.started).toEqual([]);
   });
 });

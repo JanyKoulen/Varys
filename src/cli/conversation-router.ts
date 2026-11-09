@@ -105,6 +105,34 @@ export const stopTask =
   /^(?:(?:no|okay|ok|actually|wait|please)[\s,.!?…-]+)*(?:stop|cancel|never ?mind|forget it|stop it|stop that|cancel (?:it|that|the task))[\s.!]*(?:please)?[\s.!]*$/i;
 const whatsRunning =
   /\b(what'?s running|what is running|what'?s going on|what is going on|anything running|what are you (?:doing|working on)|what'?s happening|how'?s it going|how is it going|how far (?:are you|along)|are you (?:done|finished) yet|is it (?:done|finished) yet|(?:what|which) (?:\w+ )?(?:sessions|agents|chats|tasks) (?:do i have |have i got |are |i have )?(?:open|running))\b/i;
+/** "What time is it?": answered from the clock, without Claude. Not "what time is it in Tokyo". */
+const asksTime =
+  /^(?:(?:um|uh|oh|hey|hi|sorry|tell me|do you know|varys)[\s,.!?…-]+)*(?:what'?s the time|what is the time|what time is it|what time'?s it|(?:do you )?(?:know|have) the time|tell me the time)(?:[\s,]+(?:now|right now|please|varys))*[\s.!?…]*$/i;
+/** "What's the date?", "What day is it today?": answered from the calendar, without Claude. */
+const asksDate =
+  /^(?:(?:um|uh|oh|hey|hi|sorry|tell me|do you know|varys)[\s,.!?…-]+)*(?:what'?s (?:the date|today'?s date)|what is (?:the date|today'?s date|today)|what'?s today|what day is (?:it|today)|what day of the week is (?:it|today)|what'?s the day today|which day is (?:it|today))(?:[\s,]+(?:today|now|please|varys))*[\s.!?…]*$/i;
+
+/**
+ * Varys's own answer to "what time is it?" or "what's the date?", from the computer's clock:
+ * a second or two, where Claude takes ten or more. Undefined for anything else.
+ */
+export function clockAnswer(words: string, at: Date, timeZone?: string): string | undefined {
+  const zone = timeZone === undefined ? {} : { timeZone };
+  if (asksTime.test(words)) {
+    const time = new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit", ...zone });
+    return `It's ${time.format(at)}.`;
+  }
+  if (asksDate.test(words)) {
+    const date = new Intl.DateTimeFormat("en-US", {
+      weekday: "long",
+      month: "long",
+      day: "numeric",
+      ...zone,
+    });
+    return `It's ${date.format(at)}.`;
+  }
+  return undefined;
+}
 const startIn =
   /^(?:start|begin|open|create|make)\s+(?:a\s+)?(?:new\s+)?(?:task|session|chat|job)\s+(?:in|for|on|at)\s+(.+)$/i;
 const maxNameWords = 4;
@@ -328,6 +356,8 @@ export function createRouter(parts: RouterParts): Router {
       }
 
       if (state.working && stopTask.test(words)) return { stop: true };
+      const clock = clockAnswer(words, new Date(now()));
+      if (clock !== undefined) return { say: clock };
       if (whatsRunning.test(words)) {
         return { say: statusReport(parts.sessions(), parts.shelf(), now()) };
       }

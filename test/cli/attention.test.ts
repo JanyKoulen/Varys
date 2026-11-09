@@ -108,6 +108,10 @@ describe("saysGoodbye", () => {
       "no that's all thanks",
       "bye",
       "Goodbye Varys!",
+      "Sleep.",
+      "okay, go to sleep",
+      "Go to sleep, Varys.",
+      "thanks, you can stop listening now",
     ]) {
       expect(saysGoodbye(words)).toBe(true);
     }
@@ -119,6 +123,9 @@ describe("saysGoodbye", () => {
       "great thanks",
       "that's it, make it blue",
       "is that all you found",
+      "put the Mac to sleep",
+      "I need to sleep",
+      "remind me to go to sleep at eleven",
       "",
     ]) {
       expect(saysGoodbye(words)).toBe(false);

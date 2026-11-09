@@ -113,9 +113,18 @@ const goodbyes = new Set([
   "see you",
   "see you later",
   "nothing else",
+  // "Sleep", "go to sleep, Varys": put Varys to rest at once, without waiting out the quiet.
+  "sleep",
+  "go to sleep",
+  "you can sleep",
+  "you can go to sleep",
+  "go back to sleep",
+  "back to sleep",
+  "stop listening",
+  "you can stop listening",
 ]);
 
-/** "That's all", "thanks Varys", "okay bye": the user is done talking. */
+/** "That's all", "thanks Varys", "okay bye", "go to sleep": the user is done talking. */
 export function saysGoodbye(words: string): boolean {
   const all = words
     .toLowerCase()
