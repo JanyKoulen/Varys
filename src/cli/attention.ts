@@ -43,19 +43,43 @@ export function namesVarys(words: string): boolean {
 const smallTalk =
   /^(?:how\s+are\s+you|how's\s+it\s+going|how\s+is\s+it\s+going|what's\s+up|whats\s+up|are\s+you\s+there|can\s+you\s+hear\s+me|good\s+(?:morning|evening|night))\b/i;
 
+/** Words that say nothing on their own: "Varys, um", "Hey Varys, okay", "Thanks, Varys". */
+const empty = new RegExp(
+  `^(?:(?:hey|hi|hello|ok|okay|so|and|um+|uh+|hm+|oh|well|yeah|yes|yep|no|thanks|thank you|please)(?:${gap}|$))*$`,
+  "i",
+);
+
+/** What is said besides Varys's name, when it is said to Varys by name. */
+function besidesName(text: string): string | undefined {
+  if (!named.test(text)) return undefined;
+  return text
+    .replace(
+      new RegExp(`^(?:(?:hey|hi|ok|okay|so|and|um|uh|oh)${gap})*${name}\\b(?:${gap})?`, "i"),
+      "",
+    )
+    .replace(new RegExp(`(?:${gap})?\\b${name}\\W*$`, "i"), "")
+    .trim();
+}
+
 /**
- * A request or question put to Varys by name, e.g. "Varys, could you play some jazz?", with
- * nothing more to work out before it is passed on: the words are already heard.
+ * Something said to Varys by name that the agent deals with, e.g. "Varys, try to listen for a
+ * clap": more than the name, a filler, small talk or a goodbye, which the live voice answers
+ * itself. The words are already heard, so they are passed on at once.
+ */
+export function speaksToVarys(words: string): boolean {
+  const text = words.trim();
+  const rest = besidesName(text);
+  if (rest === undefined || empty.test(rest) || smallTalk.test(rest)) return false;
+  return !saysGoodbye(text);
+}
+
+/**
+ * A request or question put to Varys by name, e.g. "Varys, could you play some jazz?", which
+ * Varys can promise to work on before the agent has read it.
  */
 export function asksVarys(words: string): boolean {
-  const text = words.trim();
-  if (!named.test(text)) return false;
-  const rest = text
-    .replace(new RegExp(`^(?:(?:hey|hi|ok|okay|so|and|um|uh|oh)${gap})*${name}\\b${gap}?`, "i"), "")
-    .replace(new RegExp(`${gap}?\\b${name}\\W*$`, "i"), "")
-    .trim();
-  if (rest === "" || smallTalk.test(rest)) return false;
-  return request.test(rest);
+  if (!speaksToVarys(words)) return false;
+  return request.test(besidesName(words.trim()) ?? "");
 }
 
 /**

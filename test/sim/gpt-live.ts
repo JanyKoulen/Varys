@@ -7,6 +7,8 @@ export interface LiveTurn {
   say?: string;
   /** Hands the request to the coding agent, as GPT-Live's delegation does. */
   handOff?: boolean;
+  /** Hands it on only this long after the turn ended, as GPT-Live sometimes does. */
+  handOffAfterMs?: number;
 }
 
 /** Decides the model's reply to what the user just said. */
@@ -114,11 +116,15 @@ export function createScriptedLive(
       const reply = brain(text);
       if (reply.say !== undefined) speak(reply.say);
       if (reply.handOff === true) {
-        delegations += 1;
-        emit({
-          type: "session.delegation.created",
-          delegation: { id: `delegation-${delegations}`, target: "client" },
-        });
+        const delegate = () => {
+          delegations += 1;
+          emit({
+            type: "session.delegation.created",
+            delegation: { id: `delegation-${delegations}`, target: "client" },
+          });
+        };
+        if (reply.handOffAfterMs === undefined) delegate();
+        else setTimeout(delegate, reply.handOffAfterMs);
       }
     };
 

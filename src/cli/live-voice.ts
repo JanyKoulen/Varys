@@ -25,7 +25,14 @@ import { remainder, type Speech } from "../voice/speech.js";
 import type { VoiceCheck } from "../voice/your-voice.js";
 import type { DeviceListener } from "./app.js";
 import { parseApproval } from "./approve.js";
-import { asksVarys, correctsVarys, forVarys, namesVarys, saysGoodbye } from "./attention.js";
+import {
+  asksVarys,
+  correctsVarys,
+  forVarys,
+  namesVarys,
+  saysGoodbye,
+  speaksToVarys,
+} from "./attention.js";
 import { type Conductor, createConductor } from "./conductor.js";
 import { type Routed, type RouteState, stoppedReply, stopTask } from "./conversation-router.js";
 import { createProgressTalk } from "./progress-talk.js";
@@ -226,7 +233,7 @@ interface Conversation {
   extra: string[];
   /** Claude's last answer ended in a question, so a "yes" or "okay" answers it. */
   claudeAsked: boolean;
-  /** What Varys passed on for a live voice that promised to and didn't, and when. */
+  /** What Varys passed on itself for a live voice that didn't, and when. */
   rescued: { words: string; at: number } | undefined;
   /** It opened on the user's own words, which its first turn is about. */
   openedOnWords: boolean;
@@ -285,12 +292,22 @@ const liveIdleMs = 700;
 const liveLateMs = 3000;
 /** The user's turn is over once they have paused this long. */
 const turnPauseMs = 1500;
-/** How long after the user's turn the live voice has to reply or hand it on. */
-const replyWaitMs = 3500;
+/**
+ * How long after the user's turn the live voice has to reply or hand it on, before Varys
+ * deals with it itself: the words are already here, so every second more is only waiting.
+ */
+const replyWaitMs = 1000;
 /** What Varys says as it passes on a request it heard before the conversation opened. */
 const passingOn = "On it.";
 /** How long after "On it." the live voice has to actually hand the words on. */
-const promiseWaitMs = 1500;
+const promiseWaitMs = 1000;
+/**
+ * Varys takes a turn the live voice left only once the microphone has heard no close speech
+ * for this long: the user's words come in late and can pause while they go on.
+ */
+const userDoneMs = 1000;
+/** How much longer Varys waits for that, at most, e.g. with a TV close by. */
+const userDoneMaxMs = 4000;
 /** What is said this soon after "Hey Varys" is the user's request, in their voice. */
 const learnAfterWakeMs = 8000;
 /** Words in the live voice's transcript are the user's if they spoke this soon before them. */
@@ -365,6 +382,14 @@ function saysMore(text: string): boolean {
     "",
   );
   return wordCount(rest) >= 3;
+}
+
+/** Words without case or punctuation, to tell the same words handed on twice. */
+function plain(text: string): string {
+  return text
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim();
 }
 
 function wordCount(text: string): number {
@@ -905,9 +930,7 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
     // "Yes, do it" to Claude's "Should I send it?": the live voice lets a bare answer pass.
     if (current.claudeAsked && parseApproval(words) !== "unclear") {
       detail(timed(`the live voice didn't answer "${words}", but it answers Claude's question`));
-      current.session.forget?.();
-      const result = await handle(deviceId, current, words, timed);
-      if (result.say !== "") tell(current, result.say);
+      await takeOver(current, turn, words, timed);
       return;
     }
     // "It's actually the 18 Pro" just after Varys answered puts that answer right.
@@ -915,9 +938,7 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
       current.lastSaidAt !== undefined && now() - current.lastSaidAt < acknowledgeMs;
     if (answeredJustNow && correctsVarys(words)) {
       detail(timed(`the live voice didn't answer "${words}", but it corrects what Varys said`));
-      current.session.forget?.();
-      const result = await handle(deviceId, current, words, timed);
-      if (result.say !== "") tell(current, result.say);
+      await takeOver(current, turn, words, timed);
       return;
     }
     const decided = forVarys(words, { busyRoom: false, recentlyTalked: false });
@@ -931,9 +952,7 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
       return;
     }
     detail(timed(`the live voice didn't answer "${words}", but ${decided.reason}`));
-    current.session.forget?.();
-    const result = await handle(deviceId, current, words, timed);
-    if (result.say !== "") tell(current, result.say);
+    await takeOver(current, turn, words, timed);
   }
 
   /**
@@ -954,18 +973,32 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
       detail(timed(`stayed quiet about "${words}": ${user.why}`));
       return;
     }
+    detail(timed(`the live voice said "${turn.reply.trim()}" but didn't hand on "${words}"`));
+    await takeOver(current, turn, words, timed);
+  }
+
+  /**
+   * Varys passes on the words of a turn the live voice didn't hand on, itself. The live voice
+   * keeps quiet about them, and if it hands them on late after all, that is let go.
+   */
+  async function takeOver(
+    current: Conversation,
+    turn: Turn,
+    words: string,
+    timed: (line: string) => string,
+  ): Promise<void> {
     turn.handedOn = true;
     current.rescued = { words, at: now() };
     current.session.forget?.();
-    detail(timed(`the live voice said "${turn.reply.trim()}" but didn't hand on "${words}"`));
-    const result = await handle(deviceId, current, words, timed);
+    hold(current);
+    const result = await handle(current.deviceId, current, words, timed);
     if (result.say !== "") tell(current, result.say);
   }
 
   /**
-   * Passes on a request Varys heard before the conversation opened, with a quick "On it.", and
-   * tells the live voice what was said, so it can follow the conversation without answering
-   * it again.
+   * Passes on what the user said to Varys before the conversation opened, with a quick "On it."
+   * if it was a request, and tells the live voice what was said, so it can follow the
+   * conversation without answering it again.
    */
   async function passOn(
     current: Conversation,
@@ -976,7 +1009,9 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
     current.lastHeardAt = now();
     detail(`${parts.nameOf(deviceId)} heard: "${words}"`, { kind: "heard" });
     detail(timed("Varys passes it on itself, as it already heard it"));
-    tell(current, passingOn);
+    // "Varys, I think it was the other song" promises nothing: the agent decides what it needs.
+    if (asksVarys(words)) tell(current, passingOn);
+    else hold(current);
     const context = `${userName()} just said to you: "${words}". Varys has passed it on and the answer will be said out loud. Say nothing about it.`;
     if (session.inform !== undefined) {
       void (async () => {
@@ -990,6 +1025,31 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
     }
     const result = await handle(deviceId, current, words, timed);
     if (result.say !== "") tell(current, result.say);
+  }
+
+  /** The microphone heard the user close by this recently, so they may not be done. */
+  const talkedWithin = (deviceId: string, ms: number) => {
+    const lastClose = hearings.get(deviceId)?.lastCloseAt();
+    return lastClose !== undefined && now() - lastClose < ms;
+  };
+
+  /**
+   * Settles the turn once the user has stopped talking. Their words come late and can pause
+   * while they go on, so the microphone has the last word on whether they are done: words
+   * said meanwhile join the turn.
+   */
+  function settleWhenQuiet(
+    current: Conversation,
+    turn: Turn,
+    timed: (line: string) => string,
+    since = now(),
+  ): void {
+    if (talkedWithin(current.deviceId, userDoneMs) && now() - since < userDoneMaxMs) {
+      turn.settle = setTimeout(() => settleWhenQuiet(current, turn, timed, since), pollMs);
+      turn.settle.unref?.();
+      return;
+    }
+    settled(current, turn, timed);
   }
 
   /** The time the live voice had to deal with the turn is up. */
@@ -1032,7 +1092,7 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
       return;
     }
     const wait = promisesWork(turn.reply) ? promiseWaitMs : replyWaitMs;
-    turn.settle = setTimeout(() => settled(current, turn, timed), wait);
+    turn.settle = setTimeout(() => settleWhenQuiet(current, turn, timed), wait);
     turn.settle.unref?.();
   }
 
@@ -1079,7 +1139,11 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
       if (conversation === undefined || words === "") return { say: "" };
       const current = conversation;
       const rescued = current.rescued;
-      if (rescued?.words === words && now() - rescued.at < lateHandOffMs) {
+      if (
+        rescued !== undefined &&
+        now() - rescued.at < lateHandOffMs &&
+        plain(rescued.words).includes(plain(words))
+      ) {
         detail(timed("the live voice handed on what Varys had already passed on"));
         return quietResult;
       }
@@ -1242,7 +1306,7 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
           // The user is done and the live voice promised: it needn't wait out the reply time.
           if (turn.paused && !turn.handedOn && promisesWork(turn.reply)) {
             clearTimeout(turn.settle);
-            turn.settle = setTimeout(() => settled(current, turn, timed), promiseWaitMs);
+            turn.settle = setTimeout(() => settleWhenQuiet(current, turn, timed), promiseWaitMs);
             turn.settle.unref?.();
           }
         }
@@ -1265,9 +1329,9 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
 
     if (from?.confirm === true) {
       confirm(current, from.words, true);
-    } else if (from !== undefined && session.hear === undefined && asksVarys(from.words)) {
-      // "Varys, could you…": Varys already heard the request, so it goes on at once, rather
-      // than after the live voice has heard it again and decided to hand it on.
+    } else if (from !== undefined && session.hear === undefined && speaksToVarys(from.words)) {
+      // "Varys, could you…": Varys already heard what the user wants, so it goes on at once,
+      // rather than after the live voice has heard it again and decided to hand it on.
       void passOn(current, from.words, timed);
     } else if (from !== undefined) {
       // The live voice hears the user's words as they said them, from a moment before.

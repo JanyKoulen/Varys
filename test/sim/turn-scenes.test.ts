@@ -1,0 +1,104 @@
+import { afterEach, describe, expect, it } from "vitest";
+import type { AgentScript } from "./agent.js";
+import type { LiveBrain } from "./gpt-live.js";
+import { createSim, type Sim, type SimOptions } from "./sim.js";
+import { speechMs } from "./sounds.js";
+
+// Who deals with what the user said, and when: Varys hands words on itself as soon as it has
+// them and the user is done, instead of waiting on a live voice that stays silent.
+
+/** The live voice lets requests about the build pass, now or until it is late, as GPT-Live did. */
+const brain: LiveBrain = (heard) => {
+  if (/build/i.test(heard) && /late/i.test(heard)) return { handOff: true, handOffAfterMs: 4000 };
+  if (/build|tests|clap/i.test(heard)) return {};
+  if (/^(hi|hello)|how are you/i.test(heard)) return { say: "Hi Alex, all good here." };
+  return { say: "On it.", handOff: true };
+};
+
+const agent: AgentScript = async (task, { work }) => {
+  await work(1500);
+  if (/clap/i.test(task.request)) return { ok: true, spoken: "Listening for a clap." };
+  if (/build/i.test(task.request)) return { ok: true, spoken: "The build is green." };
+  return { ok: true, spoken: "Done." };
+};
+
+describe("turn scenes", () => {
+  let sim: Sim | undefined;
+
+  afterEach(async () => {
+    await sim?.stop();
+    sim = undefined;
+  });
+
+  async function start(options: Partial<SimOptions> = {}): Promise<Sim> {
+    sim = await createSim({ live: brain, agent, quietSeconds: 180, ...options });
+    return sim;
+  }
+
+  async function wake(s: Sim) {
+    await s.user.says("Hey Varys");
+    await s.wait(1500);
+  }
+
+  it("words said to Varys by name go to Claude at once, though they aren't on any list", async () => {
+    const s = await start();
+    await s.user.says("Varys try to listen for a clap then");
+    const stoppedAt = Date.now();
+    await s.wait(6000);
+
+    // Varys heard them already: the live voice never hears them again, and nothing waits on it.
+    expect(s.live[0]?.heard).toEqual([]);
+    expect(s.tasks.map((task) => task.request)).toEqual(["Varys try to listen for a clap then"]);
+    expect((s.tasks[0]?.startedAt ?? Number.POSITIVE_INFINITY) - stoppedAt).toBeLessThan(1500);
+    // It isn't clearly a request, so Varys promises nothing and leaves the answer to Claude.
+    expect(s.heard()).toEqual(["tts: Listening for a clap."]);
+  });
+
+  it("a request the live voice lets pass goes to Claude about a second after the user stops", async () => {
+    const s = await start();
+    await wake(s);
+    await s.user.says("Varys check the build");
+    const stoppedAt = Date.now();
+    await s.wait(8000);
+
+    expect(s.tasks.map((task) => task.request)).toEqual(["Varys check the build"]);
+    // Before, Varys gave the live voice five seconds after the words came in.
+    expect((s.tasks[0]?.startedAt ?? Number.POSITIVE_INFINITY) - stoppedAt).toBeLessThan(3500);
+    expect(s.heard()).toContain("tts: The build is green.");
+  });
+
+  it("the live voice handing it on late, after Varys did, doesn't start it again", async () => {
+    const s = await start();
+    await wake(s);
+    await s.user.says("Varys check the build it is late");
+    await s.wait(10_000);
+
+    expect(s.tasks).toHaveLength(1);
+    expect(
+      s.lines.some((line) => line.includes("handed on what Varys had already passed on")),
+    ).toBe(true);
+    expect(s.heard().filter((line) => line === "tts: The build is green.")).toHaveLength(1);
+  });
+
+  it("waits while the user goes on after a pause, and takes the whole thing", async () => {
+    const s = await start();
+    await wake(s);
+    await s.user.says("Varys check the build");
+    await s.wait(1700);
+    await s.user.says("and the unit tests in the sim folder too");
+    await s.wait(10_000);
+
+    expect(s.tasks.map((task) => task.request)).toEqual([
+      "Varys check the build and the unit tests in the sim folder too",
+    ]);
+  });
+
+  it("small talk said to Varys by name is still the live voice's to answer", async () => {
+    const s = await start();
+    await s.user.says("Varys how are you");
+    await s.wait(speechMs("Varys how are you") + 6000);
+
+    expect(s.live[0]?.heard).toEqual(["Varys how are you"]);
+    expect(s.tasks).toEqual([]);
+  });
+});

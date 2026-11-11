@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { asksVarys, correctsVarys, forVarys, saysGoodbye } from "../../src/cli/attention.js";
+import {
+  asksVarys,
+  correctsVarys,
+  forVarys,
+  saysGoodbye,
+  speaksToVarys,
+} from "../../src/cli/attention.js";
 
 const quietRoom = { busyRoom: false, recentlyTalked: false };
 
@@ -74,6 +80,35 @@ describe("asksVarys", () => {
       "Could you pass the salt?",
     ]) {
       expect(asksVarys(words)).toBe(false);
+    }
+  });
+});
+
+describe("speaksToVarys", () => {
+  it("is anything said to Varys by name for the agent to deal with, on a list or not", () => {
+    for (const words of [
+      "Varys, try to listen for a clap then",
+      "Varys, you know about the Varys project, right?",
+      "Okay Varys play some jazz",
+      "Varys, I'm going to make some tea",
+    ]) {
+      expect(speaksToVarys(words)).toBe(true);
+    }
+  });
+
+  it("leaves the name alone, fillers, small talk and goodbyes to the live voice", () => {
+    for (const words of [
+      "Varys",
+      "Hey Varys",
+      "Varys, um",
+      "Okay Varys, yeah",
+      "Thanks, Varys",
+      "Varys, how are you?",
+      "Bye Varys",
+      "I'm working on the Varys project",
+      "Could you pass the salt?",
+    ]) {
+      expect(speaksToVarys(words)).toBe(false);
     }
   });
 });
