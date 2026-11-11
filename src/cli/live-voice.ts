@@ -758,6 +758,8 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
    */
   function confirm(conversation: Conversation, words: string, opened = false): void {
     conversation.pending = words;
+    // Varys keeps the words until the user says: the live voice hands on only the answer.
+    conversation.session.forget?.();
     if (opened) {
       // Opened just to ask: without an answer, it closes soon.
       conversation.quietMs = confirmMs;
@@ -917,7 +919,7 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
     const { deviceId } = current;
     const words = turn.text.trim();
     if (words === "" || conversations.get(deviceId) !== current) return;
-    const stayQuiet = (why: string) => detail(timed(`stayed quiet about "${words}": ${why}`));
+    const stayQuiet = (why: string) => letGo(current, words, why, timed);
     if (conductor.state(deviceId) === "asking") {
       stayQuiet("it was the answer to a question, and went to whoever asked");
       return;
@@ -970,11 +972,25 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
     if (conductor.state(deviceId) === "asking") return;
     const user = saidByUser(current, turn);
     if (!user.heard) {
-      detail(timed(`stayed quiet about "${words}": ${user.why}`));
+      letGo(current, words, user.why, timed);
       return;
     }
     detail(timed(`the live voice said "${turn.reply.trim()}" but didn't hand on "${words}"`));
     await takeOver(current, turn, words, timed);
+  }
+
+  /**
+   * Varys stays quiet about words the live voice heard and didn't hand on, and has the live
+   * voice forget them too: kept, they would go out at the front of the next request.
+   */
+  function letGo(
+    current: Conversation,
+    words: string,
+    why: string,
+    timed: (line: string) => string,
+  ): void {
+    detail(timed(`stayed quiet about "${words}": ${why}`));
+    current.session.forget?.();
   }
 
   /**

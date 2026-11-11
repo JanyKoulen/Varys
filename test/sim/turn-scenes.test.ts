@@ -10,7 +10,7 @@ import { speechMs } from "./sounds.js";
 /** The live voice lets requests about the build pass, now or until it is late, as GPT-Live did. */
 const brain: LiveBrain = (heard) => {
   if (/build/i.test(heard) && /late/i.test(heard)) return { handOff: true, handOffAfterMs: 4000 };
-  if (/build|tests|clap/i.test(heard)) return {};
+  if (/build|tests|clap|republicans/i.test(heard)) return {};
   if (/^(hi|hello)|how are you/i.test(heard)) return { say: "Hi Alex, all good here." };
   return { say: "On it.", handOff: true };
 };
@@ -91,6 +91,19 @@ describe("turn scenes", () => {
     expect(s.tasks.map((task) => task.request)).toEqual([
       "Varys check the build and the unit tests in the sim folder too",
     ]);
+  });
+
+  it("what Varys stayed quiet about doesn't come back at the front of the next request", async () => {
+    const s = await start();
+    await wake(s);
+    // The TV across the room: the live voice lets it pass, and Varys stays quiet about it.
+    await s.wait(s.tv.says("the Republicans are going to lose the vote"));
+    await s.wait(5000);
+    await s.user.says("play some jazz");
+    await s.wait(6000);
+
+    expect(s.trace.some((line) => line.includes('stayed quiet about "the Republicans'))).toBe(true);
+    expect(s.tasks.map((task) => task.request)).toEqual(["play some jazz"]);
   });
 
   it("small talk said to Varys by name is still the live voice's to answer", async () => {

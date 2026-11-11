@@ -622,6 +622,20 @@ describe("live voice", () => {
     expect(t.routed).toEqual(["what's the weather"]);
   });
 
+  it("has the live voice forget words Varys stayed quiet about, so they don't join the next request", async () => {
+    const t = setup({ ears: () => () => ({ speech: false, levelDb: -60 }) });
+    t.live.watch("computer");
+    t.wake("computer");
+    await flush();
+    const session = t.conversation.sessions[0];
+    // A TV across the room, which the live voice neither answers nor hands on.
+    session?.say({ speaker: "user", text: "the Republicans are going to lose" });
+    t.microphones.emit("computer", new Int16Array(1600));
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(t.routed).toEqual([]);
+    expect(session?.forgotten).toBe(1);
+  });
+
   it("turns itself down the moment the user talks over it, and back up if they don't stop it", async () => {
     let close = false;
     let speaking = true;
