@@ -224,6 +224,21 @@ interface Conversation {
   heldNoted: boolean;
   /** What the live voice is saying now, in Varys's one voice. */
   words: Speech | undefined;
+  /**
+   * The live voice's reply, held back until the user has stopped talking: it can reply to a
+   * pause in the middle of a thought. `ended` once the live voice finished it meanwhile.
+   */
+  waiting: { text: string; since: number; ended: boolean; timer?: NodeJS.Timeout } | undefined;
+  /**
+   * When Varys last let the user know it heard them: the live voice's reply, "On it." or a line
+   * while Claude works. One such filler is enough for a request.
+   */
+  ackedAt: number | undefined;
+  /**
+   * The last short reply such as "On it.", dropped if Claude's answer is ready before it plays.
+   * `live` for the live voice's reply, which is only a filler if it says nothing.
+   */
+  filler: { speech: Speech; live: boolean } | undefined;
   /** The live voice's reply still playing, which the user can talk over to stop. */
   playing: Speech | undefined;
   /**
@@ -290,6 +305,16 @@ const liveIdleMs = 700;
  * longer than this behind Claude's answer: by then it no longer fits.
  */
 const liveLateMs = 3000;
+/**
+ * The live voice's reply waits until the microphone has heard no close speech for this long,
+ * so it doesn't start while the user is still talking.
+ */
+const liveQuietMs = 600;
+/**
+ * A filler such as "Checking…" waits longer: it says nothing, so it is only worth saying once
+ * the user has clearly stopped, not in a pause to think.
+ */
+const fillerQuietMs = 1200;
 /** The user's turn is over once they have paused this long. */
 const turnPauseMs = 1500;
 /**
@@ -382,6 +407,11 @@ function saysMore(text: string): boolean {
     "",
   );
   return wordCount(rest) >= 3;
+}
+
+/** A reply that says nothing yet: "On it.", "Checking that…", "Mhm." */
+function isFiller(reply: string): boolean {
+  return promisesWork(reply) || onlyListens(reply);
 }
 
 /** Only a sound or a word that asks nothing: "Um.", "Hmm", "Okay, cool.", "Thanks." */
@@ -534,6 +564,7 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
   function hold(conversation: Conversation): void {
     conversation.held = true;
     conversation.heldNoted = false;
+    dropWaiting(conversation, "Varys is saying something else");
   }
 
   /**
@@ -559,7 +590,94 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
     }
     conversation.words?.end();
     conversation.words = undefined;
+    if (conversation.waiting !== undefined) conversation.waiting.ended = true;
     conversation.line = "";
+  }
+
+  /** Starts saying the live voice's reply in Varys's one voice. */
+  function startLive(conversation: Conversation, text: string): Speech {
+    // Its words come at the pace it speaks, so a lead-in said alone would leave a gap.
+    const words = parts.startSpeech(conversation.deviceId, {
+      idleMs: liveIdleMs,
+      leadIn: false,
+      lateAfterMs: liveLateMs,
+    });
+    conversation.words = words;
+    conversation.playing = words;
+    conversation.filler = { speech: words, live: true };
+    conversation.ackedAt = now();
+    void words.done.then(() => {
+      if (conversation.playing === words) conversation.playing = undefined;
+    });
+    traceTiming("the live voice's reply", userStoppedAt(conversation), words);
+    words.write(text);
+    return words;
+  }
+
+  /**
+   * Says the live voice's reply once the user has stopped talking, as the microphone hears it.
+   * A filler waits until they have clearly stopped, and is let go if they don't.
+   */
+  function releaseLive(conversation: Conversation, timed: (line: string) => string): void {
+    const waiting = conversation.waiting;
+    if (waiting === undefined || conversations.get(conversation.deviceId) !== conversation) return;
+    clearTimeout(waiting.timer);
+    const filler = isFiller(waiting.text);
+    if (talkedWithin(conversation.deviceId, filler ? fillerQuietMs : liveQuietMs)) {
+      if (now() - waiting.since < liveLateMs) {
+        waiting.timer = setTimeout(() => releaseLive(conversation, timed), pollMs);
+        waiting.timer.unref?.();
+        return;
+      }
+      if (filler) {
+        dropWaiting(conversation, "the user didn't stop talking", timed);
+        return;
+      }
+    }
+    conversation.waiting = undefined;
+    const words = startLive(conversation, waiting.text);
+    if (waiting.ended) words.end();
+  }
+
+  /**
+   * Lets go of the live voice's reply before it was said. Unsaid, it answered nothing: what the
+   * user says next still belongs to their turn.
+   */
+  function dropWaiting(
+    conversation: Conversation,
+    why: string,
+    timed: (line: string) => string = (line) => line,
+  ): void {
+    const waiting = conversation.waiting;
+    if (waiting === undefined) return;
+    clearTimeout(waiting.timer);
+    conversation.waiting = undefined;
+    detail(timed(`dropped the live voice's "${waiting.text.trim()}": ${why}`));
+    const turn = conversation.turn;
+    if (turn !== undefined && !turn.handedOn && turn.reply.trim() === waiting.text.trim()) {
+      turn.replied = false;
+      turn.reply = "";
+    }
+  }
+
+  /**
+   * Claude's answer is ready: a short filler that hasn't started yet, such as "Checking that.",
+   * no longer fits in front of it.
+   */
+  function dropFillers(conversation: Conversation, timed: (line: string) => string): void {
+    const waiting = conversation.waiting;
+    if (waiting !== undefined && isFiller(waiting.text)) {
+      dropWaiting(conversation, "Claude's answer is ready", timed);
+    }
+    const filler = conversation.filler;
+    conversation.filler = undefined;
+    if (filler === undefined) return;
+    const { speech } = filler;
+    if (speech.stopped || speech.marks().audio !== undefined) return;
+    const said = speech.said().trim();
+    if (filler.live && said !== "" && !isFiller(said)) return;
+    speech.stop();
+    detail(timed(`dropped "${said || "the reply"}": Claude's answer is ready`));
   }
 
   /** Once Varys has confirmed it, ends the conversation and forgets Claude's context. */
@@ -659,36 +777,34 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
     parts.log("handing it to Claude…");
     const { controller } = task;
     let started = false;
-    /** The last line said while Claude works, dropped if Claude's words come before it plays. */
-    let filler: Speech | undefined;
-    // Until Claude's own words come, a few words about what it is doing fill the wait.
+    /** When the user last spoke for this request: a filler after it already let them know. */
+    const heardAt = conversation.lastHeardAt ?? now();
+    // Until Claude's own words come, a few words about what it is doing fill the wait, unless
+    // something already did, such as the live voice's "On it.". Not while the user talks.
     const progress = createProgressTalk({
       now,
-      speaking: () => speakingOn(deviceId),
+      maxLines: 1,
+      speaking: () => speakingOn(deviceId) || talkedWithin(deviceId, fillerQuietMs),
       say: (line) => {
         if (started || controller.signal.aborted || conversations.get(deviceId) !== conversation) {
           return;
         }
+        if ((conversation.ackedAt ?? Number.NEGATIVE_INFINITY) >= heardAt) {
+          detail(timed(`didn't say "${line}" while Claude works: Varys already said it is on it`));
+          return;
+        }
         detail(timed(`says while Claude works: "${line}"`));
-        filler = tell(conversation, line);
+        conversation.ackedAt = now();
+        conversation.filler = { speech: tell(conversation, line), live: false };
       },
     });
-    const dropFiller = () => {
-      if (filler === undefined || filler.marks().audio !== undefined) return;
-      filler.stop();
-      detail(
-        timed(
-          `dropped "${filler.said().trim() || "the line"}" said while Claude worked: its answer is ready`,
-        ),
-      );
-    };
     try {
       const text = await run(
         (piece) => {
           if (!started && piece.trim() !== "") {
             started = true;
             progress.stop();
-            dropFiller();
+            dropFillers(conversation, timed);
             detail(timed("Claude's first words"));
             // Claude answers in its own words: the live voice neither talks over it nor says
             // it again afterwards.
@@ -704,7 +820,10 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
       task.answer = text.trim();
       if (controller.signal.aborted) task.speech.stop();
       else {
-        if (!started && text.trim() !== "") hold(conversation);
+        if (!started && text.trim() !== "") {
+          dropFillers(conversation, timed);
+          hold(conversation);
+        }
         // After the user talked over it, only what came since is said, after their reply.
         task.speech.end(task.skipped === "" ? text.trim() : unsaid(task.skipped, text));
       }
@@ -1034,8 +1153,10 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
     detail(`${parts.nameOf(deviceId)} heard: "${words}"`, { kind: "heard" });
     detail(timed("Varys passes it on itself, as it already heard it"));
     // "Varys, I think it was the other song" promises nothing: the agent decides what it needs.
-    if (asksVarys(words)) tell(current, passingOn);
-    else hold(current);
+    if (asksVarys(words)) {
+      current.ackedAt = now();
+      current.filler = { speech: tell(current, passingOn), live: false };
+    } else hold(current);
     const context = `${userName()} just said to you: "${words}". Varys has passed it on and the answer will be said out loud. Say nothing about it.`;
     if (session.inform !== undefined) {
       void (async () => {
@@ -1246,6 +1367,9 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
       held: false,
       heldNoted: false,
       words: undefined,
+      waiting: undefined,
+      ackedAt: undefined,
+      filler: undefined,
       playing: undefined,
       extra: [],
       claudeAsked: false,
@@ -1283,6 +1407,8 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
       }
       clearTimeout(current.saidPause);
       if (update.speaker === "user") {
+        // The user went on: the reply held back for them to stop came too early.
+        dropWaiting(current, "the user went on talking", timed);
         current.lastHeardAt = now();
         const last = current.turn;
         const turn =
@@ -1308,21 +1434,12 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
         turn.settle = setTimeout(() => endTurn(current, turn, timed), turnPauseMs);
         turn.settle.unref?.();
       } else {
-        if (current.words === undefined) {
-          // Its words come at the pace it speaks, so a lead-in said alone would leave a gap.
-          const words = parts.startSpeech(deviceId, {
-            idleMs: liveIdleMs,
-            leadIn: false,
-            lateAfterMs: liveLateMs,
-          });
-          current.words = words;
-          current.playing = words;
-          void words.done.then(() => {
-            if (current.playing === words) current.playing = undefined;
-          });
-          traceTiming("the live voice's reply", userStoppedAt(current), words);
+        if (current.words !== undefined) current.words.write(update.text);
+        else if (current.waiting !== undefined) current.waiting.text += update.text;
+        else {
+          current.waiting = { text: update.text, since: now(), ended: false };
+          releaseLive(current, timed);
         }
-        current.words.write(update.text);
         const turn = current.turn;
         if (turn !== undefined) {
           turn.replied = true;
@@ -1368,6 +1485,8 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
       stopTasks(current);
       clearTimeout(current.saidPause);
       clearTimeout(current.turn?.settle);
+      clearTimeout(current.waiting?.timer);
+      current.waiting = undefined;
       flush(deviceId, current);
       clearTimeout(current.idle);
       clearTimeout(current.windDown);

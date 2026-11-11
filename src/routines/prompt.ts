@@ -189,9 +189,9 @@ export function conversationPrompt(
 function briefRules(quoted: string): string {
   return [
     `The user said to Varys, out loud: "${quoted}"`,
-    "Same rules as earlier in this conversation: answer them yourself in words to be spoken, tell",
-    "them first with the varys say tool if it will take more than a few seconds, use the most",
-    "direct tool, ask before anything hard to undo, and set ok to false if it wasn't meant for Varys.",
+    "Same rules as earlier in this conversation: answer them yourself in words to be spoken, use the",
+    "most direct tool, ask before anything hard to undo, and set ok to false if it wasn't meant for",
+    "Varys.",
   ].join("\n");
 }
 
@@ -202,8 +202,8 @@ function fullRules(quoted: string): string {
     `The user said to Varys, out loud: "${quoted}"`,
     "Answer them yourself, doing whatever it takes first. Your reply is spoken word for word, so",
     "talk the way a person would, and ask a short question if you're not sure what they mean.",
-    "Earlier turns of this conversation are in this session. If the answer will take more than",
-    "a few seconds, first tell the user in a few words with the varys say tool.",
+    "Earlier turns of this conversation are in this session. Varys already lets the user know",
+    "it is on it, so don't announce what you are about to do: give the answer.",
     toolOrder,
     computerUseElsewhere,
     `Before ${riskyActions}, stop and reply with one short question asking the user to confirm.`,

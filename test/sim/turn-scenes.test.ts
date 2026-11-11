@@ -9,6 +9,8 @@ import { speechMs } from "./sounds.js";
 
 /** The live voice lets requests about the build pass, now or until it is late, as GPT-Live did. */
 const brain: LiveBrain = (heard) => {
+  // A pause to think, mistaken for the end of the request.
+  if (/^can you check the$/i.test(heard)) return { say: "Checking that." };
   if (/build/i.test(heard) && /late/i.test(heard)) return { handOff: true, handOffAfterMs: 4000 };
   if (/build|tests|clap|republicans|^(hmm|um)\b/i.test(heard)) return {};
   if (/^(hi|hello)|how are you/i.test(heard)) return { say: "Hi Alex, all good here." };
@@ -144,6 +146,21 @@ describe("turn scenes", () => {
 
     expect(s.tasks).toEqual([]);
     expect(s.trace.some((line) => line.includes("there was nothing in it to act on"))).toBe(true);
+  });
+
+  it("a filler the live voice says in a pause mid-thought isn't said over the user", async () => {
+    const s = await start();
+    await wake(s);
+    await s.user.says("can you check the");
+    await s.wait(800);
+    await s.user.says("deployment logs please");
+    await s.wait(8000);
+
+    expect(s.heard()).not.toContain("tts: Checking that.");
+    expect(s.trace.some((line) => line.includes(`dropped the live voice's "Checking that."`))).toBe(
+      true,
+    );
+    expect(s.tasks).toHaveLength(1);
   });
 
   it("small talk said to Varys by name is still the live voice's to answer", async () => {

@@ -833,6 +833,81 @@ describe("live voice", () => {
     expect(filler?.stopped).toBe(true);
   });
 
+  it("says one filler at most: nothing while Claude works once the live voice said 'On it.'", async () => {
+    let clock = 0;
+    const t = setup({
+      now: () => clock,
+      route: async () => ({
+        answer: async (onText, _signal, onTool) => {
+          onTool?.("mcp__claude_ai_Gmail__search_threads", "is:unread");
+          await new Promise((resolve) => setTimeout(resolve, 5000));
+          onText("You have two new emails.");
+          return "You have two new emails.";
+        },
+      }),
+    });
+    t.live.watch("computer");
+    t.wake("computer");
+    await flush();
+    const session = t.conversation.sessions[0];
+    session?.say({ speaker: "user", text: "any new email?" });
+    session?.say({ speaker: "assistant", text: "On it." });
+    await session?.handOff("any new email?");
+    for (let at = 500; at <= 6000; at += 500) {
+      clock = at;
+      await vi.advanceTimersByTimeAsync(500);
+    }
+    expect(t.spoken).not.toContain("Using Gmail.");
+    expect(t.spoken).toContain("You have two new emails.");
+  });
+
+  it("drops the live voice's 'On it.' that hasn't played once Claude's answer is ready", async () => {
+    const t = setup();
+    t.live.watch("computer");
+    t.wake("computer");
+    await flush();
+    const session = t.conversation.sessions[0];
+    session?.say({ speaker: "user", text: "create the issue" });
+    session?.say({ speaker: "assistant", text: "On it." });
+    await session?.handOff("create the issue");
+    await flush();
+    const onIt = t.speeches.find((speech) => speech.said() === "On it.");
+    expect(onIt?.stopped).toBe(true);
+    expect(t.spoken).toContain("Done, the issue is created.");
+  });
+
+  it("holds the live voice's reply while the user still talks, and drops a filler if they go on", async () => {
+    let close = true;
+    const t = setup({ ears: () => () => ({ speech: close, levelDb: close ? -10 : -60 }) });
+    t.live.watch("computer");
+    t.wake("computer");
+    await flush();
+    const session = t.conversation.sessions[0];
+    const piece = async () => {
+      t.microphones.emit("computer", new Int16Array(1600));
+      await vi.advanceTimersByTimeAsync(100);
+    };
+    // The live voice answers a pause in the middle of a thought.
+    await piece();
+    session?.say({ speaker: "user", text: "can you check the" });
+    session?.say({ speaker: "assistant", text: "Checking that." });
+    close = false;
+    for (let i = 0; i < 5; i++) await piece();
+    expect(t.speeches).toEqual([]);
+    // The user goes on: the filler was never said.
+    close = true;
+    for (let i = 0; i < 5; i++) await piece();
+    session?.say({ speaker: "user", text: " deployment logs" });
+    close = false;
+    for (let i = 0; i < 20; i++) await piece();
+    expect(t.speeches.map((speech) => speech.said())).not.toContain("Checking that.");
+
+    // A real reply once the user has stopped is said, after a short moment.
+    session?.say({ speaker: "assistant", text: "The logs look clean." });
+    await piece();
+    expect(t.speeches.map((speech) => speech.said())).toContain("The logs look clean.");
+  });
+
   it("starts fresh when asked, after saying so", async () => {
     let fresh = 0;
     const t = setup({ onStartFresh: () => fresh++ });
