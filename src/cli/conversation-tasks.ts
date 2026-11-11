@@ -109,6 +109,8 @@ export function createConversationTasks(parts: ConversationTasksParts): Conversa
   const now = parts.now ?? Date.now;
   const delegates = new Map<string, VoiceDelegate>();
   let router: Router | undefined;
+  /** When a request handed on to a project last went into the chat the user has open there. */
+  const passedToOpen = new Map<string, number>();
 
   const delegateIn = (folder = parts.home): VoiceDelegate | undefined => {
     const app = parts.app();
@@ -270,11 +272,51 @@ export function createConversationTasks(parts: ConversationTasksParts): Conversa
         const known = projects.map((each) => each.name).join(", ");
         return `There is no project called ${name}.${known === "" ? "" : ` Projects: ${known}.`}`;
       }
-      // The project task Varys was just running for the user there goes on, in the same chat.
       const recent = router?.recentProject();
       router?.follow(project.folder, request);
-      if (sameChat && recent !== undefined && recent.folder === project.folder) {
-        app.log(`Claude handed it back to ${project.name}, where the user was just working`);
+      const same = (folder: string | undefined) =>
+        folder !== undefined && folder.trimEnd() === project.folder.trimEnd();
+      /** Sessions Varys started itself, which aren't the user's chats. */
+      const ours = new Set(
+        app.shelf
+          .entries()
+          .flatMap((entry) =>
+            entry.sessionId === undefined || entry.userChat === true ? [] : [entry.sessionId],
+          ),
+      );
+      // A chat the user has open there (Claude Code, which takes messages), most recent first.
+      const open = app.agents
+        .list()
+        .filter(
+          (agent) =>
+            same(agent.folder) &&
+            agent.socket !== undefined &&
+            agent.state !== "ended" &&
+            (agent.sessionId === undefined || !ours.has(agent.sessionId)),
+        )
+        .sort((a, b) => b.lastActive - a.lastActive)[0];
+
+      // "The same chat" is the one the user saw last: their open chat there, unless Varys's own
+      // task there is newer. Their chat is newer when it did something after Varys's task, or
+      // when the last request handed on went into it.
+      const varysAt = recent !== undefined && same(recent.folder) ? recent.at : undefined;
+      const openIsNewer =
+        open !== undefined &&
+        (varysAt === undefined ||
+          open.lastActive >= varysAt ||
+          (passedToOpen.get(project.folder.trimEnd()) ?? -1) >= varysAt);
+      if (sameChat && open !== undefined && openIsNewer) {
+        const passed = await app.switchboard.tellAgent(open, request);
+        if (passed.result === "sent") {
+          passedToOpen.set(project.folder.trimEnd(), now());
+          app.log(`Claude passed it to ${open.name}, the user's open chat in ${project.folder}`);
+          return `Passed to ${open.name}, the chat the user has open in ${project.name}: they can see it there. Its answer is said when it comes; tell the user in a few words.`;
+        }
+      }
+
+      // The project task Varys was just running for the user there goes on, in the same chat.
+      if (sameChat && varysAt !== undefined) {
+        app.log(`Claude handed it back to ${project.name}, in Varys's own chat there`);
         const run = task(request, {
           folder: project.folder,
           fresh: false,
@@ -287,36 +329,11 @@ export function createConversationTasks(parts: ConversationTasksParts): Conversa
           .catch((error: unknown) =>
             app.log(`${project.name} failed: ${error instanceof Error ? error.message : error}`),
           );
-        return `Passed to ${project.name}, the work the user was just doing there. Its answer is said when it comes; tell the user in a few words.`;
-      }
-      const same = (folder: string | undefined) =>
-        folder !== undefined && folder.trimEnd() === project.folder.trimEnd();
-      /** Sessions Varys started itself, which aren't the user's chats. */
-      const ours = new Set(
-        app.shelf
-          .entries()
-          .flatMap((entry) =>
-            entry.sessionId === undefined || entry.userChat === true ? [] : [entry.sessionId],
-          ),
-      );
-
-      // A chat the user has open there gets the words in it, as they would type them.
-      const open = app.agents
-        .list()
-        .filter(
-          (agent) =>
-            same(agent.folder) &&
-            agent.socket !== undefined &&
-            agent.state !== "ended" &&
-            (agent.sessionId === undefined || !ours.has(agent.sessionId)),
-        )
-        .sort((a, b) => b.lastActive - a.lastActive)[0];
-      if (sameChat && open !== undefined) {
-        const passed = await app.switchboard.tellAgent(open, request);
-        if (passed.result === "sent") {
-          app.log(`Claude passed it to ${open.name}, open in ${project.folder}`);
-          return `Passed to ${open.name}, the user's open chat in ${project.name}. Its answer is said when it comes; tell the user in a few words.`;
-        }
+        const also =
+          open === undefined
+            ? ""
+            : ` The user also has ${open.name} open there; if they meant that chat, pass it on with the varys tell tool instead.`;
+        return `Passed to ${project.name}, in Varys's own background chat for the work the user was just doing there through Varys. It is not a chat the user has open on screen, so don't call it their session.${also} Its answer is said when it comes; tell the user in a few words.`;
       }
 
       // Not open: the user's latest chat there goes on, so the answer is in that same thread.
@@ -342,8 +359,8 @@ export function createConversationTasks(parts: ConversationTasksParts): Conversa
           app.log(`${project.name} failed: ${error instanceof Error ? error.message : error}`),
         );
       return resume === undefined
-        ? `Started in ${project.name}. Its answer is said when it comes; tell the user in a few words where it went.`
-        : `Added to the user's latest chat in ${project.name}. Its answer is said when it comes; tell the user in a few words where it went.`;
+        ? `Started a new background chat in ${project.name}. The user doesn't have it open on screen. Its answer is said when it comes; tell the user in a few words where it went.`
+        : `Added to the user's latest chat in ${project.name}, run in the background: they see it there when they open that chat again. Its answer is said when it comes; tell the user in a few words where it went.`;
     },
   };
 }

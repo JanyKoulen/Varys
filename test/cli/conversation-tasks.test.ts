@@ -111,7 +111,7 @@ describe("handing a request to a project", () => {
   it("starts a new chat for a task of its own", async () => {
     const t = setup({ saved: ["mine"] });
     expect(await t.tasks.handOff("website", "check the video and write a note")).toContain(
-      "Started in website",
+      "Started a new background chat in website",
     );
     await settle();
     expect(t.runs).toHaveLength(1);
@@ -133,7 +133,7 @@ describe("handing a request to a project", () => {
     };
     const t = setup({ open: [open], saved: ["mine"] });
     expect(await t.tasks.handOff("website", "use the blue header", true)).toContain(
-      "the user's open chat",
+      "the chat the user has open in website",
     );
     expect(t.told).toEqual([{ agent: "website", text: "use the blue header" }]);
     expect(t.runs).toEqual([]);

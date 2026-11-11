@@ -62,6 +62,8 @@ export interface SimOptions {
   yourVoice?: "known" | "learning";
   /** How loud the TV reaches the microphone; across the room by default, -40 dB. */
   tvLevelDb?: number;
+  /** The user's projects, as in projects.md, each found by its name in what the user says. */
+  projects?: Array<{ name: string; folder: string }>;
 }
 
 const phoneId = "phone";
@@ -294,6 +296,7 @@ export async function createSim(options: SimOptions) {
     profile: async () => "",
     places,
     placeFolders: () => [],
+    ...(options.projects === undefined ? {} : { projects: simProjects(options.projects) }),
   });
   const startSpeech = (deviceId: string, options?: { queued?: boolean }) =>
     app?.startSpeech(deviceId, options) ?? unheardSpeech();
@@ -397,6 +400,9 @@ export async function createSim(options: SimOptions) {
 
   return {
     app: running,
+    /** The general chat hands a request to a project, as the MCP `handoff` tool does. */
+    handOff: (project: string, request: string, sameChat?: boolean) =>
+      conversationTasks.handOff(project, request, sameChat),
     bus,
     /** The sim's own ~/.varys. */
     paths,
@@ -684,3 +690,13 @@ function seconds(ms: number): string {
 }
 
 export type Sim = Awaited<ReturnType<typeof createSim>>;
+
+/** Projects as projects.md lists them; the user names one by its name. */
+function simProjects(list: Array<{ name: string; folder: string }>) {
+  const projects = list.map((project) => ({ ...project, words: [] }));
+  return {
+    list: () => projects,
+    named: (said: string) =>
+      projects.filter((project) => new RegExp(`\\b${project.name}\\b`, "i").test(said)),
+  };
+}
