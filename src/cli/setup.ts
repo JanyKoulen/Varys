@@ -8,11 +8,13 @@ import { builtInAgents, defaultAgentId, findAgentKind } from "../agents/kinds.js
 import { runCommand } from "../agents/process.js";
 import type { VarysPaths } from "../core/paths.js";
 import { ensureAgentWorkspace, moveToGeneralFolder } from "../routines/workspace.js";
+import { pickedKeys } from "../voice/config.js";
 import type { Output } from "./commands.js";
-import { defaultConfig, readConfigFile, type SpeechMode, usesOpenAI } from "./config.js";
+import { defaultConfig, readConfigFile, type SpeechMode } from "./config.js";
 import { defaultAgentStatus, defaultCliCommand, doctor } from "./doctor.js";
 import { hookLocations, updateHooks } from "./hooks.js";
 import { type ModelInstaller, modelInstallers } from "./models.js";
+import { hasKeySlot } from "./service-key.js";
 import { entranceRoutine } from "./starter-routines.js";
 
 export { defaultCliCommand } from "./doctor.js";
@@ -62,14 +64,6 @@ export function parseSetupArgs(args: string[]): SetupOptions {
     installModels: !values["skip-models"],
     register: !values["skip-register"],
   };
-}
-
-function hasKeySlot(config: unknown): boolean {
-  const openai =
-    typeof config === "object" && config !== null
-      ? (config as Record<string, unknown>).openai
-      : undefined;
-  return typeof openai === "object" && openai !== null && "apiKey" in openai;
 }
 
 async function exists(path: string): Promise<boolean> {
@@ -229,12 +223,17 @@ export async function prepareHome(
     say(`Wrote config.json (${mode === "local" ? "local voices" : "OpenAI voices"}).`);
   }
   let config = await readConfigFile(paths.config);
-  if (usesOpenAI(config) && !hasKeySlot(config)) {
+  // An empty slot shows where the key goes, for each service the picked voices use.
+  for (const key of pickedKeys(config)) {
+    if (hasKeySlot(config, key.service)) continue;
     const root = config as Record<string, unknown>;
-    const openai = typeof root.openai === "object" && root.openai !== null ? root.openai : {};
-    config = { ...root, openai: { ...openai, apiKey: "" } };
+    const section = root[key.service];
+    const kept = typeof section === "object" && section !== null ? section : {};
+    config = { ...root, [key.service]: { ...kept, apiKey: "" } };
     await writeFile(paths.config, `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600 });
-    say('Added an empty "openai": { "apiKey": "" } to config.json for your OpenAI key.');
+    say(
+      `Added an empty "${key.service}": { "apiKey": "" } to config.json for your ${key.title} key.`,
+    );
   }
   return config;
 }

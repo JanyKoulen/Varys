@@ -249,6 +249,19 @@ describe("setup", () => {
     await writeFile(paths.config, JSON.stringify(local));
     expect(await setup({ ...options, installModels: false, register: false }, deps())).toBe(0);
     expect(JSON.parse(await readFile(paths.config, "utf8"))).toEqual(local);
+
+    const elevenlabs = {
+      voice: { textToSpeech: { provider: "elevenlabs" }, speechToText: { provider: "parakeet" } },
+    };
+    await writeFile(paths.config, JSON.stringify(elevenlabs));
+    await setup({ ...options, installModels: false, register: false }, deps());
+    expect(JSON.parse(await readFile(paths.config, "utf8"))).toEqual({
+      ...elevenlabs,
+      elevenlabs: { apiKey: "" },
+    });
+    expect(lines).toContain(
+      'Added an empty "elevenlabs": { "apiKey": "" } to config.json for your ElevenLabs key.',
+    );
   });
 
   it("keeps an existing config and routines", async () => {

@@ -8,6 +8,7 @@ import { inboxAnswers } from "../agents/session-inbox.js";
 import type { VarysPaths } from "../core/paths.js";
 import { loadRoutines } from "../routines/load.js";
 import { profileFileName, profileMaxChars } from "../routines/profile.js";
+import { pickedKeys } from "../voice/config.js";
 import type { Output } from "./commands.js";
 import { parseAppConfig, readConfigFile, usesOpenAI } from "./config.js";
 import type { AgentsResponse, PlacesResponse, SensorsResponse } from "./control-protocol.js";
@@ -15,6 +16,7 @@ import { codexNotifyLine, hookLocations, hookStatus, varysEntryIn } from "./hook
 import { modelInstallers } from "./models.js";
 import { checkOpenAIKey, type KeyCheck } from "./openai-check.js";
 import { describeKeySource, findOpenAIKey, placeholderWarning } from "./openai-key.js";
+import { describeServiceKeySource, findServiceKey } from "./service-key.js";
 import { traceFilePath } from "./trace-file.js";
 
 export type AgentName = "claude-code" | "codex";
@@ -267,7 +269,23 @@ export async function doctor(deps: DoctorDependencies): Promise<number> {
         note(`Couldn't reach OpenAI to check the key: ${checked.detail}`);
       }
     }
-  } else {
+  }
+  // Other services' keys can only be checked by using them: say where the key is, or that
+  // it's missing.
+  const keys = pickedKeys(config);
+  for (const key of keys.filter((each) => each.service !== "openai")) {
+    const source = findServiceKey(config, key, deps.env);
+    if (source === undefined) {
+      problem(
+        `${key.title} needs an API key.`,
+        `put your key between the quotes of "${key.service}": { "apiKey": "" } in ${paths.config} ` +
+          `(keys are at ${key.page}), or set ${key.env}.`,
+      );
+    } else {
+      pass(`${key.title} key found (in ${describeServiceKeySource(key, source)})`);
+    }
+  }
+  if (keys.length === 0) {
     pass("Local voices: no OpenAI key needed");
   }
 

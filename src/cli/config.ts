@@ -4,7 +4,7 @@ import type { AgentSettings } from "../agents/kind.js";
 import { builtInAgents, defaultAgentId } from "../agents/kinds.js";
 import { soundEventNames } from "../core/sounds.js";
 import { type PlaceSettings, type Role, roles } from "../server/places.js";
-import { pickedKeys } from "../voice/config.js";
+import { pickedKeys, pickedProviders } from "../voice/config.js";
 
 // The agent, places and conversation sections of ~/.varys/config.json. Voice and vision read
 // their own sections from the same file.
@@ -247,8 +247,9 @@ export async function savePlaceChoice(
 }
 
 /**
- * Switches config.json to OpenAI's voices (with the key, when given) or to the voices on this
- * computer, keeping every other setting, the voices' own settings too.
+ * Switches config.json to online voices, OpenAI's unless another cloud voice is picked (with the
+ * OpenAI key, when given), or to the voices on this computer, keeping every other setting, the
+ * voices' own settings too.
  */
 export async function saveVoiceChoice(
   path: string,
@@ -266,12 +267,22 @@ export async function saveVoiceChoice(
       string,
       unknown
     >;
+  // Online, a cloud voice or transcription already picked, such as ElevenLabs', stays.
+  const picked = pickedProviders(root);
+  const online = (provider: { name: string; models?: unknown } | undefined) =>
+    provider !== undefined && provider.models === undefined ? provider.name : "openai";
   const next: Record<string, unknown> = {
     ...root,
     voice: {
       ...voice,
-      textToSpeech: { ...part("textToSpeech"), provider: mode === "local" ? "kokoro" : "openai" },
-      speechToText: { ...part("speechToText"), provider: mode === "local" ? "parakeet" : "openai" },
+      textToSpeech: {
+        ...part("textToSpeech"),
+        provider: mode === "local" ? "kokoro" : online(picked.textToSpeech),
+      },
+      speechToText: {
+        ...part("speechToText"),
+        provider: mode === "local" ? "parakeet" : online(picked.speechToText),
+      },
     },
   };
   if (apiKey !== undefined) {

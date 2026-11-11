@@ -28,6 +28,7 @@ describe("voice config", () => {
       providers: {
         openai: { model: "gpt-4o-mini-tts", voice: "marin", instructions: conversationalStyle },
         kokoro: { voice: "af_heart", speed: 1 },
+        elevenlabs: { voice: "OZ0L6eISlOejga3XjDFt", model: "eleven_flash_v2_5" },
       },
     });
     expect(config.openaiApiKey).toBeUndefined();
@@ -153,7 +154,9 @@ describe("voice config", () => {
     expect(() =>
       parseVoiceConfig({ voice: { textToSpeech: { provider: "acme" } } }, { env: {}, modelsDir }),
     ).toThrow(
-      new VoiceConfigError('voice.textToSpeech.provider must be one of "openai", "kokoro"'),
+      new VoiceConfigError(
+        'voice.textToSpeech.provider must be one of "openai", "kokoro", "elevenlabs"',
+      ),
     );
     expect(() =>
       parseVoiceConfig({ voice: { speechToText: { provider: "acme" } } }, { env: {}, modelsDir }),

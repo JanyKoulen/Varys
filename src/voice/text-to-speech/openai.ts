@@ -1,9 +1,9 @@
-import type { AudioStream, TextToSpeech } from "../../core/index.js";
-import { endWhenIdle, pcm16Chunks, SpeechStalled } from "../audio.js";
+import type { TextToSpeech } from "../../core/index.js";
 import { optionalString } from "../config-values.js";
 import { type FetchLike, openaiKey, postOpenAI } from "../openai-http.js";
 import type { Secret } from "../secret.js";
 import type { TextToSpeechProvider } from "./providers.js";
+import { streamedSpeech } from "./streamed.js";
 
 export interface OpenAITextToSpeechSettings {
   model: string;
@@ -22,15 +22,6 @@ export const conversationalStyle =
 
 /** The speech endpoint's `pcm` format is raw mono PCM16 at 24 kHz. */
 const pcmSampleRate = 24_000;
-/** Speech streams without pauses this long; a longer one means the download stalled. */
-const stallMs = 3000;
-/** The first audio of a sentence comes well within this. */
-const firstAudioMs = 10_000;
-/**
- * Nobody speaks faster than this many characters a second, so less audio than that for the
- * text means the download stopped partway through rather than at the end.
- */
-const fastestCharsPerSecond = 30;
 
 export interface OpenAITextToSpeechOptions extends OpenAITextToSpeechSettings {
   apiKey: Secret;
@@ -58,30 +49,13 @@ export function createOpenAITextToSpeech(options: OpenAITextToSpeechOptions): Te
       });
       const body = response.body;
       if (body === null) throw new Error("OpenAI speech response had no audio");
-      let stalled = false;
-      const audio = endWhenIdle(
-        pcm16Chunks(body, pcmSampleRate),
-        stallMs,
-        () => {
-          stalled = true;
-          download.abort();
-        },
-        firstAudioMs,
-      );
-      return (async function* () {
-        let samples = 0;
-        for await (const chunk of audio) {
-          samples += chunk.samples.length;
-          yield chunk;
-        }
-        if (!stalled || signal?.aborted === true) return;
-        const seconds = samples / pcmSampleRate;
-        if (seconds < text.length / fastestCharsPerSecond) {
-          throw new SpeechStalled(
-            `OpenAI speech stopped after ${seconds.toFixed(1)}s of audio for ${text.length} characters`,
-          );
-        }
-      })() satisfies AudioStream;
+      return streamedSpeech(body, {
+        sampleRate: pcmSampleRate,
+        text,
+        label: "OpenAI",
+        download,
+        ...(signal === undefined ? {} : { signal }),
+      });
     },
   };
 }

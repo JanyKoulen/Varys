@@ -2,7 +2,13 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { ConfigError, parseAppConfig, savePlaceChoice } from "../../src/cli/config.js";
+import {
+  ConfigError,
+  parseAppConfig,
+  savePlaceChoice,
+  saveVoiceChoice,
+  usesOpenAI,
+} from "../../src/cli/config.js";
 
 describe("places in config.json", () => {
   let dir: string;
@@ -69,5 +75,53 @@ describe("places in config.json", () => {
     expect(JSON.parse(await readFile(file, "utf8")).places).toEqual({
       home: { devices: "all", folders: "all", camera: "Sam's iPhone" },
     });
+  });
+});
+
+describe("the voice choice in config.json", () => {
+  let dir: string;
+  let file: string;
+
+  beforeEach(async () => {
+    dir = await mkdtemp(join(tmpdir(), "varys-config-"));
+    file = join(dir, "config.json");
+  });
+
+  afterEach(async () => {
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  it("switches between local and online voices, keeping a cloud voice that was picked", async () => {
+    await writeFile(
+      file,
+      JSON.stringify({
+        voice: { textToSpeech: { provider: "elevenlabs", elevenlabs: { voice: "v1" } } },
+      }),
+    );
+    await saveVoiceChoice(file, "openai", "sk-test");
+    const online = JSON.parse(await readFile(file, "utf8"));
+    expect(online.voice).toEqual({
+      textToSpeech: { provider: "elevenlabs", elevenlabs: { voice: "v1" } },
+      speechToText: { provider: "openai" },
+    });
+    expect(online.openai).toEqual({ apiKey: "sk-test" });
+
+    await saveVoiceChoice(file, "local");
+    expect(JSON.parse(await readFile(file, "utf8")).voice).toEqual({
+      textToSpeech: { provider: "kokoro", elevenlabs: { voice: "v1" } },
+      speechToText: { provider: "parakeet" },
+    });
+    await saveVoiceChoice(file, "openai");
+    expect(JSON.parse(await readFile(file, "utf8")).voice.textToSpeech.provider).toBe("openai");
+  });
+
+  it("knows which keys the picked voices need", () => {
+    expect(usesOpenAI({})).toBe(true);
+    expect(usesOpenAI({ voice: { textToSpeech: { provider: "elevenlabs" } } })).toBe(true);
+    expect(
+      usesOpenAI({
+        voice: { textToSpeech: { provider: "elevenlabs" }, speechToText: { provider: "parakeet" } },
+      }),
+    ).toBe(false);
   });
 });

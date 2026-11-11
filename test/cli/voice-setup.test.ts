@@ -157,4 +157,63 @@ describe("chooseVoice", () => {
     expect(choice.status).toEqual(["kokoro voice"]);
     expect(choice.transcription).toBe("parakeet");
   });
+
+  it("speaks with another cloud voice by name, backed up locally, without asking OpenAI", async () => {
+    const d = deps({ kokoro: true, parakeet: true });
+    const { choice, warnings } = await choose(
+      {
+        elevenlabs: { apiKey: "test-elevenlabs-key" },
+        voice: { textToSpeech: { provider: "elevenlabs" }, speechToText: { provider: "parakeet" } },
+      },
+      undefined,
+      d,
+    );
+    expect(warnings).toEqual([]);
+    expect(d.checked).toEqual([]);
+    expect(choice.liveVoice).toBe(false);
+    expect(choice.status).toEqual(["elevenlabs voice (kokoro as backup)"]);
+    expect(choice.transcription).toBe("parakeet");
+    expect(d.created.sort()).toEqual(["stt:parakeet", "tts:elevenlabs", "tts:kokoro"]);
+  });
+
+  it("keeps OpenAI's transcription and live voice next to another cloud voice", async () => {
+    const d = deps();
+    const { choice } = await choose(
+      {
+        elevenlabs: { apiKey: "test-elevenlabs-key" },
+        voice: { textToSpeech: { provider: "elevenlabs" } },
+      },
+      "sk-good",
+      d,
+    );
+    expect(d.checked).toEqual(["sk-good"]);
+    expect(choice.liveVoice).toBe(true);
+    expect(choice.status).toEqual(["elevenlabs voice"]);
+    expect(choice.transcription).toBe("openai");
+  });
+
+  it("says where another cloud voice's key goes, and speaks locally meanwhile", async () => {
+    const { choice, warnings } = await choose(
+      {
+        voice: { textToSpeech: { provider: "elevenlabs" }, speechToText: { provider: "parakeet" } },
+      },
+      undefined,
+      deps({ kokoro: true, parakeet: true }),
+    );
+    expect(choice.status).toEqual(["kokoro voice (instead of ElevenLabs)"]);
+    expect(warnings).toEqual([
+      'No ElevenLabs key, so Varys speaks with the local Kokoro voice. Put your key in "elevenlabs.apiKey" in ~/.varys/config.json or set ELEVENLABS_API_KEY (keys are at https://elevenlabs.io/app/settings/api-keys).',
+    ]);
+    const silent = await choose(
+      {
+        voice: { textToSpeech: { provider: "elevenlabs" }, speechToText: { provider: "parakeet" } },
+      },
+      undefined,
+      deps({ parakeet: true }),
+    );
+    expect(silent.choice.textToSpeech).toBeUndefined();
+    expect(silent.warnings).toEqual([
+      'Speech output is off: ElevenLabs voices need an API key (ELEVENLABS_API_KEY or "elevenlabs.apiKey").',
+    ]);
+  });
 });

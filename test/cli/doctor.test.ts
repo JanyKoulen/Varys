@@ -492,6 +492,56 @@ describe("doctor", () => {
   });
 });
 
+describe("a cloud voice's key", () => {
+  let root: string;
+
+  beforeEach(async () => {
+    root = await mkdtemp(join(tmpdir(), "varys-doctor-"));
+  });
+
+  afterEach(async () => {
+    await rm(root, { recursive: true, force: true });
+  });
+
+  it("says where the key is, or where it goes", async () => {
+    const paths = varysPaths({ VARYS_HOME: join(root, "varys") });
+    await mkdir(paths.routines, { recursive: true });
+    const voice = {
+      textToSpeech: { provider: "elevenlabs" },
+      speechToText: { provider: "parakeet" },
+    };
+    const run = async (config: unknown, env: NodeJS.ProcessEnv = {}) => {
+      await writeFile(paths.config, JSON.stringify(config));
+      const lines: string[] = [];
+      const errors: string[] = [];
+      await doctor({
+        paths,
+        output: { out: (line) => lines.push(line), err: (line) => errors.push(line) },
+        env,
+        userHome: join(root, "user"),
+        cliCommand: cli,
+        models: async () => [],
+        agentStatus: async () => ({ ok: false, reason: "not here" }),
+        run: async () => ({ code: 1, stdout: "" }),
+        sensors: async () => [],
+        places: async () => [],
+        agents: async () => [],
+      });
+      return { lines, errors };
+    };
+
+    const missing = await run({ voice, elevenlabs: { apiKey: "" } });
+    expect(missing.errors).toContain("! ElevenLabs needs an API key.");
+    expect(missing.lines.join("\n")).not.toContain("Local voices");
+
+    const found = await run({ voice }, { ELEVENLABS_API_KEY: "test-elevenlabs-key" });
+    expect(found.lines).toContain(
+      "✓ ElevenLabs key found (in the ELEVENLABS_API_KEY environment variable)",
+    );
+    expect(found.lines.join("\n")).not.toContain("test-elevenlabs-key");
+  });
+});
+
 describe("auto mode support", () => {
   it("reads the permission mode choices from claude --help", () => {
     expect(supportsAutoMode(help)).toBe(true);

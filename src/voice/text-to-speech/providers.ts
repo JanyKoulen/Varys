@@ -1,6 +1,7 @@
 import type { TextToSpeech } from "../../core/index.js";
 import type { FetchLike } from "../openai-http.js";
 import type { VoiceProvider } from "../provider.js";
+import { elevenlabsTextToSpeech } from "./elevenlabs.js";
 import { type KokoroEngine, kokoroTextToSpeech } from "./kokoro.js";
 import { openaiTextToSpeech } from "./openai.js";
 
@@ -26,6 +27,7 @@ export interface TextToSpeechProvider<Settings = unknown>
 export const textToSpeechProviders: readonly TextToSpeechProvider[] = [
   openaiTextToSpeech,
   kokoroTextToSpeech,
+  elevenlabsTextToSpeech,
 ];
 
 export function findTextToSpeechProvider(name: string): TextToSpeechProvider | undefined {
