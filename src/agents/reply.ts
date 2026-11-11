@@ -12,7 +12,7 @@ export const replyJsonSchema = {
     spoken: {
       type: "string",
       description:
-        "What Varys says out loud, in plain spoken sentences: short for a simple question, longer when the user asked for detail",
+        "What Varys says out loud, in plain spoken sentences: the headline in a sentence or two, longer only when the user asked for detail",
     },
   },
   required: ["ok", "spoken"],
@@ -27,9 +27,10 @@ export const replyInstructions = [
   "Never guess who the user means: before calling, messaging or emailing someone, look them up",
   "(Contacts, the profile, earlier messages) and ask if more than one person fits.",
   "Finish with the structured reply: `spoken` is read aloud to the user, word for word, so write",
-  "it the way you would say it: short for a simple question, longer only when the user asked for",
-  "detail, without markdown, lists, links or file paths. Set `ok` to false if the task failed or",
-  "there is nothing worth saying.",
+  "it the way you would say it to a friend: the headline first, in a sentence or two, such as what",
+  "you did or what you found. Leave out the detail, which stays in this chat for the user to read;",
+  "they ask for more when they want it, and only then say more. No markdown, lists, links or file",
+  "paths. Set `ok` to false if the task failed or there is nothing worth saying.",
 ].join(" ");
 
 const structuredReply = z.object({ ok: z.boolean(), spoken: z.string() });

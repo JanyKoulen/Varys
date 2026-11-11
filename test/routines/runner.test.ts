@@ -2,6 +2,7 @@ import { access, mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { replyInstructions } from "../../src/agents/reply.js";
 import { createEventBus } from "../../src/core/event-bus.js";
 import type { VarysEvent } from "../../src/core/events.js";
 import { fakeAgent, fakeFrameSource } from "../../src/core/fakes.js";
@@ -363,6 +364,19 @@ describe("routine runner", () => {
     expect(routinePrompt({ ...parts, routine: withTools([{ kind: "browser" }]) })).not.toContain(
       elsewhere,
     );
+  });
+
+  it("asks for a short spoken headline, and more only when the user asks for detail", () => {
+    const first = conversationPrompt("review the repo", "");
+    expect(first).toContain("the headline in a sentence or two");
+    expect(first).toContain("The detail stays in this chat");
+    expect(first).toContain("Say more only when they ask for");
+    const followUp = conversationPrompt("and the tests?", "", undefined, undefined, {
+      brief: true,
+    });
+    expect(followUp).toContain("in a sentence or two");
+    expect(followUp).toContain("more only if they ask for detail");
+    expect(replyInstructions).toContain("the headline first, in a sentence or two");
   });
 
   it("turns failures into a short spoken line and stays quiet when there's nothing to say", async () => {
