@@ -20,9 +20,10 @@ import {
   errorResponseSchema,
   type HandOffRequest,
   handOffResponseSchema,
-  hereResponseSchema,
   type LookRequest,
   type NotifyRequest,
+  type NowRequest,
+  nowResponseSchema,
   type PairResponse,
   type PlacesResponse,
   pairResponseSchema,
@@ -67,8 +68,11 @@ export interface ControlClient {
   /** Waits once for an event, then says a line and tells the session that asked. */
   when(request: WhenRequest): Promise<WatchState>;
   watches(): Promise<WatchState[]>;
-  /** Whether someone is in the room, in a sentence. */
-  here(): Promise<string>;
+  /**
+   * The live picture of the moment, in a few lines: who is in view, what the microphone
+   * hears, the last minute and the conversation.
+   */
+  now(request?: NowRequest): Promise<string>;
   reset(): Promise<void>;
   /** Passes the user's words to a running session; resolves with what happened, in a sentence. */
   tell(request: TellRequest): Promise<string>;
@@ -276,9 +280,9 @@ export function createControlClient(paths: Pick<VarysPaths, "home">): ControlCli
       if (!parsed.success) throw new ControlError("Varys sent an invalid answer.");
       return parsed.data.watches;
     },
-    async here() {
-      const response = await post("/here", {}, 5000);
-      const parsed = hereResponseSchema.safeParse(await response.json());
+    async now(request = {}) {
+      const response = await post("/now", request, 5000);
+      const parsed = nowResponseSchema.safeParse(await response.json());
       if (!parsed.success) throw new ControlError("Varys sent an invalid answer.");
       return parsed.data.text;
     },

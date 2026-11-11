@@ -25,6 +25,7 @@ import {
   handOffRequestSchema,
   lookRequestSchema,
   notifyRequestSchema,
+  nowRequestSchema,
   type PairResponse,
   renameRequestSchema,
   type SensorsResponse,
@@ -81,8 +82,8 @@ export interface ControlHandlers {
   when(request: WhenRequest): Promise<WatchState>;
   /** What Varys is waiting for. */
   watches(): Promise<WatchState[]>;
-  /** Whether someone is in the room, from the cameras, in a sentence. */
-  here?(): Promise<string>;
+  /** The live picture of the moment, in one place or every place; throws for an unknown place. */
+  now?(place?: string): Promise<string>;
   /** Picks the device for a role, or automatic without one. */
   use(role: Role, device?: string, place?: string): Promise<Choice>;
   /** Each place with the device picked and used for each role. */
@@ -333,10 +334,17 @@ export async function startControlServer(
           }
           return;
         }
-        case "/here": {
-          const text =
-            handlers.here === undefined ? "Varys can't tell who is here." : await handlers.here();
-          sendJson(response, 200, { text });
+        case "/now": {
+          const { place } = parse(nowRequestSchema, body);
+          if (handlers.now === undefined) {
+            sendJson(response, 200, { text: "Varys can't tell what is happening yet." });
+            return;
+          }
+          try {
+            sendJson(response, 200, { text: await handlers.now(place) });
+          } catch (error) {
+            throw new HttpError(400, error instanceof Error ? error.message : String(error));
+          }
           return;
         }
         case "/watches": {

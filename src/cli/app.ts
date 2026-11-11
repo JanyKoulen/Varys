@@ -75,29 +75,6 @@ export interface Sensors {
   microphones: AudioSource;
 }
 
-/** Whether the cameras last saw someone come in or the room empty, and when. */
-export interface Presence {
-  present: boolean;
-  at: number;
-  deviceId?: string;
-}
-
-/** "Someone is in the room, seen by desk camera, since 21:40.", for a session asking. */
-export function presenceSentence(
-  presence: Presence | undefined,
-  nameOf: (deviceId: string) => string = (id) => id,
-  who?: (deviceId: string) => string | undefined,
-): string {
-  if (presence === undefined) {
-    return "Varys hasn't seen anyone come or go since it started, so a camera may be off. Use look to check.";
-  }
-  const time = new Date(presence.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-  const by = presence.deviceId === undefined ? "" : `, seen by ${nameOf(presence.deviceId)}`;
-  if (!presence.present) return `Nobody has been in the room since ${time}${by}.`;
-  const faces = presence.deviceId === undefined ? undefined : who?.(presence.deviceId);
-  return `Someone is in the room${by}, since ${time}. ${faces ?? "It may not be the user; use look to be sure."}`;
-}
-
 /** Something that follows a device while it is connected, such as presence or the wake word. */
 export interface DeviceListener {
   label: string;
@@ -159,8 +136,6 @@ export interface AppParts {
   /** Writes the user's words to a Claude Code session's inbox socket; a fake in tests. */
   sendToSession?: SendToInbox;
   attachFrame?: FrameAttacher;
-  /** Who is in view on a camera, in a sentence, when Varys can tell by their faces. */
-  who?: (deviceId: string) => string | undefined;
   /** Which sound an event name is, for `when`, e.g. "Microwave oven" for `microwave_oven`. */
   sounds?: {
     heardAs(name: string): string | undefined;
@@ -617,9 +592,6 @@ export function createApp(parts: AppParts): App {
     return true;
   }
 
-  /** The cameras' last word on whether someone is in the room. */
-  let presence: Presence | undefined;
-
   async function onEvent(event: VarysEvent): Promise<void> {
     if ("deviceId" in event && event.deviceId !== undefined) {
       lastDevice = event.deviceId;
@@ -630,11 +602,6 @@ export function createApp(parts: AppParts): App {
     // Agents' news waits while the room is empty and is said when someone comes back.
     if (event.type === "person_entered" || event.type === "person_left") {
       switchboard.presence(event.type === "person_entered");
-      presence = {
-        present: event.type === "person_entered",
-        at: Date.now(),
-        ...(event.deviceId === undefined ? {} : { deviceId: event.deviceId }),
-      };
     }
     if (event.type === "person_left" && event.deviceId !== undefined) {
       for (const listener of parts.listeners) listener.left?.(event.deviceId);
@@ -803,7 +770,6 @@ export function createApp(parts: AppParts): App {
         if (sessionId !== undefined && pending?.size === 0) approvals.delete(sessionId);
       }
     },
-    here: async () => presenceSentence(presence, nameOf, parts.who),
     notify: async (source, message) => {
       parts.bus.publish({ type: "agent_notification", source, message, at: timestampNow() });
     },

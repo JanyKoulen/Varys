@@ -159,7 +159,9 @@ export const watchSchema = z.object({
   until: z.number(),
 });
 export const whenResponseSchema = z.object({ watch: watchSchema });
-export const hereResponseSchema = z.object({ text: z.string() });
+/** The live picture of the moment, in one place or every place. */
+export const nowRequestSchema = z.object({ place: z.string().min(1).max(64).optional() });
+export const nowResponseSchema = z.object({ text: z.string() });
 export const watchesResponseSchema = z.object({ watches: z.array(watchSchema) });
 /** What each device's sensors are sending right now; for `varys doctor`. */
 export const sensorsResponseSchema = z.object({
@@ -326,6 +328,7 @@ export type ApproveResponse = z.infer<typeof approveResponseSchema>;
 export type TellRequest = z.infer<typeof tellRequestSchema>;
 export type EmitRequest = z.infer<typeof emitRequestSchema>;
 export type WhenRequest = z.infer<typeof whenRequestSchema>;
+export type NowRequest = z.infer<typeof nowRequestSchema>;
 export type WatchState = z.infer<typeof watchSchema>;
 export type CheckInRequest = z.infer<typeof checkInRequestSchema>;
 export type CheckOutRequest = z.infer<typeof checkOutRequestSchema>;

@@ -1,0 +1,242 @@
+import type { EventBus, Unsubscribe } from "../core/event-bus.js";
+import type { VarysEvent } from "../core/events.js";
+import { soundKind } from "../core/sounds.js";
+import type { PlaceState } from "../server/places.js";
+import type { Conductor } from "./conductor.js";
+import type { FacesInView } from "./faces-in-view.js";
+
+// The live picture of the moment, fused from what each sense already knows: who is in view
+// and whether it is the user, what the microphone hears, what happened in the last minute,
+// and whether a conversation is open. One short text, so an agent pays a few dozen tokens
+// for it instead of a picture or several calls. No model runs to make it.
+
+export interface MomentParts {
+  bus: Pick<EventBus, "subscribeAll">;
+  places: { list(): Pick<PlaceState, "id" | "name" | "using">[] };
+  /** Whether a device is connected, and its camera and microphone are on. */
+  sensorStatus?: (deviceId: string) => { camera: boolean; microphone: boolean } | undefined;
+  conductor: Pick<Conductor, "state" | "mic">;
+  /** Whether the cameras are checked for people; false when person detection is off. */
+  seesPeople?: () => boolean;
+  /** Who is in view on a place's camera, when Varys can tell by their faces. */
+  faces?: Pick<FacesInView, "describe" | "ready">;
+  /** What a place's microphone hears right now; undefined while the sound detector is off. */
+  hearing?: (placeId: string) => string[] | undefined;
+  /** Whether Varys is speaking in the place, when sounds aren't checked. */
+  speaking?: (placeId: string) => boolean;
+  /** The sound an event name stands for, e.g. "Microwave oven" for `microwave_oven`. */
+  heardAs?: (name: string) => string | undefined;
+  now?: () => number;
+}
+
+/** Something a sense noticed, kept for a while so later questions can see it. */
+export interface Sensed {
+  at: number;
+  place?: string;
+  /** e.g. `doorbell`, `lights_on`, `person_entered`. */
+  name: string;
+  /** In words, e.g. "heard a doorbell (92% sure)". */
+  text: string;
+}
+
+export interface Moment {
+  /** The live picture of one place, or of every place, in a few lines. Throws for an unknown place. */
+  describe(place?: string): string;
+  /** What the senses noticed since `since`, oldest first, in one place or all of them. */
+  sensed(since: number, place?: string): Sensed[];
+  close(): void;
+}
+
+/** How far back "the last minute" goes. */
+export const lastMinuteMs = 60_000;
+/** What the senses noticed is kept this long, enough for any watch. */
+const keptMs = 15 * 60_000;
+const maxKept = 300;
+
+/** "21:40", the same wherever Varys runs. */
+export function clockTime(at: number): string {
+  const date = new Date(at);
+  return `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
+}
+
+/** "20 s ago", "2 min ago". */
+export function ago(ms: number): string {
+  const seconds = Math.max(0, Math.round(ms / 1000));
+  return seconds < 90 ? `${seconds} s ago` : `${Math.round(seconds / 60)} min ago`;
+}
+
+function placeOf(event: VarysEvent): string | undefined {
+  return "deviceId" in event ? event.deviceId : undefined;
+}
+
+/** "a doorbell", or the label for any other sound, e.g. "microwave oven". */
+function soundWords(name: string, heardAs?: (name: string) => string | undefined): string {
+  return soundKind(name)?.words ?? (heardAs?.(name) ?? name.replaceAll("_", " ")).toLowerCase();
+}
+
+export function createMoment(parts: MomentParts): Moment {
+  const now = parts.now ?? Date.now;
+  const kept: Sensed[] = [];
+  /** Each place's latest coming or going, from its camera. */
+  const presence = new Map<string, { present: boolean; at: number }>();
+  /** When the user last spoke to Varys in each place. */
+  const spoke = new Map<string, number>();
+  const startedAt = now();
+
+  const keep = (entry: Sensed) => {
+    kept.push(entry);
+    const cutoff = entry.at - keptMs;
+    const old = kept.findIndex((each) => each.at >= cutoff);
+    kept.splice(0, Math.max(old === -1 ? kept.length : old, kept.length - maxKept));
+  };
+
+  const notice = (event: VarysEvent) => {
+    const at = Date.parse(event.at);
+    const when = Number.isNaN(at) ? now() : at;
+    const place = placeOf(event);
+    const where = place === undefined ? {} : { place };
+    switch (event.type) {
+      case "person_entered":
+      case "person_left": {
+        const present = event.type === "person_entered";
+        if (place !== undefined) presence.set(place, { present, at: when });
+        keep({
+          at: when,
+          ...where,
+          name: event.type,
+          text: present ? "someone came into view" : "everyone left the view",
+        });
+        return;
+      }
+      case "user_said":
+        if (place !== undefined) spoke.set(place, when);
+        return;
+      case "custom": {
+        if (event.source === "microphone") {
+          const sure = /^\d{1,3}% sure$/.test(event.data ?? "") ? ` (${event.data})` : "";
+          const text = `heard ${soundWords(event.name, parts.heardAs)}${sure}`;
+          keep({ at: when, ...where, name: event.name, text });
+        } else if (event.name === "lights_on" && event.source === "camera") {
+          keep({ at: when, ...where, name: event.name, text: "the light came on" });
+        }
+        return;
+      }
+      default:
+        return;
+    }
+  };
+  const stop: Unsubscribe = parts.bus.subscribeAll(notice);
+
+  const inView = (place: Pick<PlaceState, "id" | "using">, at: number): string => {
+    const camera = place.using.camera;
+    if (camera === undefined) return "No camera, so Varys can't see who is there.";
+    if (parts.sensorStatus?.(camera.id)?.camera === false) {
+      return `The camera (${camera.name}) is off, so Varys can't see who is there.`;
+    }
+    if (parts.seesPeople?.() === false) {
+      return `In view (${camera.name}): Varys can't tell, person detection is off. Use look.`;
+    }
+    const last = presence.get(place.id);
+    if (last === undefined) {
+      return `In view (${camera.name}): nobody, since Varys started at ${clockTime(startedAt)}.`;
+    }
+    if (!last.present) return `In view (${camera.name}): nobody, since ${clockTime(last.at)}.`;
+    const someone = `In view (${camera.name}): someone, since ${clockTime(last.at)}.`;
+    if (parts.faces === undefined) return `${someone} Use look to see who.`;
+    if (!parts.faces.ready()) {
+      return `${someone} Varys doesn't know the user's face yet, so it can't tell who.`;
+    }
+    return `${someone} ${parts.faces.describe(place.id, at) ?? "No face is clear enough to tell who."}`;
+  };
+
+  const hears = (place: Pick<PlaceState, "id" | "using">): string => {
+    const microphone = place.using.microphone;
+    if (microphone === undefined) return "No microphone.";
+    if (parts.sensorStatus?.(microphone.id)?.microphone === false) {
+      return `The microphone (${microphone.name}) is off.`;
+    }
+    const heard = parts.hearing?.(place.id);
+    if (heard === undefined) return `Hears (${microphone.name}): can't tell, sounds are off.`;
+    if (parts.speaking?.(place.id) === true) {
+      return `Hears (${microphone.name}): Varys is speaking, so sounds aren't checked now.`;
+    }
+    return `Hears (${microphone.name}): ${heard.length === 0 ? "nothing that stands out" : heard.join(", ")}.`;
+  };
+
+  const lastMinute = (place: string, at: number): string => {
+    const recent = kept
+      .filter(
+        (each) =>
+          at - each.at <= lastMinuteMs &&
+          (each.place === undefined || each.place === place) &&
+          // Comings and goings are already in the line about who is in view.
+          each.name !== "person_entered" &&
+          each.name !== "person_left",
+      )
+      .map((each) => `${each.text} ${ago(at - each.at)}`);
+    if (recent.length > 0) return `Last minute: ${recent.join("; ")}.`;
+    return parts.hearing?.(place) === undefined
+      ? "Last minute: nothing noticed."
+      : "Last minute: no sound recognized.";
+  };
+
+  const conversation = (place: string, at: number): string => {
+    const state = parts.conductor.state(place);
+    const lastSpoke = spoke.get(place);
+    const spokeAt =
+      lastSpoke === undefined
+        ? ""
+        : `; the user last spoke to Varys ${at - lastSpoke < 90_000 ? ago(at - lastSpoke) : `at ${clockTime(lastSpoke)}`}`;
+    if (state === "asking") return "Conversation: a question waits for the user's spoken answer.";
+    if (parts.conductor.mic(place) === "conversation") {
+      const doing =
+        state === "working"
+          ? "waiting on the agent's answer"
+          : state === "speaking"
+            ? "Varys is speaking"
+            : "Varys is listening";
+      return `Conversation: open, ${doing}.`;
+    }
+    if (state === "speaking")
+      return `Conversation: none open; Varys is saying something${spokeAt}.`;
+    return `Conversation: none open${spokeAt}.`;
+  };
+
+  return {
+    describe(name) {
+      const at = now();
+      const all = parts.places.list();
+      const places =
+        name === undefined
+          ? all
+          : all.filter(
+              (place) => place.id === name || place.name.toLowerCase() === name.toLowerCase(),
+            );
+      if (places.length === 0) {
+        if (name === undefined) return "Varys has no places with devices yet.";
+        throw new Error(
+          `There is no place called ${name}; there is ${all.map((place) => place.id).join(", ")}.`,
+        );
+      }
+      return places
+        .map((place) =>
+          [
+            `At ${clockTime(at)} in ${place.name}:`,
+            `- ${inView(place, at)}`,
+            `- ${hears(place)}`,
+            `- ${lastMinute(place.id, at)}`,
+            `- ${conversation(place.id, at)}`,
+          ].join("\n"),
+        )
+        .join("\n\n");
+    },
+    sensed(since, place) {
+      return kept.filter(
+        (each) =>
+          each.at >= since &&
+          (place === undefined || each.place === undefined || each.place === place),
+      );
+    },
+    close: stop,
+  };
+}

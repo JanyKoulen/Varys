@@ -54,10 +54,16 @@ const tools = [
     },
   },
   {
-    name: "here",
+    name: "now",
     description:
-      "Whether someone is in the room now, from Varys's cameras, and whether it's the user (by their face, once Varys knows it), e.g. to check the user is at their desk before saying something or asking.",
-    inputSchema: { type: "object", properties: {}, additionalProperties: false },
+      'What Varys senses right now, in a few lines and no picture: who is in view and whether it\'s the user, what the microphone hears, sounds and light in the last minute, and whether a conversation is open. E.g. before speaking up, or for "who\'s there?" or "what was that sound?". Use look to see the picture.',
+    inputSchema: {
+      type: "object",
+      properties: {
+        place: { type: "string", description: "Only this place; omit for every place" },
+      },
+      additionalProperties: false,
+    },
   },
   {
     name: "ask",
@@ -183,9 +189,9 @@ export const sessionInstructions = [
   "sentence of your last message out loud, with this session's name, and the question you end",
   "on, if any: so start your last message with the outcome in one plain sentence. If you need",
   "the user's decision to go on, end your turn with one short question, or use ask when an",
-  "answer is needed now. To pass the user a message, use say; here tells you whether someone",
-  "is in the room, and when waits for them to come back. Use say only for something they'd",
-  "want to hear right away, not for progress.",
+  "answer is needed now. To pass the user a message, use say; now tells you whether they are",
+  "in the room, and when waits for them to come back. Use say only for something they'd want",
+  "to hear right away, not for progress.",
 ].join(" ");
 
 const tellArgs = z.object({ to: z.string().min(1).max(80), text: z.string().min(1).max(4000) });
@@ -207,6 +213,7 @@ const emitArgs = z.object({
   device: z.string().optional(),
 });
 const lookArgs = z.object({ device: z.string().optional() });
+const nowArgs = z.object({ place: z.string().min(1).max(64).optional() });
 /** What `when` tells the agent about the sound it waits for, or a name close to one. */
 function heardAs(watch: { event: string; hears?: string; soundsNear?: string[] }): string {
   if (watch.hears !== undefined) return ` Varys listens for ${watch.hears}.`;
@@ -293,8 +300,10 @@ async function callTool(
           ],
         };
       }
-      case "here":
-        return text(await client.here());
+      case "now": {
+        const parsed = nowArgs.parse(args ?? {});
+        return text(await client.now(parsed.place === undefined ? {} : { place: parsed.place }));
+      }
       case "ask": {
         const parsed = askArgs.parse(args ?? {});
         const answer = await client.ask({

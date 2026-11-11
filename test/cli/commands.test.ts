@@ -54,8 +54,9 @@ function fakeClient(
       check();
       return { id: "w1", by: "a script", until: Date.UTC(2026, 10, 2, 18, 0), ...request };
     },
-    async here() {
-      return "Someone is in the room, since 21:40.";
+    async now(request) {
+      calls.push(["now", request]);
+      return "At 21:42 in home:\n- In view (desk): someone, since 21:40.";
     },
     async watches() {
       return [
@@ -361,6 +362,13 @@ describe("varys commands", () => {
     );
     expect(result).toMatchObject({ code: 0, out: path });
     expect(new Uint8Array(await readFile(path))).toEqual(new Uint8Array([1, 2, 3]));
+  });
+
+  it("prints what Varys senses right now", async () => {
+    const { client, calls } = fakeClient();
+    const result = await exec(["now", "--place", "desk"], { client });
+    expect(result).toMatchObject({ code: 0, out: expect.stringContaining("someone, since 21:40") });
+    expect(calls).toEqual([["now", { place: "desk" }]]);
   });
 
   it("asks and prints the answer", async () => {

@@ -20,7 +20,7 @@ the MCP tools aren't available.
 |---|---|---|
 | Say something out loud | `say` with `text` | `varys say "The build is green."` |
 | See the room | `look` (returns an image) | `varys look` prints the path of a saved JPEG; open it to see it |
-| Is someone in the room? | `here` | |
+| What is happening right now? | `now`, optional `place` | `varys now` |
 | Ask and wait for a spoken answer | `ask` with `question` | `varys ask "Which branch?"` prints the answer |
 | Send an event to routines | `emit` with `event` and optional `data` | `varys emit build_failed "3 tests fail"` |
 | Wait for something Varys senses | `when` with `event`, optional `say`, `place`, `within_minutes` | `varys when doorbell --say "Someone's at the door."` |
@@ -31,6 +31,10 @@ or microphone, or a place name for that place's. Without one, Varys uses the pla
 
 Guidelines:
 
+- `now` is the cheap first look: a few lines, no picture, on who is in view and whether it is
+  the user, what the microphone hears, sounds and light in the last minute, and whether a
+  conversation is open. Call it before `look`, and before speaking up when the user may not
+  be there.
 - `when` waits once, using no tokens until it happens, for `person_entered`, `person_left`,
   `lights_on`, a sound such as `doorbell` or `baby_crying`, any other everyday sound by its
   name in snake_case (`microwave_oven`, `vacuum_cleaner`, `water_tap`), or a custom event. Varys speaks
@@ -58,8 +62,8 @@ Use this section rather than Varys's source.
 - **Speech.** "Hey Varys", or clear speech close to the microphone, gets its attention. You get
   the user's words as a transcript, which can be misheard.
 - **People.** A model on the computer checks the camera a few times a second for a person and
-  fires `person_entered` and `person_left`, for anyone. `here` says whether someone is in the
-  room and, once Varys knows the user's face, whether it is them.
+  fires `person_entered` and `person_left`, for anyone. `now` says whether someone is in view,
+  since when, and, once Varys knows the user's face, whether it is them.
 - **Light.** `lights_on` when a camera's picture jumps from dark to bright.
 - **Sounds.** A model on the computer listens for the ten sounds named under Routines, and for
   any other everyday sound while a `when` or a routine's `on:` names it. Each one heard is an event.
@@ -71,7 +75,7 @@ It learns two things by itself, kept as numbers, never as audio or pictures:
   TV is on. Once it has three samples, other voices (a TV, a guest) only get through with "Hey Varys".
 - **The user's face**, once it knows the voice: when the user speaks near the microphone while
   alone in view, close to and facing the camera, at most once a minute. Once it has three
-  samples, `here` tells the user from others.
+  samples, `now` tells the user from others.
 
 No tool teaches either. Asked to learn a face or voice, tell the user how Varys learns it, and
 check how far it got with `grep -hE "your (voice|face)" ~/.varys/logs/varys-*.log | tail -n 5`;
@@ -85,8 +89,9 @@ What it can't do:
 
 - It keeps no recordings, so nothing can be played back. What happened lately (comings and
   goings, sounds it recognized, what was said) is in `~/Varys General/memory/recent.md`.
-- No tool says what the microphone hears right now. For "what's that sound?", look in
-  `recent.md` for a sound in the last minute; otherwise say Varys can't tell.
+- For "what's that sound?", `now` says what the microphone hears at the moment (broad labels
+  such as speech, music or typing) and the sounds it recognized in the last minute. Anything
+  older is in `recent.md`; if neither has it, say Varys can't tell.
 - The camera's own checks know only people, light and the user's face. For objects, pets,
   gestures or what the user holds up, use `look`.
 - It knows one person, the user, and nobody else by name. It doesn't see the computer's screen.

@@ -121,6 +121,11 @@ describe("control endpoint", () => {
       async sensors() {
         return [{ name: "This computer", connected: true, camera: true, microphone: false }];
       },
+      async now(place) {
+        calls.push(["now", place]);
+        if (place === "attic") throw new Error("There is no place called attic; there is home.");
+        return "At 21:42 in home:";
+      },
       view: () => viewState,
       pair() {
         calls.push(["pair"]);
@@ -230,6 +235,18 @@ describe("control endpoint", () => {
     await expect(client.when({ event: "never" })).rejects.toThrow("Nothing would happen");
     expect(await client.watches()).toEqual([
       { id: "w1", event: "doorbell", by: "Claude", until: 1000 },
+    ]);
+  });
+
+  it("gives the live picture of the moment, and says which places there are", async () => {
+    const client = createControlClient({ home });
+    expect(await client.now()).toBe("At 21:42 in home:");
+    expect(await client.now({ place: "home" })).toBe("At 21:42 in home:");
+    await expect(client.now({ place: "attic" })).rejects.toThrow("no place called attic");
+    expect(calls).toEqual([
+      ["now", undefined],
+      ["now", "home"],
+      ["now", "attic"],
     ]);
   });
 

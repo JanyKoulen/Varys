@@ -28,6 +28,9 @@ Commands:
                       \`varys use camera phone\`; \`auto\` lets Varys pick (--place <place>)
   say <text>          Say something through Varys's speaker
   look                Save the current camera frame and print its path
+  now [--place <place>]
+                      What Varys senses right now: who is in view, what the microphone
+                      hears, the last minute and whether a conversation is open
   ask <question>      Ask out loud and print the spoken answer
   tell [--to <session>] <words>
                       Pass words to a running Claude Code session, as "tell <session> …"
@@ -51,7 +54,8 @@ Commands:
                       Manage the Claude Code and Codex hooks that call \`varys notify\`
                       and \`varys approve\`
   check [folder]      Check routine files for problems
-  mcp                 Serve say, look, ask, when, checkin and emit as an MCP server on stdio
+  mcp                 Serve say, look, now, ask, when, checkin and emit as an MCP server on
+                      stdio
 
 Options:
   --device <id>       Pick a speaker, camera or microphone (say, look, ask)

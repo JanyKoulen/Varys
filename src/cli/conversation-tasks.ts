@@ -87,6 +87,7 @@ const dayMs = 24 * 3_600_000;
 /** What a tool call says the task is doing, e.g. "using Gmail", for "how's it going?". */
 export function toolActivity(tool: string): string {
   if (tool.startsWith("mcp__claude-in-chrome__")) return "using the browser";
+  if (tool === "mcp__varys__look" || tool === "mcp__varys__now") return "looking around";
   if (tool.startsWith("mcp__varys__")) return "talking to you";
   if (tool.startsWith("mcp__")) {
     const connector = connectorName(tool);

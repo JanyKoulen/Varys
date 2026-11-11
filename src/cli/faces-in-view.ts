@@ -3,7 +3,7 @@ import { facingTurn } from "../vision/faces.js";
 import { learnMaxTurn, learnMinSize, type YourFace } from "../vision/your-face.js";
 
 // Who the cameras see: the faces in each camera's latest frames, told apart from the user's
-// face once Varys has learned it. Sessions hear it through `here`, so they know whether it is
+// face once Varys has learned it. Sessions hear it through `now`, so they know whether it is
 // the user at the desk without looking at a picture.
 
 interface Sighting {

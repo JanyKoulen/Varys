@@ -82,6 +82,17 @@ const look: Command = async (args, { output, client, paths, now }) => {
   }
 };
 
+/** Prints what Varys senses right now, as the `now` tool returns it. */
+const nowCommand: Command = async (args, { output, client }) => {
+  const { values } = parseArgs({ args, options: { place: { type: "string" } } });
+  try {
+    output.out(await client.now(values.place === undefined ? {} : { place: values.place }));
+    return 0;
+  } catch (error) {
+    return fail(output, error);
+  }
+};
+
 /** Passes words to a running session, as saying "tell <session> …" does. */
 const tell: Command = async (args, { output, client }) => {
   const { values, positionals } = parseArgs({
@@ -627,6 +638,7 @@ export const commands: Record<string, Command> = {
   use: useCommand,
   say,
   look,
+  now: nowCommand,
   ask,
   tell,
   notify,

@@ -31,8 +31,9 @@ function fakeClient(fail = false) {
       calls.push(["when", request]);
       return { id: "w1", by: "Claude", until: Date.now() + 3_600_000, ...request };
     },
-    async here() {
-      return "Someone is in the room, since 21:40.";
+    async now(request) {
+      calls.push(["now", request]);
+      return "At 21:42 in home:\n- In view (desk): someone, since 21:40.";
     },
     async watches() {
       return [];
@@ -294,16 +295,21 @@ describe("MCP handler", () => {
     expect(tools.result.tools.map((tool) => tool.name)).not.toContain("tell");
   });
 
-  it("tells a session whether someone is in the room", async () => {
-    const { client } = fakeClient();
+  it("gives the live picture of the moment, in every place or one", async () => {
+    const { client, calls } = fakeClient();
     const handle = createMcpHandler({ client, version: "0" });
     const list = (await handle(call(1, "tools/list"))) as {
       result: { tools: { name: string }[] };
     };
-    expect(list.result.tools.map((tool) => tool.name)).toContain("here");
-    expect(await handle(call(2, "tools/call", { name: "here", arguments: {} }))).toMatchObject({
-      result: { content: [{ text: "Someone is in the room, since 21:40." }] },
+    expect(list.result.tools.map((tool) => tool.name)).toContain("now");
+    expect(await handle(call(2, "tools/call", { name: "now", arguments: {} }))).toMatchObject({
+      result: { content: [{ text: expect.stringContaining("someone, since 21:40") }] },
     });
+    await handle(call(3, "tools/call", { name: "now", arguments: { place: "garage" } }));
+    expect(calls).toEqual([
+      ["now", {}],
+      ["now", { place: "garage" }],
+    ]);
   });
 
   it("waits for an event: Varys's own runs give a line to say, a session is told", async () => {
@@ -368,7 +374,7 @@ describe("MCP handler", () => {
     expect(calls).toEqual([["handOff", { project: "website", request: "check the PR" }]]);
   });
 
-  it("lists say, look, here, ask, checkin, emit and when", async () => {
+  it("lists say, look, now, ask, checkin, emit and when", async () => {
     const handle = createMcpHandler({ client: fakeClient().client, version: "0" });
     const response = (await handle(call(1, "tools/list"))) as {
       result: { tools: { name: string }[] };
@@ -376,7 +382,7 @@ describe("MCP handler", () => {
     expect(response.result.tools.map((tool) => tool.name)).toEqual([
       "say",
       "look",
-      "here",
+      "now",
       "ask",
       "checkin",
       "emit",

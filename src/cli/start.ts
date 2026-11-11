@@ -61,6 +61,7 @@ import { claudeApproveCommand } from "./hooks.js";
 import { createLiveVoice, type LiveVoiceParts } from "./live-voice.js";
 import { createLocalVoice } from "./local-voice.js";
 import { agentsNeedingLogin, recordLogin } from "./login-state.js";
+import { createMoment } from "./moment.js";
 import {
   describeKeySource,
   findOpenAIKey,
@@ -191,6 +192,8 @@ export async function start(
   }
   /** Fetches the face models after start, when they are missing; set once the detector runs. */
   let downloadFaces: (() => void) | undefined;
+  /** Whether the cameras are checked for people. */
+  let seesPeople = false;
   try {
     const load = (withFaces: boolean) =>
       loadPersonDetector(vision.detector, {
@@ -306,6 +309,7 @@ export async function start(
         void detector.close();
       },
     });
+    seesPeople = true;
     status.push("person detection on");
     if (faces !== undefined) {
       status.push(
@@ -322,6 +326,8 @@ export async function start(
   downloadFaces?.();
   // Everyday sounds, such as a doorbell or a smoke alarm, heard on this computer.
   let sounds: SoundWatcher | undefined;
+  /** Whether the sound detector has loaded, so what a microphone hears means something. */
+  let soundsReady = () => false;
   if (config.sounds.enabled) {
     let tagger: SoundTagger | undefined;
     const watcher = createSoundWatcher({
@@ -338,6 +344,7 @@ export async function start(
       ...(config.sounds.listen === undefined ? {} : { listen: config.sounds.listen }),
     });
     sounds = watcher;
+    soundsReady = () => tagger !== undefined;
     listeners.push({
       label: "sounds",
       watch: (deviceId) => {
@@ -628,7 +635,6 @@ export async function start(
     },
     listeners,
     agents: agentMap,
-    who: (deviceId) => faces?.describe(deviceId, Date.now()),
     ...(sounds === undefined ? {} : { sounds }),
     attachFrame: async (deviceId) => {
       const { frame, release } = await attachFrame(vision.look, {
@@ -663,12 +669,32 @@ export async function start(
       ready: () => faces?.ready() ?? false,
     },
   });
+  // The live picture of the moment, fused from every sense, for the `now` tool.
+  const moment = createMoment({
+    bus,
+    places: server.places,
+    sensorStatus: (deviceId) => server.sensorStatus(deviceId),
+    conductor,
+    seesPeople: () => seesPeople,
+    faces: {
+      describe: (deviceId, at) => faces?.describe(deviceId, at),
+      ready: () => faces?.ready() ?? false,
+    },
+    ...(heard === undefined
+      ? {}
+      : {
+          hearing: (place: string) => (soundsReady() ? heard.hearing(place) : undefined),
+          heardAs: (name: string) => heard.heardAs(name),
+        }),
+    speaking: (place) => server.speaking.isSpeaking(place),
+  });
   server.setLive(() => view.live());
   server.setEye(() => view.eye());
   const control = await startControlServer(
     {
       ...app.control,
       view: () => view.snapshot(),
+      now: async (place) => moment.describe(place),
       pair: () => server.pairingLinks(),
       handOff: (project, request, sameChat) => tasks.handOff(project, request, sameChat),
       sensors: async () =>
@@ -709,6 +735,7 @@ export async function start(
   });
   print("Stopping Varys…");
   view.close();
+  moment.close();
   await app.stop();
   await control.close();
   await server.close();
