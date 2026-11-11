@@ -1,6 +1,6 @@
 ---
 name: varys
-description: Talk to the user out loud, look through their camera, set Varys up and manage its routines. Use when the user mentions Varys, asks for help setting it up (devices, places, routines), asks to be told or reminded of something by voice, asks what you can see, or wants to add or change what happens when they walk in, leave, say something, switch on the light, on a schedule, or when an event of their own (such as a failed build) happens.
+description: Talk to the user out loud, look through their camera, set Varys up and manage its routines. Use when the user mentions Varys, asks for help setting it up (devices, places, routines), asks to be told or reminded of something by voice, asks what you or Varys can see, hear or recognize (their face or voice, a sound), or wants to add or change what happens when they walk in, leave, say something, switch on the light, on a schedule, or when an event of their own (such as a failed build) happens.
 license: MIT
 ---
 
@@ -49,6 +49,47 @@ Guidelines:
   asked to hear about ("tell me when the build fails"): emit the event when it happens and,
   if no routine reacts to it yet, add one.
 - If a tool says Varys isn't running, tell the user in your normal reply instead.
+
+## What Varys senses
+
+Varys senses through each place's microphone and camera (the computer's or a paired phone's).
+Use this section rather than Varys's source.
+
+- **Speech.** "Hey Varys", or clear speech close to the microphone, gets its attention. You get
+  the user's words as a transcript, which can be misheard.
+- **People.** A model on the computer checks the camera a few times a second for a person and
+  fires `person_entered` and `person_left`, for anyone. `here` says whether someone is in the
+  room and, once Varys knows the user's face, whether it is them.
+- **Light.** `lights_on` when a camera's picture jumps from dark to bright.
+- **Sounds.** A model on the computer listens for the ten sounds named under Routines, and for
+  any other everyday sound while a `when` or a routine's `on:` names it. Each one heard is an event.
+- **Anything else in view:** call `look` and judge the frame yourself.
+
+It learns two things by itself, kept as numbers, never as audio or pictures:
+
+- **The user's voice**, from "Hey Varys" and other times they call it by name, unless music or a
+  TV is on. Once it has three samples, other voices (a TV, a guest) only get through with "Hey Varys".
+- **The user's face**, once it knows the voice: when the user speaks near the microphone while
+  alone in view, close to and facing the camera, at most once a minute. Once it has three
+  samples, `here` tells the user from others.
+
+No tool teaches either. Asked to learn a face or voice, tell the user how Varys learns it, and
+check how far it got with `grep -hE "your (voice|face)" ~/.varys/logs/varys-*.log | tail -n 5`;
+the last lines also say why a try didn't count. What it learned is in `~/.varys/your-voice.json`
+and `~/.varys/your-face.json`: three or more `samples` means it knows it. Count them
+(`jq '.samples | length'`) rather than printing the file. To forget one, delete its file while
+Varys is stopped. `conversation.onlyYourVoice`, `vision.faces.enabled` and `sounds.enabled` in
+`~/.varys/config.json` turn these off.
+
+What it can't do:
+
+- It keeps no recordings, so nothing can be played back. What happened lately (comings and
+  goings, sounds it recognized, what was said) is in `~/Varys General/memory/recent.md`.
+- No tool says what the microphone hears right now. For "what's that sound?", look in
+  `recent.md` for a sound in the last minute; otherwise say Varys can't tell.
+- The camera's own checks know only people, light and the user's face. For objects, pets,
+  gestures or what the user holds up, use `look`.
+- It knows one person, the user, and nobody else by name. It doesn't see the computer's screen.
 
 ## Routines
 
