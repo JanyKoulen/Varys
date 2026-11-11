@@ -20,22 +20,40 @@ import {
   joinAudio,
   type Utterance,
 } from "../voice/attention.js";
-import { onlyListens, promisesWork } from "../voice/live-conversation/promises.js";
-import { remainder, type Speech } from "../voice/speech.js";
+import { promisesWork } from "../voice/live-conversation/promises.js";
+import type { Speech } from "../voice/speech.js";
 import type { VoiceCheck } from "../voice/your-voice.js";
 import type { DeviceListener } from "./app.js";
 import { parseApproval } from "./approve.js";
-import {
-  asksVarys,
-  correctsVarys,
-  forVarys,
-  namesVarys,
-  saysGoodbye,
-  speaksToVarys,
-} from "./attention.js";
+import { asksVarys, forVarys, namesVarys, saysGoodbye, speaksToVarys } from "./attention.js";
 import { type Conductor, createConductor } from "./conductor.js";
-import { type Routed, type RouteState, stoppedReply, stopTask } from "./conversation-router.js";
+import { type Routed, type RouteState, stoppedReply } from "./conversation-router.js";
 import { createProgressTalk } from "./progress-talk.js";
+import {
+  acknowledgeMs,
+  afterTurn,
+  bargesIn,
+  enoughToAdd,
+  fillerQuietMs,
+  handedOnLate,
+  isFiller,
+  liveLateMs,
+  liveReplyNow,
+  overVoiceCloseMs,
+  promiseWaitMs,
+  replyWait,
+  shortAddition,
+  startFresh,
+  stopsAnswer,
+  stopsLiveReply,
+  stopWords,
+  takeUnanswered,
+  talkedWithin as talkedSince,
+  turnPauseMs,
+  unsaid,
+  userDone,
+  whileBusy,
+} from "./turn-rules.js";
 
 export interface LiveTranscript {
   speaker: "user" | "assistant";
@@ -300,50 +318,12 @@ const saidPauseMs = 1500;
  * out loud even without a full stop, e.g. "On it": no transcript event says the reply is done.
  */
 const liveIdleMs = 700;
-/**
- * A short reply from the live voice, e.g. "Okay, checking that.", is dropped if it would wait
- * longer than this behind Claude's answer: by then it no longer fits.
- */
-const liveLateMs = 3000;
-/**
- * The live voice's reply waits until the microphone has heard no close speech for this long,
- * so it doesn't start while the user is still talking.
- */
-const liveQuietMs = 600;
-/**
- * A filler such as "Checking…" waits longer: it says nothing, so it is only worth saying once
- * the user has clearly stopped, not in a pause to think.
- */
-const fillerQuietMs = 1200;
-/** The user's turn is over once they have paused this long. */
-const turnPauseMs = 1500;
-/**
- * How long after the user's turn the live voice has to reply or hand it on, before Varys
- * deals with it itself: the words are already here, so every second more is only waiting.
- */
-const replyWaitMs = 1000;
 /** What Varys says as it passes on a request it heard before the conversation opened. */
 const passingOn = "On it.";
-/** How long after "On it." the live voice has to actually hand the words on. */
-const promiseWaitMs = 1000;
-/**
- * Varys takes a turn the live voice left only once the microphone has heard no close speech
- * for this long: the user's words come in late and can pause while they go on.
- */
-const userDoneMs = 1000;
-/** How much longer Varys waits for that, at most, e.g. with a TV close by. */
-const userDoneMaxMs = 4000;
 /** What is said this soon after "Hey Varys" is the user's request, in their voice. */
 const learnAfterWakeMs = 8000;
 /** Words in the live voice's transcript are the user's if they spoke this soon before them. */
 const heardBeforeMs = 4000;
-/** A hand-off of the same words this soon after Varys passed them on is the live voice, late. */
-const lateHandOffMs = 8000;
-/**
- * Close speech for this long over Claude's answer stops it at once. Anything shorter is
- * checked once said: "stop" stops it, "okay, great" lets it go on.
- */
-const bargeInMs = 1000;
 /** Close speech for this long over Varys turns it down at once, before anything is decided. */
 const duckAfterMs = 250;
 /**
@@ -353,17 +333,8 @@ const duckAfterMs = 250;
 const duckHoldMs = 1500;
 /** Close speech this recent means the user is talking now: the microphone sends 100 ms pieces. */
 const talkingNowMs = 250;
-/** Said while Claude works, this many words or fewer join the request instead of a new turn. */
-const extraWords = 4;
-/** Bits said meanwhile are passed on once Claude is done only if they add up to this many words. */
-const extraMinWords = 2;
-/** "Yeah" this soon after Claude's answer is the user acknowledging it, not a new request. */
-const acknowledgeMs = 30_000;
 /** "Stop" this soon after the user talked over Claude means the answer they just stopped. */
 const stopWindowMs = 10_000;
-/** Short words said over Varys that stop it. */
-const stopWords =
-  /^(?:(?:no|oh|okay|ok|hey|varys)\W+)*(stop|wait|hold on|pause|enough|cancel|quiet|be quiet|shut up|shush|sorry)\b/i;
 /** How long Varys waits for an answer to "Was that for me?". */
 const confirmMs = 10_000;
 /** Speech heard this soon after a conversation closed is likely more of it. */
@@ -373,71 +344,12 @@ const farTraceMs = 60_000;
 const wasThatForMe = "Was that for me?";
 const offerUnheardWords = "You talked over my earlier answer. Want to hear it?";
 const saidGoodbye = "the user said goodbye";
-/** Said over Varys without wanting it to stop. */
-const acknowledgement =
-  /^(?:(?:okay|ok|great|good|nice|cool|right|yeah|yes|yep|sure|mm+|m+hm+|uh huh|aha|thanks|thank you|perfect|got it|i see|alright|wow)\W*)+$/i;
-
-/** "Start fresh", "clear the cache", "new conversation", "forget this conversation". */
-export const startFresh =
-  /\b(start (fresh|over|again from scratch)|clear (the |your )?(cache|context|conversation)|(start a |a )?new conversation|forget (this|the|our) conversation|reset (the |this )?conversation)\b/i;
 
 /** What the live voice is told when Varys lets words go by without a reply. */
 const quietResult: HandOffResult = {
   say: "",
   context: "Varys heard that and needs no reply now. Say nothing.",
 };
-
-/** What of `answer` is left to say, once `skipped` was cut off: all of it if it isn't a sequel. */
-function unsaid(skipped: string, answer: string): string {
-  const collapse = (text: string) => text.replace(/\s+/g, " ").trim();
-  if (collapse(answer) === collapse(skipped)) return "";
-  return remainder(skipped, answer) || answer.trim();
-}
-
-/** "Stop", or words that end with "Stop.": the user wants what Claude is doing stopped. */
-function saysStop(text: string): boolean {
-  const sentences = text.trim().split(/(?<=[.!?…])\s+/);
-  return stopTask.test(text.trim()) || stopTask.test(sentences.at(-1) ?? "");
-}
-
-/** More than Varys's name and a filler or two: "It's actually the 18 Pro, Varys". */
-function saysMore(text: string): boolean {
-  const rest = text.replace(
-    /\b(?:varys|varis|vares|verys|veris|verus|hey|hi|ok|okay|um|uh|oh)\b/gi,
-    "",
-  );
-  return wordCount(rest) >= 3;
-}
-
-/** A reply that says nothing yet: "On it.", "Checking that…", "Mhm." */
-function isFiller(reply: string): boolean {
-  return promisesWork(reply) || onlyListens(reply);
-}
-
-/** Only a sound or a word that asks nothing: "Um.", "Hmm", "Okay, cool.", "Thanks." */
-const filler = /^(?:(?:um+|uh+|hm+|mm+|er+|ah+|oh|so|well|like|and)\W*)+$/i;
-
-/** Nothing in it for the agent to act on, though the user said it. */
-function saysNothing(words: string): boolean {
-  return (
-    wordCount(words) === 0 ||
-    filler.test(words) ||
-    acknowledgement.test(words) ||
-    onlyListens(words)
-  );
-}
-
-/** Words without case or punctuation, to tell the same words handed on twice. */
-function plain(text: string): string {
-  return text
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}]+/gu, " ")
-    .trim();
-}
-
-function wordCount(text: string): number {
-  return text.split(/\s+/).filter((word) => /[\p{L}\p{N}]/u.test(word)).length;
-}
 
 /** Claude's answer so far ends in a question. */
 const saysQuestion = (task: Task) => task.speech.said().trim().endsWith("?");
@@ -622,17 +534,20 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
     const waiting = conversation.waiting;
     if (waiting === undefined || conversations.get(conversation.deviceId) !== conversation) return;
     clearTimeout(waiting.timer);
-    const filler = isFiller(waiting.text);
-    if (talkedWithin(conversation.deviceId, filler ? fillerQuietMs : liveQuietMs)) {
-      if (now() - waiting.since < liveLateMs) {
-        waiting.timer = setTimeout(() => releaseLive(conversation, timed), pollMs);
-        waiting.timer.unref?.();
-        return;
-      }
-      if (filler) {
-        dropWaiting(conversation, "the user didn't stop talking", timed);
-        return;
-      }
+    const when = liveReplyNow({
+      reply: waiting.text,
+      lastCloseAt: lastCloseAt(conversation.deviceId),
+      now: now(),
+      since: waiting.since,
+    });
+    if (when === "wait") {
+      waiting.timer = setTimeout(() => releaseLive(conversation, timed), pollMs);
+      waiting.timer.unref?.();
+      return;
+    }
+    if (when === "drop") {
+      dropWaiting(conversation, "the user didn't stop talking", timed);
+      return;
     }
     conversation.waiting = undefined;
     const words = startLive(conversation, waiting.text);
@@ -875,7 +790,7 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
   ): Promise<void> {
     const extra = conversation.extra.splice(0).join(" ").trim();
     if (extra === "" || conversations.get(deviceId) !== conversation) return;
-    if (wordCount(extra) < extraMinWords) {
+    if (!enoughToAdd(extra)) {
       detail(timed(`let go of "${extra}", said while Claude worked: too little to act on`));
       return;
     }
@@ -985,23 +900,25 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
         answered = routed.say !== "";
         return routed;
       }
-      const working = current.tasks.size > 0;
-      const asked = current.claudeAsked || [...current.tasks].some(saysQuestion);
+      const busy = whileBusy(words, {
+        working: current.tasks.size > 0,
+        sinceSaid: current.lastSaidAt === undefined ? undefined : now() - current.lastSaidAt,
+        asked: current.claudeAsked || [...current.tasks].some(saysQuestion),
+        running: [...current.tasks].some((task) => task.running),
+      });
       // "Yeah" or "mm" while Claude works or just after its answer acknowledges it.
-      const recent = current.lastSaidAt !== undefined && now() - current.lastSaidAt < acknowledgeMs;
-      if ((working || recent) && !asked && acknowledgement.test(words)) {
+      if (busy === "acknowledgement") {
         detail(timed(`stayed quiet about "${words}": it sounded like an acknowledgement`));
         return quietResult;
       }
       // While Claude works, what the user adds joins that request: Claude reads it at its next
       // step and answers it with the rest, instead of a second run piling on.
-      const busy = [...current.tasks].some((task) => task.running);
-      if (busy && routed.steer?.(words) === true) {
+      if (busy === "addition" && routed.steer?.(words) === true) {
         detail(timed(`added "${words}" to the request Claude is working on`));
         return addedResult;
       }
       // A short bit while Claude works joins the request: passed on once Claude is done.
-      if (busy && wordCount(words) <= extraWords) {
+      if (busy === "addition" && shortAddition(words)) {
         current.extra.push(words);
         detail(timed(`kept "${words}" until Claude is done with the request`));
         return quietResult;
@@ -1046,41 +963,20 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
     const { deviceId } = current;
     const words = turn.text.trim();
     if (words === "" || conversations.get(deviceId) !== current) return;
-    const stayQuiet = (why: string) => letGo(current, words, why, timed);
-    if (conductor.state(deviceId) === "asking") {
-      stayQuiet("it was the answer to a question, and went to whoever asked");
+    const verdict = takeUnanswered(words, {
+      asking: conductor.state(deviceId) === "asking",
+      user: () => saidByUser(current, turn),
+      claudeAsked: current.claudeAsked,
+      answeredJustNow:
+        current.lastSaidAt !== undefined && now() - current.lastSaidAt < acknowledgeMs,
+      vouched: turn.vouched,
+      canTell: hearings.has(deviceId),
+    });
+    if (!verdict.take) {
+      letGo(current, words, verdict.why, timed);
       return;
     }
-    const user = saidByUser(current, turn);
-    if (!user.heard) {
-      stayQuiet(user.why);
-      return;
-    }
-    // "It's actually the 18 Pro" just after Varys answered puts that answer right.
-    const answeredJustNow =
-      current.lastSaidAt !== undefined && now() - current.lastSaidAt < acknowledgeMs;
-    let why: string;
-    // "Yes, do it" to Claude's "Should I send it?": the live voice lets a bare answer pass.
-    if (current.claudeAsked && parseApproval(words) !== "unclear") {
-      why = "it answers Claude's question";
-    } else if (answeredJustNow && correctsVarys(words)) {
-      why = "it corrects what Varys said";
-    } else if (namesVarys(words)) {
-      why = "it was said to Varys by name";
-    } else if (saysNothing(words)) {
-      stayQuiet("there was nothing in it to act on");
-      return;
-    } else if (!turn.vouched && !hearings.has(deviceId)) {
-      // Nothing tells the user from music or a TV here: only what sounds like a request goes on.
-      if (forVarys(words, { busyRoom: false, recentlyTalked: false }).verdict === "no") {
-        stayQuiet("it didn't sound like a question or a request");
-        return;
-      }
-      why = "it sounded like a request, in the conversation";
-    } else {
-      why = `${user.why === "it was in your voice" ? "it was in your voice" : "it was said close by"}, in the conversation`;
-    }
-    detail(timed(`the live voice didn't answer "${words}", but ${why}`));
+    detail(timed(`the live voice didn't answer "${words}", but ${verdict.why}`));
     await takeOver(current, turn, words, timed);
   }
 
@@ -1172,11 +1068,12 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
     if (result.say !== "") tell(current, result.say);
   }
 
+  /** When the microphone last heard close speech on the device, if it can tell. */
+  const lastCloseAt = (deviceId: string) => hearings.get(deviceId)?.lastCloseAt();
+
   /** The microphone heard the user close by this recently, so they may not be done. */
-  const talkedWithin = (deviceId: string, ms: number) => {
-    const lastClose = hearings.get(deviceId)?.lastCloseAt();
-    return lastClose !== undefined && now() - lastClose < ms;
-  };
+  const talkedWithin = (deviceId: string, ms: number) =>
+    talkedSince(lastCloseAt(deviceId), now(), ms);
 
   /**
    * Settles the turn once the user has stopped talking. Their words come late and can pause
@@ -1189,7 +1086,7 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
     timed: (line: string) => string,
     since = now(),
   ): void {
-    if (talkedWithin(current.deviceId, userDoneMs) && now() - since < userDoneMaxMs) {
+    if (!userDone(lastCloseAt(current.deviceId), now(), since)) {
       turn.settle = setTimeout(() => settleWhenQuiet(current, turn, timed, since), pollMs);
       turn.settle.unref?.();
       return;
@@ -1200,10 +1097,14 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
   /** The time the live voice had to deal with the turn is up. */
   function settled(current: Conversation, turn: Turn, timed: (line: string) => string): void {
     if (current.turn === turn) current.turn = undefined;
-    if (turn.handedOn) return;
+    const after = afterTurn(turn, {
+      working: [...current.tasks].some((task) => task.running),
+      confirming: current.pending !== undefined,
+    });
+    if (after === "handed on") return;
     // "Stop" while Claude works: the live voice may say "Okay, stopping." without handing it
     // on, and Claude would go on and answer anyway.
-    if ([...current.tasks].some((task) => task.running) && saysStop(turn.text)) {
+    if (after === "stop") {
       turn.handedOn = true;
       current.session.forget?.();
       stopTasks(current);
@@ -1211,7 +1112,7 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
       if (!turn.replied) tell(current, stoppedReply);
       return;
     }
-    if (current.pending !== undefined && parseApproval(turn.text) !== "unclear") {
+    if (after === "confirm") {
       // The live voice heard the answer to "Was that for me?" without handing it on.
       current.session.forget?.();
       void handle(current.deviceId, current, turn.text.trim(), timed).then((result) => {
@@ -1219,10 +1120,8 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
       });
       return;
     }
-    // "Yes." to "It's actually the 18 Pro, Varys" only shows the live voice heard its name.
-    if (!turn.replied || (onlyListens(turn.reply) && saysMore(turn.text))) {
-      void unanswered(current, turn, timed);
-    } else if (promisesWork(turn.reply)) void promised(current, turn, timed);
+    if (after === "unanswered") void unanswered(current, turn, timed);
+    else if (after === "promised") void promised(current, turn, timed);
   }
 
   /**
@@ -1236,8 +1135,7 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
       void closeWhenDone(current, saidGoodbye);
       return;
     }
-    const wait = promisesWork(turn.reply) ? promiseWaitMs : replyWaitMs;
-    turn.settle = setTimeout(() => settleWhenQuiet(current, turn, timed), wait);
+    turn.settle = setTimeout(() => settleWhenQuiet(current, turn, timed), replyWait(turn.reply));
     turn.settle.unref?.();
   }
 
@@ -1283,12 +1181,7 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
       const words = heard.trim();
       if (conversation === undefined || words === "") return { say: "" };
       const current = conversation;
-      const rescued = current.rescued;
-      if (
-        rescued !== undefined &&
-        now() - rescued.at < lateHandOffMs &&
-        plain(rescued.words).includes(plain(words))
-      ) {
+      if (handedOnLate(current.rescued, words, now())) {
         detail(timed("the live voice handed on what Varys had already passed on"));
         return quietResult;
       }
@@ -1529,13 +1422,11 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
   function stopOverVoice(conversation: Conversation, said: string): void {
     const playing = conversation.playing;
     if (playing === undefined || playing.stopped || !speakingOn(conversation.deviceId)) return;
-    const words = said.trim();
-    const wanted = stopWords.test(words) || (wordCount(words) >= 3 && !acknowledgement.test(words));
-    if (!wanted) return;
-    const lastClose = hearings.get(conversation.deviceId)?.lastCloseAt();
+    if (!stopsLiveReply(said)) return;
+    const lastClose = lastCloseAt(conversation.deviceId);
     if (
       hearings.has(conversation.deviceId) &&
-      (lastClose === undefined || now() - lastClose > 4000)
+      (lastClose === undefined || now() - lastClose > overVoiceCloseMs)
     ) {
       return;
     }
@@ -1635,7 +1526,7 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
       return;
     }
     if (words === "" || conversations.get(conversation.deviceId) !== conversation) return;
-    if (stopWords.test(words) || !acknowledgement.test(words)) {
+    if (stopsAnswer(words)) {
       bargeIn(conversation, utterance.audio);
       return;
     }
@@ -1900,8 +1791,11 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
           conversation.session.sendAudio(audio);
         } else if (
           hearing !== undefined &&
-          hearing.closeSpeechMs() >= bargeInMs &&
-          (parts.voice?.ready() === true ? hearing.voiceNow() === "user" : true)
+          bargesIn({
+            closeSpeechMs: hearing.closeSpeechMs(),
+            voiceKnown: parts.voice?.ready() === true,
+            voiceNow: () => hearing.voiceNow(),
+          })
         ) {
           // The user talks over Claude's answer: it stops, and the live voice hears them from
           // the start of what they said. Once Varys knows their voice, only their voice does.
