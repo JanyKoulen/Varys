@@ -384,6 +384,19 @@ function saysMore(text: string): boolean {
   return wordCount(rest) >= 3;
 }
 
+/** Only a sound or a word that asks nothing: "Um.", "Hmm", "Okay, cool.", "Thanks." */
+const filler = /^(?:(?:um+|uh+|hm+|mm+|er+|ah+|oh|so|well|like|and)\W*)+$/i;
+
+/** Nothing in it for the agent to act on, though the user said it. */
+function saysNothing(words: string): boolean {
+  return (
+    wordCount(words) === 0 ||
+    filler.test(words) ||
+    acknowledgement.test(words) ||
+    onlyListens(words)
+  );
+}
+
 /** Words without case or punctuation, to tell the same words handed on twice. */
 function plain(text: string): string {
   return text
@@ -753,23 +766,16 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
   }
 
   /**
-   * Asks "Was that for me?" about words heard without the wake word. The answer comes back as
-   * the next hand-off: yes passes the words on, no closes the conversation.
+   * Asks "Was that for me?" about words heard without the wake word, in a conversation opened
+   * just to ask. The answer comes back as the next hand-off: yes passes the words on, no
+   * closes the conversation, and without an answer it closes soon.
    */
-  function confirm(conversation: Conversation, words: string, opened = false): void {
+  function confirm(conversation: Conversation, words: string): void {
     conversation.pending = words;
     // Varys keeps the words until the user says: the live voice hands on only the answer.
     conversation.session.forget?.();
-    if (opened) {
-      // Opened just to ask: without an answer, it closes soon.
-      conversation.quietMs = confirmMs;
-      restartIdle(conversation);
-    } else {
-      // In a conversation, an unanswered question is let go, and the conversation goes on.
-      setTimeout(() => {
-        if (conversation.pending === words) conversation.pending = undefined;
-      }, confirmMs).unref?.();
-    }
+    conversation.quietMs = confirmMs;
+    restartIdle(conversation);
     const { deviceId, session } = conversation;
     detail(`asking "${wasThatForMe}" on ${parts.nameOf(deviceId)}`);
     if (session.inform === undefined) {
@@ -907,9 +913,11 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
   }
 
   /**
-   * What the user said and the live voice neither answered nor handed on. Speech close to the
-   * device that sounds like it was for Varys is dealt with anyway, or Varys asks; the rest is
-   * traced with the reason, so nothing is heard and silently dropped.
+   * What the user said and the live voice neither answered nor handed on. In an open
+   * conversation, the user's own speech, close to the device or in their voice, is meant for
+   * Varys and goes on to the agent, which stays silent about what wasn't; no word list decides
+   * and Varys doesn't ask "Was that for me?". Anything else is traced with the reason, so
+   * nothing is heard and silently dropped.
    */
   async function unanswered(
     current: Conversation,
@@ -929,31 +937,31 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
       stayQuiet(user.why);
       return;
     }
-    // "Yes, do it" to Claude's "Should I send it?": the live voice lets a bare answer pass.
-    if (current.claudeAsked && parseApproval(words) !== "unclear") {
-      detail(timed(`the live voice didn't answer "${words}", but it answers Claude's question`));
-      await takeOver(current, turn, words, timed);
-      return;
-    }
     // "It's actually the 18 Pro" just after Varys answered puts that answer right.
     const answeredJustNow =
       current.lastSaidAt !== undefined && now() - current.lastSaidAt < acknowledgeMs;
-    if (answeredJustNow && correctsVarys(words)) {
-      detail(timed(`the live voice didn't answer "${words}", but it corrects what Varys said`));
-      await takeOver(current, turn, words, timed);
+    let why: string;
+    // "Yes, do it" to Claude's "Should I send it?": the live voice lets a bare answer pass.
+    if (current.claudeAsked && parseApproval(words) !== "unclear") {
+      why = "it answers Claude's question";
+    } else if (answeredJustNow && correctsVarys(words)) {
+      why = "it corrects what Varys said";
+    } else if (namesVarys(words)) {
+      why = "it was said to Varys by name";
+    } else if (saysNothing(words)) {
+      stayQuiet("there was nothing in it to act on");
       return;
+    } else if (!turn.vouched && !hearings.has(deviceId)) {
+      // Nothing tells the user from music or a TV here: only what sounds like a request goes on.
+      if (forVarys(words, { busyRoom: false, recentlyTalked: false }).verdict === "no") {
+        stayQuiet("it didn't sound like a question or a request");
+        return;
+      }
+      why = "it sounded like a request, in the conversation";
+    } else {
+      why = `${user.why === "it was in your voice" ? "it was in your voice" : "it was said close by"}, in the conversation`;
     }
-    const decided = forVarys(words, { busyRoom: false, recentlyTalked: false });
-    if (decided.verdict === "no") {
-      stayQuiet(decided.reason);
-      return;
-    }
-    if (decided.verdict === "unsure") {
-      detail(timed(`the live voice didn't answer "${words}", and ${decided.reason}`));
-      confirm(current, words);
-      return;
-    }
-    detail(timed(`the live voice didn't answer "${words}", but ${decided.reason}`));
+    detail(timed(`the live voice didn't answer "${words}", but ${why}`));
     await takeOver(current, turn, words, timed);
   }
 
@@ -1344,7 +1352,7 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
     }
 
     if (from?.confirm === true) {
-      confirm(current, from.words, true);
+      confirm(current, from.words);
     } else if (from !== undefined && session.hear === undefined && speaksToVarys(from.words)) {
       // "Varys, could you…": Varys already heard what the user wants, so it goes on at once,
       // rather than after the live voice has heard it again and decided to hand it on.

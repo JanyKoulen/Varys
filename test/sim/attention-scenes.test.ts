@@ -28,6 +28,7 @@ const tale =
   "and a small boat appeared in the dark, and the keeper lit the lamp and waited.";
 
 const agent: AgentScript = async (task, { work, write }) => {
+  if (/make some tea/i.test(task.request)) return { ok: false, spoken: "" };
   if (/open x/i.test(task.request)) {
     write("Opening X now, and I'll scroll through it. ");
     await work(8000);
@@ -97,11 +98,9 @@ describe("attention scenes", () => {
     await s.wait(6000);
 
     expect(s.live).toHaveLength(1);
-    expect(s.tasks.map((task) => task.request)).toEqual(["what's the weather"]);
-    // The live voice let it pass, but it was close, clear and a question: Varys checks.
-    expect(s.heard()).toContain("tts: Was that for me?");
-    await s.user.says("yes");
-    await s.wait(6000);
+    // The live voice let it pass, but the user said it close by in the conversation: it goes
+    // on without "Was that for me?".
+    expect(s.heard()).not.toContain("tts: Was that for me?");
     expect(s.tasks.map((task) => task.request)).toEqual([
       "what's the weather",
       "and is it raining",
@@ -218,7 +217,7 @@ describe("attention scenes", () => {
     ]);
   });
 
-  it("in a conversation, what the live voice lets pass is traced with the reason", async () => {
+  it("in a conversation, the user's words go to Claude to judge, and far sound is traced with why", async () => {
     const s = await start();
     await wake(s);
     await s.user.says("I'm going to make some tea");
@@ -226,15 +225,14 @@ describe("attention scenes", () => {
     await s.wait(s.tv.says("this is your news anchor tonight"));
     await s.wait(6000);
 
+    // No list of words decides: Claude reads it and says nothing, as it wasn't for Varys.
+    expect(s.tasks.map((task) => task.request)).toEqual(["I'm going to make some tea"]);
+    expect(s.heard()).toEqual(["chime:"]);
     expect(quiet(s)).toEqual([
-      expect.stringContaining(
-        `stayed quiet about "I'm going to make some tea": it didn't sound like a question or a request`,
-      ),
       expect.stringContaining(
         `stayed quiet about "this is your news anchor tonight": it sounded far away, like a TV, music or someone else`,
       ),
     ]);
-    expect(s.tasks).toEqual([]);
   });
 
   it("talking over Claude's answer stops it, and the live voice hears what was said", async () => {

@@ -10,12 +10,16 @@ import { speechMs } from "./sounds.js";
 /** The live voice lets requests about the build pass, now or until it is late, as GPT-Live did. */
 const brain: LiveBrain = (heard) => {
   if (/build/i.test(heard) && /late/i.test(heard)) return { handOff: true, handOffAfterMs: 4000 };
-  if (/build|tests|clap|republicans/i.test(heard)) return {};
+  if (/build|tests|clap|republicans|^(hmm|um)\b/i.test(heard)) return {};
   if (/^(hi|hello)|how are you/i.test(heard)) return { say: "Hi Alex, all good here." };
   return { say: "On it.", handOff: true };
 };
 
 const agent: AgentScript = async (task, { work }) => {
+  if (/deploy/i.test(task.request)) {
+    await work(8000);
+    return { ok: true, spoken: "Deployed, and the tests ran too." };
+  }
   await work(1500);
   if (/clap/i.test(task.request)) return { ok: true, spoken: "Listening for a clap." };
   if (/build/i.test(task.request)) return { ok: true, spoken: "The build is green." };
@@ -104,6 +108,42 @@ describe("turn scenes", () => {
 
     expect(s.trace.some((line) => line.includes('stayed quiet about "the Republicans'))).toBe(true);
     expect(s.tasks.map((task) => task.request)).toEqual(["play some jazz"]);
+  });
+
+  it("in a conversation, a request off any word list goes to Claude without 'Was that for me?'", async () => {
+    const s = await start();
+    await wake(s);
+    await s.user.says("try to listen for a clap then");
+    await s.wait(8000);
+
+    expect(s.tasks.map((task) => task.request)).toEqual(["try to listen for a clap then"]);
+    expect(s.heard()).not.toContain("tts: Was that for me?");
+    expect(s.heard()).toContain("tts: Listening for a clap.");
+  });
+
+  it("what the user adds while Claude works joins the request, without 'Was that for me?'", async () => {
+    const s = await start();
+    await wake(s);
+    await s.user.says("deploy the site");
+    await s.wait(3000);
+    await s.user.says("and run the tests too");
+    await s.wait(12_000);
+
+    expect(s.heard()).not.toContain("tts: Was that for me?");
+    expect(s.tasks.map((task) => [task.request, task.added])).toEqual([
+      ["deploy the site", ["and run the tests too"]],
+    ]);
+    expect(s.heard()).toContain("tts: Deployed, and the tests ran too.");
+  });
+
+  it("a sound with nothing in it to act on is let go", async () => {
+    const s = await start();
+    await wake(s);
+    await s.user.says("hmm");
+    await s.wait(6000);
+
+    expect(s.tasks).toEqual([]);
+    expect(s.trace.some((line) => line.includes("there was nothing in it to act on"))).toBe(true);
   });
 
   it("small talk said to Varys by name is still the live voice's to answer", async () => {
