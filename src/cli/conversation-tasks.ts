@@ -104,11 +104,6 @@ export function toolActivity(tool: string): string {
   return "working on it";
 }
 
-/** The harness a task's session can be reopened with. */
-function harnessOf(agentName: string): { harness: "claude-code" | "codex" } | undefined {
-  return agentName === "claude-code" || agentName === "codex" ? { harness: agentName } : undefined;
-}
-
 export function createConversationTasks(parts: ConversationTasksParts): ConversationTasks {
   const now = parts.now ?? Date.now;
   const delegates = new Map<string, VoiceDelegate>();
@@ -206,7 +201,8 @@ export function createConversationTasks(parts: ConversationTasksParts): Conversa
           return {
             ...(id === undefined ? {} : { sessionId: id }),
             ...(resume !== undefined && id === resume ? { userChat: true } : {}),
-            ...(harnessOf(parts.agentName) ?? {}),
+            // Which agent the task's session can be reopened with.
+            harness: parts.agentName,
           };
         },
         chat,

@@ -1,17 +1,7 @@
+import { agentLabel, loginAdvice } from "../agents/kinds.js";
 import type { AgentReply } from "../core/providers.js";
 
-export function agentLabel(name: string): string {
-  return name === "claude-code" ? "Claude Code" : name === "codex" ? "Codex" : name;
-}
-
-/** What the user has to do when an agent's login has expired or is missing. */
-export function loginAdvice(agent: string): string {
-  return agent === "codex"
-    ? "Codex needs you to log in again: run `codex login`"
-    : agent === "claude-code"
-      ? "Claude Code needs you to log in again: run `claude` and type /login"
-      : `${agentLabel(agent)} needs you to log in again`;
-}
+export { agentLabel, loginAdvice };
 
 /** One plain line for the log and console when a run didn't produce a reply. */
 export function failureMessage(reply: AgentReply, agent: string): string {

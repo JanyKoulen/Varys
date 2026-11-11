@@ -1,6 +1,7 @@
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { z } from "zod";
 import type {
   Agent,
   AgentAvailability,
@@ -11,7 +12,8 @@ import type {
 import { openCodexSession } from "./codex-session.js";
 import { agentEnvironment } from "./environment.js";
 import { checkEditPath, checkImage, checkName } from "./grants.js";
-import { type CommandResult, consumeLines, runCommand } from "./process.js";
+import type { AgentKind } from "./kind.js";
+import { type CommandResult, consumeLines, runCommand, shellQuote } from "./process.js";
 import {
   clampSpoken,
   classifyFailure,
@@ -409,3 +411,24 @@ export function createCodexAgent(options: CodexOptions): Agent {
     },
   };
 }
+
+const codexSettings = z.object({ model: z.string().min(1).optional() }).strict();
+
+export const codexKind: AgentKind = {
+  id: "codex",
+  label: "Codex",
+  shortLabel: "Codex",
+  // Its sessions have no inbox Varys can write the user's words to.
+  can: { resume: true, session: true, deliver: false },
+  loginAdvice: "Codex needs you to log in again: run `codex login`",
+  settings: { key: "codex", schema: codexSettings },
+  create({ cwd, settings }) {
+    const { model } = codexSettings.parse(settings);
+    return createCodexAgent({ cwd, ...(model === undefined ? {} : { model }) });
+  },
+  resumeCommand: (sessionId) =>
+    sessionId === undefined ? "codex resume --last" : `codex resume ${shellQuote(sessionId)}`,
+  // Codex has no flag for extra instructions, so they open the first message.
+  newSessionCommand: (instructions, message) =>
+    `codex ${shellQuote(`${instructions}\n\n${message}`)}`,
+};

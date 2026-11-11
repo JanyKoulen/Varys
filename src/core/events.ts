@@ -74,9 +74,6 @@ export type AgentNotification = EventOf<"agent_notification">;
 export type ScheduleTick = EventOf<"schedule_tick">;
 export type CustomEvent = EventOf<"custom">;
 
-/** Known `agent_notification` sources. Other agents may use any short string. */
-export const knownNotificationSources = ["claude-code", "codex"] as const;
-
 export const eventTypes = eventSchema.options.map(
   (option) => option.shape.type.value,
 ) as readonly EventType[];

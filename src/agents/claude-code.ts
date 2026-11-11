@@ -1,4 +1,5 @@
 import { relative, sep } from "node:path";
+import { z } from "zod";
 import type {
   Agent,
   AgentAvailability,
@@ -11,7 +12,8 @@ import { profileFileName } from "../routines/profile.js";
 import { openClaudeCodeSession } from "./claude-session.js";
 import { agentEnvironment } from "./environment.js";
 import { checkEditPath, checkImage, checkName, checkShellPrefix } from "./grants.js";
-import { type CommandResult, consumeLines, runCommand } from "./process.js";
+import type { AgentKind } from "./kind.js";
+import { type CommandResult, consumeLines, runCommand, shellQuote } from "./process.js";
 import {
   clampSpoken,
   classifyFailure,
@@ -21,6 +23,7 @@ import {
   replyInstructions,
   replyJsonSchema,
 } from "./reply.js";
+import { sendToInbox } from "./session-inbox.js";
 import { summarizeToolInput } from "./tool-summary.js";
 
 const varysTools = ["say", "ask", "look", "now", "when"];
@@ -649,3 +652,46 @@ export function createClaudeCodeAgent(options: ClaudeCodeOptions): Agent {
     },
   };
 }
+
+/** Claude Code runs hook commands through a shell. */
+export function hookQuote(part: string): string {
+  return /^[A-Za-z0-9_./:@=+-]+$/.test(part) ? part : `"${part.replaceAll('"', '\\"')}"`;
+}
+
+/** The PermissionRequest hook, which answers "Allow?" with what the user says. */
+export function claudeApproveCommand(cli: readonly string[]): string {
+  return [...cli, "approve"].map(hookQuote).join(" ");
+}
+
+const claudeCodeSettings = z
+  .object({
+    model: z.string().min(1).optional(),
+    maxBudgetUsd: z.number().positive().optional(),
+  })
+  .strict();
+
+export const claudeCodeKind: AgentKind = {
+  id: "claude-code",
+  label: "Claude Code",
+  shortLabel: "Claude",
+  can: { resume: true, session: true, deliver: true },
+  loginAdvice: "Claude Code needs you to log in again: run `claude` and type /login",
+  settings: { key: "claudeCode", schema: claudeCodeSettings },
+  create({ cwd, cli, settings }) {
+    const { model, maxBudgetUsd } = claudeCodeSettings.parse(settings);
+    return createClaudeCodeAgent({
+      cwd,
+      approveCommand: claudeApproveCommand(cli),
+      varysMcp: [...cli, "mcp"],
+      ...(model === undefined ? {} : { model }),
+      ...(maxBudgetUsd === undefined ? {} : { maxBudgetUsd }),
+    });
+  },
+  resumeCommand: (sessionId) =>
+    sessionId === undefined ? "claude --continue" : `claude --resume ${shellQuote(sessionId)}`,
+  newSessionCommand: (instructions, message) =>
+    `claude --append-system-prompt ${shellQuote(instructions)} ${shellQuote(message)}`,
+  // Claude Code (2.1.224 and later) gives every session's hooks the socket of its inbox.
+  inboxIn: (env) => env.CLAUDE_CODE_MESSAGING_SOCKET || undefined,
+  deliver: (inbox, text) => sendToInbox(inbox, text),
+};

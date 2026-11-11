@@ -1,0 +1,68 @@
+import type { z } from "zod";
+import type { Agent } from "../core/providers.js";
+import type { InboxResult } from "./session-inbox.js";
+
+// The one contract between Varys and an agent such as Claude Code. Everything Varys knows about
+// a particular agent sits behind it, in that agent's adapter, so the rest of Varys works with
+// any agent that fits it.
+
+/** The settings an agent has in config.json, e.g. `agent.claudeCode`. Every agent may set a model. */
+export interface AgentSettings {
+  model?: string | undefined;
+  [setting: string]: unknown;
+}
+
+/** What an agent needs to run in a folder. */
+export interface AgentSetup {
+  /** The agent's working folder. */
+  cwd: string;
+  /** How to run this copy of Varys, e.g. `[node, /path/main.js]`: for its MCP server and hooks. */
+  cli: readonly string[];
+  /** Its settings from config.json, already checked against its schema. */
+  settings: AgentSettings;
+}
+
+/** Which parts of the contract an agent supports. */
+export interface AgentAbilities {
+  /** Continues an earlier run from its session id, so a follow-up keeps its context. */
+  resume: boolean;
+  /** Keeps one process open between turns, so follow-ups start at once. */
+  session: boolean;
+  /** Takes the user's words in a session the user opened themselves: see `inboxIn` and `deliver`. */
+  deliver: boolean;
+}
+
+/** One kind of agent Varys works with. */
+export interface AgentKind {
+  /** Its id in config.json, in hook reports and in saved sessions, e.g. "claude-code". */
+  readonly id: string;
+  /** Its full name, e.g. "Claude Code". */
+  readonly label: string;
+  /** What one of its sessions is called aloud when its folder says nothing, e.g. "Claude". */
+  readonly shortLabel: string;
+  /** What it supports beyond starting a run, which every agent does. */
+  readonly can: AgentAbilities;
+  /** What the user does when its login has expired or is missing. */
+  readonly loginAdvice: string;
+  /** Its section in config.json's `agent`, e.g. "claudeCode", and what may go in it. */
+  readonly settings?: { key: string; schema: z.ZodType<AgentSettings> };
+  /** The agent that works in a folder: it starts runs, and continues them when it can resume. */
+  create(setup: AgentSetup): Agent;
+  /**
+   * The command that reopens one of its sessions in a terminal; without a session id, the
+   * latest one in the folder. Undefined when it has no such command.
+   */
+  resumeCommand?(sessionId?: string): string | undefined;
+  /**
+   * The command that starts a new session of it in a terminal, given instructions for the
+   * session and the user's first message.
+   */
+  newSessionCommand?(instructions: string, message: string): string;
+  /**
+   * Where a hook running inside one of its sessions can deliver messages to that session, read
+   * from the hook's environment.
+   */
+  inboxIn?(env: NodeJS.ProcessEnv): string | undefined;
+  /** Delivers words to an open session, through the inbox `inboxIn` found. Never throws. */
+  deliver?(inbox: string, text: string): Promise<InboxResult>;
+}

@@ -1,7 +1,7 @@
 import { basename } from "node:path";
+import { agentLabel } from "../agents/kinds.js";
 import type { AgentState } from "./agent-registry.js";
 
-const agentNames: Record<string, string> = { "claude-code": "Claude Code", codex: "Codex" };
 const maxSentence = 200;
 
 function field(payload: Record<string, unknown>, ...keys: string[]): string | undefined {
@@ -31,7 +31,7 @@ function firstSentence(text: string): string {
 }
 
 /**
- * Turns a Claude Code or Codex hook payload into a short sentence to speak. Uses a fixed
+ * Turns an agent's hook payload into a short sentence to speak. Uses a fixed
  * template rather than a model, so a hook stays fast and free. Returns undefined for payloads
  * that shouldn't be announced.
  */
@@ -40,7 +40,7 @@ export function notificationMessage(source: string, payload: unknown): string | 
     return undefined;
   }
   const data = payload as Record<string, unknown>;
-  const agent = agentNames[source] ?? source;
+  const agent = agentLabel(source);
   const cwd = field(data, "cwd");
   const where = cwd === undefined ? "" : ` in ${basename(cwd)}`;
   const event = field(data, "hook_event_name", "type");

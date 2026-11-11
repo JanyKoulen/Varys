@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { varysMcpConfig } from "../agents/claude-code.js";
+import { builtInAgents, defaultAgentId, findAgentKind } from "../agents/kinds.js";
 import { runCommand } from "../agents/process.js";
 import type { VarysPaths } from "../core/paths.js";
 import { ensureAgentWorkspace, moveToGeneralFolder } from "../routines/workspace.js";
@@ -18,7 +19,8 @@ export { defaultCliCommand } from "./doctor.js";
 
 export interface SetupOptions {
   mode: SpeechMode;
-  agent: "claude-code" | "codex";
+  /** The agent Varys starts, by its id. */
+  agent: string;
   installModels: boolean;
   register: boolean;
 }
@@ -32,7 +34,7 @@ export interface SetupDependencies {
   installers?: (config: unknown, paths: VarysPaths) => Promise<ModelInstaller[]>;
   /** Runs an agent CLI command for registration; resolves with the exit code. */
   exec?: (command: string, args: string[]) => Promise<number | null>;
-  agentStatus?: (name: "claude-code" | "codex") => Promise<{ ok: boolean; reason?: string }>;
+  agentStatus?: (name: string) => Promise<{ ok: boolean; reason?: string }>;
   skillSource?: string;
   /** How agents should run this CLI: the node binary and the entry point. */
   cliCommand?: string[];
@@ -45,13 +47,14 @@ export function parseSetupArgs(args: string[]): SetupOptions {
     args,
     options: {
       local: { type: "boolean", default: false },
-      agent: { type: "string", default: "claude-code" },
+      agent: { type: "string", default: defaultAgentId },
       "skip-models": { type: "boolean", default: false },
       "skip-register": { type: "boolean", default: false },
     },
   });
-  if (values.agent !== "claude-code" && values.agent !== "codex") {
-    throw new Error('--agent must be "claude-code" or "codex"');
+  if (findAgentKind(values.agent) === undefined) {
+    const ids = builtInAgents.map((kind) => `"${kind.id}"`).join(", ");
+    throw new Error(`--agent must be one of ${ids}`);
   }
   return {
     mode: values.local ? "local" : "openai",

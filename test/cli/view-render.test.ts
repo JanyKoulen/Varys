@@ -330,6 +330,7 @@ describe("opening from the view", () => {
 
   it("opens Claude Code told how routines and Varys's behaviour are kept", () => {
     const routine = setupCommand("routine", paths);
+    if (routine === undefined) throw new Error("no command");
     // In the general folder, so the session is listed with Varys's others.
     expect(routine.folder).toBe("/Users/alex/.varys/agent");
     expect(routine.command).toMatch(
@@ -337,16 +338,21 @@ describe("opening from the view", () => {
     );
     expect(routine.command).toContain("/Users/alex/.varys/routines");
     expect(routine.command).toContain("routine-format.md");
-    expect(setupCommand("behaviour", paths).command).toContain(
+    expect(setupCommand("behaviour", paths)?.command).toContain(
       "/Users/alex/.varys/agent/AGENTS.md",
     );
   });
 
   it("opens Codex instead when it is the user's agent", () => {
     const routine = setupCommand("routine", paths, "codex");
+    if (routine === undefined) throw new Error("no command");
     expect(routine.folder).toBe("/Users/alex/.varys/agent");
     expect(routine.command).toMatch(/^codex '.*I'\\''d like to make a new routine\.'$/s);
     expect(routine.command).toContain("routine-format.md");
+  });
+
+  it("opens nothing for an agent Varys doesn't know", () => {
+    expect(setupCommand("routine", paths, "hermes")).toBeUndefined();
   });
 });
 

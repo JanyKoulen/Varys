@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { basename } from "node:path";
+import { agentShortLabel } from "../agents/kinds.js";
 
 /** A Claude Code or Codex session Varys knows of, e.g. Claude Code in a project. */
 export interface AgentInfo {
@@ -14,7 +15,8 @@ export interface AgentInfo {
  */
 export type AgentState = "working" | "waiting" | "approval" | "idle" | "ended";
 
-export type HarnessName = "claude-code" | "codex";
+/** Which agent a session runs, by its id, e.g. "claude-code". */
+export type HarnessName = string;
 
 export interface AgentStatus extends AgentInfo {
   role?: string;
@@ -24,7 +26,7 @@ export interface AgentStatus extends AgentInfo {
   note?: string;
   sessionId?: string;
   harness?: HarnessName;
-  /** Claude Code's messaging socket for the session, to deliver messages to it. */
+  /** Where the session takes messages, when its agent has an inbox, e.g. Claude Code's socket. */
   socket?: string;
   /** A name the session or the user picked, without the folder. */
   ownName?: string;
@@ -153,7 +155,6 @@ export function taskWords(request: string): string {
 }
 
 const dayMs = 24 * 3_600_000;
-const harnessLabels: Record<HarnessName, string> = { "claude-code": "Claude", codex: "Codex" };
 
 export function createAgentRegistry(
   options: { now?: () => number; staleMs?: number; keepMs?: number } = {},
@@ -318,7 +319,7 @@ export function createAgentRegistry(
       entry = entryFor(agent);
       if (folder !== undefined) {
         // A session's MCP server from before an update still names it after a folder like ~/Varys.
-        const label = entry.harness === undefined ? undefined : harnessLabels[entry.harness];
+        const label = agentShortLabel(entry.harness);
         entry.base = plainFolder(agent.name) ? agentName(label, folder) : agent.name;
         entry.folder = folder;
         entry.plain = plainFolder(folder);
@@ -340,10 +341,10 @@ export function createAgentRegistry(
       let entry = origin(update);
       if (entry === undefined) {
         if (update.sessionId === undefined && update.folder === undefined) return undefined;
-        const label = update.harness === undefined ? undefined : harnessLabels[update.harness];
+        const label = agentShortLabel(update.harness);
         entry = create(update.sessionId?.slice(0, 64) ?? randomUUID(), label ?? "Agent", now());
       }
-      const label = update.harness === undefined ? undefined : harnessLabels[update.harness];
+      const label = agentShortLabel(update.harness);
       if (update.folder !== undefined && entry.folder === undefined) {
         placeIn(entry, update.folder, label);
       }
@@ -371,7 +372,7 @@ export function createAgentRegistry(
             (session.sessionId !== undefined && entry.sessionId === session.sessionId),
         );
         if (known || now() - session.lastActive > keepMs) continue;
-        const label = session.harness === undefined ? undefined : harnessLabels[session.harness];
+        const label = agentShortLabel(session.harness);
         const entry = create(session.id, session.name, session.lastActive);
         if (session.folder !== undefined) placeIn(entry, session.folder, label);
         if (session.topic !== undefined) entry.topic = session.topic;

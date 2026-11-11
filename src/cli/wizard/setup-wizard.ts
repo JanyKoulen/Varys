@@ -34,7 +34,7 @@ export interface WizardDependencies {
   userHome?: string;
   skillSource?: string;
   cliCommand?: string[];
-  agentStatus?: (name: AgentName) => Promise<{ ok: boolean; reason?: string }>;
+  agentStatus?: (name: string) => Promise<{ ok: boolean; reason?: string }>;
   exec?: (command: string, args: string[]) => Promise<number | null>;
   installers?: (config: unknown, paths: VarysPaths) => Promise<ModelInstaller[]>;
   checkKey?: (key: string) => Promise<KeyCheck>;

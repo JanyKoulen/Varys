@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { emitKeypressEvents } from "node:readline";
 import { fileURLToPath } from "node:url";
 import qrcode from "qrcode-generator";
+import { defaultAgentId, findAgentKind } from "../../agents/kinds.js";
 import type { VarysPaths } from "../../core/paths.js";
 import { type ControlClient, NotRunningError } from "../control-client.js";
 import type { ViewState } from "../control-protocol.js";
@@ -223,8 +224,8 @@ export async function resumable(
 export function setupCommand(
   what: "routine" | "behaviour",
   paths: Pick<VarysPaths, "home" | "routines" | "agent">,
-  agent: "claude-code" | "codex" = "claude-code",
-): Launch {
+  agent: string = defaultAgentId,
+): Launch | undefined {
   const brief = [
     "You help the user shape Varys, their voice assistant, by talking with them here.",
     `Routines are Markdown files in ${paths.routines}, one per routine. Their format is described in ${routineFormat}; read it before writing one.`,
@@ -236,14 +237,8 @@ export function setupCommand(
     what === "routine"
       ? "I'd like to make a new routine."
       : "I'd like to change how Varys behaves.";
-  return {
-    folder: paths.agent,
-    // Codex has no flag for extra instructions, so the brief opens its first message.
-    command:
-      agent === "codex"
-        ? `codex ${quote(`${brief}\n\n${ask}`)}`
-        : `claude --append-system-prompt ${quote(brief)} ${quote(ask)}`,
-  };
+  const command = findAgentKind(agent)?.newSessionCommand?.(brief, ask);
+  return command === undefined ? undefined : { folder: paths.agent, command };
 }
 
 /** Opens a new Terminal window running `launch`, on a Mac; elsewhere says what to run. */
@@ -289,8 +284,8 @@ export interface ViewOptions {
   stdout: NodeJS.WriteStream;
   env: NodeJS.ProcessEnv;
   paths: Pick<VarysPaths, "home" | "routines" | "agent">;
-  /** The user's agent, which opens to make a routine or change how Varys behaves. */
-  agent?: "claude-code" | "codex";
+  /** The user's agent, by its id, which opens to make a routine or change how Varys behaves. */
+  agent?: string;
   /** Starts Varys in the background, for when it isn't running yet. */
   startVarys: () => ChildProcess;
   /** A Varys already started for this view, e.g. by setup; the view stops it when it quits. */
@@ -573,9 +568,12 @@ export async function runView(options: ViewOptions): Promise<number> {
           void open();
           return;
         case "routine":
-        case "behaviour":
-          void launch(setupCommand(action.type, options.paths, options.agent));
+        case "behaviour": {
+          const setup = setupCommand(action.type, options.paths, options.agent);
+          if (setup === undefined) notice("your agent can't be opened from here");
+          else void launch(setup);
           return;
+        }
         case "camera":
           void nextCamera();
           return;

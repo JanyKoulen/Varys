@@ -82,7 +82,11 @@ export const checkOutRequestSchema = z.object({
   harnessPid,
 });
 export const agentStateSchema = z.enum(["working", "waiting", "approval", "idle", "ended"]);
-const harness = z.enum(["claude-code", "codex"]).optional();
+/** Which agent a session runs, by its id, e.g. "claude-code". */
+export const agentIdSchema = z
+  .string()
+  .regex(/^[a-z0-9][a-z0-9-]{0,63}$/, "agent ids are lowercase letters, digits and dashes");
+const harness = agentIdSchema.optional();
 export const statusRequestSchema = z.object({
   sessionId: z.string().min(1).max(200).optional(),
   folder,
@@ -95,7 +99,7 @@ export const statusRequestSchema = z.object({
   /** At the end of a turn, its last message, said when it answers the user. */
   reply: z.string().min(1).max(4000).optional(),
   harness,
-  /** Claude Code's messaging socket for the session, from its hooks' environment. */
+  /** Where the session takes messages, from its hooks' environment, when its agent has one. */
   socket: z.string().min(1).max(1024).optional(),
 });
 /** With `withinMs`: every session active that recently, ended ones too, newest first. */
@@ -245,7 +249,7 @@ const viewTaskSchema = z.object({
   folder: z.string().optional(),
   /** The agent session it runs in, to reopen it. */
   sessionId: z.string().optional(),
-  harness: z.enum(["claude-code", "codex"]).optional(),
+  harness,
   state: z.string().optional(),
   note: z.string().optional(),
   since: z.number(),

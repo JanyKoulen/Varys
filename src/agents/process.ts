@@ -28,6 +28,11 @@ export interface CommandResult {
 
 export const isWindows = process.platform === "win32";
 
+/** Quotes a word for a POSIX shell, unless it needs no quoting. */
+export function shellQuote(text: string): string {
+  return /^[\w@%+=:,./-]+$/.test(text) ? text : `'${text.replaceAll("'", `'\\''`)}'`;
+}
+
 function collect(
   stream: NodeJS.ReadableStream | null,
   limit: number,

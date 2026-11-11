@@ -2,8 +2,7 @@ import { access, readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { createClaudeCodeAgent } from "../agents/claude-code.js";
-import { createCodexAgent } from "../agents/codex.js";
+import { defaultAgentId, findAgentKind } from "../agents/kinds.js";
 import { runCommand } from "../agents/process.js";
 import { inboxAnswers } from "../agents/session-inbox.js";
 import type { VarysPaths } from "../core/paths.js";
@@ -27,7 +26,7 @@ export interface DoctorDependencies {
   userHome?: string;
   /** Runs an agent CLI command and resolves with its exit code and output. */
   run?: (command: string, args: string[]) => Promise<{ code: number | null; stdout: string }>;
-  agentStatus?: (name: AgentName) => Promise<{ ok: boolean; reason?: string }>;
+  agentStatus?: (name: string) => Promise<{ ok: boolean; reason?: string }>;
   /** How agents should run this CLI: the node binary and the entry point. */
   cliCommand?: string[];
   checkKey?: (key: string) => Promise<KeyCheck>;
@@ -63,11 +62,11 @@ export function defaultCliCommand(): string[] {
 }
 
 export function defaultAgentStatus(paths: Pick<VarysPaths, "agent">) {
-  return (name: AgentName) =>
-    (name === "codex"
-      ? createCodexAgent({ cwd: paths.agent })
-      : createClaudeCodeAgent({ cwd: paths.agent })
-    ).available();
+  return async (name: string) => {
+    const kind = findAgentKind(name);
+    if (kind === undefined) return { ok: false, reason: `Varys doesn't know an agent "${name}"` };
+    return kind.create({ cwd: paths.agent, cli: defaultCliCommand(), settings: {} }).available();
+  };
 }
 
 function defaultRun(command: string, args: string[]) {
@@ -128,13 +127,15 @@ export async function doctor(deps: DoctorDependencies): Promise<number> {
     return problems;
   }
   let config: unknown = {};
-  let defaultAgent: AgentName = "claude-code";
-  let models: Partial<Record<AgentName, string>> = {};
+  let defaultAgent: string = defaultAgentId;
+  let models: Record<string, string | undefined> = {};
   try {
     config = await readConfigFile(paths.config);
     const agents = parseAppConfig(config).agent;
     defaultAgent = agents.default;
-    models = { "claude-code": agents.claudeCode.model, codex: agents.codex.model };
+    models = Object.fromEntries(
+      Object.entries(agents.settings).map(([id, settings]) => [id, settings.model]),
+    );
     pass(`Config: ${paths.config}`);
   } catch (error) {
     problem((error as Error).message, `correct ${paths.config}, or move it away and run setup.`);

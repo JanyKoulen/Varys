@@ -1,12 +1,12 @@
 import { readFile, rename, writeFile } from "node:fs/promises";
 import { z } from "zod";
+import type { AgentSettings } from "../agents/kind.js";
+import { builtInAgents, defaultAgentId } from "../agents/kinds.js";
 import { soundEventNames } from "../core/sounds.js";
 import { type PlaceSettings, type Role, roles } from "../server/places.js";
 
 // The agent, places and conversation sections of ~/.varys/config.json. Voice and vision read
 // their own sections from the same file.
-
-const agentName = z.enum(["claude-code", "codex"]);
 
 const toolEntry = z.union([
   z.object({ kind: z.literal("user") }).strict(),
@@ -21,29 +21,36 @@ const toolEntry = z.union([
     .strict(),
 ]);
 
-export const agentConfigSchema = z
+/** Each agent's own section, e.g. `claudeCode: { model }`, with what may go in it. */
+const agentSections = Object.fromEntries(
+  builtInAgents.flatMap((kind) =>
+    kind.settings === undefined ? [] : [[kind.settings.key, kind.settings.schema.prefault({})]],
+  ),
+);
+
+const agentSchema = z
   .object({
-    default: agentName.default("claude-code"),
+    /** The agent Varys starts for voice requests and routines, by its id. */
+    default: z.string().min(1).default(defaultAgentId),
     maxRunsPerDay: z.number().int().min(1).max(10_000).default(100),
     /**
      * Tools for requests made in a live voice conversation. By default the user's own agent
-     * settings decide, Claude Code also gets Claude in Chrome, and the agent asks out loud
-     * before anything hard to undo.
+     * settings decide, and the agent asks out loud before anything hard to undo.
      */
     conversationTools: z.array(toolEntry).default([{ kind: "user" }]),
-    claudeCode: z
-      .object({
-        model: z.string().min(1).optional(),
-        maxBudgetUsd: z.number().positive().optional(),
-      })
-      .strict()
-      .prefault({}),
-    codex: z
-      .object({ model: z.string().min(1).optional() })
-      .strict()
-      .prefault({}),
+    ...agentSections,
   })
-  .strict();
+  .strict()
+  .superRefine((agent, context) => {
+    const ids = builtInAgents.map((kind) => kind.id);
+    if (!ids.includes(agent.default)) {
+      context.addIssue({
+        code: "custom",
+        path: ["default"],
+        message: `must be one of ${ids.map((id) => `"${id}"`).join(", ")}`,
+      });
+    }
+  });
 
 const deviceRef = z.string().min(1).max(128);
 const placeId = z
@@ -113,7 +120,7 @@ export const soundsConfigSchema = z
 
 const fileSchema = z
   .object({
-    agent: agentConfigSchema.prefault({}),
+    agent: agentSchema.prefault({}),
     places: placesConfigSchema,
     conversation: conversationConfigSchema.prefault({}),
     /**
@@ -125,7 +132,14 @@ const fileSchema = z
   })
   .loose();
 
-export type AgentConfig = z.infer<typeof agentConfigSchema>;
+export interface AgentConfig {
+  /** The agent Varys starts for voice requests and routines, by its id, e.g. "claude-code". */
+  default: string;
+  maxRunsPerDay: number;
+  conversationTools: z.infer<typeof toolEntry>[];
+  /** Each agent's own settings, by its id, e.g. its model. */
+  settings: Record<string, AgentSettings>;
+}
 export type ConversationConfig = z.infer<typeof conversationConfigSchema>;
 export type SoundsConfig = z.infer<typeof soundsConfigSchema>;
 export interface AppConfig {
@@ -179,8 +193,21 @@ export function parseAppConfig(raw: unknown): AppConfig {
   if (!result.success) {
     throw new ConfigError(`config.json has problems:\n${z.prettifyError(result.error)}`);
   }
+  const { default: agent, maxRunsPerDay, conversationTools, ...sections } = result.data.agent;
   return {
-    agent: result.data.agent,
+    agent: {
+      default: agent,
+      maxRunsPerDay,
+      conversationTools,
+      settings: Object.fromEntries(
+        builtInAgents.map((kind) => [
+          kind.id,
+          (kind.settings === undefined
+            ? {}
+            : (sections as Record<string, unknown>)[kind.settings.key]) as AgentSettings,
+        ]),
+      ),
+    },
     places: result.data.places,
     conversation: result.data.conversation,
     macAudio: result.data.macAudio,
@@ -305,10 +332,7 @@ export function usesOpenAI(config: unknown): boolean {
  * includes an empty `openai.apiKey` so the user can see where their key goes; with a key, the
  * live voice replies at once in conversations.
  */
-export function defaultConfig(
-  mode: SpeechMode,
-  agent: AgentConfig["default"],
-): Record<string, unknown> {
+export function defaultConfig(mode: SpeechMode, agent: string): Record<string, unknown> {
   return {
     ...(mode === "openai" ? { openai: { apiKey: "" } } : {}),
     agent: { default: agent, maxRunsPerDay: 100 },

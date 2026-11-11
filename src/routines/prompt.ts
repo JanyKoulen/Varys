@@ -1,3 +1,4 @@
+import { agentLabel } from "../agents/kinds.js";
 import type { VarysEvent } from "../core/events.js";
 import type { AgentError } from "../core/providers.js";
 import { profileSection } from "./profile.js";
@@ -222,8 +223,7 @@ function fullRules(quoted: string): string {
  * they didn't, claiming it would be wrong.
  */
 export function spokenFailure(error: AgentError | undefined, agentName: string): string {
-  const agent =
-    agentName === "codex" ? "Codex" : agentName === "claude-code" ? "Claude Code" : agentName;
+  const agent = agentLabel(agentName);
   switch (error) {
     case "timeout":
       return `Sorry, ${agent} took too long, so I stopped it.`;

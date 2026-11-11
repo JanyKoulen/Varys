@@ -14,12 +14,15 @@ export function shelfFile(paths: Pick<VarysPaths, "home">, place = defaultPlace)
   return join(paths.home, "places", place, "shelf.json");
 }
 
+/** Which agent a session runs, by its id, e.g. "claude-code". */
+const harness = z.string().min(1).max(64).optional();
+
 const sessionSchema = z.object({
   id: z.string(),
   name: z.string(),
   sessionId: z.string().optional(),
   folder: z.string().optional(),
-  harness: z.enum(["claude-code", "codex"]).optional(),
+  harness,
   socket: z.string().optional(),
   ownName: z.string().optional(),
   topic: z.string().optional(),
@@ -38,7 +41,8 @@ export type TaskState = "working" | "approval" | "done" | "failed";
 /** The agent session a task ran in, so it can be reopened. */
 export interface TaskSession {
   sessionId?: string;
-  harness?: "claude-code" | "codex";
+  /** Which agent it runs, by its id. */
+  harness?: string;
   /** The session is the user's own chat, which Varys added to, not one it started. */
   userChat?: boolean;
 }
@@ -60,7 +64,7 @@ const entrySchema = z.object({
   session: sessionSchema.optional(),
   /** The agent session a task ran in. */
   sessionId: z.string().optional(),
-  harness: z.enum(["claude-code", "codex"]).optional(),
+  harness,
   /** The task's session is the user's own chat, which Varys added to. */
   userChat: z.boolean().optional(),
 });

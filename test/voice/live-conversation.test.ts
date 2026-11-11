@@ -87,6 +87,19 @@ function base64Pcm(samples: number[]): string {
 }
 
 describe("GPT-Live conversation", () => {
+  it("names the agent that does the work, and no agent when it is unknown", () => {
+    const text = liveInstructions({
+      ...profile,
+      agentLabel: "Claude Code",
+      agentShortLabel: "Claude",
+    });
+    expect(text).toContain("to their Claude Code sessions or starts a new task for Claude.");
+    expect(liveInstructions(profile)).toContain(
+      "to their agent sessions or starts a new task for the agent.",
+    );
+    expect(liveInstructions(profile)).toContain(". The agent can use Alex's apps");
+  });
+
   it("names Codex, not Claude, when Codex does the work", () => {
     const text = liveInstructions({ ...profile, agentLabel: "Codex" });
     expect(text).toContain("to their Codex sessions or starts a new task for Codex.");
@@ -118,7 +131,7 @@ describe("GPT-Live conversation", () => {
     );
     expect(session.instructions).toContain("Answer it yourself at once");
     expect(session.instructions).toContain(
-      "Never repeat, summarise or reword what Varys or Claude said",
+      "Never repeat, summarise or reword what Varys or the agent said",
     );
     expect(session.input).toEqual([
       {

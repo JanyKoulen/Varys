@@ -1,8 +1,7 @@
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
-import { createClaudeCodeAgent } from "../agents/claude-code.js";
-import { createCodexAgent } from "../agents/codex.js";
+import { agentShortLabel, builtInAgents } from "../agents/kinds.js";
 import { createRunQueue } from "../agents/run-queue.js";
 import { createEventBus } from "../core/event-bus.js";
 import { placeTasksFolder, type VarysPaths } from "../core/paths.js";
@@ -57,7 +56,6 @@ import { startControlServer } from "./control-server.js";
 import { createConversationTasks } from "./conversation-tasks.js";
 import { defaultCliCommand } from "./doctor.js";
 import { createFacesInView, type FacesInView } from "./faces-in-view.js";
-import { claudeApproveCommand } from "./hooks.js";
 import { createLiveVoice, type LiveVoiceParts } from "./live-voice.js";
 import { createLocalVoice } from "./local-voice.js";
 import { agentsNeedingLogin, recordLogin } from "./login-state.js";
@@ -97,30 +95,19 @@ function message(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-/** The agents Varys runs in `cwd`: its own folder, or a project's for a task started there. */
+/** The agents Varys runs in `cwd`, by id: its own folder, or a project's for a task started there. */
 function agents(config: ReturnType<typeof parseAppConfig>, cwd: string): Record<string, Agent> {
   const shared = { maxRunsPerDay: config.agent.maxRunsPerDay };
-  const claude = config.agent.claudeCode;
-  const codex = config.agent.codex;
-  return {
-    "claude-code": createRunQueue(
-      createClaudeCodeAgent({
-        cwd,
-        approveCommand: claudeApproveCommand(defaultCliCommand()),
-        varysMcp: [...defaultCliCommand(), "mcp"],
-        ...(claude.model === undefined ? {} : { model: claude.model }),
-        ...(claude.maxBudgetUsd === undefined ? {} : { maxBudgetUsd: claude.maxBudgetUsd }),
-      }),
-      shared,
-    ),
-    codex: createRunQueue(
-      createCodexAgent({
-        cwd,
-        ...(codex.model === undefined ? {} : { model: codex.model }),
-      }),
-      shared,
-    ),
-  };
+  const cli = defaultCliCommand();
+  return Object.fromEntries(
+    builtInAgents.map((kind) => [
+      kind.id,
+      createRunQueue(
+        kind.create({ cwd, cli, settings: config.agent.settings[kind.id] ?? {} }),
+        shared,
+      ),
+    ]),
+  );
 }
 
 /**
@@ -544,6 +531,7 @@ export async function start(
               userName: config.conversation.userName,
               ...(config.conversation.tone === undefined ? {} : { tone: config.conversation.tone }),
               agentLabel: agentLabel(config.agent.default),
+              agentShortLabel: agentShortLabel(config.agent.default),
               digest: app?.recent.digest() ?? "",
             }),
             route: tasks.route,
@@ -588,8 +576,7 @@ export async function start(
     warn(`Voice is off: ${message(error)}`);
   }
 
-  const agentModel =
-    config.agent.default === "codex" ? config.agent.codex.model : config.agent.claudeCode.model;
+  const agentModel = config.agent.settings[config.agent.default]?.model;
   traceFile.write(
     `  agent: ${config.agent.default}, model ${agentModel ?? "its default"}, folder ${paths.agent}`,
   );

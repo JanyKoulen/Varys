@@ -43,8 +43,7 @@ describe("config", () => {
         default: "claude-code",
         maxRunsPerDay: 100,
         conversationTools: [{ kind: "user" }],
-        claudeCode: {},
-        codex: {},
+        settings: { "claude-code": {}, codex: {} },
       },
       places: { home: { devices: "all", folders: "all" } },
       conversation: {

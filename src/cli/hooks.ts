@@ -1,6 +1,9 @@
 import { access, readFile, rename, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
+import { claudeApproveCommand, hookQuote as quote } from "../agents/claude-code.js";
+
+export { claudeApproveCommand };
 
 // Agent hooks that call `varys notify`, so Varys knows every session the user has (its folder,
 // what it is doing and its last line) and can say "Claude Code needs you". `varys notify` stays
@@ -42,18 +45,9 @@ export function hookLocations(
   };
 }
 
-function quote(part: string): string {
-  return /^[A-Za-z0-9_./:@=+-]+$/.test(part) ? part : `"${part.replaceAll('"', '\\"')}"`;
-}
-
 /** Claude Code runs hook commands through a shell. */
 export function claudeHookCommand(cli: readonly string[]): string {
   return [...cli, "notify", "--source", "claude-code"].map(quote).join(" ");
-}
-
-/** The PermissionRequest hook, which answers "Allow?" with what the user says. */
-export function claudeApproveCommand(cli: readonly string[]): string {
-  return [...cli, "approve"].map(quote).join(" ");
 }
 
 /** Every Claude Code hook Varys installs, by event. */
