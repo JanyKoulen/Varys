@@ -411,11 +411,51 @@ export const rememberPrompt = [
 /** A follow-up gets the full rules again after this many brief turns. */
 const fullRulesEvery = 8;
 
+/** An agent process kept running for the conversation, so a request skips its start-up. */
+interface WarmAgent {
+  session: AgentSession;
+  used: boolean;
+  /** Opened to carry on an earlier session. */
+  resumes: boolean;
+  idle?: NodeJS.Timeout;
+  /** Turns sent and not answered yet, in order: the first is the one it is working on. */
+  turns: { remember: boolean; reply: Promise<AgentReply> }[];
+  /** Let go of, e.g. for a fresh start: it closes once the turns it has are answered. */
+  retired: boolean;
+}
+
+/** The reply, or undefined once `signal` aborts first. */
+function unlessAborted(
+  reply: Promise<AgentReply>,
+  signal: AbortSignal | undefined,
+): Promise<AgentReply | undefined> {
+  if (signal === undefined) return reply;
+  if (signal.aborted) return Promise.resolve(undefined);
+  return new Promise((resolve) => {
+    const onAbort = () => resolve(undefined);
+    signal.addEventListener("abort", onAbort, { once: true });
+    void reply.then(
+      (answer) => {
+        signal.removeEventListener("abort", onAbort);
+        resolve(answer);
+      },
+      () => {
+        signal.removeEventListener("abort", onAbort);
+        resolve(undefined);
+      },
+    );
+  });
+}
+
 /**
  * Claude's side of a voice conversation: what the user says goes to the agent word for word,
  * and its answer is spoken as written. Requests close together share one agent session, so
  * follow-ups like "and the other one?" make sense. When the agent supports it, that session's
  * process stays running between hand-offs, so a follow-up skips the agent's start-up.
+ *
+ * Varys never stops a request on its own. One that comes while the agent is still working on
+ * another joins it, so one answer covers both, or waits its turn in the same session. A fresh
+ * start leaves the request it was working on to finish, and its answer is still said.
  */
 
 export function createDelegate(options: DelegateOptions): VoiceDelegate {
@@ -424,38 +464,50 @@ export function createDelegate(options: DelegateOptions): VoiceDelegate {
   const newRunId = options.newRunId ?? randomUUID;
   const agent = options.agent;
   let session: { id: string; lastAt: number } | undefined;
-  /** The running agent process; `resumes` when it was opened to carry on an earlier session. */
-  let warm:
-    | { session: AgentSession; used: boolean; resumes: boolean; idle?: NodeJS.Timeout }
-    | undefined;
+  /** The running agent process the next request goes to. */
+  let warm: WarmAgent | undefined;
+  /**
+   * Counts fresh starts and moves to another session. A request that was running across one
+   * is still answered, but the conversation doesn't go back to its session.
+   */
+  let generation = 0;
 
   const recent = () => session !== undefined && now() - session.lastAt <= followUpMs;
 
-  const closeWarm = () => {
-    if (warm === undefined) return;
-    clearTimeout(warm.idle);
-    void warm.session.close();
-    warm = undefined;
+  /**
+   * Lets go of a warm agent. One still working isn't stopped: the requests it has are answered
+   * as usual, and it closes after the last.
+   */
+  const retire = async (entry: WarmAgent): Promise<void> => {
+    if (warm === entry) warm = undefined;
+    clearTimeout(entry.idle);
+    if (entry.retired) return;
+    entry.retired = true;
+    if (entry.turns.length === 0) await entry.session.close();
   };
 
   /** Closes a warm agent nobody has used for a while, so it doesn't run forever. */
-  const closeWhenIdle = () => {
-    const current = warm;
-    if (current === undefined) return;
-    clearTimeout(current.idle);
-    current.idle = setTimeout(() => {
-      if (warm === current) closeWarm();
+  const closeWhenIdle = (entry: WarmAgent) => {
+    clearTimeout(entry.idle);
+    entry.idle = setTimeout(() => {
+      void retire(entry);
     }, followUpMs);
-    current.idle.unref?.();
+    entry.idle.unref?.();
   };
 
-  const openWarm = (): AgentSession | undefined => {
+  const openWarm = (): WarmAgent | undefined => {
     if (agent.openSession === undefined) return undefined;
-    // An unused warm agent is fine for any request; a used one only for a follow-up.
-    if (warm?.session.alive === true && (!warm.used || recent())) return warm.session;
-    closeWarm();
+    const current = warm;
+    if (current?.session.alive === true) {
+      // Still working on a request: the next one waits its turn in the same session, where it
+      // knows what came before, rather than closing it and throwing that work away.
+      if (current.turns.length > 0) return current;
+      // An unused warm agent is fine for any request; a used one only for a follow-up.
+      if (!current.used || recent()) return current;
+    }
+    if (current !== undefined) void retire(current);
     if (!recent()) session = undefined;
-    warm = {
+    const entry: WarmAgent = {
       session: agent.openSession({
         runId: newRunId(),
         tools: options.tools,
@@ -471,9 +523,12 @@ export function createDelegate(options: DelegateOptions): VoiceDelegate {
       }),
       used: false,
       resumes: session !== undefined,
+      turns: [],
+      retired: false,
     };
-    closeWhenIdle();
-    return warm.session;
+    warm = entry;
+    closeWhenIdle(entry);
+    return entry;
   };
 
   const progress = (resumed: boolean, onTool?: (name: string, input?: string) => void) => {
@@ -522,16 +577,48 @@ export function createDelegate(options: DelegateOptions): VoiceDelegate {
 
   /** Requests since the last look back at the conversation. */
   let unremembered = 0;
-  /** Requests the warm agent is working on now. */
-  let working = 0;
   /** The session that was given the conversation's full rules, and turns since then. */
   let ruled: { id: string; briefTurns: number } | undefined;
   /** When the last answer was recorded: a follow-up's digest only has what came after. */
   let answeredAt: Date | undefined;
 
   /**
-   * Sends one prompt in the conversation's session, warm if it can, and returns the reply.
-   * `onText` gets the answer while it is written, when the agent streams it.
+   * Adds the user's words to the request the warm agent is working on, so its answer covers
+   * them. Not to the last look back at a conversation, whose answer nobody hears.
+   */
+  const steerInto = (entry: WarmAgent, words: string): boolean => {
+    const working = entry.turns[0];
+    const live = entry.session;
+    if (working === undefined || working.remember || live.steer === undefined || !live.alive) {
+      return false;
+    }
+    const added = live.steer(addedPrompt(words));
+    if (added) {
+      unremembered += 1;
+      options.record?.(traceBlock(`added to ${agent.name}'s request`, words));
+    }
+    return added;
+  };
+
+  /**
+   * A request that comes while the agent works on another joins that one: its answer, said to
+   * whoever asked first, covers both. Resolves once that answer is in. False when the words
+   * need a turn of their own: nothing is running, the agent can't take words mid-request, or
+   * it died before it got to them.
+   */
+  const join = async (words: string, signal: AbortSignal | undefined): Promise<boolean> => {
+    const entry = warm;
+    const working = entry?.turns[0];
+    if (entry === undefined || working === undefined || !steerInto(entry, words)) return false;
+    const reply = await unlessAborted(working.reply, signal);
+    if (reply === undefined) return true;
+    return reply.ok || (reply.error !== "crash" && reply.error !== "unavailable");
+  };
+
+  /**
+   * Sends one prompt in the conversation's session, warm if it can, and returns the reply, and
+   * whether the conversation is still in that session. `onText` gets the answer while it is
+   * written, when the agent streams it.
    */
   const send = async (
     prompt: string,
@@ -539,43 +626,49 @@ export function createDelegate(options: DelegateOptions): VoiceDelegate {
     onText?: (text: string) => void,
     signal?: AbortSignal,
     onTool?: (name: string, input?: string) => void,
-  ): Promise<AgentReply> => {
+    remember = false,
+  ): Promise<{ reply: AgentReply; current: boolean }> => {
     const timeoutMs = options.timeoutMs ?? 300_000;
+    const asked = generation;
     const live = openWarm();
     const startedAt = now();
+    const queued = live !== undefined && live.turns.length > 0;
     options.record?.(
       traceBlock(
-        `asked ${agent.name}${followUp ? " (follow-up)" : ""}${live === undefined ? "" : " in its warm session"}`,
+        `asked ${agent.name}${followUp ? " (follow-up)" : ""}${live === undefined ? "" : " in its warm session"}${queued ? ", after the request it is working on" : ""}`,
         prompt,
       ),
     );
     let reply: AgentReply | undefined;
-    if (live !== undefined && warm !== undefined) {
-      warm.used = true;
+    if (live !== undefined) {
+      live.used = true;
       const watch = progress(followUp, onTool);
       let wrote = false;
-      working += 1;
-      reply = await live
-        .send(
-          {
-            prompt,
-            timeoutMs,
-            ...(watch === undefined ? {} : { onProgress: watch }),
-            ...(onText === undefined
-              ? {}
-              : {
-                  onText: (text: string) => {
-                    wrote = true;
-                    onText(text);
-                  },
-                }),
-          },
-          signal,
-        )
-        .finally(() => {
-          working -= 1;
-        });
-      closeWhenIdle();
+      const pending = live.session.send(
+        {
+          prompt,
+          timeoutMs,
+          ...(watch === undefined ? {} : { onProgress: watch }),
+          ...(onText === undefined
+            ? {}
+            : {
+                onText: (text: string) => {
+                  wrote = true;
+                  onText(text);
+                },
+              }),
+        },
+        signal,
+      );
+      const turn = { remember, reply: pending };
+      live.turns.push(turn);
+      try {
+        reply = await pending;
+      } finally {
+        live.turns.splice(live.turns.indexOf(turn), 1);
+        if (live.retired && live.turns.length === 0) void live.session.close();
+      }
+      if (warm === live) closeWhenIdle(live);
       // The warm agent died before answering: try once the usual way, unless part of its
       // answer was already said.
       if (
@@ -584,17 +677,18 @@ export function createDelegate(options: DelegateOptions): VoiceDelegate {
         signal?.aborted !== true &&
         (reply.error === "crash" || reply.error === "unavailable")
       ) {
-        closeWarm();
+        void retire(live);
         reply = undefined;
       }
     }
     reply ??= await runCold(prompt, timeoutMs, onText, signal, onTool);
     options.record?.(answerBlock(agent.name, reply, startedAt, now()));
     options.onReply?.(reply);
-    if (reply.sessionId !== undefined) {
+    const current = asked === generation;
+    if (current && reply.sessionId !== undefined) {
       session = { id: reply.sessionId, lastAt: now() };
     }
-    return reply;
+    return { reply, current };
   };
 
   const delegate = async (
@@ -603,6 +697,11 @@ export function createDelegate(options: DelegateOptions): VoiceDelegate {
     signal?: AbortSignal,
     onTool?: (name: string, input?: string) => void,
   ) => {
+    // Called off before it began: there is nothing to do or say.
+    if (signal?.aborted === true) return "";
+    // Already working on a request in this conversation: these words join it, and its answer,
+    // said to whoever asked it, covers them too. Nothing more to say here.
+    if (await join(words, signal)) return "";
     const followUp = recent();
     const profile = followUp || options.profile === undefined ? undefined : await options.profile();
     // The session has the rules and the events up to its last answer: a follow-up carries only
@@ -621,13 +720,15 @@ export function createDelegate(options: DelegateOptions): VoiceDelegate {
       { brief },
     );
     unremembered += 1;
-    const reply = await send(prompt, followUp, onText, signal, onTool);
-    if (reply.sessionId !== undefined) {
+    const { reply, current } = await send(prompt, followUp, onText, signal, onTool);
+    if (current && reply.sessionId !== undefined) {
       ruled =
         brief && ruled?.id === reply.sessionId
           ? { id: reply.sessionId, briefTurns: ruled.briefTurns + 1 }
           : { id: reply.sessionId, briefTurns: 0 };
     }
+    // A request stopped without a word from the agent has nothing to say: when the user asked
+    // for the stop, Varys has already said so.
     const spoken = reply.ok
       ? reply.spoken
       : reply.error === undefined
@@ -636,7 +737,7 @@ export function createDelegate(options: DelegateOptions): VoiceDelegate {
     if (spoken !== "") {
       options.recent.recordSpoken(spoken);
     }
-    answeredAt = new Date(now());
+    if (current) answeredAt = new Date(now());
     return spoken;
   };
 
@@ -649,34 +750,23 @@ export function createDelegate(options: DelegateOptions): VoiceDelegate {
       const sameSession = recent() || (warm?.used === true && warm.session.alive);
       if (unremembered === 0 || !sameSession) return;
       unremembered = 0;
-      await send(rememberPrompt, true);
+      await send(rememberPrompt, true, undefined, undefined, undefined, true);
     },
     sessionId: () => session?.id,
-    steer: (words: string) => {
-      const live = warm?.session;
-      if (working === 0 || live?.steer === undefined || !live.alive) return false;
-      const added = live.steer(addedPrompt(words));
-      if (added) {
-        unremembered += 1;
-        options.record?.(traceBlock(`added to ${agent.name}'s request`, words));
-      }
-      return added;
-    },
+    steer: (words: string) => warm !== undefined && steerInto(warm, words),
     continueFrom: async (id: string) => {
       if (session?.id === id) {
         session.lastAt = now();
         return;
       }
       // A warm agent runs another session: the next request opens one that resumes `id`.
+      generation += 1;
       const current = warm;
-      warm = undefined;
-      if (current !== undefined) {
-        clearTimeout(current.idle);
-        await current.session.close();
-      }
+      if (current !== undefined) await retire(current);
       session = { id, lastAt: now() };
     },
     reset: async () => {
+      generation += 1;
       session = undefined;
       const current = warm;
       // A warm agent nobody has talked to yet knows nothing of the old session: the fresh
@@ -684,11 +774,7 @@ export function createDelegate(options: DelegateOptions): VoiceDelegate {
       if (current !== undefined && !current.used && !current.resumes && current.session.alive) {
         return;
       }
-      warm = undefined;
-      if (current !== undefined) {
-        clearTimeout(current.idle);
-        await current.session.close();
-      }
+      if (current !== undefined) await retire(current);
     },
   });
 }

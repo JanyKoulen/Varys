@@ -3,7 +3,9 @@
 // until it is interrupted, "deaf" ignores the interrupt too, and "die" ends the process. A
 // "slow" turn answers after a moment, and words sent meanwhile join its answer, as Claude Code
 // does with a message sent mid-turn. After a "later" turn the fake starts a turn of its own, as
-// Claude Code does when background work ends. FAKE_RECORD receives the arguments. With
+// Claude Code does when background work ends. With FAKE_SLOW set, every turn is a "slow" one,
+// whatever its words, and only the first line of each message is in its answer. FAKE_RECORD
+// receives the arguments. With
 // --include-partial-messages, the reply is also streamed as it is written, in small pieces of
 // JSON, as Claude Code does.
 import { writeFileSync } from "node:fs";
@@ -21,6 +23,9 @@ let turn = 0;
 let running;
 const write = (event) => process.stdout.write(`${JSON.stringify(event)}\n`);
 const partial = process.argv.includes("--include-partial-messages");
+const everySlow = process.env.FAKE_SLOW === "1";
+/** What the answer repeats of a message. */
+const shown = (text) => (everySlow ? text.split("\n")[0] : text);
 
 function reply(spoken) {
   const stream = (index, event) =>
@@ -83,21 +88,21 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     running.added.push(content);
     return;
   }
-  if (content.includes("die")) process.exit(3);
+  if (!everySlow && content.includes("die")) process.exit(3);
   write({ type: "system", subtype: "init" });
-  if (content.includes("hang")) {
+  if (!everySlow && content.includes("hang")) {
     running = { added: [], deaf: content.includes("deaf") };
     return;
   }
   turn += 1;
   const number = turn;
-  if (content.includes("slow")) {
+  if (everySlow || content.includes("slow")) {
     const current = { added: [] };
     running = current;
     setTimeout(() => {
       if (running !== current) return;
       running = undefined;
-      reply([`Turn ${number}: ${content}`, ...current.added].join(" + "));
+      reply([`Turn ${number}: ${shown(content)}`, ...current.added.map(shown)].join(" + "));
     }, 300);
     return;
   }

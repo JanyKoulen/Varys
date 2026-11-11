@@ -213,7 +213,11 @@ function fullRules(quoted: string): string {
   ].join("\n");
 }
 
-/** A short spoken line for a failed run, so the user isn't left wondering. */
+/**
+ * A short spoken line for a failed run, so the user isn't left wondering. A cancelled run says
+ * nothing: when the user asked for the stop, Varys already said "Okay, I stopped.", and when
+ * they didn't, claiming it would be wrong.
+ */
 export function spokenFailure(error: AgentError | undefined, agentName: string): string {
   const agent =
     agentName === "codex" ? "Codex" : agentName === "claude-code" ? "Claude Code" : agentName;
@@ -233,7 +237,7 @@ export function spokenFailure(error: AgentError | undefined, agentName: string):
     case "denied":
       return "Sorry, that routine asks for tools this agent can't be limited to.";
     case "cancelled":
-      return "Okay, I stopped.";
+      return "";
     default:
       return `Sorry, something went wrong with ${agent}.`;
   }

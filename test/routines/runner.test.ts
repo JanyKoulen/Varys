@@ -16,6 +16,7 @@ import { conversationPrompt, routinePrompt, spokenFailure } from "../../src/rout
 import { createRecentEvents } from "../../src/routines/recent-events.js";
 import type { Routine, Trigger } from "../../src/routines/routine.js";
 import {
+  addedPrompt,
   createDelegate,
   createRoutineRunner,
   type RoutineRun,
@@ -153,6 +154,8 @@ describe("spokenFailure", () => {
     );
     expect(spokenFailure("auth", "codex")).toBe("Sorry, Codex needs you to log in again.");
     expect(spokenFailure(undefined, "codex")).toContain("something went wrong");
+    // Said only when the user asked for the stop, and Varys says it then itself.
+    expect(spokenFailure("cancelled", "claude-code")).toBe("");
   });
 });
 
@@ -543,6 +546,65 @@ describe("routine runner, getting ready", () => {
   });
 });
 
+/** Lets pending replies and the steps after them run. */
+const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+/**
+ * Agent processes that answer only when the test says, one turn at a time, as the real ones do.
+ * Closing one ends what it was working on as cancelled, as the real ones do too.
+ */
+function heldAgent(options: { steer?: boolean } = {}) {
+  const opened: AgentSessionOptions[] = [];
+  const closed: number[] = [];
+  /** Turns sent and not answered yet, oldest first. */
+  const waiting: { session: number; prompt: string; answer: (reply: AgentReply) => void }[] = [];
+  const steered: string[] = [];
+  const take = (session: number) => {
+    const index = waiting.findIndex((turn) => turn.session === session);
+    return index === -1 ? undefined : waiting.splice(index, 1)[0];
+  };
+  const agent = {
+    ...fakeAgent({ ok: true, spoken: "Cold." }),
+    openSession(sessionOptions: AgentSessionOptions) {
+      const index = opened.push(sessionOptions) - 1;
+      let alive = true;
+      return {
+        get alive() {
+          return alive;
+        },
+        send: (turn: AgentTurn) =>
+          new Promise<AgentReply>((answer) => {
+            waiting.push({ session: index, prompt: turn.prompt, answer });
+          }),
+        ...(options.steer === true
+          ? {
+              steer(prompt: string) {
+                if (!alive || !waiting.some((turn) => turn.session === index)) return false;
+                steered.push(prompt);
+                return true;
+              },
+            }
+          : {}),
+        async close() {
+          alive = false;
+          closed.push(index);
+          for (let turn = take(index); turn !== undefined; turn = take(index)) {
+            turn.answer({ ok: false, spoken: "", error: "cancelled" });
+          }
+        },
+      };
+    },
+  };
+  /** Answers the oldest turn waiting in process `session`. */
+  const answer = async (session: number, reply: AgentReply) => {
+    take(session)?.answer(reply);
+    await flush();
+  };
+  /** What each waiting turn was asked, by the user's words that open its prompt. */
+  const asked = () => waiting.map((turn) => turn.prompt.split("\n")[0]);
+  return { agent, opened, closed, waiting, steered, answer, asked };
+}
+
 describe("delegate", () => {
   it("continues the agent session for follow-ups and starts fresh after a pause", async () => {
     let now = 0;
@@ -747,6 +809,118 @@ describe("delegate", () => {
     unprompted?.({ ok: true, spoken: "The upload finished." });
     unprompted?.({ ok: true, spoken: "" });
     expect(said).toEqual(["The upload finished."]);
+  });
+
+  it("lets a request that comes before the first reply wait its turn, and stops nothing", async () => {
+    const held = heldAgent();
+    const delegate = createDelegate({ agent: held.agent, tools: [], recent: createRecentEvents() });
+    // The very first request of a session: it has no session id until it answers.
+    const first = delegate("explain the quality setting");
+    await flush();
+    const second = delegate("and what does it cost");
+    await flush();
+    expect(held.opened).toHaveLength(1);
+    expect(held.closed).toEqual([]);
+    expect(held.asked()).toEqual(["explain the quality setting", "and what does it cost"]);
+
+    await held.answer(0, { ok: true, spoken: "It sets the detail.", sessionId: "s-1" });
+    expect(await first).toBe("It sets the detail.");
+    await held.answer(0, { ok: true, spoken: "It's free.", sessionId: "s-1" });
+    expect(await second).toBe("It's free.");
+    expect(held.closed).toEqual([]);
+    expect(delegate.sessionId()).toBe("s-1");
+  });
+
+  it("adds a request that comes before the first reply to it, when the agent can take it", async () => {
+    const held = heldAgent({ steer: true });
+    const delegate = createDelegate({ agent: held.agent, tools: [], recent: createRecentEvents() });
+    const first = delegate("explain the quality setting");
+    await flush();
+    let joinedDone = false;
+    const joined = delegate("and explain more about it").then((spoken) => {
+      joinedDone = true;
+      return spoken;
+    });
+    await flush();
+    expect(held.steered).toEqual([addedPrompt("and explain more about it")]);
+    expect(held.asked()).toEqual(["explain the quality setting"]);
+    // It is done when the answer that covers it is.
+    expect(joinedDone).toBe(false);
+
+    await held.answer(0, { ok: true, spoken: "It sets the detail, and more.", sessionId: "s-1" });
+    expect(await first).toBe("It sets the detail, and more.");
+    // That answer is said once, by whoever asked first.
+    expect(await joined).toBe("");
+    expect(held.opened).toHaveLength(1);
+    expect(held.closed).toEqual([]);
+  });
+
+  it("asks again on its own when the agent died before it got to the added words", async () => {
+    const held = heldAgent({ steer: true });
+    const delegate = createDelegate({ agent: held.agent, tools: [], recent: createRecentEvents() });
+    const first = delegate("explain the quality setting");
+    await flush();
+    const joined = delegate("and explain more about it");
+    await flush();
+    await held.answer(0, { ok: false, spoken: "", error: "crash" });
+    // The first runs again the usual way; the added words get a turn of their own.
+    expect(await first).toBe("Cold.");
+    expect(held.asked()).toEqual(["and explain more about it"]);
+    await held.answer(1, { ok: true, spoken: "More about it.", sessionId: "s-2" });
+    expect(await joined).toBe("More about it.");
+  });
+
+  it("leaves the request it was working on to finish when the conversation starts fresh", async () => {
+    const held = heldAgent();
+    const delegate = createDelegate({ agent: held.agent, tools: [], recent: createRecentEvents() });
+    const first = delegate("build the menu");
+    await flush();
+    await delegate.reset();
+    expect(held.closed).toEqual([]);
+
+    const second = delegate("what's the weather");
+    await flush();
+    expect(held.opened).toHaveLength(2);
+    expect(held.opened[1]?.resumeSessionId).toBeUndefined();
+    await held.answer(1, { ok: true, spoken: "Sunny.", sessionId: "s-new" });
+    expect(await second).toBe("Sunny.");
+
+    // The old request is still answered, and its agent closes after it.
+    await held.answer(0, { ok: true, spoken: "The menu is built.", sessionId: "s-old" });
+    expect(await first).toBe("The menu is built.");
+    expect(held.closed).toEqual([0]);
+    // The conversation stays in the new session.
+    expect(delegate.sessionId()).toBe("s-new");
+  });
+
+  it("doesn't add words to the look back at a conversation, whose answer nobody hears", async () => {
+    const held = heldAgent({ steer: true });
+    const delegate = createDelegate({ agent: held.agent, tools: [], recent: createRecentEvents() });
+    const call = delegate("call my sister");
+    await flush();
+    await held.answer(0, { ok: true, spoken: "Calling Sam.", sessionId: "s-1" });
+    await call;
+
+    const remembered = delegate.remember();
+    await flush();
+    expect(delegate.steer("hello")).toBe(false);
+    const next = delegate("what time is it in Tokyo");
+    await flush();
+    expect(held.steered).toEqual([]);
+    expect(held.waiting).toHaveLength(2);
+    await held.answer(0, { ok: false, spoken: "", sessionId: "s-1" });
+    await remembered;
+    await held.answer(0, { ok: true, spoken: "It's 7 in the morning.", sessionId: "s-1" });
+    expect(await next).toBe("It's 7 in the morning.");
+  });
+
+  it("says nothing for a request that was stopped", async () => {
+    const delegate = createDelegate({
+      agent: fakeAgent({ ok: false, spoken: "", error: "cancelled" }),
+      tools: [],
+      recent: createRecentEvents(),
+    });
+    expect(await delegate("open a pull request")).toBe("");
   });
 
   it("passes the answer on as it is written, and doesn't run again once part of it was said", async () => {

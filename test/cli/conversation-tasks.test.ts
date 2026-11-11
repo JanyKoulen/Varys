@@ -1,5 +1,7 @@
 import { tmpdir } from "node:os";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
+import { createClaudeCodeAgent } from "../../src/agents/claude-code.js";
 import type { AgentStatus } from "../../src/cli/agent-registry.js";
 import type { App } from "../../src/cli/app.js";
 import {
@@ -13,12 +15,18 @@ import type { ShelfEntry } from "../../src/routines/shelf.js";
 /** A real folder: a project whose folder is gone isn't run. */
 const site = { name: "website", folder: tmpdir(), words: [] };
 
+const fakeSession = fileURLToPath(
+  new URL("../agents/fixtures/fake-claude-session.mjs", import.meta.url),
+);
+
 function setup(
   options: {
     open?: AgentStatus[];
     saved?: string[];
     shelf?: ShelfEntry[];
     warmable?: boolean;
+    /** The agent in each folder, instead of the stand-in that answers "Done." at once. */
+    agent?: (folder: string) => Agent;
   } = {},
 ) {
   const runs: { folder: string; request: AgentRequest }[] = [];
@@ -26,6 +34,8 @@ function setup(
   const warmed: string[] = [];
   const told: { agent: string; text: string }[] = [];
   const spoken: string[] = [];
+  /** What the agents' timing trace said, e.g. "agent +0.3s started". */
+  const traced: string[] = [];
   const agentIn = (folder: string): Agent => ({
     name: "claude-code",
     available: async () => ({ ok: true }) as unknown as Awaited<ReturnType<Agent["available"]>>,
@@ -58,7 +68,7 @@ function setup(
   const chats: Array<string | undefined> = [];
   const app = {
     log: () => {},
-    trace: () => {},
+    trace: (line: string) => traced.push(line),
     record: () => {},
     ran: () => {},
     speak: async (text: string) => {
@@ -77,19 +87,19 @@ function setup(
     },
     task: (
       _title: string,
-      work: () => Promise<string>,
+      work: (note: (text: string) => void) => Promise<string>,
       _folder?: string,
       _session?: unknown,
       chat?: string,
     ) => {
       chats.push(chat);
-      return work();
+      return work(() => {});
     },
     conversation: { add: () => {} },
   } as unknown as App;
   const tasks = createConversationTasks({
     app: () => app,
-    agentIn,
+    agentIn: options.agent ?? agentIn,
     home: "/Users/a/Varys General",
     agentName: "claude-code",
     tools: [],
@@ -102,7 +112,7 @@ function setup(
     },
     savedSessions: async () => options.saved ?? [],
   });
-  return { tasks, runs, told, spoken, chats, warmed };
+  return { tasks, runs, told, spoken, chats, warmed, traced };
 }
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -148,6 +158,51 @@ describe("handing a request to a project", () => {
     await settle();
     expect(t.runs.map((run) => run.request.resumeSessionId)).toEqual(["mine"]);
     expect(t.chats).toEqual(["your chat"]);
+  });
+});
+
+describe("two requests for a project close together", () => {
+  it("doesn't stop the first: the second joins it, and one answer covers both", async () => {
+    /** Folders a Claude process was started in. */
+    const started: string[] = [];
+    // Claude Code's real session, with a stand-in `claude` that takes a moment over each turn
+    // and adds words sent meanwhile to that turn, as Claude Code does.
+    const claude = (folder: string): Agent => {
+      const agent = createClaudeCodeAgent({
+        cwd: folder,
+        command: process.execPath,
+        commandArgs: [fakeSession],
+        env: { ...process.env, FAKE_SLOW: "1" },
+        killGraceMs: 200,
+      });
+      return {
+        ...agent,
+        openSession: (options) => {
+          started.push(folder);
+          const session = agent.openSession?.(options);
+          if (session === undefined) throw new Error("no session support");
+          return session;
+        },
+      };
+    };
+    const t = setup({ agent: claude });
+    try {
+      // As in the Mac test: one spoken sentence handed on in two parts, the second before the
+      // first part's answer.
+      await t.tasks.handOff("website", "explain the quality setting");
+      await vi.waitFor(() => expect(t.traced.join("\n")).toContain("started"), { interval: 5 });
+      await t.tasks.handOff("website", "and explain more about it", true);
+      await vi.waitFor(() => expect(t.spoken).toHaveLength(1), { timeout: 5000 });
+      await new Promise((resolve) => setTimeout(resolve, 100));
+
+      expect(started).toEqual([site.folder]);
+      expect(t.spoken).toHaveLength(1);
+      expect(t.spoken[0]).toMatch(/^website says: Turn 1: explain the quality setting/);
+      expect(t.spoken[0]).toContain('the user added, out loud: "and explain more about it"');
+      expect(t.spoken.join(" ")).not.toContain("stopped");
+    } finally {
+      await t.tasks.reset();
+    }
   });
 });
 
