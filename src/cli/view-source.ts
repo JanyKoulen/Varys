@@ -144,14 +144,6 @@ export function createViewSource(parts: ViewSourceParts): ViewSource {
     };
   };
 
-  const timer = setInterval(() => {
-    follow(place()?.id);
-    levels.push(peak);
-    levels.splice(0, levels.length - levelCount);
-    peak = 0;
-  }, levelEveryMs);
-  timer.unref?.();
-
   let eye: ViewState["eye"];
   let askedAt = Number.NEGATIVE_INFINITY;
   let looking = false;
@@ -182,8 +174,36 @@ export function createViewSource(parts: ViewSourceParts): ViewSource {
       looking = false;
     }
   };
-  const eyeTimer = setInterval(() => void look(), eyeEveryMs);
-  eyeTimer.unref?.();
+
+  // The meter and the picture only run while a view watches: with none open, Varys neither
+  // wakes ten times a second nor measures every bit of audio for nobody.
+  let watchedAt = Number.NEGATIVE_INFINITY;
+  let timers: ReturnType<typeof setInterval>[] = [];
+  let closed = false;
+  const rest = () => {
+    for (const each of timers) clearInterval(each);
+    timers = [];
+    follow(undefined);
+    levels.fill(0);
+    peak = 0;
+  };
+  const measure = () => {
+    if (now() - watchedAt > watchedMs) {
+      rest();
+      return;
+    }
+    follow(place()?.id);
+    levels.push(peak);
+    levels.splice(0, levels.length - levelCount);
+    peak = 0;
+  };
+  const watch = (at: number) => {
+    watchedAt = at;
+    if (closed || timers.length > 0) return;
+    follow(place()?.id);
+    timers = [setInterval(measure, levelEveryMs), setInterval(() => void look(), eyeEveryMs)];
+    for (const each of timers) each.unref?.();
+  };
 
   const device = (id: string, name: string, role: Role) => {
     const status = parts.sensorStatus?.(id);
@@ -271,6 +291,7 @@ export function createViewSource(parts: ViewSourceParts): ViewSource {
   return {
     live() {
       const at = now();
+      watch(at);
       const app = parts.app();
       const voice = voiceNow();
       const lines = app?.conversation.lines() ?? [];
@@ -344,6 +365,7 @@ export function createViewSource(parts: ViewSourceParts): ViewSource {
     snapshot() {
       const at = now();
       askedAt = at;
+      watch(at);
       const current = place();
       const app = parts.app();
       const microphone = current?.using.microphone;
@@ -430,9 +452,8 @@ export function createViewSource(parts: ViewSourceParts): ViewSource {
     },
 
     close() {
-      clearInterval(timer);
-      clearInterval(eyeTimer);
-      follow(undefined);
+      closed = true;
+      rest();
     },
   };
 }

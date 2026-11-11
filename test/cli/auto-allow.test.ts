@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { autoAllowed, plainWords, tempRoots } from "../../src/cli/auto-allow.js";
+import { autoAllowed, inTemp, plainWords, tempRoots } from "../../src/cli/auto-allow.js";
 
 describe("plainWords", () => {
   it("splits a plain command, and refuses anything more", () => {
@@ -68,9 +68,11 @@ describe("autoAllowed", () => {
     ).toBeUndefined();
   });
 
-  it("follows links out of the temp folder, and then asks", async () => {
+  it("follows links out of the temp folder, and then asks", async (context) => {
     const outside = await mkdtemp(join(process.cwd(), ".auto-allow-outside-"));
     try {
+      // A checkout inside the temp folder has no "outside" to link to.
+      context.skip(await inTemp(outside, outside, roots));
       await mkdir(join(outside, "keep"));
       await symlink(outside, join(scratch, "link"));
       expect(await bash(`rm -rf ${join(scratch, "link", "keep")}`)).toBeUndefined();

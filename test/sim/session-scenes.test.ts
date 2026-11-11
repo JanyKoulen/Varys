@@ -86,11 +86,8 @@ describe("session scenes", () => {
     s.camera.personEntered();
     await s.wait(100);
     expect(tasks()).toEqual([["walk-in", "working", undefined]]);
-    // In steps, so the run's file reads, which the fake clock doesn't wait for, finish between them.
-    for (let step = 0; step < 60 && tasks()[0]?.[1] === "working"; step += 1) {
-      await s.wait(500);
-      await new Promise((resolve) => setImmediate(resolve));
-    }
+    // The run's file reads take real time, which the fake clock doesn't wait for.
+    await s.waitWhileReading(30_000, () => tasks()[0]?.[1] === "working");
     expect(tasks()).toEqual([["walk-in", "done", "Done."]]);
   });
 

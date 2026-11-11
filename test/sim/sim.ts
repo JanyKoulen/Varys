@@ -439,10 +439,7 @@ export async function createSim(options: SimOptions) {
      */
     async waitWhileReading(ms: number, reading: () => boolean): Promise<void> {
       for (let waited = 0; waited < ms; waited += 500) {
-        const until = performance.now() + 1000;
-        while (reading() && performance.now() < until) {
-          await new Promise((resolve) => setImmediate(resolve));
-        }
+        await settleDisk(reading);
         await wait(Math.min(500, ms - waited));
       }
     },
@@ -683,6 +680,26 @@ export async function createSim(options: SimOptions) {
       await rm(home, { recursive: true, force: true });
     },
   };
+}
+
+/** Real time a step may give the disk at most, for a slow or busy machine. */
+const diskMs = 1000;
+/** Turns of the event loop without a file operation in flight after which the disk is done. */
+const idleTurns = 10;
+
+/**
+ * Gives the disk real time while `reading()` holds, until no file operation has been in flight
+ * for a few turns of the event loop: then what the scene waits for needs scene time instead,
+ * and spinning on would only burn real time.
+ */
+async function settleDisk(reading: () => boolean): Promise<void> {
+  const until = performance.now() + diskMs;
+  let idle = 0;
+  while (reading() && idle < idleTurns && performance.now() < until) {
+    await new Promise((resolve) => setImmediate(resolve));
+    const busy = process.getActiveResourcesInfo().some((name) => name.startsWith("FSReq"));
+    idle = busy ? 0 : idle + 1;
+  }
 }
 
 function seconds(ms: number): string {

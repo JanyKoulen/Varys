@@ -41,6 +41,9 @@ function redirect(response: ServerResponse, location: string): void {
 }
 
 function rejectUpgrade(socket: Duplex, status: number, reason: string): void {
+  // The HTTP server stops handling the socket's errors once it hands over an upgrade. A client
+  // that hangs up hard (macOS resets the connection) would otherwise crash Varys.
+  socket.on("error", () => socket.destroy());
   socket.end(`HTTP/1.1 ${status} ${reason}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
 }
 
