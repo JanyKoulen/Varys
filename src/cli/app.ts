@@ -21,7 +21,13 @@ import { createRecentEvents, describeEvent, type RecentEvents } from "../routine
 import type { Routine } from "../routines/routine.js";
 import { createRoutineRunner, type FrameAttacher, type RoutineRun } from "../routines/runner.js";
 import { createScheduler } from "../routines/schedule.js";
-import { createShelf, type Shelf, shelfFile, type TaskSession } from "../routines/shelf.js";
+import {
+  createShelf,
+  type Shelf,
+  shelfFile,
+  type TaskSession,
+  taskIdPrefix,
+} from "../routines/shelf.js";
 import { recentFileName } from "../routines/workspace.js";
 import type { ActivityDetail } from "../server/activity.js";
 import type { Places } from "../server/places.js";
@@ -244,9 +250,6 @@ interface PendingAsk {
   target?: string | undefined;
   resolve: (answer: string) => void;
 }
-
-/** Shelf ids of tasks Varys started, as against runs of routines. */
-export const taskIdPrefix = "task-";
 
 /** Time to transcribe an answer that was still being spoken when the window closed. */
 const answerGraceMs = 10_000;

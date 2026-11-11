@@ -28,6 +28,8 @@ export interface AgentStatus extends AgentInfo {
   socket?: string;
   /** A name the session or the user picked, without the folder. */
   ownName?: string;
+  /** A few words of its first request, e.g. "fix the zap sound", to tell it apart by. */
+  topic?: string;
   /** When a hook last reported, in milliseconds since the epoch. */
   lastActive: number;
   /** When its current or last turn started, from the user's prompt. */
@@ -67,12 +69,16 @@ export interface StatusUpdate extends HookOrigin {
 
 interface Entry extends AgentStatus {
   harnessPid: number | undefined;
-  /** The name from the folder, e.g. "my-app", or "Claude" for a desktop app scratch chat. */
+  /**
+   * The name from the folder, e.g. "my-app", or the harness, e.g. "Claude", where the folder's
+   * name says nothing about the session.
+   */
   base: string;
-  /** In a desktop app scratch folder, where the first request tells chats apart. */
-  scratch: boolean;
-  /** A few words of the first request, for a scratch chat. */
-  topic: string | undefined;
+  /**
+   * In a folder whose name doesn't tell sessions apart (see `plainFolder`), so the first
+   * request names the session.
+   */
+  plain: boolean;
   /** Checked in through Varys's MCP server, which keeps it listed with a heartbeat. */
   mcp: boolean;
   seenAt: number;
@@ -162,13 +168,11 @@ export function createAgentRegistry(
   const nameFor = (entry: Entry): string => {
     const own = entry.ownName;
     if (own !== undefined) {
-      const inFolder = entry.scratch || own.toLowerCase().includes(entry.base.toLowerCase());
+      const inFolder = entry.plain || own.toLowerCase().includes(entry.base.toLowerCase());
       return (inFolder ? own : `${own} in ${entry.base}`).slice(0, maxName);
     }
-    return (entry.topic === undefined ? entry.base : `${entry.base}, ${entry.topic}`).slice(
-      0,
-      maxName,
-    );
+    const topic = entry.plain ? entry.topic : undefined;
+    return (topic === undefined ? entry.base : `${entry.base}, ${topic}`).slice(0, maxName);
   };
 
   const end = (entry: Entry) => {
@@ -190,8 +194,7 @@ export function createAgentRegistry(
       id,
       name: base,
       base,
-      scratch: false,
-      topic: undefined,
+      plain: false,
       mcp: false,
       harnessPid: undefined,
       seenAt: at,
@@ -289,13 +292,14 @@ export function createAgentRegistry(
     ...(entry.harness === undefined ? {} : { harness: entry.harness }),
     ...(entry.socket === undefined ? {} : { socket: entry.socket }),
     ...(entry.ownName === undefined ? {} : { ownName: entry.ownName }),
+    ...(entry.topic === undefined ? {} : { topic: entry.topic }),
     ...(entry.workingSince === undefined ? {} : { workingSince: entry.workingSince }),
   });
 
   const placeIn = (entry: Entry, folder: string, harness: string | undefined) => {
     entry.folder = folder;
-    entry.scratch = isScratch(folder);
-    if (!entry.scratch) entry.base = agentName(harness, folder);
+    entry.plain = plainFolder(folder);
+    entry.base = agentName(harness, folder);
   };
 
   return {
@@ -313,9 +317,11 @@ export function createAgentRegistry(
       }
       entry = entryFor(agent);
       if (folder !== undefined) {
-        entry.base = agent.name;
+        // A session's MCP server from before an update still names it after a folder like ~/Varys.
+        const label = entry.harness === undefined ? undefined : harnessLabels[entry.harness];
+        entry.base = plainFolder(agent.name) ? agentName(label, folder) : agent.name;
         entry.folder = folder;
-        entry.scratch = isScratch(folder);
+        entry.plain = plainFolder(folder);
       }
       if (harnessPid !== undefined) entry.harnessPid = harnessPid;
       if (name !== undefined && name.trim() !== "") entry.ownName = name.trim().slice(0, maxName);
@@ -348,7 +354,7 @@ export function createAgentRegistry(
       if (update.state === "working" && entry.state !== "working") entry.workingSince = now();
       entry.state = update.state;
       if (update.note !== undefined) entry.note = update.note;
-      if (update.task !== undefined && entry.scratch && entry.topic === undefined) {
+      if (update.task !== undefined && entry.topic === undefined) {
         const task = taskWords(update.task);
         if (task !== "") entry.topic = task;
       }
@@ -368,8 +374,11 @@ export function createAgentRegistry(
         const label = session.harness === undefined ? undefined : harnessLabels[session.harness];
         const entry = create(session.id, session.name, session.lastActive);
         if (session.folder !== undefined) placeIn(entry, session.folder, label);
-        // A scratch chat's name already holds its first request.
-        if (entry.scratch) entry.base = session.name;
+        if (session.topic !== undefined) entry.topic = session.topic;
+        // Kept before topics were: a scratch chat's name already holds its first request.
+        else if (session.folder !== undefined && isScratch(session.folder)) {
+          entry.base = session.name;
+        }
         if (session.ownName !== undefined) entry.ownName = session.ownName;
         if (session.sessionId !== undefined) entry.sessionId = session.sessionId;
         if (session.harness !== undefined) entry.harness = session.harness;
@@ -438,9 +447,22 @@ function isScratch(folder: string): boolean {
   return scratchFolder.test(basename(folder));
 }
 
-/** "my-app", from the session's folder; the harness ("Claude") for a scratch folder. */
-export function agentName(harness: string | undefined, folder: string): string {
+/**
+ * A folder whose name doesn't tell the user which session it is: a desktop app scratch folder,
+ * or one named after Varys itself, e.g. ~/Varys or ~/.varys. "Varys is idle" would sound like
+ * Varys talking about itself, and three sessions there would all be "Varys".
+ */
+export function plainFolder(folder: string): boolean {
   const name = basename(folder);
-  if (name === "" || isScratch(folder)) return harness ?? "Agent";
-  return name.slice(0, maxName);
+  const words = name.toLowerCase().split(/[^a-z0-9]+/);
+  return name === "" || isScratch(folder) || words.includes("varys");
+}
+
+/**
+ * "my-app", from the session's folder; the harness ("Claude") for a folder whose name says
+ * nothing about it, where its first request names it instead.
+ */
+export function agentName(harness: string | undefined, folder: string): string {
+  if (plainFolder(folder)) return harness ?? "Agent";
+  return basename(folder).slice(0, maxName);
 }

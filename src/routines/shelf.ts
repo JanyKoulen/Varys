@@ -6,6 +6,9 @@ import type { VarysPaths } from "../core/paths.js";
 /** The place everything belongs to until places can be set up. */
 export const defaultPlace = "home";
 
+/** Shelf ids of tasks Varys started, as against runs of routines. */
+export const taskIdPrefix = "task-";
+
 /** `~/.varys/places/<place>/shelf.json`. */
 export function shelfFile(paths: Pick<VarysPaths, "home">, place = defaultPlace): string {
   return join(paths.home, "places", place, "shelf.json");
@@ -19,6 +22,7 @@ const sessionSchema = z.object({
   harness: z.enum(["claude-code", "codex"]).optional(),
   socket: z.string().optional(),
   ownName: z.string().optional(),
+  topic: z.string().optional(),
   role: z.string().optional(),
   state: z.enum(["working", "waiting", "approval", "idle", "ended"]).optional(),
   note: z.string().optional(),

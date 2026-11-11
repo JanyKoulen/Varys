@@ -7,6 +7,7 @@ import {
   doneLine,
   pick,
   spokenRequest,
+  statusLine,
 } from "../../src/cli/switchboard.js";
 
 /** What the live voice hands on: the user's words, as heard. */
@@ -300,6 +301,45 @@ describe("switchboard", () => {
         { agent: web, text: "three" },
       ]),
     ).toBe("Claude in web says: one. three. Claude in api says: two!");
+  });
+
+  it("closes a name that holds its first request with a comma, so it reads as one name", () => {
+    const agent = { id: "c", name: "Claude, fix the zap sound" };
+    expect(bundle([{ agent, text: "done" }])).toBe("Claude, fix the zap sound, says: done.");
+  });
+
+  it("doesn't say what a session does when its name already says it", () => {
+    const base = { id: "c", lastActive: 0, state: "working" as const, note: "Fix the zap sound." };
+    expect(
+      statusLine({ ...base, name: "Claude, fix the zap sound", topic: "fix the zap sound" }),
+    ).toBe("Claude, fix the zap sound, is working.");
+    expect(statusLine({ ...base, name: "console", topic: "fix the zap sound" })).toBe(
+      "console is working: Fix the zap sound.",
+    );
+  });
+
+  it("checks on all the agents with only the ones that are working or need the user", async () => {
+    const { agents, switchboard } = setup();
+    expect(await switchboard.route(task("check on all the agents"))).toBe(
+      "Nothing is running in your 2 sessions right now.",
+    );
+    agents.update({ sessionId: "web", state: "working", note: "Running the suite." });
+    expect(await switchboard.route(task("check on all the agents"))).toBe(
+      "tester in web is working: Running the suite.",
+    );
+  });
+
+  it("doesn't take 'how is it going' for a session whose request has 'it' in it", async () => {
+    const { agents, switchboard } = setup();
+    agents.update({
+      sessionId: "s1",
+      folder: "/Users/me/Varys",
+      harness: "claude-code",
+      state: "working",
+      task: "fix it so the build passes",
+    });
+    expect(agents.match("it")).toHaveLength(1);
+    expect(await switchboard.route(task("how is it going"))).toBeUndefined();
   });
 
   it("names a session in a folder called Varys so it isn't taken for Varys itself", () => {

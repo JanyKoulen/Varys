@@ -233,6 +233,7 @@ export function createConversationTasks(parts: ConversationTasksParts): Conversa
             (folder) => folder !== parts.home,
           );
         },
+        home: parts.home,
         task,
         // Words said while Claude works join its request, in whichever folder it runs.
         steer: (words) => [...delegates.values()].some((delegate) => delegate.steer(words)),

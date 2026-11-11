@@ -149,11 +149,15 @@ export function doneLine(reply: string | undefined): string {
 }
 
 /**
- * How a session is named out loud. One in a folder called Varys would be "Varys says: …", as if
- * Varys itself spoke, so it is "Your Varys session".
+ * How a session or project is named out loud, before what it says or does. A project called
+ * Varys would be "Varys says: …", as if Varys itself spoke, so it is "Your Varys session". A
+ * name with a comma, e.g. "Claude, fix the zap sound", gets a closing one, so the pause shows
+ * where the name ends: "Claude, fix the zap sound, is working".
  */
 export function spokenName(name: string): string {
-  return /^varys$/i.test(name.trim()) ? "Your Varys session" : name;
+  const trimmed = name.trim();
+  if (/^varys$/i.test(trimmed)) return "Your Varys session";
+  return trimmed.includes(",") ? `${trimmed},` : trimmed;
 }
 
 /** "Tester says: the build passed. Reviewer says: two comments are open." */
@@ -169,23 +173,53 @@ export function bundle(messages: readonly { agent: AgentInfo; text: string }[]):
     .join(" ");
 }
 
+function plainWords(text: string): string {
+  return text
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim();
+}
+
+/**
+ * The note on what a session does, unless its name already says it: "Claude, fix the jump" is
+ * working on "Fix the jump." in its first turn.
+ */
+function noteOf(agent: AgentStatus): string {
+  if (agent.note === undefined) return "";
+  const topic = agent.topic === undefined ? "" : plainWords(agent.topic);
+  const said =
+    topic !== "" &&
+    plainWords(agent.name).includes(topic) &&
+    plainWords(agent.note).startsWith(topic);
+  return said ? "" : `: ${agent.note}`;
+}
+
 /** One line per agent from the status board, e.g. "Tester is working: running the suite." */
 export function statusLine(agent: AgentStatus): string {
-  const note = agent.note === undefined ? "" : `: ${agent.note}`;
+  const name = spokenName(agent.name);
+  const note = noteOf(agent);
   switch (agent.state) {
     case "working":
-      return sentence(`${agent.name} is working${note}`);
+      return sentence(`${name} is working${note}`);
     case "waiting":
-      return sentence(`${agent.name} is done and waiting for you${note}`);
+      return sentence(`${name} is done and waiting for you${note}`);
     case "approval":
-      return sentence(`${agent.name} needs your approval${note}`);
+      return sentence(`${name} needs your approval${note}`);
     case "idle":
-      return sentence(`${agent.name} is idle${note}`);
+      return sentence(`${name} is idle${note}`);
     case "ended":
-      return sentence(`${agent.name} has ended${note}`);
+      return sentence(`${name} has ended${note}`);
     default:
-      return sentence(`${agent.name} is open${note}`);
+      return sentence(`${name} is open${note}`);
   }
+}
+
+/**
+ * A session with something to tell the user: working, or waiting for their approval. Idle ones
+ * and ones that finished are left out of a status, which would only list them.
+ */
+export function hasNews(agent: AgentStatus): boolean {
+  return agent.state === "working" || agent.state === "approval";
 }
 
 /** What the user said, without "okay, can you…" in front. */
@@ -475,15 +509,22 @@ export function createSwitchboard(parts: SwitchboardParts): Switchboard {
 
       if (checkAll.test(request)) {
         const agents = parts.agents.list();
+        const busy = agents.filter(hasNews);
         const board =
-          agents.length === 0 ? "No agent sessions are open." : agents.map(statusLine).join(" ");
+          agents.length === 0
+            ? "No agent sessions are open."
+            : busy.length === 0
+              ? `Nothing is running in your ${agents.length === 1 ? "session" : `${agents.length} sessions`} right now.`
+              : busy.map(statusLine).join(" ");
         const news = kept.length === 0 ? "" : ` Kept for later: ${bundle(kept.splice(0))}`;
         return `${board}${news}`;
       }
 
       const checked = checkOne.exec(request);
       const who = checked?.slice(1).find((group) => group !== undefined);
-      if (who !== undefined) {
+      // "How is it going?" names no session, though a session's first request may hold "it".
+      const pronoun = who !== undefined && currentLine.exec(who)?.[0].trim() === who.trim();
+      if (who !== undefined && !pronoun) {
         const found = parts.agents.match(who);
         if (found.length === 1 && found[0] !== undefined) {
           const agent = found[0];

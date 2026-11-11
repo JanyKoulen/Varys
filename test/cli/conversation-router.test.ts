@@ -6,6 +6,7 @@ import {
   folderMatches,
   type Routed,
   type RouterParts,
+  spokenStatus,
   statusReport,
   taskName,
 } from "../../src/cli/conversation-router.js";
@@ -108,7 +109,14 @@ describe("conversation router", () => {
 
   it("answers 'what's running?' from the sessions and shelf, without Claude", async () => {
     const sessions: AgentStatus[] = [
-      { id: "g", name: "game", state: "working", note: "fixing the jump", lastActive: 0 },
+      {
+        id: "g",
+        name: "game",
+        state: "working",
+        note: "fixing the jump",
+        workingSince: 10 * hour - 120_000,
+        lastActive: 0,
+      },
     ];
     const shelf: ShelfEntry[] = [
       {
@@ -121,16 +129,30 @@ describe("conversation router", () => {
       },
     ];
     const t = setup({ sessions: () => sessions, shelf: () => shelf });
-    expect(says(await t.route("what's running?"))).toBe(
-      'game is working: fixing the jump. The task "email my sister" is done.',
-    );
+    expect(says(await t.route("what's running?"))).toBe("game is working, 2 minutes in.");
     expect(says(await t.route("What local sessions do I have running right now?"))).toBe(
-      'game is working: fixing the jump. The task "email my sister" is done.',
+      "game is working, 2 minutes in.",
     );
-    expect(says(await t.route("So... what's running?"))).toBe(
-      'game is working: fixing the jump. The task "email my sister" is done.',
-    );
+    expect(says(await t.route("So... what's running?"))).toBe("game is working, 2 minutes in.");
+    expect(says(await t.route("are you done yet?"))).toBe("game is working, 2 minutes in.");
     expect(t.started).toEqual([]);
+  });
+
+  it("leaves small talk and longer sentences to Claude, rather than reading out a status", async () => {
+    const t = setup({
+      sessions: () => [{ id: "g", name: "game", state: "working", lastActive: 0 }],
+    });
+    for (const words of [
+      "how's it going?",
+      "How is it going, bro",
+      "what's going on",
+      "what's happening",
+      "I wonder what's running on the server",
+      "what are you doing tonight",
+    ]) {
+      expect("answer" in (await t.route(words)), words).toBe(true);
+    }
+    expect(t.started).toHaveLength(6);
   });
 
   it("stops the task in progress only while one is", async () => {
@@ -183,11 +205,93 @@ describe("statusReport", () => {
       'The task "open X" is working, 40 seconds in, using the browser.',
     );
   });
+});
 
-  it("answers 'how's it going?' from what Varys knows, without Claude", async () => {
-    const t = setup();
-    expect(says(await t.route("how's it going?"))).toMatch(/^Nothing is running/);
-    expect(t.started).toEqual([]);
+describe("spokenStatus", () => {
+  const now = 10 * hour;
+  const task = (id: string, extra: Partial<ShelfEntry> = {}): ShelfEntry => ({
+    kind: "task",
+    id,
+    since: now - 120_000,
+    at: now - 60_000,
+    title: "Yeah, I was- try to learn",
+    state: "working",
+    ...extra,
+  });
+
+  it("says so when nothing is running", () => {
+    expect(spokenStatus([], [], now)).toBe("Nothing is running.");
+  });
+
+  it("leaves out idle sessions and finished tasks", () => {
+    const sessions: AgentStatus[] = [
+      { id: "a", name: "Claude", state: "idle", note: "Done.", lastActive: 0 },
+      { id: "b", name: "website", state: "waiting", note: "All green.", lastActive: 0 },
+      { id: "c", name: "api", state: "ended", lastActive: 0 },
+    ];
+    const shelf = [
+      task("task-1", { state: "done" }),
+      task("task-2", { state: "failed" }),
+      { ...task("w"), kind: "session" as const, state: "ended", title: "website" },
+    ];
+    expect(spokenStatus(sessions, shelf, now)).toBe("Nothing is running.");
+  });
+
+  it("calls a request Varys runs 'your request', not words from the transcript", () => {
+    const home = "/Users/a/Varys General";
+    const shelf = [
+      task("task-1", { folder: home, note: "running commands" }),
+      task("task-2", { folder: "/Users/a/code/website", since: now - 40_000 }),
+      task("task-3", { folder: home, state: "approval", note: "asks to run npm test" }),
+      task("task-4", { folder: "/Users/a/Varys" }),
+    ];
+    expect(spokenStatus([], shelf, now, home)).toBe(
+      "Your request is still going, 2 minutes in, running commands. " +
+        "Your request in website is still going, 40 seconds in. " +
+        "Another request needs your approval. And 1 more.",
+    );
+    expect(spokenStatus([], [task("task-4", { folder: "/Users/a/Varys" })], now, home)).toBe(
+      "Your request in your Varys project is still going, 2 minutes in.",
+    );
+  });
+
+  it("calls a routine by its name", () => {
+    const shelf = [task("morning-briefing-1", { title: "morning-briefing", note: "using Gmail" })];
+    expect(spokenStatus([], shelf, now)).toBe(
+      "The morning briefing routine is still going, 2 minutes in, using Gmail.",
+    );
+  });
+
+  it("says which sessions work or need the user, telling two of one name apart", () => {
+    const sessions: AgentStatus[] = [
+      {
+        id: "a",
+        name: "game",
+        topic: "fix the jump",
+        state: "working",
+        workingSince: now - 30_000,
+        lastActive: 0,
+      },
+      { id: "b", name: "game", topic: "add a pause menu", state: "approval", lastActive: 0 },
+      {
+        id: "c",
+        name: "Claude, look at the trace",
+        topic: "look at the trace",
+        state: "working",
+        lastActive: 0,
+      },
+    ];
+    expect(spokenStatus(sessions, [], now)).toBe(
+      "game, fix the jump, is working, 30 seconds in. " +
+        "game, add a pause menu, needs your approval. " +
+        "Claude, look at the trace, is working.",
+    );
+  });
+
+  it("leaves out a task that has said nothing for five hours", () => {
+    expect(spokenStatus([], [task("task-1", { at: now - 6 * hour })], now)).toBe(
+      "Nothing is running.",
+    );
   });
 });
 

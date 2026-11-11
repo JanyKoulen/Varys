@@ -276,4 +276,78 @@ describe("agent check-in and status", () => {
     expect(agentName("Claude", "/Users/me/my-app")).toBe("my-app");
     expect(agentName("Claude", "/Users/me/.claude/scratch-2026-10-21-7946ef")).toBe("Claude");
   });
+
+  it("never names a session after Varys, which would sound like Varys itself", () => {
+    expect(agentName("Claude", "/Users/me/Varys")).toBe("Claude");
+    expect(agentName("Codex", "/Users/me/.varys")).toBe("Codex");
+    expect(agentName("Claude", "/Users/me/Varys General")).toBe("Claude");
+    expect(agentName("Claude", "/Users/me/varys-test")).toBe("Claude");
+    expect(agentName("Claude", "/Users/me/various")).toBe("various");
+  });
+
+  it("names sessions in a folder called Varys by their first request", () => {
+    const registry = createAgentRegistry();
+    const folder = "/Users/me/Varys";
+    const hooks = { folder, harness: "claude-code" as const };
+    registry.update({ sessionId: "v1", harnessPid: 1, state: "idle", ...hooks });
+    registry.update({ sessionId: "v2", harnessPid: 2, state: "idle", ...hooks });
+    registry.update({ sessionId: "v3", state: "idle", folder: "/Users/me/.varys" });
+    expect(registry.list().map((agent) => agent.name)).toEqual(["Claude", "Claude", "Agent"]);
+
+    registry.update({ sessionId: "v1", state: "working", task: "Fix the zap sound, please" });
+    registry.update({ sessionId: "v2", state: "working", task: "Look at the trace from today" });
+    registry.update({ sessionId: "v1", state: "working", task: "Now push it" });
+    expect(registry.list().map((agent) => agent.name)).toEqual([
+      "Claude, fix the zap sound",
+      "Claude, look at the trace",
+      "Agent",
+    ]);
+    expect(registry.match("the zap sound").map((agent) => agent.sessionId)).toEqual(["v1"]);
+
+    // An MCP server started before an update still checks in as "Varys".
+    expect(registry.checkIn({ agent: { id: "m1", name: "Varys" }, folder, harnessPid: 2 })).toEqual(
+      { id: "m1", name: "Claude, look at the trace" },
+    );
+  });
+
+  it("keeps the first request of every session, and a session's name across a restart", () => {
+    const registry = createAgentRegistry();
+    registry.update({
+      sessionId: "g1",
+      folder: "/code/game",
+      state: "working",
+      task: "Fix the jump",
+    });
+    registry.update({
+      sessionId: "v1",
+      folder: "/me/Varys",
+      state: "working",
+      task: "Fix the zap",
+    });
+    const before = registry.list();
+    expect(before).toMatchObject([
+      { name: "game", topic: "fix the jump" },
+      { name: "Agent, fix the zap", topic: "fix the zap" },
+    ]);
+
+    const after = createAgentRegistry();
+    after.restore(before);
+    expect(after.list()).toMatchObject([
+      { name: "game", topic: "fix the jump" },
+      { name: "Agent, fix the zap", topic: "fix the zap" },
+    ]);
+    // A session listed by an older Varys, as "Varys", gets the harness's name instead.
+    const older = createAgentRegistry();
+    older.restore([
+      {
+        id: "v2",
+        name: "Varys",
+        sessionId: "v2",
+        folder: "/me/Varys",
+        harness: "claude-code",
+        lastActive: Date.now(),
+      },
+    ]);
+    expect(older.list()).toMatchObject([{ name: "Claude" }]);
+  });
 });

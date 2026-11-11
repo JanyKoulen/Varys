@@ -1,7 +1,7 @@
 import { basename } from "node:path";
-import type { ShelfEntry } from "../routines/shelf.js";
-import type { AgentStatus } from "./agent-registry.js";
-import { type Switchboard, statusLine } from "./switchboard.js";
+import { type ShelfEntry, taskIdPrefix } from "../routines/shelf.js";
+import { type AgentStatus, plainFolder } from "./agent-registry.js";
+import { hasNews, type Switchboard, spokenName, statusLine } from "./switchboard.js";
 
 /**
  * Claude's work on one request: streams its answer to `onText` and resolves with all of it.
@@ -55,6 +55,8 @@ export interface RouterParts {
   shelf: () => ShelfEntry[];
   /** Project folders a task can start in: those of the user's sessions and the place's own. */
   folders: () => string[];
+  /** The general folder, where requests that name no project run: a status doesn't name it. */
+  home?: string;
   task: StartTask;
   /** Runs a `user_said` routine whose phrase was said on the device. True if one was. */
   routine?: (words: string, deviceId: string | undefined) => boolean;
@@ -103,8 +105,12 @@ const lead = /^(?:(?:and|so|okay|ok|hey|please|can you|could you|would you|varys
 /** "Stop", "cancel that", "never mind": the user wants Claude's task stopped. */
 export const stopTask =
   /^(?:(?:no|okay|ok|actually|wait|please)[\s,.!?…-]+)*(?:stop|cancel|never ?mind|forget it|stop it|stop that|cancel (?:it|that|the task))[\s.!]*(?:please)?[\s.!]*$/i;
+/**
+ * A clear status question, as all the user said: "what's running?", "are you done yet?". Small
+ * talk such as "how's it going" goes to Claude, which knows what is running too.
+ */
 const whatsRunning =
-  /\b(what'?s running|what is running|what'?s going on|what is going on|anything running|what are you (?:doing|working on)|what'?s happening|how'?s it going|how is it going|how far (?:are you|along)|are you (?:done|finished) yet|is it (?:done|finished) yet|(?:what|which) (?:\w+ )?(?:sessions|agents|chats|tasks) (?:do i have |have i got |are |i have )?(?:open|running))\b/i;
+  /^(?:what'?s running|what is running|(?:is )?anything running|what are you (?:doing|working on)|how far (?:are you|along(?: are you)?)|are you (?:done|finished) yet|is it (?:done|finished) yet|(?:what|which) (?:\w+ )?(?:sessions|agents|chats|tasks) (?:do i have |have i got |are |i have )?(?:open|running))(?:[\s,]+(?:now|right now|varys))*[\s.!?…]*$/i;
 /** "What time is it?": answered from the clock, without Claude. Not "what time is it in Tokyo". */
 const asksTime =
   /^(?:(?:um|uh|oh|hey|hi|sorry|tell me|do you know|varys)[\s,.!?…-]+)*(?:what'?s the time|what is the time|what time is it|what time'?s it|(?:do you )?(?:know|have) the time|tell me the time)(?:[\s,]+(?:now|right now|please|varys))*[\s.!?…]*$/i;
@@ -142,6 +148,8 @@ const followMs = 10 * 60_000;
 export const stoppedReply = "Okay, I stopped.";
 const statusWindowMs = 5 * 3_600_000;
 const maxStatusLines = 6;
+/** A spoken status names this many things at most, and counts the rest. */
+const maxSpokenLines = 3;
 
 function sentence(text: string): string {
   const trimmed = text.trim();
@@ -157,7 +165,7 @@ const dangling = /^(?:a|an|the|to|of|in|on|at|for|and|or|with|my|your|about|from
 
 /**
  * A short name for a task, from the user's request: "Okay, can you write an email to my sister
- * about Sunday please" → "write an email to my sister". Used in "how's it going?" and the view.
+ * about Sunday please" → "write an email to my sister". Shown in the view, not said.
  */
 export function taskName(request: string): string {
   const core = request.trim().replace(askLead, "").replace(askTail, "").trim();
@@ -201,7 +209,10 @@ export function sessionsNote(sessions: readonly AgentStatus[]): string {
     .join(" ");
 }
 
-/** "Game is working: fix the jump. Your task "email Sam" is done." from what Varys knows. */
+/**
+ * "Game is working: fix the jump. The task "email Sam" is done.": what Varys knows of the last
+ * five hours, for Claude's background. The user hears `spokenStatus` instead.
+ */
 export function statusReport(
   sessions: readonly AgentStatus[],
   shelf: readonly ShelfEntry[],
@@ -212,7 +223,7 @@ export function statusReport(
   for (const entry of recent) {
     if (entry.kind === "task") {
       if (entry.state === "working") {
-        // "How's it going?" gets how long it has run and what it is doing, from the task itself.
+        // How long it has run and what it is doing, from the task itself.
         const doing = entry.note === undefined ? "" : `, ${entry.note}`;
         lines.push(
           sentence(
@@ -228,6 +239,68 @@ export function statusReport(
   }
   if (lines.length === 0) return "Nothing is running, and nothing happened in the last five hours.";
   const shown = lines.slice(0, maxStatusLines);
+  const more = lines.length - shown.length;
+  return [...shown, ...(more > 0 ? [`And ${more} more.`] : [])].join(" ");
+}
+
+/**
+ * Where a task runs, said after "your request": nothing for the general folder, else the
+ * project's folder, as "your Varys project" for one named after Varys.
+ */
+function spokenPlace(folder: string | undefined, home: string | undefined): string {
+  if (folder === undefined || folder === home) return "";
+  return plainFolder(folder) ? " in your Varys project" : ` in ${basename(folder)}`;
+}
+
+/**
+ * What Varys says to "what's running?": only what is running or waits for the user, a few
+ * short lines. A task Varys started is "your request" rather than words from the transcript,
+ * which are often half a sentence; a routine is called by its name.
+ */
+export function spokenStatus(
+  sessions: readonly AgentStatus[],
+  shelf: readonly ShelfEntry[],
+  now: number,
+  home?: string,
+): string {
+  const busy = sessions.filter(hasNews);
+  // Two sessions of one name are told apart by their first request.
+  const names = busy.map((agent) => agent.name.toLowerCase());
+  const lines = busy.map((agent) => {
+    const twin = names.filter((name) => name === agent.name.toLowerCase()).length > 1;
+    const topic = agent.topic;
+    const name = spokenName(
+      twin && topic !== undefined && !agent.name.includes(topic)
+        ? `${agent.name}, ${topic}`
+        : agent.name,
+    );
+    if (agent.state === "approval") return `${name} needs your approval.`;
+    const since = agent.workingSince;
+    return since === undefined
+      ? `${name} is working.`
+      : `${name} is working, ${spokenDuration(now - since)} in.`;
+  });
+  const places = new Set<string>();
+  for (const entry of shelf) {
+    if (entry.kind !== "task" || now - entry.at > statusWindowMs) continue;
+    if (entry.state !== "working" && entry.state !== "approval") continue;
+    let who: string;
+    if (entry.id.startsWith(taskIdPrefix)) {
+      const where = spokenPlace(entry.folder, home);
+      who = `${places.has(where) ? "Another request" : "Your request"}${where}`;
+      places.add(where);
+    } else {
+      who = `The ${entry.title.replace(/[-_]+/g, " ")} routine`;
+    }
+    if (entry.state === "approval") {
+      lines.push(`${who} needs your approval.`);
+      continue;
+    }
+    const doing = entry.note === undefined ? "" : `, ${entry.note}`;
+    lines.push(sentence(`${who} is still going, ${spokenDuration(now - entry.since)} in${doing}`));
+  }
+  if (lines.length === 0) return "Nothing is running.";
+  const shown = lines.slice(0, maxSpokenLines);
   const more = lines.length - shown.length;
   return [...shown, ...(more > 0 ? [`And ${more} more.`] : [])].join(" ");
 }
@@ -359,7 +432,7 @@ export function createRouter(parts: RouterParts): Router {
       const clock = clockAnswer(words, new Date(now()));
       if (clock !== undefined) return { say: clock };
       if (whatsRunning.test(words)) {
-        return { say: statusReport(parts.sessions(), parts.shelf(), now()) };
+        return { say: spokenStatus(parts.sessions(), parts.shelf(), now(), parts.home) };
       }
       const used = await parts.use(words);
       if (used !== undefined) return { say: used };
