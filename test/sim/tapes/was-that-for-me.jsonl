@@ -1,0 +1,27 @@
+{"t":0,"kind":"tape","v":1,"at":"2026-11-11T13:39:00.000Z","user":"Alex","quietSeconds":30,"voice":"learning","devices":[{"id":"mac","name":"Mac speakers and mic"}],"note":"Written by hand after a real conversation, with made-up words: in an open conversation the user says two things the live voice lets go without a word, once after Claude answered and once while Claude works. Varys used to ask \"Was that for me?\" both times."}
+{"t":1000,"kind":"speech","device":"mac","ms":700,"db":-18,"text":"Hey Varys","who":"user"}
+{"t":1700,"kind":"wake","device":"mac"}
+{"t":1750,"kind":"live","session":1,"dir":"sent","event":{"type":"session.start"}}
+{"t":2600,"kind":"live","session":1,"dir":"got","event":{"type":"session.started"}}
+{"t":2600,"kind":"speech","device":"mac","ms":2600,"db":-18,"text":"Varys tell me when you hear a knock","who":"user"}
+{"t":3400,"kind":"live","session":1,"dir":"got","event":{"type":"session.input_transcript.delta","delta":"Varys, tell me when"}}
+{"t":5300,"kind":"live","session":1,"dir":"got","event":{"type":"session.input_transcript.delta","delta":" you hear a knock."}}
+{"t":8700,"kind":"routed","words":"Varys, tell me when you hear a knock.","to":"answer"}
+{"t":8700,"kind":"answer","words":"Varys, tell me when you hear a knock.","firstMs":2000,"ms":2700,"text":"Sure, I'll tell you when I hear a knock.","cancelled":false}
+{"t":18000,"kind":"speech","device":"mac","ms":2400,"db":-18,"text":"okay tell me what sound I am making now","who":"user"}
+{"t":18800,"kind":"live","session":1,"dir":"got","event":{"type":"session.input_transcript.delta","delta":"Okay... Tell me"}}
+{"t":20500,"kind":"live","session":1,"dir":"got","event":{"type":"session.input_transcript.delta","delta":" what sound I'm making now."}}
+{"t":23000,"kind":"speech","device":"mac","ms":1500,"db":-18,"text":"what sound I am making","who":"user"}
+{"t":23600,"kind":"live","session":1,"dir":"got","event":{"type":"session.input_transcript.delta","delta":"What sound I'm making."}}
+{"t":25200,"kind":"routed","words":"Okay... Tell me what sound I'm making now. What sound I'm making.","to":"answer"}
+{"t":25200,"kind":"answer","words":"Okay... Tell me what sound I'm making now. What sound I'm making.","firstMs":2000,"ms":2700,"text":"I can't name a sound on demand. I only listen for the ones you ask for.","cancelled":false}
+{"t":40000,"kind":"speech","device":"mac","ms":3000,"db":-18,"text":"Varys find the song from the film last night and play it","who":"user"}
+{"t":40800,"kind":"live","session":1,"dir":"got","event":{"type":"session.input_transcript.delta","delta":"Varys, find the song from the film"}}
+{"t":43200,"kind":"live","session":1,"dir":"got","event":{"type":"session.input_transcript.delta","delta":" last night and play it."}}
+{"t":44100,"kind":"routed","words":"Varys, find the song from the film last night and play it.","to":"answer"}
+{"t":44100,"kind":"answer","words":"Varys, find the song from the film last night and play it.","firstMs":50000,"ms":52000,"text":"It's playing now.","cancelled":false}
+{"t":62000,"kind":"speech","device":"mac","ms":1500,"db":-18,"text":"did you find the song","who":"user"}
+{"t":62600,"kind":"live","session":1,"dir":"got","event":{"type":"session.input_transcript.delta","delta":"Did you find the song?"}}
+{"t":66000,"kind":"speech","device":"mac","ms":2400,"db":-18,"text":"yeah I was wondering if you did find the song","who":"user"}
+{"t":66700,"kind":"live","session":1,"dir":"got","event":{"type":"session.input_transcript.delta","delta":"Yeah, I was wondering if you did find the song."}}
+{"t":69000,"kind":"routed","words":"Did you find the song? Yeah, I was wondering if you did find the song.","to":"answer"}

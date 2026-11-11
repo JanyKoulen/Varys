@@ -12,6 +12,8 @@ export interface Sound {
   text: string;
   /** Samples in the whole utterance at its sample rate. */
   length: number;
+  /** How loud it reaches the microphone, when not the usual for its source. */
+  levelDb?: number;
 }
 
 export interface SoundRun {
@@ -42,9 +44,16 @@ export function createSounds() {
       text: string,
       sampleRate: number,
       ms = speechMs(text),
+      levelDb?: number,
     ): { sound: Sound; samples: Int16Array } {
       const length = Math.round((ms / 1000) * sampleRate);
-      const sound: Sound = { id: next, source, text, length };
+      const sound: Sound = {
+        id: next,
+        source,
+        text,
+        length,
+        ...(levelDb === undefined ? {} : { levelDb }),
+      };
       next += 1;
       sounds.set(sound.id, sound);
       return { sound, samples: new Int16Array(length).fill(sound.id) };

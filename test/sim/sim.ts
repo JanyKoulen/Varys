@@ -22,22 +22,38 @@ import { MIC_SAMPLE_RATE } from "../../src/sensors/binary.js";
 import { createSensorHub } from "../../src/sensors/hub.js";
 import { createPlaces, type PlaceSettings, type Role } from "../../src/server/places.js";
 import type { Ears } from "../../src/voice/attention.js";
-import { createOpenAILiveConversation } from "../../src/voice/live-conversation/openai.js";
+import {
+  type ConnectLiveSocket,
+  createOpenAILiveConversation,
+} from "../../src/voice/live-conversation/openai.js";
 import { Secret } from "../../src/voice/secret.js";
 import { unheardSpeech } from "../../src/voice/speech.js";
 import { startsWithWakePhrase, withoutWakePhrase } from "../../src/voice/wake-phrase.js";
 import type { VoiceCheck } from "../../src/voice/your-voice.js";
 import { type AgentScript, createSimAgent } from "./agent.js";
-import { createScriptedLive, type LiveBrain, type ScriptedLiveOptions } from "./gpt-live.js";
+import {
+  createScriptedLive,
+  type LiveBrain,
+  type ScriptedLiveOptions,
+  type ScriptedLiveSession,
+} from "./gpt-live.js";
 import { createPhone, type Overlap, type Played } from "./phone.js";
-import { createSounds, type Sound, speechMs } from "./sounds.js";
+import { createSounds, type Sound, type Sounds, speechMs } from "./sounds.js";
 
 export interface SimOptions {
   /** Routine files by name, as in ~/.varys/routines. */
   routines?: Record<string, string>;
   /** How GPT-Live answers the user. */
-  live: LiveBrain;
+  live?: LiveBrain;
   liveOptions?: ScriptedLiveOptions;
+  /**
+   * Another stand-in for GPT-Live in place of the scripted one, made when the scene starts,
+   * e.g. one played back from a tape.
+   */
+  liveStandIn?: (sounds: Sounds) => {
+    connect: ConnectLiveSocket;
+    sessions: ScriptedLiveSession[];
+  };
   /** How the coding agent handles routine runs and voice requests. */
   agent: AgentScript;
   /** Seconds after Varys last answered before a live conversation closes. */
@@ -232,7 +248,7 @@ export async function createSim(options: SimOptions) {
     let level = -70;
     for (const run of sounds.runs(audio)) {
       if (run.sound === undefined || run.samples <= 2) continue;
-      level = Math.max(level, levels[run.sound.source] ?? -45);
+      level = Math.max(level, run.sound.levelDb ?? levels[run.sound.source] ?? -45);
     }
     return { speech: level > -70, levelDb: level };
   };
@@ -275,7 +291,9 @@ export async function createSim(options: SimOptions) {
     return heard.join(" ");
   };
 
-  const scripted = createScriptedLive(sounds, options.live, options.liveOptions);
+  const scripted =
+    options.liveStandIn?.(sounds) ??
+    createScriptedLive(sounds, options.live ?? (() => ({})), options.liveOptions);
   const conversation = createOpenAILiveConversation({
     apiKey: new Secret("sk-sim"),
     model: "gpt-live",
@@ -454,6 +472,22 @@ export async function createSim(options: SimOptions) {
       async says(text: string, deviceId?: string): Promise<void> {
         await wait(this.startsSaying(text, deviceId));
       },
+    },
+    /**
+     * The microphone of a device, the phone by default, hears `text` from `source` for `ms`,
+     * e.g. the user or a TV, as loud as `levelDb` if given. The scene goes on meanwhile.
+     */
+    hears(sound: {
+      source: string;
+      text: string;
+      ms?: number;
+      levelDb?: number;
+      deviceId?: string;
+    }): number {
+      const ms = sound.ms ?? speechMs(sound.text);
+      const { samples } = sounds.make(sound.source, sound.text, MIC_SAMPLE_RATE, ms, sound.levelDb);
+      phoneOf(sound.deviceId).hear(samples);
+      return ms;
     },
     room: {
       /**

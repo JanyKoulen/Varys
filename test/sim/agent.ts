@@ -43,8 +43,8 @@ export function createSimAgent(script: AgentScript, name = "claude-code") {
   const tasks: AgentTask[] = [];
   /** The quiet last turns of conversations, which ask the agent to update the profile. */
   const remembered: string[] = [];
-  /** The task a session is working on, which takes words added meanwhile. */
-  let running: AgentTask | undefined;
+  /** The task each folder's session is working on, which takes words added meanwhile. */
+  const running = new Map<string | undefined, AgentTask>();
 
   const perform = async (
     prompt: string,
@@ -69,13 +69,21 @@ export function createSimAgent(script: AgentScript, name = "claude-code") {
       added: [],
     };
     tasks.push(task);
-    running = task;
+    if (via === "session") running.set(folder, task);
+    // Called off the moment Varys stops it, though the script runs on to its end.
+    signal?.addEventListener(
+      "abort",
+      () => {
+        if (task.endedAt === undefined) task.cancelled = true;
+      },
+      { once: true },
+    );
     const work = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
     const write = (text: string) => {
       if (signal?.aborted !== true) onText?.(text);
     };
     const reply = await script(task, { work, write, signal });
-    if (running === task) running = undefined;
+    if (running.get(folder) === task) running.delete(folder);
     task.endedAt = Date.now();
     task.cancelled = signal?.aborted === true;
     task.reply = task.cancelled ? { ok: false, spoken: "", error: "cancelled" } : reply;
@@ -91,12 +99,16 @@ export function createSimAgent(script: AgentScript, name = "claude-code") {
       // Like Claude Code's, the session's replies name it, so a follow-up continues it.
       const id = `sim-${folder ?? "varys"}`;
       let turns = Promise.resolve();
+      // Closing the session ends its process, and with it the turn it was working on.
+      const ended = new AbortController();
       const session: AgentSession = {
         alive: true,
         send(turn, signal) {
+          const stops =
+            signal === undefined ? ended.signal : AbortSignal.any([signal, ended.signal]);
           const reply = turns.then(async () => ({
             sessionId: id,
-            ...(await perform(turn.prompt, "session", signal, turn.onText, folder)),
+            ...(await perform(turn.prompt, "session", stops, turn.onText, folder)),
           }));
           turns = reply.then(
             () => {},
@@ -105,12 +117,14 @@ export function createSimAgent(script: AgentScript, name = "claude-code") {
           return reply;
         },
         steer(prompt) {
-          if (running === undefined || running.via !== "session") return false;
-          running.added.push(addedWords.exec(prompt)?.[1] ?? prompt);
+          const task = running.get(folder);
+          if (task === undefined || !session.alive) return false;
+          task.added.push(addedWords.exec(prompt)?.[1] ?? prompt);
           return true;
         },
         async close() {
           (session as { alive: boolean }).alive = false;
+          ended.abort();
         },
       };
       return session;

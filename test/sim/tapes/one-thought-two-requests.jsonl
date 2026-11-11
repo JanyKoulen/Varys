@@ -1,0 +1,25 @@
+{"t":0,"kind":"tape","v":1,"at":"2026-11-11T14:00:00.000Z","user":"Alex","quietSeconds":30,"voice":"learning","devices":[{"id":"mac","name":"Mac speakers and mic"}],"note":"Written by hand after a real conversation, with made-up words: the user pauses for under a second in the middle of one thought. The live voice hands on the first half at the pause, and Claude passes it to the atlas project. Then the live voice takes the rest as a new turn and hands that on too, Claude passes it to the same project's chat, and that stopped the project's first answer: \"Okay, I stopped.\""}
+{"t":1000,"kind":"speech","device":"mac","ms":700,"db":-18,"text":"Hey Varys","who":"user"}
+{"t":1700,"kind":"wake","device":"mac"}
+{"t":1750,"kind":"live","session":1,"dir":"sent","event":{"type":"session.start"}}
+{"t":2600,"kind":"live","session":1,"dir":"got","event":{"type":"session.started"}}
+{"t":2800,"kind":"speech","device":"mac","ms":5800,"db":-18,"text":"I asked you about the code earlier if it was good or not could you check and tell me more about it","who":"user"}
+{"t":3800,"kind":"live","session":1,"dir":"got","event":{"type":"session.input_transcript.delta","delta":"I asked you about the code earlier,"}}
+{"t":6000,"kind":"live","session":1,"dir":"got","event":{"type":"session.input_transcript.delta","delta":" if it was good or not,"}}
+{"t":8700,"kind":"live","session":1,"dir":"got","event":{"type":"session.input_transcript.delta","delta":" could you check and tell me more about it?"}}
+{"t":9200,"kind":"live","session":1,"dir":"got","event":{"type":"session.output_transcript.delta","delta":"Sure."}}
+{"t":9200,"kind":"live","session":1,"dir":"got","event":{"type":"session.output_audio.delta","ms":500}}
+{"t":9300,"kind":"live","session":1,"dir":"got","event":{"type":"session.delegation.created","delegation":{"id":"delegation-1","target":"client"}}}
+{"t":9500,"kind":"speech","device":"mac","ms":2800,"db":-18,"text":"the quality itself like explain more about it to me","who":"user"}
+{"t":9600,"kind":"routed","words":"I asked you about the code earlier, if it was good or not, could you check and tell me more about it?","to":"answer"}
+{"t":9600,"kind":"answer","words":"I asked you about the code earlier, if it was good or not, could you check and tell me more about it?","firstMs":2900,"ms":3000,"text":"I've asked your atlas session for the details. I'll read you its answer when it's ready.","cancelled":false}
+{"t":11000,"kind":"handoff","project":"atlas","request":"Is the atlas code good? Look again and tell the user more about it.","sameChat":false,"answer":{"ms":60000,"text":"The atlas code is in good shape. One module has grown too big, and one test fails now and then."}}
+{"t":9700,"kind":"live","session":1,"dir":"sent","event":{"type":"session.thinking.append","delegation_id":"delegation-1","content":"The answer is being said out loud, in your voice. Say nothing until it is done."}}
+{"t":10300,"kind":"live","session":1,"dir":"got","event":{"type":"session.input_transcript.delta","delta":"The quality itself, like,"}}
+{"t":12400,"kind":"live","session":1,"dir":"got","event":{"type":"session.input_transcript.delta","delta":" explain more about it to me."}}
+{"t":12800,"kind":"live","session":1,"dir":"got","event":{"type":"session.output_transcript.delta","delta":"On it."}}
+{"t":12800,"kind":"live","session":1,"dir":"got","event":{"type":"session.output_audio.delta","ms":500}}
+{"t":12900,"kind":"live","session":1,"dir":"got","event":{"type":"session.delegation.created","delegation":{"id":"delegation-2","target":"client"}}}
+{"t":13200,"kind":"routed","words":"The quality itself, like, explain more about it to me.","to":"answer"}
+{"t":13200,"kind":"answer","words":"The quality itself, like, explain more about it to me.","firstMs":2000,"ms":2100,"text":"Got it, I've asked it to explain the quality itself.","cancelled":false}
+{"t":14000,"kind":"handoff","project":"atlas","request":"They want the code quality itself explained in plain words.","sameChat":true}
