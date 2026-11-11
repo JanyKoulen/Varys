@@ -410,13 +410,25 @@ async function checkAudio(deps: DoctorDependencies, { pass, note, problem }: Rep
   const today = traceFilePath(deps.paths.logs, (deps.now ?? (() => new Date()))());
   const lines = (await readFile(today, "utf8").catch(() => "")).split("\n");
   const started = lines.findLastIndex((line) => line.startsWith("==== Varys started"));
-  const macAudioOff = lines
-    .slice(Math.max(started, 0))
-    .find((line) => line.includes("Mac audio is off"));
+  const sinceStart = lines.slice(Math.max(started, 0));
+  const macAudioOff = sinceStart.find((line) => line.includes("Mac audio is off"));
   if (macAudioOff !== undefined) {
     note(
       `${macAudioOff.trim().slice(0, 200)}. Varys is using another microphone and speaker, ` +
         "without the Mac's echo cancelling.",
+    );
+  }
+  // The Mac helper says so when it can't hear what the Mac plays, or hears none of it.
+  const macSound = sinceStart.find(
+    (line) =>
+      line.includes("can't hear what the Mac plays") ||
+      line.includes("Varys hears none of it") ||
+      line.includes("hearing what the Mac plays didn't build"),
+  );
+  if (macSound !== undefined) {
+    note(
+      `${macSound.trim().slice(0, 300)}. Music and videos playing on the Mac can reach what ` +
+        "Varys hears; headphones keep them out.",
     );
   }
   const failed = lines.filter((line) => line.includes("could not set up the audio call"));

@@ -76,13 +76,51 @@ afterEach(() => {
 });
 
 describe("Mac audio", () => {
-  it("hands on what the microphone hears, even when a sample is split between reads", async () => {
+  it("hands on what the microphone hears, even when a pair is split between reads", async () => {
     const t = setup();
     const helper = t.helpers[0];
-    helper?.stdout.write(Buffer.from([0x01, 0x00, 0xff]));
-    helper?.stdout.write(Buffer.from([0xff]));
+    // Pairs: what the microphone heard, then what the Mac played (nothing, here).
+    helper?.stdout.write(Buffer.from([0x01, 0x00, 0x00]));
+    helper?.stdout.write(Buffer.from([0x00, 0xff, 0xff, 0x00, 0x00]));
     await new Promise((resolve) => setImmediate(resolve));
     expect(t.heard.flatMap((samples) => Array.from(samples))).toEqual([1, -1]);
+    t.peer.close();
+  });
+
+  it("takes what the Mac plays out of what the microphone hears, and says so", async () => {
+    const t = setup();
+    const helper = t.helpers[0];
+    // Four seconds of the Mac playing a changing tone that the microphone hears 40 ms later.
+    const rate = 48_000;
+    const delay = (40 * rate) / 1000;
+    const seconds = 4;
+    const sound = (i: number) =>
+      i < 0
+        ? 0
+        : Math.round(
+            8000 * Math.sin(i * (0.05 + 0.04 * Math.floor(i / 9000))) * ((i % 9000) / 9000),
+          );
+    const pairs = Buffer.alloc(seconds * rate * 4);
+    for (let i = 0; i < seconds * rate; i++) {
+      pairs.writeInt16LE(Math.round(sound(i - delay) / 4), i * 4);
+      pairs.writeInt16LE(sound(i), i * 4 + 2);
+    }
+    for (let at = 0; at < pairs.length; at += 4096)
+      helper?.stdout.write(pairs.subarray(at, at + 4096));
+    for (let turn = 0; turn < 100; turn++) await new Promise((resolve) => setImmediate(resolve));
+    const heard = t.heard.flatMap((samples) => Array.from(samples));
+    // All of it, but for the latest 10 ms or so, which it holds back.
+    expect(heard.length).toBeGreaterThan(seconds * rate - 960);
+    const loudness = (samples: number[]) =>
+      Math.sqrt(samples.reduce((sum, value) => sum + value * value, 0) / samples.length);
+    const before = [];
+    for (let i = 3 * rate; i < heard.length; i++) before.push(pairs.readInt16LE(i * 4));
+    expect(loudness(heard.slice(3 * rate))).toBeLessThan(loudness(before) / 10);
+    expect(
+      t.lines.some((line) =>
+        /^Mac audio hears the Mac's own sound in its microphone, \d+ ms late/.test(line),
+      ),
+    ).toBe(true);
     t.peer.close();
   });
 

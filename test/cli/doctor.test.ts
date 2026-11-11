@@ -306,6 +306,22 @@ describe("doctor", () => {
     expect(lines.join("\n")).not.toContain("Mac audio is off");
   });
 
+  it("notes when Varys can't hear what the Mac plays", async () => {
+    await healthy();
+    const { logs } = paths();
+    await mkdir(logs, { recursive: true });
+    const line =
+      "  Mac audio: other apps are playing but Varys hears none of it: if music or a video is on, " +
+      "allow System Audio Recording for your terminal app";
+    await writeFile(
+      join(logs, "varys-2026-10-23.log"),
+      ["==== Varys started Fri", line, "Varys is running."].join("\n"),
+    );
+    await doctor(deps());
+    expect(lines.join("\n")).toContain("allow System Audio Recording for your terminal app");
+    expect(lines.join("\n")).toContain("headphones keep them out");
+  });
+
   it("checks each open session's inbox without writing to it", async () => {
     await healthy();
     const probed: string[] = [];

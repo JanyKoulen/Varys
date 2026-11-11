@@ -6,10 +6,13 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { type AudioPeer, CALL_SAMPLE_RATE, type CallAudio, FRAME_SAMPLES } from "./call-audio.js";
+import { createMacSoundRemover } from "./mac-sound.js";
 
 // The Mac's own microphone and speaker for Varys, through a small Swift program that uses the
 // echo cancelling FaceTime uses. Varys plays what it says there instead of through a browser
-// tab, so a busy tab or a slow moment in Chrome can't break up its voice.
+// tab, so a busy tab or a slow moment in Chrome can't break up its voice. The program also
+// hands over what the Mac itself plays, so music and videos are taken back out of what the
+// microphone hears (see mac-sound.ts).
 
 const run = promisify(execFile);
 
@@ -34,12 +37,15 @@ const RESTART_MS = 2000;
 const MAX_RESTARTS = 5;
 /** Running this long counts as working, so the restart count starts over. */
 const STEADY_MS = 60_000;
+/** How often the log says how much of the Mac's own sound was taken out, while it is. */
+const MAC_SOUND_LOG_MS = 5 * 60_000;
 
 const infoPlist = `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
 <key>CFBundleIdentifier</key><string>dev.varys.audio</string>
 <key>NSMicrophoneUsageDescription</key><string>Varys listens for you through the microphone.</string>
+<key>NSAudioCaptureUsageDescription</key><string>Varys keeps what your Mac plays out of what it hears from you.</string>
 </dict></plist>
 `;
 
@@ -49,7 +55,9 @@ function sourcePath(): string {
 
 /**
  * Builds the helper with the Mac's Swift compiler (part of Xcode's command line tools) the
- * first time, and again whenever its source changes. Returns its path, or why it can't.
+ * first time, and again whenever its source changes. Returns its path, or why it can't. If the
+ * part that hears what the Mac plays doesn't build on this Mac, the helper is built without it
+ * (once), and Varys hears and speaks as before.
  */
 export async function buildMacAudio(
   binDir: string,
@@ -58,7 +66,10 @@ export async function buildMacAudio(
   const source = await readFile(sourcePath());
   const hash = createHash("sha256").update(source).digest("hex").slice(0, 12);
   const path = join(binDir, `varys-audio-${hash}`);
+  const plainPath = `${path}-plain`;
+  const failedNote = `${path}.failed`;
   if (existsSync(path)) return { ok: true, path };
+  if (existsSync(plainPath) && existsSync(failedNote)) return { ok: true, path: plainPath };
   try {
     await run("xcrun", ["--find", "swiftc"]);
   } catch {
@@ -70,14 +81,26 @@ export async function buildMacAudio(
   log("building the Mac audio helper (once, about half a minute)…");
   await mkdir(binDir, { recursive: true });
   const plist = join(binDir, "varys-audio.plist");
-  const building = `${path}.building`;
   await writeFile(plist, infoPlist);
+  const full = await compile(plist, path, ["-D", "VARYS_MAC_SOUND"]);
+  if (full === undefined) return { ok: true, path };
+  log(`Mac audio: hearing what the Mac plays didn't build here (${full}); building without it…`);
+  await writeFile(failedNote, `${full}\n`);
+  const plain = await compile(plist, plainPath, []);
+  if (plain === undefined) return { ok: true, path: plainPath };
+  return { ok: false, reason: `building it failed: ${plain}` };
+}
+
+/** Compiles the helper to `path`, and returns why it failed, if it did. */
+async function compile(plist: string, path: string, flags: string[]): Promise<string | undefined> {
+  const building = `${path}.building`;
   try {
     await run(
       "xcrun",
       [
         "swiftc",
         "-O",
+        ...flags,
         sourcePath(),
         "-o",
         building,
@@ -94,11 +117,11 @@ export async function buildMacAudio(
       { timeout: 300_000 },
     );
     await rename(building, path);
-    return { ok: true, path };
+    return undefined;
   } catch (error) {
     await rm(building, { force: true });
     const detail = (error as { stderr?: string }).stderr?.trim() || (error as Error).message;
-    return { ok: false, reason: `building it failed: ${detail.split("\n").slice(0, 5).join(" ")}` };
+    return detail.split("\n").slice(0, 5).join(" ");
   }
 }
 
@@ -153,6 +176,10 @@ export function createMacAudioPeer(options: MacAudioOptions): AudioPeer {
     let sentSince = 0;
     let ready = false;
     let carry: Buffer | undefined;
+    // The Mac's own sound, taken back out of what the microphone hears.
+    const remover = createMacSoundRemover();
+    let foundDelay: number | undefined;
+    let macSoundLoggedAt = now();
     // Times the helper ran out of audio to play, as it reports them, and how many are logged.
     let shortfalls = 0;
     let loggedShortfalls = 0;
@@ -173,16 +200,40 @@ export function createMacAudioPeer(options: MacAudioOptions): AudioPeer {
       longestWait = 0;
     };
 
+    const logMacSound = () => {
+      const delay = remover.delayMs();
+      if (delay !== undefined && foundDelay === undefined) {
+        options.log(
+          `Mac audio hears the Mac's own sound in its microphone, ${delay} ms late, and takes it out`,
+        );
+      }
+      foundDelay = delay;
+      if (now() - macSoundLoggedAt < MAC_SOUND_LOG_MS) return;
+      macSoundLoggedAt = now();
+      const { seconds, quieterDb } = remover.takeReport();
+      if (quieterDb === undefined || seconds < 1) return;
+      options.log(
+        `Mac audio took the Mac's own sound out of its microphone for ${Math.round(seconds)} s ` +
+          `of the last ${MAC_SOUND_LOG_MS / 60_000} minutes (${Math.round(quieterDb)} dB quieter, ` +
+          `${delay} ms late)`,
+      );
+    };
+
+    // Pairs of samples: what the microphone heard, then what the Mac played at that moment.
     helper.stdout?.on("data", (chunk: Buffer) => {
       const bytes = carry === undefined ? chunk : Buffer.concat([carry, chunk]);
-      const even = bytes.length - (bytes.length % 2);
-      carry = even < bytes.length ? bytes.subarray(even) : undefined;
-      if (even === 0) return;
-      const samples = new Int16Array(even / 2);
-      for (let index = 0; index < samples.length; index++) {
-        samples[index] = bytes.readInt16LE(index * 2);
+      const whole = bytes.length - (bytes.length % 4);
+      carry = whole < bytes.length ? bytes.subarray(whole) : undefined;
+      if (whole === 0) return;
+      const heard = new Int16Array(whole / 4);
+      const played = new Int16Array(whole / 4);
+      for (let index = 0; index < heard.length; index++) {
+        heard[index] = bytes.readInt16LE(index * 4);
+        played[index] = bytes.readInt16LE(index * 4 + 2);
       }
-      call.heard(samples);
+      const clean = remover.remove(heard, played);
+      if (clean.length > 0) call.heard(clean);
+      logMacSound();
     });
     let reports = "";
     helper.stdio[3]?.on("data", (chunk: Buffer) => {
