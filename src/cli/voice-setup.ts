@@ -3,15 +3,22 @@ import {
   createSpeechToText,
   createTextToSpeech,
   isModelInstalled,
-  kokoroModel,
-  parakeetModel,
   type VoiceConfig,
 } from "../voice/index.js";
+import { isLocal, type ProviderKey } from "../voice/provider.js";
+import {
+  findSpeechToTextProvider,
+  speechToTextProviders,
+} from "../voice/speech-to-text/providers.js";
 import {
   commonPhrases,
   createSpeechStore,
   withSpeechCache,
 } from "../voice/text-to-speech/cache.js";
+import {
+  findTextToSpeechProvider,
+  textToSpeechProviders,
+} from "../voice/text-to-speech/providers.js";
 import { findSystemVoice } from "../voice/text-to-speech/system.js";
 import { checkOpenAIKey, type KeyCheck } from "./openai-check.js";
 import { progressPhrases } from "./progress-talk.js";
@@ -35,11 +42,13 @@ export interface VoiceChoice {
 export interface VoiceSetupDependencies {
   createTextToSpeech: (config: VoiceConfig) => TextToSpeech;
   createSpeechToText: (config: VoiceConfig) => SpeechToText;
-  localModels: () => Promise<{ kokoro: boolean; parakeet: boolean }>;
+  /** Whether each provider that runs on this computer has its models installed, by name. */
+  localModels: () => Promise<Record<string, boolean>>;
+  /** Asks OpenAI whether its key works. */
   checkKey: (key: string) => Promise<KeyCheck>;
   /**
-   * The voice built into the computer, such as macOS's `say`: the backup when the local Kokoro
-   * voice isn't installed, so Varys can still say that OpenAI is unreachable.
+   * The voice built into the computer, such as macOS's `say`: the backup when no local voice is
+   * installed, so Varys can still say that its voice is unreachable.
    */
   systemVoice?: () => Promise<{ label: string; textToSpeech: TextToSpeech } | undefined>;
 }
@@ -48,16 +57,23 @@ function defaults(config: VoiceConfig): VoiceSetupDependencies {
   return {
     createTextToSpeech,
     createSpeechToText,
-    localModels: async () => ({
-      kokoro: await isModelInstalled(config.modelsDir, kokoroModel),
-      parakeet: await isModelInstalled(config.modelsDir, parakeetModel),
-    }),
+    localModels: async () => {
+      const installed: Record<string, boolean> = {};
+      for (const provider of [...textToSpeechProviders, ...speechToTextProviders]) {
+        if (provider.models === undefined) continue;
+        const each = await Promise.all(
+          provider.models.map((model) => isModelInstalled(config.modelsDir, model)),
+        );
+        installed[provider.name] = each.every(Boolean);
+      }
+      return installed;
+    },
     checkKey: (key) => checkOpenAIKey(key),
     systemVoice: () => findSystemVoice(),
   };
 }
 
-function withTextToSpeech(config: VoiceConfig, provider: "kokoro"): VoiceConfig {
+function withTextToSpeech(config: VoiceConfig, provider: string): VoiceConfig {
   const settings = config.settings;
   return {
     ...config,
@@ -65,7 +81,7 @@ function withTextToSpeech(config: VoiceConfig, provider: "kokoro"): VoiceConfig 
   };
 }
 
-function withSpeechToText(config: VoiceConfig, provider: "parakeet"): VoiceConfig {
+function withSpeechToText(config: VoiceConfig, provider: string): VoiceConfig {
   const settings = config.settings;
   return {
     ...config,
@@ -77,20 +93,25 @@ function message(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+/** Where a missing key goes, for messages: ` (OPENAI_API_KEY or "openai.apiKey")`. */
+function keyHint(key: ProviderKey | undefined): string {
+  return key === undefined ? "" : ` (${key.env} or "${key.service}.apiKey")`;
+}
+
 /**
- * Picks the voice and transcription providers. The OpenAI key is checked up front so a bad key
- * shows up at startup, not as silence later. When the local Kokoro and Parakeet models are
- * installed they back up OpenAI: used directly if OpenAI can't be used, or as a runtime
- * fallback if a request fails.
+ * Picks the voice and transcription providers named in the config. OpenAI's key is checked up
+ * front so a bad key shows up at startup, not as silence later. A cloud provider is backed up by
+ * the local voice and transcription when their models are installed: used directly if the cloud
+ * one can't be used, or as a runtime fallback if a request fails.
  */
 export async function chooseVoice(
   config: VoiceConfig,
   options: {
-    /** Where the key came from, for messages; see `findOpenAIKey`. */
+    /** Where the OpenAI key came from, for messages; see `findOpenAIKey`. */
     keySource?: string;
-    /** The key is a copied placeholder: treat OpenAI as unusable without asking it. */
+    /** The OpenAI key is a copied placeholder: treat OpenAI as unusable without asking it. */
     keyIsPlaceholder?: boolean;
-    /** Where short sentences said in the OpenAI voice are kept between runs. */
+    /** Where short sentences said in a cloud voice are kept between runs. */
     speechCacheDir?: string;
     warn: (line: string) => void;
     log: (line: string) => void;
@@ -99,8 +120,12 @@ export async function chooseVoice(
 ): Promise<VoiceChoice> {
   const { warn, log } = options;
   const settings = config.settings;
-  const usesOpenAI =
-    settings.textToSpeech.provider === "openai" || settings.speechToText.provider === "openai";
+  const voice = findTextToSpeechProvider(settings.textToSpeech.provider);
+  const ears = findSpeechToTextProvider(settings.speechToText.provider);
+  if (voice === undefined || ears === undefined) {
+    throw new Error("the config names a voice or transcription Varys doesn't have");
+  }
+  const usesOpenAI = voice.key?.service === "openai" || ears.key?.service === "openai";
 
   let openaiUsable = config.openaiApiKey !== undefined && options.keyIsPlaceholder !== true;
   if (usesOpenAI && openaiUsable && config.openaiApiKey !== undefined) {
@@ -116,9 +141,14 @@ export async function chooseVoice(
       warn(`Could not check the OpenAI key (${check.detail}); trying it anyway.`);
     }
   }
+  const usable = (key: ProviderKey | undefined) =>
+    key === undefined ||
+    (key.service === "openai" ? openaiUsable : config.keys[key.service] !== undefined);
 
-  const local = usesOpenAI ? await deps.localModels() : { kokoro: false, parakeet: false };
-  if (usesOpenAI && config.openaiApiKey === undefined && (local.kokoro || local.parakeet)) {
+  const local = isLocal(voice) && isLocal(ears) ? {} : await deps.localModels();
+  const localVoice = textToSpeechProviders.find((p) => isLocal(p) && local[p.name] === true);
+  const localEars = speechToTextProviders.find((p) => isLocal(p) && local[p.name] === true);
+  if (usesOpenAI && config.openaiApiKey === undefined && (localVoice || localEars)) {
     // Without this, a forgotten key only shows as "instead of OpenAI" in the status line.
     warn(
       'No OpenAI key, so Varys uses the voices on this computer and has no live voice. Put your key in "openai.apiKey" in ~/.varys/config.json or set OPENAI_API_KEY (keys are at https://platform.openai.com/api-keys), or run `varys setup --local` to stay local.',
@@ -126,100 +156,120 @@ export async function chooseVoice(
   }
   const choice: VoiceChoice = { openaiUsable, liveVoice: usesOpenAI && openaiUsable, status: [] };
 
-  if (settings.textToSpeech.provider === "kokoro") {
+  if (isLocal(voice)) {
     try {
       choice.textToSpeech = deps.createTextToSpeech(config);
-      choice.status.push("kokoro voice");
+      choice.status.push(`${voice.name} voice`);
     } catch (error) {
       warn(`Speech output is off: ${message(error)}`);
     }
   } else {
-    const kokoro = local.kokoro
+    const backup = localVoice
       ? {
-          label: "local Kokoro voice",
-          tts: deps.createTextToSpeech(withTextToSpeech(config, "kokoro")),
+          label: `local ${localVoice.title} voice`,
+          short: localVoice.name,
+          instead: `${localVoice.name} voice`,
+          tts: deps.createTextToSpeech(withTextToSpeech(config, localVoice.name)),
         }
       : await (deps.systemVoice ?? (async () => undefined))().then((found) =>
-          found === undefined ? undefined : { label: found.label, tts: found.textToSpeech },
+          found === undefined
+            ? undefined
+            : {
+                label: found.label,
+                short: found.label,
+                instead: found.label,
+                tts: found.textToSpeech,
+              },
         );
-    if (!openaiUsable) {
-      if (kokoro === undefined) {
+    const key = voice.key;
+    if (!usable(key)) {
+      const missing = key === undefined || config.keys[key.service] === undefined;
+      if (backup === undefined) {
         warn(
-          config.openaiApiKey === undefined
-            ? 'Speech output is off: OpenAI voices need an API key (OPENAI_API_KEY or "openai.apiKey").'
-            : "Speech output is off until the OpenAI key is fixed, or install the local voice with `varys setup --local`.",
+          missing
+            ? `Speech output is off: ${voice.title} voices need an API key${keyHint(key)}.`
+            : `Speech output is off until the ${voice.title} key is fixed, or install the local voice with \`varys setup --local\`.`,
         );
       } else {
-        choice.textToSpeech = kokoro.tts;
-        choice.status.push(
-          local.kokoro ? "kokoro voice (instead of OpenAI)" : `${kokoro.label} (instead of OpenAI)`,
-        );
+        choice.textToSpeech = backup.tts;
+        choice.status.push(`${backup.instead} (instead of ${voice.title})`);
+        if (missing && key !== undefined && key.service !== "openai") {
+          warn(
+            `No ${key.title} key, so Varys speaks with the ${backup.label}. Put your key in ` +
+              `"${key.service}.apiKey" in ~/.varys/config.json or set ${key.env} (keys are at ${key.page}).`,
+          );
+        }
       }
     } else {
       // Short things said again and again play at once; the common ones are said ahead.
       // They are kept on disk too, so they play at once from the first time each day.
-      const tts = config.settings.textToSpeech.openai;
-      const openai = withSpeechCache(deps.createTextToSpeech(config), {
-        ...(options.speechCacheDir === undefined
-          ? {}
-          : {
-              store: createSpeechStore(options.speechCacheDir, {
-                voice: JSON.stringify([tts.model, tts.voice, tts.instructions ?? ""]),
-              }),
-            }),
-      });
-      void openai.warm([...commonPhrases, ...progressPhrases]);
+      const made = deps.createTextToSpeech(config);
+      const same = voice.sameVoice?.(settings.textToSpeech.providers[voice.name]);
+      let primary: TextToSpeech = made;
+      if (same !== undefined) {
+        const cached = withSpeechCache(made, {
+          ...(options.speechCacheDir === undefined
+            ? {}
+            : { store: createSpeechStore(options.speechCacheDir, { voice: same }) }),
+        });
+        void cached.warm([...commonPhrases, ...progressPhrases]);
+        primary = cached;
+      }
       choice.textToSpeech =
-        kokoro === undefined
-          ? openai
-          : withSpeechFallback(openai, kokoro.tts, {
-              primaryLabel: "OpenAI voice",
-              fallbackLabel: kokoro.label,
+        backup === undefined
+          ? primary
+          : withSpeechFallback(primary, backup.tts, {
+              primaryLabel: `${voice.title} voice`,
+              fallbackLabel: backup.label,
               log,
             });
       choice.status.push(
-        kokoro === undefined
-          ? "openai voice"
-          : local.kokoro
-            ? "openai voice (kokoro as backup)"
-            : `openai voice (${kokoro.label} as backup)`,
+        backup === undefined
+          ? `${voice.name} voice`
+          : `${voice.name} voice (${backup.short} as backup)`,
       );
     }
   }
 
-  if (settings.speechToText.provider === "parakeet") {
+  if (isLocal(ears)) {
     try {
       choice.speechToText = deps.createSpeechToText(config);
-      choice.transcription = "parakeet";
+      choice.transcription = ears.name;
     } catch (error) {
       warn(`Spoken commands are off: ${message(error)}`);
     }
   } else {
-    const parakeet = local.parakeet
-      ? deps.createSpeechToText(withSpeechToText(config, "parakeet"))
-      : undefined;
-    if (!openaiUsable) {
-      if (parakeet === undefined) {
+    const backup =
+      localEars === undefined
+        ? undefined
+        : {
+            provider: localEars,
+            stt: deps.createSpeechToText(withSpeechToText(config, localEars.name)),
+          };
+    const key = ears.key;
+    if (!usable(key)) {
+      if (backup === undefined) {
         warn(
-          config.openaiApiKey === undefined
-            ? 'Spoken commands are off: OpenAI transcription needs an API key (OPENAI_API_KEY or "openai.apiKey").'
-            : "Spoken commands are off until the OpenAI key is fixed, or install local transcription with `varys setup --local`.",
+          key === undefined || config.keys[key.service] === undefined
+            ? `Spoken commands are off: ${ears.title} transcription needs an API key${keyHint(key)}.`
+            : `Spoken commands are off until the ${ears.title} key is fixed, or install local transcription with \`varys setup --local\`.`,
         );
       } else {
-        choice.speechToText = parakeet;
-        choice.transcription = "parakeet, instead of OpenAI";
+        choice.speechToText = backup.stt;
+        choice.transcription = `${backup.provider.name}, instead of ${ears.title}`;
       }
     } else {
-      const openai = deps.createSpeechToText(config);
+      const primary = deps.createSpeechToText(config);
       choice.speechToText =
-        parakeet === undefined
-          ? openai
-          : withTranscriptionFallback(openai, parakeet, {
-              primaryLabel: "OpenAI transcription",
-              fallbackLabel: "local Parakeet transcription",
+        backup === undefined
+          ? primary
+          : withTranscriptionFallback(primary, backup.stt, {
+              primaryLabel: `${ears.title} transcription`,
+              fallbackLabel: `local ${backup.provider.title} transcription`,
               log,
             });
-      choice.transcription = parakeet === undefined ? "openai" : "openai, parakeet as backup";
+      choice.transcription =
+        backup === undefined ? ears.name : `${ears.name}, ${backup.provider.name} as backup`;
     }
   }
   return choice;

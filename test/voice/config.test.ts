@@ -7,19 +7,28 @@ import {
   conversationalStyle,
   loadVoiceConfig,
   parseVoiceConfig,
+  type VoiceConfig,
   VoiceConfigError,
 } from "../../src/voice/config.js";
+import { settingsOf } from "../../src/voice/provider.js";
+import { kokoroTextToSpeech } from "../../src/voice/text-to-speech/kokoro.js";
+import { openaiTextToSpeech } from "../../src/voice/text-to-speech/openai.js";
 
 const fakeKey = "test-key-not-real";
 const modelsDir = "/home/user/.varys/models";
+
+const openaiVoice = (config: VoiceConfig) =>
+  settingsOf(config.settings.textToSpeech, openaiTextToSpeech);
 
 describe("voice config", () => {
   it("defaults to OpenAI speech with the marin voice, in a conversational style", () => {
     const config = parseVoiceConfig({}, { env: {}, modelsDir });
     expect(config.settings.textToSpeech).toEqual({
       provider: "openai",
-      openai: { model: "gpt-4o-mini-tts", voice: "marin", instructions: conversationalStyle },
-      kokoro: { voice: "af_heart", speed: 1 },
+      providers: {
+        openai: { model: "gpt-4o-mini-tts", voice: "marin", instructions: conversationalStyle },
+        kokoro: { voice: "af_heart", speed: 1 },
+      },
     });
     expect(config.openaiApiKey).toBeUndefined();
   });
@@ -29,25 +38,28 @@ describe("voice config", () => {
       { voice: { textToSpeech: { openai: { instructions: "" } } } },
       { env: {}, modelsDir },
     );
-    expect(config.settings.textToSpeech.openai.instructions).toBeUndefined();
+    expect(openaiVoice(config).instructions).toBeUndefined();
   });
 
   it("speaks answers in the live voice's own voice unless another is set", () => {
     const live = { liveConversation: { openai: { voice: "cedar" } } };
     const same = parseVoiceConfig({ voice: live }, { env: {}, modelsDir });
-    expect(same.settings.textToSpeech.openai.voice).toBe("cedar");
+    expect(openaiVoice(same).voice).toBe("cedar");
     const own = parseVoiceConfig(
       { voice: { ...live, textToSpeech: { openai: { voice: "ash" } } } },
       { env: {}, modelsDir },
     );
-    expect(own.settings.textToSpeech.openai.voice).toBe("ash");
+    expect(openaiVoice(own).voice).toBe("ash");
   });
 
   it("defaults to OpenAI transcription with Varys as a keyword hint", () => {
     const config = parseVoiceConfig({}, { env: {}, modelsDir });
     expect(config.settings.speechToText).toEqual({
       provider: "openai",
-      openai: { model: "gpt-transcribe", keywords: ["Varys"], languages: [] },
+      providers: {
+        openai: { model: "gpt-transcribe", keywords: ["Varys"], languages: [] },
+        parakeet: {},
+      },
     });
   });
 
@@ -106,12 +118,15 @@ describe("voice config", () => {
       { env: {}, modelsDir },
     );
     expect(config.settings.textToSpeech.provider).toBe("kokoro");
-    expect(config.settings.textToSpeech.openai).toEqual({
+    expect(openaiVoice(config)).toEqual({
       model: "gpt-4o-mini-tts",
       voice: "cedar",
       instructions: "Speak calmly.",
     });
-    expect(config.settings.textToSpeech.kokoro).toEqual({ voice: "bf_emma", speed: 1.2 });
+    expect(settingsOf(config.settings.textToSpeech, kokoroTextToSpeech)).toEqual({
+      voice: "bf_emma",
+      speed: 1.2,
+    });
   });
 
   it("prefers the key in config.json over the environment", () => {
@@ -140,6 +155,31 @@ describe("voice config", () => {
     ).toThrow(
       new VoiceConfigError('voice.textToSpeech.provider must be one of "openai", "kokoro"'),
     );
+    expect(() =>
+      parseVoiceConfig({ voice: { speechToText: { provider: "acme" } } }, { env: {}, modelsDir }),
+    ).toThrow(
+      new VoiceConfigError('voice.speechToText.provider must be one of "openai", "parakeet"'),
+    );
+  });
+
+  it("checks the settings of a provider that isn't picked too", () => {
+    expect(() =>
+      parseVoiceConfig(
+        { voice: { textToSpeech: { provider: "openai", kokoro: { voice: 3 } } } },
+        { env: {}, modelsDir },
+      ),
+    ).toThrow("voice.textToSpeech.kokoro.voice must be a non-empty string");
+  });
+
+  it("treats the empty key setup leaves as no key", () => {
+    const config = parseVoiceConfig({ openai: { apiKey: " " } }, { env: {}, modelsDir });
+    expect(config.openaiApiKey).toBeUndefined();
+    expect(config.keys).toEqual({});
+    const fromEnv = parseVoiceConfig(
+      { openai: { apiKey: "" } },
+      { env: { OPENAI_API_KEY: fakeKey }, modelsDir },
+    );
+    expect(fromEnv.keys.openai?.reveal()).toBe(fakeKey);
   });
 
   it("rejects out-of-range Kokoro speed", () => {

@@ -4,6 +4,7 @@ import { pcm16ToFloat } from "../audio.js";
 import { parakeetModel } from "../model-catalog.js";
 import { requireModel } from "../model-store.js";
 import { loadSherpa } from "../sherpa.js";
+import type { SpeechToTextProvider } from "./providers.js";
 
 export interface ParakeetEngine {
   /** Transcribes mono float samples at 16 kHz. */
@@ -41,6 +42,19 @@ export function createParakeetSpeechToText(options: ParakeetSpeechToTextOptions)
     },
   };
 }
+
+/** Parakeet transcription, on this computer: `"provider": "parakeet"`. It has no settings. */
+export const parakeetSpeechToText: SpeechToTextProvider<Record<string, never>> = {
+  name: "parakeet",
+  title: "Parakeet",
+  models: [parakeetModel],
+  settings: () => ({}),
+  create: (_settings, { modelsDir }, { loadParakeetEngine }) =>
+    createParakeetSpeechToText({
+      modelsDir,
+      ...(loadParakeetEngine === undefined ? {} : { loadEngine: loadParakeetEngine }),
+    }),
+};
 
 async function loadParakeetEngine(modelDir: string): Promise<ParakeetEngine> {
   const recognizer = await loadSherpa().OfflineRecognizer.createAsync({

@@ -1,37 +1,35 @@
 import type { TextToSpeech } from "../../core/index.js";
-import { type VoiceConfig, VoiceConfigError } from "../config.js";
-import type { FetchLike } from "../openai-http.js";
-import { createKokoroTextToSpeech, type KokoroEngine } from "./kokoro.js";
-import { createOpenAITextToSpeech } from "./openai.js";
+import { providerContext, type VoiceConfig, VoiceConfigError } from "../config.js";
+import { isLocal } from "../provider.js";
+import {
+  findTextToSpeechProvider,
+  type TextToSpeechDependencies,
+  textToSpeechProviders,
+} from "./providers.js";
 
-export interface TextToSpeechDependencies {
-  fetch?: FetchLike;
-  loadKokoroEngine?: (modelDir: string, voice: string) => Promise<KokoroEngine>;
-}
+export type { TextToSpeechDependencies } from "./providers.js";
 
 export function createTextToSpeech(
   config: VoiceConfig,
   dependencies: TextToSpeechDependencies = {},
 ): TextToSpeech {
-  const settings = config.settings.textToSpeech;
-  if (settings.provider === "kokoro") {
-    return createKokoroTextToSpeech({
-      ...settings.kokoro,
-      modelsDir: config.modelsDir,
-      ...(dependencies.loadKokoroEngine === undefined
-        ? {}
-        : { loadEngine: dependencies.loadKokoroEngine }),
-    });
+  const choice = config.settings.textToSpeech;
+  const provider = findTextToSpeechProvider(choice.provider);
+  if (provider === undefined) {
+    throw new VoiceConfigError(`There is no voice called "${choice.provider}".`);
   }
-  if (config.openaiApiKey === undefined) {
-    throw new VoiceConfigError(
-      'OpenAI text-to-speech needs an API key. Set "openai.apiKey" in ~/.varys/config.json or ' +
-        'the OPENAI_API_KEY environment variable, or set "voice.textToSpeech.provider" to "kokoro".',
-    );
-  }
-  return createOpenAITextToSpeech({
-    ...settings.openai,
-    apiKey: config.openaiApiKey,
-    ...(dependencies.fetch === undefined ? {} : { fetch: dependencies.fetch }),
-  });
+  return provider.create(
+    choice.providers[provider.name],
+    providerContext(config, provider, {
+      path: "voice.textToSpeech",
+      what: "text-to-speech",
+      ...localChoice(),
+    }),
+    dependencies,
+  );
+}
+
+function localChoice(): { local?: string } {
+  const local = textToSpeechProviders.find(isLocal);
+  return local === undefined ? {} : { local: local.name };
 }

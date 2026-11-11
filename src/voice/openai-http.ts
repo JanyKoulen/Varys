@@ -1,6 +1,15 @@
+import type { ProviderKey } from "./provider.js";
 import type { Secret } from "./secret.js";
 
 export const openaiApiBase = "https://api.openai.com/v1";
+
+/** The key OpenAI's voice, transcription and live voice share. */
+export const openaiKey: ProviderKey = {
+  service: "openai",
+  title: "OpenAI",
+  env: "OPENAI_API_KEY",
+  page: "https://platform.openai.com/api-keys",
+};
 
 export type FetchLike = (url: string, init: RequestInit) => Promise<Response>;
 

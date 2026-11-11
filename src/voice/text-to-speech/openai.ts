@@ -1,8 +1,24 @@
 import type { AudioStream, TextToSpeech } from "../../core/index.js";
 import { endWhenIdle, pcm16Chunks, SpeechStalled } from "../audio.js";
-import type { OpenAITextToSpeechSettings } from "../config.js";
-import { type FetchLike, postOpenAI } from "../openai-http.js";
+import { optionalString } from "../config-values.js";
+import { type FetchLike, openaiKey, postOpenAI } from "../openai-http.js";
 import type { Secret } from "../secret.js";
+import type { TextToSpeechProvider } from "./providers.js";
+
+export interface OpenAITextToSpeechSettings {
+  model: string;
+  voice: string;
+  instructions?: string;
+}
+
+/**
+ * How the OpenAI voice says things. Without it the model reads like a narrator; Varys is
+ * talking with someone in the room.
+ */
+export const conversationalStyle =
+  "You're talking with a friend in the same room. Sound relaxed, warm and natural, at an " +
+  "easy conversational pace, with the rise and fall of everyday speech. Don't sound like a " +
+  "narrator, an announcer or someone reading aloud.";
 
 /** The speech endpoint's `pcm` format is raw mono PCM16 at 24 kHz. */
 const pcmSampleRate = 24_000;
@@ -69,3 +85,33 @@ export function createOpenAITextToSpeech(options: OpenAITextToSpeechOptions): Te
     },
   };
 }
+
+/** OpenAI's voice: `"provider": "openai"`, the default. */
+export const openaiTextToSpeech: TextToSpeechProvider<OpenAITextToSpeechSettings> = {
+  name: "openai",
+  title: "OpenAI",
+  key: openaiKey,
+  settings(section, { path, liveVoice }) {
+    const instructions =
+      section.instructions === ""
+        ? ""
+        : optionalString(section.instructions, `${path}.instructions`);
+    return {
+      model: optionalString(section.model, `${path}.model`) ?? "gpt-4o-mini-tts",
+      // Answers are spoken in the live voice's own voice unless another one is set.
+      voice: optionalString(section.voice, `${path}.voice`) ?? liveVoice,
+      // An empty string turns the style off.
+      ...(instructions === "" ? {} : { instructions: instructions ?? conversationalStyle }),
+    };
+  },
+  create(settings, { key }, { fetch }) {
+    if (key === undefined) throw new Error("OpenAI's voice needs an API key");
+    return createOpenAITextToSpeech({
+      ...settings,
+      apiKey: key,
+      ...(fetch === undefined ? {} : { fetch }),
+    });
+  },
+  sameVoice: (settings) =>
+    JSON.stringify([settings.model, settings.voice, settings.instructions ?? ""]),
+};

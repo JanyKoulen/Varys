@@ -2,11 +2,17 @@ import { join } from "node:path";
 import type { AudioChunk, TextToSpeech } from "../../core/index.js";
 import { createAsyncQueue } from "../async-queue.js";
 import { floatToPcm16 } from "../audio.js";
-import type { KokoroTextToSpeechSettings } from "../config.js";
+import { optionalNumber, optionalString } from "../config-values.js";
 import { kokoroModel } from "../model-catalog.js";
 import { requireModel } from "../model-store.js";
 import { loadSherpa } from "../sherpa.js";
 import { kokoroSpeakerId } from "./kokoro-voices.js";
+import type { TextToSpeechProvider } from "./providers.js";
+
+export interface KokoroTextToSpeechSettings {
+  voice: string;
+  speed: number;
+}
 
 export interface KokoroEngine {
   readonly sampleRate: number;
@@ -67,6 +73,23 @@ export function createKokoroTextToSpeech(options: KokoroTextToSpeechOptions): Te
     },
   };
 }
+
+/** The Kokoro voice, on this computer: `"provider": "kokoro"`. */
+export const kokoroTextToSpeech: TextToSpeechProvider<KokoroTextToSpeechSettings> = {
+  name: "kokoro",
+  title: "Kokoro",
+  models: [kokoroModel],
+  settings: (section, { path }) => ({
+    voice: optionalString(section.voice, `${path}.voice`) ?? "af_heart",
+    speed: optionalNumber(section.speed, `${path}.speed`, { min: 0.5, max: 2 }) ?? 1,
+  }),
+  create: (settings, { modelsDir }, { loadKokoroEngine }) =>
+    createKokoroTextToSpeech({
+      ...settings,
+      modelsDir,
+      ...(loadKokoroEngine === undefined ? {} : { loadEngine: loadKokoroEngine }),
+    }),
+};
 
 async function loadKokoroEngine(modelDir: string, voice: string): Promise<KokoroEngine> {
   const english = voice.startsWith("b") ? "lexicon-gb-en.txt" : "lexicon-us-en.txt";

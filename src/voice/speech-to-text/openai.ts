@@ -1,8 +1,17 @@
 import type { SpeechToText } from "../../core/index.js";
 import { encodeWav } from "../audio.js";
-import type { OpenAISpeechToTextSettings } from "../config.js";
-import { type FetchLike, postOpenAI } from "../openai-http.js";
+import { optionalString, optionalStringList, VoiceConfigError } from "../config-values.js";
+import { type FetchLike, openaiKey, postOpenAI } from "../openai-http.js";
 import type { Secret } from "../secret.js";
+import type { SpeechToTextProvider } from "./providers.js";
+
+export interface OpenAISpeechToTextSettings {
+  model: string;
+  /** Literal terms that may appear in the audio, such as names. */
+  keywords: string[];
+  /** Expected input languages as ISO codes. Empty means detect automatically. */
+  languages: string[];
+}
 
 export interface OpenAISpeechToTextOptions extends OpenAISpeechToTextSettings {
   apiKey: Secret;
@@ -32,3 +41,29 @@ export function createOpenAISpeechToText(options: OpenAISpeechToTextOptions): Sp
     },
   };
 }
+
+/** OpenAI's transcription: `"provider": "openai"`, the default. */
+export const openaiSpeechToText: SpeechToTextProvider<OpenAISpeechToTextSettings> = {
+  name: "openai",
+  title: "OpenAI",
+  key: openaiKey,
+  settings(section, { path }) {
+    const keywords = optionalStringList(section.keywords, `${path}.keywords`) ?? ["Varys"];
+    if (keywords.some((keyword) => /[<>\r\n]/.test(keyword))) {
+      throw new VoiceConfigError(`${path}.keywords must not contain <, > or line breaks`);
+    }
+    return {
+      model: optionalString(section.model, `${path}.model`) ?? "gpt-transcribe",
+      keywords,
+      languages: optionalStringList(section.languages, `${path}.languages`) ?? [],
+    };
+  },
+  create(settings, { key }, { fetch }) {
+    if (key === undefined) throw new Error("OpenAI's transcription needs an API key");
+    return createOpenAISpeechToText({
+      ...settings,
+      apiKey: key,
+      ...(fetch === undefined ? {} : { fetch }),
+    });
+  },
+};

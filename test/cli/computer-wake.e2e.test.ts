@@ -14,7 +14,11 @@ import {
   parakeetModel,
   speechDetectorModel,
 } from "../../src/voice/model-catalog.js";
-import { createKokoroTextToSpeech } from "../../src/voice/text-to-speech/kokoro.js";
+import { settingsOf } from "../../src/voice/provider.js";
+import {
+  createKokoroTextToSpeech,
+  kokoroTextToSpeech,
+} from "../../src/voice/text-to-speech/kokoro.js";
 import { createWakeWord } from "../../src/voice/wake-word.js";
 
 const models = process.env.VARYS_MODELS;
@@ -101,7 +105,7 @@ async function spokenPhrase(modelsDir: string): Promise<Int16Array> {
   const voices = ["bf_emma", "bm_george", "af_heart", "am_michael"];
   for (const voice of voices) {
     const tts = createKokoroTextToSpeech({
-      ...config.settings.textToSpeech.kokoro,
+      ...settingsOf(config.settings.textToSpeech, kokoroTextToSpeech),
       voice,
       modelsDir,
     });

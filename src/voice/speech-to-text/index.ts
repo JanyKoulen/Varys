@@ -1,36 +1,35 @@
 import type { SpeechToText } from "../../core/index.js";
-import { type VoiceConfig, VoiceConfigError } from "../config.js";
-import type { FetchLike } from "../openai-http.js";
-import { createOpenAISpeechToText } from "./openai.js";
-import { createParakeetSpeechToText, type ParakeetEngine } from "./parakeet.js";
+import { providerContext, type VoiceConfig, VoiceConfigError } from "../config.js";
+import { isLocal } from "../provider.js";
+import {
+  findSpeechToTextProvider,
+  type SpeechToTextDependencies,
+  speechToTextProviders,
+} from "./providers.js";
 
-export interface SpeechToTextDependencies {
-  fetch?: FetchLike;
-  loadParakeetEngine?: (modelDir: string) => Promise<ParakeetEngine>;
-}
+export type { SpeechToTextDependencies } from "./providers.js";
 
 export function createSpeechToText(
   config: VoiceConfig,
   dependencies: SpeechToTextDependencies = {},
 ): SpeechToText {
-  const settings = config.settings.speechToText;
-  if (settings.provider === "parakeet") {
-    return createParakeetSpeechToText({
-      modelsDir: config.modelsDir,
-      ...(dependencies.loadParakeetEngine === undefined
-        ? {}
-        : { loadEngine: dependencies.loadParakeetEngine }),
-    });
+  const choice = config.settings.speechToText;
+  const provider = findSpeechToTextProvider(choice.provider);
+  if (provider === undefined) {
+    throw new VoiceConfigError(`There is no transcription called "${choice.provider}".`);
   }
-  if (config.openaiApiKey === undefined) {
-    throw new VoiceConfigError(
-      'OpenAI speech-to-text needs an API key. Set "openai.apiKey" in ~/.varys/config.json or ' +
-        'the OPENAI_API_KEY environment variable, or set "voice.speechToText.provider" to "parakeet".',
-    );
-  }
-  return createOpenAISpeechToText({
-    ...settings.openai,
-    apiKey: config.openaiApiKey,
-    ...(dependencies.fetch === undefined ? {} : { fetch: dependencies.fetch }),
-  });
+  return provider.create(
+    choice.providers[provider.name],
+    providerContext(config, provider, {
+      path: "voice.speechToText",
+      what: "speech-to-text",
+      ...localChoice(),
+    }),
+    dependencies,
+  );
+}
+
+function localChoice(): { local?: string } {
+  const local = speechToTextProviders.find(isLocal);
+  return local === undefined ? {} : { local: local.name };
 }

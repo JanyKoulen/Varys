@@ -6,13 +6,12 @@ import {
   isModelInstalled as isVisionModelInstalled,
   parseVisionConfig,
 } from "../vision/index.js";
+import { pickedProviders } from "../voice/config.js";
 import {
   installModel,
   isModelInstalled,
   keywordSpotterModel,
-  kokoroModel,
   type ModelSpec,
-  parakeetModel,
   soundTaggerModel,
   speakerModel,
   speechDetectorModel,
@@ -43,35 +42,24 @@ function section(config: unknown, ...keys: string[]): unknown {
   return current;
 }
 
-/** Which voice and transcription the config picks; OpenAI's unless it says otherwise. */
-export function voiceProviders(config: unknown): { textToSpeech: string; speechToText: string } {
-  const provider = (key: string) => {
-    const value = section(config, "voice", key, "provider");
-    return typeof value === "string" ? value : "openai";
-  };
-  return { textToSpeech: provider("textToSpeech"), speechToText: provider("speechToText") };
-}
-
 /**
- * The local models this config needs, each installed by the module that uses it. The Kokoro
- * voice and Parakeet transcription are only for local voices (620 MB), so a user of OpenAI's
- * voices never downloads them.
+ * The local models this config needs, each installed by the module that uses it. A local voice
+ * or transcription's models (620 MB for Kokoro and Parakeet) are only fetched when it is picked,
+ * so a user of a cloud voice never downloads them.
  */
 export async function modelInstallers(
   config: unknown,
   paths: VarysPaths,
 ): Promise<ModelInstaller[]> {
-  const providers = voiceProviders(config);
+  const { textToSpeech: voice, speechToText: ears } = pickedProviders(config);
+  const local = (models: readonly ModelSpec[] | undefined, label: string) =>
+    (models ?? []).map((spec): [ModelSpec, string, boolean] => [spec, label, false]);
   const voiceModels: [ModelSpec, string, boolean][] = [
     [keywordSpotterModel, "wake word", false],
     [speechDetectorModel, "speech detector", false],
     [speakerModel, "voice recognition", false],
-    ...(providers.textToSpeech === "kokoro"
-      ? [[kokoroModel, "Kokoro voice", false] as [ModelSpec, string, boolean]]
-      : []),
-    ...(providers.speechToText === "parakeet"
-      ? [[parakeetModel, "Parakeet speech recognition", false] as [ModelSpec, string, boolean]]
-      : []),
+    ...local(voice?.models, `${voice?.title} voice`),
+    ...local(ears?.models, `${ears?.title} speech recognition`),
     [soundTaggerModel, "sound detector", true],
   ];
   const installers: ModelInstaller[] = voiceModels.map(([spec, label, background]) => ({

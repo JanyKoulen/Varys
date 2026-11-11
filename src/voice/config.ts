@@ -1,36 +1,40 @@
 import { readFile } from "node:fs/promises";
 import { varysPaths } from "../core/index.js";
+import {
+  optionalChoice,
+  optionalNumber,
+  optionalObject,
+  optionalString,
+  VoiceConfigError,
+} from "./config-values.js";
+import { openaiKey } from "./openai-http.js";
+import type {
+  ProviderChoice,
+  ProviderContext,
+  ProviderKey,
+  ProviderSettingsContext,
+  VoiceProvider,
+} from "./provider.js";
 import { Secret } from "./secret.js";
+import {
+  findSpeechToTextProvider,
+  type SpeechToTextProvider,
+  speechToTextProviders,
+} from "./speech-to-text/providers.js";
+import {
+  findTextToSpeechProvider,
+  type TextToSpeechProvider,
+  textToSpeechProviders,
+} from "./text-to-speech/providers.js";
 
-export interface OpenAITextToSpeechSettings {
-  model: string;
-  voice: string;
-  instructions?: string;
-}
+export { VoiceConfigError } from "./config-values.js";
+export { conversationalStyle } from "./text-to-speech/openai.js";
 
-export interface KokoroTextToSpeechSettings {
-  voice: string;
-  speed: number;
-}
+/** Which voice Varys speaks with, from text-to-speech/providers.ts, and their settings. */
+export type TextToSpeechSettings = ProviderChoice;
 
-export interface TextToSpeechSettings {
-  provider: "openai" | "kokoro";
-  openai: OpenAITextToSpeechSettings;
-  kokoro: KokoroTextToSpeechSettings;
-}
-
-export interface OpenAISpeechToTextSettings {
-  model: string;
-  /** Literal terms that may appear in the audio, such as names. */
-  keywords: string[];
-  /** Expected input languages as ISO codes. Empty means detect automatically. */
-  languages: string[];
-}
-
-export interface SpeechToTextSettings {
-  provider: "openai" | "parakeet";
-  openai: OpenAISpeechToTextSettings;
-}
+/** Which transcription Varys hears with, from speech-to-text/providers.ts, and their settings. */
+export type SpeechToTextSettings = ProviderChoice;
 
 export interface OpenAILiveConversationSettings {
   model: string;
@@ -74,11 +78,9 @@ export interface VoiceSettings {
 export interface VoiceConfig {
   settings: VoiceSettings;
   openaiApiKey?: Secret;
+  /** The API keys found, by service, for every listed provider that needs one. */
+  keys: Readonly<Record<string, Secret>>;
   modelsDir: string;
-}
-
-export class VoiceConfigError extends Error {
-  override name = "VoiceConfigError";
 }
 
 type Env = NodeJS.ProcessEnv;
@@ -115,76 +117,109 @@ export function parseVoiceConfig(
   const root = optionalObject(raw, "config");
   const voice = optionalObject(root.voice, "voice");
   const liveConversation = parseLiveConversation(voice.liveConversation);
+  const liveVoice = liveConversation.openai.voice;
   const settings: VoiceSettings = {
-    // Answers are spoken in the live voice's own voice unless another one is set.
-    textToSpeech: parseTextToSpeech(voice.textToSpeech, liveConversation.openai.voice),
-    speechToText: parseSpeechToText(voice.speechToText),
+    textToSpeech: parseChoice(
+      voice.textToSpeech,
+      "voice.textToSpeech",
+      textToSpeechProviders,
+      liveVoice,
+    ),
+    speechToText: parseChoice(
+      voice.speechToText,
+      "voice.speechToText",
+      speechToTextProviders,
+      liveVoice,
+    ),
     liveConversation,
     wakeWord: parseWakeWord(voice.wakeWord),
     commandCapture: parseCommandCapture(voice.commandCapture),
   };
-  const openaiApiKey = resolveOpenAIKey(root.openai, options.env);
+  const keys: Record<string, Secret> = {};
+  for (const key of providerKeys()) {
+    const found = resolveKey(root, key, options.env);
+    if (found !== undefined) keys[key.service] = found;
+  }
+  const openaiApiKey = keys[openaiKey.service];
   return {
     settings,
+    keys,
     modelsDir: options.modelsDir,
     ...(openaiApiKey === undefined ? {} : { openaiApiKey }),
   };
 }
 
-/**
- * How the OpenAI voice says things. Without it the model reads like a narrator; Varys is
- * talking with someone in the room.
- */
-export const conversationalStyle =
-  "You're talking with a friend in the same room. Sound relaxed, warm and natural, at an " +
-  "easy conversational pace, with the rise and fall of everyday speech. Don't sound like a " +
-  "narrator, an announcer or someone reading aloud.";
+type ListedProvider = Pick<VoiceProvider<unknown, unknown, unknown>, "name" | "settings">;
 
-function parseTextToSpeech(raw: unknown, liveVoice: string): TextToSpeechSettings {
-  const path = "voice.textToSpeech";
+/**
+ * Which provider `<path>.provider` picks, and each listed provider's settings from
+ * `<path>.<name>`, so a mistake in any of them shows at once, not when it is first used.
+ */
+function parseChoice(
+  raw: unknown,
+  path: string,
+  providers: readonly ListedProvider[],
+  liveVoice: string,
+): ProviderChoice {
   const section = optionalObject(raw, path);
-  const openai = optionalObject(section.openai, `${path}.openai`);
-  const kokoro = optionalObject(section.kokoro, `${path}.kokoro`);
-  const instructions =
-    openai.instructions === ""
-      ? ""
-      : optionalString(openai.instructions, `${path}.openai.instructions`);
+  const names = providers.map((provider) => provider.name);
+  const settings: Record<string, unknown> = {};
+  for (const provider of providers) {
+    const context: ProviderSettingsContext = { path: `${path}.${provider.name}`, liveVoice };
+    settings[provider.name] = provider.settings(
+      optionalObject(section[provider.name], context.path),
+      context,
+    );
+  }
   return {
-    provider: optionalChoice(section.provider, `${path}.provider`, ["openai", "kokoro"], "openai"),
-    openai: {
-      model: optionalString(openai.model, `${path}.openai.model`) ?? "gpt-4o-mini-tts",
-      voice: optionalString(openai.voice, `${path}.openai.voice`) ?? liveVoice,
-      // An empty string turns the style off.
-      ...(instructions === "" ? {} : { instructions: instructions ?? conversationalStyle }),
-    },
-    kokoro: {
-      voice: optionalString(kokoro.voice, `${path}.kokoro.voice`) ?? "af_heart",
-      speed: optionalNumber(kokoro.speed, `${path}.kokoro.speed`, { min: 0.5, max: 2 }) ?? 1,
-    },
+    provider: optionalChoice(section.provider, `${path}.provider`, names, names[0] ?? "openai"),
+    providers: settings,
   };
 }
 
-function parseSpeechToText(raw: unknown): SpeechToTextSettings {
-  const path = "voice.speechToText";
-  const section = optionalObject(raw, path);
-  const openai = optionalObject(section.openai, `${path}.openai`);
-  const keywords = optionalStringList(openai.keywords, `${path}.openai.keywords`) ?? ["Varys"];
-  if (keywords.some((keyword) => /[<>\r\n]/.test(keyword))) {
-    throw new VoiceConfigError(`${path}.openai.keywords must not contain <, > or line breaks`);
+/** The keys any listed provider or the live voice needs, one per service. */
+function providerKeys(): ProviderKey[] {
+  const keys = new Map<string, ProviderKey>([[openaiKey.service, openaiKey]]);
+  for (const provider of [...textToSpeechProviders, ...speechToTextProviders]) {
+    if (provider.key !== undefined) keys.set(provider.key.service, provider.key);
   }
-  return {
-    provider: optionalChoice(
-      section.provider,
-      `${path}.provider`,
-      ["openai", "parakeet"],
-      "openai",
-    ),
-    openai: {
-      model: optionalString(openai.model, `${path}.openai.model`) ?? "gpt-transcribe",
-      keywords,
-      languages: optionalStringList(openai.languages, `${path}.openai.languages`) ?? [],
-    },
-  };
+  return [...keys.values()];
+}
+
+/** A key from `<service>.apiKey` in config.json, or else from its environment variable. */
+function resolveKey(root: Record<string, unknown>, key: ProviderKey, env: Env): Secret | undefined {
+  const section = optionalObject(root[key.service], key.service);
+  const fromConfig = section.apiKey;
+  if (fromConfig !== undefined && typeof fromConfig !== "string") {
+    throw new VoiceConfigError(`${key.service}.apiKey must be a string`);
+  }
+  // Setup leaves an empty "apiKey" for the user to fill in: that is no key yet.
+  const value = (fromConfig?.trim() || env[key.env])?.trim();
+  return value === undefined || value === "" ? undefined : new Secret(value);
+}
+
+/**
+ * What a provider is made with. One that needs a key and has none can't be made: the message
+ * says where the key goes, or which provider needs none.
+ */
+export function providerContext(
+  config: VoiceConfig,
+  provider: { readonly title: string; readonly key?: ProviderKey },
+  setting: { path: string; what: string; local?: string },
+): ProviderContext {
+  if (provider.key === undefined) return { modelsDir: config.modelsDir };
+  const key = config.keys[provider.key.service];
+  if (key === undefined) {
+    const { service, env } = provider.key;
+    throw new VoiceConfigError(
+      `${provider.title} ${setting.what} needs an API key. Set "${service}.apiKey" in ` +
+        `~/.varys/config.json or the ${env} environment variable` +
+        (setting.local === undefined
+          ? "."
+          : `, or set "${setting.path}.provider" to "${setting.local}".`),
+    );
+  }
+  return { modelsDir: config.modelsDir, key };
 }
 
 function parseLiveConversation(raw: unknown): LiveConversationSettings {
@@ -227,64 +262,42 @@ function parseCommandCapture(raw: unknown): CommandCaptureSettings {
   };
 }
 
-function resolveOpenAIKey(raw: unknown, env: Env): Secret | undefined {
-  const fromConfig = optionalString(optionalObject(raw, "openai").apiKey, "openai.apiKey");
-  const key = fromConfig ?? env.OPENAI_API_KEY;
-  return key === undefined || key.trim() === "" ? undefined : new Secret(key.trim());
+/**
+ * The voice and transcription config.json picks, read leniently for setup and the doctor: a name
+ * Varys doesn't have gives undefined, and starting Varys says what is wrong with it.
+ */
+export function pickedProviders(raw: unknown): {
+  textToSpeech?: TextToSpeechProvider;
+  speechToText?: SpeechToTextProvider;
+} {
+  const name = (key: string, fallback: string) => {
+    const voice = isObject(raw) && isObject(raw.voice) ? raw.voice : {};
+    const section = voice[key];
+    const provider = isObject(section) ? section.provider : undefined;
+    return typeof provider === "string" ? provider : fallback;
+  };
+  const textToSpeech = findTextToSpeechProvider(
+    name("textToSpeech", textToSpeechProviders[0]?.name ?? "openai"),
+  );
+  const speechToText = findSpeechToTextProvider(
+    name("speechToText", speechToTextProviders[0]?.name ?? "openai"),
+  );
+  return {
+    ...(textToSpeech === undefined ? {} : { textToSpeech }),
+    ...(speechToText === undefined ? {} : { speechToText }),
+  };
 }
 
-function optionalObject(value: unknown, path: string): Record<string, unknown> {
-  if (value === undefined) return {};
-  if (typeof value !== "object" || value === null || Array.isArray(value)) {
-    throw new VoiceConfigError(`${path} must be an object`);
+/** The API keys the picked voice and transcription need, one per service. */
+export function pickedKeys(raw: unknown): ProviderKey[] {
+  const picked = pickedProviders(raw);
+  const keys = new Map<string, ProviderKey>();
+  for (const provider of [picked.textToSpeech, picked.speechToText]) {
+    if (provider?.key !== undefined) keys.set(provider.key.service, provider.key);
   }
-  return value as Record<string, unknown>;
+  return [...keys.values()];
 }
 
-function optionalString(value: unknown, path: string): string | undefined {
-  if (value === undefined) return undefined;
-  if (typeof value !== "string" || value.trim() === "") {
-    throw new VoiceConfigError(`${path} must be a non-empty string`);
-  }
-  return value;
-}
-
-function optionalStringList(value: unknown, path: string): string[] | undefined {
-  if (value === undefined) return undefined;
-  if (
-    !Array.isArray(value) ||
-    value.some((item) => typeof item !== "string" || item.trim() === "")
-  ) {
-    throw new VoiceConfigError(`${path} must be a list of non-empty strings`);
-  }
-  return value as string[];
-}
-
-function optionalNumber(
-  value: unknown,
-  path: string,
-  range: { min: number; max: number },
-): number | undefined {
-  if (value === undefined) return undefined;
-  if (typeof value !== "number" || !Number.isFinite(value)) {
-    throw new VoiceConfigError(`${path} must be a number`);
-  }
-  if (value < range.min || value > range.max) {
-    throw new VoiceConfigError(`${path} must be between ${range.min} and ${range.max}`);
-  }
-  return value;
-}
-
-function optionalChoice<T extends string>(
-  value: unknown,
-  path: string,
-  choices: readonly T[],
-  fallback: T,
-): T {
-  if (value === undefined) return fallback;
-  if (typeof value === "string" && (choices as readonly string[]).includes(value)) {
-    return value as T;
-  }
-  const list = choices.map((choice) => `"${choice}"`).join(", ");
-  throw new VoiceConfigError(`${path} must be one of ${list}`);
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }

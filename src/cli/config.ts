@@ -4,6 +4,7 @@ import type { AgentSettings } from "../agents/kind.js";
 import { builtInAgents, defaultAgentId } from "../agents/kinds.js";
 import { soundEventNames } from "../core/sounds.js";
 import { type PlaceSettings, type Role, roles } from "../server/places.js";
+import { pickedKeys } from "../voice/config.js";
 
 // The agent, places and conversation sections of ~/.varys/config.json. Voice and vision read
 // their own sections from the same file.
@@ -315,15 +316,9 @@ export async function readConfigFile(path: string): Promise<unknown> {
 
 export type SpeechMode = "openai" | "local";
 
-/** Whether the config uses any OpenAI service, so it needs a key. */
+/** Whether the config's voice or transcription is OpenAI's, so it needs an OpenAI key. */
 export function usesOpenAI(config: unknown): boolean {
-  const root =
-    typeof config === "object" && config !== null ? (config as Record<string, unknown>) : {};
-  const voice = (root.voice ?? {}) as Record<string, Record<string, unknown> | undefined>;
-  return (
-    (voice.textToSpeech?.provider ?? "openai") === "openai" ||
-    (voice.speechToText?.provider ?? "openai") === "openai"
-  );
+  return pickedKeys(config).some((key) => key.service === "openai");
 }
 
 /**
