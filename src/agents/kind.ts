@@ -65,4 +65,11 @@ export interface AgentKind {
   inboxIn?(env: NodeJS.ProcessEnv): string | undefined;
   /** Delivers words to an open session, through the inbox `inboxIn` found. Never throws. */
   deliver?(inbox: string, text: string): Promise<InboxResult>;
+  /** What one of its sessions needs before it takes messages, e.g. "Claude Code 2.1.224 or later". */
+  readonly deliverNeeds?: string;
+  /**
+   * Whether a running process, by its command line, is this agent: a hook or Varys's MCP server
+   * walks up its parent processes to find the session it runs in.
+   */
+  isProcess?(command: string): boolean;
 }

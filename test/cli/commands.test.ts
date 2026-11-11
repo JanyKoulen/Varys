@@ -170,7 +170,7 @@ describe("varys commands", () => {
       env: options.env ?? {},
       readStdin: async () => options.stdin ?? "",
       now: () => new Date(2026, 9, 18, 8, 30),
-      findHarness: async () => ({ pid: 4242 }),
+      findHarness: async () => ({ pid: 4242, agent: "claude-code" }),
       ...(options.answered === undefined ? {} : { answered: options.answered }),
     };
     const code = await run(args, output, context);
@@ -483,7 +483,11 @@ describe("varys commands", () => {
     it("accepts the payload as an argument", async () => {
       const { client, calls } = fakeClient();
       const payload = JSON.stringify({ type: "agent-turn-complete" });
-      await exec(["notify", "--source", "codex", payload], { client });
+      // Codex has no inbox, so a socket in the environment isn't its own.
+      await exec(["notify", "--source", "codex", payload], {
+        client,
+        env: { CLAUDE_CODE_MESSAGING_SOCKET: "/tmp/other.sock" },
+      });
       expect(calls).toEqual([
         ["notify", { source: "codex", message: "Codex finished." }],
         [

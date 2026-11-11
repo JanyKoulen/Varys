@@ -1,7 +1,7 @@
 import { PassThrough } from "node:stream";
 import { describe, expect, it } from "vitest";
 import { type ControlClient, ControlError } from "../../src/cli/control-client.js";
-import { createMcpHandler, serveMcp } from "../../src/mcp/server.js";
+import { askerName, createMcpHandler, serveMcp } from "../../src/mcp/server.js";
 
 function fakeClient(fail = false) {
   const calls: unknown[][] = [];
@@ -108,7 +108,7 @@ describe("MCP handler", () => {
       inbox: true,
       folder: "/home/alex/my-app",
       newId: () => "a1",
-      harness: async () => ({ pid: 99 }),
+      harness: async () => ({ pid: 99, agent: "claude-code" }),
     });
     const init = (await handle(call(1, "initialize", { clientInfo: { name: "claude-code" } }))) as {
       result: { capabilities: unknown; instructions?: string };
@@ -119,7 +119,12 @@ describe("MCP handler", () => {
     await new Promise((resolve) => setTimeout(resolve, 10));
     expect(calls).toContainEqual([
       "checkIn",
-      { agent: { id: "a1", name: "my-app" }, folder: "/home/alex/my-app", harnessPid: 99 },
+      {
+        agent: { id: "a1", name: "my-app" },
+        folder: "/home/alex/my-app",
+        harnessPid: 99,
+        harness: "claude-code",
+      },
     ]);
 
     // Says and asks carry the session, so "the same agent" can find it.
@@ -137,7 +142,7 @@ describe("MCP handler", () => {
       inbox: true,
       folder: "/home/alex/site",
       newId: () => "a2",
-      harness: async () => ({ pid: 7 }),
+      harness: async () => ({ pid: 7, agent: "codex" }),
       heartbeatMs: 5,
     });
     await handle(call(1, "initialize", { clientInfo: { name: "codex-mcp-client" } }));
@@ -160,6 +165,7 @@ describe("MCP handler", () => {
         agent: { id: "a2", name: "site" },
         folder: "/home/alex/site",
         harnessPid: 7,
+        harness: "codex",
         name: "Codex on the docs",
         role: "Rewrites the README",
       },
@@ -184,7 +190,7 @@ describe("MCP handler", () => {
       inbox: true,
       folder: "/home/alex/site",
       newId: () => "a3",
-      harness: async () => ({ pid: 7 }),
+      harness: async () => ({ pid: 7, agent: "claude-code" }),
       heartbeatMs: 5,
     });
     await handle(call(1, "initialize", { clientInfo: { name: "claude-code" } }));
@@ -439,6 +445,16 @@ describe("MCP handler", () => {
     expect(await handle({ jsonrpc: "2.0", method: "notifications/initialized" })).toBeUndefined();
     expect(await handle(call(2, "resources/list"))).toMatchObject({ error: { code: -32601 } });
     expect(await handle({ hello: "world" })).toMatchObject({ error: { code: -32600 } });
+  });
+});
+
+describe("askerName", () => {
+  it("names the agent from its MCP client's name", () => {
+    expect(askerName("claude-code")).toBe("Claude");
+    expect(askerName("Claude")).toBe("Claude");
+    expect(askerName("codex-mcp-client")).toBe("Codex");
+    expect(askerName("some-other-client")).toBeUndefined();
+    expect(askerName(undefined)).toBeUndefined();
   });
 });
 

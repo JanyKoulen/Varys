@@ -66,10 +66,17 @@ export const tellRequestSchema = z.object({
 export const tellResponseSchema = z.object({ result: z.string() });
 const folder = z.string().min(1).max(1024).optional();
 const harnessPid = z.number().int().positive().optional();
+/** Which agent a session runs, by its id, e.g. "claude-code". */
+export const agentIdSchema = z
+  .string()
+  .regex(/^[a-z0-9][a-z0-9-]{0,63}$/, "agent ids are lowercase letters, digits and dashes");
+const harness = agentIdSchema.optional();
 export const checkInRequestSchema = z.object({
   agent: agentInfoSchema,
   folder,
   harnessPid,
+  /** Which agent the session runs, from the process the MCP server found. */
+  harness,
   name: z.string().min(1).max(80).optional(),
   role: z.string().min(1).max(200).optional(),
 });
@@ -82,11 +89,6 @@ export const checkOutRequestSchema = z.object({
   harnessPid,
 });
 export const agentStateSchema = z.enum(["working", "waiting", "approval", "idle", "ended"]);
-/** Which agent a session runs, by its id, e.g. "claude-code". */
-export const agentIdSchema = z
-  .string()
-  .regex(/^[a-z0-9][a-z0-9-]{0,63}$/, "agent ids are lowercase letters, digits and dashes");
-const harness = agentIdSchema.optional();
 export const statusRequestSchema = z.object({
   sessionId: z.string().min(1).max(200).optional(),
   folder,

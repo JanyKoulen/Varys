@@ -13,7 +13,13 @@ import { openClaudeCodeSession } from "./claude-session.js";
 import { agentEnvironment } from "./environment.js";
 import { checkEditPath, checkImage, checkName, checkShellPrefix } from "./grants.js";
 import type { AgentKind } from "./kind.js";
-import { type CommandResult, consumeLines, runCommand, shellQuote } from "./process.js";
+import {
+  type CommandResult,
+  consumeLines,
+  runCommand,
+  runsProgram,
+  shellQuote,
+} from "./process.js";
 import {
   clampSpoken,
   classifyFailure,
@@ -694,4 +700,6 @@ export const claudeCodeKind: AgentKind = {
   // Claude Code (2.1.224 and later) gives every session's hooks the socket of its inbox.
   inboxIn: (env) => env.CLAUDE_CODE_MESSAGING_SOCKET || undefined,
   deliver: (inbox, text) => sendToInbox(inbox, text),
+  deliverNeeds: "Claude Code 2.1.224 or later",
+  isProcess: (command) => runsProgram(command, "claude", "@anthropic-ai/claude-code"),
 };

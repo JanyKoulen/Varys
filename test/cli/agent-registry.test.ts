@@ -310,6 +310,18 @@ describe("agent check-in and status", () => {
     );
   });
 
+  it("names a session after its agent when only its MCP server found which agent it is", () => {
+    const registry = createAgentRegistry();
+    const { name } = registry.checkIn({
+      agent: { id: "m1", name: "Varys" },
+      folder: "/Users/me/Varys",
+      harnessPid: 3,
+      harness: "codex",
+    });
+    expect(name).toBe("Codex");
+    expect(registry.get("m1")?.harness).toBe("codex");
+  });
+
   it("keeps the first request of every session, and a session's name across a restart", () => {
     const registry = createAgentRegistry();
     registry.update({

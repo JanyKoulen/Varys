@@ -1,3 +1,4 @@
+import { findAgentKind } from "../agents/kinds.js";
 import { type InboxResult, inboxMessage } from "../agents/session-inbox.js";
 import type { AgentInfo, AgentRegistry, AgentStatus } from "./agent-registry.js";
 
@@ -40,7 +41,7 @@ export type Passed =
   | { result: "none" }
   /** Several sessions fit; the user picks one, and the words go to it then. */
   | { result: "several"; agents: AgentStatus[] }
-  /** It has no inbox: Codex, or a Claude Code before 2.1.224. */
+  /** It has no inbox: its agent can't take messages, or its version is too old. */
   | { result: "deaf"; agent: AgentStatus }
   /** Its inbox is gone, so it has ended. */
   | { result: "gone"; agent: AgentStatus }
@@ -279,10 +280,16 @@ export function describe(agent: AgentStatus): string {
   return statusLine(agent).replace(/\.$/, "");
 }
 
-const unreachable = (agent: AgentStatus) =>
-  agent.harness === "codex"
-    ? `${agent.name} is a Codex session, and those can't take messages yet`
-    : `${agent.name} can't take messages: it needs Claude Code 2.1.224 or later`;
+const unreachable = (agent: AgentStatus) => {
+  const kind = findAgentKind(agent.harness);
+  if (kind !== undefined && !kind.can.deliver) {
+    return `${agent.name} is a ${kind.label} session, and those can't take messages yet`;
+  }
+  const needs = kind?.deliverNeeds;
+  return needs === undefined
+    ? `${agent.name} can't take messages`
+    : `${agent.name} can't take messages: it needs ${needs}`;
+};
 
 export function createSwitchboard(parts: SwitchboardParts): Switchboard {
   const bundleMs = parts.bundleMs ?? 4000;

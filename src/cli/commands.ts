@@ -1,6 +1,7 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
+import { findAgentKind } from "../agents/kinds.js";
 import { customEventNameProblem } from "../core/events.js";
 import type { VarysPaths } from "../core/paths.js";
 import { soundKind } from "../core/sounds.js";
@@ -150,7 +151,7 @@ export const varysNote = [
 ].join("\n");
 
 /**
- * Called from Claude Code and Codex hooks. It must never block or fail the user's session, so
+ * Called from agents' hooks, e.g. Claude Code's and Codex's. It must never block or fail the user's session, so
  * it always prints JSON (`{}` unless it has something to add; Codex expects JSON from hooks)
  * and exits 0.
  */
@@ -171,7 +172,8 @@ const notify: Command = async (args, { output, client, env, readStdin, findHarne
     const source = values.source ?? "agent";
     const payload: unknown = JSON.parse(raw || "null");
     const event = (payload as { hook_event_name?: unknown } | null)?.hook_event_name;
-    const quiet = source === "claude-code" && quietEvents.has(String(event));
+    // These only keep Varys's list of sessions up to date; the list says when a turn ends.
+    const quiet = quietEvents.has(String(event));
     const message = quiet ? undefined : notificationMessage(source, payload);
     const tasks: Promise<void>[] = [];
     if (message !== undefined) {
@@ -179,15 +181,16 @@ const notify: Command = async (args, { output, client, env, readStdin, findHarne
     }
     const status = hookStatus(payload);
     if (status !== undefined) {
-      const starting = source === "claude-code" && event === "SessionStart" && !status.end;
+      const starting = event === "SessionStart" && !status.end;
       tasks.push(
         (async () => {
           // Tells two sessions in one folder apart.
           const harness = await (findHarness ?? harnessOf)();
           const pid = harness === undefined ? {} : { harnessPid: harness.pid };
-          const from = source === "claude-code" || source === "codex" ? source : undefined;
-          // Claude Code gives its hooks the session's messaging socket.
-          const socket = env.CLAUDE_CODE_MESSAGING_SOCKET;
+          const kind = findAgentKind(source) ?? findAgentKind(harness?.agent);
+          const from = kind?.id;
+          // Where the session takes messages, if its agent gives its hooks one.
+          const socket = kind?.inboxIn?.(env);
           await (status.end
             ? client.checkOut({ ...status, ...pid })
             : client.status({

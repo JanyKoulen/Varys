@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { basename } from "node:path";
 import { agentShortLabel } from "../agents/kinds.js";
 
-/** A Claude Code or Codex session Varys knows of, e.g. Claude Code in a project. */
+/** An agent session Varys knows of, e.g. Claude Code in a project. */
 export interface AgentInfo {
   id: string;
   /** Spoken name, e.g. "my-app", or "tester in my-app" once it has a name of its own. */
@@ -41,8 +41,10 @@ export interface AgentStatus extends AgentInfo {
 export interface CheckIn {
   agent: AgentInfo;
   folder?: string;
-  /** The Claude Code or Codex process, to match its hooks to this session. */
+  /** The agent's process, to match its hooks to this session. */
   harnessPid?: number;
+  /** Which agent it runs, by its id, when the MCP server found its process. */
+  harness?: HarnessName;
   /** A name the session picked for itself. */
   name?: string;
   role?: string;
@@ -304,7 +306,7 @@ export function createAgentRegistry(
   };
 
   return {
-    checkIn({ agent, folder, harnessPid, name, role }) {
+    checkIn({ agent, folder, harnessPid, harness, name, role }) {
       prune();
       let entry = agents.get(agent.id);
       if (entry === undefined) {
@@ -317,6 +319,7 @@ export function createAgentRegistry(
         }
       }
       entry = entryFor(agent);
+      if (harness !== undefined && entry.harness === undefined) entry.harness = harness;
       if (folder !== undefined) {
         // A session's MCP server from before an update still names it after a folder like ~/Varys.
         const label = agentShortLabel(entry.harness);

@@ -1,4 +1,5 @@
 import { type ChildProcess, spawn } from "node:child_process";
+import { basename } from "node:path";
 
 export interface CommandOptions {
   cwd: string;
@@ -27,6 +28,25 @@ export interface CommandResult {
 }
 
 export const isWindows = process.platform === "win32";
+
+const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/**
+ * Whether a command line runs `program`, by the program itself (`claude`, `claude.exe`,
+ * `claude-2.1`) or by the npm package whose script it runs (`node …/@scope/name/cli.js`).
+ */
+export function runsProgram(command: string, program: string, npmPackage?: string): boolean {
+  const own = new RegExp(`^${escapeRegExp(program)}([-.][\\w.-]*)?$`, "i");
+  const sep = "[\\\\/]";
+  const script =
+    npmPackage === undefined
+      ? undefined
+      : new RegExp(`${sep}${npmPackage.split("/").map(escapeRegExp).join(sep)}${sep}`);
+  return command
+    .split(/\s+/)
+    .slice(0, 2)
+    .some((part) => own.test(basename(part)) || script?.test(part) === true);
+}
 
 /** Quotes a word for a POSIX shell, unless it needs no quoting. */
 export function shellQuote(text: string): string {

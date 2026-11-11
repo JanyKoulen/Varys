@@ -13,7 +13,13 @@ import { openCodexSession } from "./codex-session.js";
 import { agentEnvironment } from "./environment.js";
 import { checkEditPath, checkImage, checkName } from "./grants.js";
 import type { AgentKind } from "./kind.js";
-import { type CommandResult, consumeLines, runCommand, shellQuote } from "./process.js";
+import {
+  type CommandResult,
+  consumeLines,
+  runCommand,
+  runsProgram,
+  shellQuote,
+} from "./process.js";
 import {
   clampSpoken,
   classifyFailure,
@@ -429,6 +435,7 @@ export const codexKind: AgentKind = {
   resumeCommand: (sessionId) =>
     sessionId === undefined ? "codex resume --last" : `codex resume ${shellQuote(sessionId)}`,
   // Codex has no flag for extra instructions, so they open the first message.
+  isProcess: (command) => runsProgram(command, "codex", "@openai/codex"),
   newSessionCommand: (instructions, message) =>
     `codex ${shellQuote(`${instructions}\n\n${message}`)}`,
 };

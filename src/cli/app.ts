@@ -1,5 +1,6 @@
 import { basename, join } from "node:path";
-import { type SendToInbox, sendToInbox } from "../agents/session-inbox.js";
+import { defaultAgentId, findAgentKind } from "../agents/kinds.js";
+import type { InboxResult, SendToInbox } from "../agents/session-inbox.js";
 import type { EventBus, Unsubscribe } from "../core/event-bus.js";
 import { timestampNow, type UserSaid, type VarysEvent } from "../core/events.js";
 import type { VarysPaths } from "../core/paths.js";
@@ -133,7 +134,7 @@ export interface AppParts {
   /** Hears the answer to an agent's spoken question, without the wake word. */
   listenForAnswer?: (deviceId: string, timeoutMs: number, signal?: AbortSignal) => Promise<string>;
   agents: Record<string, Agent>;
-  /** Writes the user's words to a Claude Code session's inbox socket; a fake in tests. */
+  /** Writes words to an open session's inbox; by default, through the session's agent. */
   sendToSession?: SendToInbox;
   attachFrame?: FrameAttacher;
   /** Which sound an event name is, for `when`, e.g. "Microwave oven" for `microwave_oven`. */
@@ -294,6 +295,18 @@ export function createApp(parts: AppParts): App {
   const nameOf = (deviceId: string) => names.get(deviceId) ?? deviceId;
   // "Tell me when the doorbell rings": waits that cost nothing until they happen.
   const watches = createWatches({ now: () => now().getTime() });
+
+  /** Writes words to an open session's inbox, through the agent that session runs. */
+  function deliverTo(inbox: string, text: string): Promise<InboxResult> {
+    if (parts.sendToSession !== undefined) return parts.sendToSession(inbox, text);
+    const session = agents.list().find((agent) => agent.socket === inbox);
+    // A session listed before Varys kept which agent it runs has the default agent's inbox.
+    const deliver = findAgentKind(session?.harness ?? defaultAgentId)?.deliver;
+    return deliver === undefined
+      ? Promise.resolve({ sent: false, reason: "failed", error: "its agent can't take messages" })
+      : deliver(inbox, text);
+  }
+
   const switchboard = createSwitchboard({
     agents,
     // A session's words are said as it wrote them.
@@ -303,7 +316,7 @@ export function createApp(parts: AppParts): App {
       return target !== undefined && !["idle", "talking"].includes(conductor.state(target));
     },
     send: async (socket, text, words) => {
-      const sent = await (parts.sendToSession ?? sendToInbox)(socket, text);
+      const sent = await deliverTo(socket, text);
       const to = agents.list().find((agent) => agent.socket === socket);
       if (sent.sent && to !== undefined) {
         conversation.add("varys", words, "sent", speakerName(to.name), to.folder, "open chat");
@@ -632,10 +645,7 @@ export function createApp(parts: AppParts): App {
     const telling =
       session?.socket === undefined || session.state === "ended"
         ? undefined
-        : (parts.sendToSession ?? sendToInbox)(
-            session.socket,
-            watchMessage(watch, describe(event), clock(now())),
-          );
+        : deliverTo(session.socket, watchMessage(watch, describe(event), clock(now())));
     // Said now and as asked: it is about this moment, whoever is in the room.
     if (watch.say !== undefined) await speak(watch.say, where);
     if (watch.agent === undefined) return;

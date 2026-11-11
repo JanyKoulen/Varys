@@ -1,9 +1,12 @@
 import { execFile } from "node:child_process";
-import { basename } from "node:path";
+import type { AgentKind } from "../agents/kind.js";
+import { builtInAgents } from "../agents/kinds.js";
 
-/** The Claude Code or Codex process a hook or MCP server runs under. */
+/** The agent process a hook or MCP server runs under, e.g. Claude Code's. */
 export interface Harness {
   pid: number;
+  /** Which agent it is, by its id. */
+  agent: string;
 }
 
 interface ProcessRow {
@@ -25,32 +28,28 @@ export function parseProcessTable(text: string): Map<number, ProcessRow> {
   return rows;
 }
 
-/** `claude …`, `node …/claude-code/cli.js …` or `codex …`, by the program or the script it runs. */
-function isHarness(command: string): boolean {
-  return command
-    .split(/\s+/)
-    .slice(0, 2)
-    .some(
-      (part) =>
-        /^(claude|codex)([-.][\w.-]*)?$/i.test(basename(part)) ||
-        /[\\/]@(anthropic-ai[\\/]claude-code|openai[\\/]codex)[\\/]/.test(part),
-    );
-}
-
-/** Walks up from `pid` to the nearest Claude Code or Codex process. */
-export function findHarness(rows: Map<number, ProcessRow>, pid: number): Harness | undefined {
+/** Walks up from `pid` to the nearest process of one of the agents. */
+export function findHarness(
+  rows: Map<number, ProcessRow>,
+  pid: number,
+  kinds: readonly AgentKind[] = builtInAgents,
+): Harness | undefined {
   let current = pid;
   for (let depth = 0; depth < maxDepth && current > 1; depth += 1) {
     const row = rows.get(current);
     if (row === undefined) return undefined;
-    if (isHarness(row.command)) return { pid: current };
+    const kind = kinds.find((each) => each.isProcess?.(row.command) === true);
+    if (kind !== undefined) return { pid: current, agent: kind.id };
     current = row.ppid;
   }
   return undefined;
 }
 
 /** One `ps` call; undefined where there is no `ps` (Windows) or it fails. */
-export function harnessOf(pid = process.ppid): Promise<Harness | undefined> {
+export function harnessOf(
+  pid = process.ppid,
+  kinds: readonly AgentKind[] = builtInAgents,
+): Promise<Harness | undefined> {
   if (process.platform === "win32") return Promise.resolve(undefined);
   return new Promise((resolve) => {
     execFile(
@@ -58,7 +57,7 @@ export function harnessOf(pid = process.ppid): Promise<Harness | undefined> {
       ["-A", "-o", "pid=,ppid=,command="],
       { timeout: 2000, maxBuffer: 8 * 1024 * 1024 },
       (error, stdout) =>
-        resolve(error === null ? findHarness(parseProcessTable(stdout), pid) : undefined),
+        resolve(error === null ? findHarness(parseProcessTable(stdout), pid, kinds) : undefined),
     );
   });
 }

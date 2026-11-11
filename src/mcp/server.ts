@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { createInterface } from "node:readline";
 import { z } from "zod";
+import type { AgentKind } from "../agents/kind.js";
+import { builtInAgents } from "../agents/kinds.js";
 import { type AgentInfo, agentName } from "../cli/agent-registry.js";
 import type { ControlClient } from "../cli/control-client.js";
 import { type Harness, harnessOf } from "../cli/harness.js";
@@ -254,13 +256,19 @@ function device(value: string | undefined): { deviceId?: string } {
   return value === undefined ? {} : { deviceId: value };
 }
 
-/** A short spoken name for the agent that connected, from its MCP client info. */
-export function askerName(clientName: unknown): string | undefined {
+/**
+ * A short spoken name for the agent that connected, e.g. "Claude", from the name its MCP client
+ * gives, which holds the agent's id or short name.
+ */
+export function askerName(
+  clientName: unknown,
+  kinds: readonly AgentKind[] = builtInAgents,
+): string | undefined {
   if (typeof clientName !== "string") return undefined;
   const name = clientName.toLowerCase();
-  if (name.includes("claude")) return "Claude";
-  if (name.includes("codex")) return "Codex";
-  return undefined;
+  return kinds.find(
+    (kind) => name.includes(kind.id) || name.includes(kind.shortLabel.toLowerCase()),
+  )?.shortLabel;
 }
 
 /** Who is calling, so the user's replies can find this session again. */
@@ -419,7 +427,7 @@ export interface McpServerOptions {
   /** The session's folder, for its spoken name. */
   folder?: string;
   newId?: () => string;
-  /** Finds the Claude Code or Codex process this server runs under. */
+  /** Finds the agent process this server runs under, e.g. Claude Code's. */
   harness?: () => Promise<Harness | undefined>;
   /** How often the session tells Varys it is still open. */
   heartbeatMs?: number;
@@ -443,7 +451,7 @@ export function createMcpHandler(options: McpServerOptions): McpHandler {
   /** The name from the folder, and one the session picked for itself. */
   let baseName = "";
   let chosenName: string | undefined;
-  let registration: Promise<{ harnessPid?: number }> | undefined;
+  let registration: Promise<{ harnessPid?: number; harness?: string }> | undefined;
   let checkedIn = false;
 
   const checkIn = async (name?: string, role?: string): Promise<string> => {
@@ -455,6 +463,7 @@ export function createMcpHandler(options: McpServerOptions): McpHandler {
       agent: { id: self.id, name: baseName },
       folder,
       ...(found.harnessPid === undefined ? {} : { harnessPid: found.harnessPid }),
+      ...(found.harness === undefined ? {} : { harness: found.harness }),
       ...(chosenName === undefined ? {} : { name: chosenName }),
       ...(role === undefined ? {} : { role }),
     });
@@ -462,10 +471,10 @@ export function createMcpHandler(options: McpServerOptions): McpHandler {
     return self.name;
   };
 
-  /** Finds the Claude Code or Codex process, to join this session to its hooks' reports. */
+  /** Finds the agent's process, to join this session to its hooks' reports. */
   const register = async () => {
     const harness = await (options.harness ?? harnessOf)().catch(() => undefined);
-    return harness === undefined ? {} : { harnessPid: harness.pid };
+    return harness === undefined ? {} : { harnessPid: harness.pid, harness: harness.agent };
   };
 
   const heartbeat = async () => {
