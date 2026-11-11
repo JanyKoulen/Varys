@@ -2,18 +2,14 @@
  * While Claude works on a spoken request, the user hears nothing between the live voice's
  * "On it." and the answer, often ten seconds or more, which feels like Varys stopped
  * listening. Varys fills that wait the way a person would, with a few words about what is
- * going on ("Checking your email."), taken from the tools Claude uses, without a model call.
+ * going on ("Searching the web."), taken from the tools Claude uses, without a model call.
+ * Varys knows no apps: a connector is called by its own name ("Using Gmail.") and a site by
+ * its address ("Opening Wikipedia.").
  */
 
-/** The lines said about the work that don't name a site, to have them ready to play at once. */
+/** The lines said about the work that name no connector or site, to have them ready at once. */
 export const progressPhrases: readonly string[] = [
-  "Working in Chrome.",
-  "Checking your email.",
-  "Looking at your calendar.",
-  "Finding it on Spotify.",
-  "Looking in your Drive.",
-  "Checking Slack.",
-  "Checking GitHub.",
+  "Working in the browser.",
   "Looking that up.",
   "Searching the web.",
   "Reading a web page.",
@@ -25,28 +21,26 @@ export const progressPhrases: readonly string[] = [
 /** The line that only says Claude is busy, not what it is doing. */
 const genericLine = "Working on it.";
 
+/** The agent's own browser tools, which open and use web pages. */
+const browserTools = "mcp__claude-in-chrome__";
+
 /** A few words about what a tool call is doing, or undefined for one not worth saying. */
 export function progressLine(tool: string, input?: string): string | undefined {
   const name = tool.toLowerCase();
   // Finding tools, writing the reply and talking to the user say nothing about the work.
   if (name === "toolsearch" || name === "structuredoutput" || name === "skill") return undefined;
   if (name.startsWith("mcp__varys__")) return undefined;
-  if (name.startsWith("mcp__claude-in-chrome__")) {
+  if (name.startsWith(browserTools)) {
     const site = siteOf(input);
     if (site !== undefined && /navigate|tabs_create|browser_batch/.test(name)) {
       return `Opening ${site}.`;
     }
-    return "Working in Chrome.";
+    return "Working in the browser.";
   }
-  const server = /^mcp__(.+?)__/.exec(name)?.[1] ?? "";
-  if (/gmail|mail|outlook/.test(server)) return "Checking your email.";
-  if (/calendar/.test(server)) return "Looking at your calendar.";
-  if (/spotify|music/.test(server)) return "Finding it on Spotify.";
-  if (/drive|docs|sheets/.test(server)) return "Looking in your Drive.";
-  if (/slack/.test(server)) return "Checking Slack.";
-  if (/github/.test(server)) return "Checking GitHub.";
-  if (/linear|jira|asana|notion|atlassian/.test(server)) return "Looking that up.";
-  if (server !== "") return "Looking that up.";
+  if (name.startsWith("mcp__")) {
+    const connector = connectorName(tool);
+    return connector === undefined ? "Looking that up." : `Using ${connector}.`;
+  }
   if (name === "websearch" || name === "web_search") return "Searching the web.";
   if (name === "webfetch") {
     const site = siteOf(input);
@@ -58,26 +52,35 @@ export function progressLine(tool: string, input?: string): string | undefined {
   return undefined;
 }
 
-/** The site a URL in the tool's input is on, as it would be said: "Spotify", "YouTube". */
+/**
+ * A connector's name as the user's setup calls it, for an MCP tool: "Gmail" for
+ * `mcp__claude_ai_Gmail__search_threads`, "google calendar" for
+ * `mcp__google_calendar__list_events`. Undefined when the name says nothing a person would say.
+ */
+export function connectorName(tool: string): string | undefined {
+  const server = /^mcp__(.+?)__/.exec(tool)?.[1];
+  if (server === undefined) return undefined;
+  const words = server
+    // Claude Code's prefixes for claude.ai connectors and for a plugin's servers.
+    .replace(/^claude_ai_/i, "")
+    .replace(/^plugin_[^_]+_/i, "")
+    .split(/[-_\s]+/)
+    .filter((word) => word !== "" && !/^(?:mcp|server)$/i.test(word));
+  if (words.length === 0 || words.length > 4) return undefined;
+  return words.join(" ");
+}
+
+/** The site a URL in the tool's input is on, as it would be said: "Wikipedia". */
 function siteOf(input: string | undefined): string | undefined {
   const host = /https?:\/\/([^/\s"'?#]+)/i.exec(input ?? "")?.[1]?.toLowerCase();
   if (host === undefined) return undefined;
   const labels = host.replace(/^www\./, "").split(".");
-  // "open.spotify.com" is Spotify; "bbc.co.uk" is BBC.
+  // The name before the top-level domain, or before both parts of one such as ".co.uk".
   const second = labels.length >= 3 && labels.at(-2)?.length === 2 ? labels.at(-3) : labels.at(-2);
   const word = second ?? labels[0];
   if (word === undefined || word === "") return undefined;
-  return known[word] ?? word.charAt(0).toUpperCase() + word.slice(1);
+  return word.charAt(0).toUpperCase() + word.slice(1);
 }
-
-const known: Record<string, string> = {
-  youtube: "YouTube",
-  github: "GitHub",
-  hbomax: "HBO Max",
-  linkedin: "LinkedIn",
-  google: "Google",
-  x: "X",
-};
 
 export interface ProgressTalkOptions {
   /** Says a line in Varys's voice, after whatever is being said. */

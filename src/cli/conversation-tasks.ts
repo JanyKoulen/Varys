@@ -14,6 +14,7 @@ import {
   taskName,
 } from "./conversation-router.js";
 import type { LiveVoiceParts } from "./live-voice.js";
+import { connectorName } from "./progress-talk.js";
 import type { Projects } from "./projects.js";
 import { spokenName } from "./switchboard.js";
 
@@ -83,12 +84,14 @@ export function recentProjectNote(name: string, words: string, minutesAgo: numbe
 
 const dayMs = 24 * 3_600_000;
 
-/** What a tool call says the task is doing, e.g. "using Chrome", for "how's it going?". */
+/** What a tool call says the task is doing, e.g. "using Gmail", for "how's it going?". */
 export function toolActivity(tool: string): string {
-  if (tool.startsWith("mcp__claude-in-chrome__")) return "using Chrome";
-  const server = /^mcp__([^_]+(?:_[^_]+)*)__/.exec(tool)?.[1];
-  if (server === "varys") return "talking to you";
-  if (server !== undefined) return `using ${server.replace(/[-_]+/g, " ")}`;
+  if (tool.startsWith("mcp__claude-in-chrome__")) return "using the browser";
+  if (tool.startsWith("mcp__varys__")) return "talking to you";
+  if (tool.startsWith("mcp__")) {
+    const connector = connectorName(tool);
+    return connector === undefined ? "using a connector" : `using ${connector}`;
+  }
   // Claude Code's tool names, and Codex's.
   if (tool === "Bash" || tool === "shell") return "running commands";
   if (tool === "WebSearch" || tool === "WebFetch" || tool === "web_search") {

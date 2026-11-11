@@ -135,7 +135,7 @@ export type ToolGrant =
   /** Use an MCP server, optionally limited to some of its tools. */
   | { kind: "mcp"; server: string; tools?: string[] }
   | { kind: "web" }
-  /** Drive the user's browser (Claude in Chrome), optionally limited to some of its tools. */
+  /** Drive the user's web browser, optionally limited to some of its tools. */
   | { kind: "browser"; tools?: string[] };
 
 /** Progress of one agent process, for timing a routine run. */

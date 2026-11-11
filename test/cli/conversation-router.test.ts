@@ -176,11 +176,11 @@ describe("statusReport", () => {
         at: 30_000,
         title: "open X",
         state: "working",
-        note: "using Chrome",
+        note: "using the browser",
       },
     ];
     expect(statusReport([], shelf, 40_000)).toBe(
-      'The task "open X" is working, 40 seconds in, using Chrome.',
+      'The task "open X" is working, 40 seconds in, using the browser.',
     );
   });
 

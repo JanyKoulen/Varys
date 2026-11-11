@@ -809,13 +809,13 @@ describe("live voice", () => {
     expect(t.spoken).toEqual([]);
     clock = 3000;
     await vi.advanceTimersByTimeAsync(1000);
-    expect(t.spoken).toEqual(["Checking your email."]);
+    expect(t.spoken).toEqual(["Using Gmail."]);
     clock = 5000;
     await vi.advanceTimersByTimeAsync(2000);
     // Once Claude's own words come, nothing more is said about what it is doing, and the line
     // that hasn't started playing yet is dropped rather than holding up the answer.
-    expect(t.spoken).toEqual(["Checking your email.", "You have two new emails."]);
-    const filler = t.speeches.find((speech) => speech.said() === "Checking your email.");
+    expect(t.spoken).toEqual(["Using Gmail.", "You have two new emails."]);
+    const filler = t.speeches.find((speech) => speech.said() === "Using Gmail.");
     expect(filler?.stopped).toBe(true);
   });
 

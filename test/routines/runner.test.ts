@@ -344,9 +344,9 @@ describe("routine runner", () => {
     );
     expect(conversationPrompt("open X", "")).toContain(order);
 
-    // Websites go through the browser tools, never a shell command that opens Chrome.
-    const conversation = conversationPrompt("open LinkedIn", "");
-    expect(conversation).toContain("use the browser tools (Claude in\nChrome");
+    // Websites go through the browser tools, never a shell command that opens a browser.
+    const conversation = conversationPrompt("open the news site", "");
+    expect(conversation).toContain("use your browser tools");
     expect(conversation).toContain("Never open a website with shell commands");
     expect(conversation.indexOf("browser tools")).toBeLessThan(
       conversation.indexOf("Computer use is the last resort"),

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createProgressTalk, progressLine } from "../../src/cli/progress-talk.js";
+import { createProgressTalk, progressLine, progressPhrases } from "../../src/cli/progress-talk.js";
 
 afterEach(() => {
   vi.useRealTimers();
@@ -7,28 +7,42 @@ afterEach(() => {
 
 describe("progressLine", () => {
   it("says what a tool is doing in a few words", () => {
-    expect(progressLine("mcp__claude_ai_Gmail__search_threads", "is:unread")).toBe(
-      "Checking your email.",
-    );
-    expect(progressLine("mcp__claude_ai_Spotify__search")).toBe("Finding it on Spotify.");
-    expect(progressLine("mcp__claude_ai_Google_Calendar__list_events")).toBe(
-      "Looking at your calendar.",
-    );
     expect(progressLine("WebSearch", "weather lisbon")).toBe("Searching the web.");
     expect(progressLine("Grep")).toBe("Looking through the files.");
+    expect(progressLine("Edit")).toBe("Making the changes.");
   });
 
-  it("names the site Chrome opens", () => {
+  it("calls a connector by the name the user's setup gives it, knowing no apps", () => {
+    expect(progressLine("mcp__claude_ai_Gmail__search_threads", "is:unread")).toBe("Using Gmail.");
+    expect(progressLine("mcp__claude_ai_Google_Calendar__list_events")).toBe(
+      "Using Google Calendar.",
+    );
+    expect(progressLine("mcp__home-assistant__turn_on")).toBe("Using home assistant.");
+    expect(progressLine("mcp__plugin_productivity_notion__search")).toBe("Using notion.");
+    expect(progressLine("mcp__mcp-server-inventory__count")).toBe("Using inventory.");
+    // A name nobody would say is no name at all.
+    expect(progressLine("mcp__a_very_long_internal_tool_name__x")).toBe("Looking that up.");
+  });
+
+  it("names the site the browser opens, from its address", () => {
     expect(
       progressLine(
         "mcp__claude-in-chrome__navigate",
-        "https://open.spotify.com/track/7gHs73wELdeycvS48JfIos?go=1",
+        "https://en.wikipedia.org/wiki/Example?go=1",
       ),
-    ).toBe("Opening Spotify.");
+    ).toBe("Opening Wikipedia.");
     expect(
-      progressLine("mcp__claude-in-chrome__browser_batch", '{"url":"https://www.youtube.com/x"}'),
-    ).toBe("Opening YouTube.");
-    expect(progressLine("mcp__claude-in-chrome__tabs_context_mcp")).toBe("Working in Chrome.");
+      progressLine("mcp__claude-in-chrome__browser_batch", '{"url":"https://www.shop.co.uk/x"}'),
+    ).toBe("Opening Shop.");
+    expect(progressLine("mcp__claude-in-chrome__tabs_context_mcp")).toBe("Working in the browser.");
+    expect(progressLine("WebFetch", "https://docs.example.com/page")).toBe("Reading Example.");
+  });
+
+  it("has every line that names nothing ready to play", () => {
+    for (const tool of ["mcp__claude-in-chrome__find", "WebSearch", "WebFetch", "Read", "Edit"]) {
+      expect(progressPhrases).toContain(progressLine(tool));
+    }
+    expect(progressPhrases.join(" ")).not.toMatch(/chrome|spotify|email|calendar|slack|drive/i);
   });
 
   it("says nothing for finding tools, the reply or Varys's own tools", () => {
@@ -57,7 +71,7 @@ describe("createProgressTalk", () => {
     talk.tool("mcp__claude_ai_Gmail__search_threads");
     expect(said).toEqual([]);
     await at(2000);
-    expect(said).toEqual(["Checking your email."]);
+    expect(said).toEqual(["Using Gmail."]);
   });
 
   it("says nothing when the answer comes quickly", async () => {
@@ -72,15 +86,15 @@ describe("createProgressTalk", () => {
   it("keeps lines apart, never repeats one, and says at most two", async () => {
     const { talk, said, at } = setup();
     await at(3000);
-    talk.tool("mcp__claude_ai_Spotify__search");
+    talk.tool("mcp__claude_ai_Music__search");
     await at(5000);
-    talk.tool("mcp__claude-in-chrome__navigate", "https://open.spotify.com/track/1");
+    talk.tool("mcp__claude-in-chrome__navigate", "https://music.example.com/track/1");
     await at(14_000);
-    talk.tool("mcp__claude_ai_Spotify__search");
-    talk.tool("mcp__claude-in-chrome__navigate", "https://open.spotify.com/track/1");
+    talk.tool("mcp__claude_ai_Music__search");
+    talk.tool("mcp__claude-in-chrome__navigate", "https://music.example.com/track/1");
     await at(30_000);
     talk.tool("WebSearch");
-    expect(said).toEqual(["Finding it on Spotify.", "Opening Spotify."]);
+    expect(said).toEqual(["Using Music.", "Opening Example."]);
   });
 
   it("waits for a real silence, not straight after the live voice's 'On it.'", async () => {
@@ -105,12 +119,12 @@ describe("createProgressTalk", () => {
     await at(1500);
     speaking = false;
     await at(1700);
-    talk.tool("mcp__claude_ai_Spotify__search", "One of the Girls");
+    talk.tool("mcp__claude_ai_Music__search", "One of the Girls");
     await at(4000);
     expect(said).toEqual([]);
     // Three seconds after "On it." ended, the wait is long enough to say something.
     await at(5000);
-    expect(said).toEqual([["Finding it on Spotify.", 4500]]);
+    expect(said).toEqual([["Using Music.", 4500]]);
     talk.stop();
   });
 

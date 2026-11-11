@@ -215,7 +215,7 @@ export interface App {
    */
   task(
     title: string,
-    /** `note` tells the shelf what the task is doing now, e.g. "using Chrome". */
+    /** `note` tells the shelf what the task is doing now, e.g. "using the browser". */
     work: (note: (text: string) => void) => Promise<string>,
     folder?: string,
     session?: () => TaskSession,

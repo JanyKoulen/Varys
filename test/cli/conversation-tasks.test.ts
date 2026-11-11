@@ -192,9 +192,11 @@ describe("the project the user was just working in", () => {
 
 describe("toolActivity", () => {
   it("says in plain words what a tool call means the task is doing", () => {
-    expect(toolActivity("mcp__claude-in-chrome__navigate")).toBe("using Chrome");
+    expect(toolActivity("mcp__claude-in-chrome__navigate")).toBe("using the browser");
     expect(toolActivity("mcp__varys__say")).toBe("talking to you");
     expect(toolActivity("mcp__google_calendar__list_events")).toBe("using google calendar");
+    expect(toolActivity("mcp__claude_ai_Gmail__search_threads")).toBe("using Gmail");
+    expect(toolActivity("mcp__a_very_long_internal_tool_name__x")).toBe("using a connector");
     expect(toolActivity("Bash")).toBe("running commands");
     expect(toolActivity("WebSearch")).toBe("searching the web");
     expect(toolActivity("shell")).toBe("running commands");

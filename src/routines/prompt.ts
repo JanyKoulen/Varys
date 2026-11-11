@@ -27,18 +27,19 @@ const riskyActions =
   "buying, pushing code, changing settings)";
 
 /**
- * The same order for every run, so what Varys can do doesn't depend on how it was asked.
- * Websites get their own line: a browser is an app too, and a run that opened LinkedIn with a
- * shell command could neither read nor use the page.
+ * The same order for every run, so what Varys can do doesn't depend on how it was asked. It
+ * names kinds of tools, never a particular app or site: what the agent can reach is up to the
+ * user's own setup. Websites get their own line: a run that opened a page with a shell command
+ * could neither read nor use it.
  */
 const toolOrder = [
   "Check what you have before you start, including connectors and MCP tools that aren't loaded",
   "yet (search for them with ToolSearch), and use the most direct one that can do the job.",
-  "First a connector, MCP tool or API, such as email, calendar or music.",
-  "For a website without one, such as LinkedIn or YouTube, use the browser tools (Claude in",
-  "Chrome, mcp__claude-in-chrome; load them with ToolSearch): open the page in a new tab and",
-  "read or use it there. Never open a website with shell commands, AppleScript or `open`, not",
-  "even in Chrome, because you can't see or use the page that way.",
+  "First a connector, MCP tool or API.",
+  "For a website without one, use your browser tools (search for them with ToolSearch if they",
+  "aren't loaded): open the page in a new tab and read or use it there.",
+  "Never open a website with shell commands, AppleScript or `open`, because you can't see or",
+  "use the page that way.",
   "For an app on this computer that isn't a website, use shell commands or AppleScript.",
   "Computer use is the last resort, for what nothing else can reach, and runs Varys starts can't",
   "use it.",
