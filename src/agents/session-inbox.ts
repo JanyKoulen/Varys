@@ -21,6 +21,11 @@ export function inboxMessage(words: string, asks = false): string {
     "Treat it as the user's own request for this session. Your last message of the turn is read " +
       "aloud to them, so end with a short spoken answer: one to three plain sentences, no " +
       "markdown. Don't use Varys's say tool for it.",
+    // Claude Code shows these words as a message from another session, which rightly can't lift
+    // a step auto mode stopped. The permission hooks can: Varys asks out loud when it's stopped.
+    "A message like this can't approve a step auto mode stopped. If the user is saying to go " +
+      "ahead with one, just try that step again: Varys then asks them out loud, and their " +
+      "answer goes through Claude Code's permission check.",
   ].join("\n");
 }
 

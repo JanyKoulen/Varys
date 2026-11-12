@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import { z } from "zod";
-import type { VarysPaths } from "../core/paths.js";
+import { retryFileName, type VarysPaths } from "../core/paths.js";
 
 /**
  * The running Varys process listens on 127.0.0.1 for the `varys` CLI and MCP server. It writes
@@ -9,6 +9,13 @@ import type { VarysPaths } from "../core/paths.js";
  */
 export function controlFilePath(paths: Pick<VarysPaths, "home">): string {
   return join(paths.home, "control.json");
+}
+
+export { retryFileName };
+
+/** Where Varys marks that a spoken yes waits for its retry (see `retryFileName`). */
+export function retryFilePath(paths: Pick<VarysPaths, "home">): string {
+  return join(paths.home, retryFileName);
 }
 
 export const controlInfoSchema = z.object({
@@ -62,7 +69,16 @@ export const approveRequestSchema = z.object({
   folder: z.string().min(1).max(1024).optional(),
   /** A run Varys started itself. */
   run: z.boolean().optional(),
+  /** Auto mode already stopped the step, for this reason; a yes lets Claude try it again. */
+  stopped: z.string().max(4000).optional(),
 });
+/** A session is about to use a tool: is it a stopped step the user then allowed out loud? */
+export const allowedRequestSchema = z.object({
+  sessionId: z.string().min(1).max(200),
+  toolName: z.string().min(1).max(200),
+  toolInput: z.record(z.string(), z.unknown()).default({}),
+});
+export const allowedResponseSchema = z.object({ allowed: z.boolean() });
 export const approveResponseSchema = z.object({
   decision: z.enum(["allow", "deny", "unclear"]),
   answer: z.string(),
@@ -400,6 +416,7 @@ export type AskRequest = z.input<typeof askRequestSchema>;
 export type NotifyRequest = z.infer<typeof notifyRequestSchema>;
 export type ApproveRequest = z.input<typeof approveRequestSchema>;
 export type ApproveResponse = z.infer<typeof approveResponseSchema>;
+export type AllowedRequest = z.input<typeof allowedRequestSchema>;
 export type TellRequest = z.infer<typeof tellRequestSchema>;
 export type EmitRequest = z.infer<typeof emitRequestSchema>;
 export type WhenRequest = z.infer<typeof whenRequestSchema>;

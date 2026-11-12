@@ -6,6 +6,12 @@ import { noWords, oneOf, yesDespiteNo, yesWords } from "../voice/phrases.js";
 // (terminal, desktop app, IDE, or a run Varys started). Varys asks the user out loud and the
 // hook answers the prompt. Without a clear answer the hook prints `{}`, so the prompt stays on
 // screen as if Varys weren't there.
+//
+// Auto mode doesn't show a prompt for a step its check judges risky: it stops the step, and
+// words the user says to the session through Varys can't lift that, since they arrive as a
+// message from another session. So the PermissionDenied hook runs `varys approve` too: Varys
+// asks out loud, and on a yes the hook lets Claude try the step again, and the PreToolUse hook
+// (`varys allowed`) lets that one retry through. A no, or no answer, leaves the step stopped.
 
 /** How long the user has to answer each spoken question. */
 export const approveAnswerMs = 30_000;
@@ -114,17 +120,56 @@ export async function askApproval(
   return { decision, answer };
 }
 
-/** What Claude Code passes the PermissionRequest hook on stdin. */
+/** What Claude Code passes the PermissionRequest and PermissionDenied hooks on stdin. */
 export const permissionRequestSchema = z.object({
-  hook_event_name: z.literal("PermissionRequest").optional(),
+  hook_event_name: z.enum(["PermissionRequest", "PermissionDenied"]).optional(),
   session_id: z.string().min(1).max(200).optional(),
   cwd: z.string().min(1).max(1024).optional(),
   transcript_path: z.string().min(1).optional(),
   tool_name: z.string().min(1).max(200),
   tool_input: z.record(z.string(), z.unknown()).default({}),
+  /** PermissionDenied: why auto mode stopped the step, e.g. "[Data Exfiltration]". */
+  reason: z.string().max(4000).optional(),
 });
 
 export type PermissionRequest = z.infer<typeof permissionRequestSchema>;
+
+/** What Claude Code passes the PreToolUse hook on stdin, as far as Varys reads it. */
+export const toolCallSchema = z.object({
+  session_id: z.string().min(1).max(200),
+  tool_name: z.string().min(1).max(200),
+  tool_input: z.record(z.string(), z.unknown()).default({}),
+});
+
+/**
+ * Auto mode stops some steps without judging them: its check failed or wasn't available. Claude
+ * Code ignores a retry for those and tells Claude itself whether to try later, so there is
+ * nothing to ask the user.
+ */
+const noVerdict =
+  /could not evaluate|cannot determine the safety|no (?:safety )?verdict|classifier unavailable/i;
+
+/** Whether auto mode judged the step it stopped, so the user's yes can let it run. */
+export function judged(reason: string | undefined): boolean {
+  return reason === undefined || !noVerdict.test(reason);
+}
+
+/** The PermissionDenied hook's answer: on a yes, Claude may try the stopped step again. */
+export function retryOutput(decision: Approval): string {
+  if (decision !== "allow") return "{}";
+  return JSON.stringify({ hookSpecificOutput: { hookEventName: "PermissionDenied", retry: true } });
+}
+
+/** The PreToolUse hook's answer for the retry of a step the user allowed out loud. */
+export function allowedOutput(): string {
+  return JSON.stringify({
+    hookSpecificOutput: {
+      hookEventName: "PreToolUse",
+      permissionDecision: "allow",
+      permissionDecisionReason: "The user allowed this out loud after auto mode stopped it.",
+    },
+  });
+}
 
 /**
  * The hook's answer. `{}` leaves the decision to the prompt on screen. A run Varys started has
@@ -149,7 +194,7 @@ export function hookOutput(
 }
 
 /** JSON with sorted keys, so two copies of one tool input compare equal. */
-function canonical(value: unknown): string {
+export function canonical(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
   if (typeof value === "object" && value !== null) {
     const entries = Object.entries(value).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));

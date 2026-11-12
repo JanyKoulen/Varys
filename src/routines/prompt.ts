@@ -28,6 +28,15 @@ const riskyActions =
   "buying, pushing code, changing settings)";
 
 /**
+ * What Varys's runs and chats ask out loud through Claude Code's own permission check (the
+ * ask-first rules and checks, and the hooks that ask). Asking first in words as well would ask
+ * the user twice, and a yes said to Claude in words can't lift a step auto mode stopped anyway.
+ */
+const checkedActions =
+  "Claude Code's permission check asks the user out loud, through Varys, before anything that " +
+  "sends a message or email, deletes, buys or pushes code";
+
+/**
  * The same order for every run, so what Varys can do doesn't depend on how it was asked. It
  * names kinds of tools, never a particular app or site: what the agent can reach is up to the
  * user's own setup. Websites get their own line: a run that opened a page with a shell command
@@ -130,7 +139,7 @@ export function routinePrompt({
   if (routine.tools.some((grant) => grant.kind === "user")) {
     sections.push(
       grantsAsk(routine)
-        ? `Before ${riskyActions}, ask the user out loud with the varys ask tool and only go ahead if they clearly say yes.`
+        ? `${checkedActions}, so don't ask for a go-ahead yourself for those; if they say no, leave it. Before anything else hard to undo, such as changing settings, ask the user out loud with the varys ask tool and only go ahead if they clearly say yes.`
         : `Don't do ${riskyActions}. Say what you would do instead, so the user can ask for it directly.`,
     );
   }
@@ -199,8 +208,10 @@ function briefRules(quoted: string): string {
   return [
     `The user said to Varys, out loud: "${quoted}"`,
     "Same rules as earlier in this conversation: answer them yourself in a sentence or two to be",
-    "spoken, headline first, more only if they ask for detail; use the most direct tool, ask before",
-    "anything hard to undo, and set ok to false if it wasn't meant for Varys.",
+    "spoken, headline first, more only if they ask for detail; use the most direct tool, leave the",
+    "go-ahead for sending, deleting, buying or pushing to the permission check, ask before",
+    "anything else hard to undo they didn't ask for, and set ok to false if it wasn't meant for",
+    "Varys.",
   ].join("\n");
 }
 
@@ -218,8 +229,9 @@ function fullRules(quoted: string): string {
     "it is on it, so don't announce what you are about to do: give the answer.",
     toolOrder,
     computerUseElsewhere,
-    `Before ${riskyActions}, stop and reply with one short question asking the user to confirm.`,
-    "Their answer comes back as the next turn; go ahead only if they said yes.",
+    `${checkedActions}. So when they asked for it, do it without asking for a go-ahead yourself.`,
+    "Before something hard to undo that they didn't ask for, stop and reply with one short",
+    "question instead; their answer comes back as the next turn.",
     "The microphone also hears music, TV and other people. If these words don't seem meant for",
     "Varys, set ok to false with nothing to say.",
   ].join("\n");

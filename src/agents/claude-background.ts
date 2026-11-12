@@ -1,5 +1,5 @@
 import type { VisibleSession, VisibleStart } from "../core/providers.js";
-import { askFirstSettings, type ClaudeArgs } from "./claude-code.js";
+import { type AskFirstHooks, askFirstSettings, type ClaudeArgs } from "./claude-code.js";
 import { varysPluginOn } from "./claude-plugin.js";
 import { userSessionEnvironment } from "./environment.js";
 import { runCommand } from "./process.js";
@@ -21,8 +21,10 @@ export interface BackgroundOptions {
   /** Arguments placed before Varys's own, e.g. a script path when `command` is node. */
   commandArgs?: string[];
   model?: string;
-  /** The PermissionRequest hook that asks the user out loud, as in Varys's own runs. */
+  /** The PermissionRequest and PermissionDenied hook that asks the user out loud. */
   approveCommand?: string;
+  /** The PreToolUse hook that lets a stopped step through once the user allowed it out loud. */
+  allowedCommand?: string;
   env?: NodeJS.ProcessEnv;
   /** How long `claude --bg` may take. */
   timeoutMs?: number;
@@ -38,7 +40,7 @@ const maxName = 60;
  */
 export function backgroundArgs(
   start: VisibleStart,
-  options: Pick<BackgroundOptions, "model" | "approveCommand">,
+  options: Pick<BackgroundOptions, "model"> & { hooks?: AskFirstHooks },
 ): ClaudeArgs {
   if (!start.tools.some((grant) => grant.kind === "user")) {
     return {
@@ -61,7 +63,7 @@ export function backgroundArgs(
       "--permission-mode",
       "auto",
       "--settings",
-      askFirstSettings(options.approveCommand),
+      askFirstSettings(options.hooks),
       "--chrome",
       ...(options.model === undefined ? [] : ["--model", options.model]),
       // The prompt is the user's words, which could start with a dash.
@@ -94,14 +96,19 @@ export async function startClaudeBackground(
   start: VisibleStart,
   options: BackgroundOptions,
 ): Promise<VisibleSession> {
-  // The Varys plugin brings the same permission hook, under another command, and Claude Code
+  // The Varys plugin brings the same permission hooks, under other commands, and Claude Code
   // runs both: the user would be asked twice.
   const plugin = await varysPluginOn(options.env ?? process.env);
   const built = backgroundArgs(start, {
     ...(options.model === undefined ? {} : { model: options.model }),
     ...(plugin || options.approveCommand === undefined
       ? {}
-      : { approveCommand: options.approveCommand }),
+      : {
+          hooks: {
+            approve: options.approveCommand,
+            ...(options.allowedCommand === undefined ? {} : { allowed: options.allowedCommand }),
+          },
+        }),
   });
   if (!built.ok) return { ok: false, reason: built.reason };
   const started = await runCommand(

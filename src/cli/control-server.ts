@@ -16,6 +16,7 @@ import type {
 import {
   type ApproveResponse,
   agentsRequestSchema,
+  allowedRequestSchema,
   approveRequestSchema,
   askRequestSchema,
   checkInRequestSchema,
@@ -73,6 +74,11 @@ export interface ControlHandlers {
     request: z.output<typeof approveRequestSchema>,
     signal: AbortSignal,
   ): Promise<ApproveResponse>;
+  /**
+   * Whether a tool call is the retry of a step auto mode stopped and the user then allowed out
+   * loud. A yes lets one call through.
+   */
+  allowed(request: z.output<typeof allowedRequestSchema>): Promise<boolean>;
   /** Passes the user's words to a running session; resolves with what happened, in a sentence. */
   tell(text: string, to?: string): Promise<string>;
   /** Resolves with the session's current name. */
@@ -257,6 +263,12 @@ export async function startControlServer(
             if (!response.writableEnded) asker.abort();
           });
           sendJson(response, 200, await handlers.approve(approval, asker.signal));
+          return;
+        }
+        case "/allowed": {
+          sendJson(response, 200, {
+            allowed: await handlers.allowed(parse(allowedRequestSchema, body)),
+          });
           return;
         }
         case "/tell": {

@@ -1,4 +1,4 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { findAgentKind } from "../agents/kinds.js";
@@ -8,11 +8,19 @@ import { soundKind } from "../core/sounds.js";
 import { parseDuration } from "../routines/duration.js";
 import { loadRoutines } from "../routines/load.js";
 import { keyFingerprint } from "../server/certificate.js";
-import { answeredOnScreen, hookOutput, permissionRequestSchema } from "./approve.js";
+import {
+  allowedOutput,
+  answeredOnScreen,
+  hookOutput,
+  judged,
+  permissionRequestSchema,
+  retryOutput,
+  toolCallSchema,
+} from "./approve.js";
 import { autoAllowed, tempRoots } from "./auto-allow.js";
 import { loadAgentKinds } from "./config.js";
 import { type ControlClient, ControlError, NotRunningError } from "./control-client.js";
-import { maxKeyFrames, maxObserveSeconds } from "./control-protocol.js";
+import { maxKeyFrames, maxObserveSeconds, retryFilePath } from "./control-protocol.js";
 import { type Harness, harnessOf } from "./harness.js";
 import { type LessonKind, lessonLines, lessonWaiting } from "./lesson-words.js";
 import { hookStatus, notificationMessage, quietEvents } from "./notify.js";
@@ -288,7 +296,12 @@ const notify: Command = async (args, { output, client, env, paths, readStdin, fi
  * Claude Code's PermissionRequest hook. Asks the user out loud and prints the decision; prints
  * `{}` (the prompt stays on screen) when nobody answers clearly, the user answers on screen
  * first, or Varys isn't running. In a run Varys started, which has no screen, an unclear answer
- * is a no. Always exits 0, so it can never break the session.
+ * is a no.
+ *
+ * Also Claude Code's PermissionDenied hook, for a step auto mode stopped: asks out loud, and on
+ * a yes tells Claude it may try the step again, which `varys allowed` then lets through.
+ *
+ * Always exits 0, so it can never break the session.
  */
 const approve: Command = async (_args, { output, client, env, readStdin, answered }) => {
   let result = "{}";
@@ -297,6 +310,19 @@ const approve: Command = async (_args, { output, client, env, readStdin, answere
     const parsed = permissionRequestSchema.safeParse(JSON.parse((await readStdin()) || "null"));
     if (!parsed.success) return 0;
     const request = parsed.data;
+    if (request.hook_event_name === "PermissionDenied") {
+      if (request.session_id === undefined || !judged(request.reason)) return 0;
+      const { decision } = await client.approve({
+        toolName: request.tool_name,
+        toolInput: request.tool_input,
+        sessionId: request.session_id,
+        stopped: request.reason ?? "",
+        ...(request.cwd === undefined ? {} : { folder: request.cwd }),
+        ...(env.VARYS_RUN === undefined ? {} : { run: true }),
+      });
+      result = retryOutput(decision);
+      return 0;
+    }
     // Cleaning up a scratch file in the temp folder isn't worth asking about out loud.
     const roots = await tempRoots(env);
     if (
@@ -334,6 +360,35 @@ const approve: Command = async (_args, { output, client, env, readStdin, answere
     }
   } finally {
     done.abort();
+    output.out(result);
+  }
+  return 0;
+};
+
+/**
+ * Claude Code's PreToolUse hook. Lets a tool call run when it is the retry of a step auto mode
+ * stopped and the user then allowed out loud, once; prints `{}` for every other call, so the
+ * session's own permission checks decide. Always exits 0.
+ */
+const allowed: Command = async (_args, { output, client, paths, readStdin }) => {
+  let result = "{}";
+  try {
+    const parsed = toolCallSchema.safeParse(JSON.parse((await readStdin()) || "null"));
+    if (!parsed.success) return 0;
+    const call = parsed.data;
+    const yes = await client.allowed({
+      sessionId: call.session_id,
+      toolName: call.tool_name,
+      toolInput: call.tool_input,
+    });
+    if (yes) result = allowedOutput();
+  } catch (error) {
+    // Left behind by a Varys that stopped: without it the launcher answers without Node again.
+    if (error instanceof NotRunningError) await rm(retryFilePath(paths), { force: true });
+    else if (!(error instanceof ControlError) && !(error instanceof SyntaxError)) {
+      output.err(`varys allowed: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  } finally {
     output.out(result);
   }
   return 0;
@@ -871,6 +926,7 @@ export const commands: Record<string, Command> = {
   tell,
   notify,
   approve,
+  allowed,
   emit,
   when,
   learn,

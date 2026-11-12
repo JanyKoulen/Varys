@@ -76,6 +76,10 @@ describe("control endpoint", () => {
         }
         return { decision: "allow", answer: "yes" };
       },
+      async allowed(request) {
+        calls.push(["allowed", request]);
+        return request.toolName === "Bash";
+      },
       async notify(source, message) {
         calls.push(["notify", source, message]);
       },
@@ -239,6 +243,21 @@ describe("control endpoint", () => {
       ["approve", { toolName: "Bash", toolInput: { command: "ls" }, sessionId: "s1" }],
       ["approve", { toolName: "Wait", toolInput: {} }],
       ["approve stopped"],
+    ]);
+  });
+
+  it("asks about a step auto mode stopped, and whether its retry may run", async () => {
+    const client = createControlClient({ home });
+    const step = { toolName: "Bash", toolInput: { command: "osascript send.scpt" } };
+    expect(
+      await client.approve({ ...step, sessionId: "s1", stopped: "[Real-World Transactions]" }),
+    ).toEqual({ decision: "allow", answer: "yes" });
+    expect(await client.allowed({ ...step, sessionId: "s1" })).toBe(true);
+    expect(await client.allowed({ sessionId: "s1", toolName: "Read" })).toBe(false);
+    expect(calls).toEqual([
+      ["approve", { ...step, sessionId: "s1", stopped: "[Real-World Transactions]" }],
+      ["allowed", { ...step, sessionId: "s1" }],
+      ["allowed", { sessionId: "s1", toolName: "Read", toolInput: {} }],
     ]);
   });
 
@@ -417,6 +436,7 @@ describe("control endpoint", () => {
         look: async () => new Uint8Array(),
         ask: async () => "",
         approve: async () => ({ decision: "unclear", answer: "" }),
+        allowed: async () => false,
         notify: async () => {},
         emit: async () => {},
         when: async () => ({ id: "", event: "", by: "", until: 0 }),

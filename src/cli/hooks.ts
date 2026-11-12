@@ -1,16 +1,22 @@
 import { access, readFile, rename, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
-import { claudeApproveCommand, hookQuote as quote } from "../agents/claude-code.js";
+import {
+  claudeAllowedCommand,
+  claudeApproveCommand,
+  hookQuote as quote,
+} from "../agents/claude-code.js";
 import { claudeSettingsPath } from "../agents/claude-plugin.js";
 
-export { claudeApproveCommand };
+export { claudeAllowedCommand, claudeApproveCommand };
 
 // Agent hooks that call `varys notify`, so Varys knows every session the user has (its folder,
 // what it is doing and its last line) and can say "Claude Code needs you". `varys notify` stays
 // silent inside runs Varys started itself (VARYS_RUN), always prints `{}` and always exits 0, so
 // a hook can never break the user's session.
-// Claude Code's PermissionRequest hook calls `varys approve`, which asks "Allow?" out loud.
+// Claude Code's PermissionRequest hook calls `varys approve`, which asks "Allow?" out loud. So
+// does its PermissionDenied hook, for a step auto mode stopped, and its PreToolUse hook calls
+// `varys allowed`, which lets the retry of a step the user allowed out loud through.
 
 const claudeEvents = [
   "Notification",
@@ -26,6 +32,8 @@ const claudeEvents = [
 const hookTimeout = 5;
 /** Long enough for two spoken questions and their answers; the prompt stays on screen meanwhile. */
 const approveTimeoutSeconds = 600;
+/** Every tool call waits for this hook; `varys allowed` gives up on Varys after three seconds. */
+const allowedTimeoutSeconds = 10;
 
 export interface HookLocations {
   /** Claude Code's user settings, `~/.claude/settings.json` (or under CLAUDE_CONFIG_DIR). */
@@ -61,18 +69,24 @@ function claudeHooks(cli: readonly string[]): [string, Json][] {
       event,
       backgroundEvents.has(event) ? { ...notify, async: true } : notify,
     ]),
-    [
-      "PermissionRequest",
+    ...(["PermissionRequest", "PermissionDenied"] as const).map((event): [string, Json] => [
+      event,
       { type: "command", command: claudeApproveCommand(cli), timeout: approveTimeoutSeconds },
+    ]),
+    [
+      "PreToolUse",
+      { type: "command", command: claudeAllowedCommand(cli), timeout: allowedTimeoutSeconds },
     ],
   ];
 }
 
-const allClaudeEvents = [...claudeEvents, "PermissionRequest"];
+const allClaudeEvents = [...claudeEvents, "PermissionRequest", "PermissionDenied", "PreToolUse"];
 
 const isClaudeHook = (command: unknown) =>
   typeof command === "string" &&
-  (command.includes("notify --source claude-code") || /main\.js"? approve$/.test(command));
+  (command.includes("notify --source claude-code") ||
+    /main\.js"? approve$/.test(command) ||
+    /main\.js"? allowed(?:;|$)/.test(command));
 
 type Json = Record<string, unknown>;
 

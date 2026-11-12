@@ -52,6 +52,13 @@ export function photosFolder(env: NodeJS.ProcessEnv = process.env): string {
   return join(homedir(), "Pictures", "Varys");
 }
 
+/**
+ * In Varys's home while a step the user allowed out loud waits for Claude's retry. Claude Code's
+ * PreToolUse hook runs before every tool call of every session, so it answers by itself, without
+ * starting Node, while this file is missing. Only a hint: the yes itself lives in Varys's memory.
+ */
+export const retryFileName = "retry-allowed";
+
 export function varysPaths(env: NodeJS.ProcessEnv = process.env): VarysPaths {
   const home = varysHome(env);
   const agent = generalFolder(env);

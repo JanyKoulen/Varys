@@ -20,6 +20,12 @@ if [ "$1" = notify ] && [ ! -e "$home/control.json" ]; then
   echo '{}'
   exit 0
 fi
+# `varys allowed` runs before every tool call. It only has something to say while a step the
+# user allowed out loud waits for its retry, and Varys writes retry-allowed for that time.
+if [ "$1" = allowed ] && [ ! -e "$home/retry-allowed" ]; then
+  echo '{}'
+  exit 0
+fi
 
 node=${VARYS_NODE:-}
 if [ -z "$node" ]; then

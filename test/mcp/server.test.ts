@@ -32,6 +32,9 @@ function fakeClient(fail = false) {
     async approve() {
       return { decision: "unclear", answer: "" };
     },
+    async allowed() {
+      return false;
+    },
     async notify() {},
     async emit(request) {
       calls.push(["emit", request]);

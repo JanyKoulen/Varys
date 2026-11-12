@@ -94,7 +94,7 @@ describe("routinePrompt", () => {
     expect(prompt).not.toContain("Recent events");
   });
 
-  it("has a user routine confirm risky actions with ask, or leave them undone", () => {
+  it("has a user routine leave sending to the permission check, confirm the rest with ask, or leave them undone", () => {
     const withAsk = routinePrompt({
       routine: routine(
         "talk",
@@ -105,6 +105,8 @@ describe("routinePrompt", () => {
       digest: "",
     });
     expect(withAsk).toContain("ask the user out loud with the varys ask tool");
+    // The permission check already asks before a send: asking first in words asks twice.
+    expect(withAsk).toContain("so don't ask for a go-ahead yourself for those");
     const withoutAsk = routinePrompt({
       routine: routine("talk", { on: "user_said" }, { tools: [{ kind: "user" }] }),
       event: entered,
@@ -188,6 +190,16 @@ describe("conversationPrompt", () => {
     expect(routinePrompt({ ...parts, routine: withTools([{ kind: "browser" }]) })).not.toContain(
       elsewhere,
     );
+  });
+
+  it("leaves the go-ahead for a send the user asked for to the permission check", () => {
+    // Like Varys's background chats: the check asks out loud once, Claude doesn't ask first.
+    const first = conversationPrompt("send the photo to Contact One", "");
+    expect(first).toContain("permission check asks the user out loud");
+    expect(first).toContain("do it without asking for a go-ahead yourself");
+    expect(first).not.toContain("asking the user to confirm");
+    const followUp = conversationPrompt("and to Contact Two", "", undefined, undefined, { brief: true });
+    expect(followUp).toContain("go-ahead for sending, deleting, buying or pushing");
   });
 
   it("asks for a short spoken headline, and more only when the user asks for detail", () => {

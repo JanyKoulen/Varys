@@ -41,8 +41,11 @@ Commands:
                       Pass words to a running Claude Code session, as "tell <session> …"
                       does by voice; its answer is said out loud
   notify              Announce an agent hook event (reads the hook payload on stdin)
-  approve             Claude Code's PermissionRequest hook: ask "Allow?" out loud and
-                      answer the prompt (reads the hook payload on stdin)
+  approve             Claude Code's PermissionRequest and PermissionDenied hook: ask
+                      "Allow?" out loud and answer the prompt, or let Claude retry a step
+                      auto mode stopped (reads the hook payload on stdin)
+  allowed             Claude Code's PreToolUse hook: let that retry run once, when the
+                      user said yes out loud (reads the hook payload on stdin)
   emit <event> [data] Send a custom event to routines with a matching on: <event>
   when [<event> --say <line>] [--place <place>] [--within 2h]
                       Wait once for an event, such as doorbell or person_entered, and

@@ -1,3 +1,4 @@
+import { rm, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import {
   agentKinds,
@@ -45,9 +46,11 @@ import { type AgentRegistry, agentName, createAgentRegistry } from "./agent-regi
 import { approveAnswerMs, askApproval, describeToolUse } from "./approve.js";
 import { type Conductor, createConductor } from "./conductor.js";
 import type { AppConfig } from "./config.js";
+import { retryFilePath } from "./control-protocol.js";
 import type { ControlHandlers } from "./control-server.js";
 import { type ConversationLog, createConversationLog, speakerName } from "./conversation-log.js";
 import { resumeCommand } from "./resume.js";
+import { createStoppedSteps, retryWindowMs } from "./stopped-steps.js";
 import { createSwitchboard, type Switchboard } from "./switchboard.js";
 import { createWatches, defaultWatchMs, type Watch, watchMessage } from "./watches.js";
 
@@ -304,6 +307,18 @@ export function createApp(parts: AppParts): App {
   const approvals = new Map<string, Set<AbortController>>();
   /** Ends every question still waiting, so stopping isn't held up by one. */
   const stopAsking = new AbortController();
+  /** Writes and removes the file that wakes the PreToolUse hook, one change at a time. */
+  let retryFile: Promise<void> = Promise.resolve();
+  /** Steps auto mode stopped: a yes said to one waits here for Claude's retry. */
+  const stoppedSteps = createStoppedSteps({
+    now: () => now().getTime(),
+    onWaiting: (waiting) => {
+      const file = retryFilePath(parts.paths);
+      retryFile = retryFile
+        .then(() => (waiting ? writeFile(file, "", { mode: 0o600 }) : rm(file, { force: true })))
+        .catch((error: unknown) => log(`couldn't update ${file}: ${(error as Error).message}`));
+    },
+  });
 
   const nameOf = (deviceId: string) => names.get(deviceId) ?? deviceId;
   // "Tell me when the doorbell rings": waits that cost nothing until they happen.
@@ -337,6 +352,8 @@ export function createApp(parts: AppParts): App {
       const to = agents.list().find((agent) => agent.socket === socket);
       if (sent.sent && to !== undefined) {
         conversation.add("varys", words, "sent", speakerName(to.name), to.folder, "open chat");
+        // "Go ahead" after a no: the step it tries again is asked about once more.
+        if (to.sessionId !== undefined) stoppedSteps.unhush(to.sessionId);
       }
       if (!sent.sent && sent.reason === "gone") {
         const session = agents.list().find((agent) => agent.socket === socket);
@@ -759,7 +776,7 @@ export function createApp(parts: AppParts): App {
           return answer;
         });
     },
-    approve: async ({ toolName, toolInput, sessionId, folder, run }, signal) => {
+    approve: async ({ toolName, toolInput, sessionId, folder, run, stopped }, signal) => {
       const agent = agents.whose({
         ...(sessionId === undefined ? {} : { sessionId }),
         ...(folder === undefined ? {} : { folder }),
@@ -769,6 +786,16 @@ export function createApp(parts: AppParts): App {
         agent?.name.split(", ")[0] ??
         (run === true || folder === undefined ? "Claude" : agentName("Claude", folder));
       const action = describeToolUse(toolName, toolInput);
+      // Auto mode already stopped this step. After a no, or no answer, Claude often tries another
+      // way to do the same thing: that isn't asked again until the user talks to the session.
+      const step =
+        stopped === undefined || sessionId === undefined
+          ? undefined
+          : { sessionId, toolName, toolInput };
+      if (step !== undefined && stoppedSteps.hushed(step.sessionId)) {
+        log(`auto mode stopped ${who} from doing this, not asked again: ${action}`);
+        return { decision: "unclear", answer: "" };
+      }
       // A task Varys started asks too: it shows as needing the user until answered.
       const task =
         run === true
@@ -806,13 +833,29 @@ export function createApp(parts: AppParts): App {
         const outcome = asking.signal.aborted
           ? "answered on screen"
           : result.decision === "allow"
-            ? "allowed"
+            ? step === undefined
+              ? "allowed"
+              : "allowed, so it may try again"
             : result.decision === "deny"
               ? "not allowed"
-              : run === true
+              : run === true || step !== undefined
                 ? "no clear answer, so not allowed"
                 : "no clear answer, left on screen";
-        log(`${who} asked to ${action}: ${outcome}`);
+        log(
+          step === undefined
+            ? `${who} asked to ${action}: ${outcome}`
+            : `auto mode stopped ${who} from doing this (${stopped}): ${action}: ${outcome}`,
+        );
+        if (step !== undefined && !asking.signal.aborted) {
+          if (result.decision === "allow") {
+            stoppedSteps.allow(step);
+            // Gone unused, the yes stops waking the PreToolUse hook.
+            const expiry = setTimeout(() => stoppedSteps.waiting(), retryWindowMs + 1000);
+            expiry.unref?.();
+          } else {
+            stoppedSteps.hush(step.sessionId);
+          }
+        }
         return asking.signal.aborted ? { decision: "unclear", answer: "" } : result;
       } finally {
         signal.removeEventListener("abort", stop);
@@ -823,6 +866,12 @@ export function createApp(parts: AppParts): App {
         pending?.delete(asking);
         if (sessionId !== undefined && pending?.size === 0) approvals.delete(sessionId);
       }
+    },
+    allowed: async (step) => {
+      const yes = stoppedSteps.take(step);
+      if (yes)
+        log(`let through what the user allowed: ${describeToolUse(step.toolName, step.toolInput)}`);
+      return yes;
     },
     notify: async (source, message) => {
       parts.bus.publish({ type: "agent_notification", source, message, at: timestampNow() });
@@ -878,6 +927,10 @@ export function createApp(parts: AppParts): App {
       // so a permission question for it is out of date.
       if (update.sessionId !== undefined && movedOn.has(update.event ?? "")) {
         for (const asking of approvals.get(update.sessionId) ?? []) asking.abort();
+      }
+      // The user typed to the session: a step it gets stopped on next is asked about again.
+      if (update.sessionId !== undefined && update.event === "UserPromptSubmit") {
+        stoppedSteps.unhush(update.sessionId);
       }
       const agent = agents.update(update);
       if (agent === undefined) return;
@@ -1127,6 +1180,9 @@ export function createApp(parts: AppParts): App {
       await conductor.settled();
       await recent.flush();
       await shelf.flush();
+      // A yes dies with Varys; the file would only make every tool call start Node.
+      await retryFile;
+      await rm(retryFilePath(parts.paths), { force: true }).catch(() => {});
     },
   };
 }

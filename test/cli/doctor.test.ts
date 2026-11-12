@@ -380,6 +380,19 @@ describe("doctor", () => {
     ]);
   });
 
+  it("asks to reinstall hooks from before stopped steps were asked out loud", async () => {
+    await healthy();
+    const file = join(user(), ".claude", "settings.json");
+    const settings = JSON.parse(await readFile(file, "utf8"));
+    delete settings.hooks.PermissionDenied;
+    delete settings.hooks.PreToolUse;
+    await writeFile(file, JSON.stringify(settings));
+    expect(await doctor(deps())).toBe(1);
+    expect(errors[0]).toBe(
+      "! Claude Code's hooks are out of date: a step auto mode stopped isn't asked out loud.",
+    );
+  });
+
   it("asks to reinstall hooks from before Varys followed every session", async () => {
     await healthy();
     const file = join(user(), ".claude", "settings.json");

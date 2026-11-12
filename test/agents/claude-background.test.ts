@@ -18,7 +18,7 @@ describe("backgroundArgs", () => {
   it("starts a named background session with the user's own settings, the prompt last", () => {
     const built = backgroundArgs(
       { prompt: "-count the commits", name: "count  the\ncommits", tools: user },
-      { model: "opus", approveCommand: "varys approve" },
+      { model: "opus", hooks: { approve: "varys approve", allowed: "varys allowed" } },
     );
     expect(built).toEqual({
       ok: true,
@@ -29,7 +29,7 @@ describe("backgroundArgs", () => {
         "--permission-mode",
         "auto",
         "--settings",
-        askFirstSettings("varys approve"),
+        askFirstSettings({ approve: "varys approve", allowed: "varys allowed" }),
         "--chrome",
         "--model",
         "opus",
@@ -140,16 +140,19 @@ describe("startClaudeBackground", () => {
         // No Claude Code settings there, so no Varys plugin.
         env: { ...process.env, FAKE_RECORD: record, CLAUDE_CONFIG_DIR: dir },
         approveCommand: "varys approve",
+        allowedCommand: "varys allowed",
       }),
       { maxRunsPerDay: 1 },
     );
     const started = await agent.startVisible?.({ prompt: "hi", name: "say hi", tools: user });
     expect(started?.ok).toBe(true);
     const [start] = await calls();
-    expect(start?.args).toContain(askFirstSettings("varys approve"));
+    expect(start?.args).toContain(
+      askFirstSettings({ approve: "varys approve", allowed: "varys allowed" }),
+    );
   });
 
-  it("leaves the permission hook to the Varys plugin when the user has it on", async () => {
+  it("leaves the permission hooks to the Varys plugin when the user has it on", async () => {
     await writeFile(
       join(dir, "settings.json"),
       JSON.stringify({ enabledPlugins: { "varys@varys": true } }),
@@ -162,11 +165,11 @@ describe("startClaudeBackground", () => {
         commandArgs: [fake],
         env: { ...process.env, FAKE_RECORD: record, CLAUDE_CONFIG_DIR: dir },
         approveCommand: "varys approve",
+        allowedCommand: "varys allowed",
       },
     );
     expect(started.ok).toBe(true);
     const [start] = await calls();
     expect(start?.args).toContain(askFirstSettings(undefined));
-    expect(start?.args).not.toContain(askFirstSettings("varys approve"));
   });
 });

@@ -90,5 +90,7 @@ describe("session inbox", () => {
     expect(message).toContain('"the jump feels floaty."');
     expect(message).toContain("read aloud");
     expect(inboxMessage("is it fixed?", true)).toContain("The user asked this");
+    // "I approve" goes through the permission check, not this message.
+    expect(message).toContain("try that step again");
   });
 });

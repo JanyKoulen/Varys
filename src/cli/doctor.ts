@@ -276,11 +276,15 @@ export async function doctor(deps: DoctorDependencies): Promise<number> {
     } else if (!hooks.claudeCurrent && hooks.claudeRuns === undefined) {
       // Installed by an older Varys, before some of the hooks existed.
       const missing = hooks.claudeMissing ?? [];
+      const stoppedSteps = ["PermissionDenied", "PreToolUse"];
       const effects = [
         ...(missing.includes("PermissionRequest")
           ? ["permission prompts aren't asked out loud"]
           : []),
-        ...(missing.some((event) => event !== "PermissionRequest")
+        ...(missing.some((event) => stoppedSteps.includes(event))
+          ? ["a step auto mode stopped isn't asked out loud"]
+          : []),
+        ...(missing.some((event) => event !== "PermissionRequest" && !stoppedSteps.includes(event))
           ? ["Varys can't follow every session or pass it your words"]
           : []),
       ];

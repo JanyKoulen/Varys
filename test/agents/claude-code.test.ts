@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
+  askFirstChecks,
   askFirstRules,
   claudeCodeArgs,
   claudeToolCalls,
@@ -127,6 +128,7 @@ describe("claudeCodeArgs", () => {
     expect(JSON.parse(valueAfter(args, "--settings") ?? "")).toEqual({
       enabledPlugins: { "varys@varys": false },
       permissions: { ask: askFirstRules },
+      autoMode: { hard_deny: ["$defaults", ...askFirstChecks] },
     });
     // Varys's own tools never need asking.
     expect(allowedTools(args)).toEqual([
@@ -145,23 +147,36 @@ describe("claudeCodeArgs", () => {
     ]);
   });
 
-  it("asks out loud through the PermissionRequest hook when it has one", () => {
+  it("asks out loud through the permission hooks when it has them", () => {
     const built = claudeCodeArgs(request({ tools: [{ kind: "user" }] }), {
       cwd,
       approveCommand: "/usr/bin/node /srv/varys/main.js approve",
+      allowedCommand: "/usr/bin/node /srv/varys/main.js allowed",
     });
     if (!built.ok) throw new Error(built.reason);
+    const approve = [
+      {
+        hooks: [
+          { type: "command", command: "/usr/bin/node /srv/varys/main.js approve", timeout: 600 },
+        ],
+      },
+    ];
     expect(JSON.parse(valueAfter(built.args, "--settings") ?? "")).toEqual({
       enabledPlugins: { "varys@varys": false },
       permissions: { ask: askFirstRules },
+      autoMode: { hard_deny: ["$defaults", ...askFirstChecks] },
       hooks: {
-        PermissionRequest: [
+        // A prompt, and a step auto mode stopped, are both asked out loud.
+        PermissionRequest: approve,
+        PermissionDenied: approve,
+        // The retry of a stopped step the user said yes to goes through.
+        PreToolUse: [
           {
             hooks: [
               {
                 type: "command",
-                command: "/usr/bin/node /srv/varys/main.js approve",
-                timeout: 600,
+                command: "/usr/bin/node /srv/varys/main.js allowed",
+                timeout: 10,
               },
             ],
           },
@@ -173,6 +188,14 @@ describe("claudeCodeArgs", () => {
   it("always asks before sending, deleting, pushing or paying", () => {
     for (const rule of ["mcp__*__send*", "Bash(rm *)", "Bash(git push *)", "mcp__*__pay*"]) {
       expect(askFirstRules).toContain(rule);
+    }
+    // However it is done, also with a script or in a browser, and also when the user asked.
+    expect(askFirstChecks.map((check) => check.split(":")[0])).toEqual([
+      "Messaging People",
+      "Payments",
+    ]);
+    for (const check of askFirstChecks) {
+      expect(check).toContain("even when the user asked for it");
     }
   });
 

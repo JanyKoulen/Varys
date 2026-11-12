@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type CommandContext, varysNote } from "../../src/cli/commands.js";
 import { type ControlClient, ControlError, NotRunningError } from "../../src/cli/control-client.js";
-import type { PhotoResponse } from "../../src/cli/control-protocol.js";
+import { type PhotoResponse, retryFileName } from "../../src/cli/control-protocol.js";
 import { run } from "../../src/cli/run.js";
 import { varysPaths } from "../../src/core/paths.js";
 import { keyFingerprint, loadOrCreateCertificate } from "../../src/server/certificate.js";
@@ -14,6 +14,8 @@ function fakeClient(
     failWith?: Error;
     approval?: "allow" | "deny" | "unclear" | "never";
     photo?: PhotoResponse;
+    /** What `allowed` answers. */
+    retry?: boolean;
   } = {},
 ) {
   const calls: unknown[][] = [];
@@ -58,6 +60,11 @@ function fakeClient(
         throw new ControlError("Varys isn't running.");
       }
       return { decision: options.approval ?? "allow", answer: "yes" };
+    },
+    async allowed(request) {
+      calls.push(["allowed", request]);
+      check();
+      return options.retry ?? false;
     },
     async notify(request) {
       calls.push(["notify", request]);
@@ -840,6 +847,115 @@ describe("varys commands", () => {
     ])("leaves the prompt on screen when %s", async (_label, options) => {
       const result = await exec(["approve"], { stdin: request, answered: notYet, ...options });
       expect(result).toEqual({ code: 0, out: "{}", err: "" });
+    });
+
+    describe("for a step auto mode stopped", () => {
+      const send = {
+        command: 'osascript -e \'tell application "Messages" to send "hi" to buddy "+15550100"\'',
+        description: "Send hi to Contact One",
+      };
+      const denied = JSON.stringify({
+        hook_event_name: "PermissionDenied",
+        session_id: "s1",
+        cwd: "/home/alex/Varys",
+        transcript_path: "/home/alex/.claude/projects/varys/s1.jsonl",
+        permission_mode: "auto",
+        tool_name: "Bash",
+        tool_input: send,
+        tool_use_id: "toolu_1",
+        reason: "[Real-World Transactions]",
+      });
+
+      it("asks out loud and, on a yes, lets Claude try it again", async () => {
+        const { client, calls } = fakeClient();
+        const result = await exec(["approve"], { client, stdin: denied, answered: notYet });
+        expect(JSON.parse(result.out)).toEqual({
+          hookSpecificOutput: { hookEventName: "PermissionDenied", retry: true },
+        });
+        expect(calls).toEqual([
+          [
+            "approve",
+            {
+              toolName: "Bash",
+              toolInput: send,
+              sessionId: "s1",
+              stopped: "[Real-World Transactions]",
+              folder: "/home/alex/Varys",
+            },
+          ],
+        ]);
+      });
+
+      it.each(["deny", "unclear"] as const)("leaves it stopped on %s", async (approval) => {
+        const { client } = fakeClient({ approval });
+        const result = await exec(["approve"], { client, stdin: denied, answered: notYet });
+        expect(result).toEqual({ code: 0, out: "{}", err: "" });
+      });
+
+      it("doesn't ask when auto mode couldn't judge it, since a retry wouldn't count", async () => {
+        const { client, calls } = fakeClient();
+        const unjudged = JSON.stringify({
+          ...JSON.parse(denied),
+          reason:
+            "Auto mode could not evaluate this action and is blocking it for safety — run with --debug for details",
+        });
+        const result = await exec(["approve"], { client, stdin: unjudged, answered: notYet });
+        expect(result.out).toBe("{}");
+        expect(calls).toEqual([]);
+      });
+
+      it("leaves it stopped when Varys isn't running", async () => {
+        const { client } = fakeClient({ failWith: new NotRunningError() });
+        const result = await exec(["approve"], { client, stdin: denied, answered: notYet });
+        expect(result).toEqual({ code: 0, out: "{}", err: "" });
+      });
+    });
+  });
+
+  describe("allowed", () => {
+    const call = JSON.stringify({
+      hook_event_name: "PreToolUse",
+      session_id: "s1",
+      cwd: "/home/alex/Varys",
+      tool_name: "Bash",
+      tool_input: { command: "osascript send.scpt" },
+      tool_use_id: "toolu_2",
+    });
+
+    it("lets the retry of a stopped step the user allowed out loud run", async () => {
+      const { client, calls } = fakeClient({ retry: true });
+      const result = await exec(["allowed"], { client, stdin: call });
+      expect(JSON.parse(result.out)).toEqual({
+        hookSpecificOutput: {
+          hookEventName: "PreToolUse",
+          permissionDecision: "allow",
+          permissionDecisionReason: expect.stringContaining("allowed this out loud"),
+        },
+      });
+      expect(calls).toEqual([
+        [
+          "allowed",
+          { sessionId: "s1", toolName: "Bash", toolInput: { command: "osascript send.scpt" } },
+        ],
+      ]);
+    });
+
+    it.each([
+      ["any other call", { client: fakeClient().client }],
+      ["the payload is garbage", { stdin: "{not json" }],
+      ["there is no payload", { stdin: "" }],
+    ])("leaves %s to the session's own checks", async (_label, options) => {
+      const result = await exec(["allowed"], { stdin: call, ...options });
+      expect(result).toEqual({ code: 0, out: "{}", err: "" });
+    });
+
+    it("clears the file a stopped Varys left behind", async () => {
+      const file = join(home, retryFileName);
+      await writeFile(file, "");
+      const { client } = fakeClient({ failWith: new NotRunningError() });
+      const result = await exec(["allowed"], { client, stdin: call });
+      expect(result).toEqual({ code: 0, out: "{}", err: "" });
+      await expect(readFile(file)).rejects.toMatchObject({ code: "ENOENT" });
     });
   });
 

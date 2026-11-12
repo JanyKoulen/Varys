@@ -106,7 +106,7 @@ describe("delegate", () => {
     expect(agent.requests[0]?.prompt).toContain(
       'The user said to Varys, out loud: "create an issue about the flaky test"',
     );
-    expect(agent.requests[0]?.prompt).toContain("asking the user to confirm");
+    expect(agent.requests[0]?.prompt).toContain("do it without asking for a go-ahead yourself");
     expect(recent.entries()).toHaveLength(3);
   });
 
@@ -450,11 +450,11 @@ describe("delegate", () => {
     await delegate("turn it up");
 
     const [first, second] = agent.requests.map((request) => request.prompt);
-    expect(first).toContain("asking the user to confirm");
+    expect(first).toContain("do it without asking for a go-ahead yourself");
     expect(first).toContain('Varys said "Welcome back."');
     expect(second).toContain('The user said to Varys, out loud: "turn it up"');
     expect(second).toContain("Same rules as earlier in this conversation");
-    expect(second).not.toContain("asking the user to confirm");
+    expect(second).not.toContain("do it without asking for a go-ahead yourself");
     // Only what came after the last answer: not the greeting, nor the answer itself.
     expect(second).toContain('Varys said "Okay."');
     expect(second).not.toContain("Welcome back.");
@@ -477,7 +477,7 @@ describe("delegate", () => {
       await delegate(`request ${turn}`);
     }
     const full = agent.requests.map((request) =>
-      request.prompt.includes("asking the user to confirm"),
+      request.prompt.includes("do it without asking for a go-ahead yourself"),
     );
     expect(full).toEqual([true, false, false, false, false, false, false, false, false, true]);
 
@@ -486,7 +486,7 @@ describe("delegate", () => {
     id = "session-2";
     now += 1000;
     await delegate("what did my agent say");
-    expect(agent.requests.at(-1)?.prompt).toContain("asking the user to confirm");
+    expect(agent.requests.at(-1)?.prompt).toContain("do it without asking for a go-ahead yourself");
   });
 
   it("loads the profile when a session starts, and again only once it changed elsewhere", async () => {
@@ -666,7 +666,7 @@ function dayAgent(name = "fake") {
   return { agent, opened, closed, prompts, focuses, state };
 }
 
-const fullRulesMark = "asking the user to confirm";
+const fullRulesMark = "do it without asking for a go-ahead yourself";
 
 describe("delegate, one conversation a day", () => {
   it("keeps one session all day, however long the pauses, and starts a new one the next day", async () => {

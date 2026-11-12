@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
+  claudeAllowedCommand,
   claudeApproveCommand,
   claudeHookCommand,
   codexNotifyLine,
@@ -40,6 +41,14 @@ describe("agent hooks", () => {
     expect(claudeApproveCommand(["/Applications/My Tools/node", "/srv/varys/main.js"])).toBe(
       '"/Applications/My Tools/node" /srv/varys/main.js approve',
     );
+    // It runs before every tool call: the shell answers alone while no spoken yes waits.
+    expect(
+      claudeAllowedCommand(["/Applications/My Tools/node", "/srv/varys/main.js"], "darwin"),
+    ).toBe(
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: the shell fills in VARYS_HOME.
+      'if [ -e "${VARYS_HOME:-$HOME/.varys}/retry-allowed" ]; then "/Applications/My Tools/node" /srv/varys/main.js allowed; else echo \'{}\'; fi',
+    );
+    expect(claudeAllowedCommand(["node", "main.js"], "win32")).toBe("node main.js allowed");
     expect(codexNotifyLine(["C:\\Program Files\\node.exe", "main.js"])).toBe(
       'notify = ["C:\\\\Program Files\\\\node.exe", "main.js", "notify", "--source", "codex"]',
     );
@@ -88,6 +97,19 @@ describe("agent hooks", () => {
             type: "command",
             command: "/usr/bin/node /home/user/Varys/dist/cli/main.js approve",
             timeout: 600,
+          },
+        ],
+      },
+    ]);
+    // So are steps auto mode stopped, and a yes lets the retry through.
+    expect(settings.hooks.PermissionDenied).toEqual(settings.hooks.PermissionRequest);
+    expect(settings.hooks.PreToolUse).toEqual([
+      {
+        hooks: [
+          {
+            type: "command",
+            command: claudeAllowedCommand(cli),
+            timeout: 10,
           },
         ],
       },

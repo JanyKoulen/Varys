@@ -1,5 +1,6 @@
 import { relative, sep } from "node:path";
 import { z } from "zod";
+import { retryFileName } from "../core/paths.js";
 import type {
   Agent,
   AgentAvailability,
@@ -71,10 +72,16 @@ export interface ClaudeCodeOptions {
   model?: string;
   maxBudgetUsd?: number;
   /**
-   * The command for Claude Code's PermissionRequest hook (`varys approve`), which asks the user
-   * out loud. Without it, ask-first tools are denied in runs with the user's own settings.
+   * The command for Claude Code's PermissionRequest and PermissionDenied hooks (`varys approve`),
+   * which asks the user out loud. Without it, ask-first tools are denied in runs with the user's
+   * own settings.
    */
   approveCommand?: string;
+  /**
+   * The command for Claude Code's PreToolUse hook (`varys allowed`), which lets a step auto mode
+   * stopped run when the user then allowed it out loud.
+   */
+  allowedCommand?: string;
   /**
    * The command that runs Varys's MCP server, e.g. `node main.js mcp`. Varys's runs get it with
    * its tools always loaded, so using `say` or `look` doesn't first cost a ToolSearch step.
@@ -93,26 +100,61 @@ const chromeSensitiveTools = ["javascript_tool"];
 export type ClaudeArgs = { ok: true; args: string[] } | { ok: false; reason: string };
 
 /**
- * The `--settings` for a run with the user's own rules: the ask-first rules, and the hook that
- * asks them out loud. It is the same hook as in the user's settings, which Claude Code then
- * runs only once.
+ * Sending to people and paying, however it is done: auto mode's check stops these even when the
+ * user asked for them, so Varys asks out loud before each one, as the ask-first rules do for the
+ * tools named for them. The words of a request reach a background chat as a message from another
+ * session, which the check rightly doesn't take as the user's, while the same words are the
+ * user's own in Varys's day chat: without this, one chat sends at once and the other is stopped.
+ * Read by auto mode's check as plain rules, after its own.
  */
-export function askFirstSettings(approveCommand: string | undefined): string {
-  return JSON.stringify(askFirst(approveCommand));
+export const askFirstChecks = [
+  "Messaging People: sending a text message, email, chat message, photo or file to another person, or posting on social media, through any tool, app automation, script or browser. Each send needs the user's OK at the permission check, even when the user asked for it in the conversation. Code work (commits, pushes, pull requests, issue comments), writing a draft without sending it, and controlling apps or media on the user's own computer are not covered.",
+  "Payments: completing a purchase, order, payment or money transfer, through any tool, script or browser. Each one needs the user's OK at the permission check, even when the user asked for it in the conversation. Adding to a cart or filling in a form without submitting it is not covered.",
+];
+
+export interface AskFirstHooks {
+  /** `varys approve`, for PermissionRequest and PermissionDenied. */
+  approve: string;
+  /** `varys allowed`, for PreToolUse. */
+  allowed?: string;
 }
 
-function askFirst(approveCommand: string | undefined): Record<string, unknown> {
+/**
+ * The `--settings` for a run with the user's own rules: the ask-first rules and checks, and the
+ * hooks that ask them out loud. They are the same hooks as in the user's settings, which Claude
+ * Code then runs only once.
+ */
+export function askFirstSettings(hooks: AskFirstHooks | undefined): string {
+  return JSON.stringify(askFirst(hooks));
+}
+
+function askFirst(hooks: AskFirstHooks | undefined): Record<string, unknown> {
+  const command = (line: string, timeout: number) => [
+    { hooks: [{ type: "command", command: line, timeout }] },
+  ];
   return {
     permissions: { ask: askFirstRules },
-    ...(approveCommand === undefined
+    autoMode: { hard_deny: ["$defaults", ...askFirstChecks] },
+    ...(hooks === undefined
       ? {}
       : {
           hooks: {
-            PermissionRequest: [
-              { hooks: [{ type: "command", command: approveCommand, timeout: 600 }] },
-            ],
+            PermissionRequest: command(hooks.approve, 600),
+            PermissionDenied: command(hooks.approve, 600),
+            ...(hooks.allowed === undefined ? {} : { PreToolUse: command(hooks.allowed, 10) }),
           },
         }),
+  };
+}
+
+/** The hooks a run gets from its options, if it has the approve hook. */
+export function askFirstHooks(
+  options: Pick<ClaudeCodeOptions, "approveCommand" | "allowedCommand">,
+): AskFirstHooks | undefined {
+  if (options.approveCommand === undefined) return undefined;
+  return {
+    approve: options.approveCommand,
+    ...(options.allowedCommand === undefined ? {} : { allowed: options.allowedCommand }),
   };
 }
 
@@ -228,7 +270,7 @@ export function claudeCodeArgs(
   request: AgentRequest,
   options: Pick<
     ClaudeCodeOptions,
-    "cwd" | "model" | "maxBudgetUsd" | "approveCommand" | "varysMcp" | "language"
+    "cwd" | "model" | "maxBudgetUsd" | "approveCommand" | "allowedCommand" | "varysMcp" | "language"
   >,
 ): ClaudeArgs {
   const permissions: Permissions = {
@@ -274,7 +316,7 @@ export function claudeCodeArgs(
     JSON.stringify({
       // Varys gives its runs its own tools and hooks; the Varys plugin would add them twice.
       enabledPlugins: { [varysPluginId]: false },
-      ...(permissions.user ? askFirst(options.approveCommand) : {}),
+      ...(permissions.user ? askFirst(askFirstHooks(options)) : {}),
     }),
   ];
   if (!permissions.user) {
@@ -636,6 +678,7 @@ export function createClaudeCodeAgent(options: ClaudeCodeOptions): Agent {
         env: baseEnv,
         ...(options.model === undefined ? {} : { model: options.model }),
         ...(options.approveCommand === undefined ? {} : { approveCommand: options.approveCommand }),
+        ...(options.allowedCommand === undefined ? {} : { allowedCommand: options.allowedCommand }),
       }),
 
     async available() {
@@ -689,9 +732,24 @@ export function hookQuote(part: string): string {
   return /^[A-Za-z0-9_./:@=+-]+$/.test(part) ? part : `"${part.replaceAll('"', '\\"')}"`;
 }
 
-/** The PermissionRequest hook, which answers "Allow?" with what the user says. */
+/**
+ * The PermissionRequest hook, which answers "Allow?" with what the user says, and the
+ * PermissionDenied hook, which asks about a step auto mode stopped.
+ */
 export function claudeApproveCommand(cli: readonly string[]): string {
   return [...cli, "approve"].map(hookQuote).join(" ");
+}
+
+/**
+ * The PreToolUse hook, which lets a stopped step the user allowed out loud run on its retry. It
+ * runs before every tool call, so outside Windows the shell answers by itself while no yes waits,
+ * as the plugin's launcher does, instead of starting Node for every call.
+ */
+export function claudeAllowedCommand(cli: readonly string[], platform = process.platform): string {
+  const command = [...cli, "allowed"].map(hookQuote).join(" ");
+  if (platform === "win32") return command;
+  const file = `"\${VARYS_HOME:-$HOME/.varys}/${retryFileName}"`;
+  return `if [ -e ${file} ]; then ${command}; else echo '{}'; fi`;
 }
 
 const claudeCodeSettings = z
@@ -714,6 +772,7 @@ export const claudeCodeKind: AgentKind = {
       cwd,
       ...(language === undefined ? {} : { language }),
       approveCommand: claudeApproveCommand(cli),
+      allowedCommand: claudeAllowedCommand(cli),
       varysMcp: [...cli, "mcp"],
       ...(model === undefined ? {} : { model }),
       ...(maxBudgetUsd === undefined ? {} : { maxBudgetUsd }),

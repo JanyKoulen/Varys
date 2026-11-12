@@ -4,10 +4,12 @@ import { approveAnswerMs } from "./approve.js";
 import {
   type AgentsRequest,
   type AgentsResponse,
+  type AllowedRequest,
   type ApproveRequest,
   type ApproveResponse,
   type AskRequest,
   agentsResponseSchema,
+  allowedResponseSchema,
   approveResponseSchema,
   askResponseSchema,
   type CheckInRequest,
@@ -74,6 +76,8 @@ export interface ControlClient {
   ask(request: AskRequest): Promise<string>;
   /** Asks the user out loud whether a session may use a tool; `signal` stops asking. */
   approve(request: ApproveRequest, signal?: AbortSignal): Promise<ApproveResponse>;
+  /** Whether a tool call is the retry of a stopped step the user allowed out loud; uses it up. */
+  allowed(request: AllowedRequest): Promise<boolean>;
   notify(request: NotifyRequest, timeoutMs?: number): Promise<void>;
   /** Publishes a custom event for routines with a matching `on:`. */
   emit(request: EmitRequest): Promise<void>;
@@ -215,6 +219,15 @@ export function createControlClient(paths: Pick<VarysPaths, "home">): ControlCli
         throw new ControlError("Varys sent an invalid answer.");
       }
       return parsed.data;
+    },
+    async allowed(request) {
+      // Every tool call waits for this, so a busy Varys mustn't hold the session up for long.
+      const response = await post("/allowed", request, 3000);
+      const parsed = allowedResponseSchema.safeParse(await response.json());
+      if (!parsed.success) {
+        throw new ControlError("Varys sent an invalid answer.");
+      }
+      return parsed.data.allowed;
     },
     async tell(request) {
       const response = await post("/tell", request, 10_000);

@@ -16,6 +16,7 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { varysPluginEnabledIn, varysPluginOn } from "../../src/agents/claude-plugin.js";
+import { retryFileName } from "../../src/cli/control-protocol.js";
 import { claudeHookCommand, hookLocations, updateHooks } from "../../src/cli/hooks.js";
 import {
   claudePluginId,
@@ -76,9 +77,13 @@ describe("the Varys plugin for Claude Code", () => {
         expect(pluginHook.command).toBe("/bin/sh");
         const [script, ...args] = pluginHook.args as string[];
         expect(script).toBe(pluginVarys);
-        expect([...cli, ...args].join(" ")).toBe(
-          event === "PermissionRequest" ? `${cli.join(" ")} approve` : claudeHookCommand(cli),
-        );
+        const command =
+          event === "PermissionRequest" || event === "PermissionDenied"
+            ? `${cli.join(" ")} approve`
+            : event === "PreToolUse"
+              ? `${cli.join(" ")} allowed`
+              : claudeHookCommand(cli);
+        expect([...cli, ...args].join(" ")).toBe(command);
       }
     } finally {
       await rm(home, { recursive: true, force: true });
@@ -161,6 +166,23 @@ describe("the Varys plugin for Claude Code", () => {
         // Its tools and permission prompts still start Node: here, the one that fails.
         await expect(run("/bin/sh", [varys, "mcp"], { env })).rejects.toMatchObject({ code: 1 });
         await expect(run("/bin/sh", [varys, "approve"], { env })).rejects.toMatchObject({
+          code: 1,
+        });
+      },
+    );
+
+    it.skipIf(process.platform === "win32")(
+      "answers the hook before every tool call at once, unless a spoken yes waits for its retry",
+      async () => {
+        const home = join(dir, "home");
+        const env = { VARYS_HOME: home, VARYS_NODE: "/bin/false" };
+        // Varys is running, but no step the user allowed waits.
+        await writeFile(join(home, "control.json"), "{}");
+        const { stdout } = await run("/bin/sh", [varys, "allowed"], { env });
+        expect(stdout.trim()).toBe("{}");
+        // One waits: the hook starts Node to ask Varys.
+        await writeFile(join(home, retryFileName), "");
+        await expect(run("/bin/sh", [varys, "allowed"], { env })).rejects.toMatchObject({
           code: 1,
         });
       },

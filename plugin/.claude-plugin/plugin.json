@@ -1,7 +1,7 @@
 {
   "name": "varys",
   "displayName": "Varys",
-  "description": "Eyes, ears and a voice for Claude Code: tools to look through the camera, speak, ask out loud and wait for something to happen, hooks that keep Varys up to date on every session and ask permission prompts out loud, and the Varys skill.",
+  "description": "Eyes, ears and a voice for Claude Code: tools to look through the camera, speak, ask out loud and wait for something to happen, hooks that keep Varys up to date on every session and ask permission prompts, and steps auto mode stopped, out loud, and the Varys skill.",
   "author": {
     "name": "Jany Koulen"
   },
@@ -97,6 +97,30 @@
             "command": "/bin/sh",
             "args": ["${CLAUDE_PLUGIN_ROOT}/bin/varys", "approve"],
             "timeout": 600
+          }
+        ]
+      }
+    ],
+    "PermissionDenied": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/bin/sh",
+            "args": ["${CLAUDE_PLUGIN_ROOT}/bin/varys", "approve"],
+            "timeout": 600
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/bin/sh",
+            "args": ["${CLAUDE_PLUGIN_ROOT}/bin/varys", "allowed"],
+            "timeout": 10
           }
         ]
       }
