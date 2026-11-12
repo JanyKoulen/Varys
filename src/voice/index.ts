@@ -2,6 +2,8 @@ export type { SpeakingSignal } from "./answer-capture.js";
 export {
   loadVoiceConfig,
   parseVoiceConfig,
+  type SpokenLanguage,
+  spokenLanguage,
   type VoiceConfig,
   VoiceConfigError,
   type VoiceSettings,

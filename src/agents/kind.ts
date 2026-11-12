@@ -20,6 +20,11 @@ export interface AgentSetup {
   cli: readonly string[];
   /** Its settings from config.json, already checked against its schema. */
   settings: AgentSettings;
+  /**
+   * The language the user speaks with Varys, by name, such as "Swedish" (`voice.language`):
+   * spoken answers are written in it. Unset, Varys speaks English.
+   */
+  language?: string;
 }
 
 /** Which parts of the contract an agent supports. */

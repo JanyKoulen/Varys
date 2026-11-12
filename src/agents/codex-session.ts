@@ -17,7 +17,7 @@ import {
   createSpokenFieldReader,
   outputTail,
   parseStructuredReply,
-  replyInstructions,
+  replyInstructionsIn,
   replyJsonSchema,
 } from "./reply.js";
 import { summarizeToolInput } from "./tool-summary.js";
@@ -227,7 +227,7 @@ export function openCodexSession(
       cwd: options.cwd,
       approvalPolicy: "never",
       config,
-      developerInstructions: replyInstructions,
+      developerInstructions: replyInstructionsIn(options.language),
       ...(policy.sandbox === undefined ? {} : { sandbox: policy.sandbox }),
       ...((session.model ?? options.model) === undefined
         ? {}

@@ -46,6 +46,7 @@ import {
   type SoundTagger,
   type SoundWatcher,
   soundTaggerModel,
+  spokenLanguage,
 } from "../voice/index.js";
 import { createMicDiagnostics, observeMicrophones } from "../voice/mic-diagnostics.js";
 import { unheardSpeech } from "../voice/speech.js";
@@ -102,14 +103,23 @@ function message(error: unknown): string {
 }
 
 /** The agents Varys runs in `cwd`, by id: its own folder, or a project's for a task started there. */
-function agents(config: ReturnType<typeof parseAppConfig>, cwd: string): Record<string, Agent> {
+function agents(
+  config: ReturnType<typeof parseAppConfig>,
+  cwd: string,
+  language: string | undefined,
+): Record<string, Agent> {
   const shared = { maxRunsPerDay: config.agent.maxRunsPerDay };
   const cli = defaultCliCommand();
   return Object.fromEntries(
     builtInAgents.map((kind) => [
       kind.id,
       createRunQueue(
-        kind.create({ cwd, cli, settings: config.agent.settings[kind.id] ?? {} }),
+        kind.create({
+          cwd,
+          cli,
+          settings: config.agent.settings[kind.id] ?? {},
+          ...(language === undefined ? {} : { language }),
+        }),
         shared,
       ),
     ]),
@@ -392,7 +402,9 @@ export async function start(
     }
   }
 
-  const agentMap = agents(config, paths.agent);
+  // The language the user speaks with Varys: answers and the live voice use it too.
+  const language = spokenLanguage(raw)?.name;
+  const agentMap = agents(config, paths.agent, language);
   const defaultAgent = agentMap[config.agent.default];
   // The folders the user works in, from Claude Code's history: requests about one run there.
   const projects = createProjects({
@@ -413,7 +425,7 @@ export async function start(
     visibleChats: async () => (await hookStatus(hookLocations(env))).claude,
     app: () => app,
     agentIn: (folder) =>
-      (folder === paths.agent ? agentMap : agents(config, folder))[config.agent.default],
+      (folder === paths.agent ? agentMap : agents(config, folder, language))[config.agent.default],
     home: paths.agent,
     agentName: config.agent.default,
     tools: config.agent.conversationTools,
@@ -552,6 +564,7 @@ export async function start(
               agentLabel: agentLabel(config.agent.default),
               agentShortLabel: agentShortLabel(config.agent.default),
               digest: app?.recent.digest() ?? "",
+              ...(language === undefined ? {} : { language }),
             }),
             route: tasks.route,
             startSpeech: (deviceId, options) =>

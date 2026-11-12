@@ -59,3 +59,35 @@ export function optionalChoice<T extends string>(
   const list = choices.map((choice) => `"${choice}"`).join(", ");
   throw new VoiceConfigError(`${path} must be one of ${list}`);
 }
+
+/** The language the user speaks with Varys. */
+export interface SpokenLanguage {
+  /** Its language tag, such as "sv" or "pt-BR". */
+  tag: string;
+  /** Its name in English, such as "Swedish", for what Varys tells its agent and live voice. */
+  name: string;
+}
+
+/** A language tag such as "sv", "en-GB" or "pt-BR", checked against the languages Node knows. */
+export function optionalLanguage(value: unknown, path: string): SpokenLanguage | undefined {
+  if (value === undefined) return undefined;
+  const problem = new VoiceConfigError(
+    `${path} must be a language code such as "en", "sv", "de" or "pt-BR"`,
+  );
+  if (typeof value !== "string") throw problem;
+  let tag: string;
+  try {
+    tag = Intl.getCanonicalLocales(value.trim())[0] ?? "";
+  } catch {
+    throw problem;
+  }
+  if (!/^[a-z]{2,3}(-|$)/.test(tag)) throw problem;
+  const name = new Intl.DisplayNames(["en"], { type: "language", fallback: "none" }).of(tag);
+  if (name === undefined) throw problem;
+  return { tag, name };
+}
+
+/** The language part of a tag, which most speech services take: "pt" for "pt-BR". */
+export function baseLanguage(tag: string): string {
+  return new Intl.Locale(tag).language;
+}

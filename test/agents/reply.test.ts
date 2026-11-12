@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { createSpokenFieldReader } from "../../src/agents/reply.js";
+import { claudeCodeArgs } from "../../src/agents/claude-code.js";
+import { codexPrompt } from "../../src/agents/codex.js";
+import {
+  createSpokenFieldReader,
+  replyInstructions,
+  replyInstructionsIn,
+} from "../../src/agents/reply.js";
 
 /** Feeds the JSON in pieces of `size` characters and joins what the reader gives back. */
 function readInPieces(json: string, size: number): string[] {
@@ -35,5 +41,32 @@ describe("createSpokenFieldReader", () => {
     expect(read('{"ok":fal')).toBe("");
     expect(read('se,"spok')).toBe("");
     expect(read('en":"Hi')).toBe("Hi");
+  });
+});
+
+describe("replyInstructionsIn", () => {
+  it("asks for the spoken answer in the user's language, and adds nothing for English", () => {
+    expect(replyInstructionsIn()).toBe(replyInstructions);
+    expect(replyInstructionsIn("Swedish")).toBe(
+      `${replyInstructions} The user speaks Swedish with Varys, so write \`spoken\` in Swedish.`,
+    );
+  });
+
+  it("reaches Claude Code's system prompt and Codex's prompt", () => {
+    const request = {
+      runId: "r1",
+      prompt: "What's on today?",
+      tools: [{ kind: "read" as const }],
+      persist: false,
+      timeoutMs: 1000,
+    };
+    const built = claudeCodeArgs(request, { cwd: "/work", language: "German" });
+    expect(built.ok && built.args[built.args.indexOf("--append-system-prompt") + 1]).toBe(
+      replyInstructionsIn("German"),
+    );
+    expect(codexPrompt(request, "German")).toBe(
+      `What's on today?\n\n${replyInstructionsIn("German")}`,
+    );
+    expect(codexPrompt(request)).toBe(`What's on today?\n\n${replyInstructions}`);
   });
 });

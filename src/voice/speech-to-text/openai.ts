@@ -1,6 +1,11 @@
 import type { SpeechToText } from "../../core/index.js";
 import { encodeWav } from "../audio.js";
-import { optionalString, optionalStringList, VoiceConfigError } from "../config-values.js";
+import {
+  baseLanguage,
+  optionalString,
+  optionalStringList,
+  VoiceConfigError,
+} from "../config-values.js";
 import { type FetchLike, openaiKey, postOpenAI } from "../openai-http.js";
 import type { Secret } from "../secret.js";
 import type { SpeechToTextProvider } from "./providers.js";
@@ -47,7 +52,7 @@ export const openaiSpeechToText: SpeechToTextProvider<OpenAISpeechToTextSettings
   name: "openai",
   title: "OpenAI",
   key: openaiKey,
-  settings(section, { path }) {
+  settings(section, { path, language }) {
     const keywords = optionalStringList(section.keywords, `${path}.keywords`) ?? ["Varys"];
     if (keywords.some((keyword) => /[<>\r\n]/.test(keyword))) {
       throw new VoiceConfigError(`${path}.keywords must not contain <, > or line breaks`);
@@ -55,7 +60,10 @@ export const openaiSpeechToText: SpeechToTextProvider<OpenAISpeechToTextSettings
     return {
       model: optionalString(section.model, `${path}.model`) ?? "gpt-transcribe",
       keywords,
-      languages: optionalStringList(section.languages, `${path}.languages`) ?? [],
+      // Set, the user's language is a hint; unset, OpenAI detects the language itself.
+      languages:
+        optionalStringList(section.languages, `${path}.languages`) ??
+        (language === undefined ? [] : [baseLanguage(language)]),
     };
   },
   create(settings, { key }, { fetch }) {

@@ -43,6 +43,8 @@ export interface VoiceProfile {
   agentShortLabel?: string;
   /** Short summary of what is happening right now, e.g. "just got home, 2 PRs waiting". */
   digest: string;
+  /** The language the user speaks with Varys, by name, e.g. "Swedish"; English when not set. */
+  language?: string;
 }
 
 /** What the live voice does once Varys has dealt with what the user said. */

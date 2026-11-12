@@ -1,5 +1,10 @@
 import type { TextToSpeech } from "../../core/index.js";
-import { optionalNumber, optionalString } from "../config-values.js";
+import {
+  baseLanguage,
+  optionalLanguage,
+  optionalNumber,
+  optionalString,
+} from "../config-values.js";
 import type { FetchLike } from "../openai-http.js";
 import type { ProviderKey } from "../provider.js";
 import type { Secret } from "../secret.js";
@@ -24,6 +29,11 @@ export interface ElevenLabsTextToSpeechSettings {
   model: string;
   /** How fast it speaks, 1 being the voice's own pace. ElevenLabs' default when unset. */
   speed?: number;
+  /**
+   * The language it speaks, as an ISO 639-1 code such as "sv", from `voice.language` unless set
+   * here. It also decides how numbers and dates are read out.
+   */
+  language?: string;
 }
 
 export class ElevenLabsRequestError extends Error {
@@ -61,6 +71,10 @@ export function createElevenLabsTextToSpeech(options: ElevenLabsTextToSpeechOpti
           body: JSON.stringify({
             text,
             model_id: options.model,
+            // Multilingual v2 refuses a language code; it tells the language from the text.
+            ...(options.language === undefined || options.model.startsWith("eleven_multilingual")
+              ? {}
+              : { language_code: options.language }),
             ...(options.speed === undefined ? {} : { voice_settings: { speed: options.speed } }),
           }),
           signal: download.signal,
@@ -119,13 +133,15 @@ export const elevenlabsTextToSpeech: TextToSpeechProvider<ElevenLabsTextToSpeech
   name: "elevenlabs",
   title: "ElevenLabs",
   key: elevenlabsKey,
-  settings(section, { path }) {
+  settings(section, { path, language }) {
     const speed = optionalNumber(section.speed, `${path}.speed`, { min: 0.7, max: 1.2 });
+    const own = optionalLanguage(section.language, `${path}.language`)?.tag ?? language;
     return {
       // ElevenLabs' own "Talia", warm and soft-spoken. Any voice ID of the user's works.
       voice: optionalString(section.voice, `${path}.voice`) ?? "OZ0L6eISlOejga3XjDFt",
       model: optionalString(section.model, `${path}.model`) ?? "eleven_flash_v2_5",
       ...(speed === undefined ? {} : { speed }),
+      ...(own === undefined ? {} : { language: baseLanguage(own) }),
     };
   },
   create(settings, { key }, { fetch }) {
@@ -137,5 +153,11 @@ export const elevenlabsTextToSpeech: TextToSpeechProvider<ElevenLabsTextToSpeech
     });
   },
   sameVoice: (settings) =>
-    JSON.stringify(["elevenlabs", settings.model, settings.voice, settings.speed ?? 1]),
+    JSON.stringify([
+      "elevenlabs",
+      settings.model,
+      settings.voice,
+      settings.speed ?? 1,
+      settings.language ?? "",
+    ]),
 };

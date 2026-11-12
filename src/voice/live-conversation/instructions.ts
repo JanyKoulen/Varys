@@ -14,8 +14,12 @@ export function liveInstructions(profile: VoiceProfile): string {
   const Worker = `${worker.charAt(0).toUpperCase()}${worker.slice(1)}`;
   const tone =
     profile.tone ?? "Speak warmly and naturally, at an unhurried pace. Be clear and direct.";
+  const language =
+    profile.language === undefined
+      ? ""
+      : `\n${name} speaks ${profile.language} with you: always reply in ${profile.language}.`;
   return `You are Varys, the voice on ${name}'s computer. You reply at once and hand everything real to Varys's backend, which passes ${name}'s words to their ${agent} sessions or starts a new task for ${worker}.
-${tone}
+${tone}${language}
 Keep your own replies to a few words, unless ${name} is making small talk or asks you for a story, a joke or a chat: then talk for as long as they want, and never say you can't go long.
 
 Backchannel policy: Use few backchannels. Acknowledge briefly without competing with the user.

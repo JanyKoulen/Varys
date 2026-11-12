@@ -54,6 +54,23 @@ describe("ElevenLabs text-to-speech", () => {
     expect(fetch.requests[1]?.url).toContain("/text-to-speech/other%2Fvoice/stream");
   });
 
+  it("speaks the user's language, unless the model can't be told one", async () => {
+    const fetch = fakeFetch(streamResponse([]), streamResponse([]), streamResponse([]));
+    const config = (elevenlabs: Record<string, unknown>) =>
+      parseVoiceConfig(
+        {
+          elevenlabs: { apiKey: fakeKey },
+          voice: { language: "pt-BR", textToSpeech: { provider: "elevenlabs", elevenlabs } },
+        },
+        { env: {}, modelsDir },
+      );
+    for (const elevenlabs of [{}, { language: "es" }, { model: "eleven_multilingual_v2" }]) {
+      await collect(await createTextToSpeech(config(elevenlabs), { fetch }).synthesize("Olá"));
+    }
+    const sent = fetch.requests.map((request) => JSON.parse(String(request.init.body)));
+    expect(sent.map((body) => body.language_code)).toEqual(["pt", "es", undefined]);
+  });
+
   it("has a voice by default and checks the speed's range", () => {
     expect(elevenlabsConfig().settings.textToSpeech.providers.elevenlabs).toEqual({
       voice: "OZ0L6eISlOejga3XjDFt",

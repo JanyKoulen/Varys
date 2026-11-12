@@ -100,6 +100,13 @@ describe("GPT-Live conversation", () => {
     expect(liveInstructions(profile)).toContain(". The agent can use Alex's apps");
   });
 
+  it("replies in the user's language when one is set, and says nothing of it otherwise", () => {
+    expect(liveInstructions({ ...profile, language: "Swedish" })).toContain(
+      "Alex speaks Swedish with you: always reply in Swedish.",
+    );
+    expect(liveInstructions(profile)).not.toContain("speaks");
+  });
+
   it("names Codex, not Claude, when Codex does the work", () => {
     const text = liveInstructions({ ...profile, agentLabel: "Codex" });
     expect(text).toContain("to their Codex sessions or starts a new task for Codex.");

@@ -27,7 +27,7 @@ import {
   createSpokenFieldReader,
   outputTail,
   parseStructuredReply,
-  replyInstructions,
+  replyInstructionsIn,
   replyJsonSchema,
 } from "./reply.js";
 import { sendToInbox } from "./session-inbox.js";
@@ -81,6 +81,8 @@ export interface ClaudeCodeOptions {
   varysMcp?: readonly string[];
   env?: NodeJS.ProcessEnv;
   killGraceMs?: number;
+  /** The language spoken answers are written in, by name; English when unset. */
+  language?: string;
 }
 
 const chromeServer = "mcp__claude-in-chrome";
@@ -221,7 +223,7 @@ export function claudeCodeArgs(
   request: AgentRequest,
   options: Pick<
     ClaudeCodeOptions,
-    "cwd" | "model" | "maxBudgetUsd" | "approveCommand" | "varysMcp"
+    "cwd" | "model" | "maxBudgetUsd" | "approveCommand" | "varysMcp" | "language"
   >,
 ): ClaudeArgs {
   const permissions: Permissions = {
@@ -256,7 +258,7 @@ export function claudeCodeArgs(
     "--json-schema",
     JSON.stringify(replyJsonSchema),
     "--append-system-prompt",
-    replyInstructions,
+    replyInstructionsIn(options.language),
     // With the user's own rules, auto mode decides most tool calls and the ask-first rules are
     // asked out loud through Varys. Other runs get only what their grants allow, and nothing is
     // asked.
@@ -695,10 +697,11 @@ export const claudeCodeKind: AgentKind = {
   can: { resume: true, session: true, deliver: true },
   loginAdvice: "Claude Code needs you to log in again: run `claude` and type /login",
   settings: { key: "claudeCode", schema: claudeCodeSettings },
-  create({ cwd, cli, settings }) {
+  create({ cwd, cli, settings, language }) {
     const { model, maxBudgetUsd } = claudeCodeSettings.parse(settings);
     return createClaudeCodeAgent({
       cwd,
+      ...(language === undefined ? {} : { language }),
       approveCommand: claudeApproveCommand(cli),
       varysMcp: [...cli, "mcp"],
       ...(model === undefined ? {} : { model }),

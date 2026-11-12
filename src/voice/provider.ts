@@ -22,6 +22,11 @@ export interface ProviderSettingsContext {
   path: string;
   /** The live voice's voice, which a voice of the same service takes as its default. */
   liveVoice: string;
+  /**
+   * The language tag the user speaks with Varys, such as "sv" or "pt-BR", from `voice.language`.
+   * Unset, Varys speaks English and a transcription detects the language itself.
+   */
+  language?: string;
 }
 
 /** What a provider is made with. */

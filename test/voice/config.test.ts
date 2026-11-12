@@ -7,10 +7,12 @@ import {
   conversationalStyle,
   loadVoiceConfig,
   parseVoiceConfig,
+  spokenLanguage,
   type VoiceConfig,
   VoiceConfigError,
 } from "../../src/voice/config.js";
 import { settingsOf } from "../../src/voice/provider.js";
+import { openaiSpeechToText } from "../../src/voice/speech-to-text/openai.js";
 import { kokoroTextToSpeech } from "../../src/voice/text-to-speech/kokoro.js";
 import { openaiTextToSpeech } from "../../src/voice/text-to-speech/openai.js";
 
@@ -62,6 +64,38 @@ describe("voice config", () => {
         parakeet: {},
       },
     });
+  });
+
+  it("reads the language the user speaks, as a language code", () => {
+    const read = (language: unknown) =>
+      parseVoiceConfig({ voice: { language } }, { env: {}, modelsDir }).settings.language;
+    expect(parseVoiceConfig({}, { env: {}, modelsDir }).settings.language).toBeUndefined();
+    expect(read("sv")).toEqual({ tag: "sv", name: "Swedish" });
+    expect(read("EN-gb")).toEqual({ tag: "en-GB", name: "British English" });
+    expect(read("pt-BR")).toEqual({ tag: "pt-BR", name: "Brazilian Portuguese" });
+    for (const bad of ["swedish", "xx", "", 7]) {
+      expect(() => read(bad)).toThrow(
+        'voice.language must be a language code such as "en", "sv", "de" or "pt-BR"',
+      );
+    }
+  });
+
+  it("reads the language leniently for the agent, leaving a bad one to the voice", () => {
+    expect(spokenLanguage({ voice: { language: "de" } })).toEqual({ tag: "de", name: "German" });
+    expect(spokenLanguage({ voice: { language: "german" } })).toBeUndefined();
+    expect(spokenLanguage({})).toBeUndefined();
+  });
+
+  it("hints OpenAI's transcription with the language, unless its own list is set", () => {
+    const openaiEars = (voice: Record<string, unknown>) =>
+      settingsOf(
+        parseVoiceConfig({ voice }, { env: {}, modelsDir }).settings.speechToText,
+        openaiSpeechToText,
+      ).languages;
+    expect(openaiEars({ language: "pt-BR" })).toEqual(["pt"]);
+    expect(
+      openaiEars({ language: "sv", speechToText: { openai: { languages: ["sv", "en"] } } }),
+    ).toEqual(["sv", "en"]);
   });
 
   it("has wake word defaults and validates their range", () => {

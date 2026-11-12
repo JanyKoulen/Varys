@@ -25,7 +25,7 @@ import {
   classifyFailure,
   outputTail,
   parseStructuredReply,
-  replyInstructions,
+  replyInstructionsIn,
   replyJsonSchema,
 } from "./reply.js";
 import { summarizeToolInput } from "./tool-summary.js";
@@ -39,6 +39,8 @@ export interface CodexOptions {
   model?: string;
   env?: NodeJS.ProcessEnv;
   killGraceMs?: number;
+  /** The language spoken answers are written in, by name; English when unset. */
+  language?: string;
 }
 
 export interface CodexFiles {
@@ -178,8 +180,8 @@ export function codexArgs(
   return { ok: true, args: [...parent, ...shared] };
 }
 
-export function codexPrompt(request: AgentRequest): string {
-  return `${request.prompt}\n\n${replyInstructions}`;
+export function codexPrompt(request: AgentRequest, language?: string): string {
+  return `${request.prompt}\n\n${replyInstructionsIn(language)}`;
 }
 
 interface CodexEvents {
@@ -395,7 +397,7 @@ export function createCodexAgent(options: CodexOptions): Agent {
         const result = await runCommand(command, [...prefix, ...built.args], {
           ...commandOptions,
           env: agentEnvironment(baseEnv, request.runId),
-          input: codexPrompt(request),
+          input: codexPrompt(request, options.language),
           timeoutMs: request.timeoutMs,
           ...(signal === undefined ? {} : { signal }),
           ...(watch === undefined
@@ -428,9 +430,13 @@ export const codexKind: AgentKind = {
   can: { resume: true, session: true, deliver: false },
   loginAdvice: "Codex needs you to log in again: run `codex login`",
   settings: { key: "codex", schema: codexSettings },
-  create({ cwd, settings }) {
+  create({ cwd, settings, language }) {
     const { model } = codexSettings.parse(settings);
-    return createCodexAgent({ cwd, ...(model === undefined ? {} : { model }) });
+    return createCodexAgent({
+      cwd,
+      ...(model === undefined ? {} : { model }),
+      ...(language === undefined ? {} : { language }),
+    });
   },
   resumeCommand: (sessionId) =>
     sessionId === undefined ? "codex resume --last" : `codex resume ${shellQuote(sessionId)}`,

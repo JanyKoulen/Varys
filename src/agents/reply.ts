@@ -33,6 +33,16 @@ export const replyInstructions = [
   "paths. Set `ok` to false if the task failed or there is nothing worth saying.",
 ].join(" ");
 
+/**
+ * The reply instructions for a user who speaks `language` with Varys, such as "Swedish": the
+ * spoken answer is written in it. Without one, Varys speaks English.
+ */
+export function replyInstructionsIn(language?: string): string {
+  return language === undefined
+    ? replyInstructions
+    : `${replyInstructions} The user speaks ${language} with Varys, so write \`spoken\` in ${language}.`;
+}
+
 const structuredReply = z.object({ ok: z.boolean(), spoken: z.string() });
 
 export type StructuredReply = z.infer<typeof structuredReply>;

@@ -2,9 +2,11 @@ import { readFile } from "node:fs/promises";
 import { varysPaths } from "../core/index.js";
 import {
   optionalChoice,
+  optionalLanguage,
   optionalNumber,
   optionalObject,
   optionalString,
+  type SpokenLanguage,
   VoiceConfigError,
 } from "./config-values.js";
 import { openaiKey } from "./openai-http.js";
@@ -27,7 +29,7 @@ import {
   textToSpeechProviders,
 } from "./text-to-speech/providers.js";
 
-export { VoiceConfigError } from "./config-values.js";
+export { type SpokenLanguage, VoiceConfigError } from "./config-values.js";
 export { conversationalStyle } from "./text-to-speech/openai.js";
 
 /** Which voice Varys speaks with, from text-to-speech/providers.ts, and their settings. */
@@ -68,6 +70,11 @@ export interface CommandCaptureSettings {
 }
 
 export interface VoiceSettings {
+  /**
+   * The language the user speaks with Varys (`voice.language`). Unset, Varys speaks English and
+   * transcription detects the language itself.
+   */
+  language?: SpokenLanguage;
   textToSpeech: TextToSpeechSettings;
   speechToText: SpeechToTextSettings;
   liveConversation: LiveConversationSettings;
@@ -117,19 +124,24 @@ export function parseVoiceConfig(
   const root = optionalObject(raw, "config");
   const voice = optionalObject(root.voice, "voice");
   const liveConversation = parseLiveConversation(voice.liveConversation);
-  const liveVoice = liveConversation.openai.voice;
+  const language = optionalLanguage(voice.language, "voice.language");
+  const shared = {
+    liveVoice: liveConversation.openai.voice,
+    ...(language === undefined ? {} : { language: language.tag }),
+  };
   const settings: VoiceSettings = {
+    ...(language === undefined ? {} : { language }),
     textToSpeech: parseChoice(
       voice.textToSpeech,
       "voice.textToSpeech",
       textToSpeechProviders,
-      liveVoice,
+      shared,
     ),
     speechToText: parseChoice(
       voice.speechToText,
       "voice.speechToText",
       speechToTextProviders,
-      liveVoice,
+      shared,
     ),
     liveConversation,
     wakeWord: parseWakeWord(voice.wakeWord),
@@ -159,13 +171,13 @@ function parseChoice(
   raw: unknown,
   path: string,
   providers: readonly ListedProvider[],
-  liveVoice: string,
+  shared: Omit<ProviderSettingsContext, "path">,
 ): ProviderChoice {
   const section = optionalObject(raw, path);
   const names = providers.map((provider) => provider.name);
   const settings: Record<string, unknown> = {};
   for (const provider of providers) {
-    const context: ProviderSettingsContext = { path: `${path}.${provider.name}`, liveVoice };
+    const context: ProviderSettingsContext = { ...shared, path: `${path}.${provider.name}` };
     settings[provider.name] = provider.settings(
       optionalObject(section[provider.name], context.path),
       context,
@@ -300,4 +312,17 @@ export function pickedKeys(raw: unknown): ProviderKey[] {
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/**
+ * The language the user speaks with Varys, read leniently for what isn't voice, such as the
+ * agent's instructions: a bad value gives undefined, and starting the voice says what is wrong.
+ */
+export function spokenLanguage(raw: unknown): SpokenLanguage | undefined {
+  const voice = isObject(raw) && isObject(raw.voice) ? raw.voice : {};
+  try {
+    return optionalLanguage(voice.language, "voice.language");
+  } catch {
+    return undefined;
+  }
 }
