@@ -1,5 +1,5 @@
+import type { PlacesResponse, ViewState } from "../../control/control-protocol.js";
 import { speakerName } from "../../conversation/conversation-log.js";
-import type { PlacesResponse, ViewState } from "../control-protocol.js";
 import {
   agentTone,
   type ColorLevel,

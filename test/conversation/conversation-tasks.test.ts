@@ -3,8 +3,8 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
 import { createClaudeCodeAgent } from "../../src/agents/claude-code.js";
+import type { App } from "../../src/app/app.js";
 import type { AgentStatus } from "../../src/chats/agent-registry.js";
-import type { App } from "../../src/cli/app.js";
 import {
   createConversationTasks,
   happenedNote,

@@ -2,9 +2,9 @@ import type { ChildProcess } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { describe, expect, it } from "vitest";
 import type { MovedToday } from "../../../src/chats/desktop-app.js";
-import type { ViewState } from "../../../src/cli/control-protocol.js";
 import { type Prompter, skipped } from "../../../src/cli/wizard/prompts.js";
 import { tryIt } from "../../../src/cli/wizard/try-it.js";
+import type { ViewState } from "../../../src/control/control-protocol.js";
 
 function view(overrides: Partial<ViewState> = {}): ViewState {
   return {

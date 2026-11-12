@@ -1,4 +1,6 @@
 import { join } from "node:path";
+import { parseAppConfig, readConfigFile, savePlaceChoice } from "../app/config.js";
+import { type ControlClient, NotRunningError } from "../control/control-client.js";
 import type { VarysPaths } from "../core/paths.js";
 import { COMPUTER_AUDIO_DEVICE_ID, COMPUTER_AUDIO_NAME } from "../sensors/computer-audio.js";
 import { MAC_AUDIO_DEVICE_ID, MAC_AUDIO_NAME } from "../sensors/mac-audio.js";
@@ -7,8 +9,6 @@ import { COMPUTER_DEVICE_ID } from "../sensors/protocol.js";
 import { openDeviceStore } from "../server/devices.js";
 import { findChoice, parseRole, type Role, roles } from "../server/places.js";
 import type { Output } from "./commands.js";
-import { parseAppConfig, readConfigFile, savePlaceChoice } from "./config.js";
-import { type ControlClient, NotRunningError } from "./control-client.js";
 
 export const useUsage =
   "Usage: varys use [<mic|camera|speaker> <device|auto>] [--place <place>], e.g. varys use camera phone";

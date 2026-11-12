@@ -16,16 +16,16 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { varysPluginEnabledIn, varysPluginOn } from "../../src/agents/claude-plugin.js";
-import { retryFileName } from "../../src/cli/control-protocol.js";
-import { claudeHookCommand, hookLocations, updateHooks } from "../../src/cli/hooks.js";
+import { retryFileName } from "../../src/control/control-protocol.js";
+import { isVarysTool, varysToolName } from "../../src/core/varys-tools.js";
+import { claudeHookCommand, hookLocations, updateHooks } from "../../src/setup/hooks.js";
 import {
   claudePluginId,
   packageRoot,
   parsePluginList,
   pluginFolder,
   sameFolder,
-} from "../../src/cli/plugin.js";
-import { isVarysTool, varysToolName } from "../../src/core/varys-tools.js";
+} from "../../src/setup/plugin.js";
 
 const run = promisify(execFile);
 // biome-ignore lint/suspicious/noTemplateCurlyInString: Claude Code fills in the plugin's folder.

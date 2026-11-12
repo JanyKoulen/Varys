@@ -2,11 +2,11 @@ import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { ModelInstaller } from "../../../src/cli/models.js";
-import type { KeyCheck } from "../../../src/cli/openai-check.js";
 import { type Prompter, skipped } from "../../../src/cli/wizard/prompts.js";
 import { runSetupWizard, type WizardDependencies } from "../../../src/cli/wizard/setup-wizard.js";
 import { varysPaths } from "../../../src/core/paths.js";
+import type { ModelInstaller } from "../../../src/setup/models.js";
+import type { KeyCheck } from "../../../src/setup/openai-check.js";
 
 /** Answers the wizard's questions in order and keeps what it showed. */
 function scripted(answers: unknown[]) {

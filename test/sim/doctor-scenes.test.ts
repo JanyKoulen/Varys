@@ -1,7 +1,7 @@
 import { writeFile } from "node:fs/promises";
 import { afterEach, describe, expect, it } from "vitest";
-import { defaultConfig } from "../../src/cli/config.js";
-import { doctor } from "../../src/cli/doctor.js";
+import { defaultConfig } from "../../src/app/config.js";
+import { doctor } from "../../src/setup/doctor.js";
 import type { AgentScript } from "./agent.js";
 import type { LiveBrain } from "./gpt-live.js";
 import { createSim, type Sim } from "./sim.js";

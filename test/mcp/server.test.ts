@@ -1,6 +1,6 @@
 import { PassThrough } from "node:stream";
 import { describe, expect, it } from "vitest";
-import { type ControlClient, ControlError } from "../../src/cli/control-client.js";
+import { type ControlClient, ControlError } from "../../src/control/control-client.js";
 import { askerName, createMcpHandler, serveMcp } from "../../src/mcp/server.js";
 
 function fakeClient(fail = false) {

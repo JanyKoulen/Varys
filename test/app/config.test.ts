@@ -1,0 +1,157 @@
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import {
+  ConfigError,
+  parseAppConfig,
+  savePlaceChoice,
+  saveVoiceChoice,
+  usesOpenAI,
+} from "../../src/app/config.js";
+
+describe("places in config.json", () => {
+  let dir: string;
+  let file: string;
+
+  beforeEach(async () => {
+    dir = await mkdtemp(join(tmpdir(), "varys-config-"));
+    file = join(dir, "config.json");
+  });
+
+  afterEach(async () => {
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  it("has one place with every device by default", () => {
+    expect(parseAppConfig({}).places).toEqual({ home: { devices: "all", folders: "all" } });
+  });
+
+  it("reads the speaker and camera of a config from before places as the one place's", () => {
+    expect(parseAppConfig({ devices: { speaker: "kitchen", camera: "desk" } }).places).toEqual({
+      home: { devices: "all", folders: "all", speaker: "kitchen", camera: "desk" },
+    });
+    expect(parseAppConfig({ devices: {} }).places).toEqual({
+      home: { devices: "all", folders: "all" },
+    });
+  });
+
+  it("takes several places with their own devices and folders", () => {
+    const places = parseAppConfig({
+      places: {
+        desk: { folders: ["~/code"], microphone: "This computer" },
+        garage: { devices: ["Garage webcam", "Old iPhone"], speaker: "Old iPhone" },
+      },
+    }).places;
+    expect(places.desk).toEqual({
+      devices: "all",
+      folders: ["~/code"],
+      microphone: "This computer",
+    });
+    expect(places.garage?.devices).toEqual(["Garage webcam", "Old iPhone"]);
+  });
+
+  it.each([
+    ["no places", { places: {} }],
+    ["a bad name", { places: { "My Garage": {} } }],
+    ["an unknown role", { places: { home: { nose: "phone" } } }],
+  ])("rejects %s", (_label, raw) => {
+    expect(() => parseAppConfig(raw)).toThrow(ConfigError);
+  });
+
+  it("keeps a pick, and moves an old devices section into places", async () => {
+    await writeFile(
+      file,
+      JSON.stringify({ openai: { apiKey: "" }, devices: { speaker: "kitchen" } }, null, 2),
+    );
+    await savePlaceChoice(file, "home", "camera", "Sam's iPhone");
+    expect(JSON.parse(await readFile(file, "utf8"))).toEqual({
+      openai: { apiKey: "" },
+      places: {
+        home: { devices: "all", folders: "all", camera: "Sam's iPhone", speaker: "kitchen" },
+      },
+    });
+    await savePlaceChoice(file, "home", "speaker", undefined);
+    expect(JSON.parse(await readFile(file, "utf8")).places).toEqual({
+      home: { devices: "all", folders: "all", camera: "Sam's iPhone" },
+    });
+  });
+});
+
+describe("the voice choice in config.json", () => {
+  let dir: string;
+  let file: string;
+
+  beforeEach(async () => {
+    dir = await mkdtemp(join(tmpdir(), "varys-config-"));
+    file = join(dir, "config.json");
+  });
+
+  afterEach(async () => {
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  it("switches between local and online voices, keeping a cloud voice that was picked", async () => {
+    await writeFile(
+      file,
+      JSON.stringify({
+        voice: { textToSpeech: { provider: "elevenlabs", elevenlabs: { voice: "v1" } } },
+      }),
+    );
+    await saveVoiceChoice(file, "openai", "sk-test");
+    const online = JSON.parse(await readFile(file, "utf8"));
+    expect(online.voice).toEqual({
+      textToSpeech: { provider: "elevenlabs", elevenlabs: { voice: "v1" } },
+      speechToText: { provider: "openai" },
+    });
+    expect(online.openai).toEqual({ apiKey: "sk-test" });
+
+    await saveVoiceChoice(file, "local");
+    expect(JSON.parse(await readFile(file, "utf8")).voice).toEqual({
+      textToSpeech: { provider: "kokoro", elevenlabs: { voice: "v1" } },
+      speechToText: { provider: "parakeet" },
+    });
+    await saveVoiceChoice(file, "openai");
+    expect(JSON.parse(await readFile(file, "utf8")).voice.textToSpeech.provider).toBe("openai");
+  });
+
+  it("knows which keys the picked voices need", () => {
+    expect(usesOpenAI({})).toBe(true);
+    expect(usesOpenAI({ voice: { textToSpeech: { provider: "elevenlabs" } } })).toBe(true);
+    expect(
+      usesOpenAI({
+        voice: { textToSpeech: { provider: "elevenlabs" }, speechToText: { provider: "parakeet" } },
+      }),
+    ).toBe(false);
+  });
+});
+
+describe("cameras in config.json", () => {
+  it("has none by default", () => {
+    expect(parseAppConfig({}).cameras).toEqual([]);
+  });
+
+  it("takes cameras by address, network or USB", () => {
+    const cameras = [
+      { name: "Front door", url: "rtsp://admin:pw@192.168.1.20:554/stream2" },
+      { name: "Desk", url: "/dev/video0", framesPerSecond: 1 },
+      { name: "Garage", url: "http://192.168.1.21/snapshot.jpg" },
+    ];
+    expect(parseAppConfig({ cameras }).cameras).toEqual(cameras);
+  });
+
+  it("wants an address, a sensible rate and a name of its own for each", () => {
+    for (const cameras of [
+      [{ name: "Front door", url: "192.168.1.20" }],
+      [{ name: "Front door", url: "-i /etc/passwd" }],
+      [{ name: "Front door", url: "rtsp://cam/1", framesPerSecond: 30 }],
+      [{ name: "", url: "rtsp://cam/1" }],
+      [
+        { name: "Front door", url: "rtsp://cam/1" },
+        { name: "front-door", url: "rtsp://cam/2" },
+      ],
+    ]) {
+      expect(() => parseAppConfig({ cameras })).toThrow(ConfigError);
+    }
+  });
+});

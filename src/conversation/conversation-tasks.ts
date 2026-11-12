@@ -1,14 +1,14 @@
 import { existsSync } from "node:fs";
 import { basename } from "node:path";
 import { createVoiceDelegate, type VoiceDelegate } from "../agents/voice-delegate.js";
+import type { App } from "../app/app.js";
 import type { AgentStatus } from "../chats/agent-registry.js";
 import type { Projects } from "../chats/projects.js";
 import { spokenName, spokenPassed } from "../chats/switchboard.js";
-import type { App } from "../cli/app.js";
-import { clockTime } from "../cli/moment.js";
 import type { Agent, ShownChat, ToolGrant } from "../core/providers.js";
 import { varysToolName } from "../core/varys-tools.js";
 import type { DayBook } from "../routines/day-session.js";
+import { clockTime } from "../senses/moment.js";
 import { type Places, useByVoice } from "../server/places.js";
 import {
   createRouter,

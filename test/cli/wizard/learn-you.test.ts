@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import type { ViewState } from "../../../src/cli/control-protocol.js";
-import type { LessonResult, LessonUpdate } from "../../../src/cli/lessons.js";
 import { learnYou } from "../../../src/cli/wizard/learn-you.js";
 import { type Prompter, skipped } from "../../../src/cli/wizard/prompts.js";
+import type { ViewState } from "../../../src/control/control-protocol.js";
+import type { LessonResult, LessonUpdate } from "../../../src/senses/lessons.js";
 
 type Learn = (
   what: "voice" | "face",

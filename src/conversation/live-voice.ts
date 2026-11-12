@@ -1,4 +1,4 @@
-import type { DeviceListener, SpeechStart } from "../cli/app.js";
+import type { DeviceListener, SpeechStart } from "../app/app.js";
 import type { Unsubscribe } from "../core/event-bus.js";
 import type {
   AudioChunk,

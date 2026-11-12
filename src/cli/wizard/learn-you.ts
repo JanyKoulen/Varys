@@ -1,6 +1,6 @@
-import type { ControlClient } from "../control-client.js";
-import { type LessonKind, lessonLines, lessonWaiting } from "../lesson-words.js";
-import type { LessonResult, LessonUpdate } from "../lessons.js";
+import type { ControlClient } from "../../control/control-client.js";
+import { type LessonKind, lessonLines, lessonWaiting } from "../../senses/lesson-words.js";
+import type { LessonResult, LessonUpdate } from "../../senses/lessons.js";
 import { type Prompter, skipped } from "./prompts.js";
 import { levelBar, waitForState } from "./try-it.js";
 

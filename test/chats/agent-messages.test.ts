@@ -2,8 +2,8 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { agentsNeedingLogin, recordLogin } from "../../src/app/login-state.js";
 import { failureMessage, loginAdvice } from "../../src/chats/agent-messages.js";
-import { agentsNeedingLogin, recordLogin } from "../../src/cli/login-state.js";
 
 describe("failure messages", () => {
   it("turns an expired login into an instruction", () => {

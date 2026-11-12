@@ -7,10 +7,10 @@ import { fileURLToPath } from "node:url";
 import qrcode from "qrcode-generator";
 import { defaultAgentId, findAgentKind } from "../../agents/kinds.js";
 import { hasClaudeDesktop, openElsewhere, openInClaudeDesktop } from "../../chats/desktop-app.js";
+import { type ControlClient, NotRunningError } from "../../control/control-client.js";
+import type { ViewState } from "../../control/control-protocol.js";
 import type { VarysPaths } from "../../core/paths.js";
 import { createDayBook, dayBookFile } from "../../routines/day-session.js";
-import { type ControlClient, NotRunningError } from "../control-client.js";
-import type { ViewState } from "../control-protocol.js";
 import {
   type Connection,
   type Frame,

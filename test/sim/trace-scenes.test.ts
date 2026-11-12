@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { shareable } from "../../src/cli/trace-file.js";
+import { shareable } from "../../src/app/trace-file.js";
 import type { AgentScript } from "./agent.js";
 import type { LiveBrain } from "./gpt-live.js";
 import { createSim, type Sim, type SimOptions } from "./sim.js";

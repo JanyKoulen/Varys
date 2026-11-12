@@ -1,4 +1,4 @@
-import type { ViewState } from "../../src/cli/control-protocol.js";
+import type { ViewState } from "../../src/control/control-protocol.js";
 
 /** An evening at the desk: three sessions, two tasks Varys started, routines and a conversation. */
 export const viewNow = new Date(2026, 9, 23, 18, 30, 0).getTime();

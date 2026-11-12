@@ -1,6 +1,6 @@
 import { access } from "node:fs/promises";
+import type { ControlClient } from "../../control/control-client.js";
 import type { VarysPaths } from "../../core/paths.js";
-import type { ControlClient } from "../control-client.js";
 
 /**
  * Whether this computer hasn't been set up yet: no config.json and no Varys running. Then

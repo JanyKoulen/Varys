@@ -1,9 +1,9 @@
 import { readFileSync } from "node:fs";
+import { loadAgentKinds } from "../app/config.js";
+import { createControlClient } from "../control/control-client.js";
 import { varysPaths } from "../core/paths.js";
 import { serveMcp } from "../mcp/server.js";
 import { type CommandContext, commands, type Output } from "./commands.js";
-import { loadAgentKinds } from "./config.js";
-import { createControlClient } from "./control-client.js";
 
 export type { Output } from "./commands.js";
 

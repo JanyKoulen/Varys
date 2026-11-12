@@ -5,11 +5,11 @@ import type { AgentKind } from "../agents/kind.js";
 import { builtInAgents } from "../agents/kinds.js";
 import { type AgentInfo, agentName } from "../chats/agent-registry.js";
 import { type Harness, harnessOf } from "../chats/harness.js";
-import type { ControlClient } from "../cli/control-client.js";
-import { maxKeyFrames, maxObserveSeconds } from "../cli/control-protocol.js";
-import { spokenLessonWords } from "../cli/lesson-words.js";
+import type { ControlClient } from "../control/control-client.js";
+import { maxKeyFrames, maxObserveSeconds } from "../control/control-protocol.js";
 import { customEventNameProblem } from "../core/events.js";
 import { soundEventNames } from "../core/sounds.js";
+import { spokenLessonWords } from "../senses/lesson-words.js";
 
 // A minimal MCP server over stdio (newline-delimited JSON-RPC 2.0). Varys only needs a few
 // tools, which doesn't justify the official SDK and its HTTP server dependencies.

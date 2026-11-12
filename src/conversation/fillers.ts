@@ -1,4 +1,4 @@
-import type { SpeechStart } from "../cli/app.js";
+import type { SpeechStart } from "../app/app.js";
 import type { Speech } from "../voice/speech.js";
 import {
   isFiller,

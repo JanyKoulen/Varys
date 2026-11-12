@@ -2,6 +2,14 @@ import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { findAgentKind } from "../agents/kinds.js";
+import { loadAgentKinds } from "../app/config.js";
+import {
+  lastConversation,
+  readTrace,
+  type SharedTrace,
+  shareable,
+  traceFilePath,
+} from "../app/trace-file.js";
 import {
   allowedOutput,
   answeredOnScreen,
@@ -14,25 +22,17 @@ import {
 import { autoAllowed, tempRoots } from "../chats/auto-allow.js";
 import { type Harness, harnessOf } from "../chats/harness.js";
 import { hookStatus, notificationMessage, quietEvents } from "../chats/notify.js";
+import { type ControlClient, ControlError, NotRunningError } from "../control/control-client.js";
+import { maxKeyFrames, maxObserveSeconds, retryFilePath } from "../control/control-protocol.js";
 import { customEventNameProblem } from "../core/events.js";
 import type { VarysPaths } from "../core/paths.js";
 import { soundKind } from "../core/sounds.js";
 import { parseDuration } from "../routines/duration.js";
 import { loadRoutines } from "../routines/load.js";
+import { type LessonKind, lessonLines, lessonWaiting } from "../senses/lesson-words.js";
+import { maxWatchMs, watchEventProblem } from "../senses/watches.js";
 import { keyFingerprint } from "../server/certificate.js";
-import { loadAgentKinds } from "./config.js";
-import { type ControlClient, ControlError, NotRunningError } from "./control-client.js";
-import { maxKeyFrames, maxObserveSeconds, retryFilePath } from "./control-protocol.js";
-import { type LessonKind, lessonLines, lessonWaiting } from "./lesson-words.js";
-import {
-  lastConversation,
-  readTrace,
-  type SharedTrace,
-  shareable,
-  traceFilePath,
-} from "./trace-file.js";
 import { readTimings, type Timings, timingSummary } from "./trace-timing.js";
-import { maxWatchMs, watchEventProblem } from "./watches.js";
 
 export interface Output {
   out: (line: string) => void;
@@ -859,20 +859,20 @@ const setupCommand: Command = async (args, { output, paths, env, client, interac
     return runWizardInTerminal({ paths, env, output });
   }
   // Loaded on demand: it pulls in the native model runtimes, which hooks like `notify` must not wait for.
-  const { parseSetupArgs, setup } = await import("./setup.js");
+  const { parseSetupArgs, setup } = await import("../setup/setup.js");
   return setup(parseSetupArgs(args), {
     paths,
     output,
     env,
     verify: async () => {
-      const { doctor } = await import("./doctor.js");
+      const { doctor } = await import("../setup/doctor.js");
       return doctor({ paths, output, env, ...runningChecks(client) });
     },
   });
 };
 
 const doctorCommand: Command = async (_args, { output, paths, env, client }) => {
-  const { doctor } = await import("./doctor.js");
+  const { doctor } = await import("../setup/doctor.js");
   return (await doctor({ paths, output, env, ...runningChecks(client) })) === 0 ? 0 : 1;
 };
 
@@ -888,7 +888,7 @@ const useCommand: Command = async (args, { output, paths, client }) => {
 };
 
 const startCommand: Command = async (args, { output, paths, env }) => {
-  const { parseStartArgs, start } = await import("./start.js");
+  const { parseStartArgs, start } = await import("../app/start.js");
   return start(parseStartArgs(args), { paths, output, env });
 };
 
@@ -911,7 +911,7 @@ const viewCommand: Command = async (args, { output, client, env, paths }) => {
   }
   const { spawn } = await import("node:child_process");
   const { runView } = await import("./view/terminal.js");
-  const { parseAppConfig, readConfigFile } = await import("./config.js");
+  const { parseAppConfig, readConfigFile } = await import("../app/config.js");
   // A broken config.json is start's to report; the view still opens.
   const agent = await readConfigFile(paths.config)
     .then((raw) => parseAppConfig(raw).agent.default)
@@ -938,9 +938,9 @@ const viewCommand: Command = async (args, { output, client, env, paths }) => {
 };
 
 const hooksCommand: Command = async (args, { output, env }) => {
-  const { defaultCliCommand } = await import("./doctor.js");
-  const { hookLocations, hookStatus, updateHooks } = await import("./hooks.js");
-  const { claudePluginId, claudePluginInstalled } = await import("./plugin.js");
+  const { defaultCliCommand } = await import("../setup/doctor.js");
+  const { hookLocations, hookStatus, updateHooks } = await import("../setup/hooks.js");
+  const { claudePluginId, claudePluginInstalled } = await import("../setup/plugin.js");
   const locations = hookLocations(env);
   // Claude Code gets its hooks with the Varys plugin; adding them here too would run each twice.
   const plugin = args[0] === "remove" ? false : await claudePluginInstalled();

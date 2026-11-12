@@ -1,7 +1,5 @@
 import type { ChildProcess } from "node:child_process";
 import { homedir } from "node:os";
-import type { VarysPaths } from "../../core/paths.js";
-import type { Output } from "../commands.js";
 import {
   parseAppConfig,
   readConfigFile,
@@ -9,11 +7,12 @@ import {
   saveUserName,
   saveVoiceChoice,
   usesOpenAI,
-} from "../config.js";
-import { defaultAgentStatus, defaultCliCommand, doctor } from "../doctor.js";
-import { type ModelInstaller, modelInstallers } from "../models.js";
-import { checkOpenAIKey, type KeyCheck } from "../openai-check.js";
-import { describeKeySource, findOpenAIKey } from "../openai-key.js";
+} from "../../app/config.js";
+import type { VarysPaths } from "../../core/paths.js";
+import { defaultAgentStatus, defaultCliCommand, doctor } from "../../setup/doctor.js";
+import { type ModelInstaller, modelInstallers } from "../../setup/models.js";
+import { checkOpenAIKey, type KeyCheck } from "../../setup/openai-check.js";
+import { describeKeySource, findOpenAIKey } from "../../setup/openai-key.js";
 import {
   addStarterRoutine,
   type BuildMacAudio,
@@ -21,7 +20,8 @@ import {
   defaultExec,
   prepareHome,
   prepareMacAudio,
-} from "../setup.js";
+} from "../../setup/setup.js";
+import type { Output } from "../commands.js";
 import { learnYou } from "./learn-you.js";
 import { type Prompter, skipped } from "./prompts.js";
 import { type TryItDependencies, tryIt } from "./try-it.js";
