@@ -753,18 +753,30 @@ const viewCommand: Command = async (args, { output, client, env, paths }) => {
 const hooksCommand: Command = async (args, { output, env }) => {
   const { defaultCliCommand } = await import("./doctor.js");
   const { hookLocations, hookStatus, updateHooks } = await import("./hooks.js");
+  const { claudePluginId, claudePluginInstalled } = await import("./plugin.js");
   const locations = hookLocations(env);
+  // Claude Code gets its hooks with the Varys plugin; adding them here too would run each twice.
+  const plugin = args[0] === "remove" ? false : await claudePluginInstalled();
+  const pluginNote = `Claude Code hooks: from the Varys plugin (\`claude plugin disable ${claudePluginId}\` turns them off).`;
   switch (args[0]) {
-    case "install":
-      return (await updateHooks({ locations, cli: defaultCliCommand(), say: output.out })) === 0
-        ? 0
-        : 1;
+    case "install": {
+      if (plugin) output.out(pluginNote);
+      const problems = await updateHooks({
+        locations,
+        cli: defaultCliCommand(),
+        say: output.out,
+        ...(plugin ? { only: "codex" as const } : {}),
+      });
+      return problems === 0 ? 0 : 1;
+    }
     case "remove":
       return (await updateHooks({ locations, say: output.out })) === 0 ? 0 : 1;
     case "status":
     case undefined: {
       const status = await hookStatus(locations);
-      output.out(`Claude Code hooks: ${status.claude ? "installed" : "not installed"}`);
+      output.out(
+        plugin ? pluginNote : `Claude Code hooks: ${status.claude ? "installed" : "not installed"}`,
+      );
       output.out(`Codex notifications: ${status.codex ? "installed" : "not installed"}`);
       return 0;
     }

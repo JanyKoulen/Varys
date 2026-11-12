@@ -89,6 +89,9 @@ describe("approvals", () => {
       "use Gmail search threads",
     );
     expect(describeToolUse("mcp__varys__look", {})).toBe("use varys look");
+    // A plugin's tools carry the plugin's name as well as the server's.
+    expect(describeToolUse("mcp__plugin_varys_varys__look", {})).toBe("use varys look");
+    expect(describeToolUse("mcp__plugin_tools_search__find", {})).toBe("use tools search find");
     expect(
       describeToolUse("mcp__claude_ai_Gmail__send_message", {
         to: "sam@example.com",

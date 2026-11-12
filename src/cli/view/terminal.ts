@@ -131,7 +131,7 @@ export interface Launch {
 
 /** Where the routine format is described, beside the Varys skill. */
 const routineFormat = fileURLToPath(
-  new URL("../../../skills/varys/references/routine-format.md", import.meta.url),
+  new URL("../../../plugin/skills/varys/references/routine-format.md", import.meta.url),
 );
 
 /** The command that reopens a row of AGENTS: a session or task where it left off, or Varys's own. */

@@ -85,6 +85,9 @@ describe("autoAllowed", () => {
   it("lets Varys's own say and ask through, but not look", async () => {
     expect(await autoAllowed("mcp__varys__say", {}, project, roots)).toBeDefined();
     expect(await autoAllowed("mcp__varys__look", {}, project, roots)).toBeUndefined();
+    // The same tools from the Varys plugin.
+    expect(await autoAllowed("mcp__plugin_varys_varys__ask", {}, project, roots)).toBeDefined();
+    expect(await autoAllowed("mcp__plugin_varys_varys__look", {}, project, roots)).toBeUndefined();
     expect(await autoAllowed("mcp__gmail__send", {}, project, roots)).toBeUndefined();
   });
 });

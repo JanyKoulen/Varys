@@ -1,0 +1,105 @@
+{
+  "name": "varys",
+  "displayName": "Varys",
+  "description": "Eyes, ears and a voice for Claude Code: tools to look through the camera, speak, ask out loud and wait for something to happen, hooks that keep Varys up to date on every session and ask permission prompts out loud, and the Varys skill.",
+  "author": {
+    "name": "Jany Koulen"
+  },
+  "repository": "https://github.com/JanyKoulen/Varys",
+  "license": "MIT",
+  "keywords": ["voice", "camera", "microphone", "assistant"],
+  "mcpServers": {
+    "varys": {
+      "type": "stdio",
+      "command": "/bin/sh",
+      "args": ["${CLAUDE_PLUGIN_ROOT}/bin/varys", "mcp"],
+      "alwaysLoad": true
+    }
+  },
+  "hooks": {
+    "Notification": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/bin/sh",
+            "args": ["${CLAUDE_PLUGIN_ROOT}/bin/varys", "notify", "--source", "claude-code"],
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "StopFailure": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/bin/sh",
+            "args": ["${CLAUDE_PLUGIN_ROOT}/bin/varys", "notify", "--source", "claude-code"],
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/bin/sh",
+            "args": ["${CLAUDE_PLUGIN_ROOT}/bin/varys", "notify", "--source", "claude-code"],
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/bin/sh",
+            "args": ["${CLAUDE_PLUGIN_ROOT}/bin/varys", "notify", "--source", "claude-code"],
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/bin/sh",
+            "args": ["${CLAUDE_PLUGIN_ROOT}/bin/varys", "notify", "--source", "claude-code"],
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/bin/sh",
+            "args": ["${CLAUDE_PLUGIN_ROOT}/bin/varys", "notify", "--source", "claude-code"],
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "PermissionRequest": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/bin/sh",
+            "args": ["${CLAUDE_PLUGIN_ROOT}/bin/varys", "approve"],
+            "timeout": 600
+          }
+        ]
+      }
+    ]
+  }
+}

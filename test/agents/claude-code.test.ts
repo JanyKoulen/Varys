@@ -125,6 +125,7 @@ describe("claudeCodeArgs", () => {
     expect(valueAfter(args, "--permission-mode")).toBe("auto");
     expect(args).not.toContain("--permission-prompt-tool");
     expect(JSON.parse(valueAfter(args, "--settings") ?? "")).toEqual({
+      enabledPlugins: { "varys@varys": false },
       permissions: { ask: askFirstRules },
     });
     // Varys's own tools never need asking.
@@ -151,6 +152,7 @@ describe("claudeCodeArgs", () => {
     });
     if (!built.ok) throw new Error(built.reason);
     expect(JSON.parse(valueAfter(built.args, "--settings") ?? "")).toEqual({
+      enabledPlugins: { "varys@varys": false },
       permissions: { ask: askFirstRules },
       hooks: {
         PermissionRequest: [
@@ -177,7 +179,10 @@ describe("claudeCodeArgs", () => {
   it("keeps the permission mode of runs without a user grant", () => {
     const args = argsFor([{ kind: "read" }]);
     expect(valueAfter(args, "--permission-mode")).toBe("dontAsk");
-    expect(args).not.toContain("--settings");
+    // Only the Varys plugin is left off: Varys passes its own tools and hooks.
+    expect(JSON.parse(valueAfter(args, "--settings") ?? "")).toEqual({
+      enabledPlugins: { "varys@varys": false },
+    });
   });
 
   it("enables Claude in Chrome for a browser grant", () => {

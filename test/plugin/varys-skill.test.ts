@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { parse as parseYaml } from "yaml";
 import { loadRoutines } from "../../src/routines/load.js";
 
-const skillFolder = new URL("../../skills/varys/", import.meta.url);
+const skillFolder = new URL("../../plugin/skills/varys/", import.meta.url);
 
 describe("varys skill", () => {
   it("has Agent Skills frontmatter that both Claude Code and Codex accept", async () => {

@@ -1,0 +1,41 @@
+#!/bin/sh
+# Runs the copy of Varys this plugin belongs to. Claude Code starts it for Varys's tools and
+# hooks, and puts this folder on the PATH of its shell, so `varys` works in every session.
+#
+# An app opened from the Dock doesn't get the shell's PATH, so this first tries the Node that
+# `varys setup` ran with, then the PATH, then the usual places Node is installed.
+
+# Only shell builtins until Node is found: the PATH may have nothing on it.
+here=${0%/*}
+[ "$here" = "$0" ] && here=.
+plugin=$(CDPATH='' cd -- "$here/.." && pwd -P) || exit 1
+copy=${plugin%/*}
+main="$copy/dist/cli/main.js"
+
+node=${VARYS_NODE:-}
+if [ -z "$node" ]; then
+  saved="${VARYS_HOME:-$HOME/.varys}/node-path"
+  if [ -r "$saved" ]; then
+    IFS= read -r node <"$saved"
+  fi
+fi
+if [ -z "$node" ] || [ ! -x "$node" ]; then
+  node=$(command -v node 2>/dev/null)
+fi
+if [ -z "$node" ]; then
+  for candidate in /opt/homebrew/bin/node /usr/local/bin/node /usr/bin/node; do
+    if [ -x "$candidate" ]; then
+      node=$candidate
+      break
+    fi
+  done
+fi
+if [ -z "$node" ]; then
+  echo "varys: Node.js wasn't found. Run \`varys setup\` from a terminal." >&2
+  exit 1
+fi
+if [ ! -f "$main" ]; then
+  echo "varys: $main is missing. Run \`npm install\` in $copy." >&2
+  exit 1
+fi
+exec "$node" "$main" "$@"

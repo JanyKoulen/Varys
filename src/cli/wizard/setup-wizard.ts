@@ -11,17 +11,10 @@ import {
   usesOpenAI,
 } from "../config.js";
 import { defaultAgentStatus, defaultCliCommand, doctor } from "../doctor.js";
-import { hookLocations, updateHooks } from "../hooks.js";
 import { type ModelInstaller, modelInstallers } from "../models.js";
 import { checkOpenAIKey, type KeyCheck } from "../openai-check.js";
 import { describeKeySource, findOpenAIKey } from "../openai-key.js";
-import {
-  addStarterRoutine,
-  defaultExec,
-  installSkill,
-  prepareHome,
-  registerMcp,
-} from "../setup.js";
+import { addStarterRoutine, connectAgents, defaultExec, prepareHome } from "../setup.js";
 import { learnYou } from "./learn-you.js";
 import { type Prompter, skipped } from "./prompts.js";
 import { type TryItDependencies, tryIt } from "./try-it.js";
@@ -35,6 +28,9 @@ export interface WizardDependencies {
   userHome?: string;
   skillSource?: string;
   cliCommand?: string[];
+  /** This copy of Varys, whose plugin Claude Code gets; by default, the one running. */
+  packageRoot?: string;
+  platform?: NodeJS.Platform;
   agentStatus?: (name: string) => Promise<{ ok: boolean; reason?: string }>;
   exec?: (command: string, args: string[]) => Promise<number | null>;
   installers?: (config: unknown, paths: VarysPaths) => Promise<ModelInstaller[]>;
@@ -147,17 +143,26 @@ export async function runSetupWizard(deps: WizardDependencies): Promise<WizardRe
     ...(codex.ok ? (["codex"] as const) : []),
   ];
   if (ready.length > 0) {
-    const connected = await Promise.all(ready.map((name) => registerMcp(name, exec, cli)));
-    await installSkill(userHome, deps.skillSource);
-    const hookProblems = await updateHooks({
-      locations: hookLocations(env, userHome),
+    const connected = await connectAgents({
+      ready,
+      paths,
+      env,
+      userHome,
+      exec,
       cli,
       say: quiet,
+      ...(deps.skillSource === undefined ? {} : { skillSource: deps.skillSource }),
+      ...(deps.packageRoot === undefined ? {} : { packageRoot: deps.packageRoot }),
+      ...(deps.platform === undefined ? {} : { platform: deps.platform }),
     });
-    for (const [index, name] of ready.entries()) {
+    for (const name of ready) {
       const label = name === "codex" ? "Codex" : "Claude Code";
-      if (connected[index] === true && hookProblems === 0) {
-        p.done(`${label} is ready and connected: voice tools, skill, session hooks`);
+      if (connected.agents[name] === true) {
+        p.done(
+          name === "claude-code" && connected.plugin
+            ? `${label} is ready and has the Varys plugin: voice tools, skill, session hooks`
+            : `${label} is ready and connected: voice tools, skill, session hooks`,
+        );
       } else {
         p.problem(
           `${label} is ready, but connecting it to Varys didn't fully work.`,

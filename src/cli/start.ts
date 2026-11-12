@@ -1,6 +1,7 @@
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
+import { varysPluginOn } from "../agents/claude-plugin.js";
 import type { AgentKind } from "../agents/kind.js";
 import { agentKinds, agentLabel, agentShortLabel, loginAdvice } from "../agents/kinds.js";
 import { createRunQueue } from "../agents/run-queue.js";
@@ -446,8 +447,10 @@ export async function start(
     projects,
     savedSessions: (folder) => savedSessions(folder),
     // Project requests go into Claude Code chats the user can open once Varys's hooks are in
-    // its settings: they tell Varys when such a chat finishes, and how to reach it.
-    visibleChats: async () => (await hookStatus(hookLocations(env))).claude,
+    // it, from the Varys plugin or its settings: they tell Varys when such a chat finishes, and
+    // how to reach it.
+    visibleChats: async () =>
+      (await varysPluginOn(env)) || (await hookStatus(hookLocations(env))).claude,
     app: () => app,
     agentIn: (folder) =>
       (folder === paths.agent ? agentMap : agents(config, kinds, folder, language))[

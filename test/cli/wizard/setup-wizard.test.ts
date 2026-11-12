@@ -112,15 +112,13 @@ describe("setup wizard", () => {
     });
     expect(code).toBe(0);
     expect(shown).toContain(
-      "✓ Claude Code is ready and connected: voice tools, skill, session hooks",
+      "✓ Claude Code is ready and has the Varys plugin: voice tools, skill, session hooks",
     );
     expect(shown).toContain(
       "✓ Your OpenAI key works (from the OPENAI_API_KEY environment variable)",
     );
     expect(shown).toContain("✓ Varys will call you User One");
-    expect(
-      execs.some((args) => args.join(" ").startsWith("claude mcp add-json --scope user")),
-    ).toBe(true);
+    expect(execs).toContainEqual(["claude", "plugin", "install", "varys@varys", "--scope", "user"]);
     // Sounds wait for Varys to start.
     expect(installed).toEqual(["wake word"]);
     const saved = await config();

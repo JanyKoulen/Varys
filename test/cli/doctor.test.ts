@@ -191,6 +191,60 @@ describe("doctor", () => {
     expect(lines).toContain("✓ Aider: ready");
   });
 
+  /** Claude Code with the Varys plugin, as `claude plugin list --json` and `mcp get` answer. */
+  function withPlugin(plugin: Record<string, unknown>, { oldServer = false } = {}) {
+    return deps({
+      packageRoot: "/opt/varys",
+      run: async (_command, args) => {
+        if (args[0] === "--version") return { code: 0, stdout: "2.1.304 (Claude Code)\n" };
+        if (args[0] === "--help") return { code: 0, stdout: `Usage: claude\n${help}\n` };
+        if (args.join(" ") === "plugin list --json") {
+          return { code: 0, stdout: JSON.stringify([{ id: "varys@varys", ...plugin }]) };
+        }
+        return oldServer
+          ? { code: 0, stdout: `varys:\n  Args: ${cli[1]} mcp\n` }
+          : { code: 1, stdout: "No MCP server found with name: varys" };
+      },
+    });
+  }
+
+  it("passes Claude Code with the Varys plugin, which brings the tools and hooks", async () => {
+    await healthy();
+    await updateHooks({ locations: hookLocations({}, user()), only: "claude-code", say: () => {} });
+    const plugin = { enabled: true, installPath: "/c", readFromFolder: "/opt/varys/plugin" };
+    expect(await doctor(withPlugin(plugin))).toBe(0);
+    expect(errors).toEqual([]);
+    expect(lines.slice(0, 4)).toEqual([
+      `✓ Config: ${paths().config}`,
+      "✓ Claude Code 2.1.304: signed in, auto mode available",
+      "✓ Claude Code has the Varys plugin: tools, hooks and skill",
+      "- Codex: codex was not found (optional)",
+    ]);
+    expect(lines).not.toContain("✓ Claude Code hooks installed");
+  });
+
+  it("finds a plugin that is off, from another copy, or doubled by an earlier setup", async () => {
+    await healthy();
+    const off = { enabled: false, installPath: "/c", readFromFolder: "/opt/varys/plugin" };
+    expect(await doctor(withPlugin(off))).toBeGreaterThan(0);
+    expect(errors.slice(0, 2)).toEqual([
+      "! The Varys plugin is turned off in Claude Code.",
+      "  Fix: run `claude plugin enable varys@varys`.",
+    ]);
+
+    errors = [];
+    const elsewhere = { enabled: true, installPath: "/c", readFromFolder: "/old/varys/plugin" };
+    await doctor(withPlugin(elsewhere, { oldServer: true }));
+    expect(errors).toEqual([
+      "! Claude Code's Varys plugin comes from /old/varys/plugin, not this copy (/opt/varys/plugin).",
+      "  Fix: run `varys setup --skip-models` to point it here.",
+      "! Claude Code also has the varys MCP server an earlier setup added, so Varys's tools are there twice.",
+      "  Fix: run `varys setup --skip-models` to take it out.",
+      `! Claude Code also has the hooks an earlier setup put in ${join(user(), ".claude", "settings.json")}, so each runs twice.`,
+      "  Fix: run `varys setup --skip-models` to take them out.",
+    ]);
+  });
+
   it("lists the local models that are missing, with how to get them", async () => {
     await healthy();
     const missing = deps({

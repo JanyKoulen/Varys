@@ -22,6 +22,8 @@ export const progressPhrases: readonly string[] = [
 const genericLine = "Working on it.";
 
 /** The agent's own browser tools, which open and use web pages. */
+import { isVarysTool } from "../core/varys-tools.js";
+
 const browserTools = "mcp__claude-in-chrome__";
 
 /** A few words about what a tool call is doing, or undefined for one not worth saying. */
@@ -29,7 +31,7 @@ export function progressLine(tool: string, input?: string): string | undefined {
   const name = tool.toLowerCase();
   // Finding tools, writing the reply and talking to the user say nothing about the work.
   if (name === "toolsearch" || name === "structuredoutput" || name === "skill") return undefined;
-  if (name.startsWith("mcp__varys__")) return undefined;
+  if (isVarysTool(name)) return undefined;
   if (name.startsWith(browserTools)) {
     const site = siteOf(input);
     if (site !== undefined && /navigate|tabs_create|browser_batch/.test(name)) {
@@ -193,7 +195,7 @@ export function createProgressTalk(options: ProgressTalkOptions): ProgressTalk {
     tool(name, input) {
       if (stopped) return;
       // Claude talking to the user itself counts as Varys having said something.
-      if (name.toLowerCase().startsWith("mcp__varys__")) {
+      if (isVarysTool(name)) {
         lastAt = options.now();
         return;
       }

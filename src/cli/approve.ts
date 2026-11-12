@@ -51,7 +51,12 @@ export function describeToolUse(toolName: string, input: Record<string, unknown>
     typeof input[key] === "string" ? clip(spokenPaths(input[key])) : undefined;
   const mcp = /^mcp__(.+?)__(.+)$/.exec(toolName);
   if (mcp !== null) {
-    const server = (mcp[1] ?? "").replace(/^claude_ai_/, "").replace(/_/g, " ");
+    // A plugin's server is named after the plugin too, e.g. plugin_varys_varys: say it once.
+    const server = (mcp[1] ?? "")
+      .replace(/^claude_ai_/, "")
+      .replace(/^plugin_(.+)_\1$/, "$1")
+      .replace(/^plugin_/, "")
+      .replace(/_/g, " ");
     // Enough detail to know what is being allowed, e.g. whom an email goes to.
     const details = ["to", "recipient", "subject", "title", "summary", "name", "query"]
       .map((key) => (typeof input[key] === "string" ? `${key} ${clip(input[key], 40)}` : ""))

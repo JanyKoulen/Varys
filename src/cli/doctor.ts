@@ -19,6 +19,14 @@ import { codexNotifyLine, hookLocations, hookStatus, varysEntryIn } from "./hook
 import { modelInstallers } from "./models.js";
 import { checkOpenAIKey, type KeyCheck } from "./openai-check.js";
 import { describeKeySource, findOpenAIKey, placeholderWarning } from "./openai-key.js";
+import {
+  type ClaudePluginState,
+  claudePluginId,
+  packageRoot,
+  parsePluginList,
+  pluginFolder,
+  sameFolder,
+} from "./plugin.js";
 import { describeServiceKeySource, findServiceKey } from "./service-key.js";
 import { traceFilePath } from "./trace-file.js";
 
@@ -52,6 +60,8 @@ export interface DoctorDependencies {
   probeInbox?: (socket: string) => Promise<boolean>;
   /** How far Varys got learning the user's voice and face; by default, from their files. */
   learned?: () => Promise<Record<"voice" | "face", Learned>>;
+  /** This copy of Varys, whose plugin Claude Code should have; by default, the one running. */
+  packageRoot?: string;
   /** Each local model and whether it is installed; by default, read from the models folder. */
   models?: (
     config: unknown,
@@ -174,6 +184,9 @@ export async function doctor(deps: DoctorDependencies): Promise<number> {
   }
 
   const ready = new Set<AgentName>();
+  const root = deps.packageRoot ?? packageRoot();
+  // Claude Code's Varys plugin, when it has one; it brings the tools, the hooks and the skill.
+  let plugin: ClaudePluginState | undefined;
   for (const name of ["claude-code", "codex"] as const) {
     const label = labels[name];
     const available = await status(name);
@@ -215,6 +228,10 @@ export async function doctor(deps: DoctorDependencies): Promise<number> {
     }
 
     const registered = await run(commands[name], ["mcp", "get", "varys"]);
+    if (name === "claude-code") {
+      plugin = await checkClaudePlugin(run, root, registered.code === 0, { pass, note, problem });
+      if (plugin !== undefined) continue;
+    }
     if (registered.code !== 0) {
       problem(`The varys MCP server isn't registered with ${label}.`, `${reconnect}.`);
     } else if (!registered.stdout.includes(cli.at(-1) ?? "")) {
@@ -230,8 +247,18 @@ export async function doctor(deps: DoctorDependencies): Promise<number> {
   const locations = hookLocations(deps.env, userHome);
   const hooks = await hookStatus(locations, cli);
   const hookFix = "run `varys hooks install`.";
+  if (plugin !== undefined && hooks.claude) {
+    problem(
+      `Claude Code also has the hooks an earlier setup put in ${locations.claudeSettings}, so each runs twice.`,
+      `${reconnect} to take them out.`,
+    );
+  }
   // Hooks go into each agent's own config folder, so there is nothing to check without one.
-  if (ready.has("claude-code") && (await exists(dirname(locations.claudeSettings)))) {
+  if (
+    ready.has("claude-code") &&
+    plugin === undefined &&
+    (await exists(dirname(locations.claudeSettings)))
+  ) {
     if (!hooks.claude) {
       problem(
         "Claude Code's hooks aren't installed, so Varys can't tell you when it finishes.",
@@ -425,6 +452,47 @@ function installedModels(paths: VarysPaths) {
       })),
     );
   };
+}
+
+/**
+ * Checks Claude Code's Varys plugin. Resolves with it, or undefined when there is none and
+ * Claude Code may be connected the older way, piece by piece.
+ */
+async function checkClaudePlugin(
+  run: NonNullable<DoctorDependencies["run"]>,
+  root: string,
+  oldServer: boolean,
+  { pass, problem }: Report,
+): Promise<ClaudePluginState | undefined> {
+  const listed = await run("claude", ["plugin", "list", "--json"]);
+  const plugin = listed.code === 0 ? parsePluginList(listed.stdout) : undefined;
+  if (plugin === undefined) return undefined;
+  const folder = pluginFolder(root);
+  if (!plugin.enabled) {
+    problem(
+      "The Varys plugin is turned off in Claude Code.",
+      `run \`claude plugin enable ${claudePluginId}\`.`,
+    );
+  } else if (plugin.errors.length > 0) {
+    problem(
+      `The Varys plugin doesn't load in Claude Code: ${plugin.errors.join("; ")}`,
+      `${reconnect}.`,
+    );
+  } else if (!(await sameFolder(plugin.folder, folder))) {
+    problem(
+      `Claude Code's Varys plugin comes from ${plugin.folder ?? "another copy of Varys"}, not this copy (${folder}).`,
+      `${reconnect} to point it here.`,
+    );
+  } else {
+    pass("Claude Code has the Varys plugin: tools, hooks and skill");
+  }
+  if (oldServer) {
+    problem(
+      "Claude Code also has the varys MCP server an earlier setup added, so Varys's tools are there twice.",
+      `${reconnect} to take it out.`,
+    );
+  }
+  return plugin;
 }
 
 interface Report {

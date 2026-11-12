@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -146,7 +146,8 @@ describe("startClaudeBackground", () => {
         cwd: dir,
         command: process.execPath,
         commandArgs: [fake],
-        env: { ...process.env, FAKE_RECORD: record },
+        // No Claude Code settings there, so no Varys plugin.
+        env: { ...process.env, FAKE_RECORD: record, CLAUDE_CONFIG_DIR: dir },
         approveCommand: "varys approve",
       }),
       { maxRunsPerDay: 1 },
@@ -155,5 +156,26 @@ describe("startClaudeBackground", () => {
     expect(started?.ok).toBe(true);
     const [start] = await calls();
     expect(start?.args).toContain(askFirstSettings("varys approve"));
+  });
+
+  it("leaves the permission hook to the Varys plugin when the user has it on", async () => {
+    await writeFile(
+      join(dir, "settings.json"),
+      JSON.stringify({ enabledPlugins: { "varys@varys": true } }),
+    );
+    const started = await startClaudeBackground(
+      { prompt: "hi", name: "say hi", tools: user },
+      {
+        cwd: dir,
+        command: process.execPath,
+        commandArgs: [fake],
+        env: { ...process.env, FAKE_RECORD: record, CLAUDE_CONFIG_DIR: dir },
+        approveCommand: "varys approve",
+      },
+    );
+    expect(started.ok).toBe(true);
+    const [start] = await calls();
+    expect(start?.args).toContain(askFirstSettings(undefined));
+    expect(start?.args).not.toContain(askFirstSettings("varys approve"));
   });
 });

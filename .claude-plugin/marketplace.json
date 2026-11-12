@@ -1,0 +1,12 @@
+{
+  "name": "varys",
+  "owner": { "name": "Jany Koulen" },
+  "description": "Varys for Claude Code, from this copy of Varys.",
+  "plugins": [
+    {
+      "name": "varys",
+      "source": "./plugin",
+      "description": "Eyes, ears and a voice for Claude Code."
+    }
+  ]
+}

@@ -162,7 +162,17 @@ describe("setup", () => {
         verified += 1;
         return 0;
       },
+      packageRoot: "/opt/varys",
+      platform: "darwin",
       ...overrides,
+    };
+  }
+
+  /** Claude Code as it answers setup: an old varys MCP server is there to remove, or isn't. */
+  function plugin({ oldServer = false } = {}) {
+    return async (command: string, args: string[]) => {
+      execs.push([command, ...args]);
+      return args[0] === "mcp" && args[1] === "remove" && !oldServer ? 1 : 0;
     };
   }
 
@@ -173,12 +183,12 @@ describe("setup", () => {
     register: true,
   } as const;
 
-  it("creates the Varys folder, config, routine and agent hookup", async () => {
+  it("creates the Varys folder, config and routine, and gives Claude Code the plugin", async () => {
     await mkdir(join(root, "skill"), { recursive: true });
     await writeFile(join(root, "skill", "SKILL.md"), "---\nname: varys\n---\n");
     await mkdir(join(root, "user", ".claude"), { recursive: true });
 
-    const code = await setup(options, deps());
+    const code = await setup(options, deps({ exec: plugin() }));
 
     expect(code).toBe(0);
     const home = join(root, "varys");
@@ -195,42 +205,113 @@ describe("setup", () => {
     await expect(stat(join(home, "Varys General", "routines", "talk.md"))).rejects.toThrow();
     expect(await readFile(join(home, "Varys General", "CLAUDE.md"), "utf8")).toBe("@AGENTS.md\n");
     expect(await readFile(join(home, "Varys General", "memory", "profile.md"), "utf8")).toBe("");
-    expect(
-      await readFile(join(root, "user", ".claude", "skills", "varys", "SKILL.md"), "utf8"),
-    ).toContain("name: varys");
     expect(installed).toEqual(["wake word"]);
-    const claude = JSON.parse(
-      await readFile(join(root, "user", ".claude", "settings.json"), "utf8"),
-    );
-    expect(claude.hooks.Notification[0].hooks[0].command).toBe(
-      "node /opt/varys/cli/main.js notify --source claude-code",
-    );
+    // The plugin brings the tools, the hooks and the skill: nothing goes into Claude's settings.
     expect(execs).toEqual([
+      ["claude", "plugin", "marketplace", "add", "/opt/varys", "--scope", "user"],
+      ["claude", "plugin", "install", "varys@varys", "--scope", "user"],
+      ["claude", "plugin", "enable", "varys@varys", "--scope", "user"],
       ["claude", "mcp", "remove", "--scope", "user", "varys"],
-      [
-        "claude",
-        "mcp",
-        "add-json",
-        "--scope",
-        "user",
-        "varys",
-        JSON.stringify({
-          type: "stdio",
-          command: "node",
-          args: ["/opt/varys/cli/main.js", "mcp"],
-          alwaysLoad: true,
-        }),
-      ],
     ]);
+    await expect(stat(join(root, "user", ".claude", "settings.json"))).rejects.toThrow();
+    await expect(stat(join(root, "user", ".claude", "skills"))).rejects.toThrow();
+    // The plugin's `varys` command finds Node by it when the PATH doesn't.
+    expect(await readFile(join(home, "node-path"), "utf8")).toBe(`${process.execPath}\n`);
+    expect(lines).toContain(
+      `Installed the Varys plugin in Claude Code: its tools, hooks and skill, from ${join("/opt/varys", "plugin")}.`,
+    );
     expect(lines).toContain("Codex: Codex is not installed; skipped.");
     expect(errors).toEqual([]);
     expect(verified).toBe(1);
     expect(lines).toContain("Setup finished.");
-    // New hooks reach a session only when it starts, and more places are the skill's job.
+    // A plugin reaches a session only when it starts, and more places are the skill's job.
     expect(lines).toContain(
-      "  Restart open Claude Code sessions (quit and reopen the desktop app) to load them.",
+      "  Restart open Claude Code sessions (quit and reopen the desktop app) to load it.",
     );
     expect(lines.join("\n")).toContain('"help me set up Varys"');
+  });
+
+  it("takes out what an earlier setup added to Claude Code piece by piece", async () => {
+    const claude = join(root, "user", ".claude");
+    const old = "/usr/bin/node /old/varys/dist/cli/main.js";
+    const mine = { type: "command", command: "say done" };
+    await mkdir(join(claude, "skills", "varys", "references"), { recursive: true });
+    await writeFile(join(claude, "skills", "varys", "SKILL.md"), "---\nname: varys\n---\n");
+    await mkdir(join(claude, "skills", "mine"), { recursive: true });
+    await writeFile(join(claude, "skills", "mine", "SKILL.md"), "---\nname: mine\n---\n");
+    await writeFile(
+      join(claude, "settings.json"),
+      JSON.stringify({
+        model: "opus",
+        hooks: {
+          Stop: [
+            { hooks: [mine] },
+            { hooks: [{ type: "command", command: `${old} notify --source claude-code` }] },
+          ],
+          PermissionRequest: [{ hooks: [{ type: "command", command: `${old} approve` }] }],
+        },
+      }),
+    );
+
+    await setup({ ...options, installModels: false }, deps({ exec: plugin({ oldServer: true }) }));
+
+    expect(JSON.parse(await readFile(join(claude, "settings.json"), "utf8"))).toEqual({
+      model: "opus",
+      hooks: { Stop: [{ hooks: [mine] }] },
+    });
+    await expect(stat(join(claude, "skills", "varys"))).rejects.toThrow();
+    expect(await readFile(join(claude, "skills", "mine", "SKILL.md"), "utf8")).toContain("mine");
+    expect(lines).toContain(
+      `  Took out what an earlier setup added one by one: the varys MCP server, the hooks in ${join(claude, "settings.json")}, the copy of the skill in ${join(claude, "skills", "varys")}.`,
+    );
+  });
+
+  it("connects Claude Code piece by piece when the plugin can't be installed", async () => {
+    await mkdir(join(root, "skill"), { recursive: true });
+    await writeFile(join(root, "skill", "SKILL.md"), "---\nname: varys\n---\n");
+    await mkdir(join(root, "user", ".claude"), { recursive: true });
+
+    for (const platform of ["win32", "darwin"] as const) {
+      execs = [];
+      lines = [];
+      const refused = async (command: string, args: string[]) => {
+        execs.push([command, ...args]);
+        return args[0] === "plugin" ? 1 : 0;
+      };
+      await setup({ ...options, installModels: false }, deps({ exec: refused, platform }));
+
+      expect(lines).toContain(
+        "Couldn't install the Varys plugin in Claude Code; connecting it piece by piece instead.",
+      );
+      expect(
+        await readFile(join(root, "user", ".claude", "skills", "varys", "SKILL.md"), "utf8"),
+      ).toContain("name: varys");
+      const claude = JSON.parse(
+        await readFile(join(root, "user", ".claude", "settings.json"), "utf8"),
+      );
+      expect(claude.hooks.Notification[0].hooks[0].command).toBe(
+        "node /opt/varys/cli/main.js notify --source claude-code",
+      );
+      expect(execs.filter(([, first]) => first === "mcp")).toEqual([
+        ["claude", "mcp", "remove", "--scope", "user", "varys"],
+        [
+          "claude",
+          "mcp",
+          "add-json",
+          "--scope",
+          "user",
+          "varys",
+          JSON.stringify({
+            type: "stdio",
+            command: "node",
+            args: ["/opt/varys/cli/main.js", "mcp"],
+            alwaysLoad: true,
+          }),
+        ],
+      ]);
+      // Windows doesn't even try: the plugin's command is a shell script.
+      expect(execs.some(([, first]) => first === "plugin")).toBe(platform !== "win32");
+    }
   });
 
   it("keeps a profile the agent has written", async () => {

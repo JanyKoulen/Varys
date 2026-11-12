@@ -1,6 +1,7 @@
 import { realpath } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, resolve, sep } from "node:path";
+import { varysToolName } from "../core/varys-tools.js";
 
 // Some "Allow?" prompts aren't worth a spoken question: Claude cleaning up a scratch file it
 // put in the temp folder, or Varys's own `say`. The PermissionRequest hook answers those
@@ -11,7 +12,7 @@ import { basename, dirname, isAbsolute, resolve, sep } from "node:path";
 /** Commands that only make or remove files, allowed when every path is in a temp folder. */
 const fileCommands = new Set(["rm", "rmdir", "unlink", "mkdir", "touch"]);
 /** Varys's own tools that can't do anything the user didn't already hear. */
-const quietTools = new Set(["mcp__varys__say", "mcp__varys__ask"]);
+const quietTools = new Set(["say", "ask"]);
 /** Anything that makes a command more than one plain call: pipes, chains, redirects, $(…). */
 const shellSyntax = /[;&|<>`$(){}[\]\\\n\r!~#=]/;
 
@@ -89,7 +90,7 @@ export async function autoAllowed(
   cwd: string | undefined,
   roots: string[],
 ): Promise<string | undefined> {
-  if (quietTools.has(toolName)) return "Varys's own tool";
+  if (quietTools.has(varysToolName(toolName) ?? "")) return "Varys's own tool";
   if (roots.length === 0) return undefined;
   const where = cwd ?? process.cwd();
   if (toolName === "Write" || toolName === "Edit" || toolName === "MultiEdit") {

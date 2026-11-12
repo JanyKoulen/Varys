@@ -411,6 +411,8 @@ describe("toolActivity", () => {
     expect(toolActivity("mcp__varys__say")).toBe("talking to you");
     expect(toolActivity("mcp__varys__now")).toBe("looking around");
     expect(toolActivity("mcp__varys__watch")).toBe("watching");
+    expect(toolActivity("mcp__plugin_varys_varys__say")).toBe("talking to you");
+    expect(toolActivity("mcp__plugin_varys_varys__now")).toBe("looking around");
     expect(toolActivity("mcp__google_calendar__list_events")).toBe("using google calendar");
     expect(toolActivity("mcp__claude_ai_Gmail__search_threads")).toBe("using Gmail");
     expect(toolActivity("mcp__a_very_long_internal_tool_name__x")).toBe("using a connector");

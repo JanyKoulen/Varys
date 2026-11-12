@@ -1,7 +1,6 @@
 import { access, cp, mkdir, readdir, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { varysMcpConfig } from "../agents/claude-code.js";
 import { builtInAgents, defaultAgentId, findAgentKind } from "../agents/kinds.js";
@@ -14,6 +13,15 @@ import { defaultConfig, readConfigFile, type SpeechMode } from "./config.js";
 import { defaultAgentStatus, defaultCliCommand, doctor } from "./doctor.js";
 import { hookLocations, updateHooks } from "./hooks.js";
 import { type ModelInstaller, modelInstallers } from "./models.js";
+import {
+  claudePluginId,
+  type Exec,
+  installClaudePlugin,
+  packageRoot,
+  pluginFolder,
+  recordNode,
+  removeOldClaudeSetup,
+} from "./plugin.js";
 import { hasKeySlot } from "./service-key.js";
 import { entranceRoutine } from "./starter-routines.js";
 
@@ -40,9 +48,16 @@ export interface SetupDependencies {
   skillSource?: string;
   /** How agents should run this CLI: the node binary and the entry point. */
   cliCommand?: string[];
+  /** This copy of Varys, whose plugin Claude Code gets; by default, the one running. */
+  packageRoot?: string;
+  platform?: NodeJS.Platform;
   /** Checks everything once setup is done; resolves with the number of problems. */
   verify?: () => Promise<number>;
 }
+
+type AgentName = "claude-code" | "codex";
+
+const agentLabels = { "claude-code": "Claude Code", codex: "Codex" } as const;
 
 export function parseSetupArgs(args: string[]): SetupOptions {
   const { values } = parseArgs({
@@ -127,40 +142,36 @@ export async function setup(options: SetupOptions, deps: SetupDependencies): Pro
   await addStarterRoutine(paths, say);
 
   const userHome = deps.userHome ?? homedir();
-  for (const skills of await installSkill(userHome, deps.skillSource)) {
-    say(`Installed the varys skill in ${skills}`);
-  }
-
   const status = deps.agentStatus ?? defaultAgentStatus(paths);
   const exec = deps.exec ?? defaultExec;
   const cli = deps.cliCommand ?? defaultCliCommand();
-  const ready: string[] = [];
+  const ready: AgentName[] = [];
   for (const name of ["claude-code", "codex"] as const) {
-    const label = name === "codex" ? "Codex" : "Claude Code";
     const available = await status(name);
-    if (!available.ok) {
-      say(`${label}: ${available.reason ?? "not available"}; skipped.`);
-      continue;
-    }
-    ready.push(name);
-    if (options.register) {
-      const registered = await registerMcp(name, exec, cli);
-      say(
-        registered
-          ? `  Registered the varys MCP server with ${label}.`
-          : `  Could not register the MCP server with ${label}.`,
-      );
+    if (available.ok) {
+      ready.push(name);
+    } else {
+      say(`${agentLabels[name]}: ${available.reason ?? "not available"}; skipped.`);
     }
   }
 
   if (options.register) {
-    problems += await updateHooks({
-      locations: hookLocations(deps.env, userHome),
+    const connected = await connectAgents({
+      ready,
+      paths,
+      env: deps.env,
+      userHome,
+      exec,
       cli,
       say,
+      ...(deps.skillSource === undefined ? {} : { skillSource: deps.skillSource }),
+      ...(deps.packageRoot === undefined ? {} : { packageRoot: deps.packageRoot }),
+      ...(deps.platform === undefined ? {} : { platform: deps.platform }),
     });
-    say("  Remove them any time with `varys hooks remove`.");
-    say("  Restart open Claude Code sessions (quit and reopen the desktop app) to load them.");
+    problems += connected.problems;
+    if (ready.includes("claude-code")) {
+      say("  Restart open Claude Code sessions (quit and reopen the desktop app) to load it.");
+    }
   }
 
   say("");
@@ -247,21 +258,121 @@ export async function addStarterRoutine(paths: VarysPaths, say: (line: string) =
   }
 }
 
-/** Copies the varys skill to each agent that is installed; resolves with where it went. */
-export async function installSkill(userHome: string, source?: string): Promise<string[]> {
-  const skillSource = source ?? fileURLToPath(new URL("../../skills/varys/", import.meta.url));
+/**
+ * Copies the varys skill to each agent that is installed, of those asked for; resolves with
+ * where it went. Claude Code gets the skill with the plugin instead, where it can.
+ */
+export async function installSkill(
+  userHome: string,
+  source?: string,
+  agents: readonly AgentName[] = ["claude-code", "codex"],
+): Promise<string[]> {
+  const skillSource = source ?? join(pluginFolder(), "skills", "varys");
   const installed: string[] = [];
   if (!(await exists(skillSource))) return installed;
-  for (const [agentHome, skills] of [
-    [".claude", join(userHome, ".claude", "skills", "varys")],
-    [".codex", join(userHome, ".agents", "skills", "varys")],
+  for (const [agent, agentHome, skills] of [
+    ["claude-code", ".claude", join(userHome, ".claude", "skills", "varys")],
+    ["codex", ".codex", join(userHome, ".agents", "skills", "varys")],
   ] as const) {
-    if (await exists(join(userHome, agentHome))) {
+    if (agents.includes(agent) && (await exists(join(userHome, agentHome)))) {
       await cp(skillSource, skills, { recursive: true, force: true });
       installed.push(skills);
     }
   }
   return installed;
+}
+
+export interface ConnectOptions {
+  /** The agents that are installed and signed in. */
+  ready: readonly AgentName[];
+  paths: VarysPaths;
+  env: NodeJS.ProcessEnv;
+  userHome: string;
+  exec: Exec;
+  cli: string[];
+  say: (line: string) => void;
+  skillSource?: string;
+  packageRoot?: string;
+  platform?: NodeJS.Platform;
+}
+
+export interface Connected {
+  problems: number;
+  /** Each ready agent and whether it is connected. */
+  agents: Partial<Record<AgentName, boolean>>;
+  /** Claude Code got Varys as the plugin rather than piece by piece. */
+  plugin: boolean;
+}
+
+/**
+ * Connects each ready agent to Varys: Claude Code with the Varys plugin, which brings the tools,
+ * the hooks and the skill in one piece, and Codex with its MCP server, its notify program and
+ * the skill. Where the plugin can't be installed (on Windows, or when Claude Code refuses it),
+ * Claude Code is connected piece by piece as before.
+ */
+export async function connectAgents(options: ConnectOptions): Promise<Connected> {
+  const { ready, exec, cli, say, userHome } = options;
+  const root = options.packageRoot ?? packageRoot();
+  const locations = hookLocations(options.env, userHome);
+  const agents: Connected["agents"] = {};
+  let problems = 0;
+  let plugin = false;
+  await recordNode(options.paths);
+
+  if (ready.includes("claude-code")) {
+    // The plugin's `varys` command is a shell script.
+    plugin =
+      (options.platform ?? process.platform) !== "win32" && (await installClaudePlugin(exec, root));
+    if (plugin) {
+      agents["claude-code"] = true;
+      say(
+        `Installed the Varys plugin in Claude Code: its tools, hooks and skill, from ${pluginFolder(root)}.`,
+      );
+      const removed = await removeOldClaudeSetup({ exec, locations, userHome });
+      if (removed.length > 0) {
+        say(`  Took out what an earlier setup added one by one: ${removed.join(", ")}.`);
+      }
+      say(`  Turn it off any time with \`claude plugin disable ${claudePluginId}\`.`);
+    } else {
+      say(
+        "Couldn't install the Varys plugin in Claude Code; connecting it piece by piece instead.",
+      );
+      agents["claude-code"] = await registerMcp("claude-code", exec, cli);
+      say(
+        agents["claude-code"]
+          ? "  Registered the varys MCP server with Claude Code."
+          : "  Could not register the MCP server with Claude Code.",
+      );
+    }
+  }
+  if (ready.includes("codex")) {
+    agents.codex = await registerMcp("codex", exec, cli);
+    say(
+      agents.codex
+        ? "  Registered the varys MCP server with Codex."
+        : "  Could not register the MCP server with Codex.",
+    );
+  }
+
+  const skillAgents = plugin ? (["codex"] as const) : (["claude-code", "codex"] as const);
+  for (const skills of await installSkill(
+    userHome,
+    options.skillSource ?? join(pluginFolder(root), "skills", "varys"),
+    skillAgents,
+  )) {
+    say(`Installed the varys skill in ${skills}`);
+  }
+  const hookProblems = await updateHooks({
+    locations,
+    cli,
+    say,
+    ...(plugin ? { only: "codex" as const } : {}),
+  });
+  problems += hookProblems;
+  if (hookProblems > 0) {
+    for (const name of ready) agents[name] = false;
+  }
+  return { problems, agents, plugin };
 }
 
 /**

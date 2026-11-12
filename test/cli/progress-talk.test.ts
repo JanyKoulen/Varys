@@ -49,6 +49,7 @@ describe("progressLine", () => {
     expect(progressLine("ToolSearch")).toBeUndefined();
     expect(progressLine("StructuredOutput")).toBeUndefined();
     expect(progressLine("mcp__varys__say")).toBeUndefined();
+    expect(progressLine("mcp__plugin_varys_varys__ask")).toBeUndefined();
     expect(progressLine("SomethingNew")).toBeUndefined();
   });
 });

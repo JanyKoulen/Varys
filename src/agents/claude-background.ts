@@ -1,5 +1,6 @@
 import type { VisibleSession, VisibleStart } from "../core/providers.js";
 import { askFirstSettings, type ClaudeArgs } from "./claude-code.js";
+import { varysPluginOn } from "./claude-plugin.js";
 import { userSessionEnvironment } from "./environment.js";
 import { runCommand } from "./process.js";
 
@@ -106,7 +107,15 @@ export async function startClaudeBackground(
   start: VisibleStart,
   options: BackgroundOptions,
 ): Promise<VisibleSession> {
-  const built = backgroundArgs(start, options);
+  // The Varys plugin brings the same permission hook, under another command, and Claude Code
+  // runs both: the user would be asked twice.
+  const plugin = await varysPluginOn(options.env ?? process.env);
+  const built = backgroundArgs(start, {
+    ...(options.model === undefined ? {} : { model: options.model }),
+    ...(plugin || options.approveCommand === undefined
+      ? {}
+      : { approveCommand: options.approveCommand }),
+  });
   if (!built.ok) return { ok: false, reason: built.reason };
   const command = options.command ?? "claude";
   const prefix = options.commandArgs ?? [];

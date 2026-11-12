@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { basename } from "node:path";
 import type { Agent, ToolGrant } from "../core/providers.js";
+import { varysToolName } from "../core/varys-tools.js";
 import type { DayBook } from "../routines/day-session.js";
 import { createDelegate, type VoiceDelegate } from "../routines/runner.js";
 import { type Places, useByVoice } from "../server/places.js";
@@ -129,9 +130,10 @@ const dayMs = 24 * 3_600_000;
 /** What a tool call says the task is doing, e.g. "using Gmail", for "how's it going?". */
 export function toolActivity(tool: string): string {
   if (tool.startsWith("mcp__claude-in-chrome__")) return "using the browser";
-  if (tool === "mcp__varys__look" || tool === "mcp__varys__now") return "looking around";
-  if (tool === "mcp__varys__watch") return "watching";
-  if (tool.startsWith("mcp__varys__")) return "talking to you";
+  const varys = varysToolName(tool);
+  if (varys === "look" || varys === "now") return "looking around";
+  if (varys === "watch") return "watching";
+  if (varys !== undefined) return "talking to you";
   if (tool.startsWith("mcp__")) {
     const connector = connectorName(tool);
     return connector === undefined ? "using a connector" : `using ${connector}`;

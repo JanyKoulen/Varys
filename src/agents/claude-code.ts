@@ -10,6 +10,7 @@ import type {
 } from "../core/providers.js";
 import { profileFileName } from "../routines/profile.js";
 import { startClaudeBackground } from "./claude-background.js";
+import { varysPluginId } from "./claude-plugin.js";
 import { openClaudeCodeSession } from "./claude-session.js";
 import { agentEnvironment } from "./environment.js";
 import { checkEditPath, checkImage, checkName, checkShellPrefix } from "./grants.js";
@@ -97,7 +98,11 @@ export type ClaudeArgs = { ok: true; args: string[] } | { ok: false; reason: str
  * runs only once.
  */
 export function askFirstSettings(approveCommand: string | undefined): string {
-  return JSON.stringify({
+  return JSON.stringify(askFirst(approveCommand));
+}
+
+function askFirst(approveCommand: string | undefined): Record<string, unknown> {
+  return {
     permissions: { ask: askFirstRules },
     ...(approveCommand === undefined
       ? {}
@@ -108,7 +113,7 @@ export function askFirstSettings(approveCommand: string | undefined): string {
             ],
           },
         }),
-  });
+  };
 }
 
 interface Permissions {
@@ -263,8 +268,14 @@ export function claudeCodeArgs(
     // asked out loud through Varys. Other runs get only what their grants allow, and nothing is
     // asked.
     ...(permissions.user
-      ? ["--permission-mode", "auto", "--settings", askFirstSettings(options.approveCommand)]
+      ? ["--permission-mode", "auto"]
       : ["--permission-mode", "dontAsk", "--permission-prompts", "none"]),
+    "--settings",
+    JSON.stringify({
+      // Varys gives its runs its own tools and hooks; the Varys plugin would add them twice.
+      enabledPlugins: { [varysPluginId]: false },
+      ...(permissions.user ? askFirst(options.approveCommand) : {}),
+    }),
   ];
   if (!permissions.user) {
     // Only the built-in tools the grants need exist at all; MCP tools still need an allow rule.

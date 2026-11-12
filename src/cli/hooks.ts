@@ -2,6 +2,7 @@ import { access, readFile, rename, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { claudeApproveCommand, hookQuote as quote } from "../agents/claude-code.js";
+import { claudeSettingsPath } from "../agents/claude-plugin.js";
 
 export { claudeApproveCommand };
 
@@ -37,10 +38,9 @@ export function hookLocations(
   env: NodeJS.ProcessEnv = process.env,
   home = homedir(),
 ): HookLocations {
-  const claudeDir = env.CLAUDE_CONFIG_DIR || join(home, ".claude");
   const codexDir = env.CODEX_HOME || join(home, ".codex");
   return {
-    claudeSettings: join(claudeDir, "settings.json"),
+    claudeSettings: claudeSettingsPath(env, home),
     codexConfig: join(codexDir, "config.toml"),
   };
 }
@@ -193,14 +193,16 @@ export interface HookOptions {
   /** How to run this CLI: the node binary and the entry point. Omit to remove the hooks. */
   cli?: readonly string[];
   say: (line: string) => void;
+  /** Only this agent's hooks, e.g. Codex's when Claude Code gets its hooks from the plugin. */
+  only?: "claude-code" | "codex";
 }
 
 /** Adds (or with no `cli`, removes) Varys's hooks for every agent that is installed. */
-export async function updateHooks({ locations, cli, say }: HookOptions): Promise<number> {
+export async function updateHooks({ locations, cli, say, only }: HookOptions): Promise<number> {
   let problems = 0;
   const verb = cli === undefined ? "Removed" : "Installed";
 
-  if (await exists(dirname(locations.claudeSettings))) {
+  if (only !== "codex" && (await exists(dirname(locations.claudeSettings)))) {
     try {
       const changed = await updateClaude(locations.claudeSettings, cli);
       say(
@@ -214,7 +216,7 @@ export async function updateHooks({ locations, cli, say }: HookOptions): Promise
     }
   }
 
-  if (await exists(dirname(locations.codexConfig))) {
+  if (only !== "claude-code" && (await exists(dirname(locations.codexConfig)))) {
     try {
       const result = await updateCodex(locations.codexConfig, cli);
       if (result === "taken") {
