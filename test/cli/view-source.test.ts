@@ -48,6 +48,7 @@ describe("conversation log", () => {
     expect(lines[0]).toEqual({ at: 5, who: "game", text: "line 10" });
     expect(createConversationLog(() => 1).lines()).toEqual([]);
     expect(speakerName("my-app, fix the zap")).toBe("my-app");
+    expect(speakerName("your Varys chat")).toBe("Varys chat");
   });
 
   it("marks what Varys sent, started and asked, and to whom", () => {

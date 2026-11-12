@@ -15,7 +15,6 @@ import {
   takeUnanswered,
   turnOver,
   type UnansweredSituation,
-  unsaid,
   whileBusy,
 } from "../../src/cli/turn-rules.js";
 
@@ -365,11 +364,5 @@ describe("should Varys speak now", () => {
     expect(bargesIn({ closeSpeechMs: 2400, talkingNow: false, voiceKnown: true, voiceNow })).toBe(
       false,
     );
-  });
-
-  it("says only what came after the part the user talked over", () => {
-    expect(unsaid("The build is", "The build is green.").trim()).toBe("green.");
-    expect(unsaid("The build is green.", "The build is green.")).toBe("");
-    expect(unsaid("Something else", "The build is green.")).toBe("The build is green.");
   });
 });

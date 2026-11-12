@@ -7,7 +7,6 @@ import {
   saysOnlyFillers,
   saysStop,
 } from "../voice/phrases.js";
-import { remainder } from "../voice/speech.js";
 import { parseApproval } from "./approve.js";
 import { callsVarys, correctsVarys, forVarys, namesVarys, saysGoodbye } from "./attention.js";
 
@@ -107,13 +106,6 @@ export function saysNothing(words: string): boolean {
   return (
     wordCount(words) === 0 || saysOnlyFillers(words) || acknowledges(words) || onlyListens(words)
   );
-}
-
-/** What of `answer` is left to say, once `skipped` was cut off: all of it if it isn't a sequel. */
-export function unsaid(skipped: string, answer: string): string {
-  const collapse = (text: string) => text.replace(/\s+/g, " ").trim();
-  if (collapse(answer) === collapse(skipped)) return "";
-  return remainder(skipped, answer) || answer.trim();
 }
 
 /**

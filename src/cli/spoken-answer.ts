@@ -1,7 +1,6 @@
 import type { Speech } from "../voice/speech.js";
 import type { TaskRun } from "./conversation-router.js";
 import { createProgressTalk } from "./progress-talk.js";
-import { unsaid } from "./turn-rules.js";
 
 export interface SpokenAnswerParts {
   /** Runs Claude on the user's words. */
@@ -39,13 +38,22 @@ export interface SpokenAnswer {
   /** Stops Claude and whatever it is saying. */
   stop(): void;
   /**
-   * The user talked over it, so what it is saying stops. While Claude still works, what it
-   * writes from now on is said after the user's reply, instead of going nowhere; a whole answer
-   * that was cut off is returned, so Varys can offer it once it is free.
+   * The user talked over it, so what it is saying stops. While Claude still works, the rest of
+   * the words the user cut into is never said: a piece of a sentence said later makes no sense
+   * ("400 for a full-time desk"). An answer of its own that Claude gives after them is said once
+   * the user is done, and so is all of it if none of it was heard yet. A whole answer that was
+   * cut off is returned, so Varys can offer it once it is free.
    */
   talkedOver(): string | undefined;
   /** Resolves with what was said, once all of it was said or it was stopped. */
   readonly done: Promise<string>;
+}
+
+const collapse = (text: string) => text.replace(/\s+/g, " ").trim();
+
+/** Whether `answer` goes on from `cut`, the words the user talked over, rather than being new. */
+function goesOn(cut: string, answer: string): boolean {
+  return collapse(answer).startsWith(collapse(cut));
 }
 
 /**
@@ -61,8 +69,8 @@ export function startSpokenAnswer(parts: SpokenAnswerParts): SpokenAnswer {
   let running = true;
   /** Everything Claude has written so far. */
   let written = "";
-  /** What was written before the user talked over it: not said again. */
-  let skipped = "";
+  /** What Claude had written when the user cut into its words: the rest of them isn't said. */
+  let cut: string | undefined;
   let answer: string | undefined;
   let started = false;
   const progress = createProgressTalk({
@@ -97,7 +105,7 @@ export function startSpokenAnswer(parts: SpokenAnswerParts): SpokenAnswer {
             ready("Claude's first words");
           }
           written += piece;
-          say(() => speech.write(piece));
+          if (cut === undefined) say(() => speech.write(piece));
         },
         controller.signal,
         (tool, input) => progress.tool(tool, input),
@@ -109,8 +117,9 @@ export function startSpokenAnswer(parts: SpokenAnswerParts): SpokenAnswer {
         return;
       }
       if (!started && answer !== "") ready();
-      // After the user talked over it, only what came since is said, after their reply.
-      say(() => speech.end(skipped === "" ? text.trim() : unsaid(skipped, text)));
+      // What goes on from the words the user cut into isn't said; a new answer is, in full.
+      const rest = cut !== undefined && goesOn(cut, text) ? "" : text.trim();
+      say(() => speech.end(rest));
     } catch (error) {
       progress.stop();
       parts.log(`Claude failed: ${(error as Error).message}`);
@@ -140,10 +149,19 @@ export function startSpokenAnswer(parts: SpokenAnswerParts): SpokenAnswer {
       speech.stop();
     },
     talkedOver() {
+      const heard = speech.marks().audio !== undefined;
       speech.stop();
       if (running) {
-        skipped = written;
         speech = parts.startSpeech();
+        // What comes next waits until the user is done.
+        userTalking = parts.userDone();
+        // Some of Claude's words were heard: the rest of them would be a piece out of place.
+        if (heard) cut = written;
+        // None was, e.g. the user talked over a filler: all of it is said, what was written too.
+        else if (written !== "") {
+          const before = written;
+          say(() => speech.write(before));
+        }
         return undefined;
       }
       return answer === undefined || answer === "" ? undefined : answer;

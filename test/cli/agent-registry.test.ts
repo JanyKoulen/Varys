@@ -148,14 +148,17 @@ describe("sessions from hooks", () => {
     ]);
   });
 
-  it("names a desktop app chat with no project after its first request", () => {
+  it("calls a desktop app chat with no project after its agent, never its first words", () => {
     const registry = createAgentRegistry();
     const folder = "/Users/me/.claude/scratch-2026-10-21-7946ef";
     registry.update({ sessionId: "c1", folder, state: "idle", harness: "claude-code" });
-    expect(registry.get("c1")?.name).toBe("Claude");
+    expect(registry.get("c1")?.name).toBe("your Claude chat");
     registry.update({ sessionId: "c1", state: "working", task: "Take a photo with Varys" });
     registry.update({ sessionId: "c1", state: "working", task: "Now send it to me" });
-    expect(registry.get("c1")?.name).toBe("Claude, take a photo with");
+    expect(registry.get("c1")).toMatchObject({
+      name: "your Claude chat",
+      topic: "take a photo with",
+    });
   });
 
   it("lists sessions known before a restart until their hooks say more", () => {
@@ -285,40 +288,68 @@ describe("agent check-in and status", () => {
     expect(agentName("Claude", "/Users/me/various")).toBe("various");
   });
 
-  it("names sessions in a folder called Varys by their first request", () => {
+  it("calls sessions in a folder named after Varys your Varys chat, told apart by topic", () => {
     const registry = createAgentRegistry();
     const folder = "/Users/me/Varys";
     const hooks = { folder, harness: "claude-code" as const };
     registry.update({ sessionId: "v1", harnessPid: 1, state: "idle", ...hooks });
     registry.update({ sessionId: "v2", harnessPid: 2, state: "idle", ...hooks });
     registry.update({ sessionId: "v3", state: "idle", folder: "/Users/me/.varys" });
-    expect(registry.list().map((agent) => agent.name)).toEqual(["Claude", "Claude", "Agent"]);
-
     registry.update({ sessionId: "v1", state: "working", task: "Fix the zap sound, please" });
-    registry.update({ sessionId: "v2", state: "working", task: "Look at the trace from today" });
+    // Words Varys's Claude wrote for a chat aren't a name: "Claude, the user said could".
+    registry.update({ sessionId: "v2", state: "working", task: "The user said: could you look" });
     registry.update({ sessionId: "v1", state: "working", task: "Now push it" });
-    expect(registry.list().map((agent) => agent.name)).toEqual([
-      "Claude, fix the zap sound",
-      "Claude, look at the trace",
-      "Agent",
+    expect(registry.list().map((agent) => [agent.name, agent.topic])).toEqual([
+      ["your Varys chat", "fix the zap sound"],
+      ["your Varys chat", "the user said could"],
+      ["your Varys chat", undefined],
     ]);
+    // Its topic tells it apart, and "the Varys chat" said whole means them all.
     expect(registry.match("the zap sound").map((agent) => agent.sessionId)).toEqual(["v1"]);
+    expect(registry.match("my Varys chat")).toHaveLength(3);
+    // "Varys" alone is Varys itself, not a chat in its folder.
+    expect(registry.match("Varys")).toEqual([]);
 
     // An MCP server started before an update still checks in as "Varys".
     expect(registry.checkIn({ agent: { id: "m1", name: "Varys" }, folder, harnessPid: 2 })).toEqual(
-      { id: "m1", name: "Claude, look at the trace" },
+      { id: "m1", name: "your Varys chat" },
     );
+  });
+
+  it("tells a chat Varys started apart by the name it gave it, before or after its hooks report", () => {
+    const registry = createAgentRegistry();
+    const folder = "/Users/me/Varys";
+    // Claude Code's short id: the start of the session's whole id.
+    registry.title("7c5dcf5d", "check the latest PR");
+    registry.update({
+      sessionId: "7c5dcf5d-full",
+      folder,
+      state: "working",
+      task: "The user said: Could you check the latest PR in the Varys repo?",
+    });
+    registry.update({ sessionId: "e1", folder, state: "working", task: "I think you have it" });
+    registry.title("e1", "  fix   the tests ");
+    expect(registry.list().map((agent) => [agent.name, agent.topic])).toEqual([
+      ["your Varys chat", "check the latest PR"],
+      ["your Varys chat", "fix the tests"],
+    ]);
+    expect(registry.match("the latest PR chat").map((agent) => agent.sessionId)).toEqual([
+      "7c5dcf5d-full",
+    ]);
+    // A title for another session leaves these alone.
+    registry.title("ffff", "something else");
+    expect(registry.get("e1")?.topic).toBe("fix the tests");
   });
 
   it("names a session after its agent when only its MCP server found which agent it is", () => {
     const registry = createAgentRegistry();
     const { name } = registry.checkIn({
       agent: { id: "m1", name: "Varys" },
-      folder: "/Users/me/Varys",
+      folder: "/Users/me/.claude/scratch-2026-10-21-7946ef",
       harnessPid: 3,
       harness: "codex",
     });
-    expect(name).toBe("Codex");
+    expect(name).toBe("your Codex chat");
     expect(registry.get("m1")?.harness).toBe("codex");
   });
 
@@ -339,16 +370,16 @@ describe("agent check-in and status", () => {
     const before = registry.list();
     expect(before).toMatchObject([
       { name: "game", topic: "fix the jump" },
-      { name: "Agent, fix the zap", topic: "fix the zap" },
+      { name: "your Varys chat", topic: "fix the zap" },
     ]);
 
     const after = createAgentRegistry();
     after.restore(before);
     expect(after.list()).toMatchObject([
       { name: "game", topic: "fix the jump" },
-      { name: "Agent, fix the zap", topic: "fix the zap" },
+      { name: "your Varys chat", topic: "fix the zap" },
     ]);
-    // A session listed by an older Varys, as "Varys", gets the harness's name instead.
+    // A session listed by an older Varys, as "Varys", is called after its place instead.
     const older = createAgentRegistry();
     older.restore([
       {
@@ -360,6 +391,6 @@ describe("agent check-in and status", () => {
         lastActive: Date.now(),
       },
     ]);
-    expect(older.list()).toMatchObject([{ name: "Claude" }]);
+    expect(older.list()).toMatchObject([{ name: "your Varys chat" }]);
   });
 });

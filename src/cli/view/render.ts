@@ -1,4 +1,5 @@
 import type { PlacesResponse, ViewState } from "../control-protocol.js";
+import { speakerName } from "../conversation-log.js";
 import {
   agentTone,
   type ColorLevel,
@@ -238,7 +239,7 @@ function sessionRow(
   options: RenderOptions,
 ): Seg[] {
   const tick = options.tick ?? 0;
-  const name = session.name.split(", ")[0] ?? session.name;
+  const name = speakerName(session.name);
   const look: Record<string, { dot: string; word: string; tone: Tone; bold?: boolean }> = {
     approval: { dot: tick % 4 < 2 ? "●" : "○", word: "needs you", tone: "bad", bold: true },
     working: { dot: spinner[tick % spinner.length] ?? "●", word: "working", tone: "work" },

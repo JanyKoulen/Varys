@@ -109,14 +109,49 @@ describe("Claude's spoken answer", () => {
     expect(speeches[0]?.text).toBe("Sure, on it.");
   });
 
-  it("says only what comes after the user talked over it while Claude worked", async () => {
+  it("never says the rest of Claude's words once the user talked over them", async () => {
     const { spoken, claude, speeches } = setup();
+    claude.write("A full-time desk at Norrsken costs SEK 4");
+    speeches[0]?.play();
+    expect(spoken.talkedOver()).toBeUndefined();
+    expect(speeches[0]?.stopped).toBe(true);
+    // The rest of the sentence comes after the user talked: it is never said on its own.
+    claude.write(",400 a month, plus VAT.");
+    claude.finish("A full-time desk at Norrsken costs SEK 4,400 a month, plus VAT.");
+    expect(await spoken.done).toBe("");
+    expect(speeches[1]).toMatchObject({ text: "", ended: true });
+    expect(spoken.answer).toBe("A full-time desk at Norrsken costs SEK 4,400 a month, plus VAT.");
+  });
+
+  it("says an answer of Claude's own that comes after the words the user cut into", async () => {
+    const { spoken, claude, speeches } = setup();
+    claude.write("Opening X now. ");
+    speeches[0]?.play();
+    expect(spoken.talkedOver()).toBeUndefined();
+    claude.finish("The top post is about the launch.");
+    expect(await spoken.done).toBe("The top post is about the launch.");
+    expect(speeches[1]?.ended).toBe(true);
+  });
+
+  it("says all of Claude's words once the user is done, if they talked before any was heard", async () => {
+    let userDone = () => {};
+    const talking = new Promise<void>((resolve) => {
+      userDone = resolve;
+    });
+    let talked = false;
+    const { spoken, claude, speeches } = setup({ userDone: () => (talked ? talking : undefined) });
     claude.write("First the build. ");
+    // The user talks over a filler, before any of Claude's words were heard.
+    talked = true;
     expect(spoken.talkedOver()).toBeUndefined();
     expect(speeches[0]?.stopped).toBe(true);
     claude.write("Then the tests.");
+    expect(speeches[1]?.text).toBe("");
+    userDone();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(speeches[1]?.text).toBe("First the build. Then the tests.");
     claude.finish("First the build. Then the tests.");
-    expect((await spoken.done).trim()).toBe("Then the tests.");
+    expect(await spoken.done).toBe("First the build. Then the tests.");
     expect(speeches[1]?.ended).toBe(true);
   });
 

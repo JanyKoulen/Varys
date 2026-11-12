@@ -149,4 +149,23 @@ describe("speakable", () => {
     expect(speakable("```\ncode\n```")).toBe("");
     expect(speakable("---")).toBe("");
   });
+
+  it("says a file path by its last part, and leaves other slashes alone", () => {
+    expect(speakable("I wrote it to /Users/me/.claude/jobs/90127238/tmp/msg.txt.")).toBe(
+      "I wrote it to msg.txt.",
+    );
+    expect(speakable("Saved to ~/Pictures/Varys/photo-1.jpg, want it?")).toBe(
+      "Saved to photo-1.jpg, want it?",
+    );
+    expect(speakable("I changed `src/cli/switchboard.ts` and ./scripts/build.mjs (fast).")).toBe(
+      "I changed switchboard.ts and build.mjs (fast).",
+    );
+    expect(speakable("The folder /Users/me/Varys/ is clean.")).toBe("The folder Varys is clean.");
+    expect(speakable("Run /help, and/or 24/7 at 11/12/2026, 5 km/h, in /tmp.")).toBe(
+      "Run /help, and/or 24/7 at 11/12/2026, 5 km/h, in /tmp.",
+    );
+    expect(speakable("See example.com/docs?a=1 and github.com/JanyKoulen/Varys.")).toBe(
+      "See example.com/docs?a=1 and github.com/JanyKoulen/Varys.",
+    );
+  });
 });

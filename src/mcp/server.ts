@@ -203,7 +203,7 @@ const tools = [
         request: {
           type: "string",
           description:
-            "What the user asked, in their words, with anything the project needs to know",
+            'What the user asked, in their words, as their request to that chat, e.g. "Check the latest PR and tell me if it is green" (not "The user said: …"), with anything the project needs to know',
         },
         same_chat: {
           type: "boolean",
@@ -213,10 +213,10 @@ const tools = [
         name: {
           type: "string",
           description:
-            'A few words naming a new chat for it in the user\'s list of sessions, e.g. "review the code quality"',
+            'Two to five plain words naming the chat in the user\'s list of sessions, e.g. "review the code quality" or "check the latest PR". Varys tells the chat apart by it.',
         },
       },
-      required: ["project", "request"],
+      required: ["project", "request", "name"],
       additionalProperties: false,
     },
   },
@@ -257,7 +257,7 @@ const handOffArgs = z.object({
   project: z.string().min(1),
   request: z.string().min(1).max(4000),
   same_chat: z.boolean().optional(),
-  name: z.string().min(1).max(80).optional(),
+  name: z.string().trim().min(1).max(80),
 });
 
 const learnArgs = z.object({
@@ -462,7 +462,7 @@ async function callTool(
             project: parsed.project,
             request: parsed.request,
             ...(parsed.same_chat === true ? { sameChat: true } : {}),
-            ...(parsed.name === undefined ? {} : { name: parsed.name }),
+            name: parsed.name,
           }),
         );
       }

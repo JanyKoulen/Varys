@@ -59,7 +59,10 @@ export function createConversationLog(now: () => number = Date.now): Conversatio
   };
 }
 
-/** "backend", without the words of its first task or the folder it is in. */
+/**
+ * "backend", without the words of its first task or the folder it is in; "Varys chat" for "your
+ * Varys chat", which is short enough for the view's column.
+ */
 export function speakerName(sessionName: string): string {
-  return sessionName.split(", ")[0] ?? sessionName;
+  return (sessionName.split(", ")[0] ?? sessionName).replace(/^your\s+/i, "");
 }

@@ -88,6 +88,8 @@ function setup(
       : {}),
   });
   const chats: Array<string | undefined> = [];
+  /** Names Varys gave the chats it started, by their short id. */
+  const titled: Array<{ session: string; title: string }> = [];
   const app = {
     log: () => {},
     trace: (line: string) => traced.push(line),
@@ -102,6 +104,7 @@ function setup(
       active: () => [],
       // The session "it" means: here, the first open one that takes messages.
       match: () => (options.open ?? []).filter((agent) => agent.socket !== undefined).slice(0, 1),
+      title: (session: string, title: string) => titled.push({ session, title }),
     },
     fireSpoken: () => false,
     shelf: { entries: () => options.shelf ?? [] },
@@ -145,7 +148,7 @@ function setup(
       : { visibleChats: async () => options.visible ?? false }),
     ...(options.day === undefined ? {} : { day: options.day }),
   });
-  return { tasks, runs, told, spoken, chats, warmed, traced, visibleStarts, expected };
+  return { tasks, runs, told, spoken, chats, warmed, traced, visibleStarts, expected, titled };
 }
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -244,6 +247,10 @@ describe("project requests in chats the user can see", () => {
     expect(t.visibleStarts[0]?.prompt).toContain("start that message with the outcome");
     // Its outcome is said when it finishes; nothing ran as Varys's own task.
     expect(t.expected).toEqual(["7c5dcf5d"]);
+    // The chat is told apart by the name it has in the list, not by the first words it got.
+    expect(t.titled).toEqual([
+      { session: "7c5dcf5d", title: "how many commits are on my website" },
+    ]);
     expect(t.runs).toEqual([]);
   });
 

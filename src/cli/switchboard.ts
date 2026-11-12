@@ -1,6 +1,7 @@
 import { findAgentKind } from "../agents/kinds.js";
 import { type InboxResult, inboxMessage } from "../agents/session-inbox.js";
 import { withoutLeadIn } from "../voice/phrases.js";
+import { createSentenceSplitter } from "../voice/sentences.js";
 import type { AgentInfo, AgentRegistry, AgentStatus } from "./agent-registry.js";
 
 /**
@@ -74,8 +75,8 @@ export interface Switchboard {
   tellAgent(agent: AgentStatus, text: string): Promise<Passed>;
   /**
    * A session finished a turn, with its last message. When it was answering something the user
-   * told it, the answer is said; after a long turn, its outcome is said at the next pause.
-   * Resolves with whether anything was said.
+   * told it, or Varys started it for them, its headline is said; after a long turn, its outcome
+   * is said at the next pause. The rest stays in the chat. Resolves with whether anything was said.
    */
   finished(agent: AgentStatus, reply: string | undefined): Promise<boolean>;
   /**
@@ -147,37 +148,77 @@ function sentence(text: string): string {
   return /[.!?]$/.test(trimmed) ? trimmed : `${trimmed}.`;
 }
 
-const maxDoneSentence = 200;
+/** A headline is said in a few seconds: longer sentences are cut at a word. */
+const maxHeadlineChars = 160;
+const maxQuestionChars = 120;
+/** A first sentence this short ("Done.", "All set.") says little alone: the next one joins it. */
+const minHeadlineWords = 4;
+
+/** The sentences of a reply as they would be said: no markdown, code or file paths. */
+function spokenSentences(text: string): string[] {
+  const splitter = createSentenceSplitter();
+  return [...splitter.push(text), ...splitter.flush()];
+}
+
+/** Cut at a word, so a long sentence doesn't end halfway through one. */
+function clip(text: string, max: number): string {
+  if (text.length <= max) return text;
+  const cut = text
+    .slice(0, max + 1)
+    .replace(/\s*\S*$/, "")
+    .replace(/[\s,;:]+$/, "");
+  return `${cut === "" ? text.slice(0, max) : cut}…`;
+}
+
+const wordCount = (text: string) => text.split(/\s+/).filter((word) => word !== "").length;
+const endsInQuestion = (text: string) => /\?["'”’)\]]*$/.test(text);
 
 /**
- * What a session that finished a long turn has Varys say: its first sentence, and the question
- * it ends on, if any, so the user knows it is waiting on them.
+ * What Varys says of a chat's reply: a short reply whole, else its first sentence (with the next
+ * one when the first only says "Done.") and the question it ends on, if any, so the user knows it
+ * waits on them. The detail stays in the chat for the user to read. "" when the reply has
+ * nothing to say.
+ */
+export function headline(reply: string | undefined): string {
+  const sentences = spokenSentences(reply ?? "");
+  const whole = sentences.join(" ");
+  if (sentences.length <= 2 && whole.length <= maxHeadlineChars) return whole;
+  let first = sentences[0];
+  if (first === undefined) return "";
+  let used = 1;
+  for (; used < sentences.length && wordCount(first) < minHeadlineWords; used++) {
+    first = `${first} ${sentences[used]}`;
+  }
+  first = clip(first, maxHeadlineChars);
+  // Only a question near the end waits on the user; one in the middle was answered there.
+  const question = sentences
+    .slice(Math.max(used, sentences.length - 2))
+    .reverse()
+    .find(endsInQuestion);
+  return question === undefined ? first : `${first} ${clip(question, maxQuestionChars)}`;
+}
+
+/**
+ * What a session that finished a long turn has Varys say: its headline, after "I'm done." as
+ * nobody asked it anything just now.
  */
 export function doneLine(reply: string | undefined): string {
-  const text = (reply ?? "").replace(/\s+/g, " ").trim();
-  if (text === "") return "I'm done.";
-  const sentences = (text.match(/[^.!?]+(?:[.!?]+(?=\s|$)|$)/g) ?? [text])
-    .map((part) => part.trim())
-    .filter((part) => part !== "");
-  const cut = (part: string) =>
-    part.length > maxDoneSentence ? `${part.slice(0, maxDoneSentence - 1)}…` : part;
-  const first = cut(sentences[0] ?? text);
-  const question = [...sentences].reverse().find((part) => part.endsWith("?"));
-  return question === undefined || cut(question) === first
-    ? `I'm done. ${first}`
-    : `I'm done. ${first} ${cut(question)}`;
+  const said = headline(reply);
+  return said === "" ? "I'm done." : `I'm done. ${said}`;
 }
 
 /**
  * How a session or project is named out loud, before what it says or does. A project called
- * Varys would be "Varys says: …", as if Varys itself spoke, so it is "Your Varys session". A
- * name with a comma, e.g. "Claude, fix the zap sound", gets a closing one, so the pause shows
- * where the name ends: "Claude, fix the zap sound, is working".
+ * Varys would be "Varys says: …", as if Varys itself spoke, so it is "Your Varys chat", as a
+ * session in its folder is called. A name with a comma, e.g. "tester, the second", gets a
+ * closing one, so the pause shows where the name ends: "tester, the second, is working".
  */
 export function spokenName(name: string): string {
   const trimmed = name.trim();
-  if (/^varys$/i.test(trimmed)) return "Your Varys session";
-  return trimmed.includes(",") ? `${trimmed},` : trimmed;
+  if (/^varys$/i.test(trimmed)) return "Your Varys chat";
+  // "your Varys chat" opens what is said.
+  const named = trimmed.replace(/^your\b/, "Your");
+  return named.includes(",") ? `${named},` : named;
 }
 
 /** "Tester says: the build passed. Reviewer says: two comments are open." */
@@ -201,7 +242,7 @@ function plainWords(text: string): string {
 }
 
 /**
- * The note on what a session does, unless its name already says it: "Claude, fix the jump" is
+ * The note on what a session does, unless its name already says it: "fix the jump in game" is
  * working on "Fix the jump." in its first turn.
  */
 function noteOf(agent: AgentStatus): string {
@@ -278,6 +319,7 @@ export function pick(request: string, agents: readonly AgentStatus[]): AgentStat
     const own = new Set([
       ...wordsOf(agent.note),
       ...wordsOf(agent.ownName),
+      ...wordsOf(agent.topic),
       ...wordsOf(agent.role),
       ...wordsOf(agent.folder),
       ...wordsOf(agent.state),
@@ -642,15 +684,16 @@ export function createSwitchboard(parts: SwitchboardParts): Switchboard {
       if (started !== undefined) {
         expected.delete(started);
         if (agent.workingSince !== undefined) told.set(agent.id, agent.workingSince);
-        await answer(agent, doneLine(reply));
+        await answer(agent, headline(reply) || "I'm done.");
         return true;
       }
+      // Its answer to what the user told it: the headline too, never the whole reply.
       const at = asked.get(agent.id);
       if (at !== undefined) {
         asked.delete(agent.id);
         if (now() - at <= answerMs) {
           if (agent.workingSince !== undefined) told.set(agent.id, agent.workingSince);
-          await answer(agent, reply ?? `${agent.name} is done.`);
+          await answer(agent, headline(reply) || "I'm done.");
           return true;
         }
       }

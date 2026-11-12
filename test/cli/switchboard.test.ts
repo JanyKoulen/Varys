@@ -5,7 +5,9 @@ import {
   bundle,
   createSwitchboard,
   doneLine,
+  headline,
   pick,
+  spokenName,
   statusLine,
 } from "../../src/cli/switchboard.js";
 
@@ -100,8 +102,20 @@ describe("switchboard", () => {
     tick(5000);
     expect(await switchboard.finished(tester, "All 120 tests pass.")).toBe(true);
     expect(spoken).toEqual(["tester in web says: All 120 tests pass."]);
+    spoken.length = 0;
     // Only once.
     expect(await switchboard.finished(tester, "Something else.")).toBe(false);
+
+    // A long answer: only its headline, never the whole reply with its paths.
+    await switchboard.route(task("tell the tester I approve"));
+    tick(5000);
+    const reply =
+      "Your approval reached me through another session, and I can't take that as permission. I wrote the message to /Users/me/.claude/jobs/90127238/tmp/msg.txt so you can send it. Messages is open with the text typed in. Open this chat and approve it there?";
+    expect(await switchboard.finished(tester, reply)).toBe(true);
+    expect(spoken).toEqual([
+      "tester in web says: Your approval reached me through another session, and I can't take that as permission. Open this chat and approve it there?",
+    ]);
+    expect(switchboard.lastAnswer()).toMatchObject({ question: true });
 
     // An answer that comes much later isn't read out of the blue.
     await switchboard.route(task("tell the tester to run it again"));
@@ -224,9 +238,7 @@ describe("switchboard", () => {
       "The site has 142 commits. Most are from March, when the blog went in, and the last one fixed the footer. Want the list by month?";
     expect(await switchboard.finished(done, reply)).toBe(true);
     // The headline and its question; the rest stays in the chat.
-    expect(spoken).toEqual([
-      "website says: I'm done. The site has 142 commits. Want the list by month?",
-    ]);
+    expect(spoken).toEqual(["website says: The site has 142 commits. Want the list by month?"]);
     expect(switchboard.lastAnswer()).toMatchObject({ at: clock, question: true });
     expect(switchboard.lastAnswer()?.agent.folder).toBe("/code/website");
 
@@ -276,7 +288,7 @@ describe("switchboard", () => {
     const freeAt = clock;
     busy = false;
     expect(await said).toBe(true);
-    expect(spoken).toEqual(["website says: I'm done. The site has 142 commits. Want the list?"]);
+    expect(spoken).toEqual(["website says: The site has 142 commits. Want the list?"]);
     // When it started to be said, which is what the user heard last.
     expect(switchboard.lastAnswer()).toMatchObject({ at: freeAt, question: true });
 
@@ -396,16 +408,25 @@ describe("switchboard", () => {
     ).toBe("Claude in web says: one. three. Claude in api says: two!");
   });
 
-  it("closes a name that holds its first request with a comma, so it reads as one name", () => {
-    const agent = { id: "c", name: "Claude, fix the zap sound" };
-    expect(bundle([{ agent, text: "done" }])).toBe("Claude, fix the zap sound, says: done.");
+  it("closes a name with a comma in it with another, so it reads as one name", () => {
+    const agent = { id: "c", name: "tester, second run" };
+    expect(bundle([{ agent, text: "done" }])).toBe("tester, second run, says: done.");
+  });
+
+  it("calls a chat after its place out loud, never after its first words", () => {
+    const agent = { id: "c", name: "your Varys chat" };
+    expect(bundle([{ agent, text: "the PR is green" }])).toBe(
+      "Your Varys chat says: the PR is green.",
+    );
+    expect(spokenName("your Claude chat")).toBe("Your Claude chat");
+    expect(spokenName("website")).toBe("website");
   });
 
   it("doesn't say what a session does when its name already says it", () => {
     const base = { id: "c", lastActive: 0, state: "working" as const, note: "Fix the zap sound." };
     expect(
-      statusLine({ ...base, name: "Claude, fix the zap sound", topic: "fix the zap sound" }),
-    ).toBe("Claude, fix the zap sound, is working.");
+      statusLine({ ...base, name: "fix the zap sound in console", topic: "fix the zap sound" }),
+    ).toBe("fix the zap sound in console is working.");
     expect(statusLine({ ...base, name: "console", topic: "fix the zap sound" })).toBe(
       "console is working: Fix the zap sound.",
     );
@@ -437,7 +458,57 @@ describe("switchboard", () => {
 
   it("names a session in a folder called Varys so it isn't taken for Varys itself", () => {
     expect(bundle([{ agent: { id: "v", name: "Varys" }, text: "3 tests failed" }])).toBe(
-      "Your Varys session says: 3 tests failed.",
+      "Your Varys chat says: 3 tests failed.",
+    );
+  });
+
+  it("picks a chat by the name Varys gave it, when the user says which", () => {
+    const chat = (id: string, topic: string) => ({
+      id,
+      name: "your Varys chat",
+      topic,
+      lastActive: 0,
+    });
+    const chats = [chat("a", "check the latest PR"), chat("b", "fix the tests")];
+    expect(pick("the one fixing the tests", chats)?.id).toBe("b");
+  });
+});
+
+describe("a chat's headline", () => {
+  it("is a short reply whole, a long one's first sentence, without markdown or paths", () => {
+    expect(headline("**PR #212 is green.** Two reviews are open, both on `src/cli/app.ts`.")).toBe(
+      "PR #212 is green. Two reviews are open, both on app.ts.",
+    );
+    expect(
+      headline("**PR #212 is green.** Two reviews are open. Both are about `src/cli/app.ts`."),
+    ).toBe("PR #212 is green.");
+    expect(headline("I saved it to ~/Pictures/Varys/contact-one-1.jpg and sent it to Contact One.")).toBe(
+      "I saved it to contact-one-1.jpg and sent it to Contact One.",
+    );
+    expect(headline("")).toBe("");
+    expect(headline("```\ncode\n```")).toBe("");
+  });
+
+  it("says more than 'Done.' when that is all its first sentence says", () => {
+    expect(
+      headline("Done. The photo is in Messages, waiting for you to press Send. More here."),
+    ).toBe("Done. The photo is in Messages, waiting for you to press Send.");
+  });
+
+  it("cuts a long sentence at a word", () => {
+    const said = headline(
+      `The latest PR splits the conversation code by job, ${"and it moves a lot of small pieces around ".repeat(5)}so it is easier to read.`,
+    );
+    expect(said.length).toBeLessThanOrEqual(161);
+    expect(said).toMatch(/ \w+…$/);
+  });
+
+  it("keeps the question it ends on, but not one it asked on the way", () => {
+    expect(headline("Is the build green? I checked all of it. Merged. Two reviews are left.")).toBe(
+      "Is the build green?",
+    );
+    expect(headline("The build is green. I merged it. Want me to tell Sam?")).toBe(
+      "The build is green. Want me to tell Sam?",
     );
   });
 });

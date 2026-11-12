@@ -40,6 +40,16 @@ const agent: AgentScript = async (task, { work, write }) => {
     }
     return { ok: true, spoken: tale };
   }
+  if (/desk at norrsken/i.test(task.request)) {
+    write("Norrsken wrote back about the desks. A full-time desk costs SEK 4");
+    await work(4000);
+    write(",400 a month, plus VAT.");
+    return {
+      ok: true,
+      spoken:
+        "Norrsken wrote back about the desks. A full-time desk costs SEK 4,400 a month, plus VAT.",
+    };
+  }
   if (/open x/i.test(task.request)) {
     write("Opening X now, and I'll scroll through it. ");
     await work(8000);
@@ -313,6 +323,22 @@ describe("attention scenes", () => {
       "tts: The top post on X is about the launch. I'm done scrolling, so no more waiting.",
     );
     expect(s.heard().filter((line) => line.includes("Opening X now"))).toHaveLength(1);
+  });
+
+  it("the rest of a sentence the user talked over is never said later, out of place", async () => {
+    const s = await start();
+    await wake(s);
+    await s.user.says("how much is a desk at Norrsken");
+    await s.wait(1500);
+    expect(s.heard().at(-1)).toBe("tts: Norrsken wrote back about the desks.");
+
+    await s.user.says("and what about the part-time one");
+    await s.wait(15_000);
+    expect(s.lines.some((line) => line.includes("the user talked over Varys, so it stopped"))).toBe(
+      true,
+    );
+    // ",400 a month, plus VAT." alone would make no sense.
+    expect(s.heard().join("\n")).not.toContain("400 a month");
   });
 
   it("an answer talked over for Varys's own reply is offered after it, and said on a yes", async () => {

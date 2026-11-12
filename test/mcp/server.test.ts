@@ -450,11 +450,32 @@ describe("MCP handler", () => {
       await handle(
         call(2, "tools/call", {
           name: "handoff",
-          arguments: { project: "website", request: "check the PR" },
+          arguments: { project: "website", request: "check the PR", name: " check the PR " },
         }),
       ),
     ).toMatchObject({ result: { content: [{ text: "Started in website." }] } });
-    expect(calls).toEqual([["handOff", { project: "website", request: "check the PR" }]]);
+    expect(calls).toEqual([
+      ["handOff", { project: "website", request: "check the PR", name: "check the PR" }],
+    ]);
+  });
+
+  it("asks for a name for the chat a request is handed to", async () => {
+    const { client, calls } = fakeClient();
+    const handle = createMcpHandler({ client, version: "0", canEmit: false });
+    const list = (await handle(call(1, "tools/list"))) as {
+      result: { tools: { name: string; inputSchema: { required: string[] } }[] };
+    };
+    const handoff = list.result.tools.find((tool) => tool.name === "handoff");
+    expect(handoff?.inputSchema.required).toEqual(["project", "request", "name"]);
+    expect(
+      await handle(
+        call(2, "tools/call", {
+          name: "handoff",
+          arguments: { project: "website", request: "The user said: could you check the PR" },
+        }),
+      ),
+    ).toMatchObject({ result: { isError: true } });
+    expect(calls).toEqual([]);
   });
 
   it("lists say, look, now, watch, ask, learn, checkin, emit and when", async () => {

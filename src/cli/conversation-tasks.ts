@@ -256,6 +256,8 @@ export function createConversationTasks(parts: ConversationTasksParts): Conversa
       return undefined;
     }
     app.switchboard.expectOutcome(started.id);
+    // The name it has in the agent's list tells it apart, never the first words of the request.
+    app.agents.title(started.id, options.name);
     lastChat.set(folder, { session: started.id, at: now() });
     router?.follow(project.folder, words);
     app.log(`started a chat in ${project.name} for the user: ${started.open}`);

@@ -193,9 +193,30 @@ function isAbbreviation(before: string): boolean {
   return abbreviations.has(word.toLowerCase());
 }
 
+/** A path from the root or the home folder: "/Users/me/.claude/tmp/msg.txt", "~/Pictures". */
+const fullPath = /(^|[\s("'`[])((?:~|\.{1,2})?\/[^\s"'`()[\]<>]+)/g;
+/** A path within a folder that ends in a file: "src/cli/switchboard.ts". */
+const filePath =
+  /(^|[\s("'`[])((?:[\w@+-][\w.@+-]*\/)+[\w@+-][\w.@+-]*\.[A-Za-z]\w{0,7})(?=$|[\s"'`)\],;:!?]|\.(?:\s|$))/g;
+
+/**
+ * A path as it is said: its last part, "msg.txt" or "Pictures", since the folders on the way
+ * mean nothing out loud. A path with one part, like "/tmp", is said as it is.
+ */
+function lastPart(lead: string, path: string): string {
+  const end = /[.,;:!?]+$/.exec(path)?.[0] ?? "";
+  const parts = path
+    .slice(0, path.length - end.length)
+    .split("/")
+    .filter((part) => part !== "" && part !== "~" && part !== "." && part !== "..");
+  const last = parts.at(-1);
+  if (last === undefined || (parts.length < 2 && path.startsWith("/"))) return `${lead}${path}`;
+  return `${lead}${last}${end}`;
+}
+
 /**
  * Text as it should be said: no code blocks, tool notes, tags, markdown marks or list bullets,
- * links as their words and web addresses as their site.
+ * links as their words, web addresses as their site and file paths as their last part.
  */
 export function speakable(text: string): string {
   const spoken = text
@@ -206,6 +227,8 @@ export function speakable(text: string): string {
     .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
     .replace(/\bhttps?:\/\/(?:www\.)?([^\s/?#]+)\S*/g, "$1")
     .replace(/`([^`]*)`/g, "$1")
+    .replace(fullPath, (_, lead: string, path: string) => lastPart(lead, path))
+    .replace(filePath, (_, lead: string, path: string) => lastPart(lead, path))
     .replace(/^\s*#{1,6}\s+/gm, "")
     .replace(/^\s*>\s?/gm, "")
     .replace(/^\s*(?:[-*+•]|\d+[.)])\s+/gm, "")
