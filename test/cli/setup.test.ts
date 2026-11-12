@@ -167,6 +167,7 @@ describe("setup", () => {
       },
       packageRoot: "/opt/varys",
       platform: "darwin",
+      buildMacAudio: async (binDir) => ({ ok: true, path: join(binDir, "varys-audio") }),
       ...overrides,
     };
   }
@@ -315,6 +316,55 @@ describe("setup", () => {
       // Windows doesn't even try: the plugin's command is a shell script.
       expect(execs.some(([, first]) => first === "plugin")).toBe(platform !== "win32");
     }
+  });
+
+  it("builds the Mac audio helper during setup, and says how sound works without it", async () => {
+    const built: string[] = [];
+    await setup(
+      { ...options, register: false },
+      deps({
+        buildMacAudio: async (binDir, log) => {
+          built.push(binDir);
+          log("building the Mac audio helper (once, about half a minute)…");
+          return { ok: true, path: join(binDir, "varys-audio") };
+        },
+      }),
+    );
+    expect(built).toEqual([join(root, "varys", "bin")]);
+    expect(lines).toContain("  building the Mac audio helper (once, about half a minute)…");
+    expect(lines).toContain(
+      "Mac audio: ready. Varys hears and speaks through the Mac's own microphone and speakers.",
+    );
+
+    lines = [];
+    const missing = "the Swift compiler is missing; install it with `xcode-select --install`";
+    const code = await setup(
+      { ...options, installModels: false, register: false },
+      deps({ buildMacAudio: async () => ({ ok: false, reason: missing }) }),
+    );
+    // Varys works without it, so it isn't a problem to fix.
+    expect(code).toBe(0);
+    expect(lines).toContain(
+      `Mac audio: not built (${missing}). Until it is, Varys hears and speaks through the console page in Chrome; the next \`varys start\` tries again.`,
+    );
+  });
+
+  it("builds nothing when it isn't a Mac or the Mac's audio is turned off", async () => {
+    let builds = 0;
+    const buildMacAudio: SetupDependencies["buildMacAudio"] = async (binDir) => {
+      builds += 1;
+      return { ok: true, path: join(binDir, "varys-audio") };
+    };
+    await setup(
+      { ...options, installModels: false, register: false },
+      deps({ platform: "linux", buildMacAudio }),
+    );
+    const paths = varysPaths({ VARYS_HOME: join(root, "varys") });
+    const config = JSON.parse(await readFile(paths.config, "utf8"));
+    await writeFile(paths.config, JSON.stringify({ ...config, macAudio: false }));
+    await setup({ ...options, installModels: false, register: false }, deps({ buildMacAudio }));
+    expect(builds).toBe(0);
+    expect(lines.some((line) => line.startsWith("Mac audio:"))).toBe(false);
   });
 
   it("keeps a profile the agent has written", async () => {

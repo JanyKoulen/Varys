@@ -13,11 +13,18 @@
   "bin": {
     "varys": "dist/cli/main.js"
   },
+  "files": [
+    "dist",
+    "native",
+    "plugin",
+    ".claude-plugin"
+  ],
   "engines": {
     "node": ">=22"
   },
   "scripts": {
     "build": "tsc -p tsconfig.build.json && node scripts/build-pages.mjs",
+    "prepare": "npm run build",
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.pages.json",
     "lint": "biome check .",
     "format": "biome check --write .",

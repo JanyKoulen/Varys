@@ -7,6 +7,7 @@ import { builtInAgents, defaultAgentId, findAgentKind } from "../agents/kinds.js
 import { runCommand } from "../agents/process.js";
 import type { VarysPaths } from "../core/paths.js";
 import { ensureAgentWorkspace, moveToGeneralFolder } from "../routines/workspace.js";
+import { buildMacAudio } from "../sensors/mac-audio.js";
 import { pickedKeys } from "../voice/config.js";
 import type { Output } from "./commands.js";
 import { defaultConfig, readConfigFile, type SpeechMode } from "./config.js";
@@ -51,6 +52,8 @@ export interface SetupDependencies {
   /** This copy of Varys, whose plugin Claude Code gets; by default, the one running. */
   packageRoot?: string;
   platform?: NodeJS.Platform;
+  /** Builds the Mac's audio helper; by default, with the Mac's Swift compiler. */
+  buildMacAudio?: BuildMacAudio;
   /** Checks everything once setup is done; resolves with the number of problems. */
   verify?: () => Promise<number>;
 }
@@ -111,6 +114,12 @@ export async function setup(options: SetupOptions, deps: SetupDependencies): Pro
   let problems = 0;
 
   const config = await prepareHome(paths, options.mode, options.agent, say);
+  // Built while the models download, so the first start doesn't wait for it.
+  const macAudio = prepareMacAudio(paths, config, {
+    log: (line) => say(`  ${line}`),
+    platform: deps.platform ?? process.platform,
+    ...(deps.buildMacAudio === undefined ? {} : { build: deps.buildMacAudio }),
+  });
 
   if (options.installModels) {
     const all = await (deps.installers ?? modelInstallers)(config, paths);
@@ -174,6 +183,9 @@ export async function setup(options: SetupOptions, deps: SetupDependencies): Pro
     }
   }
 
+  const helper = await macAudio;
+  if (helper !== undefined) say(macAudioLine(helper));
+
   say("");
   say("Checking everything…");
   problems += await (
@@ -206,6 +218,41 @@ export async function setup(options: SetupOptions, deps: SetupDependencies): Pro
   say('     Claude "help me set up Varys".');
   say("  4. Run `varys doctor` while Varys runs to check devices, audio and your sessions too.");
   return problems === 0 ? 0 : 1;
+}
+
+export type BuildMacAudio = typeof buildMacAudio;
+
+/** How setup left the Mac's audio helper: built, or why not. */
+export type MacAudioResult = { ok: true } | { ok: false; reason: string };
+
+/**
+ * Builds the small program through which Varys hears and speaks with the Mac's own microphone
+ * and speakers, so that `varys start` doesn't stop for it. It is compiled here, with the Mac's
+ * Swift compiler, and needs no download and no signing. Resolves with undefined when there is
+ * nothing to build: not a Mac, or `"macAudio": false` in config.json.
+ */
+export async function prepareMacAudio(
+  paths: VarysPaths,
+  config: unknown,
+  options: { log: (line: string) => void; platform: NodeJS.Platform; build?: BuildMacAudio },
+): Promise<MacAudioResult | undefined> {
+  if (options.platform !== "darwin") return undefined;
+  if (typeof config === "object" && config !== null && "macAudio" in config) {
+    if ((config as { macAudio?: unknown }).macAudio === false) return undefined;
+  }
+  try {
+    const built = await (options.build ?? buildMacAudio)(join(paths.home, "bin"), options.log);
+    return built.ok ? { ok: true } : { ok: false, reason: built.reason };
+  } catch (error) {
+    return { ok: false, reason: (error as Error).message };
+  }
+}
+
+export function macAudioLine(result: MacAudioResult): string {
+  return result.ok
+    ? "Mac audio: ready. Varys hears and speaks through the Mac's own microphone and speakers."
+    : `Mac audio: not built (${result.reason}). Until it is, Varys hears and speaks through ` +
+        "the console page in Chrome; the next `varys start` tries again.";
 }
 
 /**

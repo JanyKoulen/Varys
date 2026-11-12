@@ -94,6 +94,7 @@ describe("setup wizard", () => {
       },
       checkKey: async () => overrides.check ?? { ok: true },
       verify: async () => 0,
+      platform: "linux",
       ...overrides,
     };
   }
@@ -150,6 +151,40 @@ describe("setup wizard", () => {
     expect(shown).toContain("✓ Key works. Saved in config.json, which only you can read");
     expect((await config()).openai?.apiKey).toBe("sk-good");
     expect(shown.join("\n")).not.toContain("sk-good");
+  });
+
+  it("builds the Mac audio helper while it asks, before Varys first starts", async () => {
+    const { prompter, shown } = scripted(["openai", "sk-good", "Sam"]);
+    const built: string[] = [];
+    await runSetupWizard(
+      deps(prompter, {
+        platform: "darwin",
+        buildMacAudio: async (binDir) => {
+          built.push(binDir);
+          return { ok: true, path: join(binDir, "varys-audio") };
+        },
+      }),
+    );
+    expect(built).toEqual([join(root, "varys", "bin")]);
+    expect(shown).toContain(
+      "✓ Varys hears and speaks through this Mac's own microphone and speakers",
+    );
+  });
+
+  it("says once how sound works when the Mac audio helper can't be built", async () => {
+    const { prompter, shown } = scripted(["openai", "sk-good", "Sam"]);
+    await runSetupWizard(
+      deps(prompter, {
+        platform: "darwin",
+        buildMacAudio: async () => ({
+          ok: false,
+          reason: "the Swift compiler is missing; install it with `xcode-select --install`",
+        }),
+      }),
+    );
+    expect(shown).toContain(
+      "- Varys uses the console page in Chrome for sound until the Mac audio helper builds (the Swift compiler is missing; install it with `xcode-select --install`).",
+    );
   });
 
   it("says how to get Claude Code, and goes on without it when asked", async () => {

@@ -93,7 +93,8 @@ export async function buildMacAudio(
 
 /** Compiles the helper to `path`, and returns why it failed, if it did. */
 async function compile(plist: string, path: string, flags: string[]): Promise<string | undefined> {
-  const building = `${path}.building`;
+  // Its own name, so a setup and a start building at once don't write into one file.
+  const building = `${path}.${process.pid}.building`;
   try {
     await run(
       "xcrun",

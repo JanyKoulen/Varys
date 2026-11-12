@@ -14,7 +14,14 @@ import { defaultAgentStatus, defaultCliCommand, doctor } from "../doctor.js";
 import { type ModelInstaller, modelInstallers } from "../models.js";
 import { checkOpenAIKey, type KeyCheck } from "../openai-check.js";
 import { describeKeySource, findOpenAIKey } from "../openai-key.js";
-import { addStarterRoutine, connectAgents, defaultExec, prepareHome } from "../setup.js";
+import {
+  addStarterRoutine,
+  type BuildMacAudio,
+  connectAgents,
+  defaultExec,
+  prepareHome,
+  prepareMacAudio,
+} from "../setup.js";
 import { learnYou } from "./learn-you.js";
 import { type Prompter, skipped } from "./prompts.js";
 import { type TryItDependencies, tryIt } from "./try-it.js";
@@ -31,6 +38,8 @@ export interface WizardDependencies {
   /** This copy of Varys, whose plugin Claude Code gets; by default, the one running. */
   packageRoot?: string;
   platform?: NodeJS.Platform;
+  /** Builds the Mac's audio helper; by default, with the Mac's Swift compiler. */
+  buildMacAudio?: BuildMacAudio;
   agentStatus?: (name: string) => Promise<{ ok: boolean; reason?: string }>;
   exec?: (command: string, args: string[]) => Promise<number | null>;
   installers?: (config: unknown, paths: VarysPaths) => Promise<ModelInstaller[]>;
@@ -127,6 +136,15 @@ export async function runSetupWizard(deps: WizardDependencies): Promise<WizardRe
   let config = await prepareHome(paths, "openai", "claude-code", quiet);
   const download = downloads(p);
   download.add((await installers(config, paths)).filter((installer) => !installer.background));
+  // On a Mac, the helper for its own microphone and speakers builds meanwhile.
+  let macAudioBuilt = false;
+  const macAudio = prepareMacAudio(paths, config, {
+    log: quiet,
+    platform: deps.platform ?? process.platform,
+    ...(deps.buildMacAudio === undefined ? {} : { build: deps.buildMacAudio }),
+  }).finally(() => {
+    macAudioBuilt = true;
+  });
 
   let claude = await status("claude-code");
   while (!claude.ok) {
@@ -220,6 +238,15 @@ export async function runSetupWizard(deps: WizardDependencies): Promise<WizardRe
   p.heading("Finishing up", step(4));
   // A model that didn't download shows up in the check below, with how to get it.
   await download.wait("Downloading what hears and sees you");
+  if (!macAudioBuilt) p.say("Building the Mac audio helper (about half a minute)…", "quiet");
+  const helper = await macAudio;
+  if (helper?.ok === true) {
+    p.done("Varys hears and speaks through this Mac's own microphone and speakers");
+  } else if (helper !== undefined) {
+    p.note(
+      `Varys uses the console page in Chrome for sound until the Mac audio helper builds (${helper.reason}).`,
+    );
+  }
   const found: string[] = [];
   const check: Output = { out: quiet, err: (line) => found.push(line) };
   const problems = await (
