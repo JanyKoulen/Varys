@@ -141,7 +141,10 @@ function fakeClient(
     },
     async pair() {
       check();
-      return { links: [], expiresAt: 0 };
+      return {
+        links: [`https://192.168.1.50:8443/sensor/#pair=${"c".repeat(43)}`],
+        expiresAt: new Date(2026, 9, 18, 8, 40).getTime(),
+      };
     },
     async watch() {
       check();
@@ -255,6 +258,18 @@ describe("varys commands", () => {
     expect(unknown.err).toMatch(
       /^No device called "toaster"\. Devices: ((Mac|Computer) speakers and mic, )?This computer, Sam's iPhone\.$/,
     );
+  });
+
+  it("gives a pairing code for a device without a browser, and where it connects", async () => {
+    const result = await exec(["pair"]);
+    expect(result.code).toBe(0);
+    expect(result.out.trim().split("\n")).toEqual([
+      "Pairing code, for one device within 10 minutes:",
+      `  ${"c".repeat(43)}`,
+      `  A phone opens: https://192.168.1.50:8443/sensor/#pair=${"c".repeat(43)}`,
+      "  A device connects to: wss://192.168.1.50:8443/ws/sensor",
+      "How a device pairs and talks to Varys: docs/devices.md in the Varys folder.",
+    ]);
   });
 
   it("starts fresh", async () => {

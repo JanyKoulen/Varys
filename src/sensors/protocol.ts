@@ -21,16 +21,37 @@ export type SensorClientMessage = z.infer<typeof sensorClientMessage>;
 const callId = z.number().check(z.int(), z.nonnegative(), z.lte(0xffffffff));
 const sdp = z.string().check(z.minLength(1), z.maxLength(20_000));
 const count = z.number().check(z.int(), z.nonnegative());
+const sampleRate = z.number().check(z.int(), z.gte(8000), z.lte(48_000));
 
 /** JSON messages a sensor page sends once it is connected. */
 export const sensorUpdateMessage = z.discriminatedUnion("type", [
-  /** What the page is capturing right now, shown in the console. */
-  z.object({ type: z.literal("status"), camera: z.boolean(), microphone: z.boolean() }),
+  /**
+   * What the device is capturing right now, shown in the console. `speaker: false` says it
+   * can't play anything, so Varys never talks through it.
+   */
+  z.object({
+    type: z.literal("status"),
+    camera: z.boolean(),
+    microphone: z.boolean(),
+    speaker: z.optional(z.boolean()),
+  }),
   /**
    * Starts the device's audio call: microphone and speaker over WebRTC, with all ICE
    * candidates in the offer. A new offer replaces the earlier call.
    */
   z.object({ type: z.literal("call-offer"), callId, sdp }),
+  /**
+   * For a device that can't make a call: from now on it streams its microphone as binary audio
+   * messages, PCM16 mono at `sampleRate`, and with `speaker` plays Varys's speech sent to it
+   * the same way. It replaces an earlier call. Unless `echoCancelling` says its microphone is
+   * kept from hearing its speaker, Varys doesn't listen there while it talks.
+   */
+  z.object({
+    type: z.literal("audio"),
+    sampleRate,
+    speaker: z.boolean(),
+    echoCancelling: z.optional(z.boolean()),
+  }),
   /**
    * The browser filled in Varys's audio because packets arrived late or not at all, which
    * the user hears as a break. Sent when it happens, at most every few seconds.

@@ -230,8 +230,15 @@ export const placesResponseSchema = z.object({
     }),
   ),
 });
-/** One-time links a phone opens to pair, as the console's QR code has. */
-export const pairResponseSchema = z.object({ links: z.array(z.string()), expiresAt: z.number() });
+/**
+ * One-time links a phone opens to pair, as the console's QR code has, and the code in them on
+ * its own, for a device without a browser.
+ */
+export const pairResponseSchema = z.object({
+  links: z.array(z.string()),
+  expiresAt: z.number(),
+  code: z.string().optional(),
+});
 /** Varys's own Claude hands a request about a project on to that project's folder. */
 export const handOffRequestSchema = z.object({
   project: z.string().min(1).max(200),

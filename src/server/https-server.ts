@@ -15,6 +15,11 @@ import { SECURITY_HEADERS, sendText, serveFile } from "./static-files.js";
 export interface SocketChannel {
   /** Only accept upgrades from a browser on this computer. */
   localOnly: boolean;
+  /**
+   * Also accept devices that aren't browsers, such as a small board, which may send no Origin.
+   * Browsers always send one, so a web page still can't open the socket from another site.
+   */
+  devices?: boolean;
   maxPayload: number;
   accept(socket: WebSocket, request: IncomingMessage): void;
 }
@@ -160,7 +165,8 @@ export function createHttpsServer(options: HttpsServerOptions): HttpsServer {
       return;
     }
     const scheme = secure ? "https" : "http";
-    if (!isSameOrigin(request.headers.origin, request.headers.host, scheme)) {
+    const device = request.headers.origin === undefined && secure && upgrader.channel.devices;
+    if (!device && !isSameOrigin(request.headers.origin, request.headers.host, scheme)) {
       rejectUpgrade(socket, 403, "Forbidden");
       return;
     }

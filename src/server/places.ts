@@ -266,7 +266,7 @@ export function createPlaces(options: PlacesOptions): Places {
     if (status === undefined) return false;
     if (role === "microphone") return status.microphone;
     if (role === "camera") return status.camera;
-    return true;
+    return status.speaker !== false;
   };
 
   const nameOf = (place: string): string => {

@@ -153,4 +153,12 @@ describe("phone pairing", () => {
       }),
     ).rejects.toThrow("403");
   });
+
+  it("lets a device that isn't a browser connect without an Origin, but not to the console", async () => {
+    const board = await openSocket(`wss://localhost:${t.server.port}/ws/sensor`, { ca: t.ca });
+    board.close();
+    await expect(
+      openSocket(`wss://localhost:${t.server.port}/ws/console`, { ca: t.ca }),
+    ).rejects.toThrow("403");
+  });
 });

@@ -32,6 +32,8 @@ export interface SensorConnection {
 export interface SensorStatus {
   camera: boolean;
   microphone: boolean;
+  /** False for a device that can't play anything; unset means it can. */
+  speaker?: boolean;
 }
 
 export interface AttachedSensor {

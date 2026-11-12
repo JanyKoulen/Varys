@@ -176,7 +176,9 @@ at the end. It changes nothing, and each `!` line it prints comes with the fix.
    same Wi-Fi). `varys use` lists which microphone, camera and speaker Varys uses;
    `varys use <mic|camera|speaker> <device> [--place <place>]` picks one by its name, and `auto` lets
    Varys pick one that is on. On macOS, the user should choose Allow when asked whether node may
-   accept incoming network connections, or phones get no audio.
+   accept incoming network connections, or phones get no audio. A device without a browser (a
+   Raspberry Pi, a small board with a microphone) pairs with a code from `varys pair`;
+   docs/devices.md in the Varys folder says how it connects, and has an example.
 3. **Places.** Everything is one place, `home`, by default; don't add places unless the user
    wants a separate area with its own devices and routines. A place is an entry under
    `"places"` in `~/.varys/config.json`, for example

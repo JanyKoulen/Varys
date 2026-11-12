@@ -1,4 +1,5 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { X509Certificate } from "node:crypto";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { findAgentKind } from "../agents/kinds.js";
@@ -630,6 +631,42 @@ const today: Command = async (args, { output, paths, interactive, now }) => {
   });
 };
 
+/**
+ * A one-time code for pairing a device that has no browser, such as a small board or a camera
+ * bridge, with where it connects and the certificate it should expect. See docs/devices.md.
+ */
+const pair: Command = async (_args, { output, client, paths, now }) => {
+  try {
+    const { links, expiresAt, code } = await client.pair();
+    const pairingCode = code ?? new URL(links[0] ?? "https://varys/").hash.replace("#pair=", "");
+    if (pairingCode === "") throw new Error("Varys sent no pairing code.");
+    const minutes = Math.max(
+      1,
+      Math.round((expiresAt - (now ?? (() => new Date()))().getTime()) / 60_000),
+    );
+    output.out(`Pairing code, for one device within ${minutes} minutes:`);
+    output.out(`  ${pairingCode}`);
+    for (const link of links) {
+      const url = new URL(link);
+      output.out(`  A phone opens: ${link}`);
+      output.out(`  A device connects to: wss://${url.host}/ws/sensor`);
+    }
+    if (links.length === 0) {
+      output.out("  Varys found no network address for devices to reach it on.");
+    }
+    try {
+      const cert = new X509Certificate(await readFile(join(paths.home, "certs", "server.crt")));
+      output.out(`  Its certificate's SHA-256 fingerprint: ${cert.fingerprint256}`);
+    } catch {
+      // No certificate yet; Varys makes one when it starts.
+    }
+    output.out("How a device pairs and talks to Varys: docs/devices.md in the Varys folder.");
+    return 0;
+  } catch (error) {
+    return fail(output, error);
+  }
+};
+
 const check: Command = async (args, { output, paths }) => {
   const folder = args[0] ?? paths.routines;
   const { routines, problems } = await loadRoutines(folder);
@@ -805,6 +842,7 @@ export const commands: Record<string, Command> = {
   learn,
   reset,
   today,
+  pair,
   trace,
   check,
   setup: setupCommand,

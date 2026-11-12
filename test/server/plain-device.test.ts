@@ -1,0 +1,76 @@
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type WebSocket from "ws";
+import { encodeAudio, KIND_AUDIO } from "../../src/sensors/binary.js";
+import { messageQueue, ofType, openSocket, startTestServer, type TestServer } from "./helpers.js";
+
+/** A small board: no browser and no WebRTC, just the socket, a microphone and a speaker. */
+describe("a device that streams plain audio", () => {
+  let t: TestServer;
+  let board: WebSocket;
+  let deviceId: string;
+  /** Every sample of Varys's speech the board was sent. */
+  const played: number[] = [];
+
+  beforeAll(async () => {
+    t = await startTestServer({ addresses: ["192.168.1.50"] });
+    const { links } = t.server.pairingLinks();
+    const pairingToken = new URL(links[0] ?? "").hash.replace("#pair=", "");
+    board = await openSocket(`wss://localhost:${t.server.port}/ws/sensor`, { ca: t.ca });
+    const messages = messageQueue(board);
+    board.send(JSON.stringify({ type: "pair", pairingToken, name: "Kitchen board" }));
+    ({ deviceId } = await messages.next<{ deviceId: string }>(ofType("paired")));
+    board.on("message", (data, isBinary) => {
+      if (!isBinary) return;
+      const bytes = data as Buffer;
+      expect(bytes[0]).toBe(KIND_AUDIO);
+      for (let index = 1; index + 1 < bytes.length; index += 2) {
+        played.push(bytes.readInt16LE(index));
+      }
+    });
+    board.send(JSON.stringify({ type: "status", camera: false, microphone: true }));
+    board.send(JSON.stringify({ type: "audio", sampleRate: 16_000, speaker: true }));
+  });
+  afterAll(async () => {
+    board?.close();
+    await t.cleanup();
+  });
+
+  it("is the place's microphone and speaker", async () => {
+    await expect.poll(() => t.server.places.device("home", "microphone")?.id).toBe(deviceId);
+    await expect.poll(() => t.server.places.device("home", "speaker")?.id).toBe(deviceId);
+  });
+
+  it("passes what its microphone hears to listeners, at 16 kHz", async () => {
+    const heard: number[] = [];
+    const stop = t.server.microphones.onAudio("home", (samples) => heard.push(...samples));
+    // Half a second, in 20 ms pieces as a board would send them.
+    for (let piece = 0; piece < 25; piece++) {
+      board.send(encodeAudio(new Int16Array(320).fill(1000)));
+    }
+    // Handed on in 100 ms pieces, so the last piece may still be waiting.
+    await expect.poll(() => heard.length).toBeGreaterThanOrEqual(6400);
+    expect(Math.max(...heard.slice(1600))).toBe(1000);
+    stop();
+  });
+
+  it("is sent Varys's speech at its own rate, as it plays", async () => {
+    async function* speech() {
+      yield { sampleRate: 24_000, channels: 1, samples: new Int16Array(12_000).fill(2000) };
+    }
+    const started = Date.now();
+    await t.server.speakers.play("home", speech());
+    // Half a second of speech at 16 kHz, after a lead of silence, in about real time.
+    expect(Date.now() - started).toBeGreaterThanOrEqual(500);
+    await expect
+      .poll(() => played.filter((sample) => sample === 2000).length)
+      .toBeGreaterThan(7500);
+    const first = played.findIndex((sample) => sample !== 0);
+    expect(first).toBeGreaterThanOrEqual(1900);
+  });
+
+  it("is not Varys's speaker when it says it has none", async () => {
+    board.send(JSON.stringify({ type: "status", camera: false, microphone: true, speaker: false }));
+    await expect.poll(() => t.server.places.device("home", "speaker")?.id).not.toBe(deviceId);
+    expect(t.server.places.device("home", "microphone")?.id).toBe(deviceId);
+  });
+});

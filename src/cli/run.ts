@@ -54,6 +54,8 @@ Commands:
   reset               Start fresh: end open conversations and forget the agent's context
   today [--print]     Open today's conversation with Varys in Claude Code, as a copy to
                       read and ask about; --print shows the command instead
+  pair                A one-time code to pair a device without a browser, such as a
+                      small board, with where it connects (see docs/devices.md)
   trace [--all]       Print the last conversation from today's trace: what was heard,
                       what the agent was asked, each tool it used and what it answered
   trace --timing      How fast Varys answered over the last week: each step of a reply,

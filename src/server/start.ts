@@ -75,7 +75,7 @@ export interface RunningServer {
   /** Whether a device is sending camera and microphone; undefined while it isn't connected. */
   sensorStatus(deviceId: string): SensorStatus | undefined;
   /** One-time links a phone opens to pair, one per address, as the console's QR code has. */
-  pairingLinks(): { links: string[]; expiresAt: number };
+  pairingLinks(): { links: string[]; expiresAt: number; code: string };
   /** Tokens Varys's own runs used today. */
   tokensToday(): number;
   /** Paired devices, and a way to hear about pairing, removal and reconnects. */
@@ -244,7 +244,11 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
     sensorStatus: (deviceId) => hub.status(deviceId),
     pairingLinks() {
       const { token, expiresAt } = pairing.create();
-      return { links: sensorUrls().map((url) => `${url}#pair=${token}`), expiresAt };
+      return {
+        links: sensorUrls().map((url) => `${url}#pair=${token}`),
+        expiresAt,
+        code: token,
+      };
     },
     tokensToday() {
       const today = usage.days().find((day) => day.date === localDate(new Date()));

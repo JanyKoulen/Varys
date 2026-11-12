@@ -5,7 +5,8 @@ import { mkdir, readFile, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import { type AudioPeer, CALL_SAMPLE_RATE, type CallAudio, FRAME_SAMPLES } from "./call-audio.js";
+import { type AudioPeer, CALL_SAMPLE_RATE, type CallAudio } from "./call-audio.js";
+import { startSpeechPacer } from "./speech-pacer.js";
 
 // The computer's own microphone and speaker on Linux and Windows, without a browser tab, so a
 // box with no screen can run Varys. On Linux Varys records and plays with the sound system's
@@ -19,20 +20,6 @@ const run = promisify(execFile);
 export const COMPUTER_AUDIO_DEVICE_ID = "computer-audio";
 export const COMPUTER_AUDIO_NAME = "Computer speakers and mic";
 
-const FRAME_MS = (FRAME_SAMPLES * 1000) / CALL_SAMPLE_RATE;
-const TICK_MS = 10;
-/**
- * Each time Varys starts talking after a pause, the player gets this much silence first: a
- * cushion that rides out a busy moment in Varys without a break in its voice.
- */
-const LEAD_SAMPLES = (CALL_SAMPLE_RATE * 120) / 1000;
-/**
- * After this much silence Varys stops sending until it talks again. The player runs dry and
- * starts afresh next time, so its clock and Varys's never drift apart over a long day.
- */
-const QUIET_FRAMES = 500 / FRAME_MS;
-/** Further behind than this (a stalled event loop), the pacer skips ahead instead of bursting. */
-const MAX_CATCH_UP_FRAMES = 10;
 /** Audio that stops is started again after this, up to `MAX_RESTARTS` times in a row. */
 const RESTART_MS = 2000;
 const MAX_RESTARTS = 5;
@@ -86,11 +73,6 @@ function bytesOf(samples: Int16Array): Buffer {
   return Buffer.from(samples.buffer, samples.byteOffset, samples.byteLength);
 }
 
-function isSilent(frame: Int16Array): boolean {
-  for (const sample of frame) if (sample !== 0) return false;
-  return true;
-}
-
 /** Hands each complete line written to a stream to `handle`. */
 function eachLine(stream: NodeJS.ReadableStream | null, handle: (line: string) => void): void {
   let rest = "";
@@ -120,13 +102,13 @@ export function createComputerAudioPeer(options: ComputerAudioOptions): Computer
   let closed = false;
   let failures = 0;
   let startedAt = 0;
-  let pacer: ReturnType<typeof setInterval> | undefined;
+  let stopPacer: (() => void) | undefined;
   let restart: ReturnType<typeof setTimeout> | undefined;
 
   const stopProcesses = () => {
     const current = running;
     running = undefined;
-    clearInterval(pacer);
+    stopPacer?.();
     current?.recorder.kill();
     if (current?.player !== current?.recorder) current?.player.kill();
   };
@@ -180,37 +162,18 @@ export function createComputerAudioPeer(options: ComputerAudioOptions): Computer
     }
     player.stdin?.on("error", () => {});
 
-    // Frames are taken from Varys in real time, and sent to the player while there is speech.
-    const clock = now();
-    let pulled = 0;
-    let quiet = 0;
-    // Whether the player is being sent audio, as opposed to resting in a pause.
-    let sending = false;
-    pacer = setInterval(() => {
-      const due = Math.floor((now() - clock) / FRAME_MS);
-      if (due - pulled > MAX_CATCH_UP_FRAMES) pulled = due - 1;
-      const frames: Int16Array[] = [];
-      while (pulled < due) {
-        pulled += 1;
-        const frame = call.nextFrame();
-        if (isSilent(frame)) {
-          quiet += 1;
-          if (quiet > QUIET_FRAMES) sending = false;
-          if (!sending) continue;
-        } else {
-          quiet = 0;
-          if (!sending) frames.push(new Int16Array(LEAD_SAMPLES));
-          sending = true;
-        }
-        frames.push(frame);
-      }
-      const stdin = player.stdin;
-      if (frames.length === 0 || stdin === null || stdin.destroyed) return;
-      // A player that stopped taking audio would make it pile up here; drop it instead.
-      if (stdin.writableNeedDrain) return;
-      stdin.write(Buffer.concat(frames.map(bytesOf)));
-    }, TICK_MS);
-    pacer.unref?.();
+    // Speech goes to the player in real time; in pauses it is sent nothing.
+    stopPacer = startSpeechPacer({
+      call,
+      now,
+      send: (samples) => {
+        const stdin = player.stdin;
+        if (stdin === null || stdin.destroyed) return;
+        // A player that stopped taking audio would make it pile up here; drop it instead.
+        if (stdin.writableNeedDrain) return;
+        stdin.write(bytesOf(samples));
+      },
+    });
 
     const exited = (code: number | null) => {
       if (ended) return;

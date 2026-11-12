@@ -1,5 +1,5 @@
 import type { RawData, WebSocket } from "ws";
-import { MAX_FRAME_BYTES, sensorBinaryMessage } from "../sensors/binary.js";
+import { encodeAudio, MAX_FRAME_BYTES, sensorBinaryMessage } from "../sensors/binary.js";
 import type { AttachedSensor, SensorHub } from "../sensors/hub.js";
 import {
   CLOSE_REJECTED,
@@ -11,6 +11,7 @@ import {
   sensorClientMessage,
   sensorUpdateMessage,
 } from "../sensors/protocol.js";
+import { createSocketAudioPeer, type SocketAudioPeer } from "../sensors/socket-audio.js";
 import { isLocalRequest } from "./access.js";
 import type { DeviceInfo, DeviceStore } from "./devices.js";
 import type { SocketChannel } from "./https-server.js";
@@ -25,6 +26,13 @@ export interface ConnectedSensors {
   /** Tells a connected device it was removed and closes its socket. */
   revoke(deviceId: string): void;
   onChange(listener: () => void): () => void;
+}
+
+/** A device past pairing or hello, and its plain audio once it streams some. */
+interface Connected {
+  attached: AttachedSensor;
+  device: DeviceInfo;
+  audio?: SocketAudioPeer;
 }
 
 export interface SensorChannelOptions {
@@ -97,24 +105,52 @@ export function createSensorChannel(
     );
   };
 
-  const route = (
+  /** Plain audio over the socket, for a device that can't make a call. */
+  const streamAudio = (
     socket: WebSocket,
-    sensor: AttachedSensor,
-    device: DeviceInfo,
-    data: RawData,
-    isBinary: boolean,
-  ): boolean => {
+    connected: Connected,
+    settings: { sampleRate: number; speaker: boolean; echoCancelling?: boolean | undefined },
+  ) => {
+    const bytesPerSecond = settings.sampleRate * 2;
+    const peer = createSocketAudioPeer({
+      sampleRate: settings.sampleRate,
+      speaker: settings.speaker,
+      echoCancelling: settings.echoCancelling ?? false,
+      send: (samples) => {
+        if (socket.readyState === socket.OPEN) socket.send(encodeAudio(samples), { binary: true });
+      },
+      backlog: () => socket.bufferedAmount / bytesPerSecond,
+    });
+    connected.audio = peer;
+    peer.onClose(() => {
+      if (connected.audio === peer) delete connected.audio;
+    });
+    connected.attached.call(peer);
+  };
+
+  const route = (socket: WebSocket, connected: Connected, data: RawData, isBinary: boolean) => {
+    const { attached: sensor, device } = connected;
     if (isBinary) {
       const parsed = sensorBinaryMessage.safeParse(toBuffer(data));
       if (!parsed.success) return false;
-      sensor.frame(parsed.data.jpeg);
+      if (parsed.data.kind === "frame") sensor.frame(parsed.data.jpeg);
+      // Audio before the device said how it sends it can't be understood.
+      else if (connected.audio === undefined) return false;
+      else connected.audio.hear(parsed.data.samples);
       return true;
     }
     const message = parseJsonMessage(sensorUpdateMessage, data, isBinary);
     if (message === undefined) return false;
     switch (message.type) {
       case "status":
-        sensor.status({ camera: message.camera, microphone: message.microphone });
+        sensor.status({
+          camera: message.camera,
+          microphone: message.microphone,
+          ...(message.speaker === undefined ? {} : { speaker: message.speaker }),
+        });
+        break;
+      case "audio":
+        streamAudio(socket, connected, message);
         break;
       case "call-offer":
         answerCall(socket, sensor, device, message.callId, message.sdp);
@@ -168,6 +204,8 @@ export function createSensorChannel(
 
   return {
     localOnly: false,
+    // A small board or a camera bridge pairs like a phone, without being a browser.
+    devices: true,
     maxPayload: MAX_FRAME_BYTES + 1024,
     accept(socket, request) {
       const send = (message: SensorServerMessage) => sendJson(socket, message);
@@ -183,11 +221,11 @@ export function createSensorChannel(
       }, options.authTimeoutMs ?? 10_000);
       socket.once("close", () => clearTimeout(timer));
 
-      let sensor: { attached: AttachedSensor; device: DeviceInfo } | undefined;
+      let sensor: Connected | undefined;
 
       socket.on("message", (data, isBinary) => {
         if (sensor !== undefined) {
-          if (!route(socket, sensor.attached, sensor.device, data, isBinary)) invalid();
+          if (!route(socket, sensor, data, isBinary)) invalid();
           return;
         }
         if (state !== "waiting") {
