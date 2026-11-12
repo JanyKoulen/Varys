@@ -1,7 +1,8 @@
 import { readFile, rename, writeFile } from "node:fs/promises";
 import { z } from "zod";
-import type { AgentSettings } from "../agents/kind.js";
-import { builtInAgents, defaultAgentId } from "../agents/kinds.js";
+import { type CommandAgentSpec, commandAgentSchema } from "../agents/command.js";
+import type { AgentKind, AgentSettings } from "../agents/kind.js";
+import { agentKinds, builtInAgents, defaultAgentId } from "../agents/kinds.js";
 import { soundEventNames } from "../core/sounds.js";
 import type { ComputerAudioSettings } from "../sensors/computer-audio.js";
 import { type PlaceSettings, type Role, roles } from "../server/places.js";
@@ -23,6 +24,10 @@ const toolEntry = z.union([
     .strict(),
 ]);
 
+const agentId = z
+  .string()
+  .regex(/^[a-z0-9][a-z0-9-]{0,63}$/, "agent ids are lowercase letters, digits and dashes");
+
 /** Each agent's own section, e.g. `claudeCode: { model }`, with what may go in it. */
 const agentSections = Object.fromEntries(
   builtInAgents.flatMap((kind) =>
@@ -40,11 +45,23 @@ const agentSchema = z
      * settings decide, and the agent asks out loud before anything hard to undo.
      */
     conversationTools: z.array(toolEntry).default([{ kind: "user" }]),
+    /** Any other agent that runs from the command line, by an id of the user's choosing. */
+    custom: z.record(agentId, commandAgentSchema).default({}),
     ...agentSections,
   })
   .strict()
   .superRefine((agent, context) => {
-    const ids = builtInAgents.map((kind) => kind.id);
+    const builtIn = builtInAgents.map((kind) => kind.id);
+    for (const id of Object.keys(agent.custom as Record<string, unknown>)) {
+      if (builtIn.includes(id)) {
+        context.addIssue({
+          code: "custom",
+          path: ["custom", id],
+          message: `"${id}" is built in; give this agent another id`,
+        });
+      }
+    }
+    const ids = [...builtIn, ...Object.keys(agent.custom as Record<string, unknown>)];
     if (!ids.includes(agent.default)) {
       context.addIssue({
         code: "custom",
@@ -157,6 +174,8 @@ export interface AgentConfig {
   default: string;
   maxRunsPerDay: number;
   conversationTools: z.infer<typeof toolEntry>[];
+  /** Command-line agents config.json adds, by id. */
+  custom: Record<string, CommandAgentSpec>;
   /** Each agent's own settings, by its id, e.g. its model. */
   settings: Record<string, AgentSettings>;
 }
@@ -215,12 +234,19 @@ export function parseAppConfig(raw: unknown): AppConfig {
   if (!result.success) {
     throw new ConfigError(`config.json has problems:\n${z.prettifyError(result.error)}`);
   }
-  const { default: agent, maxRunsPerDay, conversationTools, ...sections } = result.data.agent;
+  const {
+    default: agent,
+    maxRunsPerDay,
+    conversationTools,
+    custom,
+    ...sections
+  } = result.data.agent;
   return {
     agent: {
       default: agent,
       maxRunsPerDay,
       conversationTools,
+      custom: custom as Record<string, CommandAgentSpec>,
       settings: Object.fromEntries(
         builtInAgents.map((kind) => [
           kind.id,
@@ -349,6 +375,18 @@ export async function readConfigFile(path: string): Promise<unknown> {
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
     throw new ConfigError(`config.json is not valid JSON: ${reason}`);
+  }
+}
+
+/**
+ * Every agent Varys knows: the built-in ones and those config.json adds. Only the built-in ones
+ * when the file can't be read; never throws, so a hook can always call it.
+ */
+export async function loadAgentKinds(path: string): Promise<AgentKind[]> {
+  try {
+    return agentKinds(parseAppConfig(await readConfigFile(path)).agent.custom);
+  } catch {
+    return [...builtInAgents];
   }
 }
 

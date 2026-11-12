@@ -2,7 +2,8 @@ import { access, readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { defaultAgentId, findAgentKind } from "../agents/kinds.js";
+import type { AgentKind } from "../agents/kind.js";
+import { agentKinds, builtInAgents, defaultAgentId, findAgentKind } from "../agents/kinds.js";
 import { runCommand } from "../agents/process.js";
 import { inboxAnswers } from "../agents/session-inbox.js";
 import type { VarysPaths } from "../core/paths.js";
@@ -74,9 +75,12 @@ export function defaultCliCommand(): string[] {
   return [process.execPath, fileURLToPath(new URL("./main.js", import.meta.url))];
 }
 
-export function defaultAgentStatus(paths: Pick<VarysPaths, "agent">) {
+export function defaultAgentStatus(
+  paths: Pick<VarysPaths, "agent">,
+  kinds: readonly AgentKind[] = builtInAgents,
+) {
   return async (name: string) => {
-    const kind = findAgentKind(name);
+    const kind = findAgentKind(name, kinds);
     if (kind === undefined) return { ok: false, reason: `Varys doesn't know an agent "${name}"` };
     return kind.create({ cwd: paths.agent, cli: defaultCliCommand(), settings: {} }).available();
   };
@@ -122,7 +126,6 @@ export async function doctor(deps: DoctorDependencies): Promise<number> {
   const { paths, output } = deps;
   const userHome = deps.userHome ?? homedir();
   const run = deps.run ?? defaultRun;
-  const status = deps.agentStatus ?? defaultAgentStatus(paths);
   const cli = deps.cliCommand ?? defaultCliCommand();
   let problems = 0;
   const elsewhere = (entry: string | undefined) =>
@@ -142,16 +145,32 @@ export async function doctor(deps: DoctorDependencies): Promise<number> {
   let config: unknown = {};
   let defaultAgent: string = defaultAgentId;
   let models: Record<string, string | undefined> = {};
+  let kinds: readonly AgentKind[] = builtInAgents;
   try {
     config = await readConfigFile(paths.config);
     const agents = parseAppConfig(config).agent;
     defaultAgent = agents.default;
+    kinds = agentKinds(agents.custom);
     models = Object.fromEntries(
       Object.entries(agents.settings).map(([id, settings]) => [id, settings.model]),
     );
     pass(`Config: ${paths.config}`);
   } catch (error) {
     problem((error as Error).message, `correct ${paths.config}, or move it away and run setup.`);
+  }
+  const status = deps.agentStatus ?? defaultAgentStatus(paths, kinds);
+
+  // An agent the user added in config.json: Varys only runs it, so being ready is all to check.
+  const added = findAgentKind(defaultAgent, kinds);
+  if (added !== undefined && !builtInAgents.includes(added)) {
+    const available = await status(added.id);
+    if (available.ok) pass(`${added.label}: ready`);
+    else {
+      problem(
+        `${added.label}: ${available.reason ?? "not available"}`,
+        `check agent.custom.${added.id} in ${paths.config}.`,
+      );
+    }
   }
 
   const ready = new Set<AgentName>();

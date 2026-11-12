@@ -1,7 +1,8 @@
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
-import { agentShortLabel, builtInAgents } from "../agents/kinds.js";
+import type { AgentKind } from "../agents/kind.js";
+import { agentKinds, agentLabel, agentShortLabel, loginAdvice } from "../agents/kinds.js";
 import { createRunQueue } from "../agents/run-queue.js";
 import { createEventBus } from "../core/event-bus.js";
 import { placeTasksFolder, type VarysPaths } from "../core/paths.js";
@@ -54,7 +55,6 @@ import { createMicDiagnostics, observeMicrophones } from "../voice/mic-diagnosti
 import { unheardSpeech } from "../voice/speech.js";
 import { loadSpeechDetectors } from "../voice/speech-detector.js";
 import { openYourVoice, voiceFileName, type YourVoice } from "../voice/your-voice.js";
-import { agentLabel, loginAdvice } from "./agent-messages.js";
 import { type App, createApp, type Device, type DeviceListener } from "./app.js";
 import { describeCamera } from "./camera-stats.js";
 import type { Output } from "./commands.js";
@@ -109,13 +109,14 @@ function message(error: unknown): string {
 /** The agents Varys runs in `cwd`, by id: its own folder, or a project's for a task started there. */
 function agents(
   config: ReturnType<typeof parseAppConfig>,
+  kinds: readonly AgentKind[],
   cwd: string,
   language: string | undefined,
 ): Record<string, Agent> {
   const shared = { maxRunsPerDay: config.agent.maxRunsPerDay };
   const cli = defaultCliCommand();
   return Object.fromEntries(
-    builtInAgents.map((kind) => [
+    kinds.map((kind) => [
       kind.id,
       createRunQueue(
         kind.create({
@@ -426,7 +427,9 @@ export async function start(
 
   // The language the user speaks with Varys: answers and the live voice use it too.
   const language = spokenLanguage(raw)?.name;
-  const agentMap = agents(config, paths.agent, language);
+  // The built-in agents and any the user added in config.json.
+  const kinds = agentKinds(config.agent.custom);
+  const agentMap = agents(config, kinds, paths.agent, language);
   const defaultAgent = agentMap[config.agent.default];
   // The folders the user works in, from Claude Code's history: requests about one run there.
   const projects = createProjects({
@@ -447,7 +450,9 @@ export async function start(
     visibleChats: async () => (await hookStatus(hookLocations(env))).claude,
     app: () => app,
     agentIn: (folder) =>
-      (folder === paths.agent ? agentMap : agents(config, folder, language))[config.agent.default],
+      (folder === paths.agent ? agentMap : agents(config, kinds, folder, language))[
+        config.agent.default
+      ],
     home: paths.agent,
     // One conversation a day in Varys General, which a restart carries on.
     day: createDayBook({
@@ -538,7 +543,7 @@ export async function start(
           conductor,
         });
         status.push(
-          `"Hey Varys" opens a conversation with ${agentLabel(config.agent.default)}, without the live voice`,
+          `"Hey Varys" opens a conversation with ${agentLabel(config.agent.default, kinds)}, without the live voice`,
         );
       }
       // Each device gets its own speech detector, to hear close speech without the wake word.
@@ -598,8 +603,8 @@ export async function start(
             profile: () => ({
               userName: config.conversation.userName,
               ...(config.conversation.tone === undefined ? {} : { tone: config.conversation.tone }),
-              agentLabel: agentLabel(config.agent.default),
-              agentShortLabel: agentShortLabel(config.agent.default),
+              agentLabel: agentLabel(config.agent.default, kinds),
+              agentShortLabel: agentShortLabel(config.agent.default, kinds),
               digest: app?.recent.digest() ?? "",
               ...(language === undefined ? {} : { language }),
             }),
@@ -653,11 +658,11 @@ export async function start(
   const availability = await defaultAgent?.available();
   const needsLogin = await agentsNeedingLogin(paths.state);
   if (availability?.ok && needsLogin[config.agent.default] !== undefined) {
-    warn(`${loginAdvice(config.agent.default)} (its last run failed to log in).`);
+    warn(`${loginAdvice(config.agent.default, kinds)} (its last run failed to log in).`);
   } else if (availability?.ok) {
-    status.push(`${agentLabel(config.agent.default)} ready`);
+    status.push(`${agentLabel(config.agent.default, kinds)} ready`);
   } else {
-    warn(`${agentLabel(config.agent.default)}: ${availability?.reason ?? "not configured"}`);
+    warn(`${agentLabel(config.agent.default, kinds)}: ${availability?.reason ?? "not configured"}`);
   }
 
   // The console on this computer streams as its own device, which is never in the paired list.

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { basename } from "node:path";
-import { agentShortLabel } from "../agents/kinds.js";
+import type { AgentKind } from "../agents/kind.js";
+import { agentShortLabel as shortLabelOf } from "../agents/kinds.js";
 
 /** An agent session Varys knows of, e.g. Claude Code in a project. */
 export interface AgentInfo {
@@ -159,11 +160,18 @@ export function taskWords(request: string): string {
 const dayMs = 24 * 3_600_000;
 
 export function createAgentRegistry(
-  options: { now?: () => number; staleMs?: number; keepMs?: number } = {},
+  options: {
+    now?: () => number;
+    staleMs?: number;
+    keepMs?: number;
+    /** The agents Varys knows, to name a session after its agent; the built-in ones by default. */
+    kinds?: readonly AgentKind[];
+  } = {},
 ): AgentRegistry {
   const now = options.now ?? Date.now;
   const staleMs = options.staleMs ?? 90_000;
   const keepMs = options.keepMs ?? dayMs;
+  const agentShortLabel = (id: string | undefined) => shortLabelOf(id, options.kinds);
   const agents = new Map<string, Entry>();
 
   const open = (entry: Entry) => entry.state !== "ended";

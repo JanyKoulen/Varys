@@ -1,14 +1,19 @@
-import { agentLabel, loginAdvice } from "../agents/kinds.js";
+import type { AgentKind } from "../agents/kind.js";
+import { agentLabel, builtInAgents, loginAdvice } from "../agents/kinds.js";
 import type { AgentReply } from "../core/providers.js";
 
 export { agentLabel, loginAdvice };
 
 /** One plain line for the log and console when a run didn't produce a reply. */
-export function failureMessage(reply: AgentReply, agent: string): string {
-  const label = agentLabel(agent);
+export function failureMessage(
+  reply: AgentReply,
+  agent: string,
+  kinds: readonly AgentKind[] = builtInAgents,
+): string {
+  const label = agentLabel(agent, kinds);
   switch (reply.error) {
     case "auth":
-      return loginAdvice(agent);
+      return loginAdvice(agent, kinds);
     case "rate_limit":
       return `${label} has hit its usage limit; try again later`;
     case "timeout":

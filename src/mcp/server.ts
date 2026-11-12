@@ -537,6 +537,8 @@ export interface McpServerOptions {
   newId?: () => string;
   /** Finds the agent process this server runs under, e.g. Claude Code's. */
   harness?: () => Promise<Harness | undefined>;
+  /** The agents Varys knows, to tell which one connected; the built-in ones by default. */
+  kinds?: readonly AgentKind[];
   /** How often the session tells Varys it is still open. */
   heartbeatMs?: number;
 }
@@ -581,7 +583,8 @@ export function createMcpHandler(options: McpServerOptions): McpHandler {
 
   /** Finds the agent's process, to join this session to its hooks' reports. */
   const register = async () => {
-    const harness = await (options.harness ?? harnessOf)().catch(() => undefined);
+    const find = options.harness ?? (() => harnessOf(process.ppid, options.kinds));
+    const harness = await find().catch(() => undefined);
     return harness === undefined ? {} : { harnessPid: harness.pid, harness: harness.agent };
   };
 
@@ -615,7 +618,7 @@ export function createMcpHandler(options: McpServerOptions): McpHandler {
         const clientInfo = params?.clientInfo;
         from =
           typeof clientInfo === "object" && clientInfo !== null && "name" in clientInfo
-            ? askerName(clientInfo.name)
+            ? askerName(clientInfo.name, options.kinds)
             : undefined;
         if (options.inbox === true && registration === undefined) {
           baseName = agentName(from, folder);

@@ -1,5 +1,5 @@
 import { basename, join } from "node:path";
-import { defaultAgentId, findAgentKind } from "../agents/kinds.js";
+import { agentKinds, agentLabel, defaultAgentId, findAgentKind } from "../agents/kinds.js";
 import type { InboxResult, SendToInbox } from "../agents/session-inbox.js";
 import type { EventBus, Unsubscribe } from "../core/event-bus.js";
 import { timestampNow, type UserSaid, type VarysEvent } from "../core/events.js";
@@ -33,7 +33,7 @@ import { recentFileName } from "../routines/workspace.js";
 import type { ActivityDetail } from "../server/activity.js";
 import type { Places } from "../server/places.js";
 import { createSpeech, type Speech } from "../voice/speech.js";
-import { agentLabel, failureMessage } from "./agent-messages.js";
+import { failureMessage } from "./agent-messages.js";
 import { type AgentRegistry, agentName, createAgentRegistry } from "./agent-registry.js";
 import { approveAnswerMs, askApproval, describeToolUse } from "./approve.js";
 import { type Conductor, createConductor } from "./conductor.js";
@@ -266,7 +266,8 @@ export function createApp(parts: AppParts): App {
   const watching = new Map<string, Unsubscribe[]>();
   const pendingAsks: PendingAsk[] = [];
   const conductor = parts.conductor ?? createConductor();
-  const agents = createAgentRegistry({ now: () => now().getTime() });
+  const kinds = agentKinds(parts.config.agent.custom);
+  const agents = createAgentRegistry({ now: () => now().getTime(), kinds });
   const shelf = createShelf({ file: shelfFile(parts.paths), now: () => now().getTime() });
   const conversation = createConversationLog(() => now().getTime());
   /** The shelf's id for each routine's run in progress. */
@@ -301,7 +302,7 @@ export function createApp(parts: AppParts): App {
     if (parts.sendToSession !== undefined) return parts.sendToSession(inbox, text);
     const session = agents.list().find((agent) => agent.socket === inbox);
     // A session listed before Varys kept which agent it runs has the default agent's inbox.
-    const deliver = findAgentKind(session?.harness ?? defaultAgentId)?.deliver;
+    const deliver = findAgentKind(session?.harness ?? defaultAgentId, kinds)?.deliver;
     return deliver === undefined
       ? Promise.resolve({ sent: false, reason: "failed", error: "its agent can't take messages" })
       : deliver(inbox, text);
@@ -558,7 +559,7 @@ export function createApp(parts: AppParts): App {
         );
       }
     },
-    onStart: (routine, agent) => log(`running ${routine.name} with ${agentLabel(agent)}…`),
+    onStart: (routine, agent) => log(`running ${routine.name} with ${agentLabel(agent, kinds)}…`),
     situation: () => (talkingNow() ? alreadyTalking : undefined),
     onProgress: followProgress,
     record,
@@ -575,7 +576,7 @@ export function createApp(parts: AppParts): App {
           `${run.routine.name} finished${run.reply.ok ? "" : " with nothing to say"}`,
         );
       } else {
-        log(`${run.routine.name} could not run: ${failureMessage(run.reply, run.agent)}`);
+        log(`${run.routine.name} could not run: ${failureMessage(run.reply, run.agent, kinds)}`);
       }
       if (run.reply.error === "auth" || run.reply.ok) {
         parts.onLogin?.(run.agent, run.reply.ok);

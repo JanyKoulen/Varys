@@ -1,5 +1,6 @@
 import { basename } from "node:path";
-import { agentLabel } from "../agents/kinds.js";
+import type { AgentKind } from "../agents/kind.js";
+import { agentLabel, builtInAgents } from "../agents/kinds.js";
 import type { AgentState } from "./agent-registry.js";
 
 const maxSentence = 200;
@@ -35,12 +36,16 @@ function firstSentence(text: string): string {
  * template rather than a model, so a hook stays fast and free. Returns undefined for payloads
  * that shouldn't be announced.
  */
-export function notificationMessage(source: string, payload: unknown): string | undefined {
+export function notificationMessage(
+  source: string,
+  payload: unknown,
+  kinds: readonly AgentKind[] = builtInAgents,
+): string | undefined {
   if (typeof payload !== "object" || payload === null) {
     return undefined;
   }
   const data = payload as Record<string, unknown>;
-  const agent = agentLabel(source);
+  const agent = agentLabel(source, kinds);
   const cwd = field(data, "cwd");
   const where = cwd === undefined ? "" : ` in ${basename(cwd)}`;
   const event = field(data, "hook_event_name", "type");

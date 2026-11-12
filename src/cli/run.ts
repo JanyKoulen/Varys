@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { varysPaths } from "../core/paths.js";
 import { serveMcp } from "../mcp/server.js";
 import { type CommandContext, commands, type Output } from "./commands.js";
+import { loadAgentKinds } from "./config.js";
 import { createControlClient } from "./control-client.js";
 
 export type { Output } from "./commands.js";
@@ -143,6 +144,7 @@ export async function run(
     await serveMcp({
       client: context.client,
       version: readVersion(),
+      kinds: await loadAgentKinds(context.paths.config),
       // Varys's own runs don't take messages; they already work for the user's request.
       inbox: context.env.VARYS_RUN === undefined,
       // A routine that emits could set itself off again and again.

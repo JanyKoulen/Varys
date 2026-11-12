@@ -168,6 +168,29 @@ describe("doctor", () => {
     );
   });
 
+  it("checks that an agent added in config.json is ready when it is the default", async () => {
+    await healthy();
+    const config = JSON.parse(await readFile(paths().config, "utf8"));
+    config.agent = {
+      default: "aider",
+      custom: { aider: { label: "Aider", command: "aider", args: ["--message", "{prompt}"] } },
+    };
+    await writeFile(paths().config, JSON.stringify(config));
+    const missing = deps({
+      agentStatus: async (name) =>
+        name === "aider" ? { ok: false, reason: "Aider is not installed" } : { ok: true },
+    });
+    expect(await doctor(missing)).toBeGreaterThan(0);
+    expect(errors.slice(0, 2)).toEqual([
+      "! Aider: Aider is not installed",
+      `  Fix: check agent.custom.aider in ${paths().config}.`,
+    ]);
+    lines.length = 0;
+    errors.length = 0;
+    await doctor(deps({ agentStatus: async () => ({ ok: true }) }));
+    expect(lines).toContain("✓ Aider: ready");
+  });
+
   it("lists the local models that are missing, with how to get them", async () => {
     await healthy();
     const missing = deps({

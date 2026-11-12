@@ -1,9 +1,18 @@
 import { claudeCodeKind } from "./claude-code.js";
 import { codexKind } from "./codex.js";
+import { type CommandAgentSpec, commandAgentKind } from "./command.js";
 import type { AgentKind } from "./kind.js";
 
 /** The agents Varys works with out of the box. The first one is the default. */
 export const builtInAgents: readonly AgentKind[] = [claudeCodeKind, codexKind];
+
+/** The built-in agents, and the command-line agents config.json adds, by id. */
+export function agentKinds(custom: Readonly<Record<string, CommandAgentSpec>> = {}): AgentKind[] {
+  return [
+    ...builtInAgents,
+    ...Object.entries(custom).map(([id, spec]) => commandAgentKind(id, spec)),
+  ];
+}
 
 /** The agent Varys uses when config.json names none. */
 export const defaultAgentId = claudeCodeKind.id;

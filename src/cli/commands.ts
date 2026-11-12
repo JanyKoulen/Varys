@@ -9,6 +9,7 @@ import { parseDuration } from "../routines/duration.js";
 import { loadRoutines } from "../routines/load.js";
 import { answeredOnScreen, hookOutput, permissionRequestSchema } from "./approve.js";
 import { autoAllowed, tempRoots } from "./auto-allow.js";
+import { loadAgentKinds } from "./config.js";
 import { type ControlClient, ControlError, NotRunningError } from "./control-client.js";
 import { maxKeyFrames, maxObserveSeconds } from "./control-protocol.js";
 import { type Harness, harnessOf } from "./harness.js";
@@ -201,7 +202,7 @@ export const varysNote = [
  * it always prints JSON (`{}` unless it has something to add; Codex expects JSON from hooks)
  * and exits 0.
  */
-const notify: Command = async (args, { output, client, env, readStdin, findHarness }) => {
+const notify: Command = async (args, { output, client, env, paths, readStdin, findHarness }) => {
   let result = "{}";
   try {
     if (env.VARYS_RUN !== undefined) {
@@ -220,7 +221,9 @@ const notify: Command = async (args, { output, client, env, readStdin, findHarne
     const event = (payload as { hook_event_name?: unknown } | null)?.hook_event_name;
     // These only keep Varys's list of sessions up to date; the list says when a turn ends.
     const quiet = quietEvents.has(String(event));
-    const message = quiet ? undefined : notificationMessage(source, payload);
+    // The built-in agents and any added in config.json: their names, processes and inboxes.
+    const kinds = await loadAgentKinds(paths.config);
+    const message = quiet ? undefined : notificationMessage(source, payload, kinds);
     const tasks: Promise<void>[] = [];
     if (message !== undefined) {
       tasks.push(client.notify({ source, message }));
@@ -231,9 +234,9 @@ const notify: Command = async (args, { output, client, env, readStdin, findHarne
       tasks.push(
         (async () => {
           // Tells two sessions in one folder apart.
-          const harness = await (findHarness ?? harnessOf)();
+          const harness = await (findHarness ?? (() => harnessOf(process.ppid, kinds)))();
           const pid = harness === undefined ? {} : { harnessPid: harness.pid };
-          const kind = findAgentKind(source) ?? findAgentKind(harness?.agent);
+          const kind = findAgentKind(source, kinds) ?? findAgentKind(harness?.agent, kinds);
           const from = kind?.id;
           // Where the session takes messages, if its agent gives its hooks one.
           const socket = kind?.inboxIn?.(env);

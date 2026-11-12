@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { agentKinds } from "../../src/agents/kinds.js";
 import { hookStatus, notificationMessage, spokenReply } from "../../src/cli/notify.js";
 
 const cwd = "/home/user/projects/varys";
@@ -22,6 +23,15 @@ describe("notificationMessage", () => {
         "last-assistant-message": "Build is green",
       }),
     ).toBe("Codex finished in varys: Build is green");
+  });
+
+  it("names an agent added in config.json", () => {
+    const kinds = agentKinds({
+      aider: { label: "Aider", command: "aider", args: [], checkArgs: ["--version"] },
+    });
+    expect(notificationMessage("aider", { hook_event_name: "Stop", cwd }, kinds)).toBe(
+      "Aider finished in varys.",
+    );
   });
 
   it("shortens long replies and drops code blocks", () => {
