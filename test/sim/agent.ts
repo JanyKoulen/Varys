@@ -110,15 +110,20 @@ export function createSimAgent(script: AgentScript, name = "claude-code") {
             sessionId: id,
             ...(await perform(turn.prompt, "session", stops, turn.onText, folder)),
           }));
-          turns = reply.then(
-            () => {},
-            () => {},
-          );
+          // Like Claude Code's interrupt, calling a turn off lets the next one begin.
+          turns = new Promise<void>((resolve) => {
+            reply.then(
+              () => resolve(),
+              () => resolve(),
+            );
+            stops.addEventListener("abort", () => resolve(), { once: true });
+          });
           return reply;
         },
         steer(prompt) {
           const task = running.get(folder);
-          if (task === undefined || !session.alive) return false;
+          // A turn called off takes no more words: they need a turn of their own.
+          if (task === undefined || task.cancelled || !session.alive) return false;
           task.added.push(addedWords.exec(prompt)?.[1] ?? prompt);
           return true;
         },

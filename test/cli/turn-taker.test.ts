@@ -74,8 +74,33 @@ describe("turn taker", () => {
   it("takes words handed on before their transcript came as the turn's words", async () => {
     const { turns, over } = setup();
     void turns.handedOn("what's the weather");
-    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(200);
     expect(over.map((turn) => turn.text)).toEqual(["what's the weather"]);
+  });
+
+  it("passes on a hand-off at once when the user's words have stopped coming", async () => {
+    const { turns, over, talk } = setup();
+    talk(true);
+    turns.heard("check the build and the tests");
+    talk(false);
+    await vi.advanceTimersByTimeAsync(1000);
+    void turns.handedOn("check the build and the tests");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(over.map((turn) => turn.text)).toEqual(["check the build and the tests"]);
+  });
+
+  it("catches the user's last words when they come just after the hand-off", async () => {
+    const { turns, over, talk } = setup();
+    talk(true);
+    talk(false);
+    await vi.advanceTimersByTimeAsync(1000);
+    turns.heard("play some");
+    void turns.handedOn("play some");
+    await vi.advanceTimersByTimeAsync(100);
+    turns.heard(" jazz.");
+    expect(over).toEqual([]);
+    await vi.advanceTimersByTimeAsync(200);
+    expect(over.map((turn) => turn.text)).toEqual(["play some jazz."]);
   });
 
   it("vouches for the words that opened the conversation, and only those", async () => {

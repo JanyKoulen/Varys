@@ -38,7 +38,6 @@ function setup(
   );
   const live = createLiveConversation(config, {
     onError: (message) => errors.push(message),
-    transcriptSettleMs: 0,
     closeTimeoutMs: options.closeTimeoutMs ?? 1000,
     ...(options.now === undefined ? {} : { now: options.now }),
     connect: (url, headers) => {
@@ -77,7 +76,7 @@ function setup(
   return { session, server, tasks, errors };
 }
 
-/** Lets the settle delay and delegate promise run. */
+/** Lets the hand-off's promise run. */
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 function base64Pcm(samples: number[]): string {
@@ -237,6 +236,32 @@ describe("GPT-Live conversation", () => {
         content: 'Claude just told Alex: "I sent it."',
       }),
     ]);
+  });
+
+  it("hands the words on the moment the live voice delegates, without waiting", () => {
+    const { server, tasks } = setup();
+    server.emit({ type: "session.started" });
+    server.emit({ type: "session.input_transcript.delta", delta: "Check the build." });
+    server.emit({
+      type: "session.delegation.created",
+      delegation: { id: "del_1", target: "client" },
+    });
+
+    expect(tasks).toEqual(["Check the build."]);
+  });
+
+  it("hands on nothing when the live voice delegates words Varys already dealt with", async () => {
+    const { server, session, tasks } = setup();
+    server.emit({ type: "session.started" });
+    server.emit({ type: "session.input_transcript.delta", delta: "Play Last Christmas." });
+    session.forget();
+    server.emit({
+      type: "session.delegation.created",
+      delegation: { id: "del_1", target: "client" },
+    });
+    await settle();
+
+    expect(tasks).toEqual([""]);
   });
 
   it("gives each delegation only what was said since the previous one", async () => {

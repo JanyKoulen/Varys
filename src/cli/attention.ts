@@ -39,7 +39,7 @@ export function namesVarys(words: string): boolean {
   return named.test(words.trim());
 }
 
-/** Small talk the live voice answers itself: "Varys, how are you?". */
+/** Small talk: "Varys, how are you?". Claude answers it, but "On it." would be no answer. */
 const smallTalk =
   /^(?:how\s+are\s+you|how's\s+it\s+going|how\s+is\s+it\s+going|what's\s+up|whats\s+up|are\s+you\s+there|can\s+you\s+hear\s+me|good\s+(?:morning|evening|night))\b/i;
 
@@ -62,15 +62,13 @@ function besidesName(text: string): string | undefined {
 }
 
 /**
- * Something said to Varys by name that the agent deals with, e.g. "Varys, try to listen for a
- * clap": more than the name, a filler, small talk or a goodbye, which the live voice answers
- * itself. The words are already heard, so they are passed on at once.
+ * Something said to Varys by name, more than the name and a filler: "Varys, try to listen for a
+ * clap", "Varys, how are you?", "bye, Varys". The words are already heard, so they are passed
+ * on at once, and Varys answers them the way it answers anything said in a conversation.
  */
 export function speaksToVarys(words: string): boolean {
-  const text = words.trim();
-  const rest = besidesName(text);
-  if (rest === undefined || empty.test(rest) || smallTalk.test(rest)) return false;
-  return !saysGoodbye(text);
+  const rest = besidesName(words.trim());
+  return rest !== undefined && !empty.test(rest);
 }
 
 /** Only Varys's name, maybe with a filler: "Varys?", "Hey Varys, um". The user wants its ear. */
@@ -81,11 +79,13 @@ export function callsVarys(words: string): boolean {
 
 /**
  * A request or question put to Varys by name, e.g. "Varys, could you play some jazz?", which
- * Varys can promise to work on before the agent has read it.
+ * Varys can promise to work on before the agent has read it. Not small talk or a goodbye.
  */
 export function asksVarys(words: string): boolean {
-  if (!speaksToVarys(words)) return false;
-  return request.test(besidesName(words.trim()) ?? "");
+  const text = words.trim();
+  const rest = besidesName(text);
+  if (rest === undefined || empty.test(rest) || smallTalk.test(rest)) return false;
+  return !saysGoodbye(text) && request.test(rest);
 }
 
 /**

@@ -70,9 +70,10 @@ describe("asksVarys", () => {
     }
   });
 
-  it("isn't small talk, just the name, or words that don't ask anything", () => {
+  it("isn't small talk, a goodbye, just the name, or words that don't ask anything", () => {
     for (const words of [
       "Varys, how are you?",
+      "Varys, stop listening",
       "Varys",
       "Hey Varys",
       "Thanks, Varys",
@@ -85,26 +86,26 @@ describe("asksVarys", () => {
 });
 
 describe("speaksToVarys", () => {
-  it("is anything said to Varys by name for the agent to deal with, on a list or not", () => {
+  it("is anything said to Varys by name besides a filler, small talk and goodbyes too", () => {
     for (const words of [
       "Varys, try to listen for a clap then",
       "Varys, you know about the Varys project, right?",
       "Okay Varys play some jazz",
       "Varys, I'm going to make some tea",
+      "Varys, how are you?",
+      "Bye Varys",
     ]) {
       expect(speaksToVarys(words)).toBe(true);
     }
   });
 
-  it("leaves the name alone, fillers, small talk and goodbyes to the live voice", () => {
+  it("isn't the name alone, a filler, or the name inside a sentence", () => {
     for (const words of [
       "Varys",
       "Hey Varys",
       "Varys, um",
       "Okay Varys, yeah",
       "Thanks, Varys",
-      "Varys, how are you?",
-      "Bye Varys",
       "I'm working on the Varys project",
       "Could you pass the salt?",
     ]) {

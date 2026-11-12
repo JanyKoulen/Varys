@@ -954,6 +954,14 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
         detail(timed(`stayed quiet about "${words}": it sounded like an acknowledgement`));
         return quietResult;
       }
+      // "Actually, don't open a PR, just push the branch": the running request stops before it
+      // does what the user took back, along with what they added to it, and Claude starts on
+      // what they want now.
+      if (busy === "replace") {
+        stopTasks(current);
+        current.extra.length = 0;
+        parts.log("stopped Claude's task, as the user changed their mind");
+      }
       // While Claude works, what the user adds joins that request: Claude reads it at its next
       // step and answers it with the rest, instead of a second run piling on.
       if (busy === "addition" && routed.steer?.(words) === true) {
@@ -1187,13 +1195,20 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
         };
       }
       const words = heard.trim();
-      if (conversation === undefined || words === "") return { say: "" };
+      if (conversation === undefined) return { say: "" };
       const current = conversation;
+      // The live voice is late about words Varys already dealt with: it hands on nothing new,
+      // or the same words again, and passing them on would start the request twice.
+      if (words === "") {
+        detail(timed("the live voice handed on nothing new"));
+        return quietResult;
+      }
       if (handedOnLate(current.taken, words, now())) {
         detail(timed("the live voice handed on what Varys had already passed on"));
         return quietResult;
       }
-      flush(deviceId, current);
+      // The live voice may be in the middle of saying "On it.": its reply goes on.
+      if (current.speaker === "user") flush(deviceId, current);
       detail(traceBlock(timed("the user's words, as handed on:"), words));
       // Varys passes them on once the microphone says the user is done, not before: a hand-off
       // in a pause to think would cut the sentence in two.
@@ -1341,8 +1356,8 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
     if (from?.confirm === true) {
       confirm(current, from.words);
     } else if (from !== undefined && session.hear === undefined && speaksToVarys(from.words)) {
-      // "Varys, could you…": Varys already heard what the user wants, so it goes on at once,
-      // rather than after the live voice has heard it again and decided to hand it on.
+      // "Varys, could you…", "Varys, how are you?": Varys already heard what the user said, so
+      // it goes on at once, rather than after the live voice has heard it again and handed it on.
       void passOn(current, from.words, timed);
     } else if (from !== undefined) {
       // The live voice hears the user's words as they said them, from a moment before.
@@ -1773,6 +1788,7 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
           hearing !== undefined &&
           bargesIn({
             closeSpeechMs: hearing.closeSpeechMs(),
+            talkingNow: talkedSince(hearing.lastCloseAt(), now(), talkingNowMs),
             voiceKnown: parts.voice?.ready() === true,
             voiceNow: () => hearing.voiceNow(),
           })

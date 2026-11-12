@@ -41,9 +41,19 @@ describe("is the turn over", () => {
 
   it("takes a hand-off of the live voice once the microphone agrees, not while the user talks", () => {
     const handed = { ...turn, handedOn: true };
-    expect(turnOver({ ...handed, now, lastCloseAt: now - 700 })).toBe(true);
-    expect(turnOver({ ...handed, now, lastCloseAt: now - 200 })).toBe(false);
-    expect(turnOver({ ...handed, now: now + 500, lastCloseAt: now - 200 })).toBe(true);
+    expect(turnOver({ ...handed, now: now + 200, lastCloseAt: now - 900 })).toBe(true);
+    expect(turnOver({ ...handed, now: now + 200, lastCloseAt: now - 200 })).toBe(false);
+    // A breath between two sentences of one thought isn't the end, though it was handed on.
+    expect(turnOver({ ...handed, now: now + 700, lastCloseAt: now - 200 })).toBe(false);
+    expect(turnOver({ ...handed, now: now + 800, lastCloseAt: now - 200 })).toBe(true);
+  });
+
+  it("gives a hand-off a moment for words still on their way, and no more", () => {
+    const handed = { ...turn, handedOn: true, lastCloseAt: now - 2000 };
+    expect(turnOver({ ...handed, now: now + 100 })).toBe(false);
+    expect(turnOver({ ...handed, now: now + 200 })).toBe(true);
+    expect(turnOver({ ...handed, now: now + 100, canTell: false })).toBe(false);
+    expect(turnOver({ ...handed, now: now + 200, canTell: false })).toBe(true);
   });
 
   it("stops waiting on a microphone kept busy, e.g. by a TV close by", () => {
@@ -55,7 +65,7 @@ describe("is the turn over", () => {
     const blind = { ...turn, canTell: false, lastCloseAt: undefined };
     expect(turnOver({ ...blind, now: now + 2000 })).toBe(false);
     expect(turnOver({ ...blind, now: now + 2500 })).toBe(true);
-    expect(turnOver({ ...blind, now, handedOn: true })).toBe(true);
+    expect(turnOver({ ...blind, now: now + 200, handedOn: true })).toBe(true);
   });
 
   it("tells words that end like a sentence by their punctuation, in any language", () => {
@@ -236,6 +246,33 @@ describe("is it meant for Varys", () => {
     expect(whileBusy("okay", { ...after, sinceSaid: 60_000 })).toBe("request");
   });
 
+  it("takes a change of mind while Claude works as a new request in place of the old one", () => {
+    const working = { working: true, sinceSaid: undefined, asked: false, running: true };
+    for (const words of [
+      "actually don't open a pull request, just push the branch",
+      "Actually, no, don't send it. Save it as a draft.",
+      "No, instead push the branch",
+      "Wait, cancel that and check the build",
+      "Forget that, just push the branch",
+      "Oh, never mind, check the build",
+      "Scratch that, play some jazz",
+    ]) {
+      expect(whileBusy(words, working), words).toBe("replace");
+    }
+    for (const words of [
+      "and make it blue",
+      "actually also run the tests",
+      "don't forget the tests",
+      "no worries, take your time",
+    ]) {
+      expect(whileBusy(words, working), words).toBe("addition");
+    }
+    // Once Claude has stopped working, what the user says is a request of its own.
+    expect(whileBusy("never mind, check the build", { ...working, running: false })).toBe(
+      "request",
+    );
+  });
+
   it("keeps short additions for later and passes on only what adds up to something", () => {
     expect(shortAddition("it's called Ventura")).toBe(true);
     expect(shortAddition("and then also run the whole test suite")).toBe(false);
@@ -321,10 +358,20 @@ describe("should Varys speak now", () => {
 
   it("stops Claude's answer for a second of close speech, only in the user's voice once known", () => {
     const voiceNow = () => "other" as const;
-    expect(bargesIn({ closeSpeechMs: 500, voiceKnown: false, voiceNow })).toBe(false);
-    expect(bargesIn({ closeSpeechMs: 1000, voiceKnown: false, voiceNow })).toBe(true);
-    expect(bargesIn({ closeSpeechMs: 1000, voiceKnown: true, voiceNow })).toBe(false);
-    expect(bargesIn({ closeSpeechMs: 1000, voiceKnown: true, voiceNow: () => "user" })).toBe(true);
+    const talking = { talkingNow: true, voiceKnown: false, voiceNow };
+    expect(bargesIn({ ...talking, closeSpeechMs: 500 })).toBe(false);
+    expect(bargesIn({ ...talking, closeSpeechMs: 1000 })).toBe(true);
+    expect(bargesIn({ ...talking, closeSpeechMs: 1000, voiceKnown: true })).toBe(false);
+    expect(
+      bargesIn({ ...talking, closeSpeechMs: 1000, voiceKnown: true, voiceNow: () => "user" }),
+    ).toBe(true);
+  });
+
+  it("doesn't take the quiet end of the request as talking over its answer", () => {
+    const voiceNow = () => "user" as const;
+    expect(bargesIn({ closeSpeechMs: 2400, talkingNow: false, voiceKnown: true, voiceNow })).toBe(
+      false,
+    );
   });
 
   it("says only what came after the part the user talked over", () => {

@@ -160,7 +160,7 @@ describe("conversation scenes", () => {
     await s.wait(5000);
 
     expect(s.tasks).toEqual([]);
-    expect(s.heard()).toContain("tts: game is working, 1 second in.");
+    expect(s.heard().join("\n")).toMatch(/tts: game is working, \d+ seconds? in\./);
   });
 
   it("'what's running?' names sessions in Varys's folders by their work, and skips idle ones", async () => {
@@ -176,7 +176,9 @@ describe("conversation scenes", () => {
     await s.wait(5000);
 
     expect(s.tasks).toEqual([]);
-    expect(s.heard()).toContain("tts: Claude, fix the zap sound, is working, 2 seconds in.");
+    expect(s.heard().join("\n")).toMatch(
+      /tts: Claude, fix the zap sound, is working, \d+ seconds in\./,
+    );
     expect(s.heard().join("\n")).not.toMatch(/Varys is|\.varys|idle|look at the trace/i);
   });
 

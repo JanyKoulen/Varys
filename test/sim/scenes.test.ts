@@ -277,7 +277,7 @@ describe("scenes", () => {
     await openConversation(s);
     await s.user.says("what's on my calendar tonight");
     // The agent asks while Varys is still giving the calendar answer.
-    await s.wait(3800);
+    await s.wait(4300);
     const asked = s.agentAsks("Claude in Varys", "Can I push the branch?");
     await s.wait(700);
     await s.user.says("great thanks");
@@ -335,7 +335,7 @@ describe("scenes", () => {
     expect(s.tasks.map((task) => task.request).join(" ")).toContain("check the open pull requests");
   });
 
-  it.fails("a change of mind mid-task stops the old task and does the new one", async () => {
+  it("a change of mind mid-task stops the old task and does the new one", async () => {
     const s = await start();
     await openConversation(s);
     await s.user.says("open a pull request for the fix");
@@ -347,6 +347,20 @@ describe("scenes", () => {
     expect(opening?.cancelled).toBe(true);
     expect(s.heard()).toContain("tts: I pushed the branch.");
     expect(s.heard()).not.toContain("tts: I opened the pull request.");
+  });
+
+  it("words that add to the task while it runs still join it", async () => {
+    const s = await start();
+    await openConversation(s);
+    await s.user.says("open a pull request for the fix");
+    await s.wait(5000);
+    await s.user.says("and check the tests pass first");
+    await s.wait(30_000);
+
+    expect(s.tasks.map((task) => [task.request, task.added, task.cancelled])).toEqual([
+      ["open a pull request for the fix", ["and check the tests pass first"], false],
+    ]);
+    expect(s.heard()).toContain("tts: I opened the pull request.");
   });
 });
 

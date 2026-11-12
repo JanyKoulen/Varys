@@ -8,7 +8,6 @@ import {
 export interface LiveConversationDependencies {
   connect?: ConnectLiveSocket;
   onError?: (message: string) => void;
-  transcriptSettleMs?: number;
   closeTimeoutMs?: number;
   now?: () => number;
 }

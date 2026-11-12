@@ -20,8 +20,6 @@ const liveUrl = "wss://api.openai.com/v1/live/sessions";
 const sampleRate = 16_000;
 /** Appended context is limited to 500 tokens; stay well under that. */
 const maxAppendChars = 1800;
-/** Transcript deltas can trail the delegation event slightly. */
-const defaultTranscriptSettleMs = 300;
 const defaultCloseTimeoutMs = 15_000;
 const maxWordsChars = 2000;
 /**
@@ -76,7 +74,6 @@ export interface OpenAILiveConversationOptions extends OpenAILiveConversationSet
   apiKey: Secret;
   connect?: ConnectLiveSocket;
   onError?: (message: string) => void;
-  transcriptSettleMs?: number;
   closeTimeoutMs?: number;
   now?: () => number;
 }
@@ -97,11 +94,9 @@ function startSession(
   const connect = options.connect ?? connectWebSocket;
   const onError =
     options.onError ?? ((message: string) => console.error(`Live conversation: ${message}`));
-  const settleMs = options.transcriptSettleMs ?? defaultTranscriptSettleMs;
   const now = options.now ?? Date.now;
   const audio = createAsyncQueue<{ samples: Int16Array; sampleRate: number; channels: number }>();
   const transcriptHandlers = new Set<(update: TranscriptUpdate) => void>();
-  let lastUserTurn = "";
   let lastSpeaker: TranscriptUpdate["speaker"] | undefined;
   let pendingAudio: Int16Array[] = [];
   let requestSinceHandoff = "";
@@ -165,7 +160,6 @@ function startSession(
       }
       if (now() - lastUserAt > staleWordsMs) requestSinceHandoff = "";
       lastUserAt = now();
-      lastUserTurn = lastSpeaker === "user" ? lastUserTurn + text : text;
       requestSinceHandoff += text;
     } else {
       lastAssistantTurn = lastSpeaker === "assistant" ? lastAssistantTurn + text : text;
@@ -184,12 +178,12 @@ function startSession(
 
   /**
    * The delegation event carries no text, so the words are what the user said since the
-   * previous hand-off, as heard, leaving out what the live voice already answered. Varys gets them unchanged: an open session gets them word for
-   * word, and Claude reads them as the user said them.
+   * previous hand-off, as heard, leaving out what the live voice already answered. They go on
+   * at once: Varys gathers the user's words itself and waits for any that come late, so there
+   * is nothing to wait for here.
    */
   const handleDelegation = async (delegationId: string) => {
-    await new Promise((resolve) => setTimeout(resolve, settleMs));
-    const words = (requestSinceHandoff.trim() || lastUserTurn.trim()).slice(0, maxWordsChars);
+    const words = requestSinceHandoff.trim().slice(0, maxWordsChars);
     requestSinceHandoff = "";
     let result: { say: string; context?: string };
     try {

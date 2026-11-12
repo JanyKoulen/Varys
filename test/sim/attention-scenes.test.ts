@@ -206,13 +206,35 @@ describe("attention scenes", () => {
     expect(s.tasks).toHaveLength(1);
   });
 
-  it("naming Varys for small talk leaves it to the live voice", async () => {
+  it("small talk said to Varys by name goes to Claude at once, as quickly as a request", async () => {
+    /** How long after the user stopped Claude got the words, said without the wake word. */
+    const handedAfter = async (words: string) => {
+      const s = await start();
+      await s.user.says(words);
+      const stoppedAt = Date.now();
+      await s.wait(6000);
+      // Varys already heard them: the live voice is never sent the audio to hear them again.
+      expect(s.live[0]?.heard).toEqual([]);
+      expect(s.tasks.map((task) => task.request)).toEqual([words]);
+      await s.stop();
+      sim = undefined;
+      return (s.tasks[0]?.startedAt ?? Number.POSITIVE_INFINITY) - stoppedAt;
+    };
+
+    const request = await handedAfter("Varys what's the weather");
+    const smallTalk = await handedAfter("Varys how are you");
+    expect(smallTalk).toBeLessThanOrEqual(request);
+    expect(smallTalk).toBeLessThan(1500);
+  });
+
+  it("a goodbye said to Varys by name takes the goodbye path at once", async () => {
     const s = await start();
-    await s.user.says("Varys how are you");
+    await s.user.says("bye Varys");
     await s.wait(6000);
 
-    // The live voice hears it and answers it itself.
-    expect(s.live[0]?.heard).toEqual(["Varys how are you"]);
+    expect(s.live[0]?.heard).toEqual([]);
+    expect(s.tasks).toEqual([]);
+    expect(s.heard()).toEqual(["tts: Okay, talk soon.", "tone: closing"]);
   });
 
   it("close speech that isn't a request is left alone, and the trace says why", async () => {

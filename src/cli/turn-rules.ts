@@ -16,11 +16,21 @@ import { stopTask } from "./conversation-router.js";
  */
 export const wordsSettleMs = 500;
 /**
- * The live voice handed the words on, so it thinks the user is done; Varys passes them on once
- * the microphone agrees: no close speech for this long, which is more than a pause between
- * words. While the user still talks, the hand-off waits and the words go on growing.
+ * The live voice hands the words on as soon as it thinks the user is done, and their last words
+ * can still be on their way: a handed-on turn waits this long after its last words, which costs
+ * nothing once they have stopped coming.
  */
-export const handOffQuietMs = 600;
+export const handOffSettleMs = 200;
+/** Close speech heard this recently: the user is in the middle of saying something. */
+export const midSpeechMs = 600;
+/**
+ * The live voice handed the words on, so it thinks the user is done; Varys passes them on once
+ * the microphone agrees: no close speech for this long. The live voice hands on as soon as
+ * 0.6 s after the user stops, so this is what keeps a breath between two sentences of one
+ * thought (0.9 s on a real one) from cutting it in two. While the user still talks, the
+ * hand-off waits and the words go on growing.
+ */
+export const handOffQuietMs = 1000;
 /**
  * Without a hand-off, Varys decides the user is done itself once the microphone has heard no
  * close speech for this long after words that end like a sentence: long enough for a breath,
@@ -72,6 +82,21 @@ export const overVoiceCloseMs = 4000;
 /** Short words said over Varys that stop it. */
 export const stopWords =
   /^(?:(?:no|oh|okay|ok|hey|varys)\W+)*(stop|wait|hold on|pause|enough|cancel|quiet|be quiet|shut up|shush|sorry)\b/i;
+
+/** "Actually, don't…", "no, instead…", "wait, cancel that…". */
+const takeBack = String.raw`(?:actually|no|wait)\W+(?:(?:no|wait)\W+)*(?:don'?t|do not|instead|forget|scratch|cancel|stop|never ?mind)\b`;
+/** "Instead…", "forget that…", "scratch that…", "never mind…", "change of plan…". */
+const redirect =
+  "instead|forget (?:that|it|about (?:that|it))|scratch that|never ?mind|change of plans?";
+/**
+ * The user takes back what Claude is working on and asks for something else: "actually, don't
+ * open a PR, just push the branch", "forget that, just push it", "never mind, check the build".
+ * Words must follow: "never mind" alone only stops the work.
+ */
+const changeOfMind = new RegExp(
+  String.raw`^(?:(?:oh|um+|uh+|hey|okay|ok|sorry|varys)\W+)*(?:${takeBack}|(?:${redirect})\b)\W*[\p{L}\p{N}]`,
+  "iu",
+);
 
 /** Said over Varys without wanting it to stop. */
 const acknowledgement =
@@ -161,11 +186,11 @@ export interface TurnTiming {
  * talks waits, so a sentence isn't cut in two.
  */
 export function turnOver(turn: TurnTiming): boolean {
+  const settledAt = turn.lastWordsAt + (turn.handedOn ? handOffSettleMs : wordsSettleMs);
+  if (turn.now < settledAt) return false;
   if (!turn.canTell) {
     return turn.handedOn || turn.now - turn.lastWordsAt >= wordsOnlyEndMs;
   }
-  const settledAt = turn.lastWordsAt + (turn.handedOn ? 0 : wordsSettleMs);
-  if (turn.now < settledAt) return false;
   const quiet = turn.handedOn
     ? handOffQuietMs
     : endsLikeSentence(turn.text)
@@ -323,6 +348,9 @@ export interface BusySituation {
 /**
  * - acknowledgement: "yeah" or "mm" while Claude works or just after it answered; Varys stays
  *   quiet about it.
+ * - replace: the user changed their mind while Claude works, "actually, don't open a PR, just
+ *   push the branch": the running request stops before it does what they took back, and the
+ *   new one starts.
  * - addition: Claude is still working, so the words join that request instead of a second run
  *   piling on; a short bit is kept until it is done if it can't join now.
  * - request: something new for Claude.
@@ -330,12 +358,13 @@ export interface BusySituation {
 export function whileBusy(
   words: string,
   situation: BusySituation,
-): "acknowledgement" | "addition" | "request" {
+): "acknowledgement" | "replace" | "addition" | "request" {
   const recent = situation.sinceSaid !== undefined && situation.sinceSaid < acknowledgeMs;
   if ((situation.working || recent) && !situation.asked && acknowledges(words)) {
     return "acknowledgement";
   }
-  return situation.running ? "addition" : "request";
+  if (!situation.running) return "request";
+  return changeOfMind.test(words.trim()) ? "replace" : "addition";
 }
 
 /** A bit said while Claude works that is short enough to wait for it, e.g. "it's called…". */
@@ -400,7 +429,7 @@ export function answerNow(situation: {
 }): boolean {
   if (situation.now - situation.since >= userDoneMaxMs) return true;
   return (
-    !situation.userTurnOpen && !talkedWithin(situation.lastCloseAt, situation.now, handOffQuietMs)
+    !situation.userTurnOpen && !talkedWithin(situation.lastCloseAt, situation.now, midSpeechMs)
   );
 }
 
@@ -419,15 +448,18 @@ export function stopsAnswer(words: string): boolean {
 }
 
 /**
- * Close speech over Claude's answer stops it at once once it lasts `bargeInMs`; once Varys
- * knows the user's voice, only their voice does. `voiceNow` is asked only then, since telling
- * a voice runs a model.
+ * Close speech over Claude's answer stops it at once once it lasts `bargeInMs`, while the user
+ * is talking: not in the quiet just after the words that asked for the answer. Once Varys knows
+ * the user's voice, only their voice does. `voiceNow` is asked only then, since telling a voice
+ * runs a model.
  */
 export function bargesIn(situation: {
   closeSpeechMs: number;
+  /** The microphone hears close speech now. */
+  talkingNow: boolean;
   voiceKnown: boolean;
   voiceNow: () => Voice;
 }): boolean {
-  if (situation.closeSpeechMs < bargeInMs) return false;
+  if (situation.closeSpeechMs < bargeInMs || !situation.talkingNow) return false;
   return situation.voiceKnown ? situation.voiceNow() === "user" : true;
 }

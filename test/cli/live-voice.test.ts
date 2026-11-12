@@ -7,6 +7,7 @@ import {
   type LiveVoiceParts,
   type LiveVoiceSession,
 } from "../../src/cli/live-voice.js";
+import { handOffSettleMs } from "../../src/cli/turn-rules.js";
 import {
   audioStreamOf,
   fakeAudioSink,
@@ -112,6 +113,16 @@ function fakeSpeech(said: string[], marks: () => SpeechMarks = () => ({})): Spee
 
 async function flush(): Promise<void> {
   await vi.advanceTimersByTimeAsync(0);
+}
+
+/**
+ * The live voice hands the user's words on, and Varys takes them once they have settled.
+ * Resolves with what the live voice is told.
+ */
+async function handOn(session: FakeSession | undefined, words: string) {
+  const told = session?.handOff(words);
+  await vi.advanceTimersByTimeAsync(handOffSettleMs);
+  return told;
 }
 
 /** Claude's answer, written in two pieces. */
@@ -343,14 +354,14 @@ describe("live voice", () => {
     void t.live.ask?.("computer", "What are you working on?", new AbortController().signal);
     await flush();
     session?.say({ speaker: "user", text: "Testing Varys." });
-    expect((await session?.handOff("Testing Varys."))?.context).toContain("already has it");
+    expect((await handOn(session, "Testing Varys."))?.context).toContain("already has it");
     session?.say({ speaker: "assistant", text: "Mhm." });
     await flush();
-    expect((await session?.handOff("Testing Varys."))?.say).toBe("");
+    expect((await handOn(session, "Testing Varys."))?.say).toBe("");
     expect(t.routed).toEqual([]);
 
     await vi.advanceTimersByTimeAsync(9000);
-    await session?.handOff("Check my email.");
+    await handOn(session, "Check my email.");
     expect(t.routed).toEqual(["Check my email."]);
   });
 
@@ -397,7 +408,7 @@ describe("live voice", () => {
     await flush();
     expect(conductor.state("computer")).toBe("talking");
     const session = t.conversation.sessions[0];
-    await session?.handOff("Check my email.");
+    await handOn(session, "Check my email.");
     expect(conductor.state("computer")).toBe("working");
     finish("No new email.");
     await flush();
@@ -421,7 +432,7 @@ describe("live voice", () => {
     session?.say({ speaker: "user", text: "create an issue " });
     session?.say({ speaker: "user", text: "about the flaky test" });
     session?.say({ speaker: "assistant", text: "On it." });
-    const result = await session?.handOff("create an issue about the flaky test");
+    const result = await handOn(session, "create an issue about the flaky test");
     expect(result?.say).toBe("");
     expect(result?.context).toContain("The answer is being said out loud");
     await flush();
@@ -451,7 +462,7 @@ describe("live voice", () => {
     const session = t.conversation.sessions[0];
 
     session?.say({ speaker: "user", text: "what chats are open?" });
-    await session?.handOff("what chats are open?");
+    await handOn(session, "what chats are open?");
     await flush();
     expect(t.spoken).toEqual(["Done, the issue is created."]);
 
@@ -472,7 +483,7 @@ describe("live voice", () => {
     t.live.watch("computer");
     t.wake("computer");
     await flush();
-    const result = await t.conversation.sessions[0]?.handOff("tell the game the jump is floaty");
+    const result = await handOn(t.conversation.sessions[0], "tell the game the jump is floaty");
     // Varys says it itself, in its one voice; the live voice only hears that it was said.
     expect(result?.say).toBe("");
     expect(result?.context).toContain("Say nothing");
@@ -499,8 +510,8 @@ describe("live voice", () => {
     t.wake("computer");
     await flush();
     const session = t.conversation.sessions[0];
-    await session?.handOff("open a pull request");
-    expect((await session?.handOff("stop"))?.say).toBe("");
+    await handOn(session, "open a pull request");
+    expect((await handOn(session, "stop"))?.say).toBe("");
     await flush();
     expect(t.spoken).toContain("Okay, I stopped.");
     expect(states).toEqual([false, true]);
@@ -523,7 +534,7 @@ describe("live voice", () => {
     t.wake("computer");
     await flush();
     const session = t.conversation.sessions[0];
-    await session?.handOff("check who made the slides");
+    await handOn(session, "check who made the slides");
     session?.say({ speaker: "user", text: "Stop." });
     session?.say({ speaker: "assistant", text: "Okay. Stopping." });
     await vi.advanceTimersByTimeAsync(6000);
@@ -552,10 +563,10 @@ describe("live voice", () => {
     t.wake("computer");
     await flush();
     const session = t.conversation.sessions[0];
-    await session?.handOff("find the internship and draft answers");
-    expect((await session?.handOff("It's called like"))?.context).toContain("Say nothing");
-    await session?.handOff("Yeah.");
-    await session?.handOff("120ft Factory.");
+    await handOn(session, "find the internship and draft answers");
+    expect((await handOn(session, "It's called like"))?.context).toContain("Say nothing");
+    await handOn(session, "Yeah.");
+    await handOn(session, "120ft Factory.");
     expect(ran).toEqual(["find the internship and draft answers"]);
     finish("Found it.");
     await flush();
@@ -582,12 +593,12 @@ describe("live voice", () => {
     t.wake("computer");
     await flush();
     const session = t.conversation.sessions[0];
-    await session?.handOff("what's the weather");
+    await handOn(session, "what's the weather");
     await flush();
-    await session?.handOff("yeah");
-    await session?.handOff("draft the email");
+    await handOn(session, "yeah");
+    await handOn(session, "draft the email");
     await flush();
-    await session?.handOff("yes");
+    await handOn(session, "yes");
     await flush();
     expect(ran).toEqual(["what's the weather", "draft the email", "yes"]);
   });
@@ -598,7 +609,7 @@ describe("live voice", () => {
     t.wake("computer");
     await flush();
     const session = t.conversation.sessions[0];
-    await session?.handOff("what iPhone is this");
+    await handOn(session, "what iPhone is this");
     await flush();
     session?.say({ speaker: "user", text: "It's actually iPhone 18 Pro, with the new red" });
     await vi.advanceTimersByTimeAsync(6000);
@@ -635,7 +646,7 @@ describe("live voice", () => {
     const session = t.conversation.sessions[0];
     session?.say({ speaker: "user", text: "and in other news tonight" });
     t.microphones.emit("computer", new Int16Array(1600));
-    expect((await session?.handOff("and in other news tonight"))?.say).toBe("");
+    expect((await handOn(session, "and in other news tonight"))?.say).toBe("");
     expect(t.routed).toEqual([]);
 
     await vi.advanceTimersByTimeAsync(5000);
@@ -720,7 +731,7 @@ describe("live voice", () => {
     expect(session?.forgotten).toBe(1);
 
     // The live voice got to it after all: once is enough.
-    await session?.handOff("play Last Christmas");
+    await handOn(session, "play Last Christmas");
     expect(t.routed).toEqual(["play Last Christmas"]);
   });
 
@@ -732,7 +743,7 @@ describe("live voice", () => {
     const session = t.conversation.sessions[0];
     session?.say({ speaker: "user", text: "play Last Christmas" });
     session?.say({ speaker: "assistant", text: "On it." });
-    await session?.handOff("play Last Christmas");
+    await handOn(session, "play Last Christmas");
     await vi.advanceTimersByTimeAsync(6000);
     expect(t.routed).toEqual(["play Last Christmas"]);
   });
@@ -763,7 +774,7 @@ describe("live voice", () => {
     t.wake("computer");
     await flush();
     const session = t.conversation.sessions[0];
-    await session?.handOff("what's the weather");
+    await handOn(session, "what's the weather");
     t.setSpeaking(true);
     t.microphones.emit("computer", new Int16Array(160));
     expect(session?.sent).toEqual([]);
@@ -796,11 +807,14 @@ describe("live voice", () => {
     clock = 1200;
     session?.say({ speaker: "assistant", text: "On it." });
     clock = 2000;
-    await session?.handOff("check my calendar");
-    await flush();
+    const told = session?.handOff("check my calendar");
+    // Varys takes the words once they have settled.
+    clock += handOffSettleMs;
+    await vi.advanceTimersByTimeAsync(handOffSettleMs);
+    await told;
     expect(t.lines).toContain("+1.2s Varys starts replying");
     expect(t.lines).toContain("+2.0s the user's words, as handed on:\n    check my calendar");
-    expect(t.lines).toContain("+2.0s Claude's first words");
+    expect(t.lines).toContain("+2.2s Claude's first words");
   });
 
   it("traces when each step of a reply came after the user stopped talking", async () => {
@@ -819,7 +833,7 @@ describe("live voice", () => {
     session?.say({ speaker: "user", text: "Check my calendar." });
     clock = 1600;
     session?.say({ speaker: "assistant", text: "One moment." });
-    await session?.handOff("Check my calendar.");
+    await handOn(session, "Check my calendar.");
     session?.end("closed");
     await flush();
     expect(t.lines).toContain(
@@ -844,15 +858,19 @@ describe("live voice", () => {
     t.live.watch("computer");
     t.wake("computer");
     await flush();
-    await t.conversation.sessions[0]?.handOff("any new email?");
-    // Varys has said nothing since the hand-off: after three quiet seconds it says what's going on.
-    clock = 2000;
+    const told = t.conversation.sessions[0]?.handOff("any new email?");
+    // Varys takes the words once they have settled, and hands them to Claude.
+    clock = handOffSettleMs;
+    await vi.advanceTimersByTimeAsync(handOffSettleMs);
+    await told;
+    // Varys has said nothing since: after three quiet seconds it says what's going on.
+    clock += 2000;
     await vi.advanceTimersByTimeAsync(2000);
     expect(t.spoken).toEqual([]);
-    clock = 3000;
+    clock += 1000;
     await vi.advanceTimersByTimeAsync(1000);
     expect(t.spoken).toEqual(["Using Gmail."]);
-    clock = 5000;
+    clock += 2000;
     await vi.advanceTimersByTimeAsync(2000);
     // Once Claude's own words come, nothing more is said about what it is doing, and the line
     // that hasn't started playing yet is dropped rather than holding up the answer.
@@ -880,7 +898,11 @@ describe("live voice", () => {
     const session = t.conversation.sessions[0];
     session?.say({ speaker: "user", text: "any new email?" });
     session?.say({ speaker: "assistant", text: "On it." });
-    await session?.handOff("any new email?");
+    const told = session?.handOff("any new email?");
+    // Varys takes the words once they have settled.
+    clock = handOffSettleMs;
+    await vi.advanceTimersByTimeAsync(handOffSettleMs);
+    await told;
     for (let at = 500; at <= 6000; at += 500) {
       clock = at;
       await vi.advanceTimersByTimeAsync(500);
@@ -897,7 +919,7 @@ describe("live voice", () => {
     const session = t.conversation.sessions[0];
     session?.say({ speaker: "user", text: "create the issue" });
     session?.say({ speaker: "assistant", text: "On it." });
-    await session?.handOff("create the issue");
+    await handOn(session, "create the issue");
     await flush();
     const onIt = t.speeches.find((speech) => speech.said() === "On it.");
     expect(onIt?.stopped).toBe(true);
@@ -945,7 +967,7 @@ describe("live voice", () => {
     t.wake("computer");
     await flush();
     const session = t.conversation.sessions[0];
-    expect((await session?.handOff("Okay, clear the cache please."))?.say).toBe("");
+    expect((await handOn(session, "Okay, clear the cache please."))?.say).toBe("");
     expect(t.spoken).toEqual(["Okay, starting fresh."]);
     expect(t.routed).toEqual([]);
     expect(fresh).toBe(0);
@@ -971,7 +993,7 @@ describe("live voice", () => {
     await flush();
     const session = t.conversation.sessions[0];
 
-    await session?.handOff("check my calendar");
+    await handOn(session, "check my calendar");
     await vi.advanceTimersByTimeAsync(60_000);
     expect(session?.closed).toBe(false);
 
@@ -1012,7 +1034,7 @@ describe("live voice", () => {
     t.wake("computer");
     await flush();
     const session = t.conversation.sessions[0];
-    await session?.handOff("open X and scroll");
+    await handOn(session, "open X and scroll");
     await vi.advanceTimersByTimeAsync(120_000);
     expect(session?.closed).toBe(false);
 
@@ -1054,7 +1076,7 @@ describe("live voice", () => {
     await flush();
     const session = t.conversation.sessions[0];
     await vi.advanceTimersByTimeAsync(59_000);
-    await session?.handOff("which PRs are left");
+    await handOn(session, "which PRs are left");
     await vi.advanceTimersByTimeAsync(60_000);
     expect(t.spoken).toEqual(["Should I ask it which PRs are left?"]);
     expect(session?.closed).toBe(false);
@@ -1088,7 +1110,7 @@ describe("live voice", () => {
     t.wake("computer");
     await flush();
     const session = t.conversation.sessions[0];
-    await session?.handOff("open X and scroll");
+    await handOn(session, "open X and scroll");
     await vi.advanceTimersByTimeAsync(60_000 + 5 * 60_000);
     expect(t.spoken).toEqual(["Sorry, that took too long, so I stopped it."]);
     expect(session?.closed).toBe(true);
@@ -1131,7 +1153,7 @@ describe("live voice", () => {
     t.live.watch("computer");
     t.wake("computer");
     await flush();
-    await t.conversation.sessions[0]?.handOff("check my calendar");
+    await handOn(t.conversation.sessions[0], "check my calendar");
     await flush();
     await vi.advanceTimersByTimeAsync(25_000);
     t.conversation.sessions[0]?.say({ speaker: "user", text: "and in the game project " });
@@ -1149,7 +1171,7 @@ describe("live voice", () => {
     await flush();
     const session = t.conversation.sessions[0];
     session?.say({ speaker: "user", text: "check my calendar" });
-    await session?.handOff("check my calendar");
+    await handOn(session, "check my calendar");
     expect(t.lines.join("\n")).not.toContain("check my calendar");
     expect(traced).toContain('This computer heard: "check my calendar"');
     expect(

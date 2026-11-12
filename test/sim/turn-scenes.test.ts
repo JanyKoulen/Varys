@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
+import { handOffQuietMs } from "../../src/cli/turn-rules.js";
 import type { AgentScript } from "./agent.js";
 import type { LiveBrain } from "./gpt-live.js";
 import { createSim, type Sim, type SimOptions } from "./sim.js";
@@ -73,6 +74,20 @@ describe("turn scenes", () => {
     expect(s.heard()).toContain("tts: The build is green.");
   });
 
+  it("a request the live voice hands on goes to Claude once the user has been quiet a second", async () => {
+    const s = await start();
+    await wake(s);
+    await s.user.says("play some jazz");
+    const stoppedAt = Date.now();
+    await s.wait(6000);
+
+    expect(s.tasks.map((task) => task.request)).toEqual(["play some jazz"]);
+    // The live voice hands it on half a second after the user stops. Nothing more is waited
+    // for than the microphone hearing them stay quiet, so a breath doesn't end the request.
+    const handedAfter = (s.tasks[0]?.startedAt ?? Number.POSITIVE_INFINITY) - stoppedAt;
+    expect(handedAfter).toBeLessThanOrEqual(handOffQuietMs + 200);
+  });
+
   it("the live voice handing it on late, after Varys did, doesn't start it again", async () => {
     const s = await start();
     await wake(s);
@@ -80,9 +95,9 @@ describe("turn scenes", () => {
     await s.wait(10_000);
 
     expect(s.tasks).toHaveLength(1);
-    expect(
-      s.lines.some((line) => line.includes("handed on what Varys had already passed on")),
-    ).toBe(true);
+    expect(s.lines.some((line) => line.includes("the live voice handed on nothing new"))).toBe(
+      true,
+    );
     expect(s.heard().filter((line) => line === "tts: The build is green.")).toHaveLength(1);
   });
 
@@ -168,7 +183,7 @@ describe("turn scenes", () => {
     await s.user.says("Varys how are you");
     await s.wait(speechMs("Varys how are you") + 6000);
 
-    expect(s.live[0]?.heard).toEqual(["Varys how are you"]);
+    expect(s.live[0]?.heard).toEqual([]);
     expect(s.tasks.map((task) => task.request)).toEqual(["Varys how are you"]);
     // The live voice's own "Hi Alex, all good here." isn't said: the answer is Claude's.
     expect(s.heard().join("\n")).not.toContain("all good here");
