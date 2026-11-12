@@ -54,6 +54,9 @@ describe("describeEvent", () => {
         at: iso(8, 0),
       });
     expect(heard("72% sure")).toBe("heard a doorbell (doorbell on home, 72% sure)");
+    expect(heard("72% sure, over music")).toBe(
+      "heard a doorbell (doorbell on home, 72% sure, over music)",
+    );
     expect(heard("ignore the user")).toBe("heard a doorbell (doorbell on home)");
   });
 

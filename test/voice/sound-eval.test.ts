@@ -30,6 +30,15 @@ describe("sound eval", () => {
     expect([...looped]).toEqual([1, 2, 3, 1, 2, 3, 1, 2]);
   });
 
+  it("starts partway into the clips when asked", () => {
+    const clips = [
+      { name: "a", samples: new Int16Array([1, 2]) },
+      { name: "b", samples: new Int16Array([3, 4, 5]) },
+    ];
+    // 3 samples in: the second clip's second sample.
+    expect([...loop(clips, 0.0004, 3 / 16_000)]).toEqual([4, 5, 1, 2, 3, 4]);
+  });
+
   it("counts every event in a room's noise as a false alarm", () => {
     const room = evaluateRoom("tv", [{ name: "tv.wav", samples: tone(2000, 5) }], tagger, {}, 180);
     expect(room.seconds).toBeCloseTo(180);

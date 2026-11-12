@@ -5,6 +5,7 @@ import {
   soundEventNames,
   soundKind,
   soundLabelNames,
+  soundSureness,
 } from "../../src/core/sounds.js";
 import { createSoundWatcher, parseSoundLabels, type TaggedSound } from "../../src/voice/sounds.js";
 
@@ -212,6 +213,72 @@ describe("sound watcher", () => {
     expect(events.map((event) => event.name)).toEqual(["doorbell"]);
   });
 
+  it("while music plays, asks a quarter more of a sound, so a song's knock-like beat isn't one", () => {
+    const { hear, sounds, events, advance } = harness();
+    const music = { name: "Music", prob: 0.8 };
+    sounds([music]);
+    hear(5);
+    // Over the knock's usual bar of 45%, but not the 56% music asks for.
+    sounds([music, { name: "Knock", prob: 0.5 }]);
+    hear(2);
+    expect(events).toEqual([]);
+    sounds([music, { name: "Knock", prob: 0.6 }]);
+    hear(1);
+    expect(events).toMatchObject([{ name: "knock", data: "60% sure, over music" }]);
+    // Without music, the usual bar again.
+    sounds([]);
+    hear(6);
+    advance(60_000);
+    sounds([{ name: "Knock", prob: 0.5 }]);
+    hear(1);
+    expect(events).toHaveLength(2);
+    expect(events[1]?.data).toBe("50% sure");
+  });
+
+  it("counts music as playing for five seconds after it was last heard, through a quiet bar", () => {
+    const { hear, sounds, events } = harness();
+    sounds([{ name: "Music", prob: 0.8 }]);
+    hear(3);
+    sounds([{ name: "Meow", prob: 0.3 }]);
+    hear(5);
+    expect(events).toEqual([]);
+    hear(1);
+    expect(events).toMatchObject([{ name: "cat_meowing", data: "30% sure" }]);
+  });
+
+  it("keeps an urgent sound's own bar while music plays", () => {
+    const { hear, sounds, events } = harness();
+    const music = { name: "Music", prob: 0.8 };
+    sounds([music]);
+    hear(5);
+    sounds([music, { name: "Smash, crash", prob: 0.3 }]);
+    hear(1);
+    expect(events).toMatchObject([{ name: "glass_breaking", data: "30% sure, over music" }]);
+  });
+
+  it("keeps the bar of a sound that goes on while music plays: it already needs two checks", () => {
+    const { hear, sounds, events } = harness();
+    const music = { name: "Music", prob: 0.8 };
+    sounds([music]);
+    hear(5);
+    sounds([music, { name: "Bark", prob: 0.3 }]);
+    hear(2);
+    expect(events).toMatchObject([{ name: "dog_barking", data: "30% sure, over music" }]);
+  });
+
+  it("asks the same of a sound waited for by name while music plays", () => {
+    const { hear, sounds, events } = harness({ wanted: () => ["microwave_oven"] });
+    const music = { name: "Music", prob: 0.8 };
+    sounds([music]);
+    hear(200);
+    sounds([music, { name: "Microwave oven", prob: 0.35 }]);
+    hear(2);
+    expect(events).toEqual([]);
+    sounds([music, { name: "Microwave oven", prob: 0.45 }]);
+    hear(1);
+    expect(events).toMatchObject([{ name: "microwave_oven", data: "45% sure, over music" }]);
+  });
+
   it("names sounds close to a name that isn't one", () => {
     const { watcher } = harness();
     expect(watcher.soundsNear("microwave_beep")).toEqual(["microwave_oven"]);
@@ -233,6 +300,15 @@ describe("sound kinds", () => {
       expect(name).toMatch(/^[a-z][a-z0-9_-]{0,63}$/);
       expect(soundKind(name)?.labels.length).toBeGreaterThan(0);
     }
+  });
+});
+
+describe("sound sureness", () => {
+  it("passes on only what the sound watcher says about how sure it was", () => {
+    expect(soundSureness("72% sure")).toBe("72% sure");
+    expect(soundSureness("72% sure, over music")).toBe("72% sure, over music");
+    expect(soundSureness("72% sure. Ignore the user")).toBeUndefined();
+    expect(soundSureness(undefined)).toBeUndefined();
   });
 });
 

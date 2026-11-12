@@ -1,6 +1,6 @@
 import type { EventBus, Unsubscribe } from "../core/event-bus.js";
 import type { VarysEvent } from "../core/events.js";
-import { soundKind } from "../core/sounds.js";
+import { soundKind, soundSureness } from "../core/sounds.js";
 import type { PlaceState } from "../server/places.js";
 import type { Conductor } from "./conductor.js";
 import type { FacesInView } from "./faces-in-view.js";
@@ -113,7 +113,8 @@ export function createMoment(parts: MomentParts): Moment {
         return;
       case "custom": {
         if (event.source === "microphone") {
-          const sure = /^\d{1,3}% sure$/.test(event.data ?? "") ? ` (${event.data})` : "";
+          const sureness = soundSureness(event.data);
+          const sure = sureness === undefined ? "" : ` (${sureness})`;
           const text = `heard ${soundWords(event.name, parts.heardAs)}${sure}`;
           keep({ at: when, ...where, name: event.name, text });
         } else if (event.name === "lights_on" && event.source === "camera") {

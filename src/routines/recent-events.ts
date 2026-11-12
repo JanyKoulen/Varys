@@ -1,6 +1,6 @@
 import { writeFile } from "node:fs/promises";
 import type { VarysEvent } from "../core/events.js";
-import { soundKind } from "../core/sounds.js";
+import { soundKind, soundSureness } from "../core/sounds.js";
 
 export interface RecentEntry {
   at: Date;
@@ -58,7 +58,8 @@ export function describeEvent(event: VarysEvent): string {
       const sound = event.source === "microphone" ? soundKind(event.name) : undefined;
       if (sound !== undefined) {
         const where = event.deviceId === undefined ? "" : ` on ${event.deviceId}`;
-        const sure = /^\d{1,3}% sure$/.test(event.data ?? "") ? `, ${event.data}` : "";
+        const sureness = soundSureness(event.data);
+        const sure = sureness === undefined ? "" : `, ${sureness}`;
         return `heard ${sound.words} (${event.name}${where}${sure})`;
       }
       const from = event.source === undefined ? "" : ` from ${event.source}`;

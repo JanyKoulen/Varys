@@ -125,6 +125,23 @@ const anySoundThreshold = 0.3;
 const recentChecks = 120;
 /** A sound heard in more of the recent checks than this has been going on; it didn't start. */
 const goingOnShare = 0.25;
+/**
+ * Music fools the model into hearing a knock or a cat now and then, just over its bar (48% for
+ * a 45% knock bar, 30% for a 25% cat). While music plays, a sound one check is enough for
+ * needs this much more, a quarter more for a knock: 56%. Measured with
+ * `scripts/eval-sounds.mjs` on real recordings under 22 songs and pieces, it still hears 98
+ * of the 109 knocks, claps and cats heard before. Hearing such a sound twice was tried too,
+ * and lost half the knocks: a knock stands out in only one two-second check. Sounds that go
+ * on, such as a dog or a siren, already need two checks, which music didn't fake, so they keep
+ * their bar.
+ */
+const musicRaise = 1.25;
+/** How likely the model must think music is for a check to count as hearing it. */
+const musicThreshold = 0.5;
+/** Music heard this recently still plays: a song has quiet moments. */
+const musicMemoryMs = 5000;
+/** Labels that are music themselves, such as "Pop music": music playing changes nothing there. */
+const musicLabels = /music/i;
 
 /** What a place has sounded like lately: the share of recent checks each label was in. */
 interface Lately {
@@ -146,6 +163,8 @@ interface DeviceEars {
   firedAt: Map<string, number>;
   hearing: { labels: string[]; at: number };
   lately: Lately;
+  /** When a check last heard music. */
+  musicAt?: number;
 }
 
 /** Takes one check into what the place sounded like lately; silence has no sound in it. */
@@ -232,6 +251,8 @@ export function createSoundWatcher(options: SoundWatcherOptions): SoundWatcher {
       }
     }
     const probs = new Map(tags.map((tag) => [tag.name, tag.prob]));
+    if ((probs.get("Music") ?? 0) >= musicThreshold) ears.musicAt = time;
+    const music = ears.musicAt !== undefined && time - ears.musicAt <= musicMemoryMs;
     ears.hearing = {
       labels: [...tags]
         .filter((tag) => tag.prob >= hearingThreshold && !vagueLabels.has(tag.name))
@@ -250,7 +271,10 @@ export function createSoundWatcher(options: SoundWatcherOptions): SoundWatcher {
         kind.onlyNew &&
         best !== undefined &&
         (ears.lately.share.get(best.name) ?? 0) > goingOnShare;
-      const hit = best !== undefined && best.prob >= kind.threshold && !goingOn;
+      const overMusic = music && !kind.labels.some((label) => musicLabels.test(label));
+      const raise = overMusic && kind.hits === 1 && kind.urgent !== true;
+      const bar = raise ? kind.threshold * musicRaise : kind.threshold;
+      const hit = best !== undefined && best.prob >= bar && !goingOn;
       const recent = [...(ears.found.get(kind.event) ?? []), hit].slice(-3);
       ears.found.set(kind.event, recent);
       if (!hit || best === undefined) continue;
@@ -259,12 +283,13 @@ export function createSoundWatcher(options: SoundWatcherOptions): SoundWatcher {
       if (firedAt !== undefined && time - firedAt < cooldownMs) continue;
       ears.firedAt.set(kind.event, time);
       ears.found.delete(kind.event);
+      const sure = `${Math.round(best.prob * 100)}% sure`;
       options.publish({
         type: "custom",
         name: kind.event,
         source: "microphone",
         deviceId,
-        data: `${Math.round(best.prob * 100)}% sure`,
+        data: overMusic ? `${sure}, over music` : sure,
         at: new Date(time).toISOString(),
       });
     }

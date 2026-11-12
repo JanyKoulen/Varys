@@ -18,13 +18,19 @@ export interface SoundKind {
    * so a single moment that merely resembles one isn't an event; one for short sounds.
    */
   hits: 1 | 2;
+  /**
+   * Missing it is worse than a false alarm, as with a smoke alarm, so music playing doesn't
+   * make it any harder to hear.
+   */
+  urgent?: true;
 }
 
 /**
  * The sounds Varys can hear, with CED-tiny. Each check looks at two seconds of audio, once a
  * second. Knock, alarm clock, baby crying, dog, cat and glass were tuned on real recordings
  * (ESC-50 folds 1-3, with everyday noise) and checked on recordings kept apart (folds 4-5),
- * with `scripts/eval-sounds.mjs`; the rest have no such recordings yet.
+ * with `scripts/eval-sounds.mjs`; the rest have no such recordings yet. While music plays, a
+ * sound one check is enough for must be heard more clearly, unless it is urgent.
  */
 export const soundKinds: readonly SoundKind[] = [
   {
@@ -41,6 +47,7 @@ export const soundKinds: readonly SoundKind[] = [
     labels: ["Smoke detector, smoke alarm", "Fire alarm"],
     threshold: 0.4,
     hits: 2,
+    urgent: true,
   },
   {
     event: "alarm_clock",
@@ -62,6 +69,7 @@ export const soundKinds: readonly SoundKind[] = [
     labels: ["Baby cry, infant cry"],
     threshold: 0.2,
     hits: 2,
+    urgent: true,
   },
   {
     event: "dog_barking",
@@ -84,6 +92,7 @@ export const soundKinds: readonly SoundKind[] = [
     labels: ["Shatter", "Breaking", "Smash, crash"],
     threshold: 0.2,
     hits: 1,
+    urgent: true,
   },
   {
     event: "siren",
@@ -104,6 +113,14 @@ export const soundEventNames: readonly string[] = soundKinds.map((kind) => kind.
 
 export function soundKind(event: string): SoundKind | undefined {
   return soundKinds.find((kind) => kind.event === event);
+}
+
+/**
+ * How sure the sound watcher was, from a sound event's data, e.g. "72% sure" or "72% sure,
+ * over music"; undefined for any other text, which may come from anyone.
+ */
+export function soundSureness(data: string | undefined): string | undefined {
+  return data !== undefined && /^\d{1,3}% sure(, over music)?$/.test(data) ? data : undefined;
 }
 
 /** Lowercase words joined by `_`: "Water tap" is `water_tap`, "Police car (siren)" `police_car_siren`. */

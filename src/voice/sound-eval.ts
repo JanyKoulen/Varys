@@ -52,15 +52,22 @@ function listener(tagger: SoundTagger, settings: WatcherSettings) {
   };
 }
 
-/** The clips one after another, again from the first, until it lasts `seconds`. */
-export function loop(clips: readonly Clip[], seconds: number): Pcm16Mono16k {
+/**
+ * The clips one after another, again from the first, until it lasts `seconds`. With `from`, it
+ * starts that many seconds into them, so each sound can have a different part of a song under it.
+ */
+export function loop(clips: readonly Clip[], seconds: number, from = 0): Pcm16Mono16k {
   const length = Math.round(seconds * sampleRate);
   const out = new Int16Array(length);
-  if (clips.every((clip) => clip.samples.length === 0)) return out;
+  const total = clips.reduce((sum, clip) => sum + clip.samples.length, 0);
+  if (total === 0) return out;
+  let skip = Math.round(from * sampleRate) % total;
   let at = 0;
   for (let i = 0; at < length; i = (i + 1) % clips.length) {
     const samples = clips[i]?.samples ?? new Int16Array(0);
-    const take = samples.subarray(0, length - at);
+    const start = Math.min(skip, samples.length);
+    skip -= start;
+    const take = samples.subarray(start, start + length - at);
     out.set(take, at);
     at += take.length;
   }
@@ -119,21 +126,24 @@ export interface SoundResult {
 /**
  * Plays one recording of a sound, e.g. a knock, the way it happens at home: after a minute of
  * the room's noise (or of quiet), with the noise going on under it, then two seconds more.
- * Heard when the watcher fires the expected event during the clip or just after.
+ * Heard when the watcher fires the expected event during the clip or just after. The noise
+ * starts `from` seconds into the room's recordings.
  */
 export function evaluateSound(
   event: string,
   clip: Clip,
   tagger: SoundTagger,
   settings: WatcherSettings = {},
-  room?: { name: string; clips: readonly Clip[] },
+  room?: { name: string; clips: readonly Clip[]; from?: number },
   warmSeconds = 60,
 ): SoundResult {
   const clipSeconds = clip.samples.length / sampleRate;
   const tailSeconds = 2;
   const total = warmSeconds + clipSeconds + tailSeconds;
   const bed =
-    room === undefined ? new Int16Array(Math.round(total * sampleRate)) : loop(room.clips, total);
+    room === undefined
+      ? new Int16Array(Math.round(total * sampleRate))
+      : loop(room.clips, total, room.from);
   const ears = listener(tagger, settings);
   const clipStart = Math.round(warmSeconds * sampleRate);
   const clipEnd = clipStart + clip.samples.length;
