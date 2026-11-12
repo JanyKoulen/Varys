@@ -19,7 +19,6 @@ import type { Speech, SpeechMarks } from "../../src/voice/speech.js";
 
 interface FakeSession extends LiveVoiceSession {
   sent: Int16Array[];
-  told: string[];
   informed: string[];
   forgotten: number;
   profile: VoiceProfile;
@@ -41,7 +40,6 @@ function fakeConversation() {
       });
       const session: FakeSession = {
         sent: [],
-        told: [],
         informed: [],
         forgotten: 0,
         profile,
@@ -52,10 +50,6 @@ function fakeConversation() {
         ended,
         sendAudio(samples) {
           session.sent.push(samples);
-        },
-        tell(text) {
-          session.told.push(text);
-          return true;
         },
         inform(text) {
           session.informed.push(text);
@@ -301,7 +295,6 @@ describe("live voice", () => {
     const session = t.conversation.sessions[0];
     // Said in Varys's one voice, word for word, not by the live voice.
     expect(t.spoken).toEqual(["Claude wants to save the photo. Allow?"]);
-    expect(session?.told).toEqual([]);
     await flush();
     // The microphone keeps going to the conversation, which hears the answer, even a quick one.
     t.microphones.emit("computer", new Int16Array(160));
@@ -382,8 +375,8 @@ describe("live voice", () => {
     await vi.advanceTimersByTimeAsync(2000);
     expect(answer).toBe("yes");
 
-    // Without a live voice, the question is asked the usual way.
-    if (session !== undefined) session.tell = undefined;
+    // A voice that hears words rather than the microphone hears the answer the usual way.
+    if (session !== undefined) session.hear = () => {};
     expect(t.live.ask?.("computer", "Still there?", new AbortController().signal)).toBeUndefined();
   });
 
