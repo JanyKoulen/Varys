@@ -59,6 +59,22 @@ describe("the live voice's fillers", () => {
     expect(fillers.ackedAt).toBe(Date.now());
   });
 
+  it("plays the heard sound in place of the filler's words, where there is one", () => {
+    let sounds = 0;
+    const { fillers, texts, details } = setup({ heard: () => (sounds += 1) });
+    const taken = turn();
+    fillers.liveSaid("On it.", taken);
+    expect(texts()).toEqual([]);
+    expect(sounds).toBe(1);
+    expect(taken.acked).toBe(true);
+    expect(fillers.ackedAt).toBe(Date.now());
+    expect(details).toEqual([`played the heard sound for the live voice's "On it."`]);
+    // Varys's own "On it." too.
+    expect(fillers.heardBySound()).toBe(true);
+    expect(sounds).toBe(2);
+    expect(setup().fillers.heardBySound()).toBe(false);
+  });
+
   it("lets go of anything else the live voice says: Claude gives the answer", () => {
     const { fillers, texts, details } = setup();
     fillers.liveSaid("The capital of France is Paris.", turn());

@@ -110,6 +110,32 @@ describe("conversation scenes", () => {
     ]);
   });
 
+  it("says it heard and that the work takes a while with sounds, not words, when set to", async () => {
+    const s = await start({
+      statusSounds: true,
+      agent: async (task, { work, write }) => {
+        const quick = /gate/.test(task.request);
+        await work(quick ? 1500 : 10_000);
+        const words = quick ? "Gate 12." : "Your flight leaves at nine.";
+        write(words);
+        return { ok: true, spoken: words };
+      },
+    });
+    await s.user.says("when does my flight leave");
+    await s.wait(14_000);
+    expect(s.heard()).toEqual([
+      "chime:",
+      "tone: heard",
+      "tone: working",
+      "tts: Your flight leaves at nine.",
+    ]);
+    // A quick answer needs no working sound.
+    await s.user.says("and which gate");
+    await s.wait(5000);
+    expect(s.heard().slice(4)).toEqual(["tone: heard", "tts: Gate 12."]);
+    expect(s.overlaps()).toEqual([]);
+  });
+
   it("a follow-up goes into the same task, which keeps its context", async () => {
     const s = await start();
     await s.user.says("write an email to my sister");

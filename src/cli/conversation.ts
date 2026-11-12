@@ -1,4 +1,4 @@
-import type { HandOff, Pcm16Mono16k } from "../core/providers.js";
+import type { AudioChunk, HandOff, Pcm16Mono16k } from "../core/providers.js";
 import { traceBlock } from "../core/trace.js";
 import type { ActivityDetail } from "../server/activity.js";
 import { type HeardUser, type Hearing, joinAudio, type Utterance } from "../voice/attention.js";
@@ -64,6 +64,10 @@ const stillHereMs = 20_000;
 const unansweredMs = 60_000;
 /** What Varys says as it passes on a request it heard before the conversation opened. */
 const passingOn = "On it.";
+/** How long Claude works on a request, with no words yet, before the working sound plays. */
+const workingSoundMs = 5000;
+/** How soon the working sound is tried again while Varys or the user is talking. */
+const workingRetryMs = 300;
 /** What is said this soon after "Hey Varys" is the user's request, in their voice. */
 const learnAfterWakeMs = 8000;
 /** Words in the live voice's transcript are the user's if they spoke this soon before them. */
@@ -213,8 +217,22 @@ export function createConversation(parts: ConversationParts): Conversation {
    */
   let unheard: { text: string; offered: boolean } | undefined;
 
+  /** Plays a short sound on the device, such as the one that says Varys heard the user. */
+  const playTone = (tone: AudioChunk) => {
+    live.speakers
+      .play(
+        deviceId,
+        (async function* () {
+          yield tone;
+        })(),
+      )
+      .catch(() => {});
+  };
+  const { heardTone, workingTone } = live;
+
   const fillers = createFillers({
     startSpeech: (options) => live.startSpeech(deviceId, options),
+    ...(heardTone === undefined ? {} : { heard: () => playTone(heardTone) }),
     open: () => !over,
     speaking,
     lastCloseAt,
@@ -338,17 +356,7 @@ export function createConversation(parts: ConversationParts): Conversation {
     clearTimeout(limit);
     parts.onEnded();
     talking();
-    if (softClose && live.closingTone !== undefined) {
-      const tone = live.closingTone;
-      live.speakers
-        .play(
-          deviceId,
-          (async function* () {
-            yield tone;
-          })(),
-        )
-        .catch(() => {});
-    }
+    if (softClose && live.closingTone !== undefined) playTone(live.closingTone);
     live.log(`conversation ended (${endedBecause()})`);
     live.onClose?.(deviceId);
   });
@@ -797,8 +805,11 @@ export function createConversation(parts: ConversationParts): Conversation {
     detail(`${name()} heard: "${words}"`, { kind: "heard" });
     step("Varys passes it on itself, as it already heard it");
     // "Varys, I think it was the other song" promises nothing: the agent decides what it needs.
-    if (asksVarys(words)) fillers.acknowledged(tell(passingOn));
-    else fillers.hush();
+    if (asksVarys(words)) {
+      // The heard sound, where there is one, says what "On it." would.
+      fillers.hush();
+      if (!fillers.heardBySound()) fillers.acknowledged(tell(passingOn));
+    } else fillers.hush();
     session.inform?.(
       `${live.profile().userName} just said to you: "${words}". Varys has passed it on and the answer will be said out loud. Say nothing about it.`,
     );
@@ -854,12 +865,20 @@ export function createConversation(parts: ConversationParts): Conversation {
     live.log("handing it to Claude…");
     /** When the user last spoke for this request: a filler after it already let them know. */
     const heardAt = lastHeardAt ?? now();
+    /** Claude's words have come: the working sound no longer fits. */
+    let wordsCame = false;
+    const busy = () => speaking() || talkedWithin(lastCloseAt(), now(), fillerQuietMs);
     const spoken = startSpokenAnswer({
       run,
       startSpeech: () => live.startSpeech(deviceId),
-      busy: () => speaking() || talkedWithin(lastCloseAt(), now(), fillerQuietMs),
+      busy,
       fill: (line) => {
         if (over) return;
+        // The working sound says it, in place of the words.
+        if (workingTone !== undefined) {
+          step(`didn't say "${line}" while Claude works: the working sound says it`);
+          return;
+        }
         if ((fillers.ackedAt ?? Number.NEGATIVE_INFINITY) >= heardAt) {
           step(`didn't say "${line}" while Claude works: Varys already said it is on it`);
           return;
@@ -867,7 +886,10 @@ export function createConversation(parts: ConversationParts): Conversation {
         step(`says while Claude works: "${line}"`);
         fillers.acknowledged(tell(line));
       },
-      onWords: () => fillers.answerReady(),
+      onWords: () => {
+        wordsCame = true;
+        fillers.answerReady();
+      },
       hush: () => fillers.hush(),
       userDone: whenUserDone,
       onWorked: () => working(),
@@ -879,7 +901,24 @@ export function createConversation(parts: ConversationParts): Conversation {
     traceTiming("Claude's answer", userStoppedAt(), spoken.speech, [
       ["handed to Claude", handedAt],
     ]);
+    // Once, when Claude works a while before its words come: the work takes a while.
+    let workingTimer: NodeJS.Timeout | undefined;
+    if (workingTone !== undefined) {
+      const due = () => {
+        if (over || wordsCame || !spoken.running) return;
+        if (busy()) {
+          workingTimer = setTimeout(due, workingRetryMs);
+          workingTimer.unref?.();
+          return;
+        }
+        step("plays the working sound: Claude works a while");
+        playTone(workingTone);
+      };
+      workingTimer = setTimeout(due, workingSoundMs);
+      workingTimer.unref?.();
+    }
     const said = await spoken.done;
+    clearTimeout(workingTimer);
     answers.delete(spoken);
     // The live voice isn't told what Claude said: it reads such a note as something to say,
     // and says the answer again.

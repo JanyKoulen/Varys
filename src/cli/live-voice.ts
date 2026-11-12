@@ -137,6 +137,16 @@ export interface LiveVoiceParts {
   chime?: AudioChunk;
   /** Played softly when Varys closes a conversation, so the user knows it stopped listening. */
   closingTone?: AudioChunk;
+  /**
+   * Played once Varys has taken a request, in place of a filler such as "On it.". Without it,
+   * the filler is said.
+   */
+  heardTone?: AudioChunk;
+  /**
+   * Played once when Claude works a while on a request, in place of a few words about what it
+   * is doing. Without it, the words are said.
+   */
+  workingTone?: AudioChunk;
   now?: () => number;
 }
 

@@ -30,6 +30,11 @@ export interface FillerParts {
   canTell: () => boolean;
   /** The live voice's filler is being said, e.g. to time it and restart the quiet timer. */
   onLiveFiller: (speech: Speech) => void;
+  /**
+   * Plays the sound that tells the user Varys heard them, in place of the live voice's filler
+   * words. Without it, the words are said.
+   */
+  heard?: () => void;
   /** In the log with transcripts shown, otherwise only in the trace, timed. */
   detail: (line: string) => void;
   log: (line: string) => void;
@@ -55,6 +60,11 @@ export interface Fillers {
   readonly ackedAt: number | undefined;
   /** Varys let the user know it heard them with its own words, e.g. "On it.". */
   acknowledged(speech: Speech): void;
+  /**
+   * Lets the user know Varys heard them with the sound for it, where there is one. False when
+   * there is none: words are said then.
+   */
+  heardBySound(): boolean;
   /**
    * The live voice is kept quiet: Varys spoke after the user last did, so what the live voice
    * says now is let go, and it never says an answer again.
@@ -153,6 +163,14 @@ export function createFillers(parts: FillerParts): Fillers {
     });
     if (when.say) {
       waiting = undefined;
+      if (parts.heard !== undefined) {
+        // A sound says it, without the words.
+        parts.heard();
+        ackedAt = now();
+        if (turn !== undefined) turn.acked = true;
+        detail(`played the heard sound for the live voice's "${reply.text.trim()}"`);
+        return;
+      }
       say(reply.text, turn);
     } else if (when.wait) {
       reply.timer = setTimeout(release, recheckMs);
@@ -169,6 +187,12 @@ export function createFillers(parts: FillerParts): Fillers {
     acknowledged(speech) {
       ackedAt = now();
       filler = speech;
+    },
+    heardBySound() {
+      if (parts.heard === undefined) return false;
+      parts.heard();
+      ackedAt = now();
+      return true;
     },
     quiet() {
       if (hushed && !hushNoted) {

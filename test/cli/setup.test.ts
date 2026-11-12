@@ -53,6 +53,7 @@ describe("config", () => {
       conversation: {
         userName: "the user",
         quietSeconds: 180,
+        statusSounds: true,
         attention: true,
         onlyYourVoice: true,
         tapes: true,
@@ -86,6 +87,7 @@ describe("config", () => {
       expect(parseAppConfig({ conversation: { mode, userName: "Sam" } }).conversation).toEqual({
         userName: "Sam",
         quietSeconds: 180,
+        statusSounds: true,
         attention: true,
         onlyYourVoice: true,
         tapes: true,
@@ -97,6 +99,7 @@ describe("config", () => {
     expect(parseAppConfig({ conversation: { idleSeconds: 30 } }).conversation).toEqual({
       userName: "the user",
       quietSeconds: 180,
+      statusSounds: true,
       attention: true,
       onlyYourVoice: true,
       tapes: true,

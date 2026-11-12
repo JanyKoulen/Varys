@@ -57,6 +57,8 @@ export interface SimOptions {
   };
   /** How the coding agent handles routine runs and voice requests. */
   agent: AgentScript;
+  /** Short sounds in place of "On it." and words about the work, as `conversation.statusSounds`. */
+  statusSounds?: boolean;
   /** Seconds after Varys last answered before a live conversation closes. */
   quietSeconds?: number;
   /** Whether clear close speech gets attention without the wake word; on by default. */
@@ -406,6 +408,20 @@ export async function createSim(options: SimOptions) {
       channels: 1,
       samples: sounds.make("tone", "closing", ttsRate, 180).samples,
     },
+    ...(options.statusSounds === true
+      ? {
+          heardTone: {
+            sampleRate: ttsRate,
+            channels: 1,
+            samples: sounds.make("tone", "heard", ttsRate, 80).samples,
+          },
+          workingTone: {
+            sampleRate: ttsRate,
+            channels: 1,
+            samples: sounds.make("tone", "working", ttsRate, 220).samples,
+          },
+        }
+      : {}),
   });
 
   // Each session's inbox socket, as Claude Code binds one per session: the user's words, as

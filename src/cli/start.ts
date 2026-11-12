@@ -44,7 +44,7 @@ import {
 } from "../vision/index.js";
 import { type AnswerCapture, createAnswerCapture } from "../voice/answer-capture.js";
 import { createEars, type Ears } from "../voice/attention.js";
-import { closingTone, wakeChime } from "../voice/chime.js";
+import { closingTone, heardTone, wakeChime, workingTone } from "../voice/chime.js";
 import {
   createLiveConversation,
   createSoundWatcher,
@@ -686,6 +686,9 @@ export async function start(
                 }),
             chime: wakeChime(),
             closingTone: closingTone(),
+            ...(config.conversation.statusSounds
+              ? { heardTone: heardTone(), workingTone: workingTone() }
+              : {}),
           }),
         );
         // Someone switching on the light will likely talk soon; start Claude now.

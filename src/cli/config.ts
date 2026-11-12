@@ -110,6 +110,11 @@ export const conversationConfigSchema = z
      */
     quietSeconds: z.number().int().min(5).max(600).default(180),
     /**
+     * Short sounds tell the user that Varys heard them and that the work is taking a while, in
+     * place of words such as "On it." or "Searching the web.". False says the words.
+     */
+    statusSounds: z.boolean().default(true),
+    /**
      * Clear speech close to a device gets Varys's attention without the wake word: it answers
      * what was for it and asks "Was that for me?" when it can't tell.
      */
