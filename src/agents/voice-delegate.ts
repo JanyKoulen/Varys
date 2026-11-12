@@ -90,6 +90,12 @@ export interface VoiceDelegate {
   warm(): void;
   /** Forgets the conversation so far; the next hand-off starts fresh. */
   reset(): Promise<void>;
+  /**
+   * Closes the agent kept warm now, unless it is working on a request, so another app can open
+   * the session, e.g. the Claude desktop app. The conversation goes on as usual with the next
+   * hand-off. False while a request runs.
+   */
+  letGo(): Promise<boolean>;
   /** The agent session the conversation runs in, once the agent has said. */
   sessionId(): string | undefined;
   /**
@@ -717,6 +723,14 @@ export function createVoiceDelegate(options: VoiceDelegateOptions): VoiceDelegat
       if (current !== undefined) await retire(current);
       session = { id, lastAt: now() };
       borrowed = true;
+    },
+    letGo: async () => {
+      const current = warm;
+      if (current === undefined) return true;
+      if (current.turns.length > 0) return false;
+      stopCompacting();
+      await retire(current);
+      return true;
     },
     reset: async () => {
       stopCompacting();

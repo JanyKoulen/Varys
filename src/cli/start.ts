@@ -739,6 +739,7 @@ export async function start(
   app = createApp({
     conductor,
     onReset: () => tasks.reset(),
+    onLetGo: () => tasks.letGo(),
     paths,
     config,
     bus,

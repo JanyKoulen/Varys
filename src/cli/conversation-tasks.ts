@@ -71,6 +71,11 @@ export interface ConversationTasks {
   /** Forgets every task's context, for "start fresh". */
   reset(): Promise<void>;
   /**
+   * Closes the process holding today's chat, unless it is answering, so the Claude desktop app
+   * can open it. False while it answers.
+   */
+  letGo(): Promise<boolean>;
+  /**
    * Claude, in the general folder, found the request is about a project: it runs there, and its
    * answer is said when it comes. `name` names a new chat for it. Resolves with what Claude
    * tells the user meanwhile.
@@ -524,6 +529,7 @@ export function createConversationTasks(parts: ConversationTasksParts): Conversa
     async reset() {
       await Promise.all([...delegates.values()].map((delegate) => delegate.reset()));
     },
+    letGo: async () => (await delegates.get(parts.home)?.letGo()) ?? true,
 
     async handOff(name, request, sameChat = false, chatName) {
       const app = parts.app();

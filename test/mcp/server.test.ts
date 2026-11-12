@@ -61,6 +61,9 @@ function fakeClient(fail = false) {
       return [];
     },
     async reset() {},
+    async letGo() {
+      return true;
+    },
     async use() {
       return { place: "home", ready: true };
     },

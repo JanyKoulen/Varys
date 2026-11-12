@@ -112,6 +112,11 @@ export interface ControlHandlers {
   places(): Promise<PlaceState[]>;
   /** Ends open conversations and forgets the agent's conversation so far. */
   reset(): Promise<void>;
+  /**
+   * Closes the process holding today's chat, unless it is answering, so another app can open
+   * it. False while it answers.
+   */
+  letGo?(): Promise<boolean>;
   /** Which devices are connected and whether their camera and microphone are on. */
   sensors?(): Promise<SensorsResponse["devices"]>;
   /** What the terminal view shows right now. */
@@ -384,6 +389,10 @@ export async function startControlServer(
         case "/reset": {
           await handlers.reset();
           sendJson(response, 200, {});
+          return;
+        }
+        case "/let-go": {
+          sendJson(response, 200, { released: (await handlers.letGo?.()) ?? true });
           return;
         }
         case "/notify": {

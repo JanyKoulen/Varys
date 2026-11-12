@@ -720,6 +720,17 @@ const today: Command = async (args, context) => {
     interactive === true
   ) {
     const name = saved.shown?.name ?? dayChatName(saved.day);
+    // Varys lets go of the chat first, so the app can open it, unless it is answering there.
+    let released = true;
+    try {
+      released = await context.client.letGo();
+    } catch {
+      // Varys isn't running, or can't say: the app refuses a chat that is still open.
+    }
+    if (!released) {
+      output.out("Varys is answering in today's chat right now. Try again in a moment.");
+      return 1;
+    }
     try {
       await openInDesktop(saved.sessionId, paths.agent);
       // The app runs the chat from now on: Varys carries the day on in a copy of it.

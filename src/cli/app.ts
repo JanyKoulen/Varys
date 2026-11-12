@@ -126,6 +126,8 @@ export interface DeviceListener {
 export interface AppParts {
   /** Forgets the agent's conversation so far, for "start fresh". */
   onReset?: () => Promise<void>;
+  /** Lets go of today's chat, unless it is answering, so another app can open it. */
+  onLetGo?: () => Promise<boolean>;
   paths: VarysPaths;
   config: AppConfig;
   bus: EventBus;
@@ -993,6 +995,7 @@ export function createApp(parts: AppParts): App {
       return parts.places.choose(role, device, place);
     },
     places: async () => parts.places?.list() ?? [],
+    letGo: async () => (await parts.onLetGo?.()) ?? true,
     reset: async () => {
       for (const listener of parts.listeners) listener.reset?.();
       await parts.onReset?.();

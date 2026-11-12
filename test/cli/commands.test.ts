@@ -16,6 +16,8 @@ function fakeClient(
     photo?: PhotoResponse;
     /** What `allowed` answers. */
     retry?: boolean;
+    /** Varys is answering in today's chat, so it can't let go of it. */
+    busy?: boolean;
   } = {},
 ) {
   const calls: unknown[][] = [];
@@ -97,6 +99,11 @@ function fakeClient(
       return [
         { id: "w1", event: "doorbell", say: "Someone's at the door.", by: "Claude", until: 0 },
       ];
+    },
+    async letGo() {
+      calls.push(["letGo"]);
+      check();
+      return options.busy !== true;
     },
     async reset() {
       calls.push(["reset"]);
@@ -386,6 +393,39 @@ describe("varys commands", () => {
     expect(printed.out).toBe(
       `cd '${join(home, "Varys General")}' && claude --resume day-1 --fork-session`,
     );
+  });
+
+  it("has Varys let go of today's chat first, and waits while it answers there", async () => {
+    const { createDayBook, dayBookFile } = await import("../../src/routines/day-session.js");
+    const book = createDayBook({ file: dayBookFile(varysPaths({ VARYS_HOME: home })) });
+    book.save({ day: "2026-10-18", agent: "claude-code", sessionId: "day-1" });
+    const opened: string[] = [];
+    const openInDesktop = async (sessionId: string) => {
+      opened.push(sessionId);
+    };
+    const quiet = fakeClient();
+    expect(
+      (await exec(["today"], { interactive: true, client: quiet.client, openInDesktop })).code,
+    ).toBe(0);
+    expect(quiet.calls).toEqual([["letGo"]]);
+    expect(opened).toEqual(["day-1"]);
+
+    book.save({ day: "2026-10-18", agent: "claude-code", sessionId: "day-1" });
+    const busy = await exec(["today"], {
+      interactive: true,
+      client: fakeClient({ busy: true }).client,
+      openInDesktop,
+    });
+    expect(busy).toMatchObject({ code: 1 });
+    expect(busy.out).toContain("Varys is answering in today's chat right now");
+    expect(opened).toHaveLength(1);
+
+    // Varys not running: the app opens it all the same.
+    const off = fakeClient({ failWith: new Error("not running") });
+    expect(
+      (await exec(["today"], { interactive: true, client: off.client, openInDesktop })).code,
+    ).toBe(0);
+    expect(opened).toHaveLength(2);
   });
 
   it("says so, and opens no copy, while Varys still has today's chat open", async () => {

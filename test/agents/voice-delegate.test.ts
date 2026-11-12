@@ -752,6 +752,60 @@ describe("delegate, one conversation a day", () => {
     expect(tomorrow.sessionId()).toBeUndefined();
   });
 
+  it("lets go of today's chat on request, unless it is answering there", async () => {
+    const { agent, opened, closed } = dayAgent();
+    const { book } = memoryBook();
+    const delegate = createVoiceDelegate({
+      agent,
+      tools: [],
+      recent: createRecentEvents(),
+      day: book,
+      now: () => clock(9),
+    });
+    await delegate("play some music");
+    expect(await delegate.letGo()).toBe(true);
+    expect(closed).toEqual([0]);
+    // Nothing kept warm: nothing to close.
+    expect(await delegate.letGo()).toBe(true);
+    // The next request carries the day on as usual.
+    await delegate("turn it down");
+    expect(opened[1]?.resumeSessionId).toBe("day-0");
+
+    // While it answers, it keeps the chat.
+    let finish: () => void = () => {};
+    const answering = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    const slow = dayAgent();
+    const send = slow.agent.openSession;
+    slow.agent.openSession = (options: AgentSessionOptions) => {
+      const live = send(options);
+      return {
+        ...live,
+        get alive() {
+          return live.alive;
+        },
+        send: async (turn: AgentTurn) => {
+          await answering;
+          return live.send(turn);
+        },
+      };
+    };
+    const busy = createVoiceDelegate({
+      agent: slow.agent,
+      tools: [],
+      recent: createRecentEvents(),
+      day: memoryBook().book,
+      now: () => clock(9),
+    });
+    const reply = busy("what's on today");
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(await busy.letGo()).toBe(false);
+    expect(slow.closed).toEqual([]);
+    finish();
+    await reply;
+  });
+
   it("carries today's conversation on in a copy once the user moved it into the desktop app", async () => {
     let now = clock(9);
     const agent = fakeAgent((request) => ({

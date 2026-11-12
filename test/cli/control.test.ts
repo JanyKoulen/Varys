@@ -97,6 +97,10 @@ describe("control endpoint", () => {
       async reset() {
         calls.push(["reset"]);
       },
+      async letGo() {
+        calls.push(["letGo"]);
+        return false;
+      },
       async use(role, device, place) {
         calls.push(["use", role, device, place]);
         if (device === "toaster") throw new Error('No device called "toaster".');
@@ -193,6 +197,7 @@ describe("control endpoint", () => {
     await client.notify({ source: "codex", message: "Codex finished." });
     await client.emit({ name: "build_failed", data: "3 tests", source: "Codex" });
     await client.reset();
+    expect(await client.letGo()).toBe(false);
     expect(await client.tell({ text: "the zap is back" })).toBe(
       "Told Claude in app; its answer is said when it comes.",
     );
@@ -218,6 +223,7 @@ describe("control endpoint", () => {
       ["notify", "codex", "Codex finished."],
       ["emit", { name: "build_failed", data: "3 tests", source: "Codex" }],
       ["reset"],
+      ["letGo"],
       ["tell", "the zap is back", undefined],
       ["checkIn", { agent, folder: "/work/app", harnessPid: 7 }],
       ["status", { sessionId: "s1", folder: "/work/app", state: "working", task: "Fix it" }],

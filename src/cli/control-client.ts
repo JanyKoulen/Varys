@@ -95,6 +95,11 @@ export interface ControlClient {
    */
   observe(request: ObserveRequest, signal?: AbortSignal): Promise<ObserveResponse>;
   reset(): Promise<void>;
+  /**
+   * Has Varys close the process holding today's chat, so another app can open it. False while
+   * it is answering there.
+   */
+  letGo(): Promise<boolean>;
   /** Passes the user's words to a running session; resolves with what happened, in a sentence. */
   tell(request: TellRequest): Promise<string>;
   /** Lists this session or keeps it listed; resolves with its current name. */
@@ -276,6 +281,11 @@ export function createControlClient(paths: Pick<VarysPaths, "home">): ControlCli
     },
     async reset() {
       await post("/reset", {}, 15_000);
+    },
+    async letGo() {
+      const response = await post("/let-go", {}, 15_000);
+      const body = (await response.json()) as { released?: unknown };
+      return body.released !== false;
     },
     async pair() {
       const response = await post("/pair", {}, 5000);
