@@ -91,6 +91,11 @@ export interface ClaudeCodeOptions {
   killGraceMs?: number;
   /** The language spoken answers are written in, by name; English when unset. */
   language?: string;
+  /**
+   * Whether a session Varys asks to show is listed in the Claude app, through Claude's Remote
+   * Control. On unless turned off; it needs a Claude subscription, not an API key.
+   */
+  remoteControl?: boolean;
 }
 
 const chromeServer = "mcp__claude-in-chrome";
@@ -756,6 +761,11 @@ const claudeCodeSettings = z
   .object({
     model: z.string().min(1).optional(),
     maxBudgetUsd: z.number().positive().optional(),
+    /**
+     * Lists Varys's day chat in the Claude app, through Claude's Remote Control, so the user can
+     * read along and type in it. On by default; false keeps it out of sight.
+     */
+    remoteControl: z.boolean().optional(),
   })
   .strict();
 
@@ -767,9 +777,10 @@ export const claudeCodeKind: AgentKind = {
   loginAdvice: "Claude Code needs you to log in again: run `claude` and type /login",
   settings: { key: "claudeCode", schema: claudeCodeSettings },
   create({ cwd, cli, settings, language }) {
-    const { model, maxBudgetUsd } = claudeCodeSettings.parse(settings);
+    const { model, maxBudgetUsd, remoteControl } = claudeCodeSettings.parse(settings);
     return createClaudeCodeAgent({
       cwd,
+      ...(remoteControl === undefined ? {} : { remoteControl }),
       ...(language === undefined ? {} : { language }),
       approveCommand: claudeApproveCommand(cli),
       allowedCommand: claudeAllowedCommand(cli),

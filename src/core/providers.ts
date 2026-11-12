@@ -275,10 +275,30 @@ export interface AgentSessionOptions {
   maxTurns?: number;
   /**
    * A reply no turn was waiting for: the agent started a turn by itself, e.g. to report on work
-   * it left running in the background, or to answer words added just as a turn ended.
+   * it left running in the background, or to answer words added just as a turn ended. `typed`
+   * holds what the user typed into the session themselves, e.g. in the Claude app, when that
+   * is what the reply answers: they are reading it there.
    */
-  onUnprompted?: (reply: AgentReply) => void;
+  onUnprompted?: (reply: AgentReply, typed?: string) => void;
+  /**
+   * Lists the session where the user's own chats are, e.g. in the Claude app, so they can read
+   * along and type in it while it runs. Agents that can't, leave it alone.
+   */
+  show?: SessionShow;
 }
+
+/** How a session shows in the user's list of chats, and what to tell once it does. */
+export interface SessionShow {
+  /** Its name in the list, e.g. "Varys, Thursday Nov 12". */
+  name: string;
+  /** The list's id for this chat from an earlier process, so it stays one entry. */
+  rejoin?: string;
+  /** Told once the chat shows, or why it can't. */
+  onShown?: (shown: ShownChat) => void;
+}
+
+/** Where a session shows: the list's id for it and a link that opens it, or why it doesn't. */
+export type ShownChat = { ok: true; id: string; url: string } | { ok: false; reason: string };
 
 export interface AgentTurn {
   prompt: string;

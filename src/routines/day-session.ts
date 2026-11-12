@@ -18,6 +18,8 @@ export interface SavedDay {
   profile?: string;
   /** How much the session held after its last turn, in tokens, when the agent said. */
   contextTokens?: number;
+  /** Where the session shows in the user's list of chats, e.g. the Claude app, if it does. */
+  shown?: { id: string; url: string; name: string };
 }
 
 /** Where the day's conversation is kept between runs of Varys, and when a day starts. */
@@ -47,6 +49,28 @@ export function dayBookFile(paths: Pick<VarysPaths, "home">): string {
   return join(paths.home, "day-session.json");
 }
 
+/** The name today's conversation has in the user's list of chats: "Varys, Thursday Nov 12". */
+export function dayChatName(day: string): string {
+  const [year, month, date] = day.split("-").map(Number);
+  const at = new Date(year ?? 1970, (month ?? 1) - 1, date ?? 1);
+  const weekday = new Intl.DateTimeFormat("en-US", { weekday: "long" }).format(at);
+  const monthDay = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" }).format(at);
+  return `Varys, ${weekday} ${monthDay}`;
+}
+
+function isShown(value: unknown): value is SavedDay["shown"] {
+  if (value === undefined) return true;
+  if (typeof value !== "object" || value === null) return false;
+  const record = value as Record<string, unknown>;
+  return (
+    typeof record.id === "string" &&
+    record.id !== "" &&
+    typeof record.url === "string" &&
+    /^https:\/\//.test(record.url) &&
+    typeof record.name === "string"
+  );
+}
+
 function isSavedDay(value: unknown): value is SavedDay {
   if (typeof value !== "object" || value === null) return false;
   const record = value as Record<string, unknown>;
@@ -57,7 +81,8 @@ function isSavedDay(value: unknown): value is SavedDay {
     record.sessionId !== "" &&
     (record.briefTurns === undefined || typeof record.briefTurns === "number") &&
     (record.profile === undefined || typeof record.profile === "string") &&
-    (record.contextTokens === undefined || typeof record.contextTokens === "number")
+    (record.contextTokens === undefined || typeof record.contextTokens === "number") &&
+    isShown(record.shown)
   );
 }
 

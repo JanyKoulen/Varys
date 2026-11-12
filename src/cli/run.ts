@@ -56,8 +56,9 @@ Commands:
   agents [rename <agent> <name>]
                       List open agent sessions and what each is doing, or rename one
   reset               Start fresh: end open conversations and forget the agent's context
-  today [--print]     Open today's conversation with Varys in Claude Code, as a copy to
-                      read and ask about; --print shows the command instead
+  today [--print]     Open today's conversation with Varys: the chat itself in the Claude
+                      app, or else a copy in Claude Code to read and ask about; --print
+                      shows the link or command instead
   pair                A one-time code to pair a device without a browser, such as a
                       small board, with where it connects (see docs/devices.md)
   trace [--all] [--private]

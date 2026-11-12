@@ -213,6 +213,8 @@ describe("varys commands", () => {
       env?: NodeJS.ProcessEnv;
       stdin?: string;
       answered?: CommandContext["answered"];
+      interactive?: boolean;
+      openLink?: CommandContext["openLink"];
     } = {},
   ) {
     const out: string[] = [];
@@ -227,6 +229,8 @@ describe("varys commands", () => {
       now: () => new Date(2026, 9, 18, 8, 30),
       findHarness: async () => ({ pid: 4242, agent: "claude-code" }),
       ...(options.answered === undefined ? {} : { answered: options.answered }),
+      ...(options.interactive === undefined ? {} : { interactive: options.interactive }),
+      ...(options.openLink === undefined ? {} : { openLink: options.openLink }),
     };
     const code = await run(args, output, context);
     return { code, out: out.join("\n"), err: err.join("\n") };
@@ -327,6 +331,29 @@ describe("varys commands", () => {
     // Yesterday's isn't today's.
     book.save({ day: "2026-10-17", agent: "claude-code", sessionId: "day-0" });
     expect((await exec(["today"])).out).toBe("Nothing has been said to Varys today yet.");
+  });
+
+  it("opens today's chat itself where it shows in the Claude app", async () => {
+    const { createDayBook, dayBookFile } = await import("../../src/routines/day-session.js");
+    const book = createDayBook({ file: dayBookFile(varysPaths({ VARYS_HOME: home })) });
+    const url = "https://claude.ai/code/session_day1";
+    book.save({
+      day: "2026-10-18",
+      agent: "claude-code",
+      sessionId: "day-1",
+      shown: { id: "session_day1", url, name: "Varys, Saturday Oct 18" },
+    });
+    const line = `Today's chat is in the Claude app, as "Varys, Saturday Oct 18": ${url}`;
+    expect((await exec(["today", "--print"])).out).toBe(line);
+    const opened: string[] = [];
+    const result = await exec(["today"], {
+      interactive: true,
+      openLink: async (link: string) => {
+        opened.push(link);
+      },
+    });
+    expect(result).toMatchObject({ code: 0, out: line });
+    expect(opened).toEqual([url]);
   });
 
   it("prints the last conversation from today's trace", async () => {

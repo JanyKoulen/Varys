@@ -10,7 +10,12 @@ import {
   recentProjectNote,
   toolActivity,
 } from "../../src/cli/conversation-tasks.js";
-import type { Agent, AgentRequest, VisibleStart } from "../../src/core/providers.js";
+import type {
+  Agent,
+  AgentRequest,
+  AgentSessionOptions,
+  VisibleStart,
+} from "../../src/core/providers.js";
 import { createDayBook, type DayBook, type SavedDay } from "../../src/routines/day-session.js";
 import type { ShelfEntry } from "../../src/routines/shelf.js";
 
@@ -177,6 +182,46 @@ describe("today's conversation", () => {
     await settle();
     expect(t.runs[0]?.request.resumeSessionId).toBeUndefined();
     expect(saved?.sessionId).toBe("day-1");
+  });
+});
+
+describe("today's chat in the Claude app", () => {
+  it("tells Claude where today's chat shows, once, so it can open it for the user", async () => {
+    const days = createDayBook({ file: join(tmpdir(), "varys-never-written.json") });
+    const day: DayBook = {
+      dayOf: days.dayOf,
+      endOf: days.endOf,
+      saved: () => undefined,
+      save: () => {},
+    };
+    const opened: AgentSessionOptions[] = [];
+    const prompts: string[] = [];
+    const agent: Agent = {
+      name: "claude-code",
+      available: async () => ({ ok: true }),
+      run: async () => ({ ok: true, spoken: "Cold." }),
+      openSession: (options) => {
+        opened.push(options);
+        return {
+          alive: true,
+          send: async (turn) => {
+            prompts.push(turn.prompt);
+            return { ok: true, spoken: "Done.", sessionId: "day-1" };
+          },
+          close: async () => {},
+        };
+      },
+    };
+    const t = setup({ day, agent: () => agent });
+    const delegate = t.tasks.delegate();
+    delegate?.warm();
+    const url = "https://claude.ai/code/session_r1";
+    opened[0]?.show?.onShown?.({ ok: true, id: "session_r1", url });
+    await delegate?.("what's the weather?");
+    await delegate?.("and tomorrow?");
+    expect(prompts[0]).toContain(`To show it to them, open ${url}`);
+    expect(prompts[0]).toContain(`listed in the user's Claude app as "Varys, `);
+    expect(prompts[1]).not.toContain(url);
   });
 });
 

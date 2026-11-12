@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { basename } from "node:path";
 import { createVoiceDelegate, type VoiceDelegate } from "../agents/voice-delegate.js";
-import type { Agent, ToolGrant } from "../core/providers.js";
+import type { Agent, ShownChat, ToolGrant } from "../core/providers.js";
 import { varysToolName } from "../core/varys-tools.js";
 import type { DayBook } from "../routines/day-session.js";
 import { type Places, useByVoice } from "../server/places.js";
@@ -281,6 +281,15 @@ export function createConversationTasks(parts: ConversationTasksParts): Conversa
     if (agent === undefined) return undefined;
     /** The user's open sessions as this task was last told them. */
     let toldSessions: string | undefined;
+    /** Where today's chat shows in the Claude app, once it does, and whether Claude knows. */
+    let todayChat: { name: string; url: string; told: boolean } | undefined;
+    /** How Claude can show the user today's chat, said once it shows. */
+    const todayNote = (): string => {
+      if (todayChat === undefined || todayChat.told) return "";
+      todayChat.told = true;
+      return `This conversation is listed in the user's Claude app as "${todayChat.name}", where they can read it and type in it. To show it to them, open ${todayChat.url}`;
+    };
+    const home = folder === parts.home;
     const delegate = createVoiceDelegate({
       agent,
       tools: parts.tools,
@@ -289,22 +298,23 @@ export function createConversationTasks(parts: ConversationTasksParts): Conversa
       profile: parts.profile,
       background: (followUp) => {
         const sessions = sessionsNote(app.agents.list());
+        const today = home ? todayNote() : "";
         if (followUp) {
           // Earlier turns already have the rest. A session the user opened, or one that finished,
           // since then is news: without it Claude can't pass words to it or say what it answered.
-          if (sessions === toldSessions) return "";
+          if (sessions === toldSessions) return today;
           toldSessions = sessions;
-          if (sessions === "") return "The user has no open agent sessions now.";
-          const how =
-            folder === parts.home
-              ? " To pass something on to one of them, use the varys tell tool, or handoff with same_chat for a project's chat."
-              : "";
-          return `The user's open agent sessions now: ${sessions}${how}`;
+          if (sessions === "")
+            return [today, "The user has no open agent sessions now."].join("\n").trim();
+          const how = home
+            ? " To pass something on to one of them, use the varys tell tool, or handoff with same_chat for a project's chat."
+            : "";
+          return [today, `The user's open agent sessions now: ${sessions}${how}`].join("\n").trim();
         }
         toldSessions = sessions;
         const status = statusReport(app.agents.list(), app.shelf.entries(), now());
         // Only the general task hands requests on; a project's task stays in its folder.
-        if (folder !== parts.home) return status;
+        if (!home) return status;
         const projects = parts.projects?.list() ?? [];
         const notes = [status, projectsNote(projects)];
         const recent = router?.recentProject();
@@ -314,11 +324,28 @@ export function createConversationTasks(parts: ConversationTasksParts): Conversa
             basename(recent.folder);
           notes.push(recentProjectNote(name, recent.words, (now() - recent.at) / 60_000));
         }
-        return notes.filter((note) => note !== "").join("\n\n");
+        return [today, ...notes].filter((note) => note !== "").join("\n\n");
       },
       trace: (line) => app.trace(line),
       record: (text) => app.record(text),
-      ...(folder === parts.home && parts.day !== undefined ? { day: parts.day } : {}),
+      ...(home && parts.day !== undefined
+        ? {
+            day: parts.day,
+            // Today's chat is listed with the user's own, so they can read along and type in it.
+            onShown: (shown: ShownChat, name: string) => {
+              if (!shown.ok) {
+                app.log(`today's chat can't show in the Claude app: ${shown.reason}`);
+                return;
+              }
+              if (todayChat?.url !== shown.url) todayChat = { name, url: shown.url, told: false };
+              app.log(`today's chat shows in the Claude app as "${name}": ${shown.url}`);
+            },
+            onTyped: (words: string) => {
+              app.conversation.add("you", words, "sent", "today's chat");
+              app.log("you typed in today's chat; its answer is there, so Varys says nothing");
+            },
+          }
+        : {}),
       onReply: (reply) => app.ran(parts.agentName, reply, "voice request done", folder),
       // Claude reporting by itself, e.g. once background work is done: said when it comes.
       onUnprompted: (spoken) => {

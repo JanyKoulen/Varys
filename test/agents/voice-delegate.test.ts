@@ -777,6 +777,103 @@ describe("delegate, one conversation a day", () => {
     expect(opened[1]?.resumeSessionId).toBeUndefined();
   });
 
+  it("lists today's session with the user's chats, named for the day, and keeps it running", async () => {
+    let now = clock(9);
+    const { agent, opened, closed } = dayAgent();
+    const { book, current } = memoryBook();
+    const shownAs: string[] = [];
+    const delegate = createVoiceDelegate({
+      agent,
+      tools: [],
+      recent: createRecentEvents(),
+      day: book,
+      keepWarmMs: 20,
+      onShown: (shown, name) => shownAs.push(shown.ok ? `${name} at ${shown.url}` : shown.reason),
+      now: () => now,
+    });
+    delegate.warm();
+    const show = opened[0]?.show;
+    expect(show).toMatchObject({ name: "Varys, Wednesday Nov 11" });
+    expect(show?.rejoin).toBeUndefined();
+    const url = "https://claude.ai/code/session_r1";
+    show?.onShown?.({ ok: true, id: "session_r1", url });
+    expect(shownAs).toEqual([`Varys, Wednesday Nov 11 at ${url}`]);
+
+    now = clock(10);
+    await delegate("play some music");
+    expect(current()).toMatchObject({
+      sessionId: "day-0",
+      shown: { id: "session_r1", url, name: "Varys, Wednesday Nov 11" },
+    });
+    // The user may type in it any time today: it isn't closed after the usual wait.
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    expect(closed).toEqual([]);
+  });
+
+  it("closes a warm session that doesn't show after the usual wait", async () => {
+    const { agent, opened, closed } = dayAgent();
+    const { book } = memoryBook();
+    const delegate = createVoiceDelegate({
+      agent,
+      tools: [],
+      recent: createRecentEvents(),
+      day: book,
+      keepWarmMs: 20,
+      onShown: () => {},
+      now: () => clock(9),
+    });
+    delegate.warm();
+    opened[0]?.show?.onShown?.({ ok: false, reason: "Remote Control requires a subscription" });
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    expect(closed).toEqual([0]);
+  });
+
+  it("brings back the same entry after a restart, and a new one the next day", async () => {
+    let now = clock(15);
+    const { agent, opened } = dayAgent();
+    const shown = { id: "session_r1", url: "https://claude.ai/code/session_r1", name: "x" };
+    const { book } = memoryBook({ day: "2026-11-11", agent: "fake", sessionId: "day-9", shown });
+    const parts = { agent, tools: [], day: book, onShown: () => {}, now: () => now };
+    createVoiceDelegate({ ...parts, recent: createRecentEvents() }).warm();
+    expect(opened[0]?.show).toMatchObject({
+      name: "Varys, Wednesday Nov 11",
+      rejoin: "session_r1",
+    });
+
+    now = clock(9, 0, 12);
+    createVoiceDelegate({ ...parts, recent: createRecentEvents() }).warm();
+    expect(opened[1]?.show).toMatchObject({ name: "Varys, Thursday Nov 12" });
+    expect(opened[1]?.show?.rejoin).toBeUndefined();
+  });
+
+  it("says nothing for what the user typed in today's chat, and lists only its own session", async () => {
+    const { agent, opened } = dayAgent();
+    const { book } = memoryBook();
+    const said: string[] = [];
+    const typed: string[] = [];
+    const delegate = createVoiceDelegate({
+      agent,
+      tools: [],
+      recent: createRecentEvents(),
+      day: book,
+      onShown: () => {},
+      onUnprompted: (spoken) => said.push(spoken),
+      onTyped: (words, reply) => typed.push(`${words} -> ${reply.spoken}`),
+      now: () => clock(9),
+    });
+    delegate.warm();
+    opened[0]?.onUnprompted?.({ ok: true, spoken: "Lunch at noon." }, "what's on today?");
+    opened[0]?.onUnprompted?.({ ok: true, spoken: "The build is done." });
+    expect(typed).toEqual(["what's on today? -> Lunch at noon."]);
+    expect(said).toEqual(["The build is done."]);
+
+    // Carried on in the user's own chat: that one is theirs, and Varys doesn't list it.
+    await delegate.continueFrom("their-chat");
+    await delegate("and the other one?");
+    expect(opened.at(-1)?.resumeSessionId).toBe("their-chat");
+    expect(opened.at(-1)?.show).toBeUndefined();
+  });
+
   it("shortens a big day's session once a conversation ends, then gives it the rules again", async () => {
     const now = clock(9);
     const { agent, prompts, focuses, state } = dayAgent();

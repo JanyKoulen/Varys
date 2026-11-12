@@ -53,6 +53,8 @@ export interface CommandContext {
   findHarness?: () => Promise<Harness | undefined>;
   /** True when a person is at the terminal, so `varys` alone opens the live view. */
   interactive?: boolean;
+  /** Opens a link in the browser; for tests. */
+  openLink?: (url: string) => Promise<void>;
 }
 
 type Command = (args: string[], context: CommandContext) => Promise<number>;
@@ -682,10 +684,11 @@ const reset: Command = async (_args, { output, client }) => {
 };
 
 /**
- * Opens today's conversation with Varys in the agent, in the general folder: a copy, so reading
- * it or asking about it there leaves Varys's own conversation alone.
+ * Opens today's conversation with Varys: the chat itself where it shows in the Claude app, else a
+ * copy in the agent, in the general folder, so reading it or asking about it there leaves Varys's
+ * own conversation alone.
  */
-const today: Command = async (args, { output, paths, interactive, now }) => {
+const today: Command = async (args, { output, paths, interactive, now, openLink }) => {
   const { values } = parseArgs({ args, options: { print: { type: "boolean" } } });
   const { createDayBook, dayBookFile } = await import("../routines/day-session.js");
   const { resumeCommand } = await import("./resume.js");
@@ -694,6 +697,18 @@ const today: Command = async (args, { output, paths, interactive, now }) => {
   const at = (now ?? (() => new Date()))().getTime();
   if (saved === undefined || saved.day !== book.dayOf(at)) {
     output.out("Nothing has been said to Varys today yet.");
+    return 0;
+  }
+  if (saved.shown !== undefined) {
+    const { name, url } = saved.shown;
+    output.out(`Today's chat is in the Claude app, as "${name}": ${url}`);
+    if (values.print === true || interactive !== true) return 0;
+    try {
+      await (openLink ?? (await import("./wizard/terminal.js")).openUrl)(url);
+    } catch (error) {
+      output.err(`Could not open it: ${error instanceof Error ? error.message : String(error)}`);
+      return 1;
+    }
     return 0;
   }
   const opens = resumeCommand(saved.agent, saved.sessionId, undefined, { fork: true });

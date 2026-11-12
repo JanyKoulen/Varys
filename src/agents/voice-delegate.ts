@@ -5,10 +5,12 @@ import type {
   AgentReply,
   AgentRequest,
   AgentSession,
+  SessionShow,
+  ShownChat,
   ToolGrant,
 } from "../core/providers.js";
 import { answerBlock, traceBlock } from "../core/trace.js";
-import type { DayBook } from "../routines/day-session.js";
+import { type DayBook, dayChatName, type SavedDay } from "../routines/day-session.js";
 import { profileFileName, profileRules } from "../routines/profile.js";
 import { conversationPrompt, spokenFailure } from "../routines/prompt.js";
 import type { RecentEvents } from "../routines/recent-events.js";
@@ -31,9 +33,15 @@ export interface VoiceDelegateOptions {
   day?: DayBook;
   /**
    * How long an agent process kept running between requests waits unused before it closes:
-   * `followUpMs`, or half an hour with `day`.
+   * `followUpMs`, or half an hour with `day`. A day's session that shows in the user's list of
+   * chats stays running until the day ends, so they can type in it there any time.
    */
   keepWarmMs?: number;
+  /**
+   * With `day`: lists the day's session where the user's own chats are, e.g. the Claude app,
+   * named for the day, when the agent can. Told once it shows there, or why it can't.
+   */
+  onShown?: (shown: ShownChat, name: string) => void;
   /**
    * With `day`: once a conversation ends and the session holds more than this many tokens, the
    * agent shortens it in place, so a long day doesn't make every request slower and dearer.
@@ -56,6 +64,11 @@ export interface VoiceDelegateOptions {
    * background is done, or to answer words added just as its answer ended.
    */
   onUnprompted?: (spoken: string) => void;
+  /**
+   * The user typed `words` into the day's session where it shows, and the agent answered there.
+   * Nothing is said: they are reading it.
+   */
+  onTyped?: (words: string, reply: AgentReply) => void;
   now?: () => number;
   newRunId?: () => string;
 }
@@ -145,6 +158,8 @@ interface WarmAgent {
   turns: { remember: boolean; reply: Promise<AgentReply> }[];
   /** Let go of, e.g. for a fresh start: it closes once the turns it has are answered. */
   retired: boolean;
+  /** It shows in the user's list of chats, where they may type in it any time. */
+  shown?: boolean;
 }
 
 /** The reply, or undefined once `signal` aborts first. */
@@ -209,6 +224,10 @@ export function createVoiceDelegate(options: VoiceDelegateOptions): VoiceDelegat
   let cantCompact: string | undefined;
   /** Shortening the session, until it is done or a request needs the session. */
   let compacting: AbortController | undefined;
+  /** Where the day's session shows in the user's list of chats, and which session that is. */
+  let shown: (NonNullable<SavedDay["shown"]> & { session: string | undefined }) | undefined;
+  /** The conversation went on in a session of the user's own: Varys doesn't list that one. */
+  let borrowed = false;
 
   // Today's conversation, as an earlier run of Varys left it.
   const saved = day?.saved();
@@ -229,6 +248,7 @@ export function createVoiceDelegate(options: VoiceDelegateOptions): VoiceDelegat
     if (saved.contextTokens !== undefined) {
       context = { id: saved.sessionId, tokens: saved.contextTokens };
     }
+    if (saved.shown !== undefined) shown = { ...saved.shown, session: saved.sessionId };
   }
 
   /** Writes down today's conversation, so a restart of Varys carries on with it. */
@@ -246,6 +266,9 @@ export function createVoiceDelegate(options: VoiceDelegateOptions): VoiceDelegat
           }
         : {}),
       ...(context?.id === id ? { contextTokens: context.tokens } : {}),
+      ...(shown !== undefined && (shown.session === undefined || shown.session === id)
+        ? { shown: { id: shown.id, url: shown.url, name: shown.name } }
+        : {}),
     });
   };
 
@@ -275,13 +298,50 @@ export function createVoiceDelegate(options: VoiceDelegateOptions): VoiceDelegat
     if (entry.turns.length === 0) await entry.session.close();
   };
 
-  /** Closes a warm agent nobody has used for a while, so it doesn't run forever. */
+  /**
+   * Closes a warm agent nobody has used for a while, so it doesn't run forever. One the user can
+   * type in, in their list of chats, runs until the day ends.
+   */
   const closeWhenIdle = (entry: WarmAgent) => {
     clearTimeout(entry.idle);
+    const at = now();
+    const wait =
+      entry.shown === true && day !== undefined
+        ? Math.max(keepWarmMs, day.endOf(at) - at)
+        : keepWarmMs;
     entry.idle = setTimeout(() => {
       void retire(entry);
-    }, keepWarmMs);
+    }, wait);
     entry.idle.unref?.();
+  };
+
+  /**
+   * How the day's session is to show in the user's list of chats: named for the day, and as the
+   * same entry an earlier process of the same session had. Only Varys's own day session.
+   */
+  const showFor = (entry: () => WarmAgent | undefined): SessionShow | undefined => {
+    if (day === undefined || options.onShown === undefined || borrowed) return undefined;
+    const name = dayChatName(day.dayOf(now()));
+    const resumed = session?.id;
+    const rejoin =
+      shown !== undefined && resumed !== undefined && shown.session === resumed
+        ? shown.id
+        : undefined;
+    return {
+      name,
+      ...(rejoin === undefined ? {} : { rejoin }),
+      onShown: (result) => {
+        const live = entry();
+        if (result.ok && live !== undefined && !live.retired) {
+          // The session it shows is the one this process holds, once the agent says which.
+          shown = { id: result.id, url: result.url, name, session: session?.id };
+          live.shown = true;
+          if (warm === live && live.turns.length === 0) closeWhenIdle(live);
+          if (session !== undefined) saveDay();
+        }
+        options.onShown?.(result, name);
+      },
+    };
   };
 
   const openWarm = (): WarmAgent | undefined => {
@@ -296,13 +356,28 @@ export function createVoiceDelegate(options: VoiceDelegateOptions): VoiceDelegat
       if ((!current.used && !current.resumes) || recent()) return current;
     }
     if (current !== undefined) void retire(current);
-    if (!recent()) session = undefined;
+    if (!recent()) {
+      session = undefined;
+      borrowed = false;
+    }
+    let opened: WarmAgent | undefined;
+    const show = showFor(() => opened);
     const entry: WarmAgent = {
       session: agent.openSession({
         runId: newRunId(),
         tools: options.tools,
         ...(session === undefined ? {} : { resumeSessionId: session.id }),
-        onUnprompted: (reply) => {
+        ...(show === undefined ? {} : { show }),
+        onUnprompted: (reply, typed) => {
+          if (typed !== undefined) {
+            // The user typed in the chat where it shows, and reads the answer there.
+            options.record?.(traceBlock("the user typed in today's chat", typed));
+            options.record?.(answerBlock(`${agent.name}, in today's chat`, reply, now(), now()));
+            options.onReply?.(reply);
+            if (session !== undefined) session.lastAt = now();
+            options.onTyped?.(typed, reply);
+            return;
+          }
           options.record?.(answerBlock(`${agent.name}, by itself`, reply, now(), now()));
           options.onReply?.(reply);
           const spoken = reply.ok || reply.error === undefined ? reply.spoken : "";
@@ -316,6 +391,7 @@ export function createVoiceDelegate(options: VoiceDelegateOptions): VoiceDelegat
       turns: [],
       retired: false,
     };
+    opened = entry;
     warm = entry;
     closeWhenIdle(entry);
     return entry;
@@ -474,6 +550,9 @@ export function createVoiceDelegate(options: VoiceDelegateOptions): VoiceDelegat
     options.onReply?.(reply);
     const current = asked === generation;
     if (current && reply.sessionId !== undefined) {
+      if (live?.shown === true && shown !== undefined && shown.session === undefined) {
+        shown.session = reply.sessionId;
+      }
       session = { id: reply.sessionId, lastAt: now() };
       if (reply.contextTokens !== undefined) {
         context = { id: reply.sessionId, tokens: reply.contextTokens };
@@ -622,11 +701,13 @@ export function createVoiceDelegate(options: VoiceDelegateOptions): VoiceDelegat
       const current = warm;
       if (current !== undefined) await retire(current);
       session = { id, lastAt: now() };
+      borrowed = true;
     },
     reset: async () => {
       stopCompacting();
       generation += 1;
       session = undefined;
+      borrowed = false;
       const current = warm;
       // A warm agent nobody has talked to yet knows nothing of the old session: the fresh
       // request uses it, and skips the agent's start-up.

@@ -6,6 +6,8 @@ import type {
   AgentSession,
   AgentSessionOptions,
   AgentTurn,
+  SessionShow,
+  ShownChat,
 } from "../core/providers.js";
 import {
   type ClaudeCodeOptions,
@@ -34,12 +36,17 @@ interface Turn {
 
 const maxStderr = 64 * 1024;
 
+/** Claude Code's answer to a control request: what it said, or why it refused. */
+type ControlAnswer = { ok: true; response: Record<string, unknown> } | { ok: false; error: string };
+
 /** What Varys needs to know about one line of Claude's stream-json output. */
 type LineKind =
   | { kind: "result" }
   /** A turn began: Claude sends this before each turn, including ones it starts by itself. */
   | { kind: "turn" }
-  | { kind: "control"; requestId: string; ok: boolean }
+  | { kind: "control"; requestId: string; answer: ControlAnswer }
+  /** A user message, as Claude Code gives it back: Varys's own, or one typed elsewhere. */
+  | { kind: "replayed"; text: string }
   /** Claude Code replaced the session's history with a summary. */
   | { kind: "compacted"; contextTokens?: number }
   /** `contextTokens`: how much the session held at one of Claude's steps, when it says. */
@@ -81,14 +88,49 @@ function lineKind(line: string): LineKind {
   if (record.type === "control_response") {
     const response = record.response as Record<string, unknown> | undefined;
     if (typeof response?.request_id === "string") {
+      const said = response.response;
       return {
         kind: "control",
         requestId: response.request_id,
-        ok: response.subtype === "success",
+        answer:
+          response.subtype === "success"
+            ? {
+                ok: true,
+                response:
+                  typeof said === "object" && said !== null
+                    ? (said as Record<string, unknown>)
+                    : {},
+              }
+            : {
+                ok: false,
+                error: typeof response.error === "string" ? response.error : "refused",
+              },
       };
     }
   }
+  if (record.type === "user" && record.isReplay === true) {
+    const message = record.message as Record<string, unknown> | undefined;
+    return { kind: "replayed", text: messageText(message?.content) };
+  }
   return { kind: "other" };
+}
+
+/** The words of a user message's content: a string, or its text blocks. */
+function messageText(content: unknown): string {
+  if (typeof content === "string") return content;
+  if (!Array.isArray(content)) return "";
+  return content
+    .map((block) => {
+      const part = block as Record<string, unknown> | null;
+      return part?.type === "text" && typeof part.text === "string" ? part.text : "";
+    })
+    .filter((text) => text !== "")
+    .join("\n");
+}
+
+/** The words Varys sent, as Claude Code gives them back: text only, trimmed. */
+function sentText(content: string | unknown[]): string {
+  return messageText(content).trim();
 }
 
 /** How long a turn Claude started by itself may hold up the next one before it is stopped. */
@@ -96,6 +138,12 @@ const unpromptedWaitMs = 60_000;
 
 /** How long shortening the session may take before it is stopped. */
 const compactTimeoutMs = 180_000;
+
+/** How long Claude Code may take to say whether the session shows in the Claude app. */
+const showTimeoutMs = 30_000;
+
+/** Messages Varys sent that Claude Code hasn't given back yet, at most: older ones are let go. */
+const maxUnechoed = 20;
 
 /**
  * The user message for a turn. Images go inline, so the agent sees them without a Read call;
@@ -120,6 +168,11 @@ async function messageContent(turn: AgentTurn): Promise<string | unknown[]> {
  * stops the turn with Claude Code's own interrupt, so the process stays ready for the next one;
  * only when Claude doesn't confirm the interrupt in time does the process end. Replies Claude
  * gives in turns it starts by itself go to `onUnprompted`.
+ *
+ * Asked to show the session, it turns on Claude's Remote Control in the same process: the chat
+ * is then listed in the Claude app, where the user can read along and type in it, and answers
+ * still stream as before. A message the user types there is answered there, so its reply goes
+ * to `onUnprompted` marked as typed.
  */
 export function openClaudeCodeSession(
   options: ClaudeCodeOptions,
@@ -148,6 +201,7 @@ export function openClaudeCodeSession(
     options,
   );
 
+  const show: SessionShow | undefined = options.remoteControl === false ? undefined : session.show;
   let alive = built.ok;
   let current: Turn | undefined;
   let queue: Promise<unknown> = Promise.resolve();
@@ -157,8 +211,13 @@ export function openClaudeCodeSession(
   let sentAny = false;
   /** A turn was sent and Claude hasn't said it began yet. */
   let awaitingStart = false;
-  /** A turn Claude started by itself, which the next turn waits for. */
-  let unprompted: { done: Promise<void>; end: () => void } | undefined;
+  /**
+   * A turn Claude started by itself, which the next turn waits for. `typed` holds what the user
+   * typed in the Claude app, when that started it.
+   */
+  let unprompted: { done: Promise<void>; end: () => void; typed?: string } | undefined;
+  /** The words of messages Varys sent that Claude Code hasn't given back yet, oldest first. */
+  const unechoed: string[] = [];
   /**
    * Set by an interrupt: a result that comes before the next turn begins belongs to the
    * interrupted turn and is dropped.
@@ -166,7 +225,8 @@ export function openClaudeCodeSession(
   let dropResult = false;
   /** Resolves once the last interrupt was confirmed, or the process was ended instead. */
   let settled: Promise<void> = Promise.resolve();
-  const interrupts = new Map<string, (ok: boolean) => void>();
+  /** Control requests waiting for Claude Code's answer, by id. */
+  const controls = new Map<string, (answer: ControlAnswer) => void>();
   let requests = 0;
 
   const finishTurn = (reply: AgentReply) => {
@@ -183,15 +243,26 @@ export function openClaudeCodeSession(
   };
 
   const child = built.ok
-    ? spawn(command, [...prefix, ...built.args, "--input-format", "stream-json"], {
-        cwd: options.cwd,
-        env: agentEnvironment(options.env ?? process.env, session.runId, {
-          CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS: "5000",
-        }),
-        stdio: ["pipe", "pipe", "pipe"],
-        detached: !isWindows,
-        windowsHide: true,
-      })
+    ? spawn(
+        command,
+        [
+          ...prefix,
+          ...built.args,
+          "--input-format",
+          "stream-json",
+          // Gives back every user message, so one typed in the Claude app is told from Varys's.
+          ...(show === undefined ? [] : ["--replay-user-messages"]),
+        ],
+        {
+          cwd: options.cwd,
+          env: agentEnvironment(options.env ?? process.env, session.runId, {
+            CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS: "5000",
+          }),
+          stdio: ["pipe", "pipe", "pipe"],
+          detached: !isWindows,
+          windowsHide: true,
+        },
+      )
     : undefined;
 
   const stop = () => {
@@ -204,10 +275,26 @@ export function openClaudeCodeSession(
     child?.stdin?.write(`${JSON.stringify(message)}\n`);
   };
 
-  const userMessage = (content: string | unknown[]) => ({
-    type: "user",
-    message: { role: "user", content },
-  });
+  /** Sends one user message, and remembers its words to tell it apart when it comes back. */
+  const sendUser = (content: string | unknown[]) => {
+    if (show !== undefined) {
+      unechoed.push(sentText(content));
+      if (unechoed.length > maxUnechoed) unechoed.shift();
+    }
+    write({ type: "user", message: { role: "user", content } });
+  };
+
+  /** Sends a control request; `onAnswer` gets Claude Code's answer, or an error once it ends. */
+  const control = (
+    request: Record<string, unknown>,
+    onAnswer?: (answer: ControlAnswer) => void,
+  ) => {
+    requests += 1;
+    const id = `varys-${String(request.subtype)}-${requests}`;
+    if (onAnswer !== undefined) controls.set(id, onAnswer);
+    write({ type: "control_request", request_id: id, request });
+    return id;
+  };
 
   /**
    * Stops whatever Claude is doing with its own interrupt, which keeps the process. If Claude
@@ -216,27 +303,24 @@ export function openClaudeCodeSession(
   const interrupt = () => {
     if (!alive || child === undefined) return;
     dropResult = true;
-    requests += 1;
-    const id = `varys-interrupt-${requests}`;
     settled = new Promise<void>((resolve) => {
-      const timer = setTimeout(() => {
-        interrupts.delete(id);
-        alive = false;
-        stop();
-        resolve();
-      }, killGraceMs);
-      timer.unref();
-      interrupts.set(id, (ok) => {
+      let timer: NodeJS.Timeout | undefined;
+      const id = control({ subtype: "interrupt" }, (answer) => {
         clearTimeout(timer);
-        interrupts.delete(id);
-        if (!ok) {
+        if (!answer.ok) {
           alive = false;
           stop();
         }
         resolve();
       });
+      timer = setTimeout(() => {
+        controls.delete(id);
+        alive = false;
+        stop();
+        resolve();
+      }, killGraceMs);
+      timer.unref();
     });
-    write({ type: "control_request", request_id: id, request: { subtype: "interrupt" } });
   };
 
   const endUnprompted = () => {
@@ -245,12 +329,30 @@ export function openClaudeCodeSession(
     turn?.end();
   };
 
-  const startUnprompted = () => {
+  const startUnprompted = (typed: string | undefined) => {
     let end = () => {};
     const done = new Promise<void>((resolve) => {
       end = resolve;
     });
-    unprompted = { done, end };
+    unprompted = { done, end, ...(typed === undefined ? {} : { typed }) };
+  };
+
+  /**
+   * A user message Claude Code gave back: Varys's own, or one the user typed in the Claude app,
+   * which starts a turn of its own there. A note Claude Code adds by itself, e.g. that work in
+   * the background finished, is neither.
+   */
+  const replayed = (text: string) => {
+    const words = text.trim();
+    const own = unechoed.indexOf(words);
+    if (own !== -1) {
+      unechoed.splice(own, 1);
+      return;
+    }
+    if (words === "" || words.startsWith("<") || current !== undefined) return;
+    // Its turn may have begun already, or begins next.
+    if (unprompted !== undefined) unprompted.typed ??= words;
+    else startUnprompted(words);
   };
 
   const reply = (line: string) =>
@@ -267,7 +369,13 @@ export function openClaudeCodeSession(
     lines = consumeLines(lines, chunk.toString("utf8"), (line) => {
       const kind = lineKind(line);
       if (kind.kind === "control") {
-        interrupts.get(kind.requestId)?.(kind.ok);
+        const answered = controls.get(kind.requestId);
+        controls.delete(kind.requestId);
+        answered?.(kind.answer);
+        return;
+      }
+      if (kind.kind === "replayed") {
+        replayed(kind.text);
         return;
       }
       if (kind.kind === "turn") {
@@ -278,7 +386,9 @@ export function openClaudeCodeSession(
           return;
         }
         dropResult = false;
-        if (current === undefined && unprompted === undefined && sentAny) startUnprompted();
+        if (current === undefined && unprompted === undefined && sentAny) {
+          startUnprompted(undefined);
+        }
         return;
       }
       const turn = current;
@@ -306,9 +416,11 @@ export function openClaudeCodeSession(
           finishTurn(reply(line));
           return;
         }
+        const typed = unprompted?.typed;
         endUnprompted();
         const said = reply(line);
-        if (said.spoken !== "" || !said.ok) session.onUnprompted?.(said);
+        if (typed !== undefined) session.onUnprompted?.(said, typed);
+        else if (said.spoken !== "" || !said.ok) session.onUnprompted?.(said);
         return;
       }
       if (turn === undefined || unprompted !== undefined) return;
@@ -338,7 +450,9 @@ export function openClaudeCodeSession(
   child?.on("close", (code, signal) => {
     alive = false;
     endUnprompted();
-    for (const confirm of [...interrupts.values()]) confirm(false);
+    const waiting = [...controls.values()];
+    controls.clear();
+    for (const answered of waiting) answered({ ok: false, error: "the session ended" });
     finishTurn(
       claudeCodeReply({
         exitCode: code,
@@ -351,10 +465,77 @@ export function openClaudeCodeSession(
     );
   });
 
-  /** Waits for a turn Claude started by itself; one that runs too long is stopped. */
-  const waitForUnprompted = async () => {
+  /**
+   * Lists the session in the Claude app with Claude's Remote Control, under its name, and tells
+   * where. A chat from an earlier process comes back as the same entry, or else as a new one.
+   */
+  const showInApp = (wanted: SessionShow, rejoin: string | undefined) => {
+    let told = false;
+    let timer: NodeJS.Timeout | undefined;
+    const tell = (shown: ShownChat) => {
+      if (told) return;
+      told = true;
+      clearTimeout(timer);
+      wanted.onShown?.(shown);
+    };
+    const id = control(
+      {
+        subtype: "remote_control",
+        enabled: true,
+        name: wanted.name,
+        // Kept in the list after this process ends, so the next one rejoins it.
+        keep_session_on_exit: true,
+        ...(rejoin === undefined ? {} : { reattach_session_id: rejoin }),
+      },
+      (answer) => {
+        if (!answer.ok) {
+          if (rejoin !== undefined && alive) {
+            clearTimeout(timer);
+            told = true;
+            showInApp(wanted, undefined);
+            return;
+          }
+          tell({ ok: false, reason: answer.error });
+          return;
+        }
+        const url = answer.response.session_url;
+        const remote = answer.response.bridge_session_id;
+        tell(
+          typeof url === "string" && typeof remote === "string" && url !== "" && remote !== ""
+            ? { ok: true, id: remote, url }
+            : { ok: false, reason: "Claude Code didn't say where the chat is" },
+        );
+      },
+    );
+    timer = setTimeout(() => {
+      controls.delete(id);
+      tell({ ok: false, reason: "Claude Code didn't answer in time" });
+    }, showTimeoutMs);
+    timer.unref();
+  };
+
+  if (show !== undefined && child !== undefined) {
+    // Its title in Claude Code's own list too, never the first words of a request.
+    control({ subtype: "rename_session", title: show.name, source: "host" });
+    showInApp(show, show.rejoin);
+  }
+
+  /**
+   * Waits for a turn Claude started by itself; one that runs too long is stopped. One the user
+   * typed in the Claude app is theirs, and never stopped: Varys waits, unless `signal` gives up.
+   */
+  const waitForUnprompted = async (signal: AbortSignal | undefined) => {
     const turn = unprompted;
     if (turn === undefined) return;
+    if (turn.typed !== undefined) {
+      if (signal === undefined) return turn.done;
+      if (signal.aborted) return;
+      await new Promise<void>((resolve) => {
+        signal.addEventListener("abort", () => resolve(), { once: true });
+        void turn.done.then(() => resolve());
+      });
+      return;
+    }
     let timer: NodeJS.Timeout | undefined;
     const late = new Promise<"late">((resolve) => {
       timer = setTimeout(() => resolve("late"), unpromptedWaitMs);
@@ -378,7 +559,7 @@ export function openClaudeCodeSession(
       return { ok: false, spoken: "", error: "denied", detail: built.reason };
     }
     await settled;
-    await waitForUnprompted();
+    await waitForUnprompted(signal);
     if (!alive || child === undefined) {
       return { ok: false, spoken: "", error: "crash", detail: "session ended" };
     }
@@ -420,7 +601,7 @@ export function openClaudeCodeSession(
       turn.onProgress?.({ type: "started" });
       sentAny = true;
       awaitingStart = true;
-      write(userMessage(content));
+      sendUser(content);
     });
   };
 
@@ -435,7 +616,7 @@ export function openClaudeCodeSession(
     },
     steer(prompt) {
       if (!alive || current === undefined || prompt.trim() === "") return false;
-      write(userMessage(prompt));
+      sendUser(prompt);
       return true;
     },
     compact(focus, signal) {

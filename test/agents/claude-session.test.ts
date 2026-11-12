@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createClaudeCodeAgent } from "../../src/agents/claude-code.js";
-import type { AgentReply, AgentSession } from "../../src/core/providers.js";
+import type { AgentReply, AgentSession, SessionShow, ShownChat } from "../../src/core/providers.js";
 
 const fakeSession = fileURLToPath(new URL("./fixtures/fake-claude-session.mjs", import.meta.url));
 
@@ -25,14 +25,22 @@ describe("Claude Code session", () => {
 
   function open(
     resumeSessionId?: string,
-    extra: { model?: string; maxTurns?: number; onUnprompted?: (reply: AgentReply) => void } = {},
+    extra: {
+      model?: string;
+      maxTurns?: number;
+      onUnprompted?: (reply: AgentReply, typed?: string) => void;
+      show?: SessionShow;
+    } = {},
+    env: Record<string, string> = {},
+    remoteControl?: boolean,
   ) {
     const agent = createClaudeCodeAgent({
       cwd: scratch,
       command: process.execPath,
       commandArgs: [fakeSession],
-      env: { ...process.env, FAKE_RECORD: record },
+      env: { ...process.env, FAKE_RECORD: record, ...env },
       killGraceMs: 200,
+      ...(remoteControl === undefined ? {} : { remoteControl }),
     });
     session = agent.openSession?.({
       runId: "run-1",
@@ -205,6 +213,147 @@ describe("Claude Code session", () => {
     expect(live.alive).toBe(true);
     expect(await live.send({ prompt: "still here?", timeoutMs: 5000 })).toMatchObject({
       spoken: "Turn 1: still here?",
+    });
+  });
+
+  describe("shown in the Claude app", () => {
+    /** Opens a session asked to show, and resolves with where it shows. */
+    function openShown(
+      show: Omit<SessionShow, "onShown">,
+      env: Record<string, string> = {},
+      onUnprompted?: (reply: AgentReply, typed?: string) => void,
+    ) {
+      let shown: (value: ShownChat) => void = () => {};
+      const where = new Promise<ShownChat>((resolve) => {
+        shown = resolve;
+      });
+      const live = open(
+        undefined,
+        {
+          show: { ...show, onShown: (value) => shown(value) },
+          ...(onUnprompted === undefined ? {} : { onUnprompted }),
+        },
+        { FAKE_CONTROLS: join(scratch, "controls.jsonl"), ...env },
+      );
+      return { live, where };
+    }
+
+    async function controls(): Promise<Record<string, unknown>[]> {
+      const text = await readFile(join(scratch, "controls.jsonl"), "utf8");
+      return text
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line) as Record<string, unknown>);
+    }
+
+    it("turns on Remote Control under the chat's name, and says where it is", async () => {
+      const { live, where } = openShown({ name: "Varys, Thursday Nov 12" });
+      expect(await where).toEqual({
+        ok: true,
+        id: "session_fake01",
+        url: "https://claude.ai/code/session_fake01",
+      });
+      expect(await controls()).toEqual([
+        { subtype: "rename_session", title: "Varys, Thursday Nov 12", source: "host" },
+        {
+          subtype: "remote_control",
+          enabled: true,
+          name: "Varys, Thursday Nov 12",
+          keep_session_on_exit: true,
+        },
+      ]);
+      // Answers still stream as before.
+      const pieces: string[] = [];
+      const reply = await live.send({
+        prompt: "check mail",
+        timeoutMs: 5000,
+        onText: (text) => pieces.push(text),
+      });
+      expect(reply.spoken).toBe("Turn 1: check mail");
+      expect(pieces.join("")).toBe("Turn 1: check mail");
+      const recorded = JSON.parse(await readFile(record, "utf8")) as { args: string[] };
+      expect(recorded.args).toContain("--replay-user-messages");
+    });
+
+    it("rejoins the chat an earlier process showed, or starts a new one if it is gone", async () => {
+      const again = openShown({ name: "Varys, Thursday Nov 12", rejoin: "session_earlier" });
+      expect(await again.where).toMatchObject({ ok: true, id: "session_earlier" });
+      await again.live.close();
+
+      const gone = openShown({ name: "Varys, Thursday Nov 12", rejoin: "gone" });
+      expect(await gone.where).toMatchObject({ ok: true, id: "session_fake01" });
+      const asked = (await controls()).filter((request) => request.subtype === "remote_control");
+      expect(asked.map((request) => request.reattach_session_id)).toEqual([
+        "session_earlier",
+        "gone",
+        undefined,
+      ]);
+    });
+
+    it("says why the chat can't show, and works on as before", async () => {
+      const { live, where } = openShown({ name: "Varys" }, { FAKE_NO_REMOTE: "1" });
+      expect(await where).toEqual({
+        ok: false,
+        reason: "Remote Control requires a claude.ai subscription",
+      });
+      expect(await live.send({ prompt: "check mail", timeoutMs: 5000 })).toMatchObject({
+        ok: true,
+        spoken: "Turn 1: check mail",
+      });
+    });
+
+    it("leaves it hidden when Remote Control is turned off", async () => {
+      let told = false;
+      const live = open(
+        undefined,
+        { show: { name: "Varys", onShown: () => (told = true) } },
+        { FAKE_CONTROLS: join(scratch, "controls.jsonl") },
+        false,
+      );
+      expect(await live.send({ prompt: "check mail", timeoutMs: 5000 })).toMatchObject({
+        ok: true,
+      });
+      expect(told).toBe(false);
+      const recorded = JSON.parse(await readFile(record, "utf8")) as { args: string[] };
+      expect(recorded.args).not.toContain("--replay-user-messages");
+    });
+
+    it("marks the answer to what the user typed in the app, and the next turn waits for it", async () => {
+      const unprompted: { spoken: string; typed?: string }[] = [];
+      const { live, where } = openShown({ name: "Varys" }, {}, (reply, typed) =>
+        unprompted.push({ spoken: reply.spoken, ...(typed === undefined ? {} : { typed }) }),
+      );
+      await where;
+      const first = await live.send({ prompt: "app types long", timeoutMs: 5000 });
+      expect(first.spoken).toBe("Turn 1: app types long");
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      // Sent while the typed turn runs: it waits for it, and the typed turn isn't stopped.
+      const second = await live.send({ prompt: "and now?", timeoutMs: 5000 });
+      expect(unprompted).toEqual([
+        { spoken: "Typed: what is on my calendar?", typed: "what is on my calendar?" },
+      ]);
+      expect(second.spoken).toBe("Turn 2: and now?");
+    });
+
+    it("marks what the user typed before Varys said anything", async () => {
+      const typed: string[] = [];
+      const { where } = openShown({ name: "Varys" }, { FAKE_TYPED_FIRST: "1" }, (reply, words) =>
+        typed.push(`${words} -> ${reply.spoken}`),
+      );
+      await where;
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      expect(typed).toEqual(["hello from my phone -> Typed: hello from my phone"]);
+    });
+
+    it("still passes on a turn Claude starts by itself as its own", async () => {
+      const unprompted: { spoken: string; typed?: string }[] = [];
+      const { live, where } = openShown({ name: "Varys" }, {}, (reply, typed) =>
+        unprompted.push({ spoken: reply.spoken, ...(typed === undefined ? {} : { typed }) }),
+      );
+      await where;
+      await live.send({ prompt: "start it, report later", timeoutMs: 5000 });
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      expect(unprompted).toEqual([{ spoken: "Later: the background work is done" }]);
     });
   });
 });

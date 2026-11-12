@@ -10,7 +10,14 @@
 // JSON, as Claude Code does. Each step reports its usage, growing by 1000 tokens a turn, and
 // "/compact" shortens the session the way Claude Code does: a compact boundary with the new
 // size, then an empty result with no structured output.
-import { writeFileSync } from "node:fs";
+//
+// Remote Control: a "remote_control" control request gets a link to the chat, or a refusal with
+// FAKE_NO_REMOTE set, and a reattach to "gone" is refused as an expired one would be. With
+// --replay-user-messages every user message is given back first, as Claude Code does. After an
+// "app types" turn the fake gives back a message as if the user typed it in the Claude app, and
+// answers it; "app types long" takes a moment over that answer. FAKE_CONTROLS receives each
+// control request, one JSON line each.
+import { appendFileSync, writeFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 
 if (process.env.FAKE_RECORD) {
@@ -27,6 +34,10 @@ let held = 20_000;
 let running;
 const write = (event) => process.stdout.write(`${JSON.stringify(event)}\n`);
 const partial = process.argv.includes("--include-partial-messages");
+const replay = process.argv.includes("--replay-user-messages");
+const giveBack = (content) => {
+  if (replay) write({ type: "user", isReplay: true, message: { role: "user", content } });
+};
 const everySlow = process.env.FAKE_SLOW === "1";
 /** What the answer repeats of a message. */
 const shown = (text) => (everySlow ? text.split("\n")[0] : text);
@@ -81,15 +92,49 @@ function reply(spoken) {
   });
 }
 
+// With FAKE_TYPED_FIRST set, the user types in the Claude app before Varys sends anything, and
+// Claude Code says the turn began before it gives the message back.
+if (process.env.FAKE_TYPED_FIRST) {
+  setTimeout(() => {
+    write({ type: "system", subtype: "init" });
+    giveBack("hello from my phone");
+    reply("Typed: hello from my phone");
+  }, 100);
+}
+
 createInterface({ input: process.stdin }).on("line", (line) => {
   const message = JSON.parse(line);
   if (message.type === "control_request") {
-    if (message.request.subtype !== "interrupt" || running?.deaf) return;
+    const request = message.request;
+    if (process.env.FAKE_CONTROLS) {
+      appendFileSync(process.env.FAKE_CONTROLS, `${JSON.stringify(request)}\n`);
+    }
+    const answer = (response) =>
+      write({
+        type: "control_response",
+        response: { subtype: "success", request_id: message.request_id, response },
+      });
+    const refuse = (error) =>
+      write({
+        type: "control_response",
+        response: { subtype: "error", request_id: message.request_id, error },
+      });
+    if (request.subtype === "remote_control") {
+      if (process.env.FAKE_NO_REMOTE) refuse("Remote Control requires a claude.ai subscription");
+      else if (request.reattach_session_id === "gone") refuse("that session has expired");
+      else {
+        const id = request.reattach_session_id ?? "session_fake01";
+        answer({ session_url: `https://claude.ai/code/${id}`, bridge_session_id: id });
+      }
+      return;
+    }
+    if (request.subtype === "rename_session") {
+      answer({});
+      return;
+    }
+    if (request.subtype !== "interrupt" || running?.deaf) return;
     running = undefined;
-    write({
-      type: "control_response",
-      response: { subtype: "success", request_id: message.request_id, response: {} },
-    });
+    answer({});
     return;
   }
   const sent = message.message.content;
@@ -104,6 +149,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
               : `[${block.source.media_type} ${Buffer.from(block.source.data, "base64").length} bytes]`,
           )
           .join(" ");
+  giveBack(sent);
   if (running !== undefined) {
     running.added.push(content);
     return;
@@ -147,6 +193,16 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     return;
   }
   reply(`Turn ${number}: ${content}`);
+  if (content.includes("app types")) {
+    const typed = "what is on my calendar?";
+    setTimeout(() => {
+      giveBack(typed);
+      write({ type: "system", subtype: "init" });
+      const answerTyped = () => reply(`Typed: ${typed}`);
+      if (content.includes("long")) setTimeout(answerTyped, 400);
+      else answerTyped();
+    }, 50);
+  }
   if (content.includes("later")) {
     setTimeout(() => write({ type: "system", subtype: "init" }), 50);
     setTimeout(() => reply("Later: the background work is done"), 200);
