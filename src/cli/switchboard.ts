@@ -6,7 +6,8 @@ import type { AgentInfo, AgentRegistry, AgentStatus } from "./agent-registry.js"
 /**
  * How soon an agent's words reach the user:
  *
- * - reply: an answer to something the user said; spoken in turn, with the agent's name.
+ * - reply: an answer to something the user said; spoken in turn, with the agent's name, once
+ *   the answer to what the user asked since is said.
  * - update: progress nobody asked for; waits for a pause and is said together with others.
  * - fyi: kept until the user checks on the agents.
  */
@@ -18,7 +19,10 @@ export interface SwitchboardParts {
   send: (socket: string, text: string, words: string) => Promise<InboxResult>;
   /** Says it in turn on the device, as the app's speech queue does. */
   speak: (text: string, deviceId?: string) => Promise<void>;
-  /** True while the device is talking to the user or waiting on them, so updates wait. */
+  /**
+   * True while the device is talking to the user or waiting on them: updates wait, and replies
+   * too, so the answer to what the user just asked comes first.
+   */
   busy: (deviceId?: string) => boolean;
   log: (line: string) => void;
   /** How long updates gather before they are said together. */
@@ -27,6 +31,8 @@ export interface SwitchboardParts {
   retryMs?: number;
   /** How long a session's answer to the user's words is still said when it comes. */
   answerMs?: number;
+  /** How long a reply waits at most for the user to be free. */
+  replyWaitMs?: number;
   /**
    * A turn of a session the user opened that ran this long is said when it ends: the user has
    * likely left its screen by then.
@@ -321,6 +327,7 @@ export function createSwitchboard(parts: SwitchboardParts): Switchboard {
   const bundleMs = parts.bundleMs ?? 4000;
   const retryMs = parts.retryMs ?? 1000;
   const answerMs = parts.answerMs ?? 30 * 60_000;
+  const replyWaitMs = parts.replyWaitMs ?? 2 * 60_000;
   const longTurnMs = parts.longTurnMs ?? 60_000;
   /** When each session last spoke out loud through Varys, by id. */
   const spoke = new Map<string, number>();
@@ -330,11 +337,26 @@ export function createSwitchboard(parts: SwitchboardParts): Switchboard {
   const told = new Map<string, number>();
   /** Sessions Varys started for the user's words, whose outcome is said: by session id or its start, and when. */
   const expected = new Map<string, number>();
-  /** The last answer to the user's words that was said. */
+  /** The last answer to the user's words that was said, and when it started. */
   let answered: { agent: AgentStatus; at: number; question: boolean } | undefined;
   const answer = async (agent: AgentStatus, text: string) => {
+    await whenFree(undefined);
+    const at = now();
     await deliver(agent, text, "reply");
-    answered = { agent, at: now(), question: /\?["')\]]*\s*$/.test(text) };
+    answered = { agent, at, question: /\?["')\]]*\s*$/.test(text) };
+  };
+  /**
+   * Resolves once the user is free for a reply: Varys isn't working on, saying or waiting on the
+   * answer to something they asked meanwhile, which comes first. At most `replyWaitMs`.
+   */
+  const whenFree = async (deviceId: string | undefined) => {
+    const until = now() + replyWaitMs;
+    while (parts.busy(deviceId) && now() < until) {
+      await new Promise<void>((resolve) => {
+        const wait = setTimeout(resolve, retryMs);
+        wait.unref?.();
+      });
+    }
   };
   /** Says a session's outcome once per turn; false when it already reached the user. */
   const tellOutcome = async (agent: AgentStatus): Promise<boolean> => {
@@ -508,6 +530,7 @@ export function createSwitchboard(parts: SwitchboardParts): Switchboard {
       return;
     }
     if (urgency === "reply") {
+      await whenFree(deviceId);
       await parts.speak(bundle([message]), deviceId);
       return;
     }

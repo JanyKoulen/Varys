@@ -70,6 +70,8 @@ const heardBeforeMs = 4000;
 const stopWindowMs = 10_000;
 /** How long Varys waits for an answer to "Was that for me?". */
 const confirmMs = 10_000;
+/** How long other agents' words wait for the user to answer what Claude just asked them. */
+const answerWaitMs = 30_000;
 const wasThatForMe = "Was that for me?";
 const offerUnheardWords = "You talked over my earlier answer. Want to hear it?";
 const saidGoodbye = "the user said goodbye";
@@ -121,6 +123,11 @@ export interface Conversation {
   ask(question: string, signal: AbortSignal): Promise<string | undefined> | undefined;
   /** Varys said something outside it: the live voice keeps quiet rather than repeat it. */
   hush(): void;
+  /**
+   * The user is in the middle of saying something, Varys works on or says the answer to it, or
+   * Claude just asked them something they haven't answered yet. Other agents' words wait.
+   */
+  busy(): boolean;
   /** The camera saw the user leave: it closes once Varys and Claude are done. */
   left(): void;
   /** Closes it now, for `reason`. */
@@ -1006,6 +1013,17 @@ export function createConversation(parts: ConversationParts): Conversation {
     },
     hush() {
       fillers.hush();
+    },
+    busy() {
+      if (over) return false;
+      if (turns.open !== undefined || delegating > 0) return true;
+      // Claude asked the user something: their answer comes before anyone else's news.
+      return (
+        claudeAsked &&
+        lastSaidAt !== undefined &&
+        (lastHeardAt === undefined || lastHeardAt < lastSaidAt) &&
+        now() - lastSaidAt < answerWaitMs
+      );
     },
     left() {
       if (lastHeardAt !== undefined && now() - lastHeardAt < stillHereMs) {

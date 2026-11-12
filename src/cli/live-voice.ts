@@ -247,6 +247,7 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
       // Varys said something in another voice: the live voice keeps quiet rather than repeat it.
       conversations.get(deviceId)?.hush();
     },
+    busy: (deviceId) => conversations.get(deviceId)?.busy() === true,
     ask(deviceId, question, signal) {
       return conversations.get(deviceId)?.ask(question, signal);
     },

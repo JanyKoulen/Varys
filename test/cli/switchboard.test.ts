@@ -238,6 +238,58 @@ describe("switchboard", () => {
     expect(spoken).toHaveLength(1);
   });
 
+  it("says a session's answer once the user is free, after the answer to what they asked since", async () => {
+    let clock = 0;
+    let busy = true;
+    const agents = createAgentRegistry({ now: () => clock });
+    const spoken: string[] = [];
+    const switchboard = createSwitchboard({
+      agents,
+      send: async () => ({ sent: true }),
+      speak: async (text) => {
+        spoken.push(text);
+      },
+      busy: () => busy,
+      log: () => {},
+      now: () => clock,
+      retryMs: 1,
+    });
+    switchboard.expectOutcome("7c5dcf5d");
+    const report = (state: "working" | "waiting") =>
+      agents.update({
+        sessionId: "7c5dcf5d-aaaa-bbbb",
+        folder: "/code/website",
+        state,
+        harness: "claude-code",
+        socket: "/sock/site",
+      });
+    report("working");
+    clock += 20_000;
+    const done = report("waiting");
+    if (done === undefined) throw new Error("no session");
+    const said = switchboard.finished(done, "The site has 142 commits. Want the list?");
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(spoken).toEqual([]);
+    expect(switchboard.lastAnswer()).toBeUndefined();
+    // Varys has said its answer to what the user asked meanwhile.
+    clock += 4000;
+    const freeAt = clock;
+    busy = false;
+    expect(await said).toBe(true);
+    expect(spoken).toEqual(["website says: I'm done. The site has 142 commits. Want the list?"]);
+    // When it started to be said, which is what the user heard last.
+    expect(switchboard.lastAnswer()).toMatchObject({ at: freeAt, question: true });
+
+    // Not forever: after a couple of minutes it is said anyway.
+    busy = true;
+    const later = switchboard.deliver(done, "Pushed.", "reply");
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(spoken).toHaveLength(1);
+    clock += 3 * 60_000;
+    await later;
+    expect(spoken.at(-1)).toBe("website says: Pushed.");
+  });
+
   it("makes a short line of a session's last message", () => {
     expect(doneLine(undefined)).toBe("I'm done.");
     expect(doneLine("All green.")).toBe("I'm done. All green.");

@@ -107,6 +107,11 @@ export interface DeviceListener {
    * it, e.g. a session's answer, so a follow-up about them makes sense.
    */
   inform?(deviceId: string, text: string): void;
+  /**
+   * The user is saying something on the device, Varys works on or says the answer to it, or it
+   * asked them something they haven't answered yet: other agents' words wait.
+   */
+  busy?(deviceId: string): boolean;
   /** Ends any open conversation, so the next one starts fresh. */
   reset?(): void;
   /** The camera saw the user leave the place. */
@@ -320,7 +325,11 @@ export function createApp(parts: AppParts): App {
     speak: (text, deviceId) => speak(text, deviceId, { exact: true }),
     busy: (deviceId) => {
       const target = speakerFor(deviceId);
-      return target !== undefined && !["idle", "talking"].includes(conductor.state(target));
+      if (target === undefined) return false;
+      // The conversation there comes first: the user's words, the answer to them, and theirs to
+      // a question it asked.
+      if (parts.listeners.some((listener) => listener.busy?.(target) === true)) return true;
+      return !["idle", "talking"].includes(conductor.state(target));
     },
     send: async (socket, text, words) => {
       const sent = await deliverTo(socket, text);

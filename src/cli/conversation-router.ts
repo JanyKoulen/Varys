@@ -125,8 +125,8 @@ const maxNameWords = 4;
 /** What the user says next goes to the project they were just talking about, this long. */
 const followMs = 10 * 60_000;
 /**
- * What the user says this soon after a project's chat asked them something is their answer, and
- * goes back to that chat, unless it names another project or goes back to the general chat.
+ * What the user says this soon after a chat asked them something is their answer, and goes back
+ * to that chat, unless it names another project or goes back to the general chat.
  */
 const replyMs = 90_000;
 /** What Varys says when the user stops Claude's task. */
@@ -266,7 +266,10 @@ function describeFolder(folder: string): string {
 const sameChat =
   /\b(?:same|that|this|my|the|existing|running|open|current) (?:chat|thread|conversation|session|agent)\b/i;
 
-/** Words that only carry on the request before: "and…", "also…", "make it shorter". */
+/**
+ * Words that only carry on the request before: "and…", "also…", "make it shorter". They carry
+ * on a project's request only while the user's words went there last.
+ */
 const followUp = new RegExp(
   String.raw`${leading([...leadIns, ...nameSpellings])}(?:(?:and|also|plus|then|but|actually)\b|(?:make|change|send|push|fix|add|remove|undo|shorten|keep|try) (?:it|that|this|them)\b)`,
   "i",
@@ -291,6 +294,28 @@ export function createRouter(parts: RouterParts): Router {
   };
   /** Words for a task waiting for the user to say which of several folders they meant. */
   let choice: { words: string; folders: string[]; at: number } | undefined;
+  /** When the user's words last reached the router. */
+  let heardAt = Number.NEGATIVE_INFINITY;
+  /** When the general chat's last answer came in, and whether it asked the user something. */
+  let general: { at: number; asked: boolean } | undefined;
+  /** Counts the general chat's runs, so only the latest one's answer is kept. */
+  let generalRuns = 0;
+  /** The general chat asked something, and the user has said nothing since. */
+  const generalAsked = () =>
+    general?.asked === true && general.at >= heardAt && now() - general.at <= replyMs;
+
+  /** The general chat's run, noting whether its answer ends on a question for the user. */
+  const inGeneral =
+    (run: TaskRun): TaskRun =>
+    async (onText, signal, onTool) => {
+      generalRuns += 1;
+      const mine = generalRuns;
+      const answer = await run(onText, signal, onTool);
+      if (mine === generalRuns && !signal.aborted) {
+        general = { at: now(), asked: /\?["')\]]*\s*$/.test(answer) };
+      }
+      return answer;
+    };
 
   /**
    * The words go into a chat in the project the user can see; where the agent has none, they
@@ -367,6 +392,9 @@ export function createRouter(parts: RouterParts): Router {
 
   return {
     async route(said, state) {
+      // The general chat's question is answered now, if anything: the user said something.
+      const asked = generalAsked();
+      heardAt = now();
       // "Varys?", or "Very." on its own, the name misheard: the user is getting its attention.
       if (callsVarys(said)) return { say: "Yes?" };
       const words = withoutLeadIn(said);
@@ -412,14 +440,19 @@ export function createRouter(parts: RouterParts): Router {
       // names no project goes to the conversation's own task, in the general folder: it knows
       // the projects, and hands a request on to one when that is meant.
       // "Back to the general chat": the project is left, here and for the general chat.
-      const general = toGeneral.test(words);
-      if (general) {
+      const back = toGeneral.test(words);
+      if (back) {
         current = undefined;
         recent = undefined;
       }
       // The user answers the question a project's chat just asked them: it goes back there.
-      const answered = general ? undefined : parts.answered?.();
-      if (answered?.question === true && now() - answered.at <= replyMs) {
+      // Only when nothing the general chat said came after it, which the user answers instead.
+      const answered = back ? undefined : parts.answered?.();
+      if (
+        answered?.question === true &&
+        now() - answered.at <= replyMs &&
+        (general === undefined || answered.at > general.at)
+      ) {
         current = answered.folder;
         currentAt = now();
         remember(answered.folder, said.trim());
@@ -429,21 +462,34 @@ export function createRouter(parts: RouterParts): Router {
         });
         if (chat !== undefined) return chat;
       }
+      // The user answers what the general chat just asked them: "send it to Contact One" is for it,
+      // not for the project they talked about before.
       const following =
-        current !== undefined && now() - currentAt <= followMs && followUp.test(said.trim());
+        !asked &&
+        current !== undefined &&
+        now() - currentAt <= followMs &&
+        followUp.test(said.trim());
       if (following && current !== undefined) {
         currentAt = now();
         remember(current, said.trim());
         const chat = await toChat(said.trim(), current, { fresh: false, title: taskName(words) });
         if (chat !== undefined) return chat;
+        // Claude gets the user's words as they said them, in Varys's own chat there.
+        return {
+          answer: parts.task(said.trim(), {
+            folder: current,
+            fresh: false,
+            title: taskName(words),
+          }),
+          ...(parts.steer === undefined ? {} : { steer: parts.steer }),
+        };
       }
-      // Claude gets the user's words as they said them, "and tomorrow?" included.
+      // The general chat: the user talks about something else now, so "send it" no longer
+      // carries on the project they talked about before. Its last request stays in mind for the
+      // general chat, which can hand words on there.
+      current = undefined;
       return {
-        answer: parts.task(said.trim(), {
-          ...(following && current !== undefined ? { folder: current } : {}),
-          fresh: false,
-          title: taskName(words),
-        }),
+        answer: inGeneral(parts.task(said.trim(), { fresh: false, title: taskName(words) })),
         ...(parts.steer === undefined ? {} : { steer: parts.steer }),
       };
     },
@@ -451,6 +497,7 @@ export function createRouter(parts: RouterParts): Router {
     conversationEnded() {
       current = undefined;
       choice = undefined;
+      general = undefined;
     },
 
     follow(folder, words) {

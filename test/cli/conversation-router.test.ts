@@ -14,6 +14,8 @@ const hour = 3_600_000;
 function setup(overrides: Partial<RouterParts> = {}) {
   const started: Array<{ words: string; folder?: string; fresh: boolean }> = [];
   const told: string[] = [];
+  /** What Claude answers each request with. */
+  let reply = "answer";
   const fired: string[] = [];
   const router = createRouter({
     use: async (words) =>
@@ -32,7 +34,7 @@ function setup(overrides: Partial<RouterParts> = {}) {
         ...(options.folder === undefined ? {} : { folder: options.folder }),
         fresh: options.fresh,
       });
-      return async () => "answer";
+      return async () => reply;
     },
     routine: (words) => {
       if (!/good night/.test(words)) return false;
@@ -43,10 +45,17 @@ function setup(overrides: Partial<RouterParts> = {}) {
     ...overrides,
   });
   const route = (words: string, working = false) => router.route(words, { working });
-  return { router, route, started, told, fired };
+  const answerWith = (text: string) => {
+    reply = text;
+  };
+  return { router, route, started, told, fired, answerWith };
 }
 
 const says = (routed: Routed) => ("say" in routed ? routed.say : undefined);
+/** Claude works on the request and answers it. */
+const answered = async (routed: Routed) => {
+  if ("answer" in routed) await routed.answer(() => {}, new AbortController().signal);
+};
 
 describe("conversation router", () => {
   it("gives a new request to the conversation's own task, word for word", async () => {
@@ -361,6 +370,102 @@ describe("folderMatches", () => {
         await t.route("back to the general chat, what's on today");
         expect(c.sent).toHaveLength(1);
         expect(t.started.map((each) => each.folder)).toEqual([undefined, undefined, undefined]);
+      });
+
+      it("stops carrying words on to a project once the user talks to the general chat", async () => {
+        let clock = 10 * hour;
+        const c = chats();
+        const t = setup({ projects, toProject: c.toProject, now: () => clock });
+        // Claude handed a PR check on to the website: "and…" carries it on there.
+        t.router.follow(site.folder, "check the latest PR");
+        await t.route("and make it shorter");
+        expect(c.sent.map((each) => each.words)).toEqual(["and make it shorter"]);
+        // Then something else: "send it" no longer means the PR.
+        clock += 30_000;
+        await t.route("take this picture");
+        clock += 30_000;
+        await t.route("send it to Contact One");
+        expect(c.sent).toHaveLength(1);
+        expect(t.started).toEqual([
+          { words: "take this picture", fresh: false },
+          { words: "send it to Contact One", fresh: false },
+        ]);
+        // The general chat still knows where the user was.
+        expect(t.router.recentProject()?.folder).toBe(site.folder);
+      });
+
+      it("sends the answer to what the general chat asked back to it, over a project's question said before", async () => {
+        let clock = 10 * hour;
+        const c = chats();
+        let last: { folder: string; at: number; question: boolean } | undefined;
+        const t = setup({
+          projects,
+          toProject: c.toProject,
+          answered: () => last,
+          now: () => clock,
+        });
+        t.router.follow(site.folder, "check the latest PR");
+        await answered(await t.route("take this picture"));
+        clock += 10_000;
+        const asking = await t.route("send the picture to my sister");
+        // The PR chat's finish starts to be said while Claude works on it.
+        clock += 1000;
+        const prAt = clock;
+        clock += 2000;
+        t.answerWith("Which sister, Contact One or Contact Two?");
+        await answered(asking);
+        clock += 8000;
+        last = { folder: site.folder, at: prAt, question: true };
+        await t.route("Send it to Contact One");
+        expect(c.sent).toEqual([]);
+        expect(t.started.at(-1)).toEqual({ words: "Send it to Contact One", fresh: false });
+      });
+
+      it("sends the answer to a project's question said after the general chat's answer there", async () => {
+        let clock = 10 * hour;
+        const c = chats();
+        let last: { folder: string; at: number; question: boolean } | undefined;
+        const t = setup({
+          projects,
+          toProject: c.toProject,
+          answered: () => last,
+          now: () => clock,
+        });
+        t.answerWith("Which sister, Contact One or Contact Two?");
+        await answered(await t.route("send the picture to my sister"));
+        clock += 5000;
+        t.answerWith("Sent it to Contact One.");
+        await answered(await t.route("Contact One"));
+        expect(t.started.map((each) => each.words)).toEqual([
+          "send the picture to my sister",
+          "Contact One",
+        ]);
+        // Then the PR chat asks, and the user answers it.
+        clock += 5000;
+        last = { folder: site.folder, at: clock, question: true };
+        clock += 5000;
+        await t.route("yes, merge it");
+        expect(c.sent.map((each) => each.words)).toEqual(["yes, merge it"]);
+      });
+
+      it("keeps the general chat's question over carrying on a project it handed words to", async () => {
+        let clock = 10 * hour;
+        const c = chats();
+        const t = setup({ projects, toProject: c.toProject, now: () => clock });
+        const routed = await t.route("check the latest PR");
+        // Claude hands it on, and asks something of its own.
+        t.router.follow(site.folder, "check the latest PR");
+        t.answerWith("I passed it to your website chat. Should I send the photo to Contact One too?");
+        await answered(routed);
+        clock += 5000;
+        await t.route("yes, send it");
+        expect(c.sent).toEqual([]);
+        expect(t.started.at(-1)).toEqual({ words: "yes, send it", fresh: false });
+        // Once that is answered, "and…" is about the general chat's work too.
+        t.answerWith("Sent.");
+        clock += 5000;
+        await t.route("and push it");
+        expect(c.sent).toEqual([]);
       });
     });
   });
