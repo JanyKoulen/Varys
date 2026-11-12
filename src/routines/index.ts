@@ -17,9 +17,7 @@ export {
   type Weekday,
 } from "./routine.js";
 export {
-  createDelegate,
   createRoutineRunner,
-  type DelegateOptions,
   type RoutineRun,
   type RoutineRunner,
   type RoutineRunnerOptions,

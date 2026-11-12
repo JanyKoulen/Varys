@@ -1,9 +1,9 @@
 import { existsSync } from "node:fs";
 import { basename } from "node:path";
+import { createVoiceDelegate, type VoiceDelegate } from "../agents/voice-delegate.js";
 import type { Agent, ToolGrant } from "../core/providers.js";
 import { varysToolName } from "../core/varys-tools.js";
 import type { DayBook } from "../routines/day-session.js";
-import { createDelegate, type VoiceDelegate } from "../routines/runner.js";
 import { type Places, useByVoice } from "../server/places.js";
 import type { AgentStatus } from "./agent-registry.js";
 import type { App } from "./app.js";
@@ -280,7 +280,7 @@ export function createConversationTasks(parts: ConversationTasksParts): Conversa
     if (agent === undefined) return undefined;
     /** The user's open sessions as this task was last told them. */
     let toldSessions: string | undefined;
-    const delegate = createDelegate({
+    const delegate = createVoiceDelegate({
       agent,
       tools: parts.tools,
       // Varys says the answer as it is written, and records it then.

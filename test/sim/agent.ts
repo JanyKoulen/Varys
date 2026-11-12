@@ -1,5 +1,5 @@
+import { rememberPrompt } from "../../src/agents/voice-delegate.js";
 import type { Agent, AgentReply, AgentSession } from "../../src/core/providers.js";
-import { rememberPrompt } from "../../src/routines/runner.js";
 
 export interface AgentTask {
   /** A routine run, or a request handed over from the voice conversation. */
