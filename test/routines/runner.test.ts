@@ -198,7 +198,7 @@ describe("routine runner", () => {
       error: "timeout",
     });
     expect((await failing.runner.handle(entered))[0]?.spoken).toBe(
-      "Sorry, Claude Code took too long, so I stopped it.",
+      "Sorry, Claude Code took too long, so I stopped it; try asking for something smaller.",
     );
 
     const quiet = setup([routine("walk-in", { on: "person_entered" })], { ok: false, spoken: "" });
@@ -218,7 +218,9 @@ describe("routine runner", () => {
     const { runner } = setup([routine("walk-in", { on: "person_entered" }, { agent: "hermes" })]);
     const [run] = await runner.handle(entered);
     expect(run?.reply).toMatchObject({ ok: false, error: "unavailable" });
-    expect(run?.spoken).toBe("Sorry, I couldn't reach hermes.");
+    expect(run?.spoken).toBe(
+      "Sorry, I couldn't reach hermes; varys doctor in a terminal shows why.",
+    );
   });
 
   it("handles events from the bus, without logging schedule ticks", async () => {

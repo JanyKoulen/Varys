@@ -17,6 +17,7 @@ import {
   taskName,
 } from "./conversation-router.js";
 import type { LiveVoiceParts } from "./live-voice.js";
+import { clockTime } from "./moment.js";
 import { connectorName } from "./progress-talk.js";
 import type { Projects } from "./projects.js";
 import { spokenName, spokenPassed } from "./switchboard.js";
@@ -136,6 +137,32 @@ export function recentProjectNote(name: string, words: string, minutesAgo: numbe
 
 const dayMs = 24 * 3_600_000;
 
+/** Something Varys did with the user's words outside today's chat, or something that failed. */
+export interface Happened {
+  at: number;
+  line: string;
+}
+
+/** How many such lines are kept, and for how long. */
+const happenedKept = 8;
+const happenedMs = 30 * 60_000;
+
+/** Words as a line quotes them: on one line, and short. */
+function quoted(words: string, max = 120): string {
+  const flat = words.replace(/\s+/g, " ").trim();
+  return `"${flat.length > max ? `${flat.slice(0, max - 1)}…` : flat}"`;
+}
+
+/**
+ * What Varys did lately outside today's chat, for its background: where the user's words went
+ * and what failed, and why, so Claude can answer "what just happened?".
+ */
+export function happenedNote(lines: readonly Happened[]): string {
+  if (lines.length === 0) return "";
+  const listed = lines.map((each) => `- ${clockTime(each.at)} ${each.line}`).join("\n");
+  return `What Varys did lately outside this chat, for when the user asks what happened or where their words went:\n${listed}`;
+}
+
 /** What a tool call says the task is doing, e.g. "using Gmail", for "how's it going?". */
 export function toolActivity(tool: string): string {
   if (tool.startsWith("mcp__claude-in-chrome__")) return "using the browser";
@@ -171,6 +198,24 @@ export function createConversationTasks(parts: ConversationTasksParts): Conversa
   const lastChat = new Map<string, { session: string; at: number }>();
   const sameFolder = (a: string | undefined, b: string) =>
     a !== undefined && a.trimEnd() === b.trimEnd();
+  /** What happened lately outside today's chat, and whether that chat was told yet. */
+  const happened: (Happened & { told: boolean })[] = [];
+  const happen = (line: string) => {
+    happened.push({ at: now(), line, told: false });
+    happened.splice(0, Math.max(0, happened.length - happenedKept));
+  };
+  /** What today's chat hasn't been told yet, once. */
+  const untold = (): string => {
+    const news = happened.filter((each) => !each.told && now() - each.at <= happenedMs);
+    for (const each of happened) each.told = true;
+    return happenedNote(news);
+  };
+  /** A project by its folder, as the user calls it. */
+  const projectAt = (folder: string) =>
+    parts.projects?.list().find((each) => sameFolder(each.folder, folder)) ?? {
+      name: basename(folder),
+      folder,
+    };
   /** Sessions Varys ran as its own tasks, which aren't the user's chats. */
   const ownTasks = (app: App) =>
     new Set(
@@ -262,6 +307,9 @@ export function createConversationTasks(parts: ConversationTasksParts): Conversa
       app.log(
         `couldn't start a chat in ${project.name} the user can open (${started.reason}); running it in Varys's own chat there`,
       );
+      happen(
+        `couldn't start a chat in ${project.name} the user can open (${started.reason}), so ran ${quoted(words)} in Varys's own background chat there`,
+      );
       return undefined;
     }
     app.switchboard.expectOutcome(started.id);
@@ -308,17 +356,21 @@ export function createConversationTasks(parts: ConversationTasksParts): Conversa
       background: (followUp) => {
         const sessions = sessionsNote(app.agents.list());
         const today = home ? todayNote() : "";
+        // What happened elsewhere since the last turn: where words went, and what failed.
+        const lately = home ? untold() : "";
         if (followUp) {
           // Earlier turns already have the rest. A session the user opened, or one that finished,
           // since then is news: without it Claude can't pass words to it or say what it answered.
-          if (sessions === toldSessions) return today;
+          if (sessions === toldSessions) return [today, lately].filter(Boolean).join("\n\n");
           toldSessions = sessions;
-          if (sessions === "")
-            return [today, "The user has no open agent sessions now."].join("\n").trim();
           const how = home
             ? " To pass something on to one of them, use the varys tell tool, or handoff with same_chat for a project's chat."
             : "";
-          return [today, `The user's open agent sessions now: ${sessions}${how}`].join("\n").trim();
+          const open =
+            sessions === ""
+              ? "The user has no open agent sessions now."
+              : `The user's open agent sessions now: ${sessions}${how}`;
+          return [[today, open].join("\n").trim(), lately].filter(Boolean).join("\n\n");
         }
         toldSessions = sessions;
         const status = statusReport(app.agents.list(), app.shelf.entries(), now());
@@ -333,7 +385,7 @@ export function createConversationTasks(parts: ConversationTasksParts): Conversa
             basename(recent.folder);
           notes.push(recentProjectNote(name, recent.words, (now() - recent.at) / 60_000));
         }
-        return [today, ...notes].filter((note) => note !== "").join("\n\n");
+        return [today, ...notes, lately].filter((each) => each !== "").join("\n\n");
       },
       trace: (line) => app.trace(line),
       record: (text) => app.record(text),
@@ -355,7 +407,17 @@ export function createConversationTasks(parts: ConversationTasksParts): Conversa
             },
           }
         : {}),
-      onReply: (reply) => app.ran(parts.agentName, reply, "voice request done", folder),
+      onReply: (reply) => {
+        app.ran(parts.agentName, reply, "voice request done", folder);
+        // The user heard a short line; Claude gets the reason, for "what just happened?".
+        if (!reply.ok && reply.error !== undefined && reply.error !== "cancelled") {
+          const where = home
+            ? "This chat's last turn"
+            : `Varys's own chat in ${projectAt(folder).name}`;
+          const why = reply.detail === undefined ? "" : `: ${quoted(reply.detail, 240)}`;
+          happen(`${where} failed (${reply.error})${why}`);
+        }
+      },
       // Claude reporting by itself, e.g. once background work is done: said when it comes.
       onUnprompted: (spoken) => {
         app.conversation.add(folder === undefined ? "varys" : basename(folder), spoken);
@@ -465,16 +527,28 @@ export function createConversationTasks(parts: ConversationTasksParts): Conversa
             (folder) => folder !== parts.home,
           );
         },
-        task,
+        task: (words, options) => {
+          // Words said to today's chat land there; elsewhere is news for it.
+          if (options.folder !== undefined && !sameFolder(options.folder, parts.home)) {
+            happen(
+              `${quoted(words)} went to Varys's own background chat in ${projectAt(options.folder).name}${options.resume === undefined ? "" : ", carrying on the user's chat there"}`,
+            );
+          }
+          return task(words, options);
+        },
         // Words about a project go into a chat there the user can see, when the agent has one.
         toProject: async (folder, words, { fresh, title }) => {
-          const project = parts.projects
-            ?.list()
-            .find((each) => sameFolder(each.folder, folder)) ?? { name: basename(folder), folder };
+          const project = projectAt(folder);
           const done = await intoChat(project, words, { fresh, name: title });
           if (done === undefined) return undefined;
           const place = spokenProject(project.name);
-          if (done.kind === "started") return `Okay, I started a chat for it in ${place}.`;
+          if (done.kind === "started") {
+            happen(
+              `${quoted(words)} went to ${done.resumed ? "the user's latest chat" : `a new chat, "${title}",`} in ${project.name}, which they can open with ${done.open}`,
+            );
+            return `Okay, I started a chat for it in ${place}.`;
+          }
+          happen(`${quoted(words)} went to ${done.chat.name}, the user's chat in ${project.name}`);
           return done.again ? `Sent to ${place}.` : `Okay, I passed it to your chat in ${place}.`;
         },
         // "No, that was for you": the chat the words went to is told to leave them.
@@ -488,8 +562,14 @@ export function createConversationTasks(parts: ConversationTasksParts): Conversa
                   .find((agent) => agent.sessionId?.startsWith(last.session) === true);
           if (chat === undefined) {
             app.log(`couldn't find the chat in ${basename(folder)} to take the user's words back`);
+            happen(
+              `the user said their last words were meant for this chat, not ${projectAt(folder).name}, but Varys couldn't find that chat to take them back`,
+            );
             return;
           }
+          happen(
+            `the user said their last words were meant for this chat, not ${chat.name} in ${projectAt(folder).name}: Varys asked that chat to drop them and brought them here`,
+          );
           void app.switchboard.withdraw(chat, withdrawNote);
         },
         // A project chat that just asked the user something: their next words likely answer it.

@@ -7,6 +7,7 @@ import type { AgentStatus } from "../../src/cli/agent-registry.js";
 import type { App } from "../../src/cli/app.js";
 import {
   createConversationTasks,
+  happenedNote,
   recentProjectNote,
   toolActivity,
 } from "../../src/cli/conversation-tasks.js";
@@ -473,6 +474,55 @@ describe("the project the user was just working in", () => {
       'project website through Varys (3 min ago), asking: "fix the signup wizard"',
     );
     expect(note).toContain("hand it on to website with same_chat");
+  });
+});
+
+describe("what just happened", () => {
+  const home = "/Users/a/Varys General";
+
+  it("tells today's chat once where words went outside it", async () => {
+    const t = setup({ visible: true });
+    await t.tasks.route("Varys, how many commits are on my website?", { working: false });
+    await t.tasks.delegate()?.("what just happened?");
+    await t.tasks.delegate()?.("and then?");
+    const prompts = t.runs.filter((run) => run.folder === home).map((run) => run.request.prompt);
+    expect(prompts[0]).toContain("What Varys did lately outside this chat");
+    expect(prompts[0]).toContain(
+      '"Varys, how many commits are on my website?" went to a new chat, "how many commits are on my website", in website, which they can open with claude attach 7c5dcf5d',
+    );
+    expect(prompts[1]).not.toContain("What Varys did lately");
+  });
+
+  it("gives today's chat the reason a request failed, which the user only heard in short", async () => {
+    let calls = 0;
+    const prompts: string[] = [];
+    const agent: Agent = {
+      name: "claude-code",
+      available: async () => ({ ok: true }),
+      run: async (request) => {
+        prompts.push(request.prompt);
+        calls += 1;
+        return calls === 1
+          ? { ok: false, spoken: "", error: "unavailable", detail: "spawn claude ENOENT" }
+          : { ok: true, spoken: "Claude couldn't start.", sessionId: "day-1" };
+      },
+    };
+    const t = setup({ agent: () => agent });
+    expect(await t.tasks.delegate()?.("what's on today?")).toBe(
+      "Sorry, I couldn't reach Claude Code; varys doctor in a terminal shows why.",
+    );
+    await t.tasks.delegate()?.("what just happened?");
+    expect(prompts[1]).toContain(
+      `This chat's last turn failed (unavailable): "spawn claude ENOENT"`,
+    );
+  });
+
+  it("lists each thing with its time", () => {
+    const at = new Date(2026, 10, 12, 21, 40).getTime();
+    expect(happenedNote([])).toBe("");
+    expect(happenedNote([{ at, line: '"send it" went to website' }])).toBe(
+      'What Varys did lately outside this chat, for when the user asks what happened or where their words went:\n- 21:40 "send it" went to website',
+    );
   });
 });
 

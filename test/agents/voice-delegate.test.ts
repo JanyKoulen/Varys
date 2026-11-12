@@ -529,7 +529,9 @@ describe("delegate", () => {
       tools: [],
       recent: createRecentEvents(),
     });
-    expect(await delegate("anything")).toBe("Sorry, Codex has hit its usage limit for now.");
+    expect(await delegate("anything")).toBe(
+      "Sorry, Codex has hit its usage limit; it works again once the limit resets.",
+    );
   });
 
   it("asks the agent to keep what it learned once a conversation ends, and says nothing", async () => {
