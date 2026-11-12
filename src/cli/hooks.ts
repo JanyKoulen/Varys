@@ -50,11 +50,17 @@ export function claudeHookCommand(cli: readonly string[]): string {
   return [...cli, "notify", "--source", "claude-code"].map(quote).join(" ");
 }
 
+/** Events Claude Code needn't wait for: the user's prompt goes on while Varys hears of it. */
+const backgroundEvents = new Set<string>(["UserPromptSubmit"]);
+
 /** Every Claude Code hook Varys installs, by event. */
 function claudeHooks(cli: readonly string[]): [string, Json][] {
   const notify = { type: "command", command: claudeHookCommand(cli), timeout: hookTimeout };
   return [
-    ...claudeEvents.map((event): [string, Json] => [event, notify]),
+    ...claudeEvents.map((event): [string, Json] => [
+      event,
+      backgroundEvents.has(event) ? { ...notify, async: true } : notify,
+    ]),
     [
       "PermissionRequest",
       { type: "command", command: claudeApproveCommand(cli), timeout: approveTimeoutSeconds },

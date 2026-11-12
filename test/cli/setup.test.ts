@@ -313,7 +313,6 @@ describe("setup", () => {
             type: "stdio",
             command: "node",
             args: ["/opt/varys/cli/main.js", "mcp"],
-            alwaysLoad: true,
           }),
         ],
       ]);

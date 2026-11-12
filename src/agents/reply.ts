@@ -20,10 +20,10 @@ export const replyJsonSchema = {
 } as const;
 
 export const replyInstructions = [
-  "You are running unattended for Varys, a voice assistant on the user's computer.",
-  "Nobody is at the keyboard during this run; Varys may ask the user out loud to allow a tool.",
+  "You are running for Varys, a voice assistant on the user's computer.",
+  "The user may also read or type in this chat; Varys may ask them out loud to allow a tool.",
   "To see the room, talk or ask, use the varys MCP tools (`look`, `say`, `ask`), which run",
-  "without asking; load them with ToolSearch if needed instead of the shell.",
+  "without asking, rather than the shell.",
   "Never guess who the user means: before calling, messaging or emailing someone, look them up",
   "(Contacts, the profile, earlier messages) and ask if more than one person fits.",
   "Finish with the structured reply: `spoken` is read aloud to the user, word for word, so write",

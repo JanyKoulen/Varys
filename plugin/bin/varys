@@ -11,10 +11,19 @@ here=${0%/*}
 plugin=$(CDPATH='' cd -- "$here/.." && pwd -P) || exit 1
 copy=${plugin%/*}
 main="$copy/dist/cli/main.js"
+home=${VARYS_HOME:-$HOME/.varys}
+
+# Claude Code runs `varys notify` on every prompt and turn of every session. While Varys isn't
+# running there is nobody to tell, so answer as `varys notify` would, without the fifth of a
+# second it takes to start Node. Varys writes control.json while it runs.
+if [ "$1" = notify ] && [ ! -e "$home/control.json" ]; then
+  echo '{}'
+  exit 0
+fi
 
 node=${VARYS_NODE:-}
 if [ -z "$node" ]; then
-  saved="${VARYS_HOME:-$HOME/.varys}/node-path"
+  saved="$home/node-path"
   if [ -r "$saved" ]; then
     IFS= read -r node <"$saved"
   fi

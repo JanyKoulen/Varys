@@ -2,7 +2,6 @@ import { access, cp, mkdir, readdir, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
-import { varysMcpConfig } from "../agents/claude-code.js";
 import { builtInAgents, defaultAgentId, findAgentKind, noAgentId } from "../agents/kinds.js";
 import { runCommand } from "../agents/process.js";
 import type { VarysPaths } from "../core/paths.js";
@@ -436,8 +435,8 @@ export async function registerMcp(
   const command = name === "codex" ? "codex" : "claude";
   const scope = name === "codex" ? [] : ["--scope", "user"];
   await exec(command, ["mcp", "remove", ...scope, "varys"]);
-  // Claude Code keeps Varys's few tools always loaded, so a session using one doesn't first
-  // spend a step looking it up.
+  // Claude Code looks Varys's tools up when a session needs them, so the user's sessions don't
+  // each carry their descriptions. Varys's own runs load them up front.
   const [mcpCommand = "", ...mcpArgs] = mcp;
   const add =
     name === "codex"
@@ -447,7 +446,7 @@ export async function registerMcp(
           "add-json",
           ...scope,
           "varys",
-          JSON.stringify(varysMcpConfig(mcpCommand, mcpArgs).mcpServers.varys),
+          JSON.stringify({ type: "stdio", command: mcpCommand, args: mcpArgs }),
         ];
   return (await exec(command, add)) === 0;
 }

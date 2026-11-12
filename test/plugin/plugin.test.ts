@@ -48,15 +48,11 @@ describe("the Varys plugin for Claude Code", () => {
     await access(join(root, "plugin", "skills", "varys", "SKILL.md"));
   });
 
-  it("runs Varys's MCP server with its tools always loaded", async () => {
+  it("runs Varys's MCP server, whose tools a session looks up when it needs them", async () => {
     const manifest = await readJson(join(root, "plugin", ".claude-plugin", "plugin.json"));
+    // Not always loaded: every session would carry the tools' descriptions.
     expect(manifest.mcpServers).toEqual({
-      varys: {
-        type: "stdio",
-        command: "/bin/sh",
-        args: [pluginVarys, "mcp"],
-        alwaysLoad: true,
-      },
+      varys: { type: "stdio", command: "/bin/sh", args: [pluginVarys, "mcp"] },
     });
   });
 
@@ -74,8 +70,9 @@ describe("the Varys plugin for Claude Code", () => {
       for (const [event, groups] of Object.entries(viaSettings)) {
         const settingsHook = groups[0]?.hooks[0] ?? {};
         const pluginHook = viaPlugin[event]?.[0]?.hooks[0] ?? {};
-        // Same timeout, and the same Varys command after the plugin's `varys`.
+        // Same timeout, run in the background or not, and the same Varys command after `varys`.
         expect(pluginHook.timeout).toBe(settingsHook.timeout);
+        expect(pluginHook.async).toBe(settingsHook.async);
         expect(pluginHook.command).toBe("/bin/sh");
         const [script, ...args] = pluginHook.args as string[];
         expect(script).toBe(pluginVarys);
@@ -126,6 +123,7 @@ describe("the Varys plugin for Claude Code", () => {
       "runs this copy with the Node that setup ran with, even without a PATH",
       async () => {
         await writeFile(join(dir, "home", "node-path"), `${process.execPath}\n`);
+        await writeFile(join(dir, "home", "control.json"), "{}");
         const ran = await varysRun(["notify", "--source", "claude-code"], {
           VARYS_HOME: join(dir, "home"),
           PATH: "/nowhere",
@@ -148,6 +146,23 @@ describe("the Varys plugin for Claude Code", () => {
           PATH: join(dir, "bin"),
         });
         expect(ran.args).toEqual(["mcp"]);
+      },
+    );
+
+    it.skipIf(process.platform === "win32")(
+      "answers a hook at once while Varys isn't running, without starting Node",
+      async () => {
+        // A Node that fails: the hook must not get as far as starting it.
+        const env = { VARYS_HOME: join(dir, "home"), VARYS_NODE: "/bin/false" };
+        const { stdout } = await run("/bin/sh", [varys, "notify", "--source", "claude-code"], {
+          env,
+        });
+        expect(stdout.trim()).toBe("{}");
+        // Its tools and permission prompts still start Node: here, the one that fails.
+        await expect(run("/bin/sh", [varys, "mcp"], { env })).rejects.toMatchObject({ code: 1 });
+        await expect(run("/bin/sh", [varys, "approve"], { env })).rejects.toMatchObject({
+          code: 1,
+        });
       },
     );
 

@@ -77,6 +77,9 @@ describe("agent hooks", () => {
     ]);
     expect(settings.hooks.StopFailure).toHaveLength(1);
     expect(settings.hooks.SessionStart).toHaveLength(1);
+    // The user's prompt doesn't wait for Varys to hear of it.
+    expect(settings.hooks.UserPromptSubmit[0].hooks[0]).toMatchObject({ async: true });
+    expect(settings.hooks.Stop[0].hooks[0]).not.toHaveProperty("async");
     // Permission prompts are asked out loud, with time for two questions and their answers.
     expect(settings.hooks.PermissionRequest).toEqual([
       {
