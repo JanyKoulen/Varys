@@ -59,6 +59,9 @@ export {
 } from "./presence.js";
 export {
   createYourFace,
+  type FaceLesson,
+  faceFileName,
+  faceProgress,
   faceThreshold,
   loadFaceSamples,
   type YourFace,

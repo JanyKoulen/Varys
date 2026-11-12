@@ -2,9 +2,13 @@ import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 
 // Varys learns the user's face from the times it hears the user's own voice while exactly one
-// face looks at the camera, and from then on can tell the user from anyone else in view. The
-// face is kept as 128 numbers per sample (a face embedding), never as a picture, in
+// face looks at the camera, and from then on can tell the user from anyone else in view. A
+// lesson learns it on purpose, in a few seconds of the user looking at the camera when asked.
+// The face is kept as 128 numbers per sample (a face embedding), never as a picture, in
 // ~/.varys/your-face.json. Deleting that file makes Varys forget it.
+
+/** The file in Varys's home that keeps what it learned of the user's face. */
+export const faceFileName = "your-face.json";
 
 /**
  * How alike (cosine similarity of SFace embeddings) a face must be to the learned face to be
@@ -17,7 +21,11 @@ export const learnMinSize = 80;
 /** Faces turned further than this (eye widths) aren't learned from: SFace is best head on. */
 export const learnMaxTurn = 0.25;
 /** Samples needed, all alike, before Varys trusts what it learned. */
-const readySamples = 3;
+export const readySamples = 3;
+/** A lesson takes more, from frames close together: a few seconds of looking at the camera. */
+export const lessonSamples = 5;
+/** Frames this close together in a lesson add little; the next one counts. */
+const lessonEveryMs = 500;
 /** Kept, newest last. Light and glasses change; old samples fall out. */
 const maxSamples = 20;
 /** One sample per this long at most, so one conversation doesn't fill the samples. */
@@ -37,10 +45,33 @@ interface Stored {
 /** The face model's id: samples from another model can't be compared. */
 const model = "face-embedder-sface";
 
+/** How far a lesson got. */
+export interface LessonProgress {
+  /** Samples learned in it so far, all alike. */
+  samples: number;
+  /** Samples it needs. */
+  needed: number;
+  done: boolean;
+}
+
+/**
+ * Learning the user's face on purpose, from frames while they look at the camera when asked.
+ * What Varys learned before stays until the lesson is kept, which replaces it.
+ */
+export interface FaceLesson {
+  /** Learns from the user's face in one frame. Says what it did, for the user. */
+  see(embedding: readonly number[]): string;
+  progress(): LessonProgress;
+  /** Keeps what the lesson learned in place of the face learned before; false if not done. */
+  keep(): boolean;
+}
+
 export interface YourFace {
   /** It knows the user's face well enough to tell. */
   ready(): boolean;
   samples(): number;
+  /** Starts learning the face anew, from the user looking at the camera when asked. */
+  lesson(): FaceLesson;
   /** How alike this face is to the user's: 1 the same, 0 or less unrelated. */
   score(embedding: readonly number[]): number;
   /** The face is the user's, once Varys knows it. */
@@ -74,6 +105,34 @@ function unit(vector: readonly number[]): number[] {
   return vector.map((value) => value / norm);
 }
 
+/**
+ * With three or more samples, without the ones least like the others when unlike them: the one
+ * face in view while the user spoke wasn't theirs. Until there are three, two samples that
+ * disagree wait for a third to settle which is the user.
+ */
+function withoutOddOnes(samples: Sample[]): Sample[] {
+  let kept = samples;
+  while (kept.length >= readySamples) {
+    let worst = -1;
+    let worstScore = Number.POSITIVE_INFINITY;
+    kept.forEach((sample, index) => {
+      const others = mean(kept.filter((_, other) => other !== index));
+      const score = dot(others, sample.embedding);
+      if (score < worstScore) {
+        worst = index;
+        worstScore = score;
+      }
+    });
+    if (worstScore >= faceThreshold) return kept;
+    kept = kept.filter((_, index) => index !== worst);
+  }
+  return kept;
+}
+
+/** Unit length, rounded to keep the file small. */
+const rounded = (embedding: readonly number[]) =>
+  unit(embedding).map((value) => Math.round(value * 10_000) / 10_000);
+
 function mean(samples: readonly Sample[]): number[] {
   const first = samples[0];
   if (first === undefined) return [];
@@ -92,28 +151,6 @@ export function createYourFace(options: YourFaceOptions): YourFace {
 
   /** All samples agree with the rest; see `dropOddOne`. */
   const ready = () => samples.length >= readySamples;
-
-  /**
-   * With three or more samples, drops the one least like the others if it is unlike them: the
-   * one face in view while the user spoke wasn't theirs. Until there are three, two samples that
-   * disagree wait for a third to settle which is the user.
-   */
-  const dropOddOne = () => {
-    while (samples.length >= readySamples) {
-      let worst = -1;
-      let worstScore = Number.POSITIVE_INFINITY;
-      samples.forEach((sample, index) => {
-        const others = mean(samples.filter((_, other) => other !== index));
-        const score = dot(others, sample.embedding);
-        if (score < worstScore) {
-          worst = index;
-          worstScore = score;
-        }
-      });
-      if (worstScore >= faceThreshold) return;
-      samples = samples.filter((_, index) => index !== worst);
-    }
-  };
 
   /** Saves one after another, so an older save never lands over a newer one. */
   let saving = Promise.resolve();
@@ -145,10 +182,9 @@ export function createYourFace(options: YourFaceOptions): YourFace {
         const alike = score(embedding).toFixed(2);
         return { learned: false, note: `didn't learn the face in view: it isn't yours (${alike})` };
       }
-      const rounded = unit(embedding).map((value) => Math.round(value * 10_000) / 10_000);
-      samples.push({ embedding: rounded, at: now().toISOString() });
+      samples.push({ embedding: rounded(embedding), at: now().toISOString() });
       if (samples.length > maxSamples) samples = samples.slice(-maxSamples);
-      dropOddOne();
+      samples = withoutOddOnes(samples);
       profile = mean(samples);
       persist();
       if (!wasReady && ready()) {
@@ -164,7 +200,46 @@ export function createYourFace(options: YourFaceOptions): YourFace {
           : `learning your face (${samples.length} of ${readySamples} samples)`,
       };
     },
+    lesson() {
+      let learned: Sample[] = [];
+      const progress = (): LessonProgress => ({
+        samples: learned.length,
+        needed: lessonSamples,
+        done: learned.length >= lessonSamples,
+      });
+      return {
+        progress,
+        see(embedding) {
+          const last = learned.at(-1);
+          if (last !== undefined && now().getTime() - Date.parse(last.at) < lessonEveryMs) {
+            return `Seen ${learned.length} of ${lessonSamples}.`;
+          }
+          learned.push({ embedding: rounded(embedding), at: now().toISOString() });
+          const before = learned.length;
+          learned = withoutOddOnes(learned);
+          if (learned.length < before) {
+            return "One of those faces didn't look like the others, so it didn't count.";
+          }
+          return `Seen ${learned.length} of ${lessonSamples}.`;
+        },
+        keep() {
+          if (!progress().done) return false;
+          samples = learned.slice(-maxSamples);
+          profile = mean(samples);
+          persist();
+          return true;
+        },
+      };
+    },
   };
+}
+
+/** How far Varys got learning the face kept in `file`, for `varys doctor`. */
+export async function faceProgress(
+  file: string,
+): Promise<{ samples: number; needed: number; ready: boolean }> {
+  const samples = await loadFaceSamples(file);
+  return { samples: samples.length, needed: readySamples, ready: samples.length >= readySamples };
 }
 
 async function saveFile(file: string, text: string): Promise<void> {

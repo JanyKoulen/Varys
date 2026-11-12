@@ -6,6 +6,7 @@ import {
   createYourVoice,
   type Embedder,
   loadVoiceSamples,
+  voiceProgress,
   voiceThreshold,
 } from "../../src/voice/your-voice.js";
 
@@ -104,6 +105,73 @@ describe("your voice", () => {
     const again = createYourVoice({ file, embedder, samples: await loadVoiceSamples(file) });
     expect(again.ready()).toBe(true);
     expect(again.score(said(100, 1000))).toBeCloseTo(1);
+  });
+
+  describe("a lesson", () => {
+    it("learns the voice from three sentences, in place of what it learned before", async () => {
+      // Learned by chance from a TV: the user's own voice didn't count after that.
+      const voice = createYourVoice({ file, save, embedder });
+      for (let i = 0; i < 3; i++) voice.learn(said(200, 2000));
+      expect(voice.score(said(100, 1000))).toBeLessThan(voiceThreshold);
+
+      const lesson = voice.lesson();
+      expect(lesson.progress()).toEqual({ samples: 0, needed: 3, done: false });
+      expect(lesson.hear(said(100, 2000))).toBe("Heard 1 of 3.");
+      expect(lesson.hear(said(300, 2000))).toBe("Heard 2 of 3.");
+      // Nothing changes until the lesson is done and kept.
+      expect(lesson.keep()).toBe(false);
+      expect(voice.score(said(200, 1000))).toBeCloseTo(1);
+      expect(lesson.hear(said(100, 2500))).toBe("Heard 3 of 3.");
+      expect(lesson.progress()).toEqual({ samples: 3, needed: 3, done: true });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      saved.length = 0;
+      expect(lesson.keep()).toBe(true);
+
+      expect(voice.samples()).toBe(3);
+      expect(voice.score(said(100, 1000))).toBeGreaterThan(voiceThreshold);
+      expect(voice.score(said(200, 1000))).toBeLessThan(voiceThreshold);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(saved).toHaveLength(1);
+    });
+
+    it("joins short bits and cuts long talking into several samples", () => {
+      const voice = createYourVoice({ file, save, embedder });
+      const lesson = voice.lesson();
+      expect(lesson.hear(said(100, 900))).toBe("That was short; say a little more.");
+      expect(lesson.progress().samples).toBe(0);
+      expect(lesson.hear(said(100, 900))).toBe("Heard 1 of 3.");
+      // Six seconds without a pause: two samples of three seconds.
+      expect(lesson.hear(said(100, 6000))).toBe("Heard 3 of 3.");
+      expect(lesson.progress().done).toBe(true);
+    });
+
+    it("doesn't count a voice unlike the others, e.g. a TV that spoke up", () => {
+      const lesson = createYourVoice({ file, save, embedder }).lesson();
+      lesson.hear(said(100, 2000));
+      lesson.hear(said(100, 2000));
+      expect(lesson.hear(said(200, 2000))).toBe(
+        "One of those didn't sound like the others, so it didn't count.",
+      );
+      expect(lesson.progress()).toEqual({ samples: 2, needed: 3, done: false });
+    });
+
+    it("learns nothing without the speaker model", () => {
+      const voice = createYourVoice({ file, save });
+      expect(voice.loaded()).toBe(false);
+      expect(voice.lesson().hear(said(100, 2000))).toContain("isn't loaded");
+      voice.use(embedder);
+      expect(voice.loaded()).toBe(true);
+    });
+
+    it("tells how far it got from the file, for the doctor", async () => {
+      expect(await voiceProgress(file)).toEqual({ samples: 0, needed: 3, ready: false });
+      const voice = createYourVoice({ file, embedder });
+      const lesson = voice.lesson();
+      for (let i = 0; i < 3; i++) lesson.hear(said(100, 2000));
+      lesson.keep();
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(await voiceProgress(file)).toEqual({ samples: 3, needed: 3, ready: true });
+    });
   });
 
   it("starts over when the file is missing, broken or from another model", async () => {

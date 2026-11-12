@@ -84,6 +84,10 @@ describe("doctor", () => {
         },
       ],
       probeInbox: async () => true,
+      learned: async () => ({
+        voice: { samples: 4, needed: 3, ready: true },
+        face: { samples: 5, needed: 3, ready: true },
+      }),
       now: () => new Date(2026, 9, 23, 12),
       ...overrides,
     };
@@ -112,6 +116,8 @@ describe("doctor", () => {
       "✓ 1 routine OK",
       '- Routine walk-in: Claude Code on haiku, greets at once with "Welcome back"',
       "✓ Profile: 10 of 2000 characters",
+      "✓ Knows your voice (4 samples)",
+      "✓ Knows your face (5 samples)",
       "✓ Camera on: This computer, Kitchen phone",
       "✓ Microphone on: This computer",
       "✓ Home: microphone This computer (automatic), camera Kitchen phone, speaker This computer (automatic)",
@@ -119,6 +125,47 @@ describe("doctor", () => {
       "✓ Sessions that take your words: my-app",
       "Everything looks good.",
     ]);
+  });
+
+  it("says how far Varys got learning your voice and face, and how to finish now", async () => {
+    await healthy();
+    expect(
+      await doctor(
+        deps({
+          learned: async () => ({
+            voice: { samples: 2, needed: 3, ready: false },
+            face: { samples: 0, needed: 3, ready: false },
+          }),
+        }),
+      ),
+    ).toBe(0);
+    expect(lines).toContain(
+      "- Doesn't know your voice yet (2 of 3), so a TV or a guest can get its attention. While Varys runs, `varys learn voice` learns it from three sentences.",
+    );
+    expect(lines).toContain(
+      "- Doesn't know your face yet (0 of 3), so it can't tell you from others on camera. While Varys runs, `varys learn face` learns it from a few seconds at the camera.",
+    );
+  });
+
+  it("reads what Varys learned from its files, and says when telling apart is off", async () => {
+    await healthy();
+    const config = JSON.parse(await readFile(paths().config, "utf8"));
+    config.conversation = { ...config.conversation, onlyYourVoice: false };
+    config.vision = { ...config.vision, faces: { enabled: false } };
+    await writeFile(paths().config, JSON.stringify(config));
+    const { learned: _, ...fromFiles } = deps();
+    expect(await doctor(fromFiles)).toBe(0);
+    expect(lines).toContain(
+      "- Telling your voice from others is off (conversation.onlyYourVoice in config.json).",
+    );
+    expect(lines).toContain("- Telling faces apart is off (vision.faces.enabled in config.json).");
+
+    lines.length = 0;
+    await writeFile(paths().config, JSON.stringify(defaultConfig("local", "claude-code")));
+    await doctor(fromFiles);
+    expect(lines.some((line) => line.startsWith("- Doesn't know your voice yet (0 of 3)"))).toBe(
+      true,
+    );
   });
 
   it("lists the local models that are missing, with how to get them", async () => {

@@ -20,7 +20,9 @@ import {
   errorResponseSchema,
   type HandOffRequest,
   handOffResponseSchema,
+  type LearnRequest,
   type LookRequest,
+  learnLineSchema,
   type NotifyRequest,
   type NowRequest,
   nowResponseSchema,
@@ -45,9 +47,12 @@ import {
   watchesResponseSchema,
   whenResponseSchema,
 } from "./control-protocol.js";
+import type { LessonResult, LessonUpdate } from "./lessons.js";
 
 /** Time allowed for Varys to wait for a reply in progress and say the question. */
 const askSpeakingMs = 120_000;
+/** A lesson waits for a download, says what to do, then listens or looks for under a minute. */
+const lessonMs = 5 * 60_000;
 export class ControlError extends Error {}
 /** Varys isn't running, as opposed to running and refusing the request. */
 export class NotRunningError extends ControlError {
@@ -93,6 +98,15 @@ export interface ControlClient {
   pair(): Promise<PairResponse>;
   /** Runs a request in a project's folder; resolves with what to tell the user meanwhile. */
   handOff(request: HandOffRequest): Promise<string>;
+  /**
+   * Learns the user's voice or face now, calling `onUpdate` as it goes; `signal` stops it.
+   * Rejects when Varys can't learn it now.
+   */
+  learn(
+    request: LearnRequest,
+    onUpdate?: (update: LessonUpdate) => void,
+    signal?: AbortSignal,
+  ): Promise<LessonResult>;
   /**
    * Calls `onState` with what the terminal view shows, again on each change. Resolves when
    * Varys stops or `signal` aborts.
@@ -242,6 +256,41 @@ export function createControlClient(paths: Pick<VarysPaths, "home">): ControlCli
       const parsed = handOffResponseSchema.safeParse(await response.json());
       if (!parsed.success) throw new ControlError("Varys sent an invalid answer.");
       return parsed.data.text;
+    },
+    async learn(request, onUpdate = () => {}, signal) {
+      let response: Response;
+      try {
+        response = await post("/learn", request, lessonMs, signal);
+      } catch (error) {
+        if (error instanceof ControlError && error.message === "unknown endpoint") {
+          throw new ControlError("This Varys can't learn on purpose yet; restart it to update.");
+        }
+        throw error;
+      }
+      if (response.body === null) throw new ControlError("Varys sent no answer.");
+      const decoder = new TextDecoder();
+      let buffered = "";
+      try {
+        for await (const chunk of response.body) {
+          buffered += decoder.decode(chunk, { stream: true });
+          let end = buffered.indexOf("\n");
+          while (end !== -1) {
+            const parsed = learnLineSchema.safeParse(JSON.parse(buffered.slice(0, end)));
+            buffered = buffered.slice(end + 1);
+            end = buffered.indexOf("\n");
+            if (!parsed.success) continue;
+            const line = parsed.data;
+            if ("error" in line) throw new ControlError(line.error);
+            if ("result" in line) return line.result;
+            onUpdate(line.update);
+          }
+        }
+      } catch (error) {
+        if (error instanceof ControlError) throw error;
+        if (signal?.aborted) throw new ControlError("Stopped.");
+        // Varys stopped mid-lesson, or sent something that isn't JSON.
+      }
+      throw new ControlError("Varys stopped before the lesson ended.");
     },
     async watch(onState, signal) {
       const response = await post("/view", {}, undefined, signal);

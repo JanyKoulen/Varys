@@ -324,6 +324,35 @@ export const viewStateSchema = z.object({
     .array(z.object({ at: z.number(), kind: z.enum(["heard", "seen", "done", "said"]) }))
     .optional(),
 });
+const lessonKind = z.enum(["voice", "face"]);
+/** Learns the user's voice or face now. The answer is one JSON line per update, then the result. */
+export const learnRequestSchema = z.object({
+  what: lessonKind,
+  /** The place's id or name; omitted means where the user last spoke. */
+  place: z.string().min(1).max(64).optional(),
+  /** Said out loud first, e.g. what to do; omitted means Varys says nothing. */
+  say: z.string().min(1).max(300).optional(),
+});
+export const lessonUpdateSchema = z.object({
+  what: lessonKind,
+  samples: z.number().int().min(0),
+  needed: z.number().int().min(1),
+  started: z.boolean(),
+  note: z.string().optional(),
+});
+export const lessonResultSchema = z.object({
+  what: lessonKind,
+  learned: z.boolean(),
+  samples: z.number().int().min(0),
+  needed: z.number().int().min(1),
+  text: z.string(),
+});
+/** One line of `/learn`'s answer. */
+export const learnLineSchema = z.union([
+  z.object({ update: lessonUpdateSchema }),
+  z.object({ result: lessonResultSchema }),
+  z.object({ error: z.string() }),
+]);
 export const askResponseSchema = z.object({ answer: z.string() });
 export const errorResponseSchema = z.object({ error: z.string() });
 
@@ -351,3 +380,4 @@ export type ViewState = z.infer<typeof viewStateSchema>;
 export type PairResponse = z.infer<typeof pairResponseSchema>;
 export type HandOffRequest = z.infer<typeof handOffRequestSchema>;
 export type VoiceState = z.infer<typeof voiceStateSchema>;
+export type LearnRequest = z.infer<typeof learnRequestSchema>;

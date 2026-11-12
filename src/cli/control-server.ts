@@ -23,6 +23,8 @@ import {
   controlFilePath,
   emitRequestSchema,
   handOffRequestSchema,
+  type LearnRequest,
+  learnRequestSchema,
   lookRequestSchema,
   notifyRequestSchema,
   nowRequestSchema,
@@ -38,6 +40,7 @@ import {
   type WhenRequest,
   whenRequestSchema,
 } from "./control-protocol.js";
+import type { LessonResult, LessonUpdate } from "./lessons.js";
 import type { Urgency } from "./switchboard.js";
 
 export interface ControlHandlers {
@@ -98,6 +101,15 @@ export interface ControlHandlers {
   pair?(): PairResponse;
   /** Runs a request in a project's folder; resolves with what to tell the user meanwhile. */
   handOff?(project: string, request: string, sameChat?: boolean, name?: string): Promise<string>;
+  /**
+   * Learns the user's voice or face now, calling `onUpdate` as it goes; `signal` stops it.
+   * Rejects when Varys can't learn it now, e.g. no camera is on.
+   */
+  learn?(
+    request: LearnRequest,
+    onUpdate: (update: LessonUpdate) => void,
+    signal: AbortSignal,
+  ): Promise<LessonResult>;
 }
 
 export interface ControlServer {
@@ -308,6 +320,29 @@ export async function startControlServer(
           sendJson(response, 200, {
             text: await handlers.handOff(project, request, sameChat === true, name),
           });
+          return;
+        }
+        case "/learn": {
+          const learn = handlers.learn;
+          if (learn === undefined) throw new HttpError(404, "unknown endpoint");
+          const request = parse(learnRequestSchema, body);
+          // Hanging up, e.g. Ctrl+C in the terminal, stops the lesson; it keeps nothing.
+          const stop = new AbortController();
+          response.on("close", () => {
+            if (!response.writableEnded) stop.abort();
+          });
+          // One JSON line per update, so the terminal can follow the lesson.
+          response.writeHead(200, {
+            "content-type": "application/x-ndjson",
+            "cache-control": "no-store",
+          });
+          const line = (value: unknown) => response.write(`${JSON.stringify(value)}\n`);
+          try {
+            line({ result: await learn(request, (update) => line({ update }), stop.signal) });
+          } catch (error) {
+            line({ error: error instanceof Error ? error.message : String(error) });
+          }
+          response.end();
           return;
         }
         case "/places": {

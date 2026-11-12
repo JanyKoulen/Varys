@@ -1,6 +1,6 @@
 import type { FaceBox, SeenFace } from "../core/index.js";
 import { facingTurn } from "../vision/faces.js";
-import { learnMaxTurn, learnMinSize, type YourFace } from "../vision/your-face.js";
+import { type FaceLesson, learnMaxTurn, learnMinSize, type YourFace } from "../vision/your-face.js";
 
 // Who the cameras see: the faces in each camera's latest frames, told apart from the user's
 // face once Varys has learned it. Sessions hear it through `now`, so they know whether it is
@@ -34,6 +34,10 @@ export interface FacesInView {
   boxes(deviceId: string, now: number): { box: FaceBox; you: boolean }[];
   /** Whether Varys knows the user's face yet. */
   ready(): boolean;
+  /** Starts learning the user's face anew, from them looking at a camera when asked. */
+  lesson(): FaceLesson;
+  /** Calls `listener` with the faces in each new frame from this camera, until unsubscribed. */
+  watch(deviceId: string, listener: (faces: readonly SeenFace[], at: number) => void): () => void;
   /** Forgets a camera that went away. */
   forget(deviceId: string): void;
 }
@@ -49,6 +53,7 @@ interface Who {
 
 export function createFacesInView(yourFace: YourFace): FacesInView {
   const sightings = new Map<string, Sighting[]>();
+  const watchers = new Map<string, Set<(faces: readonly SeenFace[], at: number) => void>>();
 
   const latest = (deviceId: string, now: number) => {
     const last = sightings.get(deviceId)?.at(-1);
@@ -78,6 +83,7 @@ export function createFacesInView(yourFace: YourFace): FacesInView {
       list.push({ at, faces: [...faces] });
       if (list.length > keptSightings) list.splice(0, list.length - keptSightings);
       sightings.set(deviceId, list);
+      for (const watcher of watchers.get(deviceId) ?? []) watcher(faces, at);
     },
     userSpoke(deviceId, since, now) {
       const during = (sightings.get(deviceId) ?? []).filter(
@@ -155,6 +161,16 @@ export function createFacesInView(yourFace: YourFace): FacesInView {
       });
     },
     ready: () => yourFace.ready(),
+    lesson: () => yourFace.lesson(),
+    watch(deviceId, listener) {
+      const set = watchers.get(deviceId) ?? new Set();
+      set.add(listener);
+      watchers.set(deviceId, set);
+      return () => {
+        set.delete(listener);
+        if (set.size === 0 && watchers.get(deviceId) === set) watchers.delete(deviceId);
+      };
+    },
     forget(deviceId) {
       sightings.delete(deviceId);
     },

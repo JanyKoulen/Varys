@@ -239,6 +239,33 @@ describe("live voice", () => {
     expect(t.conversation.sessions[0]?.sent.map((audio) => audio.length)).toEqual([320]);
   });
 
+  it("passes on every utterance it hears, also while the microphone is taken for a lesson", async () => {
+    const conductor = createConductor();
+    const heard: [string, boolean][] = [];
+    let close = true;
+    const t = setup({
+      conductor,
+      ears: () => () => ({ speech: close, levelDb: close ? -10 : -60 }),
+      onHeard: (deviceId, utterance) => heard.push([deviceId, utterance.close]),
+    });
+    t.live.watch("computer");
+    const done = conductor.enter("computer", "asking", { mic: "answer" });
+    for (let i = 0; i < 10; i++) {
+      t.microphones.emit("computer", new Int16Array(1600));
+      await vi.advanceTimersByTimeAsync(100);
+    }
+    close = false;
+    for (let i = 0; i < 10; i++) {
+      t.microphones.emit("computer", new Int16Array(1600));
+      await vi.advanceTimersByTimeAsync(100);
+    }
+    expect(heard).toEqual([["computer", true]]);
+    // Nothing went to the wake word or a conversation meanwhile.
+    expect(t.accepted).toEqual([]);
+    expect(t.conversation.sessions).toEqual([]);
+    done();
+  });
+
   it("leaves an agent's message to Varys's one voice, and keeps the live voice quiet after it", async () => {
     const t = setup();
     t.live.watch("computer");

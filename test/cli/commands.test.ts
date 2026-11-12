@@ -136,6 +136,23 @@ function fakeClient(
     async watch() {
       check();
     },
+    async learn(request, onUpdate) {
+      calls.push(["learn", request]);
+      check();
+      if (request.what === "face") throw new ControlError("No camera is on.");
+      onUpdate?.({ what: "voice", samples: 0, needed: 3, started: false });
+      onUpdate?.({ what: "voice", samples: 0, needed: 3, started: true });
+      onUpdate?.({ what: "voice", samples: 1, needed: 3, started: true, note: "Heard 1 of 3." });
+      onUpdate?.({ what: "voice", samples: 1, needed: 3, started: true, note: "Heard 1 of 3." });
+      onUpdate?.({ what: "voice", samples: 3, needed: 3, started: true, note: "Heard 3 of 3." });
+      return {
+        what: "voice",
+        learned: true,
+        samples: 3,
+        needed: 3,
+        text: "Varys knows your voice now.",
+      };
+    },
   };
   return { client, calls };
 }
@@ -350,6 +367,46 @@ describe("varys commands", () => {
     const { client } = fakeClient({ failWith: new ControlError("Varys isn't running.") });
     const result = await exec(["say", "hello"], { client });
     expect(result).toMatchObject({ code: 1, err: "Varys isn't running." });
+  });
+
+  it("learns the user's voice, following the lesson line by line", async () => {
+    const { client, calls } = fakeClient();
+    const result = await exec(["learn", "voice", "--place", "desk"], { client });
+    expect(result.code).toBe(0);
+    expect(calls).toEqual([["learn", { what: "voice", place: "desk" }]]);
+    expect(result.out.split("\n")).toEqual([
+      "Read these out loud, one at a time, close to the microphone (or say anything you like):",
+      '  "Hey Varys, what\'s the weather like this afternoon?"',
+      '  "Hey Varys, tell me when someone rings the doorbell."',
+      '  "Hey Varys, what did I miss while I was away?"',
+      "  Getting ready…",
+      "  Listening…",
+      "  Heard 1 of 3.",
+      "  Heard 3 of 3.",
+      "✓ Varys knows your voice now.",
+    ]);
+  });
+
+  it("learns both alone, and says why one couldn't be learned", async () => {
+    const { client, calls } = fakeClient();
+    const result = await exec(["learn"], { client });
+    expect(result.code).toBe(1);
+    expect(calls.map((call) => call[1])).toEqual([{ what: "voice" }, { what: "face" }]);
+    expect(result.out).toContain("✓ Varys knows your voice now.");
+    expect(result.out).toContain("Look at the camera for a few seconds");
+    expect(result.err).toBe("! No camera is on.");
+  });
+
+  it("stops after the first lesson when Varys isn't running", async () => {
+    const { client, calls } = fakeClient({ failWith: new NotRunningError() });
+    const result = await exec(["learn"], { client });
+    expect(result).toMatchObject({ code: 1, err: "! Varys isn't running." });
+    expect(calls).toHaveLength(1);
+  });
+
+  it("needs voice or face to learn", async () => {
+    expect((await exec(["learn", "smell"])).code).toBe(2);
+    expect((await exec(["learn", "voice", "face"])).code).toBe(2);
   });
 
   it("saves a frame and prints its path", async () => {

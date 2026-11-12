@@ -7,8 +7,9 @@ import { loadSherpa } from "./sherpa.js";
 
 // Varys learns the user's voice from the times they say "Hey Varys" or call it by name, and
 // from then on acts only on speech in that voice: a TV, a podcast or a guest saying something
-// that sounds like a request is left alone. The voice is kept as a few numbers per sample (a
-// speaker embedding), never as audio, in ~/.varys/your-voice.json.
+// that sounds like a request is left alone. A lesson learns it on purpose, in a few seconds of
+// the user talking when asked. The voice is kept as a few numbers per sample (a speaker
+// embedding), never as audio, in ~/.varys/your-voice.json.
 
 /** Tells the user's voice from other voices, once it has learned it. */
 export interface VoiceCheck {
@@ -40,6 +41,9 @@ interface Stored {
   samples: Sample[];
 }
 
+/** The file in Varys's home that keeps what it learned of the user's voice. */
+export const voiceFileName = "your-voice.json";
+
 /**
  * How alike (cosine similarity of TitaNet embeddings) speech must be to the learned voice to be
  * the user's. On LibriSpeech, a second or more of a speaker scored 0.5 to 0.85 against a few
@@ -50,8 +54,10 @@ export const voiceThreshold = 0.4;
 /** Less speech than this is too little to learn from; shorter bits are kept until there's more. */
 export const learnMinMs = 1500;
 /** Samples needed before Varys trusts what it learned. */
-const readySamples = 3;
+export const readySamples = 3;
 const readyMs = 4500;
+/** In a lesson, longer speech is cut into samples about this long, so talking on counts too. */
+const lessonPieceMs = 2500;
 /** Kept, newest last; more adds little and an old microphone falls out of it. */
 const maxSamples = 20;
 const sampleRate = 16_000;
@@ -77,6 +83,43 @@ function mean(samples: Sample[]): number[] {
     for (let i = 0; i < sum.length; i++) sum[i] = (sum[i] ?? 0) + (sample.embedding[i] ?? 0);
   }
   return unit(sum);
+}
+
+/**
+ * Without the sample least like the others, if it isn't alike enough to them: likely someone
+ * else. Needs three samples or more to tell which one is odd.
+ */
+function withoutOddOne(samples: Sample[]): Sample[] {
+  if (samples.length < readySamples) return samples;
+  let worst = -1;
+  let worstScore = Number.POSITIVE_INFINITY;
+  samples.forEach((sample, index) => {
+    const score = dot(mean(samples.filter((_, other) => other !== index)), sample.embedding);
+    if (score < worstScore) {
+      worst = index;
+      worstScore = score;
+    }
+  });
+  return worstScore < voiceThreshold ? samples.filter((_, index) => index !== worst) : samples;
+}
+
+/** Enough samples, and enough speech in them, to trust. */
+const enough = (samples: Sample[]) =>
+  samples.length >= readySamples && samples.reduce((sum, sample) => sum + sample.ms, 0) >= readyMs;
+
+/** Speech cut into pieces of about `pieceMs` or longer; one piece if it is shorter. */
+function pieces(speech: Pcm16Mono16k[], pieceMs: number): Pcm16Mono16k[][] {
+  const all = new Int16Array(speech.reduce((sum, piece) => sum + piece.length, 0));
+  let offset = 0;
+  for (const piece of speech) {
+    all.set(piece, offset);
+    offset += piece.length;
+  }
+  const count = Math.max(1, Math.floor(((all.length / sampleRate) * 1000) / pieceMs));
+  const size = Math.floor(all.length / count);
+  return Array.from({ length: count }, (_, index) => [
+    all.subarray(index * size, index === count - 1 ? all.length : (index + 1) * size),
+  ]);
 }
 
 const milliseconds = (speech: Pcm16Mono16k[]) =>
@@ -105,11 +148,37 @@ export interface YourVoiceOptions {
   trace?: (line: string) => void;
 }
 
+/** How far a lesson got. */
+export interface LessonProgress {
+  /** Samples learned in it so far, all alike. */
+  samples: number;
+  /** Samples it needs. */
+  needed: number;
+  done: boolean;
+}
+
+/**
+ * Learning the user's voice on purpose, from speech they say when asked, e.g. in setup. What
+ * Varys learned before stays until the lesson is kept, which replaces it: what it learned by
+ * chance may be wrong, e.g. a TV's voice, or from another microphone.
+ */
+export interface VoiceLesson {
+  /** Learns from one stretch of the user's speech. Says what it did, for the user. */
+  hear(speech: Pcm16Mono16k[]): string;
+  progress(): LessonProgress;
+  /** Keeps what the lesson learned in place of the voice learned before; false if not done. */
+  keep(): boolean;
+}
+
 export interface YourVoice extends VoiceCheck {
   /** Starts telling voices apart with this speaker model, e.g. once it is downloaded. */
   use(embedder: Embedder): void;
+  /** The speaker model is loaded, so Varys can tell voices apart and learn. */
+  loaded(): boolean;
   /** How many times Varys has heard the user to learn their voice. */
   samples(): number;
+  /** Starts learning the voice anew, from speech the user says when asked. */
+  lesson(): VoiceLesson;
 }
 
 export function createYourVoice(options: YourVoiceOptions): YourVoice {
@@ -121,10 +190,7 @@ export function createYourVoice(options: YourVoiceOptions): YourVoice {
   const now = options.now ?? (() => new Date());
   const save = options.save ?? saveFile;
 
-  const ready = () =>
-    embedder !== undefined &&
-    samples.length >= readySamples &&
-    samples.reduce((sum, sample) => sum + sample.ms, 0) >= readyMs;
+  const ready = () => embedder !== undefined && enough(samples);
 
   /** Saves one after another, so an older save never lands over a newer one. */
   let saving = Promise.resolve();
@@ -138,27 +204,13 @@ export function createYourVoice(options: YourVoiceOptions): YourVoice {
       );
   };
 
-  /** Drops the sample least like the others, if it isn't alike enough: likely someone else. */
-  const dropOddOne = () => {
-    if (samples.length < readySamples) return;
-    let worst = -1;
-    let worstScore = Number.POSITIVE_INFINITY;
-    samples.forEach((sample, index) => {
-      const score = dot(mean(samples.filter((_, other) => other !== index)), sample.embedding);
-      if (score < worstScore) {
-        worst = index;
-        worstScore = score;
-      }
-    });
-    if (worstScore < voiceThreshold) samples = samples.filter((_, index) => index !== worst);
-  };
-
   return {
     threshold: voiceThreshold,
     ready,
     use(next) {
       embedder = next;
     },
+    loaded: () => embedder !== undefined,
     samples: () => samples.length,
     score(speech) {
       if (embedder === undefined || profile.length === 0) return 0;
@@ -183,7 +235,7 @@ export function createYourVoice(options: YourVoiceOptions): YourVoice {
       }
       samples.push({ embedding, ms: Math.round(ms), at: now().toISOString() });
       if (samples.length > maxSamples) samples = samples.slice(-maxSamples);
-      dropOddOne();
+      samples = withoutOddOne(samples);
       profile = mean(samples);
       persist();
       if (!wasReady && ready()) {
@@ -193,7 +245,59 @@ export function createYourVoice(options: YourVoiceOptions): YourVoice {
         ? `learned more of your voice (${samples.length} samples)`
         : `learning your voice (${samples.length} of ${readySamples} samples)`;
     },
+    lesson() {
+      let learned: Sample[] = [];
+      /** Speech too short to learn from on its own, until there is more. */
+      let short: Pcm16Mono16k[] = [];
+      const progress = (): LessonProgress => ({
+        samples: learned.length,
+        needed: readySamples,
+        done: enough(learned),
+      });
+      return {
+        progress,
+        hear(speech) {
+          if (embedder === undefined) return "Varys can't learn voices: its model isn't loaded.";
+          const heard = [...short, ...speech];
+          if (milliseconds(heard) < learnMinMs) {
+            short = heard;
+            return "That was short; say a little more.";
+          }
+          short = [];
+          for (const piece of pieces(heard, lessonPieceMs)) {
+            const embedding = unit(embedder.embed(floats(piece)));
+            const ms = Math.round(milliseconds(piece));
+            learned.push({ embedding, ms, at: now().toISOString() });
+          }
+          const before = learned.length;
+          // Long speech gave several samples at once, so more than one may be odd.
+          for (let kept = withoutOddOne(learned); kept.length < learned.length; ) {
+            learned = kept;
+            kept = withoutOddOne(learned);
+          }
+          if (learned.length < before) {
+            return "One of those didn't sound like the others, so it didn't count.";
+          }
+          return `Heard ${Math.min(learned.length, readySamples)} of ${readySamples}.`;
+        },
+        keep() {
+          if (!progress().done) return false;
+          samples = learned.slice(-maxSamples);
+          profile = mean(samples);
+          persist();
+          return true;
+        },
+      };
+    },
   };
+}
+
+/** How far Varys got learning the voice kept in `file`, for `varys doctor`. */
+export async function voiceProgress(
+  file: string,
+): Promise<{ samples: number; needed: number; ready: boolean }> {
+  const samples = await loadVoiceSamples(file);
+  return { samples: samples.length, needed: readySamples, ready: enough(samples) };
 }
 
 async function saveFile(file: string, text: string): Promise<void> {

@@ -74,6 +74,24 @@ function fakeClient(fail = false) {
       return { links: [], expiresAt: 0 };
     },
     async watch() {},
+    async learn(request) {
+      calls.push(["learn", request]);
+      return request.what === "voice"
+        ? {
+            what: "voice",
+            learned: true,
+            samples: 3,
+            needed: 3,
+            text: "Varys knows your voice now.",
+          }
+        : {
+            what: "face",
+            learned: false,
+            samples: 1,
+            needed: 5,
+            text: "Didn't learn your face: it saw 1 of 5 clear looks in 30 seconds. Face the camera, head on.",
+          };
+    },
   };
   return { client, calls };
 }
@@ -380,7 +398,7 @@ describe("MCP handler", () => {
     expect(calls).toEqual([["handOff", { project: "website", request: "check the PR" }]]);
   });
 
-  it("lists say, look, now, ask, checkin, emit and when", async () => {
+  it("lists say, look, now, ask, learn, checkin, emit and when", async () => {
     const handle = createMcpHandler({ client: fakeClient().client, version: "0" });
     const response = (await handle(call(1, "tools/list"))) as {
       result: { tools: { name: string }[] };
@@ -390,10 +408,48 @@ describe("MCP handler", () => {
       "look",
       "now",
       "ask",
+      "learn",
       "checkin",
       "emit",
       "when",
     ]);
+  });
+
+  it("learns the user's voice or face when asked, in Varys's words or the agent's", async () => {
+    const { client, calls } = fakeClient();
+    const handle = createMcpHandler({ client, version: "0", canEmit: false });
+    const tools = (await handle(call(1, "tools/list"))) as {
+      result: { tools: { name: string }[] };
+    };
+    // Varys's own runs, which hear "learn my voice", have it too.
+    expect(tools.result.tools.map((tool) => tool.name)).toContain("learn");
+    const learned = (await handle(
+      call(2, "tools/call", { name: "learn", arguments: { what: "voice" } }),
+    )) as { result: { content: { text: string }[]; isError?: boolean } };
+    expect(learned.result.isError).toBeUndefined();
+    expect(learned.result.content[0]?.text).toMatch(/^Learned the user's voice from 3 samples/);
+    const missed = (await handle(
+      call(3, "tools/call", {
+        name: "learn",
+        arguments: { what: "face", say: "Mira a la cámara.", place: "desk" },
+      }),
+    )) as { result: { content: { text: string }[] } };
+    expect(missed.result.content[0]?.text).toBe(
+      "Didn't learn your face: it saw 1 of 5 clear looks in 30 seconds. Face the camera, head on. (Varys's words to the user; say it in a few words.)",
+    );
+    expect(calls).toEqual([
+      [
+        "learn",
+        {
+          what: "voice",
+          say: "Talk to me for about ten seconds, about anything, until you hear the tone.",
+        },
+      ],
+      ["learn", { what: "face", say: "Mira a la cámara.", place: "desk" }],
+    ]);
+    expect(
+      await handle(call(4, "tools/call", { name: "learn", arguments: { what: "cat" } })),
+    ).toMatchObject({ result: { isError: true } });
   });
 
   it("calls the tools through the control client", async () => {

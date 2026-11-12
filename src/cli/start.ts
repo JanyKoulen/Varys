@@ -24,6 +24,7 @@ import {
   createPresenceMonitor,
   createYourFace,
   ensureModel,
+  faceFileName,
   faceModels,
   isModelInstalled as isVisionModelInstalled,
   loadFaceSamples,
@@ -51,7 +52,7 @@ import {
 import { createMicDiagnostics, observeMicrophones } from "../voice/mic-diagnostics.js";
 import { unheardSpeech } from "../voice/speech.js";
 import { loadSpeechDetectors } from "../voice/speech-detector.js";
-import { openYourVoice, type YourVoice } from "../voice/your-voice.js";
+import { openYourVoice, voiceFileName, type YourVoice } from "../voice/your-voice.js";
 import { agentLabel, loginAdvice } from "./agent-messages.js";
 import { type App, createApp, type Device, type DeviceListener } from "./app.js";
 import { describeCamera } from "./camera-stats.js";
@@ -63,6 +64,7 @@ import { createConversationTasks } from "./conversation-tasks.js";
 import { defaultCliCommand } from "./doctor.js";
 import { createFacesInView, type FacesInView } from "./faces-in-view.js";
 import { hookLocations, hookStatus } from "./hooks.js";
+import { createLessons, type Lessons } from "./lessons.js";
 import { createLiveVoice, type LiveVoiceParts } from "./live-voice.js";
 import { createLocalVoice } from "./local-voice.js";
 import { agentsNeedingLogin, recordLogin } from "./login-state.js";
@@ -197,8 +199,14 @@ export async function start(
   };
   // Tells the user from others on camera by face, once it has learned theirs.
   let faces: FacesInView | undefined;
+  /** Why Varys can't tell faces apart, when it can't; for `varys learn face`. */
+  let facesOff = `Telling faces apart is off: "vision.faces.enabled" is false in ${paths.config}.`;
+  /** The face models are still downloading. */
+  let facesLoading = false;
+  /** Lessons that learn the user's voice and face on purpose; made once the app is. */
+  let lessons: Lessons | undefined;
   if (vision.faces.enabled) {
-    const file = join(paths.home, "your-face.json");
+    const file = join(paths.home, faceFileName);
     faces = createFacesInView(
       createYourFace({ file, samples: await loadFaceSamples(file), trace: faceTrace }),
     );
@@ -214,7 +222,8 @@ export async function start(
         faces: withFaces,
         onFacesOff: (why) => {
           faces = undefined;
-          warn(`Telling who is on camera is off: ${why}`);
+          facesOff = `Telling who is on camera is off: ${why}`;
+          warn(facesOff);
         },
       });
     const facesInstalled =
@@ -234,6 +243,7 @@ export async function start(
     };
     if (faces !== undefined && !facesInstalled) {
       const size = faceModels.reduce((sum, spec) => sum + spec.bytes, 0);
+      facesLoading = true;
       downloadFaces = () => {
         print(`  Downloading face recognition (${Math.round(size / 1e6)} MB) in the background…`);
         const say = (line: string) => (app === undefined ? print(`  ${line}`) : app.log(line));
@@ -249,11 +259,14 @@ export async function start(
             const old = current;
             current = next;
             void old.close();
+            facesLoading = false;
             if (faces !== undefined)
               say("face recognition ready: Varys learns your face on camera");
           } catch (error) {
             faces = undefined;
-            say(`Telling who is on camera is off: ${message(error)} (varys setup tries again)`);
+            facesLoading = false;
+            facesOff = `Telling who is on camera is off: ${message(error)} (varys setup tries again)`;
+            say(facesOff);
           }
         })();
       };
@@ -328,11 +341,13 @@ export async function start(
       status.push(
         faces.ready()
           ? "knows your face on camera"
-          : "learns your face when you talk to Varys at a camera",
+          : "learns your face at a camera (`varys learn face` does it now)",
       );
     }
   } catch (error) {
-    warn(`Person detection is off: ${message(error)}`);
+    faces = undefined;
+    facesOff = `Person detection is off: ${message(error)}`;
+    warn(facesOff);
   }
 
   let app: App | undefined;
@@ -439,6 +454,10 @@ export async function start(
 
   let textToSpeech: TextToSpeech | undefined;
   let answers: AnswerCapture | undefined;
+  // Learns the user's voice, so a TV or a guest doesn't reach the agent.
+  let yourVoice: YourVoice | undefined;
+  /** Why Varys can't learn the user's voice, when it can't; for `varys learn voice`. */
+  let voiceOff = "Varys can't hear you to learn your voice: its voice is off (see `varys doctor`).";
   try {
     const voiceConfig = parseVoiceConfig(withoutEmptyKey(raw), { env, modelsDir: paths.models });
     const key = findOpenAIKey(raw, env);
@@ -527,11 +546,16 @@ export async function start(
         }
         status.push("clear speech gets attention without the wake word");
       }
-      // Learns the user's voice, so a TV or a guest doesn't reach the agent.
-      let yourVoice: YourVoice | undefined;
+      if (ears === undefined) {
+        voiceOff = config.conversation.attention
+          ? "Varys can't hear you to learn your voice: conversations are off (see `varys doctor`)."
+          : `Varys learns your voice only with "conversation.attention" on in ${paths.config}.`;
+      } else if (!config.conversation.onlyYourVoice) {
+        voiceOff = `Telling your voice from others is off: "conversation.onlyYourVoice" is false in ${paths.config}.`;
+      }
       if (ears !== undefined && config.conversation.onlyYourVoice) {
         yourVoice = await openYourVoice({
-          file: join(paths.home, "your-voice.json"),
+          file: join(paths.home, voiceFileName),
           modelsDir: voiceConfig.modelsDir,
           trace: (line) => {
             // Once the voice is learned, the log says so; the rest is for the trace.
@@ -543,7 +567,7 @@ export async function start(
         status.push(
           yourVoice.ready()
             ? "only your voice gets attention"
-            : `learning your voice from "Hey Varys" (${yourVoice.samples()} of 3 times so far)`,
+            : `learning your voice (${yourVoice.samples()} of 3 so far; \`varys learn voice\` finishes it)`,
         );
       }
       const speechToText = voice.speechToText;
@@ -589,6 +613,7 @@ export async function start(
               const note = faces?.userSpoke(deviceId, startedAt, Date.now());
               if (note !== undefined) faceTrace(note);
             },
+            onHeard: (deviceId, utterance) => lessons?.heard(deviceId, utterance),
             ...(speechToText === undefined
               ? {}
               : { transcribe: (audio) => speechToText.transcribe(audio) }),
@@ -673,6 +698,34 @@ export async function start(
     ...(textToSpeech === undefined ? {} : { textToSpeech }),
     ...(answers === undefined ? {} : { listenForAnswer: answers.listen }),
   });
+  const learner = app;
+  const ending = closingTone();
+  const teach = createLessons({
+    voice: () => yourVoice ?? { off: voiceOff },
+    faces: () => (faces === undefined ? { off: facesOff } : { faces, loading: facesLoading }),
+    conductor,
+    places: () =>
+      server.places.list().map((place) => ({
+        id: place.id,
+        name: place.name,
+        microphone: place.using.microphone !== undefined,
+        camera: place.using.camera !== undefined,
+      })),
+    say: (text, place) => learner.speak(text, place, { exact: true }),
+    speaking: (place) => server.speaking.isSpeaking(place),
+    done: (place) => {
+      void server.speakers
+        .play(
+          place,
+          (async function* () {
+            yield ending;
+          })(),
+        )
+        .catch(() => {});
+    },
+    log: (line) => learner.log(line),
+  });
+  lessons = teach;
   const heard = sounds;
   const view = createViewSource({
     app: () => app,
@@ -720,6 +773,16 @@ export async function start(
       pair: () => server.pairingLinks(),
       handOff: (project, request, sameChat, name) =>
         tasks.handOff(project, request, sameChat, name),
+      learn: (request, onUpdate, signal) =>
+        teach.give(
+          {
+            what: request.what,
+            ...(request.place === undefined ? {} : { place: request.place }),
+            ...(request.say === undefined ? {} : { say: request.say }),
+          },
+          onUpdate,
+          signal,
+        ),
       sensors: async () =>
         physicalDevices().map(({ id, name }) => {
           const status = server.sensorStatus(id);

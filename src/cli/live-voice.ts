@@ -140,6 +140,11 @@ export interface LiveVoiceParts {
    * they started, e.g. to learn the face in view then.
    */
   onUserSpoke?: (deviceId: string, startedAt: number) => void;
+  /**
+   * Told each utterance the ears hear on a device, whoever it is for, e.g. for a lesson that
+   * learns the user's voice while the microphone is taken from the wake word.
+   */
+  onHeard?: (deviceId: string, utterance: Utterance) => void;
   /** Turns speech heard outside a conversation into words, to tell whether it was for Varys. */
   transcribe?: (audio: Pcm16Mono16k) => Promise<string>;
   /** Decides where each device's microphone goes; shared with the app's speech queue. */
@@ -1746,6 +1751,7 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
           : createHearing(
               parts.ears(deviceId),
               (utterance) => {
+                parts.onHeard?.(deviceId, utterance);
                 if (utterance.voice === "user" && utterance.close) {
                   parts.onUserSpoke?.(deviceId, utterance.startedAt);
                 }

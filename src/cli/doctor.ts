@@ -8,7 +8,9 @@ import { inboxAnswers } from "../agents/session-inbox.js";
 import type { VarysPaths } from "../core/paths.js";
 import { loadRoutines } from "../routines/load.js";
 import { profileFileName, profileMaxChars } from "../routines/profile.js";
+import { faceFileName, faceProgress, parseVisionConfig } from "../vision/index.js";
 import { pickedKeys } from "../voice/config.js";
+import { voiceFileName, voiceProgress } from "../voice/your-voice.js";
 import type { Output } from "./commands.js";
 import { parseAppConfig, readConfigFile, usesOpenAI } from "./config.js";
 import type { AgentsResponse, PlacesResponse, SensorsResponse } from "./control-protocol.js";
@@ -20,6 +22,13 @@ import { describeServiceKeySource, findServiceKey } from "./service-key.js";
 import { traceFilePath } from "./trace-file.js";
 
 export type AgentName = "claude-code" | "codex";
+
+/** How far Varys got learning the user's voice or face. */
+export interface Learned {
+  samples: number;
+  needed: number;
+  ready: boolean;
+}
 
 export interface DoctorDependencies {
   paths: VarysPaths;
@@ -40,6 +49,8 @@ export interface DoctorDependencies {
   agents?: () => Promise<AgentsResponse["agents"]>;
   /** Whether a session's inbox takes connections; nothing is written to it. */
   probeInbox?: (socket: string) => Promise<boolean>;
+  /** How far Varys got learning the user's voice and face; by default, from their files. */
+  learned?: () => Promise<Record<"voice" | "face", Learned>>;
   /** Each local model and whether it is installed; by default, read from the models folder. */
   models?: (
     config: unknown,
@@ -348,6 +359,8 @@ export async function doctor(deps: DoctorDependencies): Promise<number> {
     pass(`Profile: ${profileText.length} of ${profileMaxChars} characters`);
   }
 
+  await checkLearned(deps, config, { pass, note, problem });
+
   let devices: SensorsResponse["devices"] | undefined;
   try {
     devices = await deps.sensors?.();
@@ -399,6 +412,50 @@ interface Report {
   pass: (text: string) => void;
   note: (text: string) => void;
   problem: (text: string, fix: string) => void;
+}
+
+/**
+ * How far Varys got learning the user's voice and face. Learning by chance can take days; a
+ * lesson (`varys learn`) finishes either in seconds, so not knowing them yet is a note.
+ */
+async function checkLearned(deps: DoctorDependencies, config: unknown, { pass, note }: Report) {
+  const { home } = deps.paths;
+  const learned = await (
+    deps.learned ??
+    (async () => ({
+      voice: await voiceProgress(join(home, voiceFileName)),
+      face: await faceProgress(join(home, faceFileName)),
+    }))
+  )();
+  let onlyYourVoice = true;
+  let faces = true;
+  try {
+    onlyYourVoice = parseAppConfig(config).conversation.onlyYourVoice;
+    faces = parseVisionConfig((config as { vision?: unknown }).vision ?? {}).faces.enabled;
+  } catch {
+    // A broken config was reported above.
+  }
+  const { voice, face } = learned;
+  if (!onlyYourVoice) {
+    note("Telling your voice from others is off (conversation.onlyYourVoice in config.json).");
+  } else if (voice.ready) {
+    pass(`Knows your voice (${voice.samples} samples)`);
+  } else {
+    note(
+      `Doesn't know your voice yet (${voice.samples} of ${voice.needed}), so a TV or a guest can get its attention. ` +
+        "While Varys runs, `varys learn voice` learns it from three sentences.",
+    );
+  }
+  if (!faces) {
+    note("Telling faces apart is off (vision.faces.enabled in config.json).");
+  } else if (face.ready) {
+    pass(`Knows your face (${face.samples} samples)`);
+  } else {
+    note(
+      `Doesn't know your face yet (${face.samples} of ${face.needed}), so it can't tell you from others on camera. ` +
+        "While Varys runs, `varys learn face` learns it from a few seconds at the camera.",
+    );
+  }
 }
 
 /** Each place hears through one microphone and speaks through one speaker; a camera is optional. */

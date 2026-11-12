@@ -33,7 +33,7 @@ import {
 import { sendToInbox } from "./session-inbox.js";
 import { summarizeToolInput } from "./tool-summary.js";
 
-const varysTools = ["say", "ask", "look", "now", "when"];
+const varysTools = ["say", "ask", "look", "now", "when", "learn"];
 
 /**
  * Actions that are hard to take back. Auto mode lets most tool calls run on its own judgement,

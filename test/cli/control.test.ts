@@ -126,6 +126,17 @@ describe("control endpoint", () => {
         if (place === "attic") throw new Error("There is no place called attic; there is home.");
         return "At 21:42 in home:";
       },
+      async learn(request, onUpdate, signal) {
+        calls.push(["learn", request]);
+        if (request.what === "face") throw new Error("No camera is on.");
+        if (request.place === "wait") {
+          await new Promise((resolve) => signal.addEventListener("abort", resolve));
+          calls.push(["learn stopped"]);
+        }
+        onUpdate({ what: "voice", samples: 0, needed: 3, started: true });
+        onUpdate({ what: "voice", samples: 1, needed: 3, started: true, note: "Heard 1 of 3." });
+        return { what: "voice", learned: true, samples: 3, needed: 3, text: "Learned." };
+      },
       view: () => viewState,
       pair() {
         calls.push(["pair"]);
@@ -199,6 +210,31 @@ describe("control endpoint", () => {
       ["approve", { toolName: "Bash", toolInput: { command: "ls" }, sessionId: "s1" }],
       ["approve", { toolName: "Wait", toolInput: {} }],
       ["approve stopped"],
+    ]);
+  });
+
+  it("follows a lesson as it goes, says why one can't happen, and stops it on hang-up", async () => {
+    const client = createControlClient({ home });
+    const updates: unknown[] = [];
+    expect(
+      await client.learn({ what: "voice", say: "Talk to me." }, (update) => updates.push(update)),
+    ).toEqual({ what: "voice", learned: true, samples: 3, needed: 3, text: "Learned." });
+    expect(updates).toEqual([
+      { what: "voice", samples: 0, needed: 3, started: true },
+      { what: "voice", samples: 1, needed: 3, started: true, note: "Heard 1 of 3." },
+    ]);
+    await expect(client.learn({ what: "face" })).rejects.toThrow("No camera is on.");
+    const stop = new AbortController();
+    const waiting = client.learn({ what: "voice", place: "wait" }, () => {}, stop.signal);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    stop.abort();
+    await expect(waiting).rejects.toThrow(ControlError);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(calls).toEqual([
+      ["learn", { what: "voice", say: "Talk to me." }],
+      ["learn", { what: "face" }],
+      ["learn", { what: "voice", place: "wait" }],
+      ["learn stopped"],
     ]);
   });
 

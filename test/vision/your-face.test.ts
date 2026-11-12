@@ -2,7 +2,12 @@ import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { createYourFace, faceThreshold, loadFaceSamples } from "../../src/vision/your-face.js";
+import {
+  createYourFace,
+  faceProgress,
+  faceThreshold,
+  loadFaceSamples,
+} from "../../src/vision/your-face.js";
 import { faceOf } from "./fixtures.js";
 
 function clock(start = 0) {
@@ -63,6 +68,43 @@ describe("createYourFace", () => {
     expect(face.isYou(faceOf(2))).toBe(false);
   });
 
+  it("learns the face in a lesson of a few seconds, in place of what it learned before", () => {
+    const time = clock();
+    // Learned by chance from someone else at the desk.
+    const samples = [0, 1, 2].map((i) => ({ embedding: faceOf(2), at: new Date(i).toISOString() }));
+    const face = createYourFace({ file: "face.json", now: time.now, samples, save });
+    const lesson = face.lesson();
+    expect(lesson.see(faceOf(1))).toBe("Seen 1 of 5.");
+    // The same moment again adds nothing.
+    expect(lesson.see(faceOf(1))).toBe("Seen 1 of 5.");
+    for (let i = 2; i <= 5; i++) {
+      time.pass(500);
+      expect(lesson.see(faceOf(1, i / 20))).toBe(`Seen ${i} of 5.`);
+    }
+    expect(face.isYou(faceOf(2))).toBe(true);
+    expect(lesson.progress()).toEqual({ samples: 5, needed: 5, done: true });
+    expect(lesson.keep()).toBe(true);
+    expect(face.samples()).toBe(5);
+    expect(face.isYou(faceOf(1))).toBe(true);
+    expect(face.isYou(faceOf(2))).toBe(false);
+  });
+
+  it("doesn't count a face unlike the others in a lesson, and keeps nothing unfinished", () => {
+    const time = clock();
+    const face = createYourFace({ file: "face.json", now: time.now, save });
+    const lesson = face.lesson();
+    for (const who of [1, 1]) {
+      lesson.see(faceOf(who));
+      time.pass(500);
+    }
+    expect(lesson.see(faceOf(3))).toBe(
+      "One of those faces didn't look like the others, so it didn't count.",
+    );
+    expect(lesson.progress().samples).toBe(2);
+    expect(lesson.keep()).toBe(false);
+    expect(face.samples()).toBe(0);
+  });
+
   it("starts from samples learned before", () => {
     const samples = [0, 1, 2].map((i) => ({ embedding: faceOf(5), at: new Date(i).toISOString() }));
     const face = createYourFace({ file: "face.json", samples, save });
@@ -93,5 +135,13 @@ describe("your-face.json", () => {
 
   it("ignores a missing or unreadable file", async () => {
     expect(await loadFaceSamples(join(dir, "missing.json"))).toEqual([]);
+  });
+
+  it("tells how far Varys got, for the doctor", async () => {
+    const file = join(dir, "your-face.json");
+    expect(await faceProgress(file)).toEqual({ samples: 0, needed: 3, ready: false });
+    const face = createYourFace({ file });
+    face.learn(faceOf(3));
+    await expect.poll(() => faceProgress(file)).toEqual({ samples: 1, needed: 3, ready: false });
   });
 });

@@ -6,6 +6,7 @@ import { builtInAgents } from "../agents/kinds.js";
 import { type AgentInfo, agentName } from "../cli/agent-registry.js";
 import type { ControlClient } from "../cli/control-client.js";
 import { type Harness, harnessOf } from "../cli/harness.js";
+import { spokenLessonWords } from "../cli/lesson-words.js";
 import { customEventNameProblem } from "../core/events.js";
 import { soundEventNames } from "../core/sounds.js";
 
@@ -84,6 +85,25 @@ const tools = [
         },
       },
       required: ["question"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "learn",
+    description:
+      'Learn the user\'s voice or face now, when they ask for it (e.g. "learn my voice", "remember my face"). Varys says `say` out loud, then listens to the user talk for a few seconds (voice) or looks at them through the camera (face), and plays a tone when it has enough. It replaces what Varys knew of that before. Takes 10 to 60 seconds; end your turn afterwards with a few words on how it went. Only the user\'s own voice and face are learned, kept as numbers, never as recordings or pictures.',
+    inputSchema: {
+      type: "object",
+      properties: {
+        what: { type: "string", enum: ["voice", "face"] },
+        say: {
+          type: "string",
+          description:
+            "What Varys says first, in the user's language, e.g. \"Talk to me for about ten seconds, about anything.\" Omit for Varys's own words.",
+        },
+        place: { type: "string", description: "The place's name; omit for where the user is" },
+      },
+      required: ["what"],
       additionalProperties: false,
     },
   },
@@ -210,6 +230,11 @@ const handOffArgs = z.object({
   name: z.string().min(1).max(80).optional(),
 });
 
+const learnArgs = z.object({
+  what: z.enum(["voice", "face"]),
+  say: z.string().min(1).max(300).optional(),
+  place: z.string().min(1).max(64).optional(),
+});
 const sayArgs = z.object({
   text: z.string().min(1).max(2000),
   device: z.string().optional(),
@@ -329,6 +354,19 @@ async function callTool(
           ...(agent === undefined ? {} : { agent }),
         });
         return text(answer === "" ? "(no answer)" : answer);
+      }
+      case "learn": {
+        const parsed = learnArgs.parse(args ?? {});
+        const lesson = await client.learn({
+          what: parsed.what,
+          say: parsed.say ?? spokenLessonWords[parsed.what],
+          ...(parsed.place === undefined ? {} : { place: parsed.place }),
+        });
+        return text(
+          lesson.learned
+            ? `Learned the user's ${lesson.what} from ${lesson.samples} samples, in place of what Varys knew before. Varys played a tone when it had enough; tell the user in a few words.`
+            : `${lesson.text} (Varys's words to the user; say it in a few words.)`,
+        );
       }
       case "checkin": {
         const parsed = checkinArgs.parse(args ?? {});

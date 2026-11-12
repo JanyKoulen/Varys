@@ -1,6 +1,6 @@
 ---
 name: varys
-description: Talk to the user out loud, look through their camera, set Varys up and manage its routines. Use when the user mentions Varys, asks for help setting it up (devices, places, routines), asks to be told or reminded of something by voice, asks what you or Varys can see, hear or recognize (their face or voice, a sound), or wants to add or change what happens when they walk in, leave, say something, switch on the light, on a schedule, or when an event of their own (such as a failed build) happens.
+description: Talk to the user out loud, look through their camera, set Varys up and manage its routines. Use when the user mentions Varys, asks for help setting it up (devices, places, routines), asks to be told or reminded of something by voice, asks what you or Varys can see, hear or recognize (their face or voice, a sound), asks Varys to learn their voice or face, or wants to add or change what happens when they walk in, leave, say something, switch on the light, on a schedule, or when an event of their own (such as a failed build) happens.
 license: MIT
 ---
 
@@ -24,6 +24,7 @@ the MCP tools aren't available.
 | Ask and wait for a spoken answer | `ask` with `question` | `varys ask "Which branch?"` prints the answer |
 | Send an event to routines | `emit` with `event` and optional `data` | `varys emit build_failed "3 tests fail"` |
 | Wait for something Varys senses | `when` with `event`, optional `say`, `place`, `within_minutes` | `varys when doorbell --say "Someone's at the door."` |
+| Learn the user's voice or face now | `learn` with `what` (`voice` or `face`), optional `say` | `varys learn voice`, `varys learn face` |
 
 `say`, `look`, `ask` and `emit` take an optional device id (`device` / `--device`) for a specific speaker, camera
 or microphone, or a place name for that place's. Without one, Varys uses the place's own.
@@ -69,21 +70,24 @@ Use this section rather than Varys's source.
   any other everyday sound while a `when` or a routine's `on:` names it. Each one heard is an event.
 - **Anything else in view:** call `look` and judge the frame yourself.
 
-It learns two things by itself, kept as numbers, never as audio or pictures:
+It learns two things, the user's own and nobody else's, kept as numbers, never as audio or
+pictures:
 
-- **The user's voice**, from "Hey Varys" and other times they call it by name, unless music or a
-  TV is on. Once it has three samples, other voices (a TV, a guest) only get through with "Hey Varys".
-- **The user's face**, once it knows the voice: when the user speaks near the microphone while
-  alone in view, close to and facing the camera, at most once a minute. Once it has three
-  samples, `now` tells the user from others.
+- **The user's voice.** Once Varys knows it, other voices (a TV, a guest) only get through
+  with "Hey Varys".
+- **The user's face.** Once Varys knows it, `now` tells the user from others.
 
-No tool teaches either. Asked to learn a face or voice, tell the user how Varys learns it, and
-check how far it got with `grep -hE "your (voice|face)" ~/.varys/logs/varys-*.log | tail -n 5`;
-the last lines also say why a try didn't count. What it learned is in `~/.varys/your-voice.json`
-and `~/.varys/your-face.json`: three or more `samples` means it knows it. Count them
-(`jq '.samples | length'`) rather than printing the file. To forget one, delete its file while
-Varys is stopped. `conversation.onlyYourVoice`, `vision.faces.enabled` and `sounds.enabled` in
-`~/.varys/config.json` turn these off.
+It picks both up by chance as it goes (the voice from "Hey Varys", the face when the user talks
+near the camera, alone, at most once a minute), which can take days. When the user asks you to
+learn their voice or face ("learn my voice", "remember my face"), call `learn` with `what`:
+Varys says what to do (pass `say` to word it yourself, in the user's language), listens to them
+talk for about ten seconds or looks at them for a few, plays a tone when it has enough, and
+replaces what it knew. Then say in a few words how it went; if it didn't work, the result says
+why. In a terminal, `varys learn` does both, one after the other.
+
+`varys doctor` says how far it got with each. To forget one, delete `~/.varys/your-voice.json`
+or `~/.varys/your-face.json` while Varys is stopped. `conversation.onlyYourVoice`,
+`vision.faces.enabled` and `sounds.enabled` in `~/.varys/config.json` turn these off.
 
 What it can't do:
 
@@ -174,7 +178,10 @@ at the end. It changes nothing, and each `!` line it prints comes with the fix.
    Restart Varys after changing places, and give routines that belong to one place a
    `place:` line.
 4. **Routines.** See below. Varys starts with `walk-in.md` and `talk.md`.
-5. **Check.** `varys doctor` while Varys runs also checks each place's devices, today's audio
+5. **Voice and face.** Once Varys runs, have it learn the user's voice and face: call `learn`
+   with `voice`, then with `face` (Varys tells the user what to do), or have the user run
+   `varys learn` in a terminal. Setup in a terminal ends with this step.
+6. **Check.** `varys doctor` while Varys runs also checks each place's devices, today's audio
    and that open sessions can take the user's words.
 
 Don't put the user's keys in files other than `~/.varys/config.json`, and don't print them.

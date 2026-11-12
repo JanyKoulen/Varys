@@ -42,6 +42,9 @@ Commands:
   when [<event> --say <line>] [--place <place>] [--within 2h]
                       Wait once for an event, such as doorbell or person_entered, and
                       say the line when it happens; alone, list what Varys waits for
+  learn [voice|face]  Learn your voice from a few sentences, or your face from a few
+                      seconds at the camera, in place of what Varys learned before;
+                      alone, both (--place <place>). Varys must be running
   agents [rename <agent> <name>]
                       List open agent sessions and what each is doing, or rename one
   reset               Start fresh: end open conversations and forget the agent's context
@@ -54,8 +57,8 @@ Commands:
                       Manage the Claude Code and Codex hooks that call \`varys notify\`
                       and \`varys approve\`
   check [folder]      Check routine files for problems
-  mcp                 Serve say, look, now, ask, when, checkin and emit as an MCP server on
-                      stdio
+  mcp                 Serve say, look, now, ask, when, learn, checkin and emit as an MCP
+                      server on stdio
 
 Options:
   --device <id>       Pick a speaker, camera or microphone (say, look, ask)

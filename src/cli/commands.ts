@@ -9,8 +9,9 @@ import { parseDuration } from "../routines/duration.js";
 import { loadRoutines } from "../routines/load.js";
 import { answeredOnScreen, hookOutput, permissionRequestSchema } from "./approve.js";
 import { autoAllowed, tempRoots } from "./auto-allow.js";
-import { type ControlClient, ControlError } from "./control-client.js";
+import { type ControlClient, ControlError, NotRunningError } from "./control-client.js";
 import { type Harness, harnessOf } from "./harness.js";
+import { type LessonKind, lessonLines, lessonWaiting } from "./lesson-words.js";
 import { hookStatus, notificationMessage, quietEvents } from "./notify.js";
 import { lastConversation, readTrace, traceFilePath } from "./trace-file.js";
 import { readTimings, type Timings, timingSummary } from "./trace-timing.js";
@@ -479,6 +480,59 @@ const trace: Command = async (args, { output, paths, now }) => {
   return 0;
 };
 
+/**
+ * `varys learn [voice | face]`: Varys learns the user's voice or face now, from a few seconds
+ * of talking or of looking at the camera, in place of what it learned before. Without one,
+ * both. Varys must be running: it has the microphone and the camera.
+ */
+const learn: Command = async (args, { output, client }) => {
+  const { values, positionals } = parseArgs({
+    args,
+    allowPositionals: true,
+    options: { place: { type: "string" } },
+  });
+  const [what, ...rest] = positionals;
+  const kinds: LessonKind[] | undefined =
+    what === undefined
+      ? ["voice", "face"]
+      : what === "voice" || what === "face"
+        ? [what]
+        : undefined;
+  if (kinds === undefined || rest.length > 0) {
+    output.err("Usage: varys learn [voice | face] [--place <place>]");
+    return 2;
+  }
+  let failed = 0;
+  for (const [index, kind] of kinds.entries()) {
+    if (index > 0) output.out("");
+    for (const line of lessonLines[kind]) output.out(line);
+    let shown = "";
+    try {
+      const result = await client.learn(
+        { what: kind, ...(values.place === undefined ? {} : { place: values.place }) },
+        (update) => {
+          const line = `  ${update.note ?? (update.started ? lessonWaiting[kind] : "Getting ready…")}`;
+          if (line === shown) return;
+          shown = line;
+          output.out(line);
+        },
+      );
+      if (result.learned) {
+        output.out(`✓ ${result.text}`);
+      } else {
+        failed += 1;
+        output.err(`! ${result.text}`);
+      }
+    } catch (error) {
+      failed += 1;
+      output.err(`! ${error instanceof Error ? error.message : String(error)}`);
+      // Varys isn't running: the other lesson can't happen either.
+      if (error instanceof NotRunningError) break;
+    }
+  }
+  return failed === 0 ? 0 : 1;
+};
+
 const reset: Command = async (_args, { output, client }) => {
   try {
     await client.reset();
@@ -648,6 +702,7 @@ export const commands: Record<string, Command> = {
   approve,
   emit,
   when,
+  learn,
   reset,
   trace,
   check,
