@@ -197,6 +197,38 @@ describe("Mac audio", () => {
     expect(t.lines).toContain("Mac audio is off; using the console page in Chrome instead");
   });
 
+  it("doesn't ask for System Audio Recording once the Mac's sound came through, nor twice", async () => {
+    vi.useFakeTimers();
+    const hint =
+      "other apps are playing but Varys hears none of it: if music or a video is on, allow " +
+      "System Audio Recording for your terminal app";
+    const asked = (t: ReturnType<typeof setup>) =>
+      t.lines.filter((line) => line.includes("allow System Audio Recording")).length;
+
+    // Music came through before the audio devices changed: the permission is there.
+    const heard = setup();
+    heard.helpers[0]?.stdout.write(Buffer.from([0x00, 0x00, 0x10, 0x00]));
+    await vi.advanceTimersByTimeAsync(0);
+    heard.helpers[0]?.exit(3);
+    await vi.advanceTimersByTimeAsync(0);
+    heard.helpers[1]?.stderr.write(`${hint}\n`);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(asked(heard)).toBe(0);
+    heard.peer.close();
+
+    // Nothing of the Mac ever came through: it is asked for, once however often it restarts.
+    const never = setup();
+    never.helpers[0]?.stdout.write(Buffer.from([0x05, 0x00, 0x00, 0x00]));
+    never.helpers[0]?.stderr.write(`${hint}\n`);
+    await vi.advanceTimersByTimeAsync(0);
+    never.helpers[0]?.exit(3);
+    await vi.advanceTimersByTimeAsync(0);
+    never.helpers[1]?.stderr.write(`${hint}\n`);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(asked(never)).toBe(1);
+    never.peer.close();
+  });
+
   it("stops trying after it keeps failing", async () => {
     vi.useFakeTimers();
     const t = setup();

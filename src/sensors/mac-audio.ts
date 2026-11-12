@@ -39,6 +39,12 @@ const MAX_RESTARTS = 5;
 const STEADY_MS = 60_000;
 /** How often the log says how much of the Mac's own sound was taken out, while it is. */
 const MAC_SOUND_LOG_MS = 5 * 60_000;
+/**
+ * The helper's hint that System Audio Recording may not be allowed. It goes by other apps
+ * having an output running, which a paused player keeps, so it can come up although the
+ * permission is there.
+ */
+const NOT_ALLOWED_HINT = "other apps are playing but Varys hears none of it";
 
 const infoPlist = `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -155,6 +161,13 @@ export function createMacAudioPeer(options: MacAudioOptions): AudioPeer {
   let startedAt = 0;
   let pacer: ReturnType<typeof setInterval> | undefined;
   let restart: ReturnType<typeof setTimeout> | undefined;
+  /**
+   * What the Mac plays has reached Varys in this run, so System Audio Recording is allowed:
+   * kept across restarts, which come with every change of the Mac's audio devices.
+   */
+  let heardTheMac = false;
+  /** The hint about allowing System Audio Recording was given in this run. */
+  let hinted = false;
 
   const close = () => {
     if (closed) return;
@@ -231,6 +244,7 @@ export function createMacAudioPeer(options: MacAudioOptions): AudioPeer {
       for (let index = 0; index < heard.length; index++) {
         heard[index] = bytes.readInt16LE(index * 4);
         played[index] = bytes.readInt16LE(index * 4 + 2);
+        if (played[index] !== 0) heardTheMac = true;
       }
       const clean = remover.remove(heard, played);
       if (clean.length > 0) call.heard(clean);
@@ -260,6 +274,12 @@ export function createMacAudioPeer(options: MacAudioOptions): AudioPeer {
           ready = true;
           if (failures > 0) options.log("Mac audio is back");
           continue;
+        }
+        if (line.startsWith(NOT_ALLOWED_HINT)) {
+          // Once the Mac's sound came through, the permission is there: after a change of audio
+          // devices, a paused player can look like sound that never arrives. Said once a run.
+          if (heardTheMac || hinted) continue;
+          hinted = true;
         }
         if (line.trim() !== "") options.log(`Mac audio: ${line}`);
       }
