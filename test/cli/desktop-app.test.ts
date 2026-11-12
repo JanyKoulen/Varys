@@ -1,5 +1,13 @@
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { desktopRefusal, hasClaudeDesktop } from "../../src/cli/desktop-app.js";
+import {
+  desktopRefusal,
+  hasClaudeDesktop,
+  moveTodayToDesktop,
+  openElsewhere,
+} from "../../src/cli/desktop-app.js";
+import { createDayBook, type DayBook, type SavedDay } from "../../src/routines/day-session.js";
 
 describe("hasClaudeDesktop", () => {
   const installed = () => true;
@@ -26,5 +34,57 @@ describe("desktopRefusal", () => {
       "No conversation found",
     );
     expect(desktopRefusal("")).toBeUndefined();
+  });
+});
+
+describe("moveTodayToDesktop", () => {
+  const today: SavedDay = { day: "2026-11-12", agent: "claude-code", sessionId: "day-1" };
+  const book = (saved: SavedDay | undefined) => {
+    const saves: SavedDay[] = [];
+    const days = createDayBook({ file: join(tmpdir(), "varys-never-written.json") });
+    const day: DayBook = {
+      dayOf: () => "2026-11-12",
+      endOf: days.endOf,
+      saved: () => saved,
+      save: (each) => saves.push(each),
+    };
+    return { day, saves };
+  };
+
+  it("opens the chat in the app, after Varys lets go, and has Varys carry on in a copy", async () => {
+    const { day, saves } = book(today);
+    const opened: string[] = [];
+    const moved = await moveTodayToDesktop({
+      book: day,
+      folder: "/Users/a/Varys General",
+      at: 0,
+      letGo: async () => true,
+      open: async (id) => {
+        opened.push(id);
+      },
+    });
+    expect(moved).toEqual({ ok: true, name: "Varys, Thursday Nov 12" });
+    expect(opened).toEqual(["day-1"]);
+    expect(saves).toEqual([{ ...today, handedOver: true }]);
+  });
+
+  it("says why it didn't", async () => {
+    const open = async () => {
+      throw new Error(openElsewhere);
+    };
+    const parts = { folder: "/f", at: 0, letGo: async () => true, open };
+    expect(await moveTodayToDesktop({ ...parts, book: book(undefined).day })).toEqual({
+      ok: false,
+      reason: "nothing",
+    });
+    expect(
+      await moveTodayToDesktop({ ...parts, book: book(today).day, letGo: async () => false }),
+    ).toEqual({ ok: false, reason: "answering" });
+    const busy = book(today);
+    expect(await moveTodayToDesktop({ ...parts, book: busy.day })).toEqual({
+      ok: false,
+      reason: "busy",
+    });
+    expect(busy.saves).toEqual([]);
   });
 });

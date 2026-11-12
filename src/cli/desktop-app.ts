@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { type DayBook, dayChatName } from "../routines/day-session.js";
 
 /**
  * Whether chats should open in the Claude desktop app: on a Mac where it is installed, unless
@@ -89,4 +90,55 @@ export function openInClaudeDesktop(
       reject(new Error(desktopRefusal(said) ?? `claude --desktop exited with ${code}`));
     });
   });
+}
+
+/** What came of moving today's chat into the Claude desktop app. */
+export type MovedToday =
+  | { ok: true; name: string }
+  | {
+      ok: false;
+      /**
+       * `nothing`: no Claude Code chat today yet. `answering`: Varys is answering in it.
+       * `busy`: Varys still has it open. `failed`: the app refused, for `detail`.
+       */
+      reason: "nothing" | "answering" | "busy" | "failed";
+      detail?: string;
+    };
+
+/**
+ * Moves today's chat into the Claude desktop app, where it then stays in the list: Varys lets go
+ * of it first, unless it is answering there, and carries the day on in a copy from then on, so
+ * the app and Varys never write one chat.
+ */
+export async function moveTodayToDesktop(parts: {
+  book: DayBook;
+  /** Varys's own folder, where the chat runs. */
+  folder: string;
+  at: number;
+  /** Asks the running Varys to close the chat; false while it answers there. */
+  letGo: () => Promise<boolean>;
+  open?: (sessionId: string, folder: string) => Promise<void>;
+}): Promise<MovedToday> {
+  const saved = parts.book.saved();
+  if (saved === undefined || saved.day !== parts.book.dayOf(parts.at)) {
+    return { ok: false, reason: "nothing" };
+  }
+  if (saved.agent !== "claude-code") return { ok: false, reason: "nothing" };
+  let released = true;
+  try {
+    released = await parts.letGo();
+  } catch {
+    // Varys isn't running, or can't say: the app refuses a chat that is still open.
+  }
+  if (!released) return { ok: false, reason: "answering" };
+  try {
+    await (parts.open ?? openInClaudeDesktop)(saved.sessionId, parts.folder);
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    return detail === openElsewhere
+      ? { ok: false, reason: "busy" }
+      : { ok: false, reason: "failed", detail };
+  }
+  parts.book.save({ ...saved, handedOver: true });
+  return { ok: true, name: saved.shown?.name ?? dayChatName(saved.day) };
 }

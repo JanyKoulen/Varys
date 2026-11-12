@@ -696,7 +696,7 @@ const reset: Command = async (_args, { output, client }) => {
 const today: Command = async (args, context) => {
   const { output, paths, interactive, now, openLink, env } = context;
   const { values } = parseArgs({ args, options: { print: { type: "boolean" } } });
-  const { createDayBook, dayBookFile, dayChatName } = await import("../routines/day-session.js");
+  const { createDayBook, dayBookFile } = await import("../routines/day-session.js");
   const { resumeCommand } = await import("./resume.js");
   const book = createDayBook({ file: dayBookFile(paths) });
   const saved = book.saved();
@@ -706,7 +706,9 @@ const today: Command = async (args, context) => {
     return 0;
   }
   // The Claude desktop app lists a chat once it is opened there, so the chat itself opens in it.
-  const { hasClaudeDesktop, openElsewhere, openInClaudeDesktop } = await import("./desktop-app.js");
+  const { hasClaudeDesktop, moveTodayToDesktop, openInClaudeDesktop } = await import(
+    "./desktop-app.js"
+  );
   const openInDesktop =
     "openInDesktop" in context
       ? context.openInDesktop
@@ -719,35 +721,29 @@ const today: Command = async (args, context) => {
     values.print !== true &&
     interactive === true
   ) {
-    const name = saved.shown?.name ?? dayChatName(saved.day);
-    // Varys lets go of the chat first, so the app can open it, unless it is answering there.
-    let released = true;
-    try {
-      released = await context.client.letGo();
-    } catch {
-      // Varys isn't running, or can't say: the app refuses a chat that is still open.
+    const moved = await moveTodayToDesktop({
+      book,
+      folder: paths.agent,
+      at,
+      letGo: () => context.client.letGo(),
+      open: openInDesktop,
+    });
+    if (moved.ok) {
+      output.out(`Opened today's chat in the Claude app, as "${moved.name}".`);
+      return 0;
     }
-    if (!released) {
+    if (moved.reason === "answering") {
       output.out("Varys is answering in today's chat right now. Try again in a moment.");
       return 1;
     }
-    try {
-      await openInDesktop(saved.sessionId, paths.agent);
-      // The app runs the chat from now on: Varys carries the day on in a copy of it.
-      book.save({ ...saved, handedOver: true });
-      output.out(`Opened today's chat in the Claude app, as "${name}".`);
-      return 0;
-    } catch (error) {
-      const why = error instanceof Error ? error.message : String(error);
-      // A copy in a terminal is no help here: the user wants the chat itself in the app.
-      if (why === openElsewhere) {
-        output.out(
-          "Varys is still using today's chat. It can move to the Claude app once Varys has been quiet for a few minutes; try again then.",
-        );
-        return 1;
-      }
-      output.err(`Could not open it in the Claude app (${why}).`);
+    // A copy in a terminal is no help here: the user wants the chat itself in the app.
+    if (moved.reason === "busy") {
+      output.out(
+        "Varys is still using today's chat. It can move to the Claude app once Varys has been quiet for a few minutes; try again then.",
+      );
+      return 1;
     }
+    output.err(`Could not open it in the Claude app (${moved.detail ?? "it didn't say why"}).`);
   }
   if (saved.shown !== undefined) {
     const { name, url } = saved.shown;

@@ -2,6 +2,7 @@ import type { ChildProcess } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { describe, expect, it } from "vitest";
 import type { ViewState } from "../../../src/cli/control-protocol.js";
+import type { MovedToday } from "../../../src/cli/desktop-app.js";
 import { type Prompter, skipped } from "../../../src/cli/wizard/prompts.js";
 import { tryIt } from "../../../src/cli/wizard/try-it.js";
 
@@ -99,34 +100,39 @@ function scripted(answers: unknown[], onWait: (text: string) => void = () => {})
   return { prompter, shown };
 }
 
+/** Moves Varys on as the user does each step: allows the camera, says Hey Varys, asks. */
+function talkThrough(varys: ReturnType<typeof fakeVarys>) {
+  return (text: string) => {
+    if (text.startsWith("Click Allow camera")) {
+      varys.update({
+        places: [
+          { id: "home", name: "Home", devices: { camera: { name: "This computer", on: true } } },
+        ],
+      });
+    } else if (text.startsWith('Say "Hey Varys"')) {
+      varys.update({
+        log: [
+          {
+            at: new Date().toISOString(),
+            text: "heard Hey Varys on Mac speakers and mic, listening…",
+          },
+        ],
+      });
+    } else if (text.startsWith("Now ask")) {
+      varys.update({
+        conversation: [{ at: Date.now() + 1, who: "varys", text: "It's ten past nine." }],
+      });
+    }
+  };
+}
+
 const step = (n: number) => `setup ${n} of 6`;
 
 describe("trying Varys out at the end of setup", () => {
   it("starts Varys, opens the camera page, and waits for the camera, the hi and Hey Varys", async () => {
     const varys = fakeVarys();
     const opened: string[] = [];
-    const { prompter, shown } = scripted([true, true], (text) => {
-      if (text.startsWith("Click Allow camera")) {
-        varys.update({
-          places: [
-            { id: "home", name: "Home", devices: { camera: { name: "This computer", on: true } } },
-          ],
-        });
-      } else if (text.startsWith('Say "Hey Varys"')) {
-        varys.update({
-          log: [
-            {
-              at: new Date().toISOString(),
-              text: "heard Hey Varys on Mac speakers and mic, listening…",
-            },
-          ],
-        });
-      } else if (text.startsWith("Now ask")) {
-        varys.update({
-          conversation: [{ at: Date.now() + 1, who: "varys", text: "It's ten past nine." }],
-        });
-      }
-    });
+    const { prompter, shown } = scripted([true, true], talkThrough(varys));
     const child = await tryIt(
       prompter,
       {
@@ -147,6 +153,58 @@ describe("trying Varys out at the end of setup", () => {
     expect(shown).toContain("✓ Varys heard you");
     expect(shown).toContain("✓ Varys: It's ten past nine.");
     expect(shown.some((line) => line.startsWith("macOS may ask"))).toBe(true);
+    // Without the Claude desktop app, it says where the chat is.
+    expect(shown.at(-1)).toContain("`varys today` opens it any time.");
+  });
+
+  it("ends by opening today's chat in the Claude app, once Varys lets go of it", async () => {
+    const varys = fakeVarys();
+    const results: MovedToday[] = [
+      { ok: false, reason: "busy" },
+      { ok: true, name: "Varys, Thursday Nov 12" },
+    ];
+    let tries = 0;
+    const { prompter, shown } = scripted([true, true, true], talkThrough(varys));
+    await tryIt(
+      prompter,
+      {
+        startVarys: () => varys.start(),
+        client: varys.client,
+        openUrl: async () => {},
+        platform: "darwin",
+        openToday: async () => {
+          tries += 1;
+          return results.shift() ?? { ok: false, reason: "failed", detail: "no more" };
+        },
+        retryMs: 1,
+      },
+      { step, first: 5 },
+    );
+    expect(tries).toBe(2);
+    expect(shown).toContain("… Opening today's chat…");
+    expect(shown.at(-1)).toBe('✓ Today\'s chat is in the Claude app, as "Varys, Thursday Nov 12"');
+  });
+
+  it("leaves today's chat where it is when the user skips opening it", async () => {
+    const varys = fakeVarys();
+    let tries = 0;
+    const { prompter, shown } = scripted([true, true, false], talkThrough(varys));
+    await tryIt(
+      prompter,
+      {
+        startVarys: () => varys.start(),
+        client: varys.client,
+        openUrl: async () => {},
+        platform: "darwin",
+        openToday: async () => {
+          tries += 1;
+          return { ok: true, name: "x" };
+        },
+      },
+      { step, first: 5 },
+    );
+    expect(tries).toBe(0);
+    expect(shown.at(-1)).toBe("- `varys today` opens it in the Claude app any time.");
   });
 
   it("uses a Varys that is already running and lets every step be skipped", async () => {

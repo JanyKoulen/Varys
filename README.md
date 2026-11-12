@@ -27,7 +27,7 @@ npm run build
 npx varys
 ```
 
-**2. Set up.** The first time, `npx varys` runs a short guided setup in the terminal. It checks Claude Code and connects it, asks which voice you want (OpenAI's, or the voices on this computer), takes your OpenAI key in a hidden field and checks it, and asks what Varys should call you. Then it starts Varys, opens a browser tab once so Varys can use the camera, has Varys say hi, asks you to say "Hey Varys", and ends in the live view. Esc skips any step. `npx varys setup` goes through it again and keeps what you set. Without a terminal, or with any option such as `--local`, setup runs straight through as described below.
+**2. Set up.** The first time, `npx varys` runs a short guided setup in the terminal. It checks Claude Code and connects it, asks which voice you want (OpenAI's, or the voices on this computer), takes your OpenAI key in a hidden field and checks it, and asks what Varys should call you. Then it starts Varys, opens a browser tab once so Varys can use the camera, has Varys say hi, asks you to say "Hey Varys" and ask one thing, then shows where that went: today's chat, a normal Claude Code chat, which Enter opens in the Claude app on a Mac that has it. It ends in the live view. Esc skips any step. `npx varys setup` goes through it again and keeps what you set. Without a terminal, or with any option such as `--local`, setup runs straight through as described below.
 
 Varys uses the OpenAI key for its voice and for transcribing what you say. To add the key by hand, get one at [platform.openai.com/api-keys](https://platform.openai.com/api-keys), open `~/.varys/config.json` (setup created it, and only you can read it), and put your key between the empty quotes:
 

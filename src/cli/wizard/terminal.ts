@@ -1,8 +1,10 @@
 import { spawn } from "node:child_process";
 import type { VarysPaths } from "../../core/paths.js";
+import { createDayBook, dayBookFile } from "../../routines/day-session.js";
 import type { Output } from "../commands.js";
 import { parseAppConfig, readConfigFile } from "../config.js";
 import { createControlClient } from "../control-client.js";
+import { hasClaudeDesktop, moveTodayToDesktop } from "../desktop-app.js";
 import { colorLevel } from "../view/text.js";
 import { createPrompter, WizardCancelled } from "./prompts.js";
 import { runSetupWizard } from "./setup-wizard.js";
@@ -41,13 +43,29 @@ export async function runWizardInTerminal(context: {
   const script = process.argv[1] ?? "";
   const startVarys = () =>
     spawn(process.execPath, [script, "start"], { env, stdio: ["ignore", "pipe", "pipe"] });
+  // The try ends in today's chat, opened in the Claude desktop app where there is one.
+  const openToday = hasClaudeDesktop(env)
+    ? () =>
+        moveTodayToDesktop({
+          book: createDayBook({ file: dayBookFile(paths) }),
+          folder: paths.agent,
+          at: Date.now(),
+          letGo: () => client.letGo(),
+        })
+    : undefined;
   let result: Awaited<ReturnType<typeof runSetupWizard>>;
   try {
     result = await runSetupWizard({
       paths,
       env,
       prompter,
-      tryIt: { startVarys, client, openUrl, platform: process.platform },
+      tryIt: {
+        startVarys,
+        client,
+        openUrl,
+        platform: process.platform,
+        ...(openToday === undefined ? {} : { openToday }),
+      },
     });
   } catch (error) {
     if (error instanceof WizardCancelled) {

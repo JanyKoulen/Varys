@@ -1,6 +1,7 @@
 import type { ChildProcess } from "node:child_process";
 import type { ControlClient } from "../control-client.js";
 import type { ViewState } from "../control-protocol.js";
+import type { MovedToday } from "../desktop-app.js";
 import { type Prompter, skipped } from "./prompts.js";
 
 /** What the wizard needs to start Varys and have the user try it. */
@@ -11,6 +12,13 @@ export interface TryItDependencies {
   /** Opens a page in the user's browser. */
   openUrl: (url: string) => Promise<void>;
   platform: NodeJS.Platform;
+  /**
+   * Moves today's chat into the Claude desktop app, where the user sees what they said and the
+   * answer. Undefined without the app.
+   */
+  openToday?: () => Promise<MovedToday>;
+  /** How long to wait between tries while Varys still holds today's chat. */
+  retryMs?: number;
   /** How long Varys may take to start. */
   startTimeoutMs?: number;
 }
@@ -192,6 +200,51 @@ export async function tryIt(
   if (answer !== skipped) {
     const said = answer.conversation.filter((line) => line.who === "varys" && line.at > since);
     p.done(`Varys: ${said.at(-1)?.text ?? ""}`);
+    await showToday(p, deps);
   }
   return child;
+}
+
+/** Tries before giving up on a chat Varys still holds, e.g. while its process closes. */
+const openTries = 5;
+
+/**
+ * Ends the try by showing where it all went: today's chat, a normal Claude Code chat, opened in
+ * the Claude app when the user says so.
+ */
+async function showToday(p: Prompter, deps: TryItDependencies): Promise<void> {
+  const open = deps.openToday;
+  if (open === undefined) {
+    p.say(
+      "What you said and the answer are in today's chat with Varys, a normal Claude Code chat. `varys today` opens it any time.",
+      "quiet",
+    );
+    return;
+  }
+  p.say(
+    "What you said and the answer are in today's chat with Varys, a normal Claude Code chat. It can sit in the Claude app with your other chats.",
+  );
+  if (!(await p.enter("Press Enter to open it in the Claude app, or Esc to skip."))) {
+    p.note("`varys today` opens it in the Claude app any time.");
+    return;
+  }
+  const moved = await p.wait("Opening today's chat…", async (signal) => {
+    for (let tries = 1; ; tries += 1) {
+      const result = await open();
+      // Varys may need a moment to finish its answer and let go of the chat.
+      const held = !result.ok && (result.reason === "answering" || result.reason === "busy");
+      if (!held || tries >= openTries || signal.aborted) return result;
+      await new Promise((resolve) => setTimeout(resolve, deps.retryMs ?? 2_000));
+    }
+  });
+  if (moved === skipped) {
+    p.note("`varys today` opens it in the Claude app any time.");
+  } else if (moved.ok) {
+    p.done(`Today's chat is in the Claude app, as "${moved.name}"`);
+  } else if (moved.reason === "nothing") {
+    p.note("Claude hasn't answered anything today yet. `varys today` opens the chat once it has.");
+  } else {
+    const why = moved.reason === "failed" ? ` (${moved.detail ?? "it didn't say why"})` : "";
+    p.note(`Couldn't open it in the Claude app yet${why}. \`varys today\` opens it any time.`);
+  }
 }
