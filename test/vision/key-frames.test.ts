@@ -152,6 +152,91 @@ describe("repetition", () => {
     expect(quick?.periodMs).toBeLessThan(1700);
   });
 
+  /**
+   * A phone on the floor looking up at someone doing push-ups over it: the ceiling, and their
+   * face and chest coming close and going away again, darker and bigger at the bottom.
+   */
+  const overPhone = (near: number, at: { x: number; y: number } = { x: 36, y: 64 }) => {
+    const w = 72;
+    const h = 128;
+    const data = new Uint8Array(w * h * 3);
+    const radius = 14 + 20 * near;
+    for (let row = 0; row < h; row += 1) {
+      for (let column = 0; column < w; column += 1) {
+        const dx = (column - at.x) / radius;
+        const dy = (row - at.y) / (radius * 1.3);
+        const ceiling = 170 + 20 * Math.sin(column / 9) + (row < 20 && column > 40 ? 60 : 0);
+        const value = dx * dx + dy * dy < 1 ? 60 + 30 * dy : ceiling;
+        data.set([value, value, value], (row * w + column) * 3);
+      }
+    }
+    return { width: w, height: h, data };
+  };
+  /**
+   * Watching as Varys does: the camera sends a frame about every 333 ms and Varys looks every
+   * 250 ms, so some frames are looked at twice.
+   */
+  const watched = (seconds: number, frameAt: (ms: number) => RgbImage, seed = 3) => {
+    const random = noise(seed);
+    const looks: Sample[] = [];
+    let latest: Float32Array | undefined;
+    let nextFrame = 0;
+    for (let ms = 0; ms < seconds * 1000; ms += 250) {
+      while (nextFrame <= ms) {
+        const frame = frameAt(nextFrame);
+        for (let index = 0; index < frame.data.length; index += 3) {
+          const value = Math.max(0, Math.min(255, (frame.data[index] ?? 0) + random()));
+          frame.data.fill(value, index, index + 3);
+        }
+        latest = thumbnail(frame);
+        nextFrame += 333 + Math.round(random() * 10);
+      }
+      const thumb = latest as Float32Array;
+      const previous = looks.at(-1);
+      looks.push({
+        at: 1_000_000 + ms,
+        thumb,
+        ...(previous === undefined ? {} : { motion: frameDistance(previous.thumb, thumb) }),
+      });
+    }
+    return looks;
+  };
+  const down = (ms: number, periodMs: number) => (1 - Math.cos((2 * Math.PI * ms) / periodMs)) / 2;
+
+  it("counts a set that is only part of the watch, before a rest and getting up", () => {
+    // 15 s of push-ups, one every 2 s, then 20 s lying over the phone getting their breath back,
+    // then getting up and out of view for the rest of the minute.
+    const looks = watched(60, (ms) => {
+      if (ms < 15_000) return overPhone(down(ms, 2000));
+      if (ms < 35_000)
+        return overPhone(0.4 + 0.1 * Math.sin(ms / 900) + 0.15 * Math.sin(ms / 2300));
+      if (ms < 38_000) {
+        const share = (ms - 35_000) / 3000;
+        return overPhone(0.4 * (1 - share), { x: 36 + 50 * share, y: 64 + 30 * share });
+      }
+      return overPhone(0, { x: 300, y: 300 });
+    });
+    const found = findRepetition(looks);
+    expect(found?.count).toBeGreaterThanOrEqual(7);
+    expect(found?.count).toBeLessThanOrEqual(9);
+    expect(found?.periodMs).toBeGreaterThan(1800);
+    expect(found?.periodMs).toBeLessThan(2200);
+    expect((found?.to ?? 0) - 1_000_000).toBeLessThan(17_000);
+  });
+
+  it("counts a set that slows down as the user tires", () => {
+    // From one every 1.5 s to one every 2.6 s, about 13 in all, with a still start and end.
+    const rate = (2.6 - 1.5) / 28_000;
+    const looks = watched(34, (ms) => {
+      if (ms < 3000 || ms > 31_000) return overPhone(0);
+      const cycles = Math.log(1 + (rate * (ms - 3000)) / 1.5) / rate / 1000;
+      return overPhone((1 - Math.cos(2 * Math.PI * cycles)) / 2);
+    });
+    const found = findRepetition(looks);
+    expect(found?.count).toBeGreaterThanOrEqual(12);
+    expect(found?.count).toBeLessThanOrEqual(16);
+  });
+
   it("finds none in stillness, a single move or too few repeats", () => {
     const random = noise(9);
     expect(
@@ -174,5 +259,19 @@ describe("repetition", () => {
       }),
     );
     expect(findRepetition(wandering)).toBeUndefined();
+    // Nor, but for a rare one, when moving about at random in other ways.
+    let counted = 0;
+    for (let seed = 20; seed < 40; seed += 1) {
+      const random = noise(seed);
+      let top = 13;
+      let left = 26;
+      const frames = Array.from({ length: 120 }, () => {
+        top = Math.max(0, Math.min(26, top + Math.round(random() * 2)));
+        left = Math.max(0, Math.min(50, left + Math.round(random() * 2)));
+        return scene(top, { x: left, noise: random });
+      });
+      if (findRepetition(samples(frames)) !== undefined) counted += 1;
+    }
+    expect(counted).toBeLessThanOrEqual(1);
   });
 });

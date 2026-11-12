@@ -91,6 +91,8 @@ const defaultMaxKeptBytes = 32 * 1024 * 1024;
 /** Movement shown as one digit per this long, the shortest that keeps it to 20 digits. */
 const bucketChoicesMs = [1, 2, 5, 10, 15, 20, 30, 60, 120].map((seconds) => seconds * 1000);
 const maxBuckets = 20;
+/** Movement this long is worth saying that no repeat stood out in it. */
+const minRepeatLookMs = 6000;
 
 /** "1:05", for a time into the watch. */
 export function offset(ms: number): string {
@@ -359,6 +361,9 @@ function movementLines(input: ObservationInput, length: number): string[] {
       lines.push(
         `Repeated movement: about ${repeat.count} times, one every ${(repeat.periodMs / 1000).toFixed(1)} s, between ${offset(repeat.from - input.start)} and ${offset(repeat.to - input.start)}.`,
       );
+    } else if (lastMove.at - firstMove.at >= minRepeatLookMs) {
+      // Said, so the agent knows Varys looked for repeats rather than that it can't count.
+      lines.push("Repeated movement: none that stood out.");
     }
   }
   return lines;

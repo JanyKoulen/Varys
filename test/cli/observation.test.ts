@@ -225,6 +225,17 @@ describe("the summary of a watch", () => {
     ).toContain("the faces seen aren't the user's.");
   });
 
+  it("says when it saw movement but no repeat stood out in it", () => {
+    // Moving about for 20 s, one place after another, never the same way twice.
+    const places = [2, 20, 8, 25, 4, 14, 26, 0, 18, 10, 24, 6, 16, 3, 21, 12, 26, 1, 19, 9, 23];
+    const looks = places.map((y, index) =>
+      look(index * 1000, { thumb: thumbnail(scene(y)), motion: index === 0 ? 0 : 6 }),
+    );
+    expect(describeObservation({ ...base, looks }).text).toContain(
+      "- Repeated movement: none that stood out.",
+    );
+  });
+
   it("lets go of every other picture when too many are kept", () => {
     const looks = [0, 1, 2, 3, 4].map((index) =>
       look(index * 1000, index === 2 ? {} : { jpeg: new Uint8Array(10) }),
