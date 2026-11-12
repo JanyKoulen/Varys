@@ -92,8 +92,9 @@ export interface ClaudeCodeOptions {
   /** The language spoken answers are written in, by name; English when unset. */
   language?: string;
   /**
-   * Whether a session Varys asks to show is listed in the Claude app, through Claude's Remote
-   * Control. On unless turned off; it needs a Claude subscription, not an API key.
+   * Whether the chats Varys shows, today's and the ones it starts in projects, are listed in the
+   * Claude app, through Claude's Remote Control. On unless turned off; it needs a Claude
+   * subscription, not an API key.
    */
   remoteControl?: boolean;
 }
@@ -684,6 +685,7 @@ export function createClaudeCodeAgent(options: ClaudeCodeOptions): Agent {
         ...(options.model === undefined ? {} : { model: options.model }),
         ...(options.approveCommand === undefined ? {} : { approveCommand: options.approveCommand }),
         ...(options.allowedCommand === undefined ? {} : { allowedCommand: options.allowedCommand }),
+        ...(options.remoteControl === undefined ? {} : { remoteControl: options.remoteControl }),
       }),
 
     async available() {
@@ -762,8 +764,9 @@ const claudeCodeSettings = z
     model: z.string().min(1).optional(),
     maxBudgetUsd: z.number().positive().optional(),
     /**
-     * Lists Varys's day chat in the Claude app, through Claude's Remote Control, so the user can
-     * read along and type in it. On by default; false keeps it out of sight.
+     * Lists the chats Varys runs, today's and the ones it starts in projects, in the Claude app,
+     * through Claude's Remote Control, so the user can read along and type in them. On by
+     * default; false keeps them out of the app.
      */
     remoteControl: z.boolean().optional(),
   })

@@ -12,7 +12,8 @@ import { runCommand } from "./process.js";
 //
 // The short id `claude --bg` prints is the start of the session's full id, which its hooks
 // report, so Varys knows the session by it and tells the user at once, without asking Claude
-// Code again.
+// Code again. With Remote Control on, the session is listed in the Claude app as well, on the
+// desktop and the phone, where the user can read it and type in it.
 
 export interface BackgroundOptions {
   /** The project folder the session works in. */
@@ -28,6 +29,11 @@ export interface BackgroundOptions {
   env?: NodeJS.ProcessEnv;
   /** How long `claude --bg` may take. */
   timeoutMs?: number;
+  /**
+   * Whether the session is also listed in the Claude app, through Claude's Remote Control. On
+   * unless turned off; it needs a Claude subscription, and without one the session runs as before.
+   */
+  remoteControl?: boolean;
 }
 
 /** Claude Code shows this much of a session's name. */
@@ -40,7 +46,7 @@ const maxName = 60;
  */
 export function backgroundArgs(
   start: VisibleStart,
-  options: Pick<BackgroundOptions, "model"> & { hooks?: AskFirstHooks },
+  options: Pick<BackgroundOptions, "model" | "remoteControl"> & { hooks?: AskFirstHooks },
 ): ClaudeArgs {
   if (!start.tools.some((grant) => grant.kind === "user")) {
     return {
@@ -60,6 +66,12 @@ export function backgroundArgs(
           ? []
           : ["--name", name]
         : ["--resume", start.resume]),
+      // Listed in the Claude app too, where the user's other chats are, under the same name.
+      ...(options.remoteControl === false
+        ? []
+        : start.resume === undefined && name !== ""
+          ? ["--remote-control", name]
+          : ["--remote-control"]),
       "--permission-mode",
       "auto",
       "--settings",
@@ -96,11 +108,30 @@ export async function startClaudeBackground(
   start: VisibleStart,
   options: BackgroundOptions,
 ): Promise<VisibleSession> {
+  const started = await launch(start, options, options.remoteControl);
+  // Listing it in the Claude app is extra: when Claude Code refuses that, e.g. without a Claude
+  // subscription, the session starts without it, as it did before.
+  if (!started.ok && started.refused && options.remoteControl !== false) {
+    const plain = await launch(start, options, false);
+    if (plain.ok) return plain;
+  }
+  return started.ok ? started : { ok: false, reason: started.reason };
+}
+
+/** One try at `claude --bg`; `refused` when Claude Code ran and turned it down. */
+async function launch(
+  start: VisibleStart,
+  options: BackgroundOptions,
+  remoteControl: boolean | undefined,
+): Promise<
+  { ok: true; id: string; open: string } | { ok: false; reason: string; refused: boolean }
+> {
   // The Varys plugin brings the same permission hooks, under other commands, and Claude Code
   // runs both: the user would be asked twice.
   const plugin = await varysPluginOn(options.env ?? process.env);
   const built = backgroundArgs(start, {
     ...(options.model === undefined ? {} : { model: options.model }),
+    ...(remoteControl === undefined ? {} : { remoteControl }),
     ...(plugin || options.approveCommand === undefined
       ? {}
       : {
@@ -110,7 +141,7 @@ export async function startClaudeBackground(
           },
         }),
   });
-  if (!built.ok) return { ok: false, reason: built.reason };
+  if (!built.ok) return { ok: false, reason: built.reason, refused: false };
   const started = await runCommand(
     options.command ?? "claude",
     [...(options.commandArgs ?? []), ...built.args],
@@ -124,6 +155,7 @@ export async function startClaudeBackground(
   if (started.spawnError !== undefined) {
     return {
       ok: false,
+      refused: false,
       reason:
         started.spawnError.code === "ENOENT"
           ? "claude was not found on PATH"
@@ -136,6 +168,8 @@ export async function startClaudeBackground(
     const said = lastLine(output);
     return {
       ok: false,
+      // It exited with an error: nothing started, so trying again starts no second session.
+      refused: started.exitCode !== 0 && started.exitCode !== null,
       reason:
         said === ""
           ? `claude --bg exited with ${started.exitCode ?? started.signal}`

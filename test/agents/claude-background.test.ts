@@ -26,6 +26,8 @@ describe("backgroundArgs", () => {
         "--bg",
         "--name",
         "count the commits",
+        "--remote-control",
+        "count the commits",
         "--permission-mode",
         "auto",
         "--settings",
@@ -45,8 +47,14 @@ describe("backgroundArgs", () => {
       {},
     );
     if (!built.ok) throw new Error(built.reason);
-    expect(built.args.slice(0, 3)).toEqual(["--bg", "--resume", "abc-123"]);
+    expect(built.args.slice(0, 4)).toEqual(["--bg", "--resume", "abc-123", "--remote-control"]);
     expect(built.args).not.toContain("--name");
+  });
+
+  it("keeps it out of the Claude app when Remote Control is turned off", () => {
+    const built = backgroundArgs({ prompt: "x", name: "x", tools: user }, { remoteControl: false });
+    if (!built.ok) throw new Error(built.reason);
+    expect(built.args).not.toContain("--remote-control");
   });
 
   it("refuses narrower tools, which a session the user drives can't keep to", () => {
@@ -121,6 +129,23 @@ describe("startClaudeBackground", () => {
     );
     expect(started.ok).toBe(false);
     if (!started.ok) expect(started.reason).toContain("Workspace not trusted");
+  });
+
+  it("starts it without the Claude app listing when Claude Code refuses Remote Control", async () => {
+    const started = await startClaudeBackground(
+      { prompt: "x", name: "x", tools: user },
+      {
+        cwd: dir,
+        command: process.execPath,
+        commandArgs: [fake],
+        env: { ...process.env, FAKE_RECORD: record, FAKE_NO_REMOTE: "1" },
+      },
+    );
+    expect(started).toEqual({ ok: true, id: "7c5dcf5d", open: "claude attach 7c5dcf5d" });
+    const [first, second, ...more] = await calls();
+    expect(first?.args).toContain("--remote-control");
+    expect(second?.args).not.toContain("--remote-control");
+    expect(more).toEqual([]);
   });
 
   it("fails when claude isn't installed", async () => {

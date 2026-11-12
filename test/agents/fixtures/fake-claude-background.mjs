@@ -1,6 +1,7 @@
 // Stands in for `claude --bg`, as Claude Code's agent view answers it. FAKE_RECORD receives each
 // call's arguments and whether VARYS_RUN was set. FAKE_UNTRUSTED refuses the folder, as Claude
-// Code does in one the user never opened it in.
+// Code does in one the user never opened it in. FAKE_NO_REMOTE refuses --remote-control, as it
+// is refused without a Claude subscription.
 import { appendFileSync } from "node:fs";
 
 const args = process.argv.slice(2);
@@ -16,6 +17,10 @@ if (args.includes("--bg")) {
     process.stderr.write(
       `Workspace not trusted. Run \`claude\` in ${process.cwd()} once and accept the trust prompt, then retry.\n`,
     );
+    process.exit(1);
+  }
+  if (process.env.FAKE_NO_REMOTE === "1" && args.includes("--remote-control")) {
+    process.stderr.write("Remote Control requires a claude.ai subscription\n");
     process.exit(1);
   }
   const name = args.includes("--name") ? ` · ${args[args.indexOf("--name") + 1]}` : "";
