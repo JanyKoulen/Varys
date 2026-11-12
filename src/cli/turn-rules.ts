@@ -1,8 +1,9 @@
-import type { HeardUser, Voice } from "../voice/attention.js";
+import type { HeardUser, Utterance, Voice } from "../voice/attention.js";
 import { onlyListens, promisesWork } from "../voice/live-conversation/promises.js";
 import {
   acknowledges,
   changesMind,
+  saysDone,
   saysHold,
   saysOnlyFillers,
   saysStop,
@@ -167,6 +168,8 @@ export type TurnDecision =
   | { act: "answer" }
   | { act: "listen" }
   | { act: "stop" }
+  | { act: "hold" }
+  | { act: "end watch" }
   | { act: "confirm" }
   | { act: "goodbye" };
 
@@ -174,8 +177,25 @@ export type TurnDecision =
 export interface TurnSituation extends UnansweredSituation {
   /** Claude is working on a request. */
   working: boolean;
+  /**
+   * Varys is saying something on the device, has Claude's answer to say, or was cut off by
+   * the user a moment ago: "stop" and "wait" are about that.
+   */
+  talking: boolean;
+  /** Varys is watching the user for an agent, e.g. a set of push-ups. */
+  watching: boolean;
   /** Varys asked "Was that for me?" and waits for the answer. */
   confirming: boolean;
+}
+
+/**
+ * Whether words that steer Varys itself, "stop", "wait" or "I'm done", count as the user's.
+ * They do unless they were clearly in someone else's voice: a word that short is too short to
+ * tell a voice by, the user may say it from across the room or out of breath, and missing it
+ * leaves Varys talking over them, while a TV saying "stop" only makes Varys stop.
+ */
+export function steersVarys(user: HeardUser): boolean {
+  return user.heard || user.other !== true;
 }
 
 /**
@@ -186,7 +206,10 @@ export interface TurnSituation extends UnansweredSituation {
  *   agent alone; the live voice may say "Okay."
  * - listen: only Varys's name, to get its ear; nothing to pass on, but the live voice may say
  *   "Yes?".
- * - stop: "stop" while Claude works.
+ * - stop: "stop" while Claude works or Varys talks: the work stops, and what Varys says.
+ * - hold: "wait" while Claude works or Varys talks: it stops talking and listens.
+ * - end watch: "I'm done" or "how was it?" while Varys watches the user: the watch ends now,
+ *   and the words go on to Claude, which answers with what was seen.
  * - confirm: the answer to "Was that for me?".
  * - goodbye: the user said they are done talking; Varys says goodbye and the conversation
  *   closes.
@@ -206,6 +229,14 @@ export function decideTurn(
     return heard;
   };
   if (!situation.confirming && callsVarys(words)) return { act: "listen" };
+  // Words that steer Varys come first: "I'm done" while it watches isn't a goodbye.
+  if (situation.watching && saysDone(words)) {
+    return steersVarys(user()) ? { act: "end watch" } : { act: "let go", why: user().why };
+  }
+  if ((situation.working || situation.talking) && saysHold(words)) {
+    if (!steersVarys(user())) return { act: "let go", why: user().why };
+    return saysStop(words) ? { act: "stop" } : { act: "hold" };
+  }
   if (!situation.confirming && saysGoodbye(words)) {
     return user().heard ? { act: "goodbye" } : { act: "let go", why: user().why };
   }
@@ -216,7 +247,6 @@ export function decideTurn(
       why: turn.handedOn ? "the live voice handed it on" : "the live voice said it is on it",
     };
   }
-  if (situation.working && saysStop(words)) return { act: "stop" };
   if (situation.confirming && parseApproval(words) !== "unclear") return { act: "confirm" };
   const verdict = takeUnanswered(words, { ...situation, user });
   return verdict.take ? { act: "take", why: verdict.why } : { act: "let go", why: verdict.why };
@@ -398,6 +428,23 @@ export function answerNow(situation: {
  */
 export function stopsLiveReply(words: string): boolean {
   return saysHold(words) || (wordCount(words) >= 3 && !acknowledges(words));
+}
+
+/** Longer than this, speech over Varys is more than "stop" or "wait". */
+export const commandMaxMs = 3000;
+
+/**
+ * Speech over Claude's answer that wasn't close or in the user's voice, but may still be the
+ * user saying "stop" from across the room: short, and not clearly in someone else's voice.
+ */
+export function mayCommand(utterance: Pick<Utterance, "voice" | "startedAt" | "endedAt">): boolean {
+  return utterance.voice !== "other" && utterance.endedAt - utterance.startedAt <= commandMaxMs;
+}
+
+/** Words heard while Varys talks that are what it is saying: its own voice, heard back. */
+export function echoes(words: string, saying: string): boolean {
+  const heard = plain(words);
+  return heard !== "" && plain(saying).includes(heard);
 }
 
 /**

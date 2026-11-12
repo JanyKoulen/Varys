@@ -78,7 +78,7 @@ import { createLiveVoice, type LiveVoiceParts } from "./live-voice.js";
 import { createLocalVoice } from "./local-voice.js";
 import { agentsNeedingLogin, recordLogin } from "./login-state.js";
 import { createMoment } from "./moment.js";
-import { createObserver } from "./observation.js";
+import { createObserver, type Observer } from "./observation.js";
 import {
   describeKeySource,
   findOpenAIKey,
@@ -367,6 +367,8 @@ export async function start(
   }
 
   let app: App | undefined;
+  /** Watches for the `watch` tool, once they can be made; a conversation can end them early. */
+  let watcher: Observer | undefined;
   /** Whether the user can talk to Varys, so today's conversation is worth starting ahead. */
   let talks = false;
   downloadFaces?.();
@@ -645,6 +647,12 @@ export async function start(
             route: tape === undefined ? tasks.route : tape.route(tasks.route),
             startSpeech: (deviceId, options) =>
               app?.startSpeech(deviceId, options) ?? unheardSpeech(),
+            stopSpeaking: (deviceId) => app?.stopSpeaking(deviceId),
+            saying: (deviceId) => app?.sayingOn(deviceId) ?? "",
+            watching: {
+              active: () => watcher?.active() === true,
+              end: (reason) => watcher?.end(reason) ?? 0,
+            },
             // Starts Claude while the user is still talking, so the first answer is quick.
             onOpen: () => tasks.warm(),
             onClose: () => {
@@ -846,6 +854,7 @@ export async function start(
       : { hearing: (place: string) => (soundsReady() ? heard.hearing(place) : undefined) }),
     sensed: (since, place) => moment.sensed(since, place),
   });
+  watcher = observer;
   server.setLive(() => view.live());
   server.setEye(() => view.eye());
   const control = await startControlServer(

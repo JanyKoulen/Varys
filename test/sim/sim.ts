@@ -322,7 +322,7 @@ export async function createSim(options: SimOptions) {
     connect: tape === undefined ? scripted.connect : tape.live(scripted.connect),
     onError: (text) => lines.push(`live conversation: ${text}`),
   });
-  const { agent, inFolder, tasks, remembered } = createSimAgent(options.agent);
+  const { agent, inFolder, tasks, remembered, watching } = createSimAgent(options.agent);
   /** Chats started where the user can see them, each with the short id Claude Code printed. */
   const chatsStarted: Array<VisibleStart & { folder: string; id: string }> = [];
   const projectAgent = (folder: string): Agent =>
@@ -374,6 +374,9 @@ export async function createSim(options: SimOptions) {
     profile: () => ({ userName: config.conversation.userName, digest: app?.recent.digest() ?? "" }),
     route: tape === undefined ? conversationTasks.route : tape.route(conversationTasks.route),
     startSpeech,
+    stopSpeaking: (deviceId) => app?.stopSpeaking(deviceId),
+    saying: (deviceId) => app?.sayingOn(deviceId) ?? "",
+    watching,
     onOpen: () => conversationTasks.delegate()?.warm(),
     onClose: () => {
       app?.switchboard.conversationEnded();

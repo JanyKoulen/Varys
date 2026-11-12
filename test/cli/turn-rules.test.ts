@@ -86,10 +86,13 @@ describe("what happens to the turn", () => {
     vouched: false,
     canTell: true,
     working: false,
+    talking: false,
+    watching: false,
     confirming: false,
   };
   const turn = { text: "check the build", handedOn: false, reply: "" };
   const far = { heard: false, why: "it sounded far away" };
+  const someoneElse = { heard: false, why: "it wasn't your voice", other: true };
 
   it("passes on what the live voice handed on or promised, if the user said it", () => {
     expect(decideTurn({ ...turn, handedOn: true }, situation)).toEqual({
@@ -137,6 +140,44 @@ describe("what happens to the turn", () => {
   it("stops Claude on 'stop' while it works, though the live voice only replied", () => {
     const stop = { ...turn, text: "Okay, stop.", reply: "Okay, stopping." };
     expect(decideTurn(stop, { ...situation, working: true })).toEqual({ act: "stop" });
+  });
+
+  it("stops on 'stop' or 'wait' said from afar, but not in someone else's voice", () => {
+    // Tonight's "Stop", too quiet and short to tell, while Varys was about to answer.
+    const stop = { ...turn, text: ". Stop" };
+    const fromAfar = { ...situation, user: () => far };
+    expect(decideTurn(stop, { ...fromAfar, working: true })).toEqual({ act: "stop" });
+    expect(decideTurn({ ...stop, handedOn: true }, { ...fromAfar, working: true })).toEqual({
+      act: "stop",
+    });
+    expect(decideTurn(stop, { ...fromAfar, talking: true })).toEqual({ act: "stop" });
+    expect(decideTurn({ ...turn, text: "Wait." }, { ...fromAfar, working: true })).toEqual({
+      act: "hold",
+    });
+    expect(decideTurn(stop, { ...situation, user: () => someoneElse, talking: true })).toEqual({
+      act: "let go",
+      why: "it wasn't your voice",
+    });
+    // With nothing to stop, "stop" is only words.
+    expect(decideTurn(stop, fromAfar).act).toBe("let go");
+  });
+
+  it("ends a watch on 'I'm done' or 'how was it?', even from the floor, and not as a goodbye", () => {
+    const watching = { ...situation, watching: true, working: true, user: () => far };
+    expect(decideTurn({ ...turn, text: "Uff. I'm done", handedOn: true }, watching)).toEqual({
+      act: "end watch",
+    });
+    expect(decideTurn({ ...turn, text: "] How was it Claude" }, watching)).toEqual({
+      act: "end watch",
+    });
+    expect(decideTurn({ ...turn, text: "I'm done" }, { ...watching, user: () => close })).toEqual({
+      act: "end watch",
+    });
+    expect(
+      decideTurn({ ...turn, text: "I'm done" }, { ...watching, user: () => someoneElse }).act,
+    ).toBe("let go");
+    // Not watching, "I'm done" is a goodbye as before.
+    expect(decideTurn({ ...turn, text: "I'm done" }, situation)).toEqual({ act: "goodbye" });
   });
 
   it("takes a yes or no as the answer to 'Was that for me?'", () => {

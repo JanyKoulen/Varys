@@ -153,6 +153,54 @@ describe("noticing speech outside a conversation", () => {
     expect(opened).toEqual([]);
   });
 
+  it("stops what Varys says on 'stop' or 'wait', even from across the room", async () => {
+    const stopped: string[] = [];
+    const far = utterance({ mine: false, close: false, why: "it was far from the device" });
+    const { noticing, opened, details } = setup({
+      words: "Stop.",
+      speaking: () => true,
+      stopSpeaking: (deviceId) => stopped.push(deviceId),
+      saying: () => "Your sister wrote back: she loves the picture",
+    });
+    await noticing.notice("mac", far);
+    expect(stopped).toEqual(["mac"]);
+    expect(opened).toEqual([]);
+    expect(details).toEqual([`stopped talking on the Mac: the user said "Stop."`]);
+  });
+
+  it("doesn't stop for someone else's voice, a long stretch of talk, or its own words heard back", async () => {
+    const parts = (words: string) => {
+      const stopped: string[] = [];
+      const transcribe = vi.fn(async () => words);
+      const made = setup({
+        transcribe,
+        speaking: () => true,
+        stopSpeaking: (deviceId) => stopped.push(deviceId),
+        saying: () => "Hold on, I'll ask your sister",
+      });
+      return { ...made, stopped, transcribe };
+    };
+    const other = parts("stop");
+    await other.noticing.notice("mac", utterance({ mine: false, close: false, voice: "other" }));
+    expect(other.transcribe).not.toHaveBeenCalled();
+    expect(other.stopped).toEqual([]);
+
+    const long = parts("stop");
+    await long.noticing.notice("mac", utterance({ mine: false, close: false, endedAt: 6000 }));
+    expect(long.transcribe).not.toHaveBeenCalled();
+    expect(long.stopped).toEqual([]);
+
+    const echo = parts("hold on");
+    await echo.noticing.notice("mac", utterance({ mine: false, close: false }));
+    expect(echo.transcribe).toHaveBeenCalled();
+    expect(echo.stopped).toEqual([]);
+
+    // Varys isn't saying anything: far sound stays far sound.
+    const quiet = setup({ words: "stop", speaking: () => false, stopSpeaking: () => {} });
+    await quiet.noticing.notice("mac", utterance({ mine: false, close: false, why: "far" }));
+    expect(quiet.traces).toEqual(["stayed quiet about sound on the Mac: far"]);
+  });
+
   it("traces far sound in one line a minute, with how often it came", async () => {
     const transcribe = vi.fn(async () => "");
     const { noticing, traces, tick } = setup({ transcribe });

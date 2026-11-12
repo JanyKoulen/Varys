@@ -191,6 +191,41 @@ export function saysHold(words: string): boolean {
   return hold.test(words.trim()) || hold.test(lastSentence(words));
 }
 
+// Being done with what Varys watches.
+
+/**
+ * The user finished what they were doing, or asks how it went: "I'm done", "finished",
+ * "that's it", "how was that?", "how did I do?".
+ */
+const donePhrases = [
+  "(?:i'?m|i am|we'?re|we are|all) done",
+  "done",
+  "(?:i'?m |i am |all )?finished",
+  "that'?s (?:it|all|enough)",
+  "that was (?:it|the last one)",
+  "how (?:was|is) (?:it|that|this|i)",
+  "how did (?:i|it|that|this) (?:do|go|look)",
+  "how'?d (?:i|it|that) (?:do|go|look)",
+  "how many (?:was that|were there|did i do)",
+  "what do you think",
+];
+/** Breathing out or settling before it: "Phew, I'm done", "Uff. Okay, how was it?". */
+const doneLead = leading([...leadIns, "phew", "uff+", "pff+", "huh", "right", "yeah"]);
+/** One word after it, mostly who it is said to: "How was it, Claude?", "I'm done now". */
+const doneTail = String.raw`(?:${gap}[\p{L}']{1,12})?`;
+const done = new RegExp(`${doneLead}${oneOf(donePhrases)}${doneTail}${end}`, "iu");
+/** Sounds the transcript writes in brackets, "[sigh]", and their stray halves. */
+const bracketed = /\[[^\]]*\]|[[\]]/g;
+
+/**
+ * "I'm done", "how was it?", or words that end with one: said while Varys watches them, the
+ * user finished what they were showing and wants to hear about it.
+ */
+export function saysDone(words: string): boolean {
+  const text = words.replace(bracketed, " ").trim();
+  return done.test(text) || done.test(lastSentence(text));
+}
+
 // Changing their mind.
 
 /** Said first when taking a request back: "actually, don't…", "no, instead…", "wait, cancel…". */

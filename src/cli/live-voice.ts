@@ -108,6 +108,18 @@ export interface LiveVoiceParts {
   transcribe?: (audio: Pcm16Mono16k) => Promise<string>;
   /** Decides where each device's microphone goes; shared with the app's speech queue. */
   conductor?: Conductor;
+  /** Stops at once whatever Varys is saying on the device. */
+  stopSpeaking?: (deviceId: string) => void;
+  /**
+   * What Varys is saying on the device now, as far as it has gone: words heard back from it
+   * are its own voice, not the user's.
+   */
+  saying?: (deviceId: string) => string;
+  /**
+   * What Varys is watching for agents, e.g. the user doing a set of push-ups: "I'm done" ends
+   * it early. `end` resolves how many watches it ended.
+   */
+  watching?: { active(): boolean; end(reason: string): number };
   /**
    * How long a conversation runs before it closes at the next pause, since a live session
    * costs money while it is open. A conversation still going back and forth carries on.
@@ -161,6 +173,9 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
   const noticing = createNoticing({
     ...(parts.transcribe === undefined ? {} : { transcribe: parts.transcribe }),
     busy,
+    speaking: speakingOn,
+    ...(parts.stopSpeaking === undefined ? {} : { stopSpeaking: parts.stopSpeaking }),
+    ...(parts.saying === undefined ? {} : { saying: parts.saying }),
     canOpen: (deviceId) => watched.has(deviceId) && !conversations.has(deviceId),
     open,
     learn: (deviceId, utterance) => hearings.get(deviceId)?.learn(utterance),

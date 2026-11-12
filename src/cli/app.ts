@@ -184,6 +184,8 @@ export interface App {
   startSpeech(deviceId?: string, options?: SpeechStart): Speech;
   /** Stops at once whatever Varys is saying on the device, or everywhere. */
   stopSpeaking(deviceId?: string): void;
+  /** What Varys is saying on the device now, as far as it has gone. */
+  sayingOn(deviceId: string): string;
   /** Handlers for the localhost control endpoint used by the CLI and MCP server. */
   control: ControlHandlers;
   routines(): readonly Routine[];
@@ -568,6 +570,14 @@ export function createApp(parts: AppParts): App {
     for (const entry of [...speeches]) {
       if (deviceId === undefined || entry.target === target) entry.speech.stop();
     }
+  }
+
+  function sayingOn(deviceId: string): string {
+    const target = speakerFor(deviceId);
+    return [...speeches]
+      .filter((entry) => entry.target === target)
+      .map((entry) => entry.speech.said())
+      .join(" ");
   }
 
   function followProgress(routine: Routine, progress: AgentProgress): void {
@@ -1076,6 +1086,7 @@ export function createApp(parts: AppParts): App {
     speak,
     startSpeech: (deviceId, options) => startSpeech(deviceId, options),
     stopSpeaking,
+    sayingOn,
     routines: () => routines,
     waitingFor: () => [
       ...new Set([

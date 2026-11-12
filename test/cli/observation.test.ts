@@ -137,6 +137,32 @@ describe("watching a place for a while", () => {
     expect(summary.text).not.toContain("Frames");
   });
 
+  it("ends when the user says they are done, and says why", async () => {
+    let watching: boolean[] = [];
+    let ended = 0;
+    const { observer } = setup({
+      position: () => 5,
+      // Ten seconds in, the user says they are done.
+      person: (ms) => {
+        if (ms >= 10_000 && ended === 0) {
+          watching = [observer.active()];
+          ended = observer.end('the user said "I\'m done"');
+        }
+        return false;
+      },
+    });
+    expect(observer.active()).toBe(false);
+    const result = await observer.observe({ seconds: 30, frames: 4 });
+    expect(watching).toEqual([true]);
+    expect(ended).toBe(1);
+    expect(observer.active()).toBe(false);
+    expect(result.text.split("\n")[0]).toMatch(
+      /^Watched home for 0:1\d .* Ended early, 0:30 was asked: the user said "I'm done"\.$/,
+    );
+    // Nothing is left to end once the watch is over.
+    expect(observer.end("again")).toBe(0);
+  });
+
   it("keeps fewer pictures on a long watch, and watches by ear alone without a camera", async () => {
     let size = 0;
     const { observer } = setup({

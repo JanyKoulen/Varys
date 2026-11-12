@@ -52,6 +52,11 @@ export interface Utterance {
 export interface HeardUser {
   heard: boolean;
   why: string;
+  /**
+   * Someone else's voice was heard, and not the user's: not only quiet or far away, which a
+   * short word said across the room also is.
+   */
+  other?: boolean;
 }
 
 export interface Hearing {
@@ -392,7 +397,11 @@ export function createHearing(
         return { heard: true, why: "it was in your voice" };
       }
       if (lastOther !== undefined && lastOther >= since) {
-        return { heard: false, why: "it wasn't your voice, like a TV or someone else" };
+        return {
+          heard: false,
+          why: "it wasn't your voice, like a TV or someone else",
+          other: true,
+        };
       }
       // Too short to tell by the voice, e.g. "yes": close is as good as it gets.
       const untold =

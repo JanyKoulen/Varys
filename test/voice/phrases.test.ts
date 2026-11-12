@@ -6,6 +6,7 @@ import {
   changesMind,
   nameSoundalikes,
   nameSpellings,
+  saysDone,
   saysHold,
   saysOnlyFillers,
   saysStop,
@@ -80,6 +81,38 @@ describe("stopping Varys", () => {
   ])("'%s' asks for something else", (words) => {
     expect(saysStop(words)).toBe(false);
     expect(saysHold(words)).toBe(false);
+  });
+});
+
+describe("being done with what Varys watches", () => {
+  it.each([
+    "I'm done",
+    "Uff. I'm done",
+    "Phew, I'm done now.",
+    "done",
+    "Okay, finished.",
+    "That's it.",
+    "That was the last one",
+    "[sigh] How was it Claude",
+    "] How was it Claude",
+    "How was that?",
+    "How did I do, Varys?",
+    "Okay. How'd I do?",
+    "How many did I do?",
+    "What do you think?",
+  ])("'%s' says the user is done, or asks how it went", (words) => {
+    expect(saysDone(words)).toBe(true);
+  });
+
+  it.each([
+    "I'm done with the email, send it",
+    "How was the meeting with Anna yesterday?",
+    "What do you think about the new design for the site?",
+    "Done? Not yet, keep going",
+    "one more",
+    "",
+  ])("'%s' isn't", (words) => {
+    expect(saysDone(words)).toBe(false);
   });
 });
 

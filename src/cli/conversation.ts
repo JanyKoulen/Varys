@@ -17,9 +17,11 @@ import {
   acknowledgeMs,
   answerNow,
   decideTurn,
+  echoes,
   enoughToAdd,
   fillerQuietMs,
   handedOnLate,
+  mayCommand,
   shortAddition,
   stopsAnswer,
   talkedWithin,
@@ -80,6 +82,14 @@ const goodbyeReply = "Okay, talk soon.";
 
 const minutes = (ms: number) => Math.round(ms / 60_000);
 const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+interface HandleOptions {
+  /**
+   * The words steer what Varys or Claude is doing, as "I'm done" does while Varys watches: not
+   * a goodbye, though they may sound like one.
+   */
+  steering?: boolean;
+}
 
 /** Speech heard without the wake word, which a conversation opens with. */
 export interface OpenedBy {
@@ -552,6 +562,11 @@ export function createConversation(parts: ConversationParts): Conversation {
       vouched: turn.vouched,
       canTell: hearing !== undefined,
       working: [...answers].some((answer) => answer.running),
+      talking:
+        speaking() ||
+        answers.size > 0 ||
+        (stoppedAt !== undefined && now() - stoppedAt < stopWindowMs),
+      watching: live.watching?.active() === true,
       confirming: pending !== undefined,
     });
     switch (decision.act) {
@@ -586,10 +601,32 @@ export function createConversation(parts: ConversationParts): Conversation {
         // "Stop" while Claude works, though the live voice only said it stops.
         decide("taken");
         session.forget?.();
+        live.stopSpeaking?.(deviceId);
         stopAnswers();
+        fillers.stop();
+        unheard = undefined;
+        stoppedAt = undefined;
         live.log("stopped Claude's task, as the user asked");
         if (!turn.acked) tell(stoppedReply);
         return;
+      case "hold":
+        // "Wait", "hold on": Varys stops talking and listens, and Claude's work goes on.
+        decide("taken");
+        session.forget?.();
+        fillers.release();
+        stopTalking();
+        unheard = undefined;
+        stoppedAt = undefined;
+        live.log(`stopped talking, as the user said "${words}"`);
+        return;
+      case "end watch": {
+        // "I'm done", "how was it?": what Varys watches is over, and Claude answers with what
+        // it saw, instead of waiting out the time it asked for.
+        const ended = live.watching?.end(`the user said "${words}"`) ?? 0;
+        if (ended > 0) live.log(`stopped watching, as the user said "${words}"`);
+        await takeOver(turn, words, { steering: true });
+        return;
+      }
       case "confirm": {
         // The answer to "Was that for me?".
         decide("taken");
@@ -620,13 +657,13 @@ export function createConversation(parts: ConversationParts): Conversation {
    * Varys passes on the words of the user's turn, whether or not the live voice handed them on.
    * A hand-off of the same words that comes late after all is let go.
    */
-  async function takeOver(turn: Turn, words: string): Promise<void> {
+  async function takeOver(turn: Turn, words: string, options: HandleOptions = {}): Promise<void> {
     turn.fate = "taken";
     taken = { words, at: now() };
     session.forget?.();
     // The live voice's "On it." about it, if any, can be said now.
     fillers.release();
-    const reply = await handle(words);
+    const reply = await handle(words, options);
     if (reply !== "") {
       tell(reply);
       offerUnheard();
@@ -638,7 +675,7 @@ export function createConversation(parts: ConversationParts): Conversation {
    * Decides what to do with what the user said, and resolves with what Varys says back itself:
    * "" when it says nothing, e.g. because Claude answers.
    */
-  async function handle(heard: string): Promise<string> {
+  async function handle(heard: string, options: HandleOptions = {}): Promise<string> {
     let words = heard;
     if (pending !== undefined) {
       const asked = pending;
@@ -668,7 +705,7 @@ export function createConversation(parts: ConversationParts): Conversation {
         unheard = undefined;
       }
     }
-    if (saysGoodbye(words)) {
+    if (options.steering !== true && saysGoodbye(words)) {
       void closeWhenDone(saidGoodbye);
       return goodbyeReply;
     }
@@ -921,6 +958,17 @@ export function createConversation(parts: ConversationParts): Conversation {
     return answers.size > 0 && speaking();
   }
 
+  /**
+   * Stops whatever Varys is saying on the device: Claude's answers, whose work goes on, a
+   * filler, and anything else, such as a chat's news.
+   */
+  function stopTalking(): void {
+    live.stopSpeaking?.(deviceId);
+    // Claude's later words, if it is still working, are said once it has them.
+    for (const spoken of answers) spoken.talkedOver();
+    fillers.stop();
+  }
+
   /** Stops Claude's answer, and the live voice hears what the user said over it. */
   function bargeIn(audio: Pcm16Mono16k[]): void {
     if (bargedIn) return;
@@ -949,11 +997,30 @@ export function createConversation(parts: ConversationParts): Conversation {
       return;
     }
     if (words === "" || over) return;
+    if (!utterance.mine) {
+      // Quiet or far, but maybe the user: only "stop" or "wait" stops Varys then, unless it is
+      // Varys's own voice heard back.
+      if (!saysHold(words)) return;
+      if (echoes(words, saying())) {
+        detail(`stayed quiet about "${words}", said over Varys: it was Varys's own voice`);
+        return;
+      }
+      bargeIn(utterance.audio);
+      return;
+    }
     if (stopsAnswer(words)) {
       bargeIn(utterance.audio);
       return;
     }
     detail(`stayed quiet about "${words}", said over Varys: it sounded like an acknowledgement`);
+  }
+
+  /** What Varys is saying on the device now, as far as it has gone. */
+  function saying(): string {
+    return [
+      ...[...answers].map((spoken) => spoken.speech.said()),
+      live.saying?.(deviceId) ?? "",
+    ].join(" ");
   }
 
   return {
@@ -972,7 +1039,7 @@ export function createConversation(parts: ConversationParts): Conversation {
       userMayBeDone();
     },
     heard(utterance) {
-      if (utterance.mine && claudeTalking()) {
+      if (claudeTalking() && (utterance.mine || mayCommand(utterance))) {
         void interrupted(utterance);
         return;
       }

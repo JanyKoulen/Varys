@@ -30,8 +30,19 @@ const tale =
   "every night, though no ships had passed for years. One winter a storm came in from the west, " +
   "and a small boat appeared in the dark, and the keeper lit the lamp and waited.";
 
-const agent: AgentScript = async (task, { work, write }) => {
+const agent: AgentScript = async (task, { work, write, watch }) => {
   if (/make some tea/i.test(task.request)) return { ok: false, spoken: "" };
+  if (/watch my push-ups/i.test(task.request)) {
+    write("Okay, go ahead. ");
+    const ended = await watch(60_000);
+    await work(1500);
+    const seen =
+      ended !== undefined && task.added.length > 0
+        ? "Nine push-ups, nice and steady."
+        : "Time's up.";
+    write(seen);
+    return { ok: true, spoken: `Okay, go ahead. ${seen}` };
+  }
   if (/long story/i.test(task.request)) {
     await work(1000);
     for (const sentence of tale.split(/(?<=\.) /)) {
@@ -374,6 +385,43 @@ describe("attention scenes", () => {
     );
   });
 
+  it("'stop' said from across the room stops a chat's news, with no conversation open", async () => {
+    const s = await start();
+    const chat = s.agentOpens("Claude in web");
+    chat.says(story);
+    await s.wait(4000);
+    expect(s.heard().at(-1)).toMatch(/^tts: .*Here is the news/);
+    const saidAt = s.now();
+    await s.wait(s.hears({ source: "user", text: "stop", levelDb: -45 }));
+    await s.wait(3000);
+    const stoppedAt = s.played.findLast((entry) => entry.source === "tts")?.end ?? 0;
+    expect(stoppedAt - saidAt).toBeLessThan(2500);
+    expect(s.heard().join("\n")).not.toContain("That's everything for now.");
+    expect(
+      s.lines.some((line) => line.includes('stopped talking on Phone: the user said "stop"')),
+    ).toBe(true);
+    // It wasn't a request.
+    expect(s.tasks).toEqual([]);
+  });
+
+  it("'I'm done' said from the floor ends a watch at once, and Claude says how it went", async () => {
+    const s = await start();
+    await wake(s);
+    await s.user.says("watch my push-ups");
+    await s.wait(8000);
+    // Out of breath and down on the floor, far from the phone.
+    await s.wait(s.hears({ source: "user", text: "Uff. I'm done", levelDb: -45 }));
+    await s.wait(6000);
+    expect(
+      s.lines.some((line) => line.includes(`stopped watching, as the user said "Uff. I'm done"`)),
+    ).toBe(true);
+    expect(s.heard()).toContain("tts: Nine push-ups, nice and steady.");
+    // More of the same request, not a new one, and not a goodbye.
+    expect(s.tasks.map((task) => task.request)).toEqual(["watch my push-ups"]);
+    expect(s.tasks[0]?.added).toEqual(["Uff. I'm done"]);
+    expect(s.heard()).not.toContain("tts: Okay, talk soon.");
+  });
+
   it("'okay' said over a story lets it go on", async () => {
     const s = await start();
     await wake(s);
@@ -428,7 +476,9 @@ describe("attention scenes", () => {
     await s.wait(4000);
     expect(s.lines.filter((line) => line.includes("the user talked over Varys"))).toHaveLength(2);
     expect(s.heard().filter((line) => line === "tts: Okay, I stopped.")).toHaveLength(1);
-    expect(s.trace.some((line) => line.includes('stayed quiet after "wait"'))).toBe(true);
+    expect(s.lines.some((line) => line.includes('stopped talking, as the user said "wait"'))).toBe(
+      true,
+    );
     // Neither was a new request for Claude.
     expect(s.tasks.map((task) => task.request)).toEqual([
       "read me the news",

@@ -501,7 +501,8 @@ describe("live voice", () => {
     await handOn(session, "stop");
     await flush();
     expect(t.spoken).toContain("Okay, I stopped.");
-    expect(states).toEqual([false, true]);
+    // "Stop" is Varys's own to act on: only the request went on.
+    expect(states).toEqual([false]);
     expect(signal?.aborted).toBe(true);
     expect(t.speeches[0]?.stopped).toBe(true);
     expect(t.lines).toContain("stopped Claude's task, as the user asked");

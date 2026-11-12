@@ -1,6 +1,8 @@
 import type { Pcm16Mono16k } from "../core/providers.js";
 import { joinAudio, type Utterance } from "../voice/attention.js";
+import { saysHold } from "../voice/phrases.js";
 import { forVarys, namesVarys } from "./attention.js";
+import { echoes, mayCommand } from "./turn-rules.js";
 
 /** Speech heard this soon after a conversation closed is likely more of it. */
 const afterConversationMs = 120_000;
@@ -20,6 +22,11 @@ export interface NoticeParts {
   transcribe?: (audio: Pcm16Mono16k) => Promise<string>;
   /** Varys is talking or listening for an answer on the device, so speech there isn't for it. */
   busy: (deviceId: string) => boolean;
+  /** Varys is saying something on the device: "stop" or "wait" there stops it. */
+  speaking?: (deviceId: string) => boolean;
+  stopSpeaking?: (deviceId: string) => void;
+  /** What Varys is saying on the device, so its own voice heard back doesn't stop it. */
+  saying?: (deviceId: string) => string;
   /** A conversation can open on the device: none is open, and it is still connected. */
   canOpen: (deviceId: string) => boolean;
   /** Opens a conversation about what was heard. */
@@ -63,7 +70,32 @@ export function createNoticing(parts: NoticeParts): Noticing {
     far.set(deviceId, { count: 0, tracedAt: now() });
   };
 
+  /**
+   * "Stop" or "wait" while Varys says something with no conversation open, e.g. a chat's news:
+   * it stops. Said from across the room counts too, unless clearly in someone else's voice.
+   */
+  async function stops(deviceId: string, utterance: Utterance): Promise<boolean> {
+    const { transcribe, stopSpeaking } = parts;
+    if (transcribe === undefined || stopSpeaking === undefined) return false;
+    if (parts.speaking?.(deviceId) !== true || checking.has(deviceId)) return false;
+    if (!utterance.mine && !mayCommand(utterance)) return false;
+    checking.add(deviceId);
+    let words: string;
+    try {
+      words = (await transcribe(joinAudio(utterance.audio))).trim();
+    } catch {
+      return false;
+    } finally {
+      checking.delete(deviceId);
+    }
+    if (!saysHold(words) || echoes(words, parts.saying?.(deviceId) ?? "")) return false;
+    stopSpeaking(deviceId);
+    parts.detail(`stopped talking on ${parts.nameOf(deviceId)}: the user said "${words}"`);
+    return true;
+  }
+
   async function notice(deviceId: string, utterance: Utterance): Promise<void> {
+    if (await stops(deviceId, utterance)) return;
     if (!utterance.mine) {
       traceFar(deviceId, utterance);
       return;

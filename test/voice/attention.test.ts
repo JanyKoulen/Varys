@@ -236,6 +236,7 @@ describe("hearing, once it knows the user's voice", () => {
     expect(hearing.userSince(before)).toEqual({
       heard: false,
       why: expect.stringContaining("wasn't your voice"),
+      other: true,
     });
     play(-20, 1500);
     expect(hearing.userSince(before)).toEqual({ heard: true, why: "it was in your voice" });

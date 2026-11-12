@@ -25,6 +25,11 @@ export interface AgentWork {
   work(ms: number): Promise<void>;
   /** Writes the next piece of the answer, as Claude streams it while it is still writing. */
   write(text: string): void;
+  /**
+   * Watches the user through Varys for `ms`, as its `watch` tool does, unless the user says
+   * they are done first: resolves why it ended early, if it did.
+   */
+  watch(ms: number): Promise<string | undefined>;
   signal: AbortSignal | undefined;
 }
 
@@ -45,6 +50,26 @@ export function createSimAgent(script: AgentScript, name = "claude-code") {
   const remembered: string[] = [];
   /** The task each folder's session is working on, which takes words added meanwhile. */
   const running = new Map<string | undefined, AgentTask>();
+  /** What the agent is watching through Varys, each ended early with why. */
+  const watches = new Set<(reason: string) => void>();
+  const watching = {
+    active: () => watches.size > 0,
+    end(reason: string): number {
+      const count = watches.size;
+      for (const end of [...watches]) end(reason);
+      return count;
+    },
+  };
+  const watch = (ms: number) =>
+    new Promise<string | undefined>((resolve) => {
+      const end = (reason?: string) => {
+        clearTimeout(timer);
+        watches.delete(end);
+        resolve(reason);
+      };
+      const timer = setTimeout(() => end(), ms);
+      watches.add(end);
+    });
 
   const perform = async (
     prompt: string,
@@ -82,7 +107,7 @@ export function createSimAgent(script: AgentScript, name = "claude-code") {
     const write = (text: string) => {
       if (signal?.aborted !== true) onText?.(text);
     };
-    const reply = await script(task, { work, write, signal });
+    const reply = await script(task, { work, write, watch, signal });
     if (running.get(folder) === task) running.delete(folder);
     task.endedAt = Date.now();
     task.cancelled = signal?.aborted === true;
@@ -135,5 +160,5 @@ export function createSimAgent(script: AgentScript, name = "claude-code") {
       return session;
     },
   });
-  return { agent: inFolder(), inFolder, tasks, remembered };
+  return { agent: inFolder(), inFolder, tasks, remembered, watching };
 }

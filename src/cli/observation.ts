@@ -64,6 +64,13 @@ export interface Observation {
 export interface Observer {
   /** Watches for the time asked, or until `signal` aborts, and says what happened. */
   observe(request: ObserveRequest, signal?: AbortSignal): Promise<Observation>;
+  /** Something is being watched now. */
+  active(): boolean;
+  /**
+   * Ends every watch now, e.g. because the user said they are done: each says what happened
+   * so far, and why it ended. Resolves how many it ended.
+   */
+  end(reason: string): number;
 }
 
 /** One look at the camera while watching. */
@@ -165,8 +172,19 @@ export function createObserver(parts: ObservationParts): Observer {
     return all.find(cameraOn) ?? (all[0] as (typeof all)[number]);
   };
 
+  /** The watches going on, each with why it was ended early, once it was. */
+  const running = new Set<{ stop: AbortController; reason?: string }>();
+
   return {
-    async observe(request, signal = new AbortController().signal) {
+    active: () => running.size > 0,
+    end(reason) {
+      for (const watch of running) {
+        watch.reason = reason;
+        watch.stop.abort();
+      }
+      return running.size;
+    },
+    async observe(request, caller = new AbortController().signal) {
       const place = pickPlace(request.place);
       const camera = place.using.camera;
       const microphone = place.using.microphone;
@@ -195,6 +213,9 @@ export function createObserver(parts: ObservationParts): Observer {
       let lastDigest: string | undefined;
       let keptBytes = 0;
       let heardAt = Number.NEGATIVE_INFINITY;
+      const watch: { stop: AbortController; reason?: string } = { stop: new AbortController() };
+      running.add(watch);
+      const signal = AbortSignal.any([caller, watch.stop.signal]);
       try {
         while (!signal.aborted && now() < until) {
           const tick = now();
@@ -249,6 +270,7 @@ export function createObserver(parts: ObservationParts): Observer {
           await sleep(Math.max(0, everyMs - (now() - tick)), signal);
         }
       } finally {
+        running.delete(watch);
         stopDetections?.();
       }
       const end = now();
@@ -266,6 +288,7 @@ export function createObserver(parts: ObservationParts): Observer {
         detects: parts.detections !== undefined && checked,
         knowsFace: parts.faces?.ready() ?? false,
         sensed,
+        ...(watch.reason === undefined ? {} : { endedBecause: watch.reason }),
       });
     },
   };
@@ -286,6 +309,8 @@ export interface ObservationInput {
   detects: boolean;
   knowsFace: boolean;
   sensed: Sensed[];
+  /** Why it was ended before the time asked, e.g. the user said they were done. */
+  endedBecause?: string;
 }
 
 function share(part: number, whole: number): string {
@@ -400,7 +425,11 @@ export function describeObservation(input: ObservationInput): Observation {
   const lines = [
     `Watched ${input.place} for ${offset(length)} (${clockSeconds(input.start)} to ${clockSeconds(input.end)})${through.length === 0 ? "" : ` through ${through.join(" and ")}`}.`,
   ];
-  if (length < input.asked - 2000) lines[0] += ` Stopped early, ${offset(input.asked)} was asked.`;
+  if (input.endedBecause !== undefined) {
+    lines[0] += ` Ended early, ${offset(input.asked)} was asked: ${input.endedBecause}.`;
+  } else if (length < input.asked - 2000) {
+    lines[0] += ` Stopped early, ${offset(input.asked)} was asked.`;
+  }
   if (input.camera === undefined) lines.push("- Camera: none on, so only sounds.");
   else if (input.looks.length === 0) lines.push("- Camera: no picture came.");
   const people = peopleLine(input, length);
