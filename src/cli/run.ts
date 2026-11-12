@@ -20,7 +20,7 @@ Commands:
                       add the OpenAI key; with options or without a terminal, create
                       ~/.varys, download local models, connect your agents and
                       check it all (--local for on-device voices, --agent codex,
-                      --skip-models)
+                      --agent none for no agent of Varys's own, --skip-models)
   doctor              Check each piece of the setup and print a fix for anything wrong
   start               Run Varys: console, phones, cameras, "Hey Varys" and routines
                       (--port 8443, --verbose to also show the trace in the terminal)
@@ -66,7 +66,7 @@ Commands:
                       and \`varys approve\`
   check [folder]      Check routine files for problems
   mcp                 Serve say, look, now, watch, ask, when, learn, checkin and emit
-                      as an MCP server on stdio
+                      as an MCP server on stdio, for any agent (see docs/agents.md)
 
 Options:
   --device <id>       Pick a speaker, camera or microphone (say, look, ask)

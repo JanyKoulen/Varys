@@ -1,0 +1,84 @@
+# How an agent works with Varys
+
+Varys gives an agent ears, eyes and a voice. Claude Code and Codex are connected by `varys setup`; any other agent can be plugged in by hand, in up to three ways, from least to most:
+
+1. **It uses Varys's tools.** The agent talks out loud, looks through the camera and waits for things to happen. Any agent that can use an MCP server can do this.
+2. **It tells Varys about its sessions.** Varys then lists them, says when one finishes, and passes on what the user says to it.
+3. **Varys starts it.** Spoken requests and routines run it, from a line in `config.json`.
+
+## 1. Use Varys's tools
+
+`varys mcp` is an MCP server on stdio. Add it to the agent the way it adds any MCP server, named `varys`, with the command `varys` and the argument `mcp` (after `npm link` or a global install; otherwise `node` with the path of Varys's `dist/cli/main.js` and `mcp`). While Varys runs, the agent gets:
+
+| Tool | What it does |
+|---|---|
+| `say` | Says a short line out loud |
+| `ask` | Asks a question out loud and returns the spoken answer |
+| `look` | Returns the current frame from one of Varys's cameras |
+| `now` | What Varys senses now: who is in view, what the microphone hears, the last minute |
+| `watch` | Watches for a while, then returns what happened and the frames that differ most |
+| `when` | Waits for something Varys can sense, such as `doorbell` or `person_entered`, with no tokens used while waiting |
+| `learn` | Learns the user's voice or face |
+| `checkin` | Gives this session a short spoken name and role |
+| `emit` | Sends an event that routines can run on |
+
+That is all an agent needs to use Varys. To have Varys start no agent of its own, so that only your sessions use it, set:
+
+```json
+"agent": { "default": "none" }
+```
+
+or run `varys setup --agent none`. Varys still listens, watches and speaks. What you say that no session or command takes goes to the session you have open: your chat in the project you named, else the session you last talked to through Varys, or the latest one that takes messages. Routines run only when their `agent:` line names an agent.
+
+## 2. Tell Varys about sessions
+
+Run `varys notify --source <id>` from the agent's hooks, with a JSON payload on stdin (or as the last argument). `<id>` is the agent's id, e.g. `aider`; Varys says the agent's name when it talks about the session. These fields are read:
+
+| Field | Meaning |
+|---|---|
+| `hook_event_name` | `SessionStart`, `UserPromptSubmit`, `Stop` (a turn ended), `Notification` or `SessionEnd` |
+| `session_id` | The session's id |
+| `cwd` | Its folder, which names it ("my-app") |
+| `prompt` | With `UserPromptSubmit`: what the user asked |
+| `last_assistant_message` | With `Stop`: its last message, said out loud when it answers something the user said through Varys |
+| `message` | With `Notification`: one line on what it needs |
+
+For example, at the end of a turn:
+
+```
+echo '{"hook_event_name":"Stop","session_id":"s-1","cwd":"/home/sam/my-app","last_assistant_message":"The tests pass."}' | varys notify --source aider
+```
+
+`varys agents` lists the sessions Varys knows. Varys can pass the user's words only to sessions that have an inbox for them, which today are Claude Code's.
+
+## 3. Let Varys start it
+
+Add the agent under `agent.custom` in `~/.varys/config.json`, by an id of your choosing (lowercase letters, digits and dashes), and make it the default if you like:
+
+```json
+"agent": {
+  "default": "aider",
+  "custom": {
+    "aider": {
+      "label": "Aider",
+      "command": "aider",
+      "args": ["--yes-always", "--message", "{prompt}"]
+    }
+  }
+}
+```
+
+| Key | Default | Meaning |
+|---|---|---|
+| `command` | required | The program, found on PATH, or a full path |
+| `args` | `[]` | Its arguments. `{prompt}` stands for the request; without it, the request goes to stdin |
+| `label` | the id | Its name, shown and said |
+| `resumeArgs` | none | Arguments for a follow-up in the same session instead of `args`, with `{session}` for its id |
+| `sessionPattern` | none | A regular expression whose first group is the session id in what it prints; needed with `resumeArgs` |
+| `checkArgs` | `["--version"]` | Arguments that check it is installed and signed in: it is ready when they exit with 0 |
+
+For each request, Varys runs the command in its own folder (`~/Varys General`), or in a project's folder for a request about that project, with the request and a note on how to answer, and says the last paragraph the command prints. A command can instead print `{"ok": true, "spoken": "…"}` as its last line. Such an agent runs with its own settings, so Varys can't limit it to particular tools: routines for it take `tools: [user]`, which is what spoken requests use. A routine names it with `agent: aider`. `varys doctor` checks that the default agent is ready.
+
+## Adding an agent to Varys itself
+
+Claude Code and Codex are each one file in `src/agents/` that fits the contract in `src/agents/kind.ts`: how to start a run, how to continue one, how to pass words to an open session, how to reopen a session in a terminal, which of these it supports, and how to recognise its process. An agent with more to offer than the command line gives, such as streaming its progress or taking messages in an open session, is added the same way and listed in `src/agents/kinds.ts`.
