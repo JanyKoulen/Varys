@@ -1,11 +1,12 @@
-import { X509Certificate } from "node:crypto";
-import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import { createHash, createPrivateKey, X509Certificate } from "node:crypto";
+import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   certificateCovers,
   createSelfSignedCertificate,
+  keyFingerprint,
   loadOrCreateCertificate,
 } from "../../src/server/certificate.js";
 
@@ -94,6 +95,33 @@ describe("loadOrCreateCertificate", () => {
     const moved = await loadOrCreateCertificate(certsDir, { ...names, addresses: ["10.0.0.7"] });
     expect(moved.generated).toBe(true);
     expect(moved.cert).not.toBe(first.cert);
+    // Same key, so a device that pinned it still trusts Varys at its new address.
+    expect(moved.key).toBe(first.key);
+    expect(keyFingerprint(moved.cert)).toBe(keyFingerprint(first.cert));
+    expect(new X509Certificate(moved.cert).fingerprint256).not.toBe(
+      new X509Certificate(first.cert).fingerprint256,
+    );
+  });
+
+  it("makes a new key when the old one can't be used", async () => {
+    const certsDir = join(dir, "certs");
+    const first = await loadOrCreateCertificate(certsDir, names);
+    await writeFile(join(certsDir, "server.key"), "not a key");
+    const second = await loadOrCreateCertificate(certsDir, names);
+    expect(second.generated).toBe(true);
+    expect(keyFingerprint(second.cert)).not.toBe(keyFingerprint(first.cert));
+    expect(new X509Certificate(second.cert).checkPrivateKey(createPrivateKey(second.key))).toBe(
+      true,
+    );
+  });
+
+  it("gives the key's fingerprint as the SHA-256 of its public key", async () => {
+    const { cert } = createSelfSignedCertificate(names);
+    const spki = new X509Certificate(cert).publicKey.export({ type: "spki", format: "der" });
+    expect(keyFingerprint(cert)).toMatch(/^([0-9A-F]{2}:){31}[0-9A-F]{2}$/);
+    expect(keyFingerprint(cert).replaceAll(":", "").toLowerCase()).toBe(
+      createHash("sha256").update(spki).digest("hex"),
+    );
   });
 
   it.skipIf(process.platform === "win32")(

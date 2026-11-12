@@ -1,4 +1,3 @@
-import { X509Certificate } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
@@ -8,6 +7,7 @@ import type { VarysPaths } from "../core/paths.js";
 import { soundKind } from "../core/sounds.js";
 import { parseDuration } from "../routines/duration.js";
 import { loadRoutines } from "../routines/load.js";
+import { keyFingerprint } from "../server/certificate.js";
 import { answeredOnScreen, hookOutput, permissionRequestSchema } from "./approve.js";
 import { autoAllowed, tempRoots } from "./auto-allow.js";
 import { loadAgentKinds } from "./config.js";
@@ -655,8 +655,8 @@ const pair: Command = async (_args, { output, client, paths, now }) => {
       output.out("  Varys found no network address for devices to reach it on.");
     }
     try {
-      const cert = new X509Certificate(await readFile(join(paths.home, "certs", "server.crt")));
-      output.out(`  Its certificate's SHA-256 fingerprint: ${cert.fingerprint256}`);
+      const cert = await readFile(join(paths.home, "certs", "server.crt"), "utf8");
+      output.out(`  Its key's SHA-256 fingerprint: ${keyFingerprint(cert)}`);
     } catch {
       // No certificate yet; Varys makes one when it starts.
     }

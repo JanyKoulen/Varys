@@ -1,6 +1,9 @@
 import {
+  createHash,
   createPrivateKey,
+  createPublicKey,
   generateKeyPairSync,
+  type KeyObject,
   randomBytes,
   sign,
   X509Certificate,
@@ -78,10 +81,16 @@ function subjectAltName(hostnames: readonly string[], addresses: readonly string
   );
 }
 
-export function createSelfSignedCertificate(options: CertificateOptions): TlsCredentials {
+/**
+ * A certificate for Varys's names and addresses. With `privateKey`, the new certificate keeps
+ * that key, so a device that trusts the key keeps trusting Varys.
+ */
+export function createSelfSignedCertificate(
+  options: CertificateOptions,
+  privateKey: KeyObject = generateKeyPairSync("ec", { namedCurve: "prime256v1" }).privateKey,
+): TlsCredentials {
   const now = options.now ?? new Date();
-  const { privateKey, publicKey } = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
-  const spki = publicKey.export({ type: "spki", format: "der" });
+  const spki = createPublicKey(privateKey).export({ type: "spki", format: "der" });
 
   const serial = randomBytes(16);
   serial[0] = ((serial[0] ?? 0) & 0x7f) | 0x01;
@@ -136,6 +145,31 @@ export function certificateCovers(cert: string, options: CertificateOptions): bo
   );
 }
 
+/**
+ * The SHA-256 fingerprint of a certificate's key (its SubjectPublicKeyInfo), as AA:BB:…. It stays
+ * the same when Varys renews its certificate for a new address, so devices pin this one.
+ */
+export function keyFingerprint(cert: string): string {
+  const spki = new X509Certificate(cert).publicKey.export({ type: "spki", format: "der" });
+  return (createHash("sha256").update(spki).digest("hex").toUpperCase().match(/../g) ?? []).join(
+    ":",
+  );
+}
+
+/** The key Varys had, when it is one it can keep using. */
+function usableKey(key: string | undefined): KeyObject | undefined {
+  if (key === undefined) return undefined;
+  try {
+    const parsed = createPrivateKey(key);
+    return parsed.asymmetricKeyType === "ec" &&
+      parsed.asymmetricKeyDetails?.namedCurve === "prime256v1"
+      ? parsed
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 function keyMatches(cert: string, key: string): boolean {
   try {
     return new X509Certificate(cert).checkPrivateKey(createPrivateKey(key));
@@ -163,7 +197,10 @@ export interface LoadedCredentials extends TlsCredentials {
   generated: boolean;
 }
 
-/** Reuses the certificate in `certsDir` when it still fits, otherwise generates a new one. */
+/**
+ * Reuses the certificate in `certsDir` when it still fits, otherwise makes a new one with the
+ * same key, so devices that pinned the key keep trusting Varys after its address changes.
+ */
 export async function loadOrCreateCertificate(
   certsDir: string,
   options: CertificateOptions,
@@ -175,7 +212,7 @@ export async function loadOrCreateCertificate(
     if (keyMatches(cert, key)) return { cert, key, generated: false };
   }
   await mkdir(certsDir, { recursive: true, mode: 0o700 });
-  const created = createSelfSignedCertificate(options);
+  const created = createSelfSignedCertificate(options, usableKey(key));
   await writePrivate(keyPath, created.key);
   await writePrivate(certPath, created.cert);
   return { ...created, generated: true };

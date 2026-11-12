@@ -8,7 +8,7 @@ WebRTC. Recording and playing use ALSA's arecord and aplay. See docs/devices.md.
     pip install websockets
     python3 plain-device.py --server wss://192.168.1.50:8443/ws/sensor --code <code> --name Kitchen
 
-Later starts need only --server. The device token and the certificate's fingerprint are kept in
+Later starts need only --server. The device token and the fingerprint of Varys's key are kept in
 ~/.varys-device.json; delete it to pair again.
 """
 
@@ -41,17 +41,36 @@ def save_state(state):
         json.dump(state, file)
 
 
+def der_items(data, start, end):
+    """Each DER item in data[start:end], as (tag, where it starts, where its contents start, end)."""
+    at = start
+    while at < end:
+        tag, length, header = data[at], data[at + 1], 2
+        if length & 0x80:
+            count = length & 0x7F
+            length = int.from_bytes(data[at + 2 : at + 2 + count], "big")
+            header += count
+        yield tag, at, at + header, at + header + length
+        at += header + length
+
+
 def fingerprint_of(websocket):
-    """The SHA-256 fingerprint of Varys's certificate, as `varys pair` prints it."""
+    """The SHA-256 fingerprint of Varys's key, as `varys pair` prints it. It stays the same when
+    Varys makes a new certificate, for example because the computer's address changed."""
     der = websocket.transport.get_extra_info("ssl_object").getpeercert(binary_form=True)
-    digest = hashlib.sha256(der).hexdigest().upper()
+    _, _, body, end = next(der_items(der, 0, len(der)))
+    _, _, body, end = next(der_items(der, body, end))
+    fields = [item for item in der_items(der, body, end) if item[0] != 0xA0]  # skip the version
+    # serial number, signature, issuer, validity, subject, then the key
+    _, start, _, end = fields[5]
+    digest = hashlib.sha256(der[start:end]).hexdigest().upper()
     return ":".join(digest[i : i + 2] for i in range(0, len(digest), 2))
 
 
 async def run(args):
     state = load_state()
     # Varys's certificate is its own, not from an authority: instead of checking it against
-    # one, the device pins its fingerprint, from `varys pair` or from the first connection.
+    # one, the device pins its key's fingerprint, from `varys pair` or from the first connection.
     context = ssl.create_default_context()
     context.check_hostname = False
     context.verify_mode = ssl.CERT_NONE
@@ -59,7 +78,7 @@ async def run(args):
         expected = args.fingerprint or state.get("fingerprint")
         actual = fingerprint_of(websocket)
         if expected and expected.upper() != actual:
-            sys.exit(f"Varys's certificate is not the one expected ({actual}); not connecting.")
+            sys.exit(f"Varys's key is not the one expected ({actual}); not connecting.")
 
         if "deviceToken" in state:
             await websocket.send(json.dumps({"type": "hello", "deviceToken": state["deviceToken"]}))
@@ -111,7 +130,7 @@ def main():
     parser.add_argument("--server", required=True, help="wss://<Varys computer>:8443/ws/sensor")
     parser.add_argument("--code", help="the pairing code from `varys pair`, the first time")
     parser.add_argument("--name", default="Small board", help="how Varys names this device")
-    parser.add_argument("--fingerprint", help="the certificate fingerprint `varys pair` prints")
+    parser.add_argument("--fingerprint", help="the key fingerprint `varys pair` prints")
     parser.add_argument("--mic", default="default", help="ALSA device to record from")
     parser.add_argument("--speaker", default="default", help="ALSA device to play on")
     asyncio.run(run(parser.parse_args()))

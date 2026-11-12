@@ -6,6 +6,7 @@ import { type CommandContext, varysNote } from "../../src/cli/commands.js";
 import { type ControlClient, ControlError, NotRunningError } from "../../src/cli/control-client.js";
 import { run } from "../../src/cli/run.js";
 import { varysPaths } from "../../src/core/paths.js";
+import { keyFingerprint, loadOrCreateCertificate } from "../../src/server/certificate.js";
 
 function fakeClient(
   options: { failWith?: Error; approval?: "allow" | "deny" | "unclear" | "never" } = {},
@@ -270,6 +271,15 @@ describe("varys commands", () => {
       "  A device connects to: wss://192.168.1.50:8443/ws/sensor",
       "How a device pairs and talks to Varys: docs/devices.md in the Varys folder.",
     ]);
+  });
+
+  it("gives the fingerprint of Varys's key, for a device to pin", async () => {
+    const { cert } = await loadOrCreateCertificate(join(home, "certs"), {
+      hostnames: ["localhost"],
+      addresses: ["192.168.1.50"],
+    });
+    const result = await exec(["pair"]);
+    expect(result.out).toContain(`  Its key's SHA-256 fingerprint: ${keyFingerprint(cert)}\n`);
   });
 
   it("starts fresh", async () => {

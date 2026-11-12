@@ -11,7 +11,7 @@ Pairing code, for one device within 10 minutes:
   q3Xk…
   A phone opens: https://192.168.1.50:8443/sensor/#pair=q3Xk…
   A device connects to: wss://192.168.1.50:8443/ws/sensor
-  Its certificate's SHA-256 fingerprint: 4F:A2:…
+  Its key's SHA-256 fingerprint: 4F:A2:…
 ```
 
 A code works once, for one device, for ten minutes.
@@ -20,7 +20,7 @@ A code works once, for one device, for ten minutes.
 
 Open a WebSocket to `wss://<Varys computer>:8443/ws/sensor` (8443 unless Varys was started with `--port`).
 
-- **Certificate.** Varys makes its own certificate for its computer; no certificate authority vouches for it. Check its SHA-256 fingerprint against the one `varys pair` printed (or keep the one you saw when pairing and refuse any other later), instead of checking it the usual way.
+- **Certificate.** Varys makes its own certificate for its computer; no certificate authority vouches for it. Instead of checking it the usual way, check its key: the SHA-256 of the certificate's public key (its SubjectPublicKeyInfo, as for HPKP pinning) must be the one `varys pair` printed, or the one you saw when pairing; refuse any other. Varys makes a new certificate when the computer's address changes, but keeps its key, so the key's fingerprint stays the same.
 - **Origin.** A device that isn't a browser can leave the `Origin` header out. If it sends one, it must be `https://` followed by the host and port it connected to.
 - Send the first message within ten seconds, or Varys closes the connection.
 
