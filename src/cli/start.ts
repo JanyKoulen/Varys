@@ -52,6 +52,7 @@ import {
   soundTaggerModel,
   spokenLanguage,
 } from "../voice/index.js";
+import { connectWebSocket } from "../voice/live-conversation/openai.js";
 import { createMicDiagnostics, observeMicrophones } from "../voice/mic-diagnostics.js";
 import { unheardSpeech } from "../voice/speech.js";
 import { loadSpeechDetectors } from "../voice/speech-detector.js";
@@ -79,6 +80,7 @@ import {
   withoutEmptyKey,
 } from "./openai-key.js";
 import { createProjects, savedSessions } from "./projects.js";
+import { createTapeRecorder } from "./tape-recorder.js";
 import { createTraceFile } from "./trace-file.js";
 import { createViewSource } from "./view-source.js";
 import { chooseVoice } from "./voice-setup.js";
@@ -478,6 +480,18 @@ export async function start(
   let yourVoice: YourVoice | undefined;
   /** Why Varys can't learn the user's voice, when it can't; for `varys learn voice`. */
   let voiceOff = "Varys can't hear you to learn your voice: its voice is off (see `varys doctor`).";
+  // A tape of what was heard and what the live voice sent, so the tests can play it again.
+  const tape = config.conversation.tapes
+    ? createTapeRecorder({
+        dir: join(paths.home, "tapes"),
+        start: () => ({
+          user: config.conversation.userName,
+          quietSeconds: config.conversation.quietSeconds,
+          voice: yourVoice === undefined ? "off" : yourVoice.ready() ? "known" : "learning",
+        }),
+        onError: (problem) => warn(`Could not record the tape: ${problem}`),
+      })
+    : undefined;
   try {
     const voiceConfig = parseVoiceConfig(withoutEmptyKey(raw), { env, modelsDir: paths.models });
     const key = findOpenAIKey(raw, env);
@@ -508,6 +522,7 @@ export async function start(
             }
           : {}),
       });
+      if (tape !== undefined) wakeWord.onWake((wake) => tape.wake(wake.deviceId));
       const microphones = observeMicrophones(
         server.microphones,
         createMicDiagnostics({
@@ -532,6 +547,7 @@ export async function start(
         try {
           conversation = createLiveConversation(voiceConfig, {
             onError: (text) => print(`  live voice: ${text}`),
+            ...(tape === undefined ? {} : { connect: tape.live(connectWebSocket) }),
           });
           status.push('"Hey Varys" opens a conversation: the live voice replies, Claude answers');
         } catch (error) {
@@ -564,6 +580,7 @@ export async function start(
           );
           ears = () => createEars();
         }
+        if (tape !== undefined) ears = tape.ears(ears);
         status.push("clear speech gets attention without the wake word");
       }
       if (ears === undefined) {
@@ -611,7 +628,7 @@ export async function start(
               digest: app?.recent.digest() ?? "",
               ...(language === undefined ? {} : { language }),
             }),
-            route: tasks.route,
+            route: tape === undefined ? tasks.route : tape.route(tasks.route),
             startSpeech: (deviceId, options) =>
               app?.startSpeech(deviceId, options) ?? unheardSpeech(),
             // Starts Claude while the user is still talking, so the first answer is quick.
@@ -629,7 +646,9 @@ export async function start(
             trace: (line) => app?.record(line),
             quietMs: config.conversation.quietSeconds * 1000,
             ...(ears === undefined ? {} : { ears }),
-            ...(yourVoice === undefined ? {} : { voice: yourVoice }),
+            ...(yourVoice === undefined
+              ? {}
+              : { voice: tape === undefined ? yourVoice : tape.voice(yourVoice) }),
             onUserSpoke: (deviceId, startedAt) => {
               const note = faces?.userSpoke(deviceId, startedAt, Date.now());
               if (note !== undefined) faceTrace(note);
@@ -637,7 +656,12 @@ export async function start(
             onHeard: (deviceId, utterance) => lessons?.heard(deviceId, utterance),
             ...(speechToText === undefined
               ? {}
-              : { transcribe: (audio) => speechToText.transcribe(audio) }),
+              : {
+                  transcribe:
+                    tape === undefined
+                      ? (audio) => speechToText.transcribe(audio)
+                      : tape.transcribe((audio) => speechToText.transcribe(audio)),
+                }),
             chime: wakeChime(),
             closingTone: closingTone(),
           }),
@@ -824,8 +848,12 @@ export async function start(
         };
       },
       pair: () => server.pairingLinks(),
-      handOff: (project, request, sameChat, name) =>
-        tasks.handOff(project, request, sameChat, name),
+      handOff:
+        tape === undefined
+          ? (project, request, sameChat, name) => tasks.handOff(project, request, sameChat, name)
+          : tape.handOff((project, request, sameChat, name) =>
+              tasks.handOff(project, request, sameChat, name),
+            ),
       learn: (request, onUpdate, signal) =>
         teach.give(
           {
@@ -879,6 +907,7 @@ export async function start(
   view.close();
   moment.close();
   await app.stop();
+  tape?.close();
   await control.close();
   await server.close();
   return 0;

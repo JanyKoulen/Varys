@@ -44,6 +44,8 @@ const cancelledExtraMs = 10_000;
 const maxWorkMs = 120_000;
 /** The shortest stretch kept when two would overlap. */
 const minSoundMs = 100;
+/** Varys takes a microphone's audio in pieces this long (src/sensors/call-audio.ts). */
+const micPieceMs = 100;
 
 /** Words with their stretch of time, from the live voice or Varys's own speech-to-text. */
 interface Piece {
@@ -208,6 +210,14 @@ export function soundsOf(tape: Tape): ReplaySound[] {
     }
     kept.push(sound);
     last.set(sound.device, sound);
+  }
+  // Varys takes a microphone's audio in whole pieces, and a phone in the sim sends audio only
+  // while someone talks: a sound that ends partway into a piece would wait there for the next
+  // one, and the wake word would never hear "Hey Varys" to the end.
+  for (const sound of kept) {
+    const end = Math.round((sound.at + sound.ms) / micPieceMs) * micPieceMs;
+    sound.at = Math.round(sound.at / micPieceMs) * micPieceMs;
+    sound.ms = Math.max(micPieceMs, end - sound.at);
   }
   return kept;
 }
@@ -546,9 +556,12 @@ export function reportOn(sim: Sim, sounds: ReplaySound[], live: ReplayLive): Rep
   };
 }
 
+function seconds(ms: number): string {
+  return `${(ms / 1000).toFixed(1)}s`;
+}
+
 /** The report as lines to read: the measures, then what went to Claude and what was said. */
 export function describeReport(report: ReplayReport): string[] {
-  const seconds = (ms: number) => `${(ms / 1000).toFixed(1)}s`;
   const lines = [
     `requests to Claude: ${report.requests.length}` +
       (report.slowestMs === undefined
@@ -570,5 +583,22 @@ export function describeReport(report: ReplayReport): string[] {
     lines.push(`  ${seconds(request.at)} asked${wait}${where}: ${request.words}${added}${off}`);
   }
   for (const entry of report.said) lines.push(`  ${seconds(entry.at)} said: ${entry.text}`);
+  return lines;
+}
+
+/** Where the user's words went on the tape itself, as lines to read beside a replay's report. */
+export function describeTape(tape: Tape): string[] {
+  const lines: string[] = [];
+  for (const entry of tape.entries) {
+    if (entry.kind === "routed") {
+      const to = entry.to === "answer" ? "asked" : entry.to === "stop" ? "told to stop" : "heard";
+      const reply = entry.say === undefined ? "" : ` (Varys said: ${entry.say})`;
+      lines.push(`  ${seconds(entry.t)} ${to}: ${entry.words}${reply}`);
+    } else if (entry.kind === "answer" && entry.cancelled) {
+      lines.push(`  ${seconds(entry.t + entry.ms)} called off: ${entry.words}`);
+    } else if (entry.kind === "handoff") {
+      lines.push(`  ${seconds(entry.t)} handed on to ${entry.project}: ${entry.request}`);
+    }
+  }
   return lines;
 }

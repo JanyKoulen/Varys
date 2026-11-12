@@ -116,6 +116,12 @@ export const conversationConfigSchema = z
      * guest doesn't, however close. False goes by loudness alone, as before it knew the voice.
      */
     onlyYourVoice: z.boolean().default(true),
+    /**
+     * Each run records a tape on this computer, in ~/.varys/tapes, for a week: when speech was
+     * heard, what the live voice sent and where the user's words went, never the audio. The
+     * tests can play a tape again to see how Varys does with it now. False records nothing.
+     */
+    tapes: z.boolean().default(true),
   })
   .strict();
 

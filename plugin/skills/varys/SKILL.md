@@ -100,8 +100,9 @@ or `~/.varys/your-face.json` while Varys is stopped. `conversation.onlyYourVoice
 
 What it can't do:
 
-- It keeps no recordings, so nothing can be played back. What happened lately (comings and
-  goings, sounds it recognized, what was said) is in `~/Varys General/memory/recent.md`.
+- It keeps no audio or video recordings, so nothing can be played back. What happened lately
+  (comings and goings, sounds it recognized, what was said) is in
+  `~/Varys General/memory/recent.md`.
 - For "what's that sound?", `now` says what the microphone hears at the moment (broad labels
   such as speech, music or typing) and the sounds it recognized in the last minute. Anything
   older is in `recent.md`; if neither has it, say Varys can't tell.

@@ -376,7 +376,8 @@ function describeError(error: unknown): string {
   return redactKeys(`${message || "unknown error"}${code}`);
 }
 
-function connectWebSocket(url: string, headers: Record<string, string>): LiveSocket {
+/** The live voice's real connection, over a WebSocket. */
+export function connectWebSocket(url: string, headers: Record<string, string>): LiveSocket {
   const ws = new WebSocket(url, { headers });
   const socket: LiveSocket = {
     send: (text) => ws.send(text),

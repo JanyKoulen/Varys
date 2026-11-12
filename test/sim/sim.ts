@@ -11,6 +11,7 @@ import { createLiveVoice, type LiveVoiceParts } from "../../src/cli/live-voice.j
 import { createLocalVoice } from "../../src/cli/local-voice.js";
 import { hookStatus } from "../../src/cli/notify.js";
 import type { Urgency } from "../../src/cli/switchboard.js";
+import { createTapeRecorder } from "../../src/cli/tape-recorder.js";
 import { createViewSource } from "../../src/cli/view-source.js";
 import type { Unsubscribe } from "../../src/core/event-bus.js";
 import { createEventBus } from "../../src/core/event-bus.js";
@@ -80,6 +81,8 @@ export interface SimOptions {
   tvLevelDb?: number;
   /** The user's projects, as in projects.md, each found by its name in what the user says. */
   projects?: Array<{ name: string; folder: string }>;
+  /** Records a tape of the scene in this folder, wired as `varys start` wires it. */
+  tapeDir?: string;
 }
 
 const phoneId = "phone";
@@ -109,6 +112,17 @@ export async function createSim(options: SimOptions) {
   });
   vi.setSystemTime(sceneStart);
   const startedAt = Date.now();
+  const tape =
+    options.tapeDir === undefined
+      ? undefined
+      : createTapeRecorder({
+          dir: options.tapeDir,
+          start: () => ({
+            user: "Alex",
+            quietSeconds: options.quietSeconds ?? 30,
+            voice: options.yourVoice ?? "off",
+          }),
+        });
 
   const lines: string[] = [];
   /** What the trace file would hold: the log, plus each run's whole prompt and answer. */
@@ -193,6 +207,8 @@ export async function createSim(options: SimOptions) {
     },
     forget() {},
   };
+
+  if (tape !== undefined) wakeWord.onWake((wake) => tape.wake(wake.deviceId));
 
   const textToSpeech: TextToSpeech = {
     async synthesize(text) {
@@ -298,7 +314,7 @@ export async function createSim(options: SimOptions) {
     apiKey: new Secret("sk-sim"),
     model: "gpt-live",
     voice: "marin",
-    connect: scripted.connect,
+    connect: tape === undefined ? scripted.connect : tape.live(scripted.connect),
     onError: (text) => lines.push(`live conversation: ${text}`),
   });
   const { agent, inFolder, tasks, remembered } = createSimAgent(options.agent);
@@ -337,7 +353,7 @@ export async function createSim(options: SimOptions) {
     wakeWord,
     conversation: voice,
     profile: () => ({ userName: config.conversation.userName, digest: app?.recent.digest() ?? "" }),
-    route: conversationTasks.route,
+    route: tape === undefined ? conversationTasks.route : tape.route(conversationTasks.route),
     startSpeech,
     onOpen: () => conversationTasks.delegate()?.warm(),
     onClose: () => {
@@ -352,9 +368,16 @@ export async function createSim(options: SimOptions) {
     showTranscripts: true,
     trace: (line) => app?.record(line),
     quietMs: config.conversation.quietSeconds * 1000,
-    ...(config.conversation.attention ? { ears: () => ears } : {}),
-    ...(yourVoice === undefined ? {} : { voice: yourVoice }),
-    transcribe: async (audio) => transcribe(audio),
+    ...(config.conversation.attention
+      ? { ears: tape === undefined ? () => ears : tape.ears(() => ears) }
+      : {}),
+    ...(yourVoice === undefined
+      ? {}
+      : { voice: tape === undefined ? yourVoice : tape.voice(yourVoice) }),
+    transcribe:
+      tape === undefined
+        ? async (audio) => transcribe(audio)
+        : tape.transcribe(async (audio) => transcribe(audio)),
     chime: chime(),
     closingTone: {
       sampleRate: ttsRate,
@@ -420,7 +443,9 @@ export async function createSim(options: SimOptions) {
     app: running,
     /** The general chat hands a request to a project, as the MCP `handoff` tool does. */
     handOff: (project: string, request: string, sameChat?: boolean) =>
-      conversationTasks.handOff(project, request, sameChat),
+      tape === undefined
+        ? conversationTasks.handOff(project, request, sameChat)
+        : tape.handOff(conversationTasks.handOff)(project, request, sameChat),
     bus,
     /** The sim's own ~/.varys. */
     paths,
@@ -708,6 +733,7 @@ export async function createSim(options: SimOptions) {
       const stopping = running.stop();
       await wait(60_000);
       await stopping;
+      tape?.close();
       places.close();
       for (const phone of phones.values()) phone.hangUp();
       vi.useRealTimers();

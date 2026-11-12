@@ -52,6 +52,7 @@ describe("config", () => {
         quietSeconds: 180,
         attention: true,
         onlyYourVoice: true,
+        tapes: true,
       },
       macAudio: true,
       computerAudio: {},
@@ -83,6 +84,7 @@ describe("config", () => {
         quietSeconds: 180,
         attention: true,
         onlyYourVoice: true,
+        tapes: true,
       });
     }
   });
@@ -93,6 +95,7 @@ describe("config", () => {
       quietSeconds: 180,
       attention: true,
       onlyYourVoice: true,
+      tapes: true,
     });
   });
 

@@ -32,3 +32,6 @@ docs/progress.md
 docs/notes/
 notes/
 plans/
+
+# Tapes of real conversations (`varys start` records them in ~/.varys/tapes) stay local.
+tape-*.jsonl
