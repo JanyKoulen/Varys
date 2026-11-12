@@ -1,4 +1,6 @@
 import type { EyeState, LiveState } from "../console/protocol.js";
+import type { Conductor, VoiceState as DeviceState } from "../conversation/conductor.js";
+import { speakerName } from "../conversation/conversation-log.js";
 import type { Unsubscribe } from "../core/event-bus.js";
 import type { AudioSource, FrameSource } from "../core/providers.js";
 import type { Routine, Trigger } from "../routines/routine.js";
@@ -7,9 +9,7 @@ import { taskIdPrefix } from "../routines/shelf.js";
 import type { Places, Role } from "../server/places.js";
 import { decodeJpeg, encodeJpeg, fitWithin, resizeRgb } from "../vision/image.js";
 import type { App } from "./app.js";
-import type { Conductor, VoiceState as DeviceState } from "./conductor.js";
 import type { ViewState, VoiceState } from "./control-protocol.js";
-import { speakerName } from "./conversation-log.js";
 import type { FacesInView } from "./faces-in-view.js";
 
 export interface ViewSourceParts {

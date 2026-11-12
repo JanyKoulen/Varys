@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { handOffQuietMs } from "../../src/cli/turn-rules.js";
+import { handOffQuietMs } from "../../src/conversation/turn-rules.js";
 import type { AgentScript } from "./agent.js";
 import type { LiveBrain } from "./gpt-live.js";
 import { createSim, type Sim, type SimOptions } from "./sim.js";

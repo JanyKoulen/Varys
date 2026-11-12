@@ -1,3 +1,4 @@
+import { progressPhrases } from "../conversation/progress-talk.js";
 import type { SpeechToText, TextToSpeech } from "../core/providers.js";
 import {
   createSpeechToText,
@@ -21,7 +22,6 @@ import {
 } from "../voice/text-to-speech/providers.js";
 import { findSystemVoice } from "../voice/text-to-speech/system.js";
 import { checkOpenAIKey, type KeyCheck } from "./openai-check.js";
-import { progressPhrases } from "./progress-talk.js";
 import { withSpeechFallback, withTranscriptionFallback } from "./voice-fallback.js";
 
 export interface VoiceChoice {

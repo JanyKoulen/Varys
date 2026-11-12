@@ -11,6 +11,11 @@ import {
   noAgentId,
 } from "../agents/kinds.js";
 import { createRunQueue } from "../agents/run-queue.js";
+import { createProjects, savedSessions } from "../chats/projects.js";
+import { createConductor } from "../conversation/conductor.js";
+import { createConversationTasks } from "../conversation/conversation-tasks.js";
+import { createLiveVoice, type LiveVoiceParts } from "../conversation/live-voice.js";
+import { createLocalVoice } from "../conversation/local-voice.js";
 import { createEventBus } from "../core/event-bus.js";
 import { placeTasksFolder, type VarysPaths } from "../core/paths.js";
 import type { Agent, PersonDetection, TextToSpeech } from "../core/providers.js";
@@ -66,16 +71,12 @@ import { openYourVoice, voiceFileName, type YourVoice } from "../voice/your-voic
 import { type App, createApp, type Device, type DeviceListener } from "./app.js";
 import { describeCamera } from "./camera-stats.js";
 import type { Output } from "./commands.js";
-import { createConductor } from "./conductor.js";
 import { parseAppConfig, readConfigFile, savePlaceChoice } from "./config.js";
 import { startControlServer } from "./control-server.js";
-import { createConversationTasks } from "./conversation-tasks.js";
 import { defaultCliCommand } from "./doctor.js";
 import { createFacesInView, type FacesInView } from "./faces-in-view.js";
 import { hookLocations, hookStatus } from "./hooks.js";
 import { createLessons, type Lessons } from "./lessons.js";
-import { createLiveVoice, type LiveVoiceParts } from "./live-voice.js";
-import { createLocalVoice } from "./local-voice.js";
 import { agentsNeedingLogin, recordLogin } from "./login-state.js";
 import { createMoment } from "./moment.js";
 import { createObserver, type Observer } from "./observation.js";
@@ -85,7 +86,6 @@ import {
   placeholderWarning,
   withoutEmptyKey,
 } from "./openai-key.js";
-import { createProjects, savedSessions } from "./projects.js";
 import { createTapeRecorder } from "./tape-recorder.js";
 import { createTraceFile } from "./trace-file.js";
 import { createViewSource } from "./view-source.js";

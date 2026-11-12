@@ -1,0 +1,207 @@
+import { mkdir, mkdtemp, readFile, rm, utimes, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import {
+  aboutFromFolder,
+  createProjects,
+  parseProjects,
+  savedSessions,
+} from "../../src/chats/projects.js";
+
+describe("parseProjects", () => {
+  it("reads a section per project, with ~ for the home folder", () => {
+    const text = [
+      "# Projects",
+      "",
+      "## website",
+      "folder: ~/code/site",
+      "words: personal site, portfolio",
+      "about: My personal website.",
+      "",
+      "## no folder",
+      "words: nothing",
+    ].join("\n");
+    expect(parseProjects(text, "/home/sam")).toEqual([
+      {
+        name: "website",
+        folder: "/home/sam/code/site",
+        words: ["personal site", "portfolio"],
+        about: "My personal website.",
+      },
+    ]);
+  });
+});
+
+describe("createProjects", () => {
+  let home: string;
+  let history: string;
+  let file: string;
+  let general: string;
+
+  beforeEach(async () => {
+    home = await mkdtemp(join(tmpdir(), "varys-projects-"));
+    history = join(home, ".claude", "projects");
+    general = join(home, "Varys General");
+    file = join(general, "projects.md");
+    await mkdir(general, { recursive: true });
+  });
+
+  afterEach(async () => {
+    await rm(home, { recursive: true, force: true });
+  });
+
+  /** A Claude Code history folder whose transcript ran in `folder`. */
+  const ran = async (folder: string, at: number) => {
+    const dir = join(history, folder.replaceAll("/", "-"));
+    await mkdir(dir, { recursive: true });
+    await mkdir(folder, { recursive: true });
+    const transcript = join(dir, "s.jsonl");
+    await writeFile(transcript, `${JSON.stringify({ type: "user", cwd: folder })}\n`);
+    await utimes(transcript, at, at);
+  };
+
+  const projects = () =>
+    createProjects({ file, exclude: [general], claudeProjects: history, home });
+
+  it("finds project folders in Claude Code's history, newest first", async () => {
+    await ran(join(home, "code", "personal-website"), 1000);
+    await ran(join(home, "code", "Varys"), 2000);
+    await ran(general, 3000);
+    await ran(home, 3000);
+    const list = projects();
+    await list.refresh();
+    expect(list.list().map((project) => project.name)).toEqual(["Varys", "personal-website"]);
+    expect(list.list()[1]?.words).toEqual(["personal website"]);
+    const text = await readFile(file, "utf8");
+    expect(text).toContain("# Projects");
+    expect(text).toContain("folder: ~/code/personal-website");
+  });
+
+  it("never changes what the user wrote, and learns new folders", async () => {
+    await writeFile(file, "# Mine\n\n## site\nfolder: ~/code/personal-website\nwords: portfolio\n");
+    await ran(join(home, "code", "personal-website"), 1000);
+    const list = projects();
+    await list.refresh();
+    expect(await readFile(file, "utf8")).toBe(
+      "# Mine\n\n## site\nfolder: ~/code/personal-website\nwords: portfolio\n",
+    );
+    await mkdir(join(home, "code", "game"), { recursive: true });
+    await list.learn(join(home, "code", "game"));
+    await list.learn(join(home, ".hidden"));
+    expect(list.list().map((project) => project.name)).toEqual(["site", "game"]);
+    expect(await readFile(file, "utf8")).toContain("# Mine\n\n## site\n");
+  });
+
+  it("names a project by its name or words, but not by common words", async () => {
+    await writeFile(
+      file,
+      [
+        "## site",
+        "folder: ~/code/site",
+        "words: portfolio, web",
+        "## Varys",
+        "folder: ~/code/Varys",
+      ].join("\n"),
+    );
+    const list = projects();
+    await list.refresh();
+    const named = (words: string) => list.named(words).map((project) => project.name);
+    expect(named("check the PR on my portfolio")).toEqual(["site"]);
+    expect(named("search the web for storms")).toEqual([]);
+    expect(named("Varys, what's the weather")).toEqual([]);
+    expect(named("fix the build in the Varys repo")).toEqual(["Varys"]);
+  });
+});
+
+describe("folders whose name ends in a space", () => {
+  let home: string;
+  let history: string;
+  let file: string;
+  let general: string;
+
+  beforeEach(async () => {
+    home = await mkdtemp(join(tmpdir(), "varys-projects-"));
+    history = join(home, ".claude", "projects");
+    general = join(home, "Varys General");
+    file = join(general, "projects.md");
+    await mkdir(general, { recursive: true });
+  });
+
+  afterEach(async () => {
+    await rm(home, { recursive: true, force: true });
+  });
+
+  const ran = async (folder: string) => {
+    const dir = join(history, folder.replace(/[^A-Za-z0-9]/g, "-"));
+    await mkdir(dir, { recursive: true });
+    await mkdir(folder, { recursive: true });
+    await writeFile(join(dir, "s.jsonl"), `${JSON.stringify({ cwd: folder })}\n`);
+  };
+
+  it("keeps the space, so the folder is found", async () => {
+    const folder = join(home, "Example folder ");
+    await ran(folder);
+    const list = createProjects({ file, exclude: [general], claudeProjects: history, home });
+    await list.refresh();
+    expect(list.list()).toEqual([{ name: "Example folder", folder, words: [] }]);
+    expect(await readFile(file, "utf8")).toContain("folder: `~/Example folder `");
+    // Read again, it is the same folder, and isn't added twice.
+    await list.refresh();
+    expect(list.list().map((project) => project.folder)).toEqual([folder]);
+  });
+
+  it("mends a list written without the space, and its duplicate", async () => {
+    const folder = join(home, "Example folder ");
+    await ran(folder);
+    await writeFile(
+      file,
+      [
+        "## Example folder",
+        "folder: ~/Example folder",
+        "## Example folder-2",
+        "folder: ~/Example folder",
+      ].join("\n"),
+    );
+    const list = createProjects({ file, exclude: [general], claudeProjects: history, home });
+    await list.refresh();
+    expect(list.list()).toEqual([{ name: "Example folder", folder, words: [] }]);
+  });
+});
+
+describe("savedSessions", () => {
+  it("lists a folder's Claude Code chats, newest first", async () => {
+    const projects = await mkdtemp(join(tmpdir(), "varys-claude-"));
+    try {
+      const dir = join(projects, "-Users-a-Example-folder-");
+      await mkdir(dir);
+      await writeFile(join(dir, "old.jsonl"), "{}\n");
+      await writeFile(join(dir, "new.jsonl"), "{}\n");
+      await utimes(join(dir, "old.jsonl"), 1000, 1000);
+      await utimes(join(dir, "new.jsonl"), 2000, 2000);
+      expect(await savedSessions("/Users/a/Example folder ", projects)).toEqual([
+        "new",
+        "old",
+      ]);
+      expect(await savedSessions("/Users/a/none", projects)).toEqual([]);
+    } finally {
+      await rm(projects, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("aboutFromFolder", () => {
+  it("takes the first line of prose from the README", async () => {
+    const folder = await mkdtemp(join(tmpdir(), "varys-about-"));
+    try {
+      expect(await aboutFromFolder(folder)).toBeUndefined();
+      await writeFile(
+        join(folder, "README.md"),
+        "# Site\n\n[![build](x.svg)](ci)\n\n```sh\nnpm i\n```\n\nMy **personal** site, built with [Astro](https://astro.build).\n",
+      );
+      expect(await aboutFromFolder(folder)).toBe("My personal site, built with Astro.");
+    } finally {
+      await rm(folder, { recursive: true, force: true });
+    }
+  });
+});

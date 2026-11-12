@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
+import { approveAnswerMs } from "../chats/approve.js";
 import type { VarysPaths } from "../core/paths.js";
-import { approveAnswerMs } from "./approve.js";
 import {
   type AgentsRequest,
   type AgentsResponse,

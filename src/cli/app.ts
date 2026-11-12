@@ -8,6 +8,18 @@ import {
   noAgentId,
 } from "../agents/kinds.js";
 import type { InboxResult, SendToInbox } from "../agents/session-inbox.js";
+import { failureMessage } from "../chats/agent-messages.js";
+import { type AgentRegistry, agentName, createAgentRegistry } from "../chats/agent-registry.js";
+import { approveAnswerMs, askApproval, describeToolUse } from "../chats/approve.js";
+import { resumeCommand } from "../chats/resume.js";
+import { createStoppedSteps, retryWindowMs } from "../chats/stopped-steps.js";
+import { createSwitchboard, type Switchboard } from "../chats/switchboard.js";
+import { type Conductor, createConductor } from "../conversation/conductor.js";
+import {
+  type ConversationLog,
+  createConversationLog,
+  speakerName,
+} from "../conversation/conversation-log.js";
 import type { EventBus, Unsubscribe } from "../core/event-bus.js";
 import { timestampNow, type UserSaid, type VarysEvent } from "../core/events.js";
 import type { VarysPaths } from "../core/paths.js";
@@ -41,17 +53,9 @@ import type { ActivityDetail } from "../server/activity.js";
 import type { Places } from "../server/places.js";
 import { takePhoto } from "../vision/photos.js";
 import { createSpeech, type Speech } from "../voice/speech.js";
-import { failureMessage } from "./agent-messages.js";
-import { type AgentRegistry, agentName, createAgentRegistry } from "./agent-registry.js";
-import { approveAnswerMs, askApproval, describeToolUse } from "./approve.js";
-import { type Conductor, createConductor } from "./conductor.js";
 import type { AppConfig } from "./config.js";
 import { retryFilePath } from "./control-protocol.js";
 import type { ControlHandlers } from "./control-server.js";
-import { type ConversationLog, createConversationLog, speakerName } from "./conversation-log.js";
-import { resumeCommand } from "./resume.js";
-import { createStoppedSteps, retryWindowMs } from "./stopped-steps.js";
-import { createSwitchboard, type Switchboard } from "./switchboard.js";
 import { createWatches, defaultWatchMs, type Watch, watchMessage } from "./watches.js";
 
 /** How a speech is said: `queued` false plays at once; `idleMs` and `leadIn` as in `SpeechOptions`. */

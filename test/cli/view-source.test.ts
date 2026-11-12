@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { createConversationLog, speakerName } from "../../src/cli/conversation-log.js";
 import { audioLevel, createViewSource, describeTrigger } from "../../src/cli/view-source.js";
+import { createConversationLog, speakerName } from "../../src/conversation/conversation-log.js";
 import { encodeJpeg } from "../../src/vision/image.js";
 
 describe("view source", () => {

@@ -1,7 +1,7 @@
 import type { ChildProcess } from "node:child_process";
+import type { MovedToday } from "../../chats/desktop-app.js";
 import type { ControlClient } from "../control-client.js";
 import type { ViewState } from "../control-protocol.js";
-import type { MovedToday } from "../desktop-app.js";
 import { type Prompter, skipped } from "./prompts.js";
 
 /** What the wizard needs to start Varys and have the user try it. */

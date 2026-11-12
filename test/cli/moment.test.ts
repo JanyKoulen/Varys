@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { VoiceState } from "../../src/cli/conductor.js";
 import { ago, clockTime, createMoment, type MomentParts } from "../../src/cli/moment.js";
+import type { VoiceState } from "../../src/conversation/conductor.js";
 import { createEventBus } from "../../src/core/event-bus.js";
 
 const start = new Date(2026, 10, 11, 21, 30, 0).getTime();

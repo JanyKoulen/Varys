@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { createConductor } from "../../src/cli/conductor.js";
 import { createFacesInView } from "../../src/cli/faces-in-view.js";
 import {
   createLessons,
@@ -8,6 +7,7 @@ import {
   type LessonsParts,
   type LessonUpdate,
 } from "../../src/cli/lessons.js";
+import { createConductor } from "../../src/conversation/conductor.js";
 import type { SeenFace } from "../../src/core/index.js";
 import { createYourFace } from "../../src/vision/your-face.js";
 import type { Utterance } from "../../src/voice/attention.js";

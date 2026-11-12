@@ -430,7 +430,7 @@ describe("varys commands", () => {
 
   it("says so, and opens no copy, while Varys still has today's chat open", async () => {
     const { createDayBook, dayBookFile } = await import("../../src/routines/day-session.js");
-    const { openElsewhere } = await import("../../src/cli/desktop-app.js");
+    const { openElsewhere } = await import("../../src/chats/desktop-app.js");
     const book = createDayBook({ file: dayBookFile(varysPaths({ VARYS_HOME: home })) });
     book.save({ day: "2026-10-18", agent: "claude-code", sessionId: "day-1" });
     const result = await exec(["today"], {

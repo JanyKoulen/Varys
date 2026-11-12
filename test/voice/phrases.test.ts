@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { callsVarys, namesVarys, saysGoodbye } from "../../src/cli/attention.js";
+import { callsVarys, namesVarys, saysGoodbye } from "../../src/conversation/attention.js";
 import {
   acknowledges,
   asksFreshStart,

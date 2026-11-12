@@ -1,5 +1,6 @@
 import { appendFileSync, mkdirSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
+import type { Routed, RouteState, TaskRun } from "../conversation/conversation-router.js";
 import type { Pcm16Mono16k } from "../core/providers.js";
 import {
   audioEvents,
@@ -11,7 +12,6 @@ import {
 import type { Ears } from "../voice/attention.js";
 import type { ConnectLiveSocket, LiveSocket } from "../voice/live-conversation/openai.js";
 import type { VoiceCheck } from "../voice/your-voice.js";
-import type { Routed, RouteState, TaskRun } from "./conversation-router.js";
 
 // Records a tape of this run (see src/recording/tape.ts) on this computer only, so a
 // conversation that went wrong can be played again in the tests. It wraps the parts that meet

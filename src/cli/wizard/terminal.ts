@@ -1,10 +1,10 @@
 import { spawn } from "node:child_process";
+import { hasClaudeDesktop, moveTodayToDesktop } from "../../chats/desktop-app.js";
 import type { VarysPaths } from "../../core/paths.js";
 import { createDayBook, dayBookFile } from "../../routines/day-session.js";
 import type { Output } from "../commands.js";
 import { parseAppConfig, readConfigFile } from "../config.js";
 import { createControlClient } from "../control-client.js";
-import { hasClaudeDesktop, moveTodayToDesktop } from "../desktop-app.js";
 import { colorLevel } from "../view/text.js";
 import { createPrompter, WizardCancelled } from "./prompts.js";
 import { runSetupWizard } from "./setup-wizard.js";

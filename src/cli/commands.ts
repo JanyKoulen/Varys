@@ -2,12 +2,6 @@ import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { findAgentKind } from "../agents/kinds.js";
-import { customEventNameProblem } from "../core/events.js";
-import type { VarysPaths } from "../core/paths.js";
-import { soundKind } from "../core/sounds.js";
-import { parseDuration } from "../routines/duration.js";
-import { loadRoutines } from "../routines/load.js";
-import { keyFingerprint } from "../server/certificate.js";
 import {
   allowedOutput,
   answeredOnScreen,
@@ -16,14 +10,20 @@ import {
   permissionRequestSchema,
   retryOutput,
   toolCallSchema,
-} from "./approve.js";
-import { autoAllowed, tempRoots } from "./auto-allow.js";
+} from "../chats/approve.js";
+import { autoAllowed, tempRoots } from "../chats/auto-allow.js";
+import { type Harness, harnessOf } from "../chats/harness.js";
+import { hookStatus, notificationMessage, quietEvents } from "../chats/notify.js";
+import { customEventNameProblem } from "../core/events.js";
+import type { VarysPaths } from "../core/paths.js";
+import { soundKind } from "../core/sounds.js";
+import { parseDuration } from "../routines/duration.js";
+import { loadRoutines } from "../routines/load.js";
+import { keyFingerprint } from "../server/certificate.js";
 import { loadAgentKinds } from "./config.js";
 import { type ControlClient, ControlError, NotRunningError } from "./control-client.js";
 import { maxKeyFrames, maxObserveSeconds, retryFilePath } from "./control-protocol.js";
-import { type Harness, harnessOf } from "./harness.js";
 import { type LessonKind, lessonLines, lessonWaiting } from "./lesson-words.js";
-import { hookStatus, notificationMessage, quietEvents } from "./notify.js";
 import {
   lastConversation,
   readTrace,
@@ -697,7 +697,7 @@ const today: Command = async (args, context) => {
   const { output, paths, interactive, now, openLink, env } = context;
   const { values } = parseArgs({ args, options: { print: { type: "boolean" } } });
   const { createDayBook, dayBookFile } = await import("../routines/day-session.js");
-  const { resumeCommand } = await import("./resume.js");
+  const { resumeCommand } = await import("../chats/resume.js");
   const book = createDayBook({ file: dayBookFile(paths) });
   const saved = book.saved();
   const at = (now ?? (() => new Date()))().getTime();
@@ -707,7 +707,7 @@ const today: Command = async (args, context) => {
   }
   // The Claude desktop app lists a chat once it is opened there, so the chat itself opens in it.
   const { hasClaudeDesktop, moveTodayToDesktop, openInClaudeDesktop } = await import(
-    "./desktop-app.js"
+    "../chats/desktop-app.js"
   );
   const openInDesktop =
     "openInDesktop" in context

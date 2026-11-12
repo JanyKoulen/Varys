@@ -3,16 +3,17 @@ import { rename, rm, writeFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import type { z } from "zod";
-import { customEventNameProblem } from "../core/events.js";
-import type { VarysPaths } from "../core/paths.js";
-import type { Choice, PlaceState, Role } from "../server/places.js";
 import type {
   AgentInfo,
   AgentStatus,
   CheckIn,
   HookOrigin,
   StatusUpdate,
-} from "./agent-registry.js";
+} from "../chats/agent-registry.js";
+import type { Urgency } from "../chats/switchboard.js";
+import { customEventNameProblem } from "../core/events.js";
+import type { VarysPaths } from "../core/paths.js";
+import type { Choice, PlaceState, Role } from "../server/places.js";
 import {
   type ApproveResponse,
   agentsRequestSchema,
@@ -45,7 +46,6 @@ import {
   whenRequestSchema,
 } from "./control-protocol.js";
 import type { LessonResult, LessonUpdate } from "./lessons.js";
-import type { Urgency } from "./switchboard.js";
 
 export interface ControlHandlers {
   say(text: string, deviceId?: string, agent?: AgentInfo, urgency?: Urgency): Promise<void>;

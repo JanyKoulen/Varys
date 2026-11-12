@@ -1,8 +1,8 @@
+import type { Conductor } from "../conversation/conductor.js";
 import type { EventBus, Unsubscribe } from "../core/event-bus.js";
 import type { VarysEvent } from "../core/events.js";
 import { soundKind, soundSureness } from "../core/sounds.js";
 import type { PlaceState } from "../server/places.js";
-import type { Conductor } from "./conductor.js";
 import type { FacesInView } from "./faces-in-view.js";
 
 // The live picture of the moment, fused from what each sense already knows: who is in view
