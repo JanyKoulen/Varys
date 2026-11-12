@@ -421,15 +421,12 @@ export function createConversationTasks(parts: ConversationTasksParts): Conversa
         use: (said) => useByVoice(parts.places, said),
         // Words for a session go straight to it, without a run of Claude.
         switchboard: app.switchboard,
-        sessions: () => app.agents.list(),
-        shelf: () => app.shelf.entries(),
         folders: () => {
           const used = app.agents.active(dayMs).flatMap((agent) => agent.folder ?? []);
           return [...new Set([...used, ...parts.placeFolders()])].filter(
             (folder) => folder !== parts.home,
           );
         },
-        home: parts.home,
         task,
         // Words about a project go into a chat there the user can see, when the agent has one.
         toProject: async (folder, words, { fresh, title }) => {

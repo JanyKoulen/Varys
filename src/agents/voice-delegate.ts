@@ -562,7 +562,7 @@ export function createVoiceDelegate(options: VoiceDelegateOptions): VoiceDelegat
       ),
       giveProfile ? profile : undefined,
       options.background?.(known !== undefined),
-      { brief },
+      { brief, at: new Date(now()) },
     );
     unremembered += 1;
     const { reply, current } = await send(prompt, followUp, onText, signal, onTool);

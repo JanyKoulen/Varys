@@ -8,7 +8,6 @@ import {
   handedOnLate,
   liveReplyNow,
   saysNothing,
-  saysStop,
   shortAddition,
   stopsAnswer,
   stopsLiveReply,
@@ -285,12 +284,6 @@ describe("is it meant for Varys", () => {
       expect(saysNothing(words)).toBe(true);
     }
     expect(saysNothing("play the next song")).toBe(false);
-  });
-
-  it("hears 'stop' at the end of what was said", () => {
-    expect(saysStop("stop")).toBe(true);
-    expect(saysStop("No, that's the wrong one. Stop.")).toBe(true);
-    expect(saysStop("don't stop the music")).toBe(false);
   });
 });
 

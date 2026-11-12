@@ -150,20 +150,22 @@ export function recentSection(digest: string): string {
 /**
  * The prompt for one thing the user said in a conversation with Varys, where the agent answers
  * them directly and its reply is spoken as written. `profile` is left out of follow-ups, and
- * `background`, what is going on in the place, holds only what changed since.
+ * `background`, what is going on in the place, holds only what changed since. `at`, when it was
+ * said, lets the agent answer "what time is it?" without looking it up.
  */
 export function conversationPrompt(
   said: string,
   digest: string,
   profile?: string,
   background?: string,
-  options: { brief?: boolean } = {},
+  options: { brief?: boolean; at?: Date } = {},
 ): string {
   const quoted = said.replaceAll('"', "'").replaceAll("<", "‹").replaceAll(">", "›");
+  const rules = options.brief === true ? briefRules(quoted) : fullRules(quoted);
   const sections = [
     // First, so Claude Code's session list shows what the user asked.
     quoted,
-    options.brief === true ? briefRules(quoted) : fullRules(quoted),
+    options.at === undefined ? rules : `${rules}\n${saidAt(options.at)}`,
   ];
   if (profile !== undefined) {
     sections.push(profileSection(profile, true));
@@ -181,6 +183,12 @@ export function conversationPrompt(
     sections.push(recentSection(digest));
   }
   return sections.join("\n\n");
+}
+
+/** "It is Thursday, November 12, 2026 at 4:05 PM for the user.", on the computer's clock. */
+function saidAt(at: Date): string {
+  const when = new Intl.DateTimeFormat("en-US", { dateStyle: "full", timeStyle: "short" });
+  return `It is ${when.format(at)} for the user.`;
 }
 
 /**

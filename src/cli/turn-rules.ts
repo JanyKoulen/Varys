@@ -1,9 +1,15 @@
 import type { HeardUser, Voice } from "../voice/attention.js";
 import { onlyListens, promisesWork } from "../voice/live-conversation/promises.js";
+import {
+  acknowledges,
+  changesMind,
+  saysHold,
+  saysOnlyFillers,
+  saysStop,
+} from "../voice/phrases.js";
 import { remainder } from "../voice/speech.js";
 import { parseApproval } from "./approve.js";
 import { callsVarys, correctsVarys, forVarys, namesVarys, saysGoodbye } from "./attention.js";
-import { stopTask } from "./conversation-router.js";
 
 // The decisions a conversation turns on, each a small function of what Varys knows at that
 // moment: whether what was said is meant for Varys, whether the user's turn is over, and
@@ -79,36 +85,6 @@ export const bargeInMs = 1000;
  */
 export const overVoiceCloseMs = 4000;
 
-/** Short words said over Varys that stop it. */
-export const stopWords =
-  /^(?:(?:no|oh|okay|ok|hey|varys)\W+)*(stop|wait|hold on|pause|enough|cancel|quiet|be quiet|shut up|shush|sorry)\b/i;
-
-/** "Actually, don't…", "no, instead…", "wait, cancel that…". */
-const takeBack = String.raw`(?:actually|no|wait)\W+(?:(?:no|wait)\W+)*(?:don'?t|do not|instead|forget|scratch|cancel|stop|never ?mind)\b`;
-/** "Instead…", "forget that…", "scratch that…", "never mind…", "change of plan…". */
-const redirect =
-  "instead|forget (?:that|it|about (?:that|it))|scratch that|never ?mind|change of plans?";
-/**
- * The user takes back what Claude is working on and asks for something else: "actually, don't
- * open a PR, just push the branch", "forget that, just push it", "never mind, check the build".
- * Words must follow: "never mind" alone only stops the work.
- */
-const changeOfMind = new RegExp(
-  String.raw`^(?:(?:oh|um+|uh+|hey|okay|ok|sorry|varys)\W+)*(?:${takeBack}|(?:${redirect})\b)\W*[\p{L}\p{N}]`,
-  "iu",
-);
-
-/** Said over Varys without wanting it to stop. */
-const acknowledgement =
-  /^(?:(?:okay|ok|great|good|nice|cool|right|yeah|yes|yep|sure|mm+|m+hm+|uh huh|aha|thanks|thank you|perfect|got it|i see|alright|wow)\W*)+$/i;
-
-/** Only a sound or a word that asks nothing: "Um.", "Hmm", "So…". */
-const filler = /^(?:(?:um+|uh+|hm+|mm+|er+|ah+|oh|so|well|like|and)\W*)+$/i;
-
-/** "Start fresh", "clear the cache", "new conversation", "forget this conversation". */
-export const startFresh =
-  /\b(start (fresh|over|again from scratch)|clear (the |your )?(cache|context|conversation)|(start a |a )?new conversation|forget (this|the|our) conversation|reset (the |this )?conversation)\b/i;
-
 export function wordCount(text: string): number {
   return text.split(/\s+/).filter((word) => /[\p{L}\p{N}]/u.test(word)).length;
 }
@@ -121,17 +97,6 @@ export function plain(text: string): string {
     .trim();
 }
 
-/** "Okay", "yeah, great", "thanks": said to show the user heard, not to ask for anything. */
-export function acknowledges(words: string): boolean {
-  return acknowledgement.test(words);
-}
-
-/** "Stop", or words that end with "Stop.": the user wants what Claude is doing stopped. */
-export function saysStop(text: string): boolean {
-  const sentences = text.trim().split(/(?<=[.!?…])\s+/);
-  return stopTask.test(text.trim()) || stopTask.test(sentences.at(-1) ?? "");
-}
-
 /** A reply that says nothing yet: "On it.", "Checking that…", "Mhm." */
 export function isFiller(reply: string): boolean {
   return promisesWork(reply) || onlyListens(reply);
@@ -139,7 +104,9 @@ export function isFiller(reply: string): boolean {
 
 /** Nothing in it for the agent to act on, though the user said it: "Um.", "Okay, cool." */
 export function saysNothing(words: string): boolean {
-  return wordCount(words) === 0 || filler.test(words) || acknowledges(words) || onlyListens(words);
+  return (
+    wordCount(words) === 0 || saysOnlyFillers(words) || acknowledges(words) || onlyListens(words)
+  );
 }
 
 /** What of `answer` is left to say, once `skipped` was cut off: all of it if it isn't a sequel. */
@@ -364,7 +331,7 @@ export function whileBusy(
     return "acknowledgement";
   }
   if (!situation.running) return "request";
-  return changeOfMind.test(words.trim()) ? "replace" : "addition";
+  return changesMind(words) ? "replace" : "addition";
 }
 
 /** A bit said while Claude works that is short enough to wait for it, e.g. "it's called…". */
@@ -434,17 +401,19 @@ export function answerNow(situation: {
 }
 
 /**
- * Words said over the live voice's own reply that stop it: "stop", or three words or more
- * that aren't only an acknowledgement such as "okay, great".
+ * Words said over the live voice's own reply that stop it: "stop" or "wait", or three words or
+ * more that aren't only an acknowledgement such as "okay, great".
  */
 export function stopsLiveReply(words: string): boolean {
-  const said = words.trim();
-  return stopWords.test(said) || (wordCount(said) >= 3 && !acknowledges(said));
+  return saysHold(words) || (wordCount(words) >= 3 && !acknowledges(words));
 }
 
-/** A few words said over Claude's answer stop it, unless they only acknowledge it. */
+/**
+ * A few words said over Claude's answer stop it, "stop", "wait" or a question, unless they only
+ * acknowledge it, as "okay, great" does.
+ */
 export function stopsAnswer(words: string): boolean {
-  return stopWords.test(words) || !acknowledges(words);
+  return !acknowledges(words);
 }
 
 /**

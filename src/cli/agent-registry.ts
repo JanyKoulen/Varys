@@ -464,7 +464,7 @@ function isScratch(folder: string): boolean {
  * or one named after Varys itself, e.g. ~/Varys or ~/.varys. "Varys is idle" would sound like
  * Varys talking about itself, and three sessions there would all be "Varys".
  */
-export function plainFolder(folder: string): boolean {
+function plainFolder(folder: string): boolean {
   const name = basename(folder);
   const words = name.toLowerCase().split(/[^a-z0-9]+/);
   return name === "" || isScratch(folder) || words.includes("varys");

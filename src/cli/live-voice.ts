@@ -20,6 +20,7 @@ import {
   joinAudio,
   type Utterance,
 } from "../voice/attention.js";
+import { asksFreshStart, saysHold, saysStop } from "../voice/phrases.js";
 import type { Speech } from "../voice/speech.js";
 import type { VoiceCheck } from "../voice/your-voice.js";
 import type { DeviceListener } from "./app.js";
@@ -41,10 +42,8 @@ import {
   liveReplyNow,
   overVoiceCloseMs,
   shortAddition,
-  startFresh,
   stopsAnswer,
   stopsLiveReply,
-  stopWords,
   talkedWithin as talkedSince,
   unsaid,
   whileBusy,
@@ -905,7 +904,7 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
           detail(timed("saying the answer the user talked over, as they asked"));
           return { say: unheard.text };
         }
-      } else if (stopWords.test(words)) {
+      } else if (saysHold(words)) {
         current.unheard = undefined;
       }
     }
@@ -915,14 +914,19 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
     }
     // Something new to do after "that's all": the user isn't done after all.
     if (current.closing === saidGoodbye) current.closing = undefined;
-    if (parts.onStartFresh !== undefined && startFresh.test(words)) {
+    if (parts.onStartFresh !== undefined && asksFreshStart(words)) {
       void freshStart(deviceId);
       return { say: "Okay, starting fresh." };
     }
-    // "Stop" said over Claude's answer: the answer already stopped, and the task stops too.
+    // Said over Claude's answer, which already stopped: "stop" stops the task too, and "wait"
+    // only wanted it quiet, so Varys listens.
     const stopped = current.stoppedAt;
-    if (stopped !== undefined && now() - stopped < stopWindowMs && stopWords.test(words)) {
+    if (stopped !== undefined && now() - stopped < stopWindowMs && saysHold(words)) {
       current.stoppedAt = undefined;
+      if (!saysStop(words)) {
+        detail(timed(`stayed quiet after "${words}": the user only wanted Varys to stop talking`));
+        return quietResult;
+      }
       stopTasks(current);
       parts.log("stopped Claude's answer, as the user asked");
       return { say: stoppedReply };

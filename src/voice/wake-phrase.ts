@@ -1,10 +1,11 @@
+import { greetings, heyMisheard, name, oneOf } from "./phrases.js";
+
 // What speech-to-text makes of "Hey Varys": the name is spelled several ways.
 
-const greeting = "(?:hey|hi|hello|okay|ok|hay|pay)";
-const knownSpellings = "(?:varys|varis|veries|verys|vares)";
-/** Either a known spelling of the name, or a greeting followed by any word starting with V. */
+const greeting = oneOf([...greetings, ...heyMisheard]);
+/** Either a spelling of the name, or a greeting followed by any word starting with V. */
 const wakePhrase = new RegExp(
-  String.raw`^(?:[^.!?]{0,40}[.!?,]\s*)?(?:(?:${greeting}[\s,.!?-]+)?${knownSpellings}|${greeting}[\s,.!?-]+v[a-z']{2,8})(?![a-z])[\s,.!?-]*`,
+  String.raw`^(?:[^.!?]{0,40}[.!?,]\s*)?(?:(?:${greeting}[\s,.!?-]+)?${name}|${greeting}[\s,.!?-]+v[a-z']{2,8})(?![a-z])[\s,.!?-]*`,
   "i",
 );
 const onlyGreeting = new RegExp(String.raw`^[\s,.!?-]*(?:${greeting}[\s,.!?-]*)?$`, "i");
@@ -16,7 +17,7 @@ export function startsWithWakePhrase(transcript: string): boolean {
 
 /**
  * Removes the wake phrase (and anything said just before it) from the start of a transcript.
- * Speech-to-text spells the name in several ways, so common spellings are accepted.
+ * Speech-to-text spells the name in several ways, so its common spellings are accepted.
  */
 export function withoutWakePhrase(transcript: string): string {
   const rest = transcript.replace(wakePhrase, "").trim();

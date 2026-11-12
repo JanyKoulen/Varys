@@ -320,8 +320,9 @@ describe("attention scenes", () => {
     await wake(s);
     await s.user.says("read me the news");
     await s.wait(3500);
-    await s.user.says("what's running right now");
+    await s.user.says("start a task in the attic to fix the lights");
     await s.wait(6000);
+    expect(s.heard()).toContain("tts: I don't know a project called attic.");
     expect(s.heard()).toContain("tts: You talked over my earlier answer. Want to hear it?");
 
     await s.user.says("yes");
@@ -383,6 +384,30 @@ describe("attention scenes", () => {
     expect(s.heard()).toContain("tts: Okay, I stopped.");
     expect(s.heard().join("\n")).not.toContain("That's everything for now.");
     expect(s.ducks.slice(2, 3)).toEqual(["down"]);
+  });
+
+  it("'never mind' over Claude's answer stops it like 'stop', and 'wait' only stops the talking", async () => {
+    const s = await start();
+    await wake(s);
+    await s.user.says("read me the news");
+    await s.wait(3500);
+    await s.user.says("never mind");
+    await s.wait(4000);
+    expect(s.heard()).toContain("tts: Okay, I stopped.");
+    expect(s.heard().join("\n")).not.toContain("That's everything for now.");
+
+    await s.user.says("tell me a long story");
+    await s.wait(4000);
+    await s.user.says("wait");
+    await s.wait(4000);
+    expect(s.lines.filter((line) => line.includes("the user talked over Varys"))).toHaveLength(2);
+    expect(s.heard().filter((line) => line === "tts: Okay, I stopped.")).toHaveLength(1);
+    expect(s.trace.some((line) => line.includes('stayed quiet after "wait"'))).toBe(true);
+    // Neither was a new request for Claude.
+    expect(s.tasks.map((task) => task.request)).toEqual([
+      "read me the news",
+      "tell me a long story",
+    ]);
   });
 
   it("'thanks Varys' closes the conversation once Varys has said goodbye", async () => {

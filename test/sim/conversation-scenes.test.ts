@@ -152,34 +152,20 @@ describe("conversation scenes", () => {
     expect(s.tasks[2]?.prompt).not.toContain("open agent sessions");
   });
 
-  it("'what's running?' is answered from the shelf, without Claude", async () => {
+  it("'what's running?' and the time go to Claude, which is told what runs and when it is", async () => {
     const s = await start();
     const game = s.sessionHooks("g1", "/Users/alex/code/game", 501);
     await game.prompts("fix the jump");
     await s.user.says("what's running");
     await s.wait(5000);
-
-    expect(s.tasks).toEqual([]);
-    expect(s.heard().join("\n")).toMatch(/tts: game is working, \d+ seconds? in\./);
-  });
-
-  it("'what's running?' names sessions in Varys's folders by their work, and skips idle ones", async () => {
-    const s = await start();
-    const zap = s.sessionHooks("v1", "/Users/alex/Varys", 501);
-    await zap.prompts("Can you fix the zap sound when Varys starts?");
-    const trace = s.sessionHooks("v2", "/Users/alex/Varys", 502);
-    await trace.prompts("Look at the trace from today");
-    await trace.stops("The trace shows two slow requests.");
-    await s.sessionHooks("v3", "/Users/alex/.varys", 503).starts();
-    await s.wait(1000);
-    await s.user.says("what's running?");
+    await s.user.says("what time is it");
     await s.wait(5000);
 
-    expect(s.tasks).toEqual([]);
-    expect(s.heard().join("\n")).toMatch(
-      /tts: Claude, fix the zap sound, is working, \d+ seconds in\./,
+    expect(s.tasks.map((task) => task.request)).toEqual(["what's running", "what time is it"]);
+    expect(s.tasks[0]?.prompt).toContain("game is working: fix the jump.");
+    expect(s.tasks[1]?.prompt).toMatch(
+      /It is \w+, \w+ \d+, \d{4} at \d+:\d\d\s[AP]M for the user\./,
     );
-    expect(s.heard().join("\n")).not.toMatch(/Varys is|\.varys|idle|look at the trace/i);
   });
 
   it("'start a task in the game' starts Claude in that project's folder", async () => {

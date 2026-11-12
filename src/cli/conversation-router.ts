@@ -1,7 +1,16 @@
 import { basename } from "node:path";
-import { type ShelfEntry, taskIdPrefix } from "../routines/shelf.js";
-import { type AgentStatus, plainFolder } from "./agent-registry.js";
-import { hasNews, type Switchboard, spokenName, statusLine } from "./switchboard.js";
+import type { ShelfEntry } from "../routines/shelf.js";
+import {
+  leadIns,
+  leading,
+  nameSpellings,
+  politeAsks,
+  saysStop,
+  withoutLeadIn,
+} from "../voice/phrases.js";
+import type { AgentStatus } from "./agent-registry.js";
+import { callsVarys } from "./attention.js";
+import { type Switchboard, statusLine } from "./switchboard.js";
 
 /**
  * Claude's work on one request: streams its answer to `onText` and resolves with all of it.
@@ -49,14 +58,8 @@ export interface RouterParts {
   /** "Use the phone camera": what was done, or undefined when the words are something else. */
   use: (words: string) => Promise<string | undefined>;
   switchboard: Pick<Switchboard, "route">;
-  /** The user's sessions open now, for "what's running?". */
-  sessions: () => AgentStatus[];
-  /** This place's shelf: tasks Varys started, sessions and what the user asked today. */
-  shelf: () => ShelfEntry[];
   /** Project folders a task can start in: those of the user's sessions and the place's own. */
   folders: () => string[];
-  /** The general folder, where requests that name no project run: a status doesn't name it. */
-  home?: string;
   task: StartTask;
   /** Runs a `user_said` routine whose phrase was said on the device. True if one was. */
   routine?: (words: string, deviceId: string | undefined) => boolean;
@@ -116,44 +119,6 @@ export interface RecentProject {
   at: number;
 }
 
-const lead = /^(?:(?:and|so|okay|ok|hey|please|can you|could you|would you|varys)[\s,.!?…-]+)*/i;
-/** "Stop", "cancel that", "never mind": the user wants Claude's task stopped. */
-export const stopTask =
-  /^(?:(?:no|okay|ok|actually|wait|please)[\s,.!?…-]+)*(?:stop|cancel|never ?mind|forget it|stop it|stop that|cancel (?:it|that|the task))[\s.!]*(?:please)?[\s.!]*$/i;
-/**
- * A clear status question, as all the user said: "what's running?", "are you done yet?". Small
- * talk such as "how's it going" goes to Claude, which knows what is running too.
- */
-const whatsRunning =
-  /^(?:what'?s running|what is running|(?:is )?anything running|what are you (?:doing|working on)|how far (?:are you|along(?: are you)?)|are you (?:done|finished) yet|is it (?:done|finished) yet|(?:what|which) (?:\w+ )?(?:sessions|agents|chats|tasks) (?:do i have |have i got |are |i have )?(?:open|running))(?:[\s,]+(?:now|right now|varys))*[\s.!?…]*$/i;
-/** "What time is it?": answered from the clock, without Claude. Not "what time is it in Tokyo". */
-const asksTime =
-  /^(?:(?:um|uh|oh|hey|hi|sorry|tell me|do you know|varys)[\s,.!?…-]+)*(?:what'?s the time|what is the time|what time is it|what time'?s it|(?:do you )?(?:know|have) the time|tell me the time)(?:[\s,]+(?:now|right now|please|varys))*[\s.!?…]*$/i;
-/** "What's the date?", "What day is it today?": answered from the calendar, without Claude. */
-const asksDate =
-  /^(?:(?:um|uh|oh|hey|hi|sorry|tell me|do you know|varys)[\s,.!?…-]+)*(?:what'?s (?:the date|today'?s date)|what is (?:the date|today'?s date|today)|what'?s today|what day is (?:it|today)|what day of the week is (?:it|today)|what'?s the day today|which day is (?:it|today))(?:[\s,]+(?:today|now|please|varys))*[\s.!?…]*$/i;
-
-/**
- * Varys's own answer to "what time is it?" or "what's the date?", from the computer's clock:
- * a second or two, where Claude takes ten or more. Undefined for anything else.
- */
-export function clockAnswer(words: string, at: Date, timeZone?: string): string | undefined {
-  const zone = timeZone === undefined ? {} : { timeZone };
-  if (asksTime.test(words)) {
-    const time = new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit", ...zone });
-    return `It's ${time.format(at)}.`;
-  }
-  if (asksDate.test(words)) {
-    const date = new Intl.DateTimeFormat("en-US", {
-      weekday: "long",
-      month: "long",
-      day: "numeric",
-      ...zone,
-    });
-    return `It's ${date.format(at)}.`;
-  }
-  return undefined;
-}
 const startIn =
   /^(?:start|begin|open|create|make)\s+(?:a\s+)?(?:new\s+)?(?:task|session|chat|job)\s+(?:in|for|on|at)\s+(.+)$/i;
 const maxNameWords = 4;
@@ -168,16 +133,25 @@ const replyMs = 90_000;
 export const stoppedReply = "Okay, I stopped.";
 const statusWindowMs = 5 * 3_600_000;
 const maxStatusLines = 6;
-/** A spoken status names this many things at most, and counts the rest. */
-const maxSpokenLines = 3;
 
 function sentence(text: string): string {
   const trimmed = text.trim();
   return /[.!?]$/.test(trimmed) ? trimmed : `${trimmed}.`;
 }
 
-const askLead =
-  /^(?:(?:and|so|okay|ok|hey|please|um|uh|varys|can you|could you|would you|will you|i want you to|i need you to|i'd like you to|go and|go)[\s,.!?…-]+)*/i;
+const askLead = new RegExp(
+  leading([
+    ...leadIns,
+    ...politeAsks,
+    ...nameSpellings,
+    "i want you to",
+    "i need you to",
+    "i'd like you to",
+    "go and",
+    "go",
+  ]),
+  "i",
+);
 const askTail = /[\s,]*(?:for me|please|now|right now|thanks|thank you)?[\s.!?…]*$/i;
 const maxTaskWords = 7;
 /** Small words a short name shouldn't end on. */
@@ -263,68 +237,6 @@ export function statusReport(
   return [...shown, ...(more > 0 ? [`And ${more} more.`] : [])].join(" ");
 }
 
-/**
- * Where a task runs, said after "your request": nothing for the general folder, else the
- * project's folder, as "your Varys project" for one named after Varys.
- */
-function spokenPlace(folder: string | undefined, home: string | undefined): string {
-  if (folder === undefined || folder === home) return "";
-  return plainFolder(folder) ? " in your Varys project" : ` in ${basename(folder)}`;
-}
-
-/**
- * What Varys says to "what's running?": only what is running or waits for the user, a few
- * short lines. A task Varys started is "your request" rather than words from the transcript,
- * which are often half a sentence; a routine is called by its name.
- */
-export function spokenStatus(
-  sessions: readonly AgentStatus[],
-  shelf: readonly ShelfEntry[],
-  now: number,
-  home?: string,
-): string {
-  const busy = sessions.filter(hasNews);
-  // Two sessions of one name are told apart by their first request.
-  const names = busy.map((agent) => agent.name.toLowerCase());
-  const lines = busy.map((agent) => {
-    const twin = names.filter((name) => name === agent.name.toLowerCase()).length > 1;
-    const topic = agent.topic;
-    const name = spokenName(
-      twin && topic !== undefined && !agent.name.includes(topic)
-        ? `${agent.name}, ${topic}`
-        : agent.name,
-    );
-    if (agent.state === "approval") return `${name} needs your approval.`;
-    const since = agent.workingSince;
-    return since === undefined
-      ? `${name} is working.`
-      : `${name} is working, ${spokenDuration(now - since)} in.`;
-  });
-  const places = new Set<string>();
-  for (const entry of shelf) {
-    if (entry.kind !== "task" || now - entry.at > statusWindowMs) continue;
-    if (entry.state !== "working" && entry.state !== "approval") continue;
-    let who: string;
-    if (entry.id.startsWith(taskIdPrefix)) {
-      const where = spokenPlace(entry.folder, home);
-      who = `${places.has(where) ? "Another request" : "Your request"}${where}`;
-      places.add(where);
-    } else {
-      who = `The ${entry.title.replace(/[-_]+/g, " ")} routine`;
-    }
-    if (entry.state === "approval") {
-      lines.push(`${who} needs your approval.`);
-      continue;
-    }
-    const doing = entry.note === undefined ? "" : `, ${entry.note}`;
-    lines.push(sentence(`${who} is still going, ${spokenDuration(now - entry.since)} in${doing}`));
-  }
-  if (lines.length === 0) return "Nothing is running.";
-  const shown = lines.slice(0, maxSpokenLines);
-  const more = lines.length - shown.length;
-  return [...shown, ...(more > 0 ? [`And ${more} more.`] : [])].join(" ");
-}
-
 /** The folder picked from `folders` by its place in the list or by words of its path. */
 function pickFolder(request: string, folders: readonly string[]): string | undefined {
   const text = request.toLowerCase();
@@ -350,24 +262,22 @@ function describeFolder(folder: string): string {
   return parent === "" ? basename(folder) : `${basename(folder)} in ${parent}`;
 }
 
-/**
- * The live voice hands on what the user said, and this decides where it goes: Varys's own
- * business (devices, status, stopping), an open session through the switchboard, a new task
- * in a project folder, or else the conversation's own task, where follow-ups keep their
- * context. Open sessions get the user's words only; a new task gets them with the profile.
- */
-/** Varys's name, said on its own and as it is often misheard. */
-const nameOnly =
-  /^(?:hey |hi |ok |okay )?(?:varys|varis|varies|various|very|verys|vary|baris|barys|paris|ferris)[\s.,!?]*$/i;
-
 /** The user means a chat they already have, not a new task. */
 const sameChat =
   /\b(?:same|that|this|my|the|existing|running|open|current) (?:chat|thread|conversation|session|agent)\b/i;
 
 /** Words that only carry on the request before: "and…", "also…", "make it shorter". */
-const followUp =
-  /^(?:(?:and|also|plus|then|but|actually|oh and)\b|(?:make|change|send|push|fix|add|remove|undo|shorten|keep|try) (?:it|that|this|them)\b)/i;
+const followUp = new RegExp(
+  String.raw`${leading([...leadIns, ...nameSpellings])}(?:(?:and|also|plus|then|but|actually)\b|(?:make|change|send|push|fix|add|remove|undo|shorten|keep|try) (?:it|that|this|them)\b)`,
+  "i",
+);
 
+/**
+ * The live voice hands on what the user said, and this decides where it goes: Varys's own
+ * business (devices, stopping), an open session through the switchboard, a new task in a
+ * project folder, or else the conversation's own task, where follow-ups keep their context.
+ * Open sessions get the user's words only; a new task gets them with the profile.
+ */
 export function createRouter(parts: RouterParts): Router {
   const now = parts.now ?? Date.now;
   /** A project task started in this conversation: what the user says next goes there too. */
@@ -457,10 +367,10 @@ export function createRouter(parts: RouterParts): Router {
 
   return {
     async route(said, state) {
-      const words = said.trim().replace(lead, "").trim();
+      // "Varys?", or "Very." on its own, the name misheard: the user is getting its attention.
+      if (callsVarys(said)) return { say: "Yes?" };
+      const words = withoutLeadIn(said);
       if (words === "") return { say: "" };
-      // "Very." on its own is Varys's name, misheard: the user is getting its attention.
-      if (nameOnly.test(words)) return { say: "Yes?" };
 
       const open = choice;
       choice = undefined;
@@ -470,12 +380,9 @@ export function createRouter(parts: RouterParts): Router {
         parts.log?.("the user didn't pick one of the folders; dropped the task");
       }
 
-      if (state.working && stopTask.test(words)) return { stop: true };
-      const clock = clockAnswer(words, new Date(now()));
-      if (clock !== undefined) return { say: clock };
-      if (whatsRunning.test(words)) {
-        return { say: spokenStatus(parts.sessions(), parts.shelf(), now(), parts.home) };
-      }
+      // Only "stop" is Varys's to answer itself: anything else, the time or what's running
+      // included, Claude answers.
+      if (state.working && saysStop(words)) return { stop: true };
       const used = await parts.use(words);
       if (used !== undefined) return { say: used };
 
@@ -523,7 +430,7 @@ export function createRouter(parts: RouterParts): Router {
         if (chat !== undefined) return chat;
       }
       const following =
-        current !== undefined && now() - currentAt <= followMs && followUp.test(words);
+        current !== undefined && now() - currentAt <= followMs && followUp.test(said.trim());
       if (following && current !== undefined) {
         currentAt = now();
         remember(current, said.trim());

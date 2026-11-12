@@ -1,5 +1,6 @@
 import { findAgentKind } from "../agents/kinds.js";
 import { type InboxResult, inboxMessage } from "../agents/session-inbox.js";
+import { withoutLeadIn } from "../voice/phrases.js";
 import type { AgentInfo, AgentRegistry, AgentStatus } from "./agent-registry.js";
 
 /**
@@ -110,7 +111,6 @@ const maxKept = 20;
 const startedMs = 12 * 3_600_000;
 /** "Ask it" means the session the user named or checked on this recently. */
 const mentionedMs = 10 * 60_000;
-const lead = /^(?:(?:and|so|okay|ok|hey|please|can you|could you|would you|varys)[\s,.!?…-]+)*/i;
 const backToVarys =
   /\b(back to varys|talk to varys|that'?s all for now|stop talking to (it|them|the agent))\b/i;
 const checkAll =
@@ -234,11 +234,6 @@ export function statusLine(agent: AgentStatus): string {
  */
 export function hasNews(agent: AgentStatus): boolean {
   return agent.state === "working" || agent.state === "approval";
-}
-
-/** What the user said, without "okay, can you…" in front. */
-export function spokenRequest(words: string): string {
-  return words.trim().replace(lead, "").trim();
 }
 
 /** "the first", "number two", "the other one": a pick among `count` sessions. */
@@ -522,7 +517,7 @@ export function createSwitchboard(parts: SwitchboardParts): Switchboard {
 
   return {
     async route(words) {
-      const request = spokenRequest(words);
+      const request = withoutLeadIn(words);
       if (request === "") return undefined;
 
       const answer = await chosen(request);

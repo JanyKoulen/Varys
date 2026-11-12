@@ -202,4 +202,14 @@ describe("conversationPrompt", () => {
     expect(followUp).toContain("more only if they ask for detail");
     expect(replyInstructions).toContain("the headline first, in a sentence or two");
   });
+
+  it("says when it was said, so Claude knows the time without looking it up", () => {
+    const at = new Date(Date.UTC(2026, 10, 9, 12, 5));
+    const when = /It is \w+, November 9, 2026 at \d{1,2}:05\s[AP]M for the user\./;
+    expect(conversationPrompt("what time is it", "", undefined, undefined, { at })).toMatch(when);
+    expect(conversationPrompt("and now?", "", undefined, undefined, { at, brief: true })).toMatch(
+      when,
+    );
+    expect(conversationPrompt("what time is it", "")).not.toContain("It is ");
+  });
 });

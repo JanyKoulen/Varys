@@ -6,7 +6,6 @@ import {
   createSwitchboard,
   doneLine,
   pick,
-  spokenRequest,
   statusLine,
 } from "../../src/cli/switchboard.js";
 
@@ -50,10 +49,6 @@ function setup(reply: (socket: string) => InboxResult = () => ({ sent: true })) 
 const words = (text: string | undefined) => /"(.*)"/.exec(text ?? "")?.[1];
 
 describe("switchboard", () => {
-  it("reads the request without what the user said in front of it", () => {
-    expect(spokenRequest("Okay, please tell it to stop")).toBe("tell it to stop");
-  });
-
   it("leaves requests that aren't for a known agent to the voice agent", async () => {
     const { switchboard, sent } = setup();
     expect(await switchboard.route(task("tell me a joke"))).toBeUndefined();

@@ -1,5 +1,6 @@
 import { open, stat } from "node:fs/promises";
 import { z } from "zod";
+import { noWords, oneOf, yesDespiteNo, yesWords } from "../voice/phrases.js";
 
 // Claude Code's PermissionRequest hook runs `varys approve` whenever a session shows "Allow?"
 // (terminal, desktop app, IDE, or a run Varys started). Varys asks the user out loud and the
@@ -9,12 +10,10 @@ import { z } from "zod";
 /** How long the user has to answer each spoken question. */
 export const approveAnswerMs = 30_000;
 
-const yes =
-  /\b(yes|yeah|yep|yup|sure|allow|allowed|ok|okay|go ahead|do it|approve|approved|fine|alright|all right|please do)\b/i;
+const yes = new RegExp(String.raw`\b${oneOf(yesWords)}\b`, "i");
 /** "Yeah, no" and "okay, don't" are a no. */
-const no = /\b(no|nope|not|don't|dont|do not|stop|cancel|deny|denied|wait|never)\b/i;
-/** Phrases that contain "no" but mean yes. */
-const yesWithNo = /\b(no problem|no worries|not a problem|why not)\b/gi;
+const no = new RegExp(String.raw`\b${oneOf(noWords)}\b`, "i");
+const yesWithNo = new RegExp(String.raw`\b${oneOf(yesDespiteNo)}\b`, "gi");
 
 export type Approval = "allow" | "deny" | "unclear";
 

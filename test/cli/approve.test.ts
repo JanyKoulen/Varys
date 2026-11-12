@@ -21,6 +21,20 @@ describe("approvals", () => {
     expect(parseApproval("What?")).toBe("unclear");
   });
 
+  it.each(["yes", "Yeah.", "yep", "sure", "go ahead", "do it", "approve", "fine", "all right"])(
+    "takes '%s' as a yes",
+    (answer) => {
+      expect(parseApproval(answer)).toBe("allow");
+    },
+  );
+
+  it.each(["no", "nope", "not now", "don't", "stop", "cancel", "deny", "wait", "never mind"])(
+    "takes '%s' as a no",
+    (answer) => {
+      expect(parseApproval(answer)).toBe("deny");
+    },
+  );
+
   it("asks once more when the answer is unclear", async () => {
     const asked: string[] = [];
     const answers = ["cough", "yes"];

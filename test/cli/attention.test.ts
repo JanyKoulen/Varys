@@ -73,7 +73,7 @@ describe("asksVarys", () => {
   it("isn't small talk, a goodbye, just the name, or words that don't ask anything", () => {
     for (const words of [
       "Varys, how are you?",
-      "Varys, stop listening",
+      "Varys, that's all",
       "Varys",
       "Hey Varys",
       "Thanks, Varys",
@@ -144,16 +144,13 @@ describe("saysGoodbye", () => {
       "no that's all thanks",
       "bye",
       "Goodbye Varys!",
-      "Sleep.",
-      "okay, go to sleep",
-      "Go to sleep, Varys.",
-      "thanks, you can stop listening now",
+      "thank you, Veris",
     ]) {
       expect(saysGoodbye(words)).toBe(true);
     }
   });
 
-  it("doesn't end on thanks alone or on a request that starts like a goodbye", () => {
+  it("doesn't end on thanks alone, on a request that starts like a goodbye, or on 'sleep'", () => {
     for (const words of [
       "thanks",
       "great thanks",
@@ -162,6 +159,9 @@ describe("saysGoodbye", () => {
       "put the Mac to sleep",
       "I need to sleep",
       "remind me to go to sleep at eleven",
+      // There is no sleep command: Claude answers these like anything else.
+      "go to sleep, Varys",
+      "you can stop listening now",
       "",
     ]) {
       expect(saysGoodbye(words)).toBe(false);
