@@ -21,6 +21,7 @@ the MCP tools aren't available.
 | Say something out loud | `say` with `text` | `varys say "The build is green."` |
 | See the room | `look` (returns an image) | `varys look` prints the path of a saved JPEG; open it to see it |
 | What is happening right now? | `now`, optional `place` | `varys now` |
+| Watch for a while and get a summary | `watch` with `seconds`, optional `frames`, `place` | `varys watch 3m` prints it and saves the frames |
 | Ask and wait for a spoken answer | `ask` with `question` | `varys ask "Which branch?"` prints the answer |
 | Send an event to routines | `emit` with `event` and optional `data` | `varys emit build_failed "3 tests fail"` |
 | Wait for something Varys senses | `when` with `event`, optional `say`, `place`, `within_minutes` | `varys when doorbell --say "Someone's at the door."` |
@@ -36,6 +37,14 @@ Guidelines:
   the user, what the microphone hears, sounds and light in the last minute, and whether a
   conversation is open. Call it before `look`, and before speaking up when the user may not
   be there.
+- `watch` is for "watch me do this" or "keep an eye on it for a few minutes": it watches for
+  up to ten minutes, using no tokens meanwhile, then returns how much moved and when (one
+  digit per stretch of time), who was in view, a movement that repeated and how often, what
+  was heard, and the few frames that differ most (4 by default, `frames: 0` for words only).
+  Judge the frames yourself; the counts come from the picture changing, so check them against
+  what you see. A request Varys runs gives up after five minutes, so it watches at most four;
+  a routine that watches needs a `timeout` longer than the watch. Codex waits a minute for a
+  tool, so there use `varys watch 3m` in the shell for longer.
 - `when` waits once, using no tokens until it happens, for `person_entered`, `person_left`,
   `lights_on`, a sound such as `doorbell` or `baby_crying`, any other everyday sound by its
   name in snake_case (`microwave_oven`, `vacuum_cleaner`, `water_tap`), or a custom event. Varys speaks

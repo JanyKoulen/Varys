@@ -168,6 +168,26 @@ export const whenResponseSchema = z.object({ watch: watchSchema });
 /** The live picture of the moment, in one place or every place. */
 export const nowRequestSchema = z.object({ place: z.string().min(1).max(64).optional() });
 export const nowResponseSchema = z.object({ text: z.string() });
+/** The most a watch may last, and key frames it may send back. */
+export const maxObserveSeconds = 600;
+export const maxKeyFrames = 8;
+/** Watch a place for a while, then say what happened, with a few key frames. */
+export const observeRequestSchema = z.object({
+  place: z.string().min(1).max(64).optional(),
+  seconds: z.number().int().min(5).max(maxObserveSeconds),
+  frames: z.number().int().min(0).max(maxKeyFrames).default(4),
+});
+export const observeResponseSchema = z.object({
+  text: z.string(),
+  frames: z.array(
+    z.object({
+      at: z.number(),
+      note: z.string(),
+      /** The JPEG, base64. */
+      image: z.string(),
+    }),
+  ),
+});
 export const watchesResponseSchema = z.object({ watches: z.array(watchSchema) });
 /** What each device's sensors are sending right now; for `varys doctor`. */
 export const sensorsResponseSchema = z.object({
@@ -366,6 +386,8 @@ export type TellRequest = z.infer<typeof tellRequestSchema>;
 export type EmitRequest = z.infer<typeof emitRequestSchema>;
 export type WhenRequest = z.infer<typeof whenRequestSchema>;
 export type NowRequest = z.infer<typeof nowRequestSchema>;
+export type ObserveRequest = z.input<typeof observeRequestSchema>;
+export type ObserveResponse = z.infer<typeof observeResponseSchema>;
 export type WatchState = z.infer<typeof watchSchema>;
 export type CheckInRequest = z.infer<typeof checkInRequestSchema>;
 export type CheckOutRequest = z.infer<typeof checkOutRequestSchema>;

@@ -5,6 +5,7 @@ import type { AgentKind } from "../agents/kind.js";
 import { builtInAgents } from "../agents/kinds.js";
 import { type AgentInfo, agentName } from "../cli/agent-registry.js";
 import type { ControlClient } from "../cli/control-client.js";
+import { maxKeyFrames, maxObserveSeconds } from "../cli/control-protocol.js";
 import { type Harness, harnessOf } from "../cli/harness.js";
 import { spokenLessonWords } from "../cli/lesson-words.js";
 import { customEventNameProblem } from "../core/events.js";
@@ -65,6 +66,31 @@ const tools = [
       properties: {
         place: { type: "string", description: "Only this place; omit for every place" },
       },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "watch",
+    description:
+      "Watch a place for a while, e.g. while the user shows you something for a few minutes, then get back what happened: who was in view, how much moved and when, a movement that repeated and how often, what was heard, and the few frames that differ most, instead of every frame. Returns when the time is up. For a single moment, use now or look.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        seconds: {
+          type: "integer",
+          minimum: 5,
+          maximum: maxObserveSeconds,
+          description: `How long to watch, at most ${maxObserveSeconds}`,
+        },
+        frames: {
+          type: "integer",
+          minimum: 0,
+          maximum: maxKeyFrames,
+          description: `How many key frames to get back (default 4, at most ${maxKeyFrames}; 0 for the summary only)`,
+        },
+        place: { type: "string", description: "Watch this place; omit for the one with a camera" },
+      },
+      required: ["seconds"],
       additionalProperties: false,
     },
   },
@@ -247,6 +273,17 @@ const emitArgs = z.object({
 });
 const lookArgs = z.object({ device: z.string().optional() });
 const nowArgs = z.object({ place: z.string().min(1).max(64).optional() });
+const watchArgs = z.object({
+  seconds: z.number().int().min(5).max(maxObserveSeconds),
+  frames: z.number().int().min(0).max(maxKeyFrames).default(4),
+  place: z.string().min(1).max(64).optional(),
+});
+/**
+ * A run Varys started gives up on its request after five minutes, and Codex on a tool after
+ * one, so a watch there is kept shorter.
+ */
+const ownRunWatchSeconds = 240;
+const codexWatchSeconds = 55;
 /** What `when` tells the agent about the sound it waits for, or a name close to one. */
 function heardAs(watch: { event: string; hears?: string; soundsNear?: string[] }): string {
   if (watch.hears !== undefined) return ` Varys listens for ${watch.hears}.`;
@@ -342,6 +379,32 @@ async function callTool(
       case "now": {
         const parsed = nowArgs.parse(args ?? {});
         return text(await client.now(parsed.place === undefined ? {} : { place: parsed.place }));
+      }
+      case "watch": {
+        const parsed = watchArgs.parse(args ?? {});
+        const limit =
+          from === "Codex" ? codexWatchSeconds : canEmit ? undefined : ownRunWatchSeconds;
+        const seconds = limit === undefined ? parsed.seconds : Math.min(parsed.seconds, limit);
+        const result = await client.observe({
+          seconds,
+          frames: parsed.frames,
+          ...(parsed.place === undefined ? {} : { place: parsed.place }),
+        });
+        const shorter =
+          seconds === parsed.seconds
+            ? ""
+            : from === "Codex"
+              ? `\nWatched ${seconds} s, the longest Codex waits for a tool; for longer, run \`varys watch ${parsed.seconds}s\` in the shell.`
+              : `\nWatched ${seconds} s, the longest a request Varys runs can wait.`;
+        return {
+          content: [
+            { type: "text", text: `${result.text}${shorter}` },
+            ...result.frames.flatMap((frame) => [
+              { type: "text" as const, text: `Frame at ${frame.note}` },
+              { type: "image" as const, data: frame.image, mimeType: "image/jpeg" },
+            ]),
+          ],
+        };
       }
       case "ask": {
         const parsed = askArgs.parse(args ?? {});

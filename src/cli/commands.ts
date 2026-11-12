@@ -10,6 +10,7 @@ import { loadRoutines } from "../routines/load.js";
 import { answeredOnScreen, hookOutput, permissionRequestSchema } from "./approve.js";
 import { autoAllowed, tempRoots } from "./auto-allow.js";
 import { type ControlClient, ControlError, NotRunningError } from "./control-client.js";
+import { maxKeyFrames, maxObserveSeconds } from "./control-protocol.js";
 import { type Harness, harnessOf } from "./harness.js";
 import { type LessonKind, lessonLines, lessonWaiting } from "./lesson-words.js";
 import { hookStatus, notificationMessage, quietEvents } from "./notify.js";
@@ -89,6 +90,50 @@ const nowCommand: Command = async (args, { output, client }) => {
   const { values } = parseArgs({ args, options: { place: { type: "string" } } });
   try {
     output.out(await client.now(values.place === undefined ? {} : { place: values.place }));
+    return 0;
+  } catch (error) {
+    return fail(output, error);
+  }
+};
+
+/** Watches a place for a while; prints what happened and saves the key frames. */
+const watchCommand: Command = async (args, { output, client, paths, now }) => {
+  const { values, positionals } = parseArgs({
+    args,
+    allowPositionals: true,
+    options: { frames: { type: "string" }, place: { type: "string" }, out: { type: "string" } },
+  });
+  const ms = positionals.length === 1 ? parseDuration(positionals[0] ?? "") : undefined;
+  const frames = values.frames === undefined ? 4 : Number(values.frames);
+  const seconds = ms === undefined ? undefined : Math.round(ms / 1000);
+  if (
+    seconds === undefined ||
+    seconds < 5 ||
+    seconds > maxObserveSeconds ||
+    !Number.isInteger(frames) ||
+    frames < 0 ||
+    frames > maxKeyFrames
+  ) {
+    output.err(
+      `Usage: varys watch <5s to ${maxObserveSeconds / 60}m> [--frames 0-${maxKeyFrames}] [--place <place>] [--out <folder>]`,
+    );
+    return 2;
+  }
+  try {
+    const result = await client.observe({
+      seconds,
+      frames,
+      ...(values.place === undefined ? {} : { place: values.place }),
+    });
+    output.out(result.text);
+    const folder = values.out ?? paths.frames;
+    await mkdir(folder, { recursive: true });
+    const time = (now ?? (() => new Date()))().getTime();
+    for (const [index, frame] of result.frames.entries()) {
+      const file = join(folder, `watch-${time}-${index + 1}.jpg`);
+      await writeFile(file, Buffer.from(frame.image, "base64"), { mode: 0o600 });
+      output.out(`Frame at ${frame.note}: ${file}`);
+    }
     return 0;
   } catch (error) {
     return fail(output, error);
@@ -735,6 +780,7 @@ export const commands: Record<string, Command> = {
   say,
   look,
   now: nowCommand,
+  watch: watchCommand,
   ask,
   tell,
   notify,

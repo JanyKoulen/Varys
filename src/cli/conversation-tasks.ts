@@ -130,6 +130,7 @@ const dayMs = 24 * 3_600_000;
 export function toolActivity(tool: string): string {
   if (tool.startsWith("mcp__claude-in-chrome__")) return "using the browser";
   if (tool === "mcp__varys__look" || tool === "mcp__varys__now") return "looking around";
+  if (tool === "mcp__varys__watch") return "watching";
   if (tool.startsWith("mcp__varys__")) return "talking to you";
   if (tool.startsWith("mcp__")) {
     const connector = connectorName(tool);

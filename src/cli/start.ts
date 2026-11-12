@@ -5,7 +5,7 @@ import { agentShortLabel, builtInAgents } from "../agents/kinds.js";
 import { createRunQueue } from "../agents/run-queue.js";
 import { createEventBus } from "../core/event-bus.js";
 import { placeTasksFolder, type VarysPaths } from "../core/paths.js";
-import type { Agent, TextToSpeech } from "../core/providers.js";
+import type { Agent, PersonDetection, TextToSpeech } from "../core/providers.js";
 import { soundKind, soundKinds } from "../core/sounds.js";
 import { createDayBook, dayBookFile } from "../routines/day-session.js";
 import { profileFileName, readProfile } from "../routines/profile.js";
@@ -70,6 +70,7 @@ import { createLiveVoice, type LiveVoiceParts } from "./live-voice.js";
 import { createLocalVoice } from "./local-voice.js";
 import { agentsNeedingLogin, recordLogin } from "./login-state.js";
 import { createMoment } from "./moment.js";
+import { createObserver } from "./observation.js";
 import {
   describeKeySource,
   findOpenAIKey,
@@ -216,6 +217,8 @@ export async function start(
   let downloadFaces: (() => void) | undefined;
   /** Whether the cameras are checked for people. */
   let seesPeople = false;
+  /** Told each person check on a camera, e.g. by a watch in progress. */
+  const detectionListeners = new Set<(place: string, detection: PersonDetection) => void>();
   try {
     const load = (withFaces: boolean) =>
       loadPersonDetector(vision.detector, {
@@ -287,6 +290,7 @@ export async function start(
       frames: server.frames,
       publish: (event) => bus.publish(event),
       onDetection: (deviceId, detection) => {
+        for (const listener of detectionListeners) listener(deviceId, detection);
         scores.set(deviceId, detection.score);
         faces?.saw(deviceId, detection.faces ?? [], Date.now());
         // The detector measured the picture's brightness while it had it decoded.
@@ -772,6 +776,24 @@ export async function start(
         }),
     speaking: (place) => server.speaking.isSpeaking(place),
   });
+  // Watching for a while and reporting back, for the `watch` tool.
+  const observer = createObserver({
+    places: server.places,
+    frames: server.frames,
+    sensorStatus: (deviceId) => server.sensorStatus(deviceId),
+    detections: (listener) => {
+      detectionListeners.add(listener);
+      return () => detectionListeners.delete(listener);
+    },
+    faces: {
+      boxes: (deviceId, at) => faces?.boxes(deviceId, at) ?? [],
+      ready: () => faces?.ready() ?? false,
+    },
+    ...(heard === undefined
+      ? {}
+      : { hearing: (place: string) => (soundsReady() ? heard.hearing(place) : undefined) }),
+    sensed: (since, place) => moment.sensed(since, place),
+  });
   server.setLive(() => view.live());
   server.setEye(() => view.eye());
   const control = await startControlServer(
@@ -779,6 +801,20 @@ export async function start(
       ...app.control,
       view: () => view.snapshot(),
       now: async (place) => moment.describe(place),
+      observe: async (request, signal) => {
+        const result = await observer.observe(request, signal);
+        app?.log(
+          `watched ${request.place ?? "the camera"} for ${request.seconds} s, ${result.frames.length} key frames`,
+        );
+        return {
+          text: result.text,
+          frames: result.frames.map((frame) => ({
+            at: frame.at,
+            note: frame.note,
+            image: Buffer.from(frame.jpeg).toString("base64"),
+          })),
+        };
+      },
       pair: () => server.pairingLinks(),
       handOff: (project, request, sameChat, name) =>
         tasks.handOff(project, request, sameChat, name),

@@ -133,6 +133,7 @@ describe("claudeCodeArgs", () => {
       "mcp__varys__ask",
       "mcp__varys__look",
       "mcp__varys__now",
+      "mcp__varys__watch",
       "mcp__varys__when",
       "mcp__varys__learn",
       "ToolSearch",

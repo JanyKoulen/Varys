@@ -35,6 +35,16 @@ function fakeClient(fail = false) {
       calls.push(["now", request]);
       return "At 21:42 in home:\n- In view (desk): someone, since 21:40.";
     },
+    async observe(request) {
+      calls.push(["observe", request]);
+      return {
+        text: "Watched home for 3:00.",
+        frames: [
+          { at: 1, note: "0:00 (21:40:00): nobody in view, still", image: "/9g=" },
+          { at: 2, note: "1:10 (21:41:10): someone in view, moving", image: "/9k=" },
+        ],
+      };
+    },
     async watches() {
       return [];
     },
@@ -336,6 +346,46 @@ describe("MCP handler", () => {
     ]);
   });
 
+  it("watches for a while and sends back the summary with each key frame", async () => {
+    const { client, calls } = fakeClient();
+    const handle = createMcpHandler({ client, version: "0" });
+    const result = (await handle(
+      call(1, "tools/call", { name: "watch", arguments: { seconds: 180, place: "gym" } }),
+    )) as { result: { content: unknown[] } };
+    expect(result.result.content).toEqual([
+      { type: "text", text: "Watched home for 3:00." },
+      { type: "text", text: "Frame at 0:00 (21:40:00): nobody in view, still" },
+      { type: "image", data: "/9g=", mimeType: "image/jpeg" },
+      { type: "text", text: "Frame at 1:10 (21:41:10): someone in view, moving" },
+      { type: "image", data: "/9k=", mimeType: "image/jpeg" },
+    ]);
+    expect(calls).toEqual([["observe", { seconds: 180, frames: 4, place: "gym" }]]);
+    expect(
+      await handle(call(2, "tools/call", { name: "watch", arguments: { seconds: 2 } })),
+    ).toMatchObject({ result: { isError: true } });
+  });
+
+  it("keeps a watch short where the caller would give up waiting", async () => {
+    const { client, calls } = fakeClient();
+    const own = createMcpHandler({ client, version: "0", canEmit: false });
+    const result = (await own(
+      call(1, "tools/call", { name: "watch", arguments: { seconds: 600, frames: 2 } }),
+    )) as { result: { content: { text?: string }[] } };
+    expect(result.result.content[0]?.text).toContain(
+      "Watched 240 s, the longest a request Varys runs can wait.",
+    );
+    const codex = createMcpHandler({ client, version: "0" });
+    await codex(call(2, "initialize", { clientInfo: { name: "codex-mcp-client" } }));
+    const short = (await codex(
+      call(3, "tools/call", { name: "watch", arguments: { seconds: 180 } }),
+    )) as { result: { content: { text?: string }[] } };
+    expect(short.result.content[0]?.text).toContain("run `varys watch 180s` in the shell");
+    expect(calls).toEqual([
+      ["observe", { seconds: 240, frames: 2 }],
+      ["observe", { seconds: 55, frames: 4 }],
+    ]);
+  });
+
   it("waits for an event: Varys's own runs give a line to say, a session is told", async () => {
     const { client, calls } = fakeClient();
     const own = createMcpHandler({ client, version: "0", canEmit: false });
@@ -398,7 +448,7 @@ describe("MCP handler", () => {
     expect(calls).toEqual([["handOff", { project: "website", request: "check the PR" }]]);
   });
 
-  it("lists say, look, now, ask, learn, checkin, emit and when", async () => {
+  it("lists say, look, now, watch, ask, learn, checkin, emit and when", async () => {
     const handle = createMcpHandler({ client: fakeClient().client, version: "0" });
     const response = (await handle(call(1, "tools/list"))) as {
       result: { tools: { name: string }[] };
@@ -407,6 +457,7 @@ describe("MCP handler", () => {
       "say",
       "look",
       "now",
+      "watch",
       "ask",
       "learn",
       "checkin",

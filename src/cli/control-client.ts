@@ -26,6 +26,9 @@ import {
   type NotifyRequest,
   type NowRequest,
   nowResponseSchema,
+  type ObserveRequest,
+  type ObserveResponse,
+  observeResponseSchema,
   type PairResponse,
   type PlacesResponse,
   pairResponseSchema,
@@ -78,6 +81,11 @@ export interface ControlClient {
    * hears, the last minute and the conversation.
    */
   now(request?: NowRequest): Promise<string>;
+  /**
+   * Watches a place for `seconds`, then resolves with what happened and a few key frames.
+   * `signal` stops watching.
+   */
+  observe(request: ObserveRequest, signal?: AbortSignal): Promise<ObserveResponse>;
   reset(): Promise<void>;
   /** Passes the user's words to a running session; resolves with what happened, in a sentence. */
   tell(request: TellRequest): Promise<string>;
@@ -334,6 +342,13 @@ export function createControlClient(paths: Pick<VarysPaths, "home">): ControlCli
       const parsed = nowResponseSchema.safeParse(await response.json());
       if (!parsed.success) throw new ControlError("Varys sent an invalid answer.");
       return parsed.data.text;
+    },
+    async observe(request, signal) {
+      // The watch itself, then a little longer to sum it up.
+      const response = await post("/observe", request, request.seconds * 1000 + 30_000, signal);
+      const parsed = observeResponseSchema.safeParse(await response.json());
+      if (!parsed.success) throw new ControlError("Varys sent an invalid answer.");
+      return parsed.data;
     },
     async notify(request, timeoutMs = 1000) {
       await post("/notify", request, timeoutMs);

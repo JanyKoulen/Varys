@@ -28,6 +28,8 @@ import {
   lookRequestSchema,
   notifyRequestSchema,
   nowRequestSchema,
+  type ObserveResponse,
+  observeRequestSchema,
   type PairResponse,
   renameRequestSchema,
   type SensorsResponse,
@@ -87,6 +89,14 @@ export interface ControlHandlers {
   watches(): Promise<WatchState[]>;
   /** The live picture of the moment, in one place or every place; throws for an unknown place. */
   now?(place?: string): Promise<string>;
+  /**
+   * Watches a place for a while and says what happened, with a few key frames; `signal`
+   * aborts when the caller hangs up. Throws for an unknown place or nothing to watch with.
+   */
+  observe?(
+    request: { place?: string; seconds: number; frames: number },
+    signal: AbortSignal,
+  ): Promise<ObserveResponse>;
   /** Picks the device for a role, or automatic without one. */
   use(role: Role, device?: string, place?: string): Promise<Choice>;
   /** Each place with the device picked and used for each role. */
@@ -367,6 +377,26 @@ export async function startControlServer(
           } catch (error) {
             throw new HttpError(400, error instanceof Error ? error.message : String(error));
           }
+          return;
+        }
+        case "/observe": {
+          if (handlers.observe === undefined) throw new HttpError(404, "unknown endpoint");
+          const { place, seconds, frames } = parse(observeRequestSchema, body);
+          // A caller that hangs up, e.g. its run ended, stops the watch.
+          const watcher = new AbortController();
+          response.on("close", () => {
+            if (!response.writableEnded) watcher.abort();
+          });
+          let result: ObserveResponse;
+          try {
+            result = await handlers.observe(
+              { seconds, frames, ...(place === undefined ? {} : { place }) },
+              watcher.signal,
+            );
+          } catch (error) {
+            throw new HttpError(400, error instanceof Error ? error.message : String(error));
+          }
+          sendJson(response, 200, result);
           return;
         }
         case "/now": {

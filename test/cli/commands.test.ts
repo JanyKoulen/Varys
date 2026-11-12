@@ -58,6 +58,16 @@ function fakeClient(
       calls.push(["now", request]);
       return "At 21:42 in home:\n- In view (desk): someone, since 21:40.";
     },
+    async observe(request) {
+      calls.push(["observe", request]);
+      return {
+        text: "Watched home for 3:00.",
+        frames: [
+          { at: 1, note: "0:00 (21:40:00): nobody in view, still", image: "/9g=" },
+          { at: 2, note: "1:10 (21:41:10): someone in view, moving", image: "/9k=" },
+        ],
+      };
+    },
     async watches() {
       return [
         { id: "w1", event: "doorbell", say: "Someone's at the door.", by: "Claude", until: 0 },
@@ -441,6 +451,26 @@ describe("varys commands", () => {
     const result = await exec(["now", "--place", "desk"], { client });
     expect(result).toMatchObject({ code: 0, out: expect.stringContaining("someone, since 21:40") });
     expect(calls).toEqual([["now", { place: "desk" }]]);
+  });
+
+  it("watches for a while, prints what happened and saves the key frames", async () => {
+    const { client, calls } = fakeClient();
+    const result = await exec(["watch", "3m", "--frames", "2", "--place", "gym"], { client });
+    const folder = join(home, "Varys General", ".frames");
+    const time = new Date(2026, 9, 18, 8, 30).getTime();
+    expect(result.code).toBe(0);
+    expect(result.out.split("\n")).toEqual([
+      "Watched home for 3:00.",
+      `Frame at 0:00 (21:40:00): nobody in view, still: ${join(folder, `watch-${time}-1.jpg`)}`,
+      `Frame at 1:10 (21:41:10): someone in view, moving: ${join(folder, `watch-${time}-2.jpg`)}`,
+    ]);
+    expect(new Uint8Array(await readFile(join(folder, `watch-${time}-1.jpg`)))).toEqual(
+      new Uint8Array([0xff, 0xd8]),
+    );
+    expect(calls).toEqual([["observe", { seconds: 180, frames: 2, place: "gym" }]]);
+    expect((await exec(["watch"])).code).toBe(2);
+    expect((await exec(["watch", "2s"])).code).toBe(2);
+    expect((await exec(["watch", "1m", "--frames", "9"])).code).toBe(2);
   });
 
   it("asks and prints the answer", async () => {

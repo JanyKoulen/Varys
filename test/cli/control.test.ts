@@ -137,6 +137,15 @@ describe("control endpoint", () => {
         onUpdate({ what: "voice", samples: 1, needed: 3, started: true, note: "Heard 1 of 3." });
         return { what: "voice", learned: true, samples: 3, needed: 3, text: "Learned." };
       },
+      async observe(request, signal) {
+        calls.push(["observe", request]);
+        if (request.place === "attic") throw new Error("There is no place called attic.");
+        if (request.place === "slow") {
+          await new Promise((resolve) => signal.addEventListener("abort", resolve));
+          calls.push(["observe stopped"]);
+        }
+        return { text: "Watched home for 0:10.", frames: [{ at: 1, note: "0:00", image: "/9g=" }] };
+      },
       view: () => viewState,
       pair() {
         calls.push(["pair"]);
@@ -283,6 +292,30 @@ describe("control endpoint", () => {
       ["now", undefined],
       ["now", "home"],
       ["now", "attic"],
+    ]);
+  });
+
+  it("watches for a while, and stops when the caller hangs up", async () => {
+    const client = createControlClient({ home });
+    expect(await client.observe({ seconds: 10 })).toEqual({
+      text: "Watched home for 0:10.",
+      frames: [{ at: 1, note: "0:00", image: "/9g=" }],
+    });
+    await expect(client.observe({ seconds: 10, place: "attic" })).rejects.toThrow(
+      "no place called attic",
+    );
+    await expect(client.observe({ seconds: 2 })).rejects.toThrow(ControlError);
+    const stop = new AbortController();
+    const slow = client.observe({ seconds: 10, place: "slow" }, stop.signal);
+    await vi.waitFor(() => expect(calls).toContainEqual(["observe", expect.anything()]));
+    await vi.waitFor(() => expect(calls.filter((each) => each[0] === "observe")).toHaveLength(3));
+    stop.abort();
+    await expect(slow).rejects.toThrow();
+    await vi.waitFor(() => expect(calls).toContainEqual(["observe stopped"]));
+    expect(calls.filter((each) => each[0] === "observe")).toEqual([
+      ["observe", { seconds: 10, frames: 4 }],
+      ["observe", { seconds: 10, frames: 4, place: "attic" }],
+      ["observe", { seconds: 10, frames: 4, place: "slow" }],
     ]);
   });
 
