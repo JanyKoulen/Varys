@@ -22,6 +22,7 @@ import {
   prepareHome,
   registerMcp,
 } from "../setup.js";
+import { learnYou } from "./learn-you.js";
 import { type Prompter, skipped } from "./prompts.js";
 import { type TryItDependencies, tryIt } from "./try-it.js";
 
@@ -111,7 +112,7 @@ function downloads(say: Prompter) {
  */
 export async function runSetupWizard(deps: WizardDependencies): Promise<WizardResult> {
   const { paths, env, prompter: p } = deps;
-  const steps = deps.tryIt === undefined ? 4 : 6;
+  const steps = deps.tryIt === undefined ? 4 : 7;
   const step = (n: number) => `setup ${n} of ${steps}`;
   const userHome = deps.userHome ?? homedir();
   const cli = deps.cliCommand ?? defaultCliCommand();
@@ -247,6 +248,7 @@ export async function runSetupWizard(deps: WizardDependencies): Promise<WizardRe
     step,
     first: 5,
   });
+  await learnYou(p, deps.tryIt.client, { step: step(7) });
   p.say("");
   p.say("Varys is set up.", "good");
   p.say("Things to try out loud:", "ink");

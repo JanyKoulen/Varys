@@ -7,7 +7,7 @@ import { type Prompter, skipped } from "./prompts.js";
 export interface TryItDependencies {
   /** Starts `varys start` in the background. */
   startVarys: () => ChildProcess;
-  client: Pick<ControlClient, "watch" | "say" | "sensors">;
+  client: Pick<ControlClient, "watch" | "say" | "sensors" | "learn">;
   /** Opens a page in the user's browser. */
   openUrl: (url: string) => Promise<void>;
   platform: NodeJS.Platform;
@@ -46,7 +46,8 @@ export async function waitForState(
   throw new Error("stopped waiting");
 }
 
-const levelBar = (paint: Prompter["paint"], level: number) => {
+/** The microphone's level as a bar, for a step where the user talks. */
+export const levelBar = (paint: Prompter["paint"], level: number) => {
   const full = Math.round(Math.min(1, level * 3) * 20);
   return `${paint("mic", "quiet")} ${paint("█".repeat(full), "listen")}${paint("░".repeat(20 - full), "faint")}`;
 };

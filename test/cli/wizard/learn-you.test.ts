@@ -1,0 +1,144 @@
+import { describe, expect, it } from "vitest";
+import type { ViewState } from "../../../src/cli/control-protocol.js";
+import type { LessonResult, LessonUpdate } from "../../../src/cli/lessons.js";
+import { learnYou } from "../../../src/cli/wizard/learn-you.js";
+import { type Prompter, skipped } from "../../../src/cli/wizard/prompts.js";
+
+type Learn = (
+  what: "voice" | "face",
+  onUpdate: (update: LessonUpdate) => void,
+  signal?: AbortSignal,
+) => Promise<LessonResult>;
+
+/** A running Varys whose lessons go as `learn` says. */
+function fakeVarys(learn: Learn, running = true) {
+  const asked: string[] = [];
+  const client = {
+    sensors: async () => {
+      if (!running) throw new Error("Varys isn't running.");
+      return [];
+    },
+    watch: (onState: (state: ViewState) => void, signal: AbortSignal) =>
+      new Promise<void>((resolve) => {
+        onState({ levels: [0.3] } as ViewState);
+        signal.addEventListener("abort", () => resolve());
+      }),
+    learn: async (
+      request: { what: "voice" | "face" },
+      onUpdate?: (update: LessonUpdate) => void,
+      signal?: AbortSignal,
+    ) => {
+      asked.push(request.what);
+      return learn(request.what, onUpdate ?? (() => {}), signal);
+    },
+  };
+  return { client, asked };
+}
+
+/** Keeps what the step shows; `wait` gives up with Esc for the waits `skip` names. */
+function prompter(skip: string[] = []) {
+  const shown: string[] = [];
+  const live: string[] = [];
+  const p: Prompter = {
+    paint: (text) => text,
+    say: (text) => shown.push(text),
+    done: (text) => shown.push(`✓ ${text}`),
+    problem: (text, fix) => shown.push(`! ${text}${fix === undefined ? "" : ` / ${fix}`}`),
+    note: (text) => shown.push(`- ${text}`),
+    heading: (text, step) => shown.push(`# ${text} (${step})`),
+    select: async () => skipped,
+    secret: async () => skipped,
+    text: async () => skipped,
+    enter: async () => false,
+    wait: async (text, task, draw) => {
+      shown.push(`… ${text}`);
+      if (skip.includes(text)) {
+        const stop = new AbortController();
+        const pending = task(stop.signal);
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        stop.abort();
+        await pending;
+        return skipped;
+      }
+      const result = await task(new AbortController().signal);
+      if (draw !== undefined) live.push(draw());
+      return result;
+    },
+    progress: () => ({ update: () => {}, end: () => {} }),
+    close: () => {},
+  };
+  return { p, shown, live };
+}
+
+const learned = (what: "voice" | "face", samples: number): LessonResult => ({
+  what,
+  learned: true,
+  samples,
+  needed: samples,
+  text: `Varys knows your ${what} now.`,
+});
+
+describe("teaching Varys your voice and face at the end of setup", () => {
+  it("learns the voice and then the face, showing what to do and how far it got", async () => {
+    const varys = fakeVarys(async (what, onUpdate) => {
+      const needed = what === "voice" ? 3 : 5;
+      onUpdate({ what, samples: 0, needed, started: true });
+      onUpdate({ what, samples: 2, needed, started: true, note: `Heard 2 of ${needed}.` });
+      return learned(what, needed);
+    });
+    const { p, shown, live } = prompter();
+    await learnYou(p, varys.client, { step: "setup 7 of 7" });
+    expect(varys.asked).toEqual(["voice", "face"]);
+    expect(shown[0]).toBe("# Teach Varys your voice and face (setup 7 of 7)");
+    expect(shown).toContain('  "Hey Varys, what\'s the weather like this afternoon?"');
+    expect(shown).toContain(
+      "Look at the camera for a few seconds: alone in view, close, and head on.",
+    );
+    expect(shown).toContain("✓ Varys knows your voice now.");
+    expect(shown).toContain("✓ Varys knows your face now.");
+    // The live line: samples as dots, the last note, and the microphone while it listens.
+    expect(live[0]).toMatch(/^●●○ {2}Heard 2 of 3\. {2}mic █+░+$/);
+    expect(live[1]).toBe("●●○○○  Heard 2 of 5.");
+  });
+
+  it("says how to try again when a lesson doesn't work, is skipped or fails", async () => {
+    const varys = fakeVarys(async (what) => {
+      if (what === "face") throw new Error("No camera is on, so Varys can't learn your face.");
+      return { what, learned: false, samples: 1, needed: 3, text: "Didn't learn your voice." };
+    });
+    const { p, shown } = prompter();
+    await learnYou(p, varys.client, { step: "setup 7 of 7" });
+    expect(shown).toContain(
+      "! Didn't learn your voice. / `varys learn voice` tries again any time.",
+    );
+    expect(shown).toContain(
+      "! No camera is on, so Varys can't learn your face. / `varys learn face` tries again any time.",
+    );
+
+    const stopped: string[] = [];
+    const skipping = fakeVarys((what, onUpdate, signal) => {
+      if (what === "face") return Promise.resolve(learned("face", 5));
+      onUpdate({ what, samples: 0, needed: 3, started: true });
+      return new Promise<LessonResult>((_resolve, reject) =>
+        signal?.addEventListener("abort", () => {
+          stopped.push(what);
+          reject(new Error("Stopped."));
+        }),
+      );
+    });
+    const esc = prompter(["Varys is listening"]);
+    await learnYou(esc.p, skipping.client, { step: "setup 7 of 7" });
+    // Esc stops the lesson itself, not just the wait.
+    expect(stopped).toEqual(["voice"]);
+    expect(esc.shown).toContain("- Skipped. `varys learn voice` tries again any time.");
+    expect(esc.shown).toContain("✓ Varys knows your face now.");
+  });
+
+  it("leaves it for later when Varys isn't running", async () => {
+    const varys = fakeVarys(async (what) => learned(what, 3), false);
+    const { p, shown } = prompter();
+    await learnYou(p, varys.client, { step: "setup 7 of 7" });
+    expect(varys.asked).toEqual([]);
+    expect(shown).toContain("- Varys isn't running. Once it is, `varys learn` does this step.");
+  });
+});
