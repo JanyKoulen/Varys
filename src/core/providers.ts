@@ -248,10 +248,11 @@ export interface VisibleStart {
 export type VisibleSession =
   | {
       ok: true;
-      /** The agent's own short id for it, e.g. the one `claude attach` takes. */
+      /**
+       * The agent's own id for it: the session id its hooks report, or the start of it, like
+       * the short id `claude attach` takes.
+       */
       id: string;
-      /** Its full session id, when the agent told it. */
-      sessionId?: string;
       /** The command that opens it in a terminal. */
       open: string;
     }

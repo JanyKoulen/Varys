@@ -53,12 +53,7 @@ function setup(
   const expected: string[] = [];
   const startVisible: NonNullable<Agent["startVisible"]> =
     options.startVisible ??
-    (async () => ({
-      ok: true,
-      id: "7c5dcf5d",
-      sessionId: "7c5dcf5d-full",
-      open: "claude attach 7c5dcf5d",
-    }));
+    (async () => ({ ok: true, id: "7c5dcf5d", open: "claude attach 7c5dcf5d" }));
   const agentIn = (folder: string): Agent => ({
     name: "claude-code",
     startVisible: async (start) => {
@@ -248,7 +243,7 @@ describe("project requests in chats the user can see", () => {
     expect(t.visibleStarts[0]?.prompt).toMatch(/^Varys, how many commits are on my website\?\n/);
     expect(t.visibleStarts[0]?.prompt).toContain("start that message with the outcome");
     // Its outcome is said when it finishes; nothing ran as Varys's own task.
-    expect(t.expected).toEqual(["7c5dcf5d-full"]);
+    expect(t.expected).toEqual(["7c5dcf5d"]);
     expect(t.runs).toEqual([]);
   });
 
@@ -271,7 +266,7 @@ describe("project requests in chats the user can see", () => {
     const open: AgentStatus[] = [];
     const t = setup({ visible: true, open });
     await t.tasks.route("add a contact page to my website", { working: false });
-    // The chat's hooks report it a moment after it starts, while it works.
+    // The chat's hooks report it a moment after it starts, while it works, by its whole id.
     setTimeout(() => open.push(openChat("working", "7c5dcf5d-full")), 50);
     const routed = await t.tasks.route("on my website, make it blue too", { working: false });
     expect(routed).toEqual({ say: "Okay." });

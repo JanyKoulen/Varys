@@ -9,6 +9,10 @@ import { runCommand } from "./process.js";
 // an ordinary session instead: `claude agents` and the resume picker list it, `claude attach`
 // opens it, and the user's own hooks and inbox work in it. Varys starts one when a request
 // belongs in a project, so the work is where the user can read it and type in it.
+//
+// The short id `claude --bg` prints is the start of the session's full id, which its hooks
+// report, so Varys knows the session by it and tells the user at once, without asking Claude
+// Code again.
 
 export interface BackgroundOptions {
   /** The project folder the session works in. */
@@ -20,7 +24,7 @@ export interface BackgroundOptions {
   /** The PermissionRequest hook that asks the user out loud, as in Varys's own runs. */
   approveCommand?: string;
   env?: NodeJS.ProcessEnv;
-  /** How long `claude --bg` and `claude agents` may each take. */
+  /** How long `claude --bg` may take. */
   timeoutMs?: number;
 }
 
@@ -72,23 +76,6 @@ export function backgroundedId(output: string): string | undefined {
   return /\bbackgrounded\W+([0-9a-f]{6,})\b/i.exec(output)?.[1];
 }
 
-/** The full session id of background session `id`, from `claude agents --json`. */
-export function listedSessionId(json: string, id: string): string | undefined {
-  let listed: unknown;
-  try {
-    listed = JSON.parse(json);
-  } catch {
-    return undefined;
-  }
-  if (!Array.isArray(listed)) return undefined;
-  for (const entry of listed) {
-    if (typeof entry !== "object" || entry === null) continue;
-    const record = entry as Record<string, unknown>;
-    if (record.id === id && typeof record.sessionId === "string") return record.sessionId;
-  }
-  return undefined;
-}
-
 /** The last thing Claude Code printed, e.g. why it refused, as one line for the log. */
 function lastLine(output: string): string {
   const lines = output
@@ -117,15 +104,16 @@ export async function startClaudeBackground(
       : { approveCommand: options.approveCommand }),
   });
   if (!built.ok) return { ok: false, reason: built.reason };
-  const command = options.command ?? "claude";
-  const prefix = options.commandArgs ?? [];
-  const run = {
-    cwd: options.cwd,
-    // Not marked as Varys's run: the session is the user's, and its hooks report it.
-    env: userSessionEnvironment(options.env ?? process.env),
-    timeoutMs: options.timeoutMs ?? 30_000,
-  };
-  const started = await runCommand(command, [...prefix, ...built.args], run);
+  const started = await runCommand(
+    options.command ?? "claude",
+    [...(options.commandArgs ?? []), ...built.args],
+    {
+      cwd: options.cwd,
+      // Not marked as Varys's run: the session is the user's, and its hooks report it.
+      env: userSessionEnvironment(options.env ?? process.env),
+      timeoutMs: options.timeoutMs ?? 30_000,
+    },
+  );
   if (started.spawnError !== undefined) {
     return {
       ok: false,
@@ -147,17 +135,5 @@ export async function startClaudeBackground(
           : `claude --bg: ${said}`,
     };
   }
-  // The full id, which the session's hooks report and `claude --resume` takes.
-  const listed = await runCommand(
-    command,
-    [...prefix, "agents", "--json", "--all", "--cwd", options.cwd],
-    { ...run, timeoutMs: Math.min(run.timeoutMs, 10_000) },
-  );
-  const sessionId = listed.exitCode === 0 ? listedSessionId(listed.stdout, id) : undefined;
-  return {
-    ok: true,
-    id,
-    ...(sessionId === undefined ? {} : { sessionId }),
-    open: `claude attach ${id}`,
-  };
+  return { ok: true, id, open: `claude attach ${id}` };
 }

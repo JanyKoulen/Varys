@@ -255,9 +255,8 @@ export function createConversationTasks(parts: ConversationTasksParts): Conversa
       );
       return undefined;
     }
-    const session = started.sessionId ?? started.id;
-    app.switchboard.expectOutcome(session);
-    lastChat.set(folder, { session, at: now() });
+    app.switchboard.expectOutcome(started.id);
+    lastChat.set(folder, { session: started.id, at: now() });
     router?.follow(project.folder, words);
     app.log(`started a chat in ${project.name} for the user: ${started.open}`);
     app.conversation.add(

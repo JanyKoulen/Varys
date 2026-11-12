@@ -6,7 +6,6 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   backgroundArgs,
   backgroundedId,
-  listedSessionId,
   startClaudeBackground,
 } from "../../src/agents/claude-background.js";
 import { askFirstSettings, createClaudeCodeAgent } from "../../src/agents/claude-code.js";
@@ -63,17 +62,13 @@ describe("what Claude Code prints", () => {
       "7c5dcf5d",
     );
     expect(backgroundedId("backgrounded · 104e1168\n")).toBe("104e1168");
+    // Carrying on a session that is still running starts a copy, under an id of its own.
+    expect(
+      backgroundedId(
+        "note: session b6a5176a is already running in the background, so this started a copy as c85bb60d.\nbackgrounded · c85bb60d\n",
+      ),
+    ).toBe("c85bb60d");
     expect(backgroundedId("Workspace not trusted.")).toBeUndefined();
-  });
-
-  it("finds a session's full id in the list of background sessions", () => {
-    const json = JSON.stringify([
-      { id: "aaaa1111", sessionId: "aaaa1111-0000" },
-      { id: "7c5dcf5d", sessionId: "7c5dcf5d-1234" },
-    ]);
-    expect(listedSessionId(json, "7c5dcf5d")).toBe("7c5dcf5d-1234");
-    expect(listedSessionId(json, "ffffffff")).toBeUndefined();
-    expect(listedSessionId("not json", "7c5dcf5d")).toBeUndefined();
   });
 });
 
@@ -104,18 +99,14 @@ describe("startClaudeBackground", () => {
         env: { ...process.env, FAKE_RECORD: record, VARYS_RUN: "outer-run" },
       },
     );
-    expect(started).toEqual({
-      ok: true,
-      id: "7c5dcf5d",
-      sessionId: "7c5dcf5d-aaaa-bbbb-cccc-dddddddddddd",
-      open: "claude attach 7c5dcf5d",
-    });
-    const [start, list] = await calls();
+    expect(started).toEqual({ ok: true, id: "7c5dcf5d", open: "claude attach 7c5dcf5d" });
+    // One command: the short id it prints is all Varys needs, so the user hears back at once.
+    const [start, ...more] = await calls();
+    expect(more).toEqual([]);
     expect(start?.args).toContain("--bg");
     expect(start?.args.at(-1)).toBe("how many commits?");
     expect(start?.run).toBeNull();
     expect(start?.cwd).toBe(dir);
-    expect(list?.args).toEqual(["agents", "--json", "--all", "--cwd", dir]);
   });
 
   it("fails with Claude Code's reason, e.g. a folder it doesn't trust yet", async () => {

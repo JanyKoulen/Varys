@@ -17,7 +17,7 @@ import type { Unsubscribe } from "../../src/core/event-bus.js";
 import { createEventBus } from "../../src/core/event-bus.js";
 import { timestampNow } from "../../src/core/events.js";
 import { varysPaths } from "../../src/core/paths.js";
-import type { TextToSpeech, WakeDetection } from "../../src/core/providers.js";
+import type { Agent, TextToSpeech, VisibleStart, WakeDetection } from "../../src/core/providers.js";
 import { ensureAgentWorkspace } from "../../src/routines/workspace.js";
 import { MIC_SAMPLE_RATE } from "../../src/sensors/binary.js";
 import { createSensorHub } from "../../src/sensors/hub.js";
@@ -81,6 +81,11 @@ export interface SimOptions {
   tvLevelDb?: number;
   /** The user's projects, as in projects.md, each found by its name in what the user says. */
   projects?: Array<{ name: string; folder: string }>;
+  /**
+   * Project requests go into Claude Code chats the user can see, as once Varys's hooks are in
+   * Claude Code: a new one starts as `claude --bg` starts it, known by the short id it prints.
+   */
+  visibleChats?: boolean;
   /** Records a tape of the scene in this folder, wired as `varys start` wires it. */
   tapeDir?: string;
 }
@@ -318,12 +323,25 @@ export async function createSim(options: SimOptions) {
     onError: (text) => lines.push(`live conversation: ${text}`),
   });
   const { agent, inFolder, tasks, remembered } = createSimAgent(options.agent);
+  /** Chats started where the user can see them, each with the short id Claude Code printed. */
+  const chatsStarted: Array<VisibleStart & { folder: string; id: string }> = [];
+  const projectAgent = (folder: string): Agent =>
+    options.visibleChats === true
+      ? {
+          ...inFolder(folder),
+          startVisible: async (start) => {
+            const id = (0x7c5dcf5d + chatsStarted.length).toString(16);
+            chatsStarted.push({ ...start, folder, id });
+            return { ok: true, id, open: `claude attach ${id}` };
+          },
+        }
+      : inFolder(folder);
 
   let app: App | undefined;
   const conductor = createConductor();
   const conversationTasks = createConversationTasks({
     app: () => app,
-    agentIn: (folder) => (folder === paths.agent ? agent : inFolder(folder)),
+    agentIn: (folder) => (folder === paths.agent ? agent : projectAgent(folder)),
     home: paths.agent,
     agentName: "claude-code",
     tools: config.agent.conversationTools,
@@ -331,6 +349,7 @@ export async function createSim(options: SimOptions) {
     places,
     placeFolders: () => [],
     ...(options.projects === undefined ? {} : { projects: simProjects(options.projects) }),
+    ...(options.visibleChats === true ? { visibleChats: async () => true } : {}),
   });
   const startSpeech = (deviceId: string, options?: { queued?: boolean }) =>
     app?.startSpeech(deviceId, options) ?? unheardSpeech();
@@ -453,6 +472,8 @@ export async function createSim(options: SimOptions) {
     inboxAnswers: async (socket: string) => inboxes.has(socket),
     /** The coding agent's tasks so far. */
     tasks,
+    /** Chats started in projects where the user can see them, with `visibleChats`. */
+    chatsStarted,
     /** Who said each bit of speech Varys learned the user's voice from. */
     learnedFrom,
     /** The quiet last turns of conversations, asking the agent to keep what it learned. */

@@ -77,6 +77,38 @@ describe("handing a follow-up on to a project", () => {
     expect(s.heard().join("\n")).toContain("The flaky test is the camera one.");
   });
 
+  it("says the outcome of a chat it started, known only by the short id Claude Code printed", async () => {
+    const s = await createSim({
+      live: brain,
+      agent,
+      projects: [{ name: "game", folder }],
+      visibleChats: true,
+    });
+    sim = s;
+    await s.user.says("Hey Varys");
+    await s.wait(1500);
+    const asked = s.now();
+    await s.user.says("add a pause menu to the game");
+    await s.wait(5000);
+
+    // A chat the user can open, not a hidden task of Varys's own; the user hears where it went.
+    expect(s.chatsStarted.map((chat) => chat.folder)).toEqual([folder]);
+    expect(s.tasks).toEqual([]);
+    const told = s.played.find((piece) => /started a chat for it in game/i.test(piece.text));
+    expect(told?.start).toBeLessThan(asked + 5000);
+
+    // Its hooks report it by its whole id, and its outcome is said when it finishes.
+    const id = s.chatsStarted[0]?.id ?? "";
+    const chat = s.sessionHooks(`${id}-aaaa-bbbb-cccc-dddddddddddd`, folder, 502);
+    await chat.starts();
+    await chat.prompts("add a pause menu to the game");
+    // A short turn: only a chat Varys is waiting on is said when it ends this soon.
+    await s.wait(20_000);
+    await chat.stops("I added a pause menu. It opens with escape.");
+    await s.wait(15_000);
+    expect(s.heard().join("\n")).toContain("I added a pause menu.");
+  });
+
   it("goes on in Varys's own chat when that is newer, and says it isn't the user's open chat", async () => {
     const s = await start();
     const game = s.sessionHooks("g1", folder, 501);
