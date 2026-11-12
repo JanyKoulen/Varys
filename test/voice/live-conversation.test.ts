@@ -132,11 +132,10 @@ describe("GPT-Live conversation", () => {
     expect(session.instructions).toContain("on Alex's computer");
     expect(session.instructions).toContain("Dry and friendly.");
     expect(session.instructions).toContain("Delegation policy:");
-    expect(session.instructions).toContain("never say yes or no yourself");
-    expect(session.instructions).toContain(
-      "Never do a task yourself, never answer what depends on today",
-    );
-    expect(session.instructions).toContain("Answer it yourself at once");
+    // It only listens: everything goes on, and the agent gives every answer.
+    expect(session.instructions).toContain("Delegate to the backend everything Alex says to you");
+    expect(session.instructions).toContain("Never answer a question, never do a task yourself");
+    expect(session.instructions).not.toContain("Answer it yourself");
     expect(session.instructions).toContain(
       "Never repeat, summarise or reword what Varys or the agent said",
     );

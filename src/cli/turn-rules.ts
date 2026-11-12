@@ -2,7 +2,7 @@ import type { HeardUser, Voice } from "../voice/attention.js";
 import { onlyListens, promisesWork } from "../voice/live-conversation/promises.js";
 import { remainder } from "../voice/speech.js";
 import { parseApproval } from "./approve.js";
-import { correctsVarys, forVarys, namesVarys } from "./attention.js";
+import { callsVarys, correctsVarys, forVarys, namesVarys, saysGoodbye } from "./attention.js";
 import { stopTask } from "./conversation-router.js";
 
 // The decisions a conversation turns on, each a small function of what Varys knows at that
@@ -10,35 +10,44 @@ import { stopTask } from "./conversation-router.js";
 // whether Varys should speak now. They keep no state and start no timers; the conversation
 // (live-voice.ts) keeps those and asks these.
 
-/** The user's turn is over once they have paused this long. */
-export const turnPauseMs = 1500;
 /**
- * How long after the user's turn the live voice has to reply or hand it on, before Varys
- * deals with it itself: the words are already here, so every second more is only waiting.
+ * The user's words have all come in once none came for this long. They come from the live
+ * voice a moment after they were said, sometimes in bursts.
  */
-export const replyWaitMs = 1000;
-/** How long after "On it." the live voice has to actually hand the words on. */
-export const promiseWaitMs = 1000;
+export const wordsSettleMs = 500;
 /**
- * Varys takes a turn the live voice left only once the microphone has heard no close speech
- * for this long: the user's words come in late and can pause while they go on.
+ * The live voice handed the words on, so it thinks the user is done; Varys passes them on once
+ * the microphone agrees: no close speech for this long, which is more than a pause between
+ * words. While the user still talks, the hand-off waits and the words go on growing.
  */
-export const userDoneMs = 1000;
-/** How much longer Varys waits for that, at most, e.g. with a TV close by. */
+export const handOffQuietMs = 600;
+/**
+ * Without a hand-off, Varys decides the user is done itself once the microphone has heard no
+ * close speech for this long after words that end like a sentence: long enough for a breath,
+ * short enough not to keep the user waiting when the live voice stays silent.
+ */
+export const endOfTurnMs = 1500;
+/**
+ * After words that don't end like a sentence, "check the build and", the user is more likely
+ * pausing to think: Varys waits this long for more.
+ */
+export const midThoughtMs = 2500;
+/**
+ * Where nothing hears the microphone for close speech, only the words tell: a turn without a
+ * hand-off is over once no words came for this long.
+ */
+export const wordsOnlyEndMs = 2500;
+/** How much longer Varys waits for the microphone to go quiet, at most, e.g. with a TV close by. */
 export const userDoneMaxMs = 4000;
 /**
- * The live voice's reply waits until the microphone has heard no close speech for this long,
- * so it doesn't start while the user is still talking.
- */
-export const liveQuietMs = 600;
-/**
- * A filler such as "Checking…" waits longer: it says nothing, so it is only worth saying once
- * the user has clearly stopped, not in a pause to think.
+ * A filler such as "On it." waits until the microphone has heard no close speech for this long:
+ * it says nothing, so it is only worth saying once the user has clearly stopped, not in a pause
+ * to think.
  */
 export const fillerQuietMs = 1200;
 /**
- * A short reply from the live voice, e.g. "Okay, checking that.", is dropped if it would wait
- * longer than this behind Claude's answer: by then it no longer fits.
+ * A filler from the live voice, e.g. "Okay, checking that.", is dropped if it would wait longer
+ * than this: by then it no longer fits.
  */
 export const liveLateMs = 3000;
 /** "Yeah" this soon after Claude's answer is the user acknowledging it, not a new request. */
@@ -98,15 +107,6 @@ export function saysStop(text: string): boolean {
   return stopTask.test(text.trim()) || stopTask.test(sentences.at(-1) ?? "");
 }
 
-/** More than Varys's name and a filler or two: "It's actually the 18 Pro, Varys". */
-export function saysMore(text: string): boolean {
-  const rest = text.replace(
-    /\b(?:varys|varis|vares|verys|veris|verus|hey|hi|ok|okay|um|uh|oh)\b/gi,
-    "",
-  );
-  return wordCount(rest) >= 3;
-}
-
 /** A reply that says nothing yet: "On it.", "Checking that…", "Mhm." */
 export function isFiller(reply: string): boolean {
   return promisesWork(reply) || onlyListens(reply);
@@ -124,6 +124,14 @@ export function unsaid(skipped: string, answer: string): string {
   return remainder(skipped, answer) || answer.trim();
 }
 
+/**
+ * The words end like a sentence: "Check the build." The transcription puts the full stop where
+ * it heard the user end, in any language, so no word list is needed.
+ */
+export function endsLikeSentence(text: string): boolean {
+  return /[.!?…。？！]["'”’)\]]*$/.test(text.trim());
+}
+
 /** Close speech heard this recently: the user may not be done. */
 export function talkedWithin(lastCloseAt: number | undefined, now: number, ms: number): boolean {
   return lastCloseAt !== undefined && now - lastCloseAt < ms;
@@ -131,54 +139,104 @@ export function talkedWithin(lastCloseAt: number | undefined, now: number, ms: n
 
 // Is the turn over?
 
-/** What the live voice is given to deal with the user's turn, once they paused. */
-export function replyWait(reply: string): number {
-  return promisesWork(reply) ? promiseWaitMs : replyWaitMs;
-}
-
-/**
- * The user is done, as far as the microphone can tell: no close speech for `userDoneMs`, or
- * Varys has waited `userDoneMaxMs` for that since `waitingSince`, e.g. with a TV close by.
- */
-export function userDone(lastCloseAt: number | undefined, now: number, waitingSince: number) {
-  return !talkedWithin(lastCloseAt, now, userDoneMs) || now - waitingSince >= userDoneMaxMs;
-}
-
-/** One thing the user said, as the live voice dealt with it. */
-export interface TurnSoFar {
+/** What Varys knows, at a moment, about the user's turn and the microphone. */
+export interface TurnTiming {
+  now: number;
+  /** What the user said so far. */
   text: string;
-  /** The live voice handed it on. */
+  /** When the turn's last words came in. */
+  lastWordsAt: number;
+  /** When the microphone last heard close speech. */
+  lastCloseAt: number | undefined;
+  /** Something hears the microphone for close speech; without it, only the words tell. */
+  canTell: boolean;
+  /** The live voice handed the turn on: it thinks the user is done. */
   handedOn: boolean;
-  /** The live voice replied to it, with `reply`. */
-  replied: boolean;
-  reply: string;
 }
 
 /**
- * What happens to a turn once the live voice's time to deal with it is up:
- * - handed on: the live voice did; nothing more to do.
- * - stop: "stop" while Claude works, which the live voice may only have replied to.
- * - confirm: the answer to "Was that for me?", which the live voice didn't hand on.
- * - unanswered: the live voice neither replied nor handed it on; Varys decides.
- * - promised: it said "On it." without handing it on.
- * - replied: it answered the turn itself.
+ * Varys decides when the user's turn is over, not the live voice: once their words have come
+ * in and the microphone has heard them stop, for a short while after a hand-off, a longer one
+ * without, and longer still after words that stop mid-sentence. A hand-off while the user still
+ * talks waits, so a sentence isn't cut in two.
  */
-export type AfterTurn = "handed on" | "stop" | "confirm" | "unanswered" | "promised" | "replied";
-
-export function afterTurn(
-  turn: TurnSoFar,
-  situation: { working: boolean; confirming: boolean },
-): AfterTurn {
-  if (turn.handedOn) return "handed on";
-  if (situation.working && saysStop(turn.text)) return "stop";
-  if (situation.confirming && parseApproval(turn.text) !== "unclear") return "confirm";
-  // "Yes." to "It's actually the 18 Pro, Varys" only shows the live voice heard its name.
-  if (!turn.replied || (onlyListens(turn.reply) && saysMore(turn.text))) return "unanswered";
-  if (promisesWork(turn.reply)) return "promised";
-  return "replied";
+export function turnOver(turn: TurnTiming): boolean {
+  if (!turn.canTell) {
+    return turn.handedOn || turn.now - turn.lastWordsAt >= wordsOnlyEndMs;
+  }
+  const settledAt = turn.lastWordsAt + (turn.handedOn ? 0 : wordsSettleMs);
+  if (turn.now < settledAt) return false;
+  const quiet = turn.handedOn
+    ? handOffQuietMs
+    : endsLikeSentence(turn.text)
+      ? endOfTurnMs
+      : midThoughtMs;
+  return !talkedWithin(turn.lastCloseAt, turn.now, quiet) || turn.now - settledAt >= userDoneMaxMs;
 }
 
 // Is it meant for Varys?
+
+/** What Varys does with the user's turn once it is over. */
+export type TurnDecision =
+  | { act: "take"; why: string }
+  | { act: "let go"; why: string }
+  | { act: "answer" }
+  | { act: "listen" }
+  | { act: "stop" }
+  | { act: "confirm" }
+  | { act: "goodbye" };
+
+/** What Varys knows about a turn and the conversation once the turn is over. */
+export interface TurnSituation extends UnansweredSituation {
+  /** Claude is working on a request. */
+  working: boolean;
+  /** Varys asked "Was that for me?" and waits for the answer. */
+  confirming: boolean;
+}
+
+/**
+ * What happens to the user's turn once it is over:
+ * - take: Varys passes the words on; the live voice may have handed them on, or said "On it."
+ * - let go: they weren't for Varys, or there was nothing in them; Varys stays quiet.
+ * - answer: an agent asked the user something, and this is the answer, which goes to that
+ *   agent alone; the live voice may say "Okay."
+ * - listen: only Varys's name, to get its ear; nothing to pass on, but the live voice may say
+ *   "Yes?".
+ * - stop: "stop" while Claude works.
+ * - confirm: the answer to "Was that for me?".
+ * - goodbye: the user said they are done talking; Varys says goodbye and the conversation
+ *   closes.
+ * A hand-off or "On it." from the live voice counts as its word that the words were a request,
+ * so only whether the user said them is checked; otherwise Varys decides from the words.
+ */
+export function decideTurn(
+  turn: { text: string; handedOn: boolean; reply: string },
+  situation: TurnSituation,
+): TurnDecision {
+  const words = turn.text.trim();
+  if (situation.asking) return { act: "answer" };
+  // Telling a voice runs a model: asked once, and only when it matters.
+  let heard: HeardUser | undefined;
+  const user = () => {
+    heard ??= situation.user();
+    return heard;
+  };
+  if (!situation.confirming && callsVarys(words)) return { act: "listen" };
+  if (!situation.confirming && saysGoodbye(words)) {
+    return user().heard ? { act: "goodbye" } : { act: "let go", why: user().why };
+  }
+  if (turn.handedOn || promisesWork(turn.reply)) {
+    if (!user().heard) return { act: "let go", why: user().why };
+    return {
+      act: "take",
+      why: turn.handedOn ? "the live voice handed it on" : "the live voice said it is on it",
+    };
+  }
+  if (situation.working && saysStop(words)) return { act: "stop" };
+  if (situation.confirming && parseApproval(words) !== "unclear") return { act: "confirm" };
+  const verdict = takeUnanswered(words, { ...situation, user });
+  return verdict.take ? { act: "take", why: verdict.why } : { act: "let go", why: verdict.why };
+}
 
 /** What Varys knows about words the live voice left unanswered, inside a conversation. */
 export interface UnansweredSituation {
@@ -292,24 +350,58 @@ export function enoughToAdd(words: string): boolean {
 
 // Should Varys speak now?
 
+/** Where the user's turn that the live voice replies to stands. */
+export type ReplyTurn = "open" | "taken" | "let go" | "none";
+
 /**
- * Whether to say the live voice's reply now, wait for the user to stop, or let it go:
- * it waits while the microphone hears close speech, a filler longer, and after `liveLateMs`
- * a filler is dropped while a real reply is said anyway.
+ * Whether to say the live voice's reply now, wait, or let it go. Claude gives every answer, so
+ * the live voice may only acknowledge: a filler such as "On it." or "Mhm.", once its words are
+ * complete, for a turn Varys passed on, once per request, and only once the user has clearly
+ * stopped. Anything else it says is let go: the answer comes from Claude.
  */
-export function liveReplyNow(situation: {
-  reply: string;
+export function liveReplyNow(reply: {
+  text: string;
+  /** Where the turn it replies to stands; "none" when it replies to no turn of the user's. */
+  turn: ReplyTurn;
+  /** Its words are complete: a sentence ended, or none came for a while. */
+  complete: boolean;
+  /** Something already let the user know Varys heard this request. */
+  acked: boolean;
   lastCloseAt: number | undefined;
   now: number;
-  /** When the reply started waiting. */
+  /** When it started waiting. */
   since: number;
-}): "say" | "wait" | "drop" {
-  const fill = isFiller(situation.reply);
-  if (!talkedWithin(situation.lastCloseAt, situation.now, fill ? fillerQuietMs : liveQuietMs)) {
-    return "say";
-  }
-  if (situation.now - situation.since < liveLateMs) return "wait";
-  return fill ? "drop" : "say";
+}): { say: true } | { say: false; wait: true } | { say: false; wait: false; why: string } {
+  const late = reply.now - reply.since >= liveLateMs;
+  const wait = { say: false, wait: true } as const;
+  const drop = (why: string) => ({ say: false, wait: false, why }) as const;
+  if (reply.turn === "none") return drop("it replied to nothing the user said");
+  if (reply.turn === "let go") return drop("it replied to words Varys let go");
+  if (!reply.complete) return late ? drop("it would come too late") : wait;
+  if (!isFiller(reply.text)) return drop("Claude gives the answer");
+  if (reply.acked) return drop("Varys already let the user know it heard them");
+  if (reply.turn === "open") return late ? drop("it would come too late") : wait;
+  if (!talkedWithin(reply.lastCloseAt, reply.now, fillerQuietMs)) return { say: true };
+  return late ? drop("the user didn't stop talking") : wait;
+}
+
+/**
+ * Whether Claude's answer, ready to be said, starts now: not while the user is in the middle of
+ * saying something, as a person would wait for them to finish. After `userDoneMaxMs` it starts
+ * anyway, e.g. with a TV close by; talking over it still stops it.
+ */
+export function answerNow(situation: {
+  /** The user is on a turn Varys hasn't decided about yet. */
+  userTurnOpen: boolean;
+  lastCloseAt: number | undefined;
+  now: number;
+  /** When the answer was ready. */
+  since: number;
+}): boolean {
+  if (situation.now - situation.since >= userDoneMaxMs) return true;
+  return (
+    !situation.userTurnOpen && !talkedWithin(situation.lastCloseAt, situation.now, handOffQuietMs)
+  );
 }
 
 /**

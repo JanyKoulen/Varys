@@ -1,70 +1,150 @@
 import { describe, expect, it } from "vitest";
 import {
-  afterTurn,
+  answerNow,
   bargesIn,
+  decideTurn,
+  endsLikeSentence,
   enoughToAdd,
   handedOnLate,
   liveReplyNow,
-  replyWait,
   saysNothing,
   saysStop,
   shortAddition,
   stopsAnswer,
   stopsLiveReply,
+  type TurnSituation,
   takeUnanswered,
+  turnOver,
   type UnansweredSituation,
   unsaid,
-  userDone,
   whileBusy,
 } from "../../src/cli/turn-rules.js";
 
 const now = 100_000;
 
 describe("is the turn over", () => {
-  it("gives the live voice a moment after the user paused, shorter once it said 'On it.'", () => {
-    expect(replyWait("")).toBe(1000);
-    expect(replyWait("Sure, what's up?")).toBe(1000);
-    expect(replyWait("On it.")).toBe(1000);
+  const turn = { text: "check the build.", lastWordsAt: now, canTell: true, handedOn: false };
+
+  it("waits for the words to settle and the microphone to hear the user stop", () => {
+    // Words still coming in.
+    expect(turnOver({ ...turn, now: now + 300, lastCloseAt: undefined })).toBe(false);
+    // A breath after a sentence is not the end; a second and a half of quiet is.
+    expect(turnOver({ ...turn, now: now + 1000, lastCloseAt: now - 200 })).toBe(false);
+    expect(turnOver({ ...turn, now: now + 1400, lastCloseAt: now - 200 })).toBe(true);
   });
 
-  it("waits while the microphone still hears close speech, but not forever", () => {
-    expect(userDone(undefined, now, now)).toBe(true);
-    expect(userDone(now - 1500, now, now)).toBe(true);
-    expect(userDone(now - 300, now, now)).toBe(false);
-    // A TV close by keeps the microphone busy: Varys stops waiting after four seconds.
-    expect(userDone(now - 300, now, now - 4000)).toBe(true);
+  it("waits longer after words that stop mid-sentence, as the user is likely thinking", () => {
+    const unfinished = { ...turn, text: "check the build and" };
+    expect(turnOver({ ...unfinished, now: now + 1800, lastCloseAt: now - 200 })).toBe(false);
+    expect(turnOver({ ...unfinished, now: now + 2400, lastCloseAt: now - 200 })).toBe(true);
   });
 
-  const turn = { text: "check the build", handedOn: false, replied: false, reply: "" };
-  const calm = { working: false, confirming: false };
+  it("takes a hand-off of the live voice once the microphone agrees, not while the user talks", () => {
+    const handed = { ...turn, handedOn: true };
+    expect(turnOver({ ...handed, now, lastCloseAt: now - 700 })).toBe(true);
+    expect(turnOver({ ...handed, now, lastCloseAt: now - 200 })).toBe(false);
+    expect(turnOver({ ...handed, now: now + 500, lastCloseAt: now - 200 })).toBe(true);
+  });
 
-  it("leaves a turn the live voice handed on", () => {
-    expect(afterTurn({ ...turn, handedOn: true }, calm)).toBe("handed on");
+  it("stops waiting on a microphone kept busy, e.g. by a TV close by", () => {
+    expect(turnOver({ ...turn, now: now + 4400, lastCloseAt: now + 4300 })).toBe(false);
+    expect(turnOver({ ...turn, now: now + 4500, lastCloseAt: now + 4400 })).toBe(true);
+  });
+
+  it("goes by the words alone where nothing hears the microphone", () => {
+    const blind = { ...turn, canTell: false, lastCloseAt: undefined };
+    expect(turnOver({ ...blind, now: now + 2000 })).toBe(false);
+    expect(turnOver({ ...blind, now: now + 2500 })).toBe(true);
+    expect(turnOver({ ...blind, now, handedOn: true })).toBe(true);
+  });
+
+  it("tells words that end like a sentence by their punctuation, in any language", () => {
+    expect(endsLikeSentence("Check the build.")).toBe(true);
+    expect(endsLikeSentence("What time is it?")).toBe(true);
+    expect(endsLikeSentence("Kolla bygget!")).toBe(true);
+    expect(endsLikeSentence("今何時？")).toBe(true);
+    expect(endsLikeSentence("check the build,")).toBe(false);
+    expect(endsLikeSentence("check the build and")).toBe(false);
+  });
+});
+
+describe("what happens to the turn", () => {
+  const close = { heard: true, why: "it was close to the device" };
+  const situation: TurnSituation = {
+    asking: false,
+    user: () => close,
+    claudeAsked: false,
+    answeredJustNow: false,
+    vouched: false,
+    canTell: true,
+    working: false,
+    confirming: false,
+  };
+  const turn = { text: "check the build", handedOn: false, reply: "" };
+  const far = { heard: false, why: "it sounded far away" };
+
+  it("passes on what the live voice handed on or promised, if the user said it", () => {
+    expect(decideTurn({ ...turn, handedOn: true }, situation)).toEqual({
+      act: "take",
+      why: "the live voice handed it on",
+    });
+    expect(decideTurn({ ...turn, reply: "On it." }, situation)).toEqual({
+      act: "take",
+      why: "the live voice said it is on it",
+    });
+    expect(decideTurn({ ...turn, handedOn: true }, { ...situation, user: () => far })).toEqual({
+      act: "let go",
+      why: "it sounded far away",
+    });
+  });
+
+  it("passes on the user's words the live voice answered itself: Claude gives every answer", () => {
+    const answered = { ...turn, text: "what time is it", reply: "It's five." };
+    expect(decideTurn(answered, situation).act).toBe("take");
+  });
+
+  it("gives an agent's question its answer, without checking whose voice it was", () => {
+    let asked = false;
+    const user = () => {
+      asked = true;
+      return close;
+    };
+    expect(decideTurn({ ...turn, text: "yes" }, { ...situation, asking: true, user })).toEqual({
+      act: "answer",
+    });
+    expect(asked).toBe(false);
+  });
+
+  it("listens when only called by name, and says goodbye when the user is done", () => {
+    expect(decideTurn({ ...turn, text: "Varys?" }, situation)).toEqual({ act: "listen" });
+    expect(decideTurn({ ...turn, text: "thanks Varys, that's all" }, situation)).toEqual({
+      act: "goodbye",
+    });
+    // A TV saying it doesn't end the conversation.
+    expect(
+      decideTurn({ ...turn, text: "that's all for tonight" }, { ...situation, user: () => far }),
+    ).toEqual({ act: "let go", why: "it sounded far away" });
   });
 
   it("stops Claude on 'stop' while it works, though the live voice only replied", () => {
-    const stop = { ...turn, text: "Okay, stop.", replied: true, reply: "Okay, stopping." };
-    expect(afterTurn(stop, { ...calm, working: true })).toBe("stop");
-    expect(afterTurn(stop, calm)).toBe("replied");
+    const stop = { ...turn, text: "Okay, stop.", reply: "Okay, stopping." };
+    expect(decideTurn(stop, { ...situation, working: true })).toEqual({ act: "stop" });
   });
 
   it("takes a yes or no as the answer to 'Was that for me?'", () => {
-    expect(afterTurn({ ...turn, text: "yes" }, { ...calm, confirming: true })).toBe("confirm");
-    expect(afterTurn({ ...turn, text: "play jazz" }, { ...calm, confirming: true })).toBe(
-      "unanswered",
-    );
+    const confirming = { ...situation, confirming: true };
+    expect(decideTurn({ ...turn, text: "yes" }, confirming)).toEqual({ act: "confirm" });
+    expect(decideTurn({ ...turn, text: "play jazz" }, confirming).act).toBe("take");
   });
 
-  it("tells unanswered, promised and answered turns apart", () => {
-    expect(afterTurn(turn, calm)).toBe("unanswered");
-    expect(afterTurn({ ...turn, replied: true, reply: "On it." }, calm)).toBe("promised");
-    expect(afterTurn({ ...turn, replied: true, reply: "It's 5 pm." }, calm)).toBe("replied");
-    // "Yes." only shows the live voice heard its name, not that it dealt with the request.
-    const named = { ...turn, text: "It's actually the 18 Pro, Varys", replied: true };
-    expect(afterTurn({ ...named, reply: "Yes." }, calm)).toBe("unanswered");
-    expect(afterTurn({ ...turn, text: "Varys", replied: true, reply: "Yes?" }, calm)).toBe(
-      "replied",
-    );
+  it("asks whose voice it was at most once a turn, since that runs a model", () => {
+    let asked = 0;
+    const user = () => {
+      asked += 1;
+      return far;
+    };
+    decideTurn({ ...turn, text: "that's all for tonight" }, { ...situation, user });
+    expect(asked).toBe(1);
   });
 });
 
@@ -135,10 +215,10 @@ describe("is it meant for Varys", () => {
   });
 
   it("knows the live voice handing on what Varys already passed on", () => {
-    const rescued = { words: "Varys, check the build it is late", at: now - 2000 };
-    expect(handedOnLate(rescued, "check the build", now)).toBe(true);
-    expect(handedOnLate(rescued, "play some jazz", now)).toBe(false);
-    expect(handedOnLate(rescued, "check the build", now + 10_000)).toBe(false);
+    const taken = { words: "Varys, check the build it is late", at: now - 2000 };
+    expect(handedOnLate(taken, "check the build", now)).toBe(true);
+    expect(handedOnLate(taken, "play some jazz", now)).toBe(false);
+    expect(handedOnLate(taken, "check the build", now + 10_000)).toBe(false);
     expect(handedOnLate(undefined, "check the build", now)).toBe(false);
   });
 
@@ -178,20 +258,55 @@ describe("is it meant for Varys", () => {
 });
 
 describe("should Varys speak now", () => {
-  it("says the live voice's reply once the user stopped, a filler only once clearly stopped", () => {
-    const reply = { reply: "It's five o'clock.", now, since: now };
-    expect(liveReplyNow({ ...reply, lastCloseAt: undefined })).toBe("say");
-    expect(liveReplyNow({ ...reply, lastCloseAt: now - 700 })).toBe("say");
-    expect(liveReplyNow({ ...reply, lastCloseAt: now - 200 })).toBe("wait");
-    const filler = { ...reply, reply: "Checking that." };
-    expect(liveReplyNow({ ...filler, lastCloseAt: now - 700 })).toBe("wait");
-    expect(liveReplyNow({ ...filler, lastCloseAt: now - 1300 })).toBe("say");
+  const reply = {
+    text: "On it.",
+    turn: "taken" as const,
+    complete: true,
+    acked: false,
+    lastCloseAt: undefined,
+    now,
+    since: now,
+  };
+
+  it("says the live voice's filler for a turn Varys took, once the user clearly stopped", () => {
+    expect(liveReplyNow(reply)).toEqual({ say: true });
+    expect(liveReplyNow({ ...reply, lastCloseAt: now - 1300 })).toEqual({ say: true });
+    expect(liveReplyNow({ ...reply, lastCloseAt: now - 700 })).toEqual({ say: false, wait: true });
+    // Its words still coming, or the turn not decided yet: it waits.
+    expect(liveReplyNow({ ...reply, complete: false })).toEqual({ say: false, wait: true });
+    expect(liveReplyNow({ ...reply, turn: "open" })).toEqual({ say: false, wait: true });
   });
 
-  it("drops a filler the user kept talking over, but still says a real reply", () => {
-    const late = { now, since: now - 3000, lastCloseAt: now - 200 };
-    expect(liveReplyNow({ ...late, reply: "On it." })).toBe("drop");
-    expect(liveReplyNow({ ...late, reply: "It's five o'clock." })).toBe("say");
+  it("lets go of anything but a filler, as Claude gives every answer", () => {
+    expect(liveReplyNow({ ...reply, text: "It's five o'clock." })).toEqual({
+      say: false,
+      wait: false,
+      why: "Claude gives the answer",
+    });
+  });
+
+  it("says one filler per request, and none about words Varys let go", () => {
+    expect(liveReplyNow({ ...reply, acked: true }).say).toBe(false);
+    expect(liveReplyNow({ ...reply, turn: "let go" }).say).toBe(false);
+    expect(liveReplyNow({ ...reply, turn: "none" }).say).toBe(false);
+  });
+
+  it("drops a filler the user kept talking over", () => {
+    const late = { ...reply, since: now - 3000, lastCloseAt: now - 200 };
+    expect(liveReplyNow(late)).toEqual({
+      say: false,
+      wait: false,
+      why: "the user didn't stop talking",
+    });
+  });
+
+  it("holds Claude's answer while the user is in the middle of saying something", () => {
+    const ready = { userTurnOpen: false, lastCloseAt: undefined, now, since: now };
+    expect(answerNow(ready)).toBe(true);
+    expect(answerNow({ ...ready, userTurnOpen: true })).toBe(false);
+    expect(answerNow({ ...ready, lastCloseAt: now - 200 })).toBe(false);
+    // Not forever, e.g. with a TV close by: talking over it still stops it.
+    expect(answerNow({ ...ready, userTurnOpen: true, since: now - 4000 })).toBe(true);
   });
 
   it("stops talking for 'stop' or a real sentence, not for 'okay, great'", () => {

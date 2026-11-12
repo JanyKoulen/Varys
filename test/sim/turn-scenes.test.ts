@@ -163,12 +163,14 @@ describe("turn scenes", () => {
     expect(s.tasks).toHaveLength(1);
   });
 
-  it("small talk said to Varys by name is still the live voice's to answer", async () => {
+  it("small talk said to Varys by name goes to Claude, which gives every answer", async () => {
     const s = await start();
     await s.user.says("Varys how are you");
     await s.wait(speechMs("Varys how are you") + 6000);
 
     expect(s.live[0]?.heard).toEqual(["Varys how are you"]);
-    expect(s.tasks).toEqual([]);
+    expect(s.tasks.map((task) => task.request)).toEqual(["Varys how are you"]);
+    // The live voice's own "Hi Alex, all good here." isn't said: the answer is Claude's.
+    expect(s.heard().join("\n")).not.toContain("all good here");
   });
 });

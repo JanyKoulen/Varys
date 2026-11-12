@@ -6,7 +6,7 @@ import { createSim, type Sim, type SimOptions } from "./sim.js";
 // One conversation path: the live voice replies at once and hands the user's words on, Varys
 // decides where they go, and Claude answers out loud in its own words.
 
-/** The live voice answers small talk itself and hands everything else on. */
+/** The live voice answers small talk itself, as it may, and hands everything else on. */
 const brain: LiveBrain = (heard) => {
   if (/^(hi|hello|how are you|thanks)/i.test(heard)) return { say: "Hi Alex, all good here." };
   return { say: "On it.", handOff: true };
@@ -33,6 +33,10 @@ const agent: AgentScript = async (task, { work, write, signal }) => {
   if (/shorter/i.test(task.request)) {
     await work(1500);
     return { ok: true, spoken: "Done, it's two lines now." };
+  }
+  if (/how are you/i.test(task.request)) {
+    await work(1000);
+    return { ok: true, spoken: "All good, Alex." };
   }
   if (/pause menu/i.test(task.request)) {
     await work(2000);
@@ -74,13 +78,13 @@ describe("conversation scenes", () => {
     expect(s.overlaps()).toEqual([]);
   });
 
-  it("small talk is answered at once by the live voice, without Claude", async () => {
+  it("small talk is answered by Claude too, in Varys's one voice, not by the live voice", async () => {
     const s = await start();
     await s.user.says("hi Varys how are you");
-    await s.wait(3000);
+    await s.wait(5000);
 
-    expect(s.heard()).toEqual(["chime:", "tts: Hi Alex, all good here."]);
-    expect(s.tasks).toEqual([]);
+    expect(s.tasks.map((task) => task.request)).toEqual(["hi Varys how are you"]);
+    expect(s.heard()).toEqual(["chime:", "tts: All good, Alex."]);
   });
 
   it("'write an email to my sister' starts Claude, whose own words are said as it writes", async () => {
@@ -197,7 +201,7 @@ describe("conversation scenes", () => {
     await s.sessionHooks("g2", "/Users/alex/old/game", 502).starts();
     await s.user.says("start a task in the game add a pause menu");
     await s.wait(4000);
-    expect(s.heard()).toContain("tts: There are 2: game in code, or game in old.");
+    expect(s.heard()).toContain("tts: There are 2: game in code, or game in old. Which one?");
     expect(s.tasks).toEqual([]);
 
     await s.user.says("the one in code");

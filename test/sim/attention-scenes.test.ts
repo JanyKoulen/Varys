@@ -7,7 +7,10 @@ import { createSim, type Sim, type SimOptions } from "./sim.js";
 // speech close to the device gets an answer or "Was that for me?", far sound is ignored, the
 // user can talk over Varys, and whatever Varys hears and doesn't answer is traced with why.
 
-/** Small talk and goodbyes are the live voice's own; it lets pass what it thinks isn't for it. */
+/**
+ * The live voice replies to small talk, goodbyes and stories itself, as it may: Varys doesn't say
+ * those replies, Claude answers. It lets pass what it thinks isn't for it.
+ */
 const brain: LiveBrain = (heard) => {
   if (/^(hi|hello|how are you)/i.test(heard)) return { say: "Hi Alex, all good here." };
   if (/thanks varys|that's all/i.test(heard)) return { say: "Anytime." };
@@ -29,6 +32,14 @@ const tale =
 
 const agent: AgentScript = async (task, { work, write }) => {
   if (/make some tea/i.test(task.request)) return { ok: false, spoken: "" };
+  if (/long story/i.test(task.request)) {
+    await work(1000);
+    for (const sentence of tale.split(/(?<=\.) /)) {
+      write(`${sentence} `);
+      await work(300);
+    }
+    return { ok: true, spoken: tale };
+  }
   if (/open x/i.test(task.request)) {
     write("Opening X now, and I'll scroll through it. ");
     await work(8000);
@@ -263,7 +274,7 @@ describe("attention scenes", () => {
     const s = await start();
     await wake(s);
     await s.user.says("open X and scroll through it");
-    await s.wait(2500);
+    await s.wait(1500);
     expect(s.heard().at(-1)).toMatch(/^tts: Opening X now/);
 
     await s.user.says("how long is this going to take");
@@ -296,7 +307,7 @@ describe("attention scenes", () => {
     expect(s.heard().at(-1)).toBe(`tts: ${story}`);
   });
 
-  it("'stop' said over the live voice's long story stops it at once", async () => {
+  it("'stop' said over a long story stops it at once", async () => {
     const s = await start();
     await wake(s);
     await s.user.says("tell me a long story");
@@ -314,7 +325,7 @@ describe("attention scenes", () => {
     );
   });
 
-  it("'okay' said over the live voice's story lets it go on", async () => {
+  it("'okay' said over a story lets it go on", async () => {
     const s = await start();
     await wake(s);
     await s.user.says("tell me a long story");
@@ -352,13 +363,13 @@ describe("attention scenes", () => {
     expect(s.ducks.slice(2, 3)).toEqual(["down"]);
   });
 
-  it("'thanks Varys' closes the conversation once Varys has replied", async () => {
+  it("'thanks Varys' closes the conversation once Varys has said goodbye", async () => {
     const s = await start();
     await wake(s);
     await s.user.says("thanks Varys that's all");
     await s.wait(8000);
 
-    expect(s.heard()).toEqual(["chime:", "tts: Anytime.", "tone: closing"]);
+    expect(s.heard()).toEqual(["chime:", "tts: Okay, talk soon.", "tone: closing"]);
     expect(s.lines.some((line) => line.includes("conversation ended (the user said goodbye"))).toBe(
       true,
     );

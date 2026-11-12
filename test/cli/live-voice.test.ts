@@ -277,8 +277,9 @@ describe("live voice", () => {
     session?.say({ speaker: "assistant", text: "Claude asks if you're ready." });
     session?.say({ speaker: "user", text: "yes" });
     session?.say({ speaker: "assistant", text: "Okay." });
-    await vi.advanceTimersByTimeAsync(2000);
-    expect(t.spoken).toEqual(["Okay."]);
+    await vi.advanceTimersByTimeAsync(4000);
+    // Nor is its "Okay." to a "yes" with nothing in it to act on: Varys stays quiet about it.
+    expect(t.spoken).toEqual([]);
   });
 
   it("asks an agent's question in the conversation and hears the answer there", async () => {
@@ -466,11 +467,11 @@ describe("live voice", () => {
     await vi.advanceTimersByTimeAsync(2000);
     expect(t.spoken).toEqual(["Done, the issue is created."]);
 
-    // Once the user speaks, the live voice replies as usual.
+    // Its reply to the user's "thanks" isn't said either: the answers are Claude's.
     session?.say({ speaker: "user", text: "thanks" });
     session?.say({ speaker: "assistant", text: "You're welcome." });
-    await vi.advanceTimersByTimeAsync(2000);
-    expect(t.spoken).toEqual(["Done, the issue is created.", "You're welcome."]);
+    await vi.advanceTimersByTimeAsync(4000);
+    expect(t.spoken).toEqual(["Done, the issue is created."]);
   });
 
   it("has the live voice say Varys's own reply word for word", async () => {
@@ -535,7 +536,8 @@ describe("live voice", () => {
     await vi.advanceTimersByTimeAsync(6000);
     expect(signal?.aborted).toBe(true);
     expect(t.lines).toContain("stopped Claude's task, as the user asked");
-    expect(session?.forgotten).toBe(1);
+    // Once for the request Varys passed on, once for "Stop.".
+    expect(session?.forgotten).toBe(2);
   });
 
   it("holds short bits said while Claude works, and passes them on together once it is done", async () => {
@@ -622,7 +624,9 @@ describe("live voice", () => {
     session?.say({ speaker: "user", text: "Varys" });
     session?.say({ speaker: "assistant", text: "Yes." });
     await vi.advanceTimersByTimeAsync(6000);
+    // Only called by name: the live voice's "Yes." lets the user know Varys listens.
     expect(t.routed).toEqual([]);
+    expect(t.spoken).toEqual(["Yes."]);
     session?.say({ speaker: "user", text: "the new iPhone is red, Varys" });
     session?.say({ speaker: "assistant", text: "Yes." });
     await vi.advanceTimersByTimeAsync(6000);
@@ -645,7 +649,10 @@ describe("live voice", () => {
     close = true;
     session?.say({ speaker: "user", text: "what's the weather" });
     t.microphones.emit("computer", new Int16Array(1600));
-    await session?.handOff("what's the weather");
+    close = false;
+    void session?.handOff("what's the weather");
+    // Passed on once the microphone has heard the user stop.
+    await vi.advanceTimersByTimeAsync(1000);
     expect(t.routed).toEqual(["what's the weather"]);
   });
 
@@ -816,9 +823,10 @@ describe("live voice", () => {
     await flush();
     const session = t.conversation.sessions[0];
     clock = 1000;
-    session?.say({ speaker: "user", text: "What time is it?" });
+    session?.say({ speaker: "user", text: "Check my calendar." });
     clock = 1600;
-    session?.say({ speaker: "assistant", text: "It's nine." });
+    session?.say({ speaker: "assistant", text: "One moment." });
+    await session?.handOff("Check my calendar.");
     session?.end("closed");
     await flush();
     expect(t.lines).toContain(
@@ -929,10 +937,12 @@ describe("live voice", () => {
     for (let i = 0; i < 20; i++) await piece();
     expect(t.speeches.map((speech) => speech.said())).not.toContain("Checking that.");
 
-    // A real reply once the user has stopped is said, after a short moment.
+    // Once the user has stopped, the whole thought goes to Claude, which gives the answer.
+    for (let i = 0; i < 10; i++) await piece();
+    expect(t.routed).toEqual(["can you check the deployment logs"]);
     session?.say({ speaker: "assistant", text: "The logs look clean." });
-    await piece();
-    expect(t.speeches.map((speech) => speech.said())).toContain("The logs look clean.");
+    for (let i = 0; i < 20; i++) await piece();
+    expect(t.speeches.map((speech) => speech.said())).not.toContain("The logs look clean.");
   });
 
   it("starts fresh when asked, after saying so", async () => {
@@ -979,16 +989,17 @@ describe("live voice", () => {
     expect(session?.closed).toBe(true);
   });
 
-  it("closes once Varys has said nothing for the idle time", async () => {
+  it("closes once nothing was said for the idle time, whatever the live voice says to itself", async () => {
     const t = setup();
     t.live.watch("computer");
     t.wake("computer");
     await flush();
     await vi.advanceTimersByTimeAsync(20_000);
+    // Not said out loud, so it doesn't keep the conversation open.
     t.conversation.sessions[0]?.say({ speaker: "assistant", text: "Anything else?" });
-    await vi.advanceTimersByTimeAsync(20_000);
+    await vi.advanceTimersByTimeAsync(9_000);
     expect(t.conversation.sessions[0]?.closed).toBe(false);
-    await vi.advanceTimersByTimeAsync(11_000);
+    await vi.advanceTimersByTimeAsync(2_000);
     expect(t.conversation.sessions[0]?.closed).toBe(true);
   });
 
@@ -1065,7 +1076,7 @@ describe("live voice", () => {
     await flush();
     const session = t.conversation.sessions[0];
     for (let i = 0; i < 7; i++) {
-      session?.say({ speaker: "user", text: "and another thing " });
+      session?.say({ speaker: "user", text: "what about another thing? " });
       await vi.advanceTimersByTimeAsync(2_000);
       session?.say({ speaker: "assistant", text: "Sure." });
       await vi.advanceTimersByTimeAsync(18_000);
@@ -1127,7 +1138,8 @@ describe("live voice", () => {
     t.live.watch("computer");
     t.wake("computer");
     await flush();
-    t.conversation.sessions[0]?.say({ speaker: "assistant", text: "Okay." });
+    await t.conversation.sessions[0]?.handOff("check my calendar");
+    await flush();
     await vi.advanceTimersByTimeAsync(25_000);
     t.conversation.sessions[0]?.say({ speaker: "user", text: "and in the game project " });
     await vi.advanceTimersByTimeAsync(30_000);

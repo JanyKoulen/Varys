@@ -73,6 +73,12 @@ export function speaksToVarys(words: string): boolean {
   return !saysGoodbye(text);
 }
 
+/** Only Varys's name, maybe with a filler: "Varys?", "Hey Varys, um". The user wants its ear. */
+export function callsVarys(words: string): boolean {
+  const rest = besidesName(words.trim());
+  return rest !== undefined && empty.test(rest);
+}
+
 /**
  * A request or question put to Varys by name, e.g. "Varys, could you play some jazz?", which
  * Varys can promise to work on before the agent has read it.

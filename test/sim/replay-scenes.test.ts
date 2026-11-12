@@ -63,20 +63,20 @@ describe("replayed conversations", () => {
     const { report } = await play("one-thought-two-requests");
     const project = report.requests.filter((request) => request.folder !== undefined);
 
-    // On the Mac the second closed the project's chat, and Varys said "Okay, I stopped."
+    // On the Mac the second closed the project's chat, and Varys said "Okay, I stopped." Now
+    // the whole thought goes as one request (below), so there is no second one to join.
     expect(project).toHaveLength(1);
     expect(project[0]?.cancelled).toBe(false);
-    expect(project[0]?.added).toEqual([
-      "They want the code quality itself explained in plain words.",
-    ]);
     expect(report.said.map((entry) => entry.text).join(" ")).not.toMatch(/stopped/i);
   });
 
-  it.fails("one thought said with a breath in it goes to Claude as one request", async () => {
+  it("one thought said with a breath in it goes to Claude as one request", async () => {
     const { report } = await play("one-thought-two-requests");
+    const why = describeReport(report).join("\n");
 
-    // The live voice hands on at the breath and takes the rest as a new turn; Varys passes
-    // both on as they come. The rest should join the request it belongs to.
-    expect(report.splits, describeReport(report).join("\n")).toEqual([]);
+    // The live voice hands on at the breath, while the user goes on: Varys waits for the
+    // microphone to hear them stop, and passes on the whole thought.
+    expect(report.splits, why).toEqual([]);
+    expect(report.requests[0]?.words, why).toMatch(/tell me more about it\? The quality itself/);
   });
 });
