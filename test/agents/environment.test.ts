@@ -1,6 +1,10 @@
 import { delimiter } from "node:path";
 import { describe, expect, it } from "vitest";
-import { agentEnvironment, extraPathDirectories } from "../../src/agents/environment.js";
+import {
+  agentEnvironment,
+  extraPathDirectories,
+  userSessionEnvironment,
+} from "../../src/agents/environment.js";
 
 describe("agentEnvironment", () => {
   it("marks the run and keeps the rest of the environment", () => {
@@ -29,5 +33,14 @@ describe("agentEnvironment", () => {
   it("does not let callers override VARYS_RUN", () => {
     const env = agentEnvironment({ VARYS_RUN: "old" }, "run-2", { VARYS_RUN: "other" });
     expect(env.VARYS_RUN).toBe("run-2");
+  });
+});
+
+describe("userSessionEnvironment", () => {
+  it("leaves VARYS_RUN out, so the session's hooks report it like the user's own", () => {
+    const env = userSessionEnvironment({ HOME: "/home/user", PATH: "/usr/bin", VARYS_RUN: "r" });
+    expect(env.VARYS_RUN).toBeUndefined();
+    expect(env.HOME).toBe("/home/user");
+    expect((env.PATH ?? "").split(delimiter)).toEqual(["/usr/bin", ...extraPathDirectories()]);
   });
 });

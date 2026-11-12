@@ -218,6 +218,8 @@ export const handOffRequestSchema = z.object({
   request: z.string().min(1).max(4000),
   /** Into the user's own chat in the project, rather than a new one. */
   sameChat: z.boolean().optional(),
+  /** A few words naming a new chat for it, as the agent's list of sessions shows it. */
+  name: z.string().min(1).max(80).optional(),
 });
 export const handOffResponseSchema = z.object({ text: z.string() });
 /** What the voice is doing in the place the view shows. */

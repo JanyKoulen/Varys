@@ -9,7 +9,7 @@ import {
   recentProjectNote,
   toolActivity,
 } from "../../src/cli/conversation-tasks.js";
-import type { Agent, AgentRequest } from "../../src/core/providers.js";
+import type { Agent, AgentRequest, VisibleStart } from "../../src/core/providers.js";
 import type { ShelfEntry } from "../../src/routines/shelf.js";
 
 /** A real folder: a project whose folder is gone isn't run. */
@@ -27,6 +27,12 @@ function setup(
     warmable?: boolean;
     /** The agent in each folder, instead of the stand-in that answers "Done." at once. */
     agent?: (folder: string) => Agent;
+    /**
+     * Whether project requests go into chats the user can see, and how the agent starts one:
+     * a new chat with id "7c5dcf5d" by default.
+     */
+    visible?: boolean;
+    startVisible?: Agent["startVisible"];
   } = {},
 ) {
   const runs: { folder: string; request: AgentRequest }[] = [];
@@ -36,8 +42,23 @@ function setup(
   const spoken: string[] = [];
   /** What the agents' timing trace said, e.g. "agent +0.3s started". */
   const traced: string[] = [];
+  /** Chats started where the user can see them, and session ids whose outcome is said. */
+  const visibleStarts: VisibleStart[] = [];
+  const expected: string[] = [];
+  const startVisible: NonNullable<Agent["startVisible"]> =
+    options.startVisible ??
+    (async () => ({
+      ok: true,
+      id: "7c5dcf5d",
+      sessionId: "7c5dcf5d-full",
+      open: "claude attach 7c5dcf5d",
+    }));
   const agentIn = (folder: string): Agent => ({
     name: "claude-code",
+    startVisible: async (start) => {
+      visibleStarts.push(start);
+      return startVisible(start);
+    },
     available: async () => ({ ok: true }) as unknown as Awaited<ReturnType<Agent["available"]>>,
     run: async (request) => {
       runs.push({ folder, request });
@@ -84,6 +105,8 @@ function setup(
         told.push({ agent: agent.name, text });
         return { result: "sent", agent };
       },
+      expectOutcome: (session: string) => expected.push(session),
+      lastAnswer: () => undefined,
     },
     task: (
       _title: string,
@@ -111,8 +134,11 @@ function setup(
       named: (words: string) => (/\bwebsite\b/.test(words) ? [site] : []),
     },
     savedSessions: async () => options.saved ?? [],
+    ...(options.visible === undefined
+      ? {}
+      : { visibleChats: async () => options.visible ?? false }),
   });
-  return { tasks, runs, told, spoken, chats, warmed, traced };
+  return { tasks, runs, told, spoken, chats, warmed, traced, visibleStarts, expected };
 }
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -158,6 +184,109 @@ describe("handing a request to a project", () => {
     await settle();
     expect(t.runs.map((run) => run.request.resumeSessionId)).toEqual(["mine"]);
     expect(t.chats).toEqual(["your chat"]);
+  });
+});
+
+describe("project requests in chats the user can see", () => {
+  const openChat = (state: AgentStatus["state"], sessionId = "mine"): AgentStatus => ({
+    id: `chat-${sessionId}`,
+    name: "website",
+    folder: site.folder,
+    sessionId,
+    socket: `/sock/${sessionId}`,
+    state,
+    lastActive: 1,
+  });
+
+  it("starts a new chat in Claude Code's own list for a request naming the project", async () => {
+    const t = setup({ visible: true });
+    const routed = await t.tasks.route("Varys, how many commits are on my website?", {
+      working: false,
+    });
+    expect(routed).toEqual({ say: "Okay, I started a chat for it in website." });
+    expect(t.visibleStarts).toHaveLength(1);
+    expect(t.visibleStarts[0]?.name).toBe("how many commits are on my website");
+    expect(t.visibleStarts[0]?.prompt).toMatch(/^Varys, how many commits are on my website\?\n/);
+    expect(t.visibleStarts[0]?.prompt).toContain("start that message with the outcome");
+    // Its outcome is said when it finishes; nothing ran as Varys's own task.
+    expect(t.expected).toEqual(["7c5dcf5d-full"]);
+    expect(t.runs).toEqual([]);
+  });
+
+  it("puts it into the chat the user has open there, rather than a new one", async () => {
+    const t = setup({ visible: true, open: [openChat("waiting")] });
+    const routed = await t.tasks.route("check the header on my website", { working: false });
+    expect(routed).toEqual({ say: "Okay, I passed it to your chat in website." });
+    expect(t.told).toEqual([{ agent: "website", text: "check the header on my website" }]);
+    expect(t.visibleStarts).toEqual([]);
+  });
+
+  it("leaves a chat busy with the user's own work alone, and starts another", async () => {
+    const t = setup({ visible: true, open: [openChat("working")] });
+    await t.tasks.route("check the header on my website", { working: false });
+    expect(t.told).toEqual([]);
+    expect(t.visibleStarts).toHaveLength(1);
+  });
+
+  it("puts the next request into the chat it just started, once that reports itself", async () => {
+    const open: AgentStatus[] = [];
+    const t = setup({ visible: true, open });
+    await t.tasks.route("add a contact page to my website", { working: false });
+    // The chat's hooks report it a moment after it starts, while it works.
+    setTimeout(() => open.push(openChat("working", "7c5dcf5d-full")), 50);
+    const routed = await t.tasks.route("on my website, make it blue too", { working: false });
+    expect(routed).toEqual({ say: "Okay." });
+    expect(t.told).toEqual([{ agent: "website", text: "on my website, make it blue too" }]);
+    expect(t.visibleStarts).toHaveLength(1);
+  });
+
+  it("runs it as Varys's own task when the agent can't start such a chat there", async () => {
+    const t = setup({
+      visible: true,
+      startVisible: async () => ({ ok: false, reason: "claude --bg: Workspace not trusted." }),
+    });
+    const routed = await t.tasks.route("check the header on my website", { working: false });
+    if (!("answer" in routed)) throw new Error("expected Varys's own task");
+    expect(await routed.answer(() => {}, new AbortController().signal)).toBe("Done.");
+    expect(t.runs.map((run) => run.folder)).toEqual([site.folder]);
+  });
+
+  it("keeps today's way when Varys's hooks aren't set up", async () => {
+    const t = setup({ visible: false });
+    const routed = await t.tasks.route("check the header on my website", { working: false });
+    expect("answer" in routed).toBe(true);
+    expect(t.visibleStarts).toEqual([]);
+  });
+
+  it("hands a request on from the general chat into a chat the user can open", async () => {
+    const t = setup({ visible: true, saved: ["mine"] });
+    const note = await t.tasks.handOff(
+      "website",
+      "Explain the code quality.",
+      false,
+      "explain the code quality",
+    );
+    expect(note).toContain("Started a new chat for it in website");
+    expect(note).toContain("listed in the user's Claude Code sessions");
+    expect(t.visibleStarts[0]?.name).toBe("explain the code quality");
+    expect(t.visibleStarts[0]?.resume).toBeUndefined();
+    await settle();
+    expect(t.runs).toEqual([]);
+    expect(t.spoken).toEqual([]);
+  });
+
+  it("carries on the user's latest chat there for 'the same chat' when none is open", async () => {
+    const t = setup({ visible: true, saved: ["mine", "older"] });
+    const note = await t.tasks.handOff("website", "add that to the plan", true);
+    expect(note).toContain("Carried on in the user's latest chat in website");
+    expect(t.visibleStarts[0]?.resume).toBe("mine");
+  });
+
+  it("passes 'the same chat' to the one open there", async () => {
+    const t = setup({ visible: true, open: [openChat("idle")] });
+    const note = await t.tasks.handOff("website", "use the blue header", true);
+    expect(note).toContain("Passed to website, the user's chat in website");
+    expect(t.told).toEqual([{ agent: "website", text: "use the blue header" }]);
   });
 });
 

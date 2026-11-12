@@ -82,9 +82,12 @@ export function createRunQueue(agent: Agent, options: RunQueueOptions = {}): Que
   }
 
   const open = agent.openSession?.bind(agent);
+  const startVisible = agent.startVisible?.bind(agent);
   return {
     name: agent.name,
     available: () => agent.available(),
+    // A session the user can see is theirs to drive: it isn't one of Varys's runs.
+    ...(startVisible === undefined ? {} : { startVisible }),
     ...(open === undefined
       ? {}
       : {

@@ -9,6 +9,7 @@ import type {
   ToolGrant,
 } from "../core/providers.js";
 import { profileFileName } from "../routines/profile.js";
+import { startClaudeBackground } from "./claude-background.js";
 import { openClaudeCodeSession } from "./claude-session.js";
 import { agentEnvironment } from "./environment.js";
 import { checkEditPath, checkImage, checkName, checkShellPrefix } from "./grants.js";
@@ -87,6 +88,26 @@ const chromeServer = "mcp__claude-in-chrome";
 const chromeSensitiveTools = ["javascript_tool"];
 
 export type ClaudeArgs = { ok: true; args: string[] } | { ok: false; reason: string };
+
+/**
+ * The `--settings` for a run with the user's own rules: the ask-first rules, and the hook that
+ * asks them out loud. It is the same hook as in the user's settings, which Claude Code then
+ * runs only once.
+ */
+export function askFirstSettings(approveCommand: string | undefined): string {
+  return JSON.stringify({
+    permissions: { ask: askFirstRules },
+    ...(approveCommand === undefined
+      ? {}
+      : {
+          hooks: {
+            PermissionRequest: [
+              { hooks: [{ type: "command", command: approveCommand, timeout: 600 }] },
+            ],
+          },
+        }),
+  });
+}
 
 interface Permissions {
   builtIn: Set<string>;
@@ -240,26 +261,7 @@ export function claudeCodeArgs(
     // asked out loud through Varys. Other runs get only what their grants allow, and nothing is
     // asked.
     ...(permissions.user
-      ? [
-          "--permission-mode",
-          "auto",
-          "--settings",
-          JSON.stringify({
-            permissions: { ask: askFirstRules },
-            // The same hook as in the user's settings, which Claude Code then runs only once.
-            ...(options.approveCommand === undefined
-              ? {}
-              : {
-                  hooks: {
-                    PermissionRequest: [
-                      {
-                        hooks: [{ type: "command", command: options.approveCommand, timeout: 600 }],
-                      },
-                    ],
-                  },
-                }),
-          }),
-        ]
+      ? ["--permission-mode", "auto", "--settings", askFirstSettings(options.approveCommand)]
       : ["--permission-mode", "dontAsk", "--permission-prompts", "none"]),
   ];
   if (!permissions.user) {
@@ -612,6 +614,16 @@ export function createClaudeCodeAgent(options: ClaudeCodeOptions): Agent {
     name: "claude-code",
 
     openSession: (session) => openClaudeCodeSession(options, session),
+
+    startVisible: (start) =>
+      startClaudeBackground(start, {
+        cwd: options.cwd,
+        command,
+        commandArgs: prefix,
+        env: baseEnv,
+        ...(options.model === undefined ? {} : { model: options.model }),
+        ...(options.approveCommand === undefined ? {} : { approveCommand: options.approveCommand }),
+      }),
 
     async available() {
       // Only asks the CLI; Varys never reads Claude Code's credential files.

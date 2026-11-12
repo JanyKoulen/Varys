@@ -3,6 +3,7 @@ import { basename } from "node:path";
 import type { Agent, ToolGrant } from "../core/providers.js";
 import { createDelegate, type VoiceDelegate } from "../routines/runner.js";
 import { type Places, useByVoice } from "../server/places.js";
+import type { AgentStatus } from "./agent-registry.js";
 import type { App } from "./app.js";
 import {
   createRouter,
@@ -38,6 +39,13 @@ export interface ConversationTasksParts {
   projects?: Pick<Projects, "list" | "named">;
   /** Claude Code sessions saved for a folder, newest first: the user's chats there. */
   savedSessions?: (folder: string) => Promise<string[]>;
+  /**
+   * Whether a request about a project may go into a chat the user can see: one they have open
+   * there, or a new one in the agent's own list of sessions. Only once Varys's hooks are in the
+   * agent's settings, which is how Varys hears such a chat finish and passes it what the user
+   * says next. Without it, the request runs in Varys's own chat there.
+   */
+  visibleChats?: () => Promise<boolean>;
   now?: () => number;
 }
 
@@ -57,10 +65,38 @@ export interface ConversationTasks {
   reset(): Promise<void>;
   /**
    * Claude, in the general folder, found the request is about a project: it runs there, and its
-   * answer is said when it comes. Resolves with what Claude tells the user meanwhile.
+   * answer is said when it comes. `name` names a new chat for it. Resolves with what Claude
+   * tells the user meanwhile.
    */
-  handOff(project: string, request: string, sameChat?: boolean): Promise<string>;
+  handOff(project: string, request: string, sameChat?: boolean, name?: string): Promise<string>;
 }
+
+/**
+ * The first message of a chat Varys starts for the user's words: their words, then how Varys
+ * passes on what the chat answers. The chat keeps the detail; the user hears the headline.
+ */
+export function visiblePrompt(words: string): string {
+  return `${words.trim()}\n\n(Said out loud to Varys, which started this chat for it. Work here as usual: the user can open this chat and read it. Varys says the first sentence of your last message out loud, so start that message with the outcome in one plain sentence, and end with a short question only when you need their decision.)`;
+}
+
+/** A project as Varys says it: "the Varys project" rather than "Varys", which is Varys itself. */
+function spokenProject(name: string): string {
+  return /^varys$/i.test(name.trim()) ? "the Varys project" : name.trim();
+}
+
+/** Where the user's words about a project went, in a chat they can see. */
+type ChatOutcome =
+  /**
+   * Into a chat that was there: the one the project's last request went to (`again`), or one
+   * they had open.
+   */
+  | { kind: "passed"; chat: AgentStatus; again: boolean }
+  /** Into a new chat, or their latest one carried on, in the agent's own list of sessions. */
+  | { kind: "started"; open: string; resumed: boolean };
+
+/** How long a chat Varys just started has to report itself through its hooks. */
+const registerMs = 15_000;
+const registerPollMs = 250;
 
 /** The projects, for the general task's background: where to hand a request on. */
 export function projectsNote(projects: readonly { name: string; about?: string }[]): string {
@@ -110,6 +146,121 @@ export function createConversationTasks(parts: ConversationTasksParts): Conversa
   let router: Router | undefined;
   /** When a request handed on to a project last went into the chat the user has open there. */
   const passedToOpen = new Map<string, number>();
+  /**
+   * The chat each project's last request went into, by folder: its session id, or the start of
+   * it (Claude Code's short id) until its hooks report the whole id, and when.
+   */
+  const lastChat = new Map<string, { session: string; at: number }>();
+  const sameFolder = (a: string | undefined, b: string) =>
+    a !== undefined && a.trimEnd() === b.trimEnd();
+  /** Sessions Varys ran as its own tasks, which aren't the user's chats. */
+  const ownTasks = (app: App) =>
+    new Set(
+      app.shelf
+        .entries()
+        .flatMap((entry) =>
+          entry.sessionId === undefined || entry.userChat === true ? [] : [entry.sessionId],
+        ),
+    );
+
+  /** Whether a project's requests go into chats the user can see, rather than Varys's own. */
+  const visibleIn = async (folder: string): Promise<boolean> =>
+    parts.visibleChats !== undefined &&
+    parts.agentIn(folder)?.startVisible !== undefined &&
+    (await parts.visibleChats().catch(() => false));
+
+  /**
+   * The chat there that takes the user's words: the one the project's last request went into,
+   * even while it works, since they carry that on; else the one the user had open there most
+   * recently that isn't busy with something of its own. Only chats that take messages.
+   */
+  const chatIn = async (app: App, folder: string): Promise<AgentStatus | undefined> => {
+    const ours = ownTasks(app);
+    const open = () =>
+      app.agents
+        .list()
+        .filter(
+          (agent) =>
+            sameFolder(agent.folder, folder) &&
+            agent.socket !== undefined &&
+            agent.state !== "ended" &&
+            (agent.sessionId === undefined || !ours.has(agent.sessionId)),
+        );
+    const last = lastChat.get(folder.trimEnd());
+    if (last !== undefined) {
+      const isLast = (agent: AgentStatus) => agent.sessionId?.startsWith(last.session) === true;
+      let found = open().find(isLast);
+      // Started moments ago: its hooks haven't reported it yet.
+      while (found === undefined && now() - last.at < registerMs) {
+        await new Promise((resolve) => setTimeout(resolve, registerPollMs));
+        found = open().find(isLast);
+      }
+      if (found !== undefined) return found;
+    }
+    return open()
+      .filter((agent) => agent.state !== "working" && agent.state !== "approval")
+      .sort((a, b) => b.lastActive - a.lastActive)[0];
+  };
+
+  /**
+   * Puts the user's words about a project into a chat there they can see, read and type in: the
+   * chat its last request went to, or one they have open (unless `fresh`), else a new chat in
+   * the agent's own list of sessions, or their latest chat there carried on (`resume`). Its
+   * outcome is said when it finishes. Undefined when no such chat can take it: the request then
+   * runs in Varys's own chat there.
+   */
+  const intoChat = async (
+    project: { name: string; folder: string },
+    words: string,
+    options: { fresh: boolean; name: string; resume?: string },
+  ): Promise<ChatOutcome | undefined> => {
+    const app = parts.app();
+    if (app === undefined || !(await visibleIn(project.folder))) return undefined;
+    const folder = project.folder.trimEnd();
+    if (!options.fresh) {
+      const chat = await chatIn(app, project.folder);
+      const before = lastChat.get(folder);
+      const again = before !== undefined && chat?.sessionId?.startsWith(before.session) === true;
+      if (chat !== undefined) {
+        const passed = await app.switchboard.tellAgent(chat, words);
+        if (passed.result === "sent") {
+          if (chat.sessionId !== undefined)
+            lastChat.set(folder, { session: chat.sessionId, at: now() });
+          router?.follow(project.folder, words);
+          app.log(`passed it to ${chat.name}, the user's chat in ${project.name}`);
+          return { kind: "passed", chat, again };
+        }
+      }
+    }
+    const agent = parts.agentIn(project.folder);
+    if (agent?.startVisible === undefined) return undefined;
+    const started = await agent.startVisible({
+      prompt: visiblePrompt(words),
+      name: options.name,
+      tools: parts.tools,
+      ...(options.resume === undefined ? {} : { resume: options.resume }),
+    });
+    if (!started.ok) {
+      app.log(
+        `couldn't start a chat in ${project.name} the user can open (${started.reason}); running it in Varys's own chat there`,
+      );
+      return undefined;
+    }
+    const session = started.sessionId ?? started.id;
+    app.switchboard.expectOutcome(session);
+    lastChat.set(folder, { session, at: now() });
+    router?.follow(project.folder, words);
+    app.log(`started a chat in ${project.name} for the user: ${started.open}`);
+    app.conversation.add(
+      "varys",
+      options.name,
+      "started",
+      basename(project.folder),
+      project.folder,
+      options.resume === undefined ? "new chat" : "your chat",
+    );
+    return { kind: "started", open: started.open, resumed: options.resume !== undefined };
+  };
 
   const delegateIn = (folder = parts.home): VoiceDelegate | undefined => {
     const app = parts.app();
@@ -232,6 +383,26 @@ export function createConversationTasks(parts: ConversationTasksParts): Conversa
         },
         home: parts.home,
         task,
+        // Words about a project go into a chat there the user can see, when the agent has one.
+        toProject: async (folder, words, { fresh, title }) => {
+          const project = parts.projects
+            ?.list()
+            .find((each) => sameFolder(each.folder, folder)) ?? { name: basename(folder), folder };
+          const done = await intoChat(project, words, { fresh, name: title });
+          if (done === undefined) return undefined;
+          const place = spokenProject(project.name);
+          if (done.kind === "started") return `Okay, I started a chat for it in ${place}.`;
+          return done.again ? "Okay." : `Okay, I passed it to your chat in ${place}.`;
+        },
+        // A project chat that just asked the user something: their next words likely answer it.
+        answered: () => {
+          const last = app.switchboard.lastAnswer();
+          const folder = last?.agent.folder;
+          if (last === undefined || folder === undefined || sameFolder(folder, parts.home)) {
+            return undefined;
+          }
+          return { folder, at: last.at, question: last.question };
+        },
         // Words said while Claude works join its request, in whichever folder it runs.
         steer: (words) => [...delegates.values()].some((delegate) => delegate.steer(words)),
         routine: (said, deviceId) => app.fireSpoken(said, deviceId),
@@ -261,7 +432,7 @@ export function createConversationTasks(parts: ConversationTasksParts): Conversa
       await Promise.all([...delegates.values()].map((delegate) => delegate.reset()));
     },
 
-    async handOff(name, request, sameChat = false) {
+    async handOff(name, request, sameChat = false, chatName) {
       const app = parts.app();
       if (app === undefined) return "Varys is still starting.";
       const wanted = name.trim().toLowerCase();
@@ -275,16 +446,35 @@ export function createConversationTasks(parts: ConversationTasksParts): Conversa
       }
       const recent = router?.recentProject();
       router?.follow(project.folder, request);
+      const title = chatName?.trim() || taskName(request);
+
+      // A chat the user can see: the one this project's last request went into, or one they have
+      // open there; a task of its own gets a new one. "The same chat" with none open carries on
+      // their latest chat there.
+      if (await visibleIn(project.folder)) {
+        const saved = sameChat ? ((await parts.savedSessions?.(project.folder)) ?? []) : [];
+        const ours = ownTasks(app);
+        const latest = saved.find((id) => !ours.has(id));
+        const chat = await intoChat(project, request, {
+          fresh: !sameChat,
+          name: title,
+          ...(latest === undefined ? {} : { resume: latest }),
+        });
+        if (chat?.kind === "passed") {
+          passedToOpen.set(project.folder.trimEnd(), now());
+          return `Passed to ${chat.chat.name}, the user's chat in ${project.name}: they can open it in Claude Code and read it there. Its outcome is said when it finishes; tell the user in a few words.`;
+        }
+        if (chat?.kind === "started") {
+          return chat.resumed
+            ? `Carried on in the user's latest chat in ${project.name}, which is listed in their Claude Code sessions, where they can open it and type in it. Its outcome is said when it finishes; tell the user in a few words where it went.`
+            : `Started a new chat for it in ${project.name}, listed in the user's Claude Code sessions, where they can open it and type in it. Its outcome is said when it finishes; tell the user in a few words where it went.`;
+        }
+      }
+
       const same = (folder: string | undefined) =>
         folder !== undefined && folder.trimEnd() === project.folder.trimEnd();
       /** Sessions Varys started itself, which aren't the user's chats. */
-      const ours = new Set(
-        app.shelf
-          .entries()
-          .flatMap((entry) =>
-            entry.sessionId === undefined || entry.userChat === true ? [] : [entry.sessionId],
-          ),
-      );
+      const ours = ownTasks(app);
       // A chat the user has open there (Claude Code, which takes messages), most recent first.
       const open = app.agents
         .list()
@@ -321,7 +511,7 @@ export function createConversationTasks(parts: ConversationTasksParts): Conversa
         const run = task(request, {
           folder: project.folder,
           fresh: false,
-          title: taskName(request),
+          title,
         });
         void run(() => {}, new AbortController().signal)
           .then((answer) =>
@@ -349,7 +539,7 @@ export function createConversationTasks(parts: ConversationTasksParts): Conversa
         folder: project.folder,
         // A task of its own gets a new chat; "the same chat" goes on in one.
         fresh: !sameChat,
-        title: taskName(request),
+        title,
         ...(resume === undefined ? {} : { resume }),
       });
       void run(() => {}, new AbortController().signal)

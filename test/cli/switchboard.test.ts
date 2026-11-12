@@ -197,6 +197,52 @@ describe("switchboard", () => {
     expect(await switchboard.unanswered(idle)).toBe(false);
   });
 
+  it("says the headline of a session Varys started for the user, at once, when its turn ends", async () => {
+    let clock = 0;
+    const agents = createAgentRegistry({ now: () => clock });
+    const spoken: string[] = [];
+    const switchboard = createSwitchboard({
+      agents,
+      send: async () => ({ sent: true }),
+      speak: async (text) => {
+        spoken.push(text);
+      },
+      busy: () => false,
+      log: () => {},
+      now: () => clock,
+    });
+    // Claude Code printed its short id; the hooks report the whole one.
+    switchboard.expectOutcome("7c5dcf5d");
+    const report = (state: "working" | "waiting" | "idle") =>
+      agents.update({
+        sessionId: "7c5dcf5d-aaaa-bbbb",
+        folder: "/code/website",
+        state,
+        harness: "claude-code",
+        socket: "/sock/site",
+      });
+    report("working");
+    clock += 20_000;
+    const done = report("waiting");
+    if (done === undefined) throw new Error("no session");
+    const reply =
+      "The site has 142 commits. Most are from March, when the blog went in, and the last one fixed the footer. Want the list by month?";
+    expect(await switchboard.finished(done, reply)).toBe(true);
+    // The headline and its question; the rest stays in the chat.
+    expect(spoken).toEqual([
+      "website says: I'm done. The site has 142 commits. Want the list by month?",
+    ]);
+    expect(switchboard.lastAnswer()).toMatchObject({ at: clock, question: true });
+    expect(switchboard.lastAnswer()?.agent.folder).toBe("/code/website");
+
+    // Once: a quick turn the user types there next is theirs, and isn't read out.
+    clock += 30_000;
+    report("working");
+    clock += 10_000;
+    expect(await switchboard.finished(report("waiting") as never, "Done.")).toBe(false);
+    expect(spoken).toHaveLength(1);
+  });
+
   it("makes a short line of a session's last message", () => {
     expect(doneLine(undefined)).toBe("I'm done.");
     expect(doneLine("All green.")).toBe("I'm done. All green.");

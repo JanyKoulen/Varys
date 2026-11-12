@@ -160,6 +160,11 @@ const tools = [
           description:
             "True to put it in the user's own chat in the project (the open one, else their latest), when they ask for that or it carries on what they are doing there. Leave out for a task that stands on its own: it gets a new chat.",
         },
+        name: {
+          type: "string",
+          description:
+            'A few words naming a new chat for it in the user\'s list of sessions, e.g. "review the code quality"',
+        },
       },
       required: ["project", "request"],
       additionalProperties: false,
@@ -202,6 +207,7 @@ const handOffArgs = z.object({
   project: z.string().min(1),
   request: z.string().min(1).max(4000),
   same_chat: z.boolean().optional(),
+  name: z.string().min(1).max(80).optional(),
 });
 
 const sayArgs = z.object({
@@ -338,6 +344,7 @@ async function callTool(
             project: parsed.project,
             request: parsed.request,
             ...(parsed.same_chat === true ? { sameChat: true } : {}),
+            ...(parsed.name === undefined ? {} : { name: parsed.name }),
           }),
         );
       }

@@ -61,6 +61,7 @@ import { startControlServer } from "./control-server.js";
 import { createConversationTasks } from "./conversation-tasks.js";
 import { defaultCliCommand } from "./doctor.js";
 import { createFacesInView, type FacesInView } from "./faces-in-view.js";
+import { hookLocations, hookStatus } from "./hooks.js";
 import { createLiveVoice, type LiveVoiceParts } from "./live-voice.js";
 import { createLocalVoice } from "./local-voice.js";
 import { agentsNeedingLogin, recordLogin } from "./login-state.js";
@@ -407,6 +408,9 @@ export async function start(
   const tasks = createConversationTasks({
     projects,
     savedSessions: (folder) => savedSessions(folder),
+    // Project requests go into Claude Code chats the user can open once Varys's hooks are in
+    // its settings: they tell Varys when such a chat finishes, and how to reach it.
+    visibleChats: async () => (await hookStatus(hookLocations(env))).claude,
     app: () => app,
     agentIn: (folder) =>
       (folder === paths.agent ? agentMap : agents(config, folder))[config.agent.default],
@@ -701,7 +705,8 @@ export async function start(
       view: () => view.snapshot(),
       now: async (place) => moment.describe(place),
       pair: () => server.pairingLinks(),
-      handOff: (project, request, sameChat) => tasks.handOff(project, request, sameChat),
+      handOff: (project, request, sameChat, name) =>
+        tasks.handOff(project, request, sameChat, name),
       sensors: async () =>
         physicalDevices().map(({ id, name }) => {
           const status = server.sensorStatus(id);

@@ -62,6 +62,21 @@ export interface RouterParts {
   routine?: (words: string, deviceId: string | undefined) => boolean;
   /** The user's projects the words name, by name or by a word they call it. */
   projects?: (words: string) => { name: string; folder: string }[];
+  /**
+   * Puts words about the project in `folder` into a chat there the user can see: the one its
+   * last request went to or one they have open, unless `fresh`, else a new one. Resolves with
+   * the line Varys says about it, or undefined when it runs as Varys's own task there instead.
+   */
+  toProject?: (
+    folder: string,
+    words: string,
+    options: { fresh: boolean; title: string },
+  ) => Promise<string | undefined>;
+  /**
+   * The project whose chat answered the user last, when that was said, and whether it ended on
+   * a question for them.
+   */
+  answered?: () => { folder: string; at: number; question: boolean } | undefined;
   log?: (line: string) => void;
   now?: () => number;
 }
@@ -144,6 +159,11 @@ const startIn =
 const maxNameWords = 4;
 /** What the user says next goes to the project they were just talking about, this long. */
 const followMs = 10 * 60_000;
+/**
+ * What the user says this soon after a project's chat asked them something is their answer, and
+ * goes back to that chat, unless it names another project or goes back to the general chat.
+ */
+const replyMs = 90_000;
 /** What Varys says when the user stops Claude's task. */
 export const stoppedReply = "Okay, I stopped.";
 const statusWindowMs = 5 * 3_600_000;
@@ -362,29 +382,51 @@ export function createRouter(parts: RouterParts): Router {
   /** Words for a task waiting for the user to say which of several folders they meant. */
   let choice: { words: string; folders: string[]; at: number } | undefined;
 
-  const startTask = (words: string, folder: string): Routed => {
+  /**
+   * The words go into a chat in the project the user can see; where the agent has none, they
+   * run as Varys's own task there.
+   */
+  const toChat = async (
+    words: string,
+    folder: string,
+    options: { fresh: boolean; title: string },
+  ): Promise<Routed | undefined> => {
+    const line = await parts.toProject?.(folder, words, options);
+    return line === undefined ? undefined : { say: line };
+  };
+
+  const startTask = async (words: string, folder: string): Promise<Routed> => {
     current = folder;
     currentAt = now();
     remember(folder, words);
     parts.log?.(`starting a task in ${folder}`);
-    return { answer: parts.task(words, { folder, fresh: true, title: taskName(words) }) };
+    const title = taskName(words);
+    return (
+      (await toChat(words, folder, { fresh: true, title })) ?? {
+        answer: parts.task(words, { folder, fresh: true, title }),
+      }
+    );
   };
 
   /**
-   * A request about a project runs in its folder: a follow-up continues the session the user
+   * A request about a project goes to its folder: into the chat its last request went to or one
+   * the user has open there. Run as Varys's own task, a follow-up continues the session the user
    * was just talking to there, anything else starts a new one.
    */
-  const inProject = (said: string, words: string, folder: string): Routed => {
+  const inProject = async (said: string, words: string, folder: string): Promise<Routed> => {
     const followUp = current === folder && now() - currentAt <= followMs;
     current = folder;
     currentAt = now();
     remember(folder, said);
+    const title = taskName(words);
+    const chat = await toChat(said, folder, { fresh: false, title });
+    if (chat !== undefined) return chat;
     parts.log?.(`${followUp ? "continuing" : "starting"} a task in ${folder}`);
-    return { answer: parts.task(said, { folder, fresh: !followUp, title: taskName(words) }) };
+    return { answer: parts.task(said, { folder, fresh: !followUp, title }) };
   };
 
   /** "the game add a pause menu" → the game folder and "add a pause menu". */
-  const inFolder = (rest: string): Routed => {
+  const inFolder = (rest: string): Promise<Routed> | Routed => {
     const words = rest.split(/\s+/);
     for (let count = Math.min(maxNameWords, words.length - 1); count >= 1; count -= 1) {
       const name = words
@@ -463,15 +505,30 @@ export function createRouter(parts: RouterParts): Router {
       // names no project goes to the conversation's own task, in the general folder: it knows
       // the projects, and hands a request on to one when that is meant.
       // "Back to the general chat": the project is left, here and for the general chat.
-      if (toGeneral.test(words)) {
+      const general = toGeneral.test(words);
+      if (general) {
         current = undefined;
         recent = undefined;
+      }
+      // The user answers the question a project's chat just asked them: it goes back there.
+      const answered = general ? undefined : parts.answered?.();
+      if (answered?.question === true && now() - answered.at <= replyMs) {
+        current = answered.folder;
+        currentAt = now();
+        remember(answered.folder, said.trim());
+        const chat = await toChat(said.trim(), answered.folder, {
+          fresh: false,
+          title: taskName(words),
+        });
+        if (chat !== undefined) return chat;
       }
       const following =
         current !== undefined && now() - currentAt <= followMs && followUp.test(words);
       if (following && current !== undefined) {
         currentAt = now();
         remember(current, said.trim());
+        const chat = await toChat(said.trim(), current, { fresh: false, title: taskName(words) });
+        if (chat !== undefined) return chat;
       }
       // Claude gets the user's words as they said them, "and tomorrow?" included.
       return {

@@ -390,6 +390,86 @@ describe("folderMatches", () => {
       await t.route("and push it");
       expect(t.started).toEqual([{ words: "and push it", folder: site.folder, fresh: false }]);
     });
+
+    describe("with chats the user can see", () => {
+      /** Where words went into a chat there, as the project's agent would show it. */
+      const chats = () => {
+        const sent: Array<{ folder: string; words: string; fresh: boolean; title: string }> = [];
+        const toProject: RouterParts["toProject"] = async (folder, words, options) => {
+          sent.push({ folder, words, ...options });
+          return "Okay, I started a chat for it.";
+        };
+        return { sent, toProject };
+      };
+
+      it("puts a request naming a project straight into a chat there, without a run here", async () => {
+        const c = chats();
+        const t = setup({ projects, toProject: c.toProject });
+        const routed = await t.route("Varys, how many commits are on my website?");
+        expect(says(routed)).toBe("Okay, I started a chat for it.");
+        expect(c.sent).toEqual([
+          {
+            folder: site.folder,
+            words: "Varys, how many commits are on my website?",
+            fresh: false,
+            title: "how many commits are on my website",
+          },
+        ]);
+        expect(t.started).toEqual([]);
+        // Words that carry it on go there too.
+        await t.route("and make it a list");
+        expect(c.sent.map((each) => each.words)).toContain("and make it a list");
+        expect(t.started).toEqual([]);
+      });
+
+      it("starts a new chat when the user asks for a new task there", async () => {
+        const c = chats();
+        const t = setup({ toProject: c.toProject });
+        await t.route("start a task in the game add a pause menu");
+        expect(c.sent).toEqual([
+          {
+            folder: "/Users/a/code/my-game",
+            words: "add a pause menu",
+            fresh: true,
+            title: "add a pause menu",
+          },
+        ]);
+      });
+
+      it("runs it as Varys's own task there when the project has no such chat", async () => {
+        const t = setup({ projects, toProject: async () => undefined });
+        expect("answer" in (await t.route("check the open PR on my website"))).toBe(true);
+        expect(t.started).toEqual([
+          { words: "check the open PR on my website", folder: site.folder, fresh: true },
+        ]);
+      });
+
+      it("sends the user's answer back to the chat that just asked them something", async () => {
+        let clock = 10 * hour;
+        const c = chats();
+        let answered = { folder: site.folder, at: clock, question: true };
+        const t = setup({
+          projects,
+          toProject: c.toProject,
+          answered: () => answered,
+          now: () => clock,
+        });
+        clock += 20_000;
+        await t.route("yes, deploy it");
+        expect(c.sent.map((each) => each.words)).toEqual(["yes, deploy it"]);
+        expect(t.started).toEqual([]);
+
+        // Not when it asked nothing, or a while ago, or the user goes back to the general chat.
+        answered = { folder: site.folder, at: clock, question: false };
+        await t.route("what's the weather tomorrow");
+        answered = { folder: site.folder, at: clock - 5 * 60_000, question: true };
+        await t.route("play some music");
+        answered = { folder: site.folder, at: clock, question: true };
+        await t.route("back to the general chat, what's on today");
+        expect(c.sent).toHaveLength(1);
+        expect(t.started.map((each) => each.folder)).toEqual([undefined, undefined, undefined]);
+      });
+    });
   });
 });
 

@@ -215,7 +215,40 @@ export interface Agent {
   run(request: AgentRequest, signal?: AbortSignal): Promise<AgentReply>;
   /** Starts a long-lived conversation, for agents that can keep one process running. */
   openSession?(options: AgentSessionOptions): AgentSession;
+  /**
+   * Starts a session in the agent's own list of sessions, where the user can open it, read it
+   * and type in it, as if they had started it themselves. It reaches Varys the way the user's
+   * own sessions do, through their hooks. Only for agents that have such sessions.
+   */
+  startVisible?(start: VisibleStart): Promise<VisibleSession>;
 }
+
+/** A session to start where the user can see it. */
+export interface VisibleStart {
+  /** Its first message, as the session shows it. */
+  prompt: string;
+  /** A few words naming it in the agent's list of sessions, e.g. "count the commits". */
+  name: string;
+  tools: ToolGrant[];
+  /**
+   * Carries on this session, e.g. the user's latest chat in the folder, instead of starting a
+   * new one. It keeps its own name.
+   */
+  resume?: string;
+}
+
+/** What became of starting a session where the user can see it. */
+export type VisibleSession =
+  | {
+      ok: true;
+      /** The agent's own short id for it, e.g. the one `claude attach` takes. */
+      id: string;
+      /** Its full session id, when the agent told it. */
+      sessionId?: string;
+      /** The command that opens it in a terminal. */
+      open: string;
+    }
+  | { ok: false; reason: string };
 
 export interface AgentSessionOptions {
   /** Unique per session. Exported to the agent process as VARYS_RUN. */

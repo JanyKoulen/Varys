@@ -77,6 +77,17 @@ export interface Switchboard {
    * already was. Resolves with whether it was.
    */
   unanswered(agent: AgentStatus): Promise<boolean>;
+  /**
+   * Varys started a session for the user's words, known by its session id or the start of it
+   * (Claude Code's short id). When its turn ends, its outcome is said at once in a line or two,
+   * and the detail stays in the chat for the user to read.
+   */
+  expectOutcome(session: string): void;
+  /**
+   * The session whose answer to the user's words was said last, when, and whether it ended on a
+   * question: what the user says next is then likely their reply to it.
+   */
+  lastAnswer(): { agent: AgentStatus; at: number; question: boolean } | undefined;
   /** An agent said something out loud. Resolves once it is said, or kept for later. */
   deliver(agent: AgentInfo, text: string, urgency: Urgency, deviceId?: string): Promise<void>;
   /** The camera saw someone come in, or saw the room empty. */
@@ -95,6 +106,8 @@ interface Message {
 }
 
 const maxKept = 20;
+/** How long a session Varys started is waited on to say its outcome: long work takes a while. */
+const startedMs = 12 * 3_600_000;
 /** "Ask it" means the session the user named or checked on this recently. */
 const mentionedMs = 10 * 60_000;
 const lead = /^(?:(?:and|so|okay|ok|hey|please|can you|could you|would you|varys)[\s,.!?…-]+)*/i;
@@ -302,6 +315,14 @@ export function createSwitchboard(parts: SwitchboardParts): Switchboard {
   const lastReply = new Map<string, string | undefined>();
   /** The turn, by when it started, whose outcome the user has heard, by session id. */
   const told = new Map<string, number>();
+  /** Sessions Varys started for the user's words, whose outcome is said: by session id or its start, and when. */
+  const expected = new Map<string, number>();
+  /** The last answer to the user's words that was said. */
+  let answered: { agent: AgentStatus; at: number; question: boolean } | undefined;
+  const answer = async (agent: AgentStatus, text: string) => {
+    await deliver(agent, text, "reply");
+    answered = { agent, at: now(), question: /\?["')\]]*\s*$/.test(text) };
+  };
   /** Says a session's outcome once per turn; false when it already reached the user. */
   const tellOutcome = async (agent: AgentStatus): Promise<boolean> => {
     const since = agent.workingSince;
@@ -593,12 +614,25 @@ export function createSwitchboard(parts: SwitchboardParts): Switchboard {
 
     async finished(agent, reply) {
       lastReply.set(agent.id, reply);
+      // A session Varys started for the user: the headline now, the detail stays in its chat.
+      for (const [session, at] of expected) {
+        if (now() - at > startedMs) expected.delete(session);
+      }
+      const started = [...expected.keys()].find(
+        (session) => agent.sessionId?.startsWith(session) === true,
+      );
+      if (started !== undefined) {
+        expected.delete(started);
+        if (agent.workingSince !== undefined) told.set(agent.id, agent.workingSince);
+        await answer(agent, doneLine(reply));
+        return true;
+      }
       const at = asked.get(agent.id);
       if (at !== undefined) {
         asked.delete(agent.id);
         if (now() - at <= answerMs) {
           if (agent.workingSince !== undefined) told.set(agent.id, agent.workingSince);
-          await deliver(agent, reply ?? `${agent.name} is done.`, "reply");
+          await answer(agent, reply ?? `${agent.name} is done.`);
           return true;
         }
       }
@@ -611,6 +645,12 @@ export function createSwitchboard(parts: SwitchboardParts): Switchboard {
     },
 
     unanswered: (agent) => tellOutcome(agent),
+
+    expectOutcome(session) {
+      if (session !== "") expected.set(session, now());
+    },
+
+    lastAnswer: () => (answered === undefined ? undefined : { ...answered }),
 
     deliver,
 
