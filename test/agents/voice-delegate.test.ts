@@ -752,6 +752,33 @@ describe("delegate, one conversation a day", () => {
     expect(tomorrow.sessionId()).toBeUndefined();
   });
 
+  it("carries today's conversation on in a copy once the user moved it into the desktop app", async () => {
+    let now = clock(9);
+    const agent = fakeAgent((request) => ({
+      ok: true,
+      spoken: "Done.",
+      sessionId:
+        request.forkSession === true ? "session-copy" : (request.resumeSessionId ?? "session-1"),
+    }));
+    const { book, current } = memoryBook();
+    const parts = { agent, tools: [], day: book, now: () => now };
+    const delegate = createVoiceDelegate({ ...parts, recent: createRecentEvents() });
+    await delegate("play some music");
+    // The user runs `varys today`: the desktop app runs that chat from now on.
+    const saved = current();
+    if (saved === undefined) throw new Error("not saved");
+    book.save({ ...saved, handedOver: true });
+    now = clock(10);
+    await delegate("turn it down");
+    expect(agent.requests[1]).toMatchObject({ resumeSessionId: "session-1", forkSession: true });
+    // The copy is today's conversation now, and goes on as usual.
+    expect(current()).toMatchObject({ sessionId: "session-copy" });
+    expect(current()?.handedOver).toBeUndefined();
+    await delegate("and the lights");
+    expect(agent.requests[2]?.resumeSessionId).toBe("session-copy");
+    expect(agent.requests[2]?.forkSession).toBeUndefined();
+  });
+
   it("starts today's session ahead, and doesn't give yesterday's to a new day", async () => {
     let now = clock(9);
     const { agent, opened, closed } = dayAgent();

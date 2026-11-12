@@ -234,6 +234,7 @@ describe("Claude Code session", () => {
           ...(onUnprompted === undefined ? {} : { onUnprompted }),
         },
         { FAKE_CONTROLS: join(scratch, "controls.jsonl"), ...env },
+        true,
       );
       return { live, where };
     }
@@ -302,18 +303,20 @@ describe("Claude Code session", () => {
       });
     });
 
-    it("leaves it hidden when Remote Control is turned off", async () => {
+    it("only names it, without Remote Control, unless that is turned on", async () => {
       let told = false;
       const live = open(
         undefined,
         { show: { name: "Varys", onShown: () => (told = true) } },
         { FAKE_CONTROLS: join(scratch, "controls.jsonl") },
-        false,
       );
       expect(await live.send({ prompt: "check mail", timeoutMs: 5000 })).toMatchObject({
         ok: true,
       });
       expect(told).toBe(false);
+      expect(await controls()).toEqual([
+        { subtype: "rename_session", title: "Varys", source: "host" },
+      ]);
       const recorded = JSON.parse(await readFile(record, "utf8")) as { args: string[] };
       expect(recorded.args).not.toContain("--replay-user-messages");
     });

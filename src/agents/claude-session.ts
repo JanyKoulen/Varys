@@ -169,10 +169,11 @@ async function messageContent(turn: AgentTurn): Promise<string | unknown[]> {
  * only when Claude doesn't confirm the interrupt in time does the process end. Replies Claude
  * gives in turns it starts by itself go to `onUnprompted`.
  *
- * Asked to show the session, it turns on Claude's Remote Control in the same process: the chat
- * is then listed in the Claude app, where the user can read along and type in it, and answers
- * still stream as before. A message the user types there is answered there, so its reply goes
- * to `onUnprompted` marked as typed.
+ * Asked to show the session, it gets the name to show, in Claude Code's own lists and once it is
+ * opened in the Claude desktop app. With Remote Control turned on, it is also listed on
+ * claude.ai and in the phone app, from the same process, where the user can read along and
+ * type in it, and answers still stream as before. A message the user types there is answered
+ * there, so its reply goes to `onUnprompted` marked as typed.
  */
 export function openClaudeCodeSession(
   options: ClaudeCodeOptions,
@@ -191,6 +192,7 @@ export function openClaudeCodeSession(
       ...(session.resumeSessionId === undefined
         ? {}
         : { resumeSessionId: session.resumeSessionId }),
+      ...(session.forkSession === true ? { forkSession: true } : {}),
       ...(session.model === undefined ? {} : { model: session.model }),
       ...(session.maxTurns === undefined ? {} : { maxTurns: session.maxTurns }),
       // Streams events, which a long-lived session needs anyway, with the answer as it is
@@ -201,7 +203,8 @@ export function openClaudeCodeSession(
     options,
   );
 
-  const show: SessionShow | undefined = options.remoteControl === false ? undefined : session.show;
+  /** Listed through Remote Control too, which the user turns on. */
+  const show: SessionShow | undefined = options.remoteControl === true ? session.show : undefined;
   let alive = built.ok;
   let current: Turn | undefined;
   let queue: Promise<unknown> = Promise.resolve();
@@ -514,10 +517,10 @@ export function openClaudeCodeSession(
     timer.unref();
   };
 
-  if (show !== undefined && child !== undefined) {
-    // Its title in Claude Code's own list too, never the first words of a request.
-    control({ subtype: "rename_session", title: show.name, source: "host" });
-    showInApp(show, show.rejoin);
+  if (session.show !== undefined && child !== undefined) {
+    // Its title in Claude Code's lists and the desktop app, never the first words of a request.
+    control({ subtype: "rename_session", title: session.show.name, source: "host" });
+    if (show !== undefined) showInApp(show, show.rejoin);
   }
 
   /**

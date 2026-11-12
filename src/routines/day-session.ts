@@ -20,6 +20,11 @@ export interface SavedDay {
   contextTokens?: number;
   /** Where the session shows in the user's list of chats, e.g. the Claude app, if it does. */
   shown?: { id: string; url: string; name: string };
+  /**
+   * The user moved the session into the Claude desktop app, which runs it from then on: Varys
+   * carries the day on in a copy of it.
+   */
+  handedOver?: boolean;
 }
 
 /** Where the day's conversation is kept between runs of Varys, and when a day starts. */
@@ -82,6 +87,7 @@ function isSavedDay(value: unknown): value is SavedDay {
     (record.briefTurns === undefined || typeof record.briefTurns === "number") &&
     (record.profile === undefined || typeof record.profile === "string") &&
     (record.contextTokens === undefined || typeof record.contextTokens === "number") &&
+    (record.handedOver === undefined || typeof record.handedOver === "boolean") &&
     isShown(record.shown)
   );
 }

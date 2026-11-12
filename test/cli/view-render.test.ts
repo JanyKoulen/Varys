@@ -10,7 +10,13 @@ import {
   renderBoot,
   renderView,
 } from "../../src/cli/view/render.js";
-import { keyAction, openCommand, resumable, setupCommand } from "../../src/cli/view/terminal.js";
+import {
+  claudeChat,
+  keyAction,
+  openCommand,
+  resumable,
+  setupCommand,
+} from "../../src/cli/view/terminal.js";
 import {
   type ColorLevel,
   cell,
@@ -285,6 +291,22 @@ describe("opening from the view", () => {
     routines: "/Users/alex/.varys/routines",
     agent: "/Users/alex/.varys/agent",
   };
+
+  it("knows which Claude chat a command reopens, to open it in the Claude app", () => {
+    expect(claudeChat({ folder: "/p", command: "claude --resume 'abc'" })).toEqual({
+      sessionId: "abc",
+    });
+    expect(claudeChat({ folder: "/p", command: "claude --resume 'it'\\''s'" })).toEqual({
+      sessionId: "it's",
+    });
+    expect(claudeChat({ folder: "/p", command: "claude --continue" })).toEqual({
+      sessionId: undefined,
+    });
+    // The list of sessions, a new chat or another agent stays in a terminal.
+    expect(claudeChat({ folder: "/p", command: "claude --resume" })).toBeUndefined();
+    expect(claudeChat({ folder: "/p", command: "codex resume 'abc'" })).toBeUndefined();
+    expect(claudeChat({ folder: "/p", command: "claude 'make a routine'" })).toBeUndefined();
+  });
 
   it("reopens a session where it left off, and Varys's own conversation", () => {
     const rows = openables(viewState);

@@ -215,6 +215,7 @@ describe("varys commands", () => {
       answered?: CommandContext["answered"];
       interactive?: boolean;
       openLink?: CommandContext["openLink"];
+      openInDesktop?: CommandContext["openInDesktop"];
     } = {},
   ) {
     const out: string[] = [];
@@ -231,6 +232,8 @@ describe("varys commands", () => {
       ...(options.answered === undefined ? {} : { answered: options.answered }),
       ...(options.interactive === undefined ? {} : { interactive: options.interactive }),
       ...(options.openLink === undefined ? {} : { openLink: options.openLink }),
+      // Never the real Claude app from a test.
+      openInDesktop: options.openInDesktop,
     };
     const code = await run(args, output, context);
     return { code, out: out.join("\n"), err: err.join("\n") };
@@ -354,6 +357,76 @@ describe("varys commands", () => {
     });
     expect(result).toMatchObject({ code: 0, out: line });
     expect(opened).toEqual([url]);
+  });
+
+  it("opens today's chat in the Claude desktop app where it is installed", async () => {
+    const { createDayBook, dayBookFile } = await import("../../src/routines/day-session.js");
+    const book = createDayBook({ file: dayBookFile(varysPaths({ VARYS_HOME: home })) });
+    book.save({ day: "2026-10-18", agent: "claude-code", sessionId: "day-1" });
+    const opened: string[][] = [];
+    const result = await exec(["today"], {
+      interactive: true,
+      openInDesktop: async (sessionId, folder) => {
+        opened.push([sessionId, folder]);
+      },
+    });
+    expect(result).toMatchObject({
+      code: 0,
+      out: `Opened today's chat in the Claude app, as "Varys, Sunday Oct 18".`,
+    });
+    expect(opened).toEqual([["day-1", join(home, "Varys General")]]);
+    // The app runs it from now on: Varys carries the day on in a copy.
+    expect(book.saved()?.handedOver).toBe(true);
+    // --print still only says where it is.
+    const printed = await exec(["today", "--print"], {
+      openInDesktop: async () => {
+        throw new Error("not for --print");
+      },
+    });
+    expect(printed.out).toBe(
+      `cd '${join(home, "Varys General")}' && claude --resume day-1 --fork-session`,
+    );
+  });
+
+  it("says so, and opens no copy, while Varys still has today's chat open", async () => {
+    const { createDayBook, dayBookFile } = await import("../../src/routines/day-session.js");
+    const { openElsewhere } = await import("../../src/cli/desktop-app.js");
+    const book = createDayBook({ file: dayBookFile(varysPaths({ VARYS_HOME: home })) });
+    book.save({ day: "2026-10-18", agent: "claude-code", sessionId: "day-1" });
+    const result = await exec(["today"], {
+      interactive: true,
+      openInDesktop: async () => {
+        throw new Error(openElsewhere);
+      },
+    });
+    expect(result.code).toBe(1);
+    expect(result.out).toContain("Varys is still using today's chat");
+    expect(book.saved()?.handedOver).toBeUndefined();
+  });
+
+  it("falls back to the usual way when the Claude app can't open the chat", async () => {
+    const { createDayBook, dayBookFile } = await import("../../src/routines/day-session.js");
+    const book = createDayBook({ file: dayBookFile(varysPaths({ VARYS_HOME: home })) });
+    const url = "https://claude.ai/code/session_day1";
+    book.save({
+      day: "2026-10-18",
+      agent: "claude-code",
+      sessionId: "day-1",
+      shown: { id: "session_day1", url, name: "Varys, Saturday Oct 18" },
+    });
+    const links: string[] = [];
+    const result = await exec(["today"], {
+      interactive: true,
+      openInDesktop: async () => {
+        throw new Error("no --desktop");
+      },
+      openLink: async (link: string) => {
+        links.push(link);
+      },
+    });
+    expect(result.code).toBe(0);
+    expect(result.err).toContain("Could not open it in the Claude app (no --desktop).");
+    expect(links).toEqual([url]);
   });
 
   it("prints the last conversation from today's trace", async () => {

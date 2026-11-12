@@ -92,9 +92,10 @@ export interface ClaudeCodeOptions {
   /** The language spoken answers are written in, by name; English when unset. */
   language?: string;
   /**
-   * Whether the chats Varys shows, today's and the ones it starts in projects, are listed in the
-   * Claude app, through Claude's Remote Control. On unless turned off; it needs a Claude
-   * subscription, not an API key.
+   * Whether the chats Varys shows, today's and the ones it starts in projects, are also listed
+   * on claude.ai and in the Claude phone app, through Claude's Remote Control. Off unless turned
+   * on; it needs a Claude subscription, not an API key. The desktop app lists a chat only once
+   * it is opened there.
    */
   remoteControl?: boolean;
 }
@@ -335,6 +336,7 @@ export function claudeCodeArgs(
   }
   if (request.resumeSessionId !== undefined) {
     args.push("--resume", request.resumeSessionId);
+    if (request.forkSession === true) args.push("--fork-session");
   }
   if (request.maxTurns !== undefined) {
     args.push("--max-turns", String(request.maxTurns));

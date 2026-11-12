@@ -30,8 +30,9 @@ export interface BackgroundOptions {
   /** How long `claude --bg` may take. */
   timeoutMs?: number;
   /**
-   * Whether the session is also listed in the Claude app, through Claude's Remote Control. On
-   * unless turned off; it needs a Claude subscription, and without one the session runs as before.
+   * Whether the session is also listed on claude.ai and in the Claude phone app, through
+   * Claude's Remote Control. Off unless turned on; without a Claude subscription the session
+   * runs as before.
    */
   remoteControl?: boolean;
 }
@@ -66,8 +67,8 @@ export function backgroundArgs(
           ? []
           : ["--name", name]
         : ["--resume", start.resume]),
-      // Listed in the Claude app too, where the user's other chats are, under the same name.
-      ...(options.remoteControl === false
+      // Listed on claude.ai and the phone too, under the same name, when the user wants that.
+      ...(options.remoteControl !== true
         ? []
         : start.resume === undefined && name !== ""
           ? ["--remote-control", name]
@@ -109,9 +110,9 @@ export async function startClaudeBackground(
   options: BackgroundOptions,
 ): Promise<VisibleSession> {
   const started = await launch(start, options, options.remoteControl);
-  // Listing it in the Claude app is extra: when Claude Code refuses that, e.g. without a Claude
-  // subscription, the session starts without it, as it did before.
-  if (!started.ok && started.refused && options.remoteControl !== false) {
+  // Remote Control is extra: when Claude Code refuses it, e.g. without a Claude subscription,
+  // the session starts without it, as it did before.
+  if (!started.ok && started.refused && options.remoteControl === true) {
     const plain = await launch(start, options, false);
     if (plain.ok) return plain;
   }

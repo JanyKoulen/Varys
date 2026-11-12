@@ -162,6 +162,11 @@ export interface AgentRequest {
   images?: string[];
   /** Continue an earlier session. Only used for spoken follow-ups. */
   resumeSessionId?: string;
+  /**
+   * Continues `resumeSessionId` in a new copy, which gets an id of its own, leaving the original
+   * as it is: e.g. one the user moved into another app, which runs it from then on.
+   */
+  forkSession?: boolean;
   /** Whether the agent keeps the session so it can be resumed later. */
   persist: boolean;
   timeoutMs: number;
@@ -271,6 +276,8 @@ export interface AgentSessionOptions {
   tools: ToolGrant[];
   /** Picks up an earlier session's context. */
   resumeSessionId?: string;
+  /** Picks it up in a new copy, leaving the original as it is. See `AgentRequest.forkSession`. */
+  forkSession?: boolean;
   model?: string;
   maxTurns?: number;
   /**

@@ -251,6 +251,15 @@ export function createVoiceDelegate(options: VoiceDelegateOptions): VoiceDelegat
     if (saved.shown !== undefined) shown = { ...saved.shown, session: saved.sessionId };
   }
 
+  /**
+   * The user moved the session into the Claude desktop app, which runs it from then on, e.g. with
+   * `varys today`: Varys carries the conversation on in a copy, so the two never write one chat.
+   */
+  const handedOver = (id: string): boolean => {
+    const book = day?.saved();
+    return book?.sessionId === id && book.handedOver === true;
+  };
+
   /** Writes down today's conversation, so a restart of Varys carries on with it. */
   const saveDay = () => {
     if (day === undefined || session === undefined) return;
@@ -366,7 +375,12 @@ export function createVoiceDelegate(options: VoiceDelegateOptions): VoiceDelegat
       session: agent.openSession({
         runId: newRunId(),
         tools: options.tools,
-        ...(session === undefined ? {} : { resumeSessionId: session.id }),
+        ...(session === undefined
+          ? {}
+          : {
+              resumeSessionId: session.id,
+              ...(handedOver(session.id) ? { forkSession: true } : {}),
+            }),
         ...(show === undefined ? {} : { show }),
         onUnprompted: (reply, typed) => {
           if (typed !== undefined) {
@@ -435,6 +449,7 @@ export function createVoiceDelegate(options: VoiceDelegateOptions): VoiceDelegat
     };
     if (recent() && session !== undefined) {
       request.resumeSessionId = session.id;
+      if (handedOver(session.id)) request.forkSession = true;
     }
     const watch = progress(request.resumeSessionId !== undefined, onTool);
     if (watch !== undefined) request.onProgress = watch;

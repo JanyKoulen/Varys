@@ -7,8 +7,10 @@ import { fileURLToPath } from "node:url";
 import qrcode from "qrcode-generator";
 import { defaultAgentId, findAgentKind } from "../../agents/kinds.js";
 import type { VarysPaths } from "../../core/paths.js";
+import { createDayBook, dayBookFile } from "../../routines/day-session.js";
 import { type ControlClient, NotRunningError } from "../control-client.js";
 import type { ViewState } from "../control-protocol.js";
+import { hasClaudeDesktop, openElsewhere, openInClaudeDesktop } from "../desktop-app.js";
 import {
   type Connection,
   type Frame,
@@ -241,8 +243,57 @@ export function setupCommand(
   return command === undefined ? undefined : { folder: paths.agent, command };
 }
 
-/** Opens a new Terminal window running `launch`, on a Mac; elsewhere says what to run. */
-async function openWindow(launch: Launch): Promise<string> {
+/**
+ * The Claude Code chat `launch` reopens, if it only reopens one: its session, or the latest in
+ * its folder (`sessionId` undefined). Undefined for anything else, such as a new chat.
+ */
+export function claudeChat(launch: Launch): { sessionId: string | undefined } | undefined {
+  if (launch.command === "claude --continue") return { sessionId: undefined };
+  const id = /^claude --resume '((?:[^']|'\\'')*)'$/.exec(launch.command)?.[1];
+  return id === undefined ? undefined : { sessionId: id.replace(/'\\''/g, "'") };
+}
+
+/** Today's chat with Varys, as `claude --resume` opens it, if Claude Code holds one today. */
+function todayChat(paths: Pick<VarysPaths, "home" | "agent">): Launch | undefined {
+  const book = createDayBook({ file: dayBookFile(paths) });
+  const saved = book.saved();
+  if (saved?.agent !== "claude-code" || saved.day !== book.dayOf(Date.now())) return undefined;
+  return { folder: paths.agent, command: `claude --resume ${quote(saved.sessionId)}` };
+}
+
+/**
+ * A chat moved into the Claude desktop app, which runs it from then on: when it is today's chat
+ * with Varys, Varys carries the day on in a copy of it.
+ */
+function movedToDesktop(paths: Pick<VarysPaths, "home">, sessionId: string | undefined): void {
+  if (sessionId === undefined) return;
+  const book = createDayBook({ file: dayBookFile(paths) });
+  const saved = book.saved();
+  if (saved?.sessionId === sessionId) book.save({ ...saved, handedOver: true });
+}
+
+/**
+ * Opens what `launch` runs: a Claude Code chat in the Claude desktop app where it is installed,
+ * so the chat stays in its list; else a new Terminal window, on a Mac; elsewhere says what to run.
+ */
+async function openWindow(
+  launch: Launch,
+  moved?: (sessionId: string | undefined) => void,
+): Promise<string> {
+  const chat = claudeChat(launch);
+  if (chat !== undefined && hasClaudeDesktop()) {
+    try {
+      await openInClaudeDesktop(chat.sessionId, launch.folder);
+      moved?.(chat.sessionId);
+      return "opened in the Claude app";
+    } catch (error) {
+      // Open in Varys or elsewhere: a terminal would write the same chat at the same time.
+      if (error instanceof Error && error.message === openElsewhere) {
+        return `couldn't open it in the Claude app: ${openElsewhere}`;
+      }
+      // An older Claude Code without --desktop: a terminal still works.
+    }
+  }
   const line = `cd ${quote(launch.folder)} && ${launch.command}`;
   if (process.platform !== "darwin") return `Run: ${line}`;
   // A script file keeps the quoting out of AppleScript.
@@ -417,7 +468,7 @@ export async function runView(options: ViewOptions): Promise<number> {
       return;
     }
     try {
-      notice(await openWindow(what));
+      notice(await openWindow(what, (id) => movedToDesktop(options.paths, id)));
     } catch (error) {
       failed(error);
     }
@@ -426,7 +477,10 @@ export async function runView(options: ViewOptions): Promise<number> {
   const open = async () => {
     const target = openables(frame.state)[frame.selected];
     if (target === undefined) return;
-    const command = openCommand(target, options.paths);
+    // In the desktop app, Varys's own row opens today's chat, when there is one.
+    const command =
+      (target.kind === "varys" && hasClaudeDesktop() ? todayChat(options.paths) : undefined) ??
+      openCommand(target, options.paths);
     if (command === undefined) {
       await launch(undefined);
       return;

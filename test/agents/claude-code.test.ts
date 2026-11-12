@@ -237,6 +237,14 @@ describe("claudeCodeArgs", () => {
     expect(valueAfter(args, "--max-turns")).toBe("8");
     expect(valueAfter(args, "--max-budget-usd")).toBe("0.5");
     expect(valueAfter(args, "--model")).toBe("sonnet");
+    expect(args).not.toContain("--fork-session");
+    const forked = claudeCodeArgs(
+      request({ resumeSessionId: "session-9", forkSession: true, persist: true }),
+      { cwd },
+    );
+    expect(forked.ok && forked.args.slice(forked.args.indexOf("--resume"))).toEqual(
+      expect.arrayContaining(["--resume", "session-9", "--fork-session"]),
+    );
   });
 
   it("prefers the routine model and streams only when a run is being timed", () => {
