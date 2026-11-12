@@ -245,6 +245,26 @@ describe("doctor", () => {
     ]);
   });
 
+  it("needs no agent when Varys starts none, and says which routines never run", async () => {
+    await healthy();
+    const config = JSON.parse(await readFile(paths().config, "utf8"));
+    config.agent = { default: "none" };
+    await writeFile(paths().config, JSON.stringify(config));
+    await writeFile(
+      join(paths().routines, "walk-in.md"),
+      "---\non: person_entered\n---\nGreet me.\n",
+    );
+    const noAgents = deps({ agentStatus: async () => ({ ok: false, reason: "not installed" }) });
+    expect(await doctor(noAgents)).toBe(0);
+    expect(lines).toContain(
+      '✓ No agent of its own (agent.default is "none"): your sessions use Varys\'s tools',
+    );
+    expect(lines).toContain("- Claude Code: not installed (optional)");
+    expect(lines).toContain(
+      "- Routine walk-in never runs: it names no agent, and Varys starts none. Give it an `agent:` line, or set agent.default in config.json.",
+    );
+  });
+
   it("lists the local models that are missing, with how to get them", async () => {
     await healthy();
     const missing = deps({

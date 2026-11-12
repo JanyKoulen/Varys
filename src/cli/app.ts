@@ -1,5 +1,11 @@
 import { basename, join } from "node:path";
-import { agentKinds, agentLabel, defaultAgentId, findAgentKind } from "../agents/kinds.js";
+import {
+  agentKinds,
+  agentLabel,
+  defaultAgentId,
+  findAgentKind,
+  noAgentId,
+} from "../agents/kinds.js";
 import type { InboxResult, SendToInbox } from "../agents/session-inbox.js";
 import type { EventBus, Unsubscribe } from "../core/event-bus.js";
 import { timestampNow, type UserSaid, type VarysEvent } from "../core/events.js";
@@ -367,9 +373,19 @@ export function createApp(parts: AppParts): App {
 
   async function refreshRoutines(): Promise<void> {
     const loaded = await loadRoutines(parts.paths.routines);
-    const problems = loaded.problems
-      .map((problem) => `${problem.file}: ${problem.errors.join("; ")}`)
-      .join("\n");
+    // With no agent of Varys's own (`agent.default: "none"`), a routine runs only when it names
+    // one; the rest would fail every time they fire.
+    const agentless =
+      parts.config.agent.default === noAgentId
+        ? loaded.routines.filter((routine) => routine.agent === undefined)
+        : [];
+    const problems = [
+      ...loaded.problems.map((problem) => `${problem.file}: ${problem.errors.join("; ")}`),
+      ...agentless.map(
+        (routine) =>
+          `${routine.name}: names no agent, and Varys starts none (agent.default is "none" in config.json); give it an \`agent:\` line to run it`,
+      ),
+    ].join("\n");
     if (problems !== routineProblems) {
       routineProblems = problems;
       for (const line of problems.split("\n").filter(Boolean)) {
@@ -377,7 +393,7 @@ export function createApp(parts: AppParts): App {
       }
     }
     const before = routines.map((routine) => routine.name).join(",");
-    routines = loaded.routines;
+    routines = loaded.routines.filter((routine) => !agentless.includes(routine));
     const after = routines.map((routine) => routine.name).join(",");
     if (before !== after) {
       log(`routines: ${after === "" ? "none" : after.replaceAll(",", ", ")}`);

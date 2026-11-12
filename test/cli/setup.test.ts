@@ -27,7 +27,10 @@ describe("setup arguments", () => {
       installModels: false,
       register: false,
     });
-    expect(() => parseSetupArgs(["--agent", "hermes"])).toThrow("--agent");
+    expect(() => parseSetupArgs(["--agent", "hermes"])).toThrow(
+      '--agent must be one of "claude-code", "codex", "none"',
+    );
+    expect(parseSetupArgs(["--agent", "none"]).agent).toBe("none");
   });
 });
 

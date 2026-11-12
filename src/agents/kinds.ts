@@ -17,6 +17,12 @@ export function agentKinds(custom: Readonly<Record<string, CommandAgentSpec>> = 
 /** The agent Varys uses when config.json names none. */
 export const defaultAgentId = claudeCodeKind.id;
 
+/**
+ * `agent.default` for Varys to start no agent of its own. It still hears, sees and speaks: the
+ * user's own sessions use its tools, and what the user says goes to the session they work in.
+ */
+export const noAgentId = "none";
+
 /** The agent with this id, among `kinds`. */
 export function findAgentKind(
   id: string | undefined,

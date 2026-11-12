@@ -304,6 +304,24 @@ const unreachable = (agent: AgentStatus) => {
     : `${agent.name} can't take messages: it needs ${needs}`;
 };
 
+/** What Varys says in the conversation about words it passed to a session, word for word. */
+export function spokenPassed(passed: Passed): string {
+  switch (passed.result) {
+    case "sent":
+      return `Okay, told ${passed.agent.name}.`;
+    case "none":
+      return "No session is open to pass that to.";
+    case "several":
+      return `There are ${passed.agents.length}: ${passed.agents.map(describe).join(", or ")}. Which one?`;
+    case "deaf":
+      return `${unreachable(passed.agent)}.`;
+    case "gone":
+      return `${passed.agent.name} isn't open any more.`;
+    case "failed":
+      return `I couldn't reach ${passed.agent.name}.`;
+  }
+}
+
 export function createSwitchboard(parts: SwitchboardParts): Switchboard {
   const bundleMs = parts.bundleMs ?? 4000;
   const retryMs = parts.retryMs ?? 1000;
@@ -437,24 +455,6 @@ export function createSwitchboard(parts: SwitchboardParts): Switchboard {
     return sendTo(found[0] as AgentStatus, sentence(message), asks);
   };
 
-  /** What Varys says about it in the conversation, word for word. */
-  const forConversation = (passed: Passed): string => {
-    switch (passed.result) {
-      case "sent":
-        return `Okay, told ${passed.agent.name}.`;
-      case "none":
-        return "No session is open to pass that to.";
-      case "several":
-        return `There are ${passed.agents.length}: ${passed.agents.map(describe).join(", or ")}. Which one?`;
-      case "deaf":
-        return `${unreachable(passed.agent)}.`;
-      case "gone":
-        return `${passed.agent.name} isn't open any more.`;
-      case "failed":
-        return `I couldn't reach ${passed.agent.name}.`;
-    }
-  };
-
   /** The same, in a plain sentence for the terminal. */
   const forUser = (passed: Passed): string => {
     switch (passed.result) {
@@ -491,7 +491,7 @@ export function createSwitchboard(parts: SwitchboardParts): Switchboard {
       return undefined;
     }
     if (open.words === undefined) return focusOn(agent);
-    return forConversation(await sendTo(agent, open.words.text, open.words.asks));
+    return spokenPassed(await sendTo(agent, open.words.text, open.words.asks));
   };
 
   const deliver: Switchboard["deliver"] = async (agent, text, urgency, deviceId) => {
@@ -568,7 +568,7 @@ export function createSwitchboard(parts: SwitchboardParts): Switchboard {
         const found = parts.agents.match(wanted);
         if (found.length > 1) {
           choice = { words: undefined, agents: found, at: now() };
-          return forConversation({ result: "several", agents: found });
+          return spokenPassed({ result: "several", agents: found });
         }
         if (found[0] !== undefined) return focusOn(found[0]);
       }
@@ -581,14 +581,14 @@ export function createSwitchboard(parts: SwitchboardParts): Switchboard {
       if (text !== undefined && target?.to !== undefined) {
         const passed = await pass(text, target.to, asks);
         if (passed.result === "sent") mentioned = { id: passed.agent.id, at: now() };
-        return forConversation(passed);
+        return spokenPassed(passed);
       }
 
       const agent = focusedAgent();
       if (agent !== undefined) {
         const passed = await sendTo(agent, sentence(request));
         // Talking to one session: its answer is the reply.
-        return passed.result === "sent" ? "" : forConversation(passed);
+        return passed.result === "sent" ? "" : spokenPassed(passed);
       }
       // "Ask it…" means the session the user just named or checked on. Without one, Claude
       // works out which they mean, rather than Varys guessing the last session that spoke.
@@ -597,7 +597,7 @@ export function createSwitchboard(parts: SwitchboardParts): Switchboard {
           ? parts.agents.get(mentioned.id)
           : undefined;
       if (text !== undefined && named !== undefined) {
-        return forConversation(await sendTo(named, sentence(messageOf(text)), asks));
+        return spokenPassed(await sendTo(named, sentence(messageOf(text)), asks));
       }
       return undefined;
     },

@@ -2,7 +2,7 @@ import { readFile, rename, writeFile } from "node:fs/promises";
 import { z } from "zod";
 import { type CommandAgentSpec, commandAgentSchema } from "../agents/command.js";
 import type { AgentKind, AgentSettings } from "../agents/kind.js";
-import { agentKinds, builtInAgents, defaultAgentId } from "../agents/kinds.js";
+import { agentKinds, builtInAgents, defaultAgentId, noAgentId } from "../agents/kinds.js";
 import { soundEventNames } from "../core/sounds.js";
 import type { ComputerAudioSettings } from "../sensors/computer-audio.js";
 import { type PlaceSettings, type Role, roles } from "../server/places.js";
@@ -37,7 +37,10 @@ const agentSections = Object.fromEntries(
 
 const agentSchema = z
   .object({
-    /** The agent Varys starts for voice requests and routines, by its id. */
+    /**
+     * The agent Varys starts for voice requests and routines, by its id. "none" starts none: the
+     * user's own sessions use Varys's tools, and spoken requests go to the one they work in.
+     */
     default: z.string().min(1).default(defaultAgentId),
     maxRunsPerDay: z.number().int().min(1).max(10_000).default(100),
     /**
@@ -53,15 +56,15 @@ const agentSchema = z
   .superRefine((agent, context) => {
     const builtIn = builtInAgents.map((kind) => kind.id);
     for (const id of Object.keys(agent.custom as Record<string, unknown>)) {
-      if (builtIn.includes(id)) {
+      if (builtIn.includes(id) || id === noAgentId) {
         context.addIssue({
           code: "custom",
           path: ["custom", id],
-          message: `"${id}" is built in; give this agent another id`,
+          message: `"${id}" is ${id === noAgentId ? "taken" : "built in"}; give this agent another id`,
         });
       }
     }
-    const ids = [...builtIn, ...Object.keys(agent.custom as Record<string, unknown>)];
+    const ids = [...builtIn, ...Object.keys(agent.custom as Record<string, unknown>), noAgentId];
     if (!ids.includes(agent.default)) {
       context.addIssue({
         code: "custom",

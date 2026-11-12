@@ -72,7 +72,8 @@ out loud first when it also has `mcp: varys/ask`, and to leave it undone otherwi
 
 Codex can't limit runs to individual shell commands or drive the browser, so routines that
 use `shell` or `browser` only run on Claude Code. An `edit` grant lets Codex write anywhere in
-the agent folder.
+the agent folder. An agent added under `agent.custom` runs with its own settings only, so its
+routines take `tools: [user]`.
 
 `varys setup` registers a `varys` MCP server with Claude Code and Codex. Grant `mcp: varys/say`
 when the routine should speak before it finishes: the agent calls `say` with the line, and
@@ -86,7 +87,7 @@ shouldn't be repeated there. `look` and `ask` are the other varys tools (`mcp: v
 |---|---|---|
 | `attach_frame` | `false` | `true` attaches one camera frame from the device that triggered the routine. A device id attaches a frame from that camera (required for `schedule` and `agent_notification` routines). Frames are deleted after the run. |
 | `greeting` | none | A short line spoken the moment the routine fires, before the agent starts. One or two sentences. |
-| `agent` | the configured default | `claude-code` or `codex` |
+| `agent` | the configured default | `claude-code`, `codex`, or the id of an agent added under `agent.custom` in `config.json`. Needed when `agent.default` is `"none"`: Varys then starts no agent of its own, and a routine without one is skipped. |
 | `model` | the agent's configured model | Passed to that agent CLI for this routine only, for example `haiku` or `gpt-5.4-mini`. A faster model answers sooner. |
 | `cooldown` | none | Don't fire again within this duration, e.g. `30m` |
 | `timeout` | `2m` | Stop the agent after this long; at most `15m` |

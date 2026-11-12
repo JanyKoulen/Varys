@@ -3,7 +3,13 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { AgentKind } from "../agents/kind.js";
-import { agentKinds, builtInAgents, defaultAgentId, findAgentKind } from "../agents/kinds.js";
+import {
+  agentKinds,
+  builtInAgents,
+  defaultAgentId,
+  findAgentKind,
+  noAgentId,
+} from "../agents/kinds.js";
 import { runCommand } from "../agents/process.js";
 import { inboxAnswers } from "../agents/session-inbox.js";
 import type { VarysPaths } from "../core/paths.js";
@@ -170,6 +176,9 @@ export async function doctor(deps: DoctorDependencies): Promise<number> {
   }
   const status = deps.agentStatus ?? defaultAgentStatus(paths, kinds);
 
+  if (defaultAgent === noAgentId) {
+    pass('No agent of its own (agent.default is "none"): your sessions use Varys\'s tools');
+  }
   // An agent the user added in config.json: Varys only runs it, so being ready is all to check.
   const added = findAgentKind(defaultAgent, kinds);
   if (added !== undefined && !builtInAgents.includes(added)) {
@@ -377,6 +386,13 @@ export async function doctor(deps: DoctorDependencies): Promise<number> {
     const agent = routine.agent ?? defaultAgent;
     const model = routine.model ?? models[agent as AgentName] ?? "its default model";
     const label = agent in labels ? labels[agent as AgentName] : agent;
+    if (agent === noAgentId) {
+      note(
+        `Routine ${routine.name} never runs: it names no agent, and Varys starts none. Give it an ` +
+          "`agent:` line, or set agent.default in config.json.",
+      );
+      continue;
+    }
     const greets =
       routine.greeting === undefined ? "" : `, greets at once with "${routine.greeting}"`;
     note(`Routine ${routine.name}: ${label} on ${model}${greets}`);

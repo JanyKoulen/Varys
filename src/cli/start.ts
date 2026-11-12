@@ -3,7 +3,13 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { varysPluginOn } from "../agents/claude-plugin.js";
 import type { AgentKind } from "../agents/kind.js";
-import { agentKinds, agentLabel, agentShortLabel, loginAdvice } from "../agents/kinds.js";
+import {
+  agentKinds,
+  agentLabel,
+  agentShortLabel,
+  loginAdvice,
+  noAgentId,
+} from "../agents/kinds.js";
 import { createRunQueue } from "../agents/run-queue.js";
 import { createEventBus } from "../core/event-bus.js";
 import { placeTasksFolder, type VarysPaths } from "../core/paths.js";
@@ -434,6 +440,8 @@ export async function start(
   const kinds = agentKinds(config.agent.custom);
   const agentMap = agents(config, kinds, paths.agent, language);
   const defaultAgent = agentMap[config.agent.default];
+  // With `agent.default: "none"` Varys starts no agent: the user's own sessions use its tools.
+  const ownAgent = config.agent.default === noAgentId ? undefined : config.agent.default;
   // The folders the user works in, from Claude Code's history: requests about one run there.
   const projects = createProjects({
     file: join(paths.agent, "projects.md"),
@@ -562,7 +570,9 @@ export async function start(
           conductor,
         });
         status.push(
-          `"Hey Varys" opens a conversation with ${agentLabel(config.agent.default, kinds)}, without the live voice`,
+          ownAgent === undefined
+            ? '"Hey Varys" passes what you say to your open session, without the live voice'
+            : `"Hey Varys" opens a conversation with ${agentLabel(ownAgent, kinds)}, without the live voice`,
         );
       }
       // Each device gets its own speech detector, to hear close speech without the wake word.
@@ -623,8 +633,12 @@ export async function start(
             profile: () => ({
               userName: config.conversation.userName,
               ...(config.conversation.tone === undefined ? {} : { tone: config.conversation.tone }),
-              agentLabel: agentLabel(config.agent.default, kinds),
-              agentShortLabel: agentShortLabel(config.agent.default, kinds),
+              ...(ownAgent === undefined
+                ? {}
+                : {
+                    agentLabel: agentLabel(ownAgent, kinds),
+                    agentShortLabel: agentShortLabel(ownAgent, kinds),
+                  }),
               digest: app?.recent.digest() ?? "",
               ...(language === undefined ? {} : { language }),
             }),
@@ -678,18 +692,23 @@ export async function start(
     warn(`Voice is off: ${message(error)}`);
   }
 
-  const agentModel = config.agent.settings[config.agent.default]?.model;
-  traceFile.write(
-    `  agent: ${config.agent.default}, model ${agentModel ?? "its default"}, folder ${paths.agent}`,
-  );
-  const availability = await defaultAgent?.available();
-  const needsLogin = await agentsNeedingLogin(paths.state);
-  if (availability?.ok && needsLogin[config.agent.default] !== undefined) {
-    warn(`${loginAdvice(config.agent.default, kinds)} (its last run failed to log in).`);
-  } else if (availability?.ok) {
-    status.push(`${agentLabel(config.agent.default, kinds)} ready`);
+  if (ownAgent === undefined) {
+    traceFile.write(`  agent: none, folder ${paths.agent}`);
+    status.push("No agent of its own: your sessions use Varys's tools");
   } else {
-    warn(`${agentLabel(config.agent.default, kinds)}: ${availability?.reason ?? "not configured"}`);
+    const agentModel = config.agent.settings[ownAgent]?.model;
+    traceFile.write(
+      `  agent: ${ownAgent}, model ${agentModel ?? "its default"}, folder ${paths.agent}`,
+    );
+    const availability = await defaultAgent?.available();
+    const needsLogin = await agentsNeedingLogin(paths.state);
+    if (availability?.ok && needsLogin[ownAgent] !== undefined) {
+      warn(`${loginAdvice(ownAgent, kinds)} (its last run failed to log in).`);
+    } else if (availability?.ok) {
+      status.push(`${agentLabel(ownAgent, kinds)} ready`);
+    } else {
+      warn(`${agentLabel(ownAgent, kinds)}: ${availability?.reason ?? "not configured"}`);
+    }
   }
 
   // The console on this computer streams as its own device, which is never in the paired list.

@@ -27,8 +27,11 @@ function setup(
     saved?: string[];
     shelf?: ShelfEntry[];
     warmable?: boolean;
-    /** The agent in each folder, instead of the stand-in that answers "Done." at once. */
-    agent?: (folder: string) => Agent;
+    /**
+     * The agent in each folder, instead of the stand-in that answers "Done." at once; none when
+     * Varys starts no agent of its own.
+     */
+    agent?: (folder: string) => Agent | undefined;
     /**
      * Whether project requests go into chats the user can see, and how the agent starts one:
      * a new chat with id "7c5dcf5d" by default.
@@ -99,7 +102,12 @@ function setup(
       spoken.push(text);
     },
     recent: { digest: () => "", recordSpoken: () => {}, recordEvent: () => {}, entries: () => [] },
-    agents: { list: () => options.open ?? [], active: () => [] },
+    agents: {
+      list: () => options.open ?? [],
+      active: () => [],
+      // The session "it" means: here, the first open one that takes messages.
+      match: () => (options.open ?? []).filter((agent) => agent.socket !== undefined).slice(0, 1),
+    },
     fireSpoken: () => false,
     shelf: { entries: () => options.shelf ?? [] },
     switchboard: {
@@ -421,5 +429,51 @@ describe("toolActivity", () => {
     expect(toolActivity("shell")).toBe("running commands");
     expect(toolActivity("file_change")).toBe("editing files");
     expect(toolActivity("Something")).toBe("working on it");
+  });
+});
+
+describe("with no agent of Varys's own", () => {
+  const chat = (name: string, folder: string): AgentStatus => ({
+    id: name,
+    name,
+    folder,
+    sessionId: name,
+    socket: `/sock/${name}`,
+    state: "idle",
+    lastActive: 1,
+  });
+  const ask = async (t: ReturnType<typeof setup>, words: string) => {
+    const routed = await t.tasks.route(words, { working: false });
+    if (!("answer" in routed)) throw new Error("expected the words to be passed on");
+    return routed.answer(() => {}, new AbortController().signal);
+  };
+
+  it("passes what the user says to the session they work in, and runs nothing", async () => {
+    const t = setup({ agent: () => undefined, open: [chat("notes", "/Users/a/notes")] });
+    expect(t.tasks.delegate()).toBeUndefined();
+    expect(await ask(t, "what's on my calendar today?")).toBe("Okay, told notes.");
+    expect(t.told).toEqual([{ agent: "notes", text: "what's on my calendar today?" }]);
+    expect(t.runs).toEqual([]);
+  });
+
+  it("passes words about a project to the user's chat there", async () => {
+    const t = setup({
+      agent: () => undefined,
+      open: [chat("notes", "/Users/a/notes"), chat("website", site.folder)],
+    });
+    expect(await ask(t, "check the header on my website")).toBe("Okay, told website.");
+    expect(t.told).toEqual([{ agent: "website", text: "check the header on my website" }]);
+  });
+
+  it("says so when no session is open to take them", async () => {
+    const t = setup({ agent: () => undefined, open: [chat("notes", "/Users/a/notes")] });
+    expect(await ask(t, "check the header on my website")).toBe(
+      "No session is open in website to pass that to.",
+    );
+    const none = setup({ agent: () => undefined });
+    expect(await ask(none, "what's on my calendar today?")).toBe(
+      "No session is open to pass that to.",
+    );
+    expect([...t.told, ...none.told]).toEqual([]);
   });
 });

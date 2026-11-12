@@ -3,7 +3,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { varysMcpConfig } from "../agents/claude-code.js";
-import { builtInAgents, defaultAgentId, findAgentKind } from "../agents/kinds.js";
+import { builtInAgents, defaultAgentId, findAgentKind, noAgentId } from "../agents/kinds.js";
 import { runCommand } from "../agents/process.js";
 import type { VarysPaths } from "../core/paths.js";
 import { ensureAgentWorkspace, moveToGeneralFolder } from "../routines/workspace.js";
@@ -72,9 +72,10 @@ export function parseSetupArgs(args: string[]): SetupOptions {
       "skip-register": { type: "boolean", default: false },
     },
   });
-  if (findAgentKind(values.agent) === undefined) {
-    const ids = builtInAgents.map((kind) => `"${kind.id}"`).join(", ");
-    throw new Error(`--agent must be one of ${ids}`);
+  // "none": Varys starts no agent of its own, and the user's sessions use its tools.
+  if (values.agent !== noAgentId && findAgentKind(values.agent) === undefined) {
+    const ids = [...builtInAgents.map((kind) => kind.id), noAgentId].map((id) => `"${id}"`);
+    throw new Error(`--agent must be one of ${ids.join(", ")}`);
   }
   return {
     mode: values.local ? "local" : "openai",

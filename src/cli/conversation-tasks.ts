@@ -19,7 +19,7 @@ import {
 import type { LiveVoiceParts } from "./live-voice.js";
 import { connectorName } from "./progress-talk.js";
 import type { Projects } from "./projects.js";
-import { spokenName } from "./switchboard.js";
+import { spokenName, spokenPassed } from "./switchboard.js";
 
 export interface ConversationTasksParts {
   /** Undefined until the app has started. */
@@ -330,6 +330,37 @@ export function createConversationTasks(parts: ConversationTasksParts): Conversa
     return delegate;
   };
 
+  /**
+   * With no agent of Varys's own (`agent.default: "none"`), the user's words go to a session
+   * they have open: their chat in the project they named, else the one they last talked to
+   * through Varys, or the latest that takes messages. Its answer is said when it comes.
+   */
+  const toOpenSession = async (
+    app: App,
+    words: string,
+    project: { name: string; folder: string } | undefined,
+  ): Promise<string> => {
+    const session =
+      project === undefined ? app.agents.match()[0] : await chatIn(app, project.folder);
+    if (session === undefined) {
+      app.log(`no agent of Varys's own, and no open session to pass it to: "${words}"`);
+      const line =
+        project === undefined
+          ? spokenPassed({ result: "none" })
+          : `No session is open in ${spokenProject(project.name)} to pass that to.`;
+      app.conversation.add("varys", line);
+      return line;
+    }
+    const passed = await app.switchboard.tellAgent(session, words);
+    if (passed.result === "sent") {
+      app.log(`passed it to ${session.name}, as Varys starts no agent of its own`);
+      if (project !== undefined) router?.follow(project.folder, words);
+    }
+    const line = spokenPassed(passed);
+    app.conversation.add("varys", line);
+    return line;
+  };
+
   const task: StartTask = (words, { folder, fresh, title, resume }) => {
     return async (onText, signal, onTool) => {
       const app = parts.app();
@@ -339,8 +370,16 @@ export function createConversationTasks(parts: ConversationTasksParts): Conversa
         app?.log(`can't run it in ${project.folder}: that folder isn't there`);
         return `I can't find the folder for ${project.name}. Check its line in projects.md.`;
       }
+      if (app === undefined) return "Varys is still starting.";
       const delegate = delegateIn(folder);
-      if (app === undefined || delegate === undefined) return "Varys is still starting.";
+      // Varys starts no agent of its own: the words go to a session the user has open.
+      if (delegate === undefined) {
+        const there =
+          folder === undefined || sameFolder(folder, parts.home)
+            ? undefined
+            : (project ?? { name: basename(folder), folder });
+        return toOpenSession(app, words, there);
+      }
       if (fresh) await delegate.reset();
       if (resume !== undefined) await delegate.continueFrom(resume);
       const where = folder ?? parts.home;

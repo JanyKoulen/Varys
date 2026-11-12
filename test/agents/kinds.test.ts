@@ -77,8 +77,15 @@ describe("agent config", () => {
 
   it("refuses an agent it doesn't know, and settings an agent doesn't have", () => {
     expect(() => parseAppConfig({ agent: { default: "hermes" } })).toThrow(
-      /must be one of "claude-code", "codex"\n.*at agent\.default/,
+      /must be one of "claude-code", "codex", "none"\n.*at agent\.default/,
     );
     expect(() => parseAppConfig({ agent: { codex: { maxBudgetUsd: 1 } } })).toThrow(/maxBudgetUsd/);
+  });
+
+  it("can start no agent of its own, and keeps that id free", () => {
+    expect(parseAppConfig({ agent: { default: "none" } }).agent.default).toBe("none");
+    expect(() => parseAppConfig({ agent: { custom: { none: { command: "none" } } } })).toThrow(
+      /"none" is taken/,
+    );
   });
 });

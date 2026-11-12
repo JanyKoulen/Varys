@@ -289,6 +289,21 @@ describe("app", () => {
     expect(lines.some((line) => line.startsWith("routine skipped, broken.md"))).toBe(true);
   });
 
+  it("skips routines that name no agent when Varys starts none of its own", async () => {
+    const named = "---\non: person_entered\nagent: claude-code\n---\nGreet me.\n";
+    const { bus, agent, lines } = await setup({
+      routines: { "walk-in": walkIn, greet: named },
+      config: { agent: { default: "none" } },
+    });
+    expect(app?.routines().map((routine) => routine.name)).toEqual(["greet"]);
+    expect(lines).toContain(
+      'routine skipped, walk-in: names no agent, and Varys starts none (agent.default is "none" in config.json); give it an `agent:` line to run it',
+    );
+    bus.publish({ type: "person_entered", deviceId: "phone", at });
+    await settle();
+    expect(agent.requests).toHaveLength(1);
+  });
+
   it("says text through the control endpoint, in the place Varys follows", async () => {
     const { speakers, lines } = await setup({ devices: [{ id: "living-room", name: "Home" }] });
     await app?.control.say("Dinner is ready.");
