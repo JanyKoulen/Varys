@@ -80,6 +80,23 @@ describe("places", () => {
     expect(matchDevice("mac", [mac, computer], "camera")).toEqual([computer]);
   });
 
+  it("hears and speaks through a Linux or Windows computer's own audio, and still sees through the page", () => {
+    const own = { id: "computer-audio", name: "Computer speakers and mic" };
+    const { connect, open } = pool([own, computer]);
+    connect("computer");
+    const places = open({}, (role) => (role === "camera" ? undefined : "computer-audio"));
+    connect("computer-audio", { camera: false, microphone: true });
+    expect(places.device("home", "microphone")).toEqual(own);
+    expect(places.device("home", "speaker")).toEqual(own);
+    expect(places.device("home", "camera")).toEqual(computer);
+    expect(matchDevice("computer", [own, computer], "microphone")).toEqual([own]);
+    expect(matchDevice("pc", [own, computer], "speaker")).toEqual([own]);
+    expect(matchDevice("computer", [own, computer], "camera")).toEqual([computer]);
+    // A place that lists the computer gets both.
+    expect(matchDevice("computer", [own, computer])).toEqual([own, computer]);
+    expect(matchDevice("This computer", [own, computer], "microphone")).toEqual([computer]);
+  });
+
   it("hears one microphone per place, not every device", () => {
     const { connect, open } = pool();
     const computerSensor = connect("computer");

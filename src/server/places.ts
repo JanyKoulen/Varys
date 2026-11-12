@@ -1,4 +1,5 @@
 import type { AudioSink, AudioSource, FrameSource, Pcm16Mono16k } from "../core/index.js";
+import { COMPUTER_AUDIO_DEVICE_ID } from "../sensors/computer-audio.js";
 import type { FrameStats, SensorStatus, SpeakingSignal } from "../sensors/hub.js";
 import { MAC_AUDIO_DEVICE_ID } from "../sensors/mac-audio.js";
 import { COMPUTER_DEVICE_ID } from "../sensors/protocol.js";
@@ -117,9 +118,22 @@ export function matchDevice(
   devices: readonly PoolDevice[],
   role?: Role,
 ): PoolDevice[] {
+  const wanted = normalize(ref);
+  // On Linux and Windows, "the computer" hears and speaks through its own microphone and
+  // speaker when Varys uses them, and still sees through the console page's camera.
+  const native = devices.filter((device) => device.id === COMPUTER_AUDIO_DEVICE_ID);
+  if (
+    native.length > 0 &&
+    computerWords.has(wanted) &&
+    !["mac", "this computer"].includes(wanted)
+  ) {
+    if (role === "microphone" || role === "speaker") return native;
+    if (role === undefined) {
+      return [...native, ...devices.filter((device) => device.id === COMPUTER_DEVICE_ID)];
+    }
+  }
   const byId = devices.filter((device) => device.id === ref);
   if (byId.length > 0) return byId;
-  const wanted = normalize(ref);
   if (wanted === "") return [];
   const byName = devices.filter((device) => normalize(device.name) === wanted);
   if (byName.length > 0) return byName;

@@ -9,6 +9,11 @@ import type { Agent, TextToSpeech } from "../core/providers.js";
 import { soundKind, soundKinds } from "../core/sounds.js";
 import { profileFileName, readProfile } from "../routines/profile.js";
 import { ensureAgentWorkspace, moveToGeneralFolder } from "../routines/workspace.js";
+import {
+  COMPUTER_AUDIO_DEVICE_ID,
+  COMPUTER_AUDIO_NAME,
+  startComputerAudio,
+} from "../sensors/computer-audio.js";
 import { MAC_AUDIO_DEVICE_ID, MAC_AUDIO_NAME, startMacAudio } from "../sensors/mac-audio.js";
 import { COMPUTER_DEVICE_ID } from "../sensors/protocol.js";
 import { startServer } from "../server/index.js";
@@ -151,6 +156,16 @@ export async function start(
     log: (line) => print(`  server: ${line}`),
     ...(config.macAudio && process.platform === "darwin"
       ? { macAudio: startMacAudio(join(paths.home, "bin"), (line) => print(`  ${line}`)) }
+      : {}),
+    ...(config.computerAudio !== undefined &&
+    (process.platform === "linux" || process.platform === "win32")
+      ? {
+          computerAudio: startComputerAudio({
+            binDir: join(paths.home, "bin"),
+            settings: config.computerAudio,
+            log: (line) => print(`  ${line}`),
+          }),
+        }
       : {}),
   });
   const bus = createEventBus({
@@ -595,6 +610,9 @@ export async function start(
     ...(server.sensorStatus(MAC_AUDIO_DEVICE_ID) === undefined
       ? []
       : [{ id: MAC_AUDIO_DEVICE_ID, name: MAC_AUDIO_NAME }]),
+    ...(server.sensorStatus(COMPUTER_AUDIO_DEVICE_ID) === undefined
+      ? []
+      : [{ id: COMPUTER_AUDIO_DEVICE_ID, name: COMPUTER_AUDIO_NAME }]),
     { id: COMPUTER_DEVICE_ID, name: "This computer" },
     ...server.devices.list().map(({ id, name }) => ({ id, name })),
   ];

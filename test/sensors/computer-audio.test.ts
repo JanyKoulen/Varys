@@ -1,0 +1,354 @@
+import type { ChildProcess } from "node:child_process";
+import { EventEmitter } from "node:events";
+import { PassThrough } from "node:stream";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { FRAME_SAMPLES } from "../../src/sensors/call-audio.js";
+import {
+  type AudioBackend,
+  alsaBackend,
+  createComputerAudioPeer,
+  ECHO_SINK,
+  ECHO_SOURCE,
+  leftoverEchoCancellers,
+  pulseBackend,
+  startComputerAudio,
+} from "../../src/sensors/computer-audio.js";
+
+interface FakeProcess {
+  process: ChildProcess;
+  command: string;
+  args: string[];
+  stdout: PassThrough;
+  stderr: PassThrough;
+  /** Every sample written to its stdin, in order. */
+  written: number[];
+  killed: boolean;
+  exit(code: number | null): void;
+}
+
+function fakeProcess(command: string, args: string[]): FakeProcess {
+  const stdin = new PassThrough();
+  const stdout = new PassThrough();
+  const stderr = new PassThrough();
+  const written: number[] = [];
+  stdin.on("data", (chunk: Buffer) => {
+    for (let index = 0; index + 1 < chunk.length; index += 2) {
+      written.push(chunk.readInt16LE(index));
+    }
+  });
+  const emitter = new EventEmitter();
+  const fake: FakeProcess = {
+    process: undefined as unknown as ChildProcess,
+    command,
+    args,
+    stdout,
+    stderr,
+    written,
+    killed: false,
+    exit: (code) => emitter.emit("exit", code),
+  };
+  fake.process = Object.assign(emitter, {
+    stdin,
+    stdout,
+    stderr,
+    kill: () => {
+      fake.killed = true;
+      return true;
+    },
+  }) as unknown as ChildProcess;
+  return fake;
+}
+
+/** A backend with a recorder and a player of its own, or one process for both. */
+function fakeBackend(options: { shared?: boolean; echoCancelling?: boolean } = {}) {
+  const runs: Array<{ recorder: FakeProcess; player: FakeProcess }> = [];
+  let closes = 0;
+  const backend: AudioBackend = {
+    label: "Fake audio",
+    echoCancelling: options.echoCancelling ?? true,
+    start() {
+      const recorder = fakeProcess("record", []);
+      const player = options.shared === true ? recorder : fakeProcess("play", []);
+      runs.push({ recorder, player });
+      return { recorder: recorder.process, player: player.process };
+    },
+    async close() {
+      closes += 1;
+    },
+  };
+  return { backend, runs, closes: () => closes };
+}
+
+/** A peer started on Varys's side with a mixer that says `speech()` for each frame. */
+function setup(speech: () => number = () => 0, options: { shared?: boolean } = {}) {
+  const fake = fakeBackend(options);
+  const lines: string[] = [];
+  const heard: number[] = [];
+  let pulled = 0;
+  const peer = createComputerAudioPeer({ backend: fake.backend, log: (line) => lines.push(line) });
+  let closed = false;
+  peer.onClose(() => {
+    closed = true;
+  });
+  peer.start({
+    nextFrame: () => {
+      pulled += 1;
+      return new Int16Array(FRAME_SAMPLES).fill(speech());
+    },
+    heard: (samples) => heard.push(...samples),
+  });
+  return { peer, ...fake, lines, heard, pulled: () => pulled, closed: () => closed };
+}
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe("the computer's own audio", () => {
+  it("hands on what the microphone hears, even when a sample is split between reads", async () => {
+    const t = setup();
+    const recorder = t.runs[0]?.recorder;
+    recorder?.stdout.write(Buffer.from([0x01, 0x00, 0xff]));
+    recorder?.stdout.write(Buffer.from([0xff]));
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(t.heard).toEqual([1, -1]);
+    t.peer.close();
+  });
+
+  it("takes Varys's audio in real time and sends the player nothing while Varys is quiet", async () => {
+    vi.useFakeTimers();
+    const t = setup();
+    await vi.advanceTimersByTimeAsync(1000);
+    // Fifty 20 ms frames in a second, all silence, none sent.
+    expect(t.pulled()).toBe(50);
+    expect(t.runs[0]?.player.written).toEqual([]);
+    t.peer.close();
+  });
+
+  it("sends speech with a little silence ahead of it, and stops half a second after it ends", async () => {
+    vi.useFakeTimers();
+    let value = 0;
+    const t = setup(() => value);
+    await vi.advanceTimersByTimeAsync(200);
+    value = 7;
+    await vi.advanceTimersByTimeAsync(100);
+    value = 0;
+    await vi.advanceTimersByTimeAsync(2000);
+    const written = t.runs[0]?.player.written ?? [];
+    const lead = written.findIndex((sample) => sample !== 0);
+    // 120 ms of silence at 48 kHz, then the speech, then 500 ms of its silence.
+    expect(lead).toBe(5760);
+    expect(written.filter((sample) => sample === 7)).toHaveLength(5 * FRAME_SAMPLES);
+    expect(written.length - lead - 5 * FRAME_SAMPLES).toBe(25 * FRAME_SAMPLES);
+    // Talking again starts with a fresh lead.
+    const sent = written.length;
+    value = 3;
+    await vi.advanceTimersByTimeAsync(40);
+    const again = written.slice(sent);
+    expect(again.findIndex((sample) => sample !== 0)).toBe(5760);
+    t.peer.close();
+  });
+
+  it("starts recording and playing again when they stop, and says when it is back", async () => {
+    vi.useFakeTimers();
+    const t = setup();
+    t.runs[0]?.player.exit(1);
+    // The recorder of the same run is stopped with it.
+    expect(t.runs[0]?.recorder.killed).toBe(true);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(t.runs).toHaveLength(2);
+    t.runs[1]?.recorder.stdout.write(Buffer.from([0, 0]));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(t.lines).toContain("Computer audio is back");
+    expect(t.closed()).toBe(false);
+    t.peer.close();
+  });
+
+  it("stops trying after it keeps failing, and closes at once without a microphone", async () => {
+    vi.useFakeTimers();
+    const t = setup();
+    for (let attempt = 0; attempt < 6; attempt++) {
+      t.runs.at(-1)?.recorder.exit(1);
+      await vi.advanceTimersByTimeAsync(2000);
+    }
+    expect(t.runs).toHaveLength(6);
+    expect(t.closed()).toBe(true);
+    expect(t.closes()).toBe(1);
+    expect(t.lines).toContain(
+      "Computer audio keeps stopping; using the console page in the browser instead",
+    );
+
+    const windows = setup(() => 0, { shared: true });
+    windows.runs[0]?.recorder.exit(2);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(windows.runs).toHaveLength(1);
+    expect(windows.closed()).toBe(true);
+    expect(windows.lines).toContain(
+      "Computer audio is off: the microphone or speaker could not be opened",
+    );
+  });
+
+  it("logs what the tools say, but not the breaks between sentences", async () => {
+    const t = setup();
+    t.runs[0]?.player.stderr.write("underrun!!! (at least 12.3 ms long)\nStream error: gone\n");
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(t.lines).toEqual(["Computer audio: Stream error: gone"]);
+    t.peer.close();
+  });
+
+  it("closes its processes and undoes the setup when closed", () => {
+    const t = setup();
+    t.peer.close();
+    expect(t.runs[0]?.recorder.killed).toBe(true);
+    expect(t.runs[0]?.player.killed).toBe(true);
+    expect(t.closes()).toBe(1);
+    expect(t.closed()).toBe(true);
+  });
+
+  it("says whether its microphone hears its own speaker", () => {
+    expect(
+      createComputerAudioPeer({ backend: fakeBackend().backend, log: () => {} }).echoCancelling,
+    ).toBe(true);
+    expect(
+      createComputerAudioPeer({
+        backend: fakeBackend({ echoCancelling: false }).backend,
+        log: () => {},
+      }).echoCancelling,
+    ).toBe(false);
+  });
+});
+
+/** A sound system that answers the commands it is given, as `answers` says. */
+function fakeSystem(answers: Record<string, string | Error>) {
+  const commands: string[] = [];
+  const spawned: FakeProcess[] = [];
+  const exits: Array<() => void> = [];
+  return {
+    commands,
+    spawned,
+    exits,
+    deps: {
+      run: async (command: string, args: string[]) => {
+        const line = [command, ...args].join(" ");
+        commands.push(line);
+        const answer = Object.entries(answers).find(([start]) => line.startsWith(start))?.[1];
+        if (answer instanceof Error) throw answer;
+        return { stdout: answer ?? "" };
+      },
+      spawn: (command: string, args: string[]) => {
+        const fake = fakeProcess(command, args);
+        spawned.push(fake);
+        return fake.process;
+      },
+      atExit: (undo: () => void) => exits.push(undo),
+    },
+  };
+}
+
+describe("PulseAudio and PipeWire", () => {
+  it("records and plays through the echo canceller it loads, and unloads it when done", async () => {
+    const system = fakeSystem({
+      "pactl list short modules":
+        "3\tmodule-echo-cancel\taec_method=webrtc source_name=varys_mic\n",
+      "pactl load-module": "27\n",
+    });
+    const backend = await pulseBackend({}, system.deps);
+    expect(backend?.label).toBe("PulseAudio with echo cancelling");
+    expect(backend?.echoCancelling).toBe(true);
+    // What an earlier Varys left behind goes first.
+    expect(system.commands).toContain("pactl unload-module 3");
+    expect(system.commands.find((line) => line.startsWith("pactl load-module"))).toContain(
+      "module-echo-cancel aec_method=webrtc source_name=varys_mic sink_name=varys_speaker",
+    );
+    backend?.start();
+    expect(system.spawned.map((fake) => [fake.command, fake.args.at(-2)])).toEqual([
+      ["parec", `--device=${ECHO_SOURCE}`],
+      ["pacat", `--device=${ECHO_SINK}`],
+    ]);
+    expect(system.spawned[0]?.args).toContain("--rate=48000");
+    await backend?.close?.();
+    expect(system.commands.at(-1)).toBe("pactl unload-module 27");
+    expect(system.exits).toHaveLength(1);
+  });
+
+  it("uses the devices it was given, without echo cancelling when it won't load", async () => {
+    const system = fakeSystem({ "pactl load-module": new Error("Module initialization failed") });
+    const backend = await pulseBackend(
+      { microphone: "alsa_input.usb", speaker: "alsa_output.usb" },
+      system.deps,
+    );
+    // Once with names for the sound settings, once without.
+    const loads = system.commands.filter((line) => line.startsWith("pactl load-module"));
+    expect(loads).toHaveLength(2);
+    expect(loads[0]).toContain("source_master=alsa_input.usb sink_master=alsa_output.usb");
+    expect(backend?.echoCancelling).toBe(false);
+    expect(backend?.label).toBe("PulseAudio");
+    backend?.start();
+    expect(system.spawned.map((fake) => fake.args.at(-2))).toEqual([
+      "--device=alsa_input.usb",
+      "--device=alsa_output.usb",
+    ]);
+  });
+
+  it("loads no echo canceller for headphones", async () => {
+    const system = fakeSystem({});
+    const backend = await pulseBackend({ noEcho: true }, system.deps);
+    expect(system.commands.some((line) => line.startsWith("pactl load-module"))).toBe(false);
+    expect(backend?.echoCancelling).toBe(true);
+  });
+
+  it("isn't there without a sound service", async () => {
+    const system = fakeSystem({ "pactl info": new Error("Connection refused") });
+    expect(await pulseBackend({}, system.deps)).toBeUndefined();
+  });
+
+  it("finds only the echo cancellers Varys loaded", () => {
+    expect(
+      leftoverEchoCancellers(
+        [
+          "3\tmodule-echo-cancel\taec_method=webrtc source_name=varys_mic sink_name=varys_speaker",
+          "4\tmodule-echo-cancel\tsource_name=my_own_mic",
+          "5\tmodule-null-sink\tsink_name=varys_mic",
+        ].join("\n"),
+      ),
+    ).toEqual(["3"]);
+  });
+});
+
+describe("ALSA", () => {
+  it("records and plays 48 kHz mono on the devices it was given", async () => {
+    const system = fakeSystem({});
+    const backend = await alsaBackend({ microphone: "plughw:1" }, system.deps);
+    expect(backend?.echoCancelling).toBe(false);
+    backend?.start();
+    const [recorder, player] = system.spawned;
+    expect(recorder?.command).toBe("arecord");
+    expect(recorder?.args.join(" ")).toContain("-t raw -f S16_LE -r 48000 -c 1 -D plughw:1");
+    expect(player?.command).toBe("aplay");
+    expect(player?.args).not.toContain("-D");
+  });
+
+  it("isn't there without its tools", async () => {
+    const system = fakeSystem({ arecord: new Error("not found") });
+    expect(await alsaBackend({}, system.deps)).toBeUndefined();
+  });
+});
+
+describe("starting the computer's audio", () => {
+  it("says why it is off when Windows has no compiler", async () => {
+    const lines: string[] = [];
+    // A folder without the helper built in it, on a computer without the C# compiler.
+    const peer = await startComputerAudio({
+      binDir: "/nonexistent/varys-bin",
+      settings: {},
+      log: (line) => lines.push(line),
+      platform: "win32",
+    });
+    if (process.platform === "win32") {
+      peer?.close();
+      return;
+    }
+    expect(peer).toBeUndefined();
+    expect(lines.at(-1)).toMatch(/^Computer audio is off \(.*C# compiler.*\); using the console/);
+  });
+});

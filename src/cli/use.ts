@@ -1,5 +1,6 @@
 import { join } from "node:path";
 import type { VarysPaths } from "../core/paths.js";
+import { COMPUTER_AUDIO_DEVICE_ID, COMPUTER_AUDIO_NAME } from "../sensors/computer-audio.js";
 import { MAC_AUDIO_DEVICE_ID, MAC_AUDIO_NAME } from "../sensors/mac-audio.js";
 import { COMPUTER_DEVICE_ID } from "../sensors/protocol.js";
 import { openDeviceStore } from "../server/devices.js";
@@ -107,6 +108,10 @@ export async function use(
     const devices = [
       ...(config.macAudio && process.platform === "darwin"
         ? [{ id: MAC_AUDIO_DEVICE_ID, name: MAC_AUDIO_NAME }]
+        : []),
+      ...(config.computerAudio !== undefined &&
+      (process.platform === "linux" || process.platform === "win32")
+        ? [{ id: COMPUTER_AUDIO_DEVICE_ID, name: COMPUTER_AUDIO_NAME }]
         : []),
       { id: COMPUTER_DEVICE_ID, name: "This computer" },
       ...store.list().map(({ id, name }) => ({ id, name })),

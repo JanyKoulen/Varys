@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import type { EyeState, LiveState } from "../console/protocol.js";
 import { type AudioSink, type AudioSource, type FrameSource, varysHome } from "../core/index.js";
 import type { AudioPeer } from "../sensors/call-audio.js";
+import { COMPUTER_AUDIO_DEVICE_ID, COMPUTER_AUDIO_NAME } from "../sensors/computer-audio.js";
 import {
   createSensorHub,
   type FrameStats,
@@ -48,6 +49,11 @@ export interface StartOptions {
    * places use for hearing and speaking unless another is picked.
    */
   macAudio?: Promise<AudioPeer | undefined>;
+  /**
+   * The computer's own microphone and speaker on Linux and Windows, once ready. Like the Mac's,
+   * they become a device that places use for hearing and speaking unless another is picked.
+   */
+  computerAudio?: Promise<AudioPeer | undefined>;
 }
 
 export interface RunningServer {
@@ -116,8 +122,11 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
   const nameOf = (deviceId: string) =>
     deviceId === MAC_AUDIO_DEVICE_ID
       ? MAC_AUDIO_NAME
-      : (devices.list().find((device) => device.id === deviceId)?.name ?? "This computer");
+      : deviceId === COMPUTER_AUDIO_DEVICE_ID
+        ? COMPUTER_AUDIO_NAME
+        : (devices.list().find((device) => device.id === deviceId)?.name ?? "This computer");
   let macAudio = false;
+  let computerAudio: AudioPeer | undefined;
   const hub = createSensorHub({ log: (deviceId, line) => log(`${nameOf(deviceId)} ${line}`) });
   const sensors = createSensorChannel({
     devices,
@@ -131,11 +140,19 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
     // The console on this computer streams as its own device, which is never in the paired list.
     devices: () => [
       ...(macAudio ? [{ id: MAC_AUDIO_DEVICE_ID, name: MAC_AUDIO_NAME }] : []),
+      ...(computerAudio ? [{ id: COMPUTER_AUDIO_DEVICE_ID, name: COMPUTER_AUDIO_NAME }] : []),
       { id: COMPUTER_DEVICE_ID, name: "This computer" },
       ...devices.list().map(({ id, name }) => ({ id, name })),
     ],
-    // The Mac's own audio hears and speaks unless another device is picked.
-    preferred: (role) => (macAudio && role !== "camera" ? MAC_AUDIO_DEVICE_ID : undefined),
+    // The Mac's or the computer's own audio hears and speaks unless another device is picked.
+    preferred: (role) =>
+      role === "camera"
+        ? undefined
+        : macAudio
+          ? MAC_AUDIO_DEVICE_ID
+          : computerAudio
+            ? COMPUTER_AUDIO_DEVICE_ID
+            : undefined,
     status: (deviceId) => hub.status(deviceId),
     calling: (deviceId) => hub.calling(deviceId),
     frames: hub.frameSource,
@@ -154,6 +171,22 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
     const sensor = hub.attach(MAC_AUDIO_DEVICE_ID, { sendJson: () => {} });
     peer.onClose(() => {
       macAudio = false;
+      sensor.detach();
+    });
+    sensor.status({ camera: false, microphone: true });
+    sensor.call(peer);
+  });
+  let stopped = false;
+  void options.computerAudio?.then((peer) => {
+    if (peer === undefined) return;
+    if (stopped) {
+      peer.close();
+      return;
+    }
+    computerAudio = peer;
+    const sensor = hub.attach(COMPUTER_AUDIO_DEVICE_ID, { sendJson: () => {} });
+    peer.onClose(() => {
+      computerAudio = undefined;
       sensor.detach();
     });
     sensor.status({ camera: false, microphone: true });
@@ -246,12 +279,15 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
       eye = source;
     },
     async close() {
+      stopped = true;
       await new Promise<void>((resolve, reject) => {
         server.close((error) => (error ? reject(error) : resolve()));
         closeSockets();
         closeAllConnections();
       });
       places.close();
+      // Its recorder and player would keep running, and its echo canceller stay loaded.
+      computerAudio?.close();
       // Closing sensor sockets records "last seen"; let those writes land before returning.
       await new Promise((resolve) => setImmediate(resolve));
       await devices.flush();

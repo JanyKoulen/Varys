@@ -5,6 +5,7 @@ import { FRAME_SAMPLES } from "../../src/sensors/call-audio.js";
 import {
   CALL_WAIT_MS,
   createSensorHub,
+  ECHO_TAIL_MS,
   FRAME_MAX_AGE_MS,
   PLAYOUT_MS,
   type SensorConnection,
@@ -142,6 +143,34 @@ describe("microphone audio", () => {
     const { peer } = connected(hub);
     peer.hear(new Int16Array(4800).fill(1234));
     expect(runs(heard[0] ?? new Int16Array(0))).toEqual([[1234, 1600]]);
+  });
+
+  it("is silence while Varys talks on a device that hears its own speaker", async () => {
+    vi.useFakeTimers();
+    let clock = 0;
+    const hub = createSensorHub({ now: () => clock });
+    const levels: number[] = [];
+    hub.audioSource.onAudio("box", (samples) => levels.push(Math.max(...samples)));
+    const sensor = hub.attach("box", fakeConnection().connection);
+    const peer = Object.assign(createFakePeer(), { echoCancelling: false });
+    sensor.call(peer);
+    const hearTone = () => peer.hear(new Int16Array(4800).fill(500));
+
+    hearTone();
+    const playing = hub.audioSink.play("box", audioStreamOf([tone(1000, 2400)]));
+    await vi.advanceTimersByTimeAsync(0);
+    peer.pull(5);
+    // Varys's own voice comes back through the microphone, and is heard as silence.
+    hearTone();
+    peer.pull(1);
+    clock += PLAYOUT_MS;
+    await vi.advanceTimersByTimeAsync(PLAYOUT_MS);
+    await playing;
+    hearTone();
+    // A little after it has played, the room is heard again.
+    clock += ECHO_TAIL_MS;
+    hearTone();
+    expect(levels).toEqual([500, 0, 0, 500]);
   });
 
   it("keeps a subscription across reconnects", () => {

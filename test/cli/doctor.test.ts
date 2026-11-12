@@ -322,6 +322,21 @@ describe("doctor", () => {
     expect(lines.join("\n")).toContain("headphones keep them out");
   });
 
+  it("notes the computer's own audio being off on Linux or Windows", async () => {
+    await healthy();
+    const { logs } = paths();
+    await mkdir(logs, { recursive: true });
+    const off =
+      "  Computer audio is off (found neither PulseAudio, PipeWire nor ALSA's tools; install " +
+      "pulseaudio-utils or alsa-utils); using the console page in the browser instead";
+    await writeFile(
+      join(logs, "varys-2026-10-23.log"),
+      ["==== Varys started Fri", off, "Varys is running."].join("\n"),
+    );
+    await doctor(deps());
+    expect(lines.join("\n")).toContain("install pulseaudio-utils or alsa-utils");
+  });
+
   it("checks each open session's inbox without writing to it", async () => {
     await healthy();
     const probed: string[] = [];

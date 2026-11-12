@@ -47,6 +47,12 @@ export interface AudioPeer {
   /** Called once when the connection is gone for good. */
   onClose(handler: () => void): void;
   close(): void;
+  /**
+   * False when the device's microphone hears its own speaker, as a plain microphone next to a
+   * loudspeaker does: Varys then doesn't listen there while it talks. Unset means it cancels
+   * echo, as browsers and the Mac do.
+   */
+  readonly echoCancelling?: boolean;
 }
 
 export interface MixerStream {

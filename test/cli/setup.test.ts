@@ -53,8 +53,18 @@ describe("config", () => {
         onlyYourVoice: true,
       },
       macAudio: true,
+      computerAudio: {},
       sounds: { enabled: true },
     });
+  });
+
+  it("uses the computer's own audio unless turned off, with devices it may be given", () => {
+    expect(parseAppConfig({ computerAudio: false }).computerAudio).toBeUndefined();
+    expect(
+      parseAppConfig({ computerAudio: { microphone: "alsa_input.usb", noEcho: true } })
+        .computerAudio,
+    ).toEqual({ microphone: "alsa_input.usb", noEcho: true });
+    expect(() => parseAppConfig({ computerAudio: { mic: "x" } })).toThrow(/config.json/);
   });
 
   it("listens for every sound by default and refuses one it doesn't know", () => {

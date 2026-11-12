@@ -19,6 +19,11 @@ export const PLAYOUT_MS = 200;
 const IDLE_MS = 30;
 /** A device that just connected gets this long to set up its call before speech fails. */
 export const CALL_WAIT_MS = 5000;
+/**
+ * A device that hears its own speaker stays deaf this much longer after Varys's speech has
+ * played: the last words still on their way out, and the room's echo.
+ */
+export const ECHO_TAIL_MS = 300;
 
 export interface SensorConnection {
   sendJson(message: SensorServerMessage): void;
@@ -263,6 +268,17 @@ export function createSensorHub(options: SensorHubOptions = {}): SensorHub {
             if (!live()) return;
             for (const handler of audioHandlers.get(deviceId) ?? []) handler(samples);
           });
+          // A device that hears its own speaker would hand Varys's voice back as the user's,
+          // so while Varys talks there it hears silence instead.
+          let deafUntil = 0;
+          const heard =
+            peer.echoCancelling !== false
+              ? hear
+              : (samples: Int16Array) => {
+                  const at = now();
+                  if (session.mixer.speaking()) deafUntil = at + ECHO_TAIL_MS;
+                  hear(at < deafUntil ? new Int16Array(samples.length) : samples);
+                };
           peer.onClose(() => {
             if (session.peer !== peer) return;
             delete session.peer;
@@ -272,7 +288,7 @@ export function createSensorHub(options: SensorHubOptions = {}): SensorHub {
           });
           peer.start({
             nextFrame: () => (live() ? session.mixer.nextFrame() : new Int16Array(FRAME_SAMPLES)),
-            heard: hear,
+            heard,
           });
           for (const waiter of session.callWaiters) waiter.resolve();
           session.callWaiters.clear();

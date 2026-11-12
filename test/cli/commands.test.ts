@@ -224,9 +224,9 @@ describe("varys commands", () => {
     });
     const unknown = await exec(["use", "mic", "toaster"], { client });
     expect(unknown.code).toBe(1);
-    // A Mac also lists its own speakers and microphone.
+    // A Mac, Linux or Windows computer also lists its own speakers and microphone.
     expect(unknown.err).toMatch(
-      /^No device called "toaster"\. Devices: (Mac speakers and mic, )?This computer, Sam's iPhone\.$/,
+      /^No device called "toaster"\. Devices: ((Mac|Computer) speakers and mic, )?This computer, Sam's iPhone\.$/,
     );
   });
 

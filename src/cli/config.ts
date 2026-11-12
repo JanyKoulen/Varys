@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { AgentSettings } from "../agents/kind.js";
 import { builtInAgents, defaultAgentId } from "../agents/kinds.js";
 import { soundEventNames } from "../core/sounds.js";
+import type { ComputerAudioSettings } from "../sensors/computer-audio.js";
 import { type PlaceSettings, type Role, roles } from "../server/places.js";
 import { pickedKeys, pickedProviders } from "../voice/config.js";
 
@@ -129,6 +130,24 @@ const fileSchema = z
      * echo cancelling, instead of through the console page in Chrome. False goes back to Chrome.
      */
     macAudio: z.boolean().default(true),
+    /**
+     * On Linux and Windows, Varys hears and speaks through the computer's own microphone and
+     * speaker, so no browser tab has to stay open. False goes back to the console page. An
+     * object picks the devices by the sound system's names, and `noEcho` says the microphone
+     * doesn't hear the speaker (headphones), so Varys keeps listening while it talks.
+     */
+    computerAudio: z
+      .union([
+        z.boolean(),
+        z
+          .object({
+            microphone: z.string().min(1).optional(),
+            speaker: z.string().min(1).optional(),
+            noEcho: z.boolean().optional(),
+          })
+          .strict(),
+      ])
+      .default(true),
     sounds: soundsConfigSchema.prefault({}),
   })
   .loose();
@@ -148,6 +167,8 @@ export interface AppConfig {
   places: Record<string, PlaceSettings>;
   conversation: ConversationConfig;
   macAudio: boolean;
+  /** Undefined when it is turned off. */
+  computerAudio: ComputerAudioSettings | undefined;
   sounds: SoundsConfig;
 }
 
@@ -212,6 +233,12 @@ export function parseAppConfig(raw: unknown): AppConfig {
     places: result.data.places,
     conversation: result.data.conversation,
     macAudio: result.data.macAudio,
+    computerAudio:
+      result.data.computerAudio === false
+        ? undefined
+        : result.data.computerAudio === true
+          ? {}
+          : result.data.computerAudio,
     sounds: result.data.sounds,
   };
 }
