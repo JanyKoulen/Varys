@@ -112,6 +112,7 @@ function connect(auth: LinkAuth): void {
   link = openSensorLink(auth, {
     onState: showState,
     onCallAnswer: (callId, sdp) => streaming?.answered(callId, sdp),
+    onTakePhoto: (photoId) => streaming?.takePhoto(photoId),
   });
 }
 

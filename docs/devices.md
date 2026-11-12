@@ -55,16 +55,32 @@ When Varys says no, it sends `{ "type": "rejected", "reason": "…" }` and close
 After connecting, and whenever it changes:
 
 ```json
-{ "type": "status", "camera": true, "microphone": true, "speaker": true }
+{ "type": "status", "camera": true, "microphone": true, "speaker": true, "photos": true }
 ```
 
-`speaker` is optional; `false` means the device can't play anything, so Varys never talks through it. The console shows the device with what it sends, and Varys uses it in its place as a microphone, camera or speaker like any other device (`varys use`).
+`speaker` is optional; `false` means the device can't play anything, so Varys never talks through it. `photos` is optional; `true` means the camera takes a full-quality photo when asked (see below). The console shows the device with what it sends, and Varys uses it in its place as a microphone, camera or speaker like any other device (`varys use`).
 
 ## 5. Camera
 
 Send each picture as a binary frame: the byte `1`, then a JPEG of at most 1 MB.
 
 Varys keeps the newest picture and uses at most ten a second; one or two a second is plenty for seeing who is there. A camera that sent nothing for ten seconds counts as having no picture.
+
+### Photos
+
+When the user asks for a photo, Varys asks a device whose status said `"photos": true` for one:
+
+```json
+{ "type": "take-photo", "photoId": 7 }
+```
+
+Take one picture at the camera's full size and send it back as a binary frame: the byte `3`, the photo id and the length of a preview, each as a 32-bit big-endian number, then the preview, then the photo. Both are JPEGs and together at most 8 MB. The preview is a smaller copy (about 1024 pixels on its longest side) that the agent looks at; with a length of `0` and no preview, Varys shows the newest frame instead. If the device can't take it, it says so, and Varys saves the newest frame instead:
+
+```json
+{ "type": "photo-failed", "photoId": 7, "reason": "The camera is busy" }
+```
+
+Varys waits twelve seconds for the photo. A device without `"photos": true` is never asked; Varys saves its newest frame.
 
 ## 6. Microphone and speaker
 

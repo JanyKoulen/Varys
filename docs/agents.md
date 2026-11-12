@@ -14,7 +14,7 @@ Varys gives an agent ears, eyes and a voice. Claude Code and Codex are connected
 |---|---|
 | `say` | Says a short line out loud |
 | `ask` | Asks a question out loud and returns the spoken answer |
-| `look` | Returns the current frame from one of Varys's cameras |
+| `look` | Returns the current frame from one of Varys's cameras; with `photo`, takes a full-quality photo, saves it in `~/Pictures/Varys` and returns its path |
 | `now` | What Varys senses now: who is in view, what the microphone hears, the last minute |
 | `watch` | Watches for a while, then returns what happened and the frames that differ most |
 | `when` | Waits for something Varys can sense, such as `doorbell` or `person_entered`, with no tokens used while waiting |

@@ -1,0 +1,102 @@
+import { mkdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import type { FrameSource, JpegBytes, Photo } from "../core/index.js";
+import { jpegSize } from "../sensors/jpeg-size.js";
+import { downscaleJpeg } from "./capture.js";
+
+// A photo the user asked for ("take a picture and send it to my sister"): one full-quality still
+// from the camera, saved as a file where the user keeps pictures, so an agent can send or attach
+// it as it is. A device that can't take one gives its live frame instead, saved the same way.
+
+/** A photo Varys took and saved. */
+export interface SavedPhoto {
+  path: string;
+  width: number;
+  height: number;
+  /** A smaller copy to look at. */
+  preview: JpegBytes;
+  /** Why the camera's live frame was saved rather than a full-quality photo; unset for a photo. */
+  instead?: string;
+}
+
+export interface PhotoOptions {
+  frames: FrameSource;
+  /** The camera's device id, or a place's. */
+  camera: string;
+  /** Where photos are kept, e.g. ~/Pictures/Varys. */
+  folder: string;
+  now?: () => Date;
+  log?: (line: string) => void;
+}
+
+/** A preview larger than this is made smaller, so a model isn't shown a whole 4K frame. */
+const PREVIEW_MAX_SIDE = 1600;
+const PREVIEW_SIDE = 1024;
+const PREVIEW_QUALITY = 80;
+
+const two = (value: number) => String(value).padStart(2, "0");
+
+/** "2026-11-12_19-57-16": sorts by time, and has no spaces or colons to trip up a shell or Finder. */
+export function photoName(at: Date): string {
+  const day = `${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())}`;
+  return `${day}_${two(at.getHours())}-${two(at.getMinutes())}-${two(at.getSeconds())}`;
+}
+
+async function save(folder: string, jpeg: JpegBytes, at: Date): Promise<string> {
+  await mkdir(folder, { recursive: true, mode: 0o700 });
+  const name = photoName(at);
+  for (let count = 1; ; count++) {
+    const path = join(folder, count === 1 ? `${name}.jpg` : `${name}_${count}.jpg`);
+    try {
+      await writeFile(path, jpeg, { mode: 0o600, flag: "wx" });
+      return path;
+    } catch (error) {
+      // Two photos in the same second.
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST" || count >= 99) throw error;
+    }
+  }
+}
+
+function previewOf(preview: JpegBytes): JpegBytes {
+  const size = jpegSize(preview);
+  if (size === undefined || Math.max(size.width, size.height) <= PREVIEW_MAX_SIDE) return preview;
+  try {
+    return downscaleJpeg(preview, PREVIEW_SIDE, PREVIEW_QUALITY).jpeg;
+  } catch {
+    return preview;
+  }
+}
+
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+/**
+ * Has the camera take one full-quality photo and saves it in `folder`. Falls back to the
+ * camera's newest frame when it can't take one, and says so in `instead`.
+ */
+export async function takePhoto(options: PhotoOptions): Promise<SavedPhoto> {
+  let photo: Photo | undefined;
+  let instead: string | undefined;
+  try {
+    photo = await options.frames.takePhoto?.(options.camera);
+    if (photo === undefined) {
+      instead = "This camera only sends small live frames, so this is its live picture.";
+    }
+  } catch (error) {
+    options.log?.(`could not take a photo: ${messageOf(error)}`);
+    instead = `The camera couldn't take a full-quality photo (${messageOf(error)}), so this is its live picture.`;
+  }
+  if (photo === undefined) {
+    const frame = await options.frames.latestFrame(options.camera);
+    photo = { jpeg: frame, preview: frame };
+  }
+  const size = jpegSize(photo.jpeg) ?? { width: 0, height: 0 };
+  const path = await save(options.folder, photo.jpeg, (options.now ?? (() => new Date()))());
+  return {
+    path,
+    ...size,
+    preview: previewOf(photo.preview),
+    ...(instead === undefined ? {} : { instead }),
+  };
+}

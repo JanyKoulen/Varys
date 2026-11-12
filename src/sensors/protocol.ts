@@ -19,6 +19,7 @@ export const sensorClientMessage = z.discriminatedUnion("type", [
 export type SensorClientMessage = z.infer<typeof sensorClientMessage>;
 
 const callId = z.number().check(z.int(), z.nonnegative(), z.lte(0xffffffff));
+const photoId = z.number().check(z.int(), z.nonnegative(), z.lte(0xffffffff));
 const sdp = z.string().check(z.minLength(1), z.maxLength(20_000));
 const count = z.number().check(z.int(), z.nonnegative());
 const sampleRate = z.number().check(z.int(), z.gte(8000), z.lte(48_000));
@@ -27,13 +28,15 @@ const sampleRate = z.number().check(z.int(), z.gte(8000), z.lte(48_000));
 export const sensorUpdateMessage = z.discriminatedUnion("type", [
   /**
    * What the device is capturing right now, shown in the console. `speaker: false` says it
-   * can't play anything, so Varys never talks through it.
+   * can't play anything, so Varys never talks through it. `photos: true` says its camera takes
+   * a full-quality photo when asked (`take-photo`).
    */
   z.object({
     type: z.literal("status"),
     camera: z.boolean(),
     microphone: z.boolean(),
     speaker: z.optional(z.boolean()),
+    photos: z.optional(z.boolean()),
   }),
   /**
    * Starts the device's audio call: microphone and speaker over WebRTC, with all ICE
@@ -57,6 +60,12 @@ export const sensorUpdateMessage = z.discriminatedUnion("type", [
    * the user hears as a break. Sent when it happens, at most every few seconds.
    */
   z.object({ type: z.literal("audio-gaps"), events: count, ms: count }),
+  /** The device couldn't take the photo Varys asked for; Varys uses its newest frame instead. */
+  z.object({
+    type: z.literal("photo-failed"),
+    photoId,
+    reason: z.optional(z.string().check(z.maxLength(200))),
+  }),
 ]);
 export type SensorUpdateMessage = z.infer<typeof sensorUpdateMessage>;
 
@@ -79,6 +88,11 @@ export const sensorServerMessage = z.discriminatedUnion("type", [
   z.object({ type: z.literal("revoked") }),
   /** Varys's side of the call, answering the offer with the same id. */
   z.object({ type: z.literal("call-answer"), callId, sdp }),
+  /**
+   * Take one full-quality photo now and send it back as a photo message with this id. Only
+   * sent to a device whose status said `photos: true`.
+   */
+  z.object({ type: z.literal("take-photo"), photoId }),
 ]);
 export type SensorServerMessage = z.infer<typeof sensorServerMessage>;
 

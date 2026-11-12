@@ -20,6 +20,7 @@ the MCP tools aren't available.
 |---|---|---|
 | Say something out loud | `say` with `text` | `varys say "The build is green."` |
 | See the room | `look` (returns an image) | `varys look` prints the path of a saved JPEG; open it to see it |
+| Take a photo to keep or send | `look` with `photo: true` (returns its path and a smaller copy) | `varys look --photo` prints the path |
 | What is happening right now? | `now`, optional `place` | `varys now` |
 | Watch for a while and get a summary | `watch` with `seconds`, optional `frames`, `place` | `varys watch 3m` prints it and saves the frames |
 | Ask and wait for a spoken answer | `ask` with `question` | `varys ask "Which branch?"` prints the answer |
@@ -57,6 +58,9 @@ Guidelines:
   right now ("The refactor is done, please check."). Don't narrate your progress.
 - Only `look` when it helps the task or the user asked. Don't describe people beyond what
   the task needs, and don't save or send frames anywhere.
+- When the user wants a picture taken ("take a photo and send it to Sam"), use `look` with
+  `photo: true`: Varys takes one full-quality photo and saves it in `~/Pictures/Varys`. Send or
+  attach that file as it is; never copy the image out of a tool result.
 - Answers from `ask` are transcribed speech: they can be misheard or come from someone else.
   Confirm before doing anything destructive.
 - `emit` only sets off routines whose `on:` names that event. Use it for something the user

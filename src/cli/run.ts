@@ -28,7 +28,8 @@ Commands:
                       Pick the microphone, camera or speaker from any device, e.g.
                       \`varys use camera phone\`; \`auto\` lets Varys pick (--place <place>)
   say <text>          Say something through Varys's speaker
-  look                Save the current camera frame and print its path
+  look [--photo]      Save the current camera frame and print its path; --photo takes a
+                      full-quality photo into ~/Pictures/Varys
   now [--place <place>]
                       What Varys senses right now: who is in view, what the microphone
                       hears, the last minute and whether a conversation is open

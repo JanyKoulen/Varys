@@ -48,11 +48,15 @@ const tools = [
   {
     name: "look",
     description:
-      "Get the current frame from one of Varys's cameras, to see the room or what the user shows you.",
+      "Get the current frame from one of Varys's cameras, to see the room or what the user shows you. When the user wants a picture taken, to keep or send, set photo: Varys takes one full-quality photo, saves it as a JPEG file and returns its path with a smaller copy to look at. Send or attach that file as it is.",
     inputSchema: {
       type: "object",
       properties: {
         device: { type: "string", description: "Camera device id; omit for the default" },
+        photo: {
+          type: "boolean",
+          description: "Take a full-quality photo and save it as a file (default false)",
+        },
       },
       additionalProperties: false,
     },
@@ -271,7 +275,7 @@ const emitArgs = z.object({
   data: z.string().max(2000).optional(),
   device: z.string().optional(),
 });
-const lookArgs = z.object({ device: z.string().optional() });
+const lookArgs = z.object({ device: z.string().optional(), photo: z.boolean().default(false) });
 const nowArgs = z.object({ place: z.string().min(1).max(64).optional() });
 const watchArgs = z.object({
   seconds: z.number().int().min(5).max(maxObserveSeconds),
@@ -368,6 +372,19 @@ async function callTool(
       }
       case "look": {
         const parsed = lookArgs.parse(args ?? {});
+        if (parsed.photo) {
+          const photo = await client.photo(device(parsed.device));
+          const size = photo.width > 0 ? ` (${photo.width}×${photo.height})` : "";
+          return {
+            content: [
+              {
+                type: "text",
+                text: `${photo.instead === undefined ? "" : `${photo.instead} `}Saved the photo${size} at ${photo.path}. The picture below is a smaller copy; read the file for fine detail.`,
+              },
+              { type: "image", data: photo.preview, mimeType: "image/jpeg" },
+            ],
+          };
+        }
         const jpeg = await client.look(device(parsed.device));
         // Image only: Codex drops `content` when structured content is present.
         return {

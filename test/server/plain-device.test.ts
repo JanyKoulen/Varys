@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type WebSocket from "ws";
-import { encodeAudio, KIND_AUDIO } from "../../src/sensors/binary.js";
+import { encodeAudio, encodePhoto, KIND_AUDIO } from "../../src/sensors/binary.js";
+import { fakeJpeg } from "../sensors/fixtures.js";
 import { messageQueue, ofType, openSocket, startTestServer, type TestServer } from "./helpers.js";
 
 /** A small board: no browser and no WebRTC, just the socket, a microphone and a speaker. */
@@ -72,5 +73,58 @@ describe("a device that streams plain audio", () => {
     board.send(JSON.stringify({ type: "status", camera: false, microphone: true, speaker: false }));
     await expect.poll(() => t.server.places.device("home", "speaker")?.id).not.toBe(deviceId);
     expect(t.server.places.device("home", "microphone")?.id).toBe(deviceId);
+  });
+});
+
+/** A camera board that takes a full-quality photo when asked. */
+describe("a device that takes photos", () => {
+  let t: TestServer;
+  let board: WebSocket;
+  let deviceId: string;
+  let messages: ReturnType<typeof messageQueue>;
+
+  beforeAll(async () => {
+    t = await startTestServer({ addresses: ["192.168.1.50"] });
+    const { links } = t.server.pairingLinks();
+    const pairingToken = new URL(links[0] ?? "").hash.replace("#pair=", "");
+    board = await openSocket(`wss://localhost:${t.server.port}/ws/sensor`, { ca: t.ca });
+    messages = messageQueue(board);
+    board.send(JSON.stringify({ type: "pair", pairingToken, name: "Porch camera" }));
+    ({ deviceId } = await messages.next<{ deviceId: string }>(ofType("paired")));
+    board.send(
+      JSON.stringify({
+        type: "status",
+        camera: true,
+        microphone: false,
+        speaker: false,
+        photos: true,
+      }),
+    );
+  });
+  afterAll(async () => {
+    board?.close();
+    await t.cleanup();
+  });
+
+  it("is the place's camera", async () => {
+    await expect.poll(() => t.server.places.device("home", "camera")?.id).toBe(deviceId);
+  });
+
+  it("is asked for a photo and sends back one larger than a frame may be", async () => {
+    const photo = fakeJpeg(3_000_000);
+    const preview = fakeJpeg(40_000);
+    const taking = t.server.frames.takePhoto?.("home");
+    const { photoId } = await messages.next<{ photoId: number }>(ofType("take-photo"));
+    board.send(encodePhoto(photoId, photo, preview));
+    const taken = await taking;
+    expect(taken?.jpeg.byteLength).toBe(photo.byteLength);
+    expect(taken?.preview.byteLength).toBe(preview.byteLength);
+  });
+
+  it("says when it couldn't take one", async () => {
+    const taking = t.server.frames.takePhoto?.("home");
+    const { photoId } = await messages.next<{ photoId: number }>(ofType("take-photo"));
+    board.send(JSON.stringify({ type: "photo-failed", photoId, reason: "Lens cap on" }));
+    await expect(taking).rejects.toThrow("Lens cap on");
   });
 });

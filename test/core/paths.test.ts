@@ -1,7 +1,7 @@
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { generalFolder, varysHome, varysPaths } from "../../src/core/paths.js";
+import { generalFolder, photosFolder, varysHome, varysPaths } from "../../src/core/paths.js";
 
 describe("varys paths", () => {
   it("defaults to ~/.varys", () => {
@@ -29,12 +29,17 @@ describe("varys paths", () => {
       agent: general,
       memory: join(general, "memory"),
       frames: join(general, ".frames"),
+      photos: join(home, "photos"),
       certs: join(home, "certs"),
       models: join(home, "models"),
       state: join(home, "state.json"),
       logs: join(home, "logs"),
       places: join(home, "places"),
     });
+  });
+
+  it("keeps photos in the user's Pictures folder", () => {
+    expect(photosFolder({})).toBe(join(homedir(), "Pictures", "Varys"));
   });
 
   it("puts the general folder in the user's home folder, or where VARYS_GENERAL says", () => {

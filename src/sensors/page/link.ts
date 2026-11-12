@@ -21,6 +21,8 @@ export type LinkState =
 export interface LinkHandlers {
   onState(state: LinkState): void;
   onCallAnswer?(callId: number, sdp: string): void;
+  /** Varys asks for one full-quality photo, to be sent back with this id. */
+  onTakePhoto?(photoId: number): void;
 }
 
 export interface SensorLink {
@@ -126,6 +128,9 @@ export function openSensorLink(initialAuth: LinkAuth, handlers: LinkHandlers): S
           break;
         case "call-answer":
           handlers.onCallAnswer?.(message.callId, message.sdp);
+          break;
+        case "take-photo":
+          handlers.onTakePhoto?.(message.photoId);
           break;
       }
     });

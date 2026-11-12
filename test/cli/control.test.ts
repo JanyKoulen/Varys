@@ -56,6 +56,11 @@ describe("control endpoint", () => {
         calls.push(["look", deviceId]);
         return new Uint8Array([0xff, 0xd8, 0xff, 0xd9]);
       },
+      async photo(deviceId) {
+        calls.push(["photo", deviceId]);
+        if (deviceId === "nowhere") throw new Error("No camera is connected.");
+        return { path: "/p/2026-11-12_19-57-16.jpg", width: 4032, height: 3024, preview: "/9k=" };
+      },
       async ask(question, options) {
         calls.push(["ask", question, options]);
         if (question === "fail?") {
@@ -159,6 +164,21 @@ describe("control endpoint", () => {
   afterEach(async () => {
     await server.close();
     await rm(home, { recursive: true, force: true });
+  });
+
+  it("takes a photo and says where it was saved", async () => {
+    const client = createControlClient({ home });
+    expect(await client.photo({ deviceId: "phone" })).toEqual({
+      path: "/p/2026-11-12_19-57-16.jpg",
+      width: 4032,
+      height: 3024,
+      preview: "/9k=",
+    });
+    await expect(client.photo({ deviceId: "nowhere" })).rejects.toThrow("No camera is connected.");
+    expect(calls).toEqual([
+      ["photo", "phone"],
+      ["photo", "nowhere"],
+    ]);
   });
 
   it("serves say, look, ask and notify to the client", async () => {

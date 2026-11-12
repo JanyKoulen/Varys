@@ -30,8 +30,10 @@ import {
   type ObserveResponse,
   observeResponseSchema,
   type PairResponse,
+  type PhotoResponse,
   type PlacesResponse,
   pairResponseSchema,
+  photoResponseSchema,
   placesResponseSchema,
   renameResponseSchema,
   type SayRequest,
@@ -67,6 +69,8 @@ export class NotRunningError extends ControlError {
 export interface ControlClient {
   say(request: SayRequest): Promise<void>;
   look(request: LookRequest): Promise<Uint8Array>;
+  /** One full-quality photo, saved as a file by Varys. */
+  photo(request: LookRequest): Promise<PhotoResponse>;
   ask(request: AskRequest): Promise<string>;
   /** Asks the user out loud whether a session may use a tool; `signal` stops asking. */
   approve(request: ApproveRequest, signal?: AbortSignal): Promise<ApproveResponse>;
@@ -181,6 +185,13 @@ export function createControlClient(paths: Pick<VarysPaths, "home">): ControlCli
     async look(request) {
       const response = await post("/look", request, 15_000);
       return new Uint8Array(await response.arrayBuffer());
+    },
+    async photo(request) {
+      // The device gets a while to take the photo and send it, then the live frame is used.
+      const response = await post("/photo", request, 30_000);
+      const parsed = photoResponseSchema.safeParse(await response.json());
+      if (!parsed.success) throw new ControlError("Varys sent an invalid answer.");
+      return parsed.data;
     },
     async ask(request) {
       // Varys first waits its turn to speak and says the question; the answer window starts after.

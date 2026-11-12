@@ -31,6 +31,7 @@ import {
   type ObserveResponse,
   observeRequestSchema,
   type PairResponse,
+  type PhotoResponse,
   renameRequestSchema,
   type SensorsResponse,
   sayRequestSchema,
@@ -49,6 +50,8 @@ export interface ControlHandlers {
   say(text: string, deviceId?: string, agent?: AgentInfo, urgency?: Urgency): Promise<void>;
   /** Resolves with JPEG bytes. */
   look(deviceId?: string): Promise<Uint8Array>;
+  /** Takes one full-quality photo and saves it as a file; rejects when there's no camera. */
+  photo?(deviceId?: string): Promise<PhotoResponse>;
   /** Speaks the question and resolves with the transcript of the spoken answer. */
   ask(
     question: string,
@@ -216,6 +219,13 @@ export async function startControlServer(
           const jpeg = await handlers.look(deviceId);
           response.writeHead(200, { "content-type": "image/jpeg", "cache-control": "no-store" });
           response.end(jpeg);
+          return;
+        }
+        case "/photo": {
+          const { deviceId } = parse(lookRequestSchema, body);
+          if (handlers.photo === undefined)
+            throw new HttpError(404, "Varys can't take photos here");
+          sendJson(response, 200, await handlers.photo(deviceId));
           return;
         }
         case "/ask": {

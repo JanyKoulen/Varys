@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -762,6 +762,25 @@ describe("app", () => {
     bus.publish({ type: "person_left", deviceId: "phone", at });
     await settle();
     await expect(app?.control.look()).resolves.toEqual(new TextEncoder().encode("jpeg"));
+  });
+
+  it("saves a photo in the photos folder, from the given or last active camera", async () => {
+    const { bus, paths, lines } = await setup();
+    // The fake camera only sends frames, so its newest frame is saved, and that is said.
+    const photo = await app?.control.photo?.("phone");
+    expect(photo).toEqual({
+      path: expect.stringMatching(/photos[/\\]\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d\.jpg$/),
+      width: 0,
+      height: 0,
+      preview: Buffer.from("jpeg").toString("base64"),
+      instead: "This camera only sends small live frames, so this is its live picture.",
+    });
+    expect(photo?.path.startsWith(paths.photos)).toBe(true);
+    expect(await readFile(photo?.path ?? "", "utf8")).toBe("jpeg");
+    expect(lines.at(-1)).toMatch(/^saved a photo: /);
+    bus.publish({ type: "person_left", deviceId: "phone", at });
+    await settle();
+    await expect(app?.control.photo?.()).resolves.toMatchObject({ width: 0 });
   });
 
   it("mirrors the log to the console and re-reads devices when told they changed", async () => {

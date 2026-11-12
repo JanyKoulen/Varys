@@ -7,6 +7,7 @@ import {
   createSensorHub,
   ECHO_TAIL_MS,
   FRAME_MAX_AGE_MS,
+  PHOTO_WAIT_MS,
   PLAYOUT_MS,
   type SensorConnection,
 } from "../../src/sensors/hub.js";
@@ -92,6 +93,72 @@ describe("frame source", () => {
     await expect(hub.frameSource.latestFrame("phone")).rejects.toThrow("not sent a frame yet");
     sensor.detach();
     await expect(hub.frameSource.latestFrame("phone")).rejects.toThrow("not connected");
+  });
+});
+
+describe("photos", () => {
+  /** A phone whose page says it takes photos. */
+  function photoPhone(hub: ReturnType<typeof createSensorHub>) {
+    const { connection, json } = fakeConnection();
+    const sensor = hub.attach("phone", connection);
+    sensor.status({ camera: true, microphone: true, photos: true });
+    return { sensor, json };
+  }
+
+  it("asks the device for a photo and resolves with what it sends back", async () => {
+    const hub = createSensorHub();
+    const { sensor, json } = photoPhone(hub);
+    const photo = fakeJpeg(5000);
+    const preview = fakeJpeg(100);
+    const taking = hub.frameSource.takePhoto?.("phone");
+    expect(json).toEqual([{ type: "take-photo", photoId: 1 }]);
+    // A photo nobody asked for, or for another request, is ignored.
+    sensor.photo(99, fakeJpeg(7), fakeJpeg(7));
+    sensor.photo(1, photo, preview);
+    await expect(taking).resolves.toEqual({ jpeg: photo, preview });
+  });
+
+  it("shows the newest frame when the device sends no preview", async () => {
+    const hub = createSensorHub();
+    const { sensor } = photoPhone(hub);
+    const frame = fakeJpeg(30);
+    sensor.frame(frame);
+    const taking = hub.frameSource.takePhoto?.("phone");
+    sensor.photo(1, fakeJpeg(5000), new Uint8Array(0));
+    await expect(taking).resolves.toMatchObject({ preview: frame });
+  });
+
+  it("gives nothing for a device that can't take photos or has its camera off", async () => {
+    const hub = createSensorHub();
+    const { connection, json } = fakeConnection();
+    const sensor = hub.attach("phone", connection);
+    sensor.status({ camera: true, microphone: true });
+    await expect(hub.frameSource.takePhoto?.("phone")).resolves.toBeUndefined();
+    sensor.status({ camera: false, microphone: true, photos: true });
+    await expect(hub.frameSource.takePhoto?.("phone")).resolves.toBeUndefined();
+    expect(json).toEqual([]);
+    await expect(hub.frameSource.takePhoto?.("tablet")).rejects.toThrow("not connected");
+  });
+
+  it("rejects when the device couldn't take it, took too long or left", async () => {
+    vi.useFakeTimers();
+    const hub = createSensorHub();
+    const { sensor } = photoPhone(hub);
+
+    const failed = hub.frameSource.takePhoto?.("phone");
+    sensor.photoFailed(1, "The camera shows no picture yet");
+    await expect(failed).rejects.toThrow("The camera shows no picture yet");
+
+    const slow = hub.frameSource.takePhoto?.("phone");
+    const slowResult = expect(slow).rejects.toThrow("didn't send its photo in time");
+    await vi.advanceTimersByTimeAsync(PHOTO_WAIT_MS);
+    await slowResult;
+    // Too late now.
+    sensor.photo(2, fakeJpeg(), fakeJpeg());
+
+    const leaving = hub.frameSource.takePhoto?.("phone");
+    sensor.detach();
+    await expect(leaving).rejects.toThrow("disconnected before sending its photo");
   });
 });
 

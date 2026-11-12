@@ -402,6 +402,11 @@ export function createPlaces(options: PlacesOptions): Places {
         if (camera === undefined) throw missing(id, "camera");
         return options.frames.latestFrame(camera);
       },
+      async takePhoto(id) {
+        const camera = roleDevice(id, "camera");
+        if (camera === undefined) throw missing(id, "camera");
+        return options.frames.takePhoto?.(camera);
+      },
     },
     speakers: {
       async play(id, audio, signal) {

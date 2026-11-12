@@ -76,9 +76,16 @@ const say: Command = async (args, { output, client }) => {
 const look: Command = async (args, { output, client, paths, now }) => {
   const { values } = parseArgs({
     args,
-    options: { device: { type: "string" }, out: { type: "string" } },
+    options: { device: { type: "string" }, out: { type: "string" }, photo: { type: "boolean" } },
   });
   try {
+    if (values.photo === true) {
+      // Varys saves the photo itself, where the user keeps pictures.
+      const photo = await client.photo(values.device ? { deviceId: values.device } : {});
+      if (photo.instead !== undefined) output.err(photo.instead);
+      output.out(photo.path);
+      return 0;
+    }
     const jpeg = await client.look(values.device ? { deviceId: values.device } : {});
     const time = (now ?? (() => new Date()))().getTime();
     const file = values.out ?? join(paths.frames, `look-${time}.jpg`);

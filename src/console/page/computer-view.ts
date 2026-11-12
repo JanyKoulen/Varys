@@ -138,6 +138,7 @@ export function createComputerView(): void {
           }
         },
         onCallAnswer: (callId, sdp) => streaming?.answered(callId, sdp),
+        onTakePhoto: (photoId) => streaming?.takePhoto(photoId),
       },
     );
     link = activeLink;

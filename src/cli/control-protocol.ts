@@ -34,6 +34,16 @@ export const sayRequestSchema = z.object({
   urgency: z.enum(["reply", "update", "fyi"]).optional(),
 });
 export const lookRequestSchema = z.object({ deviceId });
+/** One full-quality photo, saved as a file. */
+export const photoResponseSchema = z.object({
+  path: z.string(),
+  width: z.number().int().min(0),
+  height: z.number().int().min(0),
+  /** A smaller copy to look at: a JPEG, base64. */
+  preview: z.string(),
+  /** Why the camera's live frame was saved instead of a photo. */
+  instead: z.string().optional(),
+});
 export const askRequestSchema = z.object({
   question: z.string().min(1).max(500),
   deviceId,
@@ -385,6 +395,7 @@ export const errorResponseSchema = z.object({ error: z.string() });
 
 export type SayRequest = z.infer<typeof sayRequestSchema>;
 export type LookRequest = z.infer<typeof lookRequestSchema>;
+export type PhotoResponse = z.infer<typeof photoResponseSchema>;
 export type AskRequest = z.input<typeof askRequestSchema>;
 export type NotifyRequest = z.infer<typeof notifyRequestSchema>;
 export type ApproveRequest = z.input<typeof approveRequestSchema>;

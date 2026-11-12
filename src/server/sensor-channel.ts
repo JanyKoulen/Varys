@@ -1,5 +1,5 @@
 import type { RawData, WebSocket } from "ws";
-import { encodeAudio, MAX_FRAME_BYTES, sensorBinaryMessage } from "../sensors/binary.js";
+import { encodeAudio, MAX_PHOTO_BYTES, sensorBinaryMessage } from "../sensors/binary.js";
 import type { AttachedSensor, SensorHub } from "../sensors/hub.js";
 import {
   CLOSE_REJECTED,
@@ -133,10 +133,13 @@ export function createSensorChannel(
     if (isBinary) {
       const parsed = sensorBinaryMessage.safeParse(toBuffer(data));
       if (!parsed.success) return false;
-      if (parsed.data.kind === "frame") sensor.frame(parsed.data.jpeg);
+      const message = parsed.data;
+      if (message.kind === "frame") sensor.frame(message.jpeg);
+      else if (message.kind === "photo")
+        sensor.photo(message.photoId, message.photo, message.preview);
       // Audio before the device said how it sends it can't be understood.
       else if (connected.audio === undefined) return false;
-      else connected.audio.hear(parsed.data.samples);
+      else connected.audio.hear(message.samples);
       return true;
     }
     const message = parseJsonMessage(sensorUpdateMessage, data, isBinary);
@@ -147,7 +150,12 @@ export function createSensorChannel(
           camera: message.camera,
           microphone: message.microphone,
           ...(message.speaker === undefined ? {} : { speaker: message.speaker }),
+          ...(message.photos === undefined ? {} : { photos: message.photos }),
         });
+        break;
+      case "photo-failed":
+        options.log(`${device.name} couldn't take a photo: ${message.reason ?? "no reason given"}`);
+        sensor.photoFailed(message.photoId, message.reason);
         break;
       case "audio":
         streamAudio(socket, connected, message);
@@ -206,7 +214,8 @@ export function createSensorChannel(
     localOnly: false,
     // A small board or a camera bridge pairs like a phone, without being a browser.
     devices: true,
-    maxPayload: MAX_FRAME_BYTES + 1024,
+    // A photo is the largest message a device sends.
+    maxPayload: MAX_PHOTO_BYTES + 1024,
     accept(socket, request) {
       const send = (message: SensorServerMessage) => sendJson(socket, message);
       const local = isLocalRequest({

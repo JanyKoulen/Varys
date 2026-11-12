@@ -1,6 +1,6 @@
-import { encodeFrame } from "../binary";
+import { encodeFrame, encodePhoto, MAX_PHOTO_BYTES } from "../binary";
 import { type Call, startCall } from "./call";
-import { captureFrames } from "./camera";
+import { captureFrames, takeStill } from "./camera";
 import type { SensorLink } from "./link";
 import { keepScreenAwake } from "./wake-lock";
 
@@ -10,6 +10,8 @@ const FRAME_BACKLOG_BYTES = 256 * 1024;
 export interface CaptureStatus {
   camera: boolean;
   microphone: boolean;
+  /** Its camera takes a full-quality photo when Varys asks. */
+  photos?: boolean;
 }
 
 /** A broken call is set up again after this long. */
@@ -34,6 +36,8 @@ export interface Streaming {
   answered(callId: number, sdp: string): void;
   /** Sets the audio call up again, e.g. after the connection to Varys came back. */
   redial(): void;
+  /** Takes the photo Varys asked for and sends it, or says why it couldn't. */
+  takePhoto(photoId: number): void;
   stop(): void;
 }
 
@@ -73,6 +77,7 @@ export async function startStreaming(
     camera: stream.getVideoTracks().length > 0,
     microphone: stream.getAudioTracks().length > 0,
   };
+  status.photos = status.camera;
   const report = () => {
     options.onStatus({ ...status });
     link.send({ type: "status", ...status });
@@ -99,9 +104,24 @@ export async function startStreaming(
   dial();
   const screen = options.keepAwake ? keepScreenAwake(options.onError) : undefined;
 
+  let photos = Promise.resolve();
+  const sendPhoto = (photoId: number) =>
+    takeStill(options.preview, stream.getVideoTracks()[0], MAX_PHOTO_BYTES).then(
+      ({ photo, preview }) => link.sendBinary(encodePhoto(photoId, photo, preview)),
+      (error: unknown) =>
+        link.send({
+          type: "photo-failed",
+          photoId,
+          reason: (error instanceof Error ? error.message : String(error)).slice(0, 200),
+        }),
+    );
+
   for (const track of stream.getTracks()) {
     track.addEventListener("ended", () => {
-      if (track.kind === "video") status.camera = false;
+      if (track.kind === "video") {
+        status.camera = false;
+        status.photos = false;
+      }
       if (track.kind === "audio") status.microphone = false;
       report();
     });
@@ -114,6 +134,10 @@ export async function startStreaming(
     },
     answered: (callId, sdp) => call?.answered(callId, sdp),
     redial: dial,
+    takePhoto(photoId) {
+      // One at a time: two at once would both switch the camera's size and back.
+      photos = photos.then(() => sendPhoto(photoId));
+    },
     stop() {
       stopFrames();
       clearTimeout(redialTimer);
@@ -123,6 +147,7 @@ export async function startStreaming(
       for (const track of stream.getTracks()) track.stop();
       status.camera = false;
       status.microphone = false;
+      status.photos = false;
       report();
     },
   };

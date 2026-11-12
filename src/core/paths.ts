@@ -15,6 +15,8 @@ export interface VarysPaths {
   agent: string;
   memory: string;
   frames: string;
+  /** Photos the user asked Varys to take, kept where they look for pictures. */
+  photos: string;
   certs: string;
   models: string;
   state: string;
@@ -43,6 +45,13 @@ export function generalFolder(env: NodeJS.ProcessEnv = process.env): string {
 
 export const generalName = "Varys General";
 
+/** Photos Varys takes when asked: `~/Pictures/Varys`, or inside `VARYS_HOME` when set. */
+export function photosFolder(env: NodeJS.ProcessEnv = process.env): string {
+  const home = env.VARYS_HOME;
+  if (home !== undefined && home !== "") return join(resolve(home), "photos");
+  return join(homedir(), "Pictures", "Varys");
+}
+
 export function varysPaths(env: NodeJS.ProcessEnv = process.env): VarysPaths {
   const home = varysHome(env);
   const agent = generalFolder(env);
@@ -54,6 +63,7 @@ export function varysPaths(env: NodeJS.ProcessEnv = process.env): VarysPaths {
     memory: join(agent, "memory"),
     // Hidden: pictures taken for agents, removed again after each run.
     frames: join(agent, ".frames"),
+    photos: photosFolder(env),
     certs: join(home, "certs"),
     models: join(home, "models"),
     state: join(home, "state.json"),

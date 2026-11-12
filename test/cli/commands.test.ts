@@ -4,12 +4,17 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type CommandContext, varysNote } from "../../src/cli/commands.js";
 import { type ControlClient, ControlError, NotRunningError } from "../../src/cli/control-client.js";
+import type { PhotoResponse } from "../../src/cli/control-protocol.js";
 import { run } from "../../src/cli/run.js";
 import { varysPaths } from "../../src/core/paths.js";
 import { keyFingerprint, loadOrCreateCertificate } from "../../src/server/certificate.js";
 
 function fakeClient(
-  options: { failWith?: Error; approval?: "allow" | "deny" | "unclear" | "never" } = {},
+  options: {
+    failWith?: Error;
+    approval?: "allow" | "deny" | "unclear" | "never";
+    photo?: PhotoResponse;
+  } = {},
 ) {
   const calls: unknown[][] = [];
   const check = () => {
@@ -26,6 +31,18 @@ function fakeClient(
       calls.push(["look", request]);
       check();
       return new Uint8Array([1, 2, 3]);
+    },
+    async photo(request) {
+      calls.push(["photo", request]);
+      check();
+      return (
+        options.photo ?? {
+          path: "/p/2026-10-18_08-30-00.jpg",
+          width: 4032,
+          height: 3024,
+          preview: "",
+        }
+      );
     },
     async ask(request) {
       calls.push(["ask", request]);
@@ -504,6 +521,31 @@ describe("varys commands", () => {
     );
     expect(result).toMatchObject({ code: 0, out: path });
     expect(new Uint8Array(await readFile(path))).toEqual(new Uint8Array([1, 2, 3]));
+  });
+
+  it("takes a full-quality photo and prints where Varys saved it", async () => {
+    const { client, calls } = fakeClient();
+    const result = await exec(["look", "--photo", "--device", "phone"], { client });
+    expect(result).toMatchObject({ code: 0, out: "/p/2026-10-18_08-30-00.jpg" });
+    expect(calls).toEqual([["photo", { deviceId: "phone" }]]);
+  });
+
+  it("says when the camera gave its live frame instead of a photo", async () => {
+    const { client } = fakeClient({
+      photo: {
+        path: "/p/2026-10-18_08-30-00.jpg",
+        width: 640,
+        height: 360,
+        preview: "",
+        instead: "This camera only sends small live frames, so this is its live picture.",
+      },
+    });
+    const result = await exec(["look", "--photo"], { client });
+    expect(result).toMatchObject({
+      code: 0,
+      out: "/p/2026-10-18_08-30-00.jpg",
+      err: expect.stringContaining("only sends small live frames"),
+    });
   });
 
   it("prints what Varys senses right now", async () => {

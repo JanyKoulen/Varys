@@ -1,4 +1,11 @@
-import type { AudioSink, AudioSource, AudioStream, FrameSource, JpegBytes } from "../core/index.js";
+import type {
+  AudioSink,
+  AudioSource,
+  AudioStream,
+  FrameSource,
+  JpegBytes,
+  Photo,
+} from "../core/index.js";
 import {
   type AudioPeer,
   createMicrophoneInput,
@@ -20,6 +27,11 @@ const IDLE_MS = 30;
 /** A device that just connected gets this long to set up its call before speech fails. */
 export const CALL_WAIT_MS = 5000;
 /**
+ * How long a device gets to take a photo and send it: a phone's camera may need a moment to
+ * switch to its full size, and a big picture a few seconds over Wi-Fi.
+ */
+export const PHOTO_WAIT_MS = 12_000;
+/**
  * A device that hears its own speaker stays deaf this much longer after Varys's speech has
  * played: the last words still on their way out, and the room's echo.
  */
@@ -34,10 +46,16 @@ export interface SensorStatus {
   microphone: boolean;
   /** False for a device that can't play anything; unset means it can. */
   speaker?: boolean;
+  /** True when its camera takes a full-quality photo when asked; unset means it can't. */
+  photos?: boolean;
 }
 
 export interface AttachedSensor {
   frame(jpeg: Uint8Array): void;
+  /** The photo Varys asked for; `preview` is empty when the device sent none. */
+  photo(photoId: number, jpeg: Uint8Array, preview: Uint8Array): void;
+  /** The device couldn't take the photo Varys asked for. */
+  photoFailed(photoId: number, reason?: string): void;
   status(status: SensorStatus): void;
   /** The device's audio call is up; it replaces an earlier one. */
   call(peer: AudioPeer): void;
@@ -98,6 +116,8 @@ interface Session {
   peer?: AudioPeer;
   /** Speech waiting for the call to come up. */
   callWaiters: Set<{ resolve(): void; reject(error: Error): void }>;
+  /** Photos asked for and not yet sent, by photo id. */
+  photos: Map<number, { resolve(photo: Photo): void; reject(error: Error): void }>;
 }
 
 function sameBytes(left: Uint8Array | undefined, right: Uint8Array): boolean {
@@ -119,6 +139,7 @@ export function createSensorHub(options: SensorHubOptions = {}): SensorHub {
   const changeListeners = new Set<() => void>();
   const speakingHandlers = new Set<(deviceId: string, speaking: boolean) => void>();
   const activePlayback = new Map<string, number>();
+  let nextPhotoId = 1;
 
   const setSpeaking = (deviceId: string, delta: 1 | -1) => {
     const before = activePlayback.get(deviceId) ?? 0;
@@ -166,6 +187,30 @@ export function createSensorHub(options: SensorHubOptions = {}): SensorHub {
         throw new Error(`Device ${deviceId} has not sent a frame recently`);
       }
       return session.frame.jpeg;
+    },
+    async takePhoto(deviceId) {
+      const session = sessions.get(deviceId);
+      if (session === undefined) throw new Error(`Device ${deviceId} is not connected`);
+      if (session.status.photos !== true || !session.status.camera) return undefined;
+      const photoId = nextPhotoId;
+      nextPhotoId = (nextPhotoId % 0xffffffff) + 1;
+      return new Promise<Photo>((resolve, reject) => {
+        const timer = setTimeout(() => {
+          session.photos.delete(photoId);
+          reject(new Error(`Device ${deviceId} didn't send its photo in time`));
+        }, PHOTO_WAIT_MS);
+        session.photos.set(photoId, {
+          resolve(photo) {
+            clearTimeout(timer);
+            resolve(photo);
+          },
+          reject(error) {
+            clearTimeout(timer);
+            reject(error);
+          },
+        });
+        session.connection.sendJson({ type: "take-photo", photoId });
+      });
     },
   };
 
@@ -240,6 +285,7 @@ export function createSensorHub(options: SensorHubOptions = {}): SensorHub {
         received: [],
         mixer: createMixer({ now, playoutMs: PLAYOUT_MS }),
         callWaiters: new Set(),
+        photos: new Map(),
       };
       sessions.set(deviceId, session);
       changed();
@@ -254,6 +300,22 @@ export function createSensorHub(options: SensorHubOptions = {}): SensorHub {
           session.size = jpegSize(jpeg) ?? session.size;
           if (session.frame !== undefined && at - session.frame.at < MIN_FRAME_INTERVAL_MS) return;
           session.frame = { jpeg, at };
+        },
+        photo(photoId, jpeg, preview) {
+          const waiter = session.photos.get(photoId);
+          if (waiter === undefined) return;
+          session.photos.delete(photoId);
+          // Without a preview of its own, the newest frame shows the same moment.
+          waiter.resolve({
+            jpeg,
+            preview: preview.byteLength > 0 ? preview : (session.frame?.jpeg ?? jpeg),
+          });
+        },
+        photoFailed(photoId, reason) {
+          const waiter = session.photos.get(photoId);
+          if (waiter === undefined) return;
+          session.photos.delete(photoId);
+          waiter.reject(new Error(reason ?? `Device ${deviceId} couldn't take the photo`));
         },
         status(status) {
           if (!current()) return;
@@ -305,6 +367,10 @@ export function createSensorHub(options: SensorHubOptions = {}): SensorHub {
           session.mixer.fail(error);
           for (const waiter of session.callWaiters) waiter.reject(error);
           session.callWaiters.clear();
+          for (const waiter of session.photos.values()) {
+            waiter.reject(new Error(`Device ${deviceId} disconnected before sending its photo`));
+          }
+          session.photos.clear();
           const peer = session.peer;
           delete session.peer;
           peer?.close();

@@ -38,6 +38,7 @@ import {
 import { recentFileName } from "../routines/workspace.js";
 import type { ActivityDetail } from "../server/activity.js";
 import type { Places } from "../server/places.js";
+import { takePhoto } from "../vision/photos.js";
 import { createSpeech, type Speech } from "../voice/speech.js";
 import { failureMessage } from "./agent-messages.js";
 import { type AgentRegistry, agentName, createAgentRegistry } from "./agent-registry.js";
@@ -414,6 +415,12 @@ export function createApp(parts: AppParts): App {
     return deviceId ?? lastDevice ?? watching.keys().next().value;
   }
 
+  function cameraFor(deviceId: string | undefined): string {
+    const camera = speakerFor(deviceId);
+    if (camera === undefined) throw new Error("No camera is connected.");
+    return camera;
+  }
+
   /** Where a routine's words go: where its event happened, else the routine's own place. */
   function whereFrom(event: VarysEvent, routine: Routine): string | undefined {
     return ("deviceId" in event ? event.deviceId : undefined) ?? routine.place;
@@ -719,12 +726,23 @@ export function createApp(parts: AppParts): App {
       conversation.add(speakerName(agent.name), text);
       return switchboard.deliver(agent, text, urgency ?? "reply", deviceId);
     },
-    look: async (deviceId): Promise<JpegBytes> => {
-      const camera = deviceId ?? lastDevice ?? watching.keys().next().value;
-      if (camera === undefined) {
-        throw new Error("No camera is connected.");
-      }
-      return parts.sensors.frames.latestFrame(camera);
+    look: async (deviceId): Promise<JpegBytes> =>
+      parts.sensors.frames.latestFrame(cameraFor(deviceId)),
+    photo: async (deviceId) => {
+      const photo = await takePhoto({
+        frames: parts.sensors.frames,
+        camera: cameraFor(deviceId),
+        folder: parts.paths.photos,
+        log,
+      });
+      const size = photo.width > 0 ? ` ${photo.width}×${photo.height}` : "";
+      log(`saved a${size} photo: ${basename(photo.path)}`);
+      const { preview, instead, ...saved } = photo;
+      return {
+        ...saved,
+        preview: Buffer.from(preview).toString("base64"),
+        ...(instead === undefined ? {} : { instead }),
+      };
     },
     ask: (question, options) => {
       if (options.agent !== undefined) agents.spoke(options.agent);

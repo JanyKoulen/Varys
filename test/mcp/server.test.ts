@@ -16,6 +16,15 @@ function fakeClient(fail = false) {
       calls.push(["look", request]);
       return new Uint8Array([0xff, 0xd8]);
     },
+    async photo(request) {
+      calls.push(["photo", request]);
+      return {
+        path: "/home/me/Pictures/Varys/2026-11-12_19-57-16.jpg",
+        width: 4032,
+        height: 3024,
+        preview: "/9k=",
+      };
+    },
     async ask(request) {
       calls.push(["ask", request]);
       return "the blue one";
@@ -526,6 +535,54 @@ describe("MCP handler", () => {
       ["look", {}],
       ["ask", { question: "Which one?", timeoutMs: 30_000 }],
     ]);
+  });
+
+  it("takes a full-quality photo, saved as a file, when asked for one", async () => {
+    const { client, calls } = fakeClient();
+    const handle = createMcpHandler({ client, version: "0" });
+
+    expect(
+      await handle(
+        call(1, "tools/call", { name: "look", arguments: { photo: true, device: "phone" } }),
+      ),
+    ).toEqual({
+      jsonrpc: "2.0",
+      id: 1,
+      result: {
+        content: [
+          {
+            type: "text",
+            text: "Saved the photo (4032×3024) at /home/me/Pictures/Varys/2026-11-12_19-57-16.jpg. The picture below is a smaller copy; read the file for fine detail.",
+          },
+          { type: "image", data: "/9k=", mimeType: "image/jpeg" },
+        ],
+      },
+    });
+    expect(calls).toEqual([["photo", { deviceId: "phone" }]]);
+  });
+
+  it("says when a camera gave its live frame instead of a photo", async () => {
+    const { client } = fakeClient();
+    client.photo = async () => ({
+      path: "/home/me/Pictures/Varys/2026-11-12_19-57-16.jpg",
+      width: 640,
+      height: 360,
+      preview: "/9k=",
+      instead: "This camera only sends small live frames, so this is its live picture.",
+    });
+    const handle = createMcpHandler({ client, version: "0" });
+    expect(
+      await handle(call(1, "tools/call", { name: "look", arguments: { photo: true } })),
+    ).toMatchObject({
+      result: {
+        content: [
+          {
+            text: "This camera only sends small live frames, so this is its live picture. Saved the photo (640×360) at /home/me/Pictures/Varys/2026-11-12_19-57-16.jpg. The picture below is a smaller copy; read the file for fine detail.",
+          },
+          { type: "image" },
+        ],
+      },
+    });
   });
 
   it("reports tool problems as tool errors", async () => {

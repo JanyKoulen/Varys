@@ -98,9 +98,20 @@ export interface PersonDetector {
   detect(frame: JpegBytes): Promise<PersonDetection>;
 }
 
+/** One full-quality still a camera took when asked, and a smaller copy of it to look at. */
+export interface Photo {
+  jpeg: JpegBytes;
+  preview: JpegBytes;
+}
+
 export interface FrameSource {
   /** Rejects if the device is unknown or has not sent a frame yet. */
   latestFrame(deviceId: string): Promise<JpegBytes>;
+  /**
+   * Has the device's camera take one full-quality still now. Resolves undefined when the device
+   * can't take photos, only stream frames; rejects when it tried and failed or took too long.
+   */
+  takePhoto?(deviceId: string): Promise<Photo | undefined>;
 }
 
 export interface AudioSource {
