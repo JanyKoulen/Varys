@@ -1,4 +1,3 @@
-import type { HandOffResult } from "../core/providers.js";
 import { turnOver, wordsSettleMs } from "./turn-rules.js";
 
 /**
@@ -40,14 +39,14 @@ export interface TurnTaker {
   /** The user said more: it joins the turn they are on, or starts one. */
   heard(text: string): Turn;
   /**
-   * The live voice handed the user's words on: they think the user is done. Resolves with what
-   * to tell the live voice once Varys has decided about the turn, which may be a while: not
-   * before the microphone agrees the user is done.
+   * The live voice handed the user's words on: it thinks the user is done. Resolves once Varys
+   * has decided about the turn, which may be a while: not before the microphone agrees the user
+   * is done.
    */
-  handedOn(words: string): Promise<HandOffResult>;
-  /** Varys has decided about the turn: its hand-offs are told `result`. */
-  answer(turn: Turn, result: HandOffResult): void;
-  /** The conversation is over: nothing more is watched, and waiting hand-offs say nothing. */
+  handedOn(words: string): Promise<void>;
+  /** Varys has decided about the turn: its hand-offs resolve. */
+  decided(turn: Turn): void;
+  /** The conversation is over: nothing more is watched, and waiting hand-offs resolve. */
   close(): void;
 }
 
@@ -61,7 +60,7 @@ export interface TurnTakerOptions {
   vouchFirst: boolean;
   /** How often to check whether the user is done. */
   pollMs: number;
-  /** The user is done with the turn. Varys decides its fate at once, then answers it. */
+  /** The user is done with the turn. Varys decides its fate at once, then calls `decided`. */
   onOver: (turn: Turn) => void;
 }
 
@@ -72,8 +71,8 @@ export function createTurnTaker(options: TurnTakerOptions): TurnTaker {
   let vouch = options.vouchFirst;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let closed = false;
-  /** Each turn's hand-offs, waiting to be told what to say about it. */
-  const waiters = new Map<Turn, Array<(result: HandOffResult) => void>>();
+  /** Each turn's hand-offs, waiting for Varys to decide about it. */
+  const handOffs = new Map<Turn, Array<() => void>>();
 
   /** Checks whether the user is done with the open turn, until they are. */
   const watch = () => {
@@ -136,26 +135,26 @@ export function createTurnTaker(options: TurnTakerOptions): TurnTaker {
       return turn;
     },
     handedOn(words) {
-      if (closed) return Promise.resolve({ say: "" });
+      if (closed) return Promise.resolve();
       // Words handed on before their transcript came are the turn's words.
       const turn = open ?? gather(words);
       turn.handedOn = true;
-      const told = new Promise<HandOffResult>((resolve) => {
-        waiters.set(turn, [...(waiters.get(turn) ?? []), resolve]);
+      const decided = new Promise<void>((resolve) => {
+        handOffs.set(turn, [...(handOffs.get(turn) ?? []), resolve]);
       });
       watch();
-      return told;
+      return decided;
     },
-    answer(turn, result) {
-      const waiting = waiters.get(turn) ?? [];
-      waiters.delete(turn);
-      for (const resolve of waiting) resolve(result);
+    decided(turn) {
+      const waitingFor = handOffs.get(turn) ?? [];
+      handOffs.delete(turn);
+      for (const resolve of waitingFor) resolve();
     },
     close() {
       closed = true;
       clearTimeout(timer);
       timer = undefined;
-      for (const [turn] of waiters) this.answer(turn, { say: "" });
+      for (const [turn] of handOffs) this.decided(turn);
     },
   };
 }

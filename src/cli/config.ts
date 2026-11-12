@@ -442,7 +442,7 @@ export function usesOpenAI(config: unknown): boolean {
  * The config `varys setup` writes. OpenAI voices are the default because they sound best; local
  * mode runs speech recognition and synthesis on this computer instead. With OpenAI voices it
  * includes an empty `openai.apiKey` so the user can see where their key goes; with a key, the
- * live voice replies at once in conversations.
+ * live voice hears conversations.
  */
 export function defaultConfig(mode: SpeechMode, agent: string): Record<string, unknown> {
   return {

@@ -3,10 +3,10 @@ import type { AgentScript } from "./agent.js";
 import type { LiveBrain } from "./gpt-live.js";
 import { createSim, type Sim, type SimOptions } from "./sim.js";
 
-// One conversation path: the live voice replies at once and hands the user's words on, Varys
-// decides where they go, and Claude answers out loud in its own words.
+// One conversation path: the live voice hears the user and hands their words on, Varys decides
+// where they go, and Claude answers out loud in its own words.
 
-/** The live voice answers small talk itself, as it may, and hands everything else on. */
+/** The live voice tries to answer small talk itself, as GPT-Live may: Varys says only fillers. */
 const brain: LiveBrain = (heard) => {
   if (/^(hi|hello|how are you|thanks)/i.test(heard)) return { say: "Hi Alex, all good here." };
   return { say: "On it.", handOff: true };

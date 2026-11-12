@@ -83,7 +83,7 @@ describe("scenes", () => {
     await s.wait(1500);
   }
 
-  it("the live voice replies at once and Claude answers in its own words", async () => {
+  it("the live voice's filler comes at once and Claude answers in its own words", async () => {
     const s = await start();
     await openConversation(s);
     await s.user.says("what's on my calendar tonight");

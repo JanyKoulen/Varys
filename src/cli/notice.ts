@@ -1,0 +1,128 @@
+import type { Pcm16Mono16k } from "../core/providers.js";
+import { joinAudio, type Utterance } from "../voice/attention.js";
+import { forVarys, namesVarys } from "./attention.js";
+
+/** Speech heard this soon after a conversation closed is likely more of it. */
+const afterConversationMs = 120_000;
+/** Far sound outside a conversation is traced at most this often per device, in one line. */
+const farTraceMs = 60_000;
+
+/** Speech heard without the wake word that opens a conversation. */
+export interface Noticed {
+  words: string;
+  audio: Pcm16Mono16k[];
+  /** Varys can't tell whether it was meant for it, so it asks "Was that for me?" first. */
+  confirm: boolean;
+}
+
+export interface NoticeParts {
+  /** Turns speech into words; without it, Varys can't tell what was said. */
+  transcribe?: (audio: Pcm16Mono16k) => Promise<string>;
+  /** Varys is talking or listening for an answer on the device, so speech there isn't for it. */
+  busy: (deviceId: string) => boolean;
+  /** A conversation can open on the device: none is open, and it is still connected. */
+  canOpen: (deviceId: string) => boolean;
+  /** Opens a conversation about what was heard. */
+  open: (deviceId: string, noticed: Noticed) => void;
+  /** Varys learns the user's voice from speech known to be theirs. */
+  learn: (deviceId: string, utterance: Utterance) => void;
+  nameOf: (deviceId: string) => string;
+  /** In the log with transcripts shown, otherwise only in the trace. */
+  detail: (line: string) => void;
+  trace?: (line: string) => void;
+  now: () => number;
+}
+
+export interface Noticing {
+  /** Speech heard on the device while no conversation is open there. */
+  notice(deviceId: string, utterance: Utterance): Promise<void>;
+  /** A conversation on the device just closed: speech soon after is likely more of it. */
+  closed(deviceId: string): void;
+}
+
+/**
+ * Speech heard outside a conversation, without the wake word. Close, clear speech is turned
+ * into words, and Varys opens a conversation for what was meant for it, asks when it can't
+ * tell, and traces why it stayed quiet otherwise. Far sound is traced in one line now and then.
+ */
+export function createNoticing(parts: NoticeParts): Noticing {
+  const { now } = parts;
+  /** Devices whose speech is being checked, one utterance at a time. */
+  const checking = new Set<string>();
+  const closedAt = new Map<string, number>();
+  const far = new Map<string, { count: number; tracedAt: number }>();
+
+  /** Far sound: traced in one line now and then, with how often it came since. */
+  const traceFar = (deviceId: string, utterance: Utterance) => {
+    const seen = far.get(deviceId) ?? { count: 0, tracedAt: 0 };
+    seen.count += 1;
+    far.set(deviceId, seen);
+    if (now() - seen.tracedAt < farTraceMs) return;
+    const more = seen.count > 1 ? ` (${seen.count} times since the last note)` : "";
+    parts.trace?.(`stayed quiet about sound on ${parts.nameOf(deviceId)}: ${utterance.why}${more}`);
+    far.set(deviceId, { count: 0, tracedAt: now() });
+  };
+
+  async function notice(deviceId: string, utterance: Utterance): Promise<void> {
+    if (!utterance.mine) {
+      traceFar(deviceId, utterance);
+      return;
+    }
+    const name = parts.nameOf(deviceId);
+    const stayQuiet = (why: string, words?: string) =>
+      parts.detail(
+        words === undefined
+          ? `stayed quiet about speech on ${name}: ${why}`
+          : `stayed quiet about "${words}" on ${name}: ${why}`,
+      );
+    if (parts.busy(deviceId)) {
+      stayQuiet("Varys was talking or listening for an answer there");
+      return;
+    }
+    if (parts.transcribe === undefined) {
+      stayQuiet("there is no speech-to-text to tell what was said");
+      return;
+    }
+    if (checking.has(deviceId)) {
+      stayQuiet("Varys was still checking what was said just before");
+      return;
+    }
+    checking.add(deviceId);
+    let words: string;
+    try {
+      words = (await parts.transcribe(joinAudio(utterance.audio))).trim();
+    } catch (error) {
+      stayQuiet(`it could not be turned into words: ${(error as Error).message}`);
+      return;
+    } finally {
+      checking.delete(deviceId);
+    }
+    // "Hey Varys" opened one meanwhile, or the device went away.
+    if (!parts.canOpen(deviceId)) return;
+    const ended = closedAt.get(deviceId);
+    const decided = forVarys(words, {
+      // In the user's own voice, it isn't the TV that was on.
+      busyRoom: utterance.busyRoom && utterance.voice !== "user",
+      recentlyTalked: ended !== undefined && now() - ended < afterConversationMs,
+    });
+    // Called by name, it was the user: Varys learns their voice from it.
+    if (namesVarys(words)) parts.learn(deviceId, utterance);
+    if (decided.verdict === "no") {
+      stayQuiet(decided.reason, words);
+      return;
+    }
+    parts.detail(`heard "${words}" on ${name} without the wake word: ${decided.reason}`);
+    parts.open(deviceId, {
+      words,
+      audio: utterance.audio,
+      confirm: decided.verdict === "unsure",
+    });
+  }
+
+  return {
+    notice,
+    closed(deviceId) {
+      closedAt.set(deviceId, now());
+    },
+  };
+}

@@ -8,13 +8,7 @@ import {
   type LiveVoiceSession,
 } from "../../src/cli/live-voice.js";
 import { handOffSettleMs } from "../../src/cli/turn-rules.js";
-import {
-  audioStreamOf,
-  fakeAudioSink,
-  fakeAudioSource,
-  fakeWakeWord,
-  silence,
-} from "../../src/core/fakes.js";
+import { fakeAudioSink, fakeAudioSource, fakeWakeWord, silence } from "../../src/core/fakes.js";
 import type { HandOff, VoiceProfile } from "../../src/core/providers.js";
 import type { Speech, SpeechMarks } from "../../src/voice/speech.js";
 
@@ -47,14 +41,12 @@ function fakeConversation() {
         handOff,
         closed: false,
         endReason: undefined,
-        audio: audioStreamOf([silence(160, 16_000)]),
         ended,
         sendAudio(samples) {
           session.sent.push(samples);
         },
         inform(text) {
           session.informed.push(text);
-          return true;
         },
         forget() {
           session.forgotten += 1;
@@ -117,12 +109,12 @@ async function flush(): Promise<void> {
 
 /**
  * The live voice hands the user's words on, and Varys takes them once they have settled.
- * Resolves with what the live voice is told.
+ * Resolves once Varys has decided what to do with them.
  */
-async function handOn(session: FakeSession | undefined, words: string) {
-  const told = session?.handOff(words);
+async function handOn(session: FakeSession | undefined, words: string): Promise<void> {
+  const decided = session?.handOff(words);
   await vi.advanceTimersByTimeAsync(handOffSettleMs);
-  return told;
+  await decided;
 }
 
 /** Claude's answer, written in two pieces. */
@@ -354,10 +346,10 @@ describe("live voice", () => {
     void t.live.ask?.("computer", "What are you working on?", new AbortController().signal);
     await flush();
     session?.say({ speaker: "user", text: "Testing Varys." });
-    expect((await handOn(session, "Testing Varys."))?.context).toContain("already has it");
+    await handOn(session, "Testing Varys.");
     session?.say({ speaker: "assistant", text: "Mhm." });
     await flush();
-    expect((await handOn(session, "Testing Varys."))?.say).toBe("");
+    await handOn(session, "Testing Varys.");
     expect(t.routed).toEqual([]);
 
     await vi.advanceTimersByTimeAsync(9000);
@@ -432,9 +424,7 @@ describe("live voice", () => {
     session?.say({ speaker: "user", text: "create an issue " });
     session?.say({ speaker: "user", text: "about the flaky test" });
     session?.say({ speaker: "assistant", text: "On it." });
-    const result = await handOn(session, "create an issue about the flaky test");
-    expect(result?.say).toBe("");
-    expect(result?.context).toContain("The answer is being said out loud");
+    await handOn(session, "create an issue about the flaky test");
     await flush();
     // One voice says the live voice's words and Claude's answer, one after the other.
     expect(t.spoken).toEqual(["On it.", "Done, the issue is created."]);
@@ -478,15 +468,12 @@ describe("live voice", () => {
     expect(t.spoken).toEqual(["Done, the issue is created."]);
   });
 
-  it("has the live voice say Varys's own reply word for word", async () => {
+  it("says Varys's own reply word for word, in its one voice", async () => {
     const t = setup({ route: async () => ({ say: "Okay, told the game." }) });
     t.live.watch("computer");
     t.wake("computer");
     await flush();
-    const result = await handOn(t.conversation.sessions[0], "tell the game the jump is floaty");
-    // Varys says it itself, in its one voice; the live voice only hears that it was said.
-    expect(result?.say).toBe("");
-    expect(result?.context).toContain("Say nothing");
+    await handOn(t.conversation.sessions[0], "tell the game the jump is floaty");
     expect(t.spoken).toEqual(["Okay, told the game."]);
   });
 
@@ -511,7 +498,7 @@ describe("live voice", () => {
     await flush();
     const session = t.conversation.sessions[0];
     await handOn(session, "open a pull request");
-    expect((await handOn(session, "stop"))?.say).toBe("");
+    await handOn(session, "stop");
     await flush();
     expect(t.spoken).toContain("Okay, I stopped.");
     expect(states).toEqual([false, true]);
@@ -564,7 +551,7 @@ describe("live voice", () => {
     await flush();
     const session = t.conversation.sessions[0];
     await handOn(session, "find the internship and draft answers");
-    expect((await handOn(session, "It's called like"))?.context).toContain("Say nothing");
+    await handOn(session, "It's called like");
     await handOn(session, "Yeah.");
     await handOn(session, "120ft Factory.");
     expect(ran).toEqual(["find the internship and draft answers"]);
@@ -646,7 +633,7 @@ describe("live voice", () => {
     const session = t.conversation.sessions[0];
     session?.say({ speaker: "user", text: "and in other news tonight" });
     t.microphones.emit("computer", new Int16Array(1600));
-    expect((await handOn(session, "and in other news tonight"))?.say).toBe("");
+    await handOn(session, "and in other news tonight");
     expect(t.routed).toEqual([]);
 
     await vi.advanceTimersByTimeAsync(5000);
@@ -967,7 +954,7 @@ describe("live voice", () => {
     t.wake("computer");
     await flush();
     const session = t.conversation.sessions[0];
-    expect((await handOn(session, "Okay, clear the cache please."))?.say).toBe("");
+    await handOn(session, "Okay, clear the cache please.");
     expect(t.spoken).toEqual(["Okay, starting fresh."]);
     expect(t.routed).toEqual([]);
     expect(fresh).toBe(0);

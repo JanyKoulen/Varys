@@ -355,7 +355,7 @@ export async function createSim(options: SimOptions) {
     app?.startSpeech(deviceId, options) ?? unheardSpeech();
   const voice: LiveVoiceParts["conversation"] =
     options.voice === "local"
-      ? createLocalVoice({ listen: listenForAnswer, startSpeech, conductor })
+      ? createLocalVoice({ listen: listenForAnswer, conductor })
       : conversation;
   /** When Varys turned itself down ("down") or back up ("up") because the user talked over it. */
   const ducks: string[] = [];

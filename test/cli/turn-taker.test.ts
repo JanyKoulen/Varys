@@ -50,9 +50,9 @@ describe("turn taker", () => {
     const { turns, over, talk } = setup();
     talk(true);
     turns.heard("can you check");
-    let told: string | undefined;
-    void turns.handedOn("can you check").then((result) => {
-      told = result.context ?? result.say;
+    let decided = false;
+    void turns.handedOn("can you check").then(() => {
+      decided = true;
     });
     await vi.advanceTimersByTimeAsync(2000);
     turns.heard(" the deployment logs");
@@ -64,11 +64,11 @@ describe("turn taker", () => {
     expect(over.map((turn) => [turn.text, turn.handedOn])).toEqual([
       ["can you check the deployment logs", true],
     ]);
-    expect(told).toBeUndefined();
+    expect(decided).toBe(false);
     const [turn] = over;
-    if (turn !== undefined) turns.answer(turn, { say: "", context: "Say nothing." });
+    if (turn !== undefined) turns.decided(turn);
     await vi.advanceTimersByTimeAsync(0);
-    expect(told).toBe("Say nothing.");
+    expect(decided).toBe(true);
   });
 
   it("takes words handed on before their transcript came as the turn's words", async () => {
@@ -121,13 +121,13 @@ describe("turn taker", () => {
     expect(over).toHaveLength(1);
   });
 
-  it("once closed, watches nothing more and tells waiting hand-offs to say nothing", async () => {
+  it("once closed, watches nothing more and lets waiting hand-offs go", async () => {
     const { turns, over, talk } = setup();
     talk(true);
     turns.heard("so anyway");
-    const told = turns.handedOn("so anyway");
+    const handedOn = turns.handedOn("so anyway");
     turns.close();
-    expect(await told).toEqual({ say: "" });
+    await handedOn;
     talk(false);
     await vi.advanceTimersByTimeAsync(5000);
     expect(over).toEqual([]);

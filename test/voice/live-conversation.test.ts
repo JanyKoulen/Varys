@@ -68,7 +68,6 @@ function setup(
     options.handOff ??
     (async (words) => {
       tasks.push(words);
-      return { say: "Okay, told the game." };
     });
   const session = live.start(profile, handOff);
   const server = servers[0];
@@ -152,33 +151,37 @@ describe("GPT-Live conversation", () => {
     ]);
   });
 
-  it("holds microphone audio until the session has started", () => {
+  it("holds microphone audio and background until the session has started", () => {
     const { session, server } = setup();
     server.socket.onopen?.();
     session.sendAudio(new Int16Array([1, -1]));
+    session.inform('Alex just said to you: "check the build".');
     expect(server.sentOfType("session.input_audio.append")).toEqual([]);
+    expect(server.sentOfType("session.thinking.append")).toEqual([]);
 
     server.emit({ type: "session.started", session: { id: "sess_1" } });
     session.sendAudio(new Int16Array([256]));
+    session.inform("And a second note.");
 
     expect(server.sentOfType("session.input_audio.append").map((event) => event.audio)).toEqual([
       base64Pcm([1, -1]),
       base64Pcm([256]),
     ]);
+    // The background goes out before the audio, so the model knows it when it hears the user.
+    const types = server.sent.map((event) => event.type);
+    expect(types.indexOf("session.thinking.append")).toBeLessThan(
+      types.indexOf("session.input_audio.append"),
+    );
+    expect(server.sentOfType("session.thinking.append")).toEqual([
+      expect.objectContaining({
+        delegation_id: null,
+        content: 'Alex just said to you: "check the build".',
+      }),
+      expect.objectContaining({ delegation_id: null, content: "And a second note." }),
+    ]);
   });
 
-  it("streams the assistant's audio as 16 kHz PCM16", async () => {
-    const { session, server } = setup();
-    server.emit({ type: "session.started" });
-    server.emit({ type: "session.output_audio.delta", delta: base64Pcm([5, -5]) });
-    server.emit({ type: "session.closed", reason: "close_requested" });
-
-    const chunks = [];
-    for await (const chunk of session.audio) chunks.push(chunk);
-    expect(chunks).toEqual([{ samples: new Int16Array([5, -5]), sampleRate: 16_000, channels: 1 }]);
-  });
-
-  it("hands on the user's words as said, and has Varys's reply said word for word", async () => {
+  it("hands on the user's words as said, and tells the live voice to say nothing", async () => {
     const { server, tasks } = setup();
     server.emit({ type: "session.started" });
     server.emit({
@@ -203,17 +206,23 @@ describe("GPT-Live conversation", () => {
     await settle();
 
     expect(tasks).toEqual(["Create a GitHub issue about the login bug."]);
-    expect(server.sentOfType("session.commentary.append")).toEqual([
+    // Varys and Claude do all the talking: the live voice is never asked to say anything.
+    expect(server.sentOfType("session.commentary.append")).toEqual([]);
+    expect(server.sentOfType("session.thinking.append")).toEqual([
       expect.objectContaining({
         delegation_id: "del_1",
-        content: "Say exactly this to Alex, and nothing else: Okay, told the game.",
+        content: "Varys has dealt with it. Say nothing about it.",
       }),
     ]);
   });
 
-  it("keeps quiet when Claude answers out loud, and keeps what it said as background", async () => {
-    const { session, server } = setup({
-      handOff: async () => ({ say: "", context: "Claude is answering out loud itself." }),
+  it("tells the live voice once Varys has dealt with the words, not before", async () => {
+    let finish = () => {};
+    const { server } = setup({
+      handOff: () =>
+        new Promise<void>((resolve) => {
+          finish = resolve;
+        }),
     });
     server.emit({ type: "session.started" });
     server.emit({ type: "session.input_transcript.delta", delta: "Email my sister." });
@@ -222,19 +231,11 @@ describe("GPT-Live conversation", () => {
       delegation: { id: "del_1", target: "client" },
     });
     await settle();
+    expect(server.sentOfType("session.thinking.append")).toEqual([]);
+    finish();
     await settle();
-    expect(session.inform('Claude just told Alex: "I sent it."')).toBe(true);
-
-    expect(server.sentOfType("session.commentary.append")).toEqual([]);
     expect(server.sentOfType("session.thinking.append")).toEqual([
-      expect.objectContaining({
-        delegation_id: "del_1",
-        content: "Claude is answering out loud itself.",
-      }),
-      expect.objectContaining({
-        delegation_id: null,
-        content: 'Claude just told Alex: "I sent it."',
-      }),
+      expect.objectContaining({ delegation_id: "del_1" }),
     ]);
   });
 
@@ -391,7 +392,7 @@ describe("GPT-Live conversation", () => {
     expect(tasks).toEqual(["Turn it up."]);
   });
 
-  it("says something went wrong when handing on fails", async () => {
+  it("reports a hand-off that fails, and still tells the live voice to say nothing", async () => {
     const { server, errors } = setup({
       handOff: async () => {
         throw new Error("router broke");
@@ -406,22 +407,17 @@ describe("GPT-Live conversation", () => {
     await settle();
     await settle();
 
-    expect(server.sentOfType("session.commentary.append")[0]?.content).toBe(
-      "Say exactly this to Alex, and nothing else: Sorry, something went wrong there.",
-    );
+    expect(server.sentOfType("session.thinking.append")).toEqual([
+      expect.objectContaining({ delegation_id: "del_1" }),
+    ]);
     expect(errors).toEqual(["handing on failed: router broke"]);
   });
 
-  it("keeps commentary within the append limit", async () => {
-    const { server } = setup({ handOff: async () => ({ say: "x".repeat(5000) }) });
+  it("keeps background within the append limit", () => {
+    const { server, session } = setup();
     server.emit({ type: "session.started" });
-    server.emit({
-      type: "session.delegation.created",
-      delegation: { id: "del_1", target: "client" },
-    });
-    await settle();
-    await settle();
-    expect(String(server.sentOfType("session.commentary.append")[0]?.content)).toHaveLength(1800);
+    session.inform("x".repeat(5000));
+    expect(String(server.sentOfType("session.thinking.append")[0]?.content)).toHaveLength(1800);
   });
 
   it("ignores delegations for other targets", async () => {
@@ -447,11 +443,11 @@ describe("GPT-Live conversation", () => {
     expect(server.closed).toBe(true);
   });
 
-  it("drops results that arrive after closing started", async () => {
-    let finish: (value: { say: string }) => void = () => {};
+  it("tells the live voice nothing once closing started", async () => {
+    let finish = () => {};
     const { session, server } = setup({
       handOff: () =>
-        new Promise((resolve) => {
+        new Promise<void>((resolve) => {
           finish = resolve;
         }),
     });
@@ -462,9 +458,9 @@ describe("GPT-Live conversation", () => {
     });
     await settle();
     void session.close();
-    finish({ say: "Too late." });
+    finish();
     await settle();
-    expect(server.sentOfType("session.commentary.append")).toEqual([]);
+    expect(server.sentOfType("session.thinking.append")).toEqual([]);
   });
 
   it("gives up waiting for the close confirmation after a timeout", async () => {

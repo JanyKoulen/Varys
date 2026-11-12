@@ -1,5 +1,4 @@
 import type { HandOff } from "../core/providers.js";
-import type { Speech } from "../voice/speech.js";
 import type { Conductor } from "./conductor.js";
 import type { LiveTranscript, LiveVoiceSession } from "./live-voice.js";
 
@@ -9,8 +8,6 @@ export interface LocalVoiceParts {
    * signal aborts. It ignores the device while Varys speaks there.
    */
   listen: (deviceId: string, timeoutMs: number, signal: AbortSignal) => Promise<string>;
-  /** Says Varys's own reply on the device, in turn with everything else said there. */
-  startSpeech: (deviceId: string) => Speech;
   conductor: Conductor;
 }
 
@@ -21,9 +18,8 @@ const pollMs = 200;
 
 /**
  * The conversation's voice without an OpenAI key: speech-to-text hears each thing the user
- * says and hands it on, and Varys's replies are spoken with text-to-speech. There is no instant
- * reply, so Claude's answer is the first thing heard. Everything after the hand-off is the same
- * path as with the live voice.
+ * says and hands it on. There is no filler such as "On it.", so Claude's answer is the first
+ * thing heard. Everything after the hand-off is the same path as with the live voice.
  */
 export function createLocalVoice(parts: LocalVoiceParts) {
   return {
@@ -53,7 +49,7 @@ export function createLocalVoice(parts: LocalVoiceParts) {
         for (const handler of [...handlers]) handler(update);
       };
 
-      /** Hands on what the user said, one request at a time, and says each reply. */
+      /** Hands on what the user said, one request at a time. */
       const work = async () => {
         if (working) return;
         working = true;
@@ -61,16 +57,7 @@ export function createLocalVoice(parts: LocalVoiceParts) {
           while (queue.length > 0 && endReason === undefined) {
             // The user may go on after a short pause; that is still the same request.
             await pause(settleMs);
-            const words = queue.splice(0).join(" ");
-            const result = await handOff(words).catch(() => ({
-              say: "Sorry, something went wrong there.",
-            }));
-            const say = result.say.trim();
-            if (say === "" || endReason !== undefined) continue;
-            emit({ speaker: "assistant", text: say });
-            const speech = parts.startSpeech(deviceId);
-            speech.end(say);
-            await speech.done;
+            await handOff(queue.splice(0).join(" "));
           }
         } finally {
           working = false;

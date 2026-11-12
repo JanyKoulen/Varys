@@ -549,8 +549,8 @@ export async function start(
           log: (line) => (app === undefined ? print(`  ${line}`) : app.log(line)),
         });
       }
-      // The live voice replies at once; without an OpenAI key, speech-to-text hears the user
-      // instead. Either way the words are routed the same way and Claude answers itself.
+      // The live voice hears the user; without an OpenAI key, speech-to-text does instead.
+      // Either way the words are routed the same way and Claude answers itself.
       let conversation: LiveVoiceParts["conversation"] | undefined;
       if (voice.liveVoice) {
         try {
@@ -558,7 +558,7 @@ export async function start(
             onError: (text) => print(`  live voice: ${text}`),
             ...(tape === undefined ? {} : { connect: tape.live(connectWebSocket) }),
           });
-          status.push('"Hey Varys" opens a conversation: the live voice replies, Claude answers');
+          status.push('"Hey Varys" opens a conversation: the live voice listens, Claude answers');
         } catch (error) {
           warn(`The live voice is off: ${message(error)}`);
         }
@@ -567,7 +567,6 @@ export async function start(
         const listen = answers.listen;
         conversation = createLocalVoice({
           listen: (deviceId, timeoutMs, signal) => listen(deviceId, timeoutMs, signal),
-          startSpeech: (deviceId) => app?.startSpeech(deviceId) ?? unheardSpeech(),
           conductor,
         });
         status.push(

@@ -1,13 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type {
-  AudioStream,
-  HandOff,
-  LiveConversation,
-  LiveSession,
-  VoiceProfile,
-} from "../../core/index.js";
-import { createAsyncQueue } from "../async-queue.js";
-import { pcm16FromBytes } from "../audio.js";
+import type { HandOff, LiveConversation, LiveSession, VoiceProfile } from "../../core/index.js";
 import { createAudioPacer } from "../audio-pacer.js";
 import type { OpenAILiveConversationSettings } from "../config.js";
 import { redactKeys } from "../openai-http.js";
@@ -20,6 +12,11 @@ const liveUrl = "wss://api.openai.com/v1/live/sessions";
 const sampleRate = 16_000;
 /** Appended context is limited to 500 tokens; stay well under that. */
 const maxAppendChars = 1800;
+/**
+ * What the live voice is told once Varys has dealt with what it handed on. Varys says its own
+ * replies and Claude its answers, in Varys's one voice, so the live voice has nothing to add.
+ */
+const dealtWith = "Varys has dealt with it. Say nothing about it.";
 const defaultCloseTimeoutMs = 15_000;
 const maxWordsChars = 2000;
 /**
@@ -44,22 +41,20 @@ export interface TranscriptUpdate {
   text: string;
 }
 
+/**
+ * One conversation with GPT-Live. It hears the microphone, writes down what the user says and
+ * hands it on. What it says itself comes as words only: its audio is let go, since Varys says
+ * everything in one voice of its own.
+ */
 export interface OpenAILiveSession extends LiveSession {
   /** Microphone audio: mono PCM16 at 16 kHz. Audio sent before the session is ready is held. */
   sendAudio(samples: Int16Array): void;
-  /** The assistant's speech, mono PCM16 at 16 kHz, in playback order. */
-  readonly audio: AudioStream;
   onTranscript(handler: (update: TranscriptUpdate) => void): () => void;
   /**
-   * Has the model say something to the user in the conversation's own voice, e.g. an agent's
-   * message. False when the session isn't ready to speak.
+   * Gives the model background it doesn't say, e.g. what the user said to Varys before the
+   * conversation opened. Background given before the session is ready is held.
    */
-  tell(text: string): boolean;
-  /**
-   * Gives the model background it doesn't say, e.g. what Claude just told the user, so it can
-   * answer "what did it say?". False when the session isn't ready.
-   */
-  inform(text: string): boolean;
+  inform(text: string): void;
   /** Leaves what the user said so far out of the next hand-off: Varys dealt with it. */
   forget(): void;
   /** Why the session ended, once it has: OpenAI's close reason, or "connection_lost". */
@@ -95,10 +90,10 @@ function startSession(
   const onError =
     options.onError ?? ((message: string) => console.error(`Live conversation: ${message}`));
   const now = options.now ?? Date.now;
-  const audio = createAsyncQueue<{ samples: Int16Array; sampleRate: number; channels: number }>();
   const transcriptHandlers = new Set<(update: TranscriptUpdate) => void>();
   let lastSpeaker: TranscriptUpdate["speaker"] | undefined;
   let pendingAudio: Int16Array[] = [];
+  let pendingNotes: string[] = [];
   let requestSinceHandoff = "";
   /** When the user's words last came in. */
   let lastUserAt = 0;
@@ -125,8 +120,8 @@ function startSession(
     ended = true;
     endReason = reason;
     pendingAudio = [];
+    pendingNotes = [];
     pacer.clear();
-    audio.end();
     socket.close();
     resolveEnded();
   };
@@ -140,6 +135,12 @@ function startSession(
     },
   });
   const sendAudioNow = (samples: Int16Array) => pacer.push(samples);
+  const sendNote = (text: string) =>
+    send({
+      type: "session.thinking.append",
+      delegation_id: null,
+      content: text.slice(0, maxAppendChars),
+    });
 
   const recordTranscript = (speaker: TranscriptUpdate["speaker"], text: string) => {
     // The user's last full stop or comma can come on its own once the reply has begun. It is
@@ -180,54 +181,31 @@ function startSession(
    * The delegation event carries no text, so the words are what the user said since the
    * previous hand-off, as heard, leaving out what the live voice already answered. They go on
    * at once: Varys gathers the user's words itself and waits for any that come late, so there
-   * is nothing to wait for here.
+   * is nothing to wait for here. Once Varys has dealt with them, the live voice is told so.
    */
   const handleDelegation = async (delegationId: string) => {
     const words = requestSinceHandoff.trim().slice(0, maxWordsChars);
     requestSinceHandoff = "";
-    let result: { say: string; context?: string };
     try {
-      result = await handOff(words);
+      await handOff(words);
     } catch (error) {
       onError(`handing on failed: ${error instanceof Error ? error.message : String(error)}`);
-      result = { say: "Sorry, something went wrong there." };
     }
     if (ended || closing) return;
-    const say = result.say.trim();
-    if (say !== "") {
-      send({
-        type: "session.commentary.append",
-        delegation_id: delegationId,
-        content: sayExactly(profile, say),
-      });
-      return;
-    }
-    // Nothing to say, e.g. Claude is answering out loud itself: the model stays quiet.
-    send({
-      type: "session.thinking.append",
-      delegation_id: delegationId,
-      content: (result.context ?? "Varys has dealt with it. Say nothing about it.").slice(
-        0,
-        maxAppendChars,
-      ),
-    });
+    send({ type: "session.thinking.append", delegation_id: delegationId, content: dealtWith });
   };
 
   const handleEvent = (event: Record<string, unknown>) => {
     switch (event.type) {
       case "session.started": {
         started = true;
-        // What was said while the session started is the start of the request, so none of it
-        // is dropped, and it goes out at once, so the session isn't left hearing the user late.
+        // Background comes first, so the model knows it before it hears the user. What was
+        // said while the session started is the start of the request, so none of it is
+        // dropped, and it goes out at once, so the session isn't left hearing the user late.
+        for (const note of pendingNotes) sendNote(note);
+        pendingNotes = [];
         pacer.pushHeld(pendingAudio);
         pendingAudio = [];
-        return;
-      }
-      case "session.output_audio.delta": {
-        if (typeof event.delta !== "string") return;
-        const bytes = Buffer.from(event.delta, "base64");
-        if (bytes.byteLength % 2 !== 0) return;
-        audio.push({ samples: pcm16FromBytes(bytes), sampleRate, channels: 1 });
         return;
       }
       case "session.input_transcript.delta":
@@ -294,32 +272,13 @@ function startSession(
 
   return {
     ended: endedPromise,
-    get audio() {
-      return audio;
-    },
     get endReason() {
       return endReason;
     },
     inform(text) {
-      if (ended || closing || !started) return false;
-      send({
-        type: "session.thinking.append",
-        delegation_id: null,
-        content: text.slice(0, maxAppendChars),
-      });
-      return true;
-    },
-    tell(text) {
-      if (ended || closing || !started) return false;
-      send({
-        type: "session.commentary.append",
-        delegation_id: null,
-        content: `Say this to ${profile.userName} now, keeping its meaning: ${text}`.slice(
-          0,
-          maxAppendChars,
-        ),
-      });
-      return true;
+      if (ended || closing) return;
+      if (started) sendNote(text);
+      else pendingNotes.push(text);
     },
     forget() {
       requestSinceHandoff = "";
@@ -353,14 +312,6 @@ function startSession(
       await endedPromise;
     },
   };
-}
-
-/** Varys's own words for the model to say, e.g. "Okay, told the game.", unchanged. */
-export function sayExactly(profile: VoiceProfile, text: string): string {
-  return `Say exactly this to ${profile.userName}, and nothing else: ${text}`.slice(
-    0,
-    maxAppendChars,
-  );
 }
 
 function describeError(error: unknown): string {

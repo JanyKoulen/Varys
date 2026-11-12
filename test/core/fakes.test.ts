@@ -68,12 +68,12 @@ describe("provider fakes", () => {
 
   it("live conversation sessions end when closed", async () => {
     const live = fakeLiveConversation();
-    const session = live.start({ userName: "alex", digest: "just got home" }, async (words) => ({
-      say: `done: ${words}`,
-    }));
-    expect(await live.sessions[0]?.handOff("open the playlist")).toEqual({
-      say: "done: open the playlist",
+    const handedOn: string[] = [];
+    const session = live.start({ userName: "alex", digest: "just got home" }, async (words) => {
+      handedOn.push(words);
     });
+    await live.sessions[0]?.handOff("open the playlist");
+    expect(handedOn).toEqual(["open the playlist"]);
     await session.close();
     await session.ended;
     expect(live.sessions[0]?.closed).toBe(true);

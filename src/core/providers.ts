@@ -47,16 +47,12 @@ export interface VoiceProfile {
   language?: string;
 }
 
-/** What the live voice does once Varys has dealt with what the user said. */
-export interface HandOffResult {
-  /** Said word for word in the live voice; "" says nothing. */
-  say: string;
-  /** Background for the live model that is never said, e.g. that Claude is answering. */
-  context?: string;
-}
-
-/** Gives Varys the user's words, as heard, when the live voice hands them on. */
-export type HandOff = (words: string) => Promise<HandOffResult>;
+/**
+ * Gives Varys the user's words, as heard, when the live voice hands them on. Resolves once Varys
+ * has decided what to do with them; it never rejects. The live voice says nothing about them:
+ * Varys and the agent do all the talking.
+ */
+export type HandOff = (words: string) => Promise<void>;
 
 export interface LiveSession {
   /** Resolves when the session has ended, for whatever reason. */
