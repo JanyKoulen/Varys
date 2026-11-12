@@ -56,8 +56,11 @@ Commands:
                       read and ask about; --print shows the command instead
   pair                A one-time code to pair a device without a browser, such as a
                       small board, with where it connects (see docs/devices.md)
-  trace [--all]       Print the last conversation from today's trace: what was heard,
-                      what the agent was asked, each tool it used and what it answered
+  trace [--all] [--private]
+                      Print the last conversation from today's trace: what was heard,
+                      what the agent was asked, each tool it used and what it answered;
+                      your profile and the words Varys ignored are left out, so it can
+                      be shared, unless you add --private
   trace --timing      How fast Varys answered over the last week: each step of a reply,
                       from when you stopped talking; add --since-start for only since
                       Varys last started, e.g. after an update

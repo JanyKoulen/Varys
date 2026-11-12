@@ -16,7 +16,13 @@ import { maxKeyFrames, maxObserveSeconds } from "./control-protocol.js";
 import { type Harness, harnessOf } from "./harness.js";
 import { type LessonKind, lessonLines, lessonWaiting } from "./lesson-words.js";
 import { hookStatus, notificationMessage, quietEvents } from "./notify.js";
-import { lastConversation, readTrace, traceFilePath } from "./trace-file.js";
+import {
+  lastConversation,
+  readTrace,
+  type SharedTrace,
+  shareable,
+  traceFilePath,
+} from "./trace-file.js";
 import { readTimings, type Timings, timingSummary } from "./trace-timing.js";
 import { maxWatchMs, watchEventProblem } from "./watches.js";
 
@@ -482,6 +488,19 @@ const when: Command = async (args, { output, client }) => {
   }
 };
 
+/** What `varys trace` left out, with how to see it. */
+function leftOut(shared: SharedTrace | undefined): string | undefined {
+  if (shared === undefined) return undefined;
+  const profile = shared.profiles > 0;
+  const ignored = shared.ignored > 0;
+  if (profile && ignored) {
+    return "your profile and the words Varys ignored are left out, --private shows them";
+  }
+  if (profile) return "your profile is left out, --private shows it";
+  if (ignored) return "the words Varys ignored are left out, --private shows them";
+  return undefined;
+}
+
 /** The line `varys start` writes to the trace each time it starts. */
 const startMarker = "==== Varys started";
 
@@ -490,6 +509,7 @@ const trace: Command = async (args, { output, paths, now }) => {
     args,
     options: {
       all: { type: "boolean", default: false },
+      private: { type: "boolean", default: false },
       timing: { type: "boolean", default: false },
       "since-start": { type: "boolean", default: false },
     },
@@ -523,9 +543,16 @@ const trace: Command = async (args, { output, paths, now }) => {
     output.err(`Nothing traced today yet (${file}). Run \`varys start\` first.`);
     return 1;
   }
-  output.out(values.all ? text.trimEnd() : lastConversation(text));
+  const shown = values.all ? text.trimEnd() : lastConversation(text);
+  // Made to be shared, e.g. in a bug report: private details stay out unless asked for.
+  const shared = values.private ? undefined : shareable(shown, text);
+  output.out(shared?.text ?? shown);
   output.out("");
-  output.out(`(from ${file}${values.all ? "" : "; --all prints the whole day"})`);
+  const notes = [`from ${file}`];
+  const left = leftOut(shared);
+  if (left !== undefined) notes.push(left);
+  if (!values.all) notes.push("--all prints the whole day");
+  output.out(`(${notes.join("; ")})`);
   return 0;
 };
 

@@ -325,6 +325,41 @@ describe("varys commands", () => {
     expect((await exec(["trace", "--all"])).out).toContain("08:00:05");
   });
 
+  it("leaves the profile and ignored words out of the trace, unless asked for them", async () => {
+    const logs = join(home, "logs");
+    await mkdir(logs, { recursive: true });
+    await writeFile(
+      join(logs, "varys-2026-10-18.log"),
+      [
+        "08:10:00  heard Hey Varys on Phone, listening…",
+        '08:10:01  stayed quiet about "the alarm code is 4471": it wasn\'t your voice, like a TV or someone else',
+        "08:10:02  asked claude-code",
+        "    what's the weather",
+        "    What Varys knows about the user (memory/profile.md):",
+        "    <profile>",
+        "    Name: Sam Lee, sam@example.com",
+        "    </profile>",
+        "",
+      ].join("\n"),
+    );
+
+    for (const args of [["trace"], ["trace", "--all"]]) {
+      const shared = await exec(args);
+      expect(shared.code).toBe(0);
+      expect(shared.out).toContain("    what's the weather");
+      expect(shared.out).toContain('stayed quiet about "[5 words]"');
+      expect(shared.out).not.toContain("4471");
+      expect(shared.out).not.toContain("Sam Lee");
+      expect(shared.out).toContain(
+        "your profile and the words Varys ignored are left out, --private shows them",
+      );
+    }
+    const everything = await exec(["trace", "--private"]);
+    expect(everything.out).toContain("4471");
+    expect(everything.out).toContain("Name: Sam Lee, sam@example.com");
+    expect(everything.out).not.toContain("left out");
+  });
+
   it("sums up how fast Varys answered over the last week's traces", async () => {
     const logs = join(home, "logs");
     await mkdir(logs, { recursive: true });
