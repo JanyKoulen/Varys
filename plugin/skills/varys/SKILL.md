@@ -179,7 +179,11 @@ at the end. It changes nothing, and each `!` line it prints comes with the fix.
    Varys pick one that is on. On macOS, the user should choose Allow when asked whether node may
    accept incoming network connections, or phones get no audio. A device without a browser (a
    Raspberry Pi, a small board with a microphone) pairs with a code from `varys pair`;
-   docs/devices.md in the Varys folder says how it connects, and has an example.
+   docs/devices.md in the Varys folder says how it connects, and has an example. A camera on
+   the network, or a USB camera on a computer without a screen, is an entry under `"cameras"`
+   in `~/.varys/config.json`: `[{ "name": "Front door", "url": "rtsp://user:password@192.168.1.20:554/stream2" }]`.
+   Read the file first and keep everything else in it; ask the user for the camera's address
+   rather than guessing it. `rtsp://` and `/dev/video0` need ffmpeg; restart Varys after.
 3. **Places.** Everything is one place, `home`, by default; don't add places unless the user
    wants a separate area with its own devices and routines. A place is an entry under
    `"places"` in `~/.varys/config.json`, for example

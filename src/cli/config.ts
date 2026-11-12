@@ -5,6 +5,7 @@ import type { AgentKind, AgentSettings } from "../agents/kind.js";
 import { agentKinds, builtInAgents, defaultAgentId, noAgentId } from "../agents/kinds.js";
 import { soundEventNames } from "../core/sounds.js";
 import type { ComputerAudioSettings } from "../sensors/computer-audio.js";
+import { cameraDeviceId, type NetworkCameraSettings } from "../sensors/network-camera.js";
 import { type PlaceSettings, type Role, roles } from "../server/places.js";
 import { pickedKeys, pickedProviders } from "../voice/config.js";
 
@@ -174,6 +175,35 @@ const fileSchema = z
           .strict(),
       ])
       .default(true),
+    /**
+     * Cameras Varys reads by address: on the network, or plugged into a box without a screen.
+     * A picture's or an MJPEG stream's http address is read directly; an rtsp:// stream or
+     * /dev/video0 needs ffmpeg. Each is a device named by `name`, with a camera only.
+     */
+    cameras: z
+      .array(
+        z
+          .object({
+            name: z.string().trim().min(1).max(40),
+            url: z
+              .string()
+              .refine(
+                (url) => /^[a-z][a-z0-9+.-]*:\/\/\S+$/i.test(url) || url.startsWith("/dev/"),
+                {
+                  message:
+                    "must be an address such as rtsp://… or http://…, or a /dev/video device",
+                },
+              ),
+            framesPerSecond: z.number().min(0.2).max(10).optional(),
+          })
+          .strict(),
+      )
+      .default([])
+      .refine(
+        (cameras) =>
+          new Set(cameras.map((camera) => cameraDeviceId(camera.name))).size === cameras.length,
+        { message: "each camera needs a name of its own" },
+      ),
     sounds: soundsConfigSchema.prefault({}),
   })
   .loose();
@@ -197,6 +227,7 @@ export interface AppConfig {
   macAudio: boolean;
   /** Undefined when it is turned off. */
   computerAudio: ComputerAudioSettings | undefined;
+  cameras: NetworkCameraSettings[];
   sounds: SoundsConfig;
 }
 
@@ -274,6 +305,7 @@ export function parseAppConfig(raw: unknown): AppConfig {
         : result.data.computerAudio === true
           ? {}
           : result.data.computerAudio,
+    cameras: result.data.cameras,
     sounds: result.data.sounds,
   };
 }

@@ -12,6 +12,12 @@ import {
   type SpeakingSignal,
 } from "../sensors/hub.js";
 import { MAC_AUDIO_DEVICE_ID, MAC_AUDIO_NAME } from "../sensors/mac-audio.js";
+import {
+  cameraDeviceId,
+  type NetworkCameraOptions,
+  type NetworkCameraSettings,
+  startNetworkCamera,
+} from "../sensors/network-camera.js";
 import { COMPUTER_DEVICE_ID } from "../sensors/protocol.js";
 import { type ActivityLog, createActivityLog } from "./activity.js";
 import { loadOrCreateCertificate } from "./certificate.js";
@@ -54,6 +60,10 @@ export interface StartOptions {
    * they become a device that places use for hearing and speaking unless another is picked.
    */
   computerAudio?: Promise<AudioPeer | undefined>;
+  /** Cameras Varys reads by address, each a device of its own with only a camera. */
+  cameras?: NetworkCameraSettings[];
+  /** How cameras are read; for tests. */
+  cameraOptions?: Pick<NetworkCameraOptions, "fetch" | "spawn" | "retryMs" | "stallMs">;
 }
 
 export interface RunningServer {
@@ -72,6 +82,8 @@ export interface RunningServer {
   speaking: SpeakingSignal;
   /** Frame rate, repeats and size per camera over the last few seconds; for diagnostics. */
   frameStats(deviceId: string): FrameStats | undefined;
+  /** The cameras Varys reads by address, by device id and name. */
+  cameras: { id: string; name: string }[];
   /** Whether a device is sending camera and microphone; undefined while it isn't connected. */
   sensorStatus(deviceId: string): SensorStatus | undefined;
   /** One-time links a phone opens to pair, one per address, as the console's QR code has. */
@@ -119,12 +131,19 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
 
   const devices = await openDeviceStore(join(home, "devices.json"));
   const pairing = createPairingTokens();
+  const cameraList = (options.cameras ?? []).map((settings) => ({
+    id: cameraDeviceId(settings.name),
+    name: settings.name,
+    settings,
+  }));
   const nameOf = (deviceId: string) =>
     deviceId === MAC_AUDIO_DEVICE_ID
       ? MAC_AUDIO_NAME
       : deviceId === COMPUTER_AUDIO_DEVICE_ID
         ? COMPUTER_AUDIO_NAME
-        : (devices.list().find((device) => device.id === deviceId)?.name ?? "This computer");
+        : (devices.list().find((device) => device.id === deviceId)?.name ??
+          cameraList.find((camera) => camera.id === deviceId)?.name ??
+          "This computer");
   let macAudio = false;
   let computerAudio: AudioPeer | undefined;
   const hub = createSensorHub({ log: (deviceId, line) => log(`${nameOf(deviceId)} ${line}`) });
@@ -143,6 +162,7 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
       ...(computerAudio ? [{ id: COMPUTER_AUDIO_DEVICE_ID, name: COMPUTER_AUDIO_NAME }] : []),
       { id: COMPUTER_DEVICE_ID, name: "This computer" },
       ...devices.list().map(({ id, name }) => ({ id, name })),
+      ...cameraList.map(({ id, name }) => ({ id, name })),
     ],
     // The Mac's or the computer's own audio hears and speaks unless another device is picked.
     preferred: (role) =>
@@ -229,6 +249,18 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
   });
   port = (server.address() as AddressInfo).port;
 
+  // Each camera is a device from the start, with its camera on while pictures come in.
+  const cameras = cameraList.map(({ id, settings }) => {
+    const off = { camera: false, microphone: false, speaker: false };
+    const sensor = hub.attach(id, { sendJson: () => {} }, off);
+    return startNetworkCamera(settings, {
+      ...options.cameraOptions,
+      onPicture: (jpeg) => sensor.frame(jpeg),
+      onLive: (live) => sensor.status({ ...off, camera: live }),
+      log,
+    });
+  });
+
   return {
     port,
     // Plain HTTP on this computer: browsers allow the camera and microphone there without a
@@ -241,6 +273,7 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
     microphones: places.microphones,
     speaking: places.speaking,
     frameStats: (id) => places.frameStats(id),
+    cameras: cameraList.map(({ id, name }) => ({ id, name })),
     sensorStatus: (deviceId) => hub.status(deviceId),
     pairingLinks() {
       const { token, expiresAt } = pairing.create();
@@ -292,6 +325,7 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
       places.close();
       // Its recorder and player would keep running, and its echo canceller stay loaded.
       computerAudio?.close();
+      for (const camera of cameras) camera.close();
       // Closing sensor sockets records "last seen"; let those writes land before returning.
       await new Promise((resolve) => setImmediate(resolve));
       await devices.flush();

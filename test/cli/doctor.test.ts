@@ -481,6 +481,30 @@ describe("doctor", () => {
     expect(lines.join("\n")).toContain("install pulseaudio-utils or alsa-utils");
   });
 
+  it("notes a network camera that sends no picture, until it is back", async () => {
+    await healthy();
+    const { logs } = paths();
+    await mkdir(logs, { recursive: true });
+    await writeFile(
+      join(logs, "varys-2026-10-23.log"),
+      [
+        "==== Varys started Fri",
+        "  server: Front door: no picture (it didn't accept the user name and password); trying again",
+        "  server: Garage: Varys reads this camera with ffmpeg, which isn't installed; install it and start Varys again",
+        "  server: Garden: camera on",
+        "  server: Garden: lost the picture (nothing for 20 seconds); trying again",
+        "  server: Garden: the picture is back",
+        "Varys is running.",
+      ].join("\n"),
+    );
+    await doctor(deps());
+    const said = lines.join("\n");
+    expect(said).toContain("Front door: no picture (it didn't accept the user name and password)");
+    expect(said).toContain("`cameras` in config.json");
+    expect(said).toContain("sudo apt install ffmpeg");
+    expect(said).not.toContain("Garden");
+  });
+
   it("checks each open session's inbox without writing to it", async () => {
     await healthy();
     const probed: string[] = [];

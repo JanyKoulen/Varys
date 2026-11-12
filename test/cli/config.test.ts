@@ -125,3 +125,33 @@ describe("the voice choice in config.json", () => {
     ).toBe(false);
   });
 });
+
+describe("cameras in config.json", () => {
+  it("has none by default", () => {
+    expect(parseAppConfig({}).cameras).toEqual([]);
+  });
+
+  it("takes cameras by address, network or USB", () => {
+    const cameras = [
+      { name: "Front door", url: "rtsp://admin:pw@192.168.1.20:554/stream2" },
+      { name: "Desk", url: "/dev/video0", framesPerSecond: 1 },
+      { name: "Garage", url: "http://192.168.1.21/snapshot.jpg" },
+    ];
+    expect(parseAppConfig({ cameras }).cameras).toEqual(cameras);
+  });
+
+  it("wants an address, a sensible rate and a name of its own for each", () => {
+    for (const cameras of [
+      [{ name: "Front door", url: "192.168.1.20" }],
+      [{ name: "Front door", url: "-i /etc/passwd" }],
+      [{ name: "Front door", url: "rtsp://cam/1", framesPerSecond: 30 }],
+      [{ name: "", url: "rtsp://cam/1" }],
+      [
+        { name: "Front door", url: "rtsp://cam/1" },
+        { name: "front-door", url: "rtsp://cam/2" },
+      ],
+    ]) {
+      expect(() => parseAppConfig({ cameras })).toThrow(ConfigError);
+    }
+  });
+});

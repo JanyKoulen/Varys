@@ -58,7 +58,11 @@ export interface SpeakingSignal {
 }
 
 export interface SensorHub {
-  attach(deviceId: string, connection: SensorConnection): AttachedSensor;
+  /**
+   * A device that connected. Until it says what it has, `status` is taken: a device that has
+   * only a camera says so at once, so it is never picked as a speaker in between.
+   */
+  attach(deviceId: string, connection: SensorConnection, status?: SensorStatus): AttachedSensor;
   readonly frameSource: FrameSource;
   readonly audioSink: AudioSink;
   /** Subscriptions are per device and keep delivering across reconnects. */
@@ -229,10 +233,10 @@ export function createSensorHub(options: SensorHubOptions = {}): SensorHub {
         return () => speakingHandlers.delete(handler);
       },
     },
-    attach(deviceId, connection) {
+    attach(deviceId, connection, status) {
       const session: Session = {
         connection,
-        status: { camera: false, microphone: false },
+        status: status ?? { camera: false, microphone: false },
         received: [],
         mixer: createMixer({ now, playoutMs: PLAYOUT_MS }),
         callWaiters: new Set(),

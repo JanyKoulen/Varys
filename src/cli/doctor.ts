@@ -445,6 +445,7 @@ export async function doctor(deps: DoctorDependencies): Promise<number> {
     }
     await checkPlaces(deps, { pass, note, problem });
     await checkAudio(deps, { pass, note, problem });
+    await checkCameras(deps, { pass, note, problem });
     await checkInboxes(deps, { pass, note, problem });
   }
 
@@ -638,6 +639,33 @@ async function checkAudio(deps: DoctorDependencies, { pass, note, problem }: Rep
     );
   }
   if (failed.length === 0 && gaps.length === 0) pass("Audio: no failed calls or dropouts today");
+}
+
+/** Cameras Varys reads by address say when they send no picture, and when it is back. */
+async function checkCameras(deps: DoctorDependencies, { note }: Report) {
+  const today = traceFilePath(deps.paths.logs, (deps.now ?? (() => new Date()))());
+  const lines = (await readFile(today, "utf8").catch(() => "")).split("\n");
+  const started = lines.findLastIndex((line) => line.startsWith("==== Varys started"));
+  const last = new Map<string, string>();
+  for (const line of lines.slice(Math.max(started, 0))) {
+    const said =
+      /server: (.+?): (no picture|lost the picture|Varys reads this camera with ffmpeg|camera on|the picture is back)/.exec(
+        line,
+      );
+    if (said?.[1] !== undefined) last.set(said[1], line.slice(line.indexOf(said[1])).trim());
+  }
+  for (const line of last.values()) {
+    if (line.includes("with ffmpeg")) {
+      note(
+        `${line.slice(0, 240)} (\`sudo apt install ffmpeg\` on Debian, Ubuntu or Raspberry Pi OS).`,
+      );
+    } else if (line.includes("no picture") || line.includes("lost the picture")) {
+      note(
+        `${line.slice(0, 240)}. Check the camera's address, user name and password in ` +
+          "`cameras` in config.json, and that the camera is on the same network.",
+      );
+    }
+  }
 }
 
 /** Every open Claude Code session can take the user's words, checked without sending any. */

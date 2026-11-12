@@ -1,6 +1,6 @@
 # How a device talks to Varys
 
-Anything that can open a secure WebSocket can be Varys's microphone, camera or speaker: a phone's browser (the console's QR code does this for you), a Raspberry Pi with a USB speakerphone, a small board with a microphone, or a bridge for a camera. This page is the whole protocol. [examples/plain-device.py](examples/plain-device.py) is a working microphone and speaker for a Linux board in about a hundred lines.
+Anything that can open a secure WebSocket can be Varys's microphone, camera or speaker: a phone's browser (the console's QR code does this for you), a Raspberry Pi with a USB speakerphone, or a small board with a microphone. This page is the whole protocol. A camera on the network, or a USB camera on a computer without a screen, needs none of it: Varys reads it by its address (see [Cameras by address](#cameras-by-address)). [examples/plain-device.py](examples/plain-device.py) is a working microphone and speaker for a Linux board in about a hundred lines.
 
 ## 1. Get a pairing code
 
@@ -98,6 +98,24 @@ Browsers make a call instead: `{ "type": "call-offer", "callId": 1, "sdp": "…"
 - **Connected twice.** When the same device connects again, Varys closes the older connection with code 4002.
 - **Bad messages.** Messages Varys can't read are dropped; after twenty it closes the connection.
 - **Network gone.** Connect again with `hello`, waiting a few seconds between tries, and send `status` and `audio` again.
+
+## Cameras by address
+
+A camera that can't connect to Varys is read by Varys instead. List it under `cameras` in `~/.varys/config.json` and start Varys again:
+
+```json
+"cameras": [
+  { "name": "Front door", "url": "rtsp://user:password@192.168.1.20:554/stream2" },
+  { "name": "Garage", "url": "http://192.168.1.21/snapshot.jpg" },
+  { "name": "Desk", "url": "/dev/video0", "framesPerSecond": 1 }
+]
+```
+
+- `url` is the camera's own address for its picture or video. An `http://` address of a picture or of an MJPEG stream is read by Varys itself; Basic and Digest logins work with the user name and password in the address. Anything else, such as an `rtsp://` stream or a USB camera (`/dev/video0` on Linux), is read with [ffmpeg](https://ffmpeg.org), which has to be installed (`sudo apt install ffmpeg`). Most cameras have a second, smaller stream (often `stream2`, `sub` or `102` in the address); it is plenty for seeing who is there and much lighter to read.
+- `framesPerSecond` is how many pictures a second Varys takes, from 0.2 to 10; 2 by default.
+- `name` is how Varys names the camera, as a paired device's name. Each camera is a device with only a camera, so `varys use camera "Front door"` picks it, and a place lists it in its `devices`.
+
+When a camera stops sending pictures, Varys says so once in its log, keeps trying (less often the longer it is gone) and says when the picture is back. `varys doctor` mentions a camera that has no picture. The password stays in `config.json`, which only your user can read; Varys never writes it to its log.
 
 ## The computer itself
 
