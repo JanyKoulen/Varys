@@ -119,6 +119,10 @@ function setup(
         told.push({ agent: agent.name, text });
         return { result: "sent", agent };
       },
+      withdraw: async (agent: AgentStatus, text: string) => {
+        told.push({ agent: agent.name, text });
+        return true;
+      },
       expectOutcome: (session: string) => expected.push(session),
       lastAnswer: () => undefined,
     },
@@ -321,9 +325,21 @@ describe("project requests in chats the user can see", () => {
     // The chat's hooks report it a moment after it starts, while it works, by its whole id.
     setTimeout(() => open.push(openChat("working", "7c5dcf5d-full")), 50);
     const routed = await t.tasks.route("on my website, make it blue too", { working: false });
-    expect(routed).toEqual({ say: "Okay." });
+    expect(routed).toEqual({ say: "Sent to website." });
     expect(t.told).toEqual([{ agent: "website", text: "on my website, make it blue too" }]);
     expect(t.visibleStarts).toHaveLength(1);
+  });
+
+  it('takes words back from the project chat on "no, that was for you"', async () => {
+    const open: AgentStatus[] = [];
+    const t = setup({ visible: true, open });
+    await t.tasks.route("add a contact page to my website", { working: false });
+    open.push(openChat("working", "7c5dcf5d-full"));
+    await t.tasks.route("on my website, send it to Contact One", { working: false });
+    const routed = await t.tasks.route("No, that was for you.", { working: false });
+    expect("answer" in routed).toBe(true);
+    expect(t.told.at(-1)?.agent).toBe("website");
+    expect(t.told.at(-1)?.text).toMatch(/meant for another chat/);
   });
 
   it("runs it as Varys's own task when the agent can't start such a chat there", async () => {

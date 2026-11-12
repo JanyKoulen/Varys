@@ -74,6 +74,12 @@ export interface Switchboard {
   /** Passes words to this session's inbox; its answer is said when it comes. */
   tellAgent(agent: AgentStatus, text: string): Promise<Passed>;
   /**
+   * The user's last words to this session were meant for another chat: passes it `note`, which
+   * says so, and nothing more is said or routed for it until the user talks to it again.
+   * Resolves with whether the note reached it.
+   */
+  withdraw(agent: AgentStatus, note: string): Promise<boolean>;
+  /**
    * A session finished a turn, with its last message. When it was answering something the user
    * told it, or Varys started it for them, its headline is said; after a long turn, its outcome
    * is said at the next pause. The rest stays in the chat. Resolves with whether anything was said.
@@ -670,6 +676,17 @@ export function createSwitchboard(parts: SwitchboardParts): Switchboard {
       const passed = await sendTo(agent, sentence(text));
       if (passed.result === "sent") mentioned = { id: agent.id, at: now() };
       return passed;
+    },
+
+    async withdraw(agent, note) {
+      const passed = await sendTo(agent, sentence(note));
+      asked.delete(agent.id);
+      for (const session of expected.keys()) {
+        if (agent.sessionId?.startsWith(session) === true) expected.delete(session);
+      }
+      if (mentioned?.id === agent.id) mentioned = undefined;
+      if (answered?.agent.id === agent.id) answered = undefined;
+      return passed.result === "sent";
     },
 
     async finished(agent, reply) {

@@ -250,6 +250,45 @@ describe("switchboard", () => {
     expect(spoken).toHaveLength(1);
   });
 
+  it("tells a chat words were meant for another one, and doesn't say its answer to them", async () => {
+    let clock = 0;
+    const agents = createAgentRegistry({ now: () => clock });
+    const spoken: string[] = [];
+    const sent: string[] = [];
+    const switchboard = createSwitchboard({
+      agents,
+      send: async (_socket, text) => {
+        sent.push(text);
+        return { sent: true };
+      },
+      speak: async (text) => {
+        spoken.push(text);
+      },
+      busy: () => false,
+      log: () => {},
+      now: () => clock,
+    });
+    const report = (state: "working" | "waiting") =>
+      agents.update({
+        sessionId: "7c5dcf5d-aaaa-bbbb",
+        folder: "/code/website",
+        state,
+        harness: "claude-code",
+        socket: "/sock/site",
+      });
+    const chat = report("waiting");
+    if (chat === undefined) throw new Error("no session");
+    await switchboard.tellAgent(chat, "send it to Contact One");
+    expect(await switchboard.withdraw(chat, "That was meant for another chat.")).toBe(true);
+    expect(sent.at(-1)).toContain("That was meant for another chat.");
+    report("working");
+    clock += 5000;
+    expect(await switchboard.finished(report("waiting") as never, "Okay, I'll leave it.")).toBe(
+      false,
+    );
+    expect(spoken).toEqual([]);
+  });
+
   it("says a session's answer once the user is free, after the answer to what they asked since", async () => {
     let clock = 0;
     let busy = true;

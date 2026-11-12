@@ -467,6 +467,56 @@ describe("folderMatches", () => {
         await t.route("and push it");
         expect(c.sent).toEqual([]);
       });
+
+      it('takes words that went to a project\'s chat back to the general chat on "no, that was for you"', async () => {
+        let clock = 10 * hour;
+        const c = chats();
+        const withdrawn: string[] = [];
+        // The website's chat asked something; "send it to Contact One" goes back there.
+        const t = setup({
+          projects,
+          toProject: c.toProject,
+          answered: () => ({ folder: site.folder, at: clock - 10_000, question: true }),
+          withdraw: (folder) => withdrawn.push(folder),
+          now: () => clock,
+        });
+        await t.route("send it to Contact One");
+        expect(c.sent.map((each) => each.words)).toEqual(["send it to Contact One"]);
+        clock += 5000;
+        const routed = await t.route("No, that was for you.");
+        expect("answer" in routed).toBe(true);
+        expect(t.started).toEqual([{ words: "send it to Contact One", fresh: false }]);
+        expect(withdrawn).toEqual([site.folder]);
+        // Only once, and the website no longer counts as where the user was.
+        expect(t.router.recentProject()).toBeUndefined();
+        await t.route("No, that was for you.");
+        expect(withdrawn).toHaveLength(1);
+      });
+
+      it('leaves "wrong chat" to the general chat when nothing just went to a project', async () => {
+        let clock = 10 * hour;
+        const c = chats();
+        const withdrawn: string[] = [];
+        const t = setup({
+          projects,
+          toProject: c.toProject,
+          withdraw: (folder) => withdrawn.push(folder),
+          now: () => clock,
+        });
+        await t.route("check the open PR on my website");
+        // Long after, or after something else went to the general chat.
+        clock += 3 * 60_000;
+        await t.route("wrong chat");
+        await t.route("check the open PR on my website");
+        await t.route("what's the weather");
+        await t.route("wrong chat");
+        expect(withdrawn).toEqual([]);
+        expect(t.started.map((each) => each.words)).toEqual([
+          "wrong chat",
+          "what's the weather",
+          "wrong chat",
+        ]);
+      });
     });
   });
 });

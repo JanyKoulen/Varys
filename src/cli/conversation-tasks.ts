@@ -101,6 +101,10 @@ type ChatOutcome =
   /** Into a new chat, or their latest one carried on, in the agent's own list of sessions. */
   | { kind: "started"; open: string; resumed: boolean };
 
+/** What a project chat is told when the user's words to it were meant for Varys's own chat. */
+const withdrawNote =
+  "Sorry, my last message was meant for another chat, not this one. Please don't act on it, and if you already started, stop there.";
+
 /** How long a chat Varys just started has to report itself through its hooks. */
 const registerMs = 15_000;
 const registerPollMs = 250;
@@ -466,7 +470,22 @@ export function createConversationTasks(parts: ConversationTasksParts): Conversa
           if (done === undefined) return undefined;
           const place = spokenProject(project.name);
           if (done.kind === "started") return `Okay, I started a chat for it in ${place}.`;
-          return done.again ? "Okay." : `Okay, I passed it to your chat in ${place}.`;
+          return done.again ? `Sent to ${place}.` : `Okay, I passed it to your chat in ${place}.`;
+        },
+        // "No, that was for you": the chat the words went to is told to leave them.
+        withdraw: (folder) => {
+          const last = lastChat.get(folder.trimEnd());
+          const chat =
+            last === undefined
+              ? undefined
+              : app.agents
+                  .list()
+                  .find((agent) => agent.sessionId?.startsWith(last.session) === true);
+          if (chat === undefined) {
+            app.log(`couldn't find the chat in ${basename(folder)} to take the user's words back`);
+            return;
+          }
+          void app.switchboard.withdraw(chat, withdrawNote);
         },
         // A project chat that just asked the user something: their next words likely answer it.
         answered: () => {

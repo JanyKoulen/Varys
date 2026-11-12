@@ -6,6 +6,7 @@ import {
   nameSpellings,
   politeAsks,
   saysStop,
+  saysWrongChat,
   withoutLeadIn,
 } from "../voice/phrases.js";
 import type { AgentStatus } from "./agent-registry.js";
@@ -80,6 +81,11 @@ export interface RouterParts {
    * a question for them.
    */
   answered?: () => { folder: string; at: number; question: boolean } | undefined;
+  /**
+   * The words just put into the project chat in `folder` were meant for the general chat: tells
+   * that chat not to act on them.
+   */
+  withdraw?: (folder: string) => void;
   log?: (line: string) => void;
   now?: () => number;
 }
@@ -129,6 +135,8 @@ const followMs = 10 * 60_000;
  * to that chat, unless it names another project or goes back to the general chat.
  */
 const replyMs = 90_000;
+/** How long after words went to a project's chat "no, that was for you" takes them back. */
+const wrongChatMs = 2 * 60_000;
 /** What Varys says when the user stops Claude's task. */
 export const stoppedReply = "Okay, I stopped.";
 const statusWindowMs = 5 * 3_600_000;
@@ -300,6 +308,8 @@ export function createRouter(parts: RouterParts): Router {
   let general: { at: number; asked: boolean } | undefined;
   /** Counts the general chat's runs, so only the latest one's answer is kept. */
   let generalRuns = 0;
+  /** The words the user's last turn put into a project's chat, for "no, that was for you". */
+  let away: { words: string; folder: string; at: number } | undefined;
   /** The general chat asked something, and the user has said nothing since. */
   const generalAsked = () =>
     general?.asked === true && general.at >= heardAt && now() - general.at <= replyMs;
@@ -327,8 +337,16 @@ export function createRouter(parts: RouterParts): Router {
     options: { fresh: boolean; title: string },
   ): Promise<Routed | undefined> => {
     const line = await parts.toProject?.(folder, words, options);
-    return line === undefined ? undefined : { say: line };
+    if (line === undefined) return undefined;
+    away = { words, folder, at: now() };
+    return { say: line };
   };
+
+  /** The general chat takes the user's words, joining its run when one is going. */
+  const toGeneralChat = (words: string): Routed => ({
+    answer: inGeneral(parts.task(words, { fresh: false, title: taskName(withoutLeadIn(words)) })),
+    ...(parts.steer === undefined ? {} : { steer: parts.steer }),
+  });
 
   const startTask = async (words: string, folder: string): Promise<Routed> => {
     current = folder;
@@ -399,6 +417,18 @@ export function createRouter(parts: RouterParts): Router {
       if (callsVarys(said)) return { say: "Yes?" };
       const words = withoutLeadIn(said);
       if (words === "") return { say: "" };
+
+      // "No, that was for you": the words just put into a project's chat go to the general chat
+      // instead, and that chat is told to leave them.
+      const sent = away;
+      away = undefined;
+      if (sent !== undefined && now() - sent.at <= wrongChatMs && saysWrongChat(said)) {
+        current = undefined;
+        recent = undefined;
+        parts.withdraw?.(sent.folder);
+        parts.log?.(`the user's last words were for the general chat, not ${sent.folder}`);
+        return toGeneralChat(sent.words);
+      }
 
       const open = choice;
       choice = undefined;
@@ -488,10 +518,7 @@ export function createRouter(parts: RouterParts): Router {
       // carries on the project they talked about before. Its last request stays in mind for the
       // general chat, which can hand words on there.
       current = undefined;
-      return {
-        answer: inGeneral(parts.task(said.trim(), { fresh: false, title: taskName(words) })),
-        ...(parts.steer === undefined ? {} : { steer: parts.steer }),
-      };
+      return toGeneralChat(said.trim());
     },
 
     conversationEnded() {

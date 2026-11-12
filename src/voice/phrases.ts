@@ -264,6 +264,37 @@ export function changesMind(words: string): boolean {
   return changeOfMind.test(words.trim());
 }
 
+// Words that went to the wrong chat.
+
+/** Varys itself, as the user names it when words were meant for it: "you", "the home chat". */
+const homeChat = [
+  "you",
+  name,
+  `(?:the |my |your )?(?:home|general|main|own|${name}) (?:chat|one|session)`,
+  "home",
+];
+/** Said when words went to a project's chat but were meant for Varys. */
+const wrongChatPhrases = [
+  `(?:that|it) was (?:meant |supposed to be )?(?:for|to) ${oneOf(homeChat)}`,
+  String.raw`(?:that|it) (?:was ?n'?t|was not) (?:meant )?for (?:that|them|it|there|(?:the|my|your) [\p{L}' ]{1,30})`,
+  "wrong (?:chat|session|place)",
+  `i (?:meant|was talking to|was asking|was telling) ${oneOf(homeChat)}`,
+];
+/** "No, that was for you, not the website", "Wrong chat, Varys". */
+const wrongChatTail = String.raw`(?:${gap}(?:not\b[\p{L}' ]{0,30}|instead|please|${name}))*`;
+const wrongChat = new RegExp(
+  `${leading([...leadIns, "no+", "nope", "sorry", "oops", "wait", "actually", ...nameSpellings])}${oneOf(wrongChatPhrases)}${wrongChatTail}${end}`,
+  "iu",
+);
+
+/**
+ * "No, that was for you", "that was for the home chat", "wrong chat": the user's last words were
+ * meant for Varys's own chat, not the project chat they went to.
+ */
+export function saysWrongChat(words: string): boolean {
+  return wrongChat.test(words.trim());
+}
+
 // Starting over and saying goodbye.
 
 /** The user wants Claude to forget this conversation and start over. */
