@@ -710,6 +710,7 @@ export const claudeCodeKind: AgentKind = {
   },
   resumeCommand: (sessionId) =>
     sessionId === undefined ? "claude --continue" : `claude --resume ${shellQuote(sessionId)}`,
+  forkCommand: (sessionId) => `claude --resume ${shellQuote(sessionId)} --fork-session`,
   newSessionCommand: (instructions, message) =>
     `claude --append-system-prompt ${shellQuote(instructions)} ${shellQuote(message)}`,
   // Claude Code (2.1.224 and later) gives every session's hooks the socket of its inbox.

@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { EventBus, Unsubscribe } from "../core/event-bus.js";
@@ -13,6 +13,7 @@ import type {
   ToolGrant,
 } from "../core/providers.js";
 import { traceBlock } from "../core/trace.js";
+import type { DayBook } from "./day-session.js";
 import { createCooldowns, matchRoutines } from "./match.js";
 import { profileFileName, profileRules } from "./profile.js";
 import { conversationPrompt, routinePrompt, spokenFailure } from "./prompt.js";
@@ -336,6 +337,22 @@ export interface DelegateOptions {
   timeoutMs?: number;
   /** A request within this time of the previous one continues the same agent session. */
   followUpMs?: number;
+  /**
+   * Keeps one session for the whole day: every request that day continues it, after any pause
+   * and across restarts of Varys, and the next day starts a new one. Without it, a request
+   * continues the session only within `followUpMs` of the last.
+   */
+  day?: DayBook;
+  /**
+   * How long an agent process kept running between requests waits unused before it closes:
+   * `followUpMs`, or half an hour with `day`.
+   */
+  keepWarmMs?: number;
+  /**
+   * With `day`: once a conversation ends and the session holds more than this many tokens, the
+   * agent shortens it in place, so a long day doesn't make every request slower and dearer.
+   */
+  compactAboveTokens?: number;
   /** Logs when the agent process starts and each tool it uses, timed from the hand-off. */
   trace?: (line: string) => void;
   /** Told the full prompt and answer of every hand-off, for the trace. */
@@ -403,13 +420,33 @@ export const rememberPrompt = [
   "The voice conversation with the user has ended. Look back over it. If you learned something",
   'lasting that the next conversation should know, such as who someone is ("my sister" is',
   "Sam Lee in Contacts), a place, a preference or what they are working on, update",
-  `memory/${profileFileName} now. If not, change nothing.`,
+  `memory/${profileFileName} now. If not, change nothing. What is still open for another day,`,
+  "such as something they asked you to come back to, can be one short dated line there: that",
+  "is all of today that the next day's conversation starts with.",
   profileRules,
   "Either way, finish with ok set to false and nothing to say: the user won't hear this turn.",
 ].join("\n");
 
 /** A follow-up gets the full rules again after this many brief turns. */
 const fullRulesEvery = 8;
+
+/**
+ * What a shortened day's session keeps: the day as a diary, so "the song from this morning"
+ * still makes sense after it.
+ */
+export const compactFocus = [
+  "This is the user's spoken conversation with Varys today. Keep it as a short diary: what they",
+  "asked and what came of it, anything still open, and the names, places and preferences they",
+  "used. Leave out tool output and page contents.",
+].join(" ");
+
+/** About where shortening pays: the session is then several times the size it starts at. */
+const defaultCompactAboveTokens = 60_000;
+
+/** A short mark of a text, to tell whether it changed without keeping it. */
+function fingerprint(text: string): string {
+  return createHash("sha256").update(text).digest("hex").slice(0, 16);
+}
 
 /** An agent process kept running for the conversation, so a request skips its start-up. */
 interface WarmAgent {
@@ -450,8 +487,9 @@ function unlessAborted(
 /**
  * Claude's side of a voice conversation: what the user says goes to the agent word for word,
  * and its answer is spoken as written. Requests close together share one agent session, so
- * follow-ups like "and the other one?" make sense. When the agent supports it, that session's
- * process stays running between hand-offs, so a follow-up skips the agent's start-up.
+ * follow-ups like "and the other one?" make sense; with `day`, every request of the day does.
+ * When the agent supports it, that session's process stays running between hand-offs, so a
+ * request skips the agent's start-up.
  *
  * Varys never stops a request on its own. One that comes while the agent is still working on
  * another joins it, so one answer covers both, or waits its turn in the same session. A fresh
@@ -460,6 +498,10 @@ function unlessAborted(
 
 export function createDelegate(options: DelegateOptions): VoiceDelegate {
   const followUpMs = options.followUpMs ?? 10 * 60_000;
+  const day = options.day;
+  const keepWarmMs = options.keepWarmMs ?? (day === undefined ? followUpMs : 30 * 60_000);
+  const compactAbove =
+    day === undefined ? undefined : (options.compactAboveTokens ?? defaultCompactAboveTokens);
   const now = options.now ?? Date.now;
   const newRunId = options.newRunId ?? randomUUID;
   const agent = options.agent;
@@ -471,8 +513,70 @@ export function createDelegate(options: DelegateOptions): VoiceDelegate {
    * is still answered, but the conversation doesn't go back to its session.
    */
   let generation = 0;
+  /**
+   * The session that was given the conversation's full rules, turns since then, and the
+   * profile it was given last.
+   */
+  let ruled: { id: string; briefTurns: number; profile?: string } | undefined;
+  /** How much the session held after its last turn, in tokens, when the agent said. */
+  let context: { id: string; tokens: number } | undefined;
+  /** A session the agent couldn't shorten: it isn't asked again. */
+  let cantCompact: string | undefined;
+  /** Shortening the session, until it is done or a request needs the session. */
+  let compacting: AbortController | undefined;
 
-  const recent = () => session !== undefined && now() - session.lastAt <= followUpMs;
+  // Today's conversation, as an earlier run of Varys left it.
+  const saved = day?.saved();
+  if (
+    day !== undefined &&
+    saved !== undefined &&
+    saved.agent === agent.name &&
+    saved.day === day.dayOf(now())
+  ) {
+    session = { id: saved.sessionId, lastAt: now() };
+    if (saved.briefTurns !== undefined) {
+      ruled = {
+        id: saved.sessionId,
+        briefTurns: saved.briefTurns,
+        ...(saved.profile === undefined ? {} : { profile: saved.profile }),
+      };
+    }
+    if (saved.contextTokens !== undefined) {
+      context = { id: saved.sessionId, tokens: saved.contextTokens };
+    }
+  }
+
+  /** Writes down today's conversation, so a restart of Varys carries on with it. */
+  const saveDay = () => {
+    if (day === undefined || session === undefined) return;
+    const id = session.id;
+    day.save({
+      day: day.dayOf(session.lastAt),
+      agent: agent.name,
+      sessionId: id,
+      ...(ruled?.id === id
+        ? {
+            briefTurns: ruled.briefTurns,
+            ...(ruled.profile === undefined ? {} : { profile: ruled.profile }),
+          }
+        : {}),
+      ...(context?.id === id ? { contextTokens: context.tokens } : {}),
+    });
+  };
+
+  /** Whether a request now continues the session: a follow-up, or the same day's. */
+  const recent = () => {
+    if (session === undefined) return false;
+    const at = now();
+    if (at - session.lastAt <= followUpMs) return true;
+    return day !== undefined && day.dayOf(at) === day.dayOf(session.lastAt);
+  };
+
+  /** Stops shortening the session, so a request can have it. */
+  const stopCompacting = () => {
+    compacting?.abort();
+    compacting = undefined;
+  };
 
   /**
    * Lets go of a warm agent. One still working isn't stopped: the requests it has are answered
@@ -491,7 +595,7 @@ export function createDelegate(options: DelegateOptions): VoiceDelegate {
     clearTimeout(entry.idle);
     entry.idle = setTimeout(() => {
       void retire(entry);
-    }, followUpMs);
+    }, keepWarmMs);
     entry.idle.unref?.();
   };
 
@@ -502,8 +606,9 @@ export function createDelegate(options: DelegateOptions): VoiceDelegate {
       // Still working on a request: the next one waits its turn in the same session, where it
       // knows what came before, rather than closing it and throwing that work away.
       if (current.turns.length > 0) return current;
-      // An unused warm agent is fine for any request; a used one only for a follow-up.
-      if (!current.used || recent()) return current;
+      // A fresh warm agent is fine for any request; one that knows a session only for the
+      // requests that continue it.
+      if ((!current.used && !current.resumes) || recent()) return current;
     }
     if (current !== undefined) void retire(current);
     if (!recent()) session = undefined;
@@ -577,8 +682,6 @@ export function createDelegate(options: DelegateOptions): VoiceDelegate {
 
   /** Requests since the last look back at the conversation. */
   let unremembered = 0;
-  /** The session that was given the conversation's full rules, and turns since then. */
-  let ruled: { id: string; briefTurns: number } | undefined;
   /** When the last answer was recorded: a follow-up's digest only has what came after. */
   let answeredAt: Date | undefined;
 
@@ -687,8 +790,63 @@ export function createDelegate(options: DelegateOptions): VoiceDelegate {
     const current = asked === generation;
     if (current && reply.sessionId !== undefined) {
       session = { id: reply.sessionId, lastAt: now() };
+      if (reply.contextTokens !== undefined) {
+        context = { id: reply.sessionId, tokens: reply.contextTokens };
+      }
     }
     return { reply, current };
+  };
+
+  /**
+   * Once a conversation is over, shortens a day's session that has grown past its limit, so
+   * the next request reads a summary of the day instead of all of it. A request that comes
+   * meanwhile stops it; it is tried again when the next conversation ends.
+   */
+  const compactIfLarge = async (): Promise<void> => {
+    const limit = compactAbove;
+    const live = warm;
+    const id = session?.id;
+    if (limit === undefined || id === undefined || compacting !== undefined) return;
+    if (context?.id !== id || context.tokens <= limit || cantCompact === id) return;
+    // Only the process that holds this session, with nothing left to answer.
+    if (live === undefined || live.retired || !live.session.alive) return;
+    if ((!live.used && !live.resumes) || live.turns.length > 0 || !recent()) return;
+    const compact = live.session.compact?.bind(live.session);
+    if (compact === undefined) return;
+    const controller = new AbortController();
+    compacting = controller;
+    const before = context.tokens;
+    const startedAt = now();
+    options.record?.(
+      traceBlock(
+        `asked ${agent.name} to shorten today's session`,
+        `It holds about ${Math.round(before / 1000)}k tokens, over the ${Math.round(limit / 1000)}k limit.`,
+      ),
+    );
+    let done = false;
+    try {
+      done = await compact(compactFocus, controller.signal);
+    } finally {
+      if (compacting === controller) compacting = undefined;
+    }
+    const seconds = ((now() - startedAt) / 1000).toFixed(1);
+    if (controller.signal.aborted) {
+      options.record?.(`stopped shortening today's session after ${seconds}s: a request came`);
+      return;
+    }
+    if (!done) {
+      // The agent answered and didn't: it isn't asked again today. One that ended meanwhile
+      // can be, by the process that holds the session next.
+      if (live.session.alive) cantCompact = id;
+      options.record?.(`${agent.name} didn't shorten today's session (${seconds}s)`);
+      return;
+    }
+    options.record?.(`${agent.name} shortened today's session after ${seconds}s`);
+    if (session?.id !== id) return;
+    // The summary may not have kept the rules or the profile: the next request gets them again.
+    ruled = undefined;
+    context = undefined;
+    saveDay();
   };
 
   const delegate = async (
@@ -699,33 +857,38 @@ export function createDelegate(options: DelegateOptions): VoiceDelegate {
   ) => {
     // Called off before it began: there is nothing to do or say.
     if (signal?.aborted === true) return "";
+    stopCompacting();
     // Already working on a request in this conversation: these words join it, and its answer,
     // said to whoever asked it, covers them too. Nothing more to say here.
     if (await join(words, signal)) return "";
     const followUp = recent();
-    const profile = followUp || options.profile === undefined ? undefined : await options.profile();
-    // The session has the rules and the events up to its last answer: a follow-up carries only
+    // The session has had the rules, the profile and the background: a follow-up carries only
     // the words, a reminder and what is new. Now and then it gets the full rules again.
-    const brief =
-      followUp &&
-      session !== undefined &&
-      ruled?.id === session.id &&
-      ruled.briefTurns < fullRulesEvery &&
-      answeredAt !== undefined;
+    const known = followUp && session !== undefined && ruled?.id === session.id ? ruled : undefined;
+    const brief = known !== undefined && known.briefTurns < fullRulesEvery;
+    const profile = options.profile === undefined ? undefined : await options.profile();
+    const profileMark = profile === undefined ? undefined : fingerprint(profile);
+    // Given again only when it changed outside the session, e.g. edited by hand.
+    const giveProfile = profile !== undefined && known?.profile !== profileMark;
     const prompt = conversationPrompt(
       words,
-      options.recent.digest(brief ? { since: answeredAt } : {}),
-      profile,
-      options.background?.(followUp),
+      options.recent.digest(
+        known !== undefined && answeredAt !== undefined ? { since: answeredAt } : {},
+      ),
+      giveProfile ? profile : undefined,
+      options.background?.(known !== undefined),
       { brief },
     );
     unremembered += 1;
     const { reply, current } = await send(prompt, followUp, onText, signal, onTool);
     if (current && reply.sessionId !== undefined) {
-      ruled =
-        brief && ruled?.id === reply.sessionId
-          ? { id: reply.sessionId, briefTurns: ruled.briefTurns + 1 }
-          : { id: reply.sessionId, briefTurns: 0 };
+      const given = giveProfile ? profileMark : known?.profile;
+      ruled = {
+        id: reply.sessionId,
+        briefTurns: brief && known?.id === reply.sessionId ? known.briefTurns + 1 : 0,
+        ...(given === undefined ? {} : { profile: given }),
+      };
+      saveDay();
     }
     // A request stopped without a word from the agent has nothing to say: when the user asked
     // for the stop, Varys has already said so.
@@ -743,14 +906,23 @@ export function createDelegate(options: DelegateOptions): VoiceDelegate {
 
   return Object.assign(delegate, {
     warm: () => {
+      // The user is about to talk: the session is theirs again.
+      stopCompacting();
       openWarm();
     },
     remember: async () => {
       // Only the conversation's own session knows what was said.
       const sameSession = recent() || (warm?.used === true && warm.session.alive);
-      if (unremembered === 0 || !sameSession) return;
-      unremembered = 0;
-      await send(rememberPrompt, true, undefined, undefined, undefined, true);
+      if (unremembered > 0 && sameSession) {
+        unremembered = 0;
+        await send(rememberPrompt, true, undefined, undefined, undefined, true);
+        // The session wrote the profile itself: it doesn't need it given again.
+        if (options.profile !== undefined && ruled !== undefined && ruled.id === session?.id) {
+          ruled = { ...ruled, profile: fingerprint(await options.profile()) };
+        }
+        saveDay();
+      }
+      await compactIfLarge();
     },
     sessionId: () => session?.id,
     steer: (words: string) => warm !== undefined && steerInto(warm, words),
@@ -759,6 +931,7 @@ export function createDelegate(options: DelegateOptions): VoiceDelegate {
         session.lastAt = now();
         return;
       }
+      stopCompacting();
       // A warm agent runs another session: the next request opens one that resumes `id`.
       generation += 1;
       const current = warm;
@@ -766,6 +939,7 @@ export function createDelegate(options: DelegateOptions): VoiceDelegate {
       session = { id, lastAt: now() };
     },
     reset: async () => {
+      stopCompacting();
       generation += 1;
       session = undefined;
       const current = warm;

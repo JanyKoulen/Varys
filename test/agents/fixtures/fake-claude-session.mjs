@@ -7,7 +7,9 @@
 // whatever its words, and only the first line of each message is in its answer. FAKE_RECORD
 // receives the arguments. With
 // --include-partial-messages, the reply is also streamed as it is written, in small pieces of
-// JSON, as Claude Code does.
+// JSON, as Claude Code does. Each step reports its usage, growing by 1000 tokens a turn, and
+// "/compact" shortens the session the way Claude Code does: a compact boundary with the new
+// size, then an empty result with no structured output.
 import { writeFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 
@@ -19,6 +21,8 @@ if (process.env.FAKE_RECORD) {
 }
 
 let turn = 0;
+/** What the session holds, in tokens. */
+let held = 20_000;
 /** The turn waiting on an interrupt or on words added to it, if any. */
 let running;
 const write = (event) => process.stdout.write(`${JSON.stringify(event)}\n`);
@@ -34,9 +38,25 @@ function reply(spoken) {
     stream(0, { type: "content_block_start", content_block: { type: "tool_use", name: "Read" } });
     stream(0, { type: "content_block_stop" });
   }
+  held += 1000;
   write({
     type: "assistant",
-    message: { content: [{ type: "tool_use", name: "Read", input: {} }] },
+    message: {
+      content: [{ type: "tool_use", name: "Read", input: {} }],
+      usage: {
+        input_tokens: 2,
+        cache_creation_input_tokens: 500,
+        cache_read_input_tokens: held - 552,
+        output_tokens: 50,
+      },
+    },
+    parent_tool_use_id: null,
+  });
+  // A helper agent's step has a context of its own, which isn't the session's.
+  write({
+    type: "assistant",
+    message: { content: [], usage: { input_tokens: 9, cache_read_input_tokens: 999_999 } },
+    parent_tool_use_id: "toolu_helper",
   });
   if (partial) {
     const json = JSON.stringify({ ok: true, spoken });
@@ -89,6 +109,26 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     return;
   }
   if (!everySlow && content.includes("die")) process.exit(3);
+  if (content.startsWith("/compact")) {
+    write({ type: "system", subtype: "status", status: "compacting" });
+    write({ type: "system", subtype: "init" });
+    held = 3000;
+    write({
+      type: "system",
+      subtype: "compact_boundary",
+      compact_metadata: { trigger: "manual", pre_tokens: 21_000, post_tokens: held },
+    });
+    write({ type: "user", message: { role: "user", content: `Summary, kept: ${content}` } });
+    write({
+      type: "result",
+      subtype: "success",
+      is_error: false,
+      result: "",
+      session_id: "session-1",
+      num_turns: 0,
+    });
+    return;
+  }
   write({ type: "system", subtype: "init" });
   if (!everySlow && content.includes("hang")) {
     running = { added: [], deaf: content.includes("deaf") };

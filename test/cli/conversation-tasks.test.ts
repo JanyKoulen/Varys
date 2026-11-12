@@ -1,4 +1,5 @@
 import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
 import { createClaudeCodeAgent } from "../../src/agents/claude-code.js";
@@ -10,6 +11,7 @@ import {
   toolActivity,
 } from "../../src/cli/conversation-tasks.js";
 import type { Agent, AgentRequest, VisibleStart } from "../../src/core/providers.js";
+import { createDayBook, type DayBook, type SavedDay } from "../../src/routines/day-session.js";
 import type { ShelfEntry } from "../../src/routines/shelf.js";
 
 /** A real folder: a project whose folder is gone isn't run. */
@@ -33,6 +35,7 @@ function setup(
      */
     visible?: boolean;
     startVisible?: Agent["startVisible"];
+    day?: DayBook;
   } = {},
 ) {
   const runs: { folder: string; request: AgentRequest }[] = [];
@@ -137,11 +140,39 @@ function setup(
     ...(options.visible === undefined
       ? {}
       : { visibleChats: async () => options.visible ?? false }),
+    ...(options.day === undefined ? {} : { day: options.day }),
   });
   return { tasks, runs, told, spoken, chats, warmed, traced, visibleStarts, expected };
 }
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+describe("today's conversation", () => {
+  it("is kept in the general folder only, where a restart carries it on", async () => {
+    const days = createDayBook({ file: join(tmpdir(), "varys-never-written.json") });
+    let saved: SavedDay | undefined = {
+      day: days.dayOf(Date.now()),
+      agent: "claude-code",
+      sessionId: "day-1",
+    };
+    const day: DayBook = {
+      dayOf: days.dayOf,
+      endOf: days.endOf,
+      saved: () => saved,
+      save: (next) => {
+        saved = next;
+      },
+    };
+    const t = setup({ day });
+    expect(t.tasks.delegate()?.sessionId()).toBe("day-1");
+    expect(await t.tasks.handOff("website", "check the video and write a note")).toContain(
+      "Started a new background chat",
+    );
+    await settle();
+    expect(t.runs[0]?.request.resumeSessionId).toBeUndefined();
+    expect(saved?.sessionId).toBe("day-1");
+  });
+});
 
 describe("handing a request to a project", () => {
   it("starts a new chat for a task of its own", async () => {

@@ -255,6 +255,21 @@ describe("varys commands", () => {
     expect(calls).toEqual([["reset"]]);
   });
 
+  it("opens today's conversation as a copy in the general folder", async () => {
+    expect((await exec(["today"])).out).toBe("Nothing has been said to Varys today yet.");
+    const { createDayBook, dayBookFile } = await import("../../src/routines/day-session.js");
+    const book = createDayBook({ file: dayBookFile(varysPaths({ VARYS_HOME: home })) });
+    book.save({ day: "2026-10-18", agent: "claude-code", sessionId: "day-1" });
+    const result = await exec(["today", "--print"]);
+    expect(result.code).toBe(0);
+    expect(result.out).toBe(
+      `cd '${join(home, "Varys General")}' && claude --resume day-1 --fork-session`,
+    );
+    // Yesterday's isn't today's.
+    book.save({ day: "2026-10-17", agent: "claude-code", sessionId: "day-0" });
+    expect((await exec(["today"])).out).toBe("Nothing has been said to Varys today yet.");
+  });
+
   it("prints the last conversation from today's trace", async () => {
     const logs = join(home, "logs");
     await mkdir(logs, { recursive: true });

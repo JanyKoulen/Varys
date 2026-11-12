@@ -48,6 +48,8 @@ Commands:
   agents [rename <agent> <name>]
                       List open agent sessions and what each is doing, or rename one
   reset               Start fresh: end open conversations and forget the agent's context
+  today [--print]     Open today's conversation with Varys in Claude Code, as a copy to
+                      read and ask about; --print shows the command instead
   trace [--all]       Print the last conversation from today's trace: what was heard,
                       what the agent was asked, each tool it used and what it answered
   trace --timing      How fast Varys answered over the last week: each step of a reply,

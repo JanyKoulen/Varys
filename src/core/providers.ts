@@ -193,6 +193,11 @@ export interface AgentReply {
   costUsd?: number;
   /** Tokens the run used, when the agent reports them. */
   usage?: TokenUsage;
+  /**
+   * How much the session holds after this turn, in tokens: what the next turn reads back. Set
+   * when the agent reports it.
+   */
+  contextTokens?: number;
   error?: AgentError;
   /** Human-readable detail for logs and the console. Never spoken verbatim. */
   detail?: string;
@@ -289,6 +294,13 @@ export interface AgentSession {
    * turn is running or the agent can't take words mid-turn: use `send` then.
    */
   steer?(prompt: string): boolean;
+  /**
+   * Shortens the session in place: the agent replaces what it holds with a summary written with
+   * `focus` in mind, and the session keeps its id. Runs as a turn of its own, after any turn
+   * already sent. Resolves true once shortened, false when it wasn't, e.g. because `signal`
+   * aborted first.
+   */
+  compact?(focus: string, signal?: AbortSignal): Promise<boolean>;
   /** False once the process has ended; a new session is needed then. */
   readonly alive: boolean;
   close(): Promise<void>;

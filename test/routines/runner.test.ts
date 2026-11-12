@@ -13,11 +13,13 @@ import type {
   AgentTurn,
   ToolGrant,
 } from "../../src/core/providers.js";
+import { createDayBook, type DayBook, type SavedDay } from "../../src/routines/day-session.js";
 import { conversationPrompt, routinePrompt, spokenFailure } from "../../src/routines/prompt.js";
 import { createRecentEvents } from "../../src/routines/recent-events.js";
 import type { Routine, Trigger } from "../../src/routines/routine.js";
 import {
   addedPrompt,
+  compactFocus,
   createDelegate,
   createRoutineRunner,
   type RoutineRun,
@@ -1017,18 +1019,19 @@ describe("delegate", () => {
     expect(agent.requests.at(-1)?.prompt).toContain("asking the user to confirm");
   });
 
-  it("loads the profile when a session starts, not into follow-ups", async () => {
+  it("loads the profile when a session starts, and again only once it changed elsewhere", async () => {
     let now = 0;
-    let reads = 0;
-    const agent = fakeAgent({ ok: true, spoken: "Done.", sessionId: "session-1" });
+    let profile = "- Works on Varys";
+    const agent = fakeAgent((request) => {
+      // The look back at the conversation writes the profile itself.
+      if (request.prompt === rememberPrompt) profile += "\n- Has a sister, Sam";
+      return { ok: true, spoken: "Done.", sessionId: "session-1" };
+    });
     const delegate = createDelegate({
       agent,
       tools: [],
       recent: createRecentEvents(),
-      profile: async () => {
-        reads += 1;
-        return "- Works on Varys";
-      },
+      profile: async () => profile,
       now: () => now,
     });
     await delegate("what am I working on");
@@ -1036,7 +1039,18 @@ describe("delegate", () => {
     await delegate("and after that?");
     expect(agent.requests[0]?.prompt).toContain("<profile>\n- Works on Varys\n</profile>");
     expect(agent.requests[1]?.prompt).not.toContain("<profile>");
-    expect(reads).toBe(1);
+
+    // What the session wrote itself, it already knows.
+    await delegate.remember();
+    now = 120_000;
+    await delegate("and my sister?");
+    expect(agent.requests.at(-1)?.prompt).not.toContain("<profile>");
+
+    // Edited by hand meanwhile: the session hasn't seen that.
+    profile += "\n- Lives in Example City";
+    now = 180_000;
+    await delegate("where do I live?");
+    expect(agent.requests.at(-1)?.prompt).toContain("- Lives in Example City");
   });
 
   it("speaks a short line when the agent fails", async () => {
@@ -1109,5 +1123,275 @@ describe("delegate", () => {
       "agent +8.0s first tool Bash",
       "agent +8.0s tool Read",
     ]);
+  });
+});
+
+/** A day book kept in memory, with the real days: each starts at 4 in the morning. */
+function memoryBook(saved?: SavedDay) {
+  const days = createDayBook({ file: join(tmpdir(), "varys-never-written.json") });
+  let current = saved;
+  const writes: SavedDay[] = [];
+  const book: DayBook = {
+    dayOf: (at) => days.dayOf(at),
+    endOf: (at) => days.endOf(at),
+    saved: () => current,
+    save(day) {
+      current = day;
+      writes.push(day);
+    },
+  };
+  return { book, writes, current: () => current };
+}
+
+/** Local time on 11 November 2026, or a later day. */
+const clock = (hour: number, minute = 0, day = 11) =>
+  new Date(2026, 10, day, hour, minute).getTime();
+
+/**
+ * Agent processes that answer at once, hold a growing session, and can shorten it. `shorten`
+ * decides how a request to shorten it goes.
+ */
+function dayAgent(name = "fake") {
+  const opened: AgentSessionOptions[] = [];
+  const closed: number[] = [];
+  const prompts: string[] = [];
+  const focuses: string[] = [];
+  const state = {
+    tokens: 50_000,
+    shorten: async (_signal?: AbortSignal): Promise<boolean> => {
+      state.tokens = 5000;
+      return true;
+    },
+  };
+  const agent = {
+    ...fakeAgent({ ok: true, spoken: "Cold." }, name),
+    openSession(options: AgentSessionOptions) {
+      const index = opened.push(options) - 1;
+      let alive = true;
+      return {
+        get alive() {
+          return alive;
+        },
+        async send(turn: AgentTurn) {
+          prompts.push(turn.prompt);
+          state.tokens += 10_000;
+          return {
+            ok: true,
+            spoken: "Done.",
+            sessionId: options.resumeSessionId ?? `day-${index}`,
+            contextTokens: state.tokens,
+          } satisfies AgentReply;
+        },
+        async compact(focus: string, signal?: AbortSignal) {
+          focuses.push(focus);
+          return state.shorten(signal);
+        },
+        async close() {
+          alive = false;
+          closed.push(index);
+        },
+      };
+    },
+  };
+  return { agent, opened, closed, prompts, focuses, state };
+}
+
+const fullRulesMark = "asking the user to confirm";
+
+describe("delegate, one conversation a day", () => {
+  it("keeps one session all day, however long the pauses, and starts a new one the next day", async () => {
+    let now = clock(9);
+    let sessions = 0;
+    const agent = fakeAgent((request) => ({
+      ok: true,
+      spoken: "Done.",
+      sessionId: request.resumeSessionId ?? `session-${++sessions}`,
+    }));
+    const { book, current } = memoryBook();
+    const delegate = createDelegate({
+      agent,
+      tools: [],
+      recent: createRecentEvents(),
+      day: book,
+      now: () => now,
+    });
+
+    await delegate("play some music");
+    now = clock(13, 30);
+    await delegate("check my mail");
+    now = clock(23, 30);
+    await delegate("what's on tomorrow?");
+    // Past midnight is still the same day, until the morning.
+    now = clock(3, 30, 12);
+    await delegate("set an alarm");
+    now = clock(9, 0, 12);
+    await delegate("good morning");
+
+    expect(agent.requests.map((request) => request.resumeSessionId)).toEqual([
+      undefined,
+      "session-1",
+      "session-1",
+      "session-1",
+      undefined,
+    ]);
+    const full = agent.requests.map((request) => request.prompt.includes(fullRulesMark));
+    expect(full).toEqual([true, false, false, false, true]);
+    expect(delegate.sessionId()).toBe("session-2");
+    expect(current()).toMatchObject({
+      day: "2026-11-12",
+      agent: "fake",
+      sessionId: "session-2",
+      briefTurns: 0,
+    });
+  });
+
+  it("carries on today's conversation after a restart, without the rules and profile again", async () => {
+    let now = clock(9);
+    const agent = fakeAgent((request) => ({
+      ok: true,
+      spoken: "Done.",
+      sessionId: request.resumeSessionId ?? "session-1",
+    }));
+    const { book } = memoryBook();
+    const parts = {
+      agent,
+      tools: [],
+      profile: async () => "- Works on Varys",
+      day: book,
+      now: () => now,
+    };
+    await createDelegate({ ...parts, recent: createRecentEvents() })("play some music");
+
+    // Varys restarts in the afternoon.
+    now = clock(15);
+    const restarted = createDelegate({ ...parts, recent: createRecentEvents() });
+    expect(restarted.sessionId()).toBe("session-1");
+    await restarted("turn it down");
+    const prompt = agent.requests[1]?.prompt ?? "";
+    expect(agent.requests[1]?.resumeSessionId).toBe("session-1");
+    expect(prompt).toContain("Same rules as earlier");
+    expect(prompt).not.toContain(fullRulesMark);
+    expect(prompt).not.toContain("<profile>");
+
+    // Another agent's session, or yesterday's, isn't carried on.
+    const codex = fakeAgent({ ok: true, spoken: "Done.", sessionId: "thread-1" }, "codex");
+    await createDelegate({ ...parts, agent: codex, recent: createRecentEvents() })("hello");
+    expect(codex.requests[0]?.resumeSessionId).toBeUndefined();
+    now = clock(9, 0, 12);
+    const tomorrow = createDelegate({ ...parts, recent: createRecentEvents() });
+    expect(tomorrow.sessionId()).toBeUndefined();
+  });
+
+  it("starts today's session ahead, and doesn't give yesterday's to a new day", async () => {
+    let now = clock(9);
+    const { agent, opened, closed } = dayAgent();
+    const { book } = memoryBook({ day: "2026-11-11", agent: "fake", sessionId: "day-old" });
+    const delegate = createDelegate({
+      agent,
+      tools: [],
+      recent: createRecentEvents(),
+      day: book,
+      now: () => now,
+    });
+    // Warmed as Varys starts: it already holds the day so far.
+    delegate.warm();
+    expect(opened[0]?.resumeSessionId).toBe("day-old");
+    now = clock(11);
+    await delegate("what did I ask this morning?");
+    expect(opened).toHaveLength(1);
+
+    // The next morning's first request gets a new session, not the warm one with yesterday.
+    now = clock(9, 0, 12);
+    delegate.warm();
+    expect(closed).toEqual([0]);
+    expect(opened[1]?.resumeSessionId).toBeUndefined();
+  });
+
+  it("shortens a big day's session once a conversation ends, then gives it the rules again", async () => {
+    const now = clock(9);
+    const { agent, prompts, focuses, state } = dayAgent();
+    const { book, current } = memoryBook();
+    const records: string[] = [];
+    const delegate = createDelegate({
+      agent,
+      tools: [],
+      recent: createRecentEvents(),
+      profile: async () => "- Works on Varys",
+      day: book,
+      record: (text) => records.push(text),
+      now: () => now,
+    });
+    await delegate("play some music");
+    expect(state.tokens).toBe(60_000);
+    // The look back at the conversation brings it over the limit.
+    await delegate.remember();
+    expect(focuses).toEqual([compactFocus]);
+    expect(records.some((line) => line.includes("shortened today's session"))).toBe(true);
+    expect(current()?.briefTurns).toBeUndefined();
+
+    await delegate("what's next?");
+    expect(prompts.at(-1)).toContain(fullRulesMark);
+    expect(prompts.at(-1)).toContain("<profile>");
+    // Small again: nothing more to shorten.
+    await delegate.remember();
+    expect(focuses).toHaveLength(1);
+  });
+
+  it("stops shortening when the user talks, and leaves a session it can't shorten alone", async () => {
+    const now = clock(9);
+    const { agent, focuses, state } = dayAgent();
+    const { book } = memoryBook();
+    const delegate = createDelegate({
+      agent,
+      tools: [],
+      recent: createRecentEvents(),
+      day: book,
+      now: () => now,
+    });
+    state.tokens = 70_000;
+    await delegate("play some music");
+    let stopped = false;
+    state.shorten = (signal) =>
+      new Promise((resolve) => {
+        signal?.addEventListener("abort", () => {
+          stopped = true;
+          resolve(false);
+        });
+      });
+    const ending = delegate.remember();
+    await flush();
+    expect(focuses).toHaveLength(1);
+    // The name is heard: the session is the user's again.
+    delegate.warm();
+    await ending;
+    expect(stopped).toBe(true);
+
+    // Tried again after the next conversation; an agent that can't is not asked again.
+    state.shorten = async () => false;
+    await delegate.remember();
+    expect(focuses).toHaveLength(2);
+    await delegate.remember();
+    expect(focuses).toHaveLength(2);
+  });
+
+  it("shortens nothing without a day, or below the limit", async () => {
+    const { agent, focuses, state } = dayAgent();
+    const plain = createDelegate({ agent, tools: [], recent: createRecentEvents() });
+    state.tokens = 200_000;
+    await plain("play some music");
+    await plain.remember();
+    expect(focuses).toEqual([]);
+
+    const small = dayAgent();
+    const delegate = createDelegate({
+      agent: small.agent,
+      tools: [],
+      recent: createRecentEvents(),
+      day: memoryBook().book,
+      compactAboveTokens: 100_000,
+    });
+    await delegate("play some music");
+    await delegate.remember();
+    expect(small.focuses).toEqual([]);
   });
 });

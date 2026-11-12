@@ -113,6 +113,33 @@ describe("run queue", () => {
     expect(queue.runsToday()).toBe(1);
   });
 
+  it("passes a request to shorten a session on, counted as a run", async () => {
+    const focuses: string[] = [];
+    const queue = createRunQueue(
+      {
+        name: "sessions",
+        available: async () => ({ ok: true }),
+        run: async (req) => ({ ok: true, spoken: req.runId }),
+        openSession: () => ({
+          alive: true,
+          send: async () => ({ ok: true, spoken: "Done." }),
+          compact: async (focus) => {
+            focuses.push(focus);
+            return true;
+          },
+          close: async () => {},
+        }),
+      },
+      { maxRunsPerDay: 1 },
+    );
+    const session = queue.openSession?.({ runId: "r1", tools: [] });
+    expect(await session?.compact?.("Keep the diary.")).toBe(true);
+    expect(focuses).toEqual(["Keep the diary."]);
+    // Over the day's limit, it isn't asked.
+    expect(await session?.compact?.("Keep the diary.")).toBe(false);
+    expect(focuses).toHaveLength(1);
+  });
+
   it("turns an agent that throws into a crash reply and keeps going", async () => {
     let calls = 0;
     const queue = createRunQueue({

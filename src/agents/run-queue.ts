@@ -101,6 +101,16 @@ export function createRunQueue(agent: Agent, options: RunQueueOptions = {}): Que
               ...(session.steer === undefined
                 ? {}
                 : { steer: (prompt: string) => session.steer?.(prompt) ?? false }),
+              ...(session.compact === undefined
+                ? {}
+                : {
+                    // Shortening the session is a run of the agent too.
+                    compact: (focus: string, signal?: AbortSignal) => {
+                      if (countToday() >= maxRunsPerDay) return Promise.resolve(false);
+                      started += 1;
+                      return session.compact?.(focus, signal) ?? Promise.resolve(false);
+                    },
+                  }),
               // Each turn counts as a run toward the daily limit.
               send(turn, signal) {
                 if (countToday() >= maxRunsPerDay) {

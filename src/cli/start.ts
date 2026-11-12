@@ -7,6 +7,7 @@ import { createEventBus } from "../core/event-bus.js";
 import { placeTasksFolder, type VarysPaths } from "../core/paths.js";
 import type { Agent, TextToSpeech } from "../core/providers.js";
 import { soundKind, soundKinds } from "../core/sounds.js";
+import { createDayBook, dayBookFile } from "../routines/day-session.js";
 import { profileFileName, readProfile } from "../routines/profile.js";
 import { ensureAgentWorkspace, moveToGeneralFolder } from "../routines/workspace.js";
 import {
@@ -351,6 +352,8 @@ export async function start(
   }
 
   let app: App | undefined;
+  /** Whether the user can talk to Varys, so today's conversation is worth starting ahead. */
+  let talks = false;
   downloadFaces?.();
   // Everyday sounds, such as a doorbell or a smoke alarm, heard on this computer.
   let sounds: SoundWatcher | undefined;
@@ -442,6 +445,11 @@ export async function start(
     agentIn: (folder) =>
       (folder === paths.agent ? agentMap : agents(config, folder, language))[config.agent.default],
     home: paths.agent,
+    // One conversation a day in Varys General, which a restart carries on.
+    day: createDayBook({
+      file: dayBookFile(paths),
+      warn: (line) => (app === undefined ? print(`  ${line}`) : app.log(line)),
+    }),
     agentName: config.agent.default,
     tools: config.agent.conversationTools,
     profile: () => readProfile(join(paths.memory, profileFileName)),
@@ -574,6 +582,7 @@ export async function start(
       if (conversation === undefined) {
         warn("Conversations are off: they need an OpenAI key or local speech-to-text.");
       } else {
+        talks = true;
         listeners.push(
           createLiveVoice({
             microphones,
@@ -796,6 +805,9 @@ export async function start(
     },
     paths,
   );
+  // Starts Claude in today's conversation now, so even the first request after a start is
+  // answered by an agent that is already running and knows the day so far.
+  if (talks) tasks.warm();
 
   print("");
   print("Varys is running.");

@@ -59,6 +59,11 @@ export interface AgentKind {
    */
   resumeCommand?(sessionId?: string): string | undefined;
   /**
+   * The command that opens a copy of one of its sessions in a terminal, so what is typed there
+   * leaves the session itself alone. Undefined when it has no such command.
+   */
+  forkCommand?(sessionId: string): string | undefined;
+  /**
    * The command that starts a new session of it in a terminal, given instructions for the
    * session and the user's first message.
    */

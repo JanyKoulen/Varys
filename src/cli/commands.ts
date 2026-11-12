@@ -543,6 +543,45 @@ const reset: Command = async (_args, { output, client }) => {
   }
 };
 
+/**
+ * Opens today's conversation with Varys in the agent, in the general folder: a copy, so reading
+ * it or asking about it there leaves Varys's own conversation alone.
+ */
+const today: Command = async (args, { output, paths, interactive, now }) => {
+  const { values } = parseArgs({ args, options: { print: { type: "boolean" } } });
+  const { createDayBook, dayBookFile } = await import("../routines/day-session.js");
+  const { resumeCommand } = await import("./resume.js");
+  const book = createDayBook({ file: dayBookFile(paths) });
+  const saved = book.saved();
+  const at = (now ?? (() => new Date()))().getTime();
+  if (saved === undefined || saved.day !== book.dayOf(at)) {
+    output.out("Nothing has been said to Varys today yet.");
+    return 0;
+  }
+  const opens = resumeCommand(saved.agent, saved.sessionId, undefined, { fork: true });
+  if (opens === undefined) {
+    output.out(
+      `Today's conversation is ${saved.agent} session ${saved.sessionId}, in ${paths.agent}.`,
+    );
+    return 0;
+  }
+  const command = resumeCommand(saved.agent, saved.sessionId, paths.agent, { fork: true });
+  if (values.print === true || interactive !== true) {
+    output.out(command ?? opens);
+    return 0;
+  }
+  const { spawn } = await import("node:child_process");
+  return new Promise((resolve) => {
+    // The agent's own command line, already quoted for a shell.
+    const child = spawn(opens, { cwd: paths.agent, stdio: "inherit", shell: true });
+    child.on("error", (error) => {
+      output.err(`Could not open it: ${error.message}. Run it yourself: ${command ?? opens}`);
+      resolve(1);
+    });
+    child.on("close", (code) => resolve(code ?? 0));
+  });
+};
+
 const check: Command = async (args, { output, paths }) => {
   const folder = args[0] ?? paths.routines;
   const { routines, problems } = await loadRoutines(folder);
@@ -704,6 +743,7 @@ export const commands: Record<string, Command> = {
   when,
   learn,
   reset,
+  today,
   trace,
   check,
   setup: setupCommand,

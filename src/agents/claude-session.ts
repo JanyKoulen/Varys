@@ -12,6 +12,7 @@ import {
   claudeCodeArgs,
   claudeCodeReply,
   claudeToolCalls,
+  claudeUsage,
   createClaudeAnswerReader,
 } from "./claude-code.js";
 import { agentEnvironment } from "./environment.js";
@@ -25,6 +26,10 @@ interface Turn {
   timer: NodeJS.Timeout;
   signal: AbortSignal | undefined;
   onAbort: () => void;
+  /** How much the session held at Claude's last step in this turn, in tokens. */
+  context?: number;
+  /** Told when Claude Code shortens the session during this turn. */
+  onCompacted: (() => void) | undefined;
 }
 
 const maxStderr = 64 * 1024;
@@ -35,7 +40,18 @@ type LineKind =
   /** A turn began: Claude sends this before each turn, including ones it starts by itself. */
   | { kind: "turn" }
   | { kind: "control"; requestId: string; ok: boolean }
-  | { kind: "other" };
+  /** Claude Code replaced the session's history with a summary. */
+  | { kind: "compacted"; contextTokens?: number }
+  /** `contextTokens`: how much the session held at one of Claude's steps, when it says. */
+  | { kind: "other"; contextTokens?: number };
+
+/** Everything one step of Claude read and wrote, in tokens: what the session holds. */
+function contextSize(usage: unknown): number | undefined {
+  const used = claudeUsage(usage);
+  if (used === undefined) return undefined;
+  const total = used.inputTokens + used.cachedTokens + used.outputTokens;
+  return total > 0 ? total : undefined;
+}
 
 function lineKind(line: string): LineKind {
   if (!line.startsWith("{")) return { kind: "other" };
@@ -49,6 +65,19 @@ function lineKind(line: string): LineKind {
   const record = event as Record<string, unknown>;
   if (record.type === "result") return { kind: "result" };
   if (record.type === "system" && record.subtype === "init") return { kind: "turn" };
+  if (record.type === "system" && record.subtype === "compact_boundary") {
+    const meta = record.compact_metadata as Record<string, unknown> | undefined;
+    const after = meta?.post_tokens;
+    return typeof after === "number" && after > 0
+      ? { kind: "compacted", contextTokens: after }
+      : { kind: "compacted" };
+  }
+  // A step of the main conversation, not of a helper agent, which has a context of its own.
+  if (record.type === "assistant" && record.parent_tool_use_id == null) {
+    const message = record.message as Record<string, unknown> | undefined;
+    const tokens = contextSize(message?.usage);
+    if (tokens !== undefined) return { kind: "other", contextTokens: tokens };
+  }
   if (record.type === "control_response") {
     const response = record.response as Record<string, unknown> | undefined;
     if (typeof response?.request_id === "string") {
@@ -64,6 +93,9 @@ function lineKind(line: string): LineKind {
 
 /** How long a turn Claude started by itself may hold up the next one before it is stopped. */
 const unpromptedWaitMs = 60_000;
+
+/** How long shortening the session may take before it is stopped. */
+const compactTimeoutMs = 180_000;
 
 /**
  * The user message for a turn. Images go inline, so the agent sees them without a Read call;
@@ -143,7 +175,11 @@ export function openClaudeCodeSession(
     current = undefined;
     clearTimeout(turn.timer);
     turn.signal?.removeEventListener("abort", turn.onAbort);
-    turn.resolve(reply);
+    turn.resolve(
+      turn.context === undefined || reply.contextTokens !== undefined
+        ? reply
+        : { ...reply, contextTokens: turn.context },
+    );
   };
 
   const child = built.ok
@@ -246,6 +282,21 @@ export function openClaudeCodeSession(
         return;
       }
       const turn = current;
+      if (kind.kind === "compacted") {
+        if (turn === undefined || unprompted !== undefined) return;
+        turn.onCompacted?.();
+        // Unknown until Claude's next step says, when Claude Code didn't give the new size.
+        turn.context = kind.contextTokens;
+        return;
+      }
+      if (
+        kind.kind === "other" &&
+        kind.contextTokens !== undefined &&
+        turn !== undefined &&
+        unprompted === undefined
+      ) {
+        turn.context = kind.contextTokens;
+      }
       if (kind.kind === "result") {
         if (dropResult) {
           dropResult = false;
@@ -318,7 +369,11 @@ export function openClaudeCodeSession(
     }
   };
 
-  const runTurn = async (turn: AgentTurn, signal: AbortSignal | undefined): Promise<AgentReply> => {
+  const runTurn = async (
+    turn: AgentTurn,
+    signal: AbortSignal | undefined,
+    onCompacted?: () => void,
+  ): Promise<AgentReply> => {
     if (!built.ok) {
       return { ok: false, spoken: "", error: "denied", detail: built.reason };
     }
@@ -359,6 +414,7 @@ export function openClaudeCodeSession(
         timer: setTimeout(() => end({ ok: false, spoken: "", error: "timeout" }), turn.timeoutMs),
         signal,
         onAbort: () => end({ ok: false, spoken: "", error: "cancelled" }),
+        onCompacted,
       };
       signal?.addEventListener("abort", current.onAbort, { once: true });
       turn.onProgress?.({ type: "started" });
@@ -381,6 +437,32 @@ export function openClaudeCodeSession(
       if (!alive || current === undefined || prompt.trim() === "") return false;
       write(userMessage(prompt));
       return true;
+    },
+    compact(focus, signal) {
+      // Claude Code's own /compact, sent like any message: it keeps the session id and says
+      // when it is done with a compact boundary, then an empty result.
+      let compacted = false;
+      const done = queue.then(() =>
+        runTurn(
+          { prompt: `/compact ${focus.replace(/\s+/g, " ").trim()}`, timeoutMs: compactTimeoutMs },
+          signal,
+          () => {
+            compacted = true;
+          },
+        ),
+      );
+      queue = done.catch(() => {});
+      const result = done.then(
+        (reply) => compacted && (reply.ok || reply.error === undefined),
+        () => false,
+      );
+      if (signal === undefined) return result;
+      // Stopped while still waiting its turn: it says so at once, and never starts.
+      const stopped = new Promise<boolean>((resolve) => {
+        if (signal.aborted) resolve(false);
+        else signal.addEventListener("abort", () => resolve(false), { once: true });
+      });
+      return Promise.race([result, stopped]);
     },
     async close() {
       if (child === undefined) return;

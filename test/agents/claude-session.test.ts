@@ -162,6 +162,39 @@ describe("Claude Code session", () => {
     });
   });
 
+  it("says how much the session holds after each turn, not counting a helper's steps", async () => {
+    const live = open();
+    expect((await live.send({ prompt: "check mail", timeoutMs: 5000 })).contextTokens).toBe(21_000);
+    expect((await live.send({ prompt: "and tomorrow?", timeoutMs: 5000 })).contextTokens).toBe(
+      22_000,
+    );
+  });
+
+  it("shortens the session in place with Claude Code's /compact, and carries on", async () => {
+    const live = open();
+    await live.send({ prompt: "check mail", timeoutMs: 5000 });
+    const compact = live.compact;
+    if (compact === undefined) throw new Error("no compact");
+    expect(await compact.call(live, "Keep  the\n diary.")).toBe(true);
+    // The next turn starts from the summary, in the same process.
+    expect(await live.send({ prompt: "what did I ask?", timeoutMs: 5000 })).toMatchObject({
+      spoken: "Turn 2: what did I ask?",
+      contextTokens: 4000,
+    });
+    expect(live.alive).toBe(true);
+  });
+
+  it("says it didn't shorten the session when stopped first", async () => {
+    const live = open();
+    const busy = live.send({ prompt: "hang", timeoutMs: 5000 });
+    const stop = new AbortController();
+    const compacting = live.compact?.call(live, "Keep the diary.", stop.signal);
+    stop.abort();
+    expect(await compacting).toBe(false);
+    await live.close();
+    expect((await busy).ok).toBe(false);
+  });
+
   it("stops a turn when it is cancelled", async () => {
     const live = open();
     const cancel = new AbortController();

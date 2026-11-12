@@ -15,6 +15,15 @@ describe("resume command", () => {
     );
   });
 
+  it("opens a copy when asked, where the agent can", () => {
+    expect(resumeCommand("claude-code", "s1", undefined, { fork: true })).toBe(
+      "claude --resume s1 --fork-session",
+    );
+    expect(resumeCommand("codex", "thread-1", undefined, { fork: true })).toBe(
+      "codex resume thread-1",
+    );
+  });
+
   it("knows only the agents it can resume", () => {
     expect(resumeCommand("aider", "s1")).toBeUndefined();
   });

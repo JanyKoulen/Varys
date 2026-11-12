@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { basename } from "node:path";
 import type { Agent, ToolGrant } from "../core/providers.js";
+import type { DayBook } from "../routines/day-session.js";
 import { createDelegate, type VoiceDelegate } from "../routines/runner.js";
 import { type Places, useByVoice } from "../server/places.js";
 import type { AgentStatus } from "./agent-registry.js";
@@ -26,6 +27,11 @@ export interface ConversationTasksParts {
   agentIn: (folder: string) => Agent | undefined;
   /** Varys's own folder, where the conversation's task runs. */
   home: string;
+  /**
+   * Where the conversation in Varys's own folder is kept for the day: one agent session holds
+   * everything said to Varys that day, and carries on after a restart.
+   */
+  day?: DayBook;
   /** Which agent it is, e.g. "claude-code", for the timeline. */
   agentName: string;
   /** What voice requests may use: the user's own agent settings by default. */
@@ -308,6 +314,7 @@ export function createConversationTasks(parts: ConversationTasksParts): Conversa
       },
       trace: (line) => app.trace(line),
       record: (text) => app.record(text),
+      ...(folder === parts.home && parts.day !== undefined ? { day: parts.day } : {}),
       onReply: (reply) => app.ran(parts.agentName, reply, "voice request done", folder),
       // Claude reporting by itself, e.g. once background work is done: said when it comes.
       onUnprompted: (spoken) => {
