@@ -5,11 +5,11 @@ import {
   optionalNumber,
   optionalString,
 } from "../config-values.js";
-import type { FetchLike } from "../openai-http.js";
+import { type FetchLike, requestControl } from "../http.js";
 import type { ProviderKey } from "../provider.js";
 import type { Secret } from "../secret.js";
 import type { TextToSpeechProvider } from "./providers.js";
-import { streamedSpeech } from "./streamed.js";
+import { firstAudioMs, streamedSpeech } from "./streamed.js";
 
 const apiBase = "https://api.elevenlabs.io/v1";
 /** `output_format=pcm_24000` streams raw mono PCM16 at 24 kHz, like OpenAI's voice. */
@@ -59,28 +59,36 @@ export interface ElevenLabsTextToSpeechOptions extends ElevenLabsTextToSpeechSet
 export function createElevenLabsTextToSpeech(options: ElevenLabsTextToSpeechOptions): TextToSpeech {
   return {
     async synthesize(text, voice, signal) {
-      const download = new AbortController();
-      if (signal?.aborted === true) download.abort();
-      signal?.addEventListener("abort", () => download.abort(), { once: true });
+      const download = requestControl({
+        service: "ElevenLabs' voice",
+        timeoutMs: firstAudioMs,
+        signal,
+      });
       const id = voice ?? options.voice;
-      const response = await (options.fetch ?? fetch)(
-        `${apiBase}/text-to-speech/${encodeURIComponent(id)}/stream?output_format=pcm_${pcmSampleRate}`,
-        {
-          method: "POST",
-          headers: { "xi-api-key": options.apiKey.reveal(), "Content-Type": "application/json" },
-          body: JSON.stringify({
-            text,
-            model_id: options.model,
-            // Multilingual v2 refuses a language code; it tells the language from the text.
-            ...(options.language === undefined || options.model.startsWith("eleven_multilingual")
-              ? {}
-              : { language_code: options.language }),
-            ...(options.speed === undefined ? {} : { voice_settings: { speed: options.speed } }),
-          }),
-          signal: download.signal,
-        },
-      );
-      if (!response.ok) throw await requestError(response, id);
+      let response: Response;
+      try {
+        response = await (options.fetch ?? fetch)(
+          `${apiBase}/text-to-speech/${encodeURIComponent(id)}/stream?output_format=pcm_${pcmSampleRate}`,
+          {
+            method: "POST",
+            headers: { "xi-api-key": options.apiKey.reveal(), "Content-Type": "application/json" },
+            body: JSON.stringify({
+              text,
+              model_id: options.model,
+              // Multilingual v2 refuses a language code; it tells the language from the text.
+              ...(options.language === undefined || options.model.startsWith("eleven_multilingual")
+                ? {}
+                : { language_code: options.language }),
+              ...(options.speed === undefined ? {} : { voice_settings: { speed: options.speed } }),
+            }),
+            signal: download.signal,
+          },
+        );
+        if (!response.ok) throw await requestError(response, id);
+      } finally {
+        // From here on, streamedSpeech watches for audio that stops coming.
+        download.stopClock();
+      }
       const body = response.body;
       if (body === null) throw new Error("ElevenLabs speech response had no audio");
       return streamedSpeech(body, {

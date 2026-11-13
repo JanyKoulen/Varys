@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { access, mkdir, open, rename, rm, rmdir } from "node:fs/promises";
 import { join } from "node:path";
-import type { FetchLike } from "./openai-http.js";
+import type { FetchLike } from "./http.js";
 
 export interface ModelSpec {
   /** Short name used in messages, such as "kokoro". */

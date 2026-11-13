@@ -3,8 +3,11 @@ import { endWhenIdle, pcm16Chunks, SpeechStalled } from "../audio.js";
 
 /** Speech streams without pauses this long; a longer one means the download stalled. */
 const stallMs = 3000;
-/** The first audio of a sentence comes well within this. */
-const firstAudioMs = 10_000;
+/**
+ * The first audio of a sentence comes well within this, and so does the voice's answer to the
+ * request before it: LiveKit's agents give a voice 10 s too.
+ */
+export const firstAudioMs = 10_000;
 /**
  * Nobody speaks faster than this many characters a second, so less audio than that for the
  * text means the download stopped partway through rather than at the end.
@@ -24,7 +27,8 @@ export function streamedSpeech(
     text: string;
     /** Names the voice in the error, e.g. "OpenAI". */
     label: string;
-    download: AbortController;
+    /** Stops the download, e.g. a RequestControl. */
+    download: { abort(): void };
     signal?: AbortSignal;
   },
 ): AudioStream {

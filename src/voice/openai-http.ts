@@ -1,3 +1,4 @@
+import type { FetchLike } from "./http.js";
 import type { ProviderKey } from "./provider.js";
 import type { Secret } from "./secret.js";
 
@@ -10,8 +11,6 @@ export const openaiKey: ProviderKey = {
   env: "OPENAI_API_KEY",
   page: "https://platform.openai.com/api-keys",
 };
-
-export type FetchLike = (url: string, init: RequestInit) => Promise<Response>;
 
 export class OpenAIRequestError extends Error {
   override name = "OpenAIRequestError";

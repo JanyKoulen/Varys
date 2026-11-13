@@ -1,5 +1,5 @@
 import type { SpeechToText } from "../../core/index.js";
-import type { FetchLike } from "../openai-http.js";
+import type { FetchLike } from "../http.js";
 import type { VoiceProvider } from "../provider.js";
 import { openaiSpeechToText } from "./openai.js";
 import { type ParakeetEngine, parakeetSpeechToText } from "./parakeet.js";

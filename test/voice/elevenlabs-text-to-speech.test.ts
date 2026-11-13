@@ -1,8 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { parseVoiceConfig, VoiceConfigError } from "../../src/voice/config.js";
+import { RequestTimeout } from "../../src/voice/http.js";
 import { ElevenLabsRequestError } from "../../src/voice/text-to-speech/elevenlabs.js";
 import { createTextToSpeech } from "../../src/voice/text-to-speech/index.js";
-import { collect, fakeFetch, headerOf, streamResponse } from "./helpers.js";
+import { collect, fakeFetch, headerOf, silentFetch, streamResponse } from "./helpers.js";
 
 const fakeKey = "test-elevenlabs-key-not-real";
 const modelsDir = "/home/user/.varys/models";
@@ -151,6 +152,18 @@ describe("ElevenLabs text-to-speech", () => {
       "ElevenLabs request failed: HTTP 503 Service Unavailable.",
     ]);
     expect(messages.join("\n")).not.toContain(fakeKey);
+  });
+
+  it("gives up on a voice that never starts answering", async () => {
+    vi.useFakeTimers();
+    try {
+      const tts = createTextToSpeech(elevenlabsConfig(), { fetch: silentFetch() });
+      const said = tts.synthesize("Hi").catch((error: unknown) => error);
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(await said).toBeInstanceOf(RequestTimeout);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("stops downloading once the speech is stopped", async () => {

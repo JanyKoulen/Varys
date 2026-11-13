@@ -1,4 +1,4 @@
-import type { FetchLike } from "../../src/voice/openai-http.js";
+import type { FetchLike } from "../../src/voice/http.js";
 
 export interface RecordedRequest {
   url: string;
@@ -35,4 +35,22 @@ export async function collect<T>(items: AsyncIterable<T>): Promise<T[]> {
 
 export function headerOf(init: RequestInit, name: string): string | undefined {
   return new Headers(init.headers).get(name) ?? undefined;
+}
+
+/**
+ * A fetch stand-in for a server that takes the request and never answers. It fails, as `fetch`
+ * does, with the reason its signal aborted with.
+ */
+export function silentFetch(): FetchLike & { requests: RecordedRequest[] } {
+  const requests: RecordedRequest[] = [];
+  const impl = (url: string, init: RequestInit) => {
+    requests.push({ url, init });
+    return new Promise<Response>((_, reject) => {
+      const signal = init.signal;
+      if (signal === null || signal === undefined) return;
+      if (signal.aborted) reject(signal.reason);
+      signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+    });
+  };
+  return Object.assign(impl, { requests });
 }

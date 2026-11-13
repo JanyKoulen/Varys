@@ -1,5 +1,5 @@
 import type { TextToSpeech } from "../../core/index.js";
-import type { FetchLike } from "../openai-http.js";
+import type { FetchLike } from "../http.js";
 import type { VoiceProvider } from "../provider.js";
 import { elevenlabsTextToSpeech } from "./elevenlabs.js";
 import { type KokoroEngine, kokoroTextToSpeech } from "./kokoro.js";

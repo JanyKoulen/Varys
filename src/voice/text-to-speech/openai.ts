@@ -1,9 +1,10 @@
 import type { TextToSpeech } from "../../core/index.js";
 import { optionalString } from "../config-values.js";
-import { type FetchLike, openaiKey, postOpenAI } from "../openai-http.js";
+import { type FetchLike, requestControl } from "../http.js";
+import { openaiKey, postOpenAI } from "../openai-http.js";
 import type { Secret } from "../secret.js";
 import type { TextToSpeechProvider } from "./providers.js";
-import { streamedSpeech } from "./streamed.js";
+import { firstAudioMs, streamedSpeech } from "./streamed.js";
 
 export interface OpenAITextToSpeechSettings {
   model: string;
@@ -31,22 +32,30 @@ export interface OpenAITextToSpeechOptions extends OpenAITextToSpeechSettings {
 export function createOpenAITextToSpeech(options: OpenAITextToSpeechOptions): TextToSpeech {
   return {
     async synthesize(text, voice, signal) {
-      const download = new AbortController();
-      if (signal?.aborted === true) download.abort();
-      signal?.addEventListener("abort", () => download.abort(), { once: true });
-      const response = await postOpenAI({
-        apiKey: options.apiKey,
-        path: "/audio/speech",
-        body: JSON.stringify({
-          model: options.model,
-          voice: voice ?? options.voice,
-          input: text,
-          response_format: "pcm",
-          ...(options.instructions === undefined ? {} : { instructions: options.instructions }),
-        }),
-        ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
-        signal: download.signal,
+      const download = requestControl({
+        service: "OpenAI's voice",
+        timeoutMs: firstAudioMs,
+        signal,
       });
+      let response: Response;
+      try {
+        response = await postOpenAI({
+          apiKey: options.apiKey,
+          path: "/audio/speech",
+          body: JSON.stringify({
+            model: options.model,
+            voice: voice ?? options.voice,
+            input: text,
+            response_format: "pcm",
+            ...(options.instructions === undefined ? {} : { instructions: options.instructions }),
+          }),
+          ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
+          signal: download.signal,
+        });
+      } finally {
+        // From here on, streamedSpeech watches for audio that stops coming.
+        download.stopClock();
+      }
       const body = response.body;
       if (body === null) throw new Error("OpenAI speech response had no audio");
       return streamedSpeech(body, {

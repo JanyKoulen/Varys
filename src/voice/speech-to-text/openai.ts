@@ -6,7 +6,8 @@ import {
   optionalStringList,
   VoiceConfigError,
 } from "../config-values.js";
-import { type FetchLike, openaiKey, postOpenAI } from "../openai-http.js";
+import { type FetchLike, requestControl } from "../http.js";
+import { openaiKey, postOpenAI } from "../openai-http.js";
 import type { Secret } from "../secret.js";
 import type { SpeechToTextProvider } from "./providers.js";
 
@@ -21,7 +22,16 @@ export interface OpenAISpeechToTextSettings {
 export interface OpenAISpeechToTextOptions extends OpenAISpeechToTextSettings {
   apiKey: Secret;
   fetch?: FetchLike;
+  /** How long a transcription may take, upload and answer together. */
+  timeoutMs?: number;
 }
+
+/**
+ * A transcription that takes longer than this has gone wrong: a few seconds of speech come back
+ * in one or two. LiveKit's agents give a speech service 10 s per attempt; Varys allows a little
+ * more, since a long answer is uploaded first. Then a backup transcription can take over.
+ */
+const transcriptionTimeoutMs = 15_000;
 
 export function createOpenAISpeechToText(options: OpenAISpeechToTextOptions): SpeechToText {
   return {
@@ -32,13 +42,23 @@ export function createOpenAISpeechToText(options: OpenAISpeechToTextOptions): Sp
       form.append("file", new Blob([encodeWav(audio, 16_000)], { type: "audio/wav" }), "audio.wav");
       for (const keyword of options.keywords) form.append("keywords[]", keyword);
       for (const language of options.languages) form.append("languages[]", language);
-      const response = await postOpenAI({
-        apiKey: options.apiKey,
-        path: "/audio/transcriptions",
-        body: form,
-        ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
+      const call = requestControl({
+        service: "OpenAI's transcription",
+        timeoutMs: options.timeoutMs ?? transcriptionTimeoutMs,
       });
-      const result: unknown = await response.json();
+      let result: unknown;
+      try {
+        const response = await postOpenAI({
+          apiKey: options.apiKey,
+          path: "/audio/transcriptions",
+          body: form,
+          signal: call.signal,
+          ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
+        });
+        result = await response.json();
+      } finally {
+        call.stopClock();
+      }
       if (typeof result !== "object" || result === null || !("text" in result)) {
         throw new Error("OpenAI transcription response had no text");
       }

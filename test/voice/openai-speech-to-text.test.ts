@@ -1,8 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { parseVoiceConfig, VoiceConfigError } from "../../src/voice/config.js";
+import { RequestTimeout } from "../../src/voice/http.js";
 import { OpenAIRequestError } from "../../src/voice/openai-http.js";
 import { createSpeechToText } from "../../src/voice/speech-to-text/index.js";
-import { fakeFetch, headerOf } from "./helpers.js";
+import { fakeFetch, headerOf, silentFetch } from "./helpers.js";
 
 const fakeKey = "test-key-not-real";
 const speech = new Int16Array([0, 16384, -16384, 32767]);
@@ -49,6 +50,21 @@ describe("OpenAI speech-to-text", () => {
     );
     const stt = createSpeechToText(config({}), { fetch });
     await expect(stt.transcribe(speech)).rejects.toThrow(OpenAIRequestError);
+  });
+
+  it("gives up on a transcription that never comes back, so a backup can take over", async () => {
+    vi.useFakeTimers();
+    try {
+      const stt = createSpeechToText(config({}), { fetch: silentFetch() });
+      const heard = stt.transcribe(speech).catch((error: unknown) => error);
+      await vi.advanceTimersByTimeAsync(15_000);
+      const error = await heard;
+      expect(error).toBeInstanceOf(RequestTimeout);
+      expect((error as Error).message).toBe("OpenAI's transcription did not answer within 15 s");
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("explains how to fix a missing key", () => {
