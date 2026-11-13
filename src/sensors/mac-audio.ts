@@ -307,8 +307,12 @@ export function createMacAudioPeer(options: MacAudioOptions): AudioPeer {
     }, TICK_MS);
     pacer.unref?.();
 
-    helper.on("exit", (code) => {
-      if (child !== helper) return;
+    // A helper that couldn't start at all, as when its file is gone, reports an error and may
+    // never exit, so either one ends this run, once.
+    let ended = false;
+    const exited = (code: number | null) => {
+      if (ended || child !== helper) return;
+      ended = true;
       clearInterval(pacer);
       logShortfalls(true);
       if (closed) return;
@@ -328,9 +332,11 @@ export function createMacAudioPeer(options: MacAudioOptions): AudioPeer {
       }
       restart = setTimeout(launch, code === 3 ? 0 : RESTART_MS);
       restart.unref?.();
-    });
+    };
+    helper.on("exit", exited);
     helper.on("error", (error) => {
       options.log(`Mac audio could not start: ${error.message}`);
+      exited(null);
     });
   };
 

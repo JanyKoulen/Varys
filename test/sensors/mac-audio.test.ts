@@ -13,6 +13,8 @@ interface FakeHelper {
   levels: PassThrough;
   written(): number;
   exit(code: number): void;
+  /** What Node does when the helper can't be started: an error, and no exit. */
+  fail(error: Error): void;
 }
 
 function fakeHelper(): FakeHelper {
@@ -40,6 +42,7 @@ function fakeHelper(): FakeHelper {
     levels,
     written: () => bytes / 2,
     exit: (code) => emitter.emit("exit", code),
+    fail: (error) => emitter.emit("error", error),
   };
 }
 
@@ -227,6 +230,22 @@ describe("Mac audio", () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(asked(never)).toBe(1);
     never.peer.close();
+  });
+
+  it("tries again when the helper can't start, then falls back to the browser", async () => {
+    vi.useFakeTimers();
+    const t = setup();
+    for (let attempt = 0; attempt < 6; attempt++) {
+      const helper = t.helpers.at(-1);
+      helper?.fail(Object.assign(new Error("spawn /bin/varys-audio ENOENT"), { code: "ENOENT" }));
+      // Node may still report an exit afterwards; it is the same failure, not a second one.
+      helper?.exit(1);
+      await vi.advanceTimersByTimeAsync(2000);
+    }
+    expect(t.helpers).toHaveLength(6);
+    expect(t.closed()).toBe(true);
+    expect(t.lines).toContain("Mac audio could not start: spawn /bin/varys-audio ENOENT");
+    expect(t.lines).toContain("Mac audio keeps stopping; using the console page in Chrome instead");
   });
 
   it("stops trying after it keeps failing", async () => {
