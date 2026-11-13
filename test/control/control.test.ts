@@ -405,6 +405,18 @@ describe("control endpoint", () => {
     await watching;
   });
 
+  it("ends a view it can't draw, and keeps serving", async () => {
+    viewState = {
+      toJSON() {
+        throw new Error("half-built state");
+      },
+    } as unknown as ViewState;
+    const client = createControlClient({ home });
+    await expect(client.watch(() => {}, new AbortController().signal)).resolves.toBeUndefined();
+    await client.say({ text: "still here" });
+    expect(calls).toContainEqual(["say", "still here", undefined]);
+  });
+
   it("ends open views when it closes", async () => {
     const client = createControlClient({ home });
     const watching = client.watch(() => {}, new AbortController().signal);
