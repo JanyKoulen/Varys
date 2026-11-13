@@ -195,6 +195,8 @@ export function createConversation(parts: ConversationParts): Conversation {
   let delegating = 0;
   /** Claude's answers in progress, being worked on or said. */
   const answers = new Set<SpokenAnswer>();
+  /** Claude's answers let go before they were heard, as the user went on to something new. */
+  const dropped = new Set<SpokenAnswer>();
   /** Claude's answers waiting for the user to be done, each looking again when asked. */
   const waitingForUser = new Set<() => void>();
   /**
@@ -796,6 +798,7 @@ export function createConversation(parts: ConversationParts): Conversation {
         return "";
       }
       claudeAsked = false;
+      dropUnheard();
       void answer(routed.answer);
       return "";
     } catch (error) {
@@ -935,7 +938,9 @@ export function createConversation(parts: ConversationParts): Conversation {
     answers.delete(spoken);
     // The live voice isn't told what Claude said: it reads such a note as something to say,
     // and says the answer again.
-    if (said === "") {
+    if (dropped.delete(spoken)) {
+      // Let go unheard: the user went on to something new.
+    } else if (said === "") {
       step("Claude had nothing to say");
     } else {
       lastSaidAt = now();
@@ -985,6 +990,23 @@ export function createConversation(parts: ConversationParts): Conversation {
   /** Something changed that may say the user is done: Claude's answers waiting on it look again. */
   function userMayBeDone(): void {
     for (const check of [...waitingForUser]) check();
+  }
+
+  /**
+   * The user went on to something new before Claude's earlier answer was said, e.g. it waited
+   * for them to finish: said now, after it, the answer no longer fits ("Sure, what should I
+   * copy?" once they have said it). It is let go, and Claude is told it wasn't said, so the
+   * answer to what the user said now can carry what still matters.
+   */
+  function dropUnheard(): void {
+    for (const spoken of answers) {
+      const text = spoken.answer;
+      if (spoken.running || spoken.heard() || text === undefined || text === "") continue;
+      dropped.add(spoken);
+      spoken.stop();
+      step(`didn't say Claude's earlier answer "${text}": the user went on before it was said`);
+      live.onUnsaid?.(text);
+    }
   }
 
   /** Stops Claude's work in progress and whatever it is saying. */

@@ -19,6 +19,14 @@ const brain: LiveBrain = (heard) => {
 };
 
 const agent: AgentScript = async (task, { work }) => {
+  if (/^could you$/i.test(task.request)) {
+    await work(1500);
+    return { ok: true, spoken: "Sure, what should I do?" };
+  }
+  if (/clipboard/i.test(task.request)) {
+    await work(1500);
+    return { ok: true, spoken: "It's on your clipboard." };
+  }
   if (/deploy/i.test(task.request)) {
     await work(8000);
     return { ok: true, spoken: "Deployed, and the tests ran too." };
@@ -99,6 +107,45 @@ describe("turn scenes", () => {
       true,
     );
     expect(s.heard().filter((line) => line === "tts: The build is green.")).toHaveLength(1);
+  });
+
+  it("an answer the user went on past before it was said is let go, and Claude is told", async () => {
+    const s = await start();
+    await wake(s);
+    await s.user.says("could you");
+    // The turn ends and Claude answers at once, but the user goes on before it is said.
+    await s.wait(handOffQuietMs + 800);
+    expect(s.tasks.map((task) => task.request)).toEqual(["could you"]);
+    await s.user.says("put the text about permissions on my clipboard");
+    await s.wait(10_000);
+
+    expect(s.tasks.map((task) => task.request)).toEqual([
+      "could you",
+      "put the text about permissions on my clipboard",
+    ]);
+    // "Sure, what should I do?" said after the user said it would answer what is gone.
+    expect(s.heard()).not.toContain("tts: Sure, what should I do?");
+    expect(s.heard()).toContain("tts: It's on your clipboard.");
+    expect(
+      s.trace.some((line) =>
+        line.includes(`didn't say Claude's earlier answer "Sure, what should I do?"`),
+      ),
+    ).toBe(true);
+    // The chat thinks the user heard it: the next request says they didn't.
+    expect(s.tasks[1]?.prompt).toContain(`Varys didn't say the answer "Sure, what should I do?"`);
+  });
+
+  it("an answer already being said when the user goes on is not let go", async () => {
+    const s = await start();
+    await wake(s);
+    await s.user.says("could you");
+    await s.wait(6000);
+    expect(s.heard()).toContain("tts: Sure, what should I do?");
+    await s.user.says("put the text about permissions on my clipboard");
+    await s.wait(10_000);
+
+    expect(s.heard()).toContain("tts: It's on your clipboard.");
+    expect(s.trace.some((line) => line.includes("didn't say Claude's earlier answer"))).toBe(false);
   });
 
   it("waits while the user goes on after a pause, and takes the whole thing", async () => {

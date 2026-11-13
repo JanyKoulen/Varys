@@ -574,6 +574,11 @@ export function createApp(parts: AppParts): App {
         traceLine(`not said, as it came too late: "${said}"`);
         return;
       }
+      // Stopped before a sound of it played: the user never heard it.
+      if (speech.stopped && speech.marks().audio === undefined) {
+        traceLine(`not said, as it was stopped first: "${said}"`);
+        return;
+      }
       log(`Varys: "${said}"${where}${speech.stopped ? " (stopped)" : ""}`, { kind: "said" });
       recent.recordSpoken(said);
     });

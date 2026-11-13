@@ -35,6 +35,8 @@ export interface SpokenAnswer {
   readonly speech: Speech;
   /** What has been said of it so far ends in a question. */
   asks(): boolean;
+  /** Some of it has been heard: its sound has started playing. */
+  heard(): boolean;
   /** Stops Claude and whatever it is saying. */
   stop(): void;
   /**
@@ -144,6 +146,7 @@ export function startSpokenAnswer(parts: SpokenAnswerParts): SpokenAnswer {
       return speech;
     },
     asks: () => speech.said().trim().endsWith("?"),
+    heard: () => speech.marks().audio !== undefined,
     stop() {
       controller.abort();
       speech.stop();

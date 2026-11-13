@@ -658,6 +658,7 @@ export async function start(
             },
             // Starts Claude while the user is still talking, so the first answer is quick.
             onOpen: () => tasks.warm(),
+            onUnsaid: (answer) => tasks.unsaid(answer),
             onClose: () => {
               app?.switchboard.conversationEnded();
               tasks.ended();

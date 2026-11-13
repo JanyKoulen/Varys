@@ -69,6 +69,11 @@ export interface ConversationTasks {
   warm(): void;
   /** A conversation closed. */
   ended(): void;
+  /**
+   * Claude's answer was let go before it was said, as the user went on: today's chat is told,
+   * since it thinks the user heard it.
+   */
+  unsaid(answer: string): void;
   /** Forgets every task's context, for "start fresh". */
   reset(): Promise<void>;
   /**
@@ -605,6 +610,11 @@ export function createConversationTasks(parts: ConversationTasksParts): Conversa
     },
     ended() {
       router?.conversationEnded();
+    },
+    unsaid(answer) {
+      happen(
+        `Varys didn't say the answer ${quoted(answer, 200)}: the user went on to something new before it was said, so they haven't heard it`,
+      );
     },
     async reset() {
       await Promise.all([...delegates.values()].map((delegate) => delegate.reset()));

@@ -380,6 +380,7 @@ export async function createSim(options: SimOptions) {
     saying: (deviceId) => app?.sayingOn(deviceId) ?? "",
     watching,
     onOpen: () => conversationTasks.delegate()?.warm(),
+    onUnsaid: (answer) => conversationTasks.unsaid(answer),
     onClose: () => {
       app?.switchboard.conversationEnded();
       conversationTasks.ended();

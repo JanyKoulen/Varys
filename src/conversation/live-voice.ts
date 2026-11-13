@@ -129,6 +129,11 @@ export interface LiveVoiceParts {
   hardMaxMs?: number;
   /** The user asked to start fresh, e.g. "clear the cache". Called once Varys confirmed it. */
   onStartFresh?: () => void;
+  /**
+   * Claude's answer was let go before it was said, as the user went on to something new: told
+   * so the next request knows the user hasn't heard it.
+   */
+  onUnsaid?: (answer: string) => void;
   /** Called when a conversation opens, before the user has said what they want. */
   onOpen?: (deviceId: string) => void;
   /** Called once a conversation has ended, e.g. after a quiet spell. */
