@@ -2,6 +2,7 @@ import { mkdir, readFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { writePrivateFile } from "../core/files.js";
 import type { Pcm16Mono16k } from "../core/providers.js";
+import { joinPcm16, pcm16ToFloat } from "./audio.js";
 import { speakerModel } from "./model-catalog.js";
 import { installModel, isModelInstalled, modelPath } from "./model-store.js";
 import { loadSherpa } from "./sherpa.js";
@@ -110,12 +111,7 @@ const enough = (samples: Sample[]) =>
 
 /** Speech cut into pieces of about `pieceMs` or longer; one piece if it is shorter. */
 function pieces(speech: Pcm16Mono16k[], pieceMs: number): Pcm16Mono16k[][] {
-  const all = new Int16Array(speech.reduce((sum, piece) => sum + piece.length, 0));
-  let offset = 0;
-  for (const piece of speech) {
-    all.set(piece, offset);
-    offset += piece.length;
-  }
+  const all = joinPcm16(speech);
   const count = Math.max(1, Math.floor(((all.length / sampleRate) * 1000) / pieceMs));
   const size = Math.floor(all.length / count);
   return Array.from({ length: count }, (_, index) => [
@@ -126,15 +122,7 @@ function pieces(speech: Pcm16Mono16k[], pieceMs: number): Pcm16Mono16k[][] {
 const milliseconds = (speech: Pcm16Mono16k[]) =>
   (speech.reduce((sum, piece) => sum + piece.length, 0) / sampleRate) * 1000;
 
-function floats(speech: Pcm16Mono16k[]): Float32Array {
-  const out = new Float32Array(speech.reduce((sum, piece) => sum + piece.length, 0));
-  let offset = 0;
-  for (const piece of speech) {
-    for (let i = 0; i < piece.length; i++) out[offset + i] = (piece[i] ?? 0) / 0x8000;
-    offset += piece.length;
-  }
-  return out;
-}
+const floats = (speech: Pcm16Mono16k[]) => pcm16ToFloat(joinPcm16(speech));
 
 export interface YourVoiceOptions {
   /** Where the learned voice is kept between runs. */

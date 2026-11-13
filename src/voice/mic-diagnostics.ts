@@ -1,4 +1,5 @@
 import type { AudioSource, Pcm16Mono16k } from "../core/index.js";
+import { rms } from "./audio.js";
 
 export interface MicDiagnosticsOptions {
   /** Periodic level and speech segments. The silence warning is logged either way. */
@@ -75,7 +76,7 @@ export function createMicDiagnostics(options: MicDiagnosticsOptions): MicDiagnos
     observe(deviceId, audio) {
       if (audio.length === 0) return;
       const time = now();
-      const rms = rootMeanSquare(audio);
+      const level = rms(audio);
       let state = devices.get(deviceId);
       if (state === undefined) {
         state = {
@@ -91,7 +92,7 @@ export function createMicDiagnostics(options: MicDiagnosticsOptions): MicDiagnos
         };
         devices.set(deviceId, state);
       }
-      state.peak = Math.max(state.peak, rms);
+      state.peak = Math.max(state.peak, level);
 
       if (verbose && time - state.windowStarted >= levelIntervalMs) {
         options.log(levelLine(deviceId, state.peak));
@@ -99,8 +100,8 @@ export function createMicDiagnostics(options: MicDiagnosticsOptions): MicDiagnos
         state.windowStarted = time;
       }
 
-      if (rms >= speechRms) state.heardSound = true;
-      if (rms <= silenceRms) state.silentSince ??= time;
+      if (level >= speechRms) state.heardSound = true;
+      if (level <= silenceRms) state.silentSince ??= time;
       else state.silentSince = undefined;
       if (onlyZeros(audio)) state.zeroSince ??= time;
       else state.zeroSince = undefined;
@@ -117,7 +118,7 @@ export function createMicDiagnostics(options: MicDiagnosticsOptions): MicDiagnos
       }
 
       if (!verbose) return;
-      if (rms >= speechRms) {
+      if (level >= speechRms) {
         if (!state.speaking) {
           state.speaking = true;
           state.speechSamples = 0;
@@ -166,13 +167,4 @@ function onlyZeros(samples: Int16Array): boolean {
     if (value > 1 || value < -1) return false;
   }
   return true;
-}
-
-function rootMeanSquare(samples: Int16Array): number {
-  let sum = 0;
-  for (let i = 0; i < samples.length; i++) {
-    const value = (samples[i] ?? 0) / 0x8000;
-    sum += value * value;
-  }
-  return Math.sqrt(sum / samples.length);
 }

@@ -1,4 +1,5 @@
 import type { Pcm16Mono16k } from "../core/providers.js";
+import { levelDb, pcm16ToFloat } from "./audio.js";
 import type { SpeechDetector } from "./speech-detector.js";
 import type { VoiceCheck } from "./your-voice.js";
 
@@ -134,15 +135,6 @@ export function judgeVoice(score: number, ms: number, threshold: number): Voice 
   return ms >= voiceSureMs || score < threshold / 2 ? "other" : "unknown";
 }
 
-/** RMS loudness of 16-bit samples in dB below full scale. */
-export function levelDb(samples: Pcm16Mono16k): number {
-  if (samples.length === 0) return -96;
-  let sum = 0;
-  for (const value of samples) sum += value * value;
-  const rms = Math.sqrt(sum / samples.length) / 0x8000;
-  return rms <= 0 ? -96 : Math.max(-96, 20 * Math.log10(rms));
-}
-
 /**
  * Ears from a speech detector (Silero) and loudness. Without a detector, loud enough sound
  * counts as speech, which music does too; the words still have to make sense later on.
@@ -151,9 +143,7 @@ export function createEars(detector?: SpeechDetector): Ears {
   return (audio) => {
     const level = levelDb(audio);
     if (detector === undefined) return { speech: level >= closeMinDb - 10, levelDb: level };
-    const floats = new Float32Array(audio.length);
-    for (let i = 0; i < audio.length; i++) floats[i] = (audio[i] ?? 0) / 0x8000;
-    detector.accept(floats);
+    detector.accept(pcm16ToFloat(audio));
     return { speech: detector.speaking, levelDb: level };
   };
 }
@@ -423,15 +413,4 @@ export function createHearing(
     },
     learn,
   };
-}
-
-/** One piece of audio from the pieces of an utterance. */
-export function joinAudio(pieces: Pcm16Mono16k[]): Pcm16Mono16k {
-  const joined = new Int16Array(pieces.reduce((sum, piece) => sum + piece.length, 0));
-  let offset = 0;
-  for (const piece of pieces) {
-    joined.set(piece, offset);
-    offset += piece.length;
-  }
-  return joined;
 }

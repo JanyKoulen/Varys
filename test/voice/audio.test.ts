@@ -5,10 +5,14 @@ import {
   encodeWav,
   endWhenIdle,
   floatToPcm16,
+  joinFloats,
+  joinPcm16,
+  levelDb,
   pcm16Chunks,
   pcm16FromBytes,
   pcm16ToBytes,
   pcm16ToFloat,
+  rms,
 } from "../../src/voice/audio.js";
 import { collect } from "./helpers.js";
 
@@ -162,5 +166,25 @@ describe("endWhenIdle", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe("joining and measuring audio", () => {
+  it("joins pieces in order", () => {
+    expect(joinPcm16([Int16Array.of(1, 2), new Int16Array(0), Int16Array.of(3)])).toEqual(
+      Int16Array.of(1, 2, 3),
+    );
+    expect(joinFloats([Float32Array.of(0.5), Float32Array.of(-0.5)])).toEqual(
+      Float32Array.of(0.5, -0.5),
+    );
+    expect(joinPcm16([])).toEqual(new Int16Array(0));
+  });
+
+  it("measures loudness, with silence and nothing at -96 dB", () => {
+    expect(rms(new Int16Array(0))).toBe(0);
+    expect(rms(new Int16Array(8).fill(-0x8000))).toBe(1);
+    expect(levelDb(new Int16Array(8))).toBe(-96);
+    expect(levelDb(new Int16Array(0))).toBe(-96);
+    expect(levelDb(new Int16Array(8).fill(0x4000))).toBeCloseTo(-6.02, 2);
   });
 });

@@ -4,10 +4,9 @@ import {
   createEars,
   createHearing,
   type Ears,
-  joinAudio,
-  levelDb,
   type Utterance,
 } from "../../src/voice/attention.js";
+import { joinPcm16, levelDb } from "../../src/voice/audio.js";
 import type { SpeechDetector } from "../../src/voice/speech-detector.js";
 import type { VoiceCheck } from "../../src/voice/your-voice.js";
 
@@ -113,7 +112,7 @@ describe("hearing", () => {
     play(-75, 1000);
     play(-20, 500);
     play(-75, 1000);
-    const audio = joinAudio(heard[0]?.audio ?? []);
+    const audio = joinPcm16(heard[0]?.audio ?? []);
     // 300 ms before, 500 ms of speech, and the pause that ended it.
     expect(audio.length).toBe(16 * (300 + 500 + 700));
   });

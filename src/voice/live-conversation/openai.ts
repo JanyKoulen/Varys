@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { HandOff, LiveConversation, LiveSession, VoiceProfile } from "../../core/index.js";
+import { pcm16ToBytes } from "../audio.js";
 import { createAudioPacer } from "../audio-pacer.js";
 import type { OpenAILiveConversationSettings } from "../config.js";
 import { redactKeys } from "../openai-http.js";
@@ -129,9 +130,8 @@ function startSession(
   const pacer = createAudioPacer({
     sampleRate,
     send: (samples) => {
-      const bytes = Buffer.alloc(samples.length * 2);
-      for (let i = 0; i < samples.length; i++) bytes.writeInt16LE(samples[i] ?? 0, i * 2);
-      send({ type: "session.input_audio.append", audio: bytes.toString("base64") });
+      const audio = Buffer.from(pcm16ToBytes(samples).buffer).toString("base64");
+      send({ type: "session.input_audio.append", audio });
     },
   });
   const sendAudioNow = (samples: Int16Array) => pacer.push(samples);

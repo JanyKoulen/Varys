@@ -1,5 +1,5 @@
 import type { AudioSource, SpeechToText } from "../core/index.js";
-import { floatToPcm16, pcm16ToFloat } from "./audio.js";
+import { floatToPcm16, joinFloats, pcm16ToFloat } from "./audio.js";
 import type { CommandCaptureSettings, VoiceConfig } from "./config.js";
 import { loadSpeechDetectors, type SpeechDetector, type SpeechSegment } from "./speech-detector.js";
 import { startsWithWakePhrase, withoutWakePhrase } from "./wake-phrase.js";
@@ -45,16 +45,6 @@ export async function createAnswerCapture(
   const settings = config.settings.commandCapture;
   const createDetector = await loadSpeechDetectors(config.modelsDir, settings);
   return createAnswerCaptureWith({ ...parts, settings, createDetector });
-}
-
-function joined(segments: SpeechSegment[]): Float32Array {
-  const audio = new Float32Array(segments.reduce((sum, part) => sum + part.samples.length, 0));
-  let offset = 0;
-  for (const part of segments) {
-    audio.set(part.samples, offset);
-    offset += part.samples.length;
-  }
-  return audio;
 }
 
 export function createAnswerCaptureWith(
@@ -107,27 +97,29 @@ export function createAnswerCaptureWith(
           return;
         }
         transcribing = true;
-        parts.speechToText.transcribe(floatToPcm16(joined(segments))).then(
-          (text) => {
-            transcribing = false;
-            // "Hey Varys, yes" answers the question too.
-            const answer = (
-              startsWithWakePhrase(text) ? withoutWakePhrase(text) : text.trim()
-            ).slice(0, maxAnswerChars);
-            if (answer !== "") {
-              finish(answer);
-              return;
-            }
-            // A cough or a door transcribes to nothing; the real answer may have started meanwhile.
-            const next = waiting.splice(0);
-            if (timedOut) next.push(...detector.flush());
-            if (next.length > 0 || timedOut) transcribe(next);
-          },
-          (error: unknown) => {
-            parts.log?.(`could not transcribe the answer: ${(error as Error).message}`);
-            finish("");
-          },
-        );
+        parts.speechToText
+          .transcribe(floatToPcm16(joinFloats(segments.map((segment) => segment.samples))))
+          .then(
+            (text) => {
+              transcribing = false;
+              // "Hey Varys, yes" answers the question too.
+              const answer = (
+                startsWithWakePhrase(text) ? withoutWakePhrase(text) : text.trim()
+              ).slice(0, maxAnswerChars);
+              if (answer !== "") {
+                finish(answer);
+                return;
+              }
+              // A cough or a door transcribes to nothing; the real answer may have started meanwhile.
+              const next = waiting.splice(0);
+              if (timedOut) next.push(...detector.flush());
+              if (next.length > 0 || timedOut) transcribe(next);
+            },
+            (error: unknown) => {
+              parts.log?.(`could not transcribe the answer: ${(error as Error).message}`);
+              finish("");
+            },
+          );
       };
       const onAbort = () => finish("");
 

@@ -16,6 +16,45 @@ export function pcm16ToFloat(samples: Int16Array): Float32Array {
   return out;
 }
 
+/** Pieces of PCM16 audio, one after another, as one. */
+export function joinPcm16(pieces: readonly Int16Array[]): Int16Array {
+  const joined = new Int16Array(pieces.reduce((sum, piece) => sum + piece.length, 0));
+  let offset = 0;
+  for (const piece of pieces) {
+    joined.set(piece, offset);
+    offset += piece.length;
+  }
+  return joined;
+}
+
+/** Pieces of float audio, one after another, as one. */
+export function joinFloats(pieces: readonly Float32Array[]): Float32Array {
+  const joined = new Float32Array(pieces.reduce((sum, piece) => sum + piece.length, 0));
+  let offset = 0;
+  for (const piece of pieces) {
+    joined.set(piece, offset);
+    offset += piece.length;
+  }
+  return joined;
+}
+
+/** Root-mean-square of PCM16 samples, from 0 (silence) to about 1 (full scale); 0 for none. */
+export function rms(samples: Int16Array): number {
+  if (samples.length === 0) return 0;
+  let sum = 0;
+  for (let i = 0; i < samples.length; i++) {
+    const value = (samples[i] ?? 0) / 0x8000;
+    sum += value * value;
+  }
+  return Math.sqrt(sum / samples.length);
+}
+
+/** Loudness of PCM16 samples in dB below full scale: 0 is the loudest, -96 silence. */
+export function levelDb(samples: Int16Array): number {
+  const level = rms(samples);
+  return level <= 0 ? -96 : Math.max(-96, 20 * Math.log10(level));
+}
+
 /** Multiplies samples and clips to [-1, 1]. A gain of 1 returns the same array. */
 export function applyGain(samples: Float32Array, gain: number): Float32Array {
   if (gain === 1) return samples;
