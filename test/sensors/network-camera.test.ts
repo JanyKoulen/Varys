@@ -59,6 +59,23 @@ describe("redact", () => {
     expect(clean).not.toContain("abc123");
     expect(clean).toContain("401 Unauthorized");
   });
+
+  it("keeps out a password with an @ of its own", () => {
+    const url = "http://admin:p@ss@cam.local/snap.jpg";
+    const clean = redact(`could not open ${url}`, url);
+    expect(clean).toBe("could not open http://***@cam.local/snap.jpg");
+  });
+
+  it("keeps out keys whatever their escapes: broken ones, + for a space, or %20", () => {
+    const broken = "http://admin:p%zz@cam.local/snap.jpg?key=abc123";
+    expect(redact(`failed: ${broken}`, broken)).toBe(
+      "failed: http://***@cam.local/snap.jpg?key=***",
+    );
+    const spaced = "http://cam.local/snap.jpg?api_key=a+b%20c&size=large";
+    expect(redact(`failed: ${spaced} (a b c)`, spaced)).toBe(
+      "failed: http://cam.local/snap.jpg?api_key=***&size=large (***)",
+    );
+  });
 });
 
 describe("createJpegSplitter", () => {
