@@ -150,6 +150,14 @@ describe("spokenFailure", () => {
 });
 
 describe("conversationPrompt", () => {
+  it("tells Claude what Varys is once, with the full rules, not on every follow-up", () => {
+    const full = conversationPrompt("what can you do?", "");
+    expect(full).toContain("If they ask what you are, what Varys is, what you can do");
+    expect(full).toContain("Tell me when");
+    const brief = conversationPrompt("and the weather?", "", undefined, undefined, { brief: true });
+    expect(brief).not.toContain("what Varys is");
+  });
+
   it("keeps the profile up to date after a conversation, not while the user waits", () => {
     const parts = { event: entered, digest: "" };
     const spoken = conversationPrompt("my sister is Sam", "", "- Lives in Lisbon");

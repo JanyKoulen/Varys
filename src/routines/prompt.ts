@@ -2,6 +2,7 @@ import { agentLabel, loginAdvice } from "../agents/kinds.js";
 import type { VarysEvent } from "../core/events.js";
 import type { AgentError } from "../core/providers.js";
 import { accessibilityRule } from "../setup/mac-access.js";
+import { aboutVarys } from "./about-varys.js";
 import { profileSection } from "./profile.js";
 import { describeEvent } from "./recent-events.js";
 import type { Routine } from "./routine.js";
@@ -245,6 +246,7 @@ function fullRules(quoted: string): string {
     "question instead; their answer comes back as the next turn.",
     "The microphone also hears music, TV and other people. If these words don't seem meant for",
     "Varys, set ok to false with nothing to say.",
+    aboutVarys,
   ].join("\n");
 }
 
