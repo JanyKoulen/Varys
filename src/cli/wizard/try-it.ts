@@ -71,7 +71,13 @@ const heardWake = (line: string) =>
 export async function tryIt(
   p: Prompter,
   deps: TryItDependencies,
-  options: { name?: string; step: (n: number) => string; first: number },
+  options: {
+    name?: string;
+    step: (n: number) => string;
+    first: number;
+    /** False when what hears "Hey Varys" didn't download, so the user isn't asked to say it. */
+    hears?: boolean;
+  },
 ): Promise<ChildProcess | undefined> {
   const { client } = deps;
   p.heading("Starting Varys", options.step(options.first));
@@ -161,6 +167,13 @@ export async function tryIt(
 
   // The user speaks.
   p.heading('Say "Hey Varys"', options.step(options.first + 1));
+  if (options.hears === false) {
+    p.problem(
+      "Varys can't hear \"Hey Varys\" yet: what hears it didn't download.",
+      "Run `varys setup` again once the download works; it keeps everything you set.",
+    );
+    return child;
+  }
   let latest: ViewState | undefined;
   const live = () => levelBar(p.paint, latest?.levels.at(-1) ?? 0);
   const seen = new Set((latest ?? first)?.log.map((line) => `${line.at} ${line.text}`) ?? []);

@@ -112,4 +112,18 @@ describe("prompts", () => {
     prompter.close();
     expect(input.raw).toBe(false);
   });
+
+  it("wraps a long problem so it lines up under its start, never mid-word", () => {
+    const { prompter, screen } = terminal();
+    prompter.problem(
+      "Couldn't download the wake word, speech detector and voice recognition: couldn't find github.com: is this computer online?",
+    );
+    const lines = screen().trimEnd().split("\n");
+    expect(lines.length).toBeGreaterThan(1);
+    for (const line of lines) expect(line.length).toBeLessThanOrEqual(80);
+    expect(lines[1]).toMatch(/^ {4}\S/);
+    expect(lines.map((line) => line.trim()).join(" ")).toBe(
+      "! Couldn't download the wake word, speech detector and voice recognition: couldn't find github.com: is this computer online?",
+    );
+  });
 });

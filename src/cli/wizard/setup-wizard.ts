@@ -10,7 +10,7 @@ import {
 } from "../../app/config.js";
 import type { VarysPaths } from "../../core/paths.js";
 import { defaultAgentStatus, defaultCliCommand, doctor } from "../../setup/doctor.js";
-import { type ModelInstaller, modelInstallers } from "../../setup/models.js";
+import { hearingModels, type ModelInstaller, modelInstallers } from "../../setup/models.js";
 import { checkOpenAIKey, type KeyCheck } from "../../setup/openai-check.js";
 import { describeKeySource, findOpenAIKey } from "../../setup/openai-key.js";
 import {
@@ -60,41 +60,57 @@ export interface WizardResult {
 }
 const keyPage = "https://platform.openai.com/api-keys";
 
+/** A download that didn't finish, and why. */
+interface FailedDownload {
+  installer: ModelInstaller;
+  reason: string;
+}
+
 /** Downloads models one after another in the background, keeping count for a progress bar. */
 function downloads(say: Prompter) {
   const queued: ModelInstaller[] = [];
-  const failed: string[] = [];
+  let failed: FailedDownload[] = [];
   let total = 0;
   let finished = 0;
   let current = 0;
   let onProgress = () => {};
   let running: Promise<void> = Promise.resolve();
-  const add = (installers: ModelInstaller[]) => {
-    for (const installer of installers) {
-      if (queued.some((known) => known.label === installer.label)) continue;
-      queued.push(installer);
-      total += installer.bytes;
-      running = running.then(async () => {
-        try {
-          if (!(await installer.installed())) {
-            await installer.install((received) => {
-              current = received;
-              onProgress();
-            });
-          }
-        } catch (error) {
-          failed.push(`${installer.label}: ${error instanceof Error ? error.message : error}`);
+  const run = (installer: ModelInstaller) => {
+    total += installer.bytes;
+    running = running.then(async () => {
+      try {
+        if (!(await installer.installed())) {
+          await installer.install((received) => {
+            current = received;
+            onProgress();
+          });
         }
-        current = 0;
-        finished += installer.bytes;
-        onProgress();
-      });
-    }
+      } catch (error) {
+        failed.push({ installer, reason: error instanceof Error ? error.message : String(error) });
+      }
+      current = 0;
+      finished += installer.bytes;
+      onProgress();
+    });
   };
   return {
-    add,
+    add(installers: ModelInstaller[]) {
+      for (const installer of installers) {
+        if (queued.some((known) => known.label === installer.label)) continue;
+        queued.push(installer);
+        run(installer);
+      }
+    },
+    /** Downloads again what didn't finish. */
+    retry() {
+      const again = failed;
+      failed = [];
+      total = 0;
+      finished = 0;
+      for (const { installer } of again) run(installer);
+    },
     /** Shows a progress bar until every download is done; resolves with what failed. */
-    async wait(label: string): Promise<string[]> {
+    async wait(label: string): Promise<FailedDownload[]> {
       if (finished < total) {
         const bar = say.progress(label);
         onProgress = () => bar.update(Math.min(total, finished + current), total);
@@ -103,7 +119,7 @@ function downloads(say: Prompter) {
         if (failed.length === 0) {
           bar.end(`Downloaded what hears and sees you (${Math.round(total / 1e6)} MB)`);
         } else {
-          bar.end("Some downloads didn't finish; see below", false);
+          bar.end("Some downloads didn't finish", false);
         }
       } else {
         await running;
@@ -111,6 +127,26 @@ function downloads(say: Prompter) {
       return failed;
     },
   };
+}
+
+/** "wake word (wake-word)" → "wake word". */
+const modelName = (installer: ModelInstaller) => installer.label.replace(/ \(.*\)$/, "");
+
+/** Says which downloads failed and why, grouped by reason: usually one for all. */
+function showFailures(p: Prompter, failures: FailedDownload[]): void {
+  const reasons = new Map<string, string[]>();
+  for (const { installer, reason } of failures) {
+    reasons.set(reason, [...(reasons.get(reason) ?? []), modelName(installer)]);
+  }
+  for (const [reason, names] of reasons) {
+    const end = /[.?!]$/.test(reason) ? "" : ".";
+    const unique = [...new Set(names)];
+    const listed =
+      unique.length === 1
+        ? unique.join("")
+        : `${unique.slice(0, -1).join(", ")} and ${unique.at(-1)}`;
+    p.problem(`Couldn't download the ${listed}: ${reason}${end}`);
+  }
 }
 
 /**
@@ -239,8 +275,16 @@ export async function runSetupWizard(deps: WizardDependencies): Promise<WizardRe
 
   // 4. Finish the downloads and check it all.
   p.heading("Finishing up", step(4));
-  // A model that didn't download shows up in the check below, with how to get it.
-  await download.wait("Downloading what hears and sees you");
+  // A model that didn't download is tried again while the user wants; one still missing shows
+  // up in the check below, with how to get it.
+  let failures = await download.wait("Downloading what hears and sees you");
+  while (failures.length > 0) {
+    showFailures(p, failures);
+    if (!(await p.enter("Press Enter to try again, or Esc to go on without them."))) break;
+    download.retry();
+    failures = await download.wait("Downloading again");
+  }
+  const hears = !failures.some(({ installer }) => hearingModels.includes(modelName(installer)));
   if (!macAudioBuilt) p.say("Building the Mac audio helper (about half a minute)…", "quiet");
   const helper = await macAudio;
   if (helper?.ok === true) {
@@ -272,9 +316,17 @@ export async function runSetupWizard(deps: WizardDependencies): Promise<WizardRe
   }
 
   const code = problems === 0 ? 0 : 1;
+  // Setup goes on past a problem, so the end says whether one is still there.
+  const setUp = () =>
+    problems === 0
+      ? p.say("Varys is set up.", "good")
+      : p.say(
+          `Varys is set up, but ${problems === 1 ? "one thing still needs" : `${problems} things still need`} fixing: the lines marked ! above. \`varys doctor\` checks again.`,
+          "work",
+        );
   if (deps.tryIt === undefined) {
     p.say("");
-    p.say("Varys is set up.", "good");
+    setUp();
     p.say(
       "New Claude Code sessions can now reach you out loud through Varys. Restart the ones that are open.",
     );
@@ -287,10 +339,11 @@ export async function runSetupWizard(deps: WizardDependencies): Promise<WizardRe
     ...(name === undefined ? {} : { name }),
     step,
     first: 5,
+    hears,
   });
   await learnYou(p, deps.tryIt.client, { step: step(7) });
   p.say("");
-  p.say("Varys is set up.", "good");
+  setUp();
   p.say("Things to try out loud:", "ink");
   p.say('  "Hey Varys, what\'s the weather like today?"', "quiet");
   p.say('  "Hey Varys, tell me when someone rings the doorbell."', "quiet");

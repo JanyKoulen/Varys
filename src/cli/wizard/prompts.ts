@@ -139,6 +139,13 @@ export function createPrompter(input: WizardInput, output: WizardOutput, level: 
     }
   };
 
+  /** A line after a mark such as ✓ or !, wrapped so longer text lines up under its start. */
+  const marked = (mark: string, text: string, tone: Tone) => {
+    const [first = "", ...rest] = wrap(text, columns() - indent.length * 2 - 2);
+    write(`${indent}${mark} ${paint(first, tone)}\n`);
+    for (const line of rest) write(`${indent}  ${paint(line, tone)}\n`);
+  };
+
   /** Reads keys until `handle` returns a value. */
   function readUntil<T>(handle: (key: WizardKey) => T | undefined): Promise<T> {
     return listen(handle) as Promise<T>;
@@ -192,12 +199,12 @@ export function createPrompter(input: WizardInput, output: WizardOutput, level: 
   const prompter: Prompter = {
     paint,
     say: (text, tone = "ink") => lines(text, tone),
-    done: (text) => write(`${indent}${paint("✓", "good", true)} ${paint(text, "ink")}\n`),
+    done: (text) => marked(paint("✓", "good", true), text, "ink"),
     problem(text, fix) {
-      write(`${indent}${paint("!", "bad", true)} ${paint(text, "ink")}\n`);
+      marked(paint("!", "bad", true), text, "ink");
       if (fix !== undefined) lines(`  ${fix}`, "quiet");
     },
-    note: (text) => write(`${indent}${paint("-", "quiet")} ${paint(text, "quiet")}\n`),
+    note: (text) => marked(paint("-", "quiet"), text, "quiet"),
     heading(text, step) {
       const right = step === undefined ? "" : paint(step, "quiet");
       const gap = Math.max(2, columns() - indent.length - width(text) - width(step ?? "") - 2);

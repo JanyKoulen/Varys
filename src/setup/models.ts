@@ -16,6 +16,7 @@ import {
   speakerModel,
   speechDetectorModel,
 } from "../voice/index.js";
+import { explainNetworkError } from "./network-error.js";
 
 export interface ModelInstaller {
   label: string;
@@ -29,6 +30,18 @@ export interface ModelInstaller {
   /** Downloads it; does nothing if it is already installed. */
   install(onProgress: (received: number, total: number) => void): Promise<void>;
   installed(): Promise<boolean>;
+}
+
+/** What Varys needs to hear "Hey Varys" and the words after it, by their installers' names. */
+export const hearingModels: readonly string[] = ["wake word", "speech detector"];
+
+/** Runs a download, failing with why in words the user can act on. */
+async function plainly(url: string, download: () => Promise<unknown>): Promise<void> {
+  try {
+    await download();
+  } catch (error) {
+    throw new Error(explainNetworkError(error, url), { cause: error });
+  }
 }
 
 function section(config: unknown, ...keys: string[]): unknown {
@@ -66,9 +79,8 @@ export async function modelInstallers(
     label: `${label} (${spec.id})`,
     background,
     bytes: spec.size,
-    async install(onProgress) {
-      await installModel(spec, { modelsDir: paths.models, onProgress });
-    },
+    install: (onProgress) =>
+      plainly(spec.url, () => installModel(spec, { modelsDir: paths.models, onProgress })),
     installed: () => isModelInstalled(paths.models, spec),
   }));
 
@@ -78,9 +90,8 @@ export async function modelInstallers(
     label: `person detector (${detector.id})`,
     background: false,
     bytes: detector.bytes,
-    async install(onProgress) {
-      await ensureModel(detector, { home: paths.home, onProgress });
-    },
+    install: (onProgress) =>
+      plainly(detector.url, () => ensureModel(detector, { home: paths.home, onProgress })),
     installed: () => isVisionModelInstalled(detector, paths.home),
   });
   if (vision.faces.enabled) {
@@ -89,9 +100,8 @@ export async function modelInstallers(
         label: `face recognition (${spec.id})`,
         background: true,
         bytes: spec.bytes,
-        async install(onProgress) {
-          await ensureModel(spec, { home: paths.home, onProgress });
-        },
+        install: (onProgress) =>
+          plainly(spec.url, () => ensureModel(spec, { home: paths.home, onProgress })),
         installed: () => isVisionModelInstalled(spec, paths.home),
       });
     }

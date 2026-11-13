@@ -195,4 +195,46 @@ describe("setup wizard", () => {
     expect(execs).toEqual([]);
     expect(shown).toContain("- Kept the voice as it was.");
   });
+
+  it("says why a download failed, tries again when asked, and ends honestly", async () => {
+    const { prompter, shown } = scripted(["openai", "sk-good", "Sam", true]);
+    let tries = 0;
+    const flaky: ModelInstaller = {
+      ...model("wake word (wake-word)"),
+      install: async () => {
+        tries += 1;
+        if (tries === 1) throw new Error("couldn't find github.com: is this computer online?");
+        installed.push("wake word (wake-word)");
+      },
+    };
+    const { code } = await runSetupWizard(
+      deps(prompter, { installers: async () => [flaky], verify: async () => 0 }),
+    );
+    expect(shown).toContain(
+      "! Couldn't download the wake word: couldn't find github.com: is this computer online?",
+    );
+    expect(shown).toContain("? Press Enter to try again, or Esc to go on without them.");
+    expect(tries).toBe(2);
+    expect(installed).toEqual(["wake word (wake-word)"]);
+    expect(code).toBe(0);
+    expect(shown).toContain("Varys is set up.");
+  });
+
+  it("goes on without a download when the user skips trying again", async () => {
+    const { prompter, shown } = scripted(["openai", "sk-good", "Sam", false]);
+    const broken: ModelInstaller = {
+      ...model("wake word (wake-word)"),
+      install: async () => {
+        throw new Error("the connection to github.com broke off (ECONNRESET)");
+      },
+    };
+    const { code } = await runSetupWizard(
+      deps(prompter, { installers: async () => [broken], verify: async () => 1 }),
+    );
+    expect(shown.filter((line) => line.startsWith("! Couldn't download"))).toHaveLength(1);
+    expect(code).toBe(1);
+    expect(shown).toContain(
+      "Varys is set up, but one thing still needs fixing: the lines marked ! above. `varys doctor` checks again.",
+    );
+  });
 });

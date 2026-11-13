@@ -254,4 +254,21 @@ describe("trying Varys out at the end of setup", () => {
     expect(shown).toContain("! Varys stopped while starting:");
     expect(shown).toContain("Error: port 8443 is in use");
   });
+
+  it("doesn't ask for Hey Varys when what hears it didn't download", async () => {
+    const varys = fakeVarys(true);
+    const { prompter, shown } = scripted([false, true]);
+    await tryIt(
+      prompter,
+      {
+        startVarys: () => varys.start(),
+        client: varys.client,
+        openUrl: async () => {},
+        platform: "linux",
+      },
+      { step, first: 5, hears: false },
+    );
+    expect(shown).toContain("! Varys can't hear \"Hey Varys\" yet: what hears it didn't download.");
+    expect(shown.some((line) => line.startsWith('… Say "Hey Varys"'))).toBe(false);
+  });
 });

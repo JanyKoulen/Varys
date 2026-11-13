@@ -1,3 +1,5 @@
+import { explainNetworkError } from "./network-error.js";
+
 export type KeyCheck =
   | { ok: true }
   | { ok: false; rejected: true; detail: string }
@@ -21,9 +23,7 @@ export async function checkOpenAIKey(
     const detail =
       error instanceof Error && error.name === "TimeoutError"
         ? "no answer within 5 seconds"
-        : error instanceof Error
-          ? error.message
-          : String(error);
+        : explainNetworkError(error, "https://api.openai.com");
     return { ok: false, rejected: false, detail };
   }
   await response.body?.cancel();
