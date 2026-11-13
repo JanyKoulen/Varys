@@ -21,6 +21,8 @@ export interface TryItDependencies {
   retryMs?: number;
   /** How long Varys may take to start. */
   startTimeoutMs?: number;
+  /** How long the computer's own microphone and speaker may take to come on. */
+  soundWaitMs?: number;
 }
 
 /** Follows the running Varys until `ready` says yes; keeps trying while it is still starting. */
@@ -61,6 +63,10 @@ export const levelBar = (paint: Prompter["paint"], level: number) => {
 };
 
 const cameraOn = (state: ViewState) => state.places.some((place) => place.devices.camera?.on);
+const microphoneOn = (state: ViewState) =>
+  state.places.some((place) => place.devices.microphone?.on);
+const speakerOn = (state: ViewState) => state.places.some((place) => place.devices.speaker?.on);
+const soundOn = (state: ViewState) => microphoneOn(state) && speakerOn(state);
 const heardWake = (line: string) =>
   line.startsWith("heard Hey Varys on") || line.startsWith("paying attention on");
 
@@ -151,18 +157,53 @@ export async function tryIt(
     }
   }
 
-  // Varys speaks.
-  try {
-    await client.say({ text: `Hi${options.name ? ` ${options.name}` : ""}, I'm Varys.` });
-    const heard = await p.select("Did you hear Varys say hi?", [
-      { value: true, label: "Yes" },
-      { value: false, label: "No" },
-    ]);
-    if (heard === false) {
-      p.note("Check the volume, or press d in the live view to pick another speaker.");
+  // Sound. The Mac's or computer's own microphone and speaker are on as soon as Varys runs, or
+  // the console tab brings them; without them, the steps below could only wait.
+  let sound: ViewState | undefined;
+  await waitForState(client, soundOn, AbortSignal.timeout(deps.soundWaitMs ?? 5_000), (state) => {
+    sound = state;
+  }).catch(() => undefined);
+  if (sound !== undefined && !soundOn(sound) && consoleUrl !== undefined) {
+    const missing = [
+      ...(microphoneOn(sound) ? [] : ["microphone"]),
+      ...(speakerOn(sound) ? [] : ["speaker"]),
+    ];
+    p.problem(
+      `No ${missing.join(" or ")} is on, so Varys can't ${microphoneOn(sound) ? "answer" : "hear"} you yet.`,
+    );
+    if (await p.enter("Press Enter to turn them on in the console page, or Esc to skip.")) {
+      const page = `${consoleUrl}#setup`;
+      await deps.openUrl(page).catch(() => undefined);
+      p.say(`If it didn't open, go to ${page}`, "quiet");
+      const on = await p.wait("Click Start camera and microphone on the page…", (signal) =>
+        waitForState(client, soundOn, signal),
+      );
+      if (on !== skipped) {
+        sound = on;
+        p.done("Microphone and speaker on. Keep that tab open so Varys can hear and answer you.");
+      }
     }
-  } catch (error) {
-    p.problem(`Varys couldn't speak: ${error instanceof Error ? error.message : error}`);
+  }
+  const canSpeak = sound === undefined || speakerOn(sound);
+  const canListen = sound === undefined || microphoneOn(sound);
+  const turnOn = "Open the console any time and click Start camera and microphone.";
+
+  // Varys speaks.
+  if (!canSpeak) {
+    p.note(`Varys can't say hi without a speaker. ${turnOn}`);
+  } else {
+    try {
+      await client.say({ text: `Hi${options.name ? ` ${options.name}` : ""}, I'm Varys.` });
+      const heard = await p.select("Did you hear Varys say hi?", [
+        { value: true, label: "Yes" },
+        { value: false, label: "No" },
+      ]);
+      if (heard === false) {
+        p.note("Check the volume, or press d in the live view to pick another speaker.");
+      }
+    } catch (error) {
+      p.problem(`Varys couldn't speak: ${error instanceof Error ? error.message : error}`);
+    }
   }
 
   // The user speaks.
@@ -172,6 +213,10 @@ export async function tryIt(
       "Varys can't hear \"Hey Varys\" yet: what hears it didn't download.",
       "Run `varys setup` again once the download works; it keeps everything you set.",
     );
+    return child;
+  }
+  if (!canListen) {
+    p.note(`Varys can't hear "Hey Varys" without a microphone. ${turnOn}`);
     return child;
   }
   let latest: ViewState | undefined;

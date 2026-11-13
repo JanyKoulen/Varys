@@ -6,10 +6,16 @@ import { type Prompter, skipped } from "../../../src/cli/wizard/prompts.js";
 import { tryIt } from "../../../src/cli/wizard/try-it.js";
 import type { ViewState } from "../../../src/control/control-protocol.js";
 
+/** The computer's own microphone and speaker, on as Varys starts on a Mac. */
+const sound = {
+  microphone: { name: "Mac speakers and mic", on: true },
+  speaker: { name: "Mac speakers and mic", on: true },
+};
+
 function view(overrides: Partial<ViewState> = {}): ViewState {
   return {
     place: { id: "home", name: "Home" },
-    places: [{ id: "home", name: "Home", devices: {} }],
+    places: [{ id: "home", name: "Home", devices: sound }],
     consoleUrl: "http://localhost:8443/console/",
     voice: "ready",
     levels: [0.2],
@@ -106,7 +112,11 @@ function talkThrough(varys: ReturnType<typeof fakeVarys>) {
     if (text.startsWith("Click Allow camera")) {
       varys.update({
         places: [
-          { id: "home", name: "Home", devices: { camera: { name: "This computer", on: true } } },
+          {
+            id: "home",
+            name: "Home",
+            devices: { ...sound, camera: { name: "This computer", on: true } },
+          },
         ],
       });
     } else if (text.startsWith('Say "Hey Varys"')) {
@@ -269,6 +279,63 @@ describe("trying Varys out at the end of setup", () => {
       { step, first: 5, hears: false },
     );
     expect(shown).toContain("! Varys can't hear \"Hey Varys\" yet: what hears it didn't download.");
+    expect(shown.some((line) => line.startsWith('… Say "Hey Varys"'))).toBe(false);
+  });
+
+  it("turns on a microphone and speaker in the console page when none is on", async () => {
+    const varys = fakeVarys(true);
+    varys.update({ places: [{ id: "home", name: "Home", devices: {} }] });
+    const opened: string[] = [];
+    const { prompter, shown } = scripted([false, true, true], (text) => {
+      if (text.startsWith("Click Start camera and microphone")) {
+        varys.update({ places: [{ id: "home", name: "Home", devices: sound }] });
+      }
+      talkThrough(varys)(text);
+    });
+    await tryIt(
+      prompter,
+      {
+        startVarys: () => varys.start(),
+        client: varys.client,
+        openUrl: async (url) => {
+          opened.push(url);
+        },
+        platform: "linux",
+        soundWaitMs: 20,
+      },
+      { step, first: 5 },
+    );
+    expect(shown).toContain("! No microphone or speaker is on, so Varys can't hear you yet.");
+    expect(opened).toEqual(["http://localhost:8443/console/#setup"]);
+    expect(shown).toContain(
+      "✓ Microphone and speaker on. Keep that tab open so Varys can hear and answer you.",
+    );
+    expect(varys.said).toEqual(["Hi, I'm Varys."]);
+    expect(shown).toContain("✓ Varys heard you");
+  });
+
+  it("doesn't wait for Hey Varys without a microphone", async () => {
+    const varys = fakeVarys(true);
+    varys.update({
+      places: [{ id: "home", name: "Home", devices: { speaker: sound.speaker } }],
+    });
+    const { prompter, shown } = scripted([false, false, true]);
+    await tryIt(
+      prompter,
+      {
+        startVarys: () => varys.start(),
+        client: varys.client,
+        openUrl: async () => {},
+        platform: "linux",
+        soundWaitMs: 20,
+      },
+      { step, first: 5 },
+    );
+    expect(shown).toContain("! No microphone is on, so Varys can't hear you yet.");
+    expect(varys.said).toEqual(["Hi, I'm Varys."]);
+    expect(shown).toContain(
+      '- Varys can\'t hear "Hey Varys" without a microphone. Open the console any time and click Start camera and microphone.',
+    );
     expect(shown.some((line) => line.startsWith('… Say "Hey Varys"'))).toBe(false);
   });
 });
