@@ -50,6 +50,51 @@ describe("local voice", () => {
     expect(session.endReason).toBe("close_requested");
   });
 
+  it("hands on nothing once closed, even words it heard just before", async () => {
+    const t = setup();
+    const handedOn: string[] = [];
+    t.heard.push("tell the game hello");
+    const session = t.voice.start(
+      {},
+      async (words) => {
+        handedOn.push(words);
+      },
+      "phone",
+    );
+    // Heard, and waiting a moment for more, as the conversation closes.
+    await vi.advanceTimersByTimeAsync(100);
+    await session.close();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(handedOn).toEqual([]);
+  });
+
+  it("goes on handing on what the user says after a hand-off failed", async () => {
+    const said = ["tell the game hello", "tell the website hello"];
+    const errors: string[] = [];
+    const voice = createLocalVoice({
+      conductor: createConductor(),
+      onError: (message) => errors.push(message),
+      // One thing said each second.
+      listen: async () => {
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+        return said.shift() ?? "";
+      },
+    });
+    const handedOn: string[] = [];
+    const session = voice.start(
+      {},
+      async (words) => {
+        handedOn.push(words);
+        if (handedOn.length === 1) throw new Error("the game went away");
+      },
+      "phone",
+    );
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(handedOn).toEqual(["tell the game hello", "tell the website hello"]);
+    expect(errors).toEqual(["handing on failed: the game went away"]);
+    await session.close();
+  });
+
   it("leaves the answer to an agent's question to that agent", async () => {
     const t = setup();
     const handedOn: string[] = [];

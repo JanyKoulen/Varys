@@ -608,6 +608,7 @@ export async function start(
         conversation = createLocalVoice({
           listen: (deviceId, timeoutMs, signal) => listen(deviceId, timeoutMs, signal),
           conductor,
+          onError: (text) => print(`  local voice: ${text}`),
         });
         status.hears.push(
           ownAgent === undefined

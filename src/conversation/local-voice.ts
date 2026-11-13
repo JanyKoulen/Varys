@@ -1,4 +1,5 @@
 import type { HandOff } from "../core/providers.js";
+import { errorMessage } from "../core/unknown.js";
 import type { Conductor } from "./conductor.js";
 import type { LiveTranscript, LiveVoiceSession } from "./live-voice.js";
 
@@ -9,6 +10,8 @@ export interface LocalVoiceParts {
    */
   listen: (deviceId: string, timeoutMs: number, signal: AbortSignal) => Promise<string>;
   conductor: Conductor;
+  /** Told when handing on what the user said failed; the next words are handed on as usual. */
+  onError?: (message: string) => void;
 }
 
 /** A pause this long after the user stops still belongs to the same request. */
@@ -49,7 +52,10 @@ export function createLocalVoice(parts: LocalVoiceParts) {
         for (const handler of [...handlers]) handler(update);
       };
 
-      /** Hands on what the user said, one request at a time. */
+      /**
+       * Hands on what the user said, one request at a time. A hand-off that fails loses only its
+       * own words: what the user says next is handed on as usual.
+       */
       const work = async () => {
         if (working) return;
         working = true;
@@ -57,7 +63,11 @@ export function createLocalVoice(parts: LocalVoiceParts) {
           while (queue.length > 0 && endReason === undefined) {
             // The user may go on after a short pause; that is still the same request.
             await pause(settleMs);
-            await handOff(queue.splice(0).join(" "));
+            // Closed meanwhile: nothing more goes to a conversation that is over.
+            if (endReason !== undefined) return;
+            await handOff(queue.splice(0).join(" ")).catch((error: unknown) =>
+              parts.onError?.(`handing on failed: ${errorMessage(error)}`),
+            );
           }
         } finally {
           working = false;
