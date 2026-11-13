@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   ConfigError,
   parseAppConfig,
+  readConfigFile,
   savePlaceChoice,
   saveVoiceChoice,
   usesOpenAI,
@@ -153,5 +154,36 @@ describe("cameras in config.json", () => {
     ]) {
       expect(() => parseAppConfig({ cameras })).toThrow(ConfigError);
     }
+  });
+});
+
+describe("reading config.json", () => {
+  let folder: string;
+
+  beforeEach(async () => {
+    folder = await mkdtemp(join(tmpdir(), "varys-config-"));
+  });
+
+  afterEach(async () => {
+    await rm(folder, { recursive: true, force: true });
+  });
+
+  it("reads an object, and nothing yet as an empty one", async () => {
+    const path = join(folder, "config.json");
+    expect(await readConfigFile(path)).toEqual({});
+    await writeFile(path, '{"agent":{"default":"codex"}}');
+    expect(await readConfigFile(path)).toEqual({ agent: { default: "codex" } });
+  });
+
+  it.each([
+    ["{bad", /not valid JSON/],
+    ["null", /not null/],
+    ["[1]", /not a list/],
+    ["42", /not a number/],
+  ])("refuses %s, which holds no settings", async (text, why) => {
+    const path = join(folder, "config.json");
+    await writeFile(path, text);
+    await expect(readConfigFile(path)).rejects.toThrow(ConfigError);
+    await expect(readConfigFile(path)).rejects.toThrow(why);
   });
 });

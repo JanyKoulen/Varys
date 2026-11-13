@@ -5,7 +5,7 @@ import type { AgentKind, AgentSettings } from "../agents/kind.js";
 import { agentKinds, builtInAgents, defaultAgentId, noAgentId } from "../agents/kinds.js";
 import { writePrivateFile } from "../core/files.js";
 import { soundEventNames } from "../core/sounds.js";
-import { errorMessage, recordOrEmpty } from "../core/unknown.js";
+import { errorMessage, isRecord, recordOrEmpty } from "../core/unknown.js";
 import type { ComputerAudioSettings } from "../sensors/computer-audio.js";
 import { cameraDeviceId, type NetworkCameraSettings } from "../sensors/network-camera.js";
 import { type PlaceSettings, type Role, roles } from "../server/places.js";
@@ -395,7 +395,11 @@ function order(key: string): number {
   return index === -1 ? keyOrder.length : index;
 }
 
-export async function readConfigFile(path: string): Promise<unknown> {
+/**
+ * config.json as written, or `{}` when there is none yet. Throws a {@link ConfigError} when it
+ * isn't JSON or doesn't hold one JSON object.
+ */
+export async function readConfigFile(path: string): Promise<Record<string, unknown>> {
   let text: string;
   try {
     text = await readFile(path, "utf8");
@@ -405,11 +409,24 @@ export async function readConfigFile(path: string): Promise<unknown> {
     }
     throw error;
   }
+  let parsed: unknown;
   try {
-    return JSON.parse(text);
+    parsed = JSON.parse(text);
   } catch (error) {
     throw new ConfigError(`config.json is not valid JSON: ${errorMessage(error)}`);
   }
+  if (!isRecord(parsed)) {
+    const found =
+      parsed === null
+        ? "null"
+        : Array.isArray(parsed)
+          ? "a list"
+          : typeof parsed === "string"
+            ? "text"
+            : `a ${typeof parsed}`;
+    throw new ConfigError(`config.json must hold one JSON object, { … }, not ${found}.`);
+  }
+  return parsed;
 }
 
 /**

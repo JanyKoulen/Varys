@@ -429,6 +429,27 @@ describe("setup", () => {
     expect(execs).toEqual([]);
   });
 
+  it.each([
+    ["not JSON", "{bad", /not valid JSON/],
+    ["empty", "", /not valid JSON/],
+    ["null", "null", /must hold one JSON object, \{ … \}, not null/],
+    ["a list", "[]", /not a list/],
+    ["a string", '"x"', /not text/],
+    ["the wrong shape", '{"agent":5}', /config.json has problems/],
+  ])("changes nothing when config.json is %s, and says how to fix it", async (_, text, why) => {
+    const paths = varysPaths({ VARYS_HOME: join(root, "varys") });
+    await mkdir(paths.home, { recursive: true });
+    await writeFile(paths.config, text);
+
+    const run = setup({ ...options, installModels: false, register: false }, deps());
+
+    await expect(run).rejects.toThrow(why);
+    await expect(run).rejects.toThrow(/Setup changed nothing\. Correct .*config\.json/);
+    expect(await readFile(paths.config, "utf8")).toBe(text);
+    await expect(stat(paths.agent)).rejects.toThrow();
+    expect(verified).toBe(0);
+  });
+
   it("leaves models Varys fetches itself for after start", async () => {
     const fetched: string[] = [];
     const model = (label: string, background: boolean) => ({

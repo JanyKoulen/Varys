@@ -4,7 +4,14 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { builtInAgents, defaultAgentId, findAgentKind, noAgentId } from "../agents/kinds.js";
 import { runCommand } from "../agents/process.js";
-import { defaultConfig, readConfigFile, type SpeechMode } from "../app/config.js";
+import {
+  ConfigError,
+  defaultConfig,
+  parseAppConfig,
+  readConfigFile,
+  type SpeechMode,
+} from "../app/config.js";
+import { writePrivateFile } from "../core/files.js";
 import type { Output } from "../core/output.js";
 import type { VarysPaths } from "../core/paths.js";
 import { errorMessage, recordOrEmpty } from "../core/unknown.js";
@@ -257,13 +264,17 @@ export function macAudioLine(result: MacAudioResult): string {
 /**
  * Makes ~/.varys and the general folder, and writes config.json if there is none, with an empty
  * key slot for OpenAI's voices. Resolves with the config as it now is.
+ *
+ * A config.json that can't be read stops it before it changes anything: adding to a file it
+ * doesn't understand could lose the user's settings.
  */
 export async function prepareHome(
   paths: VarysPaths,
   mode: SpeechMode,
   agent: SetupOptions["agent"],
   say: (line: string) => void,
-): Promise<unknown> {
+): Promise<Record<string, unknown>> {
+  await checkExistingConfig(paths.config);
   await mkdir(paths.home, { recursive: true, mode: 0o700 });
   const moved = await moveToGeneralFolder(paths);
   await mkdir(paths.routines, { recursive: true });
@@ -275,24 +286,38 @@ export async function prepareHome(
   if (await exists(paths.config)) {
     say("Kept the existing config.json.");
   } else {
-    const config = defaultConfig(mode, agent);
-    await writeFile(paths.config, `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600 });
+    await writeConfig(paths.config, defaultConfig(mode, agent));
     say(`Wrote config.json (${mode === "local" ? "local voices" : "OpenAI voices"}).`);
   }
   let config = await readConfigFile(paths.config);
   // An empty slot shows where the key goes, for each service the picked voices use.
   for (const key of pickedKeys(config)) {
     if (hasKeySlot(config, key.service)) continue;
-    const root = config as Record<string, unknown>;
-    const section = root[key.service];
-    const kept = typeof section === "object" && section !== null ? section : {};
-    config = { ...root, [key.service]: { ...kept, apiKey: "" } };
-    await writeFile(paths.config, `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600 });
+    config = { ...config, [key.service]: { ...recordOrEmpty(config[key.service]), apiKey: "" } };
+    await writeConfig(paths.config, config);
     say(
       `Added an empty "${key.service}": { "apiKey": "" } to config.json for your ${key.title} key.`,
     );
   }
   return config;
+}
+
+/** Throws a {@link ConfigError} that says how to fix it when config.json is there but broken. */
+async function checkExistingConfig(path: string): Promise<void> {
+  try {
+    parseAppConfig(await readConfigFile(path));
+  } catch (error) {
+    if (!(error instanceof ConfigError)) throw error;
+    throw new ConfigError(
+      `${error.message}\nSetup changed nothing. Correct ${path}, or move it away and run ` +
+        "`varys setup` again for a fresh one.",
+    );
+  }
+}
+
+/** Saves config.json whole, readable by the user only. */
+function writeConfig(path: string, config: Record<string, unknown>): Promise<void> {
+  return writePrivateFile(path, `${JSON.stringify(config, null, 2)}\n`);
 }
 
 /** Adds the walk-in routine when there are no routines yet. */
