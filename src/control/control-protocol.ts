@@ -193,6 +193,9 @@ export const watchSchema = z.object({
   until: z.number(),
 });
 export const whenResponseSchema = z.object({ watch: watchSchema });
+/** Stop waiting for an event, e.g. after "never mind the doorbell". */
+export const cancelWhenRequestSchema = z.object({ event: z.string().min(1).max(64) });
+export const cancelWhenResponseSchema = z.object({ stopped: z.array(watchSchema) });
 /** The live picture of the moment, in one place or every place. */
 export const nowRequestSchema = z.object({ place: z.string().min(1).max(64).optional() });
 export const nowResponseSchema = z.object({ text: z.string() });
@@ -425,6 +428,7 @@ export type AllowedRequest = z.input<typeof allowedRequestSchema>;
 export type TellRequest = z.infer<typeof tellRequestSchema>;
 export type EmitRequest = z.infer<typeof emitRequestSchema>;
 export type WhenRequest = z.infer<typeof whenRequestSchema>;
+export type CancelWhenRequest = z.infer<typeof cancelWhenRequestSchema>;
 export type NowRequest = z.infer<typeof nowRequestSchema>;
 export type ObserveRequest = z.input<typeof observeRequestSchema>;
 export type ObserveResponse = z.infer<typeof observeResponseSchema>;

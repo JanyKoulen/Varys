@@ -170,7 +170,7 @@ const tools = [
   },
   {
     name: "when",
-    description: `Wait for something Varys can sense, then act on it, with no tokens used while waiting. Use it for "tell me when the doorbell rings", or to carry on when the user is back at their desk. Events: person_entered (someone comes in), person_left (the room empties), lights_on, a sound (${soundEventNames.join(", ")}), any other everyday sound by its name in snake_case, e.g. microwave_oven, vacuum_cleaner, water_tap, printer or music (it fires when the sound starts), or a custom event. When it happens, Varys speaks the say text and, in a session the user opened, sends this session a message so it can carry on. Fires once.`,
+    description: `Wait for something Varys can sense, then act on it, with no tokens used while waiting. Use it for "tell me when the doorbell rings", or to carry on when the user is back at their desk. Events: person_entered (someone comes in), person_left (the room empties), lights_on, a sound (${soundEventNames.join(", ")}), any other everyday sound by its name in snake_case, e.g. microwave_oven, vacuum_cleaner, water_tap, printer or music (it fires when the sound starts), or a custom event. When it happens, Varys speaks the say text and, in a session the user opened, sends this session a message so it can carry on. Fires once. With cancel, stops waiting for that event instead, e.g. when the user says "never mind the doorbell"; the now tool lists what Varys waits for.`,
     inputSchema: {
       type: "object",
       properties: {
@@ -186,6 +186,10 @@ const tools = [
           minimum: 1,
           maximum: 1440,
           description: "Stop waiting after this long (default 720, at most 1440)",
+        },
+        cancel: {
+          type: "boolean",
+          description: "True to stop waiting for this event instead of starting to wait",
         },
       },
       required: ["event"],
@@ -313,6 +317,19 @@ const watchArgs = z.object({
  */
 const ownRunWatchSeconds = 240;
 const codexWatchSeconds = 55;
+/** Stops waiting for an event, and says what that stopped or what Varys does wait for. */
+async function stopWaiting(client: ControlClient, event: string): Promise<string> {
+  const stopped = await client.cancelWhen(event);
+  if (stopped.length > 0) {
+    const say = stopped.flatMap((watch) => (watch.say === undefined ? [] : [watch.say]));
+    return `Stopped waiting for ${event}${say.length === 0 ? "" : `; Varys won't say "${say.join('" or "')}"`}.`;
+  }
+  const left = [...new Set((await client.watches()).map((watch) => watch.event))];
+  return left.length === 0
+    ? `Varys wasn't waiting for ${event}, or for anything else.`
+    : `Varys wasn't waiting for ${event}. It waits for: ${left.join(", ")}.`;
+}
+
 /** What `when` tells the agent about the sound it waits for, or a name close to one. */
 function heardAs(watch: { event: string; hears?: string; soundsNear?: string[] }): string {
   if (watch.hears !== undefined) return ` Varys listens for ${watch.hears}.`;
@@ -325,6 +342,7 @@ const whenArgs = z.object({
   say: z.string().min(1).max(300).optional(),
   place: z.string().min(1).max(64).optional(),
   within_minutes: z.number().int().min(1).max(1440).optional(),
+  cancel: z.boolean().optional(),
 });
 const checkinArgs = z.object({
   name: z.string().min(1).max(80).optional(),
@@ -505,6 +523,7 @@ async function callTool(
       }
       case "when": {
         const parsed = whenArgs.parse(args ?? {});
+        if (parsed.cancel === true) return text(await stopWaiting(client, parsed.event));
         // Only a session the user opened can be told later; Varys's own runs end.
         const tellable = agent !== undefined && checkIn !== undefined;
         if (parsed.say === undefined && !tellable) {

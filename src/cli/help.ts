@@ -120,13 +120,14 @@ const groups: readonly Group[] = [
       },
       {
         name: "when",
-        args: "[<event> --say <line>] [--place <place>] [--within 2h]",
+        args: "[<event> --say <line>] [--place <place>] [--within 2h] [--cancel]",
         summary:
-          "Wait once for an event, such as doorbell or person_entered, and say the line when it happens; alone, list what Varys waits for",
+          "Wait once for an event, such as doorbell or person_entered, and say the line when it happens; alone, list what Varys waits for; --cancel stops waiting for it",
         examples: [
           'varys when doorbell --say "Someone is at the door."',
           'varys when person_entered --say "Welcome back." --within 2h',
           "varys when",
+          "varys when --cancel doorbell",
         ],
       },
       {

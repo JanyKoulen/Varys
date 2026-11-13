@@ -4,6 +4,7 @@ import {
   createWatches,
   eventName,
   maxWatches,
+  waitingLine,
   watchEventProblem,
   watchMessage,
 } from "../../src/senses/watches.js";
@@ -26,6 +27,30 @@ function harness() {
 }
 
 describe("watches", () => {
+  it("stops waiting for an event when asked, and keeps the rest", () => {
+    const { watches } = harness();
+    watches.add({ event: "doorbell", say: "Door!", by: "Claude", withinMs: 3_600_000 });
+    watches.add({ event: "doorbell", say: "Again!", by: "a script", withinMs: 3_600_000 });
+    watches.add({ event: "knock", say: "Knock!", by: "Claude", withinMs: 3_600_000 });
+    expect(watches.stop("doorbell").map((watch) => watch.say)).toEqual(["Door!", "Again!"]);
+    expect(watches.stop("doorbell")).toEqual([]);
+    expect(watches.fire(doorbell())).toEqual([]);
+    expect(watches.list().map((watch) => watch.event)).toEqual(["knock"]);
+  });
+
+  it("says in a line what it waits for, and nothing when it waits for nothing", () => {
+    expect(waitingLine([])).toBe("");
+    const until = new Date(2026, 10, 13, 22, 10).getTime();
+    expect(
+      waitingLine([
+        { event: "doorbell", say: "Someone's at the door.", by: "Claude", until },
+        { event: "person_entered", place: "desk", by: "the api chat", until },
+      ]),
+    ).toBe(
+      `Waiting once for: doorbell (for Claude, to say "Someone's at the door.", until 22:10); person_entered in desk (for the api chat, until 22:10). The when tool with cancel stops one.`,
+    );
+  });
+
   it("fires once for the event it waits for", () => {
     const { watches } = harness();
     watches.add({ event: "doorbell", say: "Door!", by: "Claude", withinMs: 3_600_000 });

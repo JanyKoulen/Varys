@@ -94,6 +94,10 @@ describe("control endpoint", () => {
       async watches() {
         return [{ id: "w1", event: "doorbell", by: "Claude", until: 1000 }];
       },
+      async cancelWhen(event) {
+        calls.push(["cancelWhen", event]);
+        return event === "doorbell" ? [{ id: "w1", event, by: "Claude", until: 1000 }] : [];
+      },
       async reset() {
         calls.push(["reset"]);
       },
@@ -326,6 +330,10 @@ describe("control endpoint", () => {
     expect(await client.watches()).toEqual([
       { id: "w1", event: "doorbell", by: "Claude", until: 1000 },
     ]);
+    expect(await client.cancelWhen("doorbell")).toEqual([
+      { id: "w1", event: "doorbell", by: "Claude", until: 1000 },
+    ]);
+    expect(await client.cancelWhen("knock")).toEqual([]);
   });
 
   it("gives the live picture of the moment, and says which places there are", async () => {

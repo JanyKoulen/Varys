@@ -22,6 +22,7 @@ import {
   allowedRequestSchema,
   approveRequestSchema,
   askRequestSchema,
+  cancelWhenRequestSchema,
   checkInRequestSchema,
   checkOutRequestSchema,
   controlFilePath,
@@ -98,6 +99,8 @@ export interface ControlHandlers {
   when(request: WhenRequest): Promise<WatchState>;
   /** What Varys is waiting for. */
   watches(): Promise<WatchState[]>;
+  /** Stops waiting for an event; resolves with what it stopped, empty when it waited for none. */
+  cancelWhen?(event: string): Promise<WatchState[]>;
   /** The live picture of the moment, in one place or every place; throws for an unknown place. */
   now?(place?: string): Promise<string>;
   /**
@@ -454,6 +457,12 @@ export async function startControlServer(
           } catch (error) {
             throw new HttpError(400, error instanceof Error ? error.message : String(error));
           }
+          return;
+        }
+        case "/when/cancel": {
+          if (handlers.cancelWhen === undefined) throw new HttpError(404, "unknown endpoint");
+          const { event } = parse(cancelWhenRequestSchema, body);
+          sendJson(response, 200, { stopped: await handlers.cancelWhen(event) });
           return;
         }
         case "/watches": {

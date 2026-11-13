@@ -510,10 +510,28 @@ const when: Command = async (args, { output, client }) => {
   const { values, positionals } = parseArgs({
     args,
     allowPositionals: true,
-    options: { say: { type: "string" }, place: { type: "string" }, within: { type: "string" } },
+    options: {
+      say: { type: "string" },
+      place: { type: "string" },
+      within: { type: "string" },
+      cancel: { type: "boolean" },
+    },
   });
   const [event] = positionals;
   try {
+    if (values.cancel === true) {
+      if (event === undefined) {
+        output.err("Usage: varys when --cancel <event>");
+        return 2;
+      }
+      const stopped = await client.cancelWhen(event);
+      output.out(
+        stopped.length === 0
+          ? `Varys wasn't waiting for ${event}.`
+          : `Stopped waiting for ${event}.`,
+      );
+      return 0;
+    }
     if (event === undefined) {
       const watches = await client.watches();
       if (watches.length === 0) output.out("Varys isn't waiting for anything.");
@@ -526,6 +544,7 @@ const when: Command = async (args, { output, client }) => {
         const say = watch.say === undefined ? "" : `, says "${watch.say}"`;
         output.out(`${watch.event}${place}: for ${watch.by}${say}, until ${until}`);
       }
+      if (watches.length > 0) output.out("To stop waiting for one: varys when --cancel <event>");
       return 0;
     }
     const problem = watchEventProblem(event);

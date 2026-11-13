@@ -35,6 +35,8 @@ export interface Watches {
   /** The watches still waiting, soonest to expire first. */
   list(): Watch[];
   cancel(id: string): boolean;
+  /** Stops waiting for an event, e.g. after "never mind the doorbell". Returns what it dropped. */
+  stop(event: string): Watch[];
 }
 
 export const maxWatches = 20;
@@ -58,6 +60,28 @@ export function eventName(event: VarysEvent): string | undefined {
     default:
       return undefined;
   }
+}
+
+/** "21:40", on the computer's clock. */
+function clock(at: number): string {
+  const date = new Date(at);
+  return `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
+}
+
+/**
+ * One line on what Varys is waiting for, for the `now` tool, so "what are you waiting for?"
+ * and "never mind the doorbell" can be answered. Empty when it waits for nothing.
+ */
+export function waitingLine(
+  watches: readonly Pick<Watch, "event" | "place" | "say" | "by" | "until">[],
+): string {
+  if (watches.length === 0) return "";
+  const each = watches.map((watch) => {
+    const place = watch.place === undefined ? "" : ` in ${watch.place}`;
+    const say = watch.say === undefined ? "" : `, to say "${watch.say}"`;
+    return `${watch.event}${place} (for ${watch.by}${say}, until ${clock(watch.until)})`;
+  });
+  return `Waiting once for: ${each.join("; ")}. The when tool with cancel stops one.`;
 }
 
 /** What a session that waited is told, through its inbox, when it happens. */
@@ -118,6 +142,12 @@ export function createWatches(options: { now?: () => number; newId?: () => strin
       const before = watches.length;
       watches = watches.filter((watch) => watch.id !== id);
       return watches.length < before;
+    },
+    stop(event) {
+      prune();
+      const stopped = watches.filter((watch) => watch.event === event);
+      watches = watches.filter((watch) => watch.event !== event);
+      return stopped;
     },
   };
 }

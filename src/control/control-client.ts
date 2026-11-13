@@ -16,6 +16,7 @@ import {
   type CheckInRequest,
   type CheckOutRequest,
   type ControlInfo,
+  cancelWhenResponseSchema,
   checkInResponseSchema,
   controlFilePath,
   controlInfoSchema,
@@ -86,6 +87,8 @@ export interface ControlClient {
   /** Waits once for an event, then says a line and tells the session that asked. */
   when(request: WhenRequest): Promise<WatchState>;
   watches(): Promise<WatchState[]>;
+  /** Stops waiting for an event; resolves with what it stopped. */
+  cancelWhen(event: string): Promise<WatchState[]>;
   /**
    * The live picture of the moment, in a few lines: who is in view, what the microphone
    * hears, the last minute and the conversation.
@@ -374,6 +377,12 @@ export function createControlClient(paths: Pick<VarysPaths, "home">): ControlCli
       const parsed = whenResponseSchema.safeParse(await response.json());
       if (!parsed.success) throw new ControlError("Varys sent an invalid answer.");
       return parsed.data.watch;
+    },
+    async cancelWhen(event) {
+      const response = await post("/when/cancel", { event }, 5000);
+      const parsed = cancelWhenResponseSchema.safeParse(await response.json());
+      if (!parsed.success) throw new ControlError("Varys sent an invalid answer.");
+      return parsed.data.stopped;
     },
     async watches() {
       const response = await post("/watches", {}, 5000);

@@ -99,6 +99,10 @@ function fakeClient(
         ],
       };
     },
+    async cancelWhen(event) {
+      calls.push(["cancelWhen", event]);
+      return event === "doorbell" ? [{ id: "w1", event, by: "Claude", until: 0 }] : [];
+    },
     async watches() {
       return [
         { id: "w1", event: "doorbell", say: "Someone's at the door.", by: "Claude", until: 0 },
@@ -1197,6 +1201,22 @@ describe("varys commands", () => {
       const { client } = fakeClient();
       const result = await exec(["when"], { client });
       expect(result.out).toMatch(/^doorbell: for Claude, says "Someone's at the door.", until /);
+      expect(result.out).toContain("varys when --cancel <event>");
+    });
+
+    it("stops waiting for an event", async () => {
+      const { client, calls } = fakeClient();
+      expect((await exec(["when", "--cancel", "doorbell"], { client })).out).toBe(
+        "Stopped waiting for doorbell.",
+      );
+      expect((await exec(["when", "--cancel", "knock"], { client })).out).toBe(
+        "Varys wasn't waiting for knock.",
+      );
+      expect((await exec(["when", "--cancel"], { client })).code).toBe(2);
+      expect(calls).toEqual([
+        ["cancelWhen", "doorbell"],
+        ["cancelWhen", "knock"],
+      ]);
     });
 
     it("refuses a bad event, a missing line or too long a wait", async () => {

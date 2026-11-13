@@ -58,7 +58,13 @@ function fakeClient(fail = false) {
       };
     },
     async watches() {
-      return [];
+      return [{ id: "w2", event: "person_entered", by: "Claude", until: 0 }];
+    },
+    async cancelWhen(event) {
+      calls.push(["cancelWhen", event]);
+      return event === "doorbell"
+        ? [{ id: "w1", event, say: "Someone's at the door.", by: "Claude", until: 0 }]
+        : [];
     },
     async reset() {},
     async letGo() {
@@ -447,6 +453,27 @@ describe("MCP handler", () => {
       { event: "person_entered", agent: { id: "s1", name: expect.any(String) }, by: "Claude" },
     ]);
     await session.close();
+  });
+
+  it("stops waiting when asked, or says what Varys does wait for", async () => {
+    const { client, calls } = fakeClient();
+    const handle = createMcpHandler({ client, version: "0", canEmit: false });
+    const stopped = (await handle(
+      call(1, "tools/call", { name: "when", arguments: { event: "doorbell", cancel: true } }),
+    )) as { result: { content: { text: string }[] } };
+    expect(stopped.result.content[0]?.text).toBe(
+      `Stopped waiting for doorbell; Varys won't say "Someone's at the door.".`,
+    );
+    const none = (await handle(
+      call(2, "tools/call", { name: "when", arguments: { event: "knock", cancel: true } }),
+    )) as { result: { content: { text: string }[] } };
+    expect(none.result.content[0]?.text).toBe(
+      "Varys wasn't waiting for knock. It waits for: person_entered.",
+    );
+    expect(calls).toEqual([
+      ["cancelWhen", "doorbell"],
+      ["cancelWhen", "knock"],
+    ]);
   });
 
   it("lets Varys's own runs hand a request to a project", async () => {

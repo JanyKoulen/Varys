@@ -945,6 +945,11 @@ export function createApp(parts: AppParts): App {
       return watch;
     },
     watches: async () => watches.list(),
+    cancelWhen: async (event) => {
+      const stopped = watches.stop(event);
+      for (const watch of stopped) log(`stopped waiting for ${watch.event} for ${watch.by}`);
+      return stopped;
+    },
     checkIn: async (checkIn) => {
       const before = agents.get(checkIn.agent.id);
       const known = before !== undefined && before.state !== "ended";

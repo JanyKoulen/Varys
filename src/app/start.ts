@@ -32,6 +32,7 @@ import { createFacesInView, type FacesInView } from "../senses/faces-in-view.js"
 import { createLessons, type Lessons } from "../senses/lessons.js";
 import { createMoment } from "../senses/moment.js";
 import { createObserver, type Observer } from "../senses/observation.js";
+import { waitingLine } from "../senses/watches.js";
 import {
   COMPUTER_AUDIO_DEVICE_ID,
   COMPUTER_AUDIO_NAME,
@@ -881,7 +882,10 @@ export async function start(
     {
       ...app.control,
       view: () => view.snapshot(),
-      now: async (place) => moment.describe(place),
+      now: async (place) =>
+        [moment.describe(place), waitingLine(await app.control.watches())]
+          .filter((part) => part !== "")
+          .join("\n"),
       observe: async (request, signal) => {
         const result = await observer.observe(request, signal);
         app?.log(
