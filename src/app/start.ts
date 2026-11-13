@@ -209,6 +209,8 @@ export async function start(
   });
   const listeners: DeviceListener[] = [];
   const status = noSenses();
+  /** When Varys last heard the user and stayed quiet, and why, for the terminal view. */
+  let stayedQuiet: { at: number; why: string } | undefined;
   // One owner for each device's speaker and microphone.
   const conductor = createConductor();
   conductor.onChange((deviceId, state) => app?.trace(`${app.nameOf(deviceId)} is ${state}`));
@@ -692,6 +694,9 @@ export async function start(
               if (note !== undefined) faceTrace(note);
             },
             onHeard: (deviceId, utterance) => lessons?.heard(deviceId, utterance),
+            stayedQuiet: (_deviceId, why) => {
+              stayedQuiet = { at: Date.now(), why };
+            },
             ...(speechToText === undefined
               ? {}
               : {
@@ -832,6 +837,7 @@ export async function start(
     frames: server.frames,
     consoleUrl: server.consoleUrl,
     tokensToday: () => server.tokensToday(),
+    stayedQuiet: () => stayedQuiet,
     ...(heard === undefined ? {} : { hearing: (place: string) => heard.hearing(place) }),
     faces: {
       boxes: (deviceId, at) => faces?.boxes(deviceId, at) ?? [],

@@ -133,6 +133,22 @@ describe("terminal view scenes", () => {
     );
   });
 
+  it("says for a moment that it heard the user and stayed quiet, with why but not the words", async () => {
+    const s = await createSim({ live: brain, agent });
+    sim = s;
+    await s.wait(500);
+    await s.user.says("I think the pasta is ready now");
+    await s.wait(3000);
+    let text = screen(s, 120, 40);
+    expect(text).toContain(
+      "NOW ▸ heard you, stayed quiet: it didn't sound like a question or a request · say “Hey Varys” to talk to it",
+    );
+    expect(text).not.toContain("pasta");
+    await s.wait(8000);
+    text = screen(s, 120, 40);
+    expect(text).toContain("NOW ▸ ready · say “Hey Varys”");
+  });
+
   it("shows the microphone's level and that a conversation is open", async () => {
     const s = await createSim({ live: brain, agent });
     sim = s;

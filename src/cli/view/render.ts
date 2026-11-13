@@ -688,6 +688,9 @@ function flowBody(state: ViewState, frame: Frame, inner: number, options: Render
   return rows;
 }
 
+/** How long the NOW line says Varys heard the user and stayed quiet. */
+const stayedQuietMs = 8000;
+
 /** The NOW line: what Varys is doing this moment, in a few words. */
 function nowLine(state: ViewState, options: RenderOptions): Seg[] {
   const tick = options.tick ?? 0;
@@ -724,6 +727,16 @@ function nowLine(state: ViewState, options: RenderOptions): Seg[] {
     ];
   } else if (state.voice === "listening") {
     words = [{ text: "listening", tone: "listen" }];
+  } else if (
+    state.voice === "ready" &&
+    state.stayedQuiet !== undefined &&
+    options.now - state.stayedQuiet.at < stayedQuietMs
+  ) {
+    words = [
+      { text: "heard you, stayed quiet: ", tone: "ink" },
+      { text: state.stayedQuiet.why, tone: "quiet" },
+      { text: " · say “Hey Varys” to talk to it", tone: "faint" },
+    ];
   } else if (state.voice === "no mic") {
     words = [{ text: "no microphone is on; turn one on in the console", tone: "bad" }];
   } else {

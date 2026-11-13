@@ -124,6 +124,24 @@ describe("terminal view", () => {
     expect(render(120, 40)[0]).not.toContain("♪");
   });
 
+  it("says it heard the user and stayed quiet only while nothing else is going on", () => {
+    const quiet = {
+      ...viewState,
+      sessions: [],
+      conversation: [],
+      voice: "ready" as const,
+      stayedQuiet: { at: viewNow - 3000, why: "it didn't sound like a question or a request" },
+    };
+    expect(row(render(120, 40, { state: quiet }), "NOW")).toBe(
+      "NOW ▸ heard you, stayed quiet: it didn't sound like a question or a request · say “Hey Varys” to talk to it",
+    );
+    expect(row(render(120, 40, { state: { ...quiet, voice: "working" } }), "NOW")).toMatch(
+      /^NOW ▸ working/,
+    );
+    const later = { ...quiet, stayedQuiet: { ...quiet.stayedQuiet, at: viewNow - 9000 } };
+    expect(row(render(120, 40, { state: later }), "NOW")).toBe("NOW ▸ ready · say “Hey Varys”");
+  });
+
   it("marks the picked agent, and moves the mark", () => {
     expect(row(render(120, 40, { selected: 0 }), "│ ▸")).toContain("varys");
     expect(row(render(120, 40, { selected: 1 }), "│ ▸")).toContain("play something calm");

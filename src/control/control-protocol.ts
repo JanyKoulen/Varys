@@ -363,6 +363,8 @@ export const viewStateSchema = z.object({
   levels: z.array(z.number().min(0).max(1)),
   /** What the microphone hears right now, most likely first, e.g. `["speech", "music"]`. */
   hears: z.array(z.string().max(60)).max(5).optional(),
+  /** When Varys last heard the user without the wake word and stayed quiet, and why. */
+  stayedQuiet: z.object({ at: z.number(), why: z.string().max(200) }).optional(),
   devices: perRole(z.string()),
   sessions: z.array(viewSessionSchema),
   tasks: z.array(viewTaskSchema),

@@ -361,6 +361,8 @@ export async function createSim(options: SimOptions) {
       : conversation;
   /** When Varys turned itself down ("down") or back up ("up") because the user talked over it. */
   const ducks: string[] = [];
+  /** When Varys last heard the user and stayed quiet, as `varys start` keeps it for the view. */
+  let stayedQuiet: { at: number; why: string } | undefined;
   const liveVoice = createLiveVoice({
     microphones: places.microphones,
     speakers: places.speakers,
@@ -404,6 +406,9 @@ export async function createSim(options: SimOptions) {
       tape === undefined
         ? async (audio) => transcribe(audio)
         : tape.transcribe(async (audio) => transcribe(audio)),
+    stayedQuiet: (_deviceId, why) => {
+      stayedQuiet = { at: Date.now(), why };
+    },
     chime: chime(),
     closingTone: {
       sampleRate: ttsRate,
@@ -472,6 +477,7 @@ export async function createSim(options: SimOptions) {
     microphones: places.microphones,
     conductor,
     log: () => [],
+    stayedQuiet: () => stayedQuiet,
   });
 
   const wait = (ms: number) => vi.advanceTimersByTimeAsync(ms);

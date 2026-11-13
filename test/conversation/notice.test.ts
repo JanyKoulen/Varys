@@ -76,12 +76,18 @@ describe("noticing speech outside a conversation", () => {
   });
 
   it("stays quiet about talk that isn't for it, and says why", async () => {
-    const { noticing, opened, details } = setup({ words: "I'm going to make some tea" });
+    const quiet: [string, string][] = [];
+    const { noticing, opened, details } = setup({
+      words: "I'm going to make some tea",
+      stayedQuiet: (deviceId, why) => quiet.push([deviceId, why]),
+    });
     await noticing.notice("mac", utterance());
     expect(opened).toEqual([]);
     expect(details).toEqual([
       `stayed quiet about "I'm going to make some tea" on the Mac: it didn't sound like a question or a request`,
     ]);
+    // The terminal view is told why, never the words.
+    expect(quiet).toEqual([["mac", "it didn't sound like a question or a request"]]);
   });
 
   it("doesn't take a request with the TV on, unless it was in the user's own voice", async () => {

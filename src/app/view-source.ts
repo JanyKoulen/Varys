@@ -29,6 +29,8 @@ export interface ViewSourceParts {
   frames?: FrameSource;
   consoleUrl?: string;
   tokensToday?: () => number;
+  /** When Varys last heard the user without the wake word and stayed quiet, and why. */
+  stayedQuiet?: () => { at: number; why: string } | undefined;
   /** What a place's microphone hears right now, such as `["speech", "music"]`. */
   hearing?: (placeId: string) => string[];
   /** The faces in a camera's latest frame, for the console's picture of what Varys sees. */
@@ -433,6 +435,7 @@ export function createViewSource(parts: ViewSourceParts): ViewSource {
       midnight.setHours(0, 0, 0, 0);
       const today = (parts.marks?.() ?? []).filter((mark) => mark.at >= midnight.getTime());
       const hears = current === undefined ? [] : (parts.hearing?.(current.id) ?? []);
+      const quiet = parts.stayedQuiet?.();
       return {
         place: { id: current?.id ?? "", name: current?.name ?? "" },
         places,
@@ -442,6 +445,9 @@ export function createViewSource(parts: ViewSourceParts): ViewSource {
         voice,
         levels: voice === "no mic" ? levels.map(() => 0) : [...levels],
         ...(hears.length === 0 || voice === "no mic" ? {} : { hears }),
+        ...(quiet === undefined
+          ? {}
+          : { stayedQuiet: { at: quiet.at, why: quiet.why.slice(0, 200) } }),
         devices,
         sessions,
         tasks,

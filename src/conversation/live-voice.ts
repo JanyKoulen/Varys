@@ -106,6 +106,8 @@ export interface LiveVoiceParts {
   onHeard?: (deviceId: string, utterance: Utterance) => void;
   /** Turns speech heard outside a conversation into words, to tell whether it was for Varys. */
   transcribe?: (audio: Pcm16Mono16k) => Promise<string>;
+  /** Told when speech heard outside a conversation wasn't for Varys, with why; not the words. */
+  stayedQuiet?: (deviceId: string, why: string) => void;
   /** Decides where each device's microphone goes; shared with the app's speech queue. */
   conductor?: Conductor;
   /** Stops at once whatever Varys is saying on the device. */
@@ -202,6 +204,7 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
     learn: (deviceId, utterance) => hearings.get(deviceId)?.learn(utterance),
     nameOf: parts.nameOf,
     detail,
+    ...(parts.stayedQuiet === undefined ? {} : { stayedQuiet: parts.stayedQuiet }),
     ...(parts.trace === undefined ? {} : { trace: parts.trace }),
     now,
   });

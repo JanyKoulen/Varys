@@ -44,6 +44,8 @@ export interface NoticeParts {
   nameOf: (deviceId: string) => string;
   /** In the log with transcripts shown, otherwise only in the trace. */
   detail: (line: string) => void;
+  /** Told when Varys heard the user's speech and decided it wasn't for it, with why. */
+  stayedQuiet?: (deviceId: string, why: string) => void;
   trace?: (line: string) => void;
   now: () => number;
 }
@@ -152,6 +154,7 @@ export function createNoticing(parts: NoticeParts): Noticing {
     if (namesVarys(words)) parts.learn(deviceId, utterance);
     if (decided.verdict === "no") {
       stayQuiet(decided.reason, words);
+      parts.stayedQuiet?.(deviceId, decided.reason);
       return;
     }
     parts.detail(`heard "${words}" on ${name} without the wake word: ${decided.reason}`);
