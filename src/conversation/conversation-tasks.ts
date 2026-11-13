@@ -6,6 +6,7 @@ import type { AgentStatus } from "../chats/agent-registry.js";
 import type { Projects } from "../chats/projects.js";
 import { spokenName, spokenPassed } from "../chats/switchboard.js";
 import type { Agent, ShownChat, ToolGrant } from "../core/providers.js";
+import { errorMessage } from "../core/unknown.js";
 import { varysToolName } from "../core/varys-tools.js";
 import type { DayBook } from "../routines/day-session.js";
 import { clockTime } from "../senses/moment.js";
@@ -263,9 +264,7 @@ export function createConversationTasks(parts: ConversationTasksParts): Conversa
       .then((answer) =>
         answer === "" ? undefined : app.speak(`${spokenName(project.name)} says: ${answer}`),
       )
-      .catch((error: unknown) =>
-        app.log(`${project.name} failed: ${error instanceof Error ? error.message : error}`),
-      );
+      .catch((error: unknown) => app.log(`${project.name} failed: ${errorMessage(error)}`));
   };
 
   /** Whether a project's requests go into chats the user can see, rather than Varys's own. */

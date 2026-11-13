@@ -1,3 +1,4 @@
+import { errorMessage } from "../core/unknown.js";
 import type { Speech } from "../voice/speech.js";
 import type { TaskRun } from "./conversation-router.js";
 import { createProgressTalk } from "./progress-talk.js";
@@ -124,7 +125,7 @@ export function startSpokenAnswer(parts: SpokenAnswerParts): SpokenAnswer {
       say(() => speech.end(rest));
     } catch (error) {
       progress.stop();
-      parts.log(`Claude failed: ${(error as Error).message}`);
+      parts.log(`Claude failed: ${errorMessage(error)}`);
       parts.hush();
       say(() =>
         speech.end(speech.said() === "" ? "Sorry, something went wrong there." : undefined),

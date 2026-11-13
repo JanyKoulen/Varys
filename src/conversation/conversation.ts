@@ -1,6 +1,7 @@
 import { parseApproval } from "../chats/approve.js";
 import type { AudioChunk, HandOff, Pcm16Mono16k } from "../core/providers.js";
 import { traceBlock } from "../core/trace.js";
+import { errorMessage } from "../core/unknown.js";
 import type { ActivityDetail } from "../server/activity.js";
 import { type HeardUser, type Hearing, joinAudio, type Utterance } from "../voice/attention.js";
 import { asksFreshStart, saysHold, saysStop } from "../voice/phrases.js";
@@ -243,7 +244,9 @@ export function createConversation(parts: ConversationParts): Conversation {
     pollMs,
     onOver: (turn) => {
       if (over) return;
-      void endOfTurn(turn);
+      // Whatever comes of it, its hand-offs don't wait on it any more.
+      const decided = endOfTurn(turn).finally(() => turns.decided(turn));
+      inBackground(decided, "acting on what the user said");
       userMayBeDone();
     },
   });
@@ -325,7 +328,7 @@ export function createConversation(parts: ConversationParts): Conversation {
   ) {
     // "Varys, could you…", "Varys, how are you?": Varys already heard what the user said, so
     // it goes on at once, rather than after the live voice has heard it again and handed it on.
-    void passOn(openedBy.words);
+    inBackground(passOn(openedBy.words), "passing on what opened the conversation");
   } else if (openedBy !== undefined) {
     // The live voice hears the user's words as they said them, from a moment before.
     if (session.hear !== undefined) session.hear(openedBy.words);
@@ -422,6 +425,14 @@ export function createConversation(parts: ConversationParts): Conversation {
     const speech = live.startSpeech(deviceId, options);
     speech.end(text);
     return speech;
+  }
+
+  /**
+   * Lets `work` run on without anyone waiting for it. Should it fail, that is logged: a step
+   * that throws must not take Varys down with it.
+   */
+  function inBackground(work: Promise<unknown>, what: string): void {
+    work.catch((error: unknown) => live.log(`${what} failed: ${errorMessage(error)}`));
   }
 
   // Staying open and closing.
@@ -631,8 +642,7 @@ export function createConversation(parts: ConversationParts): Conversation {
       const asked = pending;
       pending = undefined;
       stayingOpen.shorten(undefined);
-      // The live voice may pass on more than the answer, e.g. words it let pass before.
-      const reply = parseApproval(turns.open?.text ?? words);
+      const reply = parseApproval(words);
       if (reply === "deny") {
         step("the user said it wasn't for Varys");
         void closeWhenDone("the user said it wasn't for Varys");
@@ -662,7 +672,7 @@ export function createConversation(parts: ConversationParts): Conversation {
     // Something new to do after "that's all": the user isn't done after all.
     if (closing === saidGoodbye) closing = undefined;
     if (live.onStartFresh !== undefined && asksFreshStart(words)) {
-      void freshStart();
+      inBackground(freshStart(), "starting fresh");
       return "Okay, starting fresh.";
     }
     // Said over Claude's answer, which already stopped: "stop" stops the task too, and "wait"
@@ -731,10 +741,10 @@ export function createConversation(parts: ConversationParts): Conversation {
       }
       claudeAsked = false;
       dropUnheard();
-      void answer(routed.answer);
+      inBackground(answer(routed.answer), "Claude's answer");
       return "";
     } catch (error) {
-      live.log(`could not hand that on: ${(error as Error).message}`);
+      live.log(`could not hand that on: ${errorMessage(error)}`);
       answered = true;
       return "Sorry, something went wrong there.";
     } finally {
@@ -1010,7 +1020,7 @@ export function createConversation(parts: ConversationParts): Conversation {
     try {
       words = (await live.transcribe(joinAudio(utterance.audio))).trim();
     } catch (error) {
-      live.trace?.(`could not tell what was said over Varys: ${(error as Error).message}`);
+      live.trace?.(`could not tell what was said over Varys: ${errorMessage(error)}`);
       return;
     }
     if (words === "" || over) return;
@@ -1057,7 +1067,7 @@ export function createConversation(parts: ConversationParts): Conversation {
     },
     heard(utterance) {
       if (claudeTalking() && (utterance.mine || mayCommand(utterance))) {
-        void interrupted(utterance);
+        inBackground(interrupted(utterance), "hearing what was said over Varys");
         return;
       }
       const learning = learnNext;

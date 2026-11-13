@@ -1,4 +1,5 @@
 import type { Pcm16Mono16k } from "../core/providers.js";
+import { errorMessage } from "../core/unknown.js";
 import { joinAudio, type Utterance } from "../voice/attention.js";
 import { saysHold } from "../voice/phrases.js";
 import { forVarys, namesVarys } from "./attention.js";
@@ -134,7 +135,7 @@ export function createNoticing(parts: NoticeParts): Noticing {
     try {
       words = (await parts.transcribe(joinAudio(utterance.audio))).trim();
     } catch (error) {
-      stayQuiet(`it could not be turned into words: ${(error as Error).message}`);
+      stayQuiet(`it could not be turned into words: ${errorMessage(error)}`);
       return;
     } finally {
       checking.delete(deviceId);

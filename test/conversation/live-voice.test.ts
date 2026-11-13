@@ -1192,6 +1192,27 @@ describe("live voice", () => {
     expect(t.conversation.sessions).toHaveLength(1);
   });
 
+  it("logs a step that fails in acting on what the user said, and carries on", async () => {
+    const t = setup({
+      watching: {
+        active: () => true,
+        end: () => {
+          throw new Error("the watch went away");
+        },
+      },
+    });
+    t.live.watch("computer");
+    t.wake("computer");
+    await flush();
+    const session = t.conversation.sessions[0];
+    // The hand-off is decided rather than left waiting.
+    await handOn(session, "I'm done.");
+    expect(t.lines).toContain("acting on what the user said failed: the watch went away");
+    // The conversation goes on: the next request is passed on as usual.
+    await handOn(session, "What's the time?");
+    expect(t.routed).toEqual(["What's the time?"]);
+  });
+
   it("closes conversations when a device goes away or on close", async () => {
     const t = setup();
     const stop = t.live.watch("computer");
