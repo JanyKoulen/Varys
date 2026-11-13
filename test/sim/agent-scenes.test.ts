@@ -47,7 +47,7 @@ const agent: AgentScript = async (task, { work, write }) => {
   }
   if (/weather/i.test(task.request)) {
     await work(1500);
-    return { ok: true, spoken: "Twelve degrees and dry in Example City." };
+    return { ok: true, spoken: "Twelve degrees and dry in Lisbon." };
   }
   await work(1000);
   return { ok: true, spoken: "Done." };
@@ -132,11 +132,7 @@ describe("conversations without the live voice", () => {
     await s.wait(5000);
 
     expect(s.tasks.map((task) => task.request)).toEqual(["what's the weather", "and tomorrow"]);
-    expect(s.heard()).toEqual([
-      "chime:",
-      "tts: Twelve degrees and dry in Example City.",
-      "tts: Done.",
-    ]);
+    expect(s.heard()).toEqual(["chime:", "tts: Twelve degrees and dry in Lisbon.", "tts: Done."]);
   });
 
   it("closes once nobody has spoken for the quiet time", async () => {
@@ -161,7 +157,7 @@ describe("conversations without the live voice", () => {
     // A soft tone says Varys stopped listening.
     expect(s.heard()).toEqual([
       "chime:",
-      "tts: Twelve degrees and dry in Example City.",
+      "tts: Twelve degrees and dry in Lisbon.",
       "tone: closing",
     ]);
   });

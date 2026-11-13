@@ -30,10 +30,7 @@ describe("progressLine", () => {
 
   it("names the site the browser opens, from its address", () => {
     expect(
-      progressLine(
-        "mcp__claude-in-chrome__navigate",
-        "https://en.wikipedia.org/wiki/Example?go=1",
-      ),
+      progressLine("mcp__claude-in-chrome__navigate", "https://en.wikipedia.org/wiki/Lisbon?go=1"),
     ).toBe("Opening Wikipedia.");
     expect(
       progressLine("mcp__claude-in-chrome__browser_batch", '{"url":"https://www.shop.co.uk/x"}'),

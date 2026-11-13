@@ -152,8 +152,8 @@ describe("spokenFailure", () => {
 describe("conversationPrompt", () => {
   it("keeps the profile up to date after a conversation, not while the user waits", () => {
     const parts = { event: entered, digest: "" };
-    const spoken = conversationPrompt("my sister is Sam", "", "- Lives in Example City");
-    expect(spoken).toContain("- Lives in Example City");
+    const spoken = conversationPrompt("my sister is Sam", "", "- Lives in Lisbon");
+    expect(spoken).toContain("- Lives in Lisbon");
     expect(spoken).toContain("Don't read or change memory/profile.md while the user waits");
     expect(spoken).not.toContain("update it.");
     // A routine runs with nobody waiting on it, so it updates the profile as it goes.

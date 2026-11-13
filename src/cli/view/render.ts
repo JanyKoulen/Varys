@@ -481,7 +481,7 @@ function eyeBody(state: ViewState, options: RenderOptions): Seg[][] {
   return rows;
 }
 
-/** "  · ~/Example folder · new chat": the folder and the chat a line went to. */
+/** "  · ~/Clients and notes · new chat": the folder and the chat a line went to. */
 function where(entry: ViewState["conversation"][number], home?: string): Seg[] {
   const parts = [
     ...(entry.folder === undefined ? [] : [shortFolder(entry.folder, home)]),

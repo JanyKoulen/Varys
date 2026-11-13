@@ -384,23 +384,27 @@ describe("agent check-in and status", () => {
     registry.update({ sessionId: "t1", harnessPid: 1, folder, state: "idle" });
     registry.update({ sessionId: "t2", harnessPid: 2, folder, state: "idle" });
     registry.update({ sessionId: "t3", harnessPid: 3, folder, state: "idle" });
-    registry.update({ sessionId: "t1", state: "working", title: " Topic  One " });
+    registry.update({ sessionId: "t1", state: "working", title: " Garden  plans " });
     // A copy of a day chat: its comma would read as the end of the name.
     registry.update({ sessionId: "t2", state: "idle", title: "Varys, Thursday Nov 12" });
     expect(registry.list().map((agent) => [agent.name, agent.title])).toEqual([
-      ["your Topic One chat", "Topic One"],
+      ["your Garden plans chat", "Garden plans"],
       ["your Varys Thursday Nov 12 chat", "Varys, Thursday Nov 12"],
       ["your Varys chat", undefined],
     ]);
     // Each is told apart by its title, said with or without "chat".
-    expect(registry.match("Topic One").map((agent) => agent.sessionId)).toEqual(["t1"]);
-    expect(registry.match("your Topic One chat").map((agent) => agent.sessionId)).toEqual(["t1"]);
+    expect(registry.match("Garden plans").map((agent) => agent.sessionId)).toEqual(["t1"]);
+    expect(registry.match("your Garden plans chat").map((agent) => agent.sessionId)).toEqual([
+      "t1",
+    ]);
     expect(registry.match("the Thursday chat").map((agent) => agent.sessionId)).toEqual(["t2"]);
     // "Varys" alone is still Varys itself.
     expect(registry.match("Varys")).toEqual([]);
     // A later report without a title keeps the one it has.
     registry.update({ sessionId: "t1", state: "waiting" });
-    expect(registry.get(registry.match("Topic One")[0]?.id ?? "")?.name).toBe("your Topic One chat");
+    expect(registry.get(registry.match("Garden plans")[0]?.id ?? "")?.name).toBe(
+      "your Garden plans chat",
+    );
   });
 
   it("keeps a project chat's folder name, and answers to its title too", () => {

@@ -10,17 +10,17 @@ describe("titleIn", () => {
   it("takes the name a chat was given over the one Claude Code made up, the last one of each", () => {
     const lines = [
       line({ type: "user", message: { role: "user", content: "touch the file x" } }),
-      line({ type: "ai-title", aiTitle: "Touch a file", sessionId: "s" }),
-      line({ type: "ai-title", aiTitle: "Touch file x", sessionId: "s" }),
+      line({ type: "ai-title", aiTitle: "Plan a garden", sessionId: "s" }),
+      line({ type: "ai-title", aiTitle: "Garden plan x", sessionId: "s" }),
     ];
-    expect(titleIn(lines.join("\n"))).toBe("Touch file x");
-    lines.push(line({ type: "custom-title", customTitle: " Topic  One ", sessionId: "s" }));
+    expect(titleIn(lines.join("\n"))).toBe("Garden plan x");
+    lines.push(line({ type: "custom-title", customTitle: " Garden  plans ", sessionId: "s" }));
     lines.push(line({ type: "ai-title", aiTitle: "Something later", sessionId: "s" }));
-    expect(titleIn(lines.join("\n"))).toBe("Topic One");
+    expect(titleIn(lines.join("\n"))).toBe("Garden plans");
   });
   it("has none before the chat gets one, and skips a line cut in half", () => {
     expect(titleIn(line({ type: "user", message: "hi" }))).toBeUndefined();
-    expect(titleIn('le":"Topic One"}\n{"type":"custom-title","customTi')).toBeUndefined();
+    expect(titleIn('le":"Garden plans"}\n{"type":"custom-title","customTi')).toBeUndefined();
     expect(titleIn(line({ type: "custom-title", customTitle: "  " }))).toBeUndefined();
   });
 });
@@ -42,16 +42,16 @@ describe("readChatTitle", () => {
       [
         line({ type: "ai-title", aiTitle: "Early title" }),
         ...Array.from({ length: 300 }, () => filler),
-        line({ type: "custom-title", customTitle: "Topic One" }),
+        line({ type: "custom-title", customTitle: "Garden plans" }),
         "",
       ].join("\n"),
     );
-    expect(await readChatTitle(file)).toBe("Topic One");
+    expect(await readChatTitle(file)).toBe("Garden plans");
   });
   it("gives nothing for a missing file or one that isn't a transcript", async () => {
     expect(await readChatTitle(join(folder, "gone.jsonl"))).toBeUndefined();
     const other = join(folder, "notes.txt");
-    await writeFile(other, line({ type: "custom-title", customTitle: "Topic One" }));
+    await writeFile(other, line({ type: "custom-title", customTitle: "Garden plans" }));
     expect(await readChatTitle(other)).toBeUndefined();
     expect(await readChatTitle("s.jsonl")).toBeUndefined();
   });

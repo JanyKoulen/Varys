@@ -381,23 +381,23 @@ describe("switchboard", () => {
     const { agents, switchboard, sent } = setup();
     for (const [id, title] of [
       ["g1", "Fix the jump"],
-      ["g2", "Topic One"],
+      ["g2", "Garden plans"],
     ] as const) {
       agents.update({ sessionId: id, folder: "/code/game", state: "idle", socket: `/sock/${id}` });
       agents.update({ sessionId: id, state: "idle", title });
     }
     expect(await switchboard.tell("the jump feels floaty", "game")).toBe(
-      'Several sessions fit: game ("Fix the jump") is idle; game ("Topic One") is idle. Use a fuller name.',
+      'Several sessions fit: game ("Fix the jump") is idle; game ("Garden plans") is idle. Use a fuller name.',
     );
-    expect(await switchboard.tell("try again", "topic one")).toBe(
+    expect(await switchboard.tell("try again", "garden plans")).toBe(
       "Told game; its answer is said when it comes.",
     );
     expect(sent).toEqual([{ socket: "/sock/g2", text: expect.stringContaining("try again") }]);
     // Spoken lines keep the plain name.
-    const game = agents.match("topic one")[0];
+    const game = agents.match("garden plans")[0];
     if (game === undefined) throw new Error("no game");
     expect(statusLine(game)).toBe("game is idle.");
-    expect(statusLine(game, { titled: true })).toBe('game ("Topic One") is idle.');
+    expect(statusLine(game, { titled: true })).toBe('game ("Garden plans") is idle.');
   });
 
   it("picks a session by its place in the list or by its own words", () => {
@@ -410,7 +410,9 @@ describe("switchboard", () => {
     expect(pick("the idle one", agents)?.id).toBe("b");
     expect(pick("the jump", agents)?.id).toBe("a");
     expect(pick("hmm", agents)).toBeUndefined();
-    expect(pick("topic one", [agents[0], { ...agents[1], title: "Topic One" }])?.id).toBe("b");
+    expect(pick("garden plans", [agents[0], { ...agents[1], title: "Garden plans" }])?.id).toBe(
+      "b",
+    );
   });
 
   it("sends everything to the session in focus, and its answers come without its name", async () => {

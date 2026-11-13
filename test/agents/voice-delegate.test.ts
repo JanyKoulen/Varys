@@ -517,10 +517,10 @@ describe("delegate", () => {
     expect(agent.requests.at(-1)?.prompt).not.toContain("<profile>");
 
     // Edited by hand meanwhile: the session hasn't seen that.
-    profile += "\n- Lives in Example City";
+    profile += "\n- Lives in Lisbon";
     now = 180_000;
     await delegate("where do I live?");
-    expect(agent.requests.at(-1)?.prompt).toContain("- Lives in Example City");
+    expect(agent.requests.at(-1)?.prompt).toContain("- Lives in Lisbon");
   });
 
   it("speaks a short line when the agent fails", async () => {

@@ -36,7 +36,7 @@ export interface AgentStatus extends AgentInfo {
    * e.g. "check the latest PR", else the start of its first request, e.g. "fix the zap sound".
    */
   topic?: string;
-  /** Its title in the agent's own list of chats and in the Claude app, e.g. "Topic One". */
+  /** Its title in the agent's own list of chats and in the Claude app, e.g. "Garden plans". */
   title?: string;
   /** When a hook last reported, in milliseconds since the epoch. */
   lastActive: number;
@@ -88,7 +88,7 @@ interface Entry extends AgentStatus {
   base: string;
   /**
    * In a folder whose name doesn't tell sessions apart (see `plainFolder`), so it is called by
-   * its title, "your Topic One chat", else after the place, "your Varys chat", where its topic
+   * its title, "your Garden plans chat", else after the place, "your Varys chat", where its topic
    * tells it apart.
    */
   plain: boolean;
@@ -183,7 +183,7 @@ const notNames = new Set(["the", "same", "agent", "session", "in", "one"]);
 
 /**
  * What a session in a folder that doesn't tell sessions apart is called: by the title it has in
- * the user's list of chats, "your Topic One chat", which tells it apart from the others there.
+ * the user's list of chats, "your Garden plans chat", which tells it apart from the others there.
  * Without one, "your Varys chat" in a folder named after Varys, "your Claude chat" for a desktop
  * app chat with no project. Never the first words of its request, which can be anything: "the
  * user said could".
@@ -319,7 +319,7 @@ export function createAgentRegistry(
 
   /**
    * The words a session answers to when `wanted` are said: its name and role, and its title in
-   * the user's list of chats ("topic one"). A chat called after its place answers to its topic
+   * the user's list of chats ("garden plans"). A chat called after its place answers to its topic
    * ("the zap sound"), and to "your Varys chat" said whole: "Varys" alone is Varys.
    */
   const callWords = (entry: Entry, wanted: readonly string[]): string[] => {

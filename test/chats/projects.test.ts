@@ -140,32 +140,32 @@ describe("folders whose name ends in a space", () => {
   };
 
   it("keeps the space, so the folder is found", async () => {
-    const folder = join(home, "Example folder ");
+    const folder = join(home, "Clients and notes ");
     await ran(folder);
     const list = createProjects({ file, exclude: [general], claudeProjects: history, home });
     await list.refresh();
-    expect(list.list()).toEqual([{ name: "Example folder", folder, words: [] }]);
-    expect(await readFile(file, "utf8")).toContain("folder: `~/Example folder `");
+    expect(list.list()).toEqual([{ name: "Clients and notes", folder, words: [] }]);
+    expect(await readFile(file, "utf8")).toContain("folder: `~/Clients and notes `");
     // Read again, it is the same folder, and isn't added twice.
     await list.refresh();
     expect(list.list().map((project) => project.folder)).toEqual([folder]);
   });
 
   it("mends a list written without the space, and its duplicate", async () => {
-    const folder = join(home, "Example folder ");
+    const folder = join(home, "Clients and notes ");
     await ran(folder);
     await writeFile(
       file,
       [
-        "## Example folder",
-        "folder: ~/Example folder",
-        "## Example folder-2",
-        "folder: ~/Example folder",
+        "## Clients and notes",
+        "folder: ~/Clients and notes",
+        "## Clients and notes-2",
+        "folder: ~/Clients and notes",
       ].join("\n"),
     );
     const list = createProjects({ file, exclude: [general], claudeProjects: history, home });
     await list.refresh();
-    expect(list.list()).toEqual([{ name: "Example folder", folder, words: [] }]);
+    expect(list.list()).toEqual([{ name: "Clients and notes", folder, words: [] }]);
   });
 });
 
@@ -173,16 +173,13 @@ describe("savedSessions", () => {
   it("lists a folder's Claude Code chats, newest first", async () => {
     const projects = await mkdtemp(join(tmpdir(), "varys-claude-"));
     try {
-      const dir = join(projects, "-Users-a-Example-folder-");
+      const dir = join(projects, "-Users-a-Clients-and-notes-");
       await mkdir(dir);
       await writeFile(join(dir, "old.jsonl"), "{}\n");
       await writeFile(join(dir, "new.jsonl"), "{}\n");
       await utimes(join(dir, "old.jsonl"), 1000, 1000);
       await utimes(join(dir, "new.jsonl"), 2000, 2000);
-      expect(await savedSessions("/Users/a/Example folder ", projects)).toEqual([
-        "new",
-        "old",
-      ]);
+      expect(await savedSessions("/Users/a/Clients and notes ", projects)).toEqual(["new", "old"]);
       expect(await savedSessions("/Users/a/none", projects)).toEqual([]);
     } finally {
       await rm(projects, { recursive: true, force: true });

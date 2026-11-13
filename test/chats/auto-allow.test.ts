@@ -1,6 +1,6 @@
 import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, sep } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { autoAllowed, inTemp, plainWords, tempRoots } from "../../src/chats/auto-allow.js";
 
@@ -56,9 +56,13 @@ describe("autoAllowed", () => {
     expect(
       await bash(`rm ${join(scratch, "shot.png")} ${join(homedir(), "notes.txt")}`),
     ).toBeUndefined();
-    expect(await bash(`rm -rf ${join(scratch, "..", "..", "home")}`)).toBeUndefined();
-    expect(await bash(`rm -rf ${roots[0]}`)).toBeUndefined();
-    expect(await bash(`rm -rf ${join(roots[0] ?? "/tmp", "*")}`)).toBeUndefined();
+    // Climbs out of the temp folder with "..", however deep it is: on a Mac it is in /var/folders.
+    const up = scratch.split(sep).filter(Boolean).fill("..").join(sep);
+    expect(await bash(`rm -rf ${scratch}${sep}${up}${sep}home`)).toBeUndefined();
+    // A temp folder that isn't inside another one, such as /tmp when TMPDIR is under it.
+    const outer = roots.find((root) => !roots.some((other) => root.startsWith(`${other}${sep}`)));
+    expect(await bash(`rm -rf ${outer}`)).toBeUndefined();
+    expect(await bash(`rm -rf ${join(outer ?? "/tmp", "*")}`)).toBeUndefined();
     expect(await bash(`rm -rf ${scratch} && rm -rf ${homedir()}`)).toBeUndefined();
     expect(await bash(`rm --no-preserve-root ${scratch}`)).toBeUndefined();
     expect(await bash(`cp ${join(scratch, "shot.png")} ${scratch}/b.png`)).toBeUndefined();

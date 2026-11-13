@@ -52,13 +52,13 @@ describe("audio scenes", () => {
     const s = await start({ echo: true });
     await s.user.says("what's the weather tomorrow");
     await s.wait(3000);
-    await s.user.says("hang on is that for Example City");
+    await s.user.says("hang on is that for Lisbon");
     await s.wait(25_000);
 
     // Varys's echo comes through around the user's words; the words arrive in one piece.
     // What the conversation then does with them is up to the conversation, not the call.
     expect(s.microphone.filter((line) => line.startsWith("user: hang on"))).toEqual([
-      "user: hang on is that for Example City",
+      "user: hang on is that for Lisbon",
     ]);
     expect(s.microphone).toContain(`tts: ${longAnswer}`);
     expect(s.heard().slice(0, 2)).toEqual(["chime:", `tts: ${longAnswer}`]);

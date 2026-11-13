@@ -793,7 +793,7 @@ describe("varys commands", () => {
       const transcript = join(folder, "s1.jsonl");
       await writeFile(
         transcript,
-        `${JSON.stringify({ type: "custom-title", customTitle: "Topic One", sessionId: "s1" })}\n`,
+        `${JSON.stringify({ type: "custom-title", customTitle: "Garden plans", sessionId: "s1" })}\n`,
       );
       try {
         await exec(["notify", "--source", "claude-code"], {
@@ -822,7 +822,7 @@ describe("varys commands", () => {
             reply: "Done.",
             harnessPid: 4242,
             harness: "claude-code",
-            title: "Topic One",
+            title: "Garden plans",
           },
         ],
       ]);
