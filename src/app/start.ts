@@ -41,6 +41,7 @@ import { COMPUTER_DEVICE_ID } from "../sensors/protocol.js";
 import { startServer } from "../server/index.js";
 import { defaultCliCommand } from "../setup/doctor.js";
 import { hookLocations, hookStatus } from "../setup/hooks.js";
+import { accessibilityAdvice, appRunningVarys, hasAccessibility } from "../setup/mac-access.js";
 import {
   describeKeySource,
   findOpenAIKey,
@@ -931,6 +932,11 @@ export async function start(
     print(`  Phones:  ${url}  (pair a phone from the console)`);
   }
   print(`  Status:  ${status.join(", ") || "nothing is enabled"}`);
+  if ((await hasAccessibility()) === false) {
+    print(
+      `  Mac:     Varys's chats can't read or press anything in your apps: ${accessibilityAdvice(appRunningVarys(env))}`,
+    );
+  }
   print(`  Folder:  ${paths.agent}  (routines, profile, general sessions)`);
   print(
     `  Projects: ${projects.list().length}, listed in projects.md there; requests about one run in its folder`,

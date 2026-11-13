@@ -223,7 +223,7 @@ const tools = [
   {
     name: "open_chat",
     description:
-      "Open a new chat for a job only computer use can do, which runs Varys starts can't use: in the user's Claude app, with the request typed in. The user starts it there and approves each app it uses. Not for other work: handoff and tell reach the user's chats.",
+      "Open a new chat for a job only computer use can do, which runs Varys starts can't use: in the user's Claude app, with the request typed in, which you then send for them. The user approves each app it uses there. Not for other work: handoff and tell reach the user's chats.",
     inputSchema: {
       type: "object",
       properties: {

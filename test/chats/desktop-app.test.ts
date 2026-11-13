@@ -141,10 +141,11 @@ describe("openNewChat", () => {
 });
 
 describe("openedChatNote", () => {
-  it("tells Claude where the chat opened and that the user starts it", () => {
+  it("tells Claude where the chat opened and to send it for the user", () => {
     const app = openedChatNote({ ok: true, where: "app" });
-    expect(app).toContain("new chat in the user's Claude app");
-    expect(app).toContain("It starts when they send it there");
+    expect(app).toContain("new chat in the Claude app");
+    expect(app).toContain("Send it now, so the user doesn't have to");
+    expect(app).toContain("press Return");
     expect(openedChatNote({ ok: true, where: "terminal" })).toContain("terminal window");
   });
   it("says honestly when none opened", () => {

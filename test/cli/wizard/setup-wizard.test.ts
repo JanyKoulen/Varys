@@ -187,6 +187,40 @@ describe("setup wizard", () => {
     );
   });
 
+  it("on a Mac, says which app needs Accessibility and opens that settings page", async () => {
+    const { prompter, shown } = scripted(["openai", "sk-good", "Sam"]);
+    const opened: string[] = [];
+    await runSetupWizard({
+      ...deps(prompter, {
+        platform: "darwin",
+        buildMacAudio: async (binDir) => ({ ok: true, path: join(binDir, "varys-audio") }),
+        accessibility: async () => false,
+        openPage: async (url) => {
+          opened.push(url);
+        },
+      }),
+      env: { TERM_PROGRAM: "Apple_Terminal" },
+    });
+    expect(shown).toContain("! Varys's chats can't read or press anything in your apps yet.");
+    expect(opened).toEqual([
+      "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility",
+    ]);
+  });
+
+  it("on a Mac, says so when the chats can already use apps", async () => {
+    const { prompter, shown } = scripted(["openai", "sk-good", "Sam"]);
+    await runSetupWizard(
+      deps(prompter, {
+        platform: "darwin",
+        buildMacAudio: async (binDir) => ({ ok: true, path: join(binDir, "varys-audio") }),
+        accessibility: async () => true,
+      }),
+    );
+    expect(shown).toContain(
+      "✓ Varys's chats can read and press things in your apps (Accessibility is on)",
+    );
+  });
+
   it("says how to get Claude Code, and goes on without it when asked", async () => {
     const { prompter, shown } = scripted([false, skipped, skipped]);
     await runSetupWizard(deps(prompter, { claude: false }));

@@ -8,8 +8,15 @@ import {
   saveVoiceChoice,
   usesOpenAI,
 } from "../../app/config.js";
+import { openLink } from "../../chats/desktop-app.js";
 import type { VarysPaths } from "../../core/paths.js";
 import { defaultAgentStatus, defaultCliCommand, doctor } from "../../setup/doctor.js";
+import {
+  accessibilityAdvice,
+  accessibilitySettings,
+  appRunningVarys,
+  hasAccessibility,
+} from "../../setup/mac-access.js";
 import { type ModelInstaller, modelInstallers } from "../../setup/models.js";
 import { checkOpenAIKey, type KeyCheck } from "../../setup/openai-check.js";
 import { describeKeySource, findOpenAIKey } from "../../setup/openai-key.js";
@@ -40,6 +47,13 @@ export interface WizardDependencies {
   platform?: NodeJS.Platform;
   /** Builds the Mac's audio helper; by default, with the Mac's Swift compiler. */
   buildMacAudio?: BuildMacAudio;
+  /**
+   * Whether Accessibility is on for the app Varys runs in, asking with macOS's own dialog when
+   * it is off; undefined when that can't be told.
+   */
+  accessibility?: () => Promise<boolean | undefined>;
+  /** Opens a page, e.g. a System Settings pane; by default, with the computer's own opener. */
+  openPage?: (url: string) => Promise<void>;
   agentStatus?: (name: string) => Promise<{ ok: boolean; reason?: string }>;
   exec?: (command: string, args: string[]) => Promise<number | null>;
   installers?: (config: unknown, paths: VarysPaths) => Promise<ModelInstaller[]>;
@@ -246,6 +260,19 @@ export async function runSetupWizard(deps: WizardDependencies): Promise<WizardRe
     p.note(
       `Varys uses the console page in Chrome for sound until the Mac audio helper builds (${helper.reason}).`,
     );
+  }
+  // On a Mac, Varys's chats read and press things in apps only with Accessibility on.
+  if ((deps.platform ?? process.platform) === "darwin") {
+    const allowed = await (deps.accessibility ?? (() => hasAccessibility({ ask: true })))();
+    if (allowed === true) {
+      p.done("Varys's chats can read and press things in your apps (Accessibility is on)");
+    } else if (allowed === false) {
+      p.problem(
+        "Varys's chats can't read or press anything in your apps yet.",
+        `To let them, ${accessibilityAdvice(appRunningVarys(env))}. Varys opened that page for you.`,
+      );
+      await (deps.openPage ?? openLink)(accessibilitySettings).catch(() => {});
+    }
   }
   const found: string[] = [];
   const check: Output = { out: quiet, err: (line) => found.push(line) };

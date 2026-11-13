@@ -1,6 +1,7 @@
 import { agentLabel, loginAdvice } from "../agents/kinds.js";
 import type { VarysEvent } from "../core/events.js";
 import type { AgentError } from "../core/providers.js";
+import { accessibilityRule } from "../setup/mac-access.js";
 import { profileSection } from "./profile.js";
 import { describeEvent } from "./recent-events.js";
 import type { Routine } from "./routine.js";
@@ -53,9 +54,12 @@ const toolOrder = [
   "For an app on this computer that isn't a website, use shell commands or AppleScript. To read",
   "or use what its window shows, go through its accessibility tree (on a Mac, System Events UI",
   "scripting with osascript): read the elements, act on one, then read again to check it worked.",
+  accessibilityRule(),
   "Computer use is the last resort, for what nothing else can reach, and runs Varys starts can't",
   "use it.",
-].join("\n");
+]
+  .filter((line) => line !== "")
+  .join("\n");
 
 /**
  * For runs with the user's own tools. A job only computer use can do goes to a new chat the user

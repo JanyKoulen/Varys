@@ -210,7 +210,7 @@ export type OpenedChat = { ok: true; where: "app" | "terminal" } | { ok: false; 
 /**
  * Opens a new chat for a request that needs a chat the user drives, e.g. one that must use
  * computer use, which Varys's own runs can't: in the Claude desktop app where it is installed,
- * else Claude Code in a terminal window, with the request typed in for the user to send.
+ * else Claude Code in a terminal window, with the request typed in. Claude then sends it.
  */
 export async function openNewChat(
   request: string,
@@ -231,7 +231,12 @@ export function openedChatNote(opened: OpenedChat): string {
   if (!opened.ok) {
     return `Couldn't open a new chat (${opened.detail}). Tell the user in one short line that only computer use can do this, which Varys's own chats can't use, so they can ask for it in a Claude Code chat of their own.`;
   }
-  return opened.where === "app"
-    ? "Opened a new chat in the user's Claude app with the request typed in. It starts when they send it there (the app may first ask them to confirm the folder), and it asks them before it uses each app. Tell the user that in a few words."
-    : "Opened a new Claude Code chat in a terminal window with the request typed in. It starts when the user presses Enter there, and it asks them before it uses each app. Tell the user that in a few words.";
+  const app = opened.where === "app" ? "the Claude app" : "the terminal window it opened in";
+  return [
+    `Opened a new chat in ${app} with the request typed in. Send it now, so the user doesn't have to:`,
+    `bring ${app} to the front, read its window through System Events (it may first ask to confirm`,
+    "the folder: confirm it), press Return, then read it again to check the chat started.",
+    "The new chat asks the user before it uses each app. Tell the user in a few words that it is",
+    "running there, or, if it couldn't be sent, that it waits for them to send it.",
+  ].join(" ");
 }
