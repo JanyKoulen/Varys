@@ -1,5 +1,7 @@
 export type OpenAIKeySource = "config" | "env";
 
+import { recordOrEmpty } from "../core/unknown.js";
+
 export interface FoundOpenAIKey {
   key: string;
   source: OpenAIKeySource;
@@ -26,14 +28,7 @@ export function isPlaceholderKey(key: string): boolean {
  * in config.json first, then the OPENAI_API_KEY environment variable. Empty values don't count.
  */
 export function findOpenAIKey(config: unknown, env: NodeJS.ProcessEnv): FoundOpenAIKey | undefined {
-  const openai =
-    typeof config === "object" && config !== null
-      ? (config as Record<string, unknown>).openai
-      : undefined;
-  const fromConfig =
-    typeof openai === "object" && openai !== null
-      ? (openai as Record<string, unknown>).apiKey
-      : undefined;
+  const fromConfig = recordOrEmpty(recordOrEmpty(config).openai).apiKey;
   if (typeof fromConfig === "string" && fromConfig.trim() !== "") {
     return { key: fromConfig.trim(), source: "config", placeholder: isPlaceholderKey(fromConfig) };
   }

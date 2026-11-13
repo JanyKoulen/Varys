@@ -5,8 +5,9 @@ import { parseArgs } from "node:util";
 import { builtInAgents, defaultAgentId, findAgentKind, noAgentId } from "../agents/kinds.js";
 import { runCommand } from "../agents/process.js";
 import { defaultConfig, readConfigFile, type SpeechMode } from "../app/config.js";
-import type { Output } from "../cli/commands.js";
+import type { Output } from "../core/output.js";
 import type { VarysPaths } from "../core/paths.js";
+import { errorMessage, recordOrEmpty } from "../core/unknown.js";
 import { ensureAgentWorkspace, moveToGeneralFolder } from "../routines/workspace.js";
 import { buildMacAudio } from "../sensors/mac-audio.js";
 import { pickedKeys } from "../voice/config.js";
@@ -136,7 +137,7 @@ export async function setup(options: SetupOptions, deps: SetupDependencies): Pro
         say(`Model ready: ${installer.label}`);
       } catch (error) {
         // Counted once, by the check below, which lists every missing model.
-        output.err(`Could not install ${installer.label}: ${(error as Error).message}`);
+        output.err(`Could not install ${installer.label}: ${errorMessage(error)}`);
       }
     }
     const missing: string[] = [];
@@ -237,14 +238,12 @@ export async function prepareMacAudio(
   options: { log: (line: string) => void; platform: NodeJS.Platform; build?: BuildMacAudio },
 ): Promise<MacAudioResult | undefined> {
   if (options.platform !== "darwin") return undefined;
-  if (typeof config === "object" && config !== null && "macAudio" in config) {
-    if ((config as { macAudio?: unknown }).macAudio === false) return undefined;
-  }
+  if (recordOrEmpty(config).macAudio === false) return undefined;
   try {
     const built = await (options.build ?? buildMacAudio)(join(paths.home, "bin"), options.log);
     return built.ok ? { ok: true } : { ok: false, reason: built.reason };
   } catch (error) {
-    return { ok: false, reason: (error as Error).message };
+    return { ok: false, reason: errorMessage(error) };
   }
 }
 

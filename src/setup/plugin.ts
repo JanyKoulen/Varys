@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { varysPluginId } from "../agents/claude-plugin.js";
 import { runCommand } from "../agents/process.js";
 import type { VarysPaths } from "../core/paths.js";
+import { isRecord } from "../core/unknown.js";
 import { type HookLocations, hookStatus, updateHooks } from "./hooks.js";
 
 // Varys reaches Claude Code as one plugin: the tools (its MCP server), the hooks and the skill,
@@ -60,8 +61,7 @@ export function parsePluginList(stdout: string): ClaudePluginState | undefined {
   }
   if (!Array.isArray(list)) return undefined;
   const entry = list.find(
-    (item): item is Record<string, unknown> =>
-      typeof item === "object" && item !== null && item.id === claudePluginId,
+    (item): item is Record<string, unknown> => isRecord(item) && item.id === claudePluginId,
   );
   if (entry === undefined) return undefined;
   const folder = entry.readFromFolder ?? entry.installPath;

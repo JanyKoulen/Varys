@@ -5,6 +5,7 @@ import type { AgentKind, AgentSettings } from "../agents/kind.js";
 import { agentKinds, builtInAgents, defaultAgentId, noAgentId } from "../agents/kinds.js";
 import { writePrivateFile } from "../core/files.js";
 import { soundEventNames } from "../core/sounds.js";
+import { errorMessage, recordOrEmpty } from "../core/unknown.js";
 import type { ComputerAudioSettings } from "../sensors/computer-audio.js";
 import { cameraDeviceId, type NetworkCameraSettings } from "../sensors/network-camera.js";
 import { type PlaceSettings, type Role, roles } from "../server/places.js";
@@ -331,7 +332,7 @@ export async function savePlaceChoice(
   device: string | undefined,
 ): Promise<void> {
   const raw = withPlaces(await readConfigFile(path));
-  const root = typeof raw === "object" && raw !== null ? (raw as Record<string, unknown>) : {};
+  const root = recordOrEmpty(raw);
   const places = placesConfigSchema.parse(root.places);
   const current: Record<string, unknown> = {
     ...(places[place] ?? { devices: "all", folders: "all" }),
@@ -354,17 +355,9 @@ export async function saveVoiceChoice(
   mode: SpeechMode,
   apiKey?: string,
 ): Promise<void> {
-  const raw = await readConfigFile(path);
-  const root = typeof raw === "object" && raw !== null ? (raw as Record<string, unknown>) : {};
-  const voice = (typeof root.voice === "object" && root.voice !== null ? root.voice : {}) as Record<
-    string,
-    unknown
-  >;
-  const part = (key: string) =>
-    (typeof voice[key] === "object" && voice[key] !== null ? voice[key] : {}) as Record<
-      string,
-      unknown
-    >;
+  const root = recordOrEmpty(await readConfigFile(path));
+  const voice = recordOrEmpty(root.voice);
+  const part = (key: string) => recordOrEmpty(voice[key]);
   // Online, a cloud voice or transcription already picked, such as ElevenLabs', stays.
   const picked = pickedProviders(root);
   const online = (provider: { name: string; models?: unknown } | undefined) =>
@@ -384,18 +377,15 @@ export async function saveVoiceChoice(
     },
   };
   if (apiKey !== undefined) {
-    const openai = typeof root.openai === "object" && root.openai !== null ? root.openai : {};
-    next.openai = { ...openai, apiKey };
+    next.openai = { ...recordOrEmpty(root.openai), apiKey };
   }
   await writeConfigFile(path, next);
 }
 
 /** Keeps what the live voice calls the user. */
 export async function saveUserName(path: string, name: string): Promise<void> {
-  const raw = await readConfigFile(path);
-  const root = typeof raw === "object" && raw !== null ? (raw as Record<string, unknown>) : {};
-  const conversation =
-    typeof root.conversation === "object" && root.conversation !== null ? root.conversation : {};
+  const root = recordOrEmpty(await readConfigFile(path));
+  const conversation = recordOrEmpty(root.conversation);
   await writeConfigFile(path, { ...root, conversation: { ...conversation, userName: name } });
 }
 
@@ -418,8 +408,7 @@ export async function readConfigFile(path: string): Promise<unknown> {
   try {
     return JSON.parse(text);
   } catch (error) {
-    const reason = error instanceof Error ? error.message : String(error);
-    throw new ConfigError(`config.json is not valid JSON: ${reason}`);
+    throw new ConfigError(`config.json is not valid JSON: ${errorMessage(error)}`);
   }
 }
 

@@ -1,14 +1,15 @@
 import { join } from "node:path";
 import { parseAppConfig, readConfigFile, savePlaceChoice } from "../app/config.js";
 import { type ControlClient, NotRunningError } from "../control/control-client.js";
+import type { Output } from "../core/output.js";
 import type { VarysPaths } from "../core/paths.js";
+import { errorMessage } from "../core/unknown.js";
 import { COMPUTER_AUDIO_DEVICE_ID, COMPUTER_AUDIO_NAME } from "../sensors/computer-audio.js";
 import { MAC_AUDIO_DEVICE_ID, MAC_AUDIO_NAME } from "../sensors/mac-audio.js";
 import { cameraDeviceId } from "../sensors/network-camera.js";
 import { COMPUTER_DEVICE_ID } from "../sensors/protocol.js";
 import { openDeviceStore } from "../server/devices.js";
 import { findChoice, parseRole, type Role, roles } from "../server/places.js";
-import type { Output } from "./commands.js";
 
 export const useUsage =
   "Usage: varys use [<mic|camera|speaker> <device|auto>] [--place <place>], e.g. varys use camera phone";
@@ -98,7 +99,7 @@ export async function use(
     return 0;
   } catch (error) {
     if (!(error instanceof NotRunningError)) {
-      output.err(error instanceof Error ? error.message : String(error));
+      output.err(errorMessage(error));
       return 1;
     }
   }
@@ -127,7 +128,7 @@ export async function use(
     );
     return 0;
   } catch (error) {
-    output.err(error instanceof Error ? error.message : String(error));
+    output.err(errorMessage(error));
     return 1;
   }
 }

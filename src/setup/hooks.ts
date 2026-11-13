@@ -8,6 +8,7 @@ import {
 } from "../agents/claude-code.js";
 import { claudeSettingsPath } from "../agents/claude-plugin.js";
 import { writePrivateFile } from "../core/files.js";
+import { errorMessage, isRecord, recordOrEmpty } from "../core/unknown.js";
 
 export { claudeAllowedCommand, claudeApproveCommand };
 
@@ -117,14 +118,11 @@ function withoutVarys(groups: unknown): unknown[] {
     return [];
   }
   return groups.flatMap((group: unknown) => {
-    if (typeof group !== "object" || group === null || !Array.isArray((group as Json).hooks)) {
+    if (!isRecord(group) || !Array.isArray(group.hooks)) {
       return [group];
     }
-    const hooks = ((group as Json).hooks as unknown[]).filter(
-      (hook) =>
-        !(typeof hook === "object" && hook !== null && isClaudeHook((hook as Json).command)),
-    );
-    return hooks.length === 0 ? [] : [{ ...(group as Json), hooks }];
+    const hooks = group.hooks.filter((hook) => !(isRecord(hook) && isClaudeHook(hook.command)));
+    return hooks.length === 0 ? [] : [{ ...group, hooks }];
   });
 }
 
@@ -136,10 +134,7 @@ function hasVarys(groups: unknown): boolean {
 
 async function updateClaude(path: string, cli: readonly string[] | undefined): Promise<boolean> {
   const settings = await readClaudeSettings(path);
-  const hooks: Json =
-    typeof settings.hooks === "object" && settings.hooks !== null
-      ? { ...(settings.hooks as Json) }
-      : {};
+  const hooks: Json = { ...recordOrEmpty(settings.hooks) };
   const wanted = new Map(cli === undefined ? [] : claudeHooks(cli));
   for (const event of allClaudeEvents) {
     const kept = withoutVarys(hooks[event]);
@@ -227,7 +222,7 @@ export async function updateHooks({ locations, cli, say, only }: HookOptions): P
       );
     } catch (error) {
       problems += 1;
-      say(`Could not update ${locations.claudeSettings}: ${(error as Error).message}`);
+      say(`Could not update ${locations.claudeSettings}: ${errorMessage(error)}`);
     }
   }
 
@@ -243,7 +238,7 @@ export async function updateHooks({ locations, cli, say, only }: HookOptions): P
       }
     } catch (error) {
       problems += 1;
-      say(`Could not update ${locations.codexConfig}: ${(error as Error).message}`);
+      say(`Could not update ${locations.codexConfig}: ${errorMessage(error)}`);
     }
   }
   return problems;

@@ -1,4 +1,5 @@
 import { type EventOf, type EventType, eventSchema, type VarysEvent } from "./events.js";
+import { errorMessage } from "./unknown.js";
 
 export type EventHandler<E extends VarysEvent = VarysEvent> = (event: E) => void | Promise<void>;
 export type Unsubscribe = () => void;
@@ -16,7 +17,7 @@ export interface EventBusOptions {
 }
 
 function logHandlerError(error: unknown, event: VarysEvent): void {
-  const message = error instanceof Error ? error.message : String(error);
+  const message = errorMessage(error);
   console.error(`event handler for ${event.type} failed: ${message}`);
 }
 

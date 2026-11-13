@@ -10,6 +10,7 @@ import { hasClaudeDesktop, openElsewhere, openInClaudeDesktop } from "../../chat
 import { type ControlClient, NotRunningError } from "../../control/control-client.js";
 import type { ViewState } from "../../control/control-protocol.js";
 import type { VarysPaths } from "../../core/paths.js";
+import { errorMessage } from "../../core/unknown.js";
 import { createDayBook, dayBookFile } from "../../routines/day-session.js";
 import {
   type Connection,
@@ -413,7 +414,7 @@ export async function runView(options: ViewOptions): Promise<number> {
     }, noticeMs);
     redraw();
   };
-  const failed = (error: unknown) => notice(error instanceof Error ? error.message : String(error));
+  const failed = (error: unknown) => notice(errorMessage(error));
 
   const setState = (state: ViewState) => {
     frame.state = state;
@@ -430,7 +431,7 @@ export async function runView(options: ViewOptions): Promise<number> {
         if (frame.connection === "connected") frame.connection = "connecting";
       } catch (error) {
         if (!(error instanceof NotRunningError)) {
-          frame.notice = error instanceof Error ? error.message : String(error);
+          frame.notice = errorMessage(error);
         }
         if (child === undefined && frame.connection !== "stopping") {
           frame.connection = "not running";

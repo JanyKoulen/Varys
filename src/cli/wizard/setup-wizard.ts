@@ -8,7 +8,9 @@ import {
   saveVoiceChoice,
   usesOpenAI,
 } from "../../app/config.js";
+import type { Output } from "../../core/output.js";
 import type { VarysPaths } from "../../core/paths.js";
+import { errorMessage } from "../../core/unknown.js";
 import { defaultAgentStatus, defaultCliCommand, doctor } from "../../setup/doctor.js";
 import { hearingModels, type ModelInstaller, modelInstallers } from "../../setup/models.js";
 import { checkOpenAIKey, type KeyCheck } from "../../setup/openai-check.js";
@@ -21,7 +23,6 @@ import {
   prepareHome,
   prepareMacAudio,
 } from "../../setup/setup.js";
-import type { Output } from "../commands.js";
 import { learnYou } from "./learn-you.js";
 import { type MacSwitches, macPermissionsStep } from "./mac-permissions.js";
 import { type Prompter, skipped } from "./prompts.js";
@@ -86,7 +87,7 @@ function downloads(say: Prompter) {
           });
         }
       } catch (error) {
-        failed.push({ installer, reason: error instanceof Error ? error.message : String(error) });
+        failed.push({ installer, reason: errorMessage(error) });
       }
       current = 0;
       finished += installer.bytes;

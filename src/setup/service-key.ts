@@ -1,3 +1,4 @@
+import { isRecord, recordOrEmpty } from "../core/unknown.js";
 import type { ProviderKey } from "../voice/provider.js";
 
 export type KeySource = "config" | "env";
@@ -11,14 +12,7 @@ export function findServiceKey(
   key: ProviderKey,
   env: NodeJS.ProcessEnv,
 ): KeySource | undefined {
-  const section =
-    typeof config === "object" && config !== null
-      ? (config as Record<string, unknown>)[key.service]
-      : undefined;
-  const fromConfig =
-    typeof section === "object" && section !== null
-      ? (section as Record<string, unknown>).apiKey
-      : undefined;
+  const fromConfig = recordOrEmpty(recordOrEmpty(config)[key.service]).apiKey;
   if (typeof fromConfig === "string" && fromConfig.trim() !== "") return "config";
   const fromEnv = env[key.env];
   return fromEnv !== undefined && fromEnv.trim() !== "" ? "env" : undefined;
@@ -33,9 +27,6 @@ export function describeServiceKeySource(key: ProviderKey, source: KeySource): s
 
 /** Whether config.json has a `<service>.apiKey`, even an empty one. */
 export function hasKeySlot(config: unknown, service: string): boolean {
-  const section =
-    typeof config === "object" && config !== null
-      ? (config as Record<string, unknown>)[service]
-      : undefined;
-  return typeof section === "object" && section !== null && "apiKey" in section;
+  const section = recordOrEmpty(config)[service];
+  return isRecord(section) && "apiKey" in section;
 }

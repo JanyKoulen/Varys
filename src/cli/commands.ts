@@ -31,19 +31,16 @@ import {
 import { type ControlClient, ControlError, NotRunningError } from "../control/control-client.js";
 import { maxKeyFrames, maxObserveSeconds, retryFilePath } from "../control/control-protocol.js";
 import { customEventNameProblem } from "../core/events.js";
+import type { Output } from "../core/output.js";
 import type { VarysPaths } from "../core/paths.js";
 import { soundKind } from "../core/sounds.js";
+import { errorMessage } from "../core/unknown.js";
 import { parseDuration } from "../routines/duration.js";
 import { loadRoutines } from "../routines/load.js";
 import { type LessonKind, lessonLines, lessonWaiting } from "../senses/lesson-words.js";
 import { maxWatchMs, watchEventProblem } from "../senses/watches.js";
 import { keyFingerprint } from "../server/certificate.js";
 import { readTimings, type Timings, timingSummary } from "./trace-timing.js";
-
-export interface Output {
-  out: (line: string) => void;
-  err: (line: string) => void;
-}
 
 export interface CommandContext {
   output: Output;
@@ -71,7 +68,7 @@ export interface CommandContext {
 type Command = (args: string[], context: CommandContext) => Promise<number>;
 
 function fail(output: Output, error: unknown): number {
-  output.err(error instanceof Error ? error.message : String(error));
+  output.err(errorMessage(error));
   return 1;
 }
 
@@ -304,7 +301,7 @@ const notify: Command = async (args, { output, client, env, paths, readStdin, fi
     }
   } catch (error) {
     if (!(error instanceof ControlError) && !(error instanceof SyntaxError)) {
-      output.err(`varys notify: ${error instanceof Error ? error.message : String(error)}`);
+      output.err(`varys notify: ${errorMessage(error)}`);
     }
   } finally {
     output.out(result);
@@ -376,7 +373,7 @@ const approve: Command = async (_args, { output, client, env, readStdin, answere
       !(error instanceof SyntaxError) &&
       !(error instanceof Error && error.name === "AbortError")
     ) {
-      output.err(`varys approve: ${error instanceof Error ? error.message : String(error)}`);
+      output.err(`varys approve: ${errorMessage(error)}`);
     }
   } finally {
     done.abort();
@@ -406,7 +403,7 @@ const allowed: Command = async (_args, { output, client, paths, readStdin }) => 
     // Left behind by a Varys that stopped: without it the launcher answers without Node again.
     if (error instanceof NotRunningError) await rm(retryFilePath(paths), { force: true });
     else if (!(error instanceof ControlError) && !(error instanceof SyntaxError)) {
-      output.err(`varys allowed: ${error instanceof Error ? error.message : String(error)}`);
+      output.err(`varys allowed: ${errorMessage(error)}`);
     }
   } finally {
     output.out(result);
@@ -702,7 +699,7 @@ const learn: Command = async (args, { output, client }) => {
       }
     } catch (error) {
       failed += 1;
-      output.err(`! ${error instanceof Error ? error.message : String(error)}`);
+      output.err(`! ${errorMessage(error)}`);
       // Varys isn't running: the other lesson can't happen either.
       if (error instanceof NotRunningError) break;
     }
@@ -784,7 +781,7 @@ const today: Command = async (args, context) => {
     try {
       await (openLink ?? (await import("./wizard/terminal.js")).openUrl)(url);
     } catch (error) {
-      output.err(`Could not open it: ${error instanceof Error ? error.message : String(error)}`);
+      output.err(`Could not open it: ${errorMessage(error)}`);
       return 1;
     }
     return 0;

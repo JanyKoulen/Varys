@@ -14,16 +14,17 @@ import { createRunQueue } from "../agents/run-queue.js";
 import { openedChatNote, openNewChat } from "../chats/desktop-app.js";
 import { processAlive } from "../chats/harness.js";
 import { createProjects, savedSessions } from "../chats/projects.js";
-import type { Output } from "../cli/commands.js";
 import { startControlServer } from "../control/control-server.js";
 import { createConductor } from "../conversation/conductor.js";
 import { createConversationTasks } from "../conversation/conversation-tasks.js";
 import { createLiveVoice, type LiveVoiceParts } from "../conversation/live-voice.js";
 import { createLocalVoice } from "../conversation/local-voice.js";
 import { createEventBus } from "../core/event-bus.js";
+import type { Output } from "../core/output.js";
 import { placeTasksFolder, type VarysPaths } from "../core/paths.js";
 import type { Agent, PersonDetection, TextToSpeech } from "../core/providers.js";
 import { soundKind, soundKinds } from "../core/sounds.js";
+import { errorMessage } from "../core/unknown.js";
 import { createTapeRecorder } from "../recording/tape-recorder.js";
 import { createDayBook, dayBookFile } from "../routines/day-session.js";
 import { profileFileName, readProfile } from "../routines/profile.js";
@@ -119,10 +120,6 @@ export function parseStartArgs(args: string[]): StartOptions {
   return { ...(port === undefined ? {} : { port }), verbose: values.verbose };
 }
 
-function message(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
-
 /** The agents Varys runs in `cwd`, by id: its own folder, or a project's for a task started there. */
 function agents(
   config: ReturnType<typeof parseAppConfig>,
@@ -208,7 +205,7 @@ export async function start(
       : {}),
   });
   const bus = createEventBus({
-    onHandlerError: (error, event) => warn(`handling ${event.type} failed: ${message(error)}`),
+    onHandlerError: (error, event) => warn(`handling ${event.type} failed: ${errorMessage(error)}`),
   });
   const listeners: DeviceListener[] = [];
   const status = noSenses();
@@ -297,7 +294,7 @@ export async function start(
           } catch (error) {
             faces = undefined;
             facesLoading = false;
-            facesOff = `Telling who is on camera is off: ${message(error)} (varys setup tries again)`;
+            facesOff = `Telling who is on camera is off: ${errorMessage(error)} (varys setup tries again)`;
             say(facesOff);
           }
         })();
@@ -347,7 +344,7 @@ export async function start(
       onError: (deviceId, error) => {
         if (options.verbose && !reported.has(deviceId)) {
           reported.add(deviceId);
-          print(`  camera ${deviceId}: ${message(error)}`);
+          print(`  camera ${deviceId}: ${errorMessage(error)}`);
         }
       },
       ...settings,
@@ -399,7 +396,7 @@ export async function start(
     }
   } catch (error) {
     faces = undefined;
-    facesOff = `Person detection is off: ${message(error)}`;
+    facesOff = `Person detection is off: ${errorMessage(error)}`;
     warn(facesOff);
   }
 
@@ -453,7 +450,7 @@ export async function start(
         tagger = await loadSoundTagger(paths.models);
         status.hears.push(`sounds: ${soundWords}`);
       } catch (error) {
-        warn(`Sound events are off: ${message(error)}`);
+        warn(`Sound events are off: ${errorMessage(error)}`);
       }
     } else {
       // A Varys set up before sounds existed: fetch the small model now rather than ask for setup.
@@ -469,7 +466,7 @@ export async function start(
           else app.log(line);
         })
         .catch((error: unknown) => {
-          const line = `Sound events are off: ${message(error)} (varys setup tries again)`;
+          const line = `Sound events are off: ${errorMessage(error)} (varys setup tries again)`;
           if (app === undefined) warn(line);
           else app.log(line);
         });
@@ -491,7 +488,7 @@ export async function start(
   });
   await projects
     .refresh()
-    .catch((error: unknown) => warn(`Could not list projects: ${message(error)}`));
+    .catch((error: unknown) => warn(`Could not list projects: ${errorMessage(error)}`));
   const projectRefresh = setInterval(() => void projects.refresh().catch(() => {}), 10 * 60_000);
   projectRefresh.unref();
   // Claude's side of conversations: Varys's own folder, and projects where a task starts.
@@ -603,7 +600,7 @@ export async function start(
             '"Hey Varys" opens a conversation: the live voice listens, Claude answers',
           );
         } catch (error) {
-          warn(`The live voice is off: ${message(error)}`);
+          warn(`The live voice is off: ${errorMessage(error)}`);
         }
       }
       if (conversation === undefined && answers !== undefined) {
@@ -629,7 +626,7 @@ export async function start(
           ears = () => createEars(detectors());
         } catch (error) {
           traceFile.write(
-            `  speech detector unavailable, attention goes by loudness: ${message(error)}`,
+            `  speech detector unavailable, attention goes by loudness: ${errorMessage(error)}`,
           );
           ears = () => createEars();
         }
@@ -743,10 +740,10 @@ export async function start(
         });
       }
     } catch (error) {
-      warn(`Spoken commands are off: ${message(error)}`);
+      warn(`Spoken commands are off: ${errorMessage(error)}`);
     }
   } catch (error) {
-    warn(`Voice is off: ${message(error)}`);
+    warn(`Voice is off: ${errorMessage(error)}`);
   }
 
   if (ownAgent === undefined) {
@@ -801,7 +798,7 @@ export async function start(
     usage: (agent, tokens) => server.usage.record(agent, tokens),
     onLogin: (agent, ok) => {
       recordLogin(paths.state, agent, ok).catch((error: unknown) =>
-        print(`  could not save the login state: ${message(error)}`),
+        print(`  could not save the login state: ${errorMessage(error)}`),
       );
     },
     listeners,

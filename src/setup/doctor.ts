@@ -14,13 +14,14 @@ import { runCommand } from "../agents/process.js";
 import { inboxAnswers } from "../agents/session-inbox.js";
 import { parseAppConfig, readConfigFile, usesOpenAI } from "../app/config.js";
 import { traceFilePath } from "../app/trace-file.js";
-import type { Output } from "../cli/commands.js";
 import type {
   AgentsResponse,
   PlacesResponse,
   SensorsResponse,
 } from "../control/control-protocol.js";
+import type { Output } from "../core/output.js";
 import type { VarysPaths } from "../core/paths.js";
+import { errorMessage } from "../core/unknown.js";
 import { loadRoutines } from "../routines/load.js";
 import { profileFileName, profileMaxChars } from "../routines/profile.js";
 import { faceFileName, faceProgress, parseVisionConfig } from "../vision/index.js";
@@ -179,7 +180,7 @@ export async function doctor(deps: DoctorDependencies): Promise<number> {
     );
     pass(`Config: ${paths.config}`);
   } catch (error) {
-    problem((error as Error).message, `correct ${paths.config}, or move it away and run setup.`);
+    problem(errorMessage(error), `correct ${paths.config}, or move it away and run setup.`);
   }
   const status = deps.agentStatus ?? defaultAgentStatus(paths, kinds);
 

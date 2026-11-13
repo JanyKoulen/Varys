@@ -1,12 +1,12 @@
 import { readFileSync } from "node:fs";
 import { loadAgentKinds } from "../app/config.js";
 import { createControlClient } from "../control/control-client.js";
+import type { Output } from "../core/output.js";
 import { varysPaths } from "../core/paths.js";
+import { errorMessage } from "../core/unknown.js";
 import { serveMcp } from "../mcp/server.js";
-import { type CommandContext, commands, type Output } from "./commands.js";
+import { type CommandContext, commands } from "./commands.js";
 import { closestCommand, helpFor, usage } from "./help.js";
-
-export type { Output } from "./commands.js";
 
 export function readVersion(): string {
   const manifest: unknown = JSON.parse(
@@ -131,7 +131,7 @@ export async function run(
   try {
     return await command(rest, { ...context, output });
   } catch (error) {
-    output.err(error instanceof Error ? error.message : String(error));
+    output.err(errorMessage(error));
     return 2;
   }
 }
