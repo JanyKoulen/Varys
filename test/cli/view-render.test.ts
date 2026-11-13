@@ -162,7 +162,36 @@ describe("terminal view", () => {
     }).join("\n");
     expect(text).toContain("Varys isn't running.");
     expect(text).toContain("port 8443 is in use");
-    expect(text).toContain("↵ start Varys · esc quit");
+    expect(text).toContain("↵ start Varys · ? all keys · esc quit");
+  });
+
+  it("names its keys in words at any width, and ? lists them all", () => {
+    const foot = (columns: number) => render(columns, 24).at(-1)?.trim();
+    expect(foot(120)).toBe(
+      "↑↓ pick · ↵ open · d devices · p pair a phone · tab log · ? all keys · esc quit",
+    );
+    expect(foot(80)).toBe("↑↓ pick · ↵ open · d devices · ? all keys · esc quit");
+    expect(foot(40)).toBe("↵ open · ? all keys · esc quit");
+    const help = render(80, 24, { help: true });
+    const text = help.join("\n");
+    expect(text).toContain("KEYS");
+    for (const words of [
+      "pick a row in AGENTS",
+      "make a new routine, with Claude",
+      "switch to the next camera",
+      "quit this view; Varys keeps running",
+      "say “Hey Varys”",
+    ]) {
+      expect(text).toContain(words);
+    }
+    expect(help.at(-1)?.trim()).toBe("any key closes this");
+    expect(render(80, 24, { help: true, ownsVarys: true }).join("\n")).toContain(
+      "quit, and stop Varys: this view started it",
+    );
+    // Even before Varys answers.
+    expect(render(80, 24, { connection: "not running", help: true }).join("\n")).toContain(
+      "pick a row in AGENTS",
+    );
   });
 
   it("says quitting stops Varys when this view started it", () => {
@@ -275,6 +304,20 @@ describe("terminal view keys", () => {
     });
     expect(keyAction({ name: "d" }, "connected", false, true)).toEqual({ type: "closeDevices" });
     expect(keyAction({ name: "n" }, "connected", false, true)).toEqual({ type: "none" });
+  });
+
+  it("opens the keys panel with ?, and any key closes it", () => {
+    expect(keyAction({ sequence: "?" }, "connected", false)).toEqual({ type: "help" });
+    expect(keyAction({ sequence: "?" }, "not running", false)).toEqual({ type: "help" });
+    expect(keyAction({ name: "n" }, "connected", false, false, true)).toEqual({
+      type: "closeHelp",
+    });
+    expect(keyAction({ name: "escape" }, "connected", false, false, true)).toEqual({
+      type: "closeHelp",
+    });
+    expect(keyAction({ name: "c", ctrl: true }, "connected", false, false, true)).toEqual({
+      type: "quit",
+    });
   });
 
   it("starts Varys from the not-running screen", () => {

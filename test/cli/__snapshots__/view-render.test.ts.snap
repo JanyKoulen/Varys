@@ -25,7 +25,7 @@ exports[`terminal view > draws the narrow layout at 80 columns 1`] = `
 │                                  to play.                                    │
 │           game      ⠋  working · adding the pause menu                       │
 ╰──────────────────────────────────────────────────────────────────────────────╯
- ↑↓ · ↵ open · n · e · d · p · t · tab · esc                                    
+ ↑↓ pick · ↵ open · d devices · ? all keys · esc quit                           
 "
 `;
 
@@ -70,6 +70,6 @@ exports[`terminal view > draws the wide layout at 120 columns 1`] = `
 │                                  to play.                                                                            │
 │           game      ⠋  working · adding the pause menu                                                               │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
- ↑↓ pick · ↵ open · n routine · e behaviour · d devices · p pair · t theme · tab log · esc quit                         
+ ↑↓ pick · ↵ open · d devices · p pair a phone · tab log · ? all keys · esc quit                                        
 "
 `;

@@ -45,6 +45,8 @@ export type KeyAction =
   | { type: "unpair" }
   | { type: "theme" }
   | { type: "toggle" }
+  | { type: "help" }
+  | { type: "closeHelp" }
   | { type: "start" }
   | { type: "quit" }
   | { type: "none" };
@@ -55,8 +57,12 @@ export function keyAction(
   connection: Connection,
   pairing: boolean,
   devices = false,
+  help = false,
 ): KeyAction {
   if (key.ctrl === true && (key.name === "c" || key.name === "d")) return { type: "quit" };
+  // The keys panel: any key closes it, so nothing done there by mistake.
+  if (help) return { type: "closeHelp" };
+  if (key.sequence === "?") return { type: "help" };
   if (pairing) {
     return key.name === "escape" || key.name === "p" || key.name === "q"
       ? { type: "unpair" }
@@ -610,6 +616,7 @@ export async function runView(options: ViewOptions): Promise<number> {
         frame.connection,
         frame.pairing !== undefined,
         frame.devices !== undefined,
+        frame.help === true,
       );
       switch (action.type) {
         case "move": {
@@ -663,6 +670,14 @@ export async function runView(options: ViewOptions): Promise<number> {
           return;
         case "toggle":
           frame.pane = frame.pane === "log" ? "flow" : "log";
+          redraw();
+          return;
+        case "help":
+          frame.help = true;
+          redraw();
+          return;
+        case "closeHelp":
+          delete frame.help;
           redraw();
           return;
         case "start":

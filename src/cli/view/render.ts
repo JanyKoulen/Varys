@@ -54,6 +54,8 @@ export interface Frame {
   pairing?: Pairing;
   /** Shown over the view while picking the microphone, camera and speaker. */
   devices?: DevicePanel;
+  /** Shown over the view after `?`: every key and what it does. */
+  help?: boolean;
 }
 
 export interface RenderOptions {
@@ -87,9 +89,30 @@ const logo = "▓▒░ V A R Y S ░▒▓";
 const eyePanelWidth = 36;
 const wideColumns = 100;
 const minFlow = 4;
-const keysWide =
-  "↑↓ pick · ↵ open · n routine · e behaviour · d devices · p pair · t theme · tab log · esc quit";
-const keysNarrow = "↑↓ · ↵ open · n · e · d · p · t · tab · esc";
+/**
+ * The foot's keys, most used first, each with its word: the first set that fits is shown.
+ * Every key, with what it does, is one `?` away.
+ */
+const footKeys = [
+  "↑↓ pick · ↵ open · d devices · p pair a phone · tab log · ? all keys · esc quit",
+  "↑↓ pick · ↵ open · d devices · ? all keys · esc quit",
+  "↵ open · ? all keys · esc quit",
+  "? keys · esc quit",
+];
+
+/** Every key of the view, with what it does, for the `?` panel. */
+const helpKeys: readonly [key: string, does: string][] = [
+  ["↑ ↓", "pick a row in AGENTS"],
+  ["↵", "open the picked chat; on varys, today's chat with Varys"],
+  ["n", "make a new routine, with Claude"],
+  ["e", "change how Varys behaves, with Claude"],
+  ["d", "pick the microphone, camera and speaker"],
+  ["c", "switch to the next camera"],
+  ["p", "pair a phone: shows a code to scan"],
+  ["tab", "switch between the flow and Varys's log"],
+  ["t", "change the colours"],
+  ["esc", "quit"],
+];
 
 /** "now", "4m", "3h" or "2d" since `at`. */
 export function ago(now: number, at: number): string {
@@ -702,20 +725,22 @@ function header(frame: Frame, options: RenderOptions, paint: Paint): string {
 function footer(frame: Frame, options: RenderOptions, paint: Paint): string {
   const { columns } = options;
   const quit = frame.ownsVarys ? "esc stop Varys and quit" : "esc quit";
-  const keys =
-    frame.connection === "connected"
-      ? frame.pairing !== undefined
-        ? "p or esc close"
-        : frame.devices !== undefined
-          ? "↑↓ mic, camera or speaker · ←→ device · d or esc close"
-          : columns >= 110
-            ? keysWide.replace("esc quit", quit)
-            : keysNarrow
-      : frame.connection === "not running"
-        ? "↵ start Varys · esc quit"
-        : quit;
   const notice = frame.notice ?? "";
   const room = columns - 1 - width(notice) - 2;
+  const fitting = (choices: readonly string[]) =>
+    choices.find((choice) => width(choice) <= room) ?? choices.at(-1) ?? "";
+  const keys =
+    frame.help === true
+      ? "any key closes this"
+      : frame.connection === "connected"
+        ? frame.pairing !== undefined
+          ? "p or esc close"
+          : frame.devices !== undefined
+            ? "↑↓ mic, camera or speaker · ←→ device · d or esc close"
+            : fitting([...footKeys.map((keys) => keys.replace("esc quit", quit)), ...footKeys])
+        : frame.connection === "not running"
+          ? "↵ start Varys · ? all keys · esc quit"
+          : quit;
   return line(
     [
       { text: " " },
@@ -839,6 +864,28 @@ function pairingOverlay(pairing: Pairing, options: RenderOptions, paint: Paint):
       ]
     : code;
   return box([{ text: "PAIR A PHONE", tone: "brand", bold: true }], body, w, paint);
+}
+
+/** The `?` panel: each key of the view in words, and how to talk to Varys. */
+function helpOverlay(frame: Frame, options: RenderOptions, paint: Paint): string[] {
+  const w = Math.min(options.columns, 68);
+  const keyWidth = 5;
+  const body: Seg[][] = helpKeys.map(([key, does]) => [
+    { text: fixed(key, keyWidth), tone: "brand", bold: true },
+    {
+      text:
+        key === "esc" && frame.ownsVarys
+          ? "quit, and stop Varys: this view started it"
+          : key === "esc"
+            ? "quit this view; Varys keeps running"
+            : does,
+      tone: "ink",
+    },
+  ]);
+  body.push([]);
+  body.push([{ text: "This view only shows what Varys does: there is no typing.", tone: "quiet" }]);
+  body.push([{ text: "To talk to Varys, say “Hey Varys”.", tone: "quiet" }]);
+  return box([{ text: "KEYS", tone: "brand", bold: true }], body, w, paint);
 }
 
 const panelWords = { microphone: "mic", camera: "camera", speaker: "speaker" } as const;
@@ -1111,32 +1158,34 @@ export function renderView(frame: Frame, options: RenderOptions): string[] {
             ];
       lines.push(...box(title, shown, columns, paint));
     }
-
-    const overlay =
-      frame.pairing !== undefined
-        ? pairingOverlay(frame.pairing, options, paint)
-        : frame.devices !== undefined
-          ? devicesOverlay(frame.devices, options, paint)
-          : undefined;
-    if (overlay !== undefined) {
-      const startRow = Math.max(
-        0,
-        Math.min(2, rows - 1 - overlay.length),
-        Math.floor((rows - overlay.length) / 2),
-      );
-      const leftPad = Math.max(0, Math.floor((columns - width(overlay[0] ?? "")) / 2));
-      overlay.forEach((text, index) => {
-        const at = startRow + index;
-        if (at >= rows - 1) return;
-        const w = width(text);
-        lines[at] =
-          `${" ".repeat(leftPad)}${text}${" ".repeat(Math.max(0, columns - leftPad - w))}`;
-      });
-    }
   }
 
+  const overlay =
+    frame.help === true
+      ? helpOverlay(frame, options, paint)
+      : !connected
+        ? undefined
+        : frame.pairing !== undefined
+          ? pairingOverlay(frame.pairing, options, paint)
+          : frame.devices !== undefined
+            ? devicesOverlay(frame.devices, options, paint)
+            : undefined;
   while (lines.length < rows - 1) lines.push(" ".repeat(columns));
   lines.length = Math.max(0, rows - 1);
+  if (overlay !== undefined) {
+    const startRow = Math.max(
+      0,
+      Math.min(2, rows - 1 - overlay.length),
+      Math.floor((rows - overlay.length) / 2),
+    );
+    const leftPad = Math.max(0, Math.floor((columns - width(overlay[0] ?? "")) / 2));
+    overlay.forEach((text, index) => {
+      const at = startRow + index;
+      if (at >= rows - 1) return;
+      const w = width(text);
+      lines[at] = `${" ".repeat(leftPad)}${text}${" ".repeat(Math.max(0, columns - leftPad - w))}`;
+    });
+  }
   lines.push(footer(frame, options, paint));
   return lines.slice(0, rows);
 }
