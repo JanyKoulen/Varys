@@ -1,5 +1,5 @@
-import { writeFile } from "node:fs/promises";
 import type { VarysEvent } from "../core/events.js";
+import { writePrivateFile } from "../core/files.js";
 import { objectEventText } from "../core/objects.js";
 import { soundKind, soundSureness } from "../core/sounds.js";
 
@@ -101,15 +101,25 @@ export function createRecentEvents(options: RecentEventsOptions = {}): RecentEve
   const now = options.now ?? (() => new Date());
   const entries: RecentEntry[] = [];
   let writing: Promise<void> = Promise.resolve();
+  /** A write is waiting its turn; it will write whatever the entries are by then. */
+  let queued = false;
 
+  /**
+   * Rewrites the file, whole and readable only by the user: it holds what was said in the
+   * room. Changes come in bursts (an event, a note, what was said), so at most one write waits.
+   */
   function persist(): void {
     const file = options.file;
-    if (file === undefined) {
+    if (file === undefined || queued) {
       return;
     }
-    const contents = `# Recent events\n\nWritten by Varys. Newest last.\n\n${formatLines(entries)}\n`;
+    queued = true;
     writing = writing
-      .then(() => writeFile(file, contents))
+      .then(() => {
+        queued = false;
+        const contents = `# Recent events\n\nWritten by Varys. Newest last.\n\n${formatLines(entries)}\n`;
+        return writePrivateFile(file, contents);
+      })
       .catch((error: unknown) => {
         const message = error instanceof Error ? error.message : String(error);
         console.error(`could not write the recent events file: ${message}`);

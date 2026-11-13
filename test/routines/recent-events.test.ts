@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -173,5 +173,20 @@ describe("recent events", () => {
     expect(text).toContain("- 08:25 someone came in (seen by cam)");
     expect(text).toContain('- 08:25 the routine "walk-in" ran');
     expect(text).toContain('- 08:26 Varys said "Hello."');
+    // It holds what was said in the room.
+    if (process.platform !== "win32") expect((await stat(file)).mode & 0o777).toBe(0o600);
+  });
+
+  it("ends a burst of changes with the latest entries in the file", async () => {
+    const file = join(folder, "recent.md");
+    const recent = createRecentEvents({ file, now: () => morning });
+    for (let minute = 0; minute < 20; minute++) {
+      recent.recordNote(`note ${minute}`, new Date(2026, 9, 18, 8, minute));
+    }
+    await recent.flush();
+    expect(await readFile(file, "utf8")).toContain("- 08:19 note 19");
+    recent.recordNote("one more", new Date(2026, 9, 18, 8, 20));
+    await recent.flush();
+    expect(await readFile(file, "utf8")).toContain("- 08:20 one more");
   });
 });
