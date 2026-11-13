@@ -263,22 +263,42 @@ function noteOf(agent: AgentStatus): string {
 
 /**
  * The session's name with its title in the user's list of chats, when the name doesn't hold it:
- * `website ("fix the zap sound")`, which tells two chats in one project apart.
+ * `website ("fix the zap sound")`, which tells two chats in one project apart. With `topic`, a
+ * chat called after its place and without a title has its topic instead: `your Varys chat ("check
+ * the latest PR")`, so several of them read differently.
  */
-export function titledName(agent: AgentStatus): string {
+export function titledName(agent: AgentStatus, { topic = false } = {}): string {
   const name = spokenName(agent.name);
   const title = agent.title === undefined ? "" : plainWords(agent.title);
-  if (title === "" || plainWords(agent.name).includes(title)) return name;
-  return `${name} ("${agent.title}")`;
+  if (title !== "")
+    return plainWords(agent.name).includes(title) ? name : `${name} ("${agent.title}")`;
+  return topic && showsTopic(agent) ? `${name} ("${agent.topic}")` : name;
+}
+
+/** A chat called after its place ("your Varys chat") with a topic its name doesn't hold. */
+function showsTopic(agent: AgentStatus): boolean {
+  const topic = agent.topic === undefined ? "" : plainWords(agent.topic);
+  return (
+    topic !== "" &&
+    agent.title === undefined &&
+    /^your\b/i.test(agent.name.trim()) &&
+    !plainWords(agent.name).includes(topic)
+  );
 }
 
 /**
  * One line per agent from the status board, e.g. "Tester is working: running the suite."
- * `titled` adds each chat's title, for Claude, to tell same-named chats apart by.
+ * `titled` adds each chat's title, for Claude, to tell same-named chats apart by; `topic` adds a
+ * place-named chat's topic where it has no title.
  */
-export function statusLine(agent: AgentStatus, { titled = false } = {}): string {
-  const name = titled ? titledName(agent) : spokenName(agent.name);
-  const note = noteOf(agent);
+export function statusLine(agent: AgentStatus, { titled = false, topic = false } = {}): string {
+  const name = titled ? titledName(agent, { topic }) : spokenName(agent.name);
+  // The topic in the name already says what its first request was.
+  const shown = titled && topic && showsTopic(agent);
+  const note =
+    shown && plainWords(agent.note ?? "").startsWith(plainWords(agent.topic ?? ""))
+      ? ""
+      : noteOf(agent);
   switch (agent.state) {
     case "working":
       return sentence(`${name} is working${note}`);

@@ -202,13 +202,75 @@ export function spokenDuration(ms: number): string {
   return `${minutes} minute${minutes === 1 ? "" : "s"}`;
 }
 
+/** How much a session's state is news for the user: lower comes first. */
+function newsRank(agent: AgentStatus): number {
+  switch (agent.state) {
+    case "approval":
+      return 0;
+    case "working":
+      return 1;
+    case "waiting":
+      return 2;
+    default:
+      return 3;
+  }
+}
+
+/**
+ * The user's open sessions, one sentence each, for Claude: the ones asking for approval, working
+ * or waiting with an answer first, then the rest by when they were last active. Chats that are
+ * only open, with nothing to tell them apart ("your Varys chat is open"), are counted instead of
+ * listed: a dozen of those lines would say nothing and push out the ones that matter.
+ */
+export function chatLines(sessions: readonly AgentStatus[]): { lines: string[]; quiet: number } {
+  const ordered = sessions
+    .filter((agent) => agent.state !== "ended")
+    .sort((a, b) => newsRank(a) - newsRank(b) || b.lastActive - a.lastActive);
+  const lines: string[] = [];
+  let quiet = 0;
+  for (const agent of ordered) {
+    const line = statusLine(agent, { titled: true, topic: true });
+    const nothing =
+      newsRank(agent) === 3 &&
+      agent.note === undefined &&
+      agent.title === undefined &&
+      agent.topic === undefined &&
+      agent.ownName === undefined;
+    if (lines.includes(line) || (nothing && /^your\b/i.test(agent.name.trim()))) {
+      quiet += 1;
+      continue;
+    }
+    lines.push(line);
+  }
+  return { lines, quiet };
+}
+
+/** "3 other chats are open with nothing going on.", for chats `chatLines` only counted. */
+function quietNote(quiet: number, alone: boolean): string {
+  if (quiet === 0) return "";
+  const other = alone ? "" : " other";
+  return quiet === 1
+    ? `One${other} chat is open with nothing going on.`
+    : `${quiet}${other} chats are open with nothing going on.`;
+}
+
+/** At most `maxStatusLines` lines, then how many more there are and the quiet chats. */
+function capped(lines: readonly string[], quiet: number): string {
+  const shown = lines.slice(0, maxStatusLines);
+  const more = lines.length - shown.length;
+  return [
+    ...shown,
+    ...(more > 0 ? [`And ${more} more.`] : []),
+    quietNote(quiet, lines.length === 0),
+  ]
+    .filter((line) => line !== "")
+    .join(" ");
+}
+
 /** The user's open sessions, one sentence each: "game is working: fix the jump." */
 export function sessionsNote(sessions: readonly AgentStatus[]): string {
-  return sessions
-    .filter((agent) => agent.state !== "ended")
-    .slice(0, maxStatusLines)
-    .map((agent) => statusLine(agent, { titled: true }))
-    .join(" ");
+  const { lines, quiet } = chatLines(sessions);
+  return capped(lines, quiet);
 }
 
 /**
@@ -220,9 +282,7 @@ export function statusReport(
   shelf: readonly ShelfEntry[],
   now: number,
 ): string {
-  const lines = sessions
-    .filter((agent) => agent.state !== "ended")
-    .map((agent) => statusLine(agent, { titled: true }));
+  const { lines, quiet } = chatLines(sessions);
   const recent = shelf.filter((entry) => now - entry.at <= statusWindowMs).reverse();
   for (const entry of recent) {
     if (entry.kind === "task") {
@@ -241,10 +301,10 @@ export function statusReport(
       lines.push(sentence(`${entry.title} ended earlier`));
     }
   }
-  if (lines.length === 0) return "Nothing is running, and nothing happened in the last five hours.";
-  const shown = lines.slice(0, maxStatusLines);
-  const more = lines.length - shown.length;
-  return [...shown, ...(more > 0 ? [`And ${more} more.`] : [])].join(" ");
+  if (lines.length === 0 && quiet === 0) {
+    return "Nothing is running, and nothing happened in the last five hours.";
+  }
+  return capped(lines, quiet);
 }
 
 /** The folder picked from `folders` by its place in the list or by words of its path. */

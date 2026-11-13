@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
+import type { AgentStatus } from "../../src/chats/agent-registry.js";
 import {
   createRouter,
   folderMatches,
   type Routed,
   type RouterParts,
+  sessionsNote,
   statusReport,
   taskName,
 } from "../../src/conversation/conversation-router.js";
@@ -194,6 +196,52 @@ describe("statusReport", () => {
     expect(statusReport([], shelf, 40_000)).toBe(
       'The task "open X" is working, 40 seconds in, using the browser.',
     );
+  });
+});
+
+describe("sessionsNote", () => {
+  const open = (id: string, extra: Partial<AgentStatus> = {}): AgentStatus => ({
+    id,
+    name: "your Varys chat",
+    folder: "/me/Varys",
+    lastActive: 0,
+    ...extra,
+  });
+
+  it("puts the chats that matter first and counts the ones only open", () => {
+    const sessions: AgentStatus[] = [
+      ...Array.from({ length: 30 }, (_, index) => open(`quiet-${index}`)),
+      open("old", { state: "idle", note: "Messages is open to Contact One.", lastActive: 1 }),
+      open("touch", { name: "your Topic One chat", title: "Topic One", state: "idle", lastActive: 9 }),
+      open("site", { name: "Personel Website", folder: "/me/site", lastActive: 5 }),
+      open("pr", { state: "working", topic: "check the latest PR", note: "Check the latest PR." }),
+      open("ask", { name: "game", folder: "/code/game", state: "approval", note: "Run tests?" }),
+    ];
+    expect(sessionsNote(sessions)).toBe(
+      [
+        "game needs your approval: Run tests?",
+        'Your Varys chat ("check the latest PR") is working.',
+        "Your Topic One chat is idle.",
+        "Personel Website is open.",
+        "Your Varys chat is idle: Messages is open to Contact One.",
+        "30 other chats are open with nothing going on.",
+      ].join(" "),
+    );
+  });
+
+  it("tells chats that would read the same apart, or counts them", () => {
+    expect(
+      sessionsNote([
+        open("a", { state: "idle", topic: "fix the zap sound", lastActive: 2 }),
+        open("b", { state: "idle", topic: "check the latest PR", lastActive: 1 }),
+        open("c", { name: "game", folder: "/code/game", state: "idle" }),
+        open("d", { name: "game", folder: "/code/game", state: "idle" }),
+      ]),
+    ).toBe(
+      'Your Varys chat ("fix the zap sound") is idle. Your Varys chat ("check the latest PR") is idle. game is idle. One other chat is open with nothing going on.',
+    );
+    expect(sessionsNote([open("a"), open("b")])).toBe("2 chats are open with nothing going on.");
+    expect(sessionsNote([])).toBe("");
   });
 });
 
