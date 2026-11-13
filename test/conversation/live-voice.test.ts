@@ -1204,4 +1204,64 @@ describe("live voice", () => {
     t.live.close();
     expect(t.conversation.sessions[1]?.closed).toBe(true);
   });
+
+  it("starts no Claude run for words whose route comes back after the conversation closed", async () => {
+    const conductor = createConductor();
+    let routedBack: (routed: Routed) => void = () => {};
+    let ran = false;
+    const t = setup({
+      conductor,
+      route: () =>
+        new Promise<Routed>((resolve) => {
+          routedBack = resolve;
+        }),
+    });
+    t.live.watch("computer");
+    t.wake("computer");
+    await flush();
+    // The words are taken; where they go is still being worked out as Varys stops.
+    void t.conversation.sessions[0]?.handOff("What's the weather?");
+    await vi.advanceTimersByTimeAsync(handOffSettleMs);
+    t.live.close();
+    await flush();
+    routedBack({
+      answer: async (onText) => {
+        ran = true;
+        onText("Sunny.");
+        return "Sunny.";
+      },
+    });
+    await flush();
+    expect(ran).toBe(false);
+    expect(t.spoken).toEqual([]);
+    expect(conductor.state("computer")).toBe("idle");
+  });
+
+  it("runs no timer of its own once it has ended", async () => {
+    let finish: (text: string) => void = () => {};
+    const t = setup({
+      route: async () => ({
+        answer: () =>
+          new Promise<string>((resolve) => {
+            finish = resolve;
+          }),
+      }),
+    });
+    t.live.watch("computer");
+    t.wake("computer");
+    await flush();
+    const session = t.conversation.sessions[0];
+    await handOn(session, "Check the build.");
+    await flush();
+    // The live voice goes away while Claude works; Claude's run ends a moment later.
+    session?.end("connection_lost");
+    await flush();
+    finish("");
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    // Nothing closed it a second time, or gave it another reason.
+    expect(session?.closed).toBe(false);
+    expect(t.lines.filter((line) => line.startsWith("conversation ended"))).toEqual([
+      expect.stringContaining("connection_lost"),
+    ]);
+  });
 });

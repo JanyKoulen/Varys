@@ -531,6 +531,9 @@ export function createConversation(parts: ConversationParts): Conversation {
    * and say nothing to.
    */
   function restartIdle(why: "answered" | "heard" | "busy" = "answered"): void {
+    // Once it has ended there is nothing left to close: a run finishing after that starts no
+    // timer of its own.
+    if (over) return;
     // Past the time limit it closes at the next pause, but a question Claude asked gets the
     // usual time for an answer.
     const quiet = windingDown && !claudeAsked ? Math.min(quietMs, windDownQuietMs) : quietMs;
@@ -773,6 +776,12 @@ export function createConversation(parts: ConversationParts): Conversation {
         step(routed.say === "" ? "nothing to say back" : `Varys replies: ${routed.say}`);
         answered = routed.say !== "";
         return routed.say;
+      }
+      // It closed while the words were on their way, e.g. as Varys stops or the device goes:
+      // Claude isn't started on them, as its answer would go to a conversation that is gone.
+      if (over) {
+        live.log(`didn't hand "${words}" to Claude: the conversation closed first`);
+        return "";
       }
       const busy = whileBusy(words, {
         working: answers.size > 0,
