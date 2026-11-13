@@ -275,6 +275,9 @@ export const handOffRequestSchema = z.object({
   name: z.string().min(1).max(80).optional(),
 });
 export const handOffResponseSchema = z.object({ text: z.string() });
+/** A request only a chat the user drives can do, e.g. with computer use, for a new chat. */
+export const openChatRequestSchema = z.object({ request: z.string().min(1).max(4000) });
+export const openChatResponseSchema = z.object({ text: z.string() });
 /** What the voice is doing in the place the view shows. */
 export const voiceStateSchema = z.enum([
   "no mic",
@@ -436,5 +439,6 @@ export type PlacesResponse = z.infer<typeof placesResponseSchema>;
 export type ViewState = z.infer<typeof viewStateSchema>;
 export type PairResponse = z.infer<typeof pairResponseSchema>;
 export type HandOffRequest = z.infer<typeof handOffRequestSchema>;
+export type OpenChatRequest = z.infer<typeof openChatRequestSchema>;
 export type VoiceState = z.infer<typeof voiceStateSchema>;
 export type LearnRequest = z.infer<typeof learnRequestSchema>;

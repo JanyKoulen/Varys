@@ -221,6 +221,23 @@ const tools = [
     },
   },
   {
+    name: "open_chat",
+    description:
+      "Open a new chat for a job only computer use can do, which runs Varys starts can't use: in the user's Claude app, with the request typed in. The user starts it there and approves each app it uses. Not for other work: handoff and tell reach the user's chats.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        request: {
+          type: "string",
+          description:
+            'What the user asked, in their words, as their request to that chat, with what you already tried, e.g. "Read the address the location app shows for my sister. Its window couldn\'t be read through AppleScript, so use computer use."',
+        },
+      },
+      required: ["request"],
+      additionalProperties: false,
+    },
+  },
+  {
     name: "tell",
     description:
       "Pass the user's words on to one of their open agent sessions (listed in your background), e.g. information they want it to have. Its answer is said to the user when it comes.",
@@ -252,6 +269,11 @@ export const sessionInstructions = [
 ].join(" ");
 
 const tellArgs = z.object({ to: z.string().min(1).max(80), text: z.string().min(1).max(4000) });
+
+/** Tools only Varys's own runs get: a session the user opened is where the user already is. */
+const ownRunTools = new Set(["handoff", "tell", "open_chat"]);
+
+const openChatArgs = z.object({ request: z.string().trim().min(1).max(4000) });
 
 const handOffArgs = z.object({
   project: z.string().min(1),
@@ -466,6 +488,12 @@ async function callTool(
           }),
         );
       }
+      case "open_chat": {
+        // Only Varys's own runs lack computer use; a session the user opened has what it has.
+        if (canEmit) return text("Only Varys's own runs open chats for the user.", true);
+        const parsed = openChatArgs.parse(args ?? {});
+        return text(await client.openChat({ request: parsed.request }));
+      }
       case "tell": {
         // Varys's own runs pass words on; a session the user opened talks to them itself.
         if (canEmit) return text("Only Varys's own runs pass messages on.", true);
@@ -659,7 +687,7 @@ export function createMcpHandler(options: McpServerOptions): McpHandler {
         return reply({});
       case "tools/list": {
         const offered = tools.filter((tool) =>
-          canEmit ? tool.name !== "handoff" && tool.name !== "tell" : tool.name !== "emit",
+          canEmit ? !ownRunTools.has(tool.name) : tool.name !== "emit",
         );
         return reply({
           tools:

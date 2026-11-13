@@ -11,6 +11,7 @@ import {
   noAgentId,
 } from "../agents/kinds.js";
 import { createRunQueue } from "../agents/run-queue.js";
+import { openedChatNote, openNewChat } from "../chats/desktop-app.js";
 import { createProjects, savedSessions } from "../chats/projects.js";
 import type { Output } from "../cli/commands.js";
 import { startControlServer } from "../control/control-server.js";
@@ -887,6 +888,15 @@ export async function start(
           : tape.handOff((project, request, sameChat, name) =>
               tasks.handOff(project, request, sameChat, name),
             ),
+      openChat: async (request) => {
+        const opened = await openNewChat(request, paths.agent);
+        app?.log(
+          opened.ok
+            ? `Claude opened a new chat ${opened.where === "app" ? "in the Claude app" : "in a terminal"} for: "${request}"`
+            : `couldn't open a new chat for Claude: ${opened.detail}`,
+        );
+        return openedChatNote(opened);
+      },
       learn: (request, onUpdate, signal) =>
         teach.give(
           {

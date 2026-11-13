@@ -95,6 +95,10 @@ function fakeClient(fail = false) {
       calls.push(["handOff", request]);
       return `Started in ${request.project}.`;
     },
+    async openChat(request) {
+      calls.push(["openChat", request]);
+      return "Opened a new chat in the user's Claude app.";
+    },
     async pair() {
       return { links: [], expiresAt: 0 };
     },
@@ -463,6 +467,45 @@ describe("MCP handler", () => {
     expect(calls).toEqual([
       ["handOff", { project: "website", request: "check the PR", name: "check the PR" }],
     ]);
+  });
+
+  it("lets Varys's own runs open a new chat for a job only computer use can do", async () => {
+    const { client, calls } = fakeClient();
+    const handle = createMcpHandler({ client, version: "0", canEmit: false });
+    const list = (await handle(call(1, "tools/list"))) as {
+      result: { tools: { name: string; inputSchema: { required: string[] } }[] };
+    };
+    const tool = list.result.tools.find((each) => each.name === "open_chat");
+    expect(tool?.inputSchema.required).toEqual(["request"]);
+    expect(
+      await handle(
+        call(2, "tools/call", {
+          name: "open_chat",
+          arguments: { request: " Read the address the location app shows for my sister. " },
+        }),
+      ),
+    ).toMatchObject({
+      result: { content: [{ text: "Opened a new chat in the user's Claude app." }] },
+    });
+    expect(calls).toEqual([
+      ["openChat", { request: "Read the address the location app shows for my sister." }],
+    ]);
+  });
+
+  it("keeps handing on and opening chats to Varys's own runs", async () => {
+    const { client, calls } = fakeClient();
+    const handle = createMcpHandler({ client, version: "0", canEmit: true });
+    const list = (await handle(call(1, "tools/list"))) as {
+      result: { tools: { name: string }[] };
+    };
+    const names = list.result.tools.map((tool) => tool.name);
+    for (const own of ["handoff", "tell", "open_chat"]) expect(names).not.toContain(own);
+    expect(
+      await handle(
+        call(2, "tools/call", { name: "open_chat", arguments: { request: "click through it" } }),
+      ),
+    ).toMatchObject({ result: { isError: true } });
+    expect(calls).toEqual([]);
   });
 
   it("asks for a name for the chat a request is handed to", async () => {

@@ -50,15 +50,22 @@ const toolOrder = [
   "aren't loaded): open the page in a new tab and read or use it there.",
   "Never open a website with shell commands, AppleScript or `open`, because you can't see or",
   "use the page that way.",
-  "For an app on this computer that isn't a website, use shell commands or AppleScript.",
+  "For an app on this computer that isn't a website, use shell commands or AppleScript. To read",
+  "or use what its window shows, go through its accessibility tree (on a Mac, System Events UI",
+  "scripting with osascript): read the elements, act on one, then read again to check it worked.",
   "Computer use is the last resort, for what nothing else can reach, and runs Varys starts can't",
   "use it.",
 ].join("\n");
 
-/** For runs with the user's own tools, which can reach the sessions the user has open. */
-const computerUseElsewhere =
-  "If only computer use can do the job, pass the request to one of the user's open sessions " +
-  "with the varys tell tool. If none is open, say so.";
+/**
+ * For runs with the user's own tools. A job only computer use can do goes to a new chat the user
+ * drives, never to whichever other chat happens to be open: Claude Code's own session tools are
+ * turned off in these runs for that reason.
+ */
+const computerUseElsewhere = [
+  "If only computer use can do the job, open a new chat for it with the varys open_chat tool.",
+  "Pass work to the user's other chats only with Varys's handoff and tell tools.",
+].join(" ");
 
 export interface PromptParts {
   routine: Routine;

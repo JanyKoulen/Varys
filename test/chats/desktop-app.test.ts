@@ -5,7 +5,10 @@ import {
   desktopRefusal,
   hasClaudeDesktop,
   moveTodayToDesktop,
+  newChatLink,
   openElsewhere,
+  openedChatNote,
+  openNewChat,
 } from "../../src/chats/desktop-app.js";
 import { createDayBook, type DayBook, type SavedDay } from "../../src/routines/day-session.js";
 
@@ -86,5 +89,67 @@ describe("moveTodayToDesktop", () => {
       reason: "busy",
     });
     expect(busy.saves).toEqual([]);
+  });
+});
+
+describe("newChatLink", () => {
+  it("types the request into a new chat in the Claude app, in the folder", () => {
+    expect(newChatLink(" Read the address & send it ", "/Users/jo/Varys General", true)).toBe(
+      "claude://code/new?q=Read%20the%20address%20%26%20send%20it&folder=%2FUsers%2Fjo%2FVarys%20General",
+    );
+  });
+  it("types it into Claude Code in a terminal without the app", () => {
+    expect(newChatLink("click through it", "/home/jo/Varys General", false)).toBe(
+      "claude-cli://open?q=click%20through%20it&cwd=%2Fhome%2Fjo%2FVarys%20General",
+    );
+  });
+  it("keeps a long request within what a link carries", () => {
+    const link = newChatLink("a".repeat(9000), "/f", true);
+    expect(decodeURIComponent(/q=([^&]*)/.exec(link)?.[1] ?? "")).toHaveLength(4000);
+  });
+});
+
+describe("openNewChat", () => {
+  it("opens the chat in the Claude app where it is installed", async () => {
+    const opened: string[] = [];
+    const open = async (url: string) => {
+      opened.push(url);
+    };
+    expect(await openNewChat("click through it", "/f", { desktop: true, open })).toEqual({
+      ok: true,
+      where: "app",
+    });
+    expect(await openNewChat("click through it", "/f", { desktop: false, open })).toEqual({
+      ok: true,
+      where: "terminal",
+    });
+    expect(opened).toEqual([
+      "claude://code/new?q=click%20through%20it&folder=%2Ff",
+      "claude-cli://open?q=click%20through%20it&cwd=%2Ff",
+    ]);
+  });
+  it("says why when the computer can't open it", async () => {
+    const open = async () => {
+      throw new Error("No application knows how to open claude://code/new");
+    };
+    const opened = await openNewChat("click through it", "/f", { desktop: true, open });
+    expect(opened).toEqual({
+      ok: false,
+      detail: "No application knows how to open claude://code/new",
+    });
+  });
+});
+
+describe("openedChatNote", () => {
+  it("tells Claude where the chat opened and that the user starts it", () => {
+    const app = openedChatNote({ ok: true, where: "app" });
+    expect(app).toContain("new chat in the user's Claude app");
+    expect(app).toContain("It starts when they send it there");
+    expect(openedChatNote({ ok: true, where: "terminal" })).toContain("terminal window");
+  });
+  it("says honestly when none opened", () => {
+    const note = openedChatNote({ ok: false, detail: "open exited with 1" });
+    expect(note).toContain("Couldn't open a new chat (open exited with 1)");
+    expect(note).toContain("Varys's own chats can't use");
   });
 });

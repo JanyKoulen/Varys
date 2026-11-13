@@ -187,8 +187,20 @@ describe("conversationPrompt", () => {
       conversation.indexOf("Computer use is the last resort"),
     );
 
-    const elsewhere = "with the varys tell tool";
+    // An app's window is read through its accessibility tree, and checked again after each step.
+    expect(conversation).toContain("go through its accessibility tree");
+    expect(conversation).toContain("then read again to check it worked");
+    expect(conversation.indexOf("accessibility tree")).toBeLessThan(
+      conversation.indexOf("Computer use is the last resort"),
+    );
+
+    // A job only computer use can do gets a new chat, never whichever chat happens to be open.
+    const elsewhere = "open a new chat for it with the varys open_chat tool";
     expect(conversationPrompt("open X", "")).toContain(elsewhere);
+    expect(conversationPrompt("open X", "")).toContain("only with Varys's handoff and tell tools");
+    expect(conversationPrompt("open X", "")).not.toContain(
+      "pass the request to one of the user's open sessions",
+    );
     expect(routinePrompt({ ...parts, routine: withTools([{ kind: "user" }]) })).toContain(
       elsewhere,
     );

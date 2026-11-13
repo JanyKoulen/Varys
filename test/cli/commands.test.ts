@@ -175,6 +175,9 @@ function fakeClient(
     async handOff() {
       return "";
     },
+    async openChat() {
+      return "";
+    },
     async pair() {
       check();
       return {

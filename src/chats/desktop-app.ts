@@ -142,3 +142,96 @@ export async function moveTodayToDesktop(parts: {
   parts.book.save({ ...saved, handedOver: true });
   return { ok: true, name: saved.shown?.name ?? dayChatName(saved.day) };
 }
+
+/** What a new chat's link may carry: the Claude app takes about 14,000 characters, Claude Code 5,000. */
+const maxLinkRequest = 4000;
+
+/**
+ * The link that opens a new Claude Code chat in `folder` with `request` typed in, for the user
+ * to send: in the Claude desktop app, else Claude Code in a terminal window. Neither sends it.
+ */
+export function newChatLink(request: string, folder: string, desktop: boolean): string {
+  const typed = encodeURIComponent(request.trim().slice(0, maxLinkRequest));
+  const where = encodeURIComponent(folder);
+  return desktop
+    ? `claude://code/new?q=${typed}&folder=${where}`
+    : `claude-cli://open?q=${typed}&cwd=${where}`;
+}
+
+/** How long the computer may take to hand a link to its app. */
+const openLinkMs = 10_000;
+
+/**
+ * Hands a link to the app the computer has for it, e.g. the Claude app for claude://. Rejects
+ * with what went wrong, e.g. no app takes such links.
+ */
+export function openLink(url: string, platform: NodeJS.Platform = process.platform): Promise<void> {
+  const [command, args] =
+    platform === "darwin"
+      ? ["open", [url]]
+      : platform === "win32"
+        ? // `start` in cmd would split the link at its "&".
+          ["rundll32", ["url.dll,FileProtocolHandler", url]]
+        : ["xdg-open", [url]];
+  return new Promise((resolve, reject) => {
+    const child = spawn(command, args, { stdio: ["ignore", "ignore", "pipe"], detached: true });
+    let said = "";
+    child.stderr?.on("data", (chunk: Buffer) => {
+      said = (said + chunk.toString("utf8")).slice(-500);
+    });
+    const timer = setTimeout(() => {
+      // Still going: the app has it by now.
+      child.stderr?.destroy();
+      child.unref();
+      resolve();
+    }, openLinkMs);
+    timer.unref();
+    child.once("error", (error) => {
+      clearTimeout(timer);
+      reject(error);
+    });
+    child.once("exit", (code) => {
+      clearTimeout(timer);
+      if (code === 0) {
+        resolve();
+        return;
+      }
+      const last = said.trim().split("\n").at(-1)?.trim();
+      reject(
+        new Error(last === undefined || last === "" ? `${command} exited with ${code}` : last),
+      );
+    });
+  });
+}
+
+/** What came of opening a new chat for a request. */
+export type OpenedChat = { ok: true; where: "app" | "terminal" } | { ok: false; detail: string };
+
+/**
+ * Opens a new chat for a request that needs a chat the user drives, e.g. one that must use
+ * computer use, which Varys's own runs can't: in the Claude desktop app where it is installed,
+ * else Claude Code in a terminal window, with the request typed in for the user to send.
+ */
+export async function openNewChat(
+  request: string,
+  folder: string,
+  options: { desktop?: boolean; open?: (url: string) => Promise<void> } = {},
+): Promise<OpenedChat> {
+  const desktop = options.desktop ?? hasClaudeDesktop();
+  try {
+    await (options.open ?? openLink)(newChatLink(request, folder, desktop));
+  } catch (error) {
+    return { ok: false, detail: error instanceof Error ? error.message : String(error) };
+  }
+  return { ok: true, where: desktop ? "app" : "terminal" };
+}
+
+/** What Claude is told once it asked for a new chat, to pass on to the user in a few words. */
+export function openedChatNote(opened: OpenedChat): string {
+  if (!opened.ok) {
+    return `Couldn't open a new chat (${opened.detail}). Tell the user in one short line that only computer use can do this, which Varys's own chats can't use, so they can ask for it in a Claude Code chat of their own.`;
+  }
+  return opened.where === "app"
+    ? "Opened a new chat in the user's Claude app with the request typed in. It starts when they send it there (the app may first ask them to confirm the folder), and it asks them before it uses each app. Tell the user that in a few words."
+    : "Opened a new Claude Code chat in a terminal window with the request typed in. It starts when the user presses Enter there, and it asks them before it uses each app. Tell the user that in a few words.";
+}

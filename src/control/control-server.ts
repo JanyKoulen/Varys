@@ -33,6 +33,7 @@ import {
   nowRequestSchema,
   type ObserveResponse,
   observeRequestSchema,
+  openChatRequestSchema,
   type PairResponse,
   type PhotoResponse,
   renameRequestSchema,
@@ -125,6 +126,11 @@ export interface ControlHandlers {
   pair?(): PairResponse;
   /** Runs a request in a project's folder; resolves with what to tell the user meanwhile. */
   handOff?(project: string, request: string, sameChat?: boolean, name?: string): Promise<string>;
+  /**
+   * Opens a new chat the user drives, with the request typed in, for what Varys's own runs can't
+   * do, e.g. computer use; resolves with what to tell the user.
+   */
+  openChat?(request: string): Promise<string>;
   /**
    * Learns the user's voice or face now, calling `onUpdate` as it goes; `signal` stops it.
    * Rejects when Varys can't learn it now, e.g. no camera is on.
@@ -357,6 +363,12 @@ export async function startControlServer(
           sendJson(response, 200, {
             text: await handlers.handOff(project, request, sameChat === true, name),
           });
+          return;
+        }
+        case "/open-chat": {
+          if (handlers.openChat === undefined) throw new HttpError(404, "unknown endpoint");
+          const { request } = parse(openChatRequestSchema, body);
+          sendJson(response, 200, { text: await handlers.openChat(request) });
           return;
         }
         case "/learn": {

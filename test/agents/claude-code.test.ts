@@ -11,6 +11,7 @@ import {
   claudeToolName,
   createClaudeAnswerReader,
   createClaudeCodeAgent,
+  otherSessionTools,
 } from "../../src/agents/claude-code.js";
 import type { AgentRequest, ToolGrant } from "../../src/core/providers.js";
 
@@ -127,7 +128,8 @@ describe("claudeCodeArgs", () => {
     expect(args).not.toContain("--permission-prompt-tool");
     expect(JSON.parse(valueAfter(args, "--settings") ?? "")).toEqual({
       enabledPlugins: { "varys@varys": false },
-      permissions: { ask: askFirstRules },
+      // Work goes to the user's other chats only through Varys, never Claude Code's own list.
+      permissions: { ask: askFirstRules, deny: ["ListAgents", "SendMessage"] },
       autoMode: { hard_deny: ["$defaults", ...askFirstChecks] },
     });
     // Varys's own tools never need asking.
@@ -139,6 +141,7 @@ describe("claudeCodeArgs", () => {
       "mcp__varys__watch",
       "mcp__varys__when",
       "mcp__varys__learn",
+      "mcp__varys__open_chat",
       "ToolSearch",
       "Skill",
       "Read(memory/profile.md)",
@@ -163,7 +166,7 @@ describe("claudeCodeArgs", () => {
     ];
     expect(JSON.parse(valueAfter(built.args, "--settings") ?? "")).toEqual({
       enabledPlugins: { "varys@varys": false },
-      permissions: { ask: askFirstRules },
+      permissions: { ask: askFirstRules, deny: otherSessionTools },
       autoMode: { hard_deny: ["$defaults", ...askFirstChecks] },
       hooks: {
         // A prompt, and a step auto mode stopped, are both asked out loud.

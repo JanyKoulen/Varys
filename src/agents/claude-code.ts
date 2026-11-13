@@ -35,7 +35,14 @@ import {
 import { sendToInbox } from "./session-inbox.js";
 import { summarizeToolInput } from "./tool-summary.js";
 
-const varysTools = ["say", "ask", "look", "now", "watch", "when", "learn"];
+const varysTools = ["say", "ask", "look", "now", "watch", "when", "learn", "open_chat"];
+
+/**
+ * Claude Code's own tools for listing the user's other sessions and messaging them. Varys's runs
+ * pass work on only through Varys, which knows which chat the user means and says where it went:
+ * with these, a run that couldn't do something handed it to whichever chat it found open.
+ */
+export const otherSessionTools = ["ListAgents", "SendMessage"];
 
 /**
  * Actions that are hard to take back. Auto mode lets most tool calls run on its own judgement,
@@ -151,6 +158,15 @@ function askFirst(hooks: AskFirstHooks | undefined): Record<string, unknown> {
             ...(hooks.allowed === undefined ? {} : { PreToolUse: command(hooks.allowed, 10) }),
           },
         }),
+  };
+}
+
+/** A Varys run with the user's own rules: theirs, and no handing work to their other sessions. */
+function ownRunSettings(hooks: AskFirstHooks | undefined): Record<string, unknown> {
+  const settings = askFirst(hooks);
+  return {
+    ...settings,
+    permissions: { ...(settings.permissions as object), deny: otherSessionTools },
   };
 }
 
@@ -323,7 +339,7 @@ export function claudeCodeArgs(
     JSON.stringify({
       // Varys gives its runs its own tools and hooks; the Varys plugin would add them twice.
       enabledPlugins: { [varysPluginId]: false },
-      ...(permissions.user ? askFirst(askFirstHooks(options)) : {}),
+      ...(permissions.user ? ownRunSettings(askFirstHooks(options)) : {}),
     }),
   ];
   if (!permissions.user) {

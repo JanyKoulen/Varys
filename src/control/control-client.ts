@@ -31,7 +31,9 @@ import {
   nowResponseSchema,
   type ObserveRequest,
   type ObserveResponse,
+  type OpenChatRequest,
   observeResponseSchema,
+  openChatResponseSchema,
   type PairResponse,
   type PhotoResponse,
   type PlacesResponse,
@@ -119,6 +121,8 @@ export interface ControlClient {
   pair(): Promise<PairResponse>;
   /** Runs a request in a project's folder; resolves with what to tell the user meanwhile. */
   handOff(request: HandOffRequest): Promise<string>;
+  /** Opens a new chat the user drives, with the request typed in; resolves with what to tell them. */
+  openChat(request: OpenChatRequest): Promise<string>;
   /**
    * Learns the user's voice or face now, calling `onUpdate` as it goes; `signal` stops it.
    * Rejects when Varys can't learn it now.
@@ -296,6 +300,12 @@ export function createControlClient(paths: Pick<VarysPaths, "home">): ControlCli
     async handOff(request) {
       const response = await post("/handoff", request, 10_000);
       const parsed = handOffResponseSchema.safeParse(await response.json());
+      if (!parsed.success) throw new ControlError("Varys sent an invalid answer.");
+      return parsed.data.text;
+    },
+    async openChat(request) {
+      const response = await post("/open-chat", request, 15_000);
+      const parsed = openChatResponseSchema.safeParse(await response.json());
       if (!parsed.success) throw new ControlError("Varys sent an invalid answer.");
       return parsed.data.text;
     },
