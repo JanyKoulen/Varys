@@ -1,0 +1,68 @@
+import { describe, expect, it } from "vitest";
+import type { ControlClient } from "../../src/control/control-client.js";
+import { type Caller, callTool, listed, offeredTo, tools } from "../../src/mcp/tools.js";
+
+const userSession: Caller = {
+  from: "Claude",
+  agent: undefined,
+  checkIn: undefined,
+  userSession: true,
+};
+
+describe("Varys's MCP tools", () => {
+  it("describes each tool's arguments from the same schema that checks them", () => {
+    const say = listed(tools.find((tool) => tool.name === "say") as (typeof tools)[number]);
+    expect(say.inputSchema).toEqual({
+      type: "object",
+      properties: {
+        text: { type: "string", description: "What to say" },
+        device: { type: "string", description: "Speaker device id; omit for the default" },
+        urgency: {
+          type: "string",
+          enum: ["reply", "update", "fyi"],
+          description: expect.stringContaining("reply (default)"),
+        },
+      },
+      required: ["text"],
+      additionalProperties: false,
+    });
+  });
+
+  it("lists an argument with a default as optional, with its default", () => {
+    const watch = listed(tools.find((tool) => tool.name === "watch") as (typeof tools)[number]);
+    expect(watch.inputSchema.required).toEqual(["seconds"]);
+    expect(watch.inputSchema.properties).toMatchObject({
+      frames: { type: "integer", minimum: 0, default: 4 },
+    });
+  });
+
+  it("gives every tool a plain object schema an agent can fill in", () => {
+    for (const tool of tools) {
+      const { inputSchema } = listed(tool);
+      expect(inputSchema.type, tool.name).toBe("object");
+      expect(inputSchema.additionalProperties, tool.name).toBe(false);
+      expect(inputSchema).not.toHaveProperty("$schema");
+    }
+  });
+
+  it("offers hand-on tools only to Varys's own runs, and emit only to the user's sessions", () => {
+    const names = (user: boolean) =>
+      tools.filter((tool) => offeredTo(tool, user)).map((tool) => tool.name);
+    expect(names(true)).toContain("emit");
+    expect(names(true)).not.toContain("handoff");
+    expect(names(false)).toEqual(expect.arrayContaining(["handoff", "open_chat", "tell"]));
+    expect(names(false)).not.toContain("emit");
+  });
+
+  it("drops arguments it doesn't know, as agents sometimes add their own", async () => {
+    const said: unknown[] = [];
+    const client = {
+      async say(request: unknown) {
+        said.push(request);
+      },
+    } as unknown as ControlClient;
+    const result = await callTool(client, "say", { text: "Hi.", mood: "cheerful" }, userSession);
+    expect(result).toEqual({ content: [{ type: "text", text: "Said it." }] });
+    expect(said).toEqual([{ text: "Hi." }]);
+  });
+});

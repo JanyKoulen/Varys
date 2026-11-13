@@ -1,0 +1,548 @@
+import { z } from "zod";
+import type { AgentInfo } from "../chats/agent-registry.js";
+import type { ControlClient } from "../control/control-client.js";
+import { maxKeyFrames, maxObserveSeconds } from "../control/control-protocol.js";
+import { customEventNameProblem } from "../core/events.js";
+import { soundEventNames } from "../core/sounds.js";
+import { spokenLessonWords } from "../senses/lesson-words.js";
+
+// Varys's MCP tools. Each one is defined once: its arguments are a zod schema, which both checks
+// a call and becomes the JSON Schema an agent sees in `tools/list`.
+
+export interface ToolResult {
+  content: ({ type: "text"; text: string } | { type: "image"; data: string; mimeType: string })[];
+  isError?: boolean;
+}
+
+/** Who is calling, so the user's replies can find this session again. */
+export interface Caller {
+  /** The agent's short name from its MCP client, e.g. "Claude". */
+  from: string | undefined;
+  /** This session in Varys's list; undefined for Varys's own runs. */
+  agent: AgentInfo | undefined;
+  /** Renames the session in Varys's list; undefined for Varys's own runs. */
+  checkIn: ((name?: string, role?: string) => Promise<string>) | undefined;
+  /** A session the user opened, rather than a run Varys started. */
+  userSession: boolean;
+}
+
+/**
+ * Which callers get a tool. Varys's own runs hand work on to the user's sessions; a session the
+ * user opened is already where the user is, and only it may set routines off with events.
+ */
+type Audience = "everyone" | "user sessions" | "own runs";
+
+interface ToolDefinition<Args extends z.ZodObject> {
+  name: string;
+  description: string;
+  /** Its arguments. Unknown ones are dropped, as agents sometimes add their own. */
+  args: Args;
+  audience: Audience;
+  /** What the tool answers a caller it isn't for. */
+  notForCaller?: string;
+  run(args: z.output<Args>, client: ControlClient, caller: Caller): Promise<ToolResult>;
+}
+
+/** A tool whose `run` checks its own arguments, so tools of every shape fit in one list. */
+export interface Tool extends Omit<ToolDefinition<z.ZodObject>, "run"> {
+  /** Checks the arguments and runs; throws a `z.ZodError` for arguments that don't fit. */
+  run(args: unknown, client: ControlClient, caller: Caller): Promise<ToolResult>;
+}
+
+function tool<Args extends z.ZodObject>(definition: ToolDefinition<Args>): Tool {
+  return {
+    ...definition,
+    run: (args, client, caller) => definition.run(definition.args.parse(args), client, caller),
+  };
+}
+
+export function text(message: string, isError = false): ToolResult {
+  return isError
+    ? { content: [{ type: "text", text: message }], isError }
+    : { content: [{ type: "text", text: message }] };
+}
+
+function device(value: string | undefined): { deviceId?: string } {
+  return value === undefined ? {} : { deviceId: value };
+}
+
+const maxAskSeconds = 55;
+/**
+ * A run Varys started gives up on its request after five minutes, and Codex on a tool after
+ * one, so a watch there is kept shorter.
+ */
+const ownRunWatchSeconds = 240;
+const codexWatchSeconds = 55;
+
+const deviceArg = (what: string) =>
+  z.string().optional().describe(`${what} device id; omit for the default`);
+
+/** Stops waiting for an event, and says what that stopped or what Varys does wait for. */
+async function stopWaiting(client: ControlClient, event: string): Promise<string> {
+  const stopped = await client.cancelWhen(event);
+  if (stopped.length > 0) {
+    const say = stopped.flatMap((watch) => (watch.say === undefined ? [] : [watch.say]));
+    return `Stopped waiting for ${event}${say.length === 0 ? "" : `; Varys won't say "${say.join('" or "')}"`}.`;
+  }
+  const left = [...new Set((await client.watches()).map((watch) => watch.event))];
+  return left.length === 0
+    ? `Varys wasn't waiting for ${event}, or for anything else.`
+    : `Varys wasn't waiting for ${event}. It waits for: ${left.join(", ")}.`;
+}
+
+/** What `when` tells the agent about the sound it waits for, or a name close to one. */
+function heardAs(watch: { event: string; hears?: string; soundsNear?: string[] }): string {
+  if (watch.hears !== undefined) return ` Varys listens for ${watch.hears}.`;
+  if (watch.soundsNear === undefined || watch.soundsNear.length === 0) return "";
+  return ` ${watch.event} isn't a sound Varys knows, so only an event of that name fires it. To wait for a sound, call when again with ${watch.soundsNear.join(" or ")}.`;
+}
+
+const say = tool({
+  name: "say",
+  description:
+    "Say something out loud to the user through Varys's speaker. Keep it to one or two short sentences.",
+  args: z.object({
+    text: z.string().min(1).max(2000).describe("What to say"),
+    device: deviceArg("Speaker"),
+    urgency: z
+      .enum(["reply", "update", "fyi"])
+      .optional()
+      .describe(
+        "reply (default): an answer to the user, said soon. update: progress they didn't ask for, said at the next pause together with other agents' updates. fyi: kept until they check on the agents.",
+      ),
+  }),
+  audience: "everyone",
+  async run(args, client, { agent }) {
+    await client.say({
+      text: args.text,
+      ...device(args.device),
+      ...(agent === undefined ? {} : { agent }),
+      ...(args.urgency === undefined ? {} : { urgency: args.urgency }),
+    });
+    return text(args.urgency === "fyi" ? "Kept it for when the user checks in." : "Said it.");
+  },
+});
+
+const look = tool({
+  name: "look",
+  description:
+    "Get the current frame from one of Varys's cameras, to see the room or what the user shows you. When the user wants a picture taken, to keep or send, set photo: Varys takes one full-quality photo, saves it as a JPEG file and returns its path with a smaller copy to look at. Send or attach that file as it is.",
+  args: z.object({
+    device: deviceArg("Camera"),
+    photo: z
+      .boolean()
+      .default(false)
+      .describe("Take a full-quality photo and save it as a file (default false)"),
+  }),
+  audience: "everyone",
+  async run(args, client) {
+    if (args.photo) {
+      const photo = await client.photo(device(args.device));
+      const size = photo.width > 0 ? ` (${photo.width}×${photo.height})` : "";
+      return {
+        content: [
+          {
+            type: "text",
+            text: `${photo.instead === undefined ? "" : `${photo.instead} `}Saved the photo${size} at ${photo.path}. The picture below is a smaller copy; read the file for fine detail.`,
+          },
+          { type: "image", data: photo.preview, mimeType: "image/jpeg" },
+        ],
+      };
+    }
+    const jpeg = await client.look(device(args.device));
+    // Image only: Codex drops `content` when structured content is present.
+    return {
+      content: [
+        { type: "image", data: Buffer.from(jpeg).toString("base64"), mimeType: "image/jpeg" },
+      ],
+    };
+  },
+});
+
+const now = tool({
+  name: "now",
+  description:
+    'What Varys senses right now, in a few lines and no picture: who is in view and whether it\'s the user, what the microphone hears, sounds and light in the last minute, and whether a conversation is open. E.g. before speaking up, or for "who\'s there?" or "what was that sound?". Use look to see the picture.',
+  args: z.object({
+    place: z.string().min(1).max(64).optional().describe("Only this place; omit for every place"),
+  }),
+  audience: "everyone",
+  async run(args, client) {
+    return text(await client.now(args.place === undefined ? {} : { place: args.place }));
+  },
+});
+
+const watch = tool({
+  name: "watch",
+  description:
+    "Watch a place for a while, e.g. while the user shows you something for a few minutes, then get back what happened: who was in view, how much moved and when, a movement that repeated and how often, what was heard, and the few frames that differ most, instead of every frame. Returns when the time is up. For a single moment, use now or look.",
+  args: z.object({
+    seconds: z
+      .number()
+      .int()
+      .min(5)
+      .max(maxObserveSeconds)
+      .describe(`How long to watch, at most ${maxObserveSeconds}`),
+    frames: z
+      .number()
+      .int()
+      .min(0)
+      .max(maxKeyFrames)
+      .default(4)
+      .describe(
+        `How many key frames to get back (default 4, at most ${maxKeyFrames}; 0 for the summary only)`,
+      ),
+    place: z
+      .string()
+      .min(1)
+      .max(64)
+      .optional()
+      .describe("Watch this place; omit for the one with a camera"),
+  }),
+  audience: "everyone",
+  async run(args, client, { from, userSession }) {
+    const limit =
+      from === "Codex" ? codexWatchSeconds : userSession ? undefined : ownRunWatchSeconds;
+    const seconds = limit === undefined ? args.seconds : Math.min(args.seconds, limit);
+    const result = await client.observe({
+      seconds,
+      frames: args.frames,
+      ...(args.place === undefined ? {} : { place: args.place }),
+    });
+    const shorter =
+      seconds === args.seconds
+        ? ""
+        : from === "Codex"
+          ? `\nWatched ${seconds} s, the longest Codex waits for a tool; for longer, run \`varys watch ${args.seconds}s\` in the shell.`
+          : `\nWatched ${seconds} s, the longest a request Varys runs can wait.`;
+    return {
+      content: [
+        { type: "text", text: `${result.text}${shorter}` },
+        ...result.frames.flatMap((frame) => [
+          { type: "text" as const, text: `Frame at ${frame.note}` },
+          { type: "image" as const, data: frame.image, mimeType: "image/jpeg" },
+        ]),
+      ],
+    };
+  },
+});
+
+const ask = tool({
+  name: "ask",
+  description:
+    "Ask the user a short question out loud and wait for the spoken answer (transcribed, may be misheard).",
+  args: z.object({
+    question: z.string().min(1).max(500).describe("The question to ask"),
+    device: z.string().optional().describe("Device id; omit for the default"),
+    timeout_seconds: z
+      .number()
+      .int()
+      .min(5)
+      .max(maxAskSeconds)
+      .default(30)
+      .describe(`How long to wait for an answer (default 30, at most ${maxAskSeconds})`),
+  }),
+  audience: "everyone",
+  async run(args, client, { from, agent }) {
+    const answer = await client.ask({
+      question: args.question,
+      timeoutMs: args.timeout_seconds * 1000,
+      ...device(args.device),
+      // "my-app asks…", so the user knows which session is asking.
+      ...(agent !== undefined ? { from: agent.name } : from === undefined ? {} : { from }),
+      ...(agent === undefined ? {} : { agent }),
+    });
+    return text(answer === "" ? "(no answer)" : answer);
+  },
+});
+
+const learn = tool({
+  name: "learn",
+  description:
+    'Learn the user\'s voice or face now, when they ask for it (e.g. "learn my voice", "remember my face"). Varys says `say` out loud, then listens to the user talk for a few seconds (voice) or looks at them through the camera (face), and plays a tone when it has enough. It replaces what Varys knew of that before. Takes 10 to 60 seconds; end your turn afterwards with a few words on how it went. Only the user\'s own voice and face are learned, kept as numbers, never as recordings or pictures.',
+  args: z.object({
+    what: z.enum(["voice", "face"]),
+    say: z
+      .string()
+      .min(1)
+      .max(300)
+      .optional()
+      .describe(
+        "What Varys says first, in the user's language, e.g. \"Talk to me for about ten seconds, about anything.\" Omit for Varys's own words.",
+      ),
+    place: z
+      .string()
+      .min(1)
+      .max(64)
+      .optional()
+      .describe("The place's name; omit for where the user is"),
+  }),
+  audience: "everyone",
+  async run(args, client) {
+    const lesson = await client.learn({
+      what: args.what,
+      say: args.say ?? spokenLessonWords[args.what],
+      ...(args.place === undefined ? {} : { place: args.place }),
+    });
+    return text(
+      lesson.learned
+        ? `Learned the user's ${lesson.what} from ${lesson.samples} samples, in place of what Varys knew before. Varys played a tone when it had enough; tell the user in a few words.`
+        : `${lesson.text} (Varys's words to the user; say it in a few words.)`,
+    );
+  },
+});
+
+const checkin = tool({
+  name: "checkin",
+  description:
+    "Tell Varys a short spoken name for this session and its role, e.g. when the user names it or your task changes.",
+  args: z.object({
+    name: z.string().min(1).max(80).optional().describe('e.g. "Claude on the zap fix"'),
+    role: z.string().min(1).max(200).optional().describe("One line on what this session does"),
+  }),
+  audience: "everyone",
+  async run(args, _client, { checkIn }) {
+    if (checkIn === undefined) return text("Only sessions the user opened check in.", true);
+    return text(`Listed as ${await checkIn(args.name, args.role)}.`);
+  },
+});
+
+const emit = tool({
+  name: "emit",
+  description:
+    "Send Varys a custom event, e.g. build_failed when tests fail. Varys runs the user's routines that start with `on: <event>`. To react to an event later, write a routine file in ~/Varys General/routines with that `on:` line.",
+  args: z.object({
+    event: z
+      .string()
+      .min(1)
+      .max(64)
+      .describe("Event name: lowercase letters, digits, _ or -, e.g. build_failed"),
+    data: z.string().max(2000).optional().describe("Short details the routine may use"),
+    device: z.string().optional().describe("Device it concerns; omit if none"),
+  }),
+  audience: "user sessions",
+  notForCaller: "Runs Varys started can't emit events.",
+  async run(args, client, { from, agent }) {
+    const problem = customEventNameProblem(args.event);
+    if (problem !== undefined) return text(problem, true);
+    const source = agent?.name ?? from;
+    await client.emit({
+      name: args.event,
+      ...(args.data === undefined || args.data === "" ? {} : { data: args.data }),
+      ...(source === undefined ? {} : { source }),
+      ...device(args.device),
+    });
+    return text(`Sent ${args.event}.`);
+  },
+});
+
+const when = tool({
+  name: "when",
+  description: `Wait for something Varys can sense, then act on it, with no tokens used while waiting. Use it for "tell me when the doorbell rings", or to carry on when the user is back at their desk. Events: person_entered (someone comes in), person_left (the room empties), lights_on, a sound (${soundEventNames.join(", ")}), any other everyday sound by its name in snake_case, e.g. microwave_oven, vacuum_cleaner, water_tap, printer or music (it fires when the sound starts), or a custom event. When it happens, Varys speaks the say text and, in a session the user opened, sends this session a message so it can carry on. Fires once. With cancel, stops waiting for that event instead, e.g. when the user says "never mind the doorbell"; the now tool lists what Varys waits for.`,
+  args: z.object({
+    event: z.string().min(1).max(64).describe("e.g. doorbell or person_entered"),
+    say: z
+      .string()
+      .min(1)
+      .max(300)
+      .optional()
+      .describe('One short sentence Varys says when it happens, e.g. "Someone\'s at the door."'),
+    place: z.string().min(1).max(64).optional().describe("Only in this place; omit for anywhere"),
+    within_minutes: z
+      .number()
+      .int()
+      .min(1)
+      .max(1440)
+      .optional()
+      .describe("Stop waiting after this long (default 720, at most 1440)"),
+    cancel: z
+      .boolean()
+      .optional()
+      .describe("True to stop waiting for this event instead of starting to wait"),
+  }),
+  audience: "everyone",
+  async run(args, client, { from, agent, checkIn }) {
+    if (args.cancel === true) return text(await stopWaiting(client, args.event));
+    // Only a session the user opened can be told later; Varys's own runs end.
+    const tellable = agent !== undefined && checkIn !== undefined;
+    if (args.say === undefined && !tellable) {
+      return text(
+        "Give `say`: this run will have ended by then, so only a spoken line can follow.",
+        true,
+      );
+    }
+    const watch = await client.when({
+      event: args.event,
+      ...(args.say === undefined ? {} : { say: args.say }),
+      ...(args.place === undefined ? {} : { place: args.place }),
+      ...(args.within_minutes === undefined ? {} : { withinMs: args.within_minutes * 60_000 }),
+      ...(tellable ? { agent } : {}),
+      ...(from === undefined ? {} : { by: from }),
+    });
+    const until = new Date(watch.until).toLocaleTimeString([], {
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+    const then = tellable
+      ? " This session gets a message when it happens; end your turn now instead of waiting."
+      : "";
+    return text(`Waiting for ${watch.event} until ${until}.${heardAs(watch)}${then}`);
+  },
+});
+
+const handoff = tool({
+  name: "handoff",
+  description:
+    "Run the user's request in one of their projects' folders instead of here, e.g. a question about its code or a PR. Its answer is said to the user when it comes.",
+  args: z.object({
+    project: z.string().min(1).describe("The project's name, as Varys listed it"),
+    request: z
+      .string()
+      .min(1)
+      .max(4000)
+      .describe(
+        'What the user asked, in their words, as their request to that chat, e.g. "Check the latest PR and tell me if it is green" (not "The user said: …"), with anything the project needs to know',
+      ),
+    same_chat: z
+      .boolean()
+      .optional()
+      .describe(
+        "True to put it in the user's own chat in the project (the open one, else their latest), when they ask for that or it carries on what they are doing there. Leave out for a task that stands on its own: it gets a new chat.",
+      ),
+    name: z
+      .string()
+      .trim()
+      .min(1)
+      .max(80)
+      .describe(
+        'Two to five plain words naming the chat in the user\'s list of sessions, e.g. "review the code quality" or "check the latest PR". Varys tells the chat apart by it.',
+      ),
+  }),
+  audience: "own runs",
+  notForCaller: "Only Varys's own runs hand requests on.",
+  async run(args, client) {
+    return text(
+      await client.handOff({
+        project: args.project,
+        request: args.request,
+        ...(args.same_chat === true ? { sameChat: true } : {}),
+        name: args.name,
+      }),
+    );
+  },
+});
+
+const openChat = tool({
+  name: "open_chat",
+  description:
+    "Open a new chat for a job only computer use can do, which runs Varys starts can't use: in the user's Claude app, with the request typed in, which you then send for them. The user approves each app it uses there. Not for other work: handoff and tell reach the user's chats.",
+  args: z.object({
+    request: z
+      .string()
+      .trim()
+      .min(1)
+      .max(4000)
+      .describe(
+        'What the user asked, in their words, as their request to that chat, with what you already tried, e.g. "Read the address the location app shows for my sister. Its window couldn\'t be read through AppleScript, so use computer use."',
+      ),
+  }),
+  audience: "own runs",
+  notForCaller: "Only Varys's own runs open chats for the user.",
+  async run(args, client) {
+    return text(await client.openChat({ request: args.request }));
+  },
+});
+
+const tell = tool({
+  name: "tell",
+  description:
+    "Pass the user's words on to one of their open agent sessions, e.g. information they want it to have. Its answer is said to the user when it comes. When the user names a chat, pass it with that name even if your background doesn't list it: Varys knows every open one, and if none fits it says which are open and whether that one has closed, so tell the user that instead of doing the job another way.",
+  args: z.object({
+    to: z
+      .string()
+      .min(1)
+      .max(80)
+      .describe("The session's name, as Varys listed it or as the user said it"),
+    text: z.string().min(1).max(4000).describe("What to pass on, in the user's words"),
+  }),
+  audience: "own runs",
+  notForCaller: "Only Varys's own runs pass messages on.",
+  async run(args, client) {
+    return text(await client.tell(args));
+  },
+});
+
+/** Every tool, in the order agents see them. */
+export const tools: readonly Tool[] = [
+  say,
+  look,
+  now,
+  watch,
+  ask,
+  learn,
+  checkin,
+  emit,
+  when,
+  handoff,
+  openChat,
+  tell,
+];
+
+/** Whether a caller gets the tool. */
+export function offeredTo(tool: Tool, userSession: boolean): boolean {
+  switch (tool.audience) {
+    case "everyone":
+      return true;
+    case "user sessions":
+      return userSession;
+    case "own runs":
+      return !userSession;
+  }
+}
+
+/** A tool as `tools/list` describes it. */
+export function listed(tool: Tool): {
+  name: string;
+  description: string;
+  inputSchema: Record<string, unknown>;
+} {
+  const { $schema: _, ...schema } = z.toJSONSchema(tool.args, {
+    // What an agent sends, so an argument with a default is optional.
+    io: "input",
+    // Text lengths only guard against runaway input, and would cost tokens on every run.
+    override: ({ jsonSchema }) => {
+      delete jsonSchema.minLength;
+      delete jsonSchema.maxLength;
+    },
+  });
+  return {
+    name: tool.name,
+    description: tool.description,
+    inputSchema: { ...schema, additionalProperties: false },
+  };
+}
+
+/** Runs a tool call. Never throws: a failure is a result the agent reads. */
+export async function callTool(
+  client: ControlClient,
+  name: unknown,
+  args: unknown,
+  caller: Caller,
+): Promise<ToolResult> {
+  const found = tools.find((each) => each.name === name);
+  if (found === undefined) return text(`Unknown tool: ${String(name)}`, true);
+  if (!offeredTo(found, caller.userSession)) {
+    return text(found.notForCaller ?? `${found.name} isn't offered here.`, true);
+  }
+  try {
+    return await found.run(args ?? {}, client, caller);
+  } catch (error) {
+    if (error instanceof z.ZodError) {
+      return text(
+        `Invalid arguments: ${error.issues.map((issue) => issue.message).join("; ")}`,
+        true,
+      );
+    }
+    return text(error instanceof Error ? error.message : String(error), true);
+  }
+}
