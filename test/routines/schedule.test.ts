@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ScheduleTick } from "../../src/core/events.js";
 import type { Routine, Schedule } from "../../src/routines/routine.js";
 import { createScheduler, nextFireTime } from "../../src/routines/schedule.js";
@@ -42,6 +42,51 @@ describe("nextFireTime", () => {
   it("finds a time a week later", () => {
     const sundays: Schedule = { at: ["07:00"], days: ["sun"] };
     expect(nextFireTime(sundays, sunday0800)).toEqual(new Date(2026, 9, 25, 7, 0));
+  });
+});
+
+// Berlin's clock jumps from 02:00 to 03:00 on 28 Mar 2027 and back from 03:00 to 02:00 on
+// 31 Oct 2027. Node reads TZ again whenever it changes.
+describe("nextFireTime across clock changes", () => {
+  const zone = process.env.TZ;
+  beforeAll(() => {
+    process.env.TZ = "Europe/Berlin";
+  });
+  afterAll(() => {
+    if (zone === undefined) delete process.env.TZ;
+    else process.env.TZ = zone;
+  });
+
+  it("fires a skipped time once the clock has moved on, after earlier listed times", () => {
+    const schedule = { at: ["02:30", "03:15"] };
+    const first = nextFireTime(schedule, new Date("2027-03-27T23:00:00Z"));
+    expect(first.toISOString()).toBe("2027-03-28T01:15:00.000Z"); // 03:15 summer time
+    const second = nextFireTime(schedule, first);
+    expect(second.toISOString()).toBe("2027-03-28T01:30:00.000Z"); // 02:30 moved to 03:30
+    expect(nextFireTime(schedule, second).toISOString()).toBe("2027-03-29T00:30:00.000Z");
+  });
+
+  it("fires a time the clock passes twice only the first time", () => {
+    const schedule = { at: ["02:30"] };
+    const first = nextFireTime(schedule, new Date("2027-10-30T22:00:00Z"));
+    expect(first.toISOString()).toBe("2027-10-31T00:30:00.000Z"); // 02:30 summer time
+    // Not 01:30Z, when the clock shows 02:30 again in winter time.
+    expect(nextFireTime(schedule, first).toISOString()).toBe("2027-11-01T01:30:00.000Z");
+  });
+
+  it("ticks once through the hour that repeats", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date("2027-10-30T23:00:00Z"));
+      const ticks: ScheduleTick[] = [];
+      const running = createScheduler({ publish: (tick) => ticks.push(tick) });
+      running.update([scheduled("night", { at: ["02:30"] })]);
+      await vi.advanceTimersByTimeAsync(5 * 3_600_000);
+      expect(ticks.map((tick) => tick.at)).toEqual(["2027-10-31T00:30:00.000Z"]);
+      running.stop();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

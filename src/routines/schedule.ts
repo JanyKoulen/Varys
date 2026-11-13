@@ -5,26 +5,32 @@ import { weekdays } from "./routine.js";
 /**
  * The first time strictly after `after` that the schedule fires, in local time. `every`
  * schedules count from `after`, which is the previous run or the moment scheduling started.
+ *
+ * Clock changes follow cron's rules: a time the clock skips (02:30 when it jumps from 02:00 to
+ * 03:00) fires once the clock has moved on, an hour later, and a time the clock passes twice
+ * (02:30 when it goes back from 03:00 to 02:00) fires once, the first time.
  */
 export function nextFireTime(schedule: Schedule, after: Date): Date {
   if ("every" in schedule) {
     return new Date(after.getTime() + schedule.every);
   }
   const days = new Set<Weekday>(schedule.days ?? weekdays);
+  // A week and a day: a weekly schedule whose time today has passed fires in seven days.
   for (let offset = 0; offset <= 7; offset++) {
-    for (const time of schedule.at) {
-      const [hours = 0, minutes = 0] = time.split(":").map(Number);
-      const candidate = new Date(
-        after.getFullYear(),
-        after.getMonth(),
-        after.getDate() + offset,
-        hours,
-        minutes,
-      );
-      const weekday = weekdays[candidate.getDay()];
-      if (candidate > after && weekday !== undefined && days.has(weekday)) {
-        return candidate;
-      }
+    const day = new Date(after.getFullYear(), after.getMonth(), after.getDate() + offset);
+    const weekday = weekdays[day.getDay()];
+    if (weekday === undefined || !days.has(weekday)) continue;
+    // Each time is checked, not only the first one later than `after`: on the day the clock
+    // jumps forward, a skipped 02:30 becomes 03:30 and can come after a listed 03:15.
+    const times = schedule.at
+      .map((time) => {
+        const [hours = 0, minutes = 0] = time.split(":").map(Number);
+        // `Date` moves a skipped time forward by the jump and picks the first of a repeated one.
+        return new Date(day.getFullYear(), day.getMonth(), day.getDate(), hours, minutes);
+      })
+      .filter((time) => time > after);
+    if (times.length > 0) {
+      return new Date(Math.min(...times.map((time) => time.getTime())));
     }
   }
   throw new Error("schedule has no valid times");
