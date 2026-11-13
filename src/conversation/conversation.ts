@@ -75,6 +75,12 @@ const learnAfterWakeMs = 8000;
 const heardBeforeMs = 4000;
 /** "Stop" this soon after the user talked over Claude means the answer they just stopped. */
 const stopWindowMs = 10_000;
+/**
+ * What the user said over Claude's answer came to nothing this soon after: a hum, a cough, a
+ * word to someone else. The answer they talked over is offered again, as a person picks up
+ * after a false start.
+ */
+const falseStartMs = 60_000;
 /** How long Varys waits for an answer to "Was that for me?". */
 const confirmMs = 10_000;
 /** How long other agents' words wait for the user to answer what Claude just asked them. */
@@ -218,7 +224,7 @@ export function createConversation(parts: ConversationParts): Conversation {
    * Claude's answer the user talked over before it was all said: kept, so Varys can offer it
    * once it is free. `offered` once Varys has asked whether to say it.
    */
-  let unheard: { text: string; offered: boolean } | undefined;
+  let unheard: { text: string; offered: boolean; at: number } | undefined;
 
   /** Plays a short sound on the device, such as the one that says Varys heard the user. */
   const playTone = (tone: AudioChunk) => {
@@ -575,6 +581,7 @@ export function createConversation(parts: ConversationParts): Conversation {
     };
     if (words === "") {
       decide("let go");
+      afterFalseStart();
       return;
     }
     const decision = decideTurn(turn, {
@@ -600,6 +607,7 @@ export function createConversation(parts: ConversationParts): Conversation {
         step(`stayed quiet about "${words}": ${decision.why}`);
         session.forget?.();
         fillers.release();
+        afterFalseStart();
         return;
       case "answer":
         // An agent asked the user something: the answer went to it alone.
@@ -938,7 +946,8 @@ export function createConversation(parts: ConversationParts): Conversation {
     answers.delete(spoken);
     // The live voice isn't told what Claude said: it reads such a note as something to say,
     // and says the answer again.
-    if (dropped.delete(spoken)) {
+    const letGo = dropped.delete(spoken);
+    if (letGo) {
       // Let go unheard: the user went on to something new.
     } else if (said === "") {
       step("Claude had nothing to say");
@@ -949,8 +958,12 @@ export function createConversation(parts: ConversationParts): Conversation {
     delegating -= 1;
     restartIdle(said === "" ? "busy" : "answered");
     if (answers.size === 0) await passOnExtra();
+    if (unheard === undefined || unheard.text === spoken.answer) return;
+    // Claude found nothing to say to what the user said over its answer, e.g. them humming
+    // along: the answer is still theirs to hear.
+    if (said === "" && !letGo && !unheard.offered) afterFalseStart();
     // Claude answering what the user said over its answer knows that answer: nothing to offer.
-    if (unheard?.text !== spoken.answer) unheard = undefined;
+    else unheard = undefined;
   }
 
   /**
@@ -1015,6 +1028,15 @@ export function createConversation(parts: ConversationParts): Conversation {
   }
 
   /**
+   * What the user said over Claude's answer came to nothing: Varys let it go, or Claude had
+   * nothing to say to it. The answer they talked over is offered, if it was lately.
+   */
+  function afterFalseStart(): void {
+    if (unheard === undefined || now() - unheard.at > falseStartMs) return;
+    offerUnheard();
+  }
+
+  /**
    * Once Varys has replied to what the user said over Claude's answer, asks whether to say that
    * answer. A yes says it; anything else lets it go.
    */
@@ -1050,7 +1072,7 @@ export function createConversation(parts: ConversationParts): Conversation {
     stoppedAt = now();
     for (const spoken of answers) {
       const cutOff = spoken.talkedOver();
-      if (cutOff !== undefined) unheard = { text: cutOff, offered: false };
+      if (cutOff !== undefined) unheard = { text: cutOff, offered: false, at: now() };
     }
     fillers.stop();
     live.log("the user talked over Varys, so it stopped talking");

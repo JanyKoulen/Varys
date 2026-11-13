@@ -31,7 +31,7 @@ const tale =
   "and a small boat appeared in the dark, and the keeper lit the lamp and waited.";
 
 const agent: AgentScript = async (task, { work, write, watch }) => {
-  if (/make some tea/i.test(task.request)) return { ok: false, spoken: "" };
+  if (/make some tea|la la la/i.test(task.request)) return { ok: false, spoken: "" };
   if (/watch my push-ups/i.test(task.request)) {
     write("Okay, go ahead. ");
     const ended = await watch(60_000);
@@ -391,6 +391,35 @@ describe("attention scenes", () => {
     await s.user.says("yes");
     await s.wait(10_000);
     expect(s.heard().at(-1)).toBe(`tts: ${story}`);
+  });
+
+  it("an answer talked over by humming along is offered after, and said on a yes", async () => {
+    const s = await start();
+    await wake(s);
+    await s.user.says("read me the news");
+    await s.wait(3500);
+    await s.user.says("la la la, la la la la la");
+    await s.wait(8000);
+    expect(s.lines.some((line) => line.includes("the user talked over Varys, so it stopped"))).toBe(
+      true,
+    );
+    // Claude had nothing to say to the humming: the news isn't lost.
+    expect(s.heard()).toContain("tts: You talked over my earlier answer. Want to hear it?");
+
+    await s.user.says("yes");
+    await s.wait(10_000);
+    expect(s.heard().at(-1)).toBe(`tts: ${story}`);
+  });
+
+  it("an answer talked over by a new request isn't offered again", async () => {
+    const s = await start();
+    await wake(s);
+    await s.user.says("read me the news");
+    await s.wait(3500);
+    await s.user.says("what's the weather like tomorrow");
+    await s.wait(8000);
+    expect(s.heard().at(-1)).toBe("tts: Twelve degrees and dry.");
+    expect(s.heard()).not.toContain("tts: You talked over my earlier answer. Want to hear it?");
   });
 
   it("'stop' said over a long story stops it at once", async () => {
