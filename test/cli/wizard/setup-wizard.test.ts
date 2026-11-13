@@ -172,6 +172,35 @@ describe("setup wizard", () => {
     expect(shown).toContain('- Varys will just say "you".');
   });
 
+  it("offers the voice on this computer when there is no key", async () => {
+    const { prompter, shown } = scripted(["openai", skipped, "local", "Sam"]);
+    await runSetupWizard(deps(prompter));
+    expect(shown).toContain(
+      "Without a key, Varys can't understand what you say with OpenAI's voice.",
+    );
+    const saved = await config();
+    expect(saved.voice).toEqual({
+      textToSpeech: { provider: "kokoro" },
+      speechToText: { provider: "parakeet" },
+    });
+    expect(installed).toEqual(["wake word", "Kokoro voice"]);
+    expect(shown).toContain(
+      "- To switch to OpenAI's voice once you have a key, run `varys setup` again.",
+    );
+  });
+
+  it("keeps OpenAI's voice without a key when the key comes later", async () => {
+    const { prompter, shown } = scripted(["openai", skipped, "later", "Sam"]);
+    await runSetupWizard(deps(prompter));
+    const saved = await config();
+    expect(saved.voice).toEqual({
+      textToSpeech: { provider: "openai" },
+      speechToText: { provider: "openai" },
+    });
+    expect(installed).toEqual(["wake word"]);
+    expect(shown.some((line) => line.startsWith("- No key for now."))).toBe(true);
+  });
+
   it("saves a key that works", async () => {
     const { prompter, shown } = scripted(["openai", "sk-good", "Sam"]);
     await runSetupWizard(deps(prompter));

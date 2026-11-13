@@ -405,10 +405,31 @@ async function chooseOpenAIKey(
     }
     p.problem(`OpenAI turned down the key in ${describeKeySource(found.source)}.`);
   }
-  p.say(`Make a key at ${keyPage} and paste it here.`, "quiet");
+  p.say(`Make a key at ${keyPage} and paste it here. No key? Press Esc.`, "quiet");
   for (;;) {
     const key = await p.secret("OpenAI key (hidden):");
     if (key === skipped) {
+      // Without a key, OpenAI's voice can't turn what the user says into words, so Varys would
+      // hear "Hey Varys" and then understand nothing: the voice on this computer works instead.
+      p.say("Without a key, Varys can't understand what you say with OpenAI's voice.");
+      const instead = await p.select("", [
+        {
+          value: "local",
+          label: "Use the voice on this computer",
+          detail: "free, no account needed. One 620 MB download.",
+        },
+        {
+          value: "later",
+          label: "Add the key later",
+          detail: "Varys won't understand you until then.",
+        },
+      ]);
+      if (instead === "local") {
+        await saveVoiceChoice(paths.config, "local");
+        p.done("Varys speaks and listens on this computer; nothing you say goes to OpenAI");
+        p.note("To switch to OpenAI's voice once you have a key, run `varys setup` again.");
+        return;
+      }
       await saveVoiceChoice(paths.config, "openai");
       p.note(
         `No key for now. Run \`varys setup\` again when you have one, or put it in ${paths.config}.`,
