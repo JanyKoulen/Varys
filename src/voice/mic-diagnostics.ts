@@ -8,7 +8,10 @@ export interface MicDiagnosticsOptions {
   nameOf: (deviceId: string) => string;
   /** How often to report the loudest level seen. Defaults to 5 s. */
   levelIntervalMs?: number;
-  /** Warn once after this much continuous silence. Defaults to 30 s. */
+  /**
+   * Warn once after this much continuous silence, from a microphone that has sent no sound
+   * yet, or that sends nothing but zeros, as a muted one does. Defaults to 30 s.
+   */
   silenceMs?: number;
   /** Root-mean-square at or below this counts as silence. */
   silenceRms?: number;
@@ -31,6 +34,13 @@ const sampleRate = 16_000;
 interface DeviceState {
   /** When the current run of silence started, if the latest audio was silent. */
   silentSince: number | undefined;
+  /** When the current run of nothing but zeros started, as a muted microphone sends. */
+  zeroSince: number | undefined;
+  /**
+   * It has sent sound as loud as speech: it works, so a quiet spell after is a quiet room, not a
+   * muted microphone.
+   */
+  heardSound: boolean;
   warned: boolean;
   windowStarted: number;
   peak: number;
@@ -70,6 +80,8 @@ export function createMicDiagnostics(options: MicDiagnosticsOptions): MicDiagnos
       if (state === undefined) {
         state = {
           silentSince: undefined,
+          zeroSince: undefined,
+          heardSound: false,
           warned: false,
           windowStarted: time,
           peak: 0,
@@ -87,16 +99,21 @@ export function createMicDiagnostics(options: MicDiagnosticsOptions): MicDiagnos
         state.windowStarted = time;
       }
 
-      if (rms <= silenceRms) {
-        state.silentSince ??= time;
-        if (!state.warned && time - state.silentSince >= silenceMs) {
-          state.warned = true;
-          options.warn(
-            `${options.nameOf(deviceId)}'s microphone has been silent for 30s. Check that it is selected and unmuted.`,
-          );
-        }
-      } else {
-        state.silentSince = undefined;
+      if (rms >= speechRms) state.heardSound = true;
+      if (rms <= silenceRms) state.silentSince ??= time;
+      else state.silentSince = undefined;
+      if (onlyZeros(audio)) state.zeroSince ??= time;
+      else state.zeroSince = undefined;
+      // A quiet room is quiet: only a microphone that never sent a sound, or that sends nothing
+      // at all, is worth a word.
+      const silentLong = state.silentSince !== undefined && time - state.silentSince >= silenceMs;
+      const zeroLong = state.zeroSince !== undefined && time - state.zeroSince >= silenceMs;
+      if (!state.warned && ((silentLong && !state.heardSound) || zeroLong)) {
+        state.warned = true;
+        const seconds = Math.round(silenceMs / 1000);
+        options.warn(
+          `${options.nameOf(deviceId)}'s microphone has sent no sound for ${seconds}s. If you have been talking, check that it is selected and unmuted.`,
+        );
       }
 
       if (!verbose) return;
@@ -140,6 +157,15 @@ export function observeMicrophones(source: AudioSource, diagnostics: MicDiagnost
       };
     },
   };
+}
+
+/** Nothing but zeros, or next to it: no sound at all, as a muted microphone sends. */
+function onlyZeros(samples: Int16Array): boolean {
+  for (let i = 0; i < samples.length; i++) {
+    const value = samples[i] ?? 0;
+    if (value > 1 || value < -1) return false;
+  }
+  return true;
 }
 
 function rootMeanSquare(samples: Int16Array): number {

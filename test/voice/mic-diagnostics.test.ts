@@ -74,8 +74,40 @@ describe("microphone diagnostics", () => {
     diag.observe("computer", tone(0, 100));
     diag.observe("computer", tone(0, 100));
     expect(warnings).toEqual([
-      "This computer's microphone has been silent for 30s. Check that it is selected and unmuted.",
+      "This computer's microphone has sent no sound for 30s. If you have been talking, check that it is selected and unmuted.",
     ]);
+  });
+
+  it("doesn't warn about a quiet room once the microphone has carried speech", () => {
+    const time = clock();
+    const { diag, warnings } = diagnostics({ verbose: false, time });
+    diag.observe("computer", tone(3000, 500));
+    // A quiet room: a low hum, not nothing at all.
+    diag.observe("computer", tone(40, 100));
+    time.advance(60_000);
+    diag.observe("computer", tone(40, 100));
+    expect(warnings).toEqual([]);
+  });
+
+  it("warns about a microphone that worked and now sends nothing at all, as when muted", () => {
+    const time = clock();
+    const { diag, warnings } = diagnostics({ verbose: false, time });
+    diag.observe("computer", tone(3000, 500));
+    diag.observe("computer", tone(0, 100));
+    time.advance(30_000);
+    diag.observe("computer", tone(0, 100));
+    expect(warnings).toEqual([
+      "This computer's microphone has sent no sound for 30s. If you have been talking, check that it is selected and unmuted.",
+    ]);
+  });
+
+  it("warns about a microphone that has only ever sent a faint hum", () => {
+    const time = clock();
+    const { diag, warnings } = diagnostics({ verbose: false, time });
+    diag.observe("computer", tone(40, 100));
+    time.advance(30_000);
+    diag.observe("computer", tone(40, 100));
+    expect(warnings).toHaveLength(1);
   });
 
   it("does not warn about a microphone that is being used", () => {
