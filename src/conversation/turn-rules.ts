@@ -14,7 +14,7 @@ import { callsVarys, correctsVarys, forVarys, namesVarys, saysGoodbye } from "./
 // The decisions a conversation turns on, each a small function of what Varys knows at that
 // moment: whether what was said is meant for Varys, whether the user's turn is over, and
 // whether Varys should speak now. They keep no state and start no timers; the conversation
-// (live-voice.ts) keeps those and asks these.
+// (conversation.ts) keeps those and asks these.
 
 /**
  * The user's words have all come in once none came for this long. They come from the live

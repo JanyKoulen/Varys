@@ -12,6 +12,7 @@ import { stoppedReply, type TaskRun } from "./conversation-router.js";
 import { createFillers } from "./fillers.js";
 import type { LiveVoiceParts, LiveVoiceSession } from "./live-voice.js";
 import { type SpokenAnswer, startSpokenAnswer } from "./spoken-answer.js";
+import { createStayingOpen } from "./staying-open.js";
 import { bargesInNow } from "./talk-over.js";
 import {
   acknowledgeMs,
@@ -44,13 +45,6 @@ const doneQuietMs = 700;
 const pollMs = 100;
 /** A hand-off this soon after an agent's question was answered is the live voice passing it on. */
 const answerEchoMs = 8000;
-/** How long past its limit a conversation stays open for Claude: as long as a request can run. */
-const limitGraceMs = 5 * 60_000;
-/**
- * The pause that closes a conversation past `maxMs`, unless Claude just asked a question: long
- * enough for the user to answer what Varys said, short enough not to stay open for nothing.
- */
-const windDownQuietMs = 30_000;
 /** Why a conversation closes when the camera sees the room empty. */
 const sawLeave = "the camera saw the user leave";
 /**
@@ -58,11 +52,6 @@ const sawLeave = "the camera saw the user leave";
  * camera can miss someone sitting at a desk.
  */
 const stillHereMs = 20_000;
-/**
- * How long past the quiet time the user's speech can hold a conversation open while Varys
- * doesn't answer it, e.g. a song playing in the room.
- */
-const unansweredMs = 60_000;
 /** What Varys says as it passes on a request it heard before the conversation opened. */
 const passingOn = "On it.";
 /** How long Claude works on a request, with no words yet, before the working sound plays. */
@@ -91,7 +80,6 @@ const saidGoodbye = "the user said goodbye";
 /** What Varys says as the user ends the conversation. */
 const goodbyeReply = "Okay, talk soon.";
 
-const minutes = (ms: number) => Math.round(ms / 60_000);
 const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 interface HandleOptions {
@@ -176,8 +164,6 @@ export function createConversation(parts: ConversationParts): Conversation {
 
   /** The conversation has ended: nothing more is said or decided in it. */
   let over = false;
-  /** How long it stays open after Varys last answered; shorter while asking "Was that for me?". */
-  let quietMs = live.quietMs;
   /** Words Varys asked "Was that for me?" about, until the user says. */
   let pending: string | undefined;
   /** Why it is closing once Varys and Claude are done, if it is. */
@@ -192,13 +178,6 @@ export function createConversation(parts: ConversationParts): Conversation {
   let stoppedAt: number | undefined;
   let lastSaidAt: number | undefined;
   let lastHeardAt: number | undefined;
-  /** When Varys last spoke or worked for the user: what was heard after it is unanswered. */
-  let answeredAt = now();
-  let idle: NodeJS.Timeout | undefined;
-  /** Past `maxMs`: it closes at the next pause instead of after the whole quiet time. */
-  let windingDown = false;
-  /** Hand-offs, answers and questions in progress; it stays open while there are any. */
-  let delegating = 0;
   /** Claude's answers in progress, being worked on or said. */
   const answers = new Set<SpokenAnswer>();
   /** Claude's answers let go before they were heard, as the user went on to something new. */
@@ -249,7 +228,7 @@ export function createConversation(parts: ConversationParts): Conversation {
     onLiveFiller: (speech) => {
       lastSaidAt = now();
       traceTiming("the live voice's reply", userStoppedAt(), speech);
-      restartIdle();
+      stayingOpen.restart();
     },
     detail: step,
     log: live.log,
@@ -298,34 +277,23 @@ export function createConversation(parts: ConversationParts): Conversation {
 
   const session: LiveVoiceSession = live.conversation.start(live.profile(), handOff, deviceId);
 
-  // Past `maxMs` it closes at the next pause, so the user isn't cut off in the middle of a
-  // sentence or just after Varys asked something.
-  const windDown = setTimeout(() => {
-    windingDown = true;
-    step(`past ${minutes(parts.maxMs)} minutes: the conversation closes at the next pause`);
-    if (delegating === 0) restartIdle("busy");
-  }, parts.maxMs);
-  windDown.unref?.();
-  const atLimit = `it reached the ${minutes(parts.hardMaxMs)} minute limit`;
-  let limit = setTimeout(() => {
-    if (answers.size === 0) {
-      closeSoftly(atLimit);
-      return;
-    }
-    // The live voice can go, but not with Claude's work: it closes once that is done.
-    step("the time limit came while Claude was working, so it waits for Claude");
-    void closeWhenDone(atLimit);
-    limit = setTimeout(() => {
-      if (answers.size > 0) tell("Sorry, that took too long, so I stopped it.");
-      closeSoftly(`${atLimit}, and Claude was still working`);
-    }, limitGraceMs);
-    limit.unref?.();
-  }, parts.hardMaxMs);
-  limit.unref?.();
+  const stayingOpen = createStayingOpen({
+    quietMs: live.quietMs,
+    maxMs: parts.maxMs,
+    hardMaxMs: parts.hardMaxMs,
+    claudeAsked: () => claudeAsked,
+    speaking,
+    working: () => answers.size > 0,
+    lastHeardAt: () => lastHeardAt,
+    close: closeSoftly,
+    closeWhenDone: (reason) => void closeWhenDone(reason),
+    tell,
+    step,
+    now,
+  });
 
   const talking = conductor.enter(deviceId, "talking");
   live.log(`conversation started on ${name()}`);
-  restartIdle();
 
   // What the live voice writes down: the user's words, and its own as it says them.
   let speaker: "user" | "assistant" | undefined;
@@ -366,15 +334,13 @@ export function createConversation(parts: ConversationParts): Conversation {
 
   void session.ended.then(() => {
     over = true;
+    stayingOpen.stop();
     stopTranscripts();
     stopAnswers();
     userMayBeDone();
     turns.close();
     fillers.close();
     logHeard();
-    clearTimeout(idle);
-    clearTimeout(windDown);
-    clearTimeout(limit);
     parts.onEnded();
     talking();
     if (softClose && live.closingTone !== undefined) playTone(live.closingTone);
@@ -390,7 +356,7 @@ export function createConversation(parts: ConversationParts): Conversation {
     unlogged += text;
     const turn = turns.heard(text);
     fillers.userSaid(turn.text);
-    restartIdle("heard");
+    stayingOpen.restart("heard");
   }
 
   /** The live voice's own words came in, as it says them. */
@@ -521,56 +487,6 @@ export function createConversation(parts: ConversationParts): Conversation {
     const ago = (at: number | undefined) =>
       at === undefined ? "never" : `${Math.round((now() - at) / 1000)}s ago`;
     return `${reason}; Varys last spoke ${ago(lastSaidAt)}, the user ${ago(lastHeardAt)}`;
-  }
-
-  /**
-   * Starts the quiet timer again, once Varys has `answered` or while it is `busy` handing
-   * something on. The user speaking (`heard`) restarts it too, so a long request with pauses
-   * isn't cut off, but only for so long without Varys answering: the microphone also hears
-   * music, TV and other people, which Varys stays quiet for, and which Claude may be handed
-   * and say nothing to.
-   */
-  function restartIdle(why: "answered" | "heard" | "busy" = "answered"): void {
-    // Once it has ended there is nothing left to close: a run finishing after that starts no
-    // timer of its own.
-    if (over) return;
-    // Past the time limit it closes at the next pause, but a question Claude asked gets the
-    // usual time for an answer.
-    const quiet = windingDown && !claudeAsked ? Math.min(quietMs, windDownQuietMs) : quietMs;
-    let wait = quiet;
-    if (why === "answered") {
-      answeredAt = now();
-    } else {
-      const latest = answeredAt + quiet + unansweredMs;
-      if (why === "heard" && latest - now() <= 0) return;
-      wait = Math.max(0, Math.min(wait, latest - now()));
-    }
-    clearTimeout(idle);
-    idle = undefined;
-    if (delegating > 0) return;
-    idle = setTimeout(() => {
-      if (pending !== undefined) {
-        closeSoftly(`nobody answered "${wasThatForMe}"`);
-        return;
-      }
-      if (windingDown) {
-        // A long story can take longer to say than the pause: the pause starts once it ends.
-        if (speaking()) {
-          restartIdle();
-          return;
-        }
-        closeSoftly(
-          `it went quiet for ${Math.round(quiet / 1000)}s after the ${minutes(parts.maxMs)} minute mark`,
-        );
-        return;
-      }
-      closeSoftly(
-        lastHeardAt !== undefined && now() - lastHeardAt < quiet
-          ? `Varys didn't answer what it heard for ${Math.round((now() - answeredAt) / 1000)}s, so it was likely music, TV or other people`
-          : `nobody spoke for ${Math.round(quiet / 1000)}s`,
-      );
-    }, wait);
-    idle.unref?.();
   }
 
   // What happens to what the user says.
@@ -714,7 +630,7 @@ export function createConversation(parts: ConversationParts): Conversation {
     if (pending !== undefined) {
       const asked = pending;
       pending = undefined;
-      quietMs = live.quietMs;
+      stayingOpen.shorten(undefined);
       // The live voice may pass on more than the answer, e.g. words it let pass before.
       const reply = parseApproval(turns.open?.text ?? words);
       if (reply === "deny") {
@@ -761,8 +677,7 @@ export function createConversation(parts: ConversationParts): Conversation {
       live.log("stopped Claude's answer, as the user asked");
       return stoppedReply;
     }
-    delegating += 1;
-    restartIdle("busy");
+    const release = stayingOpen.hold();
     let answered = false;
     try {
       const routed = await live.route(words, { working: answers.size > 0, deviceId });
@@ -823,8 +738,7 @@ export function createConversation(parts: ConversationParts): Conversation {
       answered = true;
       return "Sorry, something went wrong there.";
     } finally {
-      delegating -= 1;
-      restartIdle(answered ? "answered" : "busy");
+      release(answered ? "answered" : "busy");
     }
   }
 
@@ -859,8 +773,8 @@ export function createConversation(parts: ConversationParts): Conversation {
     pending = words;
     // Varys keeps the words until the user says: the live voice hands on only the answer.
     session.forget?.();
-    quietMs = confirmMs;
-    restartIdle();
+    stayingOpen.shorten({ ms: confirmMs, reason: `nobody answered "${wasThatForMe}"` });
+    stayingOpen.restart();
     detail(`asking "${wasThatForMe}" on ${name()}`);
     session.inform?.(
       `${live.profile().userName} just said "${words}" near you, without saying your name. You are asking whether it was meant for you. If they say yes, hand it on; if not, just say okay.`,
@@ -892,8 +806,7 @@ export function createConversation(parts: ConversationParts): Conversation {
   /** Runs Claude on the user's words and says its answer as it is written. */
   async function answer(run: TaskRun): Promise<void> {
     const handedAt = now();
-    delegating += 1;
-    restartIdle("busy");
+    const release = stayingOpen.hold();
     const working = conductor.enter(deviceId, "working");
     live.log("handing it to Claude…");
     /** When the user last spoke for this request: a filler after it already let them know. */
@@ -964,8 +877,7 @@ export function createConversation(parts: ConversationParts): Conversation {
       lastSaidAt = now();
       claudeAsked = said.trim().endsWith("?");
     }
-    delegating -= 1;
-    restartIdle(said === "" ? "busy" : "answered");
+    release(said === "" ? "busy" : "answered");
     if (answers.size === 0) await passOnExtra();
     if (unheard === undefined || unheard.text === spoken.answer) return;
     // Claude found nothing to say to what the user said over its answer, e.g. them humming
@@ -1162,9 +1074,8 @@ export function createConversation(parts: ConversationParts): Conversation {
     ask(question, signal) {
       // A voice that hears words rather than the microphone hears the answer the usual way.
       if (session.hear !== undefined || signal.aborted) return undefined;
-      delegating += 1;
+      const release = stayingOpen.hold("answered");
       const asking = conductor.enter(deviceId, "asking");
-      restartIdle();
       return askInConversation({
         question,
         signal,
@@ -1177,10 +1088,9 @@ export function createConversation(parts: ConversationParts): Conversation {
         detail,
         now,
       }).finally(() => {
-        delegating -= 1;
         // Shortly after, a hand-off is still the live voice passing on that answer.
         asking(answerEchoMs);
-        restartIdle();
+        release();
       });
     },
     hush() {
@@ -1188,7 +1098,7 @@ export function createConversation(parts: ConversationParts): Conversation {
     },
     busy() {
       if (over) return false;
-      if (turns.open !== undefined || delegating > 0) return true;
+      if (turns.open !== undefined || stayingOpen.held) return true;
       // Claude asked the user something: their answer comes before anyone else's news.
       return (
         claudeAsked &&
