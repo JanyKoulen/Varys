@@ -87,7 +87,7 @@ export function readKeys(chunk: string): WizardKey[] {
 
 export interface Prompter {
   paint: Paint;
-  /** A line of text, wrapped to the terminal, with a tone. */
+  /** A line of text, wrapped to the terminal, with a tone; "· " at its start makes it a list item. */
   say(text: string, tone?: Tone): void;
   /** "✓ text" in green. */
   done(text: string): void;
@@ -198,7 +198,9 @@ export function createPrompter(input: WizardInput, output: WizardOutput, level: 
 
   const prompter: Prompter = {
     paint,
-    say: (text, tone = "ink") => lines(text, tone),
+    // A list item ("· …") wraps under its text, not under the dot.
+    say: (text, tone = "ink") =>
+      text.startsWith("· ") ? marked(paint("·", tone), text.slice(2), tone) : lines(text, tone),
     done: (text) => marked(paint("✓", "good", true), text, "ink"),
     problem(text, fix) {
       marked(paint("!", "bad", true), text, "ink");

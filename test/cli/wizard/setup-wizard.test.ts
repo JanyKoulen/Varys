@@ -22,7 +22,7 @@ function scripted(answers: unknown[]) {
     done: (text) => shown.push(`✓ ${text}`),
     problem: (text) => shown.push(`! ${text}`),
     note: (text) => shown.push(`- ${text}`),
-    heading: (text) => shown.push(`# ${text}`),
+    heading: (text, step) => shown.push(step === undefined ? `# ${text}` : `# ${text} (${step})`),
     select: async (question, choices) => {
       const answer = next("select", question || choices.map((choice) => choice.label).join("/"));
       return answer as never;
@@ -114,7 +114,7 @@ describe("setup wizard", () => {
     });
     expect(code).toBe(0);
     expect(shown).toContain(
-      "✓ Claude Code is ready and has the Varys plugin: voice tools, skill, session hooks",
+      "✓ Claude Code is connected: its chats can talk to you out loud through Varys (the Varys plugin)",
     );
     expect(shown).toContain(
       "✓ Your OpenAI key works (from the OPENAI_API_KEY environment variable)",
@@ -127,6 +127,32 @@ describe("setup wizard", () => {
     expect(saved.conversation?.userName).toBe("User One");
     // The key stays where it was.
     expect(saved.openai?.apiKey).toBe("");
+  });
+
+  it("says first what it asks, what it changes and what it downloads", async () => {
+    const { prompter, shown } = scripted(["openai", "sk-good", "Sam"]);
+    await runSetupWizard(deps(prompter));
+    const plan = shown.slice(0, shown.indexOf("# Checking this computer (setup 1 of 4)"));
+    expect(plan.join("\n")).toContain("Setup asks three things");
+    expect(plan).toContain(
+      "· adds the Varys plugin to Claude Code, so its chats can talk to you out loud",
+    );
+    expect(plan).toContain(
+      `· keeps your routines and Varys's chats in ${join(root, "varys", "Varys General")}, a folder you can open`,
+    );
+    // Only what setup itself waits for: the sound detector comes once Varys starts.
+    expect(plan).toContain(
+      '· downloads 1 MB so Varys can hear "Hey Varys" and see you on this computer',
+    );
+    expect(plan.join("\n")).not.toContain("Mac");
+  });
+
+  it("counts the Mac's permissions as a step of their own", async () => {
+    const { prompter, shown } = scripted(["openai", "sk-good", "Sam"]);
+    await runSetupWizard(deps(prompter, { platform: "darwin" }));
+    expect(shown).toContain("· asks what Varys's chats may do in your Mac's apps");
+    expect(shown).toContain("# Finishing up (setup 4 of 5)");
+    expect(shown).toContain("# What may Varys do on this Mac? (setup 5 of 5)");
   });
 
   it("asks for a key, and moves to local voices when OpenAI turns it down", async () => {

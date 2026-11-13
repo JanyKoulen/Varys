@@ -129,6 +129,11 @@ function downloads(say: Prompter) {
   };
 }
 
+/** A folder in the user's home as ~/…, the way they'd type it. */
+function shortPath(folder: string, userHome: string): string {
+  return folder.startsWith(`${userHome}/`) ? `~/${folder.slice(userHome.length + 1)}` : folder;
+}
+
 /** "wake word (wake-word)" → "wake word". */
 const modelName = (installer: ModelInstaller) => installer.label.replace(/ \(.*\)$/, "");
 
@@ -156,7 +161,9 @@ function showFailures(p: Prompter, failures: FailedDownload[]): void {
  */
 export async function runSetupWizard(deps: WizardDependencies): Promise<WizardResult> {
   const { paths, env, prompter: p } = deps;
-  const steps = deps.tryIt === undefined ? 4 : 7;
+  const mac = (deps.platform ?? process.platform) === "darwin";
+  // The Mac's permissions are a step of their own, after the downloads.
+  const steps = (deps.tryIt === undefined ? 4 : 7) + (mac ? 1 : 0);
   const step = (n: number) => `setup ${n} of ${steps}`;
   const userHome = deps.userHome ?? homedir();
   const cli = deps.cliCommand ?? defaultCliCommand();
@@ -166,15 +173,36 @@ export async function runSetupWizard(deps: WizardDependencies): Promise<WizardRe
   const checkKey = deps.checkKey ?? ((key: string) => checkOpenAIKey(key));
   const quiet = () => {};
 
+  // Nothing hidden: before it connects or downloads anything, setup says what it asks and does.
+  let config = await prepareHome(paths, "openai", "claude-code", quiet);
+  const first = (await installers(config, paths)).filter((installer) => !installer.background);
+  const megabytes = Math.round(first.reduce((sum, installer) => sum + installer.bytes, 0) / 1e6);
   p.say("");
   p.say("VARYS  eyes, ears and a voice for Claude Code", "brand");
-  p.say("This sets Varys up in about two minutes. Esc skips a question, Ctrl+C stops.", "quiet");
+  p.say(
+    deps.tryIt === undefined
+      ? "Setup asks three things: which voice, an OpenAI key if you pick OpenAI's, and your name. About two minutes."
+      : "Setup asks three things: which voice, an OpenAI key if you pick OpenAI's, and your name. Then it starts Varys so you can say hi. A few minutes.",
+  );
+  p.say("While you answer, it:", "quiet");
+  p.say("· adds the Varys plugin to Claude Code, so its chats can talk to you out loud", "quiet");
+  p.say(
+    `· keeps your routines and Varys's chats in ${shortPath(paths.agent, userHome)}, a folder you can open`,
+    "quiet",
+  );
+  if (megabytes > 0) {
+    p.say(
+      `· downloads ${megabytes} MB so Varys can hear "Hey Varys" and see you on this computer`,
+      "quiet",
+    );
+  }
+  if (mac) p.say("· asks what Varys's chats may do in your Mac's apps", "quiet");
+  p.say("Esc skips a question, Ctrl+C stops. Running setup again keeps what you set.", "quiet");
 
   // 1. What can be found out without asking.
   p.heading("Checking this computer", step(1));
-  let config = await prepareHome(paths, "openai", "claude-code", quiet);
   const download = downloads(p);
-  download.add((await installers(config, paths)).filter((installer) => !installer.background));
+  download.add(first);
   // On a Mac, the helper for its own microphone and speakers builds meanwhile.
   let macAudioBuilt = false;
   const macAudio = prepareMacAudio(paths, config, {
@@ -216,9 +244,7 @@ export async function runSetupWizard(deps: WizardDependencies): Promise<WizardRe
       const label = name === "codex" ? "Codex" : "Claude Code";
       if (connected.agents[name] === true) {
         p.done(
-          name === "claude-code" && connected.plugin
-            ? `${label} is ready and has the Varys plugin: voice tools, skill, session hooks`
-            : `${label} is ready and connected: voice tools, skill, session hooks`,
+          `${label} is connected: its chats can talk to you out loud through Varys${name === "claude-code" && connected.plugin ? " (the Varys plugin)" : ""}`,
         );
       } else {
         p.problem(
@@ -295,8 +321,8 @@ export async function runSetupWizard(deps: WizardDependencies): Promise<WizardRe
     );
   }
   // On a Mac, what macOS lets Varys's chats do in other apps.
-  if ((deps.platform ?? process.platform) === "darwin") {
-    p.heading("What may Varys do on this Mac?");
+  if (mac) {
+    p.heading("What may Varys do on this Mac?", step(5));
     await macPermissionsStep(p, env, deps.macSwitches);
   }
   const found: string[] = [];
@@ -338,10 +364,10 @@ export async function runSetupWizard(deps: WizardDependencies): Promise<WizardRe
   const varys = await tryIt(p, deps.tryIt, {
     ...(name === undefined ? {} : { name }),
     step,
-    first: 5,
+    first: mac ? 6 : 5,
     hears,
   });
-  await learnYou(p, deps.tryIt.client, { step: step(7) });
+  await learnYou(p, deps.tryIt.client, { step: step(steps) });
   p.say("");
   setUp();
   p.say("Things to try out loud:", "ink");

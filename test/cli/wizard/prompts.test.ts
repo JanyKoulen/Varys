@@ -126,4 +126,16 @@ describe("prompts", () => {
       "! Couldn't download the wake word, speech detector and voice recognition: couldn't find github.com: is this computer online?",
     );
   });
+
+  it("wraps a list item under its text, not under the dot", () => {
+    const { prompter, screen } = terminal();
+    prompter.say(
+      "· adds the Varys plugin to Claude Code, so its chats can talk to you out loud, and more words to wrap",
+      "quiet",
+    );
+    const lines = screen().trimEnd().split("\n");
+    expect(lines.length).toBeGreaterThan(1);
+    expect(lines[0]).toMatch(/^ {2}· adds/);
+    expect(lines[1]).toMatch(/^ {4}\S/);
+  });
 });
