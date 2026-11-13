@@ -17,6 +17,7 @@ import {
   sessionsNote,
   statusReport,
   stoppedReply,
+  type TaskRun,
   taskName,
 } from "./conversation-router.js";
 import type { LiveVoiceParts } from "./live-voice.js";
@@ -142,6 +143,11 @@ export function recentProjectNote(name: string, words: string, minutesAgo: numbe
 
 const dayMs = 24 * 3_600_000;
 
+/** Whether two paths name the same folder: one of them may end in stray space. */
+function sameFolder(a: string | undefined, b: string): boolean {
+  return a !== undefined && a.trimEnd() === b.trimEnd();
+}
+
 /** Something Varys did with the user's words outside today's chat, or something that failed. */
 export interface Happened {
   at: number;
@@ -201,8 +207,6 @@ export function createConversationTasks(parts: ConversationTasksParts): Conversa
    * it (Claude Code's short id) until its hooks report the whole id, and when.
    */
   const lastChat = new Map<string, { session: string; at: number }>();
-  const sameFolder = (a: string | undefined, b: string) =>
-    a !== undefined && a.trimEnd() === b.trimEnd();
   /** What happened lately outside today's chat, and whether that chat was told yet. */
   const happened: (Happened & { told: boolean })[] = [];
   const happen = (line: string) => {
@@ -231,6 +235,39 @@ export function createConversationTasks(parts: ConversationTasksParts): Conversa
         ),
     );
 
+  /**
+   * The user's chats open in `folder` that take messages: not ended, and not a task Varys ran
+   * there itself.
+   */
+  const userChatsIn = (app: App, folder: string, ours = ownTasks(app)): AgentStatus[] =>
+    app.agents
+      .list()
+      .filter(
+        (agent) =>
+          sameFolder(agent.folder, folder) &&
+          agent.socket !== undefined &&
+          agent.state !== "ended" &&
+          (agent.sessionId === undefined || !ours.has(agent.sessionId)),
+      );
+
+  /** The most recently active of `chats`. */
+  const mostRecent = (chats: AgentStatus[]): AgentStatus | undefined =>
+    chats.sort((a, b) => b.lastActive - a.lastActive)[0];
+
+  /**
+   * Runs a project's task the conversation doesn't wait for: its answer is said when it comes,
+   * and a failure is logged.
+   */
+  const answerLater = (app: App, project: { name: string }, run: TaskRun): void => {
+    void run(() => {}, new AbortController().signal)
+      .then((answer) =>
+        answer === "" ? undefined : app.speak(`${spokenName(project.name)} says: ${answer}`),
+      )
+      .catch((error: unknown) =>
+        app.log(`${project.name} failed: ${error instanceof Error ? error.message : error}`),
+      );
+  };
+
   /** Whether a project's requests go into chats the user can see, rather than Varys's own. */
   const visibleIn = async (folder: string): Promise<boolean> =>
     parts.visibleChats !== undefined &&
@@ -244,16 +281,7 @@ export function createConversationTasks(parts: ConversationTasksParts): Conversa
    */
   const chatIn = async (app: App, folder: string): Promise<AgentStatus | undefined> => {
     const ours = ownTasks(app);
-    const open = () =>
-      app.agents
-        .list()
-        .filter(
-          (agent) =>
-            sameFolder(agent.folder, folder) &&
-            agent.socket !== undefined &&
-            agent.state !== "ended" &&
-            (agent.sessionId === undefined || !ours.has(agent.sessionId)),
-        );
+    const open = () => userChatsIn(app, folder, ours);
     const last = lastChat.get(folder.trimEnd());
     if (last !== undefined) {
       const isLast = (agent: AgentStatus) => agent.sessionId?.startsWith(last.session) === true;
@@ -265,9 +293,9 @@ export function createConversationTasks(parts: ConversationTasksParts): Conversa
       }
       if (found !== undefined) return found;
     }
-    return open()
-      .filter((agent) => agent.state !== "working" && agent.state !== "approval")
-      .sort((a, b) => b.lastActive - a.lastActive)[0];
+    return mostRecent(
+      open().filter((agent) => agent.state !== "working" && agent.state !== "approval"),
+    );
   };
 
   /**
@@ -660,26 +688,16 @@ export function createConversationTasks(parts: ConversationTasksParts): Conversa
         }
       }
 
-      const same = (folder: string | undefined) =>
-        folder !== undefined && folder.trimEnd() === project.folder.trimEnd();
       /** Sessions Varys started itself, which aren't the user's chats. */
       const ours = ownTasks(app);
-      // A chat the user has open there (Claude Code, which takes messages), most recent first.
-      const open = app.agents
-        .list()
-        .filter(
-          (agent) =>
-            same(agent.folder) &&
-            agent.socket !== undefined &&
-            agent.state !== "ended" &&
-            (agent.sessionId === undefined || !ours.has(agent.sessionId)),
-        )
-        .sort((a, b) => b.lastActive - a.lastActive)[0];
+      // The chat the user had open there most recently (Claude Code, which takes messages).
+      const open = mostRecent(userChatsIn(app, project.folder, ours));
 
       // "The same chat" is the one the user saw last: their open chat there, unless Varys's own
       // task there is newer. Their chat is newer when it did something after Varys's task, or
       // when the last request handed on went into it.
-      const varysAt = recent !== undefined && same(recent.folder) ? recent.at : undefined;
+      const varysAt =
+        recent !== undefined && sameFolder(recent.folder, project.folder) ? recent.at : undefined;
       const openIsNewer =
         open !== undefined &&
         (varysAt === undefined ||
@@ -697,18 +715,7 @@ export function createConversationTasks(parts: ConversationTasksParts): Conversa
       // The project task Varys was just running for the user there goes on, in the same chat.
       if (sameChat && varysAt !== undefined) {
         app.log(`Claude handed it back to ${project.name}, in Varys's own chat there`);
-        const run = task(request, {
-          folder: project.folder,
-          fresh: false,
-          title,
-        });
-        void run(() => {}, new AbortController().signal)
-          .then((answer) =>
-            answer === "" ? undefined : app.speak(`${spokenName(project.name)} says: ${answer}`),
-          )
-          .catch((error: unknown) =>
-            app.log(`${project.name} failed: ${error instanceof Error ? error.message : error}`),
-          );
+        answerLater(app, project, task(request, { folder: project.folder, fresh: false, title }));
         const also =
           open === undefined
             ? ""
@@ -724,20 +731,17 @@ export function createConversationTasks(parts: ConversationTasksParts): Conversa
           ? `Claude handed it to ${project.name}, in ${project.folder}`
           : `Claude handed it to ${project.name}, continuing the user's chat ${resume}`,
       );
-      const run = task(request, {
-        folder: project.folder,
-        // A task of its own gets a new chat; "the same chat" goes on in one.
-        fresh: !sameChat,
-        title,
-        ...(resume === undefined ? {} : { resume }),
-      });
-      void run(() => {}, new AbortController().signal)
-        .then((answer) =>
-          answer === "" ? undefined : app.speak(`${spokenName(project.name)} says: ${answer}`),
-        )
-        .catch((error: unknown) =>
-          app.log(`${project.name} failed: ${error instanceof Error ? error.message : error}`),
-        );
+      answerLater(
+        app,
+        project,
+        task(request, {
+          folder: project.folder,
+          // A task of its own gets a new chat; "the same chat" goes on in one.
+          fresh: !sameChat,
+          title,
+          ...(resume === undefined ? {} : { resume }),
+        }),
+      );
       return resume === undefined
         ? `Started a new background chat in ${project.name}. The user doesn't have it open on screen. Its answer is said when it comes; tell the user in a few words where it went.`
         : `Added to the user's latest chat in ${project.name}, run in the background: they see it there when they open that chat again. Its answer is said when it comes; tell the user in a few words where it went.`;
