@@ -70,28 +70,8 @@ export type EventOf<T extends EventType> = Extract<VarysEvent, { type: T }>;
 export type PersonEntered = EventOf<"person_entered">;
 export type PersonLeft = EventOf<"person_left">;
 export type UserSaid = EventOf<"user_said">;
-export type AgentNotification = EventOf<"agent_notification">;
 export type ScheduleTick = EventOf<"schedule_tick">;
 export type CustomEvent = EventOf<"custom">;
-
-export const eventTypes = eventSchema.options.map(
-  (option) => option.shape.type.value,
-) as readonly EventType[];
-
-export type ParseResult = { ok: true; event: VarysEvent } | { ok: false; error: string };
-
-/** Validates untrusted input (WebSocket messages, hook payloads, CLI arguments). */
-export function parseEvent(input: unknown): ParseResult {
-  const result = eventSchema.safeParse(input);
-  if (result.success) {
-    return { ok: true, event: result.data };
-  }
-  return { ok: false, error: z.prettifyError(result.error) };
-}
-
-export function isEventType(value: string): value is EventType {
-  return (eventTypes as readonly string[]).includes(value);
-}
 
 /** Names a custom event can't take, because Varys's own events or routine triggers use them. */
 export const reservedEventNames: readonly string[] = [
