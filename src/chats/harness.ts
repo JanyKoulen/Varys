@@ -61,3 +61,16 @@ export function harnessOf(
     );
   });
 }
+
+/**
+ * Whether a process is still running, by its id. A process of another user counts: only "no
+ * such process" says it is gone.
+ */
+export function processAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code !== "ESRCH";
+  }
+}

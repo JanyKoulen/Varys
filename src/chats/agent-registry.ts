@@ -94,6 +94,11 @@ interface Entry extends AgentStatus {
   plain: boolean;
   /** Checked in through Varys's MCP server, which keeps it listed with a heartbeat. */
   mcp: boolean;
+  /**
+   * Known from before Varys restarted, and not heard from since: when, so it ends if it doesn't
+   * check in or report again, as a session that is still open does within a heartbeat.
+   */
+  restoredAt: number | undefined;
   seenAt: number;
   spokeAt: number | undefined;
 }
@@ -203,11 +208,23 @@ export function createAgentRegistry(
     keepMs?: number;
     /** The agents Varys knows, to name a session after its agent; the built-in ones by default. */
     kinds?: readonly AgentKind[];
+    /**
+     * How long a session from before a restart stays listed without checking in or reporting.
+     * One that is still open checks in within a heartbeat (half a minute).
+     */
+    restoredMs?: number;
+    /**
+     * Whether the agent process a session runs in is still there, by its id. A session whose
+     * process is gone has ended, though no hook said so: closed with its window, or killed.
+     * Without it, a session ends only when it says so or its heartbeat stops.
+     */
+    alive?: (pid: number) => boolean;
   } = {},
 ): AgentRegistry {
   const now = options.now ?? Date.now;
   const staleMs = options.staleMs ?? 90_000;
   const keepMs = options.keepMs ?? dayMs;
+  const restoredMs = options.restoredMs ?? 3 * 60_000;
   const agentShortLabel = (id: string | undefined) => shortLabelOf(id, options.kinds);
   const agents = new Map<string, Entry>();
 
@@ -248,6 +265,16 @@ export function createAgentRegistry(
       if (entry.mcp && open(entry) && now() - entry.seenAt > staleMs) {
         end(entry);
       }
+      // One from before a restart that hasn't been heard from since has closed meanwhile.
+      if (entry.restoredAt !== undefined && open(entry) && now() - entry.restoredAt > restoredMs) {
+        end(entry);
+      }
+      // Its process is gone: closed without a word, e.g. with its window. One that checks in
+      // through the MCP server goes by its heartbeat instead.
+      const pid = entry.harnessPid;
+      if (!entry.mcp && pid !== undefined && open(entry) && options.alive?.(pid) === false) {
+        end(entry);
+      }
       if (now() - entry.lastActive > keepMs) agents.delete(id);
     }
   };
@@ -259,6 +286,7 @@ export function createAgentRegistry(
       base,
       plain: false,
       mcp: false,
+      restoredAt: undefined,
       harnessPid: undefined,
       seenAt: at,
       lastActive: at,
@@ -272,6 +300,7 @@ export function createAgentRegistry(
     const entry = agents.get(agent.id) ?? create(agent.id, agent.name, now());
     entry.mcp = true;
     entry.seenAt = now();
+    entry.restoredAt = undefined;
     if (!open(entry)) entry.state = "idle";
     return entry;
   };
@@ -386,8 +415,12 @@ export function createAgentRegistry(
       prune();
       let entry = agents.get(agent.id);
       if (entry === undefined) {
-        // Hooks may have reported the session before its MCP server checked in.
-        const found = nearby({ folder, harnessPid }, (candidate) => !candidate.mcp);
+        // Hooks may have reported the session before its MCP server checked in. Not a session
+        // from before a restart: a new one in its folder would take over its name and inbox.
+        const found = nearby(
+          { folder, harnessPid },
+          (candidate) => !candidate.mcp && candidate.restoredAt === undefined,
+        );
         if (found !== undefined) {
           agents.delete(found.id);
           found.id = agent.id;
@@ -430,7 +463,10 @@ export function createAgentRegistry(
       if (update.sessionId !== undefined) entry.sessionId = update.sessionId;
       // Named by Varys as it started it: that name comes before the first words of its request.
       titled(entry);
-      if (update.harnessPid !== undefined) entry.harnessPid = update.harnessPid;
+      // Not a process that was already gone, which would end the session at once.
+      if (update.harnessPid !== undefined && options.alive?.(update.harnessPid) !== false) {
+        entry.harnessPid = update.harnessPid;
+      }
       if (update.harness !== undefined) entry.harness = update.harness;
       if (update.socket !== undefined) entry.socket = update.socket;
       if (update.title !== undefined && update.title.trim() !== "") {
@@ -446,6 +482,7 @@ export function createAgentRegistry(
       entry.name = nameFor(entry);
       entry.lastActive = now();
       entry.seenAt = now();
+      entry.restoredAt = undefined;
       return status(entry);
     },
     restore(sessions) {
@@ -458,6 +495,7 @@ export function createAgentRegistry(
         if (known || now() - session.lastActive > keepMs) continue;
         const label = agentShortLabel(session.harness);
         const entry = create(session.id, session.name, session.lastActive);
+        entry.restoredAt = now();
         if (session.folder !== undefined) placeIn(entry, session.folder, label);
         if (session.topic !== undefined) entry.topic = session.topic;
         if (session.title !== undefined) entry.title = session.title;

@@ -183,6 +183,68 @@ describe("sessions from hooks", () => {
   });
 });
 
+describe("sessions that closed without a word", () => {
+  const minute = 60_000;
+
+  it("lets sessions from before a restart go unless they check in or report again", () => {
+    let clock = 0;
+    const registry = createAgentRegistry({ now: () => clock });
+    registry.restore([
+      { id: "a1", name: "your Varys chat", folder: "/me/Varys", state: "idle", lastActive: 0 },
+      { id: "s2", name: "game", sessionId: "s2", folder: "/code/game", lastActive: 0 },
+      { id: "s3", name: "api", sessionId: "s3", folder: "/code/api", lastActive: 0 },
+    ]);
+    expect(registry.list()).toHaveLength(3);
+    clock = 0.5 * minute;
+    // Still open: its MCP server checks in again, and the other's hooks report.
+    registry.checkIn({ agent: { id: "a1", name: "Varys" }, folder: "/me/Varys" });
+    registry.update({ sessionId: "s2", state: "working" });
+    clock = 4 * minute;
+    registry.checkIn({ agent: { id: "a1", name: "Varys" }, folder: "/me/Varys" });
+    expect(registry.list().map((agent) => agent.id)).toEqual(["a1", "s2"]);
+    expect(registry.match("api")).toEqual([]);
+    // One that went quiet comes back as soon as it reports.
+    registry.update({ sessionId: "s3", state: "working" });
+    expect(registry.match("api")).toMatchObject([{ id: "s3", state: "working" }]);
+  });
+
+  it("ends a session whose agent process is gone", () => {
+    const running = new Set([10, 20]);
+    const registry = createAgentRegistry({ alive: (pid) => running.has(pid) });
+    registry.update({ sessionId: "s1", folder: "/code/game", harnessPid: 10, state: "idle" });
+    registry.update({ sessionId: "s2", folder: "/code/api", harnessPid: 20, state: "idle" });
+    registry.update({ sessionId: "s3", folder: "/code/web", state: "idle" });
+    running.delete(10);
+    expect(registry.list().map((agent) => agent.sessionId)).toEqual(["s2", "s3"]);
+    expect(registry.match("game")).toEqual([]);
+    expect(registry.active(60_000)).toMatchObject([
+      { sessionId: "s1", state: "ended" },
+      { sessionId: "s2" },
+      { sessionId: "s3" },
+    ]);
+  });
+
+  it("never lets a new session take over a chat from before a restart in its folder", () => {
+    const registry = createAgentRegistry({ now: () => 0 });
+    registry.restore([
+      {
+        id: "old",
+        name: "your Topic One chat",
+        title: "Topic One",
+        sessionId: "s-old",
+        socket: "/old.sock",
+        folder: "/me/Varys",
+        state: "idle",
+        lastActive: 0,
+      },
+    ]);
+    registry.checkIn({ agent: { id: "new", name: "Varys" }, folder: "/me/Varys", harnessPid: 30 });
+    expect(registry.get("old")).toMatchObject({ title: "Topic One", socket: "/old.sock" });
+    expect(registry.get("new")).toMatchObject({ name: "your Varys chat" });
+    expect(registry.get("new")?.socket).toBeUndefined();
+  });
+});
+
 describe("agent check-in and status", () => {
   const folder = "/work/my-app";
 

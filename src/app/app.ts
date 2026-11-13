@@ -152,6 +152,11 @@ export interface AppParts {
   textToSpeech?: TextToSpeech;
   /** Decides who speaks and who listens on each device; shared with the live conversation. */
   conductor?: Conductor;
+  /**
+   * Whether an agent process is still running, by its id, so a session closed without a word
+   * leaves the list of sessions. Without it, a session leaves when it says so or stops checking in.
+   */
+  processAlive?: (pid: number) => boolean;
   /** Hears the answer to an agent's spoken question, without the wake word. */
   listenForAnswer?: (deviceId: string, timeoutMs: number, signal?: AbortSignal) => Promise<string>;
   agents: Record<string, Agent>;
@@ -290,7 +295,11 @@ export function createApp(parts: AppParts): App {
   const pendingAsks: PendingAsk[] = [];
   const conductor = parts.conductor ?? createConductor();
   const kinds = agentKinds(parts.config.agent.custom);
-  const agents = createAgentRegistry({ now: () => now().getTime(), kinds });
+  const agents = createAgentRegistry({
+    now: () => now().getTime(),
+    kinds,
+    ...(parts.processAlive === undefined ? {} : { alive: parts.processAlive }),
+  });
   const shelf = createShelf({ file: shelfFile(parts.paths), now: () => now().getTime() });
   const conversation = createConversationLog(() => now().getTime());
   /** The shelf's id for each routine's run in progress. */

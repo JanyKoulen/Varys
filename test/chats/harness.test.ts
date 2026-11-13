@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { codexKind } from "../../src/agents/codex.js";
 import { runsProgram } from "../../src/agents/process.js";
-import { findHarness, parseProcessTable } from "../../src/chats/harness.js";
+import { findHarness, parseProcessTable, processAlive } from "../../src/chats/harness.js";
 
 const table = parseProcessTable(`
     1     0 /sbin/launchd
@@ -41,5 +41,13 @@ describe("harness", () => {
       isProcess: (command: string) => runsProgram(command, "aider"),
     };
     expect(findHarness(other, 610, [aider])).toEqual({ pid: 600, agent: "aider" });
+  });
+});
+
+describe("processAlive", () => {
+  it("tells a running process from one that is gone", () => {
+    expect(processAlive(process.pid)).toBe(true);
+    // Above any process id the system hands out.
+    expect(processAlive(2 ** 30)).toBe(false);
   });
 });

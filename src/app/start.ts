@@ -12,6 +12,7 @@ import {
 } from "../agents/kinds.js";
 import { createRunQueue } from "../agents/run-queue.js";
 import { openedChatNote, openNewChat } from "../chats/desktop-app.js";
+import { processAlive } from "../chats/harness.js";
 import { createProjects, savedSessions } from "../chats/projects.js";
 import type { Output } from "../cli/commands.js";
 import { startControlServer } from "../control/control-server.js";
@@ -743,6 +744,7 @@ export async function start(
 
   app = createApp({
     conductor,
+    processAlive,
     onReset: () => tasks.reset(),
     onLetGo: () => tasks.letGo(),
     paths,
