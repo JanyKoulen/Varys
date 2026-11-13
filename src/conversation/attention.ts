@@ -114,11 +114,18 @@ function asksQuestion(text: string): boolean {
  * conversation with Varys ended moments ago, so a request is likely more of it. `justSpoke`:
  * Varys said something there moments ago, e.g. a routine's greeting or a chat's news, so a
  * question or request is likely about it: "what compensation?" after "Railway wrote about
- * compensation".
+ * compensation". `yourVoice`: Varys knew it was the user's voice. Without that, a question
+ * after Varys spoke may as well be someone else's, or the user's to someone else, so Varys asks
+ * "Was that for me?" instead of answering.
  */
 export function forVarys(
   words: string,
-  context: { busyRoom: boolean; recentlyTalked: boolean; justSpoke?: boolean },
+  context: {
+    busyRoom: boolean;
+    recentlyTalked: boolean;
+    justSpoke?: boolean;
+    yourVoice?: boolean;
+  },
 ): ForVarys {
   const text = words.trim();
   if (text === "") return { verdict: "no", reason: "nothing in it came through as words" };
@@ -126,13 +133,19 @@ export function forVarys(
   if (context.busyRoom) {
     return { verdict: "no", reason: "a TV or music was on, and it didn't name Varys" };
   }
-  if (
+  const answersVarys =
     context.justSpoke === true &&
-    (request.test(text) || asksQuestion(text) || correction.test(text))
-  ) {
+    (request.test(text) || asksQuestion(text) || correction.test(text));
+  if (answersVarys && context.yourVoice === true) {
     return { verdict: "yes", reason: "it answered what Varys had just said" };
   }
   if (!request.test(text)) {
+    if (answersVarys) {
+      return {
+        verdict: "unsure",
+        reason: "it may answer what Varys had just said, but Varys couldn't tell it was your voice",
+      };
+    }
     return { verdict: "no", reason: "it didn't sound like a question or a request" };
   }
   if (context.recentlyTalked) {

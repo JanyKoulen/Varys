@@ -6,8 +6,12 @@ import { echoes, mayCommand } from "./turn-rules.js";
 
 /** Speech heard this soon after a conversation closed is likely more of it. */
 const afterConversationMs = 120_000;
-/** A question heard this soon after Varys said something is likely about it. */
-const afterSpeakingMs = 60_000;
+/**
+ * A question heard this soon after Varys said something is likely about it. Alexa listens 5 s
+ * for a follow-up and Google about 8 s; on the Mac the user asked about the greeting 8 s after
+ * it. Longer, it catches more of what the user says to others in the room.
+ */
+const afterSpeakingMs = 20_000;
 /** Far sound outside a conversation is traced at most this often per device, in one line. */
 const farTraceMs = 60_000;
 
@@ -142,6 +146,7 @@ export function createNoticing(parts: NoticeParts): Noticing {
       busyRoom: utterance.busyRoom && utterance.voice !== "user",
       recentlyTalked: ended !== undefined && now() - ended < afterConversationMs,
       justSpoke: said !== undefined && now() - said < afterSpeakingMs,
+      yourVoice: utterance.voice === "user",
     });
     // Called by name, it was the user: Varys learns their voice from it.
     if (namesVarys(words)) parts.learn(deviceId, utterance);

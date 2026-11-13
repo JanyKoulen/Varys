@@ -412,7 +412,7 @@ describe("attention scenes", () => {
   });
 
   it("a question just after Varys said something goes to Claude without the name", async () => {
-    const s = await start();
+    const s = await start({ yourVoice: "known" });
     const chat = s.agentOpens("Claude in web");
     chat.says("Railway wrote about compensation for the outage.");
     await s.wait(6000);
@@ -430,12 +430,25 @@ describe("attention scenes", () => {
     ).toBe(true);
   });
 
-  it("the same question long after Varys spoke is left alone", async () => {
+  it("the same question, in a voice Varys can't tell, is asked about first", async () => {
     const s = await start();
     const chat = s.agentOpens("Claude in web");
     chat.says("Railway wrote about compensation for the outage.");
     await s.wait(6000);
-    await s.wait(120_000);
+    await s.user.says("About that email, who qualifies for it?");
+    await s.wait(8000);
+
+    // It may be someone else's question, or the user's to someone else.
+    expect(s.heard()).toContain("tts: Was that for me?");
+    expect(s.tasks).toEqual([]);
+  });
+
+  it("the same question half a minute after Varys spoke is left alone", async () => {
+    const s = await start({ yourVoice: "known" });
+    const chat = s.agentOpens("Claude in web");
+    chat.says("Railway wrote about compensation for the outage.");
+    await s.wait(6000);
+    await s.wait(30_000);
     await s.user.says("About that email, who qualifies for it?");
     await s.wait(8000);
 
