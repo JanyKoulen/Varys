@@ -3,9 +3,17 @@ import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import type { Readable } from "node:stream";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { type AudioPeer, CALL_SAMPLE_RATE, type CallAudio, FRAME_SAMPLES } from "./call-audio.js";
+import {
+  createPcm16Reader,
+  createRestarts,
+  eachLine,
+  pcm16Bytes,
+  RESTART_MS,
+} from "./helper-process.js";
 import { createMacSoundRemover } from "./mac-sound.js";
 
 // The Mac's own microphone and speaker for Varys, through a small Swift program that uses the
@@ -32,11 +40,6 @@ const REPORT_MS = 50;
 const MAX_REPORT_AGE_MS = 2 * REPORT_MS;
 /** Breaks in what played are logged at most this often, each with how many there were. */
 const SHORTFALL_LOG_MS = 10_000;
-/** A helper that dies is started again after this, up to `MAX_RESTARTS` times in a row. */
-const RESTART_MS = 2000;
-const MAX_RESTARTS = 5;
-/** Running this long counts as working, so the restart count starts over. */
-const STEADY_MS = 60_000;
 /** How often the log says how much of the Mac's own sound was taken out, while it is. */
 const MAC_SOUND_LOG_MS = 5 * 60_000;
 /**
@@ -139,11 +142,6 @@ export interface MacAudioOptions {
   now?: () => number;
 }
 
-/** Each sample as two little-endian bytes. */
-function bytesOf(samples: Int16Array): Buffer {
-  return Buffer.from(samples.buffer, samples.byteOffset, samples.byteLength);
-}
-
 /**
  * The Mac's microphone and speaker as one audio connection, like a phone's call. It keeps the
  * helper running, starting it again when it stops (as it does when the Mac's audio devices
@@ -157,7 +155,7 @@ export function createMacAudioPeer(options: MacAudioOptions): AudioPeer {
   let audio: CallAudio | undefined;
   let child: ChildProcess | undefined;
   let closed = false;
-  let failures = 0;
+  const restarts = createRestarts(now);
   let startedAt = 0;
   let pacer: ReturnType<typeof setInterval> | undefined;
   let restart: ReturnType<typeof setTimeout> | undefined;
@@ -189,7 +187,6 @@ export function createMacAudioPeer(options: MacAudioOptions): AudioPeer {
     let reportedAt = now();
     let sentSince = 0;
     let ready = false;
-    let carry: Buffer | undefined;
     // The Mac's own sound, taken back out of what the microphone hears.
     const remover = createMacSoundRemover();
     let foundDelay: number | undefined;
@@ -234,55 +231,36 @@ export function createMacAudioPeer(options: MacAudioOptions): AudioPeer {
     };
 
     // Pairs of samples: what the microphone heard, then what the Mac played at that moment.
+    const read = createPcm16Reader(2);
     helper.stdout?.on("data", (chunk: Buffer) => {
-      const bytes = carry === undefined ? chunk : Buffer.concat([carry, chunk]);
-      const whole = bytes.length - (bytes.length % 4);
-      carry = whole < bytes.length ? bytes.subarray(whole) : undefined;
-      if (whole === 0) return;
-      const heard = new Int16Array(whole / 4);
-      const played = new Int16Array(whole / 4);
-      for (let index = 0; index < heard.length; index++) {
-        heard[index] = bytes.readInt16LE(index * 4);
-        played[index] = bytes.readInt16LE(index * 4 + 2);
-        if (played[index] !== 0) heardTheMac = true;
-      }
+      const [heard, played] = read(chunk) ?? [];
+      if (heard === undefined || played === undefined) return;
+      heardTheMac ||= played.some((sample) => sample !== 0);
       const clean = remover.remove(heard, played);
       if (clean.length > 0) call.heard(clean);
       logMacSound();
     });
-    let reports = "";
-    helper.stdio[3]?.on("data", (chunk: Buffer) => {
-      reports += chunk.toString("utf8");
-      const lines = reports.split("\n");
-      reports = lines.pop() ?? "";
-      for (const line of lines) {
-        const match = /^level (\d+)(?: short (\d+))?$/.exec(line.trim());
-        if (match === null) continue;
-        level = Number(match[1]);
-        reportedAt = now();
-        sentSince = 0;
-        if (match[2] !== undefined) shortfalls = Number(match[2]);
-      }
+    eachLine(helper.stdio[3] as Readable | null | undefined, (line) => {
+      const match = /^level (\d+)(?: short (\d+))?$/.exec(line);
+      if (match === null) return;
+      level = Number(match[1]);
+      reportedAt = now();
+      sentSince = 0;
+      if (match[2] !== undefined) shortfalls = Number(match[2]);
     });
-    let lines = "";
-    helper.stderr?.on("data", (chunk: Buffer) => {
-      lines += chunk.toString("utf8");
-      const parts = lines.split("\n");
-      lines = parts.pop() ?? "";
-      for (const line of parts) {
-        if (line === "ready") {
-          ready = true;
-          if (failures > 0) options.log("Mac audio is back");
-          continue;
-        }
-        if (line.startsWith(NOT_ALLOWED_HINT)) {
-          // Once the Mac's sound came through, the permission is there: after a change of audio
-          // devices, a paused player can look like sound that never arrives. Said once a run.
-          if (heardTheMac || hinted) continue;
-          hinted = true;
-        }
-        if (line.trim() !== "") options.log(`Mac audio: ${line}`);
+    eachLine(helper.stderr, (line) => {
+      if (line === "ready") {
+        ready = true;
+        if (restarts.afterStop) options.log("Mac audio is back");
+        return;
       }
+      if (line.startsWith(NOT_ALLOWED_HINT)) {
+        // Once the Mac's sound came through, the permission is there: after a change of audio
+        // devices, a paused player can look like sound that never arrives. Said once a run.
+        if (heardTheMac || hinted) return;
+        hinted = true;
+      }
+      options.log(`Mac audio: ${line}`);
     });
     helper.stdin?.on("error", () => {});
 
@@ -303,7 +281,7 @@ export function createMacAudioPeer(options: MacAudioOptions): AudioPeer {
         sent += FRAME_SAMPLES;
       }
       sentSince += sent;
-      if (frames.length > 0) helper.stdin.write(Buffer.concat(frames.map(bytesOf)));
+      if (frames.length > 0) helper.stdin.write(Buffer.concat(frames.map(pcm16Bytes)));
     }, TICK_MS);
     pacer.unref?.();
 
@@ -323,9 +301,7 @@ export function createMacAudioPeer(options: MacAudioOptions): AudioPeer {
         return;
       }
       // Code 3: the Mac's audio devices changed, as when headphones come in.
-      if (code === 3 || now() - startedAt > STEADY_MS) failures = 0;
-      failures += 1;
-      if (failures > MAX_RESTARTS) {
+      if (!restarts.tryAgain(startedAt, code === 3)) {
         options.log("Mac audio keeps stopping; using the console page in Chrome instead");
         close();
         return;

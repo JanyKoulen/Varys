@@ -6,6 +6,13 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { type AudioPeer, CALL_SAMPLE_RATE, type CallAudio } from "./call-audio.js";
+import {
+  createPcm16Reader,
+  createRestarts,
+  eachLine,
+  pcm16Bytes,
+  RESTART_MS,
+} from "./helper-process.js";
 import { startSpeechPacer } from "./speech-pacer.js";
 
 // The computer's own microphone and speaker on Linux and Windows, without a browser tab, so a
@@ -20,11 +27,6 @@ const run = promisify(execFile);
 export const COMPUTER_AUDIO_DEVICE_ID = "computer-audio";
 export const COMPUTER_AUDIO_NAME = "Computer speakers and mic";
 
-/** Audio that stops is started again after this, up to `MAX_RESTARTS` times in a row. */
-const RESTART_MS = 2000;
-const MAX_RESTARTS = 5;
-/** Running this long counts as working, so the restart count starts over. */
-const STEADY_MS = 60_000;
 /** The Windows helper's exit code when it can't open the microphone or speaker. */
 const EXIT_NO_DEVICE = 2;
 
@@ -69,21 +71,6 @@ export interface ComputerAudioOptions {
   now?: () => number;
 }
 
-function bytesOf(samples: Int16Array): Buffer {
-  return Buffer.from(samples.buffer, samples.byteOffset, samples.byteLength);
-}
-
-/** Hands each complete line written to a stream to `handle`. */
-function eachLine(stream: NodeJS.ReadableStream | null, handle: (line: string) => void): void {
-  let rest = "";
-  stream?.on("data", (chunk: Buffer) => {
-    rest += chunk.toString("utf8");
-    const lines = rest.split(/\r?\n/);
-    rest = lines.pop() ?? "";
-    for (const line of lines) if (line.trim() !== "") handle(line.trim());
-  });
-}
-
 /** Lines the sound tools print that say nothing new: Varys pausing between sentences. */
 const routine = /^(ready|underrun!!!|overrun!!!)/;
 
@@ -100,7 +87,7 @@ export function createComputerAudioPeer(options: ComputerAudioOptions): Computer
   let audio: CallAudio | undefined;
   let running: { recorder: ChildProcess; player: ChildProcess } | undefined;
   let closed = false;
-  let failures = 0;
+  const restarts = createRestarts(now);
   let startedAt = 0;
   let stopPacer: (() => void) | undefined;
   let restart: ReturnType<typeof setTimeout> | undefined;
@@ -136,24 +123,17 @@ export function createComputerAudioPeer(options: ComputerAudioOptions): Computer
     running = processes;
     const { recorder, player } = processes;
     startedAt = now();
-    const restarted = failures > 0;
+    const restarted = restarts.afterStop;
     let ended = false;
 
-    let carry: Buffer | undefined;
+    const read = createPcm16Reader(1);
     let heard = false;
     recorder.stdout?.on("data", (chunk: Buffer) => {
       if (running?.recorder !== recorder) return;
       if (!heard && restarted) log("Computer audio is back");
       heard = true;
-      const bytes = carry === undefined ? chunk : Buffer.concat([carry, chunk]);
-      const even = bytes.length - (bytes.length % 2);
-      carry = even < bytes.length ? bytes.subarray(even) : undefined;
-      if (even === 0) return;
-      const samples = new Int16Array(even / 2);
-      for (let index = 0; index < samples.length; index++) {
-        samples[index] = bytes.readInt16LE(index * 2);
-      }
-      call.heard(samples);
+      const [samples] = read(chunk) ?? [];
+      if (samples !== undefined) call.heard(samples);
     });
     for (const child of new Set([recorder, player])) {
       eachLine(child.stderr, (line) => {
@@ -171,7 +151,7 @@ export function createComputerAudioPeer(options: ComputerAudioOptions): Computer
         if (stdin === null || stdin.destroyed) return;
         // A player that stopped taking audio would make it pile up here; drop it instead.
         if (stdin.writableNeedDrain) return;
-        stdin.write(bytesOf(samples));
+        stdin.write(pcm16Bytes(samples));
       },
     });
 
@@ -186,9 +166,7 @@ export function createComputerAudioPeer(options: ComputerAudioOptions): Computer
         close();
         return;
       }
-      if (now() - startedAt > STEADY_MS) failures = 0;
-      failures += 1;
-      if (failures > MAX_RESTARTS) {
+      if (!restarts.tryAgain(startedAt)) {
         log("Computer audio keeps stopping; using the console page in the browser instead");
         close();
         return;

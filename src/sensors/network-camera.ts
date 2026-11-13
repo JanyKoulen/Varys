@@ -1,5 +1,6 @@
 import { type ChildProcess, spawn as spawnProcess } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
+import { eachLine } from "./helper-process.js";
 
 // A camera that Varys reads by its address instead of one that connects to it: a camera on the
 // network, or one plugged into a box without a screen. A picture's or an MJPEG stream's http
@@ -419,14 +420,10 @@ function readWithFfmpeg(
     } catch (error) {
       return reject(error);
     }
-    const said: string[] = [];
-    let rest = "";
-    ffmpeg.stderr?.on("data", (chunk: Buffer) => {
-      rest += chunk.toString("utf8");
-      const lines = rest.split(/\r?\n/);
-      rest = lines.pop() ?? "";
-      for (const line of lines) if (line.trim() !== "") said.push(line.trim());
-      said.splice(0, Math.max(0, said.length - 3));
+    // ffmpeg's last words say why it stopped.
+    let lastSaid: string | undefined;
+    eachLine(ffmpeg.stderr, (line) => {
+      lastSaid = line;
     });
     const split = createJpegSplitter(options.onPicture);
     ffmpeg.stdout?.on("data", (chunk: Buffer) => split(chunk));
@@ -439,8 +436,7 @@ function readWithFfmpeg(
     ffmpeg.once("close", (code) => {
       signal.removeEventListener("abort", stop);
       if (signal.aborted) return resolve();
-      const last = said.at(-1) ?? rest.trim();
-      reject(new Error(last !== "" ? last : `ffmpeg stopped (${code ?? "killed"})`));
+      reject(new Error(lastSaid ?? `ffmpeg stopped (${code ?? "killed"})`));
     });
   });
 }
