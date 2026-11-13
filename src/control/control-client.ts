@@ -1,6 +1,8 @@
 import { readFile } from "node:fs/promises";
+import type { z } from "zod";
 import { approveAnswerMs } from "../chats/approve.js";
 import type { VarysPaths } from "../core/paths.js";
+import { recordOrEmpty } from "../core/unknown.js";
 import type { LessonResult, LessonUpdate } from "../senses/lessons.js";
 import {
   type AgentsRequest,
@@ -160,6 +162,41 @@ async function readControlInfo(paths: Pick<VarysPaths, "home">): Promise<Control
   return parsed.data;
 }
 
+/** The JSON of a response as `schema` describes it; anything else is an invalid answer. */
+async function answer<T extends z.ZodType>(
+  response: Promise<Response>,
+  schema: T,
+): Promise<z.output<T>> {
+  const parsed = schema.safeParse(await (await response).json().catch(() => undefined));
+  if (!parsed.success) throw new ControlError("Varys sent an invalid answer.");
+  return parsed.data;
+}
+
+/** The JSON of a response as `schema` describes it, or undefined, for answers with a default. */
+async function answerOrNothing<T extends z.ZodType>(
+  response: Promise<Response>,
+  schema: T,
+): Promise<z.output<T> | undefined> {
+  const parsed = schema.safeParse(await (await response).json().catch(() => undefined));
+  return parsed.success ? parsed.data : undefined;
+}
+
+/** Each line of a streamed response, parsed as JSON, as it arrives. */
+async function* jsonLines(body: ReadableStream<Uint8Array>): AsyncGenerator<unknown> {
+  const decoder = new TextDecoder();
+  let buffered = "";
+  for await (const chunk of body) {
+    buffered += decoder.decode(chunk, { stream: true });
+    let end = buffered.indexOf("\n");
+    while (end !== -1) {
+      const line = buffered.slice(0, end);
+      buffered = buffered.slice(end + 1);
+      yield JSON.parse(line);
+      end = buffered.indexOf("\n");
+    }
+  }
+}
+
 export function createControlClient(paths: Pick<VarysPaths, "home">): ControlClient {
   async function post(
     path: string,
@@ -205,60 +242,33 @@ export function createControlClient(paths: Pick<VarysPaths, "home">): ControlCli
     },
     async photo(request) {
       // The device gets a while to take the photo and send it, then the live frame is used.
-      const response = await post("/photo", request, 30_000);
-      const parsed = photoResponseSchema.safeParse(await response.json());
-      if (!parsed.success) throw new ControlError("Varys sent an invalid answer.");
-      return parsed.data;
+      return answer(post("/photo", request, 30_000), photoResponseSchema);
     },
     async ask(request, signal) {
       // Varys first waits its turn to speak and says the question; the answer window starts after.
-      const response = await post(
-        "/ask",
-        request,
-        (request.timeoutMs ?? 60_000) + askSpeakingMs,
-        signal,
-      );
-      const parsed = askResponseSchema.safeParse(await response.json());
-      if (!parsed.success) {
-        throw new ControlError("Varys sent an invalid answer.");
-      }
-      return parsed.data.answer;
+      const timeoutMs = (request.timeoutMs ?? 60_000) + askSpeakingMs;
+      const reply = await answer(post("/ask", request, timeoutMs, signal), askResponseSchema);
+      return reply.answer;
     },
     async approve(request, signal) {
       // At most two questions, each waiting its turn to be said and then for the answer.
-      const response = await post(
-        "/approve",
-        request,
-        2 * (approveAnswerMs + askSpeakingMs),
-        signal,
+      return answer(
+        post("/approve", request, 2 * (approveAnswerMs + askSpeakingMs), signal),
+        approveResponseSchema,
       );
-      const parsed = approveResponseSchema.safeParse(await response.json());
-      if (!parsed.success) {
-        throw new ControlError("Varys sent an invalid answer.");
-      }
-      return parsed.data;
     },
     async allowed(request) {
       // Every tool call waits for this, so a busy Varys mustn't hold the session up for long.
-      const response = await post("/allowed", request, 3000);
-      const parsed = allowedResponseSchema.safeParse(await response.json());
-      if (!parsed.success) {
-        throw new ControlError("Varys sent an invalid answer.");
-      }
-      return parsed.data.allowed;
+      const { allowed } = await answer(post("/allowed", request, 3000), allowedResponseSchema);
+      return allowed;
     },
     async tell(request) {
-      const response = await post("/tell", request, 10_000);
-      const parsed = tellResponseSchema.safeParse(await response.json());
-      if (!parsed.success) {
-        throw new ControlError("Varys sent an invalid answer.");
-      }
-      return parsed.data.result;
+      const { result } = await answer(post("/tell", request, 10_000), tellResponseSchema);
+      return result;
     },
     async checkIn(request) {
-      const response = await post("/checkin", request, 5000);
-      const parsed = checkInResponseSchema.safeParse(await response.json());
-      return parsed.success ? parsed.data.name : request.agent.name;
+      const reply = await answerOrNothing(post("/checkin", request, 5000), checkInResponseSchema);
+      return reply?.name ?? request.agent.name;
     },
     async checkOut(request, timeoutMs = 1000) {
       await post("/checkout", request, timeoutMs);
@@ -267,56 +277,44 @@ export function createControlClient(paths: Pick<VarysPaths, "home">): ControlCli
       await post("/status", request, timeoutMs);
     },
     async agents(request = {}) {
-      const response = await post("/agents", request, 5000);
-      const parsed = agentsResponseSchema.safeParse(await response.json());
-      return parsed.success ? parsed.data.agents : [];
+      const reply = await answerOrNothing(post("/agents", request, 5000), agentsResponseSchema);
+      return reply?.agents ?? [];
     },
     async rename(agent, name) {
-      const response = await post("/rename", { agent, name }, 5000);
-      const parsed = renameResponseSchema.safeParse(await response.json());
-      return parsed.success ? parsed.data.renamed : undefined;
+      const reply = await answerOrNothing(
+        post("/rename", { agent, name }, 5000),
+        renameResponseSchema,
+      );
+      return reply?.renamed;
     },
     async sensors() {
-      const response = await post("/sensors", {}, 5000);
-      const parsed = sensorsResponseSchema.safeParse(await response.json());
-      return parsed.success ? parsed.data.devices : [];
+      const reply = await answerOrNothing(post("/sensors", {}, 5000), sensorsResponseSchema);
+      return reply?.devices ?? [];
     },
     async use(request) {
-      const response = await post("/use", request, 5000);
-      const parsed = useResponseSchema.safeParse(await response.json());
-      if (!parsed.success) throw new ControlError("Varys sent an invalid answer.");
-      return parsed.data;
+      return answer(post("/use", request, 5000), useResponseSchema);
     },
     async places() {
-      const response = await post("/places", {}, 5000);
-      const parsed = placesResponseSchema.safeParse(await response.json());
-      return parsed.success ? parsed.data.places : [];
+      const reply = await answerOrNothing(post("/places", {}, 5000), placesResponseSchema);
+      return reply?.places ?? [];
     },
     async reset() {
       await post("/reset", {}, 15_000);
     },
     async letGo() {
       const response = await post("/let-go", {}, 15_000);
-      const body = (await response.json()) as { released?: unknown };
-      return body.released !== false;
+      return recordOrEmpty(await response.json().catch(() => ({}))).released !== false;
     },
     async pair() {
-      const response = await post("/pair", {}, 5000);
-      const parsed = pairResponseSchema.safeParse(await response.json());
-      if (!parsed.success) throw new ControlError("Varys sent an invalid answer.");
-      return parsed.data;
+      return answer(post("/pair", {}, 5000), pairResponseSchema);
     },
     async handOff(request) {
-      const response = await post("/handoff", request, 10_000);
-      const parsed = handOffResponseSchema.safeParse(await response.json());
-      if (!parsed.success) throw new ControlError("Varys sent an invalid answer.");
-      return parsed.data.text;
+      const { text } = await answer(post("/handoff", request, 10_000), handOffResponseSchema);
+      return text;
     },
     async openChat(request) {
-      const response = await post("/open-chat", request, 15_000);
-      const parsed = openChatResponseSchema.safeParse(await response.json());
-      if (!parsed.success) throw new ControlError("Varys sent an invalid answer.");
-      return parsed.data.text;
+      const { text } = await answer(post("/open-chat", request, 15_000), openChatResponseSchema);
+      return text;
     },
     async learn(request, onUpdate = () => {}, signal) {
       let response: Response;
@@ -329,22 +327,14 @@ export function createControlClient(paths: Pick<VarysPaths, "home">): ControlCli
         throw error;
       }
       if (response.body === null) throw new ControlError("Varys sent no answer.");
-      const decoder = new TextDecoder();
-      let buffered = "";
       try {
-        for await (const chunk of response.body) {
-          buffered += decoder.decode(chunk, { stream: true });
-          let end = buffered.indexOf("\n");
-          while (end !== -1) {
-            const parsed = learnLineSchema.safeParse(JSON.parse(buffered.slice(0, end)));
-            buffered = buffered.slice(end + 1);
-            end = buffered.indexOf("\n");
-            if (!parsed.success) continue;
-            const line = parsed.data;
-            if ("error" in line) throw new ControlError(line.error);
-            if ("result" in line) return line.result;
-            onUpdate(line.update);
-          }
+        for await (const value of jsonLines(response.body)) {
+          const parsed = learnLineSchema.safeParse(value);
+          if (!parsed.success) continue;
+          const line = parsed.data;
+          if ("error" in line) throw new ControlError(line.error);
+          if ("result" in line) return line.result;
+          onUpdate(line.update);
         }
       } catch (error) {
         if (error instanceof ControlError) throw error;
@@ -356,18 +346,10 @@ export function createControlClient(paths: Pick<VarysPaths, "home">): ControlCli
     async watch(onState, signal) {
       const response = await post("/view", {}, undefined, signal);
       if (response.body === null) return;
-      const decoder = new TextDecoder();
-      let buffered = "";
       try {
-        for await (const chunk of response.body) {
-          buffered += decoder.decode(chunk, { stream: true });
-          let end = buffered.indexOf("\n");
-          while (end !== -1) {
-            const parsed = viewStateSchema.safeParse(JSON.parse(buffered.slice(0, end)));
-            buffered = buffered.slice(end + 1);
-            if (parsed.success) onState(parsed.data);
-            end = buffered.indexOf("\n");
-          }
+        for await (const value of jsonLines(response.body)) {
+          const parsed = viewStateSchema.safeParse(value);
+          if (parsed.success) onState(parsed.data);
         }
       } catch (error) {
         // Varys stopped, or the view hung up.
@@ -379,35 +361,30 @@ export function createControlClient(paths: Pick<VarysPaths, "home">): ControlCli
       await post("/emit", request, 5000);
     },
     async when(request) {
-      const response = await post("/when", request, 5000);
-      const parsed = whenResponseSchema.safeParse(await response.json());
-      if (!parsed.success) throw new ControlError("Varys sent an invalid answer.");
-      return parsed.data.watch;
+      const { watch } = await answer(post("/when", request, 5000), whenResponseSchema);
+      return watch;
     },
     async cancelWhen(event) {
-      const response = await post("/when/cancel", { event }, 5000);
-      const parsed = cancelWhenResponseSchema.safeParse(await response.json());
-      if (!parsed.success) throw new ControlError("Varys sent an invalid answer.");
-      return parsed.data.stopped;
+      const { stopped } = await answer(
+        post("/when/cancel", { event }, 5000),
+        cancelWhenResponseSchema,
+      );
+      return stopped;
     },
     async watches() {
-      const response = await post("/watches", {}, 5000);
-      const parsed = watchesResponseSchema.safeParse(await response.json());
-      if (!parsed.success) throw new ControlError("Varys sent an invalid answer.");
-      return parsed.data.watches;
+      const { watches } = await answer(post("/watches", {}, 5000), watchesResponseSchema);
+      return watches;
     },
     async now(request = {}) {
-      const response = await post("/now", request, 5000);
-      const parsed = nowResponseSchema.safeParse(await response.json());
-      if (!parsed.success) throw new ControlError("Varys sent an invalid answer.");
-      return parsed.data.text;
+      const { text } = await answer(post("/now", request, 5000), nowResponseSchema);
+      return text;
     },
     async observe(request, signal) {
       // The watch itself, then a little longer to sum it up.
-      const response = await post("/observe", request, request.seconds * 1000 + 30_000, signal);
-      const parsed = observeResponseSchema.safeParse(await response.json());
-      if (!parsed.success) throw new ControlError("Varys sent an invalid answer.");
-      return parsed.data;
+      return answer(
+        post("/observe", request, request.seconds * 1000 + 30_000, signal),
+        observeResponseSchema,
+      );
     },
     async notify(request, timeoutMs = 1000) {
       await post("/notify", request, timeoutMs);
