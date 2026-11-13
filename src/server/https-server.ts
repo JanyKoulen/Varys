@@ -175,7 +175,13 @@ export function createHttpsServer(options: HttpsServerOptions): HttpsServer {
       rejectUpgrade(socket, 403, "Forbidden");
       return;
     }
-    upgrader.wss.handleUpgrade(request, socket, head, (ws) => upgrader.channel.accept(ws, request));
+    upgrader.wss.handleUpgrade(request, socket, head, (ws) => {
+      // A frame the socket can't take (too large, broken text, a bad opcode) is an "error" event
+      // before the socket closes itself. Unheard, Node would throw it and stop Varys, so anyone on
+      // the network could stop it with one bad frame.
+      ws.on("error", (error) => options.log(`${path} socket closed: ${error.message}`));
+      upgrader.channel.accept(ws, request);
+    });
   };
   tls.on("upgrade", upgrade(true));
   plain.on("upgrade", upgrade(false));

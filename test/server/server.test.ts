@@ -90,6 +90,29 @@ describe("https server", () => {
     expect((await done).code).toBe(1008);
   });
 
+  it("closes only the socket that sends a frame it can't take, and keeps serving", async () => {
+    const consoleSocket = await openSocket(`wss://localhost:${t.server.port}/ws/console`, {
+      ca: t.ca,
+      origin: t.origin,
+    });
+    const tooLarge = closed(consoleSocket);
+    consoleSocket.send("x".repeat(128 * 1024));
+    expect((await tooLarge).code).toBe(1009);
+
+    // A device that hasn't paired yet, sending text that isn't UTF-8.
+    const device = await openSocket(`wss://localhost:${t.server.port}/ws/sensor`, { ca: t.ca });
+    const brokenText = closed(device);
+    device.send(Buffer.from([0xff, 0xfe]), { binary: false });
+    expect((await brokenText).code).toBe(1007);
+
+    const again = await openSocket(`wss://localhost:${t.server.port}/ws/console`, {
+      ca: t.ca,
+      origin: t.origin,
+    });
+    await messageQueue(again).next(ofType("status"));
+    again.close();
+  });
+
   it("refuses console sockets without a matching origin", async () => {
     const url = `wss://localhost:${t.server.port}/ws/console`;
     await expect(openSocket(url, { ca: t.ca })).rejects.toThrow("403");
