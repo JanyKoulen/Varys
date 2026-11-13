@@ -1,6 +1,7 @@
 import type { ScheduleTick } from "../core/events.js";
 import type { Routine, Schedule, Weekday } from "./routine.js";
 import { weekdays } from "./routine.js";
+import type { ScheduleBook } from "./schedule-book.js";
 
 /**
  * The first time strictly after `after` that the schedule fires, in local time. `every`
@@ -44,7 +45,15 @@ export interface SchedulerOptions {
    * computer sleeps or its clock changes.
    */
   maxWaitMs?: number;
+  /** When each routine last ran, so `every` schedules keep counting across restarts. */
+  book?: ScheduleBook;
 }
+
+/**
+ * A tick this much after its time is late, e.g. after the computer slept: the tick says when it
+ * was due, so the agent can tell a morning briefing that runs at noon.
+ */
+export const lateAfterMs = 2 * 60_000;
 
 export interface Scheduler {
   /** Replaces the routines being scheduled, keeping the next run of unchanged ones. */
@@ -79,13 +88,29 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
   function fire(): void {
     const time = now();
     for (const [name, entry] of entries) {
-      if (entry.next <= time) {
-        // Missed runs (for example while asleep) collapse into a single run.
-        entry.next = nextFireTime(entry.schedule, time);
-        options.publish({ type: "schedule_tick", routine: name, at: time.toISOString() });
-      }
+      if (entry.next > time) continue;
+      const due = entry.next;
+      // Missed runs (for example while asleep) collapse into a single run.
+      entry.next = nextFireTime(entry.schedule, time);
+      options.book?.ran(name, time);
+      options.publish({
+        type: "schedule_tick",
+        routine: name,
+        at: time.toISOString(),
+        ...(time.getTime() - due.getTime() >= lateAfterMs ? { due: due.toISOString() } : {}),
+      });
     }
     arm();
+  }
+
+  /**
+   * When a newly scheduled routine fires first. An `every` schedule counts from its last run,
+   * even one before Varys started; if that time has passed, it fires at once, once.
+   */
+  function firstFire(name: string, schedule: Schedule, start: Date): Date {
+    const last = "every" in schedule ? options.book?.lastRun(name) : undefined;
+    // A last run in the future means the clock was turned back: count from now instead.
+    return nextFireTime(schedule, last !== undefined && last <= start ? last : start);
   }
 
   return {
@@ -100,7 +125,11 @@ export function createScheduler(options: SchedulerOptions): Scheduler {
         const key = JSON.stringify(schedule);
         seen.add(routine.name);
         if (entries.get(routine.name)?.key !== key) {
-          entries.set(routine.name, { schedule, key, next: nextFireTime(schedule, start) });
+          entries.set(routine.name, {
+            schedule,
+            key,
+            next: firstFire(routine.name, schedule, start),
+          });
         }
       }
       for (const name of entries.keys()) {

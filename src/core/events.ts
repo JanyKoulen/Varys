@@ -34,6 +34,8 @@ export const scheduleTickSchema = z.object({
   type: z.literal("schedule_tick"),
   routine: z.string().min(1).max(128),
   at: timestamp,
+  /** When it was due, set only when it fires late, e.g. because the computer was asleep. */
+  due: timestamp.optional(),
 });
 
 /** Lowercase letters, digits, `_` and `-`, e.g. `lights_on` or `build-failed`. */

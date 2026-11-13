@@ -49,6 +49,7 @@ import { createRecentEvents, describeEvent, type RecentEvents } from "../routine
 import type { Routine } from "../routines/routine.js";
 import { createRoutineRunner, type FrameAttacher, type RoutineRun } from "../routines/runner.js";
 import { createScheduler } from "../routines/schedule.js";
+import { createScheduleBook, scheduleBookFile } from "../routines/schedule-book.js";
 import {
   createShelf,
   type Shelf,
@@ -208,6 +209,8 @@ export interface App {
   /** Handlers for the localhost control endpoint used by the CLI and MCP server. */
   control: ControlHandlers;
   routines(): readonly Routine[];
+  /** When each scheduled routine runs next. */
+  nextRuns(): ReadonlyMap<string, Date>;
   /**
    * The event names routines and waits are waiting for now, e.g. `microwave_oven`, so the
    * microphones listen for any of them that is a sound.
@@ -440,7 +443,10 @@ export function createApp(parts: AppParts): App {
       : text;
   }
 
-  const scheduler = createScheduler({ publish: (tick) => parts.bus.publish(tick) });
+  const scheduler = createScheduler({
+    publish: (tick) => parts.bus.publish(tick),
+    book: createScheduleBook({ file: scheduleBookFile(parts.paths), warn: (line) => log(line) }),
+  });
 
   async function refreshRoutines(): Promise<void> {
     const loaded = await loadRoutines(parts.paths.routines);
@@ -1148,6 +1154,7 @@ export function createApp(parts: AppParts): App {
     sayingOn,
     saidOn,
     routines: () => routines,
+    nextRuns: () => scheduler.upcoming(),
     waitingFor: () => [
       ...new Set([
         ...watches.list().map((watch) => watch.event),

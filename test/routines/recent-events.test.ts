@@ -30,6 +30,11 @@ describe("describeEvent", () => {
       'the "email" schedule fired',
     );
     expect(
+      describeEvent({ type: "schedule_tick", routine: "email", at: iso(13, 5), due: iso(8, 30) }),
+    ).toBe(
+      'the "email" schedule fired late (it was due at 08:30, while the computer was asleep or Varys wasn\'t running)',
+    );
+    expect(
       describeEvent({
         type: "custom",
         name: "build_failed",

@@ -234,8 +234,11 @@ export function createViewSource(parts: ViewSourceParts): ViewSource {
     const trigger = routine.trigger;
     let nextRun: number | undefined;
     if (trigger.on === "schedule" && routine.enabled) {
+      // The scheduler's own time: an `every` schedule counts from its last run, not from now.
       try {
-        nextRun = nextFireTime(trigger.schedule, new Date(at)).getTime();
+        nextRun = (
+          app.nextRuns().get(routine.name) ?? nextFireTime(trigger.schedule, new Date(at))
+        ).getTime();
       } catch {
         nextRun = undefined;
       }

@@ -56,7 +56,9 @@ export function describeEvent(event: VarysEvent): string {
     case "agent_notification":
       return `${event.source} reported ${quote(event.message)}`;
     case "schedule_tick":
-      return `the "${event.routine}" schedule fired`;
+      return event.due === undefined
+        ? `the "${event.routine}" schedule fired`
+        : `the "${event.routine}" schedule fired late (it was due at ${clockTime(new Date(event.due))}, while the computer was asleep or Varys wasn't running)`;
     case "custom": {
       const sound = event.source === "microphone" ? soundKind(event.name) : undefined;
       if (sound !== undefined) {
