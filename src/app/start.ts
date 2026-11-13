@@ -90,6 +90,7 @@ import { type App, createApp, type Device, type DeviceListener } from "./app.js"
 import { describeCamera } from "./camera-stats.js";
 import { parseAppConfig, readConfigFile, savePlaceChoice } from "./config.js";
 import { agentsNeedingLogin, recordLogin } from "./login-state.js";
+import { noSenses, startBanner } from "./start-banner.js";
 import { createTraceFile } from "./trace-file.js";
 import { createViewSource } from "./view-source.js";
 import { chooseVoice } from "./voice-setup.js";
@@ -161,7 +162,12 @@ export async function start(
     output.out(line);
     traceFile.write(line);
   };
-  const warn = (line: string) => output.out(`  ! ${line}`);
+  /** How many `!` lines were printed before Varys runs, for the banner's last word. */
+  let problems = 0;
+  const warn = (line: string) => {
+    problems += 1;
+    output.out(`  ! ${line}`);
+  };
 
   const raw = await readConfigFile(paths.config);
   const config = parseAppConfig(raw);
@@ -201,7 +207,7 @@ export async function start(
     onHandlerError: (error, event) => warn(`handling ${event.type} failed: ${message(error)}`),
   });
   const listeners: DeviceListener[] = [];
-  const status: string[] = [];
+  const status = noSenses();
   // One owner for each device's speaker and microphone.
   const conductor = createConductor();
   conductor.onChange((deviceId, state) => app?.trace(`${app.nameOf(deviceId)} is ${state}`));
@@ -355,9 +361,9 @@ export async function start(
       },
     });
     seesPeople = true;
-    status.push("person detection on");
+    status.sees.push("person detection on");
     if (faces !== undefined) {
-      status.push(
+      status.sees.push(
         faces.ready()
           ? "knows your face on camera"
           : "learns your face at a camera (`varys learn face` does it now)",
@@ -411,11 +417,13 @@ export async function start(
     });
     const listened = config.sounds.listen ?? soundKinds.map((kind) => kind.event);
     const named = listened.map((event) => soundKind(event)?.words.replace(/^an? /, "") ?? event);
-    const hears = `hears ${named.length > 3 ? `${named.slice(0, 3).join(", ")} and more` : named.join(", ")}`;
+    const soundWords =
+      named.length > 3 ? `${named.slice(0, 3).join(", ")} and more` : named.join(", ");
+    const hears = `hears ${soundWords}`;
     if (await isModelInstalled(paths.models, soundTaggerModel)) {
       try {
         tagger = await loadSoundTagger(paths.models);
-        status.push(hears);
+        status.hears.push(`sounds: ${soundWords}`);
       } catch (error) {
         warn(`Sound events are off: ${message(error)}`);
       }
@@ -522,7 +530,7 @@ export async function start(
       log: (line) => (app === undefined ? print(`  ${line}`) : app.log(line)),
     });
     textToSpeech = voice.textToSpeech;
-    status.push(...voice.status);
+    status.speaks.push(...voice.status);
     try {
       const say = (line: string) => (app === undefined ? print(`  ${line}`) : app.log(line));
       const wakeWord = await createWakeWord(voiceConfig, {
@@ -563,7 +571,9 @@ export async function start(
             onError: (text) => print(`  live voice: ${text}`),
             ...(tape === undefined ? {} : { connect: tape.live(connectWebSocket) }),
           });
-          status.push('"Hey Varys" opens a conversation: the live voice listens, Claude answers');
+          status.hears.push(
+            '"Hey Varys" opens a conversation: the live voice listens, Claude answers',
+          );
         } catch (error) {
           warn(`The live voice is off: ${message(error)}`);
         }
@@ -574,7 +584,7 @@ export async function start(
           listen: (deviceId, timeoutMs, signal) => listen(deviceId, timeoutMs, signal),
           conductor,
         });
-        status.push(
+        status.hears.push(
           ownAgent === undefined
             ? '"Hey Varys" passes what you say to your open session, without the live voice'
             : `"Hey Varys" opens a conversation with ${agentLabel(ownAgent, kinds)}, without the live voice`,
@@ -596,7 +606,7 @@ export async function start(
           ears = () => createEars();
         }
         if (tape !== undefined) ears = tape.ears(ears);
-        status.push("clear speech gets attention without the wake word");
+        status.hears.push("clear speech gets attention without the wake word");
       }
       if (ears === undefined) {
         voiceOff = config.conversation.attention
@@ -616,7 +626,7 @@ export async function start(
             else app.record(line);
           },
         });
-        status.push(
+        status.hears.push(
           yourVoice.ready()
             ? "only your voice gets attention"
             : `learning your voice (${yourVoice.samples()} of 3 so far; \`varys learn voice\` finishes it)`,
@@ -710,7 +720,7 @@ export async function start(
 
   if (ownAgent === undefined) {
     traceFile.write(`  agent: none, folder ${paths.agent}`);
-    status.push("No agent of its own: your sessions use Varys's tools");
+    status.answers.push("no agent of its own: your sessions use Varys's tools");
   } else {
     const agentModel = config.agent.settings[ownAgent]?.model;
     traceFile.write(
@@ -721,7 +731,7 @@ export async function start(
     if (availability?.ok && needsLogin[ownAgent] !== undefined) {
       warn(`${loginAdvice(ownAgent, kinds)} (its last run failed to log in).`);
     } else if (availability?.ok) {
-      status.push(`${agentLabel(ownAgent, kinds)} ready`);
+      status.answers.push(`${agentLabel(ownAgent, kinds)} ready`);
     } else {
       warn(`${agentLabel(ownAgent, kinds)}: ${availability?.reason ?? "not configured"}`);
     }
@@ -929,25 +939,25 @@ export async function start(
   // answered by an agent that is already running and knows the day so far.
   if (talks) tasks.warm();
 
+  const accessible = await hasAccessibility();
   print("");
-  print("Varys is running.");
-  print(`  Console: ${server.consoleUrl}  (open it on this computer)`);
-  for (const url of server.sensorUrls) {
-    print(`  Phones:  ${url}  (pair a phone from the console)`);
+  for (const line of startBanner({
+    senses: status,
+    consoleUrl: server.consoleUrl,
+    phoneUrls: server.sensorUrls,
+    ...(accessible === false
+      ? {
+          mac: `Varys's chats can't read or press anything in your apps: ${accessibilityAdvice(appRunningVarys(env))}, or run \`varys permissions\``,
+        }
+      : {}),
+    folder: paths.agent,
+    projects: projects.list().length,
+    trace: traceFile.path,
+    talks,
+    problems,
+  })) {
+    print(line);
   }
-  print(`  Status:  ${status.join(", ") || "nothing is enabled"}`);
-  if ((await hasAccessibility()) === false) {
-    print(
-      `  Mac:     Varys's chats can't read or press anything in your apps: ${accessibilityAdvice(appRunningVarys(env))}, or run \`varys permissions\``,
-    );
-  }
-  print(`  Folder:  ${paths.agent}  (routines, profile, general sessions)`);
-  print(
-    `  Projects: ${projects.list().length}, listed in projects.md there; requests about one run in its folder`,
-  );
-  print(`  Trace:   ${traceFile.path}  (varys trace prints the last conversation)`);
-  print("  View:    run `varys` in another terminal to see what is running");
-  print("Press Ctrl+C to stop.");
   print("");
 
   await app.start();
