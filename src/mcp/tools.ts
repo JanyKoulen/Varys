@@ -24,6 +24,11 @@ export interface Caller {
   checkIn: ((name?: string, role?: string) => Promise<string>) | undefined;
   /** A session the user opened, rather than a run Varys started. */
   userSession: boolean;
+  /**
+   * Whether Varys can pass this session a message later, e.g. when something it waits for
+   * happens: only a session the user opened, of an agent that takes messages (Claude Code).
+   */
+  takesMessages: () => Promise<boolean>;
   /** Aborts when the agent cancels the call or goes away. */
   signal?: AbortSignal;
 }
@@ -430,13 +435,13 @@ const when = tool({
       .describe("True to stop waiting for this event instead of starting to wait"),
   }),
   audience: "everyone",
-  async run(args, client, { from, agent, checkIn }) {
+  async run(args, client, { from, agent, takesMessages }) {
     if (args.cancel === true) return text(await stopWaiting(client, args.event));
-    // Only a session the user opened can be told later; Varys's own runs end.
-    const tellable = agent !== undefined && checkIn !== undefined;
+    // Varys's own runs end, and some agents' sessions take no messages: only `say` follows then.
+    const tellable = agent !== undefined && (await takesMessages());
     if (args.say === undefined && !tellable) {
       return text(
-        "Give `say`: this run will have ended by then, so only a spoken line can follow.",
+        "Give `say`: Varys can't message this session later, so only a spoken line can follow.",
         true,
       );
     }

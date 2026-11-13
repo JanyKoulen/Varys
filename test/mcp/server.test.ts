@@ -455,6 +455,38 @@ describe("MCP handler", () => {
     await session.close();
   });
 
+  it("doesn't promise a message to a session whose agent takes none, such as Codex", async () => {
+    const { client, calls } = fakeClient();
+    const session = createMcpHandler({
+      client,
+      version: "0",
+      inbox: true,
+      newId: () => "c1",
+      folder: "/work/app",
+      harness: async () => ({ pid: 7, agent: "codex" }),
+      heartbeatMs: 60_000,
+    });
+    await session(call(1, "initialize", { clientInfo: { name: "codex-mcp-client" } }));
+    // Without a line to say, nothing at all would follow.
+    const bare = (await session(
+      call(2, "tools/call", { name: "when", arguments: { event: "person_entered" } }),
+    )) as { result: { content: { text: string }[]; isError?: boolean } };
+    expect(bare.result.isError).toBe(true);
+    expect(calls.find((each) => each[0] === "when")).toBeUndefined();
+    const said = (await session(
+      call(3, "tools/call", {
+        name: "when",
+        arguments: { event: "person_entered", say: "Alex is back." },
+      }),
+    )) as { result: { content: { text: string }[] } };
+    expect(said.result.content[0]?.text).not.toContain("end your turn");
+    expect(calls.find((each) => each[0] === "when")).toEqual([
+      "when",
+      { event: "person_entered", say: "Alex is back.", by: "Codex" },
+    ]);
+    await session.close();
+  });
+
   it("stops waiting when asked, or says what Varys does wait for", async () => {
     const { client, calls } = fakeClient();
     const handle = createMcpHandler({ client, version: "0", canEmit: false });

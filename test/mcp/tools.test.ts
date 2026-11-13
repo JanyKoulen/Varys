@@ -7,6 +7,7 @@ const userSession: Caller = {
   agent: undefined,
   checkIn: undefined,
   userSession: true,
+  takesMessages: async () => false,
 };
 
 describe("Varys's MCP tools", () => {

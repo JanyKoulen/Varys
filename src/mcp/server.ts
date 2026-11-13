@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { createInterface } from "node:readline";
 import { z } from "zod";
 import type { AgentKind } from "../agents/kind.js";
-import { builtInAgents } from "../agents/kinds.js";
+import { builtInAgents, findAgentKind } from "../agents/kinds.js";
 import { type AgentInfo, agentName } from "../chats/agent-registry.js";
 import { type Harness, harnessOf } from "../chats/harness.js";
 import type { ControlClient } from "../control/control-client.js";
@@ -119,6 +119,15 @@ export function createMcpHandler(options: McpServerOptions): McpHandler {
     return self.name;
   };
 
+  /** Whether this session's agent takes messages in a session the user opened. */
+  const takesMessages = async (): Promise<boolean> => {
+    if (registration === undefined) return false;
+    const { harness } = await registration;
+    const kinds = options.kinds ?? builtInAgents;
+    const kind = findAgentKind(harness, kinds) ?? kinds.find((each) => each.shortLabel === from);
+    return kind?.can.deliver === true;
+  };
+
   /** Finds the agent's process, to join this session to its hooks' reports. */
   const register = async () => {
     const find = options.harness ?? (() => harnessOf(process.ppid, options.kinds));
@@ -205,6 +214,7 @@ export function createMcpHandler(options: McpServerOptions): McpHandler {
             agent,
             checkIn: registration === undefined ? undefined : checkIn,
             userSession: canEmit,
+            takesMessages,
             signal: AbortSignal.any([call.signal, stopped.signal]),
           });
           // Nobody waits for the answer to a cancelled call: MCP says to send none.
