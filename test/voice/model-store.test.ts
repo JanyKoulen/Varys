@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -112,6 +112,59 @@ describe("model store", () => {
     await expect(installModel(spec(), { modelsDir, fetch, extract: fakeExtract })).rejects.toThrow(
       "Downloading the test-model model failed: HTTP 404",
     );
+  });
+
+  it("gives up on a download that stops sending, and leaves nothing behind", async () => {
+    // Like fetch, the body fails with the signal's reason once the signal aborts.
+    const hanging = async (_url: string, init: RequestInit) =>
+      new Response(
+        new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(payload.subarray(0, 5));
+            init.signal?.addEventListener("abort", () => controller.error(init.signal?.reason));
+          },
+        }),
+      );
+    await expect(
+      installModel(spec(), {
+        modelsDir,
+        fetch: hanging,
+        extract: fakeExtract,
+        stallMs: 50,
+      }),
+    ).rejects.toThrow(ModelInstallError);
+    expect(await leftovers()).toEqual([]);
+  });
+
+  it("gives up on a server that never answers", async () => {
+    const silent = (_url: string, init: RequestInit) =>
+      new Promise<Response>((_, reject) => {
+        init.signal?.addEventListener("abort", () => reject(init.signal?.reason), { once: true });
+      });
+    await expect(
+      installModel(spec(), { modelsDir, fetch: silent, extract: fakeExtract, stallMs: 50 }),
+    ).rejects.toThrow("The test-model download stalled: nothing came for");
+  });
+
+  it("removes downloads left unfinished long ago, but not one still going", async () => {
+    const downloads = join(modelsDir, ".downloads");
+    const old = join(downloads, "parakeet-old");
+    const going = join(downloads, "sounds-going");
+    await mkdir(old, { recursive: true });
+    await mkdir(going, { recursive: true });
+    await writeFile(join(old, "download"), "half a model");
+    await writeFile(join(going, "download"), "a model coming in");
+    const twoHoursAgo = new Date(Date.now() - 2 * 60 * 60_000);
+    await utimes(join(old, "download"), twoHoursAgo, twoHoursAgo);
+    await utimes(old, twoHoursAgo, twoHoursAgo);
+
+    await installModel(spec(), {
+      modelsDir,
+      fetch: fakeFetch(streamResponse([payload])),
+      extract: fakeExtract,
+    });
+
+    expect(await readdir(downloads)).toEqual(["sounds-going"]);
   });
 
   it("fails when the archive lacks the expected directory", async () => {

@@ -1,7 +1,9 @@
 import { spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { access, mkdir, open, rename, rm, rmdir } from "node:fs/promises";
+import { createWriteStream } from "node:fs";
+import { access, mkdir, readdir, rename, rm, rmdir, stat } from "node:fs/promises";
 import { join } from "node:path";
+import { pipeline } from "node:stream/promises";
 import type { FetchLike } from "./http.js";
 
 export interface ModelSpec {
@@ -23,7 +25,22 @@ export interface InstallOptions {
   extract?: (archive: string, into: string) => Promise<void>;
   onProgress?: (received: number, total: number) => void;
   signal?: AbortSignal;
+  /** A download that sends nothing for this long has stalled and fails. Defaults to 30 s. */
+  stallMs?: number;
+  now?: () => number;
 }
+
+/**
+ * Hugging Face's downloads give up after 10 s without data. A model is hundreds of megabytes
+ * over home Wi-Fi, so Varys waits a little longer before it starts again from nothing.
+ */
+const defaultStallMs = 30_000;
+
+/**
+ * An unfinished download this old was left by a Varys that was stopped partway, e.g. with
+ * Ctrl-C during setup: a running one writes at least every `stallMs`.
+ */
+const leftoverMs = 60 * 60_000;
 
 export class ModelInstallError extends Error {
   override name = "ModelInstallError";
@@ -57,6 +74,7 @@ export async function installModel(spec: ModelSpec, options: InstallOptions): Pr
   if (await isModelInstalled(options.modelsDir, spec)) return destination;
 
   const downloadsDir = join(options.modelsDir, ".downloads");
+  await removeLeftovers(downloadsDir, (options.now ?? Date.now)() - leftoverMs);
   const workDir = join(downloadsDir, `${spec.id}-${randomUUID()}`);
   await mkdir(workDir, { recursive: true });
   try {
@@ -88,39 +106,97 @@ export async function installModel(spec: ModelSpec, options: InstallOptions): Pr
   }
 }
 
+/**
+ * Downloads to `file` and checks its size and checksum on the way, so nothing unverified is
+ * ever unpacked. Fails once nothing has come for `stallMs`, or when `signal` aborts.
+ */
 async function downloadVerified(
   spec: ModelSpec,
   file: string,
   options: InstallOptions,
 ): Promise<void> {
-  const fetchImpl = options.fetch ?? fetch;
-  const response = await fetchImpl(spec.url, {
-    ...(options.signal === undefined ? {} : { signal: options.signal }),
-  });
-  if (!response.ok || response.body === null) {
-    throw new ModelInstallError(`Downloading the ${spec.id} model failed: HTTP ${response.status}`);
-  }
+  const stallMs = options.stallMs ?? defaultStallMs;
+  const stall = new AbortController();
+  let stalled = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const waitForData = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      stalled = true;
+      stall.abort();
+    }, stallMs);
+  };
+  const signal =
+    options.signal === undefined ? stall.signal : AbortSignal.any([options.signal, stall.signal]);
+
   const hash = createHash("sha256");
   let received = 0;
-  const out = await open(file, "w");
-  try {
-    for await (const chunk of response.body) {
+  /** Checks and counts each piece on its way to the file. */
+  async function* verified(chunks: AsyncIterable<Uint8Array>): AsyncGenerator<Uint8Array> {
+    for await (const chunk of chunks) {
+      waitForData();
       received += chunk.byteLength;
       if (received > spec.size) {
         throw new ModelInstallError(`The ${spec.id} download is larger than expected`);
       }
       hash.update(chunk);
-      await out.write(chunk);
       options.onProgress?.(received, spec.size);
+      yield chunk;
     }
+  }
+
+  waitForData();
+  try {
+    const response = await (options.fetch ?? fetch)(spec.url, { signal });
+    if (!response.ok || response.body === null) {
+      throw new ModelInstallError(
+        `Downloading the ${spec.id} model failed: HTTP ${response.status}`,
+      );
+    }
+    await pipeline(response.body, verified, createWriteStream(file), { signal });
+  } catch (error) {
+    if (stalled) {
+      throw new ModelInstallError(
+        `The ${spec.id} download stalled: nothing came for ${Math.round(stallMs / 1000)} s`,
+      );
+    }
+    throw error;
   } finally {
-    await out.close();
+    clearTimeout(timer);
   }
   if (received !== spec.size) {
     throw new ModelInstallError(`The ${spec.id} download was incomplete`);
   }
   if (hash.digest("hex") !== spec.sha256) {
     throw new ModelInstallError(`The ${spec.id} download failed its checksum`);
+  }
+}
+
+/** Removes unfinished downloads nothing has written to since `before`. */
+async function removeLeftovers(downloadsDir: string, before: number): Promise<void> {
+  let names: string[];
+  try {
+    names = await readdir(downloadsDir);
+  } catch {
+    return;
+  }
+  await Promise.all(
+    names.map(async (name) => {
+      const dir = join(downloadsDir, name);
+      if ((await lastWritten(dir)) < before) await rm(dir, { recursive: true, force: true });
+    }),
+  );
+}
+
+/** When anything in `dir`, or the folder itself, was last written; never stale if unknown. */
+async function lastWritten(dir: string): Promise<number> {
+  try {
+    const times = [(await stat(dir)).mtimeMs];
+    for (const name of await readdir(dir)) times.push((await stat(join(dir, name))).mtimeMs);
+    return Math.max(...times);
+  } catch {
+    // Gone already, or being written right now.
+    return Number.POSITIVE_INFINITY;
   }
 }
 
