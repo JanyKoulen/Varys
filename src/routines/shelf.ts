@@ -26,6 +26,7 @@ const sessionSchema = z.object({
   socket: z.string().optional(),
   ownName: z.string().optional(),
   topic: z.string().optional(),
+  title: z.string().optional(),
   role: z.string().optional(),
   state: z.enum(["working", "waiting", "approval", "idle", "ended"]).optional(),
   note: z.string().optional(),

@@ -73,6 +73,23 @@ describe("notificationMessage", () => {
 describe("hook status", () => {
   const origin = { session_id: "s1", cwd: "/work/app" };
 
+  it("keeps where the session's transcript is, for its title", () => {
+    expect(
+      hookStatus({
+        ...origin,
+        transcript_path: "/Users/me/.claude/projects/app/s1.jsonl",
+        hook_event_name: "SessionStart",
+      }),
+    ).toEqual({
+      end: false,
+      event: "SessionStart",
+      sessionId: "s1",
+      folder: "/work/app",
+      transcript: "/Users/me/.claude/projects/app/s1.jsonl",
+      state: "idle",
+    });
+  });
+
   it("turns hook events into what the session is doing", () => {
     expect(hookStatus({ ...origin, hook_event_name: "SessionStart", source: "startup" })).toEqual({
       end: false,

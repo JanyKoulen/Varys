@@ -261,9 +261,23 @@ function noteOf(agent: AgentStatus): string {
   return said ? "" : `: ${agent.note}`;
 }
 
-/** One line per agent from the status board, e.g. "Tester is working: running the suite." */
-export function statusLine(agent: AgentStatus): string {
+/**
+ * The session's name with its title in the user's list of chats, when the name doesn't hold it:
+ * `website ("fix the zap sound")`, which tells two chats in one project apart.
+ */
+export function titledName(agent: AgentStatus): string {
   const name = spokenName(agent.name);
+  const title = agent.title === undefined ? "" : plainWords(agent.title);
+  if (title === "" || plainWords(agent.name).includes(title)) return name;
+  return `${name} ("${agent.title}")`;
+}
+
+/**
+ * One line per agent from the status board, e.g. "Tester is working: running the suite."
+ * `titled` adds each chat's title, for Claude, to tell same-named chats apart by.
+ */
+export function statusLine(agent: AgentStatus, { titled = false } = {}): string {
+  const name = titled ? titledName(agent) : spokenName(agent.name);
   const note = noteOf(agent);
   switch (agent.state) {
     case "working":
@@ -326,6 +340,7 @@ export function pick(request: string, agents: readonly AgentStatus[]): AgentStat
       ...wordsOf(agent.note),
       ...wordsOf(agent.ownName),
       ...wordsOf(agent.topic),
+      ...wordsOf(agent.title),
       ...wordsOf(agent.role),
       ...wordsOf(agent.folder),
       ...wordsOf(agent.state),
@@ -337,9 +352,9 @@ export function pick(request: string, agents: readonly AgentStatus[]): AgentStat
   return agents[scores.indexOf(best)];
 }
 
-/** "game is working: fix the jump", to tell same-named sessions apart. */
+/** `game ("fix the jump") is working: ...`, to tell same-named sessions apart. */
 export function describe(agent: AgentStatus): string {
-  return statusLine(agent).replace(/\.$/, "");
+  return statusLine(agent, { titled: true }).replace(/\.$/, "");
 }
 
 const unreachable = (agent: AgentStatus) => {
@@ -609,7 +624,7 @@ export function createSwitchboard(parts: SwitchboardParts): Switchboard {
             ? "No agent sessions are open."
             : busy.length === 0
               ? `Nothing is running in your ${agents.length === 1 ? "session" : `${agents.length} sessions`} right now.`
-              : busy.map(statusLine).join(" ");
+              : busy.map((agent) => statusLine(agent)).join(" ");
         const news = kept.length === 0 ? "" : ` Kept for later: ${bundle(kept.splice(0))}`;
         return `${board}${news}`;
       }

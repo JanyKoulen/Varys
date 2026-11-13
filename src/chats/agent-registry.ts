@@ -36,6 +36,8 @@ export interface AgentStatus extends AgentInfo {
    * e.g. "check the latest PR", else the start of its first request, e.g. "fix the zap sound".
    */
   topic?: string;
+  /** Its title in the agent's own list of chats and in the Claude app, e.g. "Topic One". */
+  title?: string;
   /** When a hook last reported, in milliseconds since the epoch. */
   lastActive: number;
   /** When its current or last turn started, from the user's prompt. */
@@ -73,6 +75,8 @@ export interface StatusUpdate extends HookOrigin {
   socket?: string;
   /** At the end of a turn: its last message, said when it answers the user. */
   reply?: string;
+  /** Its title in the agent's own list of chats and in the Claude app. */
+  title?: string;
 }
 
 interface Entry extends AgentStatus {
@@ -83,8 +87,9 @@ interface Entry extends AgentStatus {
    */
   base: string;
   /**
-   * In a folder whose name doesn't tell sessions apart (see `plainFolder`), so it is called
-   * after the place, "your Varys chat", and its topic tells it apart.
+   * In a folder whose name doesn't tell sessions apart (see `plainFolder`), so it is called by
+   * its title, "your Topic One chat", else after the place, "your Varys chat", where its topic
+   * tells it apart.
    */
   plain: boolean;
   /** Checked in through Varys's MCP server, which keeps it listed with a heartbeat. */
@@ -172,11 +177,18 @@ const dayMs = 24 * 3_600_000;
 const notNames = new Set(["the", "same", "agent", "session", "in", "one"]);
 
 /**
- * What a session in a folder that doesn't tell sessions apart is called: "your Varys chat" in a
- * folder named after Varys, "your Claude chat" for a desktop app chat with no project. Never
- * the first words of its request, which can be anything: "the user said could".
+ * What a session in a folder that doesn't tell sessions apart is called: by the title it has in
+ * the user's list of chats, "your Topic One chat", which tells it apart from the others there.
+ * Without one, "your Varys chat" in a folder named after Varys, "your Claude chat" for a desktop
+ * app chat with no project. Never the first words of its request, which can be anything: "the
+ * user said could".
  */
-function placeName(folder: string | undefined, harness: string): string {
+function placeName(folder: string | undefined, harness: string, title?: string): string {
+  // Without commas, which would read as the end of the name when it is said.
+  const titled = title?.replace(/,/g, "").replace(/\s+/g, " ").trim();
+  if (titled !== undefined && titled !== "") {
+    return /\bchat$/i.test(titled) ? `your ${titled}` : `your ${titled} chat`;
+  }
   const words = basename(folder ?? "")
     .toLowerCase()
     .split(/[^a-z0-9]+/);
@@ -207,7 +219,10 @@ export function createAgentRegistry(
       const inFolder = entry.plain || own.toLowerCase().includes(entry.base.toLowerCase());
       return (inFolder ? own : `${own} in ${entry.base}`).slice(0, maxName);
     }
-    return (entry.plain ? placeName(entry.folder, entry.base) : entry.base).slice(0, maxName);
+    return (entry.plain ? placeName(entry.folder, entry.base, entry.title) : entry.base).slice(
+      0,
+      maxName,
+    );
   };
 
   /** Names Varys gave chats it started, by session id or its start, until their hooks report. */
@@ -274,16 +289,20 @@ export function createAgentRegistry(
     )[0];
 
   /**
-   * The words a session answers to when `wanted` are said. A chat called after its place answers
-   * to its topic ("the zap sound"), and to "your Varys chat" said whole: "Varys" alone is Varys.
+   * The words a session answers to when `wanted` are said: its name and role, and its title in
+   * the user's list of chats ("topic one"). A chat called after its place answers to its topic
+   * ("the zap sound"), and to "your Varys chat" said whole: "Varys" alone is Varys.
    */
   const callWords = (entry: Entry, wanted: readonly string[]): string[] => {
     const role = words(entry.role ?? "");
-    if (!entry.plain || entry.ownName !== undefined) return [...words(entry.name), ...role];
+    const title = words(entry.title ?? "").filter((word) => word !== "varys");
+    if (!entry.plain || entry.ownName !== undefined) {
+      return [...words(entry.name), ...title, ...role];
+    }
     const topic = words(entry.topic ?? "");
     return wanted.includes("chat")
-      ? ["your", "my", ...words(entry.name), ...topic, ...role]
-      : [...topic, ...role];
+      ? ["your", "my", ...words(entry.name), ...title, ...topic, ...role]
+      : [...title, ...topic, ...role];
   };
 
   /** Open sessions whose name or role has every word of `to`; an exact name wins. */
@@ -352,6 +371,7 @@ export function createAgentRegistry(
     ...(entry.socket === undefined ? {} : { socket: entry.socket }),
     ...(entry.ownName === undefined ? {} : { ownName: entry.ownName }),
     ...(entry.topic === undefined ? {} : { topic: entry.topic }),
+    ...(entry.title === undefined ? {} : { title: entry.title }),
     ...(entry.workingSince === undefined ? {} : { workingSince: entry.workingSince }),
   });
 
@@ -413,6 +433,9 @@ export function createAgentRegistry(
       if (update.harnessPid !== undefined) entry.harnessPid = update.harnessPid;
       if (update.harness !== undefined) entry.harness = update.harness;
       if (update.socket !== undefined) entry.socket = update.socket;
+      if (update.title !== undefined && update.title.trim() !== "") {
+        entry.title = update.title.replace(/\s+/g, " ").trim().slice(0, maxName);
+      }
       if (update.state === "working" && entry.state !== "working") entry.workingSince = now();
       entry.state = update.state;
       if (update.note !== undefined) entry.note = update.note;
@@ -437,6 +460,7 @@ export function createAgentRegistry(
         const entry = create(session.id, session.name, session.lastActive);
         if (session.folder !== undefined) placeIn(entry, session.folder, label);
         if (session.topic !== undefined) entry.topic = session.topic;
+        if (session.title !== undefined) entry.title = session.title;
         if (session.ownName !== undefined) entry.ownName = session.ownName;
         if (session.sessionId !== undefined) entry.sessionId = session.sessionId;
         if (session.harness !== undefined) entry.harness = session.harness;

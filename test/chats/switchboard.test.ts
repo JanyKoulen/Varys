@@ -377,6 +377,29 @@ describe("switchboard", () => {
     expect(sent).toHaveLength(2);
   });
 
+  it("names each chat's title when several fit, so Claude can pass words to the right one", async () => {
+    const { agents, switchboard, sent } = setup();
+    for (const [id, title] of [
+      ["g1", "Fix the jump"],
+      ["g2", "Topic One"],
+    ] as const) {
+      agents.update({ sessionId: id, folder: "/code/game", state: "idle", socket: `/sock/${id}` });
+      agents.update({ sessionId: id, state: "idle", title });
+    }
+    expect(await switchboard.tell("the jump feels floaty", "game")).toBe(
+      'Several sessions fit: game ("Fix the jump") is idle; game ("Topic One") is idle. Use a fuller name.',
+    );
+    expect(await switchboard.tell("try again", "topic one")).toBe(
+      "Told game; its answer is said when it comes.",
+    );
+    expect(sent).toEqual([{ socket: "/sock/g2", text: expect.stringContaining("try again") }]);
+    // Spoken lines keep the plain name.
+    const game = agents.match("topic one")[0];
+    if (game === undefined) throw new Error("no game");
+    expect(statusLine(game)).toBe("game is idle.");
+    expect(statusLine(game, { titled: true })).toBe('game ("Topic One") is idle.');
+  });
+
   it("picks a session by its place in the list or by its own words", () => {
     const agents = [
       { id: "a", name: "game", state: "working", note: "Fixing the jump.", lastActive: 0 },
@@ -387,6 +410,7 @@ describe("switchboard", () => {
     expect(pick("the idle one", agents)?.id).toBe("b");
     expect(pick("the jump", agents)?.id).toBe("a");
     expect(pick("hmm", agents)).toBeUndefined();
+    expect(pick("topic one", [agents[0], { ...agents[1], title: "Topic One" }])?.id).toBe("b");
   });
 
   it("sends everything to the session in focus, and its answers come without its name", async () => {

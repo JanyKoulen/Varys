@@ -113,6 +113,8 @@ export type HookStatus =
       task?: string;
       /** At the end of a turn: its last message, to say when it answers the user. */
       reply?: string;
+      /** The session's transcript, where its title in the agent's list of chats is kept. */
+      transcript?: string;
     }
   | { end: true; event: string; sessionId?: string; folder?: string };
 
@@ -136,15 +138,20 @@ export function hookStatus(payload: unknown): HookStatus | undefined {
   };
   const note = (text: string | undefined) =>
     text === undefined || firstSentence(text) === "" ? {} : { note: firstSentence(text) };
+  const transcript = field(data, "transcript_path");
+  const going = {
+    end: false as const,
+    ...origin,
+    ...(transcript === undefined ? {} : { transcript }),
+  };
 
   switch (event) {
     case "SessionStart":
-      return { end: false, ...origin, state: "idle" };
+      return { ...going, state: "idle" };
     case "UserPromptSubmit": {
       const prompt = field(data, "prompt");
       return {
-        end: false,
-        ...origin,
+        ...going,
         state: "working",
         ...note(prompt),
         ...(prompt === undefined ? {} : { task: prompt.slice(0, 4000) }),
@@ -155,8 +162,7 @@ export function hookStatus(payload: unknown): HookStatus | undefined {
       const last = field(data, "last_assistant_message", "last-assistant-message");
       const reply = last === undefined ? "" : spokenReply(last);
       return {
-        end: false,
-        ...origin,
+        ...going,
         state: "waiting",
         ...note(last),
         ...(reply === "" ? {} : { reply }),
@@ -164,16 +170,16 @@ export function hookStatus(payload: unknown): HookStatus | undefined {
     }
     case "Notification": {
       const kind = field(data, "notification_type");
-      if (kind === "idle_prompt") return { end: false, ...origin, state: "idle" };
+      if (kind === "idle_prompt") return { ...going, state: "idle" };
       if (kind === "permission_prompt") {
-        return { end: false, ...origin, state: "approval", ...note(field(data, "message")) };
+        return { ...going, state: "approval", ...note(field(data, "message")) };
       }
-      return { end: false, ...origin, state: "waiting", ...note(field(data, "message")) };
+      return { ...going, state: "waiting", ...note(field(data, "message")) };
     }
     case "PermissionRequest":
-      return { end: false, ...origin, state: "approval", note: "Needs your permission." };
+      return { ...going, state: "approval", note: "Needs your permission." };
     case "StopFailure":
-      return { end: false, ...origin, state: "waiting", note: "Stopped because of an error." };
+      return { ...going, state: "waiting", note: "Stopped because of an error." };
     case "SessionEnd":
       // After /clear the session goes on in the same process, under a new id.
       return field(data, "reason") === "clear" ? undefined : { end: true, ...origin };

@@ -129,6 +129,8 @@ export const statusRequestSchema = z.object({
   harness,
   /** Where the session takes messages, from its hooks' environment, when its agent has one. */
   socket: z.string().min(1).max(1024).optional(),
+  /** Its title in the agent's list of chats and the Claude app, e.g. "Topic One". */
+  title: z.string().min(1).max(200).optional(),
 });
 /** With `withinMs`: every session active that recently, ended ones too, newest first. */
 export const agentsRequestSchema = z.object({

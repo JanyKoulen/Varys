@@ -316,6 +316,53 @@ describe("agent check-in and status", () => {
     );
   });
 
+  it("calls a chat in a folder named after Varys by its title in the user's list of chats", () => {
+    const registry = createAgentRegistry();
+    const folder = "/Users/me/Varys";
+    registry.update({ sessionId: "t1", harnessPid: 1, folder, state: "idle" });
+    registry.update({ sessionId: "t2", harnessPid: 2, folder, state: "idle" });
+    registry.update({ sessionId: "t3", harnessPid: 3, folder, state: "idle" });
+    registry.update({ sessionId: "t1", state: "working", title: " Topic  One " });
+    // A copy of a day chat: its comma would read as the end of the name.
+    registry.update({ sessionId: "t2", state: "idle", title: "Varys, Thursday Nov 12" });
+    expect(registry.list().map((agent) => [agent.name, agent.title])).toEqual([
+      ["your Topic One chat", "Topic One"],
+      ["your Varys Thursday Nov 12 chat", "Varys, Thursday Nov 12"],
+      ["your Varys chat", undefined],
+    ]);
+    // Each is told apart by its title, said with or without "chat".
+    expect(registry.match("Topic One").map((agent) => agent.sessionId)).toEqual(["t1"]);
+    expect(registry.match("your Topic One chat").map((agent) => agent.sessionId)).toEqual(["t1"]);
+    expect(registry.match("the Thursday chat").map((agent) => agent.sessionId)).toEqual(["t2"]);
+    // "Varys" alone is still Varys itself.
+    expect(registry.match("Varys")).toEqual([]);
+    // A later report without a title keeps the one it has.
+    registry.update({ sessionId: "t1", state: "waiting" });
+    expect(registry.get(registry.match("Topic One")[0]?.id ?? "")?.name).toBe("your Topic One chat");
+  });
+
+  it("keeps a project chat's folder name, and answers to its title too", () => {
+    const registry = createAgentRegistry();
+    const folder = "/Users/me/website";
+    registry.update({
+      sessionId: "w1",
+      harnessPid: 1,
+      folder,
+      state: "idle",
+      title: "Fix the zap sound",
+    });
+    registry.update({
+      sessionId: "w2",
+      harnessPid: 2,
+      folder,
+      state: "idle",
+      title: "Review the PR",
+    });
+    expect(registry.list().map((agent) => agent.name)).toEqual(["website", "website"]);
+    expect(registry.match("website")).toHaveLength(2);
+    expect(registry.match("the zap sound").map((agent) => agent.sessionId)).toEqual(["w1"]);
+  });
+
   it("tells a chat Varys started apart by the name it gave it, before or after its hooks report", () => {
     const registry = createAgentRegistry();
     const folder = "/Users/me/Varys";

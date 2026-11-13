@@ -787,6 +787,47 @@ describe("varys commands", () => {
       ]);
     });
 
+    it("tells Varys the chat's title from its transcript, without the transcript's path", async () => {
+      const { client, calls } = fakeClient();
+      const folder = await mkdtemp(join(tmpdir(), "varys-notify-title-"));
+      const transcript = join(folder, "s1.jsonl");
+      await writeFile(
+        transcript,
+        `${JSON.stringify({ type: "custom-title", customTitle: "Topic One", sessionId: "s1" })}\n`,
+      );
+      try {
+        await exec(["notify", "--source", "claude-code"], {
+          client,
+          stdin: JSON.stringify({
+            hook_event_name: "Stop",
+            session_id: "s1",
+            cwd: "/Users/alex/Varys",
+            transcript_path: transcript,
+            last_assistant_message: "Done.",
+          }),
+        });
+      } finally {
+        await rm(folder, { recursive: true, force: true });
+      }
+      expect(calls).toEqual([
+        [
+          "status",
+          {
+            end: false,
+            event: "Stop",
+            sessionId: "s1",
+            folder: "/Users/alex/Varys",
+            state: "waiting",
+            note: "Done.",
+            reply: "Done.",
+            harnessPid: 4242,
+            harness: "claude-code",
+            title: "Topic One",
+          },
+        ],
+      ]);
+    });
+
     it("only updates the agent list when a session starts or finishes, and ends it on exit", async () => {
       const { client, calls } = fakeClient();
       const started = await exec(["notify", "--source", "claude-code"], {

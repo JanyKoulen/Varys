@@ -207,7 +207,7 @@ export function sessionsNote(sessions: readonly AgentStatus[]): string {
   return sessions
     .filter((agent) => agent.state !== "ended")
     .slice(0, maxStatusLines)
-    .map(statusLine)
+    .map((agent) => statusLine(agent, { titled: true }))
     .join(" ");
 }
 
@@ -220,7 +220,9 @@ export function statusReport(
   shelf: readonly ShelfEntry[],
   now: number,
 ): string {
-  const lines = sessions.filter((agent) => agent.state !== "ended").map(statusLine);
+  const lines = sessions
+    .filter((agent) => agent.state !== "ended")
+    .map((agent) => statusLine(agent, { titled: true }));
   const recent = shelf.filter((entry) => now - entry.at <= statusWindowMs).reverse();
   for (const entry of recent) {
     if (entry.kind === "task") {

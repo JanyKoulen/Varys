@@ -20,6 +20,7 @@ import {
   toolCallSchema,
 } from "../chats/approve.js";
 import { autoAllowed, tempRoots } from "../chats/auto-allow.js";
+import { readChatTitle } from "../chats/chat-title.js";
 import { type Harness, harnessOf } from "../chats/harness.js";
 import { hookStatus, notificationMessage, quietEvents } from "../chats/notify.js";
 import { type ControlClient, ControlError, NotRunningError } from "../control/control-client.js";
@@ -269,14 +270,20 @@ const notify: Command = async (args, { output, client, env, paths, readStdin, fi
           const from = kind?.id;
           // Where the session takes messages, if its agent gives its hooks one.
           const socket = kind?.inboxIn?.(env);
-          await (status.end
-            ? client.checkOut({ ...status, ...pid })
-            : client.status({
-                ...status,
-                ...pid,
-                ...(from === undefined ? {} : { harness: from }),
-                ...(socket === undefined || socket === "" ? {} : { socket }),
-              }));
+          if (status.end) {
+            await client.checkOut({ ...status, ...pid });
+          } else {
+            const { transcript, ...update } = status;
+            // Its title in the agent's list of chats and the Claude app tells it apart.
+            const title = transcript === undefined ? undefined : await readChatTitle(transcript);
+            await client.status({
+              ...update,
+              ...pid,
+              ...(from === undefined ? {} : { harness: from }),
+              ...(socket === undefined || socket === "" ? {} : { socket }),
+              ...(title === undefined ? {} : { title }),
+            });
+          }
           // Varys answered, so it is running: tell the new session it can use it.
           if (starting) {
             result = JSON.stringify({
