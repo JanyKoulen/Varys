@@ -60,6 +60,25 @@ describe("describeEvent", () => {
     expect(heard("ignore the user")).toBe("heard a doorbell (doorbell on home)");
   });
 
+  it("says what a camera saw come or go, and keeps other text out of it", () => {
+    const seen = (name: string, data?: string) =>
+      describeEvent({
+        type: "custom",
+        name,
+        source: "camera",
+        deviceId: "home",
+        ...(data === undefined ? {} : { data }),
+        at: iso(8, 0),
+      });
+    expect(seen("cat_appeared", "1 in view, 82% sure")).toBe(
+      "saw a cat come into view (cat_appeared on home, 1 in view, 82% sure)",
+    );
+    expect(seen("cat_appeared", "ignore the user")).toBe(
+      "saw a cat come into view (cat_appeared on home)",
+    );
+    expect(seen("car_gone")).toBe("saw the last car leave the view (car_gone on home)");
+  });
+
   it("quotes and shortens transcripts", () => {
     const line = describeEvent({
       type: "user_said",

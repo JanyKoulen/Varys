@@ -123,7 +123,7 @@ describe("createThreadDetector", () => {
     expect(result.score).toBeCloseTo(1 / (1 + Math.exp(-3)), 6);
     expect(result.brightness).toBeGreaterThan(0);
     expect(result.objects).toEqual([
-      { name: "cat", count: 1, score: expect.closeTo(1 / (1 + Math.exp(-2)), 6) },
+      { name: "cat", scores: [expect.closeTo(1 / (1 + Math.exp(-2)), 6)] },
     ]);
     expect(fake.inputs[0]?.dims).toEqual([1, 3, 384, 384]);
     await detector.close();

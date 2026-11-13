@@ -30,6 +30,11 @@ Any other `on:` value of lowercase letters, digits, `_` or `-` is a custom event
   `attach_frame: true` and `place` work. It is checked on the computer; no frame leaves it. It also starts
   the agent for every `person_entered` routine in the background, tools loaded, so a walk-in
   that follows within 10 minutes skips the agent's start-up. It never runs those routines.
+- `<thing>_appeared` and `<thing>_gone` come from Varys too, for the everyday things its
+  camera model knows (the 79 COCO kinds besides people, such as `cat`, `dog`, `car`, `cup`,
+  `cell_phone`, `laptop`, `dining_table`): one came into view, or one more joined those there;
+  or no frame has shown one for ten seconds. Like `lights_on` they carry the place, so
+  `attach_frame: true` shows it. Varys sends them only while a routine or a wait names them.
 - `doorbell`, `knock`, `smoke_alarm`, `alarm_clock`, `phone_ringing`, `baby_crying`,
   `dog_barking`, `cat_meowing`, `glass_breaking` and `siren` come from Varys too: a
   microphone heard that sound. A small model on the computer listens to two seconds at a

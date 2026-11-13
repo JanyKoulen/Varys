@@ -50,13 +50,15 @@ describe("seenObjects", () => {
       logits(300, 91, { "3:17": 2, "8:47": 1, "9:47": 0.5, "10:77": 0.1, "11:90": 3, "12:1": 5 }),
       0.5,
     );
-    expect(seen.map(({ name, count }) => ({ name, count }))).toEqual([
+    expect(seen.map(({ name, scores }) => ({ name, count: scores.length }))).toEqual([
       { name: "toothbrush", count: 1 },
       { name: "cat", count: 1 },
       { name: "cup", count: 2 },
       { name: "cell_phone", count: 1 },
     ]);
-    expect(seen[2]?.score).toBeCloseTo(1 / (1 + Math.exp(-1)), 6);
+    const cup = seen[2]?.scores ?? [];
+    expect(cup[0]).toBeCloseTo(1 / (1 + Math.exp(-1)), 6);
+    expect(cup[1]).toBeCloseTo(1 / (1 + Math.exp(-0.5)), 6);
   });
 
   it("leaves out what scores under the bar, people and COCO's unused slots", () => {

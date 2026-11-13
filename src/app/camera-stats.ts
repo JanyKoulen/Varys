@@ -32,9 +32,10 @@ export function describeCamera(
     return `${name}: ${parts.join(", ")}`;
   }
   parts.push(`person score ${detection.score.toFixed(2)} (needs ${bars.person.toFixed(2)})`);
-  const things = (detection.objects ?? [])
-    .filter((thing) => thing.score >= bars.objects)
-    .map((thing) => `${objectWords(thing.name, thing.count)} (${thing.score.toFixed(2)})`);
+  const things = (detection.objects ?? []).flatMap(({ name, scores }) => {
+    const count = scores.filter((score) => score >= bars.objects).length;
+    return count === 0 ? [] : [`${objectWords(name, count)} (${(scores[0] ?? 0).toFixed(2)})`];
+  });
   if (things.length > 0) parts.push(`also sees ${things.join(", ")}`);
   return `${name}: ${parts.join(", ")}`;
 }

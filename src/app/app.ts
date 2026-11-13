@@ -23,7 +23,13 @@ import {
   speakerName,
 } from "../conversation/conversation-log.js";
 import type { EventBus, Unsubscribe } from "../core/event-bus.js";
-import { timestampNow, type UserSaid, type VarysEvent } from "../core/events.js";
+import {
+  reservedEventNames,
+  timestampNow,
+  type UserSaid,
+  type VarysEvent,
+} from "../core/events.js";
+import { nearObjectEvents, objectEventWords } from "../core/objects.js";
 import type { VarysPaths } from "../core/paths.js";
 import type {
   Agent,
@@ -342,6 +348,23 @@ export function createApp(parts: AppParts): App {
   });
 
   const nameOf = (deviceId: string) => names.get(deviceId) ?? deviceId;
+
+  /** What Varys keeps an eye or an ear out for while something waits for `event`. */
+  function lookoutFor(event: string): string | undefined {
+    const sees = objectEventWords(event);
+    if (sees !== undefined) return `watching for ${sees}`;
+    const hears = parts.sounds?.heardAs(event);
+    return hears === undefined ? undefined : `listening for ${hears}`;
+  }
+
+  /** For a name Varys can't sense, the closest it can: `cell_phone_appeared` for `phone_appeared`. */
+  function namesNear(event: string): string[] {
+    if (reservedEventNames.includes(event) || event === "lights_on") return [];
+    const sounds = parts.sounds?.soundsNear(event) ?? [];
+    const things = nearObjectEvents(event);
+    const thingFirst = /_(appeared|appears|arrived|arrives|seen|gone|left|leaves)$/.test(event);
+    return (thingFirst ? [...things, ...sounds] : [...sounds, ...things]).slice(0, 3);
+  }
   // "Tell me when the doorbell rings": waits that cost nothing until they happen.
   const watches = createWatches({ now: () => now().getTime() });
 
@@ -926,12 +949,12 @@ export function createApp(parts: AppParts): App {
         throw new Error(`There is no place called ${request.place}; there is ${known.join(", ")}.`);
       }
       const by = request.agent?.name ?? request.by ?? "a script";
-      const hears = parts.sounds?.heardAs(request.event);
-      const near = hears === undefined ? (parts.sounds?.soundsNear(request.event) ?? []) : [];
+      const lookout = lookoutFor(request.event);
+      const near = lookout === undefined ? namesNear(request.event) : [];
       const watch = watches.add({
         event: request.event,
-        ...(hears === undefined ? {} : { hears }),
-        ...(near.length === 0 ? {} : { soundsNear: near }),
+        ...(lookout === undefined ? {} : { lookout }),
+        ...(near.length === 0 ? {} : { near }),
         ...(request.place === undefined ? {} : { place: request.place }),
         ...(request.say === undefined ? {} : { say: request.say }),
         ...(request.agent === undefined ? {} : { agent: request.agent }),
@@ -940,8 +963,8 @@ export function createApp(parts: AppParts): App {
       });
       const hours = Math.round(((watch.until - now().getTime()) / 3_600_000) * 10) / 10;
       const place = watch.place === undefined ? "" : ` in ${nameOf(watch.place)}`;
-      const sound = hears === undefined ? "" : ` (listening for ${hears})`;
-      log(`waiting for ${watch.event}${sound}${place} for ${by}, up to ${hours} h`);
+      const senses = lookout === undefined ? "" : ` (${lookout})`;
+      log(`waiting for ${watch.event}${senses}${place} for ${by}, up to ${hours} h`);
       return watch;
     },
     watches: async () => watches.list(),

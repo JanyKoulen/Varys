@@ -48,7 +48,9 @@ Guidelines:
   tool, so there use `varys watch 3m` in the shell for longer.
 - `when` waits once, using no tokens until it happens, for `person_entered`, `person_left`,
   `lights_on`, a sound such as `doorbell` or `baby_crying`, any other everyday sound by its
-  name in snake_case (`microwave_oven`, `vacuum_cleaner`, `water_tap`), or a custom event. Varys speaks
+  name in snake_case (`microwave_oven`, `vacuum_cleaner`, `water_tap`), an everyday thing
+  coming into view (`cat_appeared`, `car_appeared`) or the last one leaving (`cell_phone_gone`),
+  or a custom event. Varys speaks
   `say` at that moment and, in a session the user opened, sends the session a message so it
   can carry on ("when I'm back at my desk, walk me through the diff"). After calling it,
   end your turn rather than waiting. It gives up after 12 hours unless told otherwise.
@@ -81,6 +83,14 @@ Use this section rather than Varys's source.
   fires `person_entered` and `person_left`, for anyone. `now` says whether someone is in view,
   since when, and, once Varys knows the user's face, whether it is them.
 - **Light.** `lights_on` when a camera's picture jumps from dark to bright.
+- **Everyday things.** The same model knows the 79 other kinds of the COCO dataset, such as
+  `cat`, `dog`, `bird`, `car`, `bicycle`, `cup`, `bottle`, `cell_phone`, `laptop`, `book`,
+  `chair`, `couch`, `dining_table` and `tv`. `now` lists the ones in view. While a `when` or a
+  routine's `on:` names one, Varys fires `<thing>_appeared` when one comes into view, or one
+  more joins those there, and `<thing>_gone` when no frame has shown one for ten seconds.
+  What is already in view when the camera starts, or when the wait begins, doesn't fire it:
+  check `now` first. It knows what is in view, not where: for "on the table" or "by the
+  door", wait for the thing, then `look`.
 - **Sounds.** A model on the computer listens for the ten sounds named under Routines, and for
   any other everyday sound while a `when` or a routine's `on:` names it. Each one heard is an event.
 - **Anything else in view:** call `look` and judge the frame yourself.
@@ -112,8 +122,9 @@ What it can't do:
 - For "what's that sound?", `now` says what the microphone hears at the moment (broad labels
   such as speech, music or typing) and the sounds it recognized in the last minute. Anything
   older is in `recent.md`; if neither has it, say Varys can't tell.
-- The camera's own checks know only people, light and the user's face. For objects, pets,
-  gestures or what the user holds up, use `look`.
+- The camera's own checks know people, light, the user's face and the COCO things above, not
+  where they are or what they do. For anything else, such as a particular object, gestures
+  or what the user holds up, use `look`.
 - It knows one person, the user, and nobody else by name. It doesn't see the computer's screen.
 
 ## Routines

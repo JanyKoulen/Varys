@@ -1,5 +1,6 @@
 import { writeFile } from "node:fs/promises";
 import type { VarysEvent } from "../core/events.js";
+import { objectEventText } from "../core/objects.js";
 import { soundKind, soundSureness } from "../core/sounds.js";
 
 export interface RecentEntry {
@@ -63,6 +64,12 @@ export function describeEvent(event: VarysEvent): string {
         const sureness = soundSureness(event.data);
         const sure = sureness === undefined ? "" : `, ${sureness}`;
         return `heard ${sound.words} (${event.name}${where}${sure})`;
+      }
+      const seen = event.source === "camera" ? objectEventText(event.name, event.data) : undefined;
+      if (seen !== undefined) {
+        const where = event.deviceId === undefined ? "" : ` on ${event.deviceId}`;
+        const detail = seen.detail === undefined ? "" : `, ${seen.detail}`;
+        return `${seen.text} (${event.name}${where}${detail})`;
       }
       const from = event.source === undefined ? "" : ` from ${event.source}`;
       const where = event.deviceId === undefined ? "" : ` (on ${event.deviceId})`;

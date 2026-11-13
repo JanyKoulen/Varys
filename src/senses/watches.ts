@@ -10,10 +10,13 @@ export interface Watch {
   id: string;
   /** `person_entered`, `person_left`, or a custom event's name such as `doorbell`. */
   event: string;
-  /** The sound microphones listen for, when the event is one, e.g. "a doorbell". */
-  hears?: string;
-  /** For a name that isn't a sound but is close to some, e.g. `microwave_oven`. */
-  soundsNear?: string[];
+  /**
+   * What Varys keeps an ear or an eye out for, when the event is something it senses, e.g.
+   * "listens for a doorbell" or "watches for a cat coming into view".
+   */
+  lookout?: string;
+  /** For a name Varys can't sense, names close to it that it can, e.g. `cell_phone_appeared`. */
+  near?: string[];
   /** Only what happens in this place counts. Unset means anywhere. */
   place?: string;
   /** Said out loud when it happens. */

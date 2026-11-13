@@ -1,6 +1,7 @@
 import type { Conductor } from "../conversation/conductor.js";
 import type { EventBus, Unsubscribe } from "../core/event-bus.js";
 import type { VarysEvent } from "../core/events.js";
+import { objectEventText, objectWords } from "../core/objects.js";
 import { soundKind, soundSureness } from "../core/sounds.js";
 import type { PlaceState } from "../server/places.js";
 import type { FacesInView } from "./faces-in-view.js";
@@ -18,6 +19,11 @@ export interface MomentParts {
   conductor: Pick<Conductor, "state" | "mic">;
   /** Whether the cameras are checked for people; false when person detection is off. */
   seesPeople?: () => boolean;
+  /**
+   * The everyday things in view on a place's camera, e.g. a cat or two cups; undefined while
+   * cameras aren't checked.
+   */
+  things?: (placeId: string) => readonly { name: string; count: number }[] | undefined;
   /** Who is in view on a place's camera, when Varys can tell by their faces. */
   faces?: Pick<FacesInView, "describe" | "ready">;
   /** What a place's microphone hears right now; undefined while the sound detector is off. */
@@ -119,6 +125,11 @@ export function createMoment(parts: MomentParts): Moment {
           keep({ at: when, ...where, name: event.name, text });
         } else if (event.name === "lights_on" && event.source === "camera") {
           keep({ at: when, ...where, name: event.name, text: "the light came on" });
+        } else if (event.source === "camera") {
+          const seen = objectEventText(event.name, event.data);
+          if (seen === undefined) return;
+          const detail = seen.detail === undefined ? "" : ` (${seen.detail})`;
+          keep({ at: when, ...where, name: event.name, text: `${seen.text}${detail}` });
         }
         return;
       }
@@ -129,6 +140,19 @@ export function createMoment(parts: MomentParts): Moment {
   const stop: Unsubscribe = parts.bus.subscribeAll(notice);
 
   const inView = (place: Pick<PlaceState, "id" | "using">, at: number): string => {
+    const people = whoIsInView(place, at);
+    const camera = place.using.camera;
+    const sees =
+      camera !== undefined &&
+      parts.sensorStatus?.(camera.id)?.camera !== false &&
+      parts.seesPeople?.() !== false;
+    const things = sees ? (parts.things?.(place.id) ?? []) : [];
+    if (things.length === 0) return people;
+    const named = things.map((thing) => objectWords(thing.name, thing.count));
+    return `${people} Also in view: ${named.join(", ")}.`;
+  };
+
+  const whoIsInView = (place: Pick<PlaceState, "id" | "using">, at: number): string => {
     const camera = place.using.camera;
     if (camera === undefined) return "No camera, so Varys can't see who is there.";
     if (parts.sensorStatus?.(camera.id)?.camera === false) {

@@ -33,6 +33,8 @@ export const objectsConfigSchema = z
   .object({
     /** Minimum score a thing needs in a frame to count as seen there. */
     threshold: z.number().min(0.3).max(0.95).default(0.5),
+    /** Seconds no frame may show a thing before it counts as gone. */
+    goneAfterSeconds: z.number().min(1).max(3600).default(10),
   })
   .strict();
 

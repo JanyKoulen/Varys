@@ -36,9 +36,9 @@ describe("describeCamera", () => {
         {
           score: 0.9,
           objects: [
-            { name: "cup", count: 1, score: 0.71 },
-            { name: "chair", count: 2, score: 0.64 },
-            { name: "cell_phone", count: 1, score: 0.31 },
+            { name: "cup", scores: [0.71, 0.3] },
+            { name: "chair", scores: [0.64, 0.52] },
+            { name: "cell_phone", scores: [0.31] },
           ],
         },
         bars,

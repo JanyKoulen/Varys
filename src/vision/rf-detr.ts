@@ -81,9 +81,9 @@ export function personScore(outputs: Record<string, FloatTensor>): number {
 }
 
 /**
- * The things other than people in the frame that score at least `minScore`, each with how many
- * of the model's queries found one and the best score, strongest first. DETR models give each
- * object one query, so the count is how many of that thing are in view.
+ * The things other than people in the frame that score at least `minScore`, with the score of
+ * each query that found one, strongest first. DETR models give each object one query, so the
+ * number of scores is how many of that thing are in view.
  */
 export function seenObjects(outputs: Record<string, FloatTensor>, minScore: number): SeenObject[] {
   const { data, queries, classes } = classLogits(outputs);
@@ -96,14 +96,12 @@ export function seenObjects(outputs: Record<string, FloatTensor>, minScore: numb
       if (logit < bar) continue;
       const name = slotNames.get(slot);
       if (name === undefined) continue;
-      const score = sigmoid(logit);
-      const seen = found.get(name);
-      if (seen === undefined) found.set(name, { name, count: 1, score });
-      else {
-        seen.count += 1;
-        seen.score = Math.max(seen.score, score);
-      }
+      const seen = found.get(name) ?? { name, scores: [] };
+      seen.scores.push(sigmoid(logit));
+      found.set(name, seen);
     }
   }
-  return [...found.values()].sort((left, right) => right.score - left.score);
+  const things = [...found.values()];
+  for (const thing of things) thing.scores.sort((left, right) => right - left);
+  return things.sort((left, right) => (right.scores[0] ?? 0) - (left.scores[0] ?? 0));
 }

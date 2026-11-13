@@ -923,15 +923,34 @@ describe("app", () => {
     });
     await settle();
     const heard = await app.control.when({ event: "microwave_oven", say: "Food's ready." });
-    expect(heard).toMatchObject({ event: "microwave_oven", hears: "Microwave oven" });
+    expect(heard).toMatchObject({
+      event: "microwave_oven",
+      lookout: "listening for Microwave oven",
+    });
     expect(lines.join("\n")).toContain("waiting for microwave_oven (listening for Microwave oven)");
     const near = await app.control.when({ event: "microwave_beep", say: "Food's ready." });
-    expect(near).toMatchObject({ soundsNear: ["microwave_oven", "beep"] });
-    expect(near.hears).toBeUndefined();
+    expect(near).toMatchObject({ near: ["microwave_oven", "beep", "microwave_appeared"] });
+    expect(near.lookout).toBeUndefined();
     await app.control.when({ event: "person_entered", say: "Hi." });
     expect(app.waitingFor().sort()).toEqual(
       ["microwave_beep", "microwave_oven", "person_entered"].sort(),
     );
+  });
+
+  it("tells which thing a wait watches for, and the thing close to a name that isn't one", async () => {
+    const { app, lines } = await setup();
+    await settle();
+    const seen = await app.control.when({ event: "cat_appeared", say: "The cat's here." });
+    expect(seen).toMatchObject({ lookout: "watching for a cat coming into view" });
+    expect(lines.join("\n")).toContain(
+      "waiting for cat_appeared (watching for a cat coming into view)",
+    );
+    const gone = await app.control.when({ event: "car_gone", say: "The car left." });
+    expect(gone.lookout).toBe("watching for the last car leaving the view");
+    const near = await app.control.when({ event: "phone_appeared", say: "Phone." });
+    expect(near).toMatchObject({ near: ["cell_phone_appeared"] });
+    const own = await app.control.when({ event: "lights_on", say: "Light." });
+    expect(own.near).toBeUndefined();
   });
 
   it("waits for an event, then says the line and tells the session that waited", async () => {

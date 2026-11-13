@@ -123,6 +123,42 @@ describe("the live picture of the moment", () => {
     expect(moment.describe()).toContain("- Last minute: heard microwave oven 1 s ago.");
   });
 
+  it("names the everyday things in view and those that came or went", () => {
+    let cameraOn = true;
+    const { bus, moment, advance } = setup({
+      things: () => [
+        { name: "cat", count: 1 },
+        { name: "cup", count: 2 },
+      ],
+      sensorStatus: () => ({ camera: cameraOn, microphone: true }),
+    });
+    bus.publish({
+      type: "custom",
+      name: "cat_appeared",
+      source: "camera",
+      deviceId: "home",
+      data: "1 in view, 82% sure",
+      at: iso(advance(5_000)),
+    });
+    bus.publish({
+      type: "custom",
+      name: "car_gone",
+      source: "camera",
+      deviceId: "home",
+      at: iso(advance(5_000)),
+    });
+    const lines = moment.describe("home").split("\n");
+    expect(lines[1]).toBe(
+      "- In view (Desk camera): nobody, since Varys started at 21:30. Also in view: a cat, 2 cups.",
+    );
+    expect(lines[3]).toBe(
+      "- Last minute: saw a cat come into view (1 in view, 82% sure) 5 s ago; saw the last car leave the view 0 s ago.",
+    );
+    // A camera that is off shows nothing it saw before.
+    cameraOn = false;
+    expect(moment.describe("home")).not.toContain("Also in view");
+  });
+
   it("says when it can't tell who it is", () => {
     const { bus, moment, at } = setup({
       faces: { ready: () => false, describe: () => undefined },

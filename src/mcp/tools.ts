@@ -112,11 +112,11 @@ async function stopWaiting(client: ControlClient, event: string): Promise<string
     : `Varys wasn't waiting for ${event}. It waits for: ${left.join(", ")}.`;
 }
 
-/** What `when` tells the agent about the sound it waits for, or a name close to one. */
-function heardAs(watch: { event: string; hears?: string; soundsNear?: string[] }): string {
-  if (watch.hears !== undefined) return ` Varys listens for ${watch.hears}.`;
-  if (watch.soundsNear === undefined || watch.soundsNear.length === 0) return "";
-  return ` ${watch.event} isn't a sound Varys knows, so only an event of that name fires it. To wait for a sound, call when again with ${watch.soundsNear.join(" or ")}.`;
+/** What `when` tells the agent Varys keeps an eye or ear out for, or names close to one. */
+function lookout(watch: { event: string; lookout?: string; near?: string[] }): string {
+  if (watch.lookout !== undefined) return ` Varys is ${watch.lookout}.`;
+  if (watch.near === undefined || watch.near.length === 0) return "";
+  return ` ${watch.event} isn't something Varys can hear or see, so only an event of that name fires it. To wait for something it senses, call when again with ${watch.near.join(" or ")}.`;
 }
 
 const say = tool({
@@ -197,7 +197,7 @@ const now = tool({
   name: "now",
   annotations: { title: "What Varys senses now", readOnlyHint: true, openWorldHint: false },
   description:
-    'What Varys senses right now, in a few lines and no picture: who is in view and whether it\'s the user, what the microphone hears, sounds and light in the last minute, and whether a conversation is open. E.g. before speaking up, or for "who\'s there?" or "what was that sound?". Use look to see the picture.',
+    'What Varys senses right now, in a few lines and no picture: who is in view and whether it\'s the user, everyday things in view such as a cat or a cup, what the microphone hears, sounds and light in the last minute, and whether a conversation is open. E.g. before speaking up, or for "who\'s there?" or "what was that sound?". Use look to see the picture.',
   args: z.object({
     place: z.string().min(1).max(64).optional().describe("Only this place; omit for every place"),
   }),
@@ -407,7 +407,7 @@ const when = tool({
     destructiveHint: false,
     openWorldHint: false,
   },
-  description: `Wait for something Varys can sense, then act on it, with no tokens used while waiting. Use it for "tell me when the doorbell rings", or to carry on when the user is back at their desk. Events: person_entered (someone comes in), person_left (the room empties), lights_on, a sound (${soundEventNames.join(", ")}), any other everyday sound by its name in snake_case, e.g. microwave_oven, vacuum_cleaner, water_tap, printer or music (it fires when the sound starts), or a custom event. When it happens, Varys speaks the say text and, in a session the user opened, sends this session a message so it can carry on. Fires once. With cancel, stops waiting for that event instead, e.g. when the user says "never mind the doorbell"; the now tool lists what Varys waits for.`,
+  description: `Wait for something Varys can sense, then act on it, with no tokens used while waiting. Use it for "tell me when the doorbell rings", or to carry on when the user is back at their desk. Events: person_entered (someone comes in), person_left (the room empties), lights_on, a sound (${soundEventNames.join(", ")}), any other everyday sound by its name in snake_case, e.g. microwave_oven, vacuum_cleaner, water_tap, printer or music (it fires when the sound starts), an everyday thing coming into camera view as <thing>_appeared or the last one leaving as <thing>_gone, e.g. cat_appeared, car_appeared, cell_phone_gone (things the camera knows: the 79 COCO kinds such as dog, bicycle, cup, bottle, laptop, book, dining_table; an extra one coming also counts, so with one car parked a second fires car_appeared), or a custom event. When it happens, Varys speaks the say text and, in a session the user opened, sends this session a message so it can carry on. Fires once. With cancel, stops waiting for that event instead, e.g. when the user says "never mind the doorbell"; the now tool lists what Varys waits for.`,
   args: z.object({
     event: z.string().min(1).max(64).describe("e.g. doorbell or person_entered"),
     say: z
@@ -455,7 +455,7 @@ const when = tool({
     const then = tellable
       ? " This session gets a message when it happens; end your turn now instead of waiting."
       : "";
-    return text(`Waiting for ${watch.event} until ${until}.${heardAs(watch)}${then}`);
+    return text(`Waiting for ${watch.event} until ${until}.${lookout(watch)}${then}`);
   },
 });
 

@@ -17,6 +17,9 @@ describe("when a routine runs, in words", () => {
   it("names sounds and the light, and any other event by its name", () => {
     expect(runsWhen({ on: "event", event: "doorbell" })).toBe("when Varys hears a doorbell");
     expect(runsWhen({ on: "event", event: "lights_on" })).toBe("when the light goes on");
+    expect(runsWhen({ on: "event", event: "cat_appeared" })).toBe(
+      "when Varys sees a cat coming into view",
+    );
     expect(runsWhen({ on: "event", event: "build_failed" })).toBe("when build_failed happens");
   });
 

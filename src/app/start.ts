@@ -54,6 +54,7 @@ import {
   attachFrame,
   type ClosablePersonDetector,
   createLightWatcher,
+  createObjectTracker,
   createPresenceMonitor,
   createYourFace,
   ensureModel,
@@ -62,9 +63,11 @@ import {
   isModelInstalled as isVisionModelInstalled,
   loadFaceSamples,
   loadPersonDetector,
+  objectChangeEvent,
   parseVisionConfig,
   presenceSettings,
   removeLeftoverFrames,
+  type ThingInView,
 } from "../vision/index.js";
 import { type AnswerCapture, createAnswerCapture } from "../voice/answer-capture.js";
 import { createEars, type Ears } from "../voice/attention.js";
@@ -242,6 +245,8 @@ export async function start(
   let seesPeople = false;
   /** Told each person check on a camera, e.g. by a watch in progress. */
   const detectionListeners = new Set<(place: string, detection: PersonDetection) => void>();
+  /** The everyday things in view in a place, e.g. a cat; undefined while cameras aren't checked. */
+  let thingsInView: (place: string) => ThingInView[] | undefined = () => undefined;
   try {
     const load = (withFaces: boolean) =>
       loadPersonDetector(vision.detector, {
@@ -305,9 +310,19 @@ export async function start(
     const cameras = new Set<string>();
     // A light switched on in a dark room: someone is probably about to walk in.
     const lights = createLightWatcher({ publish: (event) => bus.publish(event) });
-    // A place that switches to another camera sees another room: that isn't a light coming on.
+    // Everyday things, e.g. a cat or a car: an event when one comes into view or the last leaves.
+    const things = createObjectTracker({
+      threshold: vision.objects.threshold,
+      goneAfterMs: vision.objects.goneAfterSeconds * 1000,
+    });
+    thingsInView = (place) => things.inView(place);
+    // A place that switches to another camera sees another room: that isn't a light coming on,
+    // and what is in view there was already there.
     const stopCameraMoves = server.places.onChange(() => {
-      for (const place of server.places.ids()) lights.forget(place);
+      for (const place of server.places.ids()) {
+        lights.forget(place);
+        things.forget(place);
+      }
     });
     const monitor = createPresenceMonitor({
       detector,
@@ -319,6 +334,14 @@ export async function start(
         faces?.saw(deviceId, detection.faces ?? [], Date.now());
         // The detector measured the picture's brightness while it had it decoded.
         if (detection.brightness !== undefined) lights.observe(deviceId, detection.brightness);
+        const at = Date.now();
+        const changes = things.observe(deviceId, detection.objects ?? [], at);
+        // Only what something waits for, so a busy room doesn't flood the log and routines.
+        const wanted = changes.length === 0 ? [] : (app?.waitingFor() ?? []);
+        for (const change of changes) {
+          const event = objectChangeEvent(change, deviceId, at);
+          if (wanted.includes(event.name)) bus.publish(event);
+        }
       },
       // A camera that is off or not connected fails every check; mention it once, if asked.
       onError: (deviceId, error) => {
@@ -354,6 +377,7 @@ export async function start(
           reported.delete(deviceId);
           cameras.delete(deviceId);
           latest.delete(deviceId);
+          things.forget(deviceId);
           faces?.forget(deviceId);
         };
       },
@@ -852,6 +876,7 @@ export async function start(
     sensorStatus: (deviceId) => server.sensorStatus(deviceId),
     conductor,
     seesPeople: () => seesPeople,
+    things: (place) => thingsInView(place),
     faces: {
       describe: (deviceId, at) => faces?.describe(deviceId, at),
       ready: () => faces?.ready() ?? false,

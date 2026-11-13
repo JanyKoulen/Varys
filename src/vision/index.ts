@@ -54,6 +54,14 @@ export {
   presenceSettings,
 } from "./monitor.js";
 export {
+  createObjectTracker,
+  type ObjectSeenChange,
+  type ObjectTracker,
+  type ObjectTrackerOptions,
+  objectChangeEvent,
+  type ThingInView,
+} from "./objects-in-view.js";
+export {
   createPresenceTracker,
   type PresenceEvent,
   type PresenceOptions,

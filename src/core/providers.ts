@@ -80,10 +80,8 @@ export interface PersonDetection {
 export interface SeenObject {
   /** One of `objectNames`, e.g. `cell_phone`. */
   name: string;
-  /** How many of them the detector found. */
-  count: number;
-  /** The most confident of them, between 0 and 1. */
-  score: number;
+  /** How sure the detector is of each one it found, between 0 and 1, most sure first. */
+  scores: number[];
 }
 
 /** A face in a camera frame. Only numbers are kept, never the picture. */

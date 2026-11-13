@@ -1,3 +1,4 @@
+import { objectEventWords } from "../core/objects.js";
 import { soundKind } from "../core/sounds.js";
 import type { Trigger } from "./routine.js";
 
@@ -35,6 +36,8 @@ export function runsWhen(trigger: Trigger): string {
       if (trigger.event === "lights_on") return "when the light goes on";
       const sound = soundKind(trigger.event);
       if (sound !== undefined) return `when Varys hears ${sound.words}`;
+      const sees = objectEventWords(trigger.event);
+      if (sees !== undefined) return `when Varys sees ${sees}`;
       return `when ${trigger.event} happens`;
     }
     case "schedule": {
