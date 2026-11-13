@@ -27,6 +27,7 @@ import {
   width,
   wrap,
 } from "../../src/cli/view/text.js";
+import type { ViewState } from "../../src/control/control-protocol.js";
 import { viewNow, viewState } from "./view-fixture.js";
 
 const frame: Frame = {
@@ -125,7 +126,80 @@ describe("terminal view", () => {
 
   it("marks the picked agent, and moves the mark", () => {
     expect(row(render(120, 40, { selected: 0 }), "│ ▸")).toContain("varys");
-    expect(row(render(120, 40, { selected: 1 }), "│ ▸")).toContain("backend");
+    expect(row(render(120, 40, { selected: 1 }), "│ ▸")).toContain("play something calm");
+    expect(row(render(120, 40, { selected: 3 }), "│ ▸")).toContain("backend");
+  });
+
+  it("puts the tasks Varys started under its own row", () => {
+    const rows = openables(viewState).map((each) =>
+      each.kind === "varys" ? "varys" : each.kind === "task" ? each.task.title : each.session.name,
+    );
+    expect(rows).toEqual([
+      "varys",
+      "play something calm",
+      "check the PR on my site",
+      "backend",
+      "game",
+      "frontend",
+      "varys",
+    ]);
+  });
+
+  /** A busy day: ten quiet chats, five that ended and six requests Varys finished. */
+  const busy: ViewState = {
+    ...viewState,
+    sessions: [
+      ...viewState.sessions,
+      ...Array.from({ length: 10 }, (_, index) => ({
+        id: `quiet${index}`,
+        name: `Claude, question ${index}`,
+        folder: "/Users/alex/Varys General",
+        state: "idle" as const,
+        note: `answered question ${index}`,
+        lastActive: viewNow - (20 + index * 9) * 60_000,
+      })),
+      ...Array.from({ length: 5 }, (_, index) => ({
+        id: `old${index}`,
+        name: `old ${index}`,
+        folder: "/Users/alex/code/old",
+        state: "ended" as const,
+        lastActive: viewNow - (60 + index * 20) * 60_000,
+      })),
+    ],
+    tasks: [
+      ...viewState.tasks,
+      ...Array.from({ length: 6 }, (_, index) => ({
+        title: `request ${index}`,
+        folder: "/Users/alex/Varys General",
+        state: "done" as const,
+        since: viewNow - (50 + index * 10) * 60_000,
+        at: viewNow - (50 + index * 10) * 60_000,
+      })),
+    ],
+  };
+
+  it("keeps room for the flow on a busy day, and folds what is quiet, done or ended", () => {
+    const lines = render(80, 24, { state: busy });
+    const text = lines.join("\n");
+    // What needs the user or works stays in view.
+    for (const name of ["◆ varys", "play something calm", "backend", "game"]) {
+      expect(text).toContain(name);
+    }
+    expect(row(lines, "+ ")).toBe("│ + 18 more: 5 quiet, 7 done, 6 ended ↑↓ shows them │");
+    expect(text).not.toContain("old 0");
+    // The flow keeps at least 40% of the screen under the NOW line.
+    const flowTop = lines.findIndex((line) => line.includes("FLOW"));
+    expect(lines.length - 1 - flowTop).toBeGreaterThanOrEqual(8);
+    expect(text).toMatch(/game +─▶ varys +Got it, lowering the jump gravity/);
+  });
+
+  it("shows a folded row once it is picked", () => {
+    const at = openables(busy).findIndex(
+      (each) => each.kind === "session" && each.session.name === "old 3",
+    );
+    const lines = render(80, 24, { state: busy, selected: at });
+    expect(row(lines, "│ ▸")).toContain("old 3");
+    expect(row(lines, "+ ")).toContain("more");
   });
 
   it("uses true colour, 256 or basic colours as the terminal allows, and none with NO_COLOR", () => {

@@ -6,19 +6,19 @@ exports[`terminal view > draws the narrow layout at 80 columns 1`] = `
  NOW ▸ backend needs you · allow git push? (asked out loud)                     
 ╭─ AGENTS · 7 ─────────────────────────────────────────────────────────────────╮
 │ ▸ ◆ varys          listening  “Sent to the game.”                        now │
+│     ⠋ play something calm    working    ~/Varys General   calm piano o…   5m │
+│     ↳ check the PR on my si… done       …personal-website The PR is gr…  40m │
 │   ● backend        needs you  ~/code/api        allow git push? (asked…  now │
 │   ⠋ game           working    ~/code/my-game    adding the pause menu     2m │
 │   ● frontend       all good   ~/code/web        fixed the login form     12m │
 │   ○ varys          ended      ~/code/Varys      voice rethink             3h │
-│     ⠋ play something calm    working    ~/Varys General   calm piano o…   5m │
-│     ↳ check the PR on my si… done       …personal-website The PR is gr…  40m │
 ╰──────────────────────────────────────────────────────────────────────────────╯
-╭─ ROUTINES ───────────────────────────────────────────────────────────────────╮
-│ · walk-in          ran 18:02    when you come in                             │
-│ · good-night       next 23:00   every day at 23:00                           │
-│ n new routine  e change how Varys behaves                                    │
+╭─ DEVICES ────────────────────────────────────────────────────────────────────╮
+│ ◆ desk  mic ● cam ● out ●                                                    │
+│ ◇ kitchen  mic ○ cam — out ○                                                 │
 ╰──────────────────────────────────────────────────────────────────────────────╯
 ╭─ FLOW · you ─▶ varys ─▶ agents ─▶ back ──────────────────────────────────────╮
+│ 18:29:45  varys     ?▶ you       Push the fix to main?                       │
 │ 18:29:48  varys     ─◉ says      Sent to the game.                           │
 │ 18:29:55  game      ─▶ varys     Got it, lowering the jump gravity and       │
 │                                  trying again. I'll tell you when it's ready │
@@ -35,12 +35,12 @@ exports[`terminal view > draws the wide layout at 120 columns 1`] = `
  NOW ▸ backend needs you · allow git push? (asked out loud)                                                             
 ╭─ AGENTS · 7 ────────────────────────────────────────────────────────────────────╮ ╭─ EYE · iPhone · ● live ──────────╮
 │ ▸ ◆ varys          listening  “Sent to the game.”                           now │ │    ....:::---===+++****###%%%@@@ │
-│   ● backend        needs you  ~/code/api        allow git push? (asked ou…  now │ │   ....:::---===+++****###%%%@@@  │
-│   ⠋ game           working    ~/code/my-game    adding the pause menu        2m │ │  ....:::---===+++****###%%%@@@   │
-│   ● frontend       all good   ~/code/web        fixed the login form        12m │ │ ....:::---===+++****###%%%@@@    │
-│   ○ varys          ended      ~/code/Varys      voice rethink                3h │ │ ...:::---===+++****###%%%@@@   . │
-│     ⠋ play something calm    working    ~/Varys General   calm piano on S…   5m │ │ ..:::---===+++****###%%%@@@   .. │
-│     ↳ check the PR on my si… done       …personal-website The PR is green…  40m │ │ .:::---===+++****###%%%@@@   ... │
+│     ⠋ play something calm    working    ~/Varys General   calm piano on S…   5m │ │   ....:::---===+++****###%%%@@@  │
+│     ↳ check the PR on my si… done       …personal-website The PR is green…  40m │ │  ....:::---===+++****###%%%@@@   │
+│   ● backend        needs you  ~/code/api        allow git push? (asked ou…  now │ │ ....:::---===+++****###%%%@@@    │
+│   ⠋ game           working    ~/code/my-game    adding the pause menu        2m │ │ ...:::---===+++****###%%%@@@   . │
+│   ● frontend       all good   ~/code/web        fixed the login form        12m │ │ ..:::---===+++****###%%%@@@   .. │
+│   ○ varys          ended      ~/code/Varys      voice rethink                3h │ │ .:::---===+++****###%%%@@@   ... │
 ╰─────────────────────────────────────────────────────────────────────────────────╯ │ :::---===+++****###%%%@@@   .... │
 ╭─ ROUTINES ──────────────────────────────────────────────────────────────────────╮ ╰──────────────────────────────────╯
 │ · walk-in          ran 18:02    when you come in                                │ ╭─ DEVICES ────────────────────────╮

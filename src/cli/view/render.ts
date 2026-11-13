@@ -89,6 +89,8 @@ const logo = "▓▒░ V A R Y S ░▒▓";
 const eyePanelWidth = 36;
 const wideColumns = 100;
 const minFlow = 4;
+/** The part of the screen under the NOW line the flow always keeps. */
+const flowShare = 0.4;
 /**
  * The foot's keys, most used first, each with its word: the first set that fits is shown.
  * Every key, with what it does, is one `?` away.
@@ -168,16 +170,27 @@ function sortedSessions(state: ViewState): Session[] {
 }
 
 /**
- * The rows of AGENTS that enter opens, in order: Varys's own conversation, the user's sessions,
- * then the tasks Varys started, each in the folder it runs in.
+ * The rows of AGENTS that enter opens, in order: Varys's own conversation with the tasks it
+ * started under it, then the user's sessions, the one that needs the user first.
  */
 export function openables(state: ViewState | undefined): Openable[] {
   if (state === undefined) return [];
   return [
     { kind: "varys" },
-    ...sortedSessions(state).map((session) => ({ kind: "session" as const, session })),
     ...state.tasks.map((task) => ({ kind: "task" as const, task })),
+    ...sortedSessions(state).map((session) => ({ kind: "session" as const, session })),
   ];
+}
+
+/** How much a row of AGENTS matters when they don't all fit: lower is kept first. */
+function weight(item: Openable, now: number): number {
+  if (item.kind === "varys") return 0;
+  const row = item.kind === "session" ? item.session : item.task;
+  if (row.state === "approval") return 1;
+  if (row.state === "working") return 2;
+  if (justDone(row, now) || row.state === "failed" || row.state === "waiting") return 3;
+  if (item.kind === "session") return row.state === "ended" ? 6 : 4;
+  return 5;
 }
 
 /** The segments as one line exactly `w` columns wide: cut where they run out, then padded. */
@@ -323,27 +336,81 @@ function varysRow(state: ViewState, picked: boolean, inner: number, options: Ren
   ];
 }
 
+/**
+ * The rows of AGENTS, in at most `room` lines. When they don't all fit, what matters stays:
+ * Varys, the picked row, then what needs the user, works or just finished; quiet, done and
+ * ended ones fold into one line that counts them.
+ */
 function agentsBody(
   state: ViewState,
   frame: Frame,
   inner: number,
   options: RenderOptions,
+  room = Number.POSITIVE_INFINITY,
 ): Seg[][] {
-  const rows: Seg[][] = [];
-  openables(state).forEach((item, index) => {
+  const items = openables(state);
+  const lines = items.map((item, index) => {
     const picked = frame.selected === index;
-    rows.push(
+    const rows: Seg[][] = [
       item.kind === "varys"
         ? varysRow(state, picked, inner, options)
         : item.kind === "session"
           ? sessionRow(item.session, picked, inner, options)
           : taskRow(item.task, picked, inner, options),
-    );
+    ];
     if (picked && item.kind !== "varys") {
       rows.push(...stepRows(item.kind === "session" ? item.session : item.task, inner));
     }
+    return rows;
   });
-  return rows;
+  const total = lines.reduce((sum, rows) => sum + rows.length, 0);
+  if (total <= room) return lines.flat();
+  // One line goes to the count of what is folded.
+  let left = Math.max(1, room - 1);
+  const kept = new Set<number>();
+  const keep = (index: number) => {
+    const size = lines[index]?.length ?? 0;
+    if (kept.has(index) || size > left) return;
+    kept.add(index);
+    left -= size;
+  };
+  keep(0);
+  if (frame.selected < items.length) keep(frame.selected);
+  items
+    .map((item, index) => ({ index, weight: weight(item, options.now) }))
+    .sort((a, b) => a.weight - b.weight || a.index - b.index)
+    .forEach(({ index }) => {
+      keep(index);
+    });
+  const folded = { quiet: 0, done: 0, ended: 0, other: 0 };
+  items.forEach((item, index) => {
+    if (kept.has(index)) return;
+    const state =
+      item.kind === "session"
+        ? item.session.state
+        : item.kind === "task"
+          ? item.task.state
+          : undefined;
+    if (item.kind === "session" && state === "ended") folded.ended += 1;
+    else if (item.kind === "session" && (state === undefined || state === "idle"))
+      folded.quiet += 1;
+    else if (item.kind === "task" && state === "done") folded.done += 1;
+    else folded.other += 1;
+  });
+  const count = folded.quiet + folded.done + folded.ended + folded.other;
+  const kinds = [
+    ...(folded.quiet > 0 ? [`${folded.quiet} quiet`] : []),
+    ...(folded.done > 0 ? [`${folded.done} done`] : []),
+    ...(folded.ended > 0 ? [`${folded.ended} ended`] : []),
+  ];
+  const summary: Seg[] = [
+    { text: `    + ${count} more`, tone: "quiet" },
+    ...(kinds.length === 0 || folded.other > 0
+      ? []
+      : [{ text: `: ${kinds.join(", ")}`, tone: "faint" as Tone }]),
+    { text: "  ↑↓ shows them", tone: "faint" },
+  ];
+  return [...lines.flatMap((rows, index) => (kept.has(index) ? rows : [])), summary];
 }
 
 /**
@@ -1032,7 +1099,8 @@ export function renderView(frame: Frame, options: RenderOptions): string[] {
     const wide = columns >= wideColumns;
     const rightWidth = wide ? eyePanelWidth : 0;
     const leftWidth = wide ? columns - rightWidth - 1 : columns;
-    const flowMin = minFlow + 2;
+    // What was said and where it went keeps a good part of the screen, however many agents.
+    const flowMin = Math.max(minFlow + 2, Math.round(available * flowShare));
     const topBudget = Math.max(0, available - flowMin);
 
     // Left: AGENTS, then ROUTINES while they fit.
@@ -1051,13 +1119,12 @@ export function renderView(frame: Frame, options: RenderOptions): string[] {
       ];
     } else {
       const room = Math.max(1, topBudget - 2);
-      const shown = agentRows.slice(0, room);
-      if (shown.length < agentRows.length && shown.length > 0) {
-        shown[shown.length - 1] = [
-          { text: `  +${agentRows.length - shown.length + 1} more`, tone: "faint" },
-        ];
-      }
-      left = box(agentTitle, shown, leftWidth, paint);
+      left = box(
+        agentTitle,
+        agentsBody(state, frame, leftWidth - 4, options, room),
+        leftWidth,
+        paint,
+      );
     }
 
     let top: string[];
