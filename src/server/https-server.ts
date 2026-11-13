@@ -30,7 +30,14 @@ export interface HttpsServerOptions {
   pagesDir: string;
   channels: Record<string, SocketChannel>;
   log: (line: string) => void;
+  /**
+   * How often every socket is pinged. One that hasn't answered the last ping by the next is
+   * dropped, so a phone that left the network stops holding its roles within two rounds.
+   */
+  heartbeatMs?: number;
 }
+
+const HEARTBEAT_MS = 20_000;
 
 function requestPath(request: IncomingMessage): string | undefined {
   try {
@@ -157,6 +164,23 @@ export function createHttpsServer(options: HttpsServerOptions): HttpsServer {
     });
   }
 
+  // Sockets that answered the last ping. A phone that walks out of Wi-Fi or sleeps sends no
+  // close; without a ping its socket stays open, and its microphone in use, until TCP gives up.
+  const answered = new WeakSet<WebSocket>();
+  const heartbeat = setInterval(() => {
+    for (const [path, { wss }] of upgraders) {
+      for (const client of wss.clients) {
+        if (answered.delete(client)) {
+          client.ping();
+        } else {
+          options.log(`${path} socket stopped answering; dropped it`);
+          client.terminate();
+        }
+      }
+    }
+  }, options.heartbeatMs ?? HEARTBEAT_MS);
+  heartbeat.unref();
+
   const upgrade = (secure: boolean) => (request: IncomingMessage, socket: Duplex, head: Buffer) => {
     const path = requestPath(request);
     const upgrader = path === undefined ? undefined : upgraders.get(path);
@@ -180,6 +204,8 @@ export function createHttpsServer(options: HttpsServerOptions): HttpsServer {
       // before the socket closes itself. Unheard, Node would throw it and stop Varys, so anyone on
       // the network could stop it with one bad frame.
       ws.on("error", (error) => options.log(`${path} socket closed: ${error.message}`));
+      answered.add(ws);
+      ws.on("pong", () => answered.add(ws));
       upgrader.channel.accept(ws, request);
     });
   };
@@ -208,6 +234,7 @@ export function createHttpsServer(options: HttpsServerOptions): HttpsServer {
   return {
     server,
     closeSockets() {
+      clearInterval(heartbeat);
       for (const { wss } of upgraders.values()) {
         for (const client of wss.clients) client.terminate();
         wss.close();

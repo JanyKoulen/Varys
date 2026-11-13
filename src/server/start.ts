@@ -62,6 +62,8 @@ export interface StartOptions {
   computerAudio?: Promise<AudioPeer | undefined>;
   /** Cameras Varys reads by address, each a device of its own with only a camera. */
   cameras?: NetworkCameraSettings[];
+  /** How often sockets are pinged, and dropped when they stop answering; for tests. */
+  heartbeatMs?: number;
   /** How cameras are read; for tests. */
   cameraOptions?: Pick<NetworkCameraOptions, "fetch" | "spawn" | "retryMs" | "stallMs">;
 }
@@ -222,6 +224,7 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
     credentials,
     pagesDir: options.pagesDir ?? defaultPagesDir(),
     log,
+    ...(options.heartbeatMs === undefined ? {} : { heartbeatMs: options.heartbeatMs }),
     channels: {
       "/ws/console": createConsoleChannel({
         sensorUrls,
