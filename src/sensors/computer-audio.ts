@@ -224,14 +224,22 @@ type Spawn = (command: string, args: string[]) => ChildProcess;
 export interface BackendDeps {
   run?: Run;
   spawn?: Spawn;
-  /** Runs `undo` as Varys exits, should it stop without closing the audio. */
-  atExit?: (undo: () => void) => void;
+  /**
+   * Runs `undo` as Varys exits, should it stop without closing the audio. Returns a function
+   * that calls it off, once the audio closed and undid it itself.
+   */
+  atExit?: (undo: () => void) => () => void;
 }
 
 const defaultRun: Run = (command, args) => run(command, args, { timeout: 5000 });
 const defaultSpawn: Spawn = (command, args) =>
   spawn(command, args, { stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
-const defaultAtExit = (undo: () => void) => process.once("exit", undo);
+const defaultAtExit = (undo: () => void) => {
+  process.once("exit", undo);
+  return () => {
+    process.off("exit", undo);
+  };
+};
 
 async function works(command: Run, name: string, args: string[]): Promise<boolean> {
   try {
@@ -274,6 +282,8 @@ export async function pulseBackend(
   let microphone = settings.microphone;
   let speaker = settings.speaker;
   let module: string | undefined;
+  /** Calls off unloading the echo canceller as Varys exits, once closing did it. */
+  let keepAtExit = () => {};
   if (settings.noEcho !== true) {
     const base = [
       "load-module",
@@ -301,7 +311,7 @@ export async function pulseBackend(
       microphone = ECHO_SOURCE;
       speaker = ECHO_SINK;
       const unload = module;
-      (deps.atExit ?? defaultAtExit)(() => {
+      keepAtExit = (deps.atExit ?? defaultAtExit)(() => {
         try {
           execFileSync("pactl", ["unload-module", unload], { timeout: 2000, stdio: "ignore" });
         } catch {
@@ -330,6 +340,8 @@ export async function pulseBackend(
     async close() {
       if (module === undefined || unloaded) return;
       unloaded = true;
+      // Unloaded now: at exit it would be unloaded twice, or its number could name another one.
+      keepAtExit();
       await command("pactl", ["unload-module", module]).catch(() => {});
     },
   };

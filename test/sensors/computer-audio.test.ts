@@ -240,7 +240,12 @@ function fakeSystem(answers: Record<string, string | Error>) {
         spawned.push(fake);
         return fake.process;
       },
-      atExit: (undo: () => void) => exits.push(undo),
+      atExit: (undo: () => void) => {
+        exits.push(undo);
+        return () => {
+          exits.splice(exits.indexOf(undo), 1);
+        };
+      },
     },
   };
 }
@@ -266,9 +271,12 @@ describe("PulseAudio and PipeWire", () => {
       ["pacat", `--device=${ECHO_SINK}`],
     ]);
     expect(system.spawned[0]?.args).toContain("--rate=48000");
+    // Should Varys stop without closing the audio, it unloads it as it exits.
+    expect(system.exits).toHaveLength(1);
     await backend?.close?.();
     expect(system.commands.at(-1)).toBe("pactl unload-module 27");
-    expect(system.exits).toHaveLength(1);
+    // Closing unloaded it already: nothing is left to do at exit.
+    expect(system.exits).toHaveLength(0);
   });
 
   it("uses the devices it was given, without echo cancelling when it won't load", async () => {
