@@ -19,6 +19,8 @@ export interface DigestOptions {
 export interface RecentEvents {
   recordEvent(event: VarysEvent): void;
   recordSpoken(text: string, at?: Date): void;
+  /** Something Varys did that isn't an event or speech, e.g. a routine that ran. */
+  recordNote(text: string, at?: Date): void;
   entries(): readonly RecentEntry[];
   /** A few recent lines for a prompt or a voice session, newest last. Empty if nothing happened. */
   digest(options?: DigestOptions): string;
@@ -126,6 +128,10 @@ export function createRecentEvents(options: RecentEventsOptions = {}): RecentEve
         if (entry.news !== undefined && entry.at.getTime() <= at.getTime()) entry.news.told = true;
       }
       add({ at, text: `Varys said ${quote(text)}` });
+    },
+
+    recordNote(text, at = now()) {
+      add({ at, text });
     },
 
     entries: () => entries,

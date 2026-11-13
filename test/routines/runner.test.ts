@@ -108,6 +108,7 @@ describe("routine runner", () => {
     expect(agent.requests[0]?.images).toBeUndefined();
     expect(recent.entries().map((entry) => entry.text)).toEqual([
       "someone came in (seen by laptop-camera)",
+      'the routine "walk-in" ran, as it does when someone comes in (routines/walk-in.md)',
       'Varys said "Welcome back, alex."',
     ]);
   });
@@ -201,9 +202,41 @@ describe("routine runner", () => {
       "Sorry, Claude Code took too long, so I stopped it; try asking for something smaller.",
     );
 
+    expect(failing.recent.entries().at(-1)?.text).toBe('the routine "walk-in" failed: timeout');
+
     const quiet = setup([routine("walk-in", { on: "person_entered" })], { ok: false, spoken: "" });
     expect((await quiet.runner.handle(entered))[0]?.spoken).toBe("");
-    expect(quiet.recent.entries()).toHaveLength(1);
+    expect(quiet.recent.entries().map((entry) => entry.text)).toEqual([
+      "someone came in (seen by laptop-camera)",
+      'the routine "walk-in" ran, as it does when someone comes in (routines/walk-in.md)',
+      'the routine "walk-in" had nothing to say',
+    ]);
+  });
+
+  it("notes why a run failed in the agent's words, and a run that was stopped", async () => {
+    const recent = createRecentEvents();
+    let reply: AgentReply = { ok: false, spoken: "", error: "rate_limit" };
+    const runner = createRoutineRunner({
+      routines: () => [routine("walk-in", { on: "person_entered" })],
+      agentFor: () => fakeAgent(async () => reply, "claude-code"),
+      recent,
+      framesDir: folder,
+      explainFailure: (failed, agent) => `${agent} said ${failed.error}`,
+    });
+    await runner.handle(entered);
+    reply = { ok: false, spoken: "", error: "cancelled" };
+    await runner.handle(entered);
+    const notes = recent
+      .entries()
+      .map((entry) => entry.text)
+      .filter((text) => !text.includes("ran, as it does"));
+    expect(notes).toEqual([
+      "someone came in (seen by laptop-camera)",
+      'Varys said "Sorry, Claude Code has hit its usage limit; it works again once the limit resets."',
+      'the routine "walk-in" failed: claude-code said rate_limit',
+      "someone came in (seen by laptop-camera)",
+      'the routine "walk-in" was stopped',
+    ]);
   });
 
   it("says what an agent that failed wants to tell the user", async () => {
@@ -238,6 +271,7 @@ describe("routine runner", () => {
 
     expect(agent.requests).toHaveLength(1);
     expect(recent.entries().map((entry) => entry.text)).toEqual([
+      'the routine "email" ran, as it does every hour (routines/email.md)',
       'Varys said "Welcome back, alex."',
     ]);
   });

@@ -651,6 +651,7 @@ export function createApp(parts: AppParts): App {
     situation: () => (talkingNow() ? alreadyTalking : undefined),
     onProgress: followProgress,
     record,
+    explainFailure: (reply, agent) => failureMessage(reply, agent, kinds),
     onRun: (run: RoutineRun) => {
       const runId = runIds.get(run.routine.name);
       if (runId !== undefined) {

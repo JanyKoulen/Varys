@@ -140,12 +140,14 @@ describe("recent events", () => {
     const file = join(folder, "recent.md");
     const recent = createRecentEvents({ file, now: () => morning });
     recent.recordEvent({ type: "person_entered", deviceId: "cam", at: iso(8, 25) });
+    recent.recordNote('the routine "walk-in" ran', new Date(2026, 9, 18, 8, 25));
     recent.recordSpoken("Hello.", new Date(2026, 9, 18, 8, 26));
     await recent.flush();
 
     const text = await readFile(file, "utf8");
     expect(text).toContain("# Recent events");
     expect(text).toContain("- 08:25 someone came in (seen by cam)");
+    expect(text).toContain('- 08:25 the routine "walk-in" ran');
     expect(text).toContain('- 08:26 Varys said "Hello."');
   });
 });

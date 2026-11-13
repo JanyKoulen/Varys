@@ -16,6 +16,7 @@ import { createCooldowns, matchRoutines } from "./match.js";
 import { routinePrompt, spokenFailure } from "./prompt.js";
 import type { RecentEvents } from "./recent-events.js";
 import type { Routine, Trigger } from "./routine.js";
+import { runsWhen } from "./runs-when.js";
 
 export interface RoutineRun {
   routine: Routine;
@@ -45,6 +46,11 @@ export interface RoutineRunnerOptions {
   /** Forwards agent process start and tool calls. Set while timing a run. */
   onProgress?: (routine: Routine, progress: AgentProgress) => void;
   onRun?: (run: RoutineRun) => void;
+  /**
+   * Why a run failed, in a few plain words for the recent events, e.g. "Claude Code took longer
+   * than the routine's timeout". Defaults to the agent's own detail.
+   */
+  explainFailure?: (reply: AgentReply, agent: string) => string;
   /** Told the full prompt and answer of every run, for the trace. */
   record?: (text: string) => void;
   /** How long an agent started by `prepare` waits for its routine before it is closed. */
@@ -275,6 +281,16 @@ export function createRoutineRunner(options: RoutineRunnerOptions): RoutineRunne
     }
   }
 
+  /** What became of a run that said nothing or failed; undefined when it spoke. */
+  function runOutcome({ reply, agent, spoken }: RoutineRun): string | undefined {
+    if (reply.ok || reply.error === undefined) {
+      return spoken === "" ? "had nothing to say" : undefined;
+    }
+    if (reply.error === "cancelled") return "was stopped";
+    const why = options.explainFailure?.(reply, agent) ?? reply.detail ?? reply.error;
+    return `failed: ${why}`;
+  }
+
   async function handle(event: VarysEvent): Promise<RoutineRun[]> {
     if (event.type !== "schedule_tick") {
       options.recent.recordEvent(event);
@@ -285,7 +301,15 @@ export function createRoutineRunner(options: RoutineRunnerOptions): RoutineRunne
         continue;
       }
       options.onFire?.(routine, event);
+      // So "why did you say that?" or "why didn't you greet me?" can be answered, and the
+      // user can be pointed at the file to change.
+      options.recent.recordNote(
+        `the routine "${routine.name}" ran, as it does ${runsWhen(routine.trigger)} (routines/${routine.name}.md)`,
+      );
       const run = await runRoutine(routine, event);
+      const outcome = runOutcome(run);
+      if (outcome !== undefined)
+        options.recent.recordNote(`the routine "${routine.name}" ${outcome}`);
       runs.push(run);
       options.onRun?.(run);
     }
