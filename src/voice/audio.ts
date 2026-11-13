@@ -61,6 +61,14 @@ export function pcm16FromBytes(bytes: Uint8Array): Int16Array {
   return out;
 }
 
+/** Writes PCM16 samples as little-endian bytes, as WAV files and most audio APIs take them. */
+export function pcm16ToBytes(samples: Int16Array): Uint8Array<ArrayBuffer> {
+  const bytes = new Uint8Array(samples.length * 2);
+  const view = new DataView(bytes.buffer);
+  for (let i = 0; i < samples.length; i++) view.setInt16(i * 2, samples[i] ?? 0, true);
+  return bytes;
+}
+
 /** Splits a mono byte stream into PCM16 chunks, carrying an odd trailing byte into the next one. */
 export async function* pcm16Chunks(
   bytes: AsyncIterable<Uint8Array>,

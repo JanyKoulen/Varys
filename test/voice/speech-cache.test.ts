@@ -1,4 +1,4 @@
-import { mkdtemp, readdir, rm, utimes } from "node:fs/promises";
+import { mkdtemp, readdir, rm, stat, utimes } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -112,6 +112,23 @@ describe("short sentences kept on disk", () => {
     const changed = withSpeechCache(other.voice, { store: createSpeechStore(dir, { voice: "b" }) });
     await read(await changed.synthesize("On it."));
     expect(other.asked).toEqual(["On it."]);
+  });
+
+  it("are written whole, for the user only, with no temporary file left over", async () => {
+    const dir = await tempDir();
+    const store = createSpeechStore(dir, { voice: "a" });
+    const pieces: AudioChunk[] = [
+      { samples: Int16Array.of(1, -2, 32_767), sampleRate: 24_000, channels: 1 },
+      { samples: Int16Array.of(-32_768), sampleRate: 24_000, channels: 1 },
+    ];
+    await store.write("Okay.", pieces);
+    const names = await readdir(dir);
+    expect(names).toHaveLength(1);
+    expect(names[0]).toMatch(/\.pcm$/);
+    if (process.platform !== "win32") {
+      expect((await stat(join(dir, names[0] ?? ""))).mode & 0o777).toBe(0o600);
+    }
+    expect(samplesOf((await store.read("Okay.")) ?? [])).toEqual([1, -2, 32_767, -32_768]);
   });
 
   it("forget the least recently said once there are too many", async () => {

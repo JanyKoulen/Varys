@@ -7,6 +7,7 @@ import {
   floatToPcm16,
   pcm16Chunks,
   pcm16FromBytes,
+  pcm16ToBytes,
   pcm16ToFloat,
 } from "../../src/voice/audio.js";
 import { collect } from "./helpers.js";
@@ -25,6 +26,11 @@ describe("audio helpers", () => {
   it("reads little-endian PCM16 bytes", () => {
     expect(Array.from(pcm16FromBytes(new Uint8Array([0x01, 0x00, 0xff, 0xff])))).toEqual([1, -1]);
     expect(() => pcm16FromBytes(new Uint8Array(3))).toThrow(RangeError);
+    expect(Array.from(pcm16ToBytes(Int16Array.of(1, -1, -32768)))).toEqual([
+      1, 0, 255, 255, 0, 128,
+    ]);
+    const samples = Int16Array.of(0, 12_345, -12_345, 32_767);
+    expect(pcm16FromBytes(pcm16ToBytes(samples))).toEqual(samples);
   });
 
   it("converts PCM16 to float samples", () => {

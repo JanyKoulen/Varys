@@ -12,7 +12,7 @@ function temporaryFor(path: string): string {
 }
 
 /** Replaces `path` with `contents` in one step, readable and writable by the user only. */
-export async function writePrivateFile(path: string, contents: string): Promise<void> {
+export async function writePrivateFile(path: string, contents: string | Uint8Array): Promise<void> {
   const temporary = temporaryFor(path);
   try {
     await writeFile(temporary, contents, { mode: 0o600 });

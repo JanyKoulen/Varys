@@ -1,7 +1,9 @@
 import { createHash } from "node:crypto";
-import { mkdir, readdir, readFile, rm, stat, utimes, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rm, stat, utimes } from "node:fs/promises";
 import { join } from "node:path";
+import { writePrivateFile } from "../../core/files.js";
 import type { AudioChunk, AudioStream, TextToSpeech } from "../../core/providers.js";
+import { pcm16FromBytes, pcm16ToBytes } from "../audio.js";
 
 /**
  * Varys says a few short things over and over: "On it.", "Okay.", "Was that for me?". Each one
@@ -33,10 +35,15 @@ export interface SpeechStore {
 
 /** Played from disk in pieces this long, like audio coming from the cloud voice. */
 const pieceSeconds = 0.2;
+/** A kept sentence's file starts with its sample rate and channel count, 4 bytes each. */
+const headerBytes = 8;
 
 /**
  * A folder of sentences, one file each, named after a hash of the voice and the words, so a
- * change of voice or of its instructions starts afresh. The least recently said go first.
+ * change of voice or of its instructions starts afresh. The least recently said go first. Each
+ * file is little-endian: the sample rate and channel count as 32-bit numbers, then PCM16. It is
+ * written whole and then renamed into place, so a Varys stopped partway never leaves half a
+ * sentence to be played from then on.
  */
 export function createSpeechStore(
   dir: string,
@@ -70,12 +77,13 @@ export function createSpeechStore(
       try {
         const file = fileOf(key);
         const bytes = await readFile(file);
-        if (bytes.byteLength < 8 || (bytes.byteLength - 8) % 2 !== 0) return undefined;
+        if (bytes.byteLength < headerBytes || (bytes.byteLength - headerBytes) % 2 !== 0) {
+          return undefined;
+        }
         const sampleRate = bytes.readUInt32LE(0);
         const channels = bytes.readUInt32LE(4);
         if (sampleRate === 0 || channels === 0) return undefined;
-        const all = new Int16Array(bytes.byteLength / 2 - 4);
-        for (let i = 0; i < all.length; i++) all[i] = bytes.readInt16LE(8 + i * 2);
+        const all = pcm16FromBytes(bytes.subarray(headerBytes));
         const piece = Math.max(channels, Math.round(sampleRate * pieceSeconds) * channels);
         const chunks: AudioChunk[] = [];
         for (let at = 0; at < all.length; at += piece) {
@@ -96,19 +104,17 @@ export function createSpeechStore(
         return;
       }
       const total = chunks.reduce((sum, chunk) => sum + chunk.samples.length, 0);
-      const bytes = Buffer.alloc(8 + total * 2);
+      const bytes = Buffer.alloc(headerBytes + total * 2);
       bytes.writeUInt32LE(first.sampleRate, 0);
       bytes.writeUInt32LE(first.channels, 4);
-      let offset = 8;
+      let offset = headerBytes;
       for (const chunk of chunks) {
-        for (const sample of chunk.samples) {
-          bytes.writeInt16LE(sample, offset);
-          offset += 2;
-        }
+        bytes.set(pcm16ToBytes(chunk.samples), offset);
+        offset += chunk.samples.length * 2;
       }
       try {
         await mkdir(dir, { recursive: true });
-        await writeFile(fileOf(key), bytes);
+        await writePrivateFile(fileOf(key), bytes);
         await prune();
       } catch {
         // Kept for this run only.
