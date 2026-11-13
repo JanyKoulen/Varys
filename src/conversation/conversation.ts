@@ -25,6 +25,7 @@ import {
   shortAddition,
   stopsAnswer,
   talkedWithin,
+  trailsOff,
   userDoneMaxMs,
   whileBusy,
 } from "./turn-rules.js";
@@ -329,6 +330,18 @@ export function createConversation(parts: ConversationParts): Conversation {
 
   if (openedBy?.confirm === true) {
     confirm(openedBy.words);
+  } else if (
+    openedBy !== undefined &&
+    session.hear === undefined &&
+    speaksToVarys(openedBy.words) &&
+    trailsOff(openedBy.words)
+  ) {
+    // "Varys, could you take a photo of me and...": the user stopped in the middle of the
+    // request and is likely to go on. Passed on now, Claude would answer the half of it ("I only
+    // caught…") while they still talk. The words start the turn instead, the rest joins them
+    // as the live voice hears it, and the turn ends as any other does.
+    step("the user trailed off: Varys waits for the rest");
+    userSaid(openedBy.words);
   } else if (
     openedBy !== undefined &&
     session.hear === undefined &&

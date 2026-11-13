@@ -13,6 +13,7 @@ import {
   stopsLiveReply,
   type TurnSituation,
   takeUnanswered,
+  trailsOff,
   turnOver,
   type UnansweredSituation,
   whileBusy,
@@ -73,6 +74,22 @@ describe("is the turn over", () => {
     expect(endsLikeSentence("今何時？")).toBe(true);
     expect(endsLikeSentence("check the build,")).toBe(false);
     expect(endsLikeSentence("check the build and")).toBe(false);
+  });
+
+  it("tells words that trail off, which don't end like a sentence", () => {
+    expect(trailsOff("Varys, could you take a photo of me and...")).toBe(true);
+    expect(trailsOff("change the song to…")).toBe(true);
+    expect(trailsOff('"so I was thinking..."')).toBe(true);
+    expect(trailsOff("Check the build.")).toBe(false);
+    expect(trailsOff("Contact One ... S-Contact One")).toBe(false);
+    expect(endsLikeSentence("Varys, could you take a photo of me and...")).toBe(false);
+    expect(endsLikeSentence("change the song to…")).toBe(false);
+  });
+
+  it("waits longer after words that trail off than after a sentence", () => {
+    const at = { ...turn, now: now + 1600, lastCloseAt: now };
+    expect(turnOver({ ...at, text: "Check the build." })).toBe(true);
+    expect(turnOver({ ...at, text: "Check the build and..." })).toBe(false);
   });
 });
 

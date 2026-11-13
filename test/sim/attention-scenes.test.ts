@@ -227,6 +227,32 @@ describe("attention scenes", () => {
     expect(s.tasks).toHaveLength(1);
   });
 
+  it("a request said to Varys by name that trails off waits for the rest, and goes on as one", async () => {
+    const s = await start();
+    await s.user.says("Varys could you take a photo of me and...");
+    await s.wait(1200);
+    await s.user.says("email it to my iCloud");
+    await s.wait(10_000);
+
+    // Passed on at once, Claude would have answered half a request while the user still talked.
+    expect(s.tasks.map((task) => task.request)).toEqual([
+      "Varys could you take a photo of me and... email it to my iCloud",
+    ]);
+    expect(s.trace.some((line) => line.includes("the user trailed off: Varys waits"))).toBe(true);
+    expect(s.heard()).toContain("tts: I took it. Should I send it to Contact One?");
+  });
+
+  it("a request said to Varys by name that trails off still goes on if the user says no more", async () => {
+    const s = await start();
+    await s.user.says("Varys could you take a photo of me and...");
+    await s.wait(10_000);
+
+    expect(s.tasks.map((task) => task.request)).toEqual([
+      "Varys could you take a photo of me and...",
+    ]);
+    expect(s.heard()).toContain("tts: I took it. Should I send it to Contact One?");
+  });
+
   it("small talk said to Varys by name goes to Claude at once, as quickly as a request", async () => {
     /** How long after the user stopped Claude got the words, said without the wake word. */
     const handedAfter = async (words: string) => {
