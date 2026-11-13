@@ -240,11 +240,14 @@ const tools = [
   {
     name: "tell",
     description:
-      "Pass the user's words on to one of their open agent sessions (listed in your background), e.g. information they want it to have. Its answer is said to the user when it comes.",
+      "Pass the user's words on to one of their open agent sessions, e.g. information they want it to have. Its answer is said to the user when it comes. When the user names a chat, pass it with that name even if your background doesn't list it: Varys knows every open one, and if none fits it says which are open and whether that one has closed, so tell the user that instead of doing the job another way.",
     inputSchema: {
       type: "object",
       properties: {
-        to: { type: "string", description: "The session's name, as Varys listed it" },
+        to: {
+          type: "string",
+          description: "The session's name, as Varys listed it or as the user said it",
+        },
         text: { type: "string", description: "What to pass on, in the user's words" },
       },
       required: ["to", "text"],

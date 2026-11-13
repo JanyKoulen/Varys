@@ -208,6 +208,19 @@ describe("sessions that closed without a word", () => {
     expect(registry.match("api")).toMatchObject([{ id: "s3", state: "working" }]);
   });
 
+  it("finds a session the user names that has closed, the latest when several fit", () => {
+    let clock = 0;
+    const registry = createAgentRegistry({ now: () => clock });
+    registry.update({ sessionId: "s1", folder: "/me/Varys", state: "idle", title: "Topic One" });
+    registry.update({ sessionId: "s2", folder: "/code/game", state: "idle" });
+    clock = 10;
+    registry.checkOut(undefined, { sessionId: "s1" });
+    expect(registry.match("topic one")).toEqual([]);
+    expect(registry.ended("topic one")).toMatchObject({ sessionId: "s1", state: "ended" });
+    expect(registry.ended("game")).toBeUndefined();
+    expect(registry.ended("nobody")).toBeUndefined();
+  });
+
   it("ends a session whose agent process is gone", () => {
     const running = new Set([10, 20]);
     const registry = createAgentRegistry({ alive: (pid) => running.has(pid) });

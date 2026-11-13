@@ -141,6 +141,8 @@ export interface AgentRegistry {
   whose(origin: HookOrigin): AgentInfo | undefined;
   /** The session the user means by `who`, e.g. "the tester", matched loosely by name or role. */
   find(who: string): AgentStatus | undefined;
+  /** The session `who` names that has ended, the latest when several fit: it was open earlier. */
+  ended(who: string): AgentStatus | undefined;
   get(id: string): AgentStatus | undefined;
   /** Sessions that are open now. */
   list(): AgentStatus[];
@@ -334,13 +336,16 @@ export function createAgentRegistry(
       : [...title, ...topic, ...role];
   };
 
-  /** Open sessions whose name or role has every word of `to`; an exact name wins. */
-  const matching = (to: string): Entry[] => {
+  /**
+   * Open sessions whose name or role has every word of `to`; an exact name wins. With `ended`,
+   * the sessions that ended instead.
+   */
+  const matching = (to: string, ended = false): Entry[] => {
     const wanted = words(to).filter((word) => !notNames.has(word));
     if (wanted.length === 0) return [];
     const found = [...agents.values()].filter((entry) => {
       const name = callWords(entry, wanted);
-      return open(entry) && wanted.every((word) => name.includes(word));
+      return open(entry) !== ended && wanted.every((word) => name.includes(word));
     });
     const exact = found.filter((entry) => words(entry.name).join(" ") === wanted.join(" "));
     return exact.length > 0 ? exact : found;
@@ -550,6 +555,11 @@ export function createAgentRegistry(
     find(who) {
       prune();
       const entry = named(who);
+      return entry === undefined ? undefined : status(entry);
+    },
+    ended(who) {
+      prune();
+      const entry = matching(who, true).sort((a, b) => b.lastActive - a.lastActive)[0];
       return entry === undefined ? undefined : status(entry);
     },
     get(id) {

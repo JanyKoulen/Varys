@@ -436,7 +436,31 @@ describe("switchboard", () => {
     expect(await switchboard.tell("run the suite", "tester")).toBe(
       "Told tester in web; its answer is said when it comes.",
     );
-    expect(await switchboard.tell("hello", "nobody")).toBe("No session fits that name.");
+    expect(await switchboard.tell("hello", "nobody")).toBe(
+      "No open session fits that name, and Varys hasn't seen one by that name lately. Open now: tester in web. A chat closed in its app takes messages again once the user opens it there.",
+    );
+  });
+
+  it("says which chats are open when the one named isn't, and whether it closed", async () => {
+    const { agents, switchboard } = setup();
+    agents.update({
+      sessionId: "t",
+      folder: "/me/Varys",
+      state: "idle",
+      title: "Topic One",
+      socket: "/sock/t",
+    });
+    agents.update({
+      sessionId: "pr",
+      folder: "/me/Varys",
+      state: "working",
+      task: "check the latest PR",
+      socket: "/sock/pr",
+    });
+    agents.checkOut(undefined, { sessionId: "t" });
+    expect(await switchboard.tell("how many contributions today?", "topic one")).toBe(
+      'Your Topic One chat isn\'t open any more. Open now: tester in web; Your Varys chat ("check the latest PR"). A chat closed in its app takes messages again once the user opens it there.',
+    );
   });
 
   it("keeps fyi news until the user checks on the agents", async () => {

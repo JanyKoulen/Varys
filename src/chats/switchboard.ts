@@ -45,8 +45,11 @@ export interface SwitchboardParts {
 /** What became of words for a session. */
 export type Passed =
   | { result: "sent"; agent: AgentStatus }
-  /** No open session fits. */
-  | { result: "none" }
+  /**
+   * No open session fits. For words meant for a session by name: the sessions that are open, and
+   * the one that name fits that has ended, if any.
+   */
+  | { result: "none"; open?: AgentStatus[]; ended?: AgentStatus }
   /** Several sessions fit; the user picks one, and the words go to it then. */
   | { result: "several"; agents: AgentStatus[] }
   /** It has no inbox: its agent can't take messages, or its version is too old. */
@@ -406,6 +409,28 @@ export function spokenPassed(passed: Passed): string {
   }
 }
 
+/** How many open sessions a "none fits" answer names. */
+const maxNamed = 6;
+
+/**
+ * Why words for a session by name went nowhere, and what can take them: the sessions that are
+ * open, by the names they answer to, and whether the one named has closed. A chat that isn't
+ * running, e.g. one closed in the Claude app, takes messages again once it is open.
+ */
+function noneFits(passed: { open?: AgentStatus[]; ended?: AgentStatus }): string {
+  if (passed.open === undefined) return "No session fits that name.";
+  const closed =
+    passed.ended === undefined
+      ? "No open session fits that name, and Varys hasn't seen one by that name lately."
+      : `${spokenName(passed.ended.name)} isn't open any more.`;
+  const names = [...new Set(passed.open.map((agent) => titledName(agent, { topic: true })))];
+  const listed =
+    names.length === 0
+      ? "No session that takes messages is open now."
+      : `Open now: ${names.slice(0, maxNamed).join("; ")}${names.length > maxNamed ? `; and ${names.length - maxNamed} more` : ""}.`;
+  return `${closed} ${listed} A chat closed in its app takes messages again once the user opens it there.`;
+}
+
 export function createSwitchboard(parts: SwitchboardParts): Switchboard {
   const bundleMs = parts.bundleMs ?? 4000;
   const retryMs = parts.retryMs ?? 1000;
@@ -543,8 +568,18 @@ export function createSwitchboard(parts: SwitchboardParts): Switchboard {
     const message = messageOf(text);
     const found = parts.agents.match(to);
     if (found.length === 0) {
-      parts.log(`no agent session to pass a message to: "${message}"`);
-      return { result: "none" };
+      parts.log(
+        to === undefined
+          ? `no agent session to pass a message to: "${message}"`
+          : `no open agent session is called ${to}: "${message}"`,
+      );
+      if (to === undefined || to.trim() === "") return { result: "none" };
+      const ended = parts.agents.ended(to);
+      return {
+        result: "none",
+        open: parts.agents.list().filter((agent) => agent.socket !== undefined),
+        ...(ended === undefined ? {} : { ended }),
+      };
     }
     // Never guess between sessions: the user says which.
     if (found.length > 1) {
@@ -561,7 +596,7 @@ export function createSwitchboard(parts: SwitchboardParts): Switchboard {
       case "sent":
         return `Told ${passed.agent.name}; its answer is said when it comes.`;
       case "none":
-        return "No session fits that name.";
+        return noneFits(passed);
       case "several":
         return `Several sessions fit: ${passed.agents.map(describe).join("; ")}. Use a fuller name.`;
       case "deaf":
