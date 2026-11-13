@@ -197,6 +197,8 @@ export interface App {
   stopSpeaking(deviceId?: string): void;
   /** What Varys is saying on the device now, as far as it has gone. */
   sayingOn(deviceId: string): string;
+  /** When Varys last finished saying something on the device, if the user heard any of it. */
+  saidOn(deviceId: string): number | undefined;
   /** Handlers for the localhost control endpoint used by the CLI and MCP server. */
   control: ControlHandlers;
   routines(): readonly Routine[];
@@ -319,6 +321,8 @@ export function createApp(parts: AppParts): App {
   let activeRun: { name: string; startedAt: number; sawTool: boolean } | undefined;
   /** What is being said on each device, so it can be stopped. */
   const speeches = new Set<{ target: string | undefined; speech: Speech }>();
+  /** When Varys last finished saying something on each speaker, heard by the user. */
+  const lastSaid = new Map<string | undefined, number>();
   /** Permission questions still being asked, by session id, until that session moves on. */
   const movedOn = new Set(["Stop", "StopFailure", "UserPromptSubmit", "agent-turn-complete"]);
   const approvals = new Map<string, Set<AbortController>>();
@@ -579,6 +583,7 @@ export function createApp(parts: AppParts): App {
         traceLine(`not said, as it was stopped first: "${said}"`);
         return;
       }
+      lastSaid.set(target, now().getTime());
       log(`Varys: "${said}"${where}${speech.stopped ? " (stopped)" : ""}`, { kind: "said" });
       recent.recordSpoken(said);
     });
@@ -590,6 +595,10 @@ export function createApp(parts: AppParts): App {
     for (const entry of [...speeches]) {
       if (deviceId === undefined || entry.target === target) entry.speech.stop();
     }
+  }
+
+  function saidOn(deviceId: string): number | undefined {
+    return lastSaid.get(speakerFor(deviceId));
   }
 
   function sayingOn(deviceId: string): string {
@@ -1108,6 +1117,7 @@ export function createApp(parts: AppParts): App {
     startSpeech: (deviceId, options) => startSpeech(deviceId, options),
     stopSpeaking,
     sayingOn,
+    saidOn,
     routines: () => routines,
     waitingFor: () => [
       ...new Set([

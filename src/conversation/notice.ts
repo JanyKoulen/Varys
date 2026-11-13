@@ -6,6 +6,8 @@ import { echoes, mayCommand } from "./turn-rules.js";
 
 /** Speech heard this soon after a conversation closed is likely more of it. */
 const afterConversationMs = 120_000;
+/** A question heard this soon after Varys said something is likely about it. */
+const afterSpeakingMs = 60_000;
 /** Far sound outside a conversation is traced at most this often per device, in one line. */
 const farTraceMs = 60_000;
 
@@ -24,6 +26,8 @@ export interface NoticeParts {
   busy: (deviceId: string) => boolean;
   /** Varys is saying something on the device: "stop" or "wait" there stops it. */
   speaking?: (deviceId: string) => boolean;
+  /** When Varys last finished saying something on the device, heard by the user. */
+  saidAt?: (deviceId: string) => number | undefined;
   stopSpeaking?: (deviceId: string) => void;
   /** What Varys is saying on the device, so its own voice heard back doesn't stop it. */
   saying?: (deviceId: string) => string;
@@ -132,10 +136,12 @@ export function createNoticing(parts: NoticeParts): Noticing {
     // "Hey Varys" opened one meanwhile, or the device went away.
     if (!parts.canOpen(deviceId)) return;
     const ended = closedAt.get(deviceId);
+    const said = parts.saidAt?.(deviceId);
     const decided = forVarys(words, {
       // In the user's own voice, it isn't the TV that was on.
       busyRoom: utterance.busyRoom && utterance.voice !== "user",
       recentlyTalked: ended !== undefined && now() - ended < afterConversationMs,
+      justSpoke: said !== undefined && now() - said < afterSpeakingMs,
     });
     // Called by name, it was the user: Varys learns their voice from it.
     if (namesVarys(words)) parts.learn(deviceId, utterance);

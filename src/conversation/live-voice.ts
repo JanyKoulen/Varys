@@ -111,6 +111,11 @@ export interface LiveVoiceParts {
   /** Stops at once whatever Varys is saying on the device. */
   stopSpeaking?: (deviceId: string) => void;
   /**
+   * When Varys last finished saying something on the device that was heard: a question soon
+   * after, without its name, is likely about it.
+   */
+  saidAt?: (deviceId: string) => number | undefined;
+  /**
    * What Varys is saying on the device now, as far as it has gone: words heard back from it
    * are its own voice, not the user's.
    */
@@ -189,6 +194,7 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
     ...(parts.transcribe === undefined ? {} : { transcribe: parts.transcribe }),
     busy,
     speaking: speakingOn,
+    ...(parts.saidAt === undefined ? {} : { saidAt: parts.saidAt }),
     ...(parts.stopSpeaking === undefined ? {} : { stopSpeaking: parts.stopSpeaking }),
     ...(parts.saying === undefined ? {} : { saying: parts.saying }),
     canOpen: (deviceId) => watched.has(deviceId) && !conversations.has(deviceId),

@@ -104,19 +104,33 @@ export function asksVarys(words: string): boolean {
   return !saysGoodbye(text) && request.test(rest);
 }
 
+/** Asked as a question: the transcription ends it with a question mark, in any language. */
+function asksQuestion(text: string): boolean {
+  return /[?？]["'”’)\]]*$/.test(text);
+}
+
 /**
  * `busyRoom`: a TV or music was on, so only Varys's name counts. `recentlyTalked`: a
- * conversation with Varys ended moments ago, so a request is likely more of it.
+ * conversation with Varys ended moments ago, so a request is likely more of it. `justSpoke`:
+ * Varys said something there moments ago, e.g. a routine's greeting or a chat's news, so a
+ * question or request is likely about it: "what compensation?" after "Railway wrote about
+ * compensation".
  */
 export function forVarys(
   words: string,
-  context: { busyRoom: boolean; recentlyTalked: boolean },
+  context: { busyRoom: boolean; recentlyTalked: boolean; justSpoke?: boolean },
 ): ForVarys {
   const text = words.trim();
   if (text === "") return { verdict: "no", reason: "nothing in it came through as words" };
   if (named.test(text)) return { verdict: "yes", reason: "it was said to Varys by name" };
   if (context.busyRoom) {
     return { verdict: "no", reason: "a TV or music was on, and it didn't name Varys" };
+  }
+  if (
+    context.justSpoke === true &&
+    (request.test(text) || asksQuestion(text) || correction.test(text))
+  ) {
+    return { verdict: "yes", reason: "it answered what Varys had just said" };
   }
   if (!request.test(text)) {
     return { verdict: "no", reason: "it didn't sound like a question or a request" };

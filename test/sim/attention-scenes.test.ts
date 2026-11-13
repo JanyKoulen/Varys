@@ -411,6 +411,38 @@ describe("attention scenes", () => {
     );
   });
 
+  it("a question just after Varys said something goes to Claude without the name", async () => {
+    const s = await start();
+    const chat = s.agentOpens("Claude in web");
+    chat.says("Railway wrote about compensation for the outage.");
+    await s.wait(6000);
+    expect(s.heard().at(-1)).toMatch(/compensation for the outage/);
+    await s.user.says("About that email, who qualifies for it?");
+    await s.wait(8000);
+
+    // Not ignored as a remark, and no "Was that for me?" round trip.
+    expect(s.heard()).not.toContain("tts: Was that for me?");
+    expect(s.tasks.map((task) => task.request)).toEqual([
+      "About that email, who qualifies for it?",
+    ]);
+    expect(
+      s.trace.some((line) => line.includes("without the wake word: it answered what Varys had")),
+    ).toBe(true);
+  });
+
+  it("the same question long after Varys spoke is left alone", async () => {
+    const s = await start();
+    const chat = s.agentOpens("Claude in web");
+    chat.says("Railway wrote about compensation for the outage.");
+    await s.wait(6000);
+    await s.wait(120_000);
+    await s.user.says("About that email, who qualifies for it?");
+    await s.wait(8000);
+
+    expect(s.tasks).toEqual([]);
+    expect(quiet(s).join("\n")).toContain("it didn't sound like a question or a request");
+  });
+
   it("'stop' said from across the room stops a chat's news, with no conversation open", async () => {
     const s = await start();
     const chat = s.agentOpens("Claude in web");

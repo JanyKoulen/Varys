@@ -652,6 +652,7 @@ export async function start(
               app?.startSpeech(deviceId, options) ?? unheardSpeech(),
             stopSpeaking: (deviceId) => app?.stopSpeaking(deviceId),
             saying: (deviceId) => app?.sayingOn(deviceId) ?? "",
+            saidAt: (deviceId) => app?.saidOn(deviceId),
             watching: {
               active: () => watcher?.active() === true,
               end: (reason) => watcher?.end(reason) ?? 0,

@@ -48,6 +48,25 @@ describe("forVarys", () => {
     );
   });
 
+  it("takes a question or request just after Varys said something as about it", () => {
+    const justSpoke = { ...quietRoom, justSpoke: true };
+    for (const words of [
+      "About the railway email, what compensation and how do you qualify for it?",
+      "Could you play the song?",
+      "No, I meant the other one",
+    ]) {
+      expect(forVarys(words, justSpoke)).toEqual({
+        verdict: "yes",
+        reason: "it answered what Varys had just said",
+      });
+    }
+    // A remark is still left alone, and so is anything over the TV.
+    expect(forVarys("I was thinking like you always have it.", justSpoke).verdict).toBe("no");
+    expect(forVarys("what compensation?", { ...justSpoke, busyRoom: true }).verdict).toBe("no");
+    // Without Varys having spoken, a question without a request word stays a remark.
+    expect(forVarys("About the railway email, what compensation?", quietRoom).verdict).toBe("no");
+  });
+
   it("leaves statements, and anything said over the TV without the name, alone", () => {
     expect(forVarys("I'm going to make some tea", quietRoom).verdict).toBe("no");
     expect(forVarys("what's the weather", { ...quietRoom, busyRoom: true })).toEqual({

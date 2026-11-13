@@ -378,6 +378,7 @@ export async function createSim(options: SimOptions) {
     startSpeech,
     stopSpeaking: (deviceId) => app?.stopSpeaking(deviceId),
     saying: (deviceId) => app?.sayingOn(deviceId) ?? "",
+    saidAt: (deviceId) => app?.saidOn(deviceId),
     watching,
     onOpen: () => conversationTasks.delegate()?.warm(),
     onUnsaid: (answer) => conversationTasks.unsaid(answer),
