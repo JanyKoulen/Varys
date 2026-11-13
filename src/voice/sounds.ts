@@ -190,6 +190,42 @@ function shortLabel(label: string): string {
   return (label.split(",")[0] ?? label).trim().toLowerCase();
 }
 
+/** What stands out in a check, most likely first, in short words: `["speech", "music"]`. */
+function standingOut(probs: ReadonlyMap<string, number>): string[] {
+  return [...probs]
+    .filter(([label, prob]) => prob >= hearingThreshold && !vagueLabels.has(label))
+    .sort((left, right) => right[1] - left[1])
+    .slice(0, hearingCount)
+    .map(([label]) => shortLabel(label));
+}
+
+/**
+ * Whether one check heard `kind`, going by its likeliest label. While music plays, a sound one
+ * check is enough for must be clearer, unless it is urgent or music itself; a sound waited for
+ * by name counts only when it starts, not while it goes on.
+ */
+function judge(
+  kind: Listened,
+  probs: ReadonlyMap<string, number>,
+  lately: Lately,
+  music: boolean,
+): { hit: boolean; prob: number; overMusic: boolean } {
+  let label = kind.labels[0] ?? "";
+  let prob = 0;
+  for (const candidate of kind.labels) {
+    const value = probs.get(candidate) ?? 0;
+    if (value > prob) {
+      label = candidate;
+      prob = value;
+    }
+  }
+  const goingOn = kind.onlyNew && (lately.share.get(label) ?? 0) > goingOnShare;
+  const overMusic = music && !kind.labels.some((name) => musicLabels.test(name));
+  const raise = overMusic && kind.hits === 1 && kind.urgent !== true;
+  const bar = raise ? kind.threshold * musicRaise : kind.threshold;
+  return { hit: prob >= bar && !goingOn, prob, overMusic };
+}
+
 /**
  * Listens to microphones for everyday sounds, such as a doorbell, a smoke alarm or a baby
  * crying, with a small model that runs on this computer. Each sound it hears becomes a custom
@@ -235,55 +271,43 @@ export function createSoundWatcher(options: SoundWatcherOptions): SoundWatcher {
     return all;
   };
 
+  /** What the model hears in the latest two seconds; nothing in silence, undefined if it failed. */
+  const tagWindow = (ears: DeviceEars): Map<string, number> | undefined => {
+    const samples = ears.window.slice(0, ears.filled);
+    if (rms(samples) < silenceRms) return new Map();
+    try {
+      return new Map(options.tagger.tag(samples).map((tag) => [tag.name, tag.prob]));
+    } catch {
+      return undefined;
+    }
+  };
+
   const check = (deviceId: string, ears: DeviceEars) => {
     const time = now();
     if (options.speaking?.isSpeaking(deviceId) === true) {
       ears.found.clear();
       return;
     }
-    const samples = ears.window.slice(0, ears.filled);
-    let tags: TaggedSound[] = [];
-    if (rms(samples) >= silenceRms) {
-      try {
-        tags = options.tagger.tag(samples);
-      } catch {
-        return;
-      }
-    }
-    const probs = new Map(tags.map((tag) => [tag.name, tag.prob]));
+    const probs = tagWindow(ears);
+    if (probs === undefined) return;
     if ((probs.get("Music") ?? 0) >= musicThreshold) ears.musicAt = time;
     const music = ears.musicAt !== undefined && time - ears.musicAt <= musicMemoryMs;
-    ears.hearing = {
-      labels: [...tags]
-        .filter((tag) => tag.prob >= hearingThreshold && !vagueLabels.has(tag.name))
-        .sort((left, right) => right.prob - left.prob)
-        .slice(0, hearingCount)
-        .map((tag) => shortLabel(tag.name)),
-      at: time,
-    };
-    for (const kind of listened()) {
-      let best: TaggedSound | undefined;
-      for (const label of kind.labels) {
-        const prob = probs.get(label) ?? 0;
-        if (best === undefined || prob > best.prob) best = { name: label, prob };
-      }
-      const goingOn =
-        kind.onlyNew &&
-        best !== undefined &&
-        (ears.lately.share.get(best.name) ?? 0) > goingOnShare;
-      const overMusic = music && !kind.labels.some((label) => musicLabels.test(label));
-      const raise = overMusic && kind.hits === 1 && kind.urgent !== true;
-      const bar = raise ? kind.threshold * musicRaise : kind.threshold;
-      const hit = best !== undefined && best.prob >= bar && !goingOn;
+    ears.hearing = { labels: standingOut(probs), at: time };
+    const sounds = listened();
+    // A sound no longer listened for starts afresh if it is again, not with hits from back then.
+    const names = new Set(sounds.map((kind) => kind.event));
+    for (const name of ears.found.keys()) if (!names.has(name)) ears.found.delete(name);
+
+    for (const kind of sounds) {
+      const { hit, prob, overMusic } = judge(kind, probs, ears.lately, music);
       const recent = [...(ears.found.get(kind.event) ?? []), hit].slice(-3);
       ears.found.set(kind.event, recent);
-      if (!hit || best === undefined) continue;
-      if (recent.filter(Boolean).length < kind.hits) continue;
+      if (!hit || recent.filter(Boolean).length < kind.hits) continue;
       const firedAt = ears.firedAt.get(kind.event);
       if (firedAt !== undefined && time - firedAt < cooldownMs) continue;
       ears.firedAt.set(kind.event, time);
       ears.found.delete(kind.event);
-      const sure = `${Math.round(best.prob * 100)}% sure`;
+      const sure = `${Math.round(prob * 100)}% sure`;
       options.publish({
         type: "custom",
         name: kind.event,

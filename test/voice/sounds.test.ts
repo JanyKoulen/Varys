@@ -186,6 +186,27 @@ describe("sound watcher", () => {
     expect(watcher.heardAs("build_failed")).toBeUndefined();
   });
 
+  it("starts afresh on a sound waited for again, not with what it heard back then", () => {
+    let wanted: string[] = [];
+    const { hear, sounds, events } = harness({ listen: [], wanted: () => wanted });
+    sounds([{ name: "Speech", prob: 0.6 }]);
+    hear(2);
+    // One bark while a wait for a dog was on: a dog needs two of the last three checks.
+    wanted = ["dog_barking"];
+    sounds([{ name: "Bark", prob: 0.6 }]);
+    hear(1);
+    wanted = [];
+    sounds([{ name: "Speech", prob: 0.6 }]);
+    hear(600);
+    // Ten minutes later a new wait hears one bark: that alone isn't a dog barking yet.
+    wanted = ["dog_barking"];
+    sounds([{ name: "Bark", prob: 0.6 }]);
+    hear(1);
+    expect(events).toEqual([]);
+    hear(1);
+    expect(events).toMatchObject([{ name: "dog_barking" }]);
+  });
+
   it("hears a sound waited for by name when it starts, not while it goes on", () => {
     const { hear, sounds, events } = harness({ wanted: () => ["music"] });
     sounds([{ name: "Music", prob: 0.7 }]);
