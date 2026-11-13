@@ -1,9 +1,9 @@
 name: CI
 
+# Runs only when started by hand while the repository is private (no Actions
+# minutes). Put back `push: branches: [main]` and `pull_request:` once it is public.
 on:
-  push:
-    branches: [main]
-  pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
