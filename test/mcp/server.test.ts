@@ -742,3 +742,74 @@ describe("serveMcp", () => {
     expect(responses.find((response) => response.id === null).error.code).toBe(-32700);
   });
 });
+
+describe("cancelling a call", () => {
+  /** A client whose question waits until it is stopped, and records that it was. */
+  function waitingClient() {
+    const stopped: string[] = [];
+    const client = {
+      ask(_request: unknown, signal?: AbortSignal) {
+        return new Promise<string>((_resolve, reject) => {
+          signal?.addEventListener("abort", () => {
+            stopped.push("ask");
+            reject(new ControlError("Stopped."));
+          });
+        });
+      },
+      observe(_request: unknown, signal?: AbortSignal) {
+        return new Promise((_resolve, reject) => {
+          signal?.addEventListener("abort", () => {
+            stopped.push("watch");
+            reject(new ControlError("Stopped."));
+          });
+        });
+      },
+    } as unknown as ControlClient;
+    return { client, stopped };
+  }
+
+  it("stops asking out loud when the agent cancels, and sends no answer", async () => {
+    const { client, stopped } = waitingClient();
+    const handle = createMcpHandler({ client, version: "0" });
+    const asking = handle(
+      call(7, "tools/call", { name: "ask", arguments: { question: "Which?" } }),
+    );
+    await handle({
+      jsonrpc: "2.0",
+      method: "notifications/cancelled",
+      params: { requestId: 7, reason: "User pressed Esc" },
+    });
+    expect(await asking).toBeUndefined();
+    expect(stopped).toEqual(["ask"]);
+  });
+
+  it("leaves other calls alone when one is cancelled", async () => {
+    const { client, stopped } = waitingClient();
+    const handle = createMcpHandler({ client, version: "0" });
+    const watching = handle(call(1, "tools/call", { name: "watch", arguments: { seconds: 60 } }));
+    const asking = handle(
+      call(2, "tools/call", { name: "ask", arguments: { question: "Which?" } }),
+    );
+    await handle({ jsonrpc: "2.0", method: "notifications/cancelled", params: { requestId: 2 } });
+    expect(await asking).toBeUndefined();
+    expect(stopped).toEqual(["ask"]);
+    await handle.close();
+    expect(await watching).toBeUndefined();
+    expect(stopped).toEqual(["ask", "watch"]);
+  });
+
+  it("stops what is still running when the agent goes away", async () => {
+    const { client, stopped } = waitingClient();
+    const input = new PassThrough();
+    const output = new PassThrough();
+    const chunks: string[] = [];
+    output.on("data", (chunk: Buffer) => chunks.push(chunk.toString()));
+    const serving = serveMcp({ client, version: "0" }, input, output);
+    input.end(
+      `${JSON.stringify(call(1, "tools/call", { name: "ask", arguments: { question: "Which?" } }))}\n`,
+    );
+    await serving;
+    expect(stopped).toEqual(["ask"]);
+    expect(chunks.join("")).toBe("");
+  });
+});

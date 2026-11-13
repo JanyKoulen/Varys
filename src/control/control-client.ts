@@ -76,7 +76,8 @@ export interface ControlClient {
   look(request: LookRequest): Promise<Uint8Array>;
   /** One full-quality photo, saved as a file by Varys. */
   photo(request: LookRequest): Promise<PhotoResponse>;
-  ask(request: AskRequest): Promise<string>;
+  /** Asks the user a question out loud and returns the answer; `signal` stops asking. */
+  ask(request: AskRequest, signal?: AbortSignal): Promise<string>;
   /** Asks the user out loud whether a session may use a tool; `signal` stops asking. */
   approve(request: ApproveRequest, signal?: AbortSignal): Promise<ApproveResponse>;
   /** Whether a tool call is the retry of a stopped step the user allowed out loud; uses it up. */
@@ -209,9 +210,14 @@ export function createControlClient(paths: Pick<VarysPaths, "home">): ControlCli
       if (!parsed.success) throw new ControlError("Varys sent an invalid answer.");
       return parsed.data;
     },
-    async ask(request) {
+    async ask(request, signal) {
       // Varys first waits its turn to speak and says the question; the answer window starts after.
-      const response = await post("/ask", request, (request.timeoutMs ?? 60_000) + askSpeakingMs);
+      const response = await post(
+        "/ask",
+        request,
+        (request.timeoutMs ?? 60_000) + askSpeakingMs,
+        signal,
+      );
       const parsed = askResponseSchema.safeParse(await response.json());
       if (!parsed.success) {
         throw new ControlError("Varys sent an invalid answer.");

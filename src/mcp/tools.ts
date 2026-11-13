@@ -24,6 +24,8 @@ export interface Caller {
   checkIn: ((name?: string, role?: string) => Promise<string>) | undefined;
   /** A session the user opened, rather than a run Varys started. */
   userSession: boolean;
+  /** Aborts when the agent cancels the call or goes away. */
+  signal?: AbortSignal;
 }
 
 /**
@@ -234,15 +236,14 @@ const watch = tool({
       .describe("Watch this place; omit for the one with a camera"),
   }),
   audience: "everyone",
-  async run(args, client, { from, userSession }) {
+  async run(args, client, { from, userSession, signal }) {
     const limit =
       from === "Codex" ? codexWatchSeconds : userSession ? undefined : ownRunWatchSeconds;
     const seconds = limit === undefined ? args.seconds : Math.min(args.seconds, limit);
-    const result = await client.observe({
-      seconds,
-      frames: args.frames,
-      ...(args.place === undefined ? {} : { place: args.place }),
-    });
+    const result = await client.observe(
+      { seconds, frames: args.frames, ...(args.place === undefined ? {} : { place: args.place }) },
+      signal,
+    );
     const shorter =
       seconds === args.seconds
         ? ""
@@ -283,15 +284,18 @@ const ask = tool({
       .describe(`How long to wait for an answer (default 30, at most ${maxAskSeconds})`),
   }),
   audience: "everyone",
-  async run(args, client, { from, agent }) {
-    const answer = await client.ask({
-      question: args.question,
-      timeoutMs: args.timeout_seconds * 1000,
-      ...device(args.device),
-      // "my-app asks…", so the user knows which session is asking.
-      ...(agent !== undefined ? { from: agent.name } : from === undefined ? {} : { from }),
-      ...(agent === undefined ? {} : { agent }),
-    });
+  async run(args, client, { from, agent, signal }) {
+    const answer = await client.ask(
+      {
+        question: args.question,
+        timeoutMs: args.timeout_seconds * 1000,
+        ...device(args.device),
+        // "my-app asks…", so the user knows which session is asking.
+        ...(agent !== undefined ? { from: agent.name } : from === undefined ? {} : { from }),
+        ...(agent === undefined ? {} : { agent }),
+      },
+      signal,
+    );
     return text(answer === "" ? "(no answer)" : answer);
   },
 });
@@ -325,12 +329,16 @@ const learn = tool({
       .describe("The place's name; omit for where the user is"),
   }),
   audience: "everyone",
-  async run(args, client) {
-    const lesson = await client.learn({
-      what: args.what,
-      say: args.say ?? spokenLessonWords[args.what],
-      ...(args.place === undefined ? {} : { place: args.place }),
-    });
+  async run(args, client, { signal }) {
+    const lesson = await client.learn(
+      {
+        what: args.what,
+        say: args.say ?? spokenLessonWords[args.what],
+        ...(args.place === undefined ? {} : { place: args.place }),
+      },
+      undefined,
+      signal,
+    );
     return text(
       lesson.learned
         ? `Learned the user's ${lesson.what} from ${lesson.samples} samples, in place of what Varys knew before. Varys played a tone when it had enough; tell the user in a few words.`

@@ -99,6 +99,8 @@ export function createMcpHandler(options: McpServerOptions): McpHandler {
   let chosenName: string | undefined;
   let registration: Promise<{ harnessPid?: number; harness?: string }> | undefined;
   let checkedIn = false;
+  /** Tool calls still running, by request id, so the agent can cancel one. */
+  const running = new Map<string | number, AbortController>();
 
   const checkIn = async (name?: string, role?: string): Promise<string> => {
     const self = agent as AgentInfo;
@@ -142,7 +144,16 @@ export function createMcpHandler(options: McpServerOptions): McpHandler {
       return { jsonrpc: "2.0", id: null, error: { code: -32600, message: "Invalid request" } };
     }
     const { id: requestId, method, params } = parsed.data;
-    if (requestId === undefined) return undefined;
+    if (requestId === undefined) {
+      // The agent gave up on a call, e.g. the user pressed Esc: stop asking or watching.
+      if (method === "notifications/cancelled") {
+        const cancelled = params?.requestId;
+        if (typeof cancelled === "string" || typeof cancelled === "number") {
+          running.get(cancelled)?.abort();
+        }
+      }
+      return undefined;
+    }
     const reply = (result: unknown): Json => ({
       jsonrpc: "2.0",
       id: requestId,
@@ -185,15 +196,23 @@ export function createMcpHandler(options: McpServerOptions): McpHandler {
               : offered,
         });
       }
-      case "tools/call":
-        return reply(
-          await callTool(options.client, params?.name, params?.arguments, {
+      case "tools/call": {
+        const call = new AbortController();
+        running.set(requestId, call);
+        try {
+          const result = await callTool(options.client, params?.name, params?.arguments, {
             from,
             agent,
             checkIn: registration === undefined ? undefined : checkIn,
             userSession: canEmit,
-          }),
-        );
+            signal: AbortSignal.any([call.signal, stopped.signal]),
+          });
+          // Nobody waits for the answer to a cancelled call: MCP says to send none.
+          return call.signal.aborted || stopped.signal.aborted ? undefined : reply(result);
+        } finally {
+          running.delete(requestId);
+        }
+      }
       default:
         return {
           jsonrpc: "2.0",
@@ -205,6 +224,7 @@ export function createMcpHandler(options: McpServerOptions): McpHandler {
 
   return Object.assign(handle, {
     close: async () => {
+      // Also stops the calls still running: the agent that made them has gone.
       stopped.abort();
       if (checkedIn) await options.client.checkOut({ id }).catch(() => {});
     },
