@@ -10,6 +10,10 @@ export interface CommandHelp {
   args?: string;
   /** What it does, in plain words. */
   summary: string;
+  /** Options `varys <name> --help` lists, beyond what the summary says. */
+  options?: readonly (readonly [flag: string, what: string])[];
+  /** Ways to run it, shown by `varys <name> --help`. */
+  examples?: readonly string[];
 }
 
 interface Group {
@@ -54,6 +58,7 @@ const groups: readonly Group[] = [
         args: "[--print]",
         summary:
           "Open today's conversation with Varys: the chat itself in the Claude app, or else a copy in Claude Code to read and ask about; --print shows the link or command instead",
+        examples: ["varys today"],
       },
       {
         name: "doctor",
@@ -69,37 +74,67 @@ const groups: readonly Group[] = [
   {
     title: "Speak, look and listen from a terminal",
     commands: [
-      { name: "say", args: "<text>", summary: "Say something through Varys's speaker" },
-      { name: "ask", args: "<question>", summary: "Ask out loud and print the spoken answer" },
+      {
+        name: "say",
+        args: "<text>",
+        summary: "Say something through Varys's speaker",
+        options: [["--device <id>", "Say it through this speaker, or a place's"]],
+        examples: ['varys say "The build is green."'],
+      },
+      {
+        name: "ask",
+        args: "<question>",
+        summary: "Ask out loud and print the spoken answer",
+        options: [
+          ["--device <id>", "Ask through this speaker and microphone, or a place's"],
+          ["--from <name>", 'Who is asking, said first: "<name> asks: …"'],
+          ["--timeout 60s", "How long to wait for an answer"],
+        ],
+        examples: ['varys ask "Should I push to main?"'],
+      },
       {
         name: "look",
         args: "[--photo]",
         summary:
           "Save the current camera frame and print its path; --photo takes a full-quality photo into ~/Pictures/Varys",
+        options: [
+          ["--device <id>", "Use this camera, or a place's"],
+          ["--out <file>", "Save the frame here instead"],
+        ],
+        examples: ["varys look", "varys look --photo"],
       },
       {
         name: "now",
         args: "[--place <place>]",
         summary:
           "What Varys senses right now: who is in view, what the microphone hears, the last minute and whether a conversation is open",
+        examples: ["varys now"],
       },
       {
         name: "watch",
         args: "<duration> [--frames 4] [--place <place>]",
         summary:
           "Watch for a while, e.g. 3m, then print what happened and save the frames that differ most, printing their paths",
+        options: [["--out <folder>", "Save the frames here instead"]],
+        examples: ["varys watch 3m", "varys watch 30s --frames 2"],
       },
       {
         name: "when",
         args: "[<event> --say <line>] [--place <place>] [--within 2h]",
         summary:
           "Wait once for an event, such as doorbell or person_entered, and say the line when it happens; alone, list what Varys waits for",
+        examples: [
+          'varys when doorbell --say "Someone is at the door."',
+          'varys when person_entered --say "Welcome back." --within 2h',
+          "varys when",
+        ],
       },
       {
         name: "learn",
         args: "[voice|face]",
         summary:
           "Learn your voice from a few sentences, or your face from a few seconds at the camera, in place of what Varys learned before; alone, both (--place <place>). Varys must be running",
+        examples: ["varys learn", "varys learn voice"],
       },
     ],
   },
@@ -111,11 +146,14 @@ const groups: readonly Group[] = [
         args: "[--to <session>] <words>",
         summary:
           'Pass words to a running Claude Code session, as "tell <session> …" does by voice; its answer is said out loud',
+        examples: ['varys tell --to website "the tests can wait"'],
       },
       {
         name: "agents",
         args: "[rename <agent> <name>]",
         summary: "List open agent sessions and what each is doing, or rename one",
+        options: [["--hours <n>", "Every session active in the last n hours, ended ones too"]],
+        examples: ["varys agents", "varys agents rename my-app Zapper"],
       },
       {
         name: "reset",
@@ -126,12 +164,14 @@ const groups: readonly Group[] = [
         args: "[--all] [--private]",
         summary:
           "Print the last conversation from today's trace: what was heard, what the agent was asked, each tool it used and what it answered; your profile and the words Varys ignored are left out, so it can be shared, unless you add --private",
+        examples: ["varys trace", "varys trace --all"],
       },
       {
         name: "trace",
         args: "--timing",
         summary:
           "How fast Varys answered over the last week: each step of a reply, from when you stopped talking; add --since-start for only since Varys last started, e.g. after an update",
+        examples: ["varys trace --timing --since-start"],
       },
     ],
   },
@@ -143,6 +183,7 @@ const groups: readonly Group[] = [
         args: "[<role> <device>]",
         summary:
           "Pick the microphone, camera or speaker from any device, e.g. `varys use camera phone`; `auto` lets Varys pick (--place <place>)",
+        examples: ["varys use", "varys use camera phone", "varys use mic auto"],
       },
       {
         name: "pair",
@@ -154,11 +195,21 @@ const groups: readonly Group[] = [
   {
     title: "Routines",
     commands: [
-      { name: "check", args: "[folder]", summary: "Check routine files for problems" },
+      {
+        name: "check",
+        args: "[folder]",
+        summary: "Check routine files for problems",
+        examples: ["varys check"],
+      },
       {
         name: "emit",
         args: "<event> [data]",
         summary: "Send a custom event to routines with a matching on: <event>",
+        options: [
+          ["--device <id>", "The device it comes from, which sets its place"],
+          ["--source <name>", "Who sent it"],
+        ],
+        examples: ['varys emit build_failed "3 tests fail"'],
       },
     ],
   },
@@ -170,6 +221,7 @@ const groups: readonly Group[] = [
         args: "[install|remove|status]",
         summary:
           "Manage the Claude Code and Codex hooks that call `varys notify` and `varys approve`",
+        examples: ["varys hooks status"],
       },
       {
         name: "notify",
@@ -251,4 +303,61 @@ export function usage(): string {
     ].join("\n"),
   ];
   return sections.join("\n\n");
+}
+
+/** What `varys <name> --help` prints, or undefined for a name that isn't a command. */
+export function helpFor(name: string): string | undefined {
+  const entries = commandHelp.filter((command) => command.name === name);
+  if (entries.length === 0) return undefined;
+  const lines: string[] = [];
+  for (const entry of entries) {
+    if (lines.length > 0) lines.push("");
+    lines.push(`Usage: varys ${entry.name}${entry.args === undefined ? "" : ` ${entry.args}`}`);
+    lines.push("", ...wrap(entry.summary, width));
+    if (entry.options !== undefined) {
+      lines.push("", "Options:");
+      for (const [flag, what] of entry.options) {
+        const head = `  ${flag}`;
+        lines.push(head.length < nameColumn ? head.padEnd(nameColumn) + what : `${head}  ${what}`);
+      }
+    }
+    if (entry.examples !== undefined) {
+      lines.push("", entry.examples.length === 1 ? "Example:" : "Examples:");
+      for (const example of entry.examples) lines.push(`  ${example}`);
+    }
+  }
+  return lines.join("\n");
+}
+
+/** How many single-letter changes turn `a` into `b`. */
+function distance(a: string, b: string): number {
+  let previous = Array.from({ length: b.length + 1 }, (_, index) => index);
+  for (let i = 1; i <= a.length; i++) {
+    const row = [i];
+    for (let j = 1; j <= b.length; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      row.push(
+        Math.min((previous[j] ?? 0) + 1, (row[j - 1] ?? 0) + 1, (previous[j - 1] ?? 0) + cost),
+      );
+    }
+    previous = row;
+  }
+  return previous[b.length] ?? 0;
+}
+
+/** The command a mistyped one most likely meant, e.g. `start` for `strat`. */
+export function closestCommand(typed: string): string | undefined {
+  const word = typed.replace(/^-+/, "").toLowerCase();
+  if (word === "") return undefined;
+  let best: { name: string; distance: number } | undefined;
+  for (const name of new Set(commandHelp.map((command) => command.name))) {
+    const apart = name.startsWith(word) && word.length >= 2 ? 0 : distance(word, name);
+    if (
+      apart <= Math.min(2, Math.floor(name.length / 2)) &&
+      (best === undefined || apart < best.distance)
+    ) {
+      best = { name, distance: apart };
+    }
+  }
+  return best?.name;
 }

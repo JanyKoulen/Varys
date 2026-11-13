@@ -4,7 +4,7 @@ import { createControlClient } from "../control/control-client.js";
 import { varysPaths } from "../core/paths.js";
 import { serveMcp } from "../mcp/server.js";
 import { type CommandContext, commands, type Output } from "./commands.js";
-import { usage } from "./help.js";
+import { closestCommand, helpFor, usage } from "./help.js";
 
 export type { Output } from "./commands.js";
 
@@ -56,6 +56,31 @@ export function defaultContext(output: Output): CommandContext {
   };
 }
 
+/** `-h` or `--help` anywhere among a command's options, before a `--` ends them. */
+function asksForHelp(args: readonly string[]): boolean {
+  const end = args.indexOf("--");
+  return (end === -1 ? args : args.slice(0, end)).some((arg) => arg === "--help" || arg === "-h");
+}
+
+function unknownCommand(typed: string): string {
+  const meant = closestCommand(typed);
+  return [
+    `Unknown command: ${typed}`,
+    ...(meant === undefined ? [] : [`Did you mean \`varys ${meant}\`?`]),
+    "`varys --help` says what Varys is and lists every command.",
+  ].join("\n");
+}
+
+function printHelp(name: string, output: Output): number {
+  const help = helpFor(name);
+  if (help === undefined) {
+    output.err(unknownCommand(name));
+    return 1;
+  }
+  output.out(help);
+  return 0;
+}
+
 export async function run(
   args: readonly string[],
   output: Output,
@@ -69,9 +94,15 @@ export async function run(
   if (viewing && commands.view !== undefined) {
     return commands.view([...args], { ...context, output });
   }
+  if (first === "help" && rest[0] !== undefined) {
+    return printHelp(rest[0], output);
+  }
   if (first === undefined || first === "--help" || first === "-h" || first === "help") {
     output.out(usage());
     return 0;
+  }
+  if (first !== undefined && asksForHelp(rest)) {
+    return printHelp(first, output);
   }
   if (first === "--version" || first === "-v") {
     output.out(readVersion());
@@ -94,7 +125,7 @@ export async function run(
   }
   const command = commands[first];
   if (command === undefined) {
-    output.err(`Unknown command: ${first}\n\n${usage()}`);
+    output.err(unknownCommand(first));
     return 1;
   }
   try {

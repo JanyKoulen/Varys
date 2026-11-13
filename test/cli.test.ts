@@ -47,6 +47,41 @@ describe("varys cli", () => {
     const result = await capture(["--nope"]);
     expect(result.code).toBe(1);
     expect(result.err).toContain("Unknown command: --nope");
+    expect(result.err).toContain("`varys --help`");
     expect(result.out).toBe("");
+  });
+
+  it("suggests the command a typo most likely meant", async () => {
+    expect((await capture(["strat"])).err).toContain("Did you mean `varys start`?");
+    expect((await capture(["tel"])).err).toContain("Did you mean `varys tell`?");
+    expect((await capture(["xyzzy"])).err).not.toContain("Did you mean");
+  });
+
+  it("prints one command's help for --help, -h or varys help <command>", async () => {
+    for (const args of [
+      ["look", "--help"],
+      ["look", "-h"],
+      ["help", "look"],
+    ]) {
+      const result = await capture(args);
+      expect(result.code).toBe(0);
+      expect(result.out).toContain("Usage: varys look [--photo]");
+      expect(result.out).toContain("varys look --photo");
+      expect(result.out).not.toContain("Usage: varys [<command>]");
+    }
+  });
+
+  it("has help for every command, run before the command itself", async () => {
+    for (const name of [...Object.keys(commands), "mcp"]) {
+      const result = await capture([name, "--help"]);
+      expect(result.code, name).toBe(0);
+      expect(result.out, name).toContain(`Usage: varys ${name}`);
+    }
+  });
+
+  it("says so when varys help names no command", async () => {
+    const result = await capture(["help", "nope"]);
+    expect(result.code).toBe(1);
+    expect(result.err).toContain("Unknown command: nope");
   });
 });
