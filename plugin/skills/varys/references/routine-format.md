@@ -101,6 +101,10 @@ shouldn't be repeated there. `look` and `ask` are the other varys tools (`mcp: v
 
 Durations are a number and a unit (`s`, `m`, `h`, `d`), and can be combined: `1h30m`.
 
+A routine runs once at a time. If its event happens again while it is still running, that
+start is skipped, and `memory/recent.md` says so once per run. Several routines for the same
+event run one after another, in file-name order.
+
 ## Instructions
 
 The body is sent to the agent together with why the routine fired, a few lines of recent

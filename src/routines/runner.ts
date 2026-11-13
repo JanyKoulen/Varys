@@ -91,6 +91,12 @@ function sessionKey(routine: Routine, agent: string): string {
   return JSON.stringify([agent, routine.tools, routine.model, routine.maxTurns]);
 }
 
+/** "08:30", on the computer's clock. */
+function clockTime(at: number): string {
+  const date = new Date(at);
+  return `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
+}
+
 function frameDevice(routine: Routine, event: VarysEvent): string | undefined {
   if (routine.attachFrame === false) {
     return undefined;
@@ -102,7 +108,8 @@ function frameDevice(routine: Routine, event: VarysEvent): string | undefined {
 }
 
 export function createRoutineRunner(options: RoutineRunnerOptions): RoutineRunner {
-  const cooldowns = createCooldowns(options.now);
+  const clock = options.now ?? Date.now;
+  const cooldowns = createCooldowns(clock);
   const newRunId = options.newRunId ?? randomUUID;
   const readyMs = options.readyMs ?? 10 * 60_000;
   const ready = new Map<string, Ready>();
@@ -237,7 +244,6 @@ export function createRoutineRunner(options: RoutineRunnerOptions): RoutineRunne
         const report = options.onProgress;
         request.onProgress = (progress) => report(routine, progress);
       }
-      const clock = options.now ?? Date.now;
       const startedAt = clock();
       options.record?.(
         traceBlock(
@@ -291,27 +297,62 @@ export function createRoutineRunner(options: RoutineRunnerOptions): RoutineRunne
     return `failed: ${why}`;
   }
 
+  /**
+   * Routines running now, by name, with whether a start was already turned away. A routine runs
+   * once at a time, as Home Assistant's default `single` mode and a Kubernetes CronJob's
+   * `Forbid` policy do: a walk-in seen twice, or a schedule that fires again before its last run
+   * is done, would otherwise run two agents for one job and say two answers.
+   */
+  const running = new Map<string, { since: number; turnedAway: boolean }>();
+
+  /** A run that threw instead of replying, e.g. an agent's process that couldn't be spawned. */
+  function crashed(routine: Routine, event: VarysEvent, error: unknown): RoutineRun {
+    const agent = options.agentFor(routine.agent)?.name ?? routine.agent ?? "the agent";
+    const detail = error instanceof Error ? error.message : String(error);
+    const reply: AgentReply = { ok: false, spoken: "", error: "crash", detail };
+    return { routine, event, agent, reply, spoken: spokenFailure("crash", agent) };
+  }
+
   async function handle(event: VarysEvent): Promise<RoutineRun[]> {
     if (event.type !== "schedule_tick") {
       options.recent.recordEvent(event);
     }
     const runs: RoutineRun[] = [];
     for (const routine of matchRoutines(event, options.routines())) {
+      const busy = running.get(routine.name);
+      if (busy !== undefined) {
+        // Said once per run, so a schedule that keeps firing doesn't fill the recent events.
+        if (!busy.turnedAway) {
+          busy.turnedAway = true;
+          options.recent.recordNote(
+            `the routine "${routine.name}" was still running from ${clockTime(busy.since)}, so it didn't start again`,
+          );
+        }
+        continue;
+      }
       if (!cooldowns.tryStart(routine)) {
         continue;
       }
-      options.onFire?.(routine, event);
-      // So "why did you say that?" or "why didn't you greet me?" can be answered, and the
-      // user can be pointed at the file to change.
-      options.recent.recordNote(
-        `the routine "${routine.name}" ran, as it does ${runsWhen(routine.trigger)} (routines/${routine.name}.md)`,
-      );
-      const run = await runRoutine(routine, event);
-      const outcome = runOutcome(run);
-      if (outcome !== undefined)
-        options.recent.recordNote(`the routine "${routine.name}" ${outcome}`);
-      runs.push(run);
-      options.onRun?.(run);
+      running.set(routine.name, { since: clock(), turnedAway: false });
+      try {
+        options.onFire?.(routine, event);
+        // So "why did you say that?" or "why didn't you greet me?" can be answered, and the
+        // user can be pointed at the file to change.
+        options.recent.recordNote(
+          `the routine "${routine.name}" ran, as it does ${runsWhen(routine.trigger)} (routines/${routine.name}.md)`,
+        );
+        const run = await runRoutine(routine, event).catch((error: unknown) =>
+          crashed(routine, event, error),
+        );
+        const outcome = runOutcome(run);
+        if (outcome !== undefined) {
+          options.recent.recordNote(`the routine "${routine.name}" ${outcome}`);
+        }
+        runs.push(run);
+        options.onRun?.(run);
+      } finally {
+        running.delete(routine.name);
+      }
     }
     return runs;
   }

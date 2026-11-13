@@ -1,7 +1,7 @@
 import { access, mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createEventBus } from "../../src/core/event-bus.js";
 import type { VarysEvent } from "../../src/core/events.js";
 import { fakeAgent, fakeFrameSource } from "../../src/core/fakes.js";
@@ -190,6 +190,84 @@ describe("routine runner", () => {
     await runner.handle(entered);
     await runner.handle(entered);
     expect(agent.requests).toHaveLength(1);
+  });
+
+  it("runs a routine once at a time and notes, once, a start it turned away", async () => {
+    let finish: (reply: AgentReply) => void = () => {};
+    const agent = fakeAgent(
+      () =>
+        new Promise<AgentReply>((resolve) => {
+          finish = resolve;
+        }),
+      "claude-code",
+    );
+    const recent = createRecentEvents();
+    const runner = createRoutineRunner({
+      routines: () => [routine("walk-in", { on: "person_entered" })],
+      agentFor: () => agent,
+      recent,
+      framesDir: folder,
+      now: () => new Date(2026, 9, 18, 8, 30).getTime(),
+    });
+
+    const first = runner.handle(entered);
+    await vi.waitFor(() => expect(agent.requests).toHaveLength(1));
+    expect(await runner.handle(entered)).toEqual([]);
+    expect(await runner.handle(entered)).toEqual([]);
+    finish({ ok: true, spoken: "Welcome back." });
+    expect((await first).map((run) => run.spoken)).toEqual(["Welcome back."]);
+    expect(agent.requests).toHaveLength(1);
+    const turnedAway = recent
+      .entries()
+      .filter((entry) => entry.text.includes("still running"))
+      .map((entry) => entry.text);
+    expect(turnedAway).toEqual([
+      'the routine "walk-in" was still running from 08:30, so it didn\'t start again',
+    ]);
+
+    // Once it is done, the next walk-in runs it again.
+    const again = runner.handle(entered);
+    await vi.waitFor(() => expect(agent.requests).toHaveLength(2));
+    finish({ ok: true, spoken: "Hello again." });
+    expect((await again).map((run) => run.spoken)).toEqual(["Hello again."]);
+  });
+
+  it("reports a run that threw as failed and still runs the next routine", async () => {
+    const recent = createRecentEvents();
+    const runs: RoutineRun[] = [];
+    const runner = createRoutineRunner({
+      routines: () => [
+        routine("broken", { on: "person_entered" }, { instructions: "Break." }),
+        routine("walk-in", { on: "person_entered" }),
+      ],
+      agentFor: () =>
+        fakeAgent((request) => {
+          if (request.prompt.endsWith("Break.")) throw new Error("spawn claude ENOENT");
+          return { ok: true, spoken: "Welcome back." };
+        }, "claude-code"),
+      recent,
+      framesDir: folder,
+      onRun: (run) => runs.push(run),
+    });
+
+    const result = await runner.handle(entered);
+    expect(result.map((run) => [run.routine.name, run.reply.error, run.spoken])).toEqual([
+      [
+        "broken",
+        "crash",
+        "Sorry, something went wrong with Claude Code; ask me what just happened to hear more.",
+      ],
+      ["walk-in", undefined, "Welcome back."],
+    ]);
+    expect(runs).toHaveLength(2);
+    expect(recent.entries().map((entry) => entry.text)).toContain(
+      'the routine "broken" failed: spawn claude ENOENT',
+    );
+    // A routine that threw can run again.
+    expect((await runner.handle(entered)).map((run) => run.routine.name)).toEqual([
+      "broken",
+      "walk-in",
+    ]);
   });
 
   it("turns failures into a short spoken line and stays quiet when there's nothing to say", async () => {
