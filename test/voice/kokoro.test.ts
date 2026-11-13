@@ -136,6 +136,59 @@ describe("Kokoro text-to-speech", () => {
     await expect(tts.synthesize("Hi")).rejects.toThrow('Run "varys setup"');
   });
 
+  it("stops generating once the speech is stopped, so the next speech starts at once", async () => {
+    await installFakeModel();
+    const generated: string[] = [];
+    let next = () => {};
+    const engine: KokoroEngine = {
+      sampleRate: 24_000,
+      async generate(text, _speakerId, _speed, onAudio) {
+        for (const sentence of ["one", "two", "three"]) {
+          generated.push(`${text} ${sentence}`);
+          if (!onAudio(new Float32Array([0]))) return;
+          // The next sentence takes a while, as a real one does.
+          if (text === "A") await new Promise<void>((resolve) => (next = resolve));
+        }
+      },
+    };
+    const tts = createKokoroTextToSpeech({
+      voice: "af_heart",
+      speed: 1,
+      modelsDir,
+      loadEngine: async () => engine,
+    });
+    const stop = new AbortController();
+    const first = await tts.synthesize("A", undefined, stop.signal);
+    const heard: number[] = [];
+    for await (const chunk of first) {
+      heard.push(chunk.samples.length);
+      stop.abort();
+      next();
+    }
+    await collect(await tts.synthesize("B"));
+
+    expect(heard).toEqual([1]);
+    expect(generated).toEqual(["A one", "A two", "B one", "B two", "B three"]);
+  });
+
+  it("skips speech stopped while it waited its turn", async () => {
+    await installFakeModel();
+    const calls: Call[] = [];
+    const tts = createKokoroTextToSpeech({
+      voice: "af_heart",
+      speed: 1,
+      modelsDir,
+      loadEngine: async () => fakeEngine([[0]], calls),
+    });
+    const stop = new AbortController();
+    const first = tts.synthesize("A");
+    const second = tts.synthesize("B", undefined, stop.signal);
+    stop.abort();
+    expect(await collect(await second)).toEqual([]);
+    await collect(await first);
+    expect(calls.map((call) => call.text)).toEqual(["A"]);
+  });
+
   it("surfaces engine failures through the audio stream", async () => {
     await installFakeModel();
     const tts = createKokoroTextToSpeech({

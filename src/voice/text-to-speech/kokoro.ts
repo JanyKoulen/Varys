@@ -5,6 +5,7 @@ import { floatToPcm16 } from "../audio.js";
 import { optionalNumber, optionalString } from "../config-values.js";
 import { kokoroModel } from "../model-catalog.js";
 import { requireModel } from "../model-store.js";
+import { sharedEngine } from "../shared-engine.js";
 import { loadSherpa } from "../sherpa.js";
 import { kokoroSpeakerId } from "./kokoro-voices.js";
 import type { TextToSpeechProvider } from "./providers.js";
@@ -16,12 +17,15 @@ export interface KokoroTextToSpeechSettings {
 
 export interface KokoroEngine {
   readonly sampleRate: number;
-  /** Calls `onAudio` once per generated sentence and resolves when the text is done. */
+  /**
+   * Calls `onAudio` once per generated sentence and resolves when the text is done, or as soon
+   * as `onAudio` returns false: nothing more is generated then.
+   */
   generate(
     text: string,
     speakerId: number,
     speed: number,
-    onAudio: (samples: Float32Array) => void,
+    onAudio: (samples: Float32Array) => boolean,
   ): Promise<void>;
 }
 
@@ -33,42 +37,38 @@ export interface KokoroTextToSpeechOptions extends KokoroTextToSpeechSettings {
 export function createKokoroTextToSpeech(options: KokoroTextToSpeechOptions): TextToSpeech {
   const defaultSpeaker = kokoroSpeakerId(options.voice);
   const load = options.loadEngine ?? loadKokoroEngine;
-  let engine: Promise<KokoroEngine> | undefined;
-  // One native engine is shared, so requests are synthesized one after another.
-  let previous: Promise<unknown> = Promise.resolve();
-
-  const getEngine = () => {
-    if (engine === undefined) {
-      engine = requireModel(options.modelsDir, kokoroModel).then((dir) => load(dir, options.voice));
-      engine.catch(() => {
-        engine = undefined;
-      });
-    }
-    return engine;
-  };
+  const engine = sharedEngine(() =>
+    requireModel(options.modelsDir, kokoroModel).then((dir) => load(dir, options.voice)),
+  );
 
   return {
     async synthesize(text, voice, signal) {
       const speaker = voice === undefined ? defaultSpeaker : kokoroSpeakerId(voice);
-      const ready = await getEngine();
+      // A missing model fails the call itself, not its audio.
+      await engine.ready();
       const queue = createAsyncQueue<AudioChunk>();
-      signal?.addEventListener("abort", () => queue.end(), { once: true });
-      const run = previous.then(async () => {
-        // Stopped while waiting its turn: skip it, so the next speech isn't held up.
-        if (signal?.aborted === true) return;
-        await ready.generate(text, speaker, options.speed, (samples) => {
-          queue.push({
-            samples: floatToPcm16(samples),
-            sampleRate: ready.sampleRate,
-            channels: 1,
+      const stop = () => queue.end();
+      signal?.addEventListener("abort", stop, { once: true });
+      engine
+        .run(async (ready) => {
+          // Stopped while waiting its turn: skip it, so the next speech isn't held up.
+          if (signal?.aborted === true) return;
+          await ready.generate(text, speaker, options.speed, (samples) => {
+            // Stopped partway: the engine stops too, so the next speech starts at once.
+            if (signal?.aborted === true) return false;
+            queue.push({
+              samples: floatToPcm16(samples),
+              sampleRate: ready.sampleRate,
+              channels: 1,
+            });
+            return true;
           });
-        });
-      });
-      previous = run.catch(() => undefined);
-      run.then(
-        () => queue.end(),
-        (error: unknown) => queue.fail(error),
-      );
+        })
+        .then(
+          () => queue.end(),
+          (error: unknown) => queue.fail(error),
+        )
+        .finally(() => signal?.removeEventListener("abort", stop));
       return queue;
     },
   };
@@ -115,10 +115,8 @@ async function loadKokoroEngine(modelDir: string, voice: string): Promise<Kokoro
         text,
         sid: speakerId,
         speed,
-        onProgress: (info) => {
-          onAudio(info.samples);
-          return 1;
-        },
+        // sherpa-onnx stops before the next sentence when this returns 0.
+        onProgress: (info) => (onAudio(info.samples) ? 1 : 0),
       });
     },
   };

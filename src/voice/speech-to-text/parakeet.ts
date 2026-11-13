@@ -3,6 +3,7 @@ import type { SpeechToText } from "../../core/index.js";
 import { pcm16ToFloat } from "../audio.js";
 import { parakeetModel } from "../model-catalog.js";
 import { requireModel } from "../model-store.js";
+import { sharedEngine } from "../shared-engine.js";
 import { loadSherpa } from "../sherpa.js";
 import type { SpeechToTextProvider } from "./providers.js";
 
@@ -18,27 +19,12 @@ export interface ParakeetSpeechToTextOptions {
 
 export function createParakeetSpeechToText(options: ParakeetSpeechToTextOptions): SpeechToText {
   const load = options.loadEngine ?? loadParakeetEngine;
-  let engine: Promise<ParakeetEngine> | undefined;
-  // One native recognizer is shared, so utterances are decoded one after another.
-  let previous: Promise<unknown> = Promise.resolve();
-
-  const getEngine = () => {
-    if (engine === undefined) {
-      engine = requireModel(options.modelsDir, parakeetModel).then(load);
-      engine.catch(() => {
-        engine = undefined;
-      });
-    }
-    return engine;
-  };
-
+  const engine = sharedEngine(() => requireModel(options.modelsDir, parakeetModel).then(load));
   return {
     async transcribe(audio) {
       if (audio.length === 0) return "";
-      const ready = await getEngine();
-      const run = previous.then(() => ready.transcribe(pcm16ToFloat(audio)));
-      previous = run.catch(() => undefined);
-      return (await run).trim();
+      const samples = pcm16ToFloat(audio);
+      return (await engine.run((ready) => ready.transcribe(samples))).trim();
     },
   };
 }
