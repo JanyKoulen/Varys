@@ -4,84 +4,9 @@ import { createControlClient } from "../control/control-client.js";
 import { varysPaths } from "../core/paths.js";
 import { serveMcp } from "../mcp/server.js";
 import { type CommandContext, commands, type Output } from "./commands.js";
+import { usage } from "./help.js";
 
 export type { Output } from "./commands.js";
-
-const usage = `Usage: varys [<command>] [options]
-
-\`varys\` alone, in a terminal, opens the live view: your agents and sessions, routines,
-devices by place, what the camera sees, and step by step what Varys sends to agents and
-what comes back. It starts Varys if it isn't running (--verbose, --port as for start).
-On a computer that isn't set up yet, it runs the guided setup first.
-
-Commands:
-  view                Open the live view (what \`varys\` alone does in a terminal)
-  setup               Guided setup in a terminal: connect your agents, pick the voice,
-                      add the OpenAI key; with options or without a terminal, create
-                      ~/.varys, download local models, connect your agents and
-                      check it all (--local for on-device voices, --agent codex,
-                      --agent none for no agent of Varys's own, --skip-models)
-  doctor              Check each piece of the setup and print a fix for anything wrong
-  permissions         On a Mac, see and turn on what Varys's chats may do in your apps:
-                      Accessibility, Automation, Screen Recording, Full Disk Access
-  start               Run Varys: console, phones, cameras, "Hey Varys" and routines
-                      (--port 8443, --verbose to also show the trace in the terminal)
-  use [<role> <device>]
-                      Pick the microphone, camera or speaker from any device, e.g.
-                      \`varys use camera phone\`; \`auto\` lets Varys pick (--place <place>)
-  say <text>          Say something through Varys's speaker
-  look [--photo]      Save the current camera frame and print its path; --photo takes a
-                      full-quality photo into ~/Pictures/Varys
-  now [--place <place>]
-                      What Varys senses right now: who is in view, what the microphone
-                      hears, the last minute and whether a conversation is open
-  watch <duration> [--frames 4] [--place <place>]
-                      Watch for a while, e.g. 3m, then print what happened and save the
-                      frames that differ most, printing their paths
-  ask <question>      Ask out loud and print the spoken answer
-  tell [--to <session>] <words>
-                      Pass words to a running Claude Code session, as "tell <session> …"
-                      does by voice; its answer is said out loud
-  notify              Announce an agent hook event (reads the hook payload on stdin)
-  approve             Claude Code's PermissionRequest and PermissionDenied hook: ask
-                      "Allow?" out loud and answer the prompt, or let Claude retry a step
-                      auto mode stopped (reads the hook payload on stdin)
-  allowed             Claude Code's PreToolUse hook: let that retry run once, when the
-                      user said yes out loud (reads the hook payload on stdin)
-  emit <event> [data] Send a custom event to routines with a matching on: <event>
-  when [<event> --say <line>] [--place <place>] [--within 2h]
-                      Wait once for an event, such as doorbell or person_entered, and
-                      say the line when it happens; alone, list what Varys waits for
-  learn [voice|face]  Learn your voice from a few sentences, or your face from a few
-                      seconds at the camera, in place of what Varys learned before;
-                      alone, both (--place <place>). Varys must be running
-  agents [rename <agent> <name>]
-                      List open agent sessions and what each is doing, or rename one
-  reset               Start fresh: end open conversations and forget the agent's context
-  today [--print]     Open today's conversation with Varys: the chat itself in the Claude
-                      app, or else a copy in Claude Code to read and ask about; --print
-                      shows the link or command instead
-  pair                A one-time code to pair a device without a browser, such as a
-                      small board, with where it connects (see docs/devices.md)
-  trace [--all] [--private]
-                      Print the last conversation from today's trace: what was heard,
-                      what the agent was asked, each tool it used and what it answered;
-                      your profile and the words Varys ignored are left out, so it can
-                      be shared, unless you add --private
-  trace --timing      How fast Varys answered over the last week: each step of a reply,
-                      from when you stopped talking; add --since-start for only since
-                      Varys last started, e.g. after an update
-  hooks [install|remove|status]
-                      Manage the Claude Code and Codex hooks that call \`varys notify\`
-                      and \`varys approve\`
-  check [folder]      Check routine files for problems
-  mcp                 Serve say, look, now, watch, ask, when, learn, checkin and emit
-                      as an MCP server on stdio, for any agent (see docs/agents.md)
-
-Options:
-  --device <id>       Pick a speaker, camera or microphone (say, look, ask)
-  -h, --help          Show this help
-  -v, --version       Show the version`;
 
 export function readVersion(): string {
   const manifest: unknown = JSON.parse(
@@ -145,7 +70,7 @@ export async function run(
     return commands.view([...args], { ...context, output });
   }
   if (first === undefined || first === "--help" || first === "-h" || first === "help") {
-    output.out(usage);
+    output.out(usage());
     return 0;
   }
   if (first === "--version" || first === "-v") {
@@ -169,7 +94,7 @@ export async function run(
   }
   const command = commands[first];
   if (command === undefined) {
-    output.err(`Unknown command: ${first}\n\n${usage}`);
+    output.err(`Unknown command: ${first}\n\n${usage()}`);
     return 1;
   }
   try {
