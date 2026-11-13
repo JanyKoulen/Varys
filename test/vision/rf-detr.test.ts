@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { inputSize, personScore, toModelInput } from "../../src/vision/rf-detr.js";
+import { inputSize, personScore, seenObjects, toModelInput } from "../../src/vision/rf-detr.js";
 import { solidImage } from "./fixtures.js";
 
 function logits(queries: number, classes: number, set: Record<string, number>) {
@@ -40,5 +40,32 @@ describe("personScore", () => {
     expect(() =>
       personScore({ logits: { data: new Float32Array(10), dims: [1, 300, 91] } }),
     ).toThrow(/shape/);
+  });
+});
+
+describe("seenObjects", () => {
+  it("names each thing by its COCO slot and counts the queries that found it", () => {
+    // Slot 17 is a cat, 47 a cup, 77 a cell phone, 90 a toothbrush; 1 is a person.
+    const seen = seenObjects(
+      logits(300, 91, { "3:17": 2, "8:47": 1, "9:47": 0.5, "10:77": 0.1, "11:90": 3, "12:1": 5 }),
+      0.5,
+    );
+    expect(seen.map(({ name, count }) => ({ name, count }))).toEqual([
+      { name: "toothbrush", count: 1 },
+      { name: "cat", count: 1 },
+      { name: "cup", count: 2 },
+      { name: "cell_phone", count: 1 },
+    ]);
+    expect(seen[2]?.score).toBeCloseTo(1 / (1 + Math.exp(-1)), 6);
+  });
+
+  it("leaves out what scores under the bar, people and COCO's unused slots", () => {
+    expect(
+      seenObjects(logits(300, 91, { "1:17": -0.5, "2:1": 6, "4:12": 6, "5:0": 6 }), 0.5),
+    ).toEqual([]);
+  });
+
+  it("checks the shape like the person score does", () => {
+    expect(() => seenObjects({}, 0.5)).toThrow(/no logits/);
   });
 });

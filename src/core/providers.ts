@@ -72,6 +72,18 @@ export interface PersonDetection {
   brightness?: number;
   /** The faces in the frame, when the detector looked for them (only with a person in view). */
   faces?: SeenFace[];
+  /** The everyday things besides people in the frame, e.g. a cat or a cup, strongest first. */
+  objects?: SeenObject[];
+}
+
+/** One kind of thing in a camera frame, e.g. two cups. */
+export interface SeenObject {
+  /** One of `objectNames`, e.g. `cell_phone`. */
+  name: string;
+  /** How many of them the detector found. */
+  count: number;
+  /** The most confident of them, between 0 and 1. */
+  score: number;
 }
 
 /** A face in a camera frame. Only numbers are kept, never the picture. */

@@ -1,3 +1,5 @@
+import type { SeenObject } from "../core/index.js";
+import { objectNames } from "../core/objects.js";
 import { type RgbImage, resizeRgb } from "./image.js";
 import type { FloatTensor } from "./onnx.js";
 
@@ -7,6 +9,22 @@ export const inputSize = 384;
 const personClass = 1;
 const mean = [0.485, 0.456, 0.406] as const;
 const std = [0.229, 0.224, 0.225] as const;
+
+/**
+ * The model's 91 class slots hold the COCO category ids: slot 1 is a person, 2 a bicycle, 90 a
+ * toothbrush. Slot 0 and the ids COCO left unused (12, 26, 29, 30, 45, 66, 68, 69, 71, 83)
+ * are empty.
+ */
+const unusedSlots = new Set([0, 12, 26, 29, 30, 45, 66, 68, 69, 71, 83]);
+const slotNames: ReadonlyMap<number, string> = (() => {
+  const names = new Map<number, string>();
+  let next = 0;
+  for (let slot = personClass + 1; next < objectNames.length; slot++) {
+    if (unusedSlots.has(slot)) continue;
+    names.set(slot, objectNames[next++] as string);
+  }
+  return names;
+})();
 
 export function toModelInput(image: RgbImage): FloatTensor {
   const resized = resizeRgb(image, inputSize, inputSize);
@@ -21,8 +39,12 @@ export function toModelInput(image: RgbImage): FloatTensor {
   return { data, dims: [1, 3, inputSize, inputSize] };
 }
 
-/** Highest person probability over all queries. RF-DETR scores classes with independent sigmoids. */
-export function personScore(outputs: Record<string, FloatTensor>): number {
+/** The class logits, checked to be one batch of queries by classes. */
+function classLogits(outputs: Record<string, FloatTensor>): {
+  data: Float32Array;
+  queries: number;
+  classes: number;
+} {
   const logits = outputs.logits;
   if (logits === undefined) throw new Error("Model output has no logits");
   const [batch, queries, classes] = logits.dims;
@@ -36,10 +58,52 @@ export function personScore(outputs: Record<string, FloatTensor>): number {
   ) {
     throw new Error(`Unexpected logits shape [${logits.dims.join(", ")}]`);
   }
+  return { data: logits.data, queries, classes };
+}
+
+/**
+ * Things are reported down to this score, below any bar a setting can choose, so how sure Varys
+ * must be is decided where that setting is read.
+ */
+export const objectReportScore = 0.25;
+
+const sigmoid = (logit: number) => 1 / (1 + Math.exp(-logit));
+
+/** Highest person probability over all queries. RF-DETR scores classes with independent sigmoids. */
+export function personScore(outputs: Record<string, FloatTensor>): number {
+  const { data, queries, classes } = classLogits(outputs);
   let best = Number.NEGATIVE_INFINITY;
   for (let q = 0; q < queries; q++) {
-    const value = logits.data[q * classes + personClass] as number;
+    const value = data[q * classes + personClass] as number;
     if (value > best) best = value;
   }
-  return 1 / (1 + Math.exp(-best));
+  return sigmoid(best);
+}
+
+/**
+ * The things other than people in the frame that score at least `minScore`, each with how many
+ * of the model's queries found one and the best score, strongest first. DETR models give each
+ * object one query, so the count is how many of that thing are in view.
+ */
+export function seenObjects(outputs: Record<string, FloatTensor>, minScore: number): SeenObject[] {
+  const { data, queries, classes } = classLogits(outputs);
+  // Compared as logits, so the sigmoid runs only for what passes.
+  const bar = Math.log(minScore / (1 - minScore));
+  const found = new Map<string, SeenObject>();
+  for (let q = 0; q < queries; q++) {
+    for (let slot = personClass + 1; slot < classes; slot++) {
+      const logit = data[q * classes + slot] as number;
+      if (logit < bar) continue;
+      const name = slotNames.get(slot);
+      if (name === undefined) continue;
+      const score = sigmoid(logit);
+      const seen = found.get(name);
+      if (seen === undefined) found.set(name, { name, count: 1, score });
+      else {
+        seen.count += 1;
+        seen.score = Math.max(seen.score, score);
+      }
+    }
+  }
+  return [...found.values()].sort((left, right) => right.score - left.score);
 }

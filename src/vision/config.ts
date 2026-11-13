@@ -28,6 +28,14 @@ export const presenceConfigSchema = z
   })
   .strict();
 
+// Everyday things besides people, e.g. a cat, a car or a cup, found by the same detector.
+export const objectsConfigSchema = z
+  .object({
+    /** Minimum score a thing needs in a frame to count as seen there. */
+    threshold: z.number().min(0.3).max(0.95).default(0.5),
+  })
+  .strict();
+
 // How a routine with attach_frame gets to see the camera. "agent" saves a downscaled frame
 // in the agent's working folder for the coding agent to open itself.
 const agentLook = z
@@ -53,6 +61,7 @@ export const visionConfigSchema = z
   .object({
     detector: detectorConfigSchema.prefault({ provider: "rf-detr-nano" }),
     presence: presenceConfigSchema.prefault({}),
+    objects: objectsConfigSchema.prefault({}),
     faces: facesConfigSchema.prefault({}),
     look: lookConfigSchema.prefault({ provider: "agent" }),
   })
@@ -60,6 +69,7 @@ export const visionConfigSchema = z
 
 export type DetectorConfig = z.infer<typeof detectorConfigSchema>;
 export type PresenceConfig = z.infer<typeof presenceConfigSchema>;
+export type ObjectsConfig = z.infer<typeof objectsConfigSchema>;
 export type FacesConfig = z.infer<typeof facesConfigSchema>;
 export type LookConfig = z.infer<typeof lookConfigSchema>;
 export type VisionConfig = z.infer<typeof visionConfigSchema>;

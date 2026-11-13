@@ -19,7 +19,7 @@ import { models } from "../../src/vision/models.js";
 import type { FloatTensor, ModelRunner } from "../../src/vision/onnx.js";
 import { gradientImage } from "./fixtures.js";
 
-function fakeRunner(personLogit: number) {
+function fakeRunner(personLogit: number, catLogit = -10) {
   const inputs: FloatTensor[] = [];
   let closed = false;
   const runner: ModelRunner = {
@@ -27,6 +27,8 @@ function fakeRunner(personLogit: number) {
       inputs.push(input);
       const data = new Float32Array(300 * 91).fill(-10);
       data[42 * 91 + 1] = personLogit;
+      // Slot 17 is a cat.
+      data[7 * 91 + 17] = catLogit;
       return { logits: { data, dims: [1, 300, 91] } };
     },
     async close() {
@@ -50,7 +52,7 @@ describe("createRfDetrDetector", () => {
 
   it("reports no person below the threshold", async () => {
     const detector = createRfDetrDetector(fakeRunner(0).runner, { threshold: 0.6 });
-    expect(await detector.detect(frame)).toEqual({ person: false, score: 0.5 });
+    expect(await detector.detect(frame)).toEqual({ person: false, score: 0.5, objects: [] });
   });
 
   it("closes the model", async () => {
@@ -112,14 +114,17 @@ function channelThread(
 }
 
 describe("createThreadDetector", () => {
-  it("checks frames in the detector thread and hands back the score and brightness", async () => {
-    const fake = fakeRunner(3);
+  it("checks frames in the detector thread and hands back the score, things and brightness", async () => {
+    const fake = fakeRunner(3, 2);
     const { thread } = channelThread(fake.runner);
     const detector = await createThreadDetector({ start: () => thread, threshold: 0.5 });
     const result = await detector.detect(frame);
     expect(result.person).toBe(true);
     expect(result.score).toBeCloseTo(1 / (1 + Math.exp(-3)), 6);
     expect(result.brightness).toBeGreaterThan(0);
+    expect(result.objects).toEqual([
+      { name: "cat", count: 1, score: expect.closeTo(1 / (1 + Math.exp(-2)), 6) },
+    ]);
     expect(fake.inputs[0]?.dims).toEqual([1, 3, 384, 384]);
     await detector.close();
     expect(fake.isClosed()).toBe(true);

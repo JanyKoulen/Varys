@@ -1,11 +1,24 @@
+import type { SeenObject } from "../core/index.js";
+import { objectWords } from "../core/objects.js";
 import type { FrameStats } from "../sensors/hub.js";
 
-/** One verbose line per camera, e.g. "Kitchen phone: 3.0 frames/s, 360x640, person score 0.07 (needs 0.50)". */
+/** The bars a camera's detections are held to. */
+export interface CameraBars {
+  /** For a person. */
+  person: number;
+  /** For anything else, e.g. a cat or a cup. */
+  objects: number;
+}
+
+/**
+ * One verbose line per camera, e.g. "Kitchen phone: 3.0 frames/s, 360x640, person score 0.07
+ * (needs 0.50), also sees a cup (0.71), 2 chairs (0.64)".
+ */
 export function describeCamera(
   name: string,
   stats: FrameStats,
-  score: number | undefined,
-  threshold: number,
+  detection: { score: number; objects?: readonly SeenObject[] } | undefined,
+  bars: CameraBars,
 ): string {
   const parts = [`${stats.framesPerSecond.toFixed(1)} frames/s`];
   if (stats.repeatedPerSecond > 0) {
@@ -14,10 +27,14 @@ export function describeCamera(
   if (stats.width !== undefined && stats.height !== undefined) {
     parts.push(`${stats.width}x${stats.height}`);
   }
-  parts.push(
-    score === undefined
-      ? "no person score yet"
-      : `person score ${score.toFixed(2)} (needs ${threshold.toFixed(2)})`,
-  );
+  if (detection === undefined) {
+    parts.push("no person score yet");
+    return `${name}: ${parts.join(", ")}`;
+  }
+  parts.push(`person score ${detection.score.toFixed(2)} (needs ${bars.person.toFixed(2)})`);
+  const things = (detection.objects ?? [])
+    .filter((thing) => thing.score >= bars.objects)
+    .map((thing) => `${objectWords(thing.name, thing.count)} (${thing.score.toFixed(2)})`);
+  if (things.length > 0) parts.push(`also sees ${things.join(", ")}`);
   return `${name}: ${parts.join(", ")}`;
 }

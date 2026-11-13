@@ -5,7 +5,7 @@ import type { DetectorMessage, DetectorRequest } from "./detector-host.js";
 import { decodeJpeg } from "./image.js";
 import { faceModels, isModelInstalled, type ModelSpec, modelPath, models } from "./models.js";
 import type { ModelRunner } from "./onnx.js";
-import { personScore, toModelInput } from "./rf-detr.js";
+import { objectReportScore, personScore, seenObjects, toModelInput } from "./rf-detr.js";
 
 export interface ClosablePersonDetector extends PersonDetector {
   close(): Promise<void>;
@@ -17,9 +17,10 @@ export function createRfDetrDetector(
 ): ClosablePersonDetector {
   return {
     async detect(frame) {
-      const input = toModelInput(decodeJpeg(frame));
-      const score = personScore(await runner.run(input));
-      return { person: score >= options.threshold, score };
+      const outputs = await runner.run(toModelInput(decodeJpeg(frame)));
+      const score = personScore(outputs);
+      const objects = seenObjects(outputs, objectReportScore);
+      return { person: score >= options.threshold, score, objects };
     },
     close: () => runner.close(),
   };
@@ -98,6 +99,7 @@ export async function createThreadDetector(options: {
               person: message.score >= options.threshold,
               score: message.score,
               brightness: message.brightness,
+              objects: message.objects,
               ...(message.faces === undefined ? {} : { faces: message.faces }),
             });
           }

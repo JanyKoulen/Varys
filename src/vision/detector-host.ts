@@ -1,9 +1,9 @@
-import type { SeenFace } from "../core/index.js";
+import type { SeenFace, SeenObject } from "../core/index.js";
 import { type FaceModels, seeFaces } from "./faces.js";
 import { decodeJpeg } from "./image.js";
 import { brightness } from "./lights.js";
 import type { ModelRunner } from "./onnx.js";
-import { personScore, toModelInput } from "./rf-detr.js";
+import { objectReportScore, personScore, seenObjects, toModelInput } from "./rf-detr.js";
 
 // The person check runs in its own thread: decoding a frame, preparing it and running the
 // model take a few hundred milliseconds, and on Varys's main thread that would hold up its
@@ -18,7 +18,7 @@ export type DetectorMessage =
   | { ready: true; facesOff?: string }
   | { failed: string }
   | { closed: true }
-  | { id: number; score: number; brightness: number; faces?: SeenFace[] }
+  | { id: number; score: number; brightness: number; objects: SeenObject[]; faces?: SeenFace[] }
   | { id: number; error: string };
 
 /** The side of a message channel the detector thread answers on. */
@@ -35,8 +35,8 @@ function messageOf(error: unknown): string {
 export const faceCheckScore = 0.3;
 
 /**
- * Loads the model and answers each frame with its person score and brightness, and with the
- * faces in it when `loadFaces` is given and someone may be in view. Without the face models the
+ * Loads the model and answers each frame with its person score, the other things in it and its
+ * brightness, and with the faces in it when `loadFaces` is given and someone may be in view. Without the face models the
  * person check still works.
  */
 export function serveDetector(
@@ -86,6 +86,7 @@ export function serveDetector(
       port.postMessage({
         id: request.id,
         score,
+        objects: seenObjects(outputs, objectReportScore),
         brightness: brightness(image),
         ...(seen === undefined ? {} : { faces: seen }),
       });

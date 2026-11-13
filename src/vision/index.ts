@@ -14,6 +14,8 @@ export {
   type FacesConfig,
   type LookConfig,
   lookConfigSchema,
+  type ObjectsConfig,
+  objectsConfigSchema,
   type PresenceConfig,
   parseVisionConfig,
   presenceConfigSchema,

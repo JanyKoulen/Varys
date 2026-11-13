@@ -300,7 +300,8 @@ export async function start(
     }
     const reported = new Set<string>();
     const settings = presenceSettings(vision.presence);
-    const scores = new Map<string, number>();
+    /** Each camera's latest detection, for the verbose camera line. */
+    const latest = new Map<string, PersonDetection>();
     const cameras = new Set<string>();
     // A light switched on in a dark room: someone is probably about to walk in.
     const lights = createLightWatcher({ publish: (event) => bus.publish(event) });
@@ -314,7 +315,7 @@ export async function start(
       publish: (event) => bus.publish(event),
       onDetection: (deviceId, detection) => {
         for (const listener of detectionListeners) listener(deviceId, detection);
-        scores.set(deviceId, detection.score);
+        latest.set(deviceId, detection);
         faces?.saw(deviceId, detection.faces ?? [], Date.now());
         // The detector measured the picture's brightness while it had it decoded.
         if (detection.brightness !== undefined) lights.observe(deviceId, detection.brightness);
@@ -337,7 +338,7 @@ export async function start(
         const name = app?.nameOf(deviceId) ?? deviceId;
         const seen = faces?.brief(deviceId, Date.now());
         print(
-          `  camera ${describeCamera(name, stats, scores.get(deviceId), vision.detector.threshold)}${seen === undefined ? "" : `, ${seen}`}`,
+          `  camera ${describeCamera(name, stats, latest.get(deviceId), { person: vision.detector.threshold, objects: vision.objects.threshold })}${seen === undefined ? "" : `, ${seen}`}`,
         );
       }
     }, 5000);
@@ -352,7 +353,7 @@ export async function start(
           lights.forget(deviceId);
           reported.delete(deviceId);
           cameras.delete(deviceId);
-          scores.delete(deviceId);
+          latest.delete(deviceId);
           faces?.forget(deviceId);
         };
       },
