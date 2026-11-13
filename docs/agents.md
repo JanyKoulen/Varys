@@ -43,6 +43,8 @@ Run `varys notify --source <id>` from the agent's hooks, with a JSON payload on 
 | `last_assistant_message` | With `Stop`: its last message, said out loud when it answers something the user said through Varys |
 | `message` | With `Notification`: one line on what it needs |
 
+Gemini CLI's and Cursor's hooks can call `varys notify` as they are: their own events and fields (Gemini CLI's `BeforeAgent` and `AfterAgent`; Cursor's `sessionStart`, `beforeSubmitPrompt`, `afterAgentResponse`, `stop` and `sessionEnd`, with `conversation_id` and `workspace_roots`) are read as the ones above.
+
 For example, at the end of a turn:
 
 ```

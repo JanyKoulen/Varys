@@ -31,6 +31,76 @@ function firstSentence(text: string): string {
   return sentence.length > maxSentence ? `${sentence.slice(0, maxSentence - 1)}…` : sentence;
 }
 
+type Payload = Record<string, unknown>;
+
+/**
+ * Gemini CLI's hooks, by their event names: what each is in Claude Code's words. Its payloads
+ * share Claude Code's `session_id`, `cwd` and `transcript_path`.
+ */
+const geminiEvents = new Map<string, (data: Payload) => Payload>([
+  ["BeforeAgent", (data) => ({ ...data, hook_event_name: "UserPromptSubmit" })],
+  [
+    "AfterAgent",
+    (data) => ({ ...data, hook_event_name: "Stop", last_assistant_message: data.prompt_response }),
+  ],
+]);
+
+/**
+ * Cursor's hooks, by their event names. A Cursor payload names its chat `conversation_id` and its
+ * folders `workspace_roots`. A turn's text comes with `afterAgentResponse`, so `stop` only adds
+ * a turn that was stopped or failed.
+ */
+const cursorEvents = new Map<string, (data: Payload) => Payload | undefined>([
+  ["sessionStart", () => ({ hook_event_name: "SessionStart" })],
+  ["beforeSubmitPrompt", (data) => ({ hook_event_name: "UserPromptSubmit", prompt: data.prompt })],
+  [
+    "afterAgentResponse",
+    (data) => ({ hook_event_name: "Stop", last_assistant_message: data.text }),
+  ],
+  // A turn the user stopped just ends; one that failed is said.
+  [
+    "stop",
+    (data) =>
+      data.status === "completed"
+        ? undefined
+        : data.status === "aborted"
+          ? { hook_event_name: "Stop" }
+          : { hook_event_name: "StopFailure" },
+  ],
+  ["sessionEnd", (data) => ({ hook_event_name: "SessionEnd", reason: data.reason })],
+]);
+
+/**
+ * An agent's hook payload in Claude Code's words, which the rest of this file reads. Claude
+ * Code's and Codex's hooks already use them; Gemini CLI's and Cursor's are translated, so
+ * `varys notify` can be their hook as it is. Anything else is passed on as it came.
+ */
+export function inClaudeCodeTerms(payload: unknown): unknown {
+  if (typeof payload !== "object" || payload === null) return payload;
+  const data = payload as Payload;
+  const event = data.hook_event_name;
+  if (typeof event !== "string") return payload;
+  const gemini = geminiEvents.get(event);
+  if (gemini !== undefined) return gemini(data);
+  if (event === "Notification" && data.notification_type === "ToolPermission") {
+    // Gemini CLI asks to run a tool.
+    return { ...data, notification_type: "permission_prompt" };
+  }
+  const cursor = cursorEvents.get(event);
+  if (cursor === undefined) return payload;
+  const translated = cursor(data);
+  if (translated === undefined) return undefined;
+  const roots = data.workspace_roots;
+  const folder = Array.isArray(roots) && typeof roots[0] === "string" ? roots[0] : undefined;
+  const session = data.conversation_id ?? data.session_id;
+  return {
+    ...translated,
+    ...(session === undefined ? {} : { session_id: session }),
+    ...(folder === undefined ? {} : { cwd: folder }),
+    ...(data.transcript_path === undefined ? {} : { transcript_path: data.transcript_path }),
+  };
+}
+
 /**
  * Turns an agent's hook payload into a short sentence to speak. Uses a fixed
  * template rather than a model, so a hook stays fast and free. Returns undefined for payloads

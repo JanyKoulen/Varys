@@ -22,7 +22,12 @@ import {
 import { autoAllowed, tempRoots } from "../chats/auto-allow.js";
 import { readChatTitle } from "../chats/chat-title.js";
 import { type Harness, harnessOf } from "../chats/harness.js";
-import { hookStatus, notificationMessage, quietEvents } from "../chats/notify.js";
+import {
+  hookStatus,
+  inClaudeCodeTerms,
+  notificationMessage,
+  quietEvents,
+} from "../chats/notify.js";
 import { type ControlClient, ControlError, NotRunningError } from "../control/control-client.js";
 import { maxKeyFrames, maxObserveSeconds, retryFilePath } from "../control/control-protocol.js";
 import { customEventNameProblem } from "../core/events.js";
@@ -247,7 +252,8 @@ const notify: Command = async (args, { output, client, env, paths, readStdin, fi
     // Codex's `notify` setting passes the payload as the last argument; hooks use stdin.
     const raw = positionals.at(-1) ?? (await readStdin());
     const source = values.source ?? "agent";
-    const payload: unknown = JSON.parse(raw || "null");
+    // Gemini CLI's and Cursor's hooks are read in Claude Code's words.
+    const payload = inClaudeCodeTerms(JSON.parse(raw || "null"));
     const event = (payload as { hook_event_name?: unknown } | null)?.hook_event_name;
     // These only keep Varys's list of sessions up to date; the list says when a turn ends.
     const quiet = quietEvents.has(String(event));

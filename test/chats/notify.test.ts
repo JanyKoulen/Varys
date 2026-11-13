@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { agentKinds } from "../../src/agents/kinds.js";
-import { hookStatus, notificationMessage, spokenReply } from "../../src/chats/notify.js";
+import {
+  hookStatus,
+  inClaudeCodeTerms,
+  notificationMessage,
+  spokenReply,
+} from "../../src/chats/notify.js";
 
 const cwd = "/home/user/projects/varys";
 
@@ -172,5 +177,113 @@ describe("hook status", () => {
     expect(hookStatus({ hook_event_name: "PreToolUse" })).toBeUndefined();
     expect(hookStatus({ cwd: "/work/app" })).toBeUndefined();
     expect(hookStatus(null)).toBeUndefined();
+  });
+});
+
+describe("hooks of other agents", () => {
+  const status = (payload: unknown) => hookStatus(inClaudeCodeTerms(payload));
+
+  it("reads Gemini CLI's turns: BeforeAgent starts one, AfterAgent ends it with its reply", () => {
+    const common = { session_id: "g-1", cwd: "/home/sam/my-app", transcript_path: "/tmp/g-1.json" };
+    expect(status({ ...common, hook_event_name: "SessionStart", source: "startup" })).toMatchObject(
+      {
+        event: "SessionStart",
+        sessionId: "g-1",
+        folder: "/home/sam/my-app",
+        state: "idle",
+      },
+    );
+    expect(
+      status({ ...common, hook_event_name: "BeforeAgent", prompt: "Fix the login test" }),
+    ).toMatchObject({ event: "UserPromptSubmit", state: "working", task: "Fix the login test" });
+    expect(
+      status({
+        ...common,
+        hook_event_name: "AfterAgent",
+        prompt: "Fix the login test",
+        prompt_response: "The login test passes now. I changed one line.",
+      }),
+    ).toMatchObject({
+      event: "Stop",
+      state: "waiting",
+      reply: "The login test passes now. I changed one line.",
+    });
+    expect(status({ ...common, hook_event_name: "SessionEnd", reason: "exit" })).toEqual({
+      end: true,
+      event: "SessionEnd",
+      sessionId: "g-1",
+      folder: "/home/sam/my-app",
+    });
+  });
+
+  it("says Gemini CLI needs the user when it asks to run a tool", () => {
+    const payload = inClaudeCodeTerms({
+      hook_event_name: "Notification",
+      notification_type: "ToolPermission",
+      message: "Allow run_shell_command?",
+      cwd: "/home/sam/my-app",
+    });
+    expect(notificationMessage("gemini", payload)).toBe("gemini needs your input in my-app.");
+    expect(hookStatus(payload)).toMatchObject({ state: "approval" });
+  });
+
+  it("reads Cursor's chat id, folder and reply", () => {
+    const common = {
+      conversation_id: "c-9",
+      generation_id: "gen-1",
+      workspace_roots: ["/home/sam/shop", "/home/sam/shared"],
+      cursor_version: "2.4.0",
+    };
+    expect(status({ ...common, hook_event_name: "sessionStart", session_id: "c-9" })).toMatchObject(
+      {
+        event: "SessionStart",
+        sessionId: "c-9",
+        folder: "/home/sam/shop",
+        state: "idle",
+      },
+    );
+    expect(
+      status({ ...common, hook_event_name: "beforeSubmitPrompt", prompt: "Add a cart badge" }),
+    ).toMatchObject({ event: "UserPromptSubmit", state: "working", task: "Add a cart badge" });
+    expect(
+      status({ ...common, hook_event_name: "afterAgentResponse", text: "Added the **badge**." }),
+    ).toMatchObject({
+      event: "Stop",
+      sessionId: "c-9",
+      state: "waiting",
+      reply: "Added the badge.",
+    });
+    expect(
+      status({ ...common, hook_event_name: "sessionEnd", reason: "user_close" }),
+    ).toMatchObject({
+      end: true,
+      sessionId: "c-9",
+    });
+  });
+
+  it("adds nothing for Cursor's stop after a reply, ends a stopped turn quietly, says a failed one", () => {
+    const common = { conversation_id: "c-9", workspace_roots: ["/home/sam/shop"] };
+    expect(inClaudeCodeTerms({ ...common, hook_event_name: "stop", status: "completed" })).toBe(
+      undefined,
+    );
+    expect(status({ ...common, hook_event_name: "stop", status: "aborted" })).toMatchObject({
+      event: "Stop",
+      state: "waiting",
+    });
+    const failed = inClaudeCodeTerms({ ...common, hook_event_name: "stop", status: "error" });
+    expect(notificationMessage("cursor", failed)).toBe(
+      "cursor stopped in shop because of an error.",
+    );
+  });
+
+  it("passes Claude Code's and Codex's payloads on as they are", () => {
+    const claude = { hook_event_name: "Stop", session_id: "s", last_assistant_message: "Done." };
+    const codex = { type: "agent-turn-complete", "last-assistant-message": "Done." };
+    expect(inClaudeCodeTerms(claude)).toBe(claude);
+    expect(inClaudeCodeTerms(codex)).toBe(codex);
+    expect(inClaudeCodeTerms({ hook_event_name: "constructor" })).toEqual({
+      hook_event_name: "constructor",
+    });
+    expect(inClaudeCodeTerms("not an object")).toBe("not an object");
   });
 });

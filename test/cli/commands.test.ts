@@ -832,6 +832,33 @@ describe("varys commands", () => {
       ]);
     });
 
+    it("reads Gemini CLI's hooks in Claude Code's words", async () => {
+      const { client, calls } = fakeClient();
+      const result = await exec(["notify", "--source", "gemini"], {
+        client,
+        stdin: JSON.stringify({
+          hook_event_name: "AfterAgent",
+          session_id: "g1",
+          cwd: "/home/alex/app",
+          prompt: "Run the tests",
+          prompt_response: "All 12 tests pass.",
+        }),
+      });
+      expect(result.out).toBe("{}");
+      expect(calls).toEqual([
+        [
+          "status",
+          expect.objectContaining({
+            event: "Stop",
+            sessionId: "g1",
+            folder: "/home/alex/app",
+            state: "waiting",
+            reply: "All 12 tests pass.",
+          }),
+        ],
+      ]);
+    });
+
     it("only updates the agent list when a session starts or finishes, and ends it on exit", async () => {
       const { client, calls } = fakeClient();
       const started = await exec(["notify", "--source", "claude-code"], {
