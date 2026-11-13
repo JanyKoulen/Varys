@@ -16,6 +16,12 @@ const quietTools = new Set(["say", "ask"]);
 /** Anything that makes a command more than one plain call: pipes, chains, redirects, $(…). */
 const shellSyntax = /[;&|<>`$(){}[\]\\\n\r!~#=]/;
 
+/**
+ * What the shell still reads inside double quotes: `$(…)`, `$VAR`, backticks and escapes. Only
+ * single quotes keep everything as it is.
+ */
+const expandedInDoubleQuotes = /[$`\\!]/;
+
 /** Splits one plain command into words, with simple quotes. Undefined when it isn't plain. */
 export function plainWords(command: string): string[] | undefined {
   const words: string[] = [];
@@ -24,6 +30,7 @@ export function plainWords(command: string): string[] | undefined {
   for (const char of command) {
     if (quote !== undefined) {
       if (char === quote) quote = undefined;
+      else if (quote === '"' && expandedInDoubleQuotes.test(char)) return undefined;
       else word = (word ?? "") + char;
       continue;
     }

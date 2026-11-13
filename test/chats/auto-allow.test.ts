@@ -19,6 +19,15 @@ describe("plainWords", () => {
     expect(plainWords("X=1 rm /tmp/a")).toBeUndefined();
     expect(plainWords("rm 'unclosed")).toBeUndefined();
   });
+
+  it("refuses what the shell still runs or expands inside double quotes", () => {
+    expect(plainWords('rm "/tmp/a$(rm -rf ~)"')).toBeUndefined();
+    expect(plainWords('rm "/tmp/a`reboot`"')).toBeUndefined();
+    expect(plainWords('rm "/tmp/$HOME"')).toBeUndefined();
+    expect(plainWords('rm "/tmp/a\\"')).toBeUndefined();
+    // Single quotes keep everything as it is.
+    expect(plainWords("rm '/tmp/a$(b)'")).toEqual(["rm", "/tmp/a$(b)"]);
+  });
 });
 
 describe("autoAllowed", () => {
@@ -37,6 +46,11 @@ describe("autoAllowed", () => {
   });
 
   const bash = (command: string, cwd = project) => autoAllowed("Bash", { command }, cwd, roots);
+
+  it("asks before a temp-folder rm whose double-quoted path would run a command", async () => {
+    expect(await bash(`rm "${join(scratch, "a$(rm -rf ~)")}"`)).toBeUndefined();
+    expect(await bash(`rm "${join(scratch, "a`reboot`")}"`)).toBeUndefined();
+  });
 
   it("allows removing Claude's scratch files in the temp folder", async () => {
     expect(await bash(`rm ${join(scratch, "shot.png")}`)).toBeDefined();
