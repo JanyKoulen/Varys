@@ -32,9 +32,29 @@ export interface Caller {
  */
 type Audience = "everyone" | "user sessions" | "own runs";
 
+/**
+ * What a tool does to the world, as MCP describes it (spec 2025-03-26 on). Agents use it to
+ * decide what needs the user's approval; Codex, for one, lets read-only tools run without asking
+ * and side by side. A hint left out means the cautious default: may change things, may destroy
+ * something, may reach the internet.
+ */
+interface ToolAnnotations {
+  /** How a person sees the tool's name. */
+  title: string;
+  /** Changes nothing: it only looks or listens. */
+  readOnlyHint: boolean;
+  /** May replace or remove something, rather than only add. */
+  destructiveHint?: boolean;
+  /** Calling it again with the same arguments changes nothing more. */
+  idempotentHint?: boolean;
+  /** Reaches beyond this computer and Varys's own devices. */
+  openWorldHint?: boolean;
+}
+
 interface ToolDefinition<Args extends z.ZodObject> {
   name: string;
   description: string;
+  annotations: ToolAnnotations;
   /** Its arguments. Unknown ones are dropped, as agents sometimes add their own. */
   args: Args;
   audience: Audience;
@@ -99,6 +119,12 @@ function heardAs(watch: { event: string; hears?: string; soundsNear?: string[] }
 
 const say = tool({
   name: "say",
+  annotations: {
+    title: "Say out loud",
+    readOnlyHint: false,
+    destructiveHint: false,
+    openWorldHint: false,
+  },
   description:
     "Say something out loud to the user through Varys's speaker. Keep it to one or two short sentences.",
   args: z.object({
@@ -125,6 +151,12 @@ const say = tool({
 
 const look = tool({
   name: "look",
+  annotations: {
+    title: "Look through a camera",
+    readOnlyHint: false,
+    destructiveHint: false,
+    openWorldHint: false,
+  },
   description:
     "Get the current frame from one of Varys's cameras, to see the room or what the user shows you. When the user wants a picture taken, to keep or send, set photo: Varys takes one full-quality photo, saves it as a JPEG file and returns its path with a smaller copy to look at. Send or attach that file as it is.",
   args: z.object({
@@ -161,6 +193,7 @@ const look = tool({
 
 const now = tool({
   name: "now",
+  annotations: { title: "What Varys senses now", readOnlyHint: true, openWorldHint: false },
   description:
     'What Varys senses right now, in a few lines and no picture: who is in view and whether it\'s the user, what the microphone hears, sounds and light in the last minute, and whether a conversation is open. E.g. before speaking up, or for "who\'s there?" or "what was that sound?". Use look to see the picture.',
   args: z.object({
@@ -174,6 +207,7 @@ const now = tool({
 
 const watch = tool({
   name: "watch",
+  annotations: { title: "Watch for a while", readOnlyHint: true, openWorldHint: false },
   description:
     "Watch a place for a while, e.g. while the user shows you something for a few minutes, then get back what happened: who was in view, how much moved and when, a movement that repeated and how often, what was heard, and the few frames that differ most, instead of every frame. Returns when the time is up. For a single moment, use now or look.",
   args: z.object({
@@ -229,6 +263,12 @@ const watch = tool({
 
 const ask = tool({
   name: "ask",
+  annotations: {
+    title: "Ask out loud",
+    readOnlyHint: false,
+    destructiveHint: false,
+    openWorldHint: false,
+  },
   description:
     "Ask the user a short question out loud and wait for the spoken answer (transcribed, may be misheard).",
   args: z.object({
@@ -258,6 +298,13 @@ const ask = tool({
 
 const learn = tool({
   name: "learn",
+  annotations: {
+    title: "Learn the user's voice or face",
+    readOnlyHint: false,
+    destructiveHint: true,
+    idempotentHint: false,
+    openWorldHint: false,
+  },
   description:
     'Learn the user\'s voice or face now, when they ask for it (e.g. "learn my voice", "remember my face"). Varys says `say` out loud, then listens to the user talk for a few seconds (voice) or looks at them through the camera (face), and plays a tone when it has enough. It replaces what Varys knew of that before. Takes 10 to 60 seconds; end your turn afterwards with a few words on how it went. Only the user\'s own voice and face are learned, kept as numbers, never as recordings or pictures.',
   args: z.object({
@@ -294,6 +341,13 @@ const learn = tool({
 
 const checkin = tool({
   name: "checkin",
+  annotations: {
+    title: "Name this session",
+    readOnlyHint: false,
+    destructiveHint: false,
+    idempotentHint: true,
+    openWorldHint: false,
+  },
   description:
     "Tell Varys a short spoken name for this session and its role, e.g. when the user names it or your task changes.",
   args: z.object({
@@ -309,6 +363,7 @@ const checkin = tool({
 
 const emit = tool({
   name: "emit",
+  annotations: { title: "Send an event to routines", readOnlyHint: false, openWorldHint: false },
   description:
     "Send Varys a custom event, e.g. build_failed when tests fail. Varys runs the user's routines that start with `on: <event>`. To react to an event later, write a routine file in ~/Varys General/routines with that `on:` line.",
   args: z.object({
@@ -338,6 +393,12 @@ const emit = tool({
 
 const when = tool({
   name: "when",
+  annotations: {
+    title: "Wait for something to happen",
+    readOnlyHint: false,
+    destructiveHint: false,
+    openWorldHint: false,
+  },
   description: `Wait for something Varys can sense, then act on it, with no tokens used while waiting. Use it for "tell me when the doorbell rings", or to carry on when the user is back at their desk. Events: person_entered (someone comes in), person_left (the room empties), lights_on, a sound (${soundEventNames.join(", ")}), any other everyday sound by its name in snake_case, e.g. microwave_oven, vacuum_cleaner, water_tap, printer or music (it fires when the sound starts), or a custom event. When it happens, Varys speaks the say text and, in a session the user opened, sends this session a message so it can carry on. Fires once. With cancel, stops waiting for that event instead, e.g. when the user says "never mind the doorbell"; the now tool lists what Varys waits for.`,
   args: z.object({
     event: z.string().min(1).max(64).describe("e.g. doorbell or person_entered"),
@@ -392,6 +453,7 @@ const when = tool({
 
 const handoff = tool({
   name: "handoff",
+  annotations: { title: "Hand a request to a project", readOnlyHint: false },
   description:
     "Run the user's request in one of their projects' folders instead of here, e.g. a question about its code or a PR. Its answer is said to the user when it comes.",
   args: z.object({
@@ -434,6 +496,7 @@ const handoff = tool({
 
 const openChat = tool({
   name: "open_chat",
+  annotations: { title: "Open a chat in the Claude app", readOnlyHint: false },
   description:
     "Open a new chat for a job only computer use can do, which runs Varys starts can't use: in the user's Claude app, with the request typed in, which you then send for them. The user approves each app it uses there. Not for other work: handoff and tell reach the user's chats.",
   args: z.object({
@@ -455,6 +518,7 @@ const openChat = tool({
 
 const tell = tool({
   name: "tell",
+  annotations: { title: "Pass words on to a session", readOnlyHint: false },
   description:
     "Pass the user's words on to one of their open agent sessions, e.g. information they want it to have. Its answer is said to the user when it comes. When the user names a chat, pass it with that name even if your background doesn't list it: Varys knows every open one, and if none fits it says which are open and whether that one has closed, so tell the user that instead of doing the job another way.",
   args: z.object({
@@ -505,6 +569,7 @@ export function listed(tool: Tool): {
   name: string;
   description: string;
   inputSchema: Record<string, unknown>;
+  annotations: ToolAnnotations;
 } {
   const { $schema: _, ...schema } = z.toJSONSchema(tool.args, {
     // What an agent sends, so an argument with a default is optional.
@@ -519,6 +584,7 @@ export function listed(tool: Tool): {
     name: tool.name,
     description: tool.description,
     inputSchema: { ...schema, additionalProperties: false },
+    annotations: tool.annotations,
   };
 }
 
@@ -538,10 +604,11 @@ export async function callTool(
     return await found.run(args ?? {}, client, caller);
   } catch (error) {
     if (error instanceof z.ZodError) {
-      return text(
-        `Invalid arguments: ${error.issues.map((issue) => issue.message).join("; ")}`,
-        true,
+      // Named, so the agent can fix the argument and call again.
+      const problems = error.issues.map((issue) =>
+        issue.path.length === 0 ? issue.message : `${issue.path.join(".")}: ${issue.message}`,
       );
+      return text(`Invalid arguments: ${problems.join("; ")}`, true);
     }
     return text(error instanceof Error ? error.message : String(error), true);
   }

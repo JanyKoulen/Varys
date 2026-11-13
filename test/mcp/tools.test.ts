@@ -65,4 +65,23 @@ describe("Varys's MCP tools", () => {
     expect(result).toEqual({ content: [{ type: "text", text: "Said it." }] });
     expect(said).toEqual([{ text: "Hi." }]);
   });
+
+  it("tells agents which tools only look and listen, so they can run them without asking", () => {
+    const readOnly = tools
+      .filter((tool) => listed(tool).annotations.readOnlyHint)
+      .map((tool) => tool.name);
+    expect(readOnly).toEqual(["now", "watch"]);
+    for (const tool of tools) expect(listed(tool).annotations.title, tool.name).not.toBe("");
+    // Learning replaces what Varys knew of the user's voice or face.
+    const learn = tools.find((tool) => tool.name === "learn") as (typeof tools)[number];
+    expect(listed(learn).annotations.destructiveHint).toBe(true);
+  });
+
+  it("names the argument that doesn't fit, so the agent can fix it", async () => {
+    const result = await callTool({} as ControlClient, "watch", { seconds: 100_000 }, userSession);
+    expect(result.isError).toBe(true);
+    expect(result.content[0]).toMatchObject({
+      text: expect.stringMatching(/^Invalid arguments: seconds: /),
+    });
+  });
 });
