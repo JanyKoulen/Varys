@@ -2,7 +2,7 @@ import type { ControlClient } from "../../control/control-client.js";
 import { type LessonKind, lessonLines, lessonWaiting } from "../../senses/lesson-words.js";
 import type { LessonResult, LessonUpdate } from "../../senses/lessons.js";
 import { type Prompter, skipped } from "./prompts.js";
-import { levelBar, waitForState } from "./try-it.js";
+import { cameraOn, levelBar, microphoneOn, waitForState } from "./try-it.js";
 
 /**
  * The last step of setup: about twenty seconds in which Varys learns the user's voice, from
@@ -23,11 +23,31 @@ export async function learnYou(
     p.note("Varys isn't running. Once it is, `varys learn` does this step.");
     return;
   }
+  // A lesson without its microphone or camera can only fail, so it waits for one calmly instead
+  // of asking the user to read out loud or look at a camera that isn't there.
+  const state = await waitForState(client, () => true, AbortSignal.timeout(3_000)).catch(
+    () => undefined,
+  );
+  const device = { voice: "microphone", face: "camera" } as const;
+  const missing = (what: LessonKind) =>
+    state !== undefined && !(what === "voice" ? microphoneOn(state) : cameraOn(state));
+  if (missing("voice") && missing("face")) {
+    p.note(
+      "Varys learns your voice and face once a microphone and camera are on: `varys learn` does it then.",
+    );
+    return;
+  }
   p.say(
     "About twenty seconds, so Varys knows it's you: a TV or a guest can't talk over you, and it can tell you from others on camera. It keeps numbers, never recordings or pictures.",
     "quiet",
   );
   for (const what of ["voice", "face"] as const) {
+    if (missing(what)) {
+      p.note(
+        `Your ${what}: later, once a ${device[what]} is on. \`varys learn ${what}\` does it then.`,
+      );
+      continue;
+    }
     const [first = "", ...rest] = lessonLines[what];
     p.say(first);
     for (const line of rest) p.say(line, "ink");

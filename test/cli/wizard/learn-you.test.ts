@@ -11,7 +11,15 @@ type Learn = (
 ) => Promise<LessonResult>;
 
 /** A running Varys whose lessons go as `learn` says. */
-function fakeVarys(learn: Learn, running = true) {
+function fakeVarys(learn: Learn, running = true, devices = { microphone: true, camera: true }) {
+  const places = [
+    {
+      devices: {
+        microphone: { on: devices.microphone },
+        camera: { on: devices.camera },
+      },
+    },
+  ];
   const asked: string[] = [];
   const client = {
     sensors: async () => {
@@ -20,8 +28,9 @@ function fakeVarys(learn: Learn, running = true) {
     },
     watch: (onState: (state: ViewState) => void, signal: AbortSignal) =>
       new Promise<void>((resolve) => {
-        onState({ levels: [0.3] } as ViewState);
         signal.addEventListener("abort", () => resolve());
+        if (signal.aborted) resolve();
+        onState({ levels: [0.3], places } as unknown as ViewState);
       }),
     learn: async (
       request: { what: "voice" | "face" },
@@ -132,6 +141,33 @@ describe("teaching Varys your voice and face at the end of setup", () => {
     expect(stopped).toEqual(["voice"]);
     expect(esc.shown).toContain("- Skipped. `varys learn voice` tries again any time.");
     expect(esc.shown).toContain("✓ Varys knows your face now.");
+  });
+
+  it("leaves a lesson for later, without asking, when its microphone or camera is off", async () => {
+    const noCamera = fakeVarys(async (what) => learned(what, 3), true, {
+      microphone: true,
+      camera: false,
+    });
+    const { p, shown } = prompter();
+    await learnYou(p, noCamera.client, { step: "setup 7 of 7" });
+    expect(noCamera.asked).toEqual(["voice"]);
+    expect(shown).toContain(
+      "- Your face: later, once a camera is on. `varys learn face` does it then.",
+    );
+    expect(shown.some((line) => line.startsWith("Look at the camera"))).toBe(false);
+    expect(shown.some((line) => line.startsWith("!"))).toBe(false);
+
+    const neither = fakeVarys(async (what) => learned(what, 3), true, {
+      microphone: false,
+      camera: false,
+    });
+    const none = prompter();
+    await learnYou(none.p, neither.client, { step: "setup 7 of 7" });
+    expect(neither.asked).toEqual([]);
+    expect(none.shown).toEqual([
+      "# Teach Varys your voice and face (setup 7 of 7)",
+      "- Varys learns your voice and face once a microphone and camera are on: `varys learn` does it then.",
+    ]);
   });
 
   it("leaves it for later when Varys isn't running", async () => {

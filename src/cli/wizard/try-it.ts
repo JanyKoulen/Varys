@@ -62,8 +62,9 @@ export const levelBar = (paint: Prompter["paint"], level: number) => {
   return `${paint("mic", "quiet")} ${paint("█".repeat(full), "listen")}${paint("░".repeat(20 - full), "faint")}`;
 };
 
-const cameraOn = (state: ViewState) => state.places.some((place) => place.devices.camera?.on);
-const microphoneOn = (state: ViewState) =>
+export const cameraOn = (state: ViewState) =>
+  state.places.some((place) => place.devices.camera?.on);
+export const microphoneOn = (state: ViewState) =>
   state.places.some((place) => place.devices.microphone?.on);
 const speakerOn = (state: ViewState) => state.places.some((place) => place.devices.speaker?.on);
 const soundOn = (state: ViewState) => microphoneOn(state) && speakerOn(state);
