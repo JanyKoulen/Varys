@@ -1,4 +1,5 @@
 import type {
+  AudioChunk,
   AudioSink,
   AudioSource,
   AudioStream,
@@ -12,6 +13,7 @@ import {
   createMixer,
   FRAME_SAMPLES,
   type Mixer,
+  type MixerStream,
 } from "./call-audio.js";
 import { jpegSize } from "./jpeg-size.js";
 import type { SensorServerMessage } from "./protocol.js";
@@ -126,6 +128,30 @@ function sameBytes(left: Uint8Array | undefined, right: Uint8Array): boolean {
   return true;
 }
 
+/**
+ * Reads a provider's speech into a stream as fast as it can take it, and resolves once the
+ * last of it has played. A provider that has nothing more right away, e.g. after a whole short
+ * sentence, lets what it gave play now rather than wait to fill the prebuffer.
+ */
+async function feed(stream: MixerStream, chunks: AsyncIterator<AudioChunk>): Promise<void> {
+  for (;;) {
+    const next = chunks.next();
+    let idle: ReturnType<typeof setTimeout> | undefined;
+    const waited = new Promise<"idle">((resolve) => {
+      idle = setTimeout(() => resolve("idle"), IDLE_MS);
+    });
+    const first = await Promise.race([next, waited]);
+    clearTimeout(idle);
+    if (first === "idle") stream.flush();
+    const result = first === "idle" ? await next : first;
+    if (result.done === true) break;
+    stream.push(result.value);
+    await stream.room();
+  }
+  stream.end();
+  await stream.played;
+}
+
 export interface SensorHubOptions {
   now?: () => number;
   /** Things worth knowing about one device's audio, e.g. speech that arrived too slowly. */
@@ -155,25 +181,35 @@ export function createSensorHub(options: SensorHubOptions = {}): SensorHub {
     for (const listener of changeListeners) listener();
   };
 
-  /** Resolves once the device's call is up, so speech has somewhere to go. */
-  const callReady = (deviceId: string, session: Session) => {
-    if (session.peer !== undefined) return Promise.resolve();
+  /**
+   * Resolves once the device's call is up, so speech has somewhere to go, or once `signal` says
+   * the speech isn't wanted any more. Rejects when no call comes up in time.
+   */
+  const callReady = (deviceId: string, session: Session, signal?: AbortSignal) => {
+    if (session.peer !== undefined || signal?.aborted === true) return Promise.resolve();
     return new Promise<void>((resolve, reject) => {
-      const timer = setTimeout(() => {
+      const settle = () => {
+        clearTimeout(timer);
         session.callWaiters.delete(waiter);
-        reject(new Error(`Device ${deviceId} has no audio connection`));
-      }, CALL_WAIT_MS);
+        signal?.removeEventListener("abort", stopped);
+      };
       const waiter = {
         resolve() {
-          clearTimeout(timer);
+          settle();
           resolve();
         },
         reject(error: Error) {
-          clearTimeout(timer);
+          settle();
           reject(error);
         },
       };
+      const stopped = () => waiter.resolve();
+      const timer = setTimeout(
+        () => waiter.reject(new Error(`Device ${deviceId} has no audio connection`)),
+        CALL_WAIT_MS,
+      );
       session.callWaiters.add(waiter);
+      signal?.addEventListener("abort", stopped, { once: true });
     });
   };
 
@@ -218,44 +254,28 @@ export function createSensorHub(options: SensorHubOptions = {}): SensorHub {
     async play(deviceId: string, audio: AudioStream, signal?: AbortSignal) {
       const session = sessions.get(deviceId);
       if (session === undefined) throw new Error(`Device ${deviceId} is not connected`);
-      const aborted = () => signal?.aborted === true;
-      if (aborted()) return;
-      await callReady(deviceId, session);
-      if (aborted()) return;
+      await callReady(deviceId, session, signal);
+      if (signal?.aborted === true) return;
       const stream = session.mixer.open();
+      const chunks = audio[Symbol.asyncIterator]();
       // Stopped: what is queued is dropped at once, and nothing more is read or waited for.
+      let stop = () => {};
       const stopped = new Promise<void>((resolve) => {
-        signal?.addEventListener("abort", () => resolve(), { once: true });
+        stop = resolve;
       });
+      signal?.addEventListener("abort", stop, { once: true });
       setSpeaking(deviceId, 1);
       try {
-        const playing = (async () => {
-          const chunks = audio[Symbol.asyncIterator]();
-          let next = chunks.next();
-          for (;;) {
-            // A provider that has nothing more right away, e.g. after a whole short sentence,
-            // lets what it gave play now rather than wait to fill the prebuffer.
-            let idle: ReturnType<typeof setTimeout> | undefined;
-            const waited = new Promise<"idle">((resolve) => {
-              idle = setTimeout(() => resolve("idle"), IDLE_MS);
-            });
-            const first = await Promise.race([next, waited]);
-            clearTimeout(idle);
-            if (first === "idle") stream.flush();
-            const result = first === "idle" ? await next : first;
-            if (result.done === true) break;
-            stream.push(result.value);
-            await stream.room();
-            next = chunks.next();
-          }
-          stream.end();
-          await stream.played;
-        })();
-        // A stopped stream fails its reads; that is expected and not worth reporting.
-        if (signal !== undefined) void stopped.then(() => playing.catch(() => {}));
+        const playing = feed(stream, chunks);
+        // Once stopped, the stream fails what is still read into it: expected, not worth a
+        // report. Any other failure still comes through the race.
+        playing.catch(() => {});
         await Promise.race([playing, stopped]);
       } finally {
+        signal?.removeEventListener("abort", stop);
         stream.close();
+        // A provider still making more speech hears that nobody wants it.
+        void chunks.return?.()?.catch(() => {});
         setSpeaking(deviceId, -1);
         if (stream.gaps > 0) {
           options.log?.(

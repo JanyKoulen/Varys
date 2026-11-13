@@ -1,3 +1,4 @@
+import { getEventListeners } from "node:events";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { audioStreamOf, silence } from "../../src/core/fakes.js";
 import type { AudioStream } from "../../src/core/providers.js";
@@ -401,6 +402,86 @@ describe("audio sink", () => {
     await tick();
     expect(runs(peer.pull(5))).toEqual([[0, FRAME_SAMPLES * 5]]);
     expect(hub.speaking.isSpeaking("phone")).toBe(false);
+  });
+
+  it("tells the provider its speech isn't wanted once stopped", async () => {
+    const hub = createSensorHub();
+    connected(hub);
+    const stop = new AbortController();
+    let more = () => {};
+    const waiting = new Promise<void>((resolve) => {
+      more = resolve;
+    });
+    let closed = false;
+    const audio = (async function* () {
+      try {
+        yield tone(1000, 24_000);
+        await waiting;
+        yield tone(1000, 24_000);
+        yield tone(1000, 24_000);
+      } finally {
+        closed = true;
+      }
+    })();
+    const done = hub.audioSink.play("phone", audio, stop.signal);
+    await tick();
+    stop.abort();
+    await done;
+    // Its next sentence comes in, and it is closed rather than left waiting to be read.
+    more();
+    await tick();
+    expect(closed).toBe(true);
+  });
+
+  it("stops waiting for a call that isn't up yet once told to, without failing", async () => {
+    vi.useFakeTimers();
+    const hub = createSensorHub();
+    const sensor = hub.attach("phone", fakeConnection().connection);
+    const stop = new AbortController();
+    let settled: string | undefined;
+    hub.audioSink.play("phone", audioStreamOf([tone(1000, 2400)]), stop.signal).then(
+      () => {
+        settled = "played";
+      },
+      (error: Error) => {
+        settled = error.message;
+      },
+    );
+    await vi.advanceTimersByTimeAsync(1000);
+    stop.abort();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(settled).toBe("played");
+    // The call coming up later plays nothing.
+    const peer = createFakePeer();
+    sensor.call(peer);
+    await vi.advanceTimersByTimeAsync(CALL_WAIT_MS);
+    expect(runs(peer.pull(5))).toEqual([[0, FRAME_SAMPLES * 5]]);
+  });
+
+  it("leaves nothing listening on a signal that outlives the speech", async () => {
+    vi.useFakeTimers();
+    const hub = createSensorHub();
+    const sensor = hub.attach("phone", fakeConnection().connection);
+    const conversation = new AbortController();
+    // One waits for the call, the rest play through it.
+    const first = hub.audioSink.play(
+      "phone",
+      audioStreamOf([tone(1000, 480)]),
+      conversation.signal,
+    );
+    await vi.advanceTimersByTimeAsync(100);
+    const peer = createFakePeer();
+    sensor.call(peer);
+    const rest = Array.from({ length: 3 }, () =>
+      hub.audioSink.play("phone", audioStreamOf([tone(1000, 480)]), conversation.signal),
+    );
+    for (let frame = 0; frame < 20; frame++) {
+      peer.pull();
+      await vi.advanceTimersByTimeAsync(20);
+    }
+    await vi.advanceTimersByTimeAsync(PLAYOUT_MS);
+    await Promise.all([first, ...rest]);
+    expect(getEventListeners(conversation.signal, "abort")).toHaveLength(0);
   });
 
   it("plays nothing once already stopped", async () => {

@@ -69,7 +69,7 @@ export interface MixerStream {
   readonly played: Promise<void>;
   /** Times the stream ran dry partway through and the user heard a break. */
   readonly gaps: number;
-  /** Drops the stream, played or not. */
+  /** Drops the stream, played or not; `played` fails if it hadn't played yet. */
   close(): void;
 }
 
@@ -249,9 +249,7 @@ export function createMixer(options: {
           return stream.gaps;
         },
         close() {
-          failure ??= new Error("The stream was stopped");
-          streams.delete(stream);
-          wake(stream);
+          stream.reject(new Error("The stream was stopped"));
         },
       };
     },
