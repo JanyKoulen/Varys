@@ -1,5 +1,6 @@
-import { readFileSync, renameSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { writePrivateFileSync } from "../core/files.js";
 import type { VarysPaths } from "../core/paths.js";
 
 /**
@@ -118,10 +119,8 @@ export function createDayBook(options: DayBookOptions): DayBook {
       }
     },
     save(day) {
-      const temporary = `${options.file}.${process.pid}.tmp`;
       try {
-        writeFileSync(temporary, `${JSON.stringify(day, null, 2)}\n`, { mode: 0o600 });
-        renameSync(temporary, options.file);
+        writePrivateFileSync(options.file, `${JSON.stringify(day, null, 2)}\n`);
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         options.warn?.(`could not save today's conversation: ${message}`);

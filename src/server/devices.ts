@@ -1,7 +1,8 @@
-import { randomBytes, randomUUID } from "node:crypto";
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { mkdir, readFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import * as z from "zod/mini";
+import { writePrivateFile } from "../core/files.js";
 import { digestsEqual, hashToken, newToken } from "./tokens.js";
 
 const storedDevice = z.object({
@@ -71,9 +72,7 @@ export async function openDeviceStore(
     const contents = `${JSON.stringify({ version: 1, devices }, null, 2)}\n`;
     const write = async () => {
       await mkdir(dirname(path), { recursive: true, mode: 0o700 });
-      const temporary = `${path}.${randomBytes(6).toString("hex")}.tmp`;
-      await writeFile(temporary, contents, { mode: 0o600 });
-      await rename(temporary, path);
+      await writePrivateFile(path, contents);
     };
     // Writes run one after another; a failed write is reported to its caller only.
     writing = writing.then(write, write);

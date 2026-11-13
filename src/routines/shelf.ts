@@ -1,6 +1,7 @@
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { mkdir, readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { z } from "zod";
+import { writePrivateFile } from "../core/files.js";
 import type { VarysPaths } from "../core/paths.js";
 
 /** The place everything belongs to until places can be set up. */
@@ -138,9 +139,7 @@ export function createShelf(options: ShelfOptions): Shelf {
     writing = writing
       .then(async () => {
         await mkdir(dirname(file), { recursive: true });
-        const temporary = `${file}.${process.pid}.tmp`;
-        await writeFile(temporary, contents);
-        await rename(temporary, file);
+        await writePrivateFile(file, contents);
       })
       .catch((error: unknown) => {
         const message = error instanceof Error ? error.message : String(error);

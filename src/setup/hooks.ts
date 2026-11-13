@@ -1,4 +1,4 @@
-import { access, readFile, rename, writeFile } from "node:fs/promises";
+import { access, readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import {
@@ -7,6 +7,7 @@ import {
   hookQuote as quote,
 } from "../agents/claude-code.js";
 import { claudeSettingsPath } from "../agents/claude-plugin.js";
+import { writePrivateFile } from "../core/files.js";
 
 export { claudeAllowedCommand, claudeApproveCommand };
 
@@ -99,12 +100,6 @@ async function exists(path: string): Promise<boolean> {
   }
 }
 
-async function writeAtomically(path: string, contents: string): Promise<void> {
-  const temporary = `${path}.varys-${process.pid}.tmp`;
-  await writeFile(temporary, contents, { mode: 0o600 });
-  await rename(temporary, path);
-}
-
 async function readClaudeSettings(path: string): Promise<Json> {
   if (!(await exists(path))) {
     return {};
@@ -166,7 +161,7 @@ async function updateClaude(path: string, cli: readonly string[] | undefined): P
   if (JSON.stringify(next) === before) {
     return false;
   }
-  await writeAtomically(path, `${JSON.stringify(next, null, 2)}\n`);
+  await writePrivateFile(path, `${JSON.stringify(next, null, 2)}\n`);
   return true;
 }
 
@@ -188,7 +183,7 @@ async function updateCodex(path: string, cli: readonly string[] | undefined): Pr
     if (!ours) {
       return "unchanged";
     }
-    await writeAtomically(path, text.replace(varysNotifyLine, ""));
+    await writePrivateFile(path, text.replace(varysNotifyLine, ""));
     return "removed";
   }
   const line = codexNotifyLine(cli);
@@ -196,7 +191,7 @@ async function updateCodex(path: string, cli: readonly string[] | undefined): Pr
     if (text.includes(line)) {
       return "unchanged";
     }
-    await writeAtomically(path, text.replace(varysNotifyLine, `${line}\n`));
+    await writePrivateFile(path, text.replace(varysNotifyLine, `${line}\n`));
     return "added";
   }
   if (notifyLine.test(text)) {
@@ -204,7 +199,7 @@ async function updateCodex(path: string, cli: readonly string[] | undefined): Pr
     return "taken";
   }
   // Top-level keys must come before the first [table] in TOML.
-  await writeAtomically(path, `${line}\n${text}`);
+  await writePrivateFile(path, `${line}\n${text}`);
   return "added";
 }
 

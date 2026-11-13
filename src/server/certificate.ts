@@ -8,9 +8,10 @@ import {
   sign,
   X509Certificate,
 } from "node:crypto";
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { mkdir, readFile } from "node:fs/promises";
 import { isIPv4, isIPv6 } from "node:net";
 import { join } from "node:path";
+import { writePrivateFile } from "../core/files.js";
 import {
   bitString,
   boolean,
@@ -187,12 +188,6 @@ async function readIfExists(path: string): Promise<string | undefined> {
   }
 }
 
-async function writePrivate(path: string, contents: string): Promise<void> {
-  const temporary = `${path}.${randomBytes(6).toString("hex")}.tmp`;
-  await writeFile(temporary, contents, { mode: 0o600 });
-  await rename(temporary, path);
-}
-
 export interface LoadedCredentials extends TlsCredentials {
   generated: boolean;
 }
@@ -213,7 +208,7 @@ export async function loadOrCreateCertificate(
   }
   await mkdir(certsDir, { recursive: true, mode: 0o700 });
   const created = createSelfSignedCertificate(options, usableKey(key));
-  await writePrivate(keyPath, created.key);
-  await writePrivate(certPath, created.cert);
+  await writePrivateFile(keyPath, created.key);
+  await writePrivateFile(certPath, created.cert);
   return { ...created, generated: true };
 }

@@ -1,4 +1,5 @@
-import { readFile, rename, writeFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
+import { writePrivateFile } from "../core/files.js";
 
 // `claude auth status` reports "logged in" even when the session has expired, so the only cheap
 // signal is a run that failed to authenticate. It's remembered in state.json so the next
@@ -40,9 +41,5 @@ export async function recordLogin(
   } else {
     needed[agent] = at.toISOString();
   }
-  const temporary = `${path}.${process.pid}.tmp`;
-  await writeFile(temporary, `${JSON.stringify({ ...state, loginNeeded: needed }, null, 2)}\n`, {
-    mode: 0o600,
-  });
-  await rename(temporary, path);
+  await writePrivateFile(path, `${JSON.stringify({ ...state, loginNeeded: needed }, null, 2)}\n`);
 }

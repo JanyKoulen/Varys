@@ -1,5 +1,6 @@
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { mkdir, readFile } from "node:fs/promises";
 import { dirname } from "node:path";
+import { writePrivateFile } from "../core/files.js";
 import type { Pcm16Mono16k } from "../core/providers.js";
 import { speakerModel } from "./model-catalog.js";
 import { installModel, isModelInstalled, modelPath } from "./model-store.js";
@@ -302,9 +303,7 @@ export async function voiceProgress(
 
 async function saveFile(file: string, text: string): Promise<void> {
   await mkdir(dirname(file), { recursive: true });
-  const temporary = `${file}.${process.pid}.tmp`;
-  await writeFile(temporary, text, { mode: 0o600 });
-  await rename(temporary, file);
+  await writePrivateFile(file, text);
 }
 
 /** Samples kept from before; none if the file is missing, unreadable or from another model. */

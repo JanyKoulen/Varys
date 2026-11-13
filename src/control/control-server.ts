@@ -1,5 +1,5 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
-import { rename, rm, writeFile } from "node:fs/promises";
+import { rm } from "node:fs/promises";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import type { z } from "zod";
@@ -12,6 +12,7 @@ import type {
 } from "../chats/agent-registry.js";
 import type { Urgency } from "../chats/switchboard.js";
 import { customEventNameProblem } from "../core/events.js";
+import { writePrivateFile } from "../core/files.js";
 import type { VarysPaths } from "../core/paths.js";
 import type { LessonResult, LessonUpdate } from "../senses/lessons.js";
 import type { Choice, PlaceState, Role } from "../server/places.js";
@@ -491,9 +492,7 @@ export async function startControlServer(
   port = (server.address() as AddressInfo).port;
 
   const file = controlFilePath(paths);
-  const temporary = `${file}.${process.pid}.tmp`;
-  await writeFile(temporary, JSON.stringify({ port, token }), { mode: 0o600 });
-  await rename(temporary, file);
+  await writePrivateFile(file, JSON.stringify({ port, token }));
 
   return {
     port,

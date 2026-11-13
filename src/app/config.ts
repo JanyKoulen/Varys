@@ -1,8 +1,9 @@
-import { readFile, rename, writeFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { z } from "zod";
 import { type CommandAgentSpec, commandAgentSchema } from "../agents/command.js";
 import type { AgentKind, AgentSettings } from "../agents/kind.js";
 import { agentKinds, builtInAgents, defaultAgentId, noAgentId } from "../agents/kinds.js";
+import { writePrivateFile } from "../core/files.js";
 import { soundEventNames } from "../core/sounds.js";
 import type { ComputerAudioSettings } from "../sensors/computer-audio.js";
 import { cameraDeviceId, type NetworkCameraSettings } from "../sensors/network-camera.js";
@@ -316,9 +317,7 @@ export function parseAppConfig(raw: unknown): AppConfig {
 }
 
 async function writeConfigFile(path: string, config: unknown): Promise<void> {
-  const temporary = `${path}.${process.pid}.tmp`;
-  await writeFile(temporary, `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600 });
-  await rename(temporary, path);
+  await writePrivateFile(path, `${JSON.stringify(config, null, 2)}\n`);
 }
 
 /**

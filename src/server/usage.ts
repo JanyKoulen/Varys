@@ -1,7 +1,8 @@
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { mkdir, readFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import * as z from "zod/mini";
 import type { AgentUsage, UsageDay } from "../console/protocol.js";
+import { writePrivateFile } from "../core/files.js";
 import type { TokenUsage } from "../core/providers.js";
 
 export type { UsageDay };
@@ -74,8 +75,7 @@ export async function openUsageLog(
     writing = writing
       .then(async () => {
         await mkdir(dirname(path), { recursive: true });
-        await writeFile(`${path}.tmp`, contents);
-        await rename(`${path}.tmp`, path);
+        await writePrivateFile(path, contents);
       })
       .catch((error: unknown) => {
         options.log?.(`could not save token use: ${(error as Error).message}`);
