@@ -859,6 +859,17 @@ describe("varys commands", () => {
       ]);
     });
 
+    it("tells a session that takes messages that `when` messages it later", async () => {
+      const { client } = fakeClient();
+      const started = await exec(["notify", "--source", "claude-code"], {
+        client,
+        env: { CLAUDE_CODE_MESSAGING_SOCKET: "/tmp/claude-inbox.sock" },
+        stdin: JSON.stringify({ hook_event_name: "SessionStart", session_id: "s2", cwd: "/a" }),
+      });
+      expect(JSON.parse(started.out).hookSpecificOutput.additionalContext).toBe(varysNote(true));
+      expect(varysNote(true)).toContain("then messages this session so you can carry on");
+    });
+
     it("only updates the agent list when a session starts or finishes, and ends it on exit", async () => {
       const { client, calls } = fakeClient();
       const started = await exec(["notify", "--source", "claude-code"], {
@@ -870,10 +881,12 @@ describe("varys commands", () => {
           cwd: "/home/alex/app",
         }),
       });
-      // Varys is running, so the new session hears that it can reach the user out loud.
+      // Varys is running, so the new session hears that it can reach the user out loud. This
+      // Claude Code has no inbox to message later, so `when` only says a line.
       expect(JSON.parse(started.out)).toEqual({
-        hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: varysNote },
+        hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: varysNote(false) },
       });
+      expect(varysNote(false)).toContain("then says the line you give it");
       expect((await exec(["notify", "--source", "claude-code"], { client, stdin: stop })).out).toBe(
         "{}",
       );

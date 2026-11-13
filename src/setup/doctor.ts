@@ -27,7 +27,7 @@ import { profileFileName, profileMaxChars } from "../routines/profile.js";
 import { faceFileName, faceProgress, parseVisionConfig } from "../vision/index.js";
 import { pickedKeys } from "../voice/config.js";
 import { voiceFileName, voiceProgress } from "../voice/your-voice.js";
-import { codexNotifyLine, hookLocations, hookStatus, varysEntryIn } from "./hooks.js";
+import { hookLocations, hookStatus, varysEntryIn } from "./hooks.js";
 import { checkPermission, type MacPermission, macPermissions } from "./mac-access.js";
 import { modelInstallers } from "./models.js";
 import { checkOpenAIKey, type KeyCheck } from "./openai-check.js";
@@ -310,8 +310,7 @@ export async function doctor(deps: DoctorDependencies): Promise<number> {
     if (hooks.codexTaken !== undefined) {
       note(
         `Codex already runs its own notify program (${hooks.codexTaken}) and allows only one, ` +
-          "so Varys left it as it is and can't hear when Codex finishes. To use Varys's " +
-          `instead, replace that line in ${locations.codexConfig} with: ${codexNotifyLine(cli)}`,
+          "so Varys left it as it is and hears when a Codex turn ends from a hook instead.",
       );
     } else if (!hooks.codex) {
       problem("Codex's notification isn't installed.", hookFix);
@@ -319,6 +318,16 @@ export async function doctor(deps: DoctorDependencies): Promise<number> {
       problem(`Codex's notification runs ${elsewhere(hooks.codexRuns)}.`, hookFix);
     } else {
       pass("Codex notification installed");
+    }
+    if (!hooks.codexHooks) {
+      problem(
+        "Codex's hooks aren't installed, so Varys doesn't see a Codex session until its first turn ends.",
+        hookFix,
+      );
+    } else if (hooks.codexHooksCurrent !== true) {
+      problem("Codex's hooks are out of date or run another copy of Varys.", hookFix);
+    } else {
+      pass("Codex hooks installed (Codex runs them once you trust them in /hooks)");
     }
   }
 

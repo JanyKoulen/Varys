@@ -42,6 +42,8 @@ export interface HookLocations {
   claudeSettings: string;
   /** Codex's user config, `~/.codex/config.toml` (or under CODEX_HOME). */
   codexConfig: string;
+  /** Codex's user hooks, `~/.codex/hooks.json` (or under CODEX_HOME). */
+  codexHooks: string;
 }
 
 export function hookLocations(
@@ -52,6 +54,7 @@ export function hookLocations(
   return {
     claudeSettings: claudeSettingsPath(env, home),
     codexConfig: join(codexDir, "config.toml"),
+    codexHooks: join(codexDir, "hooks.json"),
   };
 }
 
@@ -101,19 +104,21 @@ async function exists(path: string): Promise<boolean> {
   }
 }
 
-async function readClaudeSettings(path: string): Promise<Json> {
+/** A JSON settings file as an object; an empty one when it doesn't exist. */
+async function readJsonObject(path: string): Promise<Json> {
   if (!(await exists(path))) {
     return {};
   }
   const parsed: unknown = JSON.parse(await readFile(path, "utf8"));
-  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
-    throw new Error(`${path} is not a JSON object`);
-  }
-  return parsed as Json;
+  if (!isRecord(parsed)) throw new Error(`${path} is not a JSON object`);
+  return parsed;
 }
 
 /** Event groups without any of Varys's hooks; groups that held only ours disappear. */
-function withoutVarys(groups: unknown): unknown[] {
+function withoutVarys(
+  groups: unknown,
+  isOurs: (command: unknown) => boolean = isClaudeHook,
+): unknown[] {
   if (!Array.isArray(groups)) {
     return [];
   }
@@ -121,19 +126,20 @@ function withoutVarys(groups: unknown): unknown[] {
     if (!isRecord(group) || !Array.isArray(group.hooks)) {
       return [group];
     }
-    const hooks = group.hooks.filter((hook) => !(isRecord(hook) && isClaudeHook(hook.command)));
+    const hooks = group.hooks.filter((hook) => !(isRecord(hook) && isOurs(hook.command)));
     return hooks.length === 0 ? [] : [{ ...group, hooks }];
   });
 }
 
-function hasVarys(groups: unknown): boolean {
+function hasVarys(groups: unknown, isOurs: (command: unknown) => boolean = isClaudeHook): boolean {
   return (
-    JSON.stringify(withoutVarys(groups)) !== JSON.stringify(Array.isArray(groups) ? groups : [])
+    JSON.stringify(withoutVarys(groups, isOurs)) !==
+    JSON.stringify(Array.isArray(groups) ? groups : [])
   );
 }
 
 async function updateClaude(path: string, cli: readonly string[] | undefined): Promise<boolean> {
-  const settings = await readClaudeSettings(path);
+  const settings = await readJsonObject(path);
   const hooks: Json = { ...recordOrEmpty(settings.hooks) };
   const wanted = new Map(cli === undefined ? [] : claudeHooks(cli));
   for (const event of allClaudeEvents) {
@@ -198,6 +204,62 @@ async function updateCodex(path: string, cli: readonly string[] | undefined): Pr
   return "added";
 }
 
+// Codex's hooks (`~/.codex/hooks.json`) tell Varys when a session starts, takes a prompt and
+// ends, in Claude Code's words. A turn's end still comes from the `notify` line, which needs no
+// review: Codex runs a new hook only once the user has trusted it in `/hooks`. Only when another
+// program holds the `notify` line does a Stop hook bring the turn's end instead.
+
+/** Codex hook events that only keep Varys's list of sessions up to date. */
+const codexEvents = ["SessionStart", "UserPromptSubmit", "SessionEnd"] as const;
+const allCodexEvents = [...codexEvents, "Stop"] as const;
+/** Codex gives a SessionEnd hook at most three seconds. */
+const codexSessionEndTimeout = 3;
+
+/** Codex runs hook commands through a shell, as Claude Code does. */
+export function codexHookCommand(cli: readonly string[]): string {
+  return [...cli, "notify", "--source", "codex"].map(quote).join(" ");
+}
+
+const isCodexHook = (command: unknown) =>
+  typeof command === "string" && command.includes("notify --source codex");
+
+/** Every Codex hook Varys installs, by event; with `turnEnds`, a Stop hook too. */
+function codexHooks(cli: readonly string[], turnEnds: boolean): [string, Json][] {
+  const notify = { type: "command", command: codexHookCommand(cli), timeout: hookTimeout };
+  const events: readonly string[] = turnEnds ? allCodexEvents : codexEvents;
+  return events.map((event): [string, Json] => [
+    event,
+    event === "UserPromptSubmit"
+      ? { ...notify, async: true }
+      : event === "SessionEnd"
+        ? { ...notify, timeout: codexSessionEndTimeout }
+        : notify,
+  ]);
+}
+
+/** Puts Varys's hooks in Codex's hooks.json, or takes them out without `cli`. */
+async function updateCodexHooks(
+  path: string,
+  cli: readonly string[] | undefined,
+  turnEnds: boolean,
+): Promise<boolean> {
+  const file = await readJsonObject(path);
+  const hooks: Json = { ...recordOrEmpty(file.hooks) };
+  const wanted = new Map(cli === undefined ? [] : codexHooks(cli, turnEnds));
+  for (const event of allCodexEvents) {
+    const kept = withoutVarys(hooks[event], isCodexHook);
+    const hook = wanted.get(event);
+    if (hook !== undefined) kept.push({ hooks: [hook] });
+    if (kept.length === 0) delete hooks[event];
+    else hooks[event] = kept;
+  }
+  const next: Json = { ...file, hooks };
+  if (Object.keys(hooks).length === 0) delete next.hooks;
+  if (JSON.stringify(next) === JSON.stringify(file)) return false;
+  await writePrivateFile(path, `${JSON.stringify(next, null, 2)}\n`);
+  return true;
+}
+
 export interface HookOptions {
   locations: HookLocations;
   /** How to run this CLI: the node binary and the entry point. Omit to remove the hooks. */
@@ -227,10 +289,14 @@ export async function updateHooks({ locations, cli, say, only }: HookOptions): P
   }
 
   if (only !== "claude-code" && (await exists(dirname(locations.codexConfig)))) {
+    let taken = false;
     try {
       const result = await updateCodex(locations.codexConfig, cli);
-      if (result === "taken") {
-        say(`Codex already has a notify program in ${locations.codexConfig}; left it as it is.`);
+      taken = result === "taken";
+      if (taken) {
+        say(
+          `Codex already has a notify program in ${locations.codexConfig}; left it as it is, and Varys hears when a turn ends from a hook instead.`,
+        );
       } else if (result === "unchanged") {
         say(`Codex notifications: ${cli === undefined ? "none to remove" : "already installed"}.`);
       } else {
@@ -239,6 +305,21 @@ export async function updateHooks({ locations, cli, say, only }: HookOptions): P
     } catch (error) {
       problems += 1;
       say(`Could not update ${locations.codexConfig}: ${errorMessage(error)}`);
+    }
+    try {
+      const changed = await updateCodexHooks(locations.codexHooks, cli, taken);
+      if (!changed) {
+        say(`Codex hooks: ${cli === undefined ? "none to remove" : "already installed"}.`);
+      } else if (cli === undefined) {
+        say(`Removed the Codex hooks in ${locations.codexHooks}.`);
+      } else {
+        say(
+          `Installed the Codex hooks in ${locations.codexHooks}. Codex runs them once you trust them: type /hooks in Codex.`,
+        );
+      }
+    } catch (error) {
+      problems += 1;
+      say(`Could not update ${locations.codexHooks}: ${(error as Error).message}`);
     }
   }
   return problems;
@@ -262,20 +343,27 @@ export interface HookState {
   claudeMissing?: string[];
   /** Codex has someone else's notify program (this line), and it only allows one. */
   codexTaken?: string;
+  /** Codex's hooks.json has Varys's hooks. */
+  codexHooks: boolean;
+  /** With `cli`: Codex's hooks.json has every hook this copy of Varys installs, running it. */
+  codexHooksCurrent?: boolean;
 }
 
 export async function hookStatus(
   locations: HookLocations,
   cli?: readonly string[],
 ): Promise<HookState> {
-  const claude = await readClaudeSettings(locations.claudeSettings).catch(() => ({}) as Json);
+  const claude = await readJsonObject(locations.claudeSettings).catch(() => ({}) as Json);
   const installed = (claude.hooks ?? {}) as Json;
   const codexText = (await exists(locations.codexConfig))
     ? await readFile(locations.codexConfig, "utf8")
     : "";
+  const codexFile = await readJsonObject(locations.codexHooks).catch(() => ({}) as Json);
+  const codexInstalled = (codexFile.hooks ?? {}) as Json;
   const state: HookState = {
     claude: allClaudeEvents.some((event) => hasVarys(installed[event])),
     codex: varysNotifyLine.test(codexText),
+    codexHooks: allCodexEvents.some((event) => hasVarys(codexInstalled[event], isCodexHook)),
   };
   if (cli !== undefined) {
     state.claudeCurrent = claudeHooks(cli).every(([event, hook]) =>
@@ -299,6 +387,9 @@ export async function hookStatus(
     }
     const taken = state.codex ? undefined : notifyLine.exec(codexText)?.[0].trim();
     if (taken !== undefined) state.codexTaken = taken;
+    state.codexHooksCurrent = codexHooks(cli, taken !== undefined).every(([event, hook]) =>
+      JSON.stringify(codexInstalled[event] ?? []).includes(JSON.stringify(hook.command)),
+    );
   }
   return state;
 }

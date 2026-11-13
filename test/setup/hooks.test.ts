@@ -6,6 +6,7 @@ import {
   claudeAllowedCommand,
   claudeApproveCommand,
   claudeHookCommand,
+  codexHookCommand,
   codexNotifyLine,
   hookLocations,
   hookStatus,
@@ -115,7 +116,11 @@ describe("agent hooks", () => {
       },
     ]);
     expect(lines.at(-1)).toBe("Claude Code hooks: already installed.");
-    expect(await hookStatus(locations())).toEqual({ claude: true, codex: false });
+    expect(await hookStatus(locations())).toEqual({
+      claude: true,
+      codex: false,
+      codexHooks: false,
+    });
     expect(await hookStatus(locations(), cli)).toMatchObject({ claudeCurrent: true });
   });
 
@@ -130,7 +135,11 @@ describe("agent hooks", () => {
     await remove();
 
     expect(await claudeSettings()).toEqual({ hooks: { Notification: [{ hooks: [own] }] } });
-    expect(await hookStatus(locations())).toEqual({ claude: false, codex: false });
+    expect(await hookStatus(locations())).toEqual({
+      claude: false,
+      codex: false,
+      codexHooks: false,
+    });
   });
 
   it("creates Claude Code settings when there are none and leaves no trace on removal", async () => {
@@ -159,7 +168,7 @@ describe("agent hooks", () => {
     await install();
     const installed = await readFile(join(home, ".codex", "config.toml"), "utf8");
     expect(installed).toBe(`${codexNotifyLine(cli)}\n${config}`);
-    expect(await hookStatus(locations())).toEqual({ claude: false, codex: true });
+    expect(await hookStatus(locations())).toEqual({ claude: false, codex: true, codexHooks: true });
 
     await remove();
     expect(await readFile(join(home, ".codex", "config.toml"), "utf8")).toBe(config);
@@ -180,6 +189,68 @@ describe("agent hooks", () => {
     ).toEqual({
       claudeSettings: join("/cfg/claude", "settings.json"),
       codexConfig: join("/cfg/codex", "config.toml"),
+      codexHooks: join("/cfg/codex", "hooks.json"),
     });
+  });
+
+  const codexHooks = async () =>
+    JSON.parse(await readFile(join(home, ".codex", "hooks.json"), "utf8"));
+
+  it("adds Codex hooks for a session's start, prompts and end, keeping the user's own", async () => {
+    await mkdir(join(home, ".codex"));
+    const mine = { type: "command", command: "~/bin/log-prompt", timeout: 2 };
+    await writeFile(
+      join(home, ".codex", "hooks.json"),
+      JSON.stringify({ description: "mine", hooks: { UserPromptSubmit: [{ hooks: [mine] }] } }),
+    );
+    await install();
+    await install();
+    const command = codexHookCommand(cli);
+    expect(await codexHooks()).toEqual({
+      description: "mine",
+      hooks: {
+        UserPromptSubmit: [
+          { hooks: [mine] },
+          { hooks: [{ type: "command", command, timeout: 5, async: true }] },
+        ],
+        SessionStart: [{ hooks: [{ type: "command", command, timeout: 5 }] }],
+        SessionEnd: [{ hooks: [{ type: "command", command, timeout: 3 }] }],
+      },
+    });
+    // A turn's end still comes from the notify line, so it isn't reported twice.
+    expect((await codexHooks()).hooks.Stop).toBeUndefined();
+    expect(lines.join("\n")).toContain("type /hooks in Codex");
+    expect(await hookStatus(locations(), cli)).toMatchObject({
+      codex: true,
+      codexHooks: true,
+      codexHooksCurrent: true,
+    });
+
+    await remove();
+    expect(await codexHooks()).toEqual({
+      description: "mine",
+      hooks: { UserPromptSubmit: [{ hooks: [mine] }] },
+    });
+  });
+
+  it("hears a Codex turn end from a hook when another notify program holds the line", async () => {
+    await mkdir(join(home, ".codex"));
+    await writeFile(join(home, ".codex", "config.toml"), 'notify = ["terminal-notifier"]\n');
+    await install();
+    expect((await codexHooks()).hooks.Stop).toEqual([
+      { hooks: [{ type: "command", command: codexHookCommand(cli), timeout: 5 }] },
+    ]);
+    expect(await hookStatus(locations(), cli)).toMatchObject({ codexHooksCurrent: true });
+    // The user's own program goes: the notify line becomes Varys's, and the Stop hook goes.
+    await writeFile(join(home, ".codex", "config.toml"), "");
+    await install();
+    expect((await codexHooks()).hooks.Stop).toBeUndefined();
+  });
+
+  it("refuses to touch Codex hooks it can't parse", async () => {
+    await mkdir(join(home, ".codex"));
+    await writeFile(join(home, ".codex", "hooks.json"), "{ not json");
+    expect(await install()).toBe(1);
+    expect(await readFile(join(home, ".codex", "hooks.json"), "utf8")).toBe("{ not json");
   });
 });

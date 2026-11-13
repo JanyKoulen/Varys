@@ -608,23 +608,23 @@ describe("doctor", () => {
         return (await deps().run?.(command, args)) ?? { code: 1, stdout: "" };
       },
     });
-    expect(await doctor(codex)).toBe(2);
+    expect(await doctor(codex)).toBe(3);
     expect(errors).toEqual([
       "! Codex's varys MCP server runs /Users/a/Varys/dist/cli/main.js, not this copy (/opt/varys/cli/main.js).",
       "  Fix: run `varys setup --skip-models` to point it here.",
       "! Codex's notification runs /Users/a/Varys/dist/cli/main.js, not this copy (/opt/varys/cli/main.js).",
+      "  Fix: run `varys hooks install`.",
+      "! Codex's hooks aren't installed, so Varys doesn't see a Codex session until its first turn ends.",
       "  Fix: run `varys hooks install`.",
     ]);
 
     errors = [];
     lines = [];
     await writeFile(codexConfig, 'notify = ["terminal-notifier"]\n');
-    expect(await doctor(codex)).toBe(1);
+    expect(await doctor(codex)).toBe(2);
     expect(lines.join("\n")).toContain(
       'Codex already runs its own notify program (notify = ["terminal-notifier"]) and allows only one, ' +
-        "so Varys left it as it is and can't hear when Codex finishes. To use Varys's instead, " +
-        `replace that line in ${codexConfig} with: notify = ["node", "/opt/varys/cli/main.js", ` +
-        '"notify", "--source", "codex"]',
+        "so Varys left it as it is and hears when a Codex turn ends from a hook instead.",
     );
   });
 

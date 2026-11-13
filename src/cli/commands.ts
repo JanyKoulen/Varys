@@ -220,14 +220,20 @@ const ask: Command = async (args, { output, client }) => {
 };
 
 /**
- * What a Claude Code session is told when it starts while Varys is running, so any session
- * can reach the user out loud, not only the ones Varys started.
+ * What a session is told when it starts while Varys is running, so any session can reach the
+ * user out loud, not only the ones Varys started. Only a session that takes messages, such as
+ * Claude Code's, hears that `when` messages it later.
  */
-export const varysNote = [
-  "Varys is running on this computer: the user's voice assistant, with the room's camera, microphone and speaker.",
-  "If you need the user (a question, a decision, or work they'd want to hear is done), you can reach them out loud with the varys MCP tools: look sees the room through the camera (to check whether they're at their desk), say speaks a short line, ask asks a question out loud and returns their spoken answer, and when waits (with no tokens used) for them to come back to their desk, a sound like the doorbell, or another event, then messages this session so you can carry on.",
-  "Use them only when the user would want to hear it now, in one or two short spoken sentences.",
-].join("\n");
+export function varysNote(takesMessages: boolean): string {
+  const then = takesMessages
+    ? "then messages this session so you can carry on"
+    : "then says the line you give it";
+  return [
+    "Varys is running on this computer: the user's voice assistant, with the room's camera, microphone and speaker.",
+    `If you need the user (a question, a decision, or work they'd want to hear is done), you can reach them out loud with the varys MCP tools: look sees the room through the camera (to check whether they're at their desk), say speaks a short line, ask asks a question out loud and returns their spoken answer, and when waits (with no tokens used) for them to come back to their desk, a sound like the doorbell, or another event, ${then}.`,
+    "Use them only when the user would want to hear it now, in one or two short spoken sentences.",
+  ].join("\n");
+}
 
 /**
  * Called from agents' hooks, e.g. Claude Code's and Codex's. It must never block or fail the user's session, so
@@ -290,7 +296,10 @@ const notify: Command = async (args, { output, client, env, paths, readStdin, fi
           // Varys answered, so it is running: tell the new session it can use it.
           if (starting) {
             result = JSON.stringify({
-              hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: varysNote },
+              hookSpecificOutput: {
+                hookEventName: "SessionStart",
+                additionalContext: varysNote(socket !== undefined && socket !== ""),
+              },
             });
           }
         })(),
