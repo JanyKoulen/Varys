@@ -27,6 +27,7 @@ import { faceFileName, faceProgress, parseVisionConfig } from "../vision/index.j
 import { pickedKeys } from "../voice/config.js";
 import { voiceFileName, voiceProgress } from "../voice/your-voice.js";
 import { codexNotifyLine, hookLocations, hookStatus, varysEntryIn } from "./hooks.js";
+import { checkPermission, type MacPermission, macPermissions } from "./mac-access.js";
 import { modelInstallers } from "./models.js";
 import { checkOpenAIKey, type KeyCheck } from "./openai-check.js";
 import { describeKeySource, findOpenAIKey, placeholderWarning } from "./openai-key.js";
@@ -77,6 +78,8 @@ export interface DoctorDependencies {
     config: unknown,
   ) => Promise<{ label: string; installed: boolean; background?: boolean }[]>;
   now?: () => Date;
+  /** Whether a Mac permission switch is on for the app Varys runs in; macOS's own by default. */
+  macSwitch?: (id: MacPermission["id"]) => Promise<boolean | undefined>;
 }
 
 /** The first Claude Code with cross-session messaging, which Varys delivers the user's words by. */
@@ -457,12 +460,31 @@ export async function doctor(deps: DoctorDependencies): Promise<number> {
     await checkInboxes(deps, { pass, note, problem });
   }
 
+  await checkMacSwitches(deps, { pass, note, problem });
+
   output.out(
     problems === 0
       ? "Everything looks good."
       : `${problems} problem${problems === 1 ? "" : "s"} to fix; see the ! lines.`,
   );
   return problems;
+}
+
+/**
+ * What macOS lets Varys's chats do in other apps. Each is the user's choice, so one that is off
+ * is a note with how to turn it on, not a problem.
+ */
+async function checkMacSwitches(deps: DoctorDependencies, { pass, note }: Report) {
+  const check = deps.macSwitch ?? ((id: MacPermission["id"]) => checkPermission(id));
+  for (const permission of macPermissions) {
+    const on = await check(permission.id);
+    if (on === true) pass(`Mac ${permission.title}: on, so Varys's chats can ${permission.gives}`);
+    else if (on === false) {
+      note(
+        `Mac ${permission.title}: off, so Varys's chats can't ${permission.gives}; \`varys permissions\` turns it on`,
+      );
+    }
+  }
 }
 
 /** The local models setup installs, and whether each is there. */

@@ -22,6 +22,8 @@ Commands:
                       check it all (--local for on-device voices, --agent codex,
                       --agent none for no agent of Varys's own, --skip-models)
   doctor              Check each piece of the setup and print a fix for anything wrong
+  permissions         On a Mac, see and turn on what Varys's chats may do in your apps:
+                      Accessibility, Automation, Screen Recording, Full Disk Access
   start               Run Varys: console, phones, cameras, "Hey Varys" and routines
                       (--port 8443, --verbose to also show the trace in the terminal)
   use [<role> <device>]

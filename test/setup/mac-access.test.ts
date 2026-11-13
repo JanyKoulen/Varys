@@ -4,7 +4,10 @@ import {
   accessibilityRule,
   accessibilitySettings,
   appRunningVarys,
+  askPermission,
+  checkPermission,
   hasAccessibility,
+  macPermissions,
 } from "../../src/setup/mac-access.js";
 
 describe("appRunningVarys", () => {
@@ -25,22 +28,56 @@ describe("accessibilityAdvice", () => {
   });
 });
 
-describe("hasAccessibility", () => {
-  it("reads macOS's answer, and asks with its dialog only when told to", async () => {
+const answers =
+  (answer: string, scripts: string[] = []) =>
+  async (script: string) => {
+    scripts.push(script);
+    return answer;
+  };
+
+describe("checkPermission and askPermission", () => {
+  it("reads macOS's answer, and asks with its dialog only when asking", async () => {
     const scripts: string[] = [];
-    const run = (answer: string) => async (script: string) => {
-      scripts.push(script);
-      return answer;
-    };
-    expect(await hasAccessibility({ platform: "darwin", run: run("true") })).toBe(true);
-    expect(await hasAccessibility({ platform: "darwin", run: run("false"), ask: true })).toBe(
-      false,
+    expect(await hasAccessibility({ platform: "darwin", run: answers("true", scripts) })).toBe(
+      true,
     );
+    expect(
+      await hasAccessibility({ platform: "darwin", run: answers("false", scripts), ask: true }),
+    ).toBe(false);
     expect(scripts[0]).toContain("AXIsProcessTrusted()");
     expect(scripts[1]).toContain("AXTrustedCheckOptionPrompt: true");
+    expect(
+      await checkPermission("screen", { platform: "darwin", run: answers("false", scripts) }),
+    ).toBe(false);
+    expect(scripts[2]).toContain("CGPreflightScreenCaptureAccess");
+    await askPermission("screen", { platform: "darwin", run: answers("false", scripts) });
+    expect(scripts[3]).toContain("CGRequestScreenCaptureAccess");
+  });
+  it("tells Full Disk Access by whether macOS's own permission list can be read", async () => {
+    const seen: string[] = [];
+    const probe = (result: "read" | "denied" | "missing") => async (path: string) => {
+      seen.push(path);
+      return result;
+    };
+    const base = { platform: "darwin" as const, home: "/Users/me" };
+    expect(await checkPermission("files", { ...base, probe: probe("read") })).toBe(true);
+    expect(await checkPermission("files", { ...base, probe: probe("denied") })).toBe(false);
+    expect(await checkPermission("files", { ...base, probe: probe("missing") })).toBeUndefined();
+    expect(seen[0]).toBe("/Users/me/Library/Application Support/com.apple.TCC/TCC.db");
+  });
+  it("checks Automation only by asking, and hears a no", async () => {
+    const run = answers("5");
+    expect(await checkPermission("automation", { platform: "darwin", run })).toBeUndefined();
+    expect(await askPermission("automation", { platform: "darwin", run })).toBe(true);
+    const refused = async () => {
+      throw new Error(
+        "execution error: Not authorized to send Apple events to System Events. (-1743)",
+      );
+    };
+    expect(await askPermission("automation", { platform: "darwin", run: refused })).toBe(false);
   });
   it("can't tell off a Mac or when the check fails", async () => {
-    expect(await hasAccessibility({ platform: "linux", run: async () => "true" })).toBeUndefined();
+    expect(await hasAccessibility({ platform: "linux", run: answers("true") })).toBeUndefined();
     const fails = async () => {
       throw new Error("osascript: not found");
     };
@@ -49,10 +86,12 @@ describe("hasAccessibility", () => {
 });
 
 describe("accessibilityRule", () => {
-  it("tells a Mac run which app to switch on and opens the page", () => {
+  it("tells a Mac run which app to switch on, for each refusal, with its page", () => {
     const rule = accessibilityRule({ TERM_PROGRAM: "Apple_Terminal" }, "darwin");
-    expect(rule).toContain("turn on Terminal in System Settings");
+    expect(rule).toContain("a switch for Terminal");
     expect(rule).toContain(accessibilitySettings);
+    for (const permission of macPermissions) expect(rule).toContain(permission.settings);
+    expect(rule).toContain("varys permissions");
   });
   it("says nothing elsewhere", () => {
     expect(accessibilityRule({}, "linux")).toBe("");

@@ -8,15 +8,8 @@ import {
   saveVoiceChoice,
   usesOpenAI,
 } from "../../app/config.js";
-import { openLink } from "../../chats/desktop-app.js";
 import type { VarysPaths } from "../../core/paths.js";
 import { defaultAgentStatus, defaultCliCommand, doctor } from "../../setup/doctor.js";
-import {
-  accessibilityAdvice,
-  accessibilitySettings,
-  appRunningVarys,
-  hasAccessibility,
-} from "../../setup/mac-access.js";
 import { type ModelInstaller, modelInstallers } from "../../setup/models.js";
 import { checkOpenAIKey, type KeyCheck } from "../../setup/openai-check.js";
 import { describeKeySource, findOpenAIKey } from "../../setup/openai-key.js";
@@ -30,6 +23,7 @@ import {
 } from "../../setup/setup.js";
 import type { Output } from "../commands.js";
 import { learnYou } from "./learn-you.js";
+import { type MacSwitches, macPermissionsStep } from "./mac-permissions.js";
 import { type Prompter, skipped } from "./prompts.js";
 import { type TryItDependencies, tryIt } from "./try-it.js";
 
@@ -47,13 +41,8 @@ export interface WizardDependencies {
   platform?: NodeJS.Platform;
   /** Builds the Mac's audio helper; by default, with the Mac's Swift compiler. */
   buildMacAudio?: BuildMacAudio;
-  /**
-   * Whether Accessibility is on for the app Varys runs in, asking with macOS's own dialog when
-   * it is off; undefined when that can't be told.
-   */
-  accessibility?: () => Promise<boolean | undefined>;
-  /** Opens a page, e.g. a System Settings pane; by default, with the computer's own opener. */
-  openPage?: (url: string) => Promise<void>;
+  /** Reads and asks for the Mac's permission switches; macOS's own by default. */
+  macSwitches?: MacSwitches;
   agentStatus?: (name: string) => Promise<{ ok: boolean; reason?: string }>;
   exec?: (command: string, args: string[]) => Promise<number | null>;
   installers?: (config: unknown, paths: VarysPaths) => Promise<ModelInstaller[]>;
@@ -261,18 +250,10 @@ export async function runSetupWizard(deps: WizardDependencies): Promise<WizardRe
       `Varys uses the console page in Chrome for sound until the Mac audio helper builds (${helper.reason}).`,
     );
   }
-  // On a Mac, Varys's chats read and press things in apps only with Accessibility on.
+  // On a Mac, what macOS lets Varys's chats do in other apps.
   if ((deps.platform ?? process.platform) === "darwin") {
-    const allowed = await (deps.accessibility ?? (() => hasAccessibility({ ask: true })))();
-    if (allowed === true) {
-      p.done("Varys's chats can read and press things in your apps (Accessibility is on)");
-    } else if (allowed === false) {
-      p.problem(
-        "Varys's chats can't read or press anything in your apps yet.",
-        `To let them, ${accessibilityAdvice(appRunningVarys(env))}. Varys opened that page for you.`,
-      );
-      await (deps.openPage ?? openLink)(accessibilitySettings).catch(() => {});
-    }
+    p.heading("What may Varys do on this Mac?");
+    await macPermissionsStep(p, env, deps.macSwitches);
   }
   const found: string[] = [];
   const check: Output = { out: quiet, err: (line) => found.push(line) };

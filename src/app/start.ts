@@ -934,7 +934,7 @@ export async function start(
   print(`  Status:  ${status.join(", ") || "nothing is enabled"}`);
   if ((await hasAccessibility()) === false) {
     print(
-      `  Mac:     Varys's chats can't read or press anything in your apps: ${accessibilityAdvice(appRunningVarys(env))}`,
+      `  Mac:     Varys's chats can't read or press anything in your apps: ${accessibilityAdvice(appRunningVarys(env))}, or run \`varys permissions\``,
     );
   }
   print(`  Folder:  ${paths.agent}  (routines, profile, general sessions)`);
