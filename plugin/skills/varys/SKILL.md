@@ -142,6 +142,12 @@ again while the work is still going, add `- mcp: varys/say` and call the varys `
 the final reply is spoken afterwards. Optional `model` (for example `haiku`) is passed to
 the agent CLI for that routine.
 
+### Once, or every time
+
+"Tell me when the doorbell rings" or "let me know when I'm back at my desk" is about once: call
+`when`. "Every time", "whenever", "always", "each morning" or "from now on" is a routine. If
+you can't tell, do it once and offer, in the same sentence, to make it happen every time.
+
 ### Adding or changing a routine
 
 1. List the folder and read the routine first if it exists. Change only what the user asked
@@ -152,7 +158,27 @@ the agent CLI for that routine.
 4. Write the instructions as you would brief a colleague: what to check, what to say, and
    when to stay quiet. Remind the routine that its reply is spoken.
 5. Run `varys check` and fix every problem it reports. Varys ignores invalid routines.
-6. Tell the user in one sentence what the routine will now do and when.
+6. Tell the user in one or two spoken sentences what will happen and when, as they will
+   notice it ("From now on, when someone comes in, I'll say welcome back and tell you your
+   next meeting."), and that they can ask you to change or pause it. Say so if it fires for
+   anyone, not just them: Varys can't tell who walked in before the routine looks.
+
+### Seeing, pausing and removing routines
+
+- **"What routines do I have?"** Read the files in the routines folder and say each one in a
+  short spoken sentence: when it runs and what it does, in the user's words, not file names,
+  YAML or tool names. Mention paused ones last, as paused. `varys check` lists any that are
+  broken and why.
+- **"Why did you say that?" or "why didn't you greet me?"** `memory/recent.md` and the recent
+  events in your prompt say which routine ran, why, and whether it had nothing to say or
+  failed. Answer from that in a sentence, and offer to change or pause it.
+- **Pause** ("stop the morning briefing for now"): set `enabled: false`. **Resume**: take the
+  line out. Varys picks either up within seconds; no restart.
+- **Remove**: deleting the file can't be undone, so ask once ("Delete the morning briefing, or
+  just pause it?") unless they clearly said delete.
+- **Ideas** ("what can you automate?", or the user has no routines but `walk-in.md`): offer two
+  or three in a sentence each, picked from [references/examples/](references/examples/) and
+  what they have connected (a calendar, mail, a coding agent), and build the one they choose.
 
 Besides Varys's own events, `on:` can name any event of lowercase letters, digits, `_` or `-`.
 Varys emits `lights_on` itself when a camera's picture jumps from dark to bright, and a

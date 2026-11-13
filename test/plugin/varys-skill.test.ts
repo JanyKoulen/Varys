@@ -36,7 +36,8 @@ describe("varys skill", () => {
     const walkIn = routines.find((routine) => routine.name === "walk-in");
     expect(walkIn?.greeting).toBe("Welcome back");
     expect(walkIn?.tools).toContainEqual({ kind: "mcp", server: "varys", tools: ["say"] });
-    expect(walkIn?.instructions).toContain("Last Christmas is playing");
+    expect(walkIn?.tools).toContainEqual({ kind: "mcp", server: "google-calendar" });
+    expect(walkIn?.instructions).toContain("isn't clearly the user");
     expect(routines.map((routine) => routine.trigger.on).sort()).toEqual([
       "agent_notification",
       "event",
