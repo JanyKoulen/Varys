@@ -312,11 +312,29 @@ async function writeConfigFile(path: string, config: unknown): Promise<void> {
   await writePrivateFile(path, `${JSON.stringify(config, null, 2)}\n`);
 }
 
+/** Picks still being saved, by config file: each waits for the one before. */
+const placeSaves = new Map<string, Promise<void>>();
+
 /**
  * Keeps the device picked for a role in a place, or removes the pick for automatic. Writes an
- * old `devices` section as places first, so nothing else in the file changes.
+ * old `devices` section as places first, so nothing else in the file changes. Picks are saved one
+ * at a time: two at once, e.g. an agent picking a camera and a microphone together, would each
+ * write over the other's.
  */
-export async function savePlaceChoice(
+export function savePlaceChoice(
+  path: string,
+  place: string,
+  role: Role,
+  device: string | undefined,
+): Promise<void> {
+  const saved = (placeSaves.get(path) ?? Promise.resolve())
+    .catch(() => {})
+    .then(() => writePlaceChoice(path, place, role, device));
+  placeSaves.set(path, saved);
+  return saved;
+}
+
+async function writePlaceChoice(
   path: string,
   place: string,
   role: Role,

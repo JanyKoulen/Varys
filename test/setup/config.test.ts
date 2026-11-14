@@ -77,6 +77,17 @@ describe("places in config.json", () => {
       home: { devices: "all", folders: "all", camera: "Sam's iPhone" },
     });
   });
+
+  it("keeps both picks when two are saved at once", async () => {
+    await writeFile(file, "{}\n");
+    await Promise.all([
+      savePlaceChoice(file, "home", "microphone", "phone"),
+      savePlaceChoice(file, "home", "camera", "laptop"),
+    ]);
+    expect(JSON.parse(await readFile(file, "utf8")).places).toEqual({
+      home: { devices: "all", folders: "all", microphone: "phone", camera: "laptop" },
+    });
+  });
 });
 
 describe("the voice choice in config.json", () => {
