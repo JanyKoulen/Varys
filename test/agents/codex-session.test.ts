@@ -1,8 +1,8 @@
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createCodexAgent } from "../../src/agents/codex.js";
 import { codexItemTool, codexTurnReply } from "../../src/agents/codex-session.js";
 import type { AgentSession, ToolGrant } from "../../src/core/providers.js";
@@ -48,6 +48,34 @@ describe("Codex session", () => {
   }
 
   const recorded = async () => JSON.parse(await readFile(record, "utf8")) as Recorded;
+
+  /**
+   * Opens a session and runs one turn on it, so the app-server is up: a turn's time limit
+   * counts from when it is sent, and a busy machine can take most of a short one to start node.
+   */
+  async function openWarm() {
+    const live = open();
+    expect(await live.send({ prompt: "warm up", timeoutMs: 5000 })).toMatchObject({ ok: true });
+    return live;
+  }
+
+  /** Opens a session on an app-server written for one test, as a node script. */
+  async function openScript(source: string) {
+    const script = join(scratch, "app-server.mjs");
+    await writeFile(script, source);
+    const agent = createCodexAgent({
+      cwd: scratch,
+      command: process.execPath,
+      commandArgs: [script],
+      killGraceMs: 200,
+    });
+    session = agent.openSession?.({ runId: "run-1", tools: [{ kind: "read" }] });
+    if (session === undefined) throw new Error("no session support");
+    return session;
+  }
+
+  /** An app-server that reads every request and answers none. */
+  const silentServer = "process.stdin.resume();\n";
 
   it("answers several turns in one thread, streaming the spoken words", async () => {
     const live = open();
@@ -108,26 +136,27 @@ describe("Codex session", () => {
     const live = open();
     const reply = live.send({ prompt: "slow one", timeoutMs: 5000 });
     expect(live.steer?.("also tomorrow")).toBe(false); // Codex hasn't started the turn yet.
-    await new Promise((resolve) => setTimeout(resolve, 100));
-    expect(live.steer?.("also tomorrow")).toBe(true);
+    // A refused steer changes nothing, so asking until Codex has started the turn is safe,
+    // however long the fake app-server takes to start on a busy machine.
+    await vi.waitFor(() => expect(live.steer?.("also tomorrow")).toBe(true));
     expect((await reply).spoken).toBe("Turn 1: slow one + also tomorrow");
     expect(live.steer?.("too late")).toBe(false);
   });
 
   it("stops a turn on timeout and keeps the process for the next", async () => {
-    const live = open();
+    const live = await openWarm();
     expect(await live.send({ prompt: "hang", timeoutMs: 150 })).toMatchObject({
       error: "timeout",
     });
     expect(live.alive).toBe(true);
     expect(await live.send({ prompt: "next", timeoutMs: 5000 })).toMatchObject({
-      spoken: "Turn 2: next",
+      spoken: "Turn 3: next",
     });
     expect((await recorded()).requests.map((each) => each.method)).toContain("turn/interrupt");
   });
 
   it("cancels through the signal", async () => {
-    const live = open();
+    const live = await openWarm();
     const controller = new AbortController();
     const reply = live.send({ prompt: "hang", timeoutMs: 5000 }, controller.signal);
     setTimeout(() => controller.abort(), 100);
@@ -136,11 +165,55 @@ describe("Codex session", () => {
   });
 
   it("ends the process when Codex ignores the interrupt", async () => {
-    const live = open();
+    const live = await openWarm();
     expect(await live.send({ prompt: "hang deaf", timeoutMs: 100 })).toMatchObject({
       error: "timeout",
     });
     expect(await live.send({ prompt: "next", timeoutMs: 5000 })).toMatchObject({
+      error: "crash",
+    });
+    expect(live.alive).toBe(false);
+  });
+
+  it("gives up on a turn when Codex never gets ready, and on the session too", async () => {
+    const live = await openScript(silentServer);
+    expect(await live.send({ prompt: "hi", timeoutMs: 150 })).toMatchObject({ error: "timeout" });
+    expect(live.alive).toBe(false);
+    // The turn after it isn't held up behind the first.
+    expect(await live.send({ prompt: "again", timeoutMs: 5000 })).toMatchObject({ ok: false });
+  });
+
+  it("cancels a turn while Codex is still getting ready", async () => {
+    const live = await openScript(silentServer);
+    const controller = new AbortController();
+    const reply = live.send({ prompt: "hi", timeoutMs: 60_000 }, controller.signal);
+    setTimeout(() => controller.abort(), 50);
+    expect(await reply).toMatchObject({ error: "cancelled" });
+  });
+
+  it("ends the process when Codex never starts the turn it stopped", async () => {
+    // Answers the first turn, then never answers `turn/start` again.
+    const live = await openScript(`
+      import { createInterface } from "node:readline";
+      const send = (message) => process.stdout.write(JSON.stringify(message) + "\\n");
+      let turns = 0;
+      createInterface({ input: process.stdin }).on("line", (line) => {
+        const { id, method } = JSON.parse(line);
+        if (method === "initialize") send({ id, result: {} });
+        if (method === "thread/start") send({ id, result: { thread: { id: "thread-1" } } });
+        if (method !== "turn/start" || ++turns > 1) return;
+        send({ id, result: { turn: { id: "turn-1" } } });
+        const text = JSON.stringify({ ok: true, spoken: "Ready." });
+        const item = { type: "agentMessage", id: "m", text };
+        send({ method: "item/completed", params: { turnId: "turn-1", item } });
+        send({ method: "turn/completed", params: { turn: { id: "turn-1", status: "completed" } } });
+      });
+    `);
+    expect(await live.send({ prompt: "hi", timeoutMs: 5000 })).toMatchObject({ ok: true });
+    expect(await live.send({ prompt: "hang", timeoutMs: 100 })).toMatchObject({
+      error: "timeout",
+    });
+    expect(await live.send({ prompt: "next", timeoutMs: 2000 })).toMatchObject({
       error: "crash",
     });
     expect(live.alive).toBe(false);

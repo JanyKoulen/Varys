@@ -40,9 +40,29 @@ interface Turn {
   /** Reads the spoken field out of the reply's JSON as it is written. */
   spoken: ((json: string) => string) | undefined;
   onText: AgentTurn["onText"];
-  timer: NodeJS.Timeout;
-  signal: AbortSignal | undefined;
-  onAbort: () => void;
+}
+
+/** A turn's time limit and cancel signal, watched from the moment the turn is asked for. */
+interface TurnLimit {
+  /** Resolves with the reply that ends the turn, once its time is up or it is cancelled. */
+  reached: Promise<AgentReply>;
+  /** Stops watching. */
+  clear: () => void;
+}
+
+function watchTurnLimit(timeoutMs: number, signal: AbortSignal | undefined): TurnLimit {
+  let clear = () => {};
+  const reached = new Promise<AgentReply>((resolve) => {
+    const onAbort = () => resolve({ ok: false, spoken: "", error: "cancelled" });
+    const timer = setTimeout(() => resolve({ ok: false, spoken: "", error: "timeout" }), timeoutMs);
+    signal?.addEventListener("abort", onAbort, { once: true });
+    if (signal?.aborted === true) onAbort();
+    clear = () => {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", onAbort);
+    };
+  });
+  return { reached, clear };
 }
 
 const maxStderr = 64 * 1024;
@@ -170,8 +190,6 @@ export function openCodexSession(
     const turn = current;
     if (turn === undefined) return;
     current = undefined;
-    clearTimeout(turn.timer);
-    turn.signal?.removeEventListener("abort", turn.onAbort);
     turn.resolve(reply);
   };
 
@@ -375,13 +393,11 @@ export function openCodexSession(
   });
 
   /**
-   * Stops the turn with Codex's own interrupt, which keeps the process. If Codex doesn't
-   * confirm in time, the process ends instead.
+   * Stops a turn Varys gave up on with Codex's own interrupt, which keeps the process. The
+   * turn may not have started yet: Codex has `killGraceMs` from now to start it and confirm the
+   * interrupt, or the process ends instead. The next turn waits for this.
    */
-  const interrupt = (turnId: string | undefined) => {
-    if (!alive || child === undefined || threadId === undefined || turnId === undefined) return;
-    stopped.add(turnId);
-    const confirmed = request("turn/interrupt", { threadId, turnId });
+  const interrupt = (started: Promise<string | undefined>) => {
     settled = new Promise<void>((resolve) => {
       const timer = setTimeout(() => {
         alive = false;
@@ -389,22 +405,27 @@ export function openCodexSession(
         resolve();
       }, killGraceMs);
       timer.unref();
-      void confirmed.then((response) => {
+      void started.then(askToStop).then(() => {
         clearTimeout(timer);
-        if (response.error !== undefined && alive) {
-          // "No active turn": it had already ended, which is fine.
-          if (!/no active turn/i.test(errorText(response))) {
-            alive = false;
-            stop();
-          }
-        }
         resolve();
       });
     });
   };
 
-  const runTurn = async (turn: AgentTurn, signal: AbortSignal | undefined): Promise<AgentReply> => {
-    if (!read.ok) return { ok: false, spoken: "", error: "denied", detail: read.reason };
+  /** Asks Codex to stop a turn it started; ends the process if Codex says no. */
+  const askToStop = async (turnId: string | undefined) => {
+    if (!alive || threadId === undefined || turnId === undefined) return;
+    stopped.add(turnId);
+    const response = await request("turn/interrupt", { threadId, turnId });
+    // "No active turn": it had already ended, which is fine.
+    if (response.error !== undefined && alive && !/no active turn/i.test(errorText(response))) {
+      alive = false;
+      stop();
+    }
+  };
+
+  /** Why no turn can start, once Codex is ready for one; undefined when one can. */
+  const readyForTurn = async (): Promise<AgentReply | undefined> => {
     const problem = await ready;
     if (problem !== undefined) {
       return {
@@ -418,11 +439,37 @@ export function openCodexSession(
     if (!alive || threadId === undefined) {
       return { ok: false, spoken: "", error: "crash", detail: "session ended" };
     }
-    if (signal?.aborted === true) return { ok: false, spoken: "", error: "cancelled" };
+    return undefined;
+  };
+
+  const runTurn = async (turn: AgentTurn, signal: AbortSignal | undefined): Promise<AgentReply> => {
+    if (!read.ok) return { ok: false, spoken: "", error: "denied", detail: read.reason };
+    // The time limit and the cancel count from now, not from when Codex is ready: a Codex that
+    // never answers must not hold this turn, nor every turn queued behind it.
+    const limit = watchTurnLimit(turn.timeoutMs, signal);
+    try {
+      const blocked = await Promise.race([readyForTurn(), limit.reached]);
+      if (blocked?.error === "timeout" && threadId === undefined && alive) {
+        // A whole turn's time without a thread: Codex won't start one now. Ending the process
+        // lets the next turn find the session gone, and open another.
+        alive = false;
+        stop();
+      }
+      if (blocked !== undefined) return blocked;
+      return await startTurn(turn, limit);
+    } finally {
+      limit.clear();
+    }
+  };
+
+  /** Runs the turn on Codex's thread; resolves once it ends, or the limit ends it first. */
+  const startTurn = (turn: AgentTurn, limit: TurnLimit): Promise<AgentReply> => {
     const images = turn.images ?? [];
     for (const image of images) {
       const bad = checkImage(image, options.cwd);
-      if (bad !== undefined) return { ok: false, spoken: "", error: "denied", detail: bad };
+      if (bad !== undefined) {
+        return Promise.resolve({ ok: false, spoken: "", error: "denied", detail: bad });
+      }
     }
     const input = [
       ...images.map((path) => ({ type: "localImage", path })),
@@ -453,27 +500,20 @@ export function openCodexSession(
         }
         return undefined;
       });
-      const end = (reply: AgentReply) => {
-        finishTurn(reply);
-        // The turn may still be running inside Codex, or not have started yet: stop it once it
-        // has, and keep the process if Codex confirms. The next turn waits for that.
-        settled = started.then((id) => {
-          interrupt(id);
-          return settled;
-        });
-      };
       mine = {
         resolve,
         onProgress: turn.onProgress,
         spoken: turn.onText === undefined ? undefined : createSpokenFieldReader(),
         onText: turn.onText,
-        timer: setTimeout(() => end({ ok: false, spoken: "", error: "timeout" }), turn.timeoutMs),
-        signal,
-        onAbort: () => end({ ok: false, spoken: "", error: "cancelled" }),
       };
       current = mine;
       turnStartTotals = totals;
-      signal?.addEventListener("abort", mine.onAbort, { once: true });
+      void limit.reached.then((reply) => {
+        if (current !== mine) return;
+        finishTurn(reply);
+        // The turn may still be running inside Codex: stop it there too.
+        interrupt(started);
+      });
       turn.onProgress?.({ type: "started" });
     });
   };
