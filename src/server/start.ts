@@ -210,8 +210,6 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
       sensor.call(peer);
     });
   };
-  attachLocalAudio(MAC_AUDIO_DEVICE_ID, options.macAudio);
-  attachLocalAudio(COMPUTER_AUDIO_DEVICE_ID, options.computerAudio);
   sensors.onChange(() => places.refresh());
   const activity = createActivityLog();
   const usage = await openUsageLog(join(home, "usage.json"), { log });
@@ -241,13 +239,25 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
     },
   });
 
-  await new Promise<void>((resolve, reject) => {
-    server.once("error", reject);
-    server.listen(port, options.host, () => {
-      server.off("error", reject);
-      resolve();
+  attachLocalAudio(MAC_AUDIO_DEVICE_ID, options.macAudio);
+  attachLocalAudio(COMPUTER_AUDIO_DEVICE_ID, options.computerAudio);
+  try {
+    await new Promise<void>((resolve, reject) => {
+      server.once("error", reject);
+      server.listen(port, options.host, () => {
+        server.off("error", reject);
+        resolve();
+      });
     });
-  });
+  } catch (error) {
+    // E.g. the port is taken. This computer's audio, ready now or later, is closed: its recorder
+    // would keep the microphone on and the process from exiting.
+    stopped = true;
+    closeSockets();
+    places.close();
+    for (const peer of [...localAudio.values()]) peer.close();
+    throw error;
+  }
   port = (server.address() as AddressInfo).port;
 
   // Each camera is a device from the start, with its camera on while pictures come in.
