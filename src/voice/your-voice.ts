@@ -1,5 +1,6 @@
 import { mkdir, readFile } from "node:fs/promises";
 import { dirname } from "node:path";
+import { z } from "zod";
 import { writePrivateFile } from "../core/files.js";
 import { installModel, isModelInstalled, modelPath } from "../core/model-store.js";
 import type { Pcm16Mono16k } from "../core/providers.js";
@@ -36,13 +37,22 @@ interface Sample {
   embedding: number[];
   /** Milliseconds of speech it was learned from. */
   ms: number;
-  at: string;
+  /** When it was learned; files from before this was kept don't say. */
+  at?: string;
 }
 
 interface Stored {
   model: string;
   samples: Sample[];
 }
+
+/** A file of samples as read back: a sample that doesn't fit is left out, not the whole file. */
+const storedFile = z.object({ model: z.string(), samples: z.array(z.unknown()) });
+const storedSample = z.looseObject({
+  embedding: z.array(z.number()),
+  ms: z.number(),
+  at: z.string().exactOptional(),
+});
 
 /** The file in Varys's home that keeps what it learned of the user's voice. */
 export const voiceFileName = "your-voice.json";
@@ -298,14 +308,12 @@ async function saveFile(file: string, text: string): Promise<void> {
 /** Samples kept from before; none if the file is missing, unreadable or from another model. */
 export async function loadVoiceSamples(file: string): Promise<Sample[]> {
   try {
-    const stored = JSON.parse(await readFile(file, "utf8")) as Partial<Stored>;
-    if (stored.model !== speakerModel.id || !Array.isArray(stored.samples)) return [];
-    return stored.samples.filter(
-      (sample): sample is Sample =>
-        Array.isArray(sample?.embedding) &&
-        sample.embedding.every((value) => typeof value === "number") &&
-        typeof sample.ms === "number",
-    );
+    const stored = storedFile.safeParse(JSON.parse(await readFile(file, "utf8")));
+    if (!stored.success || stored.data.model !== speakerModel.id) return [];
+    return stored.data.samples.flatMap((sample) => {
+      const parsed = storedSample.safeParse(sample);
+      return parsed.success ? [parsed.data] : [];
+    });
   } catch {
     return [];
   }

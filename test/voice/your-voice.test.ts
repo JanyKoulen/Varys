@@ -2,6 +2,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { speakerModel } from "../../src/voice/model-catalog.js";
 import {
   createYourVoice,
   type Embedder,
@@ -180,5 +181,18 @@ describe("your voice", () => {
     expect(await loadVoiceSamples(file)).toEqual([]);
     await writeFile(file, JSON.stringify({ model: "other", samples: [{ embedding: [1], ms: 1 }] }));
     expect(await loadVoiceSamples(file)).toEqual([]);
+    await writeFile(file, "null");
+    expect(await loadVoiceSamples(file)).toEqual([]);
+  });
+
+  it("keeps the samples that fit, including ones from before they said when", async () => {
+    const samples = [
+      { embedding: [1, 0], ms: 900, at: "2026-11-01T10:00:00.000Z" },
+      { embedding: [0, 1], ms: 800 },
+      { embedding: ["x"], ms: 700 },
+      null,
+    ];
+    await writeFile(file, JSON.stringify({ model: speakerModel.id, samples }));
+    expect(await loadVoiceSamples(file)).toEqual(samples.slice(0, 2));
   });
 });

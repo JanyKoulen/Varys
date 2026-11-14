@@ -160,13 +160,13 @@ export function createTapeRecorder(options: TapeRecorderOptions): TapeRecorder {
       };
       open.add(flushAll);
       const record = (dir: "sent" | "got", text: string) => {
-        let event: Record<string, unknown>;
+        let event: unknown;
         try {
-          event = JSON.parse(text) as Record<string, unknown>;
+          event = JSON.parse(text);
         } catch {
           return;
         }
-        if (typeof event !== "object" || event === null || typeof event.type !== "string") return;
+        if (!isRecord(event) || typeof event.type !== "string") return;
         const t = at();
         if (audioEvents.has(event.type)) {
           const ms = audioMs(dir === "sent" ? event.audio : event.delta);

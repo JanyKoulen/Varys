@@ -1,5 +1,6 @@
 import { open, stat } from "node:fs/promises";
 import { z } from "zod";
+import { isRecord } from "../core/unknown.js";
 import { noWords, oneOf, yesDespiteNo, yesWords } from "../voice/phrases.js";
 
 // Claude Code's PermissionRequest hook runs `varys approve` whenever a session shows "Allow?"
@@ -203,22 +204,16 @@ export function canonical(value: unknown): string {
   return JSON.stringify(value);
 }
 
-interface Block {
-  type?: unknown;
-  id?: unknown;
-  name?: unknown;
-  input?: unknown;
-  tool_use_id?: unknown;
-}
-
-function blocksOf(line: string): Block[] {
+/** The content blocks of one transcript line, e.g. a tool call; none for anything else. */
+function blocksOf(line: string): Record<string, unknown>[] {
+  let entry: unknown;
   try {
-    const entry = JSON.parse(line) as { message?: { content?: unknown } };
-    const content = entry.message?.content;
-    return Array.isArray(content) ? (content as Block[]) : [];
+    entry = JSON.parse(line);
   } catch {
     return [];
   }
+  const content = isRecord(entry) && isRecord(entry.message) ? entry.message.content : undefined;
+  return Array.isArray(content) ? content.filter(isRecord) : [];
 }
 
 /** Only the end of a long transcript is read: the tool call that is waiting is near the end. */

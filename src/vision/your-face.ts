@@ -1,5 +1,6 @@
 import { mkdir, readFile } from "node:fs/promises";
 import { dirname } from "node:path";
+import { z } from "zod";
 import { writePrivateFile } from "../core/files.js";
 import { errorMessage } from "../core/unknown.js";
 
@@ -43,6 +44,10 @@ interface Stored {
   model: string;
   samples: Sample[];
 }
+
+/** A file of samples as read back: a sample that doesn't fit is left out, not the whole file. */
+const storedFile = z.object({ model: z.string(), samples: z.array(z.unknown()) });
+const storedSample = z.looseObject({ embedding: z.array(z.number()).length(128), at: z.string() });
 
 /** The face model's id: samples from another model can't be compared. */
 const model = "face-embedder-sface";
@@ -252,15 +257,12 @@ async function saveFile(file: string, text: string): Promise<void> {
 /** Samples kept from before; none if the file is missing, unreadable or from another model. */
 export async function loadFaceSamples(file: string): Promise<Sample[]> {
   try {
-    const stored = JSON.parse(await readFile(file, "utf8")) as Partial<Stored>;
-    if (stored.model !== model || !Array.isArray(stored.samples)) return [];
-    return stored.samples.filter(
-      (sample): sample is Sample =>
-        Array.isArray(sample?.embedding) &&
-        sample.embedding.length === 128 &&
-        sample.embedding.every((value) => typeof value === "number") &&
-        typeof sample.at === "string",
-    );
+    const stored = storedFile.safeParse(JSON.parse(await readFile(file, "utf8")));
+    if (!stored.success || stored.data.model !== model) return [];
+    return stored.data.samples.flatMap((sample) => {
+      const parsed = storedSample.safeParse(sample);
+      return parsed.success ? [parsed.data] : [];
+    });
   } catch {
     return [];
   }
