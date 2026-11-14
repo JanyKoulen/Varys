@@ -187,3 +187,14 @@ describe("reading config.json", () => {
     await expect(readConfigFile(path)).rejects.toThrow(why);
   });
 });
+
+describe("conversation tools in config.json", () => {
+  it("says what is wrong with an entry, not only that it is wrong", () => {
+    expect(() => parseAppConfig({ agent: { conversationTools: [{ kind: "mcp" }] } })).toThrow(
+      /conversationTools\[0\]\.server/,
+    );
+    expect(() => parseAppConfig({ agent: { conversationTools: [{ kind: "usr" }] } })).toThrow(
+      /Expected 'user' \| 'read' \| 'web' \| 'mcp'/,
+    );
+  });
+});

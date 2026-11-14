@@ -14,17 +14,16 @@ import { pickedKeys, pickedProviders } from "../voice/config.js";
 // The agent, places and conversation sections of ~/.varys/config.json. Voice and vision read
 // their own sections from the same file.
 
-const toolEntry = z.union([
-  z.object({ kind: z.literal("user") }).strict(),
-  z.object({ kind: z.literal("read") }).strict(),
-  z.object({ kind: z.literal("web") }).strict(),
-  z
-    .object({
-      kind: z.literal("mcp"),
-      server: z.string().min(1),
-      tools: z.array(z.string()).exactOptional(),
-    })
-    .strict(),
+// By kind, so a mistake names what is wrong with the entry, e.g. a missing `server`.
+const toolEntry = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("user") }),
+  z.strictObject({ kind: z.literal("read") }),
+  z.strictObject({ kind: z.literal("web") }),
+  z.strictObject({
+    kind: z.literal("mcp"),
+    server: z.string().min(1),
+    tools: z.array(z.string()).exactOptional(),
+  }),
 ]);
 
 const agentId = z
