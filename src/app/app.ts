@@ -43,22 +43,22 @@ import type {
   TextToSpeech,
   TokenUsage,
 } from "../core/providers.js";
-import { loadRoutines } from "../routines/load.js";
-import { matchRoutines } from "../routines/match.js";
-import { profileFileName, readProfile } from "../routines/profile.js";
-import { createRecentEvents, describeEvent, type RecentEvents } from "../routines/recent-events.js";
-import type { Routine } from "../routines/routine.js";
-import { createRoutineRunner, type FrameAttacher, type RoutineRun } from "../routines/runner.js";
-import { createScheduler } from "../routines/schedule.js";
-import { createScheduleBook, scheduleBookFile } from "../routines/schedule-book.js";
+import { profileFileName, readProfile } from "../memory/profile.js";
+import { createRecentEvents, describeEvent, type RecentEvents } from "../memory/recent-events.js";
 import {
   createShelf,
   type Shelf,
   shelfFile,
   type TaskSession,
   taskIdPrefix,
-} from "../routines/shelf.js";
-import { recentFileName } from "../routines/workspace.js";
+} from "../memory/shelf.js";
+import { recentFileName } from "../memory/workspace.js";
+import { loadRoutines } from "../routines/load.js";
+import { matchRoutines } from "../routines/match.js";
+import type { Routine } from "../routines/routine.js";
+import { createRoutineRunner, type FrameAttacher, type RoutineRun } from "../routines/runner.js";
+import { createScheduler } from "../routines/schedule.js";
+import { createScheduleBook, scheduleBookFile } from "../routines/schedule-book.js";
 import { createWatches, defaultWatchMs, type Watch, watchMessage } from "../senses/watches.js";
 import type { ActivityDetail } from "../server/activity.js";
 import type { Places } from "../server/places.js";

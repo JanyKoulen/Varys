@@ -10,7 +10,7 @@ import {
   openedChatNote,
   openNewChat,
 } from "../../src/chats/desktop-app.js";
-import { createDayBook, type DayBook, type SavedDay } from "../../src/routines/day-session.js";
+import { createDayBook, type DayBook, type SavedDay } from "../../src/memory/day-session.js";
 
 describe("hasClaudeDesktop", () => {
   const installed = () => true;

@@ -12,7 +12,7 @@ import { type ControlClient, NotRunningError } from "../../control/control-clien
 import type { ViewState } from "../../control/control-protocol.js";
 import type { VarysPaths } from "../../core/paths.js";
 import { errorMessage } from "../../core/unknown.js";
-import { createDayBook, dayBookFile } from "../../routines/day-session.js";
+import { createDayBook, dayBookFile } from "../../memory/day-session.js";
 import {
   type Connection,
   type Frame,

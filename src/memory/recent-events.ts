@@ -164,3 +164,12 @@ export function createRecentEvents(options: RecentEventsOptions = {}): RecentEve
     flush: () => writing,
   };
 }
+
+/** Recent events are background for the run, not news to pass on again. */
+export function recentSection(digest: string): string {
+  return [
+    "Recent events, newest last. They are background: don't repeat what Varys already said or what",
+    "is marked as already told, unless the user asks about it.",
+    digest,
+  ].join("\n");
+}

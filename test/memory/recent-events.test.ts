@@ -2,7 +2,7 @@ import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { createRecentEvents, describeEvent } from "../../src/routines/recent-events.js";
+import { createRecentEvents, describeEvent } from "../../src/memory/recent-events.js";
 
 const morning = new Date(2026, 9, 18, 8, 30);
 

@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { type DayBook, dayChatName } from "../routines/day-session.js";
+import { type DayBook, dayChatName } from "../memory/day-session.js";
 
 /**
  * Whether chats should open in the Claude desktop app: on a Mac where it is installed, unless

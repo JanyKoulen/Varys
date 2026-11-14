@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { varysPaths } from "../../src/core/paths.js";
-import { createShelf, type Shelf, type ShelfOptions, shelfFile } from "../../src/routines/shelf.js";
+import { createShelf, type Shelf, type ShelfOptions, shelfFile } from "../../src/memory/shelf.js";
 
 const hour = 3_600_000;
 

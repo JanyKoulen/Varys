@@ -22,8 +22,8 @@ import type {
 import type { Output } from "../core/output.js";
 import type { VarysPaths } from "../core/paths.js";
 import { errorMessage } from "../core/unknown.js";
+import { profileFileName, profileMaxChars } from "../memory/profile.js";
 import { loadRoutines } from "../routines/load.js";
-import { profileFileName, profileMaxChars } from "../routines/profile.js";
 import { faceFileName, faceProgress, parseVisionConfig } from "../vision/index.js";
 import { pickedKeys } from "../voice/config.js";
 import { voiceFileName, voiceProgress } from "../voice/your-voice.js";

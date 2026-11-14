@@ -4,9 +4,9 @@ import type { Conductor, VoiceState as DeviceState } from "../conversation/condu
 import { speakerName } from "../conversation/conversation-log.js";
 import type { Unsubscribe } from "../core/event-bus.js";
 import type { AudioSource, FrameSource } from "../core/providers.js";
+import { taskIdPrefix } from "../memory/shelf.js";
 import type { Routine, Trigger } from "../routines/routine.js";
 import { nextFireTime } from "../routines/schedule.js";
-import { taskIdPrefix } from "../routines/shelf.js";
 import type { FacesInView } from "../senses/faces-in-view.js";
 import type { Places, Role } from "../server/places.js";
 import { decodeJpeg, encodeJpeg, fitWithin, resizeRgb } from "../vision/image.js";

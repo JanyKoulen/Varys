@@ -1,0 +1,46 @@
+import { describe, expect, it } from "vitest";
+import { conversationPrompt } from "../../src/agents/conversation-prompt.js";
+import { replyInstructions } from "../../src/agents/reply.js";
+
+describe("conversationPrompt", () => {
+  it("tells Claude what Varys is once, with the full rules, not on every follow-up", () => {
+    const full = conversationPrompt("what can you do?", "");
+    expect(full).toContain("If they ask what you are, what Varys is, what you can do");
+    expect(full).toContain("Tell me when");
+    const brief = conversationPrompt("and the weather?", "", undefined, undefined, { brief: true });
+    expect(brief).not.toContain("what Varys is");
+  });
+
+  it("leaves the go-ahead for a send the user asked for to the permission check", () => {
+    // Like Varys's background chats: the check asks out loud once, Claude doesn't ask first.
+    const first = conversationPrompt("send the photo to Contact One", "");
+    expect(first).toContain("permission check asks the user out loud");
+    expect(first).toContain("do it without asking for a go-ahead yourself");
+    expect(first).not.toContain("asking the user to confirm");
+    const followUp = conversationPrompt("and to Contact Two", "", undefined, undefined, { brief: true });
+    expect(followUp).toContain("go-ahead for sending, deleting, buying or pushing");
+  });
+
+  it("asks for a short spoken headline, and more only when the user asks for detail", () => {
+    const first = conversationPrompt("review the repo", "");
+    expect(first).toContain("the headline in a sentence or two");
+    expect(first).toContain("The detail stays in this chat");
+    expect(first).toContain("Say more only when they ask for");
+    const followUp = conversationPrompt("and the tests?", "", undefined, undefined, {
+      brief: true,
+    });
+    expect(followUp).toContain("in a sentence or two");
+    expect(followUp).toContain("more only if they ask for detail");
+    expect(replyInstructions).toContain("the headline first, in a sentence or two");
+  });
+
+  it("says when it was said, so Claude knows the time without looking it up", () => {
+    const at = new Date(Date.UTC(2026, 10, 9, 12, 5));
+    const when = /It is \w+, November 9, 2026 at \d{1,2}:05\s[AP]M for the user\./;
+    expect(conversationPrompt("what time is it", "", undefined, undefined, { at })).toMatch(when);
+    expect(conversationPrompt("and now?", "", undefined, undefined, { at, brief: true })).toMatch(
+      when,
+    );
+    expect(conversationPrompt("what time is it", "")).not.toContain("It is ");
+  });
+});

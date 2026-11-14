@@ -9,7 +9,7 @@ import type {
   TokenUsage,
   ToolGrant,
 } from "../core/providers.js";
-import { profileFileName } from "../routines/profile.js";
+import { profileFileName } from "../memory/profile.js";
 import { startClaudeBackground } from "./claude-background.js";
 import { varysPluginId } from "./claude-plugin.js";
 import { openClaudeCodeSession } from "./claude-session.js";

@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { varysPaths } from "../../src/core/paths.js";
-import { createDayBook, dayBookFile } from "../../src/routines/day-session.js";
+import { createDayBook, dayBookFile } from "../../src/memory/day-session.js";
 
 describe("day book", () => {
   let folder: string;

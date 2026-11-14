@@ -11,7 +11,7 @@ import type {
   AgentSessionOptions,
   AgentTurn,
 } from "../../src/core/providers.js";
-import { createRecentEvents } from "../../src/routines/recent-events.js";
+import { createRecentEvents } from "../../src/memory/recent-events.js";
 import type { Routine, Trigger } from "../../src/routines/routine.js";
 import { createRoutineRunner, type RoutineRun } from "../../src/routines/runner.js";
 

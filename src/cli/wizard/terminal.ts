@@ -4,7 +4,7 @@ import { hasClaudeDesktop, moveTodayToDesktop } from "../../chats/desktop-app.js
 import { createControlClient } from "../../control/control-client.js";
 import type { Output } from "../../core/output.js";
 import type { VarysPaths } from "../../core/paths.js";
-import { createDayBook, dayBookFile } from "../../routines/day-session.js";
+import { createDayBook, dayBookFile } from "../../memory/day-session.js";
 import { colorLevel } from "../view/text.js";
 import { createPrompter, WizardCancelled } from "./prompts.js";
 import { runSetupWizard } from "./setup-wizard.js";

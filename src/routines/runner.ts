@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { spokenFailure } from "../agents/spoken-failure.js";
 import type { EventBus, Unsubscribe } from "../core/event-bus.js";
 import { placeOf, type VarysEvent } from "../core/events.js";
 import type {
@@ -12,9 +13,9 @@ import type {
   FrameSource,
 } from "../core/providers.js";
 import { answerBlock, traceBlock } from "../core/trace.js";
+import type { RecentEvents } from "../memory/recent-events.js";
 import { createCooldowns, matchRoutines } from "./match.js";
-import { routinePrompt, spokenFailure } from "./prompt.js";
-import type { RecentEvents } from "./recent-events.js";
+import { routinePrompt } from "./prompt.js";
 import type { Routine, Trigger } from "./routine.js";
 import { runsWhen } from "./runs-when.js";
 

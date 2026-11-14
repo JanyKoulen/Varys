@@ -8,7 +8,7 @@ import { spokenName, spokenPassed } from "../chats/switchboard.js";
 import type { Agent, ShownChat, ToolGrant } from "../core/providers.js";
 import { errorMessage } from "../core/unknown.js";
 import { varysToolName } from "../core/varys-tools.js";
-import type { DayBook } from "../routines/day-session.js";
+import type { DayBook } from "../memory/day-session.js";
 import { clockTime } from "../senses/moment.js";
 import { type Places, useByVoice } from "../server/places.js";
 import {

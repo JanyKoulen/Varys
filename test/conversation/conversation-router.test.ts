@@ -9,7 +9,7 @@ import {
   statusReport,
   taskName,
 } from "../../src/conversation/conversation-router.js";
-import type { ShelfEntry } from "../../src/routines/shelf.js";
+import type { ShelfEntry } from "../../src/memory/shelf.js";
 
 const hour = 3_600_000;
 

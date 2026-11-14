@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { varysPaths } from "../../src/core/paths.js";
-import { ensureAgentWorkspace, moveToGeneralFolder } from "../../src/routines/workspace.js";
+import { ensureAgentWorkspace, moveToGeneralFolder } from "../../src/memory/workspace.js";
 
 describe("ensureAgentWorkspace", () => {
   let home: string;

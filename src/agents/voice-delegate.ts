@@ -10,10 +10,11 @@ import type {
   ToolGrant,
 } from "../core/providers.js";
 import { answerBlock, traceBlock } from "../core/trace.js";
-import { type DayBook, dayChatName, type SavedDay } from "../routines/day-session.js";
-import { profileFileName, profileRules } from "../routines/profile.js";
-import { conversationPrompt, spokenFailure } from "../routines/prompt.js";
-import type { RecentEvents } from "../routines/recent-events.js";
+import { type DayBook, dayChatName, type SavedDay } from "../memory/day-session.js";
+import { profileFileName, profileRules } from "../memory/profile.js";
+import type { RecentEvents } from "../memory/recent-events.js";
+import { conversationPrompt } from "./conversation-prompt.js";
+import { spokenFailure } from "./spoken-failure.js";
 
 export interface VoiceDelegateOptions {
   agent: Agent;

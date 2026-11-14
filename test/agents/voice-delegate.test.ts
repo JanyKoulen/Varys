@@ -9,8 +9,8 @@ import {
 } from "../../src/agents/voice-delegate.js";
 import { fakeAgent } from "../../src/core/fakes.js";
 import type { AgentReply, AgentSessionOptions, AgentTurn } from "../../src/core/providers.js";
-import { createDayBook, type DayBook, type SavedDay } from "../../src/routines/day-session.js";
-import { createRecentEvents } from "../../src/routines/recent-events.js";
+import { createDayBook, type DayBook, type SavedDay } from "../../src/memory/day-session.js";
+import { createRecentEvents } from "../../src/memory/recent-events.js";
 
 /** Lets pending replies and the steps after them run. */
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));

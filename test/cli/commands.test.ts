@@ -342,7 +342,7 @@ describe("varys commands", () => {
 
   it("opens today's conversation as a copy in the general folder", async () => {
     expect((await exec(["today"])).out).toBe("Nothing has been said to Varys today yet.");
-    const { createDayBook, dayBookFile } = await import("../../src/routines/day-session.js");
+    const { createDayBook, dayBookFile } = await import("../../src/memory/day-session.js");
     const book = createDayBook({ file: dayBookFile(varysPaths({ VARYS_HOME: home })) });
     book.save({ day: "2026-10-18", agent: "claude-code", sessionId: "day-1" });
     const result = await exec(["today", "--print"]);
@@ -356,7 +356,7 @@ describe("varys commands", () => {
   });
 
   it("opens today's chat itself where it shows in the Claude app", async () => {
-    const { createDayBook, dayBookFile } = await import("../../src/routines/day-session.js");
+    const { createDayBook, dayBookFile } = await import("../../src/memory/day-session.js");
     const book = createDayBook({ file: dayBookFile(varysPaths({ VARYS_HOME: home })) });
     const url = "https://claude.ai/code/session_day1";
     book.save({
@@ -379,7 +379,7 @@ describe("varys commands", () => {
   });
 
   it("opens today's chat in the Claude desktop app where it is installed", async () => {
-    const { createDayBook, dayBookFile } = await import("../../src/routines/day-session.js");
+    const { createDayBook, dayBookFile } = await import("../../src/memory/day-session.js");
     const book = createDayBook({ file: dayBookFile(varysPaths({ VARYS_HOME: home })) });
     book.save({ day: "2026-10-18", agent: "claude-code", sessionId: "day-1" });
     const opened: string[][] = [];
@@ -408,7 +408,7 @@ describe("varys commands", () => {
   });
 
   it("has Varys let go of today's chat first, and waits while it answers there", async () => {
-    const { createDayBook, dayBookFile } = await import("../../src/routines/day-session.js");
+    const { createDayBook, dayBookFile } = await import("../../src/memory/day-session.js");
     const book = createDayBook({ file: dayBookFile(varysPaths({ VARYS_HOME: home })) });
     book.save({ day: "2026-10-18", agent: "claude-code", sessionId: "day-1" });
     const opened: string[] = [];
@@ -441,7 +441,7 @@ describe("varys commands", () => {
   });
 
   it("says so, and opens no copy, while Varys still has today's chat open", async () => {
-    const { createDayBook, dayBookFile } = await import("../../src/routines/day-session.js");
+    const { createDayBook, dayBookFile } = await import("../../src/memory/day-session.js");
     const { openElsewhere } = await import("../../src/chats/desktop-app.js");
     const book = createDayBook({ file: dayBookFile(varysPaths({ VARYS_HOME: home })) });
     book.save({ day: "2026-10-18", agent: "claude-code", sessionId: "day-1" });
@@ -457,7 +457,7 @@ describe("varys commands", () => {
   });
 
   it("falls back to the usual way when the Claude app can't open the chat", async () => {
-    const { createDayBook, dayBookFile } = await import("../../src/routines/day-session.js");
+    const { createDayBook, dayBookFile } = await import("../../src/memory/day-session.js");
     const book = createDayBook({ file: dayBookFile(varysPaths({ VARYS_HOME: home })) });
     const url = "https://claude.ai/code/session_day1";
     book.save({

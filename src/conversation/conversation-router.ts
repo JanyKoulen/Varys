@@ -1,7 +1,7 @@
 import { basename } from "node:path";
 import type { AgentStatus } from "../chats/agent-registry.js";
 import { type Switchboard, statusLine } from "../chats/switchboard.js";
-import type { ShelfEntry } from "../routines/shelf.js";
+import type { ShelfEntry } from "../memory/shelf.js";
 import {
   leadIns,
   leading,

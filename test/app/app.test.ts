@@ -17,7 +17,7 @@ import {
 } from "../../src/core/fakes.js";
 import { varysPaths } from "../../src/core/paths.js";
 import type { AgentReply, TokenUsage } from "../../src/core/providers.js";
-import { ensureAgentWorkspace } from "../../src/routines/workspace.js";
+import { ensureAgentWorkspace } from "../../src/memory/workspace.js";
 import type { ActivityDetail } from "../../src/server/activity.js";
 
 const at = new Date(2026, 9, 18, 8, 30).toISOString();

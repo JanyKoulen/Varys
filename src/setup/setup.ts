@@ -15,7 +15,7 @@ import { writePrivateFile } from "../core/files.js";
 import type { Output } from "../core/output.js";
 import type { VarysPaths } from "../core/paths.js";
 import { errorMessage, recordOrEmpty } from "../core/unknown.js";
-import { ensureAgentWorkspace, moveToGeneralFolder } from "../routines/workspace.js";
+import { ensureAgentWorkspace, moveToGeneralFolder } from "../memory/workspace.js";
 import { buildMacAudio } from "../sensors/mac-audio.js";
 import { pickedKeys } from "../voice/config.js";
 import { defaultAgentStatus, defaultCliCommand, doctor } from "./doctor.js";

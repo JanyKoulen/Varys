@@ -1,0 +1,19 @@
+import { describe, expect, it } from "vitest";
+import { spokenFailure } from "../../src/agents/spoken-failure.js";
+
+describe("spokenFailure", () => {
+  it("names the agent in plain words", () => {
+    expect(spokenFailure("unavailable", "claude-code")).toBe(
+      "Sorry, I couldn't reach Claude Code; varys doctor in a terminal shows why.",
+    );
+    // What to do, said without the command's quote marks.
+    expect(spokenFailure("auth", "codex")).toBe(
+      "Sorry, Codex needs you to log in again: run codex login.",
+    );
+    expect(spokenFailure(undefined, "codex")).toBe(
+      "Sorry, something went wrong with Codex; ask me what just happened to hear more.",
+    );
+    // Said only when the user asked for the stop, and Varys says it then itself.
+    expect(spokenFailure("cancelled", "claude-code")).toBe("");
+  });
+});

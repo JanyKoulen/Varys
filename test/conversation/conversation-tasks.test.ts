@@ -17,8 +17,8 @@ import type {
   AgentSessionOptions,
   VisibleStart,
 } from "../../src/core/providers.js";
-import { createDayBook, type DayBook, type SavedDay } from "../../src/routines/day-session.js";
-import type { ShelfEntry } from "../../src/routines/shelf.js";
+import { createDayBook, type DayBook, type SavedDay } from "../../src/memory/day-session.js";
+import type { ShelfEntry } from "../../src/memory/shelf.js";
 
 /** A real folder: a project whose folder is gone isn't run. */
 const site = { name: "website", folder: tmpdir(), words: [] };
