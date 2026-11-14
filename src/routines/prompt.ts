@@ -38,6 +38,8 @@ export interface PromptParts {
   frameMissing?: boolean;
   /** What is going on right now that changes how to answer, e.g. the user is talking to Varys. */
   situation?: string | undefined;
+  /** Whether the agent asks the user out loud before a send, delete, purchase or push. */
+  asksAloud?: boolean;
 }
 
 export function routinePrompt({
@@ -47,6 +49,7 @@ export function routinePrompt({
   profile,
   frameMissing,
   situation,
+  asksAloud = false,
 }: PromptParts): string {
   const sections = [
     `Varys routine "${routine.name}" is running because ${describeEvent(event)} at ${clockTime(event.at)}.`,
@@ -100,12 +103,28 @@ export function routinePrompt({
     sections.push(toolOrder);
   }
   if (routine.tools.some((grant) => grant.kind === "user")) {
-    sections.push(
-      grantsAsk(routine)
-        ? `${checkedActions}, so don't ask for a go-ahead yourself for those; if they say no, leave it. Before anything else hard to undo, such as changing settings, ask the user out loud with the varys ask tool and only go ahead if they clearly say yes.`
-        : `Don't do ${riskyActions}. Say what you would do instead, so the user can ask for it directly.`,
-    );
+    sections.push(riskRules(asksAloud, grantsAsk(routine)));
   }
   sections.push(`Routine instructions:\n${routine.instructions}`);
   return sections.join("\n\n");
+}
+
+/**
+ * What a routine with the user's own tools does before a step that is hard to undo. Where the
+ * agent's permission check asks the user out loud before sends, deletes, purchases and pushes,
+ * the routine takes those steps when its instructions call for them ("email me the summary"),
+ * and the user's answer decides. Only the rest needs the routine's own care.
+ */
+function riskRules(asksAloud: boolean, canAsk: boolean): string {
+  const confirm =
+    "ask the user out loud with the varys ask tool and only go ahead if they clearly say yes";
+  if (asksAloud) {
+    const checked = `${checkedActions}, so do those when the routine's instructions call for them, without a go-ahead of your own; if the user says no, leave it.`;
+    return canAsk
+      ? `${checked} Before anything else hard to undo, such as changing settings, ${confirm}.`
+      : `${checked} Before anything else hard to undo that the instructions don't call for, such as changing settings, stop and say what you would do instead.`;
+  }
+  return canAsk
+    ? `Before ${riskyActions}, ${confirm}.`
+    : `Don't do ${riskyActions}. Say what you would do instead, so the user can ask for it directly.`;
 }

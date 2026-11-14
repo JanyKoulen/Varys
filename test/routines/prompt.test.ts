@@ -103,10 +103,11 @@ describe("routinePrompt", () => {
       ),
       event: entered,
       digest: "",
+      asksAloud: true,
     });
     expect(withAsk).toContain("ask the user out loud with the varys ask tool");
     // The permission check already asks before a send: asking first in words asks twice.
-    expect(withAsk).toContain("so don't ask for a go-ahead yourself for those");
+    expect(withAsk).toContain("without a go-ahead of your own");
     const withoutAsk = routinePrompt({
       routine: routine("talk", { on: "user_said" }, { tools: [{ kind: "user" }] }),
       event: entered,
@@ -119,6 +120,37 @@ describe("routinePrompt", () => {
       digest: "",
     });
     expect(readOnly).not.toContain("hard to undo");
+  });
+
+  it("lets a user routine do the sends its instructions ask for, as the permission check asks out loud", () => {
+    // Claude Code's permission hooks ask the user out loud before a send, whether or not the
+    // routine has `ask`: forbidding sends as well left "email me the summary" undone.
+    const prompt = routinePrompt({
+      routine: routine("summary", { on: "person_entered" }, { tools: [{ kind: "user" }] }),
+      event: entered,
+      digest: "",
+      asksAloud: true,
+    });
+    expect(prompt).not.toContain("Don't do anything hard to undo");
+    expect(prompt).toContain("permission check asks the user out loud");
+    expect(prompt).toContain("when the routine's instructions call for them");
+    expect(prompt).toContain("Before anything else hard to undo");
+  });
+
+  it("doesn't promise a permission check to an agent without one", () => {
+    // Codex runs with approvals off: nothing asks before a send but the routine itself.
+    const withAsk = routinePrompt({
+      routine: routine(
+        "talk",
+        { on: "user_said" },
+        { tools: [{ kind: "user" }, { kind: "mcp", server: "varys", tools: ["ask"] }] },
+      ),
+      event: entered,
+      digest: "",
+      asksAloud: false,
+    });
+    expect(withAsk).not.toContain("permission check");
+    expect(withAsk).toContain("ask the user out loud with the varys ask tool");
   });
 
   it("mentions a missing frame", () => {

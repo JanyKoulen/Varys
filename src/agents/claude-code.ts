@@ -30,6 +30,7 @@ export function createClaudeCodeAgent(options: ClaudeCodeOptions): Agent {
 
   return {
     name: "claude-code",
+    asksAloud: options.approveCommand !== undefined,
 
     openSession: (session) => openClaudeCodeSession(options, session),
 

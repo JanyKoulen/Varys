@@ -87,6 +87,26 @@ describe("routine runner", () => {
     expect(agent.requests[1]?.prompt).not.toContain("already talking with Varys");
   });
 
+  it("tells a routine whether its agent asks out loud before a send", async () => {
+    const { agent, runner } = setup([
+      routine("summary", { on: "person_entered" }, { tools: [{ kind: "user" }] }),
+    ]);
+    await runner.handle(entered);
+    expect(agent.requests[0]?.prompt).toContain("Don't do anything hard to undo");
+    const asking = { ...agent, asksAloud: true };
+    const runner2 = createRoutineRunner({
+      routines: () => [routine("summary", { on: "person_entered" }, { tools: [{ kind: "user" }] })],
+      agentFor: () => asking,
+      recent: createRecentEvents(),
+      framesDir: folder,
+      frames: fakeFrameSource({}),
+      newRunId: () => `run-${++runIds}`,
+    });
+    await runner2.handle(entered);
+    expect(agent.requests[1]?.prompt).toContain("permission check asks the user out loud");
+    expect(agent.requests[1]?.prompt).not.toContain("Don't do anything hard to undo");
+  });
+
   it("runs matching routines with their tools and records what was said", async () => {
     const { agent, recent, runner, runs } = setup([
       routine("walk-in", { on: "person_entered" }, { maxTurns: 5 }),

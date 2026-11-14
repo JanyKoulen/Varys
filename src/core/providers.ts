@@ -240,6 +240,12 @@ export interface AgentAvailability {
 
 export interface Agent {
   readonly name: string;
+  /**
+   * Before a step that sends, deletes, buys or pushes code with the user's own tools, its runs
+   * ask the user out loud through Varys (Claude Code's permission hooks), so a run can take such
+   * a step when it was asked to. Without it, nothing asks but the run itself.
+   */
+  readonly asksAloud?: boolean;
   available(): Promise<AgentAvailability>;
   run(request: AgentRequest, signal?: AbortSignal): Promise<AgentReply>;
   /** Starts a long-lived conversation, for agents that can keep one process running. */

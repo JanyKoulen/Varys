@@ -199,6 +199,7 @@ export function createRoutineRunner(options: RoutineRunnerOptions): RoutineRunne
         ...(options.profile === undefined ? {} : { profile: await options.profile() }),
         frameMissing: device !== undefined && frame === undefined,
         situation: options.situation?.(event),
+        asksAloud: agent.asksAloud === true,
       });
       const onProgress = options.onProgress;
       const request: AgentRequest = {
