@@ -34,7 +34,7 @@ can answer it from across the room.`;
 const groups: readonly Group[] = [
   {
     title: "Start here",
-    commands: ["setup", "start", "stop", "view", "today", "doctor", "permissions"],
+    commands: ["setup", "start", "stop", "status", "view", "today", "doctor", "permissions"],
   },
   {
     title: "Speak, look and listen from a terminal",

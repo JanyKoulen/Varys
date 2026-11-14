@@ -1,7 +1,7 @@
 import { parseArgs } from "node:util";
 import { type Command, fail } from "../command.js";
 
-const stateWords = {
+export const stateWords = {
   working: "working",
   waiting: "done, waiting for you",
   approval: "needs your approval",

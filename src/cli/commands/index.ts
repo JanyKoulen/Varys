@@ -10,6 +10,7 @@ const loaders = {
   setup: () => import("./setup.js"),
   start: () => import("./start.js"),
   stop: () => import("./stop.js"),
+  status: () => import("./status.js"),
   view: () => import("./view.js"),
   today: () => import("./today.js"),
   doctor: () => import("./doctor.js"),
