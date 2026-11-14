@@ -223,7 +223,8 @@ describe("sessions that closed without a word", () => {
 
   it("ends a session whose agent process is gone", () => {
     const running = new Set([10, 20]);
-    const registry = createAgentRegistry({ alive: (pid) => running.has(pid) });
+    // One clock time for all three, so the list of recent sessions keeps the order they came in.
+    const registry = createAgentRegistry({ alive: (pid) => running.has(pid), now: () => 0 });
     registry.update({ sessionId: "s1", folder: "/code/game", harnessPid: 10, state: "idle" });
     registry.update({ sessionId: "s2", folder: "/code/api", harnessPid: 20, state: "idle" });
     registry.update({ sessionId: "s3", folder: "/code/web", state: "idle" });
