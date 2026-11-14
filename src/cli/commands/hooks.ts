@@ -6,7 +6,7 @@ export const command: Command = {
       name: "hooks",
       args: "[install|remove|status]",
       summary:
-        "Manage the Claude Code and Codex hooks that call `varys notify` and `varys approve`",
+        "Manage the Claude Code, Codex, Gemini CLI and Cursor hooks that call `varys notify` and `varys approve`",
       examples: ["varys hooks status"],
     },
   ],
@@ -14,6 +14,8 @@ export const command: Command = {
     const { defaultCliCommand } = await import("../../setup/doctor.js");
     const { hookLocations, hookStatus, updateHooks } = await import("../../setup/hooks.js");
     const { claudePluginId, claudePluginInstalled } = await import("../../setup/plugin.js");
+    const { connectMoreAgents } = await import("../../setup/more-agents.js");
+    const { homedir } = await import("node:os");
     const locations = hookLocations(env);
     // Claude Code gets its hooks with the Varys plugin; adding them here too would run each twice.
     const plugin = args[0] === "remove" ? false : await claudePluginInstalled();
@@ -21,16 +23,26 @@ export const command: Command = {
     switch (args[0]) {
       case "install": {
         if (plugin) output.out(pluginNote);
+        const cli = defaultCliCommand();
         const problems = await updateHooks({
           locations,
-          cli: defaultCliCommand(),
+          cli,
           say: output.out,
           ...(plugin ? { only: "codex" as const } : {}),
         });
-        return problems === 0 ? 0 : 1;
+        const more = await connectMoreAgents({
+          userHome: homedir(),
+          cli,
+          say: output.out,
+          cursorRunsClaudeHooks: (await hookStatus(locations)).claude,
+        });
+        return problems + more.problems === 0 ? 0 : 1;
       }
-      case "remove":
-        return (await updateHooks({ locations, say: output.out })) === 0 ? 0 : 1;
+      case "remove": {
+        const problems = await updateHooks({ locations, say: output.out });
+        const more = await connectMoreAgents({ userHome: homedir(), say: output.out });
+        return problems + more.problems === 0 ? 0 : 1;
+      }
       case "status":
       case undefined: {
         const status = await hookStatus(locations);

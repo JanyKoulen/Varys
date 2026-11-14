@@ -4,12 +4,12 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { mcpToolTimeout } from "../../src/cli/commands/mcp.js";
 import { varysPaths } from "../../src/core/paths.js";
-import { codexToolTimeoutSeconds, withToolTimeout } from "../../src/setup/codex-config.js";
+import { toolTimeoutSeconds, withToolTimeout } from "../../src/setup/codex-config.js";
 import { connectAgents } from "../../src/setup/setup.js";
 
 describe("Codex's time per tool call", () => {
   it("is long enough for the longest watch", () => {
-    expect(codexToolTimeoutSeconds).toBe(660);
+    expect(toolTimeoutSeconds).toBe(660);
   });
 
   it("goes into Varys's server table, after its settings", () => {

@@ -24,10 +24,11 @@ import { errorMessage, recordOrEmpty } from "../core/unknown.js";
 import { ensureAgentWorkspace, moveToGeneralFolder } from "../memory/workspace.js";
 import { buildMacAudio } from "../sensors/mac-audio.js";
 import { pickedKeys } from "../voice/config.js";
-import { codexToolTimeoutSeconds, setCodexToolTimeout } from "./codex-config.js";
+import { setCodexToolTimeout, toolTimeoutSeconds } from "./codex-config.js";
 import { type AgentName, defaultAgentStatus, defaultCliCommand, doctor } from "./doctor.js";
-import { hookLocations, updateHooks } from "./hooks.js";
+import { hookLocations, hookStatus, updateHooks } from "./hooks.js";
 import { type ModelInstaller, modelInstallers } from "./models.js";
+import { connectMoreAgents, moreAgentFolders } from "./more-agents.js";
 import {
   claudePluginId,
   type Exec,
@@ -335,14 +336,20 @@ export async function installSkill(
   const skillSource = source ?? join(pluginFolder(), "skills", "varys");
   const installed: string[] = [];
   if (!(await exists(skillSource))) return installed;
-  for (const [agent, agentHome, skills] of [
-    ["claude-code", ".claude", join(userHome, ".claude", "skills", "varys")],
-    ["codex", ".codex", join(userHome, ".agents", "skills", "varys")],
-  ] as const) {
-    if (agents.includes(agent) && (await exists(join(userHome, agentHome)))) {
-      await cp(skillSource, skills, { recursive: true, force: true });
-      installed.push(skills);
-    }
+  // ~/.agents/skills is shared: Codex, Gemini CLI and Cursor all read it.
+  const targets = [
+    { homes: agents.includes("claude-code") ? [".claude"] : [], skills: [".claude", "skills"] },
+    {
+      homes: [...(agents.includes("codex") ? [".codex"] : []), ...Object.values(moreAgentFolders)],
+      skills: [".agents", "skills"],
+    },
+  ];
+  for (const target of targets) {
+    const present = await Promise.all(target.homes.map((home) => exists(join(userHome, home))));
+    if (!present.includes(true)) continue;
+    const skills = join(userHome, ...target.skills, "varys");
+    await cp(skillSource, skills, { recursive: true, force: true });
+    installed.push(skills);
   }
   return installed;
 }
@@ -418,10 +425,10 @@ export async function connectAgents(options: ConnectOptions): Promise<Connected>
         : "  Could not register the MCP server with Codex.",
     );
     if (agents.codex) {
-      const longer = await setCodexToolTimeout(locations.codexConfig, codexToolTimeoutSeconds);
+      const longer = await setCodexToolTimeout(locations.codexConfig, toolTimeoutSeconds);
       say(
         longer
-          ? `  Codex waits up to ${codexToolTimeoutSeconds / 60} minutes for Varys's tools, so a watch runs its full time.`
+          ? `  Codex waits up to ${toolTimeoutSeconds / 60} minutes for Varys's tools, so a watch runs its full time.`
           : `  Couldn't find Varys's server in ${locations.codexConfig}; Codex gives its tools a minute.`,
       );
     }
@@ -445,6 +452,14 @@ export async function connectAgents(options: ConnectOptions): Promise<Connected>
   if (hookProblems > 0) {
     for (const name of ready) agents[name] = false;
   }
+  // Gemini CLI and Cursor: Varys starts neither, so they need no sign-in, only their folder.
+  const more = await connectMoreAgents({
+    userHome,
+    cli,
+    say,
+    cursorRunsClaudeHooks: (await hookStatus(locations)).claude,
+  });
+  problems += more.problems;
   return { problems, agents, plugin };
 }
 
@@ -460,7 +475,7 @@ export async function registerMcp(
   // Codex's server gets longer per tool call in its config.toml, and is told how long.
   const mcp =
     name === "codex"
-      ? [...cli, "mcp", "--tool-timeout", String(codexToolTimeoutSeconds)]
+      ? [...cli, "mcp", "--tool-timeout", String(toolTimeoutSeconds)]
       : [...cli, "mcp"];
   const command = name === "codex" ? "codex" : "claude";
   const scope = name === "codex" ? [] : ["--scope", "user"];

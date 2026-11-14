@@ -105,7 +105,7 @@ async function writeConfigFile(path: string, contents: string): Promise<void> {
 }
 
 /** A JSON settings file as an object; an empty one when it doesn't exist. */
-async function readJsonObject(path: string): Promise<Json> {
+export async function readJsonObject(path: string): Promise<Json> {
   if (!(await exists(path))) {
     return {};
   }
@@ -115,7 +115,7 @@ async function readJsonObject(path: string): Promise<Json> {
 }
 
 /** Event groups without any of Varys's hooks; groups that held only ours disappear. */
-function withoutVarys(
+export function withoutVarys(
   groups: unknown,
   isOurs: (command: unknown) => boolean = isClaudeHook,
 ): unknown[] {

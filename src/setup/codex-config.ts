@@ -7,8 +7,11 @@ import { writePrivateFile } from "../core/files.js";
 // Varys's `watch` runs up to ten minutes and `ask` may wait its turn to speak first, so setup
 // gives Varys's server longer, and tells the server how long with `--tool-timeout`.
 
-/** Long enough for the longest watch, with time to spare for its answer. */
-export const codexToolTimeoutSeconds = maxObserveSeconds + 60;
+/**
+ * How long setup gives an agent for one of Varys's tool calls: long enough for the longest
+ * watch, with time to spare for its answer.
+ */
+export const toolTimeoutSeconds = maxObserveSeconds + 60;
 
 const varysTable = /^\s*\[\s*mcp_servers\s*\.\s*(?:varys|"varys")\s*\]\s*(?:#.*)?$/;
 const anyTable = /^\s*\[/;

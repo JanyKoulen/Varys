@@ -1,6 +1,6 @@
 # How an agent works with Varys
 
-Varys gives an agent ears, eyes and a voice. Claude Code and Codex are connected by `varys setup`; any other agent can be plugged in by hand, in up to three ways, from least to most:
+Varys gives an agent ears, eyes and a voice. `varys setup` connects Claude Code and Codex, and gives Gemini CLI and Cursor Varys's tools, skill and hooks when they are installed; any other agent can be plugged in by hand, in up to three ways, from least to most:
 
 1. **It uses Varys's tools.** The agent talks out loud, looks through the camera and waits for things to happen. Any agent that can use an MCP server can do this.
 2. **It tells Varys about its sessions.** Varys then lists them, says when one finishes, and passes on what the user says to it.
@@ -45,7 +45,7 @@ Run `varys notify --source <id>` from the agent's hooks, with a JSON payload on 
 | `last_assistant_message` | With `Stop`: its last message, said out loud when it answers something the user said through Varys |
 | `message` | With `Notification`: one line on what it needs |
 
-Gemini CLI's and Cursor's hooks can call `varys notify` as they are: their own events and fields (Gemini CLI's `BeforeAgent` and `AfterAgent`; Cursor's `sessionStart`, `beforeSubmitPrompt`, `afterAgentResponse`, `stop` and `sessionEnd`, with `conversation_id` and `workspace_roots`) are read as the ones above.
+Gemini CLI's and Cursor's hooks call `varys notify` as they are (`varys setup` adds them to `~/.gemini/settings.json` and `~/.cursor/hooks.json`; Cursor also runs Claude Code's hooks, so it gets its own only when those aren't there): their own events and fields (Gemini CLI's `BeforeAgent` and `AfterAgent`; Cursor's `sessionStart`, `beforeSubmitPrompt`, `afterAgentResponse`, `stop` and `sessionEnd`, with `conversation_id` and `workspace_roots`) are read as the ones above.
 
 For example, at the end of a turn:
 

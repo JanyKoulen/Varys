@@ -272,7 +272,7 @@ describe("hooks of other agents", () => {
     });
     const failed = inClaudeCodeTerms({ ...common, hook_event_name: "stop", status: "error" });
     expect(notificationMessage("cursor", failed)).toBe(
-      "cursor stopped in shop because of an error.",
+      "Cursor stopped in shop because of an error.",
     );
   });
 

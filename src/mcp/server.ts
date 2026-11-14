@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { createInterface } from "node:readline";
 import { z } from "zod";
 import type { AgentKind } from "../agents/kind.js";
-import { builtInAgents, findAgentKind } from "../agents/kinds.js";
+import { builtInAgents, findAgentKind, sessionOnlyAgents } from "../agents/kinds.js";
 import { type AgentInfo, agentName } from "../chats/agent-registry.js";
 import { type Harness, harnessOf } from "../chats/harness.js";
 import type { ControlClient } from "../control/control-client.js";
@@ -47,7 +47,7 @@ export function askerName(
 ): string | undefined {
   if (typeof clientName !== "string") return undefined;
   const name = clientName.toLowerCase();
-  return kinds.find(
+  return [...kinds, ...sessionOnlyAgents].find(
     (kind) => name.includes(kind.id) || name.includes(kind.shortLabel.toLowerCase()),
   )?.shortLabel;
 }

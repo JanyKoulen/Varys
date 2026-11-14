@@ -31,9 +31,23 @@ export function findAgentKind(
   return id === undefined ? undefined : kinds.find((kind) => kind.id === id);
 }
 
+/**
+ * Agents Varys doesn't start, whose sessions use its tools and report through `varys notify`
+ * once setup connects them: their names, by the id their hooks pass as `--source`.
+ */
+export const sessionOnlyAgents: readonly Pick<AgentKind, "id" | "label" | "shortLabel">[] = [
+  { id: "gemini-cli", label: "Gemini CLI", shortLabel: "Gemini" },
+  { id: "cursor", label: "Cursor", shortLabel: "Cursor" },
+];
+
+/** The names of the agent with this id: one of `kinds`, else one Varys only hears from. */
+function namesOf(id: string | undefined, kinds: readonly AgentKind[]) {
+  return findAgentKind(id, kinds) ?? sessionOnlyAgents.find((agent) => agent.id === id);
+}
+
 /** An agent's full name, e.g. "Claude Code"; the id itself for an agent Varys doesn't know. */
 export function agentLabel(id: string, kinds: readonly AgentKind[] = builtInAgents): string {
-  return findAgentKind(id, kinds)?.label ?? id;
+  return namesOf(id, kinds)?.label ?? id;
 }
 
 /** What one of an agent's sessions is called aloud, e.g. "Claude"; undefined if unknown. */
@@ -41,7 +55,7 @@ export function agentShortLabel(
   id: string | undefined,
   kinds: readonly AgentKind[] = builtInAgents,
 ): string | undefined {
-  return findAgentKind(id, kinds)?.shortLabel;
+  return namesOf(id, kinds)?.shortLabel;
 }
 
 /** What a user does when an agent's login has expired. */
