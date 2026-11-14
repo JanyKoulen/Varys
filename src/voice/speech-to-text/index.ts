@@ -1,11 +1,6 @@
 import type { SpeechToText } from "../../core/index.js";
-import { providerContext, type VoiceConfig, VoiceConfigError } from "../config.js";
-import { isLocal } from "../provider.js";
-import {
-  findSpeechToTextProvider,
-  type SpeechToTextDependencies,
-  speechToTextProviders,
-} from "./providers.js";
+import { createProvider, type VoiceConfig } from "../config.js";
+import { type SpeechToTextDependencies, speechToTextProviders } from "./providers.js";
 
 export type { SpeechToTextDependencies } from "./providers.js";
 
@@ -13,23 +8,15 @@ export function createSpeechToText(
   config: VoiceConfig,
   dependencies: SpeechToTextDependencies = {},
 ): SpeechToText {
-  const choice = config.settings.speechToText;
-  const provider = findSpeechToTextProvider(choice.provider);
-  if (provider === undefined) {
-    throw new VoiceConfigError(`There is no transcription called "${choice.provider}".`);
-  }
-  return provider.create(
-    choice.providers[provider.name],
-    providerContext(config, provider, {
+  return createProvider(
+    config,
+    {
       path: "voice.speechToText",
       what: "speech-to-text",
-      ...localChoice(),
-    }),
+      noun: "transcription",
+      providers: speechToTextProviders,
+    },
+    config.settings.speechToText,
     dependencies,
   );
-}
-
-function localChoice(): { local?: string } {
-  const local = speechToTextProviders.find(isLocal);
-  return local === undefined ? {} : { local: local.name };
 }

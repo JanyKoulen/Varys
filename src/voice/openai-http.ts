@@ -1,3 +1,4 @@
+import { isRecord } from "../core/unknown.js";
 import type { FetchLike } from "./http.js";
 import type { ProviderKey } from "./provider.js";
 import type { Secret } from "./secret.js";
@@ -14,13 +15,13 @@ export const openaiKey: ProviderKey = {
 
 export class OpenAIRequestError extends Error {
   override name = "OpenAIRequestError";
+  readonly status: number;
+  readonly code: string | undefined;
 
-  constructor(
-    message: string,
-    readonly status: number,
-    readonly code: string | undefined,
-  ) {
+  constructor(message: string, status: number, code: string | undefined) {
     super(message);
+    this.status = status;
+    this.code = code;
   }
 }
 
@@ -50,13 +51,10 @@ export async function postOpenAI(request: OpenAIPost): Promise<Response> {
 
 async function requestError(response: Response): Promise<OpenAIRequestError> {
   const text = await response.text();
-  let detail: { message?: unknown; code?: unknown } | undefined;
+  let detail: Record<string, unknown> | undefined;
   try {
     const parsed: unknown = JSON.parse(text);
-    if (typeof parsed === "object" && parsed !== null && "error" in parsed) {
-      const error = parsed.error;
-      if (typeof error === "object" && error !== null) detail = error;
-    }
+    if (isRecord(parsed) && isRecord(parsed.error)) detail = parsed.error;
   } catch {
     // Non-JSON error bodies (proxies, outages) fall back to the status line below.
   }

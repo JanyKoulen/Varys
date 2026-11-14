@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { varysPaths } from "../core/index.js";
+import { recordOrEmpty } from "../core/unknown.js";
 import {
   optionalChoice,
   optionalLanguage,
@@ -10,12 +11,13 @@ import {
   VoiceConfigError,
 } from "./config-values.js";
 import { openaiKey } from "./openai-http.js";
-import type {
-  ProviderChoice,
-  ProviderContext,
-  ProviderKey,
-  ProviderSettingsContext,
-  VoiceProvider,
+import {
+  isLocal,
+  type ProviderChoice,
+  type ProviderContext,
+  type ProviderKey,
+  type ProviderSettingsContext,
+  type VoiceProvider,
 } from "./provider.js";
 import { Secret } from "./secret.js";
 import {
@@ -210,25 +212,53 @@ function resolveKey(root: Record<string, unknown>, key: ProviderKey, env: Env): 
   return value === undefined || value === "" ? undefined : new Secret(value);
 }
 
+/** One kind of provider: the voices Varys speaks with, or the transcriptions it hears with. */
+export interface ProviderKind<Made, Dependencies> {
+  /** Where its choice is in config.json, e.g. "voice.textToSpeech". */
+  path: string;
+  /** What it does, for messages, e.g. "text-to-speech". */
+  what: string;
+  /** What one is called, for messages, e.g. "voice". */
+  noun: string;
+  /** Every one Varys has, the default first. */
+  providers: readonly VoiceProvider<unknown, Made, Dependencies>[];
+}
+
 /**
- * What a provider is made with. One that needs a key and has none can't be made: the message
- * says where the key goes, or which provider needs none.
+ * Makes the provider `choice` picks, with its settings. One that needs a key and has none
+ * can't be made: the message says where the key goes, or which provider needs none.
  */
-export function providerContext(
+export function createProvider<Made, Dependencies>(
+  config: VoiceConfig,
+  kind: ProviderKind<Made, Dependencies>,
+  choice: ProviderChoice,
+  dependencies: Dependencies,
+): Made {
+  const provider = kind.providers.find((listed) => listed.name === choice.provider);
+  if (provider === undefined) {
+    throw new VoiceConfigError(`There is no ${kind.noun} called "${choice.provider}".`);
+  }
+  return provider.create(
+    choice.providers[provider.name],
+    providerContext(config, provider, kind),
+    dependencies,
+  );
+}
+
+function providerContext(
   config: VoiceConfig,
   provider: { readonly title: string; readonly key?: ProviderKey },
-  setting: { path: string; what: string; local?: string },
+  kind: Pick<ProviderKind<unknown, unknown>, "path" | "what" | "providers">,
 ): ProviderContext {
   if (provider.key === undefined) return { modelsDir: config.modelsDir };
   const key = config.keys[provider.key.service];
   if (key === undefined) {
     const { service, env } = provider.key;
+    const local = kind.providers.find(isLocal);
     throw new VoiceConfigError(
-      `${provider.title} ${setting.what} needs an API key. Set "${service}.apiKey" in ` +
+      `${provider.title} ${kind.what} needs an API key. Set "${service}.apiKey" in ` +
         `~/.varys/config.json or the ${env} environment variable` +
-        (setting.local === undefined
-          ? "."
-          : `, or set "${setting.path}.provider" to "${setting.local}".`),
+        (local === undefined ? "." : `, or set "${kind.path}.provider" to "${local.name}".`),
     );
   }
   return { modelsDir: config.modelsDir, key };
@@ -283,9 +313,7 @@ export function pickedProviders(raw: unknown): {
   speechToText?: SpeechToTextProvider;
 } {
   const name = (key: string, fallback: string) => {
-    const voice = isObject(raw) && isObject(raw.voice) ? raw.voice : {};
-    const section = voice[key];
-    const provider = isObject(section) ? section.provider : undefined;
+    const provider = recordOrEmpty(recordOrEmpty(recordOrEmpty(raw).voice)[key]).provider;
     return typeof provider === "string" ? provider : fallback;
   };
   const textToSpeech = findTextToSpeechProvider(
@@ -310,16 +338,12 @@ export function pickedKeys(raw: unknown): ProviderKey[] {
   return [...keys.values()];
 }
 
-function isObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 /**
  * The language the user speaks with Varys, read leniently for what isn't voice, such as the
  * agent's instructions: a bad value gives undefined, and starting the voice says what is wrong.
  */
 export function spokenLanguage(raw: unknown): SpokenLanguage | undefined {
-  const voice = isObject(raw) && isObject(raw.voice) ? raw.voice : {};
+  const voice = recordOrEmpty(recordOrEmpty(raw).voice);
   try {
     return optionalLanguage(voice.language, "voice.language");
   } catch {

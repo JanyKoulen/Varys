@@ -1,4 +1,5 @@
 import type { TextToSpeech } from "../../core/index.js";
+import { isRecord } from "../../core/unknown.js";
 import {
   baseLanguage,
   optionalLanguage,
@@ -38,12 +39,11 @@ export interface ElevenLabsTextToSpeechSettings {
 
 export class ElevenLabsRequestError extends Error {
   override name = "ElevenLabsRequestError";
+  readonly status: number;
 
-  constructor(
-    message: string,
-    readonly status: number,
-  ) {
+  constructor(message: string, status: number) {
     super(message);
+    this.status = status;
   }
 }
 
@@ -108,18 +108,18 @@ async function requestError(response: Response, voice: string): Promise<ElevenLa
   let status: string | undefined;
   let message: string | undefined;
   try {
-    const detail: unknown = (JSON.parse(text) as { detail?: unknown }).detail;
+    const parsed: unknown = JSON.parse(text);
+    const detail = isRecord(parsed) ? parsed.detail : undefined;
     if (typeof detail === "string") {
       message = detail;
     } else if (Array.isArray(detail)) {
       message = detail
-        .map((item: { msg?: unknown }) => (typeof item?.msg === "string" ? item.msg : ""))
+        .map((item: unknown) => (isRecord(item) && typeof item.msg === "string" ? item.msg : ""))
         .filter((part) => part !== "")
         .join("; ");
-    } else if (typeof detail === "object" && detail !== null) {
-      const fields = detail as { status?: unknown; message?: unknown };
-      if (typeof fields.status === "string") status = fields.status;
-      if (typeof fields.message === "string") message = fields.message;
+    } else if (isRecord(detail)) {
+      if (typeof detail.status === "string") status = detail.status;
+      if (typeof detail.message === "string") message = detail.message;
     }
   } catch {
     // Not JSON (a proxy or an outage): the status line below says enough.
