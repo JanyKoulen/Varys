@@ -27,6 +27,19 @@ const maxWordsChars = 2000;
  */
 const staleWordsMs = 45_000;
 
+/**
+ * Error codes after which the session can't go on, by why: OpenAI turned down the key, or the
+ * account has no credit or hit its spend limit. Anything else is reported and the session goes
+ * on. https://developers.openai.com/api/docs/guides/error-codes
+ */
+const fatalCodes = new Map<string, "key_rejected" | "out_of_credit">([
+  ["invalid_api_key", "key_rejected"],
+  ["insufficient_quota", "out_of_credit"],
+  ["credit_balance_exhausted", "out_of_credit"],
+  ["organization_spend_limit_exceeded", "out_of_credit"],
+  ["billing_hard_limit_reached", "out_of_credit"],
+]);
+
 export interface LiveSocket {
   send(text: string): void;
   close(): void;
@@ -59,7 +72,11 @@ export interface OpenAILiveSession extends LiveSession {
   inform(text: string): void;
   /** Leaves what the user said so far out of the next hand-off: Varys dealt with it. */
   forget(): void;
-  /** Why the session ended, once it has: OpenAI's close reason, or "connection_lost". */
+  /**
+   * Why the session ended, once it has: OpenAI's close reason, "connection_lost",
+   * "could_not_connect" when it never started, or "key_rejected" and "out_of_credit" when
+   * OpenAI turned the session down for the key or the account.
+   */
   readonly endReason: string | undefined;
 }
 
@@ -226,6 +243,9 @@ function startSession(
       }
       case "error": {
         onError(describeError(event.error));
+        const code = isRecord(event.error) ? event.error.code : undefined;
+        const fatal = typeof code === "string" ? fatalCodes.get(code) : undefined;
+        if (fatal !== undefined) finish(fatal);
         return;
       }
       case "session.closed": {
@@ -267,7 +287,7 @@ function startSession(
     if (isRecord(event)) handleEvent(event);
   };
   socket.onerror = (error) => onError(redactKeys(error.message));
-  socket.onclose = () => finish(endReason ?? "connection_lost");
+  socket.onclose = () => finish(endReason ?? (started ? "connection_lost" : "could_not_connect"));
 
   return {
     ended: endedPromise,

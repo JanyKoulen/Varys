@@ -481,6 +481,38 @@ describe("GPT-Live conversation", () => {
     expect(session.endReason).toBe("connection_lost");
   });
 
+  it("says it could not connect when the connection ends before the session starts", async () => {
+    const { session, server } = setup();
+    server.socket.onerror?.(new Error("could not connect to OpenAI GPT-Live"));
+    server.socket.onclose?.();
+    await session.ended;
+    expect(session.endReason).toBe("could_not_connect");
+  });
+
+  it("ends at once when OpenAI turns down the key or the account is out of credit", async () => {
+    for (const [code, reason] of [
+      ["invalid_api_key", "key_rejected"],
+      ["insufficient_quota", "out_of_credit"],
+      ["credit_balance_exhausted", "out_of_credit"],
+      ["organization_spend_limit_exceeded", "out_of_credit"],
+    ] as const) {
+      const { session, server } = setup();
+      server.emit({ type: "session.started" });
+      server.emit({ type: "error", error: { message: "No.", code } });
+      await session.ended;
+      expect(session.endReason).toBe(reason);
+      expect(server.closed).toBe(true);
+    }
+  });
+
+  it("keeps the session on an error it can carry on from", () => {
+    const { session, server } = setup();
+    server.emit({ type: "session.started" });
+    server.emit({ type: "error", error: { message: "Bad event.", code: "invalid_value" } });
+    expect(session.endReason).toBeUndefined();
+    expect(server.closed).toBe(false);
+  });
+
   it("reports server errors without leaking key fragments", () => {
     const { server, errors } = setup();
     server.emit({

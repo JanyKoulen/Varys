@@ -355,7 +355,23 @@ export function createConversation(parts: ConversationParts): Conversation {
     if (softClose && live.closingTone !== undefined) playTone(live.closingTone);
     live.log(`conversation ended (${endedBecause()})`);
     live.onClose?.(deviceId);
+    explainVoiceDown();
   });
+
+  /**
+   * The live voice went away by itself, e.g. it couldn't reach OpenAI: without a word the user
+   * would talk on to nobody, so Varys says why it can't hear them.
+   */
+  function explainVoiceDown(): void {
+    const reason = session.endReason;
+    if (closedBecause !== undefined || reason === undefined || live.voiceDown === undefined) return;
+    inBackground(
+      live.voiceDown(reason).then((line) => {
+        if (line !== undefined && line !== "") tell(line);
+      }),
+      "saying why Varys can't hear",
+    );
+  }
 
   /** The user's words came in. */
   function userSaid(text: string): void {

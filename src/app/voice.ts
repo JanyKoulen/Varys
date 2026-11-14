@@ -13,6 +13,7 @@ import type { Lessons } from "../senses/lessons.js";
 import type { Observer } from "../senses/observation.js";
 import type { RunningServer } from "../server/start.js";
 import type { AppConfig } from "../setup/config.js";
+import { checkOpenAIKey } from "../setup/openai-check.js";
 import {
   describeKeySource,
   findOpenAIKey,
@@ -32,6 +33,7 @@ import { createWakeWord } from "../voice/wake-word.js";
 import { openYourVoice, voiceFileName, type YourVoice } from "../voice/your-voice.js";
 import type { App } from "./app.js";
 import type { Sight } from "./sight.js";
+import { createVoiceDown } from "./voice-down.js";
 import { chooseVoice } from "./voice-setup.js";
 
 // Varys's voice, as `varys start` sets it up: how it speaks, the wake word, the live voice (or
@@ -167,6 +169,7 @@ export async function startVoice(parts: VoiceParts): Promise<Voice> {
       // The live voice hears the user; without an OpenAI key, speech-to-text does instead.
       // Either way the words are routed the same way and Claude answers itself.
       let conversation: LiveVoiceParts["conversation"] | undefined;
+      let voiceDown: LiveVoiceParts["voiceDown"];
       if (voice.liveVoice) {
         try {
           conversation = createLiveConversation(voiceConfig, {
@@ -174,6 +177,13 @@ export async function startVoice(parts: VoiceParts): Promise<Voice> {
             ...(tape === undefined ? {} : { connect: tape.live(connectWebSocket) }),
           });
           hears.push('"Hey Varys" opens a conversation: the live voice listens, Claude answers');
+          if (key !== undefined) {
+            const apiKey = key.key;
+            voiceDown = createVoiceDown({
+              checkKey: () => checkOpenAIKey(apiKey),
+              warn: say,
+            });
+          }
         } catch (error) {
           warn(`The live voice is off: ${errorMessage(error)}`);
         }
@@ -280,6 +290,7 @@ export async function startVoice(parts: VoiceParts): Promise<Voice> {
             if (app === undefined) print(line);
             else app.log(line, detail);
           },
+          ...(voiceDown === undefined ? {} : { voiceDown }),
           nameOf: (deviceId) => parts.app()?.nameOf(deviceId) ?? deviceId,
           showTranscripts: parts.verbose,
           trace: (line) => parts.app()?.record(line),

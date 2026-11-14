@@ -1482,4 +1482,48 @@ describe("live voice", () => {
       expect.stringContaining("connection_lost"),
     ]);
   });
+
+  it("says why it can't hear the user when the live voice can't connect", async () => {
+    const reasons: string[] = [];
+    const t = setup({
+      voiceDown: async (reason) => {
+        reasons.push(reason);
+        return reason === "could_not_connect"
+          ? "I can't hear you: I can't reach OpenAI."
+          : undefined;
+      },
+    });
+    t.live.watch("computer");
+    t.wake("computer");
+    await flush();
+    t.conversation.sessions[0]?.end("could_not_connect");
+    await flush();
+    expect(reasons).toEqual(["could_not_connect"]);
+    expect(t.spoken).toEqual(["I can't hear you: I can't reach OpenAI."]);
+
+    // An ending that needs no word says nothing.
+    t.wake("computer");
+    await flush();
+    t.conversation.sessions[1]?.end("connection_lost");
+    await flush();
+    expect(reasons).toEqual(["could_not_connect", "connection_lost"]);
+    expect(t.spoken).toHaveLength(1);
+  });
+
+  it("says nothing about the live voice when Varys closed the conversation itself", async () => {
+    const reasons: string[] = [];
+    const t = setup({
+      voiceDown: async (reason) => {
+        reasons.push(reason);
+        return "I can't hear you.";
+      },
+    });
+    const stop = t.live.watch("computer");
+    t.wake("computer");
+    await flush();
+    stop();
+    await flush();
+    expect(reasons).toEqual([]);
+    expect(t.spoken).toEqual([]);
+  });
 });

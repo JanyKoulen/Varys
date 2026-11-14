@@ -74,6 +74,13 @@ export interface LiveVoiceParts {
    */
   startSpeech: (deviceId: string, options?: SpeechStart) => Speech;
   log: (line: string, detail?: ActivityDetail) => void;
+  /**
+   * What to tell the user when the live voice ended a conversation by itself, with its end
+   * reason, as when it couldn't connect or OpenAI turned it down: one sentence that says why
+   * Varys can't hear them and what to do. Undefined says nothing, as for an ending that needs no
+   * word.
+   */
+  voiceDown?: (reason: string) => Promise<string | undefined>;
   nameOf: (deviceId: string) => string;
   showTranscripts: boolean;
   /** Gets the detail `log` leaves out while transcripts aren't shown, for the trace file. */

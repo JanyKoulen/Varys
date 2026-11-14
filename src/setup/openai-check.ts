@@ -3,7 +3,8 @@ import { explainNetworkError } from "./network-error.js";
 export type KeyCheck =
   | { ok: true }
   | { ok: false; rejected: true; detail: string }
-  | { ok: false; rejected: false; detail: string };
+  /** `status` is OpenAI's answer, when it answered; without it OpenAI wasn't reached. */
+  | { ok: false; rejected: false; detail: string; status?: number };
 
 /**
  * Asks OpenAI whether the key works by listing models: free, fast, and it fails with 401 for a
@@ -33,5 +34,5 @@ export async function checkOpenAIKey(
   if (response.status === 401 || response.status === 403) {
     return { ok: false, rejected: true, detail: `HTTP ${response.status}` };
   }
-  return { ok: false, rejected: false, detail: `HTTP ${response.status}` };
+  return { ok: false, rejected: false, detail: `HTTP ${response.status}`, status: response.status };
 }
