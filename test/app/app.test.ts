@@ -238,6 +238,34 @@ describe("app", () => {
     expect(trace).toMatch(/walk-in: claude-code answered after \d+\.\ds\n {4}/);
   });
 
+  it("stops a routine's agent when Varys stops, instead of waiting for it to finish", async () => {
+    let stopped: AbortSignal | undefined;
+    const { bus } = await setup({
+      routines: { "walk-in": walkIn },
+      overrides: {
+        agents: {
+          "claude-code": {
+            ...fakeAgent({ ok: true, spoken: "" }, "claude-code"),
+            run: (_request, signal) =>
+              new Promise<AgentReply>((resolve) => {
+                stopped = signal;
+                signal?.addEventListener("abort", () =>
+                  resolve({ ok: false, spoken: "", error: "cancelled" }),
+                );
+              }),
+          },
+        },
+      },
+    });
+
+    bus.publish({ type: "person_entered", deviceId: "phone", at });
+    await settle();
+    expect(stopped?.aborted).toBe(false);
+    await app?.stop();
+    expect(stopped?.aborted).toBe(true);
+    app = undefined;
+  });
+
   it("stays quiet when the agent has nothing to say", async () => {
     const { bus, tts } = await setup({
       routines: { "walk-in": walkIn },

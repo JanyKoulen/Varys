@@ -232,6 +232,38 @@ describe("routine runner", () => {
     expect((await again).map((run) => run.spoken)).toEqual(["Hello again."]);
   });
 
+  it("stops a routine's agent when Varys stops, and starts no routine after", async () => {
+    const signals: (AbortSignal | undefined)[] = [];
+    const agent = {
+      ...fakeAgent({ ok: true, spoken: "" }, "claude-code"),
+      run: (_request: AgentRequest, signal?: AbortSignal) =>
+        new Promise<AgentReply>((resolve) => {
+          signals.push(signal);
+          signal?.addEventListener("abort", () =>
+            resolve({ ok: false, spoken: "", error: "cancelled" }),
+          );
+        }),
+    };
+    const runs: RoutineRun[] = [];
+    const runner = createRoutineRunner({
+      routines: () => [routine("walk-in", { on: "person_entered" })],
+      agentFor: () => agent,
+      recent: createRecentEvents(),
+      framesDir: folder,
+      onRun: (run) => runs.push(run),
+    });
+
+    const handled = runner.handle(entered);
+    await vi.waitFor(() => expect(signals).toHaveLength(1));
+    await runner.close();
+    expect(signals[0]?.aborted).toBe(true);
+    expect(runs.map((run) => run.reply.error)).toEqual(["cancelled"]);
+    expect(await handled).toHaveLength(1);
+
+    expect(await runner.handle(entered)).toEqual([]);
+    expect(signals).toHaveLength(1);
+  });
+
   it("reports a run that threw as failed and still runs the next routine", async () => {
     const recent = createRecentEvents();
     const runs: RoutineRun[] = [];

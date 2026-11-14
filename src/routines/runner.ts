@@ -77,7 +77,10 @@ export interface RoutineRunner {
    * that follows soon skips the start-up. Returns the names of the routines it got ready.
    */
   prepare(on: Trigger["on"]): string[];
-  /** Closes every agent `prepare` started. */
+  /**
+   * Stops the routines running now and closes every agent `prepare` started; resolves once the
+   * runs have ended. No routine starts after it.
+   */
   close(): Promise<void>;
 }
 
@@ -104,6 +107,13 @@ export function createRoutineRunner(options: RoutineRunnerOptions): RoutineRunne
   const cooldowns = createCooldowns(clock);
   const newRunId = options.newRunId ?? randomUUID;
   const warm = createWarmAgents({ newRunId, waitMs: options.readyMs ?? 10 * 60_000 });
+  /**
+   * Stops the agents of runs in progress when Varys stops. They run in a process group of their
+   * own, so Ctrl+C doesn't reach them: they would keep Varys from exiting until they finished.
+   */
+  const closing = new AbortController();
+  /** Events whose routines are running, so closing can wait for their runs to end. */
+  const handling = new Set<Promise<RoutineRun[]>>();
 
   function prepare(on: Trigger["on"]): string[] {
     return options
@@ -148,12 +158,15 @@ export function createRoutineRunner(options: RoutineRunnerOptions): RoutineRunne
     started: WarmAgent,
     request: AgentRequest,
   ): Promise<AgentReply | undefined> {
-    const reply = await started.session.send({
-      prompt: request.prompt,
-      timeoutMs: request.timeoutMs,
-      ...(request.images === undefined ? {} : { images: request.images }),
-      ...(request.onProgress === undefined ? {} : { onProgress: request.onProgress }),
-    });
+    const reply = await started.session.send(
+      {
+        prompt: request.prompt,
+        timeoutMs: request.timeoutMs,
+        ...(request.images === undefined ? {} : { images: request.images }),
+        ...(request.onProgress === undefined ? {} : { onProgress: request.onProgress }),
+      },
+      closing.signal,
+    );
     // One run per started agent: the next walk-in starts clean.
     void started.session.close();
     // The agent died before it answered: the caller tries once the usual way.
@@ -206,7 +219,7 @@ export function createRoutineRunner(options: RoutineRunnerOptions): RoutineRunne
       options.record?.(traceBlock(`${routine.name}: asked ${agent.name}${how}`, prompt));
       const reply =
         (started === undefined ? undefined : await askStarted(started, request)) ??
-        (await agent.run(request));
+        (await agent.run(request, closing.signal));
       options.record?.(answerBlock(`${routine.name}: ${agent.name}`, reply, startedAt, clock()));
       const run = {
         routine,
@@ -256,11 +269,23 @@ export function createRoutineRunner(options: RoutineRunnerOptions): RoutineRunne
   }
 
   async function handle(event: VarysEvent): Promise<RoutineRun[]> {
+    if (closing.signal.aborted) return [];
+    const runs = runAll(event);
+    handling.add(runs);
+    try {
+      return await runs;
+    } finally {
+      handling.delete(runs);
+    }
+  }
+
+  async function runAll(event: VarysEvent): Promise<RoutineRun[]> {
     if (event.type !== "schedule_tick") {
       options.recent.recordEvent(event);
     }
     const runs: RoutineRun[] = [];
     for (const routine of matchRoutines(event, options.routines())) {
+      if (closing.signal.aborted) break;
       const busy = running.get(routine.name);
       if (busy !== undefined) {
         // Said once per run, so a schedule that keeps firing doesn't fill the recent events.
@@ -307,6 +332,10 @@ export function createRoutineRunner(options: RoutineRunnerOptions): RoutineRunne
       });
     },
     prepare,
-    close: () => warm.close(),
+    async close() {
+      closing.abort();
+      await Promise.allSettled([...handling]);
+      await warm.close();
+    },
   };
 }
