@@ -131,6 +131,11 @@ export function createRunQueue(agent: Agent, options: RunQueueOptions = {}): Que
     runsToday: countToday,
 
     run(request, signal) {
+      // Its abort has already fired, so it would never leave the queue, yet could push out a
+      // run that is really waiting.
+      if (signal?.aborted) {
+        return Promise.resolve({ ok: false, spoken: "", error: "cancelled" });
+      }
       return new Promise<AgentReply>((resolve) => {
         const entry: Waiting = {
           request,

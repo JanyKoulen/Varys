@@ -131,8 +131,11 @@ export function commandArgs(
     resume !== undefined && spec.resumeArgs !== undefined ? spec.resumeArgs : spec.args;
   const prompt = commandPrompt(request, language);
   const inArgs = template.some((arg) => arg.includes(placeholder.prompt));
+  // One pass with a function, so the prompt goes in as written: a "$&" in it isn't a replacement
+  // pattern, and a "{session}" in it isn't filled in.
+  const values = { prompt, session: resume ?? "" };
   const args = template.map((arg) =>
-    arg.replaceAll(placeholder.prompt, prompt).replaceAll(placeholder.session, resume ?? ""),
+    arg.replace(/\{(prompt|session)\}/g, (_, key: keyof typeof values) => values[key]),
   );
   return { ok: true, args, input: inArgs ? undefined : prompt };
 }

@@ -72,6 +72,18 @@ describe("command agent arguments", () => {
     expect(fresh.ok && fresh.args.length).toBe(1);
   });
 
+  it("puts the request in as written, with its dollar signs and braces", () => {
+    const prompt = "Price it at $& or $$5, keep $` and $', and leave {session} alone";
+    const resuming = spec({
+      resumeArgs: ["--session", "{session}", "--message", "{prompt}"],
+      sessionPattern: "session: (\\S+)",
+    });
+    const built = commandArgs(resuming, request({ prompt, resumeSessionId: "s-9" }));
+    if (!built.ok) throw new Error(built.reason);
+    expect(built.args.slice(0, 3)).toEqual(["--session", "s-9", "--message"]);
+    expect(built.args[3]?.startsWith(`${prompt}\n\n`)).toBe(true);
+  });
+
   it("asks for the answer in the language the user speaks", () => {
     const built = commandArgs(spec({ args: ["{prompt}"] }), request(), "Swedish");
     expect(built.ok && built.args[0]).toMatch(/write that answer in Swedish\.$/);

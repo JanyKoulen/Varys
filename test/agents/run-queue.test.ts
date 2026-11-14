@@ -92,6 +92,22 @@ describe("run queue", () => {
     expect(await active).toMatchObject({ spoken: "active" });
   });
 
+  it("turns away an already cancelled request without taking a waiting run's place", async () => {
+    const controlled = controlledAgent();
+    const queue = createRunQueue(controlled.agent, { maxPending: 1 });
+
+    const active = queue.run(request("active"));
+    const waiting = queue.run(request("waiting"));
+    const cancelled = queue.run(request("cancelled"), AbortSignal.abort());
+
+    expect(queue.pending()).toBe(1);
+    await controlled.finishNext();
+    await controlled.finishNext();
+    expect(await cancelled).toMatchObject({ ok: false, error: "cancelled" });
+    expect(await waiting).toMatchObject({ ok: true, spoken: "waiting" });
+    expect(await active).toMatchObject({ ok: true, spoken: "active" });
+  });
+
   it("enforces the daily cap and resets it the next day", async () => {
     let now = new Date(2026, 9, 18, 9, 0);
     const queue = createRunQueue(
