@@ -1,12 +1,13 @@
 import {
   answeredOnScreen,
+  compactToolInput,
   hookOutput,
   judged,
   permissionRequestSchema,
   retryOutput,
 } from "../../chats/approve.js";
 import { autoAllowed, tempRoots } from "../../chats/auto-allow.js";
-import { ControlError } from "../../control/control-client.js";
+import { NotRunningError } from "../../control/control-client.js";
 import { errorMessage } from "../../core/unknown.js";
 import type { Command } from "../command.js";
 
@@ -32,6 +33,7 @@ export const command: Command = {
   run: async (_args, { output, client, env, readStdin, answered }) => {
     let result = "{}";
     const done = new AbortController();
+    const onScreen = new AbortController();
     try {
       const parsed = permissionRequestSchema.safeParse(JSON.parse((await readStdin()) || "null"));
       if (!parsed.success) return 0;
@@ -40,7 +42,7 @@ export const command: Command = {
         if (request.session_id === undefined || !judged(request.reason)) return 0;
         const { decision } = await client.approve({
           toolName: request.tool_name,
-          toolInput: request.tool_input,
+          toolInput: compactToolInput(request.tool_input),
           sessionId: request.session_id,
           stopped: request.reason ?? "",
           ...(request.cwd === undefined ? {} : { folder: request.cwd }),
@@ -57,7 +59,6 @@ export const command: Command = {
         result = hookOutput("allow");
         return 0;
       }
-      const onScreen = new AbortController();
       if (request.transcript_path !== undefined) {
         void (answered ?? answeredOnScreen)(request.transcript_path, request, done.signal).then(
           () => onScreen.abort(),
@@ -66,7 +67,7 @@ export const command: Command = {
       const { decision, answer } = await client.approve(
         {
           toolName: request.tool_name,
-          toolInput: request.tool_input,
+          toolInput: compactToolInput(request.tool_input),
           ...(request.session_id === undefined ? {} : { sessionId: request.session_id }),
           ...(request.cwd === undefined ? {} : { folder: request.cwd }),
           ...(env.VARYS_RUN === undefined ? {} : { run: true }),
@@ -77,13 +78,14 @@ export const command: Command = {
         result = hookOutput(decision, answer, { run: env.VARYS_RUN !== undefined });
       }
     } catch (error) {
-      if (
-        !(error instanceof ControlError) &&
-        !(error instanceof SyntaxError) &&
-        !(error instanceof Error && error.name === "AbortError")
-      ) {
-        output.err(`varys approve: ${errorMessage(error)}`);
-      }
+      // Varys not running, the user answering on screen and a payload that isn't a request are
+      // ordinary; anything else, such as Varys turning the request away, is worth a line.
+      const expected =
+        error instanceof NotRunningError ||
+        error instanceof SyntaxError ||
+        onScreen.signal.aborted ||
+        (error instanceof Error && error.name === "AbortError");
+      if (!expected) output.err(`varys approve: ${errorMessage(error)}`);
     } finally {
       done.abort();
       output.out(result);

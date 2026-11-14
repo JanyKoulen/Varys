@@ -2,6 +2,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { compactToolInput } from "../../src/chats/approve.js";
 import type { CommandContext } from "../../src/cli/command.js";
 import { varysNote } from "../../src/cli/commands/notify.js";
 import { run } from "../../src/cli/run.js";
@@ -1084,15 +1085,38 @@ describe("varys commands", () => {
 
     it.each([
       ["nobody answered clearly", { client: fakeClient({ approval: "unclear" }).client }],
-      [
-        "Varys isn't running",
-        { client: fakeClient({ failWith: new ControlError("down") }).client },
-      ],
+      ["Varys isn't running", { client: fakeClient({ failWith: new NotRunningError() }).client }],
       ["the payload is garbage", { stdin: "{not json" }],
       ["there is no payload", { stdin: "" }],
     ])("leaves the prompt on screen when %s", async (_label, options) => {
       const result = await exec(["approve"], { stdin: request, answered: notYet, ...options });
       expect(result).toEqual({ code: 0, out: "{}", err: "" });
+    });
+
+    it("leaves the prompt on screen, and says why, when Varys turns the request away", async () => {
+      const { client } = fakeClient({ failWith: new ControlError("request body is too large") });
+      const result = await exec(["approve"], { client, stdin: request, answered: notYet });
+      expect(result).toEqual({
+        code: 0,
+        out: "{}",
+        err: "varys approve: request body is too large",
+      });
+    });
+
+    it("asks about a change to a big file with its start and a digest, not the whole file", async () => {
+      const { client, calls } = fakeClient();
+      const content = "const x = 1;\n".repeat(1600);
+      const write = JSON.stringify({
+        ...JSON.parse(request),
+        tool_name: "Write",
+        tool_input: { file_path: "/home/alex/backend/big.ts", content },
+      });
+      const result = await exec(["approve"], { client, stdin: write, answered: notYet });
+      expect(JSON.parse(result.out)).toEqual(allow);
+      const sent = calls[0]?.[1] as { toolInput: { file_path: string; content: string } };
+      expect(sent.toolInput.file_path).toBe("/home/alex/backend/big.ts");
+      expect(sent.toolInput.content).toMatch(/^const x = 1;\n.*… \(20800 characters, sha256 /s);
+      expect(JSON.stringify(sent).length).toBeLessThan(1000);
     });
 
     describe("for a step auto mode stopped", () => {
@@ -1193,6 +1217,37 @@ describe("varys commands", () => {
     ])("leaves %s to the session's own checks", async (_label, options) => {
       const result = await exec(["allowed"], { stdin: call, ...options });
       expect(result).toEqual({ code: 0, out: "{}", err: "" });
+    });
+
+    it("sends a big call as the same start and digest its stopped step was sent with", async () => {
+      const { client, calls } = fakeClient({ retry: true });
+      const content = "const x = 1;\n".repeat(1600);
+      const big = JSON.stringify({
+        ...JSON.parse(call),
+        tool_name: "Write",
+        tool_input: { file_path: "/home/alex/Varys/big.ts", content },
+      });
+      await exec(["allowed"], { client, stdin: big });
+      expect(calls).toEqual([
+        [
+          "allowed",
+          {
+            sessionId: "s1",
+            toolName: "Write",
+            toolInput: compactToolInput({ file_path: "/home/alex/Varys/big.ts", content }),
+          },
+        ],
+      ]);
+    });
+
+    it("says why when Varys turns the request away", async () => {
+      const { client } = fakeClient({ failWith: new ControlError("request body is too large") });
+      const result = await exec(["allowed"], { client, stdin: call });
+      expect(result).toEqual({
+        code: 0,
+        out: "{}",
+        err: "varys allowed: request body is too large",
+      });
     });
 
     it("clears the file a stopped Varys left behind", async () => {

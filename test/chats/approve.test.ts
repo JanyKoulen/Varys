@@ -5,6 +5,8 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   answeredOnScreen,
   askApproval,
+  canonical,
+  compactToolInput,
   describeToolUse,
   hookOutput,
   parseApproval,
@@ -127,6 +129,31 @@ describe("approvals", () => {
       }),
     ).toBe('run cp "frames/photo.jpg" ~/Pictures');
     expect(describeToolUse("Task", {})).toBe("use Task");
+  });
+
+  it("sends a Write of a whole file small, still saying and matching it the same", () => {
+    const content = "const x = 1;\n".repeat(1600);
+    const write = { file_path: "/Users/sam/code/app/src/big.ts", content };
+    const sent = compactToolInput(write);
+    // Well inside what Varys's control endpoint takes in one request (16 KB).
+    expect(JSON.stringify(sent).length).toBeLessThan(1000);
+    expect(sent.file_path).toBe(write.file_path);
+    expect(describeToolUse("Write", sent)).toBe(describeToolUse("Write", write));
+    // A retry matches only the very same input: a change at the end is a different step.
+    const changed = compactToolInput({ ...write, content: `${content}x` });
+    expect(canonical(compactToolInput(write))).toBe(canonical(sent));
+    expect(canonical(changed)).not.toBe(canonical(sent));
+    // Nested fields too, e.g. MultiEdit's edits.
+    const edits = compactToolInput({ edits: [{ old_string: content, new_string: "" }] });
+    expect(JSON.stringify(edits).length).toBeLessThan(1000);
+  });
+
+  it("says a long command's start, not the digest that stands in for the rest", () => {
+    // Long paths are said short, so the kept start says less than the full 80 characters.
+    const command = `cat ${"/Users/sam/projects/app/src/components/deep/file.ts ".repeat(10)}`;
+    const said = describeToolUse("Bash", compactToolInput({ command }));
+    expect(said).toMatch(/^run cat deep\/file\.ts .*…$/);
+    expect(said).not.toContain("characters");
   });
 });
 

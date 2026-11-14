@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { open, stat } from "node:fs/promises";
 import { z } from "zod";
 import { isRecord } from "../core/unknown.js";
@@ -32,6 +33,13 @@ export function parseApproval(answer: string): Approval {
   return "unclear";
 }
 
+/** Strings longer than this are sent to Varys as their start and a digest. */
+const longString = 256;
+/** How much of a long string is kept: more than is ever said out loud. */
+const keptStart = 100;
+/** What {@link compactToolInput} puts after the start of a long string; never said. */
+const compactedEnd = /… \(\d+ characters, sha256 [0-9a-f]{64}\)$/;
+
 function clip(text: string, max = 80): string {
   const line = text.replace(/\s+/g, " ").trim();
   return line.length > max ? `${line.slice(0, max - 1)}…` : line;
@@ -54,7 +62,9 @@ function lowerFirst(text: string): string {
 /** "run echo hi", "use Gmail search threads", in words the user can answer out loud. */
 export function describeToolUse(toolName: string, input: Record<string, unknown>): string {
   const field = (key: string) =>
-    typeof input[key] === "string" ? clip(spokenPaths(input[key])) : undefined;
+    typeof input[key] === "string"
+      ? clip(spokenPaths(input[key].replace(compactedEnd, "…")))
+      : undefined;
   const mcp = /^mcp__(.+?)__(.+)$/.exec(toolName);
   if (mcp !== null) {
     // A plugin's server is named after the plugin too, e.g. plugin_varys_varys: say it once.
@@ -202,6 +212,29 @@ export function canonical(value: unknown): string {
     return `{${entries.map(([key, item]) => `${JSON.stringify(key)}:${canonical(item)}`).join(",")}}`;
   }
   return JSON.stringify(value);
+}
+
+function compact(value: unknown): unknown {
+  if (typeof value === "string") {
+    if (value.length <= longString) return value;
+    const digest = createHash("sha256").update(value).digest("hex");
+    return `${value.slice(0, keptStart)}… (${value.length} characters, sha256 ${digest})`;
+  }
+  if (Array.isArray(value)) return value.map(compact);
+  if (typeof value === "object" && value !== null) {
+    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, compact(item)]));
+  }
+  return value;
+}
+
+/**
+ * A tool input as the hooks send it to Varys, small enough for its control endpoint even for a
+ * Write of a whole file. Varys says only the start of a field out loud, and matches a stopped
+ * step's retry by the whole input: a digest stands in for the rest of each long string, so two
+ * inputs that differ anywhere still differ.
+ */
+export function compactToolInput(input: Record<string, unknown>): Record<string, unknown> {
+  return compact(input) as Record<string, unknown>;
 }
 
 /** The content blocks of one transcript line, e.g. a tool call; none for anything else. */
