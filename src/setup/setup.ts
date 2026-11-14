@@ -18,7 +18,7 @@ import {
   type SpeechMode,
 } from "../app/config.js";
 import { exists, writePrivateFile } from "../core/files.js";
-import type { Output } from "../core/output.js";
+import { type Output, UsageError } from "../core/output.js";
 import type { VarysPaths } from "../core/paths.js";
 import { errorMessage, recordOrEmpty } from "../core/unknown.js";
 import { ensureAgentWorkspace, moveToGeneralFolder } from "../memory/workspace.js";
@@ -85,7 +85,7 @@ export function parseSetupArgs(args: string[]): SetupOptions {
   // "none": Varys starts no agent of its own, and the user's sessions use its tools.
   if (values.agent !== noAgentId && findAgentKind(values.agent) === undefined) {
     const ids = [...builtInAgents.map((kind) => kind.id), noAgentId].map((id) => `"${id}"`);
-    throw new Error(`--agent must be one of ${ids.join(", ")}`);
+    throw new UsageError(`--agent must be one of ${ids.join(", ")}`);
   }
   return {
     mode: values.local ? "local" : "openai",

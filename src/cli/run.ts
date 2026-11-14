@@ -1,7 +1,7 @@
 import { createControlClient } from "../control/control-client.js";
-import type { Output } from "../core/output.js";
+import { type Output, UsageError } from "../core/output.js";
 import { varysPaths } from "../core/paths.js";
-import { errorMessage } from "../core/unknown.js";
+import { errorMessage, isRecord } from "../core/unknown.js";
 import type { CommandContext } from "./command.js";
 import { loadCommand } from "./commands/index.js";
 import { closestCommand, helpFor, usage } from "./help.js";
@@ -67,7 +67,8 @@ async function printHelp(name: string, output: Output): Promise<number> {
 
 /**
  * Runs `varys` with these words: a command, help or the version. Resolves with the exit code:
- * 0 when it worked, 1 when something went wrong, 2 when the command was called wrongly.
+ * 0 when it worked, 1 when something went wrong, 2 when the command was called wrongly (and
+ * it then says where its help is).
  */
 export async function run(
   args: readonly string[],
@@ -107,6 +108,18 @@ async function runCommand(name: string, args: string[], context: CommandContext)
     return await command.run(args, context);
   } catch (error) {
     context.output.err(errorMessage(error));
+    if (!calledWrongly(error)) return 1;
+    context.output.err(`\`varys ${name} --help\` shows how to use it.`);
     return 2;
   }
+}
+
+/** The error says the command was called wrongly, not that something went wrong in it. */
+function calledWrongly(error: unknown): boolean {
+  if (error instanceof UsageError) return true;
+  // What node:util's parseArgs throws for an option a command doesn't have, or one without
+  // its value, e.g. ERR_PARSE_ARGS_UNKNOWN_OPTION.
+  return (
+    isRecord(error) && typeof error.code === "string" && error.code.startsWith("ERR_PARSE_ARGS_")
+  );
 }

@@ -21,7 +21,7 @@ import { createLiveVoice, type LiveVoiceParts } from "../conversation/live-voice
 import { createLocalVoice } from "../conversation/local-voice.js";
 import { createEventBus } from "../core/event-bus.js";
 import { guardProcess } from "../core/last-resort.js";
-import type { Output } from "../core/output.js";
+import { type Output, UsageError } from "../core/output.js";
 import { placeTasksFolder, type VarysPaths } from "../core/paths.js";
 import type { Agent, PersonDetection, TextToSpeech } from "../core/providers.js";
 import { soundKind, soundKinds } from "../core/sounds.js";
@@ -116,7 +116,7 @@ export function parseStartArgs(args: string[]): StartOptions {
   });
   const port = values.port === undefined ? undefined : Number(values.port);
   if (port !== undefined && (!Number.isInteger(port) || port < 1 || port > 65_535)) {
-    throw new Error("--port must be a number between 1 and 65535");
+    throw new UsageError("--port must be a number between 1 and 65535");
   }
   return { ...(port === undefined ? {} : { port }), verbose: values.verbose };
 }

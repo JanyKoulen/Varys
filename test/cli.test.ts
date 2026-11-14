@@ -78,6 +78,22 @@ describe("varys cli", () => {
     }
   });
 
+  it("exits with 2 and points to the command's help when it is called wrongly", async () => {
+    for (const args of [
+      ["look", "--bogus"],
+      ["say", "--device"],
+      ["setup", "--agent", "hermes"],
+      ["start", "--port", "0"],
+    ]) {
+      const result = await capture(args);
+      expect(result.code, args.join(" ")).toBe(2);
+      expect(result.err, args.join(" ")).toContain(
+        `\`varys ${args[0]} --help\` shows how to use it.`,
+      );
+    }
+    expect((await capture(["look", "--bogus"])).err).toContain("Unknown option '--bogus'");
+  });
+
   it("says so when varys help names no command", async () => {
     const result = await capture(["help", "nope"]);
     expect(result.code).toBe(1);
