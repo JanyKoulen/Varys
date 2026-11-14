@@ -1,0 +1,76 @@
+# Routines
+
+A routine tells Varys what to do when something happens. Each one is a Markdown file in
+`~/Varys General/routines/` (or `$VARYS_GENERAL/routines/`). Varys fires it the moment the event
+happens and runs an agent with the file's instructions; the agent's reply is spoken.
+
+```markdown
+---
+on: person_entered
+attach_frame: true
+cooldown: 30m
+tools:
+  - mcp: github
+---
+Welcome me back by name if you can see it's me. Then tell me how many pull requests are
+waiting for my review, in one sentence.
+```
+
+Every setting is in [routine-format.md](routine-format.md), and there are complete routines in
+[examples/](examples/). Varys starts with `walk-in.md` (on `person_entered`) and `talk.md`.
+
+## Adding or changing a routine
+
+1. List the folder and read the routines first. If one already runs on the same event, change
+   it rather than adding a second: "also tell me the weather when I come in" means adding
+   `- web` to the tools of the `person_entered` routine and a sentence about the weather to its
+   instructions. Change only what the user asked for, and keep their wording where you can.
+2. Pick a short kebab-case file name (`walk-in.md`, `email-check.md`).
+3. Give the routine only the tools it needs. Never add tools, especially `shell`, `edit` or
+   `browser`, unless the request needs them, and say which ones you added.
+4. Write the instructions as you would brief a colleague: what to check, what to say, and
+   when to stay quiet. Remind the routine that its reply is spoken.
+5. Run `varys check` and fix every problem it reports: Varys skips invalid routines.
+6. Tell the user in one or two spoken sentences what will happen and when, as they will
+   notice it ("From now on, when someone comes in, I'll say welcome back and tell you your
+   next meeting."), and that they can ask you to change or pause it. Say so if it fires for
+   anyone, not just them: Varys can't tell who walked in before the routine looks.
+
+A `greeting` line is spoken the moment the routine fires, before the agent starts. To speak
+again while the work is still going, add `- mcp: varys/say` to the tools and call `say`; the
+final reply is spoken afterwards. `model` (for example `haiku`) picks the agent's model.
+
+## Events
+
+`on:` takes `person_entered`, `person_left`, `user_said` (with `phrases`),
+`agent_notification`, `schedule` (with `every` or `at`), or any event name of lowercase
+letters, digits, `_` or `-`. Varys sends these itself:
+
+- `lights_on` when a camera's picture jumps from dark to bright.
+- A sound's name when a microphone hears it: `doorbell`, `knock`, `smoke_alarm`,
+  `alarm_clock`, `phone_ringing`, `baby_crying`, `dog_barking`, `cat_meowing`,
+  `glass_breaking` or `siren` (see [examples/doorbell.md](examples/doorbell.md)), and any other
+  sound the model knows when a routine names it, such as `microwave_oven`.
+- `<thing>_appeared` and `<thing>_gone` for everyday things the camera knows, such as
+  `cat_appeared` or `car_gone`.
+
+Anything else comes from `varys emit` or the `emit` tool. For "tell me every time the build
+fails", write a routine with `on: build_failed` and emit `build_failed` when it happens; a
+project's own scripts can run `varys emit build_failed "3 tests fail"` too. Runs Varys starts
+can't emit events, so a routine can't set itself off.
+
+## Seeing, pausing and removing routines
+
+- **"What routines do I have?"** Read the files and say each one in a short spoken sentence:
+  when it runs and what it does, in the user's words, not file names, YAML or tool names.
+  Mention paused ones last, as paused. `varys check` lists any that are broken and why.
+- **"Why did you say that?" or "why didn't you greet me?"** `memory/recent.md` and the recent
+  events in your prompt say which routine ran, why, and whether it had nothing to say or
+  failed. Answer from that in a sentence, and offer to change or pause it.
+- **Pause** ("stop the morning briefing for now"): set `enabled: false`. **Resume**: take the
+  line out. Varys picks either up within seconds, with no restart.
+- **Remove**: deleting the file can't be undone, so ask once ("Delete the morning briefing, or
+  just pause it?") unless they clearly said delete.
+- **Ideas** ("what can you automate?", or the user has no routines but `walk-in.md`): offer two
+  or three in a sentence each, picked from [examples/](examples/) and what they have connected
+  (a calendar, mail, a coding agent), and build the one they choose.

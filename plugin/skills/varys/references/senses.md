@@ -1,0 +1,61 @@
+# What Varys senses
+
+Varys senses through each place's microphone and camera (the computer's or a paired phone's).
+Use this page rather than Varys's source.
+
+## What it notices
+
+- **Speech.** "Hey Varys", or clear speech close to the microphone, gets its attention. You get
+  the user's words as a transcript, which can be misheard.
+- **People.** A model on the computer checks the camera a few times a second for a person and
+  fires `person_entered` and `person_left`, for anyone. `now` says whether someone is in view,
+  since when, and, once Varys knows the user's face, whether it is them.
+- **Light.** `lights_on` when a camera's picture jumps from dark to bright.
+- **Everyday things.** The same model knows the 79 other kinds of the COCO dataset, such as
+  `cat`, `dog`, `bird`, `car`, `bicycle`, `cup`, `bottle`, `cell_phone`, `laptop`, `book`,
+  `chair`, `couch`, `dining_table` and `tv`. `now` lists the ones in view. While a `when` or a
+  routine's `on:` names one, Varys fires `<thing>_appeared` when one comes into view, or one
+  more joins those there, and `<thing>_gone` when no frame has shown one for ten seconds.
+  What is already in view when the camera starts, or when the wait begins, doesn't fire it:
+  check `now` first. It knows what is in view, not where: for "on the table" or "by the
+  door", wait for the thing, then `look`.
+- **Sounds.** A model on the computer listens for ten sounds all the time: `doorbell`, `knock`,
+  `smoke_alarm`, `alarm_clock`, `phone_ringing`, `baby_crying`, `dog_barking`, `cat_meowing`,
+  `glass_breaking` and `siren`. It listens for any other everyday sound of its 527, by its name
+  in snake_case (`microwave_oven`, `vacuum_cleaner`, `water_tap`), while a `when` or a
+  routine's `on:` names it. Each one heard is an event.
+- **Anything else in view:** call `look` and judge the frame yourself.
+
+## What it learns
+
+It learns two things, the user's own and nobody else's, kept as numbers, never as audio or
+pictures:
+
+- **The user's voice.** Once Varys knows it, other voices (a TV, a guest) only get through
+  with "Hey Varys".
+- **The user's face.** Once Varys knows it, `now` tells the user from others.
+
+It picks both up by chance as it goes (the voice from "Hey Varys", the face when the user talks
+near the camera, alone, at most once a minute), which can take days. When the user asks you to
+learn their voice or face ("learn my voice", "remember my face"), call `learn` with `what`:
+Varys says what to do (pass `say` to word it yourself, in the user's language), listens to them
+talk for about ten seconds or looks at them for a few, plays a tone when it has enough, and
+replaces what it knew. Then say in a few words how it went; if it didn't work, the result says
+why. In a terminal, `varys learn` does both, one after the other.
+
+`varys doctor` says how far it got with each. To forget one, delete `~/.varys/your-voice.json`
+or `~/.varys/your-face.json` while Varys is stopped. `conversation.onlyYourVoice`,
+`vision.faces.enabled` and `sounds.enabled` in `~/.varys/config.json` turn these off.
+
+## What it can't do
+
+- It keeps no audio or video recordings, so nothing can be played back. What happened lately
+  (comings and goings, sounds it recognized, what was said) is in
+  `~/Varys General/memory/recent.md`.
+- For "what's that sound?", `now` says what the microphone hears at the moment (broad labels
+  such as speech, music or typing) and the sounds it recognized in the last minute. Anything
+  older is in `recent.md`; if neither has it, say Varys can't tell.
+- The camera's own checks know people, light, the user's face and the COCO things above, not
+  where they are or what they do. For anything else, such as a particular object, gestures
+  or what the user holds up, use `look`.
+- It knows one person, the user, and nobody else by name. It doesn't see the computer's screen.

@@ -1,5 +1,9 @@
 # Routine format
 
+Contents: when it runs (`on`, `place`, `phrases`, `sources`, `every`, `at`, `days`), custom
+events, what the agent may use (`tools`), other settings (`attach_frame`, `greeting`, `agent`,
+`model`, `cooldown`, `timeout`, `max_turns`, `enabled`), and how to write the instructions.
+
 A routine is a Markdown file in `~/Varys General/routines/`. The file name (without `.md`) is the
 routine's name: lowercase letters, digits and dashes. The file starts with YAML frontmatter
 between `---` lines; everything after it is the instructions for the agent.

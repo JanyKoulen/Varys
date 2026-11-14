@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises";
+import { access, readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { parse as parseYaml } from "yaml";
@@ -26,6 +26,21 @@ describe("varys skill", () => {
     expect(frontmatter.name).toBe("varys");
     expect(typeof frontmatter.description).toBe("string");
     expect((frontmatter.description as string).length).toBeLessThanOrEqual(1024);
+  });
+
+  it("keeps SKILL.md short and links only files one level down that exist", async () => {
+    // Anthropic's skill guide: under 500 lines, details in files read only when needed, and
+    // links one level deep, as an agent may only skim a file that another file points to.
+    const text = await readFile(new URL("SKILL.md", skillFolder), "utf8");
+    expect(text.split("\n").length).toBeLessThan(500);
+    const links = [...text.matchAll(/\]\(([^)#]+)\)/g)].map((match) => match[1] as string);
+    expect(links.length).toBeGreaterThan(0);
+    for (const link of links) {
+      await access(new URL(link, skillFolder));
+      const linked = link.endsWith("/") ? "" : await readFile(new URL(link, skillFolder), "utf8");
+      // Long references open with what is in them, for an agent that reads only the top.
+      if (linked.split("\n").length > 100) expect(linked.slice(0, 400)).toMatch(/Contents/);
+    }
   });
 
   it("ships example routines that are all valid", async () => {
