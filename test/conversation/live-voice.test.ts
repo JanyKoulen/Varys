@@ -618,6 +618,30 @@ describe("live voice", () => {
     expect(t.spoken).toEqual(["Found it.", "Got it, 120ft Factory."]);
   });
 
+  it("lets go of what the user added while Claude worked once they stop it", async () => {
+    const t = setup({
+      route: async (words) => {
+        t.routed.push(words);
+        return {
+          answer: (_onText, signal) =>
+            new Promise<string>((resolve) => signal.addEventListener("abort", () => resolve(""))),
+        };
+      },
+    });
+    t.live.watch("computer");
+    t.wake("computer");
+    await flush();
+    const session = t.conversation.sessions[0];
+    await handOn(session, "Find the file with my notes.");
+    // A short bit while Claude works is kept until it is done.
+    await handOn(session, "it's called ideas");
+    await handOn(session, "Stop.");
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(t.spoken).toEqual(["Okay, I stopped."]);
+    // The request is stopped, and what was added to it starts no run of its own.
+    expect(t.routed).toEqual(["Find the file with my notes.", "it's called ideas"]);
+  });
+
   it("lets 'yeah' after an answer go by, but takes 'yes' to Claude's question", async () => {
     const ran: string[] = [];
     const t = setup({

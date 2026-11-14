@@ -738,7 +738,6 @@ export function createConversation(parts: ConversationParts): Conversation {
       // what they want now.
       if (busy === "replace") {
         stopAnswers();
-        extra.length = 0;
         live.log("stopped Claude's task, as the user changed their mind");
       }
       // While Claude works, what the user adds joins that request: Claude reads it at its next
@@ -967,8 +966,12 @@ export function createConversation(parts: ConversationParts): Conversation {
     }
   }
 
-  /** Stops Claude's work in progress and whatever it is saying. */
+  /**
+   * Stops Claude's work in progress and whatever it is saying. What the user added to that work
+   * goes too: passed on once it stops, it would start Claude again.
+   */
   function stopAnswers(): void {
+    extra.length = 0;
     for (const spoken of answers) spoken.stop();
   }
 
