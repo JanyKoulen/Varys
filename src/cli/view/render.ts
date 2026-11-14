@@ -2,7 +2,7 @@
 
 import { agentsBody, openables, voiceLook } from "./agents.js";
 import { bars, box, line, type Seg, sideBySide, spinner } from "./draw.js";
-import { flowBody, nowLine } from "./flow.js";
+import { flowBody, flowFocus, nowLine } from "./flow.js";
 import type { Connection, Frame, RenderOptions } from "./frame.js";
 import { devicesOverlay, helpOverlay, pairingOverlay } from "./overlays.js";
 import {
@@ -15,7 +15,7 @@ import {
   tapeRows,
   tapeTitle,
 } from "./panels.js";
-import { clip, gradient, type Paint, painter, type Tone, width } from "./text.js";
+import { agentTone, clip, gradient, type Paint, painter, type Tone, width } from "./text.js";
 import { clock, tokens } from "./words.js";
 
 const logo = "▓▒░ V A R Y S ░▒▓";
@@ -294,16 +294,24 @@ export function renderView(frame: Frame, options: RenderOptions): string[] {
       const body = flowBody(state, frame, inner, options);
       const shown = body.slice(-(flowHeight - 2));
       while (shown.length < flowHeight - 2) shown.unshift([]);
+      const focus = flowFocus(state, frame);
       const title: Seg[] =
         frame.pane === "log"
           ? [
               { text: "LOG", tone: "brand", bold: true },
               { text: " · tab for the flow", tone: "faint" },
             ]
-          : [
-              { text: "FLOW", tone: "brand", bold: true },
-              { text: " · you ─▶ varys ─▶ agents ─▶ back", tone: "faint" },
-            ];
+          : focus !== undefined
+            ? [
+                { text: "FLOW", tone: "brand", bold: true },
+                { text: " · only ", tone: "faint" },
+                { text: focus, tone: agentTone(focus), bold: true },
+                { text: " · pick varys for everything", tone: "faint" },
+              ]
+            : [
+                { text: "FLOW", tone: "brand", bold: true },
+                { text: " · you ─▶ varys ─▶ agents ─▶ back", tone: "faint" },
+              ];
       lines.push(...box(title, shown, columns, paint));
     }
   }

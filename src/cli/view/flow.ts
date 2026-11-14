@@ -1,5 +1,6 @@
 // The FLOW panel and the NOW line: what Varys sends where, and what comes back.
 import type { ViewState } from "../../control/control-protocol.js";
+import { openables } from "./agents.js";
 import { fixed, type Seg, spinner } from "./draw.js";
 import type { Frame, RenderOptions } from "./frame.js";
 import { agentTone, clip, type Tone, width, wrap } from "./text.js";
@@ -130,6 +131,22 @@ function flowRows(
   return rows;
 }
 
+/**
+ * The agent the flow shows alone: the session picked in AGENTS, by the name its lines carry.
+ * Undefined when Varys's own row or a task is picked, and the flow shows everything.
+ */
+export function flowFocus(state: ViewState, frame: Frame): string | undefined {
+  const picked = openables(state)[frame.selected];
+  if (picked?.kind !== "session") return undefined;
+  return picked.session.name.split(", ")[0] ?? picked.session.name;
+}
+
+/** Whether a step of the flow went to or came from the agent named. */
+function involves(entry: Entry, name: string): boolean {
+  const same = (other?: string) => other?.toLowerCase() === name.toLowerCase();
+  return same(entry.who) || same(entry.to);
+}
+
 export function flowBody(
   state: ViewState,
   frame: Frame,
@@ -152,13 +169,18 @@ export function flowBody(
   }
   const rows: Seg[][] = [];
   const showTime = inner >= 60;
+  const focus = flowFocus(state, frame);
   const times = answerTimes(state.conversation);
   state.conversation.forEach((entry, index) => {
+    // What you said is kept when Varys passed it to the agent next.
+    const next = state.conversation[index + 1];
+    const passed = entry.who === "you" && next !== undefined && involves(next, focus ?? "");
+    if (focus !== undefined && !involves(entry, focus) && !passed) return;
     rows.push(...flowRows(entry, inner, showTime, options.home, times.get(index)));
   });
   const tick = options.tick ?? 0;
   const since = waitingSince(state);
-  if (since !== undefined) {
+  if (since !== undefined && focus === undefined) {
     rows.push([
       { text: showTime ? " ".repeat(10) : "" },
       { text: fixed("varys", 9), tone: "brand", bold: true },
@@ -169,11 +191,18 @@ export function flowBody(
   const working = state.sessions.filter((session) => session.state === "working");
   for (const session of working) {
     const name = session.name.split(", ")[0] ?? session.name;
+    if (focus !== undefined && name !== focus) continue;
     rows.push([
       { text: showTime ? " ".repeat(10) : "" },
       { text: fixed(name, 9), tone: agentTone(name), bold: true },
       { text: ` ${spinner[tick % spinner.length]}  `, tone: "work" },
       { text: `working${session.note === undefined ? "" : ` · ${session.note}`}`, tone: "work" },
+    ]);
+  }
+  if (rows.length === 0 && focus !== undefined) {
+    rows.push([
+      { text: `Nothing between Varys and ${focus} yet. `, tone: "quiet" },
+      { text: "Pick varys to see everything.", tone: "faint" },
     ]);
   }
   if (rows.length === 0) {

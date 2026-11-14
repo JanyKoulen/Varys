@@ -701,3 +701,35 @@ describe("how long Varys takes to answer", () => {
     );
   });
 });
+
+describe("the flow of one agent", () => {
+  const pick = (id: string) =>
+    openables(viewState).findIndex((item) => item.kind === "session" && item.session.id === id);
+
+  it("shows only what went to and came from the picked agent, with what you said to it", () => {
+    const lines = render(120, 40, { selected: pick("s1") });
+    const text = lines.join("\n");
+    expect(row(lines, "FLOW")).toContain("FLOW · only game · pick varys for everything");
+    expect(text).toMatch(/you +─▶ varys +tell the game the jump feels floaty/);
+    expect(text).toMatch(/varys +─▶ game +“the jump feels floaty”/);
+    expect(text).toMatch(/game +─▶ varys +Got it, lowering the jump gravity/);
+    expect(text).toMatch(/game +\S +working · adding the pause menu/);
+    // Not about the game: left out.
+    expect(text).not.toContain("started: play something calm");
+    expect(text).not.toContain("Push the fix to main?");
+  });
+
+  it("says when nothing has gone to the picked agent yet", () => {
+    const lines = render(120, 40, { selected: pick("s3") });
+    expect(row(lines, "Nothing between")).toContain(
+      "Nothing between Varys and frontend yet. Pick varys to see everything.",
+    );
+  });
+
+  it("shows everything with Varys's own row picked, and in the log", () => {
+    expect(row(render(120, 40), "FLOW")).toContain("you ─▶ varys ─▶ agents ─▶ back");
+    expect(row(render(120, 40, { selected: pick("s1"), pane: "log" }), "LOG")).toContain(
+      "LOG · tab for the flow",
+    );
+  });
+});

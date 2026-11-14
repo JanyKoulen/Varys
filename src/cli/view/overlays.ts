@@ -12,7 +12,7 @@ import { type Paint, type Tone, width } from "./text.js";
 
 /** Every key of the view, with what it does, for the `?` panel. */
 const helpKeys: readonly [key: string, does: string][] = [
-  ["↑ ↓", "pick a row in AGENTS"],
+  ["↑ ↓", "pick a row in AGENTS; the flow then shows only that chat"],
   ["↵", "open the picked chat; on varys, today's chat with Varys"],
   ["n", "make a new routine, with Claude"],
   ["e", "change how Varys behaves, with Claude"],
