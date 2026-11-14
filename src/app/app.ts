@@ -20,14 +20,7 @@ import {
   speakerName,
 } from "../conversation/conversation-log.js";
 import type { EventBus, Unsubscribe } from "../core/event-bus.js";
-import {
-  placeOf,
-  reservedEventNames,
-  timestampNow,
-  type UserSaid,
-  type VarysEvent,
-} from "../core/events.js";
-import { nearObjectEvents, objectEventWords } from "../core/objects.js";
+import { placeOf, timestampNow, type UserSaid, type VarysEvent } from "../core/events.js";
 import type { VarysPaths } from "../core/paths.js";
 import type {
   Agent,
@@ -58,13 +51,13 @@ import type { Routine } from "../routines/routine.js";
 import { createRoutineRunner, type FrameAttacher, type RoutineRun } from "../routines/runner.js";
 import { createScheduler } from "../routines/schedule.js";
 import { createScheduleBook, scheduleBookFile } from "../routines/schedule-book.js";
-import { createWatches, defaultWatchMs, type Watch, watchMessage } from "../senses/watches.js";
 import type { ActivityDetail } from "../server/activity.js";
 import type { Places } from "../server/places.js";
 import type { AppConfig } from "../setup/config.js";
 import { takePhoto } from "../vision/photos.js";
 import { createSpeech, type Speech, type SpeechStart } from "../voice/speech.js";
 import { createApprovals, type RunningTask } from "./approvals.js";
+import { createWaits } from "./waits.js";
 
 /** Told to a routine that runs while the user is already talking with Varys. */
 const alreadyTalking =
@@ -285,25 +278,6 @@ export function createApp(parts: AppParts): App {
   const stopAsking = new AbortController();
 
   const nameOf = (deviceId: string) => names.get(deviceId) ?? deviceId;
-
-  /** What Varys keeps an eye or an ear out for while something waits for `event`. */
-  function lookoutFor(event: string): string | undefined {
-    const sees = objectEventWords(event);
-    if (sees !== undefined) return `watching for ${sees}`;
-    const hears = parts.sounds?.heardAs(event);
-    return hears === undefined ? undefined : `listening for ${hears}`;
-  }
-
-  /** For a name Varys can't sense, the closest it can: `cell_phone_appeared` for `phone_appeared`. */
-  function namesNear(event: string): string[] {
-    if (reservedEventNames.includes(event) || event === "lights_on") return [];
-    const sounds = parts.sounds?.soundsNear(event) ?? [];
-    const things = nearObjectEvents(event);
-    const thingFirst = /_(appeared|appears|arrived|arrives|seen|gone|left|leaves)$/.test(event);
-    return (thingFirst ? [...things, ...sounds] : [...sounds, ...things]).slice(0, 3);
-  }
-  // "Tell me when the doorbell rings": waits that cost nothing until they happen.
-  const watches = createWatches({ now: () => now().getTime() });
 
   /** Writes words to an open session's inbox, through the agent that session runs. */
   function deliverTo(inbox: string, text: string): Promise<InboxResult> {
@@ -677,34 +651,13 @@ export function createApp(parts: AppParts): App {
       return;
     }
     if (event.type === "user_said") shelf.asked(event.transcript);
-    for (const watch of watches.fire(event)) {
-      keepWatch(watch, event).catch((error: unknown) =>
-        log(`couldn't follow up on ${watch.event}: ${errorMessage(error)}`),
-      );
-    }
+    waits.happened(event);
     // Someone switching on the light will likely walk in soon: start the walk-in's agent now.
     if (event.type === "custom" && event.name === "lights_on") {
       const prepared = runner.prepare("person_entered");
       if (prepared.length > 0) log(`getting ${prepared.join(", ")} ready`);
     }
     await runner.handle(event);
-  }
-
-  /** What was waited for happened: say the line, and tell the session that waited. */
-  async function keepWatch(watch: Watch, event: VarysEvent): Promise<void> {
-    const where = placeOf(event) ?? watch.place;
-    const session = watch.agent === undefined ? undefined : agents.get(watch.agent.id);
-    log(`${watch.event} happened, which ${watch.by} was waiting for`);
-    const telling =
-      session?.socket === undefined || session.state === "ended"
-        ? undefined
-        : deliverTo(session.socket, watchMessage(watch, describe(event), clock(now())));
-    // Said now and as asked: it is about this moment, whoever is in the room.
-    if (watch.say !== undefined) await speak(watch.say, where);
-    if (watch.agent === undefined) return;
-    const sent = await telling;
-    if (sent?.sent === true) log(`told ${watch.agent.name} that ${watch.event} happened`);
-    else log(`couldn't tell ${watch.agent.name} that ${watch.event} happened: it has closed`);
   }
 
   async function refreshDevices(): Promise<void> {
@@ -738,6 +691,20 @@ export function createApp(parts: AppParts): App {
     timer.unref?.();
     timers.push(timer);
   }
+
+  // "Tell me when the doorbell rings": waits that cost nothing until they happen.
+  const waits = createWaits({
+    ...(parts.sounds === undefined ? {} : { sounds: parts.sounds }),
+    ...(parts.places === undefined ? {} : { places: parts.places }),
+    agents,
+    deliverTo,
+    speak: (text, deviceId) => speak(text, deviceId),
+    describe,
+    nameOf,
+    clock: () => clock(now()),
+    log,
+    now: () => now().getTime(),
+  });
 
   const approvals = createApprovals({
     agents,
@@ -799,36 +766,9 @@ export function createApp(parts: AppParts): App {
       parts.bus.publish({ type: "custom", ...request, at: timestampNow() });
     },
     tell: (text, to) => switchboard.tell(text, to),
-    when: async (request) => {
-      const known = parts.places?.list().map((place) => place.id);
-      if (request.place !== undefined && known !== undefined && !known.includes(request.place)) {
-        throw new Error(`There is no place called ${request.place}; there is ${known.join(", ")}.`);
-      }
-      const by = request.agent?.name ?? request.by ?? "a script";
-      const lookout = lookoutFor(request.event);
-      const near = lookout === undefined ? namesNear(request.event) : [];
-      const watch = watches.add({
-        event: request.event,
-        ...(lookout === undefined ? {} : { lookout }),
-        ...(near.length === 0 ? {} : { near }),
-        ...(request.place === undefined ? {} : { place: request.place }),
-        ...(request.say === undefined ? {} : { say: request.say }),
-        ...(request.agent === undefined ? {} : { agent: request.agent }),
-        by,
-        withinMs: request.withinMs ?? defaultWatchMs,
-      });
-      const hours = Math.round(((watch.until - now().getTime()) / 3_600_000) * 10) / 10;
-      const place = watch.place === undefined ? "" : ` in ${nameOf(watch.place)}`;
-      const senses = lookout === undefined ? "" : ` (${lookout})`;
-      log(`waiting for ${watch.event}${senses}${place} for ${by}, up to ${hours} h`);
-      return watch;
-    },
-    watches: async () => watches.list(),
-    cancelWhen: async (event) => {
-      const stopped = watches.stop(event);
-      for (const watch of stopped) log(`stopped waiting for ${watch.event} for ${watch.by}`);
-      return stopped;
-    },
+    when: (request) => waits.when(request),
+    watches: () => waits.list(),
+    cancelWhen: (event) => waits.cancel(event),
     checkIn: async (checkIn) => {
       const before = agents.get(checkIn.agent.id);
       const known = before !== undefined && before.state !== "ended";
@@ -997,7 +937,7 @@ export function createApp(parts: AppParts): App {
     nextRuns: () => scheduler.upcoming(),
     waitingFor: () => [
       ...new Set([
-        ...watches.list().map((watch) => watch.event),
+        ...waits.events(),
         ...routines.flatMap((routine) =>
           routine.trigger.on === "event" ? [routine.trigger.event] : [],
         ),
