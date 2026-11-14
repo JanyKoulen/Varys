@@ -20,6 +20,7 @@ import { createConversationTasks } from "../conversation/conversation-tasks.js";
 import { createLiveVoice, type LiveVoiceParts } from "../conversation/live-voice.js";
 import { createLocalVoice } from "../conversation/local-voice.js";
 import { createEventBus } from "../core/event-bus.js";
+import { guardProcess } from "../core/last-resort.js";
 import type { Output } from "../core/output.js";
 import { placeTasksFolder, type VarysPaths } from "../core/paths.js";
 import type { Agent, PersonDetection, TextToSpeech } from "../core/providers.js";
@@ -169,6 +170,13 @@ export async function start(
     problems += 1;
     output.out(`  ! ${line}`);
   };
+  // A failure nothing catches is written to the trace, and a failed promise doesn't stop Varys.
+  const unguard = guardProcess({
+    log: (line) => {
+      output.out(`  ! ${line}`);
+      traceFile.write(line);
+    },
+  });
 
   const raw = await readConfigFile(paths.config);
   const config = parseAppConfig(raw);
@@ -1007,5 +1015,6 @@ export async function start(
   tape?.close();
   await control.close();
   await server.close();
+  unguard();
   return 0;
 }
