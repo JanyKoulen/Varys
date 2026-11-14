@@ -1,8 +1,9 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { open as openFile, readdir, writeFile } from "node:fs/promises";
-import { homedir, tmpdir } from "node:os";
+import { constants, homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { emitKeypressEvents } from "node:readline";
+import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import qrcode from "qrcode-generator";
 import { defaultAgentId, findAgentKind } from "../../agents/kinds.js";
@@ -376,6 +377,8 @@ export async function runView(options: ViewOptions): Promise<number> {
   let noticeTimer: NodeJS.Timeout | undefined;
   let drawing: NodeJS.Timeout | undefined;
   let quitting = false;
+  /** Set once the terminal is given back; nothing is drawn after. */
+  let closed = false;
   let tick = 0;
   const bootStart = Date.now();
   const stopWatching = new AbortController();
@@ -402,6 +405,7 @@ export async function runView(options: ViewOptions): Promise<number> {
     );
   };
   const redraw = () => {
+    if (closed) return;
     drawing ??= setTimeout(draw, 16);
   };
 
@@ -428,8 +432,10 @@ export async function runView(options: ViewOptions): Promise<number> {
     while (!stopWatching.signal.aborted) {
       try {
         await client.watch(setState, stopWatching.signal);
+        if (stopWatching.signal.aborted) return;
         if (frame.connection === "connected") frame.connection = "connecting";
       } catch (error) {
+        if (stopWatching.signal.aborted) return;
         if (!(error instanceof NotRunningError)) {
           frame.notice = errorMessage(error);
         }
@@ -438,7 +444,7 @@ export async function runView(options: ViewOptions): Promise<number> {
         }
       }
       redraw();
-      await new Promise((resolve) => setTimeout(resolve, retryMs));
+      await sleep(retryMs, undefined, { signal: stopWatching.signal }).catch(() => undefined);
     }
   };
 
@@ -580,6 +586,9 @@ export async function runView(options: ViewOptions): Promise<number> {
   stdout.write("\x1b[?1049h\x1b[?25l");
   const restore = () => stdout.write("\x1b[?25h\x1b[?1049l");
   process.once("exit", restore);
+  // Once the terminal window is closed, writing to it fails; that must not end the view before
+  // it has stopped the Varys it started. Kept after the view: its last writes can fail too.
+  stdout.on("error", () => {});
 
   const clock = setInterval(() => {
     tick += 1;
@@ -593,8 +602,14 @@ export async function runView(options: ViewOptions): Promise<number> {
   void watch();
   draw();
 
+  // A signal from outside quits as q does, so a Varys started here stops and the terminal comes
+  // back as it was: SIGHUP when the window closes, SIGTERM from `kill`, SIGINT from `kill -INT`.
+  // Left to Node, they end the process at once, the screen still in the view's mode.
+  const signals = ["SIGHUP", "SIGINT", "SIGTERM"] as const;
+  let onSignal: (signal: NodeJS.Signals) => void = () => {};
+
   const exitCode = await new Promise<number>((resolve) => {
-    const quit = async () => {
+    const quit = async (code = 0) => {
       if (quitting) return;
       quitting = true;
       stdin.off("keypress", onKey);
@@ -609,8 +624,11 @@ export async function runView(options: ViewOptions): Promise<number> {
         await exited;
         clearTimeout(timer);
       }
-      resolve(0);
+      resolve(code);
     };
+    // The shell's convention: 128 plus the signal's number.
+    onSignal = (signal) => void quit(128 + constants.signals[signal]);
+    for (const signal of signals) process.on(signal, onSignal);
     const onKey = (_text: string | undefined, key: Key | undefined) => {
       const action = keyAction(
         key ?? {},
@@ -694,6 +712,8 @@ export async function runView(options: ViewOptions): Promise<number> {
     stdin.on("keypress", onKey);
   });
 
+  closed = true;
+  for (const signal of signals) process.off(signal, onSignal);
   stopWatching.abort();
   clearInterval(clock);
   clearTimeout(drawing);
