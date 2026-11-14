@@ -137,6 +137,19 @@ describe("sessions from hooks", () => {
     expect(registry.list()).toHaveLength(1);
   });
 
+  it("keeps a session that went on after /clear when its old chat is resumed elsewhere", () => {
+    const registry = createAgentRegistry();
+    registry.update({ sessionId: "s1", folder: "/code/game", harnessPid: 10, state: "working" });
+    registry.update({ sessionId: "s2", folder: "/code/game", harnessPid: 10, state: "idle" });
+    registry.update({ sessionId: "s2", harnessPid: 10, state: "working", task: "fix the jump" });
+    // `claude --resume s1` in another terminal.
+    registry.update({ sessionId: "s1", folder: "/code/game", harnessPid: 20, state: "idle" });
+    expect(registry.list().map((agent) => [agent.sessionId, agent.state, agent.topic])).toEqual([
+      ["s2", "working", "fix the jump"],
+      ["s1", "idle", undefined],
+    ]);
+  });
+
   it("tells two sessions in one folder apart by their process", () => {
     const registry = createAgentRegistry();
     registry.update({ sessionId: "s1", folder: "/code/game", harnessPid: 10, state: "working" });

@@ -459,7 +459,14 @@ export function createAgentRegistry(
       if (entry === undefined) {
         if (update.sessionId === undefined && update.folder === undefined) return undefined;
         const label = agentShortLabel(update.harness);
-        entry = create(update.sessionId?.slice(0, 64) ?? randomUUID(), label ?? "Agent", now());
+        // A session that went on under a new id after /clear keeps its old one, which a resume
+        // of that old chat elsewhere mustn't take over.
+        const id = update.sessionId?.slice(0, 64);
+        entry = create(
+          id === undefined || agents.has(id) ? randomUUID() : id,
+          label ?? "Agent",
+          now(),
+        );
       }
       const label = agentShortLabel(update.harness);
       if (update.folder !== undefined && entry.folder === undefined) {
