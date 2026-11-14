@@ -1,3 +1,5 @@
+import { createRetry } from "../../sensors/page/retry";
+import { pageWakeups } from "../../sensors/page/wakeups";
 import {
   type ConsoleClientMessage,
   type ConsoleServerMessage,
@@ -13,10 +15,9 @@ export interface ConsoleConnectionHandlers {
   onState(connected: boolean): void;
 }
 
-/** Keeps a WebSocket to the server open, reconnecting with backoff. */
+/** Keeps a WebSocket to the server open, reconnecting with backoff, at once when back online. */
 export function connectConsole(handlers: ConsoleConnectionHandlers): ConsoleConnection {
   let socket: WebSocket | undefined;
-  let retryDelay = 500;
 
   const open = () => {
     const next = new WebSocket(
@@ -24,7 +25,7 @@ export function connectConsole(handlers: ConsoleConnectionHandlers): ConsoleConn
     );
     socket = next;
     next.addEventListener("open", () => {
-      retryDelay = 500;
+      retry.succeeded();
       handlers.onState(true);
     });
     next.addEventListener("message", (event) => {
@@ -40,10 +41,10 @@ export function connectConsole(handlers: ConsoleConnectionHandlers): ConsoleConn
     });
     next.addEventListener("close", () => {
       handlers.onState(false);
-      setTimeout(open, retryDelay);
-      retryDelay = Math.min(retryDelay * 2, 10_000);
+      retry.schedule();
     });
   };
+  const retry = createRetry(open, { firstMs: 500, maxMs: 10_000, wakeups: pageWakeups });
   open();
 
   return {

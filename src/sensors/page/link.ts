@@ -8,6 +8,8 @@ import {
   type SensorUpdateMessage,
   sensorServerMessage,
 } from "../protocol";
+import { createRetry } from "./retry";
+import { pageWakeups } from "./wakeups";
 
 const TOKEN_KEY = "varys.deviceToken";
 
@@ -73,8 +75,6 @@ export function openSensorLink(initialAuth: LinkAuth, handlers: LinkHandlers): S
   let auth = initialAuth;
   let socket: WebSocket | undefined;
   let stopped = false;
-  let retryDelay = 1000;
-  let retryTimer: ReturnType<typeof setTimeout> | undefined;
   let ready = false;
 
   const stop = (state: LinkState) => {
@@ -83,6 +83,7 @@ export function openSensorLink(initialAuth: LinkAuth, handlers: LinkHandlers): S
   };
 
   const open = () => {
+    if (stopped) return;
     handlers.onState({ kind: "connecting" });
     const next = new WebSocket(
       `${location.protocol === "http:" ? "ws" : "wss"}://${location.host}/ws/sensor`,
@@ -109,12 +110,12 @@ export function openSensorLink(initialAuth: LinkAuth, handlers: LinkHandlers): S
         case "paired":
           localStorage.setItem(TOKEN_KEY, message.deviceToken);
           auth = { deviceToken: message.deviceToken };
-          retryDelay = 1000;
+          retry.succeeded();
           ready = true;
           handlers.onState({ kind: "ready", deviceId: message.deviceId, name: message.name });
           break;
         case "welcome":
-          retryDelay = 1000;
+          retry.succeeded();
           ready = true;
           handlers.onState({ kind: "ready", deviceId: message.deviceId, name: message.name });
           break;
@@ -148,10 +149,10 @@ export function openSensorLink(initialAuth: LinkAuth, handlers: LinkHandlers): S
         return;
       }
       handlers.onState({ kind: "offline" });
-      retryTimer = setTimeout(open, retryDelay);
-      retryDelay = Math.min(retryDelay * 2, 15_000);
+      retry.schedule();
     });
   };
+  const retry = createRetry(open, { firstMs: 1000, maxMs: 15_000, wakeups: pageWakeups });
   open();
 
   return {
@@ -167,7 +168,7 @@ export function openSensorLink(initialAuth: LinkAuth, handlers: LinkHandlers): S
     bufferedAmount: () => socket?.bufferedAmount ?? 0,
     close() {
       stopped = true;
-      clearTimeout(retryTimer);
+      retry.stop();
       socket?.close(1000, "Stopped");
     },
   };
