@@ -174,7 +174,7 @@ describe("Varys's OpenCode bridge", () => {
     expect(reports.every(({ inbox }) => inbox === undefined)).toBe(true);
   });
 
-  it("says a failed turn and a question for the user, but not a turn the user stopped", async () => {
+  it("says a failed turn, a step to allow and a question for the user, but not a stopped turn", async () => {
     const { client } = fakeClient({ s4: { directory: "/w" } });
     const bridge = start(client, { inbox: false });
     await bridge.event({
@@ -192,6 +192,18 @@ describe("Varys's OpenCode bridge", () => {
     await bridge.event({
       event: { type: "permission.updated", properties: { sessionID: "s4", title: "Run npm test" } },
     });
+    await bridge.event({
+      event: {
+        type: "permission.asked",
+        properties: { id: "p1", sessionID: "s4", permission: "bash", patterns: ["npm test"] },
+      },
+    });
+    await bridge.event({
+      event: {
+        type: "question.asked",
+        properties: { id: "q1", sessionID: "s4", questions: [{ question: "Which database?" }] },
+      },
+    });
     expect(reports.map(({ report }) => report)).toEqual([
       { hook_event_name: "SessionStart", session_id: "s4", cwd: "/w" },
       { hook_event_name: "StopFailure", session_id: "s4", cwd: "/w" },
@@ -201,6 +213,20 @@ describe("Varys's OpenCode bridge", () => {
         cwd: "/w",
         notification_type: "permission_prompt",
         message: "Run npm test",
+      },
+      {
+        hook_event_name: "Notification",
+        session_id: "s4",
+        cwd: "/w",
+        notification_type: "permission_prompt",
+        message: "bash npm test",
+      },
+      {
+        hook_event_name: "Notification",
+        session_id: "s4",
+        cwd: "/w",
+        notification_type: "elicitation_dialog",
+        message: "Which database?",
       },
     ]);
   });

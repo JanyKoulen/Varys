@@ -72,7 +72,15 @@ export type OpenCodeEvent =
   | { type: "session.deleted"; properties: { info: { id: string } } }
   | { type: "session.idle"; properties: { sessionID: string } }
   | { type: "session.error"; properties: { sessionID?: string; error?: { name?: string } } }
+  | {
+      type: "permission.asked";
+      properties: { sessionID: string; permission?: string; patterns?: string[] };
+    }
   | { type: "permission.updated"; properties: { sessionID: string; title?: string } }
+  | {
+      type: "question.asked";
+      properties: { sessionID: string; questions?: { question?: string }[] };
+    }
   | { type: string; properties?: unknown };
 
 export interface BridgeOptions {
@@ -277,12 +285,35 @@ export function createBridge(options: BridgeOptions): Bridge {
           await report(sessionID, { hook_event_name: "StopFailure" });
           return;
         }
+        // OpenCode asks the user to allow a step. Current versions (1.19) say `permission.asked`,
+        // with the kind of step and the patterns it touches; older ones `permission.updated`.
+        case "permission.asked":
         case "permission.updated": {
-          const { sessionID, title } = properties as { sessionID: string; title?: string };
+          const { sessionID, title, permission, patterns } = properties as {
+            sessionID: string;
+            title?: string;
+            permission?: string;
+            patterns?: string[];
+          };
+          const message = title ?? [permission, ...(patterns ?? [])].filter(Boolean).join(" ");
           await report(sessionID, {
             hook_event_name: "Notification",
             notification_type: "permission_prompt",
-            ...(title === undefined ? {} : { message: title }),
+            ...(message === "" ? {} : { message }),
+          });
+          return;
+        }
+        // OpenCode's question tool: the session waits for the user's choice.
+        case "question.asked": {
+          const { sessionID, questions } = properties as {
+            sessionID: string;
+            questions?: { question?: string }[];
+          };
+          const question = questions?.[0]?.question;
+          await report(sessionID, {
+            hook_event_name: "Notification",
+            notification_type: "elicitation_dialog",
+            ...(question === undefined || question === "" ? {} : { message: question }),
           });
           return;
         }
