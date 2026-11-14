@@ -1,10 +1,10 @@
 import { mkdir, readFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { writePrivateFile } from "../core/files.js";
+import { installModel, isModelInstalled, modelPath } from "../core/model-store.js";
 import type { Pcm16Mono16k } from "../core/providers.js";
 import { joinPcm16, pcm16ToFloat } from "./audio.js";
 import { speakerModel } from "./model-catalog.js";
-import { installModel, isModelInstalled, modelPath } from "./model-store.js";
 import { loadSherpa } from "./sherpa.js";
 
 // Varys learns the user's voice from the times they say "Hey Varys" or call it by name, and

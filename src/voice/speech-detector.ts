@@ -1,6 +1,6 @@
+import { requireModel } from "../core/model-store.js";
 import type { CommandCaptureSettings } from "./config.js";
 import { speechDetectorModel } from "./model-catalog.js";
-import { requireModel } from "./model-store.js";
 import { loadSherpa } from "./sherpa.js";
 
 export interface SpeechSegment {

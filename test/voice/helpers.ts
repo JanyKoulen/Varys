@@ -1,4 +1,4 @@
-import type { FetchLike } from "../../src/voice/http.js";
+import type { FetchLike } from "../../src/core/http.js";
 
 export interface RecordedRequest {
   url: string;

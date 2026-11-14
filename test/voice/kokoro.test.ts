@@ -2,8 +2,8 @@ import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { ModelInstallError } from "../../src/core/model-store.js";
 import { kokoroModel } from "../../src/voice/model-catalog.js";
-import { ModelInstallError } from "../../src/voice/model-store.js";
 import {
   createKokoroTextToSpeech,
   type KokoroEngine,

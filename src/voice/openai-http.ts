@@ -1,5 +1,5 @@
+import type { FetchLike } from "../core/http.js";
 import { isRecord } from "../core/unknown.js";
-import type { FetchLike } from "./http.js";
 import type { ProviderKey } from "./provider.js";
 import type { Secret } from "./secret.js";
 

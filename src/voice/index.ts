@@ -23,11 +23,18 @@
 //   config.ts, config-values.ts, provider.ts   the "voice" section of config.json and how a
 //                        provider is picked; to add a voice or a transcription, write it in a
 //                        file of its own and list it in that kind's providers.ts
-//   model-catalog.ts, model-store.ts   the local models and how they are downloaded
-//   http.ts, openai-http.ts   requests to cloud providers, with time limits
+//   model-catalog.ts     the local models; src/core/model-store.ts downloads them
+//   openai-http.ts       requests to OpenAI, with time limits (src/core/http.ts)
 //   sherpa.ts, shared-engine.ts   the native sherpa-onnx engines, loaded on first use
 //   audio.ts, audio-pacer.ts, async-queue.ts, mic-diagnostics.ts, secret.ts   small helpers
 
+export {
+  type InstallOptions,
+  installModel,
+  isModelInstalled,
+  ModelInstallError,
+  type ModelSpec,
+} from "../core/model-store.js";
 export type { SpeakingSignal } from "./answer-capture.js";
 export {
   loadVoiceConfig,
@@ -55,13 +62,6 @@ export {
   speakerModel,
   speechDetectorModel,
 } from "./model-catalog.js";
-export {
-  type InstallOptions,
-  installModel,
-  isModelInstalled,
-  ModelInstallError,
-  type ModelSpec,
-} from "./model-store.js";
 export { OpenAIRequestError } from "./openai-http.js";
 export {
   createSoundWatcher,

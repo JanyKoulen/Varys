@@ -1,4 +1,4 @@
-import type { ModelSpec } from "./model-store.js";
+import type { ModelSpec } from "../core/model-store.js";
 import type { Secret } from "./secret.js";
 
 /**

@@ -1,6 +1,6 @@
+import { type FetchLike, requestControl } from "../../core/http.js";
 import type { TextToSpeech } from "../../core/index.js";
 import { optionalString } from "../config-values.js";
-import { type FetchLike, requestControl } from "../http.js";
 import { openaiKey, postOpenAI } from "../openai-http.js";
 import type { Secret } from "../secret.js";
 import type { TextToSpeechProvider } from "./providers.js";

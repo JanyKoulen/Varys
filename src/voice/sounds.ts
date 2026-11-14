@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { CustomEvent, Pcm16Mono16k } from "../core/index.js";
+import { requireModel } from "../core/model-store.js";
 import {
   nearSoundNames,
   type SoundKind,
@@ -12,7 +13,6 @@ import {
 import type { SpeakingSignal } from "./answer-capture.js";
 import { pcm16ToFloat } from "./audio.js";
 import { soundTaggerModel } from "./model-catalog.js";
-import { requireModel } from "./model-store.js";
 import { loadSherpa } from "./sherpa.js";
 
 export interface TaggedSound {

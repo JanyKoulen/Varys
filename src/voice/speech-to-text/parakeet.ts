@@ -1,8 +1,8 @@
 import { join } from "node:path";
 import type { SpeechToText } from "../../core/index.js";
+import { requireModel } from "../../core/model-store.js";
 import { pcm16ToFloat } from "../audio.js";
 import { parakeetModel } from "../model-catalog.js";
-import { requireModel } from "../model-store.js";
 import { sharedEngine } from "../shared-engine.js";
 import { loadSherpa } from "../sherpa.js";
 import type { SpeechToTextProvider } from "./providers.js";

@@ -1,9 +1,9 @@
 import { join } from "node:path";
 import type { Pcm16Mono16k, Unsubscribe, WakeDetection, WakeWord } from "../core/index.js";
+import { requireModel } from "../core/model-store.js";
 import { applyGain, pcm16ToFloat } from "./audio.js";
 import type { VoiceConfig, WakeWordSettings } from "./config.js";
 import { keywordSpotterModel } from "./model-catalog.js";
-import { requireModel } from "./model-store.js";
 import { loadSherpa, type SherpaKeywordSpotter, type SherpaOnlineStream } from "./sherpa.js";
 
 /**

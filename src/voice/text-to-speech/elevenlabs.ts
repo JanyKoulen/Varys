@@ -1,3 +1,4 @@
+import { type FetchLike, requestControl } from "../../core/http.js";
 import type { TextToSpeech } from "../../core/index.js";
 import { isRecord } from "../../core/unknown.js";
 import {
@@ -6,7 +7,6 @@ import {
   optionalNumber,
   optionalString,
 } from "../config-values.js";
-import { type FetchLike, requestControl } from "../http.js";
 import type { ProviderKey } from "../provider.js";
 import type { Secret } from "../secret.js";
 import type { TextToSpeechProvider } from "./providers.js";

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { RequestTimeout, requestControl } from "../../src/voice/http.js";
+import { RequestTimeout, requestControl } from "../../src/core/http.js";
 
 describe("requestControl", () => {
   beforeEach(() => {

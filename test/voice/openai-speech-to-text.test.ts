@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
+import { RequestTimeout } from "../../src/core/http.js";
 import { parseVoiceConfig, VoiceConfigError } from "../../src/voice/config.js";
-import { RequestTimeout } from "../../src/voice/http.js";
 import { OpenAIRequestError } from "../../src/voice/openai-http.js";
 import { createSpeechToText } from "../../src/voice/speech-to-text/index.js";
 import { fakeFetch, headerOf, silentFetch } from "./helpers.js";

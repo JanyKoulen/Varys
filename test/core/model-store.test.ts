@@ -8,8 +8,8 @@ import {
   isModelInstalled,
   ModelInstallError,
   type ModelSpec,
-} from "../../src/voice/model-store.js";
-import { fakeFetch, streamResponse } from "./helpers.js";
+} from "../../src/core/model-store.js";
+import { fakeFetch, streamResponse } from "../voice/helpers.js";
 
 const payload = new TextEncoder().encode("pretend model bytes");
 const payloadHash = createHash("sha256").update(payload).digest("hex");

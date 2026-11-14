@@ -1,3 +1,4 @@
+import { type FetchLike, requestControl } from "../../core/http.js";
 import type { SpeechToText } from "../../core/index.js";
 import { encodeWav } from "../audio.js";
 import {
@@ -6,7 +7,6 @@ import {
   optionalStringList,
   VoiceConfigError,
 } from "../config-values.js";
-import { type FetchLike, requestControl } from "../http.js";
 import { openaiKey, postOpenAI } from "../openai-http.js";
 import type { Secret } from "../secret.js";
 import type { SpeechToTextProvider } from "./providers.js";
