@@ -124,15 +124,27 @@ describe("short sentences kept on disk", () => {
   afterEach(async () => {
     for (const dir of dirs.splice(0)) await rm(dir, { recursive: true, force: true });
   });
-  const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
   const samplesOf = (chunks: AudioChunk[]) => chunks.flatMap((chunk) => [...chunk.samples]);
 
   it("play at once after a restart, without asking the cloud voice", async () => {
     const dir = await tempDir();
     const before = countingVoice();
-    const first = withSpeechCache(before.voice, { store: createSpeechStore(dir, { voice: "a" }) });
+    // The cache writes in the background; the test waits for that write, however long it takes.
+    const store = createSpeechStore(dir, { voice: "a" });
+    const writes: Promise<void>[] = [];
+    const first = withSpeechCache(before.voice, {
+      store: {
+        read: (key) => store.read(key),
+        write: (key, chunks) => {
+          const writing = store.write(key, chunks);
+          writes.push(writing);
+          return writing;
+        },
+      },
+    });
     const said = await read(await first.synthesize("On it."));
-    await settle();
+    await vi.waitFor(() => expect(writes).toHaveLength(1));
+    await Promise.all(writes);
 
     const after = countingVoice();
     const again = withSpeechCache(after.voice, { store: createSpeechStore(dir, { voice: "a" }) });
@@ -180,7 +192,13 @@ describe("short sentences kept on disk", () => {
     const old = new Date(Date.now() - 60_000);
     for (const name of await readdir(dir)) await utimes(join(dir, name), old, old);
     await store.read("two");
-    await settle();
+    // Reading marks it as just said, in the background.
+    await vi.waitFor(async () => {
+      const times = await Promise.all(
+        (await readdir(dir)).map(async (name) => (await stat(join(dir, name))).mtimeMs),
+      );
+      expect(Math.max(...times)).toBeGreaterThan(old.getTime() + 30_000);
+    });
     await store.write("three", [chunk(3)]);
     expect(await readdir(dir)).toHaveLength(2);
     expect(await store.read("one")).toBeUndefined();
