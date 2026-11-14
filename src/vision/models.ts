@@ -1,11 +1,8 @@
-import { createHash, randomBytes } from "node:crypto";
-import { createWriteStream } from "node:fs";
-import { mkdir, rename, rm, stat } from "node:fs/promises";
+import { rm, stat } from "node:fs/promises";
 import { join } from "node:path";
-import { Readable, Transform } from "node:stream";
-import { pipeline } from "node:stream/promises";
-import type { ReadableStream } from "node:stream/web";
+import type { FetchLike } from "../core/http.js";
 import { varysPaths } from "../core/index.js";
+import { installModel } from "../core/model-store.js";
 
 export interface ModelSpec {
   id: string;
@@ -91,55 +88,35 @@ export async function isModelInstalled(spec: ModelSpec, home?: string): Promise<
 
 export interface DownloadOptions {
   home?: string;
-  fetch?: typeof fetch;
+  fetch?: FetchLike;
   onProgress?: (receivedBytes: number, totalBytes: number) => void;
+  signal?: AbortSignal;
 }
 
 /**
  * Downloads the model into ~/.varys/models unless it is already there, and returns its path.
- * The file only appears under its final name after its size and SHA-256 match.
+ * It downloads as every Varys model does (src/core/model-store.ts): the file only appears under
+ * its final name after its size and SHA-256 match, a download that stalls fails instead of
+ * waiting for ever, and one left by a Varys stopped partway is cleaned up.
  */
 export async function ensureModel(spec: ModelSpec, options: DownloadOptions = {}): Promise<string> {
-  const target = modelPath(spec, options.home);
-  if (await isModelInstalled(spec, options.home)) return target;
-
-  const dir = modelsDir(options.home);
-  await mkdir(dir, { recursive: true });
-  const partial = join(dir, `.${spec.file}.${randomBytes(6).toString("hex")}.part`);
-  try {
-    const response = await (options.fetch ?? fetch)(spec.url, { redirect: "follow" });
-    if (!response.ok || response.body === null) {
-      throw new Error(`Downloading ${spec.id} failed with HTTP ${response.status}`);
-    }
-    const hash = createHash("sha256");
-    let received = 0;
-    const meter = new Transform({
-      transform(chunk: Buffer, _encoding, callback) {
-        received += chunk.length;
-        if (received > spec.bytes) {
-          callback(new Error(`Download of ${spec.id} is larger than expected`));
-          return;
-        }
-        hash.update(chunk);
-        options.onProgress?.(received, spec.bytes);
-        callback(null, chunk);
-      },
-    });
-    await pipeline(
-      Readable.fromWeb(response.body as ReadableStream<Uint8Array>),
-      meter,
-      createWriteStream(partial, { flags: "wx" }),
-    );
-    if (received !== spec.bytes) {
-      throw new Error(`Download of ${spec.id} is incomplete (${received} of ${spec.bytes} bytes)`);
-    }
-    const digest = hash.digest("hex");
-    if (digest !== spec.sha256) {
-      throw new Error(`Checksum mismatch for ${spec.id}: expected ${spec.sha256}, got ${digest}`);
-    }
-    await rename(partial, target);
-    return target;
-  } finally {
-    await rm(partial, { force: true });
-  }
+  if (await isModelInstalled(spec, options.home)) return modelPath(spec, options.home);
+  // A file of another size is no good: it goes, and the model is downloaded again.
+  await rm(modelPath(spec, options.home), { force: true });
+  return installModel(
+    {
+      id: spec.id,
+      url: spec.url,
+      sha256: spec.sha256,
+      size: spec.bytes,
+      kind: "file",
+      target: spec.file,
+    },
+    {
+      modelsDir: modelsDir(options.home),
+      ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
+      ...(options.onProgress === undefined ? {} : { onProgress: options.onProgress }),
+      ...(options.signal === undefined ? {} : { signal: options.signal }),
+    },
+  );
 }

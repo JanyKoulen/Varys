@@ -27,7 +27,7 @@ function fakeFetch(body: Uint8Array | null, status = 200) {
     calls.push(String(input));
     return new Response(body, { status });
   };
-  return { calls, fetch: fetchImpl as typeof fetch };
+  return { calls, fetch: fetchImpl };
 }
 
 let home: string;
@@ -67,7 +67,7 @@ describe("ensureModel", () => {
     const tampered = payload.slice();
     tampered[0] = (tampered[0] as number) ^ 1;
     await expect(ensureModel(spec, { home, fetch: fakeFetch(tampered).fetch })).rejects.toThrow(
-      /Checksum mismatch/,
+      /checksum/,
     );
     expect(await readdir(join(home, "models"))).toEqual([]);
   });
@@ -87,6 +87,23 @@ describe("ensureModel", () => {
     await expect(ensureModel(spec, { home, fetch: fakeFetch(null, 404).fetch })).rejects.toThrow(
       /HTTP 404/,
     );
+  });
+
+  it("stops a download that is called off, and leaves nothing behind", async () => {
+    const stop = new AbortController();
+    const never = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(payload.slice(0, 5));
+      },
+    });
+    const pending = ensureModel(spec, {
+      home,
+      fetch: async () => new Response(never),
+      signal: stop.signal,
+    });
+    stop.abort();
+    await expect(pending).rejects.toThrow();
+    expect(await readdir(join(home, "models"))).toEqual([]);
   });
 
   it("replaces a file of the wrong size", async () => {
