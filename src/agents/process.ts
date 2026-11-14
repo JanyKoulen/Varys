@@ -29,6 +29,12 @@ export interface CommandResult {
 
 export const isWindows = process.platform === "win32";
 
+/**
+ * How long output may keep arriving after the process exits. A background child it left running
+ * (`sleep 30 &`) holds the pipes open, so 'close' would wait for that child instead.
+ */
+const afterExitGraceMs = 500;
+
 const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /**
@@ -53,23 +59,74 @@ export function shellQuote(text: string): string {
   return /^[\w@%+=:,./-]+$/.test(text) ? text : `'${text.replaceAll("'", `'\\''`)}'`;
 }
 
+/** The most of a long output's start that is kept; the rest of the budget goes to its end. */
+const maxHeadBytes = 64 * 1024;
+
+/**
+ * Collects a stream's output within `limit` bytes. Past the limit it keeps a little of the start
+ * and the rest from the end, because that is where answers are: the last paragraph, Claude's
+ * `result` line, Codex's `turn.completed`. A marker line stands where output was left out.
+ */
 function collect(
   stream: NodeJS.ReadableStream | null,
   limit: number,
   onChunk?: (chunk: Buffer) => void,
 ): () => string {
-  const chunks: Buffer[] = [];
-  let size = 0;
+  const headLimit = Math.min(maxHeadBytes, Math.floor(limit / 4));
+  const head: Buffer[] = [];
+  let headSize = 0;
+  const tail = createTail(limit - headLimit);
   stream?.on("data", (chunk: Buffer) => {
     onChunk?.(chunk);
-    if (size >= limit) {
-      return;
+    const kept = chunk.subarray(0, Math.max(0, headLimit - headSize));
+    if (kept.length > 0) {
+      head.push(kept);
+      headSize += kept.length;
     }
-    const kept = chunk.subarray(0, limit - size);
-    chunks.push(kept);
-    size += kept.length;
+    tail.add(chunk.subarray(kept.length));
   });
-  return () => Buffer.concat(chunks).toString("utf8");
+  return () => {
+    const start = Buffer.concat(head);
+    const end = Buffer.concat(tail.chunks);
+    if (tail.dropped === 0) return Buffer.concat([start, end]).toString("utf8");
+    return joinCut(start, end, tail.dropped, tail.cutAtLineStart);
+  };
+}
+
+/** The last `limit` bytes of a stream, and how many came before them and were dropped. */
+function createTail(limit: number) {
+  const tail = { chunks: [] as Buffer[], dropped: 0, cutAtLineStart: false, add };
+  let size = 0;
+  function add(chunk: Buffer): void {
+    if (chunk.length === 0) return;
+    tail.chunks.push(chunk);
+    size += chunk.length;
+    for (let first = tail.chunks[0]; first !== undefined && size > limit; first = tail.chunks[0]) {
+      const over = Math.min(first.length, size - limit);
+      tail.chunks[0] = first.subarray(over);
+      if (over === first.length) tail.chunks.shift();
+      size -= over;
+      tail.dropped += over;
+      tail.cutAtLineStart = first[over - 1] === 0x0a;
+    }
+  }
+  return tail;
+}
+
+/**
+ * Joins the kept start and end of a cut output with a marker line between them. Each side is
+ * trimmed to whole lines, so a JSON line or a character cut in half is left out, not kept broken.
+ */
+function joinCut(start: Buffer, end: Buffer, dropped: number, cutAtLineStart: boolean): string {
+  const headEnd = start.lastIndexOf(0x0a) + 1;
+  const head = headEnd > 0 ? start.subarray(0, headEnd) : start;
+  const tailStart = cutAtLineStart ? 0 : end.indexOf(0x0a) + 1;
+  // A tail that is one long unfinished line is kept as it is: there is nothing else to keep.
+  const tail = tailStart < end.length ? end.subarray(tailStart) : end;
+  const left = dropped + start.length - head.length + end.length - tail.length;
+  const lineBreak = head.at(-1) === 0x0a || head.length === 0 ? "" : "\n";
+  const marker = `[… ${left} bytes of output left out …]`;
+  return `${head.toString("utf8")}${lineBreak}${marker}\n${tail.toString("utf8")}`;
 }
 
 /** Feeds a chunked stream to `onLine` one line at a time. Returns the unconsumed tail. */
@@ -147,6 +204,7 @@ export function runCommand(
     let timedOut = false;
     let aborted = false;
     let stopping = false;
+    let exit: { code: number | null; signal: NodeJS.Signals | null } | undefined;
     let settled = false;
 
     const finish = (
@@ -204,12 +262,25 @@ export function runCommand(
 
     function onAbort() {
       aborted = true;
-      stop();
+      if (exit === undefined) {
+        stop();
+      } else {
+        finishAfterExit();
+      }
     }
+
+    // Stops waiting for output that a child the process left behind still holds open.
+    const finishAfterExit = () => {
+      child.stdout?.destroy();
+      child.stderr?.destroy();
+      finish(exit?.code ?? null, exit?.signal ?? null);
+    };
 
     options.signal?.addEventListener("abort", onAbort, { once: true });
     timers.push(
       setTimeout(() => {
+        // Once the process has exited, its answer is in; only the grace for its output is left.
+        if (exit !== undefined) return;
         timedOut = true;
         stop();
       }, options.timeoutMs),
@@ -219,6 +290,10 @@ export function runCommand(
       if (child.pid === undefined) {
         finish(null, null, error);
       }
+    });
+    child.on("exit", (code, signal) => {
+      exit = { code, signal };
+      timers.push(setTimeout(finishAfterExit, afterExitGraceMs));
     });
     child.on("close", (code, signal) => finish(code, signal));
 

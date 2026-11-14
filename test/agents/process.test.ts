@@ -88,6 +88,19 @@ describe("runCommand", () => {
     },
   );
 
+  it.skipIf(process.platform === "win32")(
+    "keeps the answer of a run that exited while a child it started holds the output open",
+    async () => {
+      const started = Date.now();
+      const result = await runCommand("sh", ["-c", "sleep 3 & echo 'The answer.'"], {
+        ...base,
+        timeoutMs: 2000,
+      });
+      expect(result).toMatchObject({ exitCode: 0, stdout: "The answer.\n", timedOut: false });
+      expect(Date.now() - started).toBeLessThan(1500);
+    },
+  );
+
   it("stops when the abort signal fires", async () => {
     const controller = new AbortController();
     const pending = runCommand(node, script("setInterval(()=>{},1000)"), {
@@ -113,11 +126,44 @@ describe("runCommand", () => {
     expect(result.spawnError?.code).toBe("ENOENT");
   });
 
-  it("caps collected output", async () => {
-    const result = await runCommand(node, script("process.stdout.write('x'.repeat(10000))"), {
-      ...base,
-      maxOutputBytes: 100,
-    });
-    expect(result.stdout).toHaveLength(100);
+  it("caps collected output, keeping some of its start and the rest from its end", async () => {
+    const result = await runCommand(
+      node,
+      script("process.stdout.write('a'.repeat(5000)+'z'.repeat(5000))"),
+      { ...base, maxOutputBytes: 100 },
+    );
+    expect(result.stdout).toBe(
+      `${"a".repeat(25)}\n[… 9900 bytes of output left out …]\n${"z".repeat(75)}`,
+    );
+  });
+
+  it("keeps the answer at the end of a long run's output", async () => {
+    const result = await runCommand(
+      node,
+      script(
+        "const line='noise '.repeat(170)+'\\n';for(let i=0;i<5*1024;i++)process.stdout.write(line);process.stdout.write('\\nThe real answer.\\n')",
+      ),
+      base,
+    );
+    expect(result.stdout.startsWith("noise noise")).toBe(true);
+    expect(result.stdout).toMatch(/\n\[… \d+ bytes of output left out …\]\nnoise/);
+    expect(result.stdout.endsWith("\n\nThe real answer.\n")).toBe(true);
+    expect(Buffer.byteLength(result.stdout)).toBeLessThanOrEqual(4 * 1024 * 1024 + 100);
+  });
+
+  it("cuts output at whole lines, so the final JSON line still parses", async () => {
+    const result = await runCommand(
+      node,
+      script(
+        "for(let i=0;i<100;i++)console.log(JSON.stringify({type:'event',i}));console.log(JSON.stringify({type:'result',result:'done'}))",
+      ),
+      { ...base, maxOutputBytes: 400 },
+    );
+    const lines = result.stdout.trimEnd().split("\n");
+    const marker = lines.find((line) => !line.startsWith("{"));
+    expect(marker).toMatch(/^\[… \d+ bytes of output left out …\]$/);
+    const events = lines.filter((line) => line !== marker).map((line) => JSON.parse(line));
+    expect(events[0]).toEqual({ type: "event", i: 0 });
+    expect(events.at(-1)).toEqual({ type: "result", result: "done" });
   });
 });
