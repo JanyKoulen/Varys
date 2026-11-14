@@ -6,6 +6,7 @@ import { varysPaths } from "../../src/core/paths.js";
 import { defaultConfig } from "../../src/setup/config.js";
 import { type DoctorDependencies, doctor, supportsAutoMode } from "../../src/setup/doctor.js";
 import { hookLocations, updateHooks } from "../../src/setup/hooks.js";
+import { connectMoreAgents, moreAgentFiles } from "../../src/setup/more-agents.js";
 import { entranceRoutine } from "../../src/setup/starter-routines.js";
 
 const cli = ["node", "/opt/varys/cli/main.js"];
@@ -99,6 +100,30 @@ describe("doctor", () => {
       `! Varys isn't set up in ${join(root, "varys")}.`,
       "  Fix: run `varys setup`.",
     ]);
+  });
+
+  it("checks Gemini CLI, Cursor and OpenCode where they are installed", async () => {
+    await healthy();
+    for (const folder of [".gemini", ".cursor", join(".config", "opencode")]) {
+      await mkdir(join(user(), folder), { recursive: true });
+    }
+    await connectMoreAgents({
+      userHome: user(),
+      cli,
+      say: () => {},
+      cursorRunsClaudeHooks: true,
+      exec: async () => 0,
+      packageRoot: "/opt/varys",
+      platform: "linux",
+    });
+    await writeFile(moreAgentFiles(user()).openCodePlugin, "// someone else's\n");
+    const problems = await doctor(deps({ packageRoot: "/opt/varys" }));
+    expect(lines).toContain("✓ Gemini CLI connected");
+    expect(lines).toContain("✓ Cursor connected");
+    expect(errors).toContain(
+      `! OpenCode's Varys settings in ${moreAgentFiles(user()).openCodePlugin} are out of date or run another copy of Varys.`,
+    );
+    expect(problems).toBeGreaterThan(0);
   });
 
   it("passes a complete setup", async () => {

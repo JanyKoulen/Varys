@@ -11,6 +11,7 @@ import {
   cursorMcpWith,
   geminiSettingsWith,
   moreAgentFiles,
+  moreAgentStatus,
   openCodeMcpArgs,
   openCodePluginFile,
 } from "../../src/setup/more-agents.js";
@@ -228,6 +229,81 @@ describe("connecting OpenCode", () => {
       "none",
     );
     expect(lines.at(-1)).toContain('remove "varys" under "mcp"');
+  });
+});
+
+describe("how Gemini CLI, Cursor and OpenCode are connected", () => {
+  let home: string;
+  const quiet = () => {};
+  const status = (more: { cursorRunsClaudeHooks?: boolean; cli?: string[] } = {}) =>
+    moreAgentStatus({
+      userHome: home,
+      cli: more.cli ?? cli,
+      packageRoot: "/opt/varys",
+      platform: "linux",
+      ...(more.cursorRunsClaudeHooks === undefined
+        ? {}
+        : { cursorRunsClaudeHooks: more.cursorRunsClaudeHooks }),
+    });
+
+  beforeEach(async () => {
+    home = await mkdtemp(join(tmpdir(), "varys-status-"));
+  });
+
+  afterEach(async () => {
+    await rm(home, { recursive: true, force: true });
+  });
+
+  it("names only the agents that are installed", async () => {
+    expect(await status()).toEqual([]);
+  });
+
+  it("says connected after setup, missing before, and stale for another copy of Varys", async () => {
+    for (const folder of [".gemini", ".cursor", join(".config", "opencode")]) {
+      await mkdir(join(home, folder), { recursive: true });
+    }
+    const files = moreAgentFiles(home);
+    expect((await status()).map(({ agent, state }) => [agent, state])).toEqual([
+      ["gemini-cli", "missing"],
+      ["cursor", "missing"],
+      ["opencode", "missing"],
+    ]);
+    await connectMoreAgents({
+      userHome: home,
+      cli,
+      say: quiet,
+      exec: async () => 0,
+      packageRoot: "/opt/varys",
+      platform: "linux",
+    });
+    expect(await status()).toEqual([
+      { agent: "gemini-cli", state: "connected", file: files.geminiSettings },
+      { agent: "cursor", state: "connected", file: files.cursorHooks },
+      { agent: "opencode", state: "connected", file: files.openCodePlugin },
+    ]);
+    // Cursor's own hooks are one too many once Claude Code's run there.
+    expect((await status({ cursorRunsClaudeHooks: true }))[1]?.state).toBe("stale");
+    const elsewhere = ["/usr/bin/node", "/old/varys/dist/cli/main.js"];
+    expect((await status({ cli: elsewhere })).map(({ state }) => state)).toEqual([
+      "stale",
+      "stale",
+      "connected",
+    ]);
+  });
+
+  it("doesn't count the order of the user's own entries", async () => {
+    await mkdir(join(home, ".gemini"));
+    const theirs = { matcher: "*", hooks: [{ type: "command", command: "say done" }] };
+    const settings = geminiSettingsWith({}, cli) as { hooks: Record<string, unknown[]> };
+    settings.hooks.AfterAgent = [theirs, ...(settings.hooks.AfterAgent ?? [])].reverse();
+    await writeFile(moreAgentFiles(home).geminiSettings, JSON.stringify(settings));
+    expect((await status())[0]?.state).toBe("connected");
+  });
+
+  it("can't check a settings file that isn't plain JSON", async () => {
+    await mkdir(join(home, ".gemini"));
+    await writeFile(moreAgentFiles(home).geminiSettings, "{ // mine\n}");
+    expect((await status())[0]?.state).toBe("unreadable");
   });
 });
 

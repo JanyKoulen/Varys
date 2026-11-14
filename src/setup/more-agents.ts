@@ -1,4 +1,4 @@
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { hookQuote as quote } from "../agents/claude-code.js";
@@ -315,4 +315,97 @@ async function connectOpenCode(options: MoreAgentOptions, plugin: string): Promi
       : "Connected OpenCode: Varys's tools. Restart OpenCode to load them.",
   );
   return true;
+}
+
+/** How one of these agents is connected to this copy of Varys, as `varys doctor` says it. */
+export interface MoreAgentStatus {
+  agent: MoreAgent;
+  /** Connected to this copy; missing: no Varys there; stale: an older setup or another copy. */
+  state: "connected" | "missing" | "stale" | "unreadable";
+  /** The file that says so. */
+  file: string;
+}
+
+/** JSON with every array sorted, so the order of the user's own entries doesn't count. */
+function unordered(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(unordered).sort().join(",")}]`;
+  if (isRecord(value)) {
+    const keys = Object.keys(value).sort();
+    return `{${keys.map((key) => `${JSON.stringify(key)}:${unordered(value[key])}`).join(",")}}`;
+  }
+  return JSON.stringify(value);
+}
+
+/** Whether `with` would add Varys to the file, change it, or leave it as it is. */
+async function jsonState(
+  path: string,
+  withVarys: (file: Json, cli: readonly string[] | undefined) => Json,
+  cli: readonly string[],
+): Promise<MoreAgentStatus["state"]> {
+  let file: Json;
+  try {
+    file = await readJsonObject(path);
+  } catch {
+    return "unreadable";
+  }
+  if (unordered(withVarys(file, cli)) === unordered(file)) return "connected";
+  return unordered(withVarys(file, undefined)) === unordered(file) ? "missing" : "stale";
+}
+
+/** The worse of two states, for an agent Varys sets up in two files. */
+function worse(a: MoreAgentStatus["state"], b: MoreAgentStatus["state"]): MoreAgentStatus["state"] {
+  const order = ["connected", "stale", "missing", "unreadable"] as const;
+  return order[Math.max(order.indexOf(a), order.indexOf(b))] ?? a;
+}
+
+/**
+ * How Gemini CLI, Cursor and OpenCode are connected to this copy of Varys, for each one that is
+ * installed: the files `connectMoreAgents` writes, compared with what it would write now.
+ * OpenCode keeps Varys's tools in a config only its own command edits, so only its plugin is
+ * checked, and only where the plugin runs.
+ */
+export async function moreAgentStatus(
+  options: Pick<
+    MoreAgentOptions,
+    "userHome" | "cursorRunsClaudeHooks" | "packageRoot" | "platform"
+  > & { cli: readonly string[] },
+): Promise<MoreAgentStatus[]> {
+  const { userHome, cli } = options;
+  const files = moreAgentFiles(userHome);
+  const statuses: MoreAgentStatus[] = [];
+  if (await exists(join(userHome, moreAgentFolders["gemini-cli"]))) {
+    statuses.push({
+      agent: "gemini-cli",
+      state: await jsonState(files.geminiSettings, geminiSettingsWith, cli),
+      file: files.geminiSettings,
+    });
+  }
+  if (await exists(join(userHome, moreAgentFolders.cursor))) {
+    const tools = await jsonState(files.cursorMcp, cursorMcpWith, cli);
+    const hooks = await jsonState(
+      files.cursorHooks,
+      (file, each) =>
+        cursorHooksWith(file, options.cursorRunsClaudeHooks === true ? undefined : each),
+      cli,
+    );
+    statuses.push({
+      agent: "cursor",
+      state: worse(tools, hooks),
+      file: tools === "connected" ? files.cursorHooks : files.cursorMcp,
+    });
+  }
+  if (
+    (options.platform ?? process.platform) !== "win32" &&
+    options.packageRoot !== undefined &&
+    (await exists(join(userHome, moreAgentFolders.opencode)))
+  ) {
+    const wanted = openCodePluginFile(join(options.packageRoot, "dist", "opencode", "plugin.js"));
+    const found = await readFile(files.openCodePlugin, "utf8").catch(() => undefined);
+    statuses.push({
+      agent: "opencode",
+      state: found === undefined ? "missing" : found === wanted ? "connected" : "stale",
+      file: files.openCodePlugin,
+    });
+  }
+  return statuses;
 }

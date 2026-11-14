@@ -32,6 +32,7 @@ import { voiceFileName, voiceProgress } from "../voice/your-voice.js";
 import { parseAppConfig, readConfigFile, usesOpenAI } from "./config.js";
 import { hookLocations, hookStatus, varysEntryIn } from "./hooks.js";
 import { modelInstallers } from "./models.js";
+import { moreAgentStatus } from "./more-agents.js";
 import { checkOpenAIKey, type KeyCheck } from "./openai-check.js";
 import { describeKeySource, findOpenAIKey, placeholderWarning } from "./openai-key.js";
 import {
@@ -410,6 +411,46 @@ async function checkHooks(
       problem("Codex's hooks are out of date or run another copy of Varys.", hookFix);
     } else {
       pass("Codex hooks installed (Codex runs them once you trust them in /hooks)");
+    }
+  }
+  await checkMoreAgents(deps, cli, hooks.claude, { pass, note, problem });
+}
+
+const moreAgentNames = { "gemini-cli": "Gemini CLI", cursor: "Cursor", opencode: "OpenCode" };
+
+/** Gemini CLI, Cursor and OpenCode, where they are installed: Varys's tools and session reports. */
+async function checkMoreAgents(
+  deps: DoctorDependencies,
+  cli: readonly string[],
+  cursorRunsClaudeHooks: boolean,
+  { pass, note, problem }: Report,
+): Promise<void> {
+  const statuses = await moreAgentStatus({
+    userHome: deps.userHome ?? homedir(),
+    cli,
+    cursorRunsClaudeHooks,
+    packageRoot: deps.packageRoot ?? packageRoot(),
+  });
+  for (const { agent, state, file } of statuses) {
+    const name = moreAgentNames[agent];
+    switch (state) {
+      case "connected":
+        pass(`${name} connected`);
+        break;
+      case "missing":
+        note(
+          `${name} isn't connected, so its sessions can't use Varys; \`varys hooks install\` connects it.`,
+        );
+        break;
+      case "stale":
+        problem(
+          `${name}'s Varys settings in ${file} are out of date or run another copy of Varys.`,
+          "run `varys hooks install`, then restart its open sessions.",
+        );
+        break;
+      case "unreadable":
+        note(`${file} isn't plain JSON, so Varys left ${name} alone and can't check it.`);
+        break;
     }
   }
 }
