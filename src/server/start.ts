@@ -140,14 +140,29 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
     addresses: ["127.0.0.1", "::1", ...list],
   });
 
-  let credentials = await loadOrCreateCertificate(join(home, "certs"), certificateFor(addresses));
+  // This computer's audio, ready now or later, is closed when Varys can't start: its recorder
+  // would keep the microphone on and the process from exiting.
+  const giveUp = (error: unknown): never => {
+    for (const ready of [options.macAudio, options.computerAudio]) {
+      void ready?.then(
+        (peer) => peer?.close(),
+        () => {},
+      );
+    }
+    throw error;
+  };
+
+  let credentials = await loadOrCreateCertificate(
+    join(home, "certs"),
+    certificateFor(addresses),
+  ).catch(giveUp);
   if (credentials.generated) log("created a new self-signed certificate");
 
   let port = options.port ?? DEFAULT_PORT;
   const sensorUrls = () =>
     addresses.map((address) => `https://${formatHost(address)}:${port}/sensor/`);
 
-  const devices = await openDeviceStore(join(home, "devices.json"));
+  const devices = await openDeviceStore(join(home, "devices.json")).catch(giveUp);
   const pairing = createPairingTokens();
   const cameraList = (options.cameras ?? []).map((settings) => ({
     id: cameraDeviceId(settings.name),
@@ -218,7 +233,7 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
   };
   sensors.onChange(() => places.refresh());
   const activity = createActivityLog();
-  const usage = await openUsageLog(join(home, "usage.json"), { log });
+  const usage = await openUsageLog(join(home, "usage.json"), { log }).catch(giveUp);
   let live: (() => LiveState | undefined) | undefined;
   let eye: (() => Promise<EyeState | undefined>) | undefined;
 

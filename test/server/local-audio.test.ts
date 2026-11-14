@@ -105,4 +105,34 @@ describe("this computer's own audio", () => {
       await rm(home, { recursive: true, force: true });
     }
   });
+
+  it("closes it when Varys can't start because its paired devices can't be read", async () => {
+    const home = await mkdtemp(join(tmpdir(), "varys-home-"));
+    await writeFile(join(home, "devices.json"), "{ not json");
+    const mac = createFakePeer();
+    const computerReady = later<ReturnType<typeof createFakePeer>>();
+    try {
+      await expect(
+        startServer({
+          home,
+          port: 0,
+          host: "127.0.0.1",
+          addresses: [],
+          log: () => {},
+          macAudio: Promise.resolve(mac),
+          computerAudio: computerReady.promise,
+        }),
+      ).rejects.toThrow(/devices\.json is not valid JSON/);
+      await tick();
+      expect(mac.closed).toBe(true);
+
+      // The computer's audio takes a moment longer: it is closed as soon as it is ready.
+      const computer = createFakePeer();
+      computerReady.settle(computer);
+      await tick();
+      expect(computer.closed).toBe(true);
+    } finally {
+      await rm(home, { recursive: true, force: true });
+    }
+  });
 });
