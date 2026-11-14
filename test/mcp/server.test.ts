@@ -78,6 +78,7 @@ function fakeClient(fail = false) {
         : [];
     },
     async reset() {},
+    async stop() {},
     async letGo() {
       return true;
     },

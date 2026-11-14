@@ -262,4 +262,37 @@ describe("a Varys started from the view", () => {
     expect(await done).toBe(0);
     expect(varys.signals).toEqual(["SIGINT"]);
   });
+
+  it("asks the Varys it started to stop first, so it shuts down cleanly on Windows too", async () => {
+    const io = terminal();
+    const varys = fakeVarys();
+    const asked: string[] = [];
+    const listening = {
+      ...client,
+      async stop() {
+        asked.push("stop");
+        setImmediate(() => varys.child.emit("exit", 0, null));
+      },
+    } as ControlClient;
+    const done = view(io, { client: listening, varys: varys.child });
+    io.stdin.write("q");
+    expect(await done).toBe(0);
+    expect(asked).toEqual(["stop"]);
+    expect(varys.signals).toEqual([]);
+  });
+
+  it("falls back to a signal when the Varys it started can't be asked to stop", async () => {
+    const io = terminal();
+    const varys = fakeVarys();
+    const starting = {
+      ...client,
+      async stop() {
+        throw new NotRunningError();
+      },
+    } as ControlClient;
+    const done = view(io, { client: starting, varys: varys.child });
+    io.stdin.write("q");
+    expect(await done).toBe(0);
+    expect(varys.signals).toEqual(["SIGINT"]);
+  });
 });

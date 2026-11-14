@@ -297,7 +297,7 @@ describe("setup wizard", () => {
     );
   });
   describe("stopped part way with Ctrl+C", () => {
-    /** A Varys the wizard starts, and the signals it is sent. */
+    /** A Varys the wizard starts, and how it is told to stop: asked, or sent a signal. */
     function startable() {
       const signals: string[] = [];
       const child = Object.assign(new EventEmitter(), {
@@ -310,6 +310,8 @@ describe("setup wizard", () => {
         },
       }) as unknown as ChildProcess;
       let started = false;
+      // It can be asked to stop once it answers, not while it is still starting.
+      let answering = false;
       const on = { name: "This computer", on: true };
       const state: ViewState = {
         place: { id: "home", name: "Home" },
@@ -337,8 +339,13 @@ describe("setup wizard", () => {
           learn: async () => {
             throw new Error("No microphone is on.");
           },
+          stop: async () => {
+            if (!answering) throw new Error("Varys isn't running.");
+            signals.push("asked to stop");
+          },
           watch: async (onState, signal) => {
             if (!started) throw new Error("Varys isn't running.");
+            answering = true;
             onState(state);
             if (!signal.aborted) await once(signal, "abort");
           },
@@ -379,7 +386,8 @@ describe("setup wizard", () => {
       await expect(runSetupWizard(deps(prompter, { tryIt }))).rejects.toBeInstanceOf(
         WizardCancelled,
       );
-      expect(signals).toEqual(["SIGINT"]);
+      // Asked rather than signalled, so it shuts down cleanly on Windows too.
+      expect(signals).toEqual(["asked to stop"]);
     });
   });
 });

@@ -540,9 +540,16 @@ async function runVarys(
   watcher = observer;
   server.setLive(() => view.live());
   server.setEye(() => view.eye());
+  // Stopped over the control endpoint by the live view and setup, which on Windows can't send
+  // Varys a signal it hears: there, a signal ends the process on the spot.
+  let stopAsked = () => {};
+  const asked = new Promise<void>((resolve) => {
+    stopAsked = resolve;
+  });
   const control = await startControlServer(
     {
       ...app.control,
+      stop: () => stopAsked(),
       view: () => view.snapshot(),
       now: async (place) =>
         [moment.describe(place), waitingLine(await app.control.watches())]
@@ -632,13 +639,16 @@ async function runVarys(
 
   await app.start();
 
-  await (context.stop ??
-    new Promise<void>((resolve) => {
-      process.once("SIGINT", resolve);
-      process.once("SIGTERM", resolve);
-      // Its terminal window closed, which Node answers by ending the process on the spot.
-      process.once("SIGHUP", resolve);
-    }));
+  await Promise.race([
+    asked,
+    context.stop ??
+      new Promise<void>((resolve) => {
+        process.once("SIGINT", resolve);
+        process.once("SIGTERM", resolve);
+        // Its terminal window closed, which Node answers by ending the process on the spot.
+        process.once("SIGHUP", resolve);
+      }),
+  ]);
   print("Stopping Varys…");
   return 0;
 }

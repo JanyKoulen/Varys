@@ -46,6 +46,7 @@ function fakeVarys(running = false) {
     learn: async () => {
       throw new Error("Not part of trying Varys out.");
     },
+    stop: async () => {},
     watch: (onState: (state: ViewState) => void, signal: AbortSignal) =>
       new Promise<void>((resolve, reject) => {
         if (!started) {

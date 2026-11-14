@@ -119,6 +119,10 @@ function fakeClient(
       calls.push(["reset"]);
       check();
     },
+    async stop() {
+      calls.push(["stop"]);
+      check();
+    },
     async tell(request) {
       calls.push(["tell", request]);
       return "Told app; its answer is said when it comes.";

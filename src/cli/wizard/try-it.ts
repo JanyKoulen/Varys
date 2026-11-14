@@ -3,13 +3,14 @@ import type { MovedToday } from "../../chats/desktop-app.js";
 import type { ControlClient } from "../../control/control-client.js";
 import type { ViewState } from "../../control/control-protocol.js";
 import { errorMessage } from "../../core/unknown.js";
+import { stopStartedVarys } from "../stop-varys.js";
 import { type Prompter, skipped } from "./prompts.js";
 
 /** What the wizard needs to start Varys and have the user try it. */
 export interface TryItDependencies {
   /** Starts `varys start` in the background. */
   startVarys: () => ChildProcess;
-  client: Pick<ControlClient, "watch" | "say" | "sensors" | "learn">;
+  client: Pick<ControlClient, "watch" | "say" | "sensors" | "learn" | "stop">;
   /** Opens a page in the user's browser. */
   openUrl: (url: string) => Promise<void>;
   platform: NodeJS.Platform;
@@ -126,7 +127,7 @@ export async function tryIt(
       );
       for (const line of output.slice(-6)) p.say(line.trim(), "quiet");
       p.say("Run `varys start` to see everything it says.", "quiet");
-      if (started === "slow") child.kill("SIGINT");
+      if (started === "slow") await stopStartedVarys(child, client);
       return undefined;
     }
     if (started === skipped) {

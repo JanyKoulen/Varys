@@ -13,6 +13,7 @@ import type { ViewState } from "../../control/control-protocol.js";
 import type { VarysPaths } from "../../core/paths.js";
 import { errorMessage } from "../../core/unknown.js";
 import { createDayBook, dayBookFile } from "../../memory/day-session.js";
+import { stopStartedVarys } from "../stop-varys.js";
 import { openables } from "./agents.js";
 import { type Connection, type Frame, type Openable, panelRoles } from "./frame.js";
 import { nextDevice } from "./overlays.js";
@@ -617,8 +618,8 @@ export async function runView(options: ViewOptions): Promise<number> {
         frame.connection = "stopping";
         draw();
         const exited = new Promise<void>((done) => running.once("exit", () => done()));
-        running.kill("SIGINT");
         const timer = setTimeout(() => running.kill("SIGKILL"), stopWaitMs);
+        await stopStartedVarys(running, client);
         await exited;
         clearTimeout(timer);
       }

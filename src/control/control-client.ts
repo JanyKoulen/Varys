@@ -103,6 +103,8 @@ export interface ControlClient {
    */
   observe(request: ObserveRequest, signal?: AbortSignal): Promise<ObserveResponse>;
   reset(): Promise<void>;
+  /** Asks Varys to stop, as Ctrl+C where it runs does; resolves once it has begun to. */
+  stop(): Promise<void>;
   /**
    * Has Varys close the process holding today's chat, so another app can open it. False while
    * it is answering there.
@@ -306,6 +308,9 @@ export function createControlClient(paths: Pick<VarysPaths, "home">): ControlCli
     },
     async reset() {
       await post("/reset", {}, 15_000);
+    },
+    async stop() {
+      await post("/stop", {}, 5000);
     },
     async letGo() {
       const response = await post("/let-go", {}, 15_000);

@@ -145,6 +145,8 @@ export interface ControlHandlers {
     onUpdate: (update: LessonUpdate) => void,
     signal: AbortSignal,
   ): Promise<LessonResult>;
+  /** Stops Varys, as Ctrl+C where it runs does. */
+  stop?(): void;
 }
 
 export interface ControlServer {
@@ -360,6 +362,13 @@ function routes(handlers: ControlHandlers, views: Set<ServerResponse>): Record<s
     "/reset": async () => {
       await handlers.reset();
       return done;
+    },
+    // Answered before Varys stops, since stopping closes this server and the answer with it.
+    "/stop": async ({ response }) => {
+      const stop = present(handlers.stop);
+      response.once("finish", () => stop());
+      sendJson(response, 200, done);
+      return answered;
     },
     "/let-go": async () => ({ released: (await handlers.letGo?.()) ?? true }),
     "/notify": route(notifyRequestSchema, async ({ source, message }) => {

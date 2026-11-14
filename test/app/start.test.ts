@@ -113,6 +113,15 @@ describe("varys start", () => {
     await expect(client.places()).rejects.toThrow(NotRunningError);
   });
 
+  it("stops cleanly when the live view or setup asks it to, as Ctrl+C does", async () => {
+    await startVarys();
+    // Asked over the control endpoint, where Windows would otherwise end it with no shutdown.
+    await createControlClient({ home: env.VARYS_HOME as string }).stop();
+    expect(await running).toBe(0);
+    expect(lines.at(-1)).toBe("Stopping Varys…");
+    await expect(access(controlFilePath({ home: env.VARYS_HOME as string }))).rejects.toThrow();
+  });
+
   it("stops cleanly when its terminal window closes", async () => {
     // Stopped by signals, as `varys start` is in a terminal.
     running = start(

@@ -28,6 +28,7 @@ import {
   prepareHome,
   prepareMacAudio,
 } from "../../setup/setup.js";
+import { stopStartedVarys } from "../stop-varys.js";
 import { learnYou } from "./learn-you.js";
 import { type MacSwitches, macPermissionsStep } from "./mac-permissions.js";
 import { type Prompter, skipped } from "./prompts.js";
@@ -398,7 +399,9 @@ export async function runSetupWizard(deps: WizardDependencies): Promise<WizardRe
     }
     return { code, ...(varys === undefined ? {} : { varys }) };
   } catch (error) {
-    if (started !== undefined && started.exitCode === null) started.kill("SIGINT");
+    if (started !== undefined && started.exitCode === null) {
+      await stopStartedVarys(started, given.client);
+    }
     throw error;
   }
 }

@@ -166,6 +166,9 @@ describe("control endpoint", () => {
         return { text: "Watched home for 0:10.", frames: [{ at: 1, note: "0:00", image: "/9g=" }] };
       },
       view: () => viewState,
+      stop() {
+        calls.push(["stop"]);
+      },
       pair() {
         calls.push(["pair"]);
         return { links: ["https://10.0.0.2:8443/#pair=abc"], expiresAt: 5000 };
@@ -502,6 +505,14 @@ describe("control endpoint", () => {
       404,
     );
     expect(await rawRequest(server.port, { host, authorization: `Bearer ${token}` })).toBe(200);
+  });
+
+  it("answers a stop before stopping, and stops for nobody without the token", async () => {
+    const host = `127.0.0.1:${server.port}`;
+    expect(await rawRequest(server.port, { host }, "/stop")).toBe(401);
+    expect(calls).toEqual([]);
+    await createControlClient({ home }).stop();
+    await vi.waitFor(() => expect(calls).toEqual([["stop"]]));
   });
 
   it("tells the client when Varys isn't running", async () => {
