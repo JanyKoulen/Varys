@@ -71,8 +71,11 @@ interface FailedDownload {
   reason: string;
 }
 
-/** Downloads models one after another in the background, keeping count for a progress bar. */
-function downloads(say: Prompter) {
+/**
+ * Downloads models one after another in the background, keeping count for a progress bar, until
+ * `signal` aborts.
+ */
+function downloads(say: Prompter, signal: AbortSignal) {
   const queued: ModelInstaller[] = [];
   let failed: FailedDownload[] = [];
   let total = 0;
@@ -88,7 +91,7 @@ function downloads(say: Prompter) {
           await installer.install((received) => {
             current = received;
             onProgress();
-          });
+          }, signal);
         }
       } catch (error) {
         failed.push({ installer, reason: errorMessage(error) });
@@ -165,6 +168,18 @@ function showFailures(p: Prompter, failures: FailedDownload[]): void {
  * downloading the models meanwhile. Esc skips a question; running it again keeps what's there.
  */
 export async function runSetupWizard(deps: WizardDependencies): Promise<WizardResult> {
+  // Setup stopped part way, e.g. with Ctrl+C, stops its downloads too: hundreds of megabytes
+  // still coming would keep `varys` from giving the terminal back.
+  const stopping = new AbortController();
+  try {
+    return await runSteps(deps, stopping.signal);
+  } catch (error) {
+    stopping.abort();
+    throw error;
+  }
+}
+
+async function runSteps(deps: WizardDependencies, signal: AbortSignal): Promise<WizardResult> {
   const { paths, env, prompter: p } = deps;
   const mac = (deps.platform ?? process.platform) === "darwin";
   // The Mac's permissions are a step of their own, after the downloads.
@@ -206,7 +221,7 @@ export async function runSetupWizard(deps: WizardDependencies): Promise<WizardRe
 
   // 1. What can be found out without asking.
   p.heading("Checking this computer", step(1));
-  const download = downloads(p);
+  const download = downloads(p, signal);
   download.add(first);
   // On a Mac, the helper for its own microphone and speakers builds meanwhile.
   let macAudioBuilt = false;

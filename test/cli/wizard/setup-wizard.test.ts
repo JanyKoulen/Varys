@@ -370,6 +370,28 @@ describe("setup wizard", () => {
       return prompter;
     }
 
+    it("stops its downloads when the user stops setup, so the terminal comes back", async () => {
+      let stopped: AbortSignal | undefined;
+      const slow: ModelInstaller = {
+        ...model("Kokoro voice (kokoro)"),
+        install: async (_onProgress, signal) => {
+          stopped = signal;
+          if (signal !== undefined && !signal.aborted) await once(signal, "abort");
+        },
+      };
+      // Ctrl+C at the first question, while the download runs.
+      const prompter: Prompter = {
+        ...scripted([]).prompter,
+        select: async () => {
+          throw new WizardCancelled();
+        },
+      };
+      await expect(
+        runSetupWizard(deps(prompter, { installers: async () => [slow] })),
+      ).rejects.toBeInstanceOf(WizardCancelled);
+      expect(stopped?.aborted).toBe(true);
+    });
+
     it("stops the Varys it started when the user stops setup while it starts", async () => {
       const { tryIt, signals } = startable();
       const prompter = cancelAt("Starting Varys…", ["local", "Sam"]);

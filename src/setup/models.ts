@@ -26,8 +26,11 @@ export interface ModelInstaller {
   background: boolean;
   /** How big the download is. */
   bytes: number;
-  /** Downloads it; does nothing if it is already installed. */
-  install(onProgress: (received: number, total: number) => void): Promise<void>;
+  /** Downloads it; does nothing if it is already installed. Gives up when `signal` aborts. */
+  install(
+    onProgress: (received: number, total: number) => void,
+    signal?: AbortSignal,
+  ): Promise<void>;
   installed(): Promise<boolean>;
 }
 
@@ -76,8 +79,14 @@ export async function modelInstallers(
     label: `${label} (${spec.id})`,
     background,
     bytes: spec.size,
-    install: (onProgress) =>
-      plainly(spec.url, () => installModel(spec, { modelsDir: paths.models, onProgress })),
+    install: (onProgress, signal) =>
+      plainly(spec.url, () =>
+        installModel(spec, {
+          modelsDir: paths.models,
+          onProgress,
+          ...(signal === undefined ? {} : { signal }),
+        }),
+      ),
     installed: () => isModelInstalled(paths.models, spec),
   }));
 
@@ -87,8 +96,14 @@ export async function modelInstallers(
     label: `person detector (${detector.id})`,
     background: false,
     bytes: detector.bytes,
-    install: (onProgress) =>
-      plainly(detector.url, () => ensureModel(detector, { home: paths.home, onProgress })),
+    install: (onProgress, signal) =>
+      plainly(detector.url, () =>
+        ensureModel(detector, {
+          home: paths.home,
+          onProgress,
+          ...(signal === undefined ? {} : { signal }),
+        }),
+      ),
     installed: () => isVisionModelInstalled(detector, paths.home),
   });
   if (vision.faces.enabled) {
@@ -97,8 +112,14 @@ export async function modelInstallers(
         label: `face recognition (${spec.id})`,
         background: true,
         bytes: spec.bytes,
-        install: (onProgress) =>
-          plainly(spec.url, () => ensureModel(spec, { home: paths.home, onProgress })),
+        install: (onProgress, signal) =>
+          plainly(spec.url, () =>
+            ensureModel(spec, {
+              home: paths.home,
+              onProgress,
+              ...(signal === undefined ? {} : { signal }),
+            }),
+          ),
         installed: () => isVisionModelInstalled(spec, paths.home),
       });
     }
