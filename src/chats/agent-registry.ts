@@ -42,6 +42,8 @@ export interface AgentStatus extends AgentInfo {
   lastActive: number;
   /** When its current or last turn started, from the user's prompt. */
   workingSince?: number;
+  /** The agent's process, e.g. Claude Code's, when its hooks or MCP server found it. */
+  harnessPid?: number;
 }
 
 export interface CheckIn {
@@ -79,7 +81,7 @@ export interface StatusUpdate extends HookOrigin {
   title?: string;
 }
 
-interface Entry extends AgentStatus {
+interface Entry extends Omit<AgentStatus, "harnessPid"> {
   harnessPid: number | undefined;
   /**
    * The name from the folder, e.g. "my-app", or the harness, e.g. "Claude", where the folder's
@@ -407,6 +409,7 @@ export function createAgentRegistry(
     ...(entry.topic === undefined ? {} : { topic: entry.topic }),
     ...(entry.title === undefined ? {} : { title: entry.title }),
     ...(entry.workingSince === undefined ? {} : { workingSince: entry.workingSince }),
+    ...(entry.harnessPid === undefined ? {} : { harnessPid: entry.harnessPid }),
   });
 
   const placeIn = (entry: Entry, folder: string, harness: string | undefined) => {

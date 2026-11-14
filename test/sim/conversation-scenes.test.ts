@@ -206,6 +206,29 @@ describe("conversation scenes", () => {
     expect(s.heard().filter((line) => line.includes("165 commits"))).toEqual([]);
   });
 
+  it("a chat's quick answer is said when its window is behind another, not when it is seen", async () => {
+    let inFront = false;
+    const s = await createSim({
+      live: brain,
+      agent,
+      screen: () => ({ inFront, camera: "facing" }),
+    });
+    sim = s;
+    const site = s.sessionHooks("w1", "/Users/alex/code/website", 502);
+    await site.prompts("what did we merge last night");
+    await s.wait(10_000);
+    await site.stops("Last night put 165 commits on main.");
+    await s.wait(8000);
+    expect(s.heard()).toContain("tts: website says: I'm done. Last night put 165 commits on main.");
+
+    inFront = true;
+    await site.prompts("and the night before");
+    await s.wait(90_000);
+    await site.stops("Twelve PRs the night before.");
+    await s.wait(8000);
+    expect(s.heard().filter((line) => line.includes("Twelve PRs"))).toEqual([]);
+  });
+
   it("'what's running?' and the time go to Claude, which is told what runs and when it is", async () => {
     const s = await start();
     const game = s.sessionHooks("g1", "/Users/alex/code/game", 501);

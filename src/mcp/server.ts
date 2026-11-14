@@ -36,12 +36,12 @@ export const sessionInstructions = [
   "when the user asks, or for something they'd want to hear right away, not for progress. Check",
   "now before speaking up when they may be away. What you say is spoken: one or two plain",
   "sentences, no markdown or code.",
-  "When a turn ends while the user talks with Varys, or after a turn that took a while, Varys",
-  "says the first sentence of your last message out loud, with this session's name, and the",
-  "question you end on, if any: so you needn't say it yourself; start your last",
-  "message with the outcome in one plain sentence, and if you need the user's decision to go on,",
-  "end your turn with one short question. The varys skill covers routines, setup and what Varys",
-  "can sense.",
+  "When your turn ends and the user doesn't see this chat (its window is behind another, or",
+  "they are away from the screen), Varys says the first sentence of your last message out loud,",
+  "with this session's name, and the question you end on, if any, unless you spoke through",
+  "Varys this turn. So start your last message with the outcome in one plain sentence, and if",
+  "you need the user's decision to go on, end your turn with one short question. The varys",
+  "skill covers routines, setup and what Varys can sense.",
 ].join(" ");
 
 const requestSchema = z.object({

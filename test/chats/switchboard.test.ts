@@ -168,6 +168,68 @@ describe("switchboard", () => {
     expect(await switchboard.finished(report("waiting") as never, "Deployed.")).toBe(false);
   });
 
+  it("says a chat's answer when the user doesn't see it on screen, and only then", async () => {
+    let clock = 0;
+    let screen: { sees: boolean; why: string } | undefined = {
+      sees: false,
+      why: "its window isn't in front",
+    };
+    const agents = createAgentRegistry({ now: () => clock });
+    const spoken: string[] = [];
+    const logged: string[] = [];
+    const asked: (number | undefined)[] = [];
+    const switchboard = createSwitchboard({
+      agents,
+      send: async () => ({ sent: true }),
+      speak: async (text) => {
+        spoken.push(text);
+      },
+      busy: () => false,
+      sees: async (agent) => {
+        asked.push(agent.harnessPid);
+        return screen;
+      },
+      log: (line) => logged.push(line),
+      bundleMs: 1,
+      now: () => clock,
+    });
+    const report = (state: "working" | "waiting") =>
+      agents.update({
+        sessionId: "s",
+        folder: "/code/website",
+        state,
+        harness: "claude-code",
+        harnessPid: 900,
+      });
+
+    // A quick answer in a window behind another: said, however short the turn.
+    report("working");
+    clock += 10_000;
+    expect(await switchboard.finished(report("waiting") as never, "The PR is merged.")).toBe(true);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(spoken).toEqual(["website says: I'm done. The PR is merged."]);
+    expect(asked).toEqual([900]);
+    expect(logged).toContain("said website's answer: its window isn't in front");
+
+    // The user looks at it: not said, however long the turn.
+    screen = { sees: true, why: "its window is in front and you're facing the screen" };
+    report("working");
+    clock += 10 * 60_000;
+    expect(await switchboard.finished(report("waiting") as never, "The site is live.")).toBe(false);
+    expect(logged).toContain(
+      "didn't say website's answer: its window is in front and you're facing the screen",
+    );
+
+    // Varys can't tell: a quick turn stays on its screen, a long one is said.
+    screen = undefined;
+    report("working");
+    clock += 10_000;
+    expect(await switchboard.finished(report("waiting") as never, "Fixed the typo.")).toBe(false);
+    report("working");
+    clock += 2 * 60_000;
+    expect(await switchboard.finished(report("waiting") as never, "Tests pass.")).toBe(true);
+  });
+
   it("says a short turn's outcome while the user is talking with Varys", async () => {
     let clock = 0;
     let talking = true;

@@ -4,8 +4,10 @@ import { join } from "node:path";
 import { vi } from "vitest";
 import { type App, createApp } from "../../src/app/app.js";
 import { createViewSource } from "../../src/app/view-source.js";
+import type { AgentStatus } from "../../src/chats/agent-registry.js";
 import { hookOutput } from "../../src/chats/approve.js";
 import { hookStatus } from "../../src/chats/notify.js";
+import type { ScreenSignals } from "../../src/chats/on-screen.js";
 import type { Urgency } from "../../src/chats/switchboard.js";
 import { createConductor } from "../../src/conversation/conductor.js";
 import { createConversationTasks } from "../../src/conversation/conversation-tasks.js";
@@ -43,6 +45,8 @@ import { createPhone, type Overlap, type Played } from "./phone.js";
 import { createSounds, type Sound, type Sounds, speechMs } from "./sounds.js";
 
 export interface SimOptions {
+  /** What the computer's screen tells about a chat as its turn ends; unset, nothing. */
+  screen?: (agent: AgentStatus) => ScreenSignals;
   /** Routine files by name, as in ~/.varys/routines. */
   routines?: Record<string, string>;
   /** How GPT-Live answers the user. */
@@ -436,6 +440,9 @@ export async function createSim(options: SimOptions) {
   // Varys wrote them in.
   const inboxes = new Map<string, string[]>();
   app = createApp({
+    ...(options.screen === undefined
+      ? {}
+      : { screenSignals: async (agent: AgentStatus) => options.screen?.(agent) ?? {} }),
     sendToSession: async (socket, text) => {
       const inbox = inboxes.get(socket);
       if (inbox === undefined) return { sent: false, reason: "gone" };

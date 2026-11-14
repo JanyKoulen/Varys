@@ -3,6 +3,7 @@ import { type InboxResult, inboxMessage } from "../agents/session-inbox.js";
 import { withoutLeadIn } from "../voice/phrases.js";
 import { createSentenceSplitter } from "../voice/sentences.js";
 import type { AgentInfo, AgentRegistry, AgentStatus } from "./agent-registry.js";
+import type { OnScreen } from "./on-screen.js";
 
 /**
  * How soon an agent's words reach the user:
@@ -30,6 +31,11 @@ export interface SwitchboardParts {
    * a turn of a session they opened is said when it ends, however short.
    */
   talking?: (deviceId?: string) => boolean;
+  /**
+   * Whether the user sees a session's answer on screen as its turn ends: its window in front and
+   * them facing it. Undefined when Varys can't tell, and the turn's length decides.
+   */
+  sees?: (agent: AgentStatus) => Promise<OnScreen | undefined>;
   log: (line: string) => void;
   /** How long updates gather before they are said together. */
   bundleMs?: number;
@@ -89,8 +95,8 @@ export interface Switchboard {
   withdraw(agent: AgentStatus, note: string): Promise<boolean>;
   /**
    * A session finished a turn, with its last message. When it was answering something the user
-   * told it, or Varys started it for them, its headline is said; after a long turn, or any turn
-   * while the user is talking with Varys, its outcome is said at the next pause. The rest stays in the chat. Resolves with whether anything was said.
+   * told it, or Varys started it for them, its headline is said; when the user doesn't see it on
+   * screen, its outcome is said at the next pause. The rest stays in the chat. Resolves with whether anything was said.
    */
   finished(agent: AgentStatus, reply: string | undefined): Promise<boolean>;
   /**
@@ -792,15 +798,24 @@ export function createSwitchboard(parts: SwitchboardParts): Switchboard {
           return true;
         }
       }
-      // A turn the user started at its screen. After a long one they have likely walked away,
-      // and while they talk with Varys they listen rather than read: its outcome reaches them
-      // through Varys, at a pause and with its name. Any other is said only if the user leaves
-      // it waiting (unanswered), which Claude Code reports only when its window isn't in front.
-      // Not when it already spoke.
+      // A turn the user started at its screen. Its outcome reaches them through Varys, at a
+      // pause and with its name, unless they see it there: its window in front and them facing
+      // it. Where Varys can't tell, a long turn is said, as they have likely walked away, and
+      // any turn while they talk with Varys, as they listen rather than read. Not when it
+      // already spoke, and once per turn, as `unanswered` may say it too.
       const since = agent.workingSince;
       if (since === undefined) return false;
-      if (now() - since < longTurnMs && parts.talking?.() !== true) return false;
-      return tellOutcome(agent);
+      const screen = await parts.sees?.(agent).catch(() => undefined);
+      if (screen?.sees === true) {
+        parts.log(`didn't say ${agent.name}'s answer: ${screen.why}`);
+        return false;
+      }
+      if (screen === undefined && now() - since < longTurnMs && parts.talking?.() !== true) {
+        return false;
+      }
+      const said = await tellOutcome(agent);
+      if (said && screen !== undefined) parts.log(`said ${agent.name}'s answer: ${screen.why}`);
+      return said;
     },
 
     unanswered: (agent) => tellOutcome(agent),

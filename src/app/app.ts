@@ -8,7 +8,12 @@ import {
 } from "../agents/kinds.js";
 import type { InboxResult, SendToInbox } from "../agents/session-inbox.js";
 import { failureMessage } from "../chats/agent-messages.js";
-import { type AgentRegistry, createAgentRegistry } from "../chats/agent-registry.js";
+import {
+  type AgentRegistry,
+  type AgentStatus,
+  createAgentRegistry,
+} from "../chats/agent-registry.js";
+import { onScreen, type ScreenSignals } from "../chats/on-screen.js";
 import { resumeCommand } from "../chats/resume.js";
 import { createSwitchboard, type Switchboard } from "../chats/switchboard.js";
 import { retryFilePath } from "../control/control-protocol.js";
@@ -92,6 +97,12 @@ export interface AppParts {
   listDevices: () => Promise<Device[]>;
   /** Picks which device hears, sees and speaks in each place. */
   places?: Pick<Places, "choose" | "list">;
+  /**
+   * What Varys can tell about the screen as a chat's turn ends: whether its app is in front,
+   * whether the user faces the computer's camera, how long the keyboard has been still. Its
+   * answer is said when the user doesn't see it there.
+   */
+  screenSignals?: (agent: AgentStatus) => Promise<ScreenSignals>;
   /** Tells the app to look at the device list again, e.g. after pairing. */
   onDevicesChange?: (listener: () => void) => Unsubscribe;
   /** Told whether an agent's login worked, so a needed login can be remembered across restarts. */
@@ -286,6 +297,8 @@ export function createApp(parts: AppParts): App {
       if (parts.listeners.some((listener) => listener.busy?.(target) === true)) return true;
       return !["idle", "talking"].includes(conductor.state(target));
     },
+    sees: async (agent) =>
+      parts.screenSignals === undefined ? undefined : onScreen(await parts.screenSignals(agent)),
     // A message playing by itself isn't a conversation.
     talking: (deviceId) => {
       const target = speakerFor(deviceId);

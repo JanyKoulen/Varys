@@ -40,6 +40,7 @@ import {
 } from "../sensors/computer-audio.js";
 import { MAC_AUDIO_DEVICE_ID, MAC_AUDIO_NAME, startMacAudio } from "../sensors/mac-audio.js";
 import { COMPUTER_DEVICE_ID } from "../sensors/protocol.js";
+import { createScreen } from "../sensors/screen.js";
 import { startServer } from "../server/start.js";
 import { parseAppConfig, readConfigFile, savePlaceChoice } from "../setup/config.js";
 import { defaultCliCommand } from "../setup/doctor.js";
@@ -411,6 +412,7 @@ async function runVarys(
   const listPlaces = async (): Promise<Device[]> =>
     server.places.list().map(({ id, name }) => ({ id, name }));
 
+  const screen = createScreen();
   app = createApp({
     conductor,
     processAlive,
@@ -422,6 +424,19 @@ async function runVarys(
     sensors: { frames: server.frames, speakers: server.speakers, microphones: server.microphones },
     listDevices: listPlaces,
     places: server.places,
+    screenSignals: async (agent) => {
+      // The computer's own camera faces its user; a phone's elsewhere in the room doesn't.
+      const atScreen = server.places
+        .list()
+        .find((place) => place.using.camera?.id === COMPUTER_DEVICE_ID)?.id;
+      const [inFront, idleMs] = await Promise.all([
+        agent.harnessPid === undefined ? undefined : screen.inFront(agent.harnessPid),
+        screen.idleMs(),
+      ]);
+      const camera =
+        atScreen === undefined ? undefined : sight.faces()?.watching(atScreen, Date.now());
+      return { inFront, camera, idleMs };
+    },
     onDevicesChange: (listener) => server.devices.onChange(listener),
     activity: (text, detail) => server.activity.add(text, detail),
     usage: (agent, tokens) => server.usage.record(agent, tokens),
