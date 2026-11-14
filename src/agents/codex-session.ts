@@ -8,7 +8,8 @@ import type {
   TokenUsage,
 } from "../core/providers.js";
 import { isRecord, recordOrEmpty } from "../core/unknown.js";
-import { type CodexOptions, codexMcpToolName, codexPolicy, tokenCount } from "./codex.js";
+import { type CodexOptions, codexPolicy } from "./codex-args.js";
+import { codexMcpToolName, tokenCount } from "./codex-output.js";
 import { agentEnvironment } from "./environment.js";
 import { checkImage } from "./grants.js";
 import { consumeLines, isWindows, sendSignal } from "./process.js";

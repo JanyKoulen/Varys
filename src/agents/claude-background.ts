@@ -1,5 +1,5 @@
 import type { VisibleSession, VisibleStart } from "../core/providers.js";
-import { type AskFirstHooks, askFirstSettings, type ClaudeArgs } from "./claude-code.js";
+import { type AskFirstHooks, askFirstSettings, type ClaudeArgs } from "./claude-args.js";
 import { varysPluginOn } from "./claude-plugin.js";
 import { userSessionEnvironment } from "./environment.js";
 import { runCommand } from "./process.js";

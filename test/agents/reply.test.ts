@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { claudeCodeArgs } from "../../src/agents/claude-code.js";
-import { codexPrompt } from "../../src/agents/codex.js";
+import { claudeCodeArgs } from "../../src/agents/claude-args.js";
+import { codexPrompt } from "../../src/agents/codex-args.js";
 import {
   classifyFailure,
   createSpokenFieldReader,

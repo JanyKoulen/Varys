@@ -3,12 +3,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { askFirstSettings } from "../../src/agents/claude-args.js";
 import {
   backgroundArgs,
   backgroundedId,
   startClaudeBackground,
 } from "../../src/agents/claude-background.js";
-import { askFirstSettings, createClaudeCodeAgent } from "../../src/agents/claude-code.js";
+import { createClaudeCodeAgent } from "../../src/agents/claude-code.js";
 import { createRunQueue } from "../../src/agents/run-queue.js";
 
 const fake = fileURLToPath(new URL("./fixtures/fake-claude-background.mjs", import.meta.url));

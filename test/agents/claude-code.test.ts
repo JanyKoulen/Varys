@@ -7,12 +7,14 @@ import {
   askFirstChecks,
   askFirstRules,
   claudeCodeArgs,
+  otherSessionTools,
+} from "../../src/agents/claude-args.js";
+import { createClaudeCodeAgent } from "../../src/agents/claude-code.js";
+import {
   claudeToolCalls,
   claudeToolName,
   createClaudeAnswerReader,
-  createClaudeCodeAgent,
-  otherSessionTools,
-} from "../../src/agents/claude-code.js";
+} from "../../src/agents/claude-output.js";
 import type { AgentRequest, ToolGrant } from "../../src/core/providers.js";
 
 const fakeClaude = fileURLToPath(new URL("./fixtures/fake-claude.mjs", import.meta.url));

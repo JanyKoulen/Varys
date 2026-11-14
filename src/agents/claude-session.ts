@@ -10,14 +10,13 @@ import type {
   ShownChat,
 } from "../core/providers.js";
 import { errorMessage } from "../core/unknown.js";
+import { type ClaudeCodeOptions, claudeCodeArgs } from "./claude-args.js";
 import {
-  type ClaudeCodeOptions,
-  claudeCodeArgs,
   claudeCodeReply,
   claudeToolCalls,
   claudeUsage,
   createClaudeAnswerReader,
-} from "./claude-code.js";
+} from "./claude-output.js";
 import { agentEnvironment } from "./environment.js";
 import { consumeLines, isWindows, sendSignal } from "./process.js";
 
