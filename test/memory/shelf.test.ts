@@ -103,6 +103,24 @@ describe("shelf", () => {
     expect(broken.entries()).toEqual([]);
   });
 
+  it("keeps a session that checked in while Varys started, and the day so far", async () => {
+    let clock = 5 * hour;
+    const before = shelfWith({ now: () => clock });
+    before.asked("check the build");
+    await before.flush();
+
+    // After a restart, a session's hook reaches Varys before it has read the shelf.
+    clock = 6 * hour;
+    const after = shelfWith({ now: () => clock });
+    after.session({ id: "s2", name: "web", sessionId: "s2", lastActive: clock });
+    // Starting up took longer than the shelf waits before it writes.
+    await after.flush();
+    await after.load();
+    expect(after.entries().map((entry) => entry.title)).toEqual(["check the build", "web"]);
+    const saved = JSON.parse(await readFile(file, "utf8")) as { entries: { title: string }[] };
+    expect(saved.entries.map((entry) => entry.title)).toEqual(["check the build", "web"]);
+  });
+
   it("keeps notes short", () => {
     const shelf = shelfWith();
     shelf.task("t1", "summary", "done", "word ".repeat(200));

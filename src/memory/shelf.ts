@@ -82,7 +82,10 @@ const fileSchema = z.object({ entries: z.array(entrySchema) });
  * model call, and agents can read the file.
  */
 export interface Shelf {
-  /** Reads the file, so a restart keeps the day so far. A missing or broken file starts empty. */
+  /**
+   * Reads the file, so a restart keeps the day so far. A missing or broken file starts empty.
+   * What was recorded before it, e.g. a session that checked in while Varys started, is kept.
+   */
   load(): Promise<void>;
   session(session: ShelfSession): void;
   /** `folder` is where the task runs, e.g. a project's folder; `session` is its agent session. */
@@ -126,6 +129,7 @@ export function createShelf(options: ShelfOptions): Shelf {
   let asked = 0;
   let writing: Promise<void> = Promise.resolve();
   let timer: NodeJS.Timeout | undefined;
+  let loading: Promise<void> | undefined;
 
   const prune = () => {
     const cutoff = now() - keepMs;
@@ -133,14 +137,34 @@ export function createShelf(options: ShelfOptions): Shelf {
     entries.splice(0, Math.max(0, entries.length - limit));
   };
 
+  /** Adds the file's entries to the shelf; an entry recorded before the read wins over its copy. */
+  const read = async () => {
+    let stored: ShelfEntry[] = [];
+    try {
+      const parsed = fileSchema.safeParse(JSON.parse(await readFile(options.file, "utf8")));
+      if (parsed.success) stored = parsed.data.entries;
+    } catch {
+      // Nothing on the shelf yet.
+    }
+    const recorded = new Set(entries.map((entry) => `${entry.kind}:${entry.id}`));
+    entries = [...stored.filter((entry) => !recorded.has(`${entry.kind}:${entry.id}`)), ...entries];
+    prune();
+  };
+  /** The file is read once, before anything is written over it. */
+  const load = () => {
+    loading ??= read();
+    return loading;
+  };
+
   const write = () => {
     timer = undefined;
     const file = options.file;
-    const contents = `${JSON.stringify({ entries }, null, 2)}\n`;
     writing = writing
       .then(async () => {
+        // A hook can come before Varys loads the shelf: the day so far isn't written over.
+        await load();
         await mkdir(dirname(file), { recursive: true });
-        await writePrivateFile(file, contents);
+        await writePrivateFile(file, `${JSON.stringify({ entries }, null, 2)}\n`);
       })
       .catch((error: unknown) => {
         const message = errorMessage(error);
@@ -165,15 +189,7 @@ export function createShelf(options: ShelfOptions): Shelf {
   };
 
   return {
-    async load() {
-      try {
-        const parsed = fileSchema.safeParse(JSON.parse(await readFile(options.file, "utf8")));
-        if (parsed.success) entries = parsed.data.entries;
-      } catch {
-        // Nothing on the shelf yet.
-      }
-      prune();
-    },
+    load,
 
     session(session) {
       put({
