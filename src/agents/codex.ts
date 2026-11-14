@@ -1,6 +1,7 @@
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { StringDecoder } from "node:string_decoder";
 import { z } from "zod";
 import type {
   Agent,
@@ -391,6 +392,8 @@ export function createCodexAgent(options: CodexOptions): Agent {
         }
         await writeFile(files.schemaPath, JSON.stringify(replyJsonSchema));
         let lines = "";
+        // Keeps a character cut between two reads until its last byte comes.
+        const decoder = new StringDecoder("utf8");
         const watch = request.onProgress;
         const result = await runCommand(command, [...prefix, ...built.args], {
           ...commandOptions,
@@ -403,7 +406,7 @@ export function createCodexAgent(options: CodexOptions): Agent {
             : {
                 onSpawn: () => watch({ type: "started" }),
                 onStdout: (chunk) => {
-                  lines = consumeLines(lines, chunk.toString("utf8"), (line) => {
+                  lines = consumeLines(lines, decoder.write(chunk), (line) => {
                     const call = codexToolCall(line);
                     if (call !== undefined) watch({ type: "tool", ...call });
                   });

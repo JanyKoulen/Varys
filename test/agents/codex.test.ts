@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -187,6 +187,34 @@ describe("Codex adapter with a fake CLI", () => {
     );
     expect(reply).toMatchObject({ ok: true, spoken: "The build is green." });
     expect(events).toEqual(["started", "mcp__varys__say", "shell"]);
+  });
+
+  it("keeps a character of a tool's input whole when it is cut between two reads", async () => {
+    const script = join(scratch, "fake-codex.mjs");
+    await writeFile(
+      script,
+      `process.stdin.resume();
+process.stdin.on("end", () => {
+  const item = { type: "command_execution", command: "grep -r Grüße ." };
+  const output = Buffer.from(JSON.stringify({ type: "item.started", item }) + "\\n");
+  // Cut inside the two bytes of "ü".
+  const cut = output.indexOf(Buffer.from("ü")) + 1;
+  process.stdout.write(output.subarray(0, cut), () =>
+    setTimeout(() => process.stdout.write(output.subarray(cut)), 100));
+});
+`,
+    );
+    const codex = createCodexAgent({
+      cwd: scratch,
+      command: process.execPath,
+      commandArgs: [script],
+      killGraceMs: 200,
+    });
+    const inputs: (string | undefined)[] = [];
+    await codex.run(
+      request({ onProgress: (event) => event.type === "tool" && inputs.push(event.input) }),
+    );
+    expect(inputs).toEqual(["grep -r Grüße ."]);
   });
 
   it("writes the reply schema, sends the prompt on stdin and marks the run", async () => {

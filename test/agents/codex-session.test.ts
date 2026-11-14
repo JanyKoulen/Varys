@@ -219,6 +219,32 @@ describe("Codex session", () => {
     expect(live.alive).toBe(false);
   });
 
+  it("keeps a character of the answer whole when it is cut between two reads", async () => {
+    const spoken = "Grüße aus München";
+    const live = await openScript(`
+      import { createInterface } from "node:readline";
+      const send = (message) => process.stdout.write(JSON.stringify(message) + "\\n");
+      createInterface({ input: process.stdin }).on("line", (line) => {
+        const { id, method } = JSON.parse(line);
+        if (method === "initialize") send({ id, result: {} });
+        if (method === "thread/start") send({ id, result: { thread: { id: "thread-1" } } });
+        if (method !== "turn/start") return;
+        send({ id, result: { turn: { id: "turn-1" } } });
+        const text = JSON.stringify({ ok: true, spoken: ${JSON.stringify(spoken)} });
+        const item = { type: "agentMessage", id: "m", text };
+        const output = Buffer.from(
+          JSON.stringify({ method: "item/completed", params: { turnId: "turn-1", item } }) + "\\n" +
+          JSON.stringify({ method: "turn/completed", params: { turn: { id: "turn-1", status: "completed" } } }) + "\\n",
+        );
+        // Cut inside the two bytes of the first "ü".
+        const cut = output.indexOf(Buffer.from("ü")) + 1;
+        process.stdout.write(output.subarray(0, cut), () =>
+          setTimeout(() => process.stdout.write(output.subarray(cut)), 100));
+      });
+    `);
+    expect(await live.send({ prompt: "hi", timeoutMs: 5000 })).toMatchObject({ ok: true, spoken });
+  });
+
   it("says why a turn failed", async () => {
     const reply = await open().send({ prompt: "fail", timeoutMs: 5000 });
     expect(reply).toMatchObject({ ok: false, error: "rate_limit" });

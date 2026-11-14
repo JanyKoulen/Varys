@@ -339,8 +339,11 @@ export function openCodexSession(
     }
   };
 
-  child?.stdout?.on("data", (chunk: Buffer) => {
-    lines = consumeLines(lines, chunk.toString("utf8"), (line) => {
+  // Decoded as a stream, so a character cut between two reads arrives whole, not as two halves.
+  child?.stdout?.setEncoding("utf8");
+  child?.stderr?.setEncoding("utf8");
+  child?.stdout?.on("data", (chunk: string) => {
+    lines = consumeLines(lines, chunk, (line) => {
       if (!line.startsWith("{")) return;
       let message: unknown;
       try {
@@ -365,8 +368,8 @@ export function openCodexSession(
       }
     });
   });
-  child?.stderr?.on("data", (chunk: Buffer) => {
-    stderr = (stderr + chunk.toString("utf8")).slice(-maxStderr);
+  child?.stderr?.on("data", (chunk: string) => {
+    stderr = (stderr + chunk).slice(-maxStderr);
   });
   child?.stdin?.on("error", () => {});
   const ended = (reply: AgentReply) => {
