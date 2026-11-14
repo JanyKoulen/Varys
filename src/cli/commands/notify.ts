@@ -1,0 +1,121 @@
+import { parseArgs } from "node:util";
+import { findAgentKind } from "../../agents/kinds.js";
+import { loadAgentKinds } from "../../app/config.js";
+import { readChatTitle } from "../../chats/chat-title.js";
+import { harnessOf } from "../../chats/harness.js";
+import {
+  hookStatus,
+  inClaudeCodeTerms,
+  notificationMessage,
+  quietEvents,
+} from "../../chats/notify.js";
+import { ControlError } from "../../control/control-client.js";
+import { errorMessage } from "../../core/unknown.js";
+import type { Command } from "../command.js";
+
+/**
+ * What a session is told when it starts while Varys is running, so any session can reach the
+ * user out loud, not only the ones Varys started. Only a session that takes messages, such as
+ * Claude Code's, hears that `when` messages it later.
+ */
+export function varysNote(takesMessages: boolean): string {
+  const then = takesMessages
+    ? "then messages this session so you can carry on"
+    : "then says the line you give it";
+  return [
+    "Varys is running on this computer: the user's voice assistant, with the room's camera, microphone and speaker.",
+    `If you need the user (a question, a decision, or work they'd want to hear is done), you can reach them out loud with the varys MCP tools: look sees the room through the camera (to check whether they're at their desk), say speaks a short line, ask asks a question out loud and returns their spoken answer, and when waits (with no tokens used) for them to come back to their desk, a sound like the doorbell, or another event, ${then}.`,
+    "Use them only when the user would want to hear it now, in one or two short spoken sentences.",
+  ].join("\n");
+}
+
+/**
+ * Called from agents' hooks, e.g. Claude Code's and Codex's. It must never block or fail the user's session, so
+ * it always prints JSON (`{}` unless it has something to add; Codex expects JSON from hooks)
+ * and exits 0.
+ */
+export const command: Command = {
+  help: [
+    {
+      name: "notify",
+      summary: "Announce an agent hook event (reads the hook payload on stdin)",
+    },
+  ],
+  run: async (args, { output, client, env, paths, readStdin, findHarness }) => {
+    let result = "{}";
+    try {
+      if (env.VARYS_RUN !== undefined) {
+        // A run Varys started itself; announcing it would talk back to Varys.
+        return 0;
+      }
+      const { values, positionals } = parseArgs({
+        args,
+        allowPositionals: true,
+        options: { source: { type: "string" } },
+      });
+      // Codex's `notify` setting passes the payload as the last argument; hooks use stdin.
+      const raw = positionals.at(-1) ?? (await readStdin());
+      const source = values.source ?? "agent";
+      // Gemini CLI's and Cursor's hooks are read in Claude Code's words.
+      const payload = inClaudeCodeTerms(JSON.parse(raw || "null"));
+      const event = (payload as { hook_event_name?: unknown } | null)?.hook_event_name;
+      // These only keep Varys's list of sessions up to date; the list says when a turn ends.
+      const quiet = quietEvents.has(String(event));
+      // The built-in agents and any added in config.json: their names, processes and inboxes.
+      const kinds = await loadAgentKinds(paths.config);
+      const message = quiet ? undefined : notificationMessage(source, payload, kinds);
+      const tasks: Promise<void>[] = [];
+      if (message !== undefined) {
+        tasks.push(client.notify({ source, message }));
+      }
+      const status = hookStatus(payload);
+      if (status !== undefined) {
+        const starting = event === "SessionStart" && !status.end;
+        tasks.push(
+          (async () => {
+            // Tells two sessions in one folder apart.
+            const harness = await (findHarness ?? (() => harnessOf(process.ppid, kinds)))();
+            const pid = harness === undefined ? {} : { harnessPid: harness.pid };
+            const kind = findAgentKind(source, kinds) ?? findAgentKind(harness?.agent, kinds);
+            const from = kind?.id;
+            // Where the session takes messages, if its agent gives its hooks one.
+            const socket = kind?.inboxIn?.(env);
+            if (status.end) {
+              await client.checkOut({ ...status, ...pid });
+            } else {
+              const { transcript, ...update } = status;
+              // Its title in the agent's list of chats and the Claude app tells it apart.
+              const title = transcript === undefined ? undefined : await readChatTitle(transcript);
+              await client.status({
+                ...update,
+                ...pid,
+                ...(from === undefined ? {} : { harness: from }),
+                ...(socket === undefined || socket === "" ? {} : { socket }),
+                ...(title === undefined ? {} : { title }),
+              });
+            }
+            // Varys answered, so it is running: tell the new session it can use it.
+            if (starting) {
+              result = JSON.stringify({
+                hookSpecificOutput: {
+                  hookEventName: "SessionStart",
+                  additionalContext: varysNote(socket !== undefined && socket !== ""),
+                },
+              });
+            }
+          })(),
+        );
+      }
+      for (const outcome of await Promise.allSettled(tasks)) {
+        if (outcome.status === "rejected") throw outcome.reason;
+      }
+    } catch (error) {
+      if (!(error instanceof ControlError) && !(error instanceof SyntaxError)) {
+        output.err(`varys notify: ${errorMessage(error)}`);
+      }
+    } finally {
+      output.out(result);
+    }
+    return 0;
+  },
+};

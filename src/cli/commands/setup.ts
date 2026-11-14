@@ -1,0 +1,30 @@
+import type { Command } from "../command.js";
+import { runningChecks } from "./doctor.js";
+
+export const command: Command = {
+  help: [
+    {
+      name: "setup",
+      summary:
+        "Guided setup in a terminal: connect your agents, pick the voice, add the OpenAI key; with options or without a terminal, create ~/.varys, download local models, connect your agents and check it all (--local for on-device voices, --agent codex, --agent none for no agent of Varys's own, --skip-models)",
+    },
+  ],
+  run: async (args, { output, paths, env, client, interactive }) => {
+    // A person at a terminal gets the wizard; agents, scripts and flags get the plain setup.
+    if (interactive === true && args.length === 0) {
+      const { runWizardInTerminal } = await import("../wizard/terminal.js");
+      return runWizardInTerminal({ paths, env, output });
+    }
+    // Loaded only here: it pulls in the native model runtimes, which `varys --help` must not wait for.
+    const { parseSetupArgs, setup } = await import("../../setup/setup.js");
+    return setup(parseSetupArgs(args), {
+      paths,
+      output,
+      env,
+      verify: async () => {
+        const { doctor } = await import("../../setup/doctor.js");
+        return doctor({ paths, output, env, ...runningChecks(client) });
+      },
+    });
+  },
+};

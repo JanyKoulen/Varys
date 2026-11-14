@@ -2,7 +2,8 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { type CommandContext, varysNote } from "../../src/cli/commands.js";
+import type { CommandContext } from "../../src/cli/command.js";
+import { varysNote } from "../../src/cli/commands/notify.js";
 import { run } from "../../src/cli/run.js";
 import {
   type ControlClient,

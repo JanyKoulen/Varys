@@ -1,0 +1,50 @@
+import { parseArgs } from "node:util";
+import type { Command } from "../command.js";
+
+/** The live view in the terminal; it can start Varys itself, with `start`'s options. */
+export const command: Command = {
+  help: [{ name: "view", summary: "Open the live view (what `varys` alone does in a terminal)" }],
+  run: async (args, { output, client, env, paths }) => {
+    const { values } = parseArgs({
+      args,
+      options: { port: { type: "string" }, verbose: { type: "boolean", default: false } },
+    });
+    if (!process.stdin.isTTY || !process.stdout.isTTY) {
+      output.err("The live view needs a terminal. `varys agents` lists sessions as text.");
+      return 1;
+    }
+    // On a computer that isn't set up yet, `varys` alone starts with the setup wizard, which
+    // ends in this same live view.
+    const { isFirstRun } = await import("../wizard/first-run.js");
+    if (await isFirstRun(paths, client)) {
+      const { runWizardInTerminal } = await import("../wizard/terminal.js");
+      return runWizardInTerminal({ paths, env, output });
+    }
+    const { spawn } = await import("node:child_process");
+    const { runView } = await import("../view/terminal.js");
+    const { parseAppConfig, readConfigFile } = await import("../../app/config.js");
+    // A broken config.json is start's to report; the view still opens.
+    const agent = await readConfigFile(paths.config)
+      .then((raw) => parseAppConfig(raw).agent.default)
+      .catch(() => undefined);
+    const script = process.argv[1] ?? "";
+    const startArgs = [
+      "start",
+      ...(values.port === undefined ? [] : ["--port", values.port]),
+      ...(values.verbose ? ["--verbose"] : []),
+    ];
+    return runView({
+      client,
+      stdin: process.stdin,
+      stdout: process.stdout,
+      env,
+      paths,
+      ...(agent === undefined ? {} : { agent }),
+      startVarys: () =>
+        spawn(process.execPath, [script, ...startArgs], {
+          env,
+          stdio: ["ignore", "pipe", "pipe"],
+        }),
+    });
+  },
+};

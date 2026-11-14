@@ -1,0 +1,44 @@
+import { rm } from "node:fs/promises";
+import { allowedOutput, toolCallSchema } from "../../chats/approve.js";
+import { ControlError, NotRunningError } from "../../control/control-client.js";
+import { retryFilePath } from "../../control/control-protocol.js";
+import { errorMessage } from "../../core/unknown.js";
+import type { Command } from "../command.js";
+
+/**
+ * Claude Code's PreToolUse hook. Lets a tool call run when it is the retry of a step auto mode
+ * stopped and the user then allowed out loud, once; prints `{}` for every other call, so the
+ * session's own permission checks decide. Always exits 0.
+ */
+export const command: Command = {
+  help: [
+    {
+      name: "allowed",
+      summary:
+        "Claude Code's PreToolUse hook: let that retry run once, when the user said yes out loud (reads the hook payload on stdin)",
+    },
+  ],
+  run: async (_args, { output, client, paths, readStdin }) => {
+    let result = "{}";
+    try {
+      const parsed = toolCallSchema.safeParse(JSON.parse((await readStdin()) || "null"));
+      if (!parsed.success) return 0;
+      const call = parsed.data;
+      const yes = await client.allowed({
+        sessionId: call.session_id,
+        toolName: call.tool_name,
+        toolInput: call.tool_input,
+      });
+      if (yes) result = allowedOutput();
+    } catch (error) {
+      // Left behind by a Varys that stopped: without it the launcher answers without Node again.
+      if (error instanceof NotRunningError) await rm(retryFilePath(paths), { force: true });
+      else if (!(error instanceof ControlError) && !(error instanceof SyntaxError)) {
+        output.err(`varys allowed: ${errorMessage(error)}`);
+      }
+    } finally {
+      output.out(result);
+    }
+    return 0;
+  },
+};

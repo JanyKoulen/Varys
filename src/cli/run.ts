@@ -1,27 +1,11 @@
-import { readFileSync } from "node:fs";
-import { loadAgentKinds } from "../app/config.js";
 import { createControlClient } from "../control/control-client.js";
 import type { Output } from "../core/output.js";
 import { varysPaths } from "../core/paths.js";
 import { errorMessage } from "../core/unknown.js";
-import { serveMcp } from "../mcp/server.js";
-import { type CommandContext, commands } from "./commands.js";
+import type { CommandContext } from "./command.js";
+import { loadCommand } from "./commands/index.js";
 import { closestCommand, helpFor, usage } from "./help.js";
-
-export function readVersion(): string {
-  const manifest: unknown = JSON.parse(
-    readFileSync(new URL("../../package.json", import.meta.url), "utf8"),
-  );
-  if (
-    typeof manifest !== "object" ||
-    manifest === null ||
-    !("version" in manifest) ||
-    typeof manifest.version !== "string"
-  ) {
-    throw new Error("package.json has no version");
-  }
-  return manifest.version;
-}
+import { readVersion } from "./version.js";
 
 export function readStdin(timeoutMs = 1000): Promise<string> {
   if (process.stdin.isTTY) {
@@ -71,8 +55,8 @@ function unknownCommand(typed: string): string {
   ].join("\n");
 }
 
-function printHelp(name: string, output: Output): number {
-  const help = helpFor(name);
+async function printHelp(name: string, output: Output): Promise<number> {
+  const help = await helpFor(name);
   if (help === undefined) {
     output.err(unknownCommand(name));
     return 1;
@@ -81,6 +65,10 @@ function printHelp(name: string, output: Output): number {
   return 0;
 }
 
+/**
+ * Runs `varys` with these words: a command, help or the version. Resolves with the exit code:
+ * 0 when it worked, 1 when something went wrong, 2 when the command was called wrongly.
+ */
 export async function run(
   args: readonly string[],
   output: Output,
@@ -91,47 +79,34 @@ export async function run(
   const viewing =
     context.interactive === true &&
     (first === undefined || first === "--verbose" || first === "--port");
-  if (viewing && commands.view !== undefined) {
-    return commands.view([...args], { ...context, output });
-  }
+  if (viewing) return runCommand("view", [...args], { ...context, output });
   if (first === "help" && rest[0] !== undefined) {
     return printHelp(rest[0], output);
   }
   if (first === undefined || first === "--help" || first === "-h" || first === "help") {
-    output.out(usage());
+    output.out(await usage());
     return 0;
   }
-  if (first !== undefined && asksForHelp(rest)) {
+  if (asksForHelp(rest)) {
     return printHelp(first, output);
   }
   if (first === "--version" || first === "-v") {
     output.out(readVersion());
     return 0;
   }
-  if (first === "mcp") {
-    await serveMcp({
-      client: context.client,
-      version: readVersion(),
-      kinds: await loadAgentKinds(context.paths.config),
-      // Varys's own runs don't take messages; they already work for the user's request.
-      inbox: context.env.VARYS_RUN === undefined,
-      // A routine that emits could set itself off again and again.
-      canEmit: context.env.VARYS_RUN === undefined,
-      // Varys's own runs keep its tools loaded: the "alwaysLoad" in the config Varys passes is
-      // not enough when the user registered the server under the same name without it.
-      alwaysLoad: context.env.VARYS_RUN !== undefined,
-    });
-    return 0;
-  }
-  const command = commands[first];
+  return runCommand(first, rest, { ...context, output });
+}
+
+async function runCommand(name: string, args: string[], context: CommandContext): Promise<number> {
+  const command = await loadCommand(name);
   if (command === undefined) {
-    output.err(unknownCommand(first));
+    context.output.err(unknownCommand(name));
     return 1;
   }
   try {
-    return await command(rest, { ...context, output });
+    return await command.run(args, context);
   } catch (error) {
-    output.err(errorMessage(error));
+    context.output.err(errorMessage(error));
     return 2;
   }
 }

@@ -1,17 +1,20 @@
 import { join } from "node:path";
-import { parseAppConfig, readConfigFile, savePlaceChoice } from "../app/config.js";
-import { type ControlClient, NotRunningError } from "../control/control-client.js";
-import type { Output } from "../core/output.js";
-import type { VarysPaths } from "../core/paths.js";
-import { errorMessage } from "../core/unknown.js";
-import { COMPUTER_AUDIO_DEVICE_ID, COMPUTER_AUDIO_NAME } from "../sensors/computer-audio.js";
-import { MAC_AUDIO_DEVICE_ID, MAC_AUDIO_NAME } from "../sensors/mac-audio.js";
-import { cameraDeviceId } from "../sensors/network-camera.js";
-import { COMPUTER_DEVICE_ID } from "../sensors/protocol.js";
-import { openDeviceStore } from "../server/devices.js";
-import { findChoice, parseRole, type Role, roles } from "../server/places.js";
+import { parseArgs } from "node:util";
+import { parseAppConfig, readConfigFile, savePlaceChoice } from "../../app/config.js";
+import { type ControlClient, NotRunningError } from "../../control/control-client.js";
+import type { Output } from "../../core/output.js";
+import type { VarysPaths } from "../../core/paths.js";
+import { errorMessage } from "../../core/unknown.js";
+import { COMPUTER_AUDIO_DEVICE_ID, COMPUTER_AUDIO_NAME } from "../../sensors/computer-audio.js";
+import { MAC_AUDIO_DEVICE_ID, MAC_AUDIO_NAME } from "../../sensors/mac-audio.js";
+import { cameraDeviceId } from "../../sensors/network-camera.js";
+import { COMPUTER_DEVICE_ID } from "../../sensors/protocol.js";
+import { openDeviceStore } from "../../server/devices.js";
+import { findChoice, parseRole, type Role, roles } from "../../server/places.js";
 
-export const useUsage =
+import type { Command } from "../command.js";
+
+const useUsage =
   "Usage: varys use [<mic|camera|speaker> <device|auto>] [--place <place>], e.g. varys use camera phone";
 
 interface UseContext {
@@ -65,7 +68,7 @@ async function printPlaces({ output, paths, client }: UseContext): Promise<numbe
 }
 
 /** Picks the microphone, camera or speaker for a place, live when Varys runs. */
-export async function use(
+async function use(
   role: string | undefined,
   device: string,
   place: string | undefined,
@@ -132,3 +135,24 @@ export async function use(
     return 1;
   }
 }
+
+export const command: Command = {
+  help: [
+    {
+      name: "use",
+      args: "[<role> <device>]",
+      summary:
+        "Pick the microphone, camera or speaker from any device, e.g. `varys use camera phone`; `auto` lets Varys pick (--place <place>)",
+      examples: ["varys use", "varys use camera phone", "varys use mic auto"],
+    },
+  ],
+  run: async (args, { output, paths, client }) => {
+    const { values, positionals } = parseArgs({
+      args,
+      allowPositionals: true,
+      options: { place: { type: "string" } },
+    });
+    const [role, ...device] = positionals;
+    return use(role, device.join(" ").trim(), values.place, { output, paths, client });
+  },
+};

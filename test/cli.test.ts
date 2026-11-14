@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { commands } from "../src/cli/commands.js";
-import { commandHelp } from "../src/cli/help.js";
+import { commandNames } from "../src/cli/commands/index.js";
+import { listedCommands } from "../src/cli/help.js";
 import { run } from "../src/cli/run.js";
 
 async function capture(args: readonly string[]) {
@@ -33,9 +33,8 @@ describe("varys cli", () => {
     expect(result.out.indexOf('Say "Hey Varys"')).toBeLessThan(result.out.indexOf("Usage: varys"));
   });
 
-  it("lists every command, and only real ones", () => {
-    const listed = new Set(commandHelp.map((command) => command.name));
-    expect([...listed].sort()).toEqual([...Object.keys(commands), "mcp"].sort());
+  it("lists every command once, and only real ones", () => {
+    expect([...listedCommands].sort()).toEqual([...commandNames].sort());
   });
 
   it("keeps help lines narrow enough for a small terminal", async () => {
@@ -72,7 +71,7 @@ describe("varys cli", () => {
   });
 
   it("has help for every command, run before the command itself", async () => {
-    for (const name of [...Object.keys(commands), "mcp"]) {
+    for (const name of commandNames) {
       const result = await capture([name, "--help"]);
       expect(result.code, name).toBe(0);
       expect(result.out, name).toContain(`Usage: varys ${name}`);
