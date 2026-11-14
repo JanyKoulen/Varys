@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises";
+import { readFile, realpath } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import {
@@ -95,6 +95,15 @@ const isClaudeHook = (command: unknown) =>
 
 type Json = Record<string, unknown>;
 
+/**
+ * Saves an agent's own config file. One kept elsewhere and linked here, e.g. from a dotfiles
+ * folder, is written where it really is, so the link stays.
+ */
+async function writeConfigFile(path: string, contents: string): Promise<void> {
+  const target = await realpath(path).catch(() => path);
+  await writePrivateFile(target, contents);
+}
+
 /** A JSON settings file as an object; an empty one when it doesn't exist. */
 async function readJsonObject(path: string): Promise<Json> {
   if (!(await exists(path))) {
@@ -153,7 +162,7 @@ async function updateClaude(path: string, cli: readonly string[] | undefined): P
   if (JSON.stringify(next) === before) {
     return false;
   }
-  await writePrivateFile(path, `${JSON.stringify(next, null, 2)}\n`);
+  await writeConfigFile(path, `${JSON.stringify(next, null, 2)}\n`);
   return true;
 }
 
@@ -163,35 +172,43 @@ export function codexNotifyLine(cli: readonly string[]): string {
   return `notify = [${parts.join(", ")}]`;
 }
 
-const notifyLine = /^\s*notify\s*=.*$/m;
-const varysNotifyLine = /^\s*notify\s*=.*"--source",\s*"codex".*\n?/m;
+const notifyLine = /^[ \t]*notify[ \t]*=.*$/m;
+const varysNotifyLine = /^[ \t]*notify[ \t]*=.*"--source",\s*"codex".*\n?/m;
+/** A TOML table header, e.g. `[mcp_servers.varys]` or `[[hooks.Stop]]`. */
+const tableHeader = /^[ \t]*\[\[?[\w."' -]+\]\]?[ \t]*(?:#.*)?$/m;
+
+/**
+ * Codex's config.toml in three parts: a byte order mark, if any; the root keys, which is where
+ * `notify` lives; and the tables after them, where a key of the same name is another setting.
+ */
+function tomlParts(text: string): { bom: string; root: string; tables: string } {
+  const bom = text.startsWith("\uFEFF") ? "\uFEFF" : "";
+  const body = text.slice(bom.length);
+  const at = tableHeader.exec(body)?.index ?? body.length;
+  return { bom, root: body.slice(0, at), tables: body.slice(at) };
+}
 
 type CodexResult = "added" | "removed" | "unchanged" | "taken";
 
 async function updateCodex(path: string, cli: readonly string[] | undefined): Promise<CodexResult> {
-  const text = (await exists(path)) ? await readFile(path, "utf8") : "";
-  const ours = varysNotifyLine.test(text);
+  const { bom, root, tables } = tomlParts((await exists(path)) ? await readFile(path, "utf8") : "");
+  const save = (newRoot: string) => writeConfigFile(path, `${bom}${newRoot}${tables}`);
+  const ours = varysNotifyLine.test(root);
   if (cli === undefined) {
-    if (!ours) {
-      return "unchanged";
-    }
-    await writePrivateFile(path, text.replace(varysNotifyLine, ""));
+    if (!ours) return "unchanged";
+    await save(root.replace(varysNotifyLine, ""));
     return "removed";
   }
   const line = codexNotifyLine(cli);
   if (ours) {
-    if (text.includes(line)) {
-      return "unchanged";
-    }
-    await writePrivateFile(path, text.replace(varysNotifyLine, `${line}\n`));
+    if (root.includes(line)) return "unchanged";
+    await save(root.replace(varysNotifyLine, `${line}\n`));
     return "added";
   }
-  if (notifyLine.test(text)) {
-    // The user already has a notify program, and Codex only allows one.
-    return "taken";
-  }
-  // Top-level keys must come before the first [table] in TOML.
-  await writePrivateFile(path, `${line}\n${text}`);
+  // The user already has a notify program, and Codex only allows one.
+  if (notifyLine.test(root)) return "taken";
+  // Root keys come before the first [table] in TOML.
+  await save(`${line}\n${root}`);
   return "added";
 }
 
@@ -247,7 +264,7 @@ async function updateCodexHooks(
   const next: Json = { ...file, hooks };
   if (Object.keys(hooks).length === 0) delete next.hooks;
   if (JSON.stringify(next) === JSON.stringify(file)) return false;
-  await writePrivateFile(path, `${JSON.stringify(next, null, 2)}\n`);
+  await writeConfigFile(path, `${JSON.stringify(next, null, 2)}\n`);
   return true;
 }
 
@@ -346,9 +363,10 @@ export async function hookStatus(
 ): Promise<HookState> {
   const claude = await readJsonObject(locations.claudeSettings).catch(() => ({}) as Json);
   const installed = (claude.hooks ?? {}) as Json;
-  const codexText = (await exists(locations.codexConfig))
-    ? await readFile(locations.codexConfig, "utf8")
-    : "";
+  // Only root keys: a `notify` inside a table is another setting.
+  const codexText = tomlParts(
+    (await exists(locations.codexConfig)) ? await readFile(locations.codexConfig, "utf8") : "",
+  ).root;
   const codexFile = await readJsonObject(locations.codexHooks).catch(() => ({}) as Json);
   const codexInstalled = (codexFile.hooks ?? {}) as Json;
   const state: HookState = {

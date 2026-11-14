@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { lstat, mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -262,5 +262,37 @@ describe("agent hooks", () => {
     await writeFile(join(home, ".codex", "hooks.json"), "{ not json");
     expect(await install()).toBe(1);
     expect(await readFile(join(home, ".codex", "hooks.json"), "utf8")).toBe("{ not json");
+  });
+
+  it("reads only Codex's root keys: a notify inside a table is another setting", async () => {
+    await mkdir(join(home, ".codex"));
+    const config = '[profiles.work]\nnotify = ["work-notifier"]\n';
+    await writeFile(join(home, ".codex", "config.toml"), config);
+    await install();
+    expect(await readFile(join(home, ".codex", "config.toml"), "utf8")).toBe(
+      `${codexNotifyLine(cli)}\n${config}`,
+    );
+    await remove();
+    expect(await readFile(join(home, ".codex", "config.toml"), "utf8")).toBe(config);
+  });
+
+  it("keeps a byte order mark at the very start of Codex's config", async () => {
+    await mkdir(join(home, ".codex"));
+    await writeFile(join(home, ".codex", "config.toml"), '\uFEFFmodel = "gpt-6"\n');
+    await install();
+    expect(await readFile(join(home, ".codex", "config.toml"), "utf8")).toBe(
+      `\uFEFF${codexNotifyLine(cli)}\nmodel = "gpt-6"\n`,
+    );
+  });
+
+  it("writes a linked settings file where it really is, so the link stays", async () => {
+    await mkdir(join(home, ".claude"));
+    await mkdir(join(home, "dotfiles"));
+    await writeFile(join(home, "dotfiles", "claude.json"), "{}\n");
+    await symlink(join(home, "dotfiles", "claude.json"), join(home, ".claude", "settings.json"));
+    await install();
+    expect((await lstat(join(home, ".claude", "settings.json"))).isSymbolicLink()).toBe(true);
+    const saved = JSON.parse(await readFile(join(home, "dotfiles", "claude.json"), "utf8"));
+    expect(Object.keys(saved.hooks)).toContain("Stop");
   });
 });
