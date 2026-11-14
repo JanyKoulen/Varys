@@ -383,6 +383,34 @@ describe("live voice", () => {
     expect(t.live.ask?.("computer", "Still there?", new AbortController().signal)).toBeUndefined();
   });
 
+  it("passes on what the user asks while an agent's question waits for Varys to finish", async () => {
+    const conductor = createConductor();
+    const t = setup({ conductor });
+    t.live.watch("computer");
+    t.wake("computer");
+    await flush();
+    const session = t.conversation.sessions[0];
+    // A chat's news is playing: the agent's question waits for it to end.
+    t.setSpeaking(true);
+    let answer: string | undefined;
+    void t.live.ask?.("computer", "Allow?", new AbortController().signal)?.then((text) => {
+      answer = text;
+    });
+    expect(conductor.state("computer")).not.toBe("asking");
+    // Said before the question was asked: no answer to it, but a request of its own.
+    session?.say({ speaker: "user", text: "Check my email." });
+    await handOn(session, "Check my email.");
+    expect(t.routed).toEqual(["Check my email."]);
+    t.setSpeaking(false);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(t.spoken).toContain("Allow?");
+    expect(conductor.state("computer")).toBe("asking");
+    session?.say({ speaker: "user", text: "yes" });
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(answer).toBe("yes");
+    expect(t.routed).toEqual(["Check my email."]);
+  });
+
   it("tells the conductor when it talks, works and asks", async () => {
     const conductor = createConductor();
     let finish = (_text: string) => {};

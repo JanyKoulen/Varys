@@ -555,6 +555,7 @@ export function createConversation(parts: ConversationParts): Conversation {
       case "answer":
         // An agent asked the user something: the answer went to it alone.
         decide("taken");
+        step(`kept "${words}" from going anywhere else: it answers an agent's question`);
         session.forget?.();
         fillers.release();
         return;
@@ -1098,13 +1099,18 @@ export function createConversation(parts: ConversationParts): Conversation {
       // A voice that hears words rather than the microphone hears the answer the usual way.
       if (session.hear !== undefined || signal.aborted) return undefined;
       const release = stayingOpen.hold("answered");
-      const asking = conductor.enter(deviceId, "asking");
+      // The device is asking once the question is said: what the user says while it waits for
+      // Varys to finish talking is no answer to it, and goes on as usual.
+      let asking: ((lingerMs?: number) => void) | undefined;
       return askInConversation({
         question,
         signal,
         open: () => !over,
         speaking,
-        say: (text) => tell(text, { queued: false }),
+        say: (text) => {
+          asking ??= conductor.enter(deviceId, "asking");
+          return tell(text, { queued: false });
+        },
         onTranscript: (handler) => session.onTranscript(handler),
         ended: session.ended,
         saidByUser: (wordsAt) => hearing?.userSince(wordsAt - heardBeforeMs),
@@ -1112,7 +1118,7 @@ export function createConversation(parts: ConversationParts): Conversation {
         now,
       }).finally(() => {
         // Shortly after, a hand-off is still the live voice passing on that answer.
-        asking(answerEchoMs);
+        asking?.(answerEchoMs);
         release();
       });
     },
