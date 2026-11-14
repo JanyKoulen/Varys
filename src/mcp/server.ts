@@ -85,6 +85,12 @@ export interface McpHandler {
   close(): Promise<void>;
 }
 
+/** The id of a request too broken to handle, so the error still answers it when it can. */
+function idOf(message: unknown): string | number | null {
+  if (typeof message !== "object" || message === null || !("id" in message)) return null;
+  return typeof message.id === "string" || typeof message.id === "number" ? message.id : null;
+}
+
 /** Handles one JSON-RPC message and returns the response, or undefined for notifications. */
 export function createMcpHandler(options: McpServerOptions): McpHandler {
   const id = (options.newId ?? randomUUID)();
@@ -102,7 +108,16 @@ export function createMcpHandler(options: McpServerOptions): McpHandler {
   /** Tool calls still running, by request id, so the agent can cancel one. */
   const running = new Map<string | number, AbortController>();
 
-  const checkIn = async (name?: string, role?: string): Promise<string> => {
+  /** The check-in on its way to Varys, which `close` waits for before checking out. */
+  let checkingIn: Promise<unknown> = Promise.resolve();
+
+  const checkIn = (name?: string, role?: string): Promise<string> => {
+    const done = sendCheckIn(name, role);
+    checkingIn = done.catch(() => {});
+    return done;
+  };
+
+  const sendCheckIn = async (name?: string, role?: string): Promise<string> => {
     const self = agent as AgentInfo;
     const found = await (registration as NonNullable<typeof registration>);
     if (name !== undefined && name.trim() !== "") chosenName = name;
@@ -150,7 +165,11 @@ export function createMcpHandler(options: McpServerOptions): McpHandler {
   const handle = async (message: unknown): Promise<Json | undefined> => {
     const parsed = requestSchema.safeParse(message);
     if (!parsed.success) {
-      return { jsonrpc: "2.0", id: null, error: { code: -32600, message: "Invalid request" } };
+      return {
+        jsonrpc: "2.0",
+        id: idOf(message),
+        error: { code: -32600, message: "Invalid request" },
+      };
     }
     const { id: requestId, method, params } = parsed.data;
     if (requestId === undefined) {
@@ -206,6 +225,14 @@ export function createMcpHandler(options: McpServerOptions): McpHandler {
         });
       }
       case "tools/call": {
+        // MCP answers a call to a tool it doesn't list with a protocol error, not a result.
+        if (!tools.some((tool) => tool.name === params?.name)) {
+          return {
+            jsonrpc: "2.0",
+            id: requestId,
+            error: { code: -32602, message: `Unknown tool: ${String(params?.name)}` },
+          };
+        }
         const call = new AbortController();
         running.set(requestId, call);
         try {
@@ -236,6 +263,8 @@ export function createMcpHandler(options: McpServerOptions): McpHandler {
     close: async () => {
       // Also stops the calls still running: the agent that made them has gone.
       stopped.abort();
+      // A check-in still on its way would list the session again after it left.
+      await checkingIn;
       if (checkedIn) await options.client.checkOut({ id }).catch(() => {});
     },
   });
@@ -250,6 +279,21 @@ export async function serveMcp(
   const handle = createMcpHandler(options);
   const pending = new Set<Promise<void>>();
   const lines = createInterface({ input, crlfDelay: Number.POSITIVE_INFINITY });
+  // The agent closed its end, e.g. it quit: stop reading, so the session checks out.
+  let open = true;
+  const hangUp = () => {
+    open = false;
+    lines.close();
+  };
+  output.on("error", hangUp);
+  const send = (message: Json | Json[]) => {
+    if (!open) return;
+    try {
+      output.write(`${JSON.stringify(message)}\n`);
+    } catch {
+      hangUp();
+    }
+  };
   for await (const line of lines) {
     if (line.trim() === "") {
       continue;
@@ -258,20 +302,31 @@ export async function serveMcp(
     try {
       message = JSON.parse(line);
     } catch {
-      output.write(
-        `${JSON.stringify({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } })}\n`,
-      );
+      send({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } });
       continue;
     }
     // Requests run concurrently, so a slow `ask` doesn't hold up pings or other calls.
-    const task = handle(message).then((response) => {
-      if (response !== undefined) {
-        output.write(`${JSON.stringify(response)}\n`);
-      }
+    const task = answer(handle, message).then((response) => {
+      if (response !== undefined) send(response);
     });
     pending.add(task);
     void task.finally(() => pending.delete(task));
   }
   await handle.close();
   await Promise.all(pending);
+}
+
+/**
+ * The answer to one line: a message, or a batch of them (MCP 2025-03-26 has batches), which is
+ * answered with a batch of the replies, or nothing when it held only notifications.
+ */
+async function answer(handle: McpHandler, message: unknown): Promise<Json | Json[] | undefined> {
+  if (!Array.isArray(message)) return handle(message);
+  if (message.length === 0) {
+    return { jsonrpc: "2.0", id: null, error: { code: -32600, message: "Invalid request" } };
+  }
+  const replies = (await Promise.all(message.map(handle))).filter(
+    (reply): reply is Json => reply !== undefined,
+  );
+  return replies.length === 0 ? undefined : replies;
 }

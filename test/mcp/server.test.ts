@@ -727,8 +727,11 @@ describe("MCP handler", () => {
         call(3, "tools/call", { name: "ask", arguments: { question: "?", timeout_seconds: 600 } }),
       ),
     ).toMatchObject({ result: { isError: true } });
-    expect(await handle(call(4, "tools/call", { name: "fly" }))).toMatchObject({
-      result: { isError: true, content: [{ text: "Unknown tool: fly" }] },
+    // A tool it doesn't have is a protocol error, as MCP says.
+    expect(await handle(call(4, "tools/call", { name: "fly" }))).toEqual({
+      jsonrpc: "2.0",
+      id: 4,
+      error: { code: -32602, message: "Unknown tool: fly" },
     });
   });
 
@@ -843,5 +846,78 @@ describe("cancelling a call", () => {
     await serving;
     expect(stopped).toEqual(["ask"]);
     expect(chunks.join("")).toBe("");
+  });
+});
+
+describe("the stdio connection", () => {
+  async function serve(lines: string[], client = fakeClient().client) {
+    const input = new PassThrough();
+    const output = new PassThrough();
+    const chunks: string[] = [];
+    output.on("data", (chunk: Buffer) => chunks.push(chunk.toString()));
+    const serving = serveMcp({ client, version: "0" }, input, output);
+    input.end(lines.map((line) => `${line}\n`).join(""));
+    await serving;
+    return chunks
+      .join("")
+      .trim()
+      .split("\n")
+      .filter((line) => line !== "")
+      .map((line) => JSON.parse(line));
+  }
+
+  it("answers a batch with a batch, and a batch of notifications with nothing", async () => {
+    const replies = await serve([
+      JSON.stringify([call(1, "ping"), { jsonrpc: "2.0", method: "notifications/initialized" }]),
+      JSON.stringify([{ jsonrpc: "2.0", method: "notifications/initialized" }]),
+      "[]",
+    ]);
+    expect(replies).toEqual([
+      [{ jsonrpc: "2.0", id: 1, result: {} }],
+      { jsonrpc: "2.0", id: null, error: { code: -32600, message: "Invalid request" } },
+    ]);
+  });
+
+  it("answers a broken request under its own id when it has one", async () => {
+    const replies = await serve([JSON.stringify({ jsonrpc: "1.0", id: 9, method: "ping" })]);
+    expect(replies).toEqual([
+      { jsonrpc: "2.0", id: 9, error: { code: -32600, message: "Invalid request" } },
+    ]);
+  });
+
+  it("stops quietly when the agent closes its end", async () => {
+    const input = new PassThrough();
+    const output = new PassThrough();
+    const serving = serveMcp({ client: fakeClient().client, version: "0" }, input, output);
+    output.destroy(Object.assign(new Error("write EPIPE"), { code: "EPIPE" }));
+    input.write(`${JSON.stringify(call(1, "ping"))}\n`);
+    await serving;
+  });
+
+  it("checks a session out even when it closes while still checking in", async () => {
+    const { client, calls } = fakeClient();
+    let arrive: (() => void) | undefined;
+    client.checkIn = (request) =>
+      new Promise((resolve) => {
+        arrive = () => {
+          calls.push(["checkIn", request]);
+          resolve(request.agent.name);
+        };
+      });
+    const handle = createMcpHandler({
+      client,
+      version: "0",
+      inbox: true,
+      newId: () => "g1",
+      folder: "/work/app",
+      harness: async () => undefined,
+      heartbeatMs: 60_000,
+    });
+    await handle(call(1, "initialize", { clientInfo: { name: "claude-code" } }));
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    const closing = handle.close();
+    arrive?.();
+    await closing;
+    expect(calls.map(([kind]) => kind)).toEqual(["checkIn", "checkOut"]);
   });
 });
