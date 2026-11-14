@@ -23,7 +23,13 @@
         "noEvolvingTypes": "error",
         "noImplicitAnyLet": "error",
         "noVar": "error",
-        "useErrorMessage": "error"
+        "useErrorMessage": "error",
+        "noImportCycles": {
+          "level": "error",
+          "options": {
+            "ignoreTypes": false
+          }
+        }
       },
       "style": {
         "noInferrableTypes": "error",
