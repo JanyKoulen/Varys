@@ -27,6 +27,11 @@ const preview = element("preview", HTMLVideoElement);
 
 let link: SensorLink | undefined;
 let streaming: Streaming | undefined;
+/**
+ * Counts starts and stops. Starting takes a moment (the browser asks for the camera); a start
+ * that finishes after a stop or a newer start lets its camera go instead of streaming.
+ */
+let attempt = 0;
 /** Plays Varys's voice from the audio call. */
 const voice = document.createElement("audio");
 voice.autoplay = true;
@@ -40,8 +45,7 @@ const picker = createDevicePicker(
   "varys.sensor",
   () => {
     if (streaming === undefined) return;
-    streaming.stop();
-    streaming = undefined;
+    stopStreaming();
     begin();
   },
 );
@@ -104,6 +108,7 @@ function showState(state: LinkState): void {
 }
 
 function stopStreaming(): void {
+  attempt += 1;
   streaming?.stop();
   streaming = undefined;
 }
@@ -118,6 +123,7 @@ function connect(auth: LinkAuth): void {
 
 function begin(): void {
   if (link === undefined) return;
+  const mine = ++attempt;
   startButton.disabled = true;
   startStreaming(link, {
     cameraId: picker.choice().cameraId,
@@ -128,13 +134,19 @@ function begin(): void {
     onError: showError,
   }).then(
     (started) => {
-      streaming = started;
       startButton.disabled = false;
+      // Stopped while starting, e.g. the phone was removed in the console.
+      if (mine !== attempt) {
+        started.stop();
+        return;
+      }
+      streaming = started;
       // Camera names are only visible once the browser has been given access.
       picker.refresh().catch(showPickerError);
     },
     (error: unknown) => {
       startButton.disabled = false;
+      if (mine !== attempt) return;
       showError(
         error instanceof DOMException && error.name === "NotAllowedError"
           ? "Camera and microphone access was denied. Allow it in the browser settings and try again."
