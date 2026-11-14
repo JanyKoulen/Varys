@@ -47,10 +47,18 @@ async function saveFrame(config: LookConfig, options: AttachOptions): Promise<Fi
   const frame = await options.frames.latestFrame(options.deviceId);
   const { jpeg, width, height } = downscaleJpeg(frame, config.maxSize, config.quality);
   const dir = join(options.workDir, framesFolder);
-  await mkdir(dir, { recursive: true, mode: 0o700 });
   const name = `frame-${randomUUID()}.jpg`;
   const path = join(dir, name);
-  await writeFile(path, jpeg, { mode: 0o600, flag: "wx" });
+  for (let attempt = 1; ; attempt++) {
+    await mkdir(dir, { recursive: true, mode: 0o700 });
+    try {
+      await writeFile(path, jpeg, { mode: 0o600, flag: "wx" });
+      break;
+    } catch (error) {
+      // Another run that ended just now removed the folder while it was empty.
+      if (errorCode(error) !== "ENOENT" || attempt >= 3) throw error;
+    }
+  }
   return { kind: "file", path, relativePath: `${framesFolder}/${name}`, width, height };
 }
 

@@ -1,7 +1,7 @@
 import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { FrameSource } from "../../src/core/index.js";
 import {
   attachFrame,
@@ -13,6 +13,21 @@ import {
 import { parseVisionConfig } from "../../src/vision/config.js";
 import { decodeJpeg, encodeJpeg } from "../../src/vision/image.js";
 import { gradientImage } from "./fixtures.js";
+
+/** Runs once just before the next file is written, as another run could in between. */
+const beforeWrite = vi.hoisted(() => ({ run: undefined as (() => Promise<void>) | undefined }));
+vi.mock("node:fs/promises", async (importOriginal) => {
+  const fs = await importOriginal<typeof import("node:fs/promises")>();
+  return {
+    ...fs,
+    writeFile: async (...args: Parameters<typeof fs.writeFile>) => {
+      const run = beforeWrite.run;
+      beforeWrite.run = undefined;
+      await run?.();
+      return fs.writeFile(...args);
+    },
+  };
+});
 
 const look = parseVisionConfig({}).look;
 const cameraFrame = encodeJpeg(gradientImage(1600, 900), 90);
@@ -65,6 +80,16 @@ describe("attachFrame", () => {
     expect(first.frame.path).not.toBe(second.frame.path);
     await first.release();
     expect(await readdir(join(workDir, framesFolder))).toHaveLength(1);
+    await second.release();
+    expect(await readdir(workDir)).toEqual([]);
+  });
+
+  it("saves the frame when another run lets go of its own at the same moment", async () => {
+    const first = await attachFrame(look, { frames, deviceId: "desk", workDir });
+    // The other run ends, taking the emptied folder with it, just before this frame is written.
+    beforeWrite.run = () => first.release();
+    const second = await attachFrame(look, { frames, deviceId: "door", workDir });
+    expect((await readFile(second.frame.path)).length).toBeGreaterThan(0);
     await second.release();
     expect(await readdir(workDir)).toEqual([]);
   });
