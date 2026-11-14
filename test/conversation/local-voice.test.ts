@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createConductor } from "../../src/conversation/conductor.js";
-import type { LiveTranscript } from "../../src/conversation/live-voice.js";
+import type { LiveTranscript } from "../../src/conversation/live-voice-parts.js";
 import { createLocalVoice } from "../../src/conversation/local-voice.js";
 
 describe("local voice", () => {

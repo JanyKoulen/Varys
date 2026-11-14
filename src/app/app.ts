@@ -38,6 +38,7 @@ import type {
   AgentReply,
   AudioSink,
   AudioSource,
+  DeviceListener,
   FrameSource,
   JpegBytes,
   TextToSpeech,
@@ -63,26 +64,14 @@ import { createWatches, defaultWatchMs, type Watch, watchMessage } from "../sens
 import type { ActivityDetail } from "../server/activity.js";
 import type { Places } from "../server/places.js";
 import { takePhoto } from "../vision/photos.js";
-import { createSpeech, type Speech } from "../voice/speech.js";
+import { createSpeech, type Speech, type SpeechStart } from "../voice/speech.js";
 import type { AppConfig } from "./config.js";
 
-/** How a speech is said: `queued` false plays at once; `idleMs` and `leadIn` as in `SpeechOptions`. */
 /** Told to a routine that runs while the user is already talking with Varys. */
 const alreadyTalking =
   "The user is already talking with Varys right now and has been greeted. Don't greet or " +
   "welcome them again: say only what is new and worth hearing, briefly, or set ok to false " +
   "if nothing is.";
-
-export interface SpeechStart {
-  queued?: boolean;
-  idleMs?: number;
-  leadIn?: boolean;
-  /**
-   * A short reply that would wait longer than this for its turn, behind something else Varys
-   * is saying, is dropped: "On it." heard twenty seconds late no longer fits.
-   */
-  lateAfterMs?: number;
-}
 
 /** Only a reply this short is dropped for coming late; anything longer is still said. */
 const lateMaxChars = 60;
@@ -96,43 +85,6 @@ export interface Sensors {
   frames: FrameSource;
   speakers: AudioSink;
   microphones: AudioSource;
-}
-
-/** Something that follows a device while it is connected, such as presence or the wake word. */
-export interface DeviceListener {
-  label: string;
-  watch(deviceId: string): Unsubscribe;
-  /**
-   * Speaks through this listener instead of text-to-speech, e.g. in an open live conversation,
-   * so everything sounds like one voice. Undefined when it can't; resolves once said, or with
-   * false if it couldn't say it after all.
-   */
-  say?(deviceId: string, text: string): Promise<boolean> | undefined;
-  /**
-   * Asks in an open live conversation and resolves with what the user says next, so the
-   * conversation that already hears them well also hears the answer. Undefined when it can't;
-   * resolves with undefined if it couldn't ask after all.
-   */
-  ask?(
-    deviceId: string,
-    question: string,
-    signal: AbortSignal,
-  ): Promise<string | undefined> | undefined;
-  /**
-   * Background for an open conversation on the device: words Varys said word for word outside
-   * it, e.g. a session's answer, so a follow-up about them makes sense.
-   */
-  inform?(deviceId: string, text: string): void;
-  /**
-   * The user is saying something on the device, Varys works on or says the answer to it, or it
-   * asked them something they haven't answered yet: other agents' words wait.
-   */
-  busy?(deviceId: string): boolean;
-  /** Ends any open conversation, so the next one starts fresh. */
-  reset?(): void;
-  /** The camera saw the user leave the place. */
-  left?(deviceId: string): void;
-  close(): void;
 }
 
 export interface AppParts {

@@ -36,6 +36,21 @@ export interface SpeechMarks {
   audio?: number;
 }
 
+/**
+ * How a speech takes its turn on a device: `queued: false` plays at once, for a caller that
+ * already has the device's turn; `idleMs` and `leadIn` as in `SpeechOptions`.
+ */
+export interface SpeechStart {
+  queued?: boolean;
+  idleMs?: number;
+  leadIn?: boolean;
+  /**
+   * A short reply that would wait longer than this for its turn, behind something else Varys
+   * is saying, is dropped: "On it." heard twenty seconds late no longer fits.
+   */
+  lateAfterMs?: number;
+}
+
 export interface SpeechOptions {
   synthesize: (text: string, signal: AbortSignal) => Promise<AudioStream>;
   /**

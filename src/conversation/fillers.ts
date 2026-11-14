@@ -1,5 +1,4 @@
-import type { SpeechStart } from "../app/app.js";
-import type { Speech } from "../voice/speech.js";
+import type { Speech, SpeechStart } from "../voice/speech.js";
 import {
   isFiller,
   liveLateMs,

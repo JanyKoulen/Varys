@@ -350,3 +350,40 @@ export interface AgentSession {
   readonly alive: boolean;
   close(): Promise<void>;
 }
+
+/** Something that follows a device while it is connected, such as presence or the wake word. */
+export interface DeviceListener {
+  label: string;
+  watch(deviceId: string): Unsubscribe;
+  /**
+   * Speaks through this listener instead of text-to-speech, e.g. in an open live conversation,
+   * so everything sounds like one voice. Undefined when it can't; resolves once said, or with
+   * false if it couldn't say it after all.
+   */
+  say?(deviceId: string, text: string): Promise<boolean> | undefined;
+  /**
+   * Asks in an open live conversation and resolves with what the user says next, so the
+   * conversation that already hears them well also hears the answer. Undefined when it can't;
+   * resolves with undefined if it couldn't ask after all.
+   */
+  ask?(
+    deviceId: string,
+    question: string,
+    signal: AbortSignal,
+  ): Promise<string | undefined> | undefined;
+  /**
+   * Background for an open conversation on the device: words Varys said word for word outside
+   * it, e.g. a session's answer, so a follow-up about them makes sense.
+   */
+  inform?(deviceId: string, text: string): void;
+  /**
+   * The user is saying something on the device, Varys works on or says the answer to it, or it
+   * asked them something they haven't answered yet: other agents' words wait.
+   */
+  busy?(deviceId: string): boolean;
+  /** Ends any open conversation, so the next one starts fresh. */
+  reset?(): void;
+  /** The camera saw the user leave the place. */
+  left?(deviceId: string): void;
+  close(): void;
+}

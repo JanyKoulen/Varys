@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { askInConversation, type QuestionParts } from "../../src/conversation/agent-question.js";
-import type { LiveTranscript } from "../../src/conversation/live-voice.js";
+import type { LiveTranscript } from "../../src/conversation/live-voice-parts.js";
 import type { HeardUser } from "../../src/voice/hearing.js";
 import { type FakeSpeech, fakeSpeech } from "./speech-fixture.js";
 

@@ -12,7 +12,7 @@ import { asksVarys, saysGoodbye, speaksToVarys } from "./attention.js";
 import type { Conductor } from "./conductor.js";
 import { stoppedReply, type TaskRun } from "./conversation-router.js";
 import { createFillers } from "./fillers.js";
-import type { LiveVoiceParts, LiveVoiceSession } from "./live-voice.js";
+import type { LiveVoiceParts, LiveVoiceSession } from "./live-voice-parts.js";
 import { type SpokenAnswer, startSpokenAnswer } from "./spoken-answer.js";
 import { createStayingOpen } from "./staying-open.js";
 import { bargesInNow } from "./talk-over.js";

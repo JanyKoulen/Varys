@@ -1,12 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createConductor } from "../../src/conversation/conductor.js";
 import type { Routed, TaskRun } from "../../src/conversation/conversation-router.js";
-import {
-  createLiveVoice,
-  type LiveTranscript,
-  type LiveVoiceParts,
-  type LiveVoiceSession,
-} from "../../src/conversation/live-voice.js";
+import { createLiveVoice } from "../../src/conversation/live-voice.js";
+import type {
+  LiveTranscript,
+  LiveVoiceParts,
+  LiveVoiceSession,
+} from "../../src/conversation/live-voice-parts.js";
 import { handOffSettleMs } from "../../src/conversation/turn-rules.js";
 import type { HandOff, VoiceProfile } from "../../src/core/providers.js";
 import type { Speech, SpeechMarks } from "../../src/voice/speech.js";

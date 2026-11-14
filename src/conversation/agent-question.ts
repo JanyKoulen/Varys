@@ -1,6 +1,6 @@
 import type { HeardUser } from "../voice/hearing.js";
 import type { Speech } from "../voice/speech.js";
-import type { LiveTranscript } from "./live-voice.js";
+import type { LiveTranscript } from "./live-voice-parts.js";
 
 /** How long Varys may take to finish what it is saying before it asks. */
 const maxSayMs = 60_000;

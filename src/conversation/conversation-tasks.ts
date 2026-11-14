@@ -1,16 +1,18 @@
 import { existsSync } from "node:fs";
 import { basename } from "node:path";
 import { createVoiceDelegate, type VoiceDelegate } from "../agents/voice-delegate.js";
-import type { App } from "../app/app.js";
-import type { AgentStatus } from "../chats/agent-registry.js";
+import type { AgentRegistry, AgentStatus } from "../chats/agent-registry.js";
 import type { Projects } from "../chats/projects.js";
-import { spokenName, spokenPassed } from "../chats/switchboard.js";
+import { type Switchboard, spokenName, spokenPassed } from "../chats/switchboard.js";
 import { clockTime } from "../core/clock.js";
-import type { Agent, ShownChat, ToolGrant } from "../core/providers.js";
+import type { Agent, AgentReply, ShownChat, ToolGrant } from "../core/providers.js";
 import { errorMessage } from "../core/unknown.js";
 import { varysToolName } from "../core/varys-tools.js";
 import type { DayBook } from "../memory/day-session.js";
+import type { RecentEvents } from "../memory/recent-events.js";
+import type { Shelf, TaskSession } from "../memory/shelf.js";
 import { type Places, useByVoice } from "../server/places.js";
+import type { ConversationLog } from "./conversation-log.js";
 import {
   createRouter,
   type Router,
@@ -21,12 +23,46 @@ import {
   type TaskRun,
   taskName,
 } from "./conversation-router.js";
-import type { LiveVoiceParts } from "./live-voice.js";
+import type { LiveVoiceParts } from "./live-voice-parts.js";
 import { connectorName } from "./progress-talk.js";
+
+/**
+ * What the tasks use of the running Varys, as its `App` in src/app has them: the conversation
+ * code sees only these parts, never the app itself.
+ */
+export interface TaskHost {
+  /** The user's Claude Code and Codex sessions. */
+  agents: AgentRegistry;
+  /** Passes words to the user's sessions and says what they answer. */
+  switchboard: Switchboard;
+  /** The user's sessions and the tasks Varys started over the last day. */
+  shelf: Shelf;
+  recent: RecentEvents;
+  /** What the user, Varys and sessions said lately. */
+  conversation: ConversationLog;
+  speak(text: string): Promise<void>;
+  log(line: string): void;
+  /** Logged with --verbose, otherwise only in the trace file. */
+  trace(line: string): void;
+  /** Long text for the trace file only. */
+  record(text: string): void;
+  /** An agent run Varys started has finished: counts its tokens and adds it to the timeline. */
+  ran(agent: string, reply: AgentReply, line: string, folder?: string): void;
+  /** Runs a task Varys started in `folder`, keeping it on the shelf with its session. */
+  task(
+    title: string,
+    work: (note: (text: string) => void) => Promise<string>,
+    folder?: string,
+    session?: () => TaskSession,
+    chat?: string,
+  ): Promise<string>;
+  /** Runs the `user_said` routines whose phrases are in the words; false when none fits. */
+  fireSpoken(words: string, deviceId?: string): boolean;
+}
 
 export interface ConversationTasksParts {
   /** Undefined until the app has started. */
-  app: () => App | undefined;
+  app: () => TaskHost | undefined;
   /** The agent that runs in a folder: Varys's own, or a project's for a task started there. */
   agentIn: (folder: string) => Agent | undefined;
   /** Varys's own folder, where the conversation's task runs. */
@@ -227,7 +263,7 @@ export function createConversationTasks(parts: ConversationTasksParts): Conversa
       folder,
     };
   /** Sessions Varys ran as its own tasks, which aren't the user's chats. */
-  const ownTasks = (app: App) =>
+  const ownTasks = (app: TaskHost) =>
     new Set(
       app.shelf
         .entries()
@@ -240,7 +276,7 @@ export function createConversationTasks(parts: ConversationTasksParts): Conversa
    * The user's chats open in `folder` that take messages: not ended, and not a task Varys ran
    * there itself.
    */
-  const userChatsIn = (app: App, folder: string, ours = ownTasks(app)): AgentStatus[] =>
+  const userChatsIn = (app: TaskHost, folder: string, ours = ownTasks(app)): AgentStatus[] =>
     app.agents
       .list()
       .filter(
@@ -259,7 +295,7 @@ export function createConversationTasks(parts: ConversationTasksParts): Conversa
    * Runs a project's task the conversation doesn't wait for: its answer is said when it comes,
    * and a failure is logged.
    */
-  const answerLater = (app: App, project: { name: string }, run: TaskRun): void => {
+  const answerLater = (app: TaskHost, project: { name: string }, run: TaskRun): void => {
     void run(() => {}, new AbortController().signal)
       .then((answer) =>
         answer === "" ? undefined : app.speak(`${spokenName(project.name)} says: ${answer}`),
@@ -278,7 +314,7 @@ export function createConversationTasks(parts: ConversationTasksParts): Conversa
    * even while it works, since they carry that on; else the one the user had open there most
    * recently that isn't busy with something of its own. Only chats that take messages.
    */
-  const chatIn = async (app: App, folder: string): Promise<AgentStatus | undefined> => {
+  const chatIn = async (app: TaskHost, folder: string): Promise<AgentStatus | undefined> => {
     const ours = ownTasks(app);
     const open = () => userChatsIn(app, folder, ours);
     const last = lastChat.get(folder.trimEnd());
@@ -467,7 +503,7 @@ export function createConversationTasks(parts: ConversationTasksParts): Conversa
    * through Varys, or the latest that takes messages. Its answer is said when it comes.
    */
   const toOpenSession = async (
-    app: App,
+    app: TaskHost,
     words: string,
     project: { name: string; folder: string } | undefined,
   ): Promise<string> => {

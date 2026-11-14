@@ -1,7 +1,7 @@
 import type { HandOff } from "../core/providers.js";
 import { errorMessage } from "../core/unknown.js";
 import type { Conductor } from "./conductor.js";
-import type { LiveTranscript, LiveVoiceSession } from "./live-voice.js";
+import type { LiveTranscript, LiveVoiceSession } from "./live-voice-parts.js";
 
 export interface LocalVoiceParts {
   /**
