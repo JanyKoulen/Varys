@@ -911,7 +911,7 @@ describe("the stdio connection", () => {
     const serving = serveMcp({ client: fakeClient().client, version: "0" }, input, output);
     output.destroy(Object.assign(new Error("write EPIPE"), { code: "EPIPE" }));
     input.write(`${JSON.stringify(call(1, "ping"))}\n`);
-    await serving;
+    await expect(serving).resolves.toBeUndefined();
   });
 
   it("checks a session out even when it closes while still checking in", async () => {

@@ -120,7 +120,9 @@ describe("the Varys plugin for Claude Code", () => {
     it.skipIf(process.platform === "win32")(
       "is executable, so Claude Code can put it on the PATH",
       async () => {
-        await access(join(root, "plugin", "bin", "varys"), constants.X_OK);
+        await expect(
+          access(join(root, "plugin", "bin", "varys"), constants.X_OK),
+        ).resolves.toBeUndefined();
       },
     );
 
