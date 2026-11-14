@@ -168,6 +168,34 @@ describe("switchboard", () => {
     expect(await switchboard.finished(report("waiting") as never, "Deployed.")).toBe(false);
   });
 
+  it("says each place's updates in that place, waiting only where the user is busy", async () => {
+    const said: { text: string; deviceId: string | undefined }[] = [];
+    let officeBusy = true;
+    const switchboard = createSwitchboard({
+      agents: createAgentRegistry(),
+      send: async () => ({ sent: true }),
+      speak: async (text, deviceId) => {
+        said.push({ text, deviceId });
+      },
+      busy: (deviceId) => deviceId === "office" && officeBusy,
+      log: () => {},
+      bundleMs: 1,
+      retryMs: 1,
+    });
+    const website = { id: "a", name: "website" };
+    await switchboard.deliver(website, "The build passed", "update", "office");
+    await switchboard.deliver({ id: "b", name: "garden" }, "The gate is open", "update", "garage");
+    await switchboard.deliver(website, "Deployed", "update", "office");
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(said).toEqual([{ text: "garden says: The gate is open.", deviceId: "garage" }]);
+    officeBusy = false;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(said.at(-1)).toEqual({
+      text: "website says: The build passed. Deployed.",
+      deviceId: "office",
+    });
+  });
+
   it("says a short turn's outcome once the session has waited for the user unseen", async () => {
     let clock = 0;
     const agents = createAgentRegistry({ now: () => clock });

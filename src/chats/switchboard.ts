@@ -517,15 +517,18 @@ export function createSwitchboard(parts: SwitchboardParts): Switchboard {
     timer.unref?.();
   };
 
+  /** Says the waiting updates, each place's together and in that place, once it is free. */
   const flush = (preface = "") => {
     if (waiting.length === 0 || away) return;
-    const deviceId = waiting[0]?.deviceId;
-    if (preface === "" && parts.busy(deviceId)) {
-      schedule(retryMs);
-      return;
+    for (const deviceId of new Set(waiting.map((message) => message.deviceId))) {
+      if (preface === "" && parts.busy(deviceId)) {
+        schedule(retryMs);
+        continue;
+      }
+      const messages = waiting.filter((message) => message.deviceId === deviceId);
+      for (const message of messages) waiting.splice(waiting.indexOf(message), 1);
+      void parts.speak(`${preface}${bundle(messages)}`, deviceId);
     }
-    const messages = waiting.splice(0);
-    void parts.speak(`${preface}${bundle(messages)}`, deviceId);
   };
 
   /** "tester to run the suite" → the tester, and "run the suite". */
