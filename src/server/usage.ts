@@ -4,6 +4,7 @@ import * as z from "zod/mini";
 import type { AgentUsage, UsageDay } from "../console/protocol.js";
 import { writePrivateFile } from "../core/files.js";
 import type { TokenUsage } from "../core/providers.js";
+import { errorCode, errorMessage } from "../core/unknown.js";
 
 export type { UsageDay };
 
@@ -49,7 +50,7 @@ async function readDays(path: string): Promise<UsageDay[]> {
   try {
     text = await readFile(path, "utf8");
   } catch (error) {
-    if (error instanceof Error && "code" in error && error.code === "ENOENT") return [];
+    if (errorCode(error) === "ENOENT") return [];
     throw error;
   }
   try {
@@ -78,7 +79,7 @@ export async function openUsageLog(
         await writePrivateFile(path, contents);
       })
       .catch((error: unknown) => {
-        options.log?.(`could not save token use: ${(error as Error).message}`);
+        options.log?.(`could not save token use: ${errorMessage(error)}`);
       });
   };
 

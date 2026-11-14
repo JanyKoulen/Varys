@@ -13,6 +13,7 @@ import type {
   FrameSource,
 } from "../core/providers.js";
 import { answerBlock, traceBlock } from "../core/trace.js";
+import { errorMessage } from "../core/unknown.js";
 import type { RecentEvents } from "../memory/recent-events.js";
 import { createCooldowns, matchRoutines } from "./match.js";
 import { routinePrompt } from "./prompt.js";
@@ -136,7 +137,7 @@ export function createRoutineRunner(options: RoutineRunnerOptions): RoutineRunne
     try {
       return await attach(deviceId, runId);
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
+      const message = errorMessage(error);
       console.error(`could not capture a frame from ${deviceId}: ${message}`);
       return undefined;
     }
@@ -244,7 +245,7 @@ export function createRoutineRunner(options: RoutineRunnerOptions): RoutineRunne
 
   /** A run that threw instead of replying, e.g. an agent's process that couldn't be spawned. */
   function crashed(routine: Routine, event: VarysEvent, error: unknown): RoutineRun {
-    const detail = error instanceof Error ? error.message : String(error);
+    const detail = errorMessage(error);
     return failedRun(routine, event, { ok: false, spoken: "", error: "crash", detail });
   }
 

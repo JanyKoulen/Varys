@@ -1,5 +1,6 @@
 import { progressPhrases } from "../conversation/progress-talk.js";
 import type { SpeechToText, TextToSpeech } from "../core/providers.js";
+import { errorMessage } from "../core/unknown.js";
 import { checkOpenAIKey, type KeyCheck } from "../setup/openai-check.js";
 import {
   createSpeechToText,
@@ -89,10 +90,6 @@ function withSpeechToText(config: VoiceConfig, provider: string): VoiceConfig {
   };
 }
 
-function message(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
-
 /** Where a missing key goes, for messages: ` (OPENAI_API_KEY or "openai.apiKey")`. */
 function keyHint(key: ProviderKey | undefined): string {
   return key === undefined ? "" : ` (${key.env} or "${key.service}.apiKey")`;
@@ -161,7 +158,7 @@ export async function chooseVoice(
       choice.textToSpeech = deps.createTextToSpeech(config);
       choice.status.push(`${voice.name} voice`);
     } catch (error) {
-      warn(`Speech output is off: ${message(error)}`);
+      warn(`Speech output is off: ${errorMessage(error)}`);
     }
   } else {
     const backup = localVoice
@@ -236,7 +233,7 @@ export async function chooseVoice(
       choice.speechToText = deps.createSpeechToText(config);
       choice.transcription = ears.name;
     } catch (error) {
-      warn(`Spoken commands are off: ${message(error)}`);
+      warn(`Spoken commands are off: ${errorMessage(error)}`);
     }
   } else {
     const backup =

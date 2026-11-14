@@ -44,6 +44,7 @@ import type {
   TextToSpeech,
   TokenUsage,
 } from "../core/providers.js";
+import { errorMessage } from "../core/unknown.js";
 import { profileFileName, readProfile } from "../memory/profile.js";
 import { createRecentEvents, describeEvent, type RecentEvents } from "../memory/recent-events.js";
 import {
@@ -299,7 +300,7 @@ export function createApp(parts: AppParts): App {
       const file = retryFilePath(parts.paths);
       retryFile = retryFile
         .then(() => (waiting ? writeFile(file, "", { mode: 0o600 }) : rm(file, { force: true })))
-        .catch((error: unknown) => log(`couldn't update ${file}: ${(error as Error).message}`));
+        .catch((error: unknown) => log(`couldn't update ${file}: ${errorMessage(error)}`));
     },
   });
 
@@ -542,12 +543,12 @@ export function createApp(parts: AppParts): App {
           try {
             await parts.sensors.speakers.play(target, audio, signal);
           } catch (error) {
-            log(`could not speak on ${nameOf(target)}: ${(error as Error).message}`);
+            log(`could not speak on ${nameOf(target)}: ${errorMessage(error)}`);
           }
         };
         return options.queued === false ? play() : conductor.turn(target, play);
       },
-      onError: (error) => log(`could not say a sentence: ${(error as Error).message}`),
+      onError: (error) => log(`could not say a sentence: ${errorMessage(error)}`),
     });
     const entry = { target, speech };
     speeches.add(entry);
@@ -698,7 +699,7 @@ export function createApp(parts: AppParts): App {
     if (event.type === "user_said") shelf.asked(event.transcript);
     for (const watch of watches.fire(event)) {
       keepWatch(watch, event).catch((error: unknown) =>
-        log(`couldn't follow up on ${watch.event}: ${(error as Error).message}`),
+        log(`couldn't follow up on ${watch.event}: ${errorMessage(error)}`),
       );
     }
     // Someone switching on the light will likely walk in soon: start the walk-in's agent now.
@@ -752,7 +753,7 @@ export function createApp(parts: AppParts): App {
 
   function every(ms: number, task: () => Promise<void>, label: string): void {
     const timer = setInterval(() => {
-      task().catch((error: unknown) => log(`${label} failed: ${(error as Error).message}`));
+      task().catch((error: unknown) => log(`${label} failed: ${errorMessage(error)}`));
     }, ms);
     timer.unref?.();
     timers.push(timer);
@@ -971,7 +972,7 @@ export function createApp(parts: AppParts): App {
             if (said) log(`said ${agent.name}'s outcome: it was waiting for the user`);
           })
           .catch((error: unknown) =>
-            log(`couldn't say ${agent.name}'s outcome: ${(error as Error).message}`),
+            log(`couldn't say ${agent.name}'s outcome: ${errorMessage(error)}`),
           );
         return;
       }
@@ -984,7 +985,7 @@ export function createApp(parts: AppParts): App {
           if (said) conversation.add(speakerName(agent.name), update.reply ?? "Done.");
         })
         .catch((error: unknown) =>
-          log(`couldn't say ${agent.name}'s answer: ${(error as Error).message}`),
+          log(`couldn't say ${agent.name}'s answer: ${errorMessage(error)}`),
         );
       const resume =
         update.harness === undefined || update.sessionId === undefined
@@ -1089,7 +1090,7 @@ export function createApp(parts: AppParts): App {
           finish(text);
         },
         (error: unknown) => {
-          log(`could not hear the answer: ${(error as Error).message}`);
+          log(`could not hear the answer: ${errorMessage(error)}`);
           finish("");
         },
       );
@@ -1177,7 +1178,7 @@ export function createApp(parts: AppParts): App {
       unsubscribeBus = parts.bus.subscribeAll((event) => onEvent(event));
       const stopDeviceChanges = parts.onDevicesChange?.(() => {
         refreshDevices().catch((error: unknown) =>
-          log(`listing devices failed: ${(error as Error).message}`),
+          log(`listing devices failed: ${errorMessage(error)}`),
         );
       });
       if (stopDeviceChanges !== undefined) {

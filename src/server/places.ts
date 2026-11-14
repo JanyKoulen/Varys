@@ -1,4 +1,5 @@
 import type { AudioSink, AudioSource, FrameSource, Pcm16Mono16k } from "../core/index.js";
+import { errorMessage } from "../core/unknown.js";
 import { COMPUTER_AUDIO_DEVICE_ID } from "../sensors/computer-audio.js";
 import type { FrameStats, SensorStatus, SpeakingSignal } from "../sensors/hub.js";
 import { MAC_AUDIO_DEVICE_ID } from "../sensors/mac-audio.js";
@@ -196,7 +197,7 @@ export async function useByVoice(
       ? `Using the ${role} of ${name}.`
       : `I'll use the ${role} of ${name} once it's on.`;
   } catch (error) {
-    return error instanceof Error ? error.message : String(error);
+    return errorMessage(error);
   }
 }
 

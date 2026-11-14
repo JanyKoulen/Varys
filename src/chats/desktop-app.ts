@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { errorMessage } from "../core/unknown.js";
 import { type DayBook, dayChatName } from "../memory/day-session.js";
 
 /**
@@ -134,7 +135,7 @@ export async function moveTodayToDesktop(parts: {
   try {
     await (parts.open ?? openInClaudeDesktop)(saved.sessionId, parts.folder);
   } catch (error) {
-    const detail = error instanceof Error ? error.message : String(error);
+    const detail = errorMessage(error);
     return detail === openElsewhere
       ? { ok: false, reason: "busy" }
       : { ok: false, reason: "failed", detail };
@@ -221,7 +222,7 @@ export async function openNewChat(
   try {
     await (options.open ?? openLink)(newChatLink(request, folder, desktop));
   } catch (error) {
-    return { ok: false, detail: error instanceof Error ? error.message : String(error) };
+    return { ok: false, detail: errorMessage(error) };
   }
   return { ok: true, where: desktop ? "app" : "terminal" };
 }

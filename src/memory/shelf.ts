@@ -3,6 +3,7 @@ import { dirname, join } from "node:path";
 import { z } from "zod";
 import { writePrivateFile } from "../core/files.js";
 import type { VarysPaths } from "../core/paths.js";
+import { errorMessage } from "../core/unknown.js";
 
 /** The place everything belongs to until places can be set up. */
 export const defaultPlace = "home";
@@ -142,7 +143,7 @@ export function createShelf(options: ShelfOptions): Shelf {
         await writePrivateFile(file, contents);
       })
       .catch((error: unknown) => {
-        const message = error instanceof Error ? error.message : String(error);
+        const message = errorMessage(error);
         console.error(`could not write the shelf: ${message}`);
       });
   };

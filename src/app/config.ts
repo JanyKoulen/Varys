@@ -5,7 +5,7 @@ import type { AgentKind, AgentSettings } from "../agents/kind.js";
 import { agentKinds, builtInAgents, defaultAgentId, noAgentId } from "../agents/kinds.js";
 import { writePrivateFile } from "../core/files.js";
 import { soundEventNames } from "../core/sounds.js";
-import { errorMessage, isRecord, recordOrEmpty } from "../core/unknown.js";
+import { errorCode, errorMessage, isRecord, recordOrEmpty } from "../core/unknown.js";
 import type { ComputerAudioSettings } from "../sensors/computer-audio.js";
 import { cameraDeviceId, type NetworkCameraSettings } from "../sensors/network-camera.js";
 import { type PlaceSettings, type Role, roles } from "../server/places.js";
@@ -404,7 +404,7 @@ export async function readConfigFile(path: string): Promise<Record<string, unkno
   try {
     text = await readFile(path, "utf8");
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+    if (errorCode(error) === "ENOENT") {
       return {};
     }
     throw error;

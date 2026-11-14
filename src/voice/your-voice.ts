@@ -3,6 +3,7 @@ import { dirname } from "node:path";
 import { writePrivateFile } from "../core/files.js";
 import { installModel, isModelInstalled, modelPath } from "../core/model-store.js";
 import type { Pcm16Mono16k } from "../core/providers.js";
+import { errorMessage } from "../core/unknown.js";
 import { joinPcm16, pcm16ToFloat } from "./audio.js";
 import { speakerModel } from "./model-catalog.js";
 import { loadSherpa } from "./sherpa.js";
@@ -188,8 +189,8 @@ export function createYourVoice(options: YourVoiceOptions): YourVoice {
     const text = `${JSON.stringify(stored)}\n`;
     saving = saving
       .then(() => save(options.file, text))
-      .catch((error: Error) =>
-        options.trace?.(`could not keep what Varys learned of your voice: ${error.message}`),
+      .catch((error: unknown) =>
+        options.trace?.(`could not keep what Varys learned of your voice: ${errorMessage(error)}`),
       );
   };
 
@@ -345,15 +346,15 @@ export async function openYourVoice(options: {
     try {
       voice.use(loadEmbedder(options.modelsDir));
     } catch (error) {
-      options.trace(`can't tell voices apart: ${(error as Error).message}`);
+      options.trace(`can't tell voices apart: ${errorMessage(error)}`);
     }
   };
   if (await isModelInstalled(options.modelsDir, speakerModel)) {
     load();
   } else {
     options.trace("downloading the voice recognition model, to learn your voice");
-    installModel(speakerModel, { modelsDir: options.modelsDir }).then(load, (error: Error) =>
-      options.trace(`can't tell voices apart: ${error.message}`),
+    installModel(speakerModel, { modelsDir: options.modelsDir }).then(load, (error: unknown) =>
+      options.trace(`can't tell voices apart: ${errorMessage(error)}`),
     );
   }
   return voice;

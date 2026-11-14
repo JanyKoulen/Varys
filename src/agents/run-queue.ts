@@ -1,4 +1,5 @@
 import type { Agent, AgentReply, AgentRequest } from "../core/providers.js";
+import { errorMessage } from "../core/unknown.js";
 
 export interface RunQueueOptions {
   /** Runs allowed to wait while one is active. The oldest waiting run is dropped first. */
@@ -64,7 +65,7 @@ export function createRunQueue(agent: Agent, options: RunQueueOptions = {}): Que
     try {
       return await agent.run(request, signal);
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
+      const message = errorMessage(error);
       return { ok: false, spoken: "", error: "crash", detail: message } satisfies AgentReply;
     }
   }

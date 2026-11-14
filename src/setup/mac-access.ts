@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import { open } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { errorCode } from "../core/unknown.js";
 
 /**
  * What macOS lets Varys's chats do on this Mac. Each switch is for the app Varys runs in: the
@@ -129,7 +130,7 @@ const probeFile: ProbeFile = async (path) => {
     await handle.close();
     return "read";
   } catch (error) {
-    const code = (error as NodeJS.ErrnoException).code;
+    const code = errorCode(error);
     return code === "EPERM" || code === "EACCES" ? "denied" : "missing";
   }
 };

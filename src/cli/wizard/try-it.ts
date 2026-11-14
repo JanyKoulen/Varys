@@ -2,6 +2,7 @@ import type { ChildProcess } from "node:child_process";
 import type { MovedToday } from "../../chats/desktop-app.js";
 import type { ControlClient } from "../../control/control-client.js";
 import type { ViewState } from "../../control/control-protocol.js";
+import { errorMessage } from "../../core/unknown.js";
 import { type Prompter, skipped } from "./prompts.js";
 
 /** What the wizard needs to start Varys and have the user try it. */
@@ -203,7 +204,7 @@ export async function tryIt(
         p.note("Check the volume, or press d in the live view to pick another speaker.");
       }
     } catch (error) {
-      p.problem(`Varys couldn't speak: ${error instanceof Error ? error.message : error}`);
+      p.problem(`Varys couldn't speak: ${errorMessage(error)}`);
     }
   }
 

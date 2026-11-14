@@ -327,7 +327,7 @@ export async function updateHooks({ locations, cli, say, only }: HookOptions): P
       }
     } catch (error) {
       problems += 1;
-      say(`Could not update ${locations.codexHooks}: ${(error as Error).message}`);
+      say(`Could not update ${locations.codexHooks}: ${errorMessage(error)}`);
     }
   }
   return problems;

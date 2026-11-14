@@ -1,6 +1,7 @@
 import { mkdir, readFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { writePrivateFile } from "../core/files.js";
+import { errorMessage } from "../core/unknown.js";
 
 // Varys learns the user's face from the times it hears the user's own voice while exactly one
 // face looks at the camera, and from then on can tell the user from anyone else in view. A
@@ -160,8 +161,8 @@ export function createYourFace(options: YourFaceOptions): YourFace {
     const text = `${JSON.stringify(stored)}\n`;
     saving = saving
       .then(() => save(options.file, text))
-      .catch((error: Error) =>
-        options.trace?.(`could not keep what Varys learned of your face: ${error.message}`),
+      .catch((error: unknown) =>
+        options.trace?.(`could not keep what Varys learned of your face: ${errorMessage(error)}`),
       );
   };
 

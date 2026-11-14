@@ -6,6 +6,7 @@ import { join } from "node:path";
 import type { Readable } from "node:stream";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
+import { errorMessage, isRecord } from "../core/unknown.js";
 import { type AudioPeer, CALL_SAMPLE_RATE, type CallAudio, FRAME_SAMPLES } from "./call-audio.js";
 import {
   createPcm16Reader,
@@ -130,7 +131,8 @@ async function compile(plist: string, path: string, flags: string[]): Promise<st
     return undefined;
   } catch (error) {
     await rm(building, { force: true });
-    const detail = (error as { stderr?: string }).stderr?.trim() || (error as Error).message;
+    const stderr = isRecord(error) && typeof error.stderr === "string" ? error.stderr.trim() : "";
+    const detail = stderr || errorMessage(error);
     return detail.split("\n").slice(0, 5).join(" ");
   }
 }
@@ -344,7 +346,7 @@ export async function startMacAudio(
     }
     return createMacAudioPeer({ helper: built.path, log });
   } catch (error) {
-    log(`Mac audio is off (${(error as Error).message}); using the console page in Chrome instead`);
+    log(`Mac audio is off (${errorMessage(error)}); using the console page in Chrome instead`);
     return undefined;
   }
 }

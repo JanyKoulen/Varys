@@ -1,5 +1,6 @@
 import { readdir, readFile, stat } from "node:fs/promises";
 import { basename, extname, join } from "node:path";
+import { errorCode, errorMessage } from "../core/unknown.js";
 import { parseRoutine, type Routine } from "./routine.js";
 
 export interface RoutineProblem {
@@ -16,10 +17,10 @@ export interface LoadedRoutines {
 export const maxRoutineFileBytes = 64 * 1024;
 
 function reason(error: unknown): string {
-  const code = (error as NodeJS.ErrnoException).code;
+  const code = errorCode(error);
   if (code === "EISDIR") return "is a folder, not a file";
   if (code === "EACCES" || code === "EPERM") return "can't be read: permission denied";
-  return `can't be read: ${error instanceof Error ? error.message : String(error)}`;
+  return `can't be read: ${errorMessage(error)}`;
 }
 
 /**
@@ -33,7 +34,7 @@ export async function loadRoutines(directory: string): Promise<LoadedRoutines> {
   try {
     files = await readdir(directory);
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+    if (errorCode(error) === "ENOENT") {
       return { routines: [], problems: [] };
     }
     throw error;
@@ -56,7 +57,7 @@ export async function loadRoutines(directory: string): Promise<LoadedRoutines> {
       }
       text = await readFile(path, "utf8");
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "ENOENT") continue;
+      if (errorCode(error) === "ENOENT") continue;
       problems.push({ file, errors: [reason(error)] });
       continue;
     }

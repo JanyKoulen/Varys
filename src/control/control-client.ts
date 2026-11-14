@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import type { z } from "zod";
 import { approveAnswerMs } from "../chats/approve.js";
 import type { VarysPaths } from "../core/paths.js";
-import { recordOrEmpty } from "../core/unknown.js";
+import { errorCode, recordOrEmpty } from "../core/unknown.js";
 import type { LessonResult, LessonUpdate } from "../senses/lessons.js";
 import {
   type AgentsRequest,
@@ -150,7 +150,7 @@ async function readControlInfo(paths: Pick<VarysPaths, "home">): Promise<Control
   try {
     text = await readFile(controlFilePath(paths), "utf8");
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+    if (errorCode(error) === "ENOENT") {
       throw new NotRunningError();
     }
     throw error;

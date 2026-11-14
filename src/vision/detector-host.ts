@@ -1,4 +1,5 @@
 import type { SeenFace, SeenObject } from "../core/index.js";
+import { errorMessage } from "../core/unknown.js";
 import { type FaceModels, seeFaces } from "./faces.js";
 import { decodeJpeg } from "./image.js";
 import { brightness } from "./lights.js";
@@ -27,10 +28,6 @@ export interface DetectorPort {
   on(event: "message", handler: (message: DetectorRequest | { close: true }) => void): void;
 }
 
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
-
 /** Faces are looked for only in frames that score at least this for a person. */
 export const faceCheckScore = 0.3;
 
@@ -55,12 +52,12 @@ export function serveDetector(
         try {
           await faces;
         } catch (error) {
-          facesOff = messageOf(error);
+          facesOff = errorMessage(error);
         }
       }
       port.postMessage({ ready: true, ...(facesOff === undefined ? {} : { facesOff }) });
     },
-    (error) => port.postMessage({ failed: messageOf(error) }),
+    (error) => port.postMessage({ failed: errorMessage(error) }),
   );
   port.on("message", async (request) => {
     if ("close" in request) {
@@ -91,7 +88,7 @@ export function serveDetector(
         ...(seen === undefined ? {} : { faces: seen }),
       });
     } catch (error) {
-      port.postMessage({ id: request.id, error: messageOf(error) });
+      port.postMessage({ id: request.id, error: errorMessage(error) });
     }
   });
 }

@@ -3,6 +3,7 @@ import { join } from "node:path";
 import type { FetchLike } from "../core/http.js";
 import { varysPaths } from "../core/index.js";
 import { installModel } from "../core/model-store.js";
+import { errorCode } from "../core/unknown.js";
 
 export interface ModelSpec {
   id: string;
@@ -81,7 +82,7 @@ export async function isModelInstalled(spec: ModelSpec, home?: string): Promise<
     const info = await stat(modelPath(spec, home));
     return info.isFile() && info.size === spec.bytes;
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
+    if (errorCode(error) === "ENOENT") return false;
     throw error;
   }
 }

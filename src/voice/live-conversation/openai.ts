@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { HandOff, LiveConversation, LiveSession, VoiceProfile } from "../../core/index.js";
+import { errorMessage } from "../../core/unknown.js";
 import { pcm16ToBytes } from "../audio.js";
 import { createAudioPacer } from "../audio-pacer.js";
 import type { OpenAILiveConversationSettings } from "../config.js";
@@ -170,9 +171,7 @@ function startSession(
       try {
         handler({ speaker, text });
       } catch (error) {
-        onError(
-          `a transcript handler failed: ${error instanceof Error ? error.message : String(error)}`,
-        );
+        onError(`a transcript handler failed: ${errorMessage(error)}`);
       }
     }
   };
@@ -189,7 +188,7 @@ function startSession(
     try {
       await handOff(words);
     } catch (error) {
-      onError(`handing on failed: ${error instanceof Error ? error.message : String(error)}`);
+      onError(`handing on failed: ${errorMessage(error)}`);
     }
     if (ended || closing) return;
     send({ type: "session.thinking.append", delegation_id: delegationId, content: dealtWith });

@@ -3,6 +3,7 @@ import { mkdir, readFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import * as z from "zod/mini";
 import { writePrivateFile } from "../core/files.js";
+import { errorCode } from "../core/unknown.js";
 import { digestsEqual, hashToken, newToken } from "./tokens.js";
 
 const storedDevice = z.object({
@@ -44,7 +45,7 @@ async function readStore(path: string): Promise<StoredDevice[]> {
   try {
     text = await readFile(path, "utf8");
   } catch (error) {
-    if (error instanceof Error && "code" in error && error.code === "ENOENT") return [];
+    if (errorCode(error) === "ENOENT") return [];
     throw error;
   }
   let json: unknown;

@@ -2,6 +2,7 @@ import { appendFileSync, mkdirSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { Routed, RouteState, TaskRun } from "../conversation/conversation-router.js";
 import type { Pcm16Mono16k } from "../core/providers.js";
+import { errorMessage } from "../core/unknown.js";
 import type { Ears } from "../voice/hearing.js";
 import type { ConnectLiveSocket, LiveSocket } from "../voice/live-conversation/openai.js";
 import type { VoiceCheck } from "../voice/your-voice.js";
@@ -127,7 +128,7 @@ export function createTapeRecorder(options: TapeRecorderOptions): TapeRecorder {
       appendFileSync(path, `${tapeLine(entry)}\n`);
     } catch (error) {
       broken = true;
-      options.onError?.(error instanceof Error ? error.message : String(error));
+      options.onError?.(errorMessage(error));
     }
   };
   const at = () => now() - startedAt;

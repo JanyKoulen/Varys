@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { writePrivateFileSync } from "../core/files.js";
 import type { VarysPaths } from "../core/paths.js";
+import { errorMessage } from "../core/unknown.js";
 
 /**
  * Today's conversation with Varys, as last saved: which agent session holds it, and what that
@@ -122,7 +123,7 @@ export function createDayBook(options: DayBookOptions): DayBook {
       try {
         writePrivateFileSync(options.file, `${JSON.stringify(day, null, 2)}\n`);
       } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
+        const message = errorMessage(error);
         options.warn?.(`could not save today's conversation: ${message}`);
       }
     },

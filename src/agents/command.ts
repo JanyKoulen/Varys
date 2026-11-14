@@ -2,6 +2,7 @@ import { basename } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 import { z } from "zod";
 import type { Agent, AgentAvailability, AgentReply, AgentRequest } from "../core/providers.js";
+import { errorMessage } from "../core/unknown.js";
 import { agentEnvironment } from "./environment.js";
 import type { AgentKind } from "./kind.js";
 import { type CommandResult, runCommand, runsProgram } from "./process.js";
@@ -55,7 +56,7 @@ export const commandAgentSchema = z
         context.addIssue({
           code: "custom",
           path: ["sessionPattern"],
-          message: `is not a regular expression: ${(error as Error).message}`,
+          message: `is not a regular expression: ${errorMessage(error)}`,
         });
       }
     }

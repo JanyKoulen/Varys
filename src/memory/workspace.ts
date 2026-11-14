@@ -1,6 +1,7 @@
 import { mkdir, readdir, rename, rmdir, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { VarysPaths } from "../core/paths.js";
+import { errorCode } from "../core/unknown.js";
 import { profileFileName } from "./profile.js";
 
 export const recentFileName = "recent.md";
@@ -43,7 +44,7 @@ async function writeIfMissing(path: string, contents: string): Promise<void> {
   try {
     await writeFile(path, contents, { flag: "wx" });
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "EEXIST") {
+    if (errorCode(error) !== "EEXIST") {
       throw error;
     }
   }

@@ -9,7 +9,7 @@ import type {
   AgentRequest,
   TokenUsage,
 } from "../core/providers.js";
-import { recordOrEmpty } from "../core/unknown.js";
+import { errorCode, recordOrEmpty } from "../core/unknown.js";
 import { openCodexSession } from "./codex-session.js";
 import { agentEnvironment } from "./environment.js";
 import { checkEditPath, checkImage, checkName } from "./grants.js";
@@ -347,7 +347,7 @@ async function readIfPresent(path: string): Promise<string | undefined> {
   try {
     return await readFile(path, "utf8");
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+    if (errorCode(error) === "ENOENT") {
       return undefined;
     }
     throw error;

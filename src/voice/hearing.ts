@@ -1,4 +1,5 @@
 import type { Pcm16Mono16k } from "../core/providers.js";
+import { errorMessage } from "../core/unknown.js";
 import { levelDb, pcm16ToFloat } from "./audio.js";
 import type { SpeechDetector } from "./speech-detector.js";
 import type { VoiceCheck } from "./your-voice.js";
@@ -241,7 +242,7 @@ export function createHearing(
     try {
       score = voice.score(window);
     } catch (error) {
-      trace?.(`could not tell whose voice it was: ${(error as Error).message}`);
+      trace?.(`could not tell whose voice it was: ${errorMessage(error)}`);
       return;
     }
     going.score = Math.max(going.score ?? -1, score);
@@ -265,7 +266,7 @@ export function createHearing(
       const learned = voice.learn(heard.speech);
       trace?.(learned);
     } catch (error) {
-      trace?.(`could not learn your voice: ${(error as Error).message}`);
+      trace?.(`could not learn your voice: ${errorMessage(error)}`);
     }
   };
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { errorMessage, isRecord, recordOrEmpty } from "../../src/core/unknown.js";
+import { errorCode, errorMessage, isRecord, recordOrEmpty } from "../../src/core/unknown.js";
 
 describe("isRecord", () => {
   it("is true only for JSON objects", () => {
@@ -27,5 +27,19 @@ describe("errorMessage", () => {
     expect(errorMessage("plain words")).toBe("plain words");
     expect(errorMessage(42)).toBe("42");
     expect(errorMessage(undefined)).toBe("undefined");
+  });
+});
+
+describe("errorCode", () => {
+  it("reads the code of a Node system error", () => {
+    const error = Object.assign(new Error("no such file"), { code: "ENOENT" });
+    expect(errorCode(error)).toBe("ENOENT");
+  });
+
+  it("is undefined for anything without a string code", () => {
+    expect(errorCode(new Error("plain"))).toBeUndefined();
+    expect(errorCode(Object.assign(new Error("odd"), { code: 2 }))).toBeUndefined();
+    expect(errorCode(null)).toBeUndefined();
+    expect(errorCode("ENOENT")).toBeUndefined();
   });
 });

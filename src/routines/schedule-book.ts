@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { z } from "zod";
 import { writePrivateFileSync } from "../core/files.js";
 import type { VarysPaths } from "../core/paths.js";
+import { errorMessage } from "../core/unknown.js";
 
 /**
  * When each scheduled routine last ran, kept across restarts of Varys, as systemd keeps a
@@ -55,7 +56,7 @@ export function createScheduleBook(options: ScheduleBookOptions): ScheduleBook {
       try {
         writePrivateFileSync(options.file, `${JSON.stringify({ lastRuns: contents }, null, 2)}\n`);
       } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
+        const message = errorMessage(error);
         options.warn?.(`could not save when schedules last ran: ${message}`);
       }
     },

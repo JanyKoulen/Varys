@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdir, readdir, rm, rmdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { FrameSource, JpegBytes } from "../core/index.js";
+import { errorCode } from "../core/unknown.js";
 import type { LookConfig } from "./config.js";
 import { decodeJpeg, encodeJpeg, fitWithin, resizeRgb } from "./image.js";
 
@@ -58,7 +59,7 @@ async function removeFile(frame: FileFrame, workDir: string): Promise<void> {
   try {
     await rmdir(join(workDir, framesFolder));
   } catch (error) {
-    const code = (error as NodeJS.ErrnoException).code;
+    const code = errorCode(error);
     // Another run may still have a frame in the folder.
     if (code !== "ENOTEMPTY" && code !== "EEXIST" && code !== "ENOENT") throw error;
   }
@@ -98,7 +99,7 @@ export async function removeLeftoverFrames(workDir: string): Promise<number> {
   try {
     entries = await readdir(dir);
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return 0;
+    if (errorCode(error) === "ENOENT") return 0;
     throw error;
   }
   await rm(dir, { recursive: true, force: true });

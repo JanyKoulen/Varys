@@ -5,6 +5,7 @@ import { mkdir, readFile, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
+import { errorMessage } from "../core/unknown.js";
 import { type AudioPeer, CALL_SAMPLE_RATE, type CallAudio } from "./call-audio.js";
 import {
   createPcm16Reader,
@@ -116,7 +117,7 @@ export function createComputerAudioPeer(options: ComputerAudioOptions): Computer
     try {
       processes = backend.start();
     } catch (error) {
-      log(`Computer audio could not start: ${(error as Error).message}`);
+      log(`Computer audio could not start: ${errorMessage(error)}`);
       close();
       return;
     }
@@ -406,7 +407,7 @@ export async function buildWindowsAudio(
     const detail =
       (error as { stdout?: string }).stdout?.trim() ||
       (error as { stderr?: string }).stderr?.trim() ||
-      (error as Error).message;
+      errorMessage(error);
     return { ok: false, reason: `building it failed: ${detail.split("\n").slice(0, 5).join(" ")}` };
   }
 }
@@ -479,7 +480,7 @@ export async function startComputerAudio(
     );
     return createComputerAudioPeer({ backend, log });
   } catch (error) {
-    off((error as Error).message);
+    off(errorMessage(error));
     return undefined;
   }
 }

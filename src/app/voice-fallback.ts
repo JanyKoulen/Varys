@@ -1,4 +1,5 @@
 import type { AudioChunk, AudioStream, SpeechToText, TextToSpeech } from "../core/providers.js";
+import { errorMessage } from "../core/unknown.js";
 import { SpeechStalled } from "../voice/audio.js";
 
 export interface FallbackOptions {
@@ -11,10 +12,6 @@ export interface FallbackOptions {
   now?: () => number;
 }
 
-function reason(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
-
 /** Remembers when the primary last failed, and logs each switch once. */
 function createSwitch(options: FallbackOptions) {
   const now = options.now ?? Date.now;
@@ -25,7 +22,7 @@ function createSwitch(options: FallbackOptions) {
     failed(error: unknown) {
       if (now() >= fallbackUntil) {
         options.log(
-          `${options.primaryLabel} failed (${reason(error)}); using the ${options.fallbackLabel} for now`,
+          `${options.primaryLabel} failed (${errorMessage(error)}); using the ${options.fallbackLabel} for now`,
         );
       }
       fallbackUntil = now() + retryAfterMs;

@@ -12,6 +12,7 @@ import { mkdir, readFile } from "node:fs/promises";
 import { isIPv4, isIPv6 } from "node:net";
 import { join } from "node:path";
 import { writePrivateFile } from "../core/files.js";
+import { errorCode } from "../core/unknown.js";
 import {
   bitString,
   boolean,
@@ -183,7 +184,7 @@ async function readIfExists(path: string): Promise<string | undefined> {
   try {
     return await readFile(path, "utf8");
   } catch (error) {
-    if (error instanceof Error && "code" in error && error.code === "ENOENT") return undefined;
+    if (errorCode(error) === "ENOENT") return undefined;
     throw error;
   }
 }

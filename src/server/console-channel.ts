@@ -6,6 +6,7 @@ import {
   type EyeState,
   type LiveState,
 } from "../console/protocol.js";
+import { errorMessage } from "../core/unknown.js";
 import type { SensorHub } from "../sensors/hub.js";
 import type { ActivityLog } from "./activity.js";
 import type { DeviceStore } from "./devices.js";
@@ -208,7 +209,7 @@ export function createConsoleChannel(options: ConsoleChannelOptions): SocketChan
           return;
         }
         handle(message, send, socket).catch((error: unknown) => {
-          const reason = error instanceof Error ? error.message : String(error);
+          const reason = errorMessage(error);
           options.log(`console request failed: ${reason}`);
           send({ type: "error", message: `Something went wrong: ${reason}` });
         });

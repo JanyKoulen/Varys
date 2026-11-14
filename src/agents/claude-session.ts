@@ -9,6 +9,7 @@ import type {
   SessionShow,
   ShownChat,
 } from "../core/providers.js";
+import { errorMessage } from "../core/unknown.js";
 import {
   type ClaudeCodeOptions,
   claudeCodeArgs,
@@ -614,7 +615,7 @@ export function openClaudeCodeSession(
     try {
       content = await messageContent(turn);
     } catch (error) {
-      const detail = error instanceof Error ? error.message : String(error);
+      const detail = errorMessage(error);
       return {
         ok: false,
         spoken: "",

@@ -15,3 +15,8 @@ export function recordOrEmpty(value: unknown): Record<string, unknown> {
 export function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
+
+/** The code of a Node system error, e.g. "ENOENT"; undefined for anything else. */
+export function errorCode(error: unknown): string | undefined {
+  return isRecord(error) && typeof error.code === "string" ? error.code : undefined;
+}

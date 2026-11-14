@@ -1,6 +1,7 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { FrameSource, JpegBytes, Photo } from "../core/index.js";
+import { errorCode, errorMessage } from "../core/unknown.js";
 import { jpegSize } from "../sensors/jpeg-size.js";
 import { downscaleJpeg } from "./capture.js";
 
@@ -52,7 +53,7 @@ async function save(folder: string, jpeg: JpegBytes, at: Date): Promise<string> 
       return path;
     } catch (error) {
       // Two photos in the same second.
-      if ((error as NodeJS.ErrnoException).code !== "EEXIST" || count >= 99) throw error;
+      if (errorCode(error) !== "EEXIST" || count >= 99) throw error;
     }
   }
 }
@@ -65,10 +66,6 @@ function previewOf(preview: JpegBytes): JpegBytes {
   } catch {
     return preview;
   }
-}
-
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }
 
 /**
@@ -84,8 +81,8 @@ export async function takePhoto(options: PhotoOptions): Promise<SavedPhoto> {
       instead = "This camera only sends small live frames, so this is its live picture.";
     }
   } catch (error) {
-    options.log?.(`could not take a photo: ${messageOf(error)}`);
-    instead = `The camera couldn't take a full-quality photo (${messageOf(error)}), so this is its live picture.`;
+    options.log?.(`could not take a photo: ${errorMessage(error)}`);
+    instead = `The camera couldn't take a full-quality photo (${errorMessage(error)}), so this is its live picture.`;
   }
   if (photo === undefined) {
     const frame = await options.frames.latestFrame(options.camera);

@@ -1,6 +1,7 @@
 import { appendFileSync, mkdirSync, readdirSync, rmSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { errorMessage } from "../core/unknown.js";
 
 /**
  * A day's trace: everything `varys start` printed, plus what it leaves out of the terminal
@@ -69,7 +70,7 @@ export function createTraceFile(options: TraceFileOptions): TraceFile {
         appendFileSync(traceFilePath(options.dir, date), `${text}\n`, { mode: 0o600 });
       } catch (error) {
         broken = true;
-        options.onError?.(error instanceof Error ? error.message : String(error));
+        options.onError?.(errorMessage(error));
       }
     },
   };

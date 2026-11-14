@@ -8,6 +8,7 @@ import { createServer as createNetServer, type Server, type Socket } from "node:
 import { join } from "node:path";
 import type { Duplex } from "node:stream";
 import { type WebSocket, WebSocketServer } from "ws";
+import { errorMessage } from "../core/unknown.js";
 import { hostnameOf, isLocalRequest, isSameOrigin } from "./access.js";
 import type { TlsCredentials } from "./certificate.js";
 import { SECURITY_HEADERS, sendText, serveFile } from "./static-files.js";
@@ -149,7 +150,7 @@ export function createHttpsServer(options: HttpsServerOptions): HttpsServer {
   ] as const) {
     web.on("request", (request, response) => {
       handleRequest(options, request, response, secure).catch((error: unknown) => {
-        options.log(`request failed: ${error instanceof Error ? error.message : String(error)}`);
+        options.log(`request failed: ${errorMessage(error)}`);
         if (!response.headersSent) sendText(response, 500, "Internal error");
         else response.destroy();
       });

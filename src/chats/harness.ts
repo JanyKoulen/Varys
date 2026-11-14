@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process";
 import type { AgentKind } from "../agents/kind.js";
 import { builtInAgents } from "../agents/kinds.js";
+import { errorCode } from "../core/unknown.js";
 
 /** The agent process a hook or MCP server runs under, e.g. Claude Code's. */
 export interface Harness {
@@ -71,6 +72,6 @@ export function processAlive(pid: number): boolean {
     process.kill(pid, 0);
     return true;
   } catch (error) {
-    return (error as NodeJS.ErrnoException).code !== "ESRCH";
+    return errorCode(error) !== "ESRCH";
   }
 }

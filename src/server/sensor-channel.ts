@@ -1,4 +1,5 @@
 import type { RawData, WebSocket } from "ws";
+import { errorMessage } from "../core/unknown.js";
 import { encodeAudio, MAX_PHOTO_BYTES, sensorBinaryMessage } from "../sensors/binary.js";
 import type { AttachedSensor, SensorHub } from "../sensors/hub.js";
 import {
@@ -57,7 +58,7 @@ export function createSensorChannel(
   const touch = (deviceId: string) => {
     if (deviceId === COMPUTER_DEVICE_ID) return;
     options.devices.touch(deviceId).catch((error: unknown) => {
-      options.log(`could not save device state: ${error instanceof Error ? error.message : error}`);
+      options.log(`could not save device state: ${errorMessage(error)}`);
     });
   };
 
@@ -98,9 +99,7 @@ export function createSensorChannel(
         sendJson(socket, { type: "call-answer", callId, sdp } satisfies SensorServerMessage);
       },
       (error: unknown) => {
-        options.log(
-          `${device.name}: could not set up the audio call: ${error instanceof Error ? error.message : error}`,
-        );
+        options.log(`${device.name}: could not set up the audio call: ${errorMessage(error)}`);
       },
     );
   };
@@ -255,7 +254,7 @@ export function createSensorChannel(
             sensor = { attached: register(socket, device), device };
           },
           (error: unknown) => {
-            options.log(`pairing failed: ${error instanceof Error ? error.message : error}`);
+            options.log(`pairing failed: ${errorMessage(error)}`);
             socket.close(1011, "Internal error");
           },
         );

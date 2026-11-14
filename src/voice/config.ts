@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { varysPaths } from "../core/index.js";
-import { recordOrEmpty } from "../core/unknown.js";
+import { errorCode, errorMessage, recordOrEmpty } from "../core/unknown.js";
 import {
   optionalChoice,
   optionalLanguage,
@@ -104,13 +104,13 @@ async function readConfigFile(path: string): Promise<unknown> {
   try {
     return JSON.parse(text);
   } catch (error) {
-    const reason = error instanceof Error ? error.message : String(error);
+    const reason = errorMessage(error);
     throw new VoiceConfigError(`config.json is not valid JSON: ${reason}`);
   }
 }
 
 function isMissingFile(error: unknown): boolean {
-  return error instanceof Error && "code" in error && error.code === "ENOENT";
+  return errorCode(error) === "ENOENT";
 }
 
 export function parseVoiceConfig(

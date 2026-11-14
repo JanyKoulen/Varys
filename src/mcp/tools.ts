@@ -4,6 +4,7 @@ import type { ControlClient } from "../control/control-client.js";
 import { maxKeyFrames, maxObserveSeconds } from "../control/control-protocol.js";
 import { customEventNameProblem } from "../core/events.js";
 import { soundEventNames } from "../core/sounds.js";
+import { errorMessage } from "../core/unknown.js";
 import { spokenLessonWords } from "../senses/lesson-words.js";
 
 // Varys's MCP tools. Each one is defined once: its arguments are a zod schema, which both checks
@@ -658,6 +659,6 @@ export async function callTool(
       );
       return text(`Invalid arguments: ${problems.join("; ")}`, true);
     }
-    return text(error instanceof Error ? error.message : String(error), true);
+    return text(errorMessage(error), true);
   }
 }

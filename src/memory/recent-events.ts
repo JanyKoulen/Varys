@@ -3,6 +3,7 @@ import type { VarysEvent } from "../core/events.js";
 import { writePrivateFile } from "../core/files.js";
 import { objectEventText } from "../core/objects.js";
 import { soundKind, soundSureness } from "../core/sounds.js";
+import { errorMessage } from "../core/unknown.js";
 
 export interface RecentEntry {
   at: Date;
@@ -118,7 +119,7 @@ export function createRecentEvents(options: RecentEventsOptions = {}): RecentEve
         return writePrivateFile(file, contents);
       })
       .catch((error: unknown) => {
-        const message = error instanceof Error ? error.message : String(error);
+        const message = errorMessage(error);
         console.error(`could not write the recent events file: ${message}`);
       });
   }

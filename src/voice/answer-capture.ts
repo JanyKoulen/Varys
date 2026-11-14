@@ -1,4 +1,5 @@
 import type { AudioSource, SpeechToText } from "../core/index.js";
+import { errorMessage } from "../core/unknown.js";
 import { floatToPcm16, joinFloats, pcm16ToFloat } from "./audio.js";
 import type { CommandCaptureSettings, VoiceConfig } from "./config.js";
 import { loadSpeechDetectors, type SpeechDetector, type SpeechSegment } from "./speech-detector.js";
@@ -116,7 +117,7 @@ export function createAnswerCaptureWith(
               if (next.length > 0 || timedOut) transcribe(next);
             },
             (error: unknown) => {
-              parts.log?.(`could not transcribe the answer: ${(error as Error).message}`);
+              parts.log?.(`could not transcribe the answer: ${errorMessage(error)}`);
               finish("");
             },
           );
