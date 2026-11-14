@@ -1,4 +1,4 @@
-import { mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, rmdir, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -59,6 +59,20 @@ describe("device store", () => {
     await store.flush();
     await expect(pending).resolves.toBeUndefined();
     expect((await readdir(dir)).sort()).toEqual(["devices.json"]);
+  });
+
+  it("forgets a phone whose pairing could not be saved, so it never shows as paired", async () => {
+    const store = await openDeviceStore(path);
+    // Something in the file's way, as a full disk or a locked file would be.
+    await mkdir(path);
+    await expect(store.add("Lost phone")).rejects.toThrow();
+    expect(store.list()).toEqual([]);
+
+    await rmdir(path);
+    await store.add("Real phone");
+    expect((await openDeviceStore(path)).list().map((device) => device.name)).toEqual([
+      "Real phone",
+    ]);
   });
 
   it("refuses to start from a damaged file instead of forgetting devices", async () => {

@@ -195,6 +195,11 @@ export function createSensorChannel(
         return undefined;
       }
       const { device, token } = await options.devices.add(message.name);
+      if (socket.readyState !== socket.OPEN) {
+        // The phone left before it got its token: nothing could ever connect as this device.
+        await options.devices.revoke(device.id);
+        return undefined;
+      }
       options.log(`paired a new device: ${device.name}`);
       send({ type: "paired", deviceId: device.id, name: device.name, deviceToken: token });
       return device;

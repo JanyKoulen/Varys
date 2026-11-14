@@ -95,7 +95,13 @@ export async function openDeviceStore(
         pairedAt: now().toISOString(),
       };
       devices = [...devices, device];
-      await save();
+      try {
+        await save();
+      } catch (error) {
+        // The phone never gets its token, so the device could never connect.
+        devices = devices.filter((entry) => entry.id !== device.id);
+        throw error;
+      }
       return { device: publicInfo(device), token };
     },
     authenticate(token) {
