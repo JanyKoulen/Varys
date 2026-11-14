@@ -3,7 +3,7 @@ import { errorMessage } from "../core/unknown.js";
 import { floatToPcm16, joinFloats, pcm16ToFloat } from "./audio.js";
 import type { CommandCaptureSettings, VoiceConfig } from "./config.js";
 import { loadSpeechDetectors, type SpeechDetector, type SpeechSegment } from "./speech-detector.js";
-import { startsWithWakePhrase, withoutWakePhrase } from "./wake-phrase.js";
+import { withoutName } from "./wake-phrase.js";
 
 const sampleRate = 16_000;
 /** The room still echoes the question for a moment after playback ends. */
@@ -104,9 +104,7 @@ export function createAnswerCaptureWith(
             (text) => {
               transcribing = false;
               // "Hey Varys, yes" answers the question too.
-              const answer = (
-                startsWithWakePhrase(text) ? withoutWakePhrase(text) : text.trim()
-              ).slice(0, maxAnswerChars);
+              const answer = withoutName(text).slice(0, maxAnswerChars);
               if (answer !== "") {
                 finish(answer);
                 return;

@@ -189,6 +189,14 @@ describe("answer capture", () => {
     expect(await okay).toBe("Okay.");
   });
 
+  it("keeps an answer that opens with a greeting and a word starting with V", async () => {
+    const { listen, emit, tick } = setup({ replies: ["Okay, very good."] });
+    const answer = listen("phone", 5000);
+    tick(1000);
+    emit("phone", loud(), quiet());
+    expect(await answer).toBe("Okay, very good.");
+  });
+
   it("asks the user to run setup when the speech detector model is missing", async () => {
     const modelsDir = await mkdtemp(join(tmpdir(), "varys-models-"));
     try {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { withoutWakePhrase } from "../../src/voice/wake-phrase.js";
+import { withoutName, withoutWakePhrase } from "../../src/voice/wake-phrase.js";
 
 describe("withoutWakePhrase", () => {
   it.each([
@@ -19,5 +19,18 @@ describe("withoutWakePhrase", () => {
     ["What time is it?", "What time is it?"],
   ])("%s", (input, expected) => {
     expect(withoutWakePhrase(input)).toBe(expected);
+  });
+});
+
+describe("withoutName", () => {
+  it.each([
+    ["Hey Varys, yes please.", "yes please."],
+    ["Varys, no.", "no."],
+    ["Hey Varys.", ""],
+    ["Okay, very good.", "Okay, very good."],
+    ["Okay, validate it first.", "Okay, validate it first."],
+    ["Okay.", "Okay."],
+  ])("%s", (input, expected) => {
+    expect(withoutName(input)).toBe(expected);
   });
 });
