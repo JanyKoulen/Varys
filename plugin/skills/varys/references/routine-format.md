@@ -4,8 +4,9 @@ A routine is a Markdown file in `~/Varys General/routines/`. The file name (with
 routine's name: lowercase letters, digits and dashes. The file starts with YAML frontmatter
 between `---` lines; everything after it is the instructions for the agent.
 
-Unknown keys and settings that don't fit the trigger are errors, so typos are caught. Run
-`varys check` after every change.
+Unknown keys and settings that don't fit the trigger are errors, so typos are caught, and the
+error names the setting that was probably meant. Run `varys check` after every change: Varys
+skips a file with problems and runs the rest. Files starting with `.` are ignored.
 
 ## When it runs
 
@@ -17,7 +18,7 @@ Unknown keys and settings that don't fit the trigger are errors, so typos are ca
 | `sources` | `claude-code`, `codex`, … or a list | Only for `agent_notification`. Which agent's notifications to react to. |
 | `every` | a duration such as `30m`, `3h`, `1d` | Only for `schedule`; at least `1m`. Counts from the last run, even across restarts of Varys; one that came due while Varys was off runs once, when it starts. |
 | `at` | `"08:30"` or a list of times | Only for `schedule`. Local 24-hour time. Quote the times. On a clock change, as with cron, a time the clock skips runs an hour later and a time it passes twice runs once. |
-| `days` | `mon` … `sun`, or a list | Only with `at`. |
+| `days` | `mon` … `sun` (or `monday` …), or a list | Only with `at`. |
 
 A `schedule` routine needs exactly one of `every` or `at`. Runs missed while the computer
 slept run once when it wakes, and the agent is told the run is late and when it was due, so a

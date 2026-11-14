@@ -1,3 +1,5 @@
+import { closestName } from "../core/spelling.js";
+
 /**
  * What `varys --help` prints: what Varys is, a few things to say to it, and the commands,
  * grouped by what a person wants to do, with the ones agents' hooks call last.
@@ -330,35 +332,10 @@ export function helpFor(name: string): string | undefined {
   return lines.join("\n");
 }
 
-/** How many single-letter changes turn `a` into `b`. */
-function distance(a: string, b: string): number {
-  let previous = Array.from({ length: b.length + 1 }, (_, index) => index);
-  for (let i = 1; i <= a.length; i++) {
-    const row = [i];
-    for (let j = 1; j <= b.length; j++) {
-      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
-      row.push(
-        Math.min((previous[j] ?? 0) + 1, (row[j - 1] ?? 0) + 1, (previous[j - 1] ?? 0) + cost),
-      );
-    }
-    previous = row;
-  }
-  return previous[b.length] ?? 0;
-}
-
 /** The command a mistyped one most likely meant, e.g. `start` for `strat`. */
 export function closestCommand(typed: string): string | undefined {
-  const word = typed.replace(/^-+/, "").toLowerCase();
-  if (word === "") return undefined;
-  let best: { name: string; distance: number } | undefined;
-  for (const name of new Set(commandHelp.map((command) => command.name))) {
-    const apart = name.startsWith(word) && word.length >= 2 ? 0 : distance(word, name);
-    if (
-      apart <= Math.min(2, Math.floor(name.length / 2)) &&
-      (best === undefined || apart < best.distance)
-    ) {
-      best = { name, distance: apart };
-    }
-  }
-  return best?.name;
+  return closestName(
+    typed.replace(/^-+/, ""),
+    commandHelp.map((command) => command.name),
+  );
 }

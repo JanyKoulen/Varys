@@ -2,6 +2,7 @@ import { parse as parseYaml } from "yaml";
 import { z } from "zod";
 import { customEventNamePattern, reservedEventNames } from "../core/events.js";
 import type { ToolGrant } from "../core/providers.js";
+import { closestName } from "../core/spelling.js";
 import { parseDuration } from "./duration.js";
 
 export const weekdays = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"] as const;
@@ -48,21 +49,73 @@ const defaultTimeoutMs = 120_000;
 const maxTimeoutMs = 15 * 60_000;
 const minEveryMs = 60_000;
 
-const duration = (label: string) =>
-  z.string().transform((text, context) => {
+/** Longest `every` or `cooldown`: past this, dates stop being dates and timers misfire. */
+const maxDurationMs = 366 * 86_400_000;
+
+const duration = () => {
+  const looks = "must look like 30s, 10m, 3h or 1d";
+  return z.string({ error: looks }).transform((text, context) => {
     const ms = parseDuration(text);
     if (ms === undefined) {
-      context.addIssue({ code: "custom", message: `${label} must look like 30s, 10m, 3h or 1d` });
+      context.addIssue({ code: "custom", message: looks });
+      return z.NEVER;
+    }
+    if (ms > maxDurationMs) {
+      context.addIssue({ code: "custom", message: "can be at most 366d" });
       return z.NEVER;
     }
     return ms;
   });
+};
 
-const clock = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "times must look like 08:30");
+/** A 24-hour time, "08:30" or "8:30", kept as "08:30". */
+const clock = z
+  .string({ error: 'times must look like "08:30", in quotes' })
+  .transform((time, context) => {
+    if (!/^([01]?\d|2[0-3]):[0-5]\d$/.test(time)) {
+      context.addIssue({
+        code: "custom",
+        message: `"${time}" isn't a time; times look like "08:30", in 24-hour time`,
+      });
+      return z.NEVER;
+    }
+    return time.padStart(5, "0");
+  });
+
+const dayNames: Record<string, Weekday> = Object.fromEntries(
+  ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"].flatMap(
+    (name, index) => {
+      const day = weekdays[index] as Weekday;
+      return [
+        [name, day],
+        [day, day],
+      ];
+    },
+  ),
+);
+/** A day as `mon` or `monday`, in any case. */
+const day = z
+  .string({ error: "days must be mon, tue, wed, thu, fri, sat or sun" })
+  .transform((text, context) => {
+    const found = dayNames[text.trim().toLowerCase()];
+    if (found === undefined) {
+      context.addIssue({
+        code: "custom",
+        message: `"${text}" isn't a day; use mon, tue, wed, thu, fri, sat or sun`,
+      });
+      return z.NEVER;
+    }
+    return found;
+  });
+/**
+ * One value or a list of them, as a list. The value is wrapped before it is checked, rather than
+ * tried both ways, so a bad one is reported for what is wrong with it.
+ */
 const oneOrMany = <T extends z.ZodType>(schema: T) =>
-  z
-    .union([schema, z.array(schema).min(1)])
-    .transform((value) => (Array.isArray(value) ? value : [value]));
+  z.preprocess(
+    (value) => (Array.isArray(value) ? value : [value]),
+    z.array(schema).min(1, "needs at least one entry"),
+  );
 const word = z.string().regex(/^[A-Za-z0-9-]+(?:_[A-Za-z0-9-]+)*$/, "use letters, digits, - or _");
 const modelId = z
   .string()
@@ -71,13 +124,21 @@ const modelId = z
   .regex(/^[A-Za-z0-9][A-Za-z0-9._:/-]*$/, "must be a model id like haiku or gpt-5.4-mini")
   .max(128, "must be at most 128 characters");
 
-const toolEntry = z.union([
-  z.enum(["user", "read", "web", "browser"]),
-  z.strictObject({ edit: oneOrMany(z.string().min(1)) }),
-  z.strictObject({ shell: z.string().min(1) }),
-  z.strictObject({ mcp: z.string().regex(/^[^/\s]+(\/[^/\s]+)?$/, "use server or server/tool") }),
-  z.strictObject({ browser: oneOrMany(word) }),
-]);
+const toolEntry = z.union(
+  [
+    z.enum(["user", "read", "web", "browser"]),
+    z.strictObject({ edit: oneOrMany(z.string().min(1)) }),
+    z.strictObject({ shell: z.string().min(1) }),
+    z.strictObject({
+      mcp: z.string().regex(/^[^/\s]+(\/[^/\s]+)?$/, "use server or server/tool"),
+    }),
+    z.strictObject({ browser: oneOrMany(word) }),
+  ],
+  {
+    error:
+      "each tool must be user, read, web or browser, or one of edit: <paths>, shell: <command>, mcp: <server or server/tool>, browser: <tools>",
+  },
+);
 
 const builtInTriggers = [
   "person_entered",
@@ -94,34 +155,68 @@ const customEventName = z
   )
   .refine((name) => !reservedEventNames.includes(name), "is one of Varys's own events");
 
-const frontmatter = z.strictObject({
-  on: z.union([z.enum(builtInTriggers), customEventName]),
-  place: z
-    .string()
-    .regex(/^[a-z0-9][a-z0-9-]{0,63}$/, "must be a place name from config.json, e.g. garage")
-    .optional(),
-  /** Before places, this named cameras and microphones. Events now come from places. */
-  devices: z.unknown().optional(),
-  phrases: oneOrMany(z.string().min(1).max(200)).optional(),
-  sources: oneOrMany(z.string().min(1).max(64)).optional(),
-  every: duration("every").optional(),
-  at: oneOrMany(clock).optional(),
-  days: oneOrMany(z.enum(weekdays)).optional(),
-  tools: z.array(toolEntry).default([]),
-  attach_frame: z.union([z.boolean(), z.string().min(1).max(128)]).default(false),
-  agent: z.string().min(1).max(64).optional(),
-  greeting: z
-    .string()
-    .trim()
-    .min(1, "needs text to say")
-    .max(500, "must be at most 500 characters")
-    .optional(),
-  model: modelId.optional(),
-  cooldown: duration("cooldown").optional(),
-  timeout: duration("timeout").optional(),
-  max_turns: z.number().int().min(1).max(100).optional(),
-  enabled: z.boolean().default(true),
-});
+const frontmatter = z.strictObject(
+  {
+    on: z.union([z.enum(builtInTriggers), customEventName], {
+      error: (issue) =>
+        issue.input === undefined
+          ? `is required: when the routine runs, e.g. ${builtInTriggers.join(", ")} or an event name`
+          : undefined,
+    }),
+    place: z
+      .string()
+      .regex(/^[a-z0-9][a-z0-9-]{0,63}$/, "must be a place name from config.json, e.g. garage")
+      .optional(),
+    /** Before places, this named cameras and microphones. Events now come from places. */
+    devices: z.unknown().optional(),
+    phrases: oneOrMany(z.string().min(1).max(200)).optional(),
+    sources: oneOrMany(z.string().min(1).max(64)).optional(),
+    every: duration().optional(),
+    at: oneOrMany(clock).optional(),
+    days: oneOrMany(day).optional(),
+    tools: z.array(toolEntry, { error: "must be a list, e.g. tools: [read]" }).default([]),
+    attach_frame: z.union([z.boolean(), z.string().min(1).max(128)]).default(false),
+    agent: z.string().min(1).max(64).optional(),
+    greeting: z
+      .string()
+      .trim()
+      .min(1, "needs text to say")
+      .max(500, "must be at most 500 characters")
+      .optional(),
+    model: modelId.optional(),
+    cooldown: duration().optional(),
+    timeout: duration().optional(),
+    max_turns: z
+      .number({ error: "must be a whole number from 1 to 100" })
+      .int("must be a whole number from 1 to 100")
+      .min(1, "must be a whole number from 1 to 100")
+      .max(100, "must be a whole number from 1 to 100")
+      .optional(),
+    enabled: z.boolean({ error: "must be true or false" }).default(true),
+  },
+  {
+    error: (issue) => {
+      if (issue.code === "unrecognized_keys") return unknownSettings(issue.keys);
+      if (issue.code === "invalid_type") {
+        return "the frontmatter must be key: value lines, such as on: person_entered";
+      }
+      return undefined;
+    },
+  },
+);
+
+/** `"cooldwn" isn't a routine setting; did you mean "cooldown"?`, for each key not known. */
+function unknownSettings(keys: readonly string[]): string {
+  const known = Object.keys(frontmatter.shape);
+  return keys
+    .map((key) => {
+      const meant = closestName(key, known);
+      return meant === undefined
+        ? `"${key}" isn't a routine setting`
+        : `"${key}" isn't a routine setting; did you mean "${meant}"?`;
+    })
+    .join("; ");
+}
 
 type Frontmatter = z.infer<typeof frontmatter>;
 
@@ -235,7 +330,9 @@ export function parseRoutine(name: string, text: string): RoutineResult {
   const parsed = frontmatter.safeParse(raw ?? {});
   if (!parsed.success) {
     for (const issue of parsed.error.issues) {
-      const where = issue.path.length > 0 ? `${issue.path.join(".")}: ` : "";
+      // The key, as written: "days", not "days.0", which a single value never had.
+      const key = issue.path.filter((part) => typeof part === "string").join(".");
+      const where = key === "" ? "" : `${key}: `;
       errors.push(`${where}${issue.message}`);
     }
     return { ok: false, errors };

@@ -159,7 +159,10 @@ describe("parseRoutine", () => {
     ["a schedule with both", "---\non: schedule\nevery: 1h\nat: '08:00'\n---\nBody", "exactly one"],
     ["a too frequent schedule", "---\non: schedule\nevery: 30s\n---\nBody", "at least 1m"],
     ["days without at", "---\non: schedule\nevery: 1h\ndays: [mon]\n---\nBody", "days"],
-    ["a bad time", "---\non: schedule\nat: '8:30'\n---\nBody", "08:30"],
+    ["a bad time", "---\non: schedule\nat: '25:00'\n---\nBody", "08:30"],
+    ["a bad day", "---\non: schedule\nat: '08:30'\ndays: [someday]\n---\nBody", "mon, tue"],
+    ["an endless schedule", "---\non: schedule\nevery: 9999999d\n---\nBody", "at most 366d"],
+    ["an endless cooldown", "---\non: person_left\ncooldown: 400d\n---\nBody", "at most 366d"],
     ["a bad duration", "---\non: person_left\ncooldown: soon\n---\nBody", "cooldown"],
     ["a long timeout", "---\non: person_left\ntimeout: 1h\n---\nBody", "15m"],
     ["phrases on the wrong trigger", "---\non: person_left\nphrases: hi\n---\nBody", "phrases"],
@@ -184,6 +187,40 @@ describe("parseRoutine", () => {
     const found = errors(text);
     expect(found.length).toBeGreaterThan(0);
     expect(found.join("\n")).toContain(message);
+  });
+
+  it("reads times without a leading zero and days by their full names", () => {
+    expect(routine("on: schedule\nat: 7:05\ndays: [Monday, FRI]").trigger).toEqual({
+      on: "schedule",
+      schedule: { at: ["07:05"], days: ["mon", "fri"] },
+    });
+  });
+
+  it("says what was meant, so whoever wrote the file can fix it", () => {
+    expect(errors("---\non: person_left\ncooldwn: 5m\n---\nBody")).toEqual([
+      '"cooldwn" isn\'t a routine setting; did you mean "cooldown"?',
+    ]);
+    expect(errors("---\nnonsense: 1\non: person_left\n---\nBody")).toEqual([
+      '"nonsense" isn\'t a routine setting',
+    ]);
+    expect(errors("---\ncooldown: 5m\n---\nBody")).toEqual([
+      "on: is required: when the routine runs, e.g. person_entered, person_left, user_said, agent_notification, schedule or an event name",
+    ]);
+    expect(errors("---\n- on: person_left\n---\nBody")).toEqual([
+      "the frontmatter must be key: value lines, such as on: person_entered",
+    ]);
+    expect(errors("---\non: person_left\nenabled: no\n---\nBody")).toEqual([
+      "enabled: must be true or false",
+    ]);
+    expect(errors("---\non: schedule\nevery: 30\n---\nBody")).toEqual([
+      "every: must look like 30s, 10m, 3h or 1d",
+    ]);
+    expect(errors("---\non: person_left\ntools: read\n---\nBody")).toEqual([
+      "tools: must be a list, e.g. tools: [read]",
+    ]);
+    expect(errors("---\non: person_left\nmax_turns: '5'\n---\nBody")).toEqual([
+      "max_turns: must be a whole number from 1 to 100",
+    ]);
   });
 
   it("rejects bad file names", () => {
