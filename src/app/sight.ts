@@ -5,6 +5,7 @@ import { errorMessage } from "../core/unknown.js";
 import { createFacesInView, type FacesInView } from "../senses/faces-in-view.js";
 import type { FrameStats } from "../sensors/hub.js";
 import type { Places } from "../server/places.js";
+import { explainNetworkError } from "../setup/network-error.js";
 import type { VisionConfig } from "../vision/config.js";
 import { type ClosablePersonDetector, loadPersonDetector } from "../vision/detector.js";
 import { createLightWatcher } from "../vision/lights.js";
@@ -154,7 +155,9 @@ export async function startSight(parts: SightParts): Promise<Sight> {
           } catch (error) {
             faces = undefined;
             facesLoading = false;
-            facesOff = `Telling who is on camera is off: ${errorMessage(error)} (varys setup tries again)`;
+            // Setup leaves these models to Varys, so it is the next start that tries again.
+            const why = explainNetworkError(error, faceModels[0]?.url);
+            facesOff = `Telling who is on camera is off: ${why} (the next \`varys start\` tries again)`;
             say(facesOff);
           }
         })();

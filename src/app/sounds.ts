@@ -3,6 +3,7 @@ import { installModel, isModelInstalled } from "../core/model-store.js";
 import type { AudioSource, DeviceListener } from "../core/providers.js";
 import { soundKind, soundKinds } from "../core/sounds.js";
 import { errorMessage } from "../core/unknown.js";
+import { explainNetworkError } from "../setup/network-error.js";
 import type { SpeakingSignal } from "../voice/answer-capture.js";
 import { soundTaggerModel } from "../voice/model-catalog.js";
 import {
@@ -97,7 +98,9 @@ export async function startSounds(parts: SoundsParts): Promise<Sounds> {
         else app.log(line);
       })
       .catch((error: unknown) => {
-        const line = `Sound events are off: ${errorMessage(error)} (varys setup tries again)`;
+        // Setup leaves this model to Varys, so it is the next start that tries again.
+        const why = explainNetworkError(error, soundTaggerModel.url);
+        const line = `Sound events are off: ${why} (the next \`varys start\` tries again)`;
         const app = parts.app();
         if (app === undefined) warn(line);
         else app.log(line);
