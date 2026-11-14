@@ -32,6 +32,7 @@ import {
   type LearnRequest,
   learnRequestSchema,
   lookRequestSchema,
+  type NowRequest,
   notifyRequestSchema,
   nowRequestSchema,
   type ObserveResponse,
@@ -110,7 +111,7 @@ export interface ControlHandlers {
   /** Stops waiting for an event; resolves with what it stopped, empty when it waited for none. */
   cancelWhen?(event: string): Promise<WatchState[]>;
   /** The live picture of the moment, in one place or every place; throws for an unknown place. */
-  now?(place?: string): Promise<string>;
+  now?(request: NowRequest): Promise<string>;
   /**
    * Watches a place for a while and says what happened, with a few key frames; `signal`
    * aborts when the caller hangs up. Throws for an unknown place or nothing to watch with.
@@ -392,10 +393,10 @@ function routes(handlers: ControlHandlers, views: Set<ServerResponse>): Record<s
         observe({ seconds, frames, ...(place === undefined ? {} : { place }) }, hungUp),
       );
     }),
-    "/now": route(nowRequestSchema, async ({ place }) => {
+    "/now": route(nowRequestSchema, async (request) => {
       const now = handlers.now;
       if (now === undefined) return { text: "Varys can't tell what is happening yet." };
-      return { text: await theirs(() => now(place)) };
+      return { text: await theirs(() => now(request)) };
     }),
     "/when/cancel": route(cancelWhenRequestSchema, async ({ event }) => ({
       stopped: await present(handlers.cancelWhen)(event),

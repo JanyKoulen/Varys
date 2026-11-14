@@ -46,9 +46,17 @@ export interface Sensed {
   text: string;
 }
 
+export interface MomentOptions {
+  /**
+   * How far back the look back goes, in minutes: the last minute by default. Longer, it holds
+   * comings and goings too, with their clock times, for "did anyone come by while I was out?".
+   */
+  minutes?: number;
+}
+
 export interface Moment {
   /** The live picture of one place, or of every place, in a few lines. Throws for an unknown place. */
-  describe(place?: string): string;
+  describe(place?: string, options?: MomentOptions): string;
   /** What the senses noticed since `since`, oldest first, in one place or all of them. */
   sensed(since: number, place?: string): Sensed[];
   close(): void;
@@ -56,9 +64,13 @@ export interface Moment {
 
 /** How far back "the last minute" goes. */
 export const lastMinuteMs = 60_000;
-/** What the senses noticed is kept this long, enough for any watch. */
-const keptMs = 15 * 60_000;
-const maxKept = 300;
+/** The longest look back `now` gives, in minutes. */
+export const maxLookBackMinutes = 60;
+/** What the senses noticed is kept this long, enough for any watch and any look back. */
+const keptMs = maxLookBackMinutes * 60_000;
+const maxKept = 500;
+/** A longer look back names only the latest of what happened, so it stays a few lines. */
+const maxLookBackEntries = 20;
 
 /** "20 s ago", "2 min ago". */
 export function ago(ms: number): string {
@@ -179,21 +191,32 @@ export function createMoment(parts: MomentParts): Moment {
     return `Hears (${microphone.name}): ${heard.length === 0 ? "nothing that stands out" : heard.join(", ")}.`;
   };
 
-  const lastMinute = (place: string, at: number): string => {
-    const recent = kept
-      .filter(
-        (each) =>
-          at - each.at <= lastMinuteMs &&
-          (each.place === undefined || each.place === place) &&
-          // Comings and goings are already in the line about who is in view.
-          each.name !== "person_entered" &&
-          each.name !== "person_left",
-      )
-      .map((each) => `${each.text} ${ago(at - each.at)}`);
-    if (recent.length > 0) return `Last minute: ${recent.join("; ")}.`;
-    return parts.hearing?.(place) === undefined
-      ? "Last minute: nothing noticed."
-      : "Last minute: no sound recognized.";
+  const lookBack = (place: string, at: number, minutes: number): string => {
+    const span = minutes * 60_000;
+    const longer = minutes > 1;
+    const recent = kept.filter(
+      (each) =>
+        at - each.at <= span &&
+        (each.place === undefined || each.place === place) &&
+        // Over the last minute, comings and goings are already in the line about who is in view.
+        (longer || (each.name !== "person_entered" && each.name !== "person_left")),
+    );
+    const since =
+      longer && at - startedAt < span ? ` (Varys started at ${clockTime(startedAt)})` : "";
+    const label = `${longer ? `Last ${minutes} minutes` : "Last minute"}${since}`;
+    if (recent.length === 0) {
+      return parts.hearing?.(place) === undefined
+        ? `${label}: nothing noticed.`
+        : `${label}: no sound recognized.`;
+    }
+    if (!longer) {
+      return `${label}: ${recent.map((each) => `${each.text} ${ago(at - each.at)}`).join("; ")}.`;
+    }
+    const shown = recent.slice(-maxLookBackEntries);
+    const some =
+      shown.length < recent.length ? `, the latest ${shown.length} of ${recent.length}` : "";
+    const lines = shown.map((each) => `${each.text} at ${clockTime(each.at)}`);
+    return `${label}${some}: ${lines.join("; ")}.`;
   };
 
   const conversation = (place: string, at: number): string => {
@@ -219,8 +242,9 @@ export function createMoment(parts: MomentParts): Moment {
   };
 
   return {
-    describe(name) {
+    describe(name, options = {}) {
       const at = now();
+      const minutes = Math.min(maxLookBackMinutes, Math.max(1, Math.round(options.minutes ?? 1)));
       const all = parts.places.list();
       const places =
         name === undefined
@@ -240,7 +264,7 @@ export function createMoment(parts: MomentParts): Moment {
             `At ${clockTime(at)} in ${place.name}:`,
             `- ${inView(place, at)}`,
             `- ${hears(place)}`,
-            `- ${lastMinute(place.id, at)}`,
+            `- ${lookBack(place.id, at, minutes)}`,
             `- ${conversation(place.id, at)}`,
           ].join("\n"),
         )

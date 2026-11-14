@@ -53,8 +53,10 @@ or `~/.varys/your-face.json` while Varys is stopped. `conversation.onlyYourVoice
   (comings and goings, sounds it recognized, what was said) is in
   `~/Varys General/memory/recent.md`.
 - For "what's that sound?", `now` says what the microphone hears at the moment (broad labels
-  such as speech, music or typing) and the sounds it recognized in the last minute. Anything
-  older is in `recent.md`; if neither has it, say Varys can't tell.
+  such as speech, music or typing) and the sounds it recognized in the last minute. For
+  "did anyone come by while I was out?" or "did the doorbell ring?", call `now` with
+  `minutes` (up to 60): it lists comings and goings, sounds and things seen, with their clock
+  times. Anything older is in `recent.md`; if neither has it, say Varys can't tell.
 - The camera's own checks know people, light, the user's face and the COCO things above, not
   where they are or what they do. For anything else, such as a particular object, gestures
   or what the user holds up, use `look`.

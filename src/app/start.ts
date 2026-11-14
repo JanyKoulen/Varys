@@ -572,8 +572,11 @@ async function runVarys(
       ...app.control,
       stop: () => stopAsked(),
       view: () => view.snapshot(),
-      now: async (place) =>
-        [moment.describe(place), waitingLine(await app.control.watches())]
+      now: async ({ place, minutes }) =>
+        [
+          moment.describe(place, minutes === undefined ? {} : { minutes }),
+          waitingLine(await app.control.watches()),
+        ]
           .filter((part) => part !== "")
           .join("\n"),
       observe: async (request, signal) => {

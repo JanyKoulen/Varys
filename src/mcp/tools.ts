@@ -1,7 +1,11 @@
 import { z } from "zod";
 import type { AgentInfo } from "../chats/agent-registry.js";
 import { type ControlClient, NotRunningError } from "../control/control-client.js";
-import { maxKeyFrames, maxObserveSeconds } from "../control/control-protocol.js";
+import {
+  maxKeyFrames,
+  maxLookBackMinutes,
+  maxObserveSeconds,
+} from "../control/control-protocol.js";
 import { customEventNameProblem } from "../core/events.js";
 import { soundEventNames } from "../core/sounds.js";
 import { errorMessage } from "../core/unknown.js";
@@ -250,7 +254,7 @@ const now = tool({
   name: "now",
   annotations: { title: "What Varys senses now", readOnlyHint: true, openWorldHint: false },
   description:
-    'What Varys senses right now, in a few lines and no picture: who is in view and whether it\'s the user, everyday things in view such as a cat or a cup, what the microphone hears, sounds and light in the last minute, what Varys is waiting for, and whether a conversation is open. The cheap first check: before speaking up when the user may be away, and for "is anyone here?", "who\'s there?" or "what was that sound?". Use look to see the picture.',
+    'What Varys senses right now, in a few lines and no picture: who is in view and whether it\'s the user, everyday things in view such as a cat or a cup, what the microphone hears, sounds and light in the last minute, what Varys is waiting for, and whether a conversation is open. The cheap first check: before speaking up when the user may be away, and for "is anyone here?", "who\'s there?" or "what was that sound?". For what happened earlier ("did anyone come by while I was out?", "did the doorbell ring?"), set minutes: it then lists comings and goings, sounds and things seen with their clock times. Use look to see the picture.',
   args: z.object({
     place: z
       .string()
@@ -258,10 +262,22 @@ const now = tool({
       .max(64)
       .exactOptional()
       .describe("Only this place; omit for every place"),
+    minutes: z
+      .number()
+      .int()
+      .min(1)
+      .max(maxLookBackMinutes)
+      .exactOptional()
+      .describe(`How far back to look, in minutes (default 1, at most ${maxLookBackMinutes})`),
   }),
   audience: "everyone",
   async run(args, client) {
-    return text(await client.now(args.place === undefined ? {} : { place: args.place }));
+    return text(
+      await client.now({
+        ...(args.place === undefined ? {} : { place: args.place }),
+        ...(args.minutes === undefined ? {} : { minutes: args.minutes }),
+      }),
+    );
   },
 });
 

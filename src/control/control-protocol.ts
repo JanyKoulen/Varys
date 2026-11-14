@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import { z } from "zod";
 import { retryFileName, type VarysPaths } from "../core/paths.js";
+import { maxLookBackMinutes } from "../senses/moment.js";
 
 /**
  * The running Varys process listens on 127.0.0.1 for the `varys` CLI and MCP server. It writes
@@ -11,7 +12,7 @@ export function controlFilePath(paths: Pick<VarysPaths, "home">): string {
   return join(paths.home, "control.json");
 }
 
-export { retryFileName };
+export { maxLookBackMinutes, retryFileName };
 
 /** Where Varys marks that a spoken yes waits for its retry (see `retryFileName`). */
 export function retryFilePath(paths: Pick<VarysPaths, "home">): string {
@@ -204,8 +205,11 @@ export const whenResponseSchema = z.object({ watch: watchSchema });
 /** Stop waiting for an event, e.g. after "never mind the doorbell". */
 export const cancelWhenRequestSchema = z.object({ event: z.string().min(1).max(64) });
 export const cancelWhenResponseSchema = z.object({ stopped: z.array(watchSchema) });
-/** The live picture of the moment, in one place or every place. */
-export const nowRequestSchema = z.object({ place: z.string().min(1).max(64).exactOptional() });
+/** The live picture of the moment, in one place or every place, looking back `minutes`. */
+export const nowRequestSchema = z.object({
+  place: z.string().min(1).max(64).exactOptional(),
+  minutes: z.number().int().min(1).max(maxLookBackMinutes).exactOptional(),
+});
 export const nowResponseSchema = z.object({ text: z.string() });
 /** The most a watch may last, and key frames it may send back. */
 export const maxObserveSeconds = 600;

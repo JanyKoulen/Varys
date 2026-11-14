@@ -732,6 +732,15 @@ describe("varys commands", () => {
     const result = await exec(["now", "--place", "desk"], { client });
     expect(result).toMatchObject({ code: 0, out: expect.stringContaining("someone, since 21:40") });
     expect(calls).toEqual([["now", { place: "desk" }]]);
+    expect(await exec(["now", "--minutes", "30"], { client })).toMatchObject({ code: 0 });
+    expect(await exec(["now", "--minutes", "half"], { client })).toMatchObject({
+      code: 1,
+      err: expect.stringContaining("--minutes takes a whole number from 1 to 60"),
+    });
+    expect(calls).toEqual([
+      ["now", { place: "desk" }],
+      ["now", { minutes: 30 }],
+    ]);
   });
 
   it("watches for a while, prints what happened and saves the key frames", async () => {

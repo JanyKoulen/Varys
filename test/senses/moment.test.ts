@@ -247,12 +247,53 @@ describe("the live picture of the moment", () => {
     expect(moment.sensed(from, "home").map((each) => each.text)).toEqual([
       "someone came into view",
     ]);
-    // Old news goes after a quarter of an hour.
-    bus.publish({ type: "person_left", deviceId: "home", at: iso(advance(16 * 60_000)) });
+    // Old news goes after an hour.
+    bus.publish({ type: "person_left", deviceId: "home", at: iso(advance(61 * 60_000)) });
     expect(moment.sensed(from).map((each) => each.name)).toEqual(["person_left"]);
     moment.close();
     bus.publish({ type: "person_entered", deviceId: "home", at: iso(advance(1000)) });
     expect(moment.sensed(from)).toHaveLength(1);
+  });
+});
+
+describe("looking back further than the last minute", () => {
+  it("says what happened in the last minutes, comings and goings too, with clock times", () => {
+    const { bus, moment, advance } = setup();
+    advance(5 * 60_000);
+    bus.publish({ type: "person_entered", deviceId: "home", at: iso(advance(0)) });
+    bus.publish({
+      type: "custom",
+      name: "doorbell",
+      source: "microphone",
+      deviceId: "home",
+      data: "92% sure",
+      at: iso(advance(2 * 60_000)),
+    });
+    bus.publish({ type: "person_left", deviceId: "home", at: iso(advance(3 * 60_000)) });
+    advance(10 * 60_000);
+    // The last minute alone has none of it, which reads as "nothing happened".
+    expect(moment.describe()).toContain("- Last minute: no sound recognized.");
+    expect(moment.describe(undefined, { minutes: 30 })).toContain(
+      "- Last 30 minutes (Varys started at 21:30): someone came into view at 21:35; heard a doorbell (92% sure) at 21:37; everyone left the view at 21:40.",
+    );
+    expect(moment.describe(undefined, { minutes: 5 })).toContain(
+      "- Last 5 minutes: no sound recognized.",
+    );
+  });
+
+  it("keeps a long look back short, newest kept", () => {
+    const { bus, moment, advance } = setup();
+    advance(30 * 60_000);
+    for (let index = 0; index < 25; index += 1) {
+      bus.publish({ type: "person_entered", deviceId: "home", at: iso(advance(30_000)) });
+      bus.publish({ type: "person_left", deviceId: "home", at: iso(advance(30_000)) });
+    }
+    const line = moment.describe(undefined, { minutes: 60 }).split("\n")[3] ?? "";
+    expect(line).toMatch(
+      /^- Last 60 minutes \(Varys started at 21:30\), the latest 20 of 50: someone came into view at /,
+    );
+    expect(line.split("; ")).toHaveLength(20);
+    expect(line).toMatch(/everyone left the view at 22:25\.$/);
   });
 });
 

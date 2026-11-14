@@ -419,9 +419,17 @@ describe("MCP handler", () => {
       result: { content: [{ text: expect.stringContaining("someone, since 21:40") }] },
     });
     await handle(call(3, "tools/call", { name: "now", arguments: { place: "garage" } }));
+    // "Did anyone come by while I was out?" looks further back.
+    await handle(call(4, "tools/call", { name: "now", arguments: { minutes: 45 } }));
+    expect(
+      await handle(call(5, "tools/call", { name: "now", arguments: { minutes: 90 } })),
+    ).toMatchObject({
+      result: { isError: true, content: [{ text: expect.stringContaining("minutes") }] },
+    });
     expect(calls).toEqual([
       ["now", {}],
       ["now", { place: "garage" }],
+      ["now", { minutes: 45 }],
     ]);
   });
 
