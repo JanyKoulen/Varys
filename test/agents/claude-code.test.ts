@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -438,6 +438,47 @@ describe("Claude Code adapter with a fake CLI", () => {
     const reply = await agent(mode).run(request());
     expect(reply).toMatchObject({ ok: false, spoken: "", error });
     expect(reply.detail).toBeTruthy();
+  });
+
+  /** An agent on a small fake `claude` written for one test, which reads stdin, then runs `source`. */
+  async function agentOn(source: string) {
+    const script = join(scratch, "fake-claude.mjs");
+    await writeFile(
+      script,
+      `process.stdin.resume();
+process.stdin.on("end", () => {
+${source}
+});
+`,
+    );
+    return createClaudeCodeAgent({
+      cwd: scratch,
+      command: process.execPath,
+      commandArgs: [script],
+      killGraceMs: 200,
+    });
+  }
+
+  it("keeps a character of the live answer whole when it is cut between two reads", async () => {
+    const spoken = "Grüße aus München";
+    const claude = await agentOn(`
+  const spoken = ${JSON.stringify(spoken)};
+  const event = (inner) => ({ type: "stream_event", event: { index: 0, ...inner }, parent_tool_use_id: null });
+  const lines = [
+    event({ type: "content_block_start", content_block: { type: "tool_use", name: "StructuredOutput", input: {} } }),
+    event({ type: "content_block_delta", delta: { type: "input_json_delta", partial_json: JSON.stringify({ ok: true, spoken }) } }),
+    event({ type: "content_block_stop" }),
+    { type: "result", subtype: "success", is_error: false, result: "", structured_output: { ok: true, spoken } },
+  ];
+  const output = Buffer.from(lines.map((line) => JSON.stringify(line) + "\\n").join(""));
+  // Cut inside the two bytes of the first "ü".
+  const cut = output.indexOf(Buffer.from("ü")) + 1;
+  process.stdout.write(output.subarray(0, cut), () =>
+    setTimeout(() => process.stdout.write(output.subarray(cut)), 100));`);
+    const pieces: string[] = [];
+    const reply = await claude.run(request({ onText: (text) => pieces.push(text) }));
+    expect(reply).toMatchObject({ ok: true, spoken });
+    expect(pieces.join("")).toBe(spoken);
   });
 
   it("times out a run that hangs", async () => {

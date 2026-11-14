@@ -1,4 +1,5 @@
 import { relative, sep } from "node:path";
+import { StringDecoder } from "node:string_decoder";
 import { z } from "zod";
 import { retryFileName } from "../core/paths.js";
 import type {
@@ -722,6 +723,8 @@ export function createClaudeCodeAgent(options: ClaudeCodeOptions): Agent {
         return { ok: false, spoken: "", error: "denied", detail: built.reason };
       }
       let lines = "";
+      // Keeps a character cut between two reads until its last byte comes.
+      const decoder = new StringDecoder("utf8");
       const watch = request.onProgress;
       const answer =
         request.onText === undefined ? undefined : createClaudeAnswerReader(request.onText);
@@ -739,7 +742,7 @@ export function createClaudeCodeAgent(options: ClaudeCodeOptions): Agent {
           ? {}
           : {
               onStdout: (chunk) => {
-                lines = consumeLines(lines, chunk.toString("utf8"), (line) => {
+                lines = consumeLines(lines, decoder.write(chunk), (line) => {
                   answer?.(line);
                   if (watch === undefined) return;
                   for (const call of claudeToolCalls(line)) watch({ type: "tool", ...call });

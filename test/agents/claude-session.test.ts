@@ -52,6 +52,62 @@ describe("Claude Code session", () => {
     return session;
   }
 
+  /**
+   * Opens a session on a small fake `claude` written for one test: `source` runs after `send`,
+   * which writes one event as a line, and `onUser`, which `source` sets to answer each message.
+   */
+  async function openFake(source: string, killGraceMs = 200) {
+    const script = join(scratch, "fake-claude.mjs");
+    await writeFile(
+      script,
+      `import { createInterface } from "node:readline";
+const send = (event) => process.stdout.write(JSON.stringify(event) + "\\n");
+let onUser = () => {};
+const answer = (spoken) =>
+  send({ type: "result", subtype: "success", is_error: false, result: "", session_id: "s",
+    structured_output: { ok: true, spoken } });
+createInterface({ input: process.stdin })
+  .on("line", (line) => {
+    const message = JSON.parse(line);
+    if (message.type === "control_request") {
+      send({ type: "control_response",
+        response: { subtype: "success", request_id: message.request_id, response: {} } });
+      return;
+    }
+    onUser(message);
+  })
+  .on("close", () => process.exit(0));
+${source}
+`,
+    );
+    const agent = createClaudeCodeAgent({
+      cwd: scratch,
+      command: process.execPath,
+      commandArgs: [script],
+      killGraceMs,
+    });
+    session = agent.openSession?.({ runId: "run-1", tools: [{ kind: "user" }] });
+    if (session === undefined) throw new Error("no session support");
+    return session;
+  }
+
+  it("keeps a character whole when it is cut between two reads", async () => {
+    const live = await openFake(`
+onUser = () => {
+  send({ type: "system", subtype: "init" });
+  const line = Buffer.from(JSON.stringify({ type: "result", subtype: "success", is_error: false,
+    result: "", session_id: "s", structured_output: { ok: true, spoken: "Grüße aus München" } }) + "\\n");
+  // Cut inside the two bytes of the first "ü".
+  const cut = line.indexOf(Buffer.from("ü")) + 1;
+  process.stdout.write(line.subarray(0, cut), () =>
+    setTimeout(() => process.stdout.write(line.subarray(cut)), 100));
+};`);
+    expect(await live.send({ prompt: "greet", timeoutMs: 5000 })).toMatchObject({
+      ok: true,
+      spoken: "Grüße aus München",
+    });
+  });
+
   it("answers several turns from one process", async () => {
     const live = open("earlier");
     const events: string[] = [];
