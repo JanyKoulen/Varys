@@ -9,7 +9,23 @@ import { replyInstructionsIn, replyJsonSchema } from "./reply.js";
 // the MCP config and the prompt. claude-code.ts (one-off runs), claude-session.ts (sessions)
 // and claude-background.ts (background chats) all start it this way.
 
-const varysTools = ["say", "ask", "look", "now", "watch", "when", "learn", "open_chat"];
+/**
+ * The Varys tools a run of Varys's gets, every one allowed: they are how it talks to the user
+ * and hands work on, so none needs asking. One left off waits for auto mode's check on every
+ * call, a round trip that can also stop it.
+ */
+export const ownRunTools = [
+  "say",
+  "ask",
+  "look",
+  "now",
+  "watch",
+  "when",
+  "learn",
+  "handoff",
+  "tell",
+  "open_chat",
+];
 
 /**
  * Claude Code's own tools for listing the user's other sessions and messaging them. Varys's runs
@@ -172,7 +188,7 @@ function translateGrant(grant: ToolGrant, permissions: Permissions): string | un
       // Claude in Chrome is one of the user's own tools. Auto mode judges each use of it.
       permissions.chrome = true;
       // Varys's own tools are how a voice run talks to the user; they never need asking.
-      allowed.push(...varysTools.map((tool) => `mcp__varys__${tool}`));
+      allowed.push(...ownRunTools.map((tool) => `mcp__varys__${tool}`));
       // Finding a tool or loading a skill does nothing by itself; what they lead to still asks.
       allowed.push("ToolSearch", "Skill");
       // Keeping Varys's profile of the user up to date shouldn't need asking either. Write

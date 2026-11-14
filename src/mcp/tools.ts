@@ -398,7 +398,8 @@ const checkin = tool({
     name: z.string().min(1).max(80).exactOptional().describe('e.g. "Claude on the zap fix"'),
     role: z.string().min(1).max(200).exactOptional().describe("One line on what this session does"),
   }),
-  audience: "everyone",
+  audience: "user sessions",
+  notForCaller: "Only sessions the user opened check in.",
   async run(args, _client, { checkIn }) {
     if (checkIn === undefined) return text("Only sessions the user opened check in.", true);
     return text(`Listed as ${await checkIn(args.name, args.role)}.`);
