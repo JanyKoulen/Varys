@@ -62,7 +62,7 @@ exports[`terminal view > draws the wide layout at 120 columns 1`] = `
 │                                                                                                                      │
 │                                                                                                                      │
 │ 18:29:30  you       ─▶ varys     tell the game the jump feels floaty                                                 │
-│ 18:29:31  varys     ─▶ game      “the jump feels floaty”  ✓ sent                                                     │
+│ 18:29:31  varys     ─▶ game      “the jump feels floaty”  ✓ sent  · in 1.0s                                          │
 │ 18:29:40  varys     ─▶ claude    started: play something calm                                                        │
 │ 18:29:45  varys     ?▶ you       Push the fix to main?                                                               │
 │ 18:29:48  varys     ─◉ says      Sent to the game.                                                                   │

@@ -14,12 +14,57 @@ function where(entry: ViewState["conversation"][number], home?: string): Seg[] {
   return parts.length === 0 ? [] : [{ text: `  · ${parts.join(" · ")}`, tone: "faint" }];
 }
 
+type Entry = ViewState["conversation"][number];
+
+/** Varys's first reply to what the user said: what it said, asked or sent on. */
+function replies(entry: Entry): boolean {
+  return entry.who === "varys" && entry.kind !== "started";
+}
+
+/**
+ * How long Varys took to answer each thing the user said, by the reply's place in the
+ * conversation: from the user's words to Varys's first reply.
+ */
+export function answerTimes(conversation: readonly Entry[]): Map<number, number> {
+  const times = new Map<number, number>();
+  let since: number | undefined;
+  conversation.forEach((entry, index) => {
+    if (entry.who === "you") since = entry.at;
+    else if (since !== undefined && replies(entry)) {
+      times.set(index, Math.max(0, entry.at - since));
+      since = undefined;
+    }
+  });
+  return times;
+}
+
+/** When the user last spoke, while Varys hasn't answered yet. */
+export function waitingSince(state: ViewState): number | undefined {
+  if (state.voice !== "working") return undefined;
+  const last = state.conversation.findLastIndex((entry) => entry.who === "you");
+  if (last < 0) return undefined;
+  const answered = state.conversation.slice(last + 1).some(replies);
+  return answered ? undefined : state.conversation[last]?.at;
+}
+
+/** "0.8s", "7.4s", "16s", "2m 05s": a wait, in the fewest characters. */
+export function seconds(ms: number): string {
+  if (ms < 10_000) return `${(ms / 1000).toFixed(1)}s`;
+  if (ms < 60_000) return `${Math.round(ms / 1000)}s`;
+  const whole = Math.round(ms / 1000);
+  return `${Math.floor(whole / 60)}m ${String(whole % 60).padStart(2, "0")}s`;
+}
+
+/** An answer that took this long is shown in the working colour, to stand out. */
+const slowMs = 10_000;
+
 /** One step of the flow, e.g. "you ─▶ varys" with the words, or "varys ─▶ website  ✓ sent". */
 function flowRows(
-  entry: ViewState["conversation"][number],
+  entry: Entry,
   inner: number,
   showTime: boolean,
   home?: string,
+  took?: number,
 ): Seg[][] {
   const time: Seg[] = showTime ? [{ text: `${clock(entry.at, true)}  `, tone: "faint" }] : [];
   const nameWidth = 9;
@@ -58,6 +103,9 @@ function flowRows(
       } else if (who !== "you") {
         to = "varys";
       }
+  }
+  if (took !== undefined) {
+    tail = [...tail, { text: `  · in ${seconds(took)}`, tone: took >= slowMs ? "work" : "faint" }];
   }
   if (from.length > nameWidth) from = clip(from, nameWidth);
   const lead: Seg[] = [
@@ -104,10 +152,20 @@ export function flowBody(
   }
   const rows: Seg[][] = [];
   const showTime = inner >= 60;
-  for (const entry of state.conversation) {
-    rows.push(...flowRows(entry, inner, showTime, options.home));
-  }
+  const times = answerTimes(state.conversation);
+  state.conversation.forEach((entry, index) => {
+    rows.push(...flowRows(entry, inner, showTime, options.home, times.get(index)));
+  });
   const tick = options.tick ?? 0;
+  const since = waitingSince(state);
+  if (since !== undefined) {
+    rows.push([
+      { text: showTime ? " ".repeat(10) : "" },
+      { text: fixed("varys", 9), tone: "brand", bold: true },
+      { text: ` ${spinner[tick % spinner.length]}  `, tone: "work" },
+      { text: `working on it · ${seconds(options.now - since)}`, tone: "work" },
+    ]);
+  }
   const working = state.sessions.filter((session) => session.state === "working");
   for (const session of working) {
     const name = session.name.split(", ")[0] ?? session.name;
@@ -149,7 +207,13 @@ export function nowLine(state: ViewState, options: RenderOptions): Seg[] {
   } else if (state.voice === "speaking") {
     words = [{ text: "speaking", tone: "speak" }];
   } else if (state.voice === "working" || recent?.kind === "started") {
-    words = [{ text: `working ${spinner[tick % spinner.length]}`, tone: "work" }];
+    const since = waitingSince(state);
+    words = [
+      { text: `working ${spinner[tick % spinner.length]}`, tone: "work" },
+      ...(since === undefined
+        ? []
+        : [{ text: ` ${seconds(options.now - since)}`, tone: "quiet" as Tone }]),
+    ];
   } else if (needs !== undefined) {
     const name = needs.name.split(", ")[0] ?? needs.name;
     words = [

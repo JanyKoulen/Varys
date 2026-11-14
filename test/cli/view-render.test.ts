@@ -657,3 +657,47 @@ describe("the day's tape", () => {
     expect(render(120, 44).join("\n")).not.toContain("TODAY");
   });
 });
+
+describe("how long Varys takes to answer", () => {
+  it("shows on Varys's first reply how long after your words it came", () => {
+    expect(row(render(120, 40), "✓ sent")).toContain("✓ sent · in 1.0s");
+    // Only the first reply to what you said: the rest of the turn has no time.
+    expect(row(render(120, 40), "Sent to the game.")).not.toContain(" in ");
+  });
+
+  it("marks a slow answer in the working colour", () => {
+    const slow: ViewState = {
+      ...viewState,
+      conversation: [
+        { at: viewNow - 20_000, who: "you", text: "what's on today" },
+        { at: viewNow - 4_500, who: "varys", text: "Two meetings." },
+      ],
+    };
+    const lines = render(120, 40, { state: slow }, "basic");
+    const line = lines.find((text) => text.includes("─◉")) ?? "";
+    expect(line).toContain("\x1b[33m  · in 16s");
+  });
+
+  it("counts up while Varys works on what you said, on the flow and the NOW line", () => {
+    const working: ViewState = {
+      ...viewState,
+      voice: "working",
+      sessions: [],
+      conversation: [{ at: viewNow - 7_400, who: "you", text: "what's on today" }],
+    };
+    const lines = render(120, 40, { state: working });
+    expect(row(lines, "working on it")).toMatch(/varys \S working on it · 7\.4s/);
+    expect(row(lines, "NOW")).toMatch(/NOW ▸ working \S 7\.4s/);
+    // Once Varys answers, the count stops.
+    const answered = {
+      ...working,
+      conversation: [
+        ...working.conversation,
+        { at: viewNow - 1_000, who: "varys" as const, text: "Two meetings." },
+      ],
+    };
+    expect(render(120, 40, { state: answered }).some((l) => l.includes("working on it"))).toBe(
+      false,
+    );
+  });
+});
