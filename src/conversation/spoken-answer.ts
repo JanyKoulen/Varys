@@ -86,9 +86,20 @@ export function startSpokenAnswer(parts: SpokenAnswerParts): SpokenAnswer {
   });
   /** Claude's words wait here while the user is in the middle of saying something. */
   let userTalking: Promise<void> | undefined;
+  /**
+   * Counts the times the user talked over it. Words still waiting for the speech they talked
+   * over are let go: the new speech gets everything written so far, once.
+   */
+  let talkedOverTimes = 0;
   const say = (step: () => void) => {
-    if (userTalking === undefined) step();
-    else userTalking = userTalking.then(step);
+    if (userTalking === undefined) {
+      step();
+      return;
+    }
+    const queuedAt = talkedOverTimes;
+    userTalking = userTalking.then(() => {
+      if (queuedAt === talkedOverTimes) step();
+    });
   };
   /** Claude's answer is ready to be said: nothing else goes before it. */
   const ready = (note?: string) => {
@@ -157,6 +168,7 @@ export function startSpokenAnswer(parts: SpokenAnswerParts): SpokenAnswer {
       speech.stop();
       if (running) {
         speech = parts.startSpeech();
+        talkedOverTimes += 1;
         // What comes next waits until the user is done.
         userTalking = parts.userDone();
         // Some of Claude's words were heard: the rest of them would be a piece out of place.

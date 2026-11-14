@@ -532,6 +532,29 @@ describe("live voice", () => {
     expect(session?.forgotten).toBe(2);
   });
 
+  it("says Claude's first words once after the user says 'wait' while they waited for the user", async () => {
+    let write = (_text: string) => {};
+    const t = setup({
+      route: async () => ({
+        answer: (onText) => {
+          write = onText;
+          return new Promise<string>(() => {});
+        },
+      }),
+    });
+    t.live.watch("computer");
+    t.wake("computer");
+    await flush();
+    const session = t.conversation.sessions[0];
+    await handOn(session, "Check the build and the tests.");
+    // The user starts saying "wait"; Claude's first words come meanwhile and wait for them.
+    session?.say({ speaker: "user", text: "Wait." });
+    write("First the build. ");
+    await handOn(session, "Wait.");
+    await flush();
+    expect(t.speeches.at(-1)?.said()).toBe("First the build. ");
+  });
+
   it("holds short bits said while Claude works, and passes them on together once it is done", async () => {
     const ran: string[] = [];
     let finish = (_text: string) => {};

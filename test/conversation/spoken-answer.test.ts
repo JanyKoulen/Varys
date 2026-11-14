@@ -155,6 +155,23 @@ describe("Claude's spoken answer", () => {
     expect(speeches[1]?.ended).toBe(true);
   });
 
+  it("says Claude's words once when the user talks over Varys while those words wait for them", async () => {
+    const waits: Array<() => void> = [];
+    const { spoken, claude, speeches } = setup({
+      // The user is talking: Claude's words wait for them.
+      userDone: () =>
+        new Promise<void>((resolve) => {
+          waits.push(resolve);
+        }),
+    });
+    claude.write("First the build. ");
+    // The user talks over a filler that is playing: none of Claude's words were heard yet.
+    expect(spoken.talkedOver()).toBeUndefined();
+    for (const resolve of waits) resolve();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(speeches[1]?.text).toBe("First the build. ");
+  });
+
   it("gives back the whole answer it was saying when talked over once Claude is done", async () => {
     const { spoken, claude } = setup({ startSpeech: () => fakeSpeech() });
     claude.finish("The build passed, and the tests too.");
