@@ -35,6 +35,11 @@ export interface VoiceChoice {
    * OpenAI's. With local voices, nothing said goes to OpenAI.
    */
   liveVoice: boolean;
+  /**
+   * Whether speech-to-text runs on this computer, alone or as the backup, so conversations can
+   * go on when OpenAI can't be reached.
+   */
+  localTranscription?: boolean;
   status: string[];
 }
 
@@ -240,6 +245,7 @@ export async function chooseVoice(
     try {
       choice.speechToText = deps.createSpeechToText(config);
       choice.transcription = ears.name;
+      choice.localTranscription = true;
     } catch (error) {
       warn(`Spoken commands are off: ${errorMessage(error)}`);
     }
@@ -262,6 +268,7 @@ export async function chooseVoice(
       } else {
         choice.speechToText = backup.stt;
         choice.transcription = `${backup.provider.name}, instead of ${ears.title}`;
+        choice.localTranscription = true;
       }
     } else {
       const primary = deps.createSpeechToText(config);
@@ -275,6 +282,7 @@ export async function chooseVoice(
             });
       choice.transcription =
         backup === undefined ? ears.name : `${ears.name}, ${backup.provider.name} as backup`;
+      if (backup !== undefined) choice.localTranscription = true;
     }
   }
   return choice;

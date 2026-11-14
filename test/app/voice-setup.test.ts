@@ -69,6 +69,8 @@ describe("chooseVoice", () => {
     expect(choice.openaiUsable).toBe(true);
     expect(choice.status).toEqual(["openai voice (kokoro as backup)"]);
     expect(choice.transcription).toBe("openai, parakeet as backup");
+    // Conversations can go on with Parakeet when OpenAI can't be reached.
+    expect(choice.localTranscription).toBe(true);
     expect(d.created.sort()).toEqual(["stt:openai", "stt:parakeet", "tts:kokoro", "tts:openai"]);
   });
 
@@ -210,6 +212,7 @@ describe("chooseVoice", () => {
     expect(choice.liveVoice).toBe(true);
     expect(choice.status).toEqual(["elevenlabs voice"]);
     expect(choice.transcription).toBe("openai");
+    expect(choice.localTranscription).toBeUndefined();
   });
 
   it("says where another cloud voice's key goes, and speaks locally meanwhile", async () => {

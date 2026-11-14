@@ -32,6 +32,7 @@ import { loadSpeechDetectors } from "../voice/speech-detector.js";
 import { createWakeWord } from "../voice/wake-word.js";
 import { openYourVoice, voiceFileName, type YourVoice } from "../voice/your-voice.js";
 import type { App } from "./app.js";
+import { withLiveVoiceFallback } from "./live-voice-fallback.js";
 import type { Sight } from "./sight.js";
 import { createVoiceDown } from "./voice-down.js";
 import { chooseVoice } from "./voice-setup.js";
@@ -188,13 +189,26 @@ export async function startVoice(parts: VoiceParts): Promise<Voice> {
           warn(`The live voice is off: ${errorMessage(error)}`);
         }
       }
-      if (conversation === undefined && answers !== undefined) {
-        const listen = answers.listen;
-        conversation = createLocalVoice({
-          listen: (deviceId, timeoutMs, signal) => listen(deviceId, timeoutMs, signal),
-          conductor,
-          onError: (text) => print(`  local voice: ${text}`),
+      const listen = answers?.listen;
+      const localVoice =
+        listen === undefined
+          ? undefined
+          : createLocalVoice({
+              listen: (deviceId, timeoutMs, signal) => listen(deviceId, timeoutMs, signal),
+              conductor,
+              onError: (text) => print(`  local voice: ${text}`),
+            });
+      if (conversation !== undefined && localVoice !== undefined && voice.localTranscription) {
+        // Should the live voice not connect, the conversation goes on with the local voice.
+        conversation = withLiveVoiceFallback(conversation, localVoice, {
+          tell: (deviceId, text) => parts.app()?.startSpeech(deviceId).end(text),
+          log: say,
+          ...(voiceDown === undefined ? {} : { voiceDown }),
         });
+        hears.push("transcription on this computer takes over when the live voice can't connect");
+      }
+      if (conversation === undefined && localVoice !== undefined) {
+        conversation = localVoice;
         hears.push(
           parts.agent === undefined
             ? '"Hey Varys" passes what you say to your open session, without the live voice'
