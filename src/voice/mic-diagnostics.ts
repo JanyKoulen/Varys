@@ -144,16 +144,31 @@ export function createMicDiagnostics(options: MicDiagnosticsOptions): MicDiagnos
   };
 }
 
-/** Feeds a copy of each microphone chunk to `diagnostics` before the real listener. */
+/**
+ * Feeds a copy of each microphone chunk to `diagnostics` before the real listeners. Several
+ * listeners can hear one device at once, e.g. the conversation and an agent's question: the
+ * device is observed once, and forgotten only when the last of them stops.
+ */
 export function observeMicrophones(source: AudioSource, diagnostics: MicDiagnostics): AudioSource {
+  const observed = new Map<string, { listeners: number; stop: () => void }>();
   return {
     onAudio(deviceId, handler) {
-      const stop = source.onAudio(deviceId, (audio) => {
-        diagnostics.observe(deviceId, audio);
-        handler(audio);
-      });
+      const device = observed.get(deviceId) ?? {
+        listeners: 0,
+        stop: source.onAudio(deviceId, (audio) => diagnostics.observe(deviceId, audio)),
+      };
+      observed.set(deviceId, device);
+      device.listeners += 1;
+      const stop = source.onAudio(deviceId, handler);
+      let stopped = false;
       return () => {
+        if (stopped) return;
+        stopped = true;
         stop();
+        device.listeners -= 1;
+        if (device.listeners > 0) return;
+        device.stop();
+        observed.delete(deviceId);
         diagnostics.forget(deviceId);
       };
     },

@@ -175,4 +175,40 @@ describe("observeMicrophones", () => {
     expect(seen).toEqual(["hear computer", "forget computer"]);
     expect(chunks).toEqual([1600]);
   });
+
+  it("doesn't warn about a quiet room after an agent's question was answered on a working microphone", () => {
+    const time = clock();
+    const { diag, warnings } = diagnostics({ verbose: false, time });
+    const source = fakeAudioSource();
+    const tapped = observeMicrophones(source, diag);
+    // The conversation listens for as long as the phone is there.
+    tapped.onAudio("phone", () => {});
+    // An agent asks something; the answer is heard, so the microphone works.
+    const stopAnswer = tapped.onAudio("phone", () => {});
+    source.emit("phone", tone(3000, 500));
+    stopAnswer();
+    // Then a quiet room: a low hum, not nothing at all.
+    for (let second = 0; second < 40; second++) {
+      time.advance(1000);
+      source.emit("phone", tone(40, 100));
+    }
+    expect(warnings).toEqual([]);
+  });
+
+  it("shows the diagnostics each chunk once, however many listen to the device", () => {
+    const seen: string[] = [];
+    const source = fakeAudioSource();
+    const tapped = observeMicrophones(source, {
+      observe: (deviceId) => seen.push(`hear ${deviceId}`),
+      forget: (deviceId) => seen.push(`forget ${deviceId}`),
+    });
+    const stopOne = tapped.onAudio("phone", () => {});
+    const stopTwo = tapped.onAudio("phone", () => {});
+    source.emit("phone", tone(1000, 100));
+    stopOne();
+    stopOne();
+    source.emit("phone", tone(1000, 100));
+    stopTwo();
+    expect(seen).toEqual(["hear phone", "hear phone", "forget phone"]);
+  });
 });
