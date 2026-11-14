@@ -60,7 +60,7 @@ export function hookLocations(
 
 /** Claude Code runs hook commands through a shell. */
 export function claudeHookCommand(cli: readonly string[]): string {
-  return [...cli, "notify", "--source", "claude-code"].map(quote).join(" ");
+  return [...cli, "notify", "--source", "claude-code"].map((part) => quote(part)).join(" ");
 }
 
 /** Events Claude Code needn't wait for: the user's prompt goes on while Varys hears of it. */
@@ -90,8 +90,8 @@ const allClaudeEvents = [...claudeEvents, "PermissionRequest", "PermissionDenied
 const isClaudeHook = (command: unknown) =>
   typeof command === "string" &&
   (command.includes("notify --source claude-code") ||
-    /main\.js"? approve$/.test(command) ||
-    /main\.js"? allowed(?:;|$)/.test(command));
+    /main\.js["']? approve$/.test(command) ||
+    /main\.js["']? allowed(?:;|$)/.test(command));
 
 type Json = Record<string, unknown>;
 
@@ -217,7 +217,7 @@ const codexSessionEndTimeout = 3;
 
 /** Codex runs hook commands through a shell, as Claude Code does. */
 export function codexHookCommand(cli: readonly string[]): string {
-  return [...cli, "notify", "--source", "codex"].map(quote).join(" ");
+  return [...cli, "notify", "--source", "codex"].map((part) => quote(part)).join(" ");
 }
 
 const isCodexHook = (command: unknown) =>

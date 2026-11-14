@@ -1,7 +1,9 @@
+import { execFileSync } from "node:child_process";
 import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { hookQuote } from "../../src/agents/claude-code.js";
 import {
   claudeAllowedCommand,
   claudeApproveCommand,
@@ -37,22 +39,30 @@ describe("agent hooks", () => {
 
   it("builds hook commands that survive spaces in paths", () => {
     expect(claudeHookCommand(["/Applications/My Tools/node", "/srv/varys/main.js"])).toBe(
-      '"/Applications/My Tools/node" /srv/varys/main.js notify --source claude-code',
+      "'/Applications/My Tools/node' /srv/varys/main.js notify --source claude-code",
     );
     expect(claudeApproveCommand(["/Applications/My Tools/node", "/srv/varys/main.js"])).toBe(
-      '"/Applications/My Tools/node" /srv/varys/main.js approve',
+      "'/Applications/My Tools/node' /srv/varys/main.js approve",
     );
     // It runs before every tool call: the shell answers alone while no spoken yes waits.
     expect(
       claudeAllowedCommand(["/Applications/My Tools/node", "/srv/varys/main.js"], "darwin"),
     ).toBe(
-      // biome-ignore lint/suspicious/noTemplateCurlyInString: the shell fills in VARYS_HOME.
-      'if [ -e "${VARYS_HOME:-$HOME/.varys}/retry-allowed" ]; then "/Applications/My Tools/node" /srv/varys/main.js allowed; else echo \'{}\'; fi',
+      `if [ -e "\${VARYS_HOME:-$HOME/.varys}/retry-allowed" ]; then '/Applications/My Tools/node' /srv/varys/main.js allowed; else echo '{}'; fi`,
     );
     expect(claudeAllowedCommand(["node", "main.js"], "win32")).toBe("node main.js allowed");
     expect(codexNotifyLine(["C:\\Program Files\\node.exe", "main.js"])).toBe(
       'notify = ["C:\\\\Program Files\\\\node.exe", "main.js", "notify", "--source", "codex"]',
     );
+  });
+
+  it("keeps a folder name with $ or a backtick as it is when the shell runs the hook", () => {
+    const folder = "/Users/me/My $tuff/`echo hi`/it's";
+    const command = claudeHookCommand(["/bin/echo", `${folder}/main.js`]);
+    const ran = execFileSync("/bin/sh", ["-c", command], { encoding: "utf8" });
+    expect(ran.trim()).toBe(`${folder}/main.js notify --source claude-code`);
+    // Windows keeps double quotes, which its shell reads.
+    expect(hookQuote("C:\\Program Files\\node.exe", "win32")).toBe('"C:\\Program Files\\node.exe"');
   });
 
   it("does nothing for agents that aren't installed", async () => {

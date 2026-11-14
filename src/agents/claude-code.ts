@@ -752,9 +752,16 @@ export function createClaudeCodeAgent(options: ClaudeCodeOptions): Agent {
   };
 }
 
-/** Claude Code runs hook commands through a shell. */
-export function hookQuote(part: string): string {
-  return /^[A-Za-z0-9_./:@=+-]+$/.test(part) ? part : `"${part.replaceAll('"', '\\"')}"`;
+/**
+ * Quotes one word of a hook command, which Claude Code runs through a shell. Outside Windows in
+ * single quotes, where the shell expands nothing: in double quotes a `$` or backtick in a folder
+ * name would run or change the command.
+ */
+export function hookQuote(part: string, platform: NodeJS.Platform = process.platform): string {
+  if (/^[A-Za-z0-9_./:@=+-]+$/.test(part)) return part;
+  return platform === "win32"
+    ? `"${part.replaceAll('"', '\\"')}"`
+    : `'${part.replaceAll("'", "'\\''")}'`;
 }
 
 /**
@@ -762,7 +769,7 @@ export function hookQuote(part: string): string {
  * PermissionDenied hook, which asks about a step auto mode stopped.
  */
 export function claudeApproveCommand(cli: readonly string[]): string {
-  return [...cli, "approve"].map(hookQuote).join(" ");
+  return [...cli, "approve"].map((part) => hookQuote(part)).join(" ");
 }
 
 /**
@@ -771,7 +778,7 @@ export function claudeApproveCommand(cli: readonly string[]): string {
  * as the plugin's launcher does, instead of starting Node for every call.
  */
 export function claudeAllowedCommand(cli: readonly string[], platform = process.platform): string {
-  const command = [...cli, "allowed"].map(hookQuote).join(" ");
+  const command = [...cli, "allowed"].map((part) => hookQuote(part, platform)).join(" ");
   if (platform === "win32") return command;
   const file = `"\${VARYS_HOME:-$HOME/.varys}/${retryFileName}"`;
   return `if [ -e ${file} ]; then ${command}; else echo '{}'; fi`;
