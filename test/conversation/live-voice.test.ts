@@ -1015,6 +1015,51 @@ describe("live voice", () => {
     expect(session?.closed).toBe(true);
   });
 
+  it("hears the user out when they go on while Varys says goodbye", async () => {
+    const t = setup();
+    t.live.watch("computer");
+    t.wake("computer");
+    await flush();
+    const session = t.conversation.sessions[0];
+    session?.say({ speaker: "user", text: "Thanks, bye." });
+    await handOn(session, "Thanks, bye.");
+    expect(t.spoken).toEqual(["Okay, talk soon."]);
+    // "Okay, talk soon." plays for 1.5 s, and the user changes their mind while it does.
+    t.setSpeaking(true);
+    await vi.advanceTimersByTimeAsync(1000);
+    session?.say({ speaker: "user", text: "Oh, actually, one more thing, " });
+    await vi.advanceTimersByTimeAsync(500);
+    t.setSpeaking(false);
+    await vi.advanceTimersByTimeAsync(500);
+    session?.say({ speaker: "user", text: "can you check the build?" });
+    await vi.advanceTimersByTimeAsync(500);
+    expect(session?.closed).toBe(false);
+    await handOn(session, "Oh, actually, one more thing, can you check the build?");
+    await flush();
+    expect(t.routed).toEqual(["Oh, actually, one more thing, can you check the build?"]);
+    expect(session?.closed).toBe(false);
+  });
+
+  it("still closes after goodbye once what the user says over it comes to nothing", async () => {
+    const t = setup();
+    t.live.watch("computer");
+    t.wake("computer");
+    await flush();
+    const session = t.conversation.sessions[0];
+    session?.say({ speaker: "user", text: "Thanks, bye." });
+    await handOn(session, "Thanks, bye.");
+    t.setSpeaking(true);
+    await vi.advanceTimersByTimeAsync(1000);
+    session?.say({ speaker: "user", text: "Mm." });
+    t.setSpeaking(false);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(session?.closed).toBe(false);
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(session?.closed).toBe(true);
+    expect(t.routed).toEqual([]);
+    expect(t.lines.at(-1)).toContain("conversation ended (the user said goodbye");
+  });
+
   it("closes once nothing was said for the idle time, whatever the live voice says to itself", async () => {
     const t = setup();
     t.live.watch("computer");

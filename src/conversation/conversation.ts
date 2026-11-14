@@ -25,6 +25,7 @@ import {
   fillerQuietMs,
   handedOnLate,
   mayCommand,
+  midSpeechMs,
   shortAddition,
   stopsAnswer,
   talkedWithin,
@@ -461,6 +462,12 @@ export function createConversation(parts: ConversationParts): Conversation {
     while (answers.size > 0 && closing === reason) {
       await Promise.race([...answers].map((spoken) => spoken.done));
     }
+    // The user may go on over "Okay, talk soon.": what they say is heard out first, and a new
+    // request keeps the conversation open.
+    for (let waited = 0; userTalking() && closing === reason && waited < maxSayMs; ) {
+      await pause(pollMs);
+      waited += pollMs;
+    }
     if (closing !== reason) return;
     // The camera can miss someone at a desk; the user talking meanwhile says they are there.
     if (reason === sawLeave && (lastHeardAt ?? 0) > since) {
@@ -491,6 +498,11 @@ export function createConversation(parts: ConversationParts): Conversation {
       await pause(pollMs);
       quiet = speaking() ? 0 : quiet + pollMs;
     }
+  }
+
+  /** The user is in the middle of saying something: on a turn, or close speech just now. */
+  function userTalking(): boolean {
+    return turns.open !== undefined || talkedWithin(lastCloseAt(), now(), midSpeechMs);
   }
 
   /** Why it ended, and when each side last spoke, so a close mid-request shows. */
