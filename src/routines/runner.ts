@@ -10,7 +10,6 @@ import type {
   AgentProgress,
   AgentReply,
   AgentRequest,
-  AgentSession,
   FrameSource,
 } from "../core/providers.js";
 import { answerBlock, traceBlock } from "../core/trace.js";
@@ -19,6 +18,7 @@ import { createCooldowns, matchRoutines } from "./match.js";
 import { routinePrompt } from "./prompt.js";
 import type { Routine, Trigger } from "./routine.js";
 import { runsWhen } from "./runs-when.js";
+import { createWarmAgents, type WarmAgent } from "./warm-agents.js";
 
 export interface RoutineRun {
   routine: Routine;
@@ -80,17 +80,12 @@ export interface RoutineRunner {
   close(): Promise<void>;
 }
 
-interface Ready {
-  /** What the agent was started with; a routine edited since needs a fresh one. */
-  key: string;
-  runId: string;
-  session: AgentSession;
-  idle: NodeJS.Timeout;
-}
-
-/** The parts of a routine an agent process is started with. */
-function sessionKey(routine: Routine, agent: string): string {
-  return JSON.stringify([agent, routine.tools, routine.model, routine.maxTurns]);
+/**
+ * What to say after a run: the agent's reply, or a short line on why it failed. An agent that
+ * reports failure without an error can still have something to tell the user.
+ */
+function spokenFor(reply: AgentReply, agent: string): string {
+  return reply.ok || reply.error === undefined ? reply.spoken : spokenFailure(reply.error, agent);
 }
 
 function frameDevice(routine: Routine, event: VarysEvent): string | undefined {
@@ -107,58 +102,17 @@ export function createRoutineRunner(options: RoutineRunnerOptions): RoutineRunne
   const clock = options.now ?? Date.now;
   const cooldowns = createCooldowns(clock);
   const newRunId = options.newRunId ?? randomUUID;
-  const readyMs = options.readyMs ?? 10 * 60_000;
-  const ready = new Map<string, Ready>();
-
-  const dropReady = (name: string) => {
-    const entry = ready.get(name);
-    if (entry === undefined) return;
-    ready.delete(name);
-    clearTimeout(entry.idle);
-    void entry.session.close();
-  };
+  const warm = createWarmAgents({ newRunId, waitMs: options.readyMs ?? 10 * 60_000 });
 
   function prepare(on: Trigger["on"]): string[] {
-    const started: string[] = [];
-    for (const routine of options.routines()) {
-      if (!routine.enabled || routine.trigger.on !== on || !cooldowns.ready(routine)) continue;
-      const agent = options.agentFor(routine.agent);
-      if (agent?.openSession === undefined) continue;
-      const key = sessionKey(routine, agent.name);
-      const current = ready.get(routine.name);
-      if (current?.key === key && current.session.alive) {
-        current.idle.refresh();
-        continue;
-      }
-      dropReady(routine.name);
-      const runId = newRunId();
-      const session = agent.openSession({
-        runId,
-        tools: routine.tools,
-        ...(routine.model === undefined ? {} : { model: routine.model }),
-        ...(routine.maxTurns === undefined ? {} : { maxTurns: routine.maxTurns }),
-      });
-      const idle = setTimeout(() => {
-        if (ready.get(routine.name)?.session === session) dropReady(routine.name);
-      }, readyMs);
-      idle.unref?.();
-      ready.set(routine.name, { key, runId, session, idle });
-      started.push(routine.name);
-    }
-    return started;
-  }
-
-  /** Takes the agent `prepare` started for this routine, if it is still usable. */
-  function takeReady(routine: Routine, agent: string): Ready | undefined {
-    const entry = ready.get(routine.name);
-    if (entry === undefined) return undefined;
-    ready.delete(routine.name);
-    clearTimeout(entry.idle);
-    if (entry.key !== sessionKey(routine, agent) || !entry.session.alive) {
-      void entry.session.close();
-      return undefined;
-    }
-    return entry;
+    return options
+      .routines()
+      .filter((routine) => routine.enabled && routine.trigger.on === on && cooldowns.ready(routine))
+      .filter((routine) => {
+        const agent = options.agentFor(routine.agent);
+        return agent !== undefined && warm.start(routine, agent);
+      })
+      .map((routine) => routine.name);
   }
 
   const frames = options.frames;
@@ -188,98 +142,85 @@ export function createRoutineRunner(options: RoutineRunnerOptions): RoutineRunne
     }
   }
 
+  /** Asks the agent `prepare` started, if it is still alive; undefined to start one instead. */
+  async function askStarted(
+    started: WarmAgent,
+    request: AgentRequest,
+  ): Promise<AgentReply | undefined> {
+    const reply = await started.session.send({
+      prompt: request.prompt,
+      timeoutMs: request.timeoutMs,
+      ...(request.images === undefined ? {} : { images: request.images }),
+      ...(request.onProgress === undefined ? {} : { onProgress: request.onProgress }),
+    });
+    // One run per started agent: the next walk-in starts clean.
+    void started.session.close();
+    // The agent died before it answered: the caller tries once the usual way.
+    return !reply.ok && (reply.error === "crash" || reply.error === "unavailable")
+      ? undefined
+      : reply;
+  }
+
   async function runRoutine(routine: Routine, event: VarysEvent): Promise<RoutineRun> {
     const agent = options.agentFor(routine.agent);
-    const agentName = agent?.name ?? routine.agent ?? "the agent";
     if (agent === undefined) {
-      const reply: AgentReply = {
+      return failedRun(routine, event, {
         ok: false,
         spoken: "",
         error: "unavailable",
         detail: `no agent named ${routine.agent ?? "(default)"} is configured`,
-      };
-      return {
-        routine,
-        event,
-        agent: agentName,
-        reply,
-        spoken: spokenFailure("unavailable", agentName),
-      };
+      });
     }
 
     options.onStart?.(routine, agent.name);
-    const warm = takeReady(routine, agent.name);
-    const runId = warm?.runId ?? newRunId();
+    const started = warm.take(routine, agent.name);
+    const runId = started?.runId ?? newRunId();
     const device = frameDevice(routine, event);
     const frame = device === undefined ? undefined : await captureFrame(device, runId);
     try {
+      const prompt = routinePrompt({
+        routine,
+        event,
+        digest: options.recent.digest(),
+        ...(options.profile === undefined ? {} : { profile: await options.profile() }),
+        frameMissing: device !== undefined && frame === undefined,
+        situation: options.situation?.(event),
+      });
+      const onProgress = options.onProgress;
       const request: AgentRequest = {
         runId,
-        prompt: routinePrompt({
-          routine,
-          event,
-          digest: options.recent.digest(),
-          ...(options.profile === undefined ? {} : { profile: await options.profile() }),
-          frameMissing: device !== undefined && frame === undefined,
-          situation: options.situation?.(event),
-        }),
+        prompt,
         tools: routine.tools,
         persist: true,
         timeoutMs: routine.timeoutMs,
+        ...(frame === undefined ? {} : { images: [frame.path] }),
+        ...(routine.maxTurns === undefined ? {} : { maxTurns: routine.maxTurns }),
+        ...(routine.model === undefined ? {} : { model: routine.model }),
+        ...(onProgress === undefined
+          ? {}
+          : { onProgress: (progress: AgentProgress) => onProgress(routine, progress) }),
       };
-      if (frame !== undefined) {
-        request.images = [frame.path];
-      }
-      if (routine.maxTurns !== undefined) {
-        request.maxTurns = routine.maxTurns;
-      }
-      if (routine.model !== undefined) {
-        request.model = routine.model;
-      }
-      if (options.onProgress !== undefined) {
-        const report = options.onProgress;
-        request.onProgress = (progress) => report(routine, progress);
-      }
       const startedAt = clock();
-      options.record?.(
-        traceBlock(
-          `${routine.name}: asked ${agent.name}${warm === undefined ? "" : " (started early)"}${request.model === undefined ? "" : `, model ${request.model}`}`,
-          request.prompt,
-        ),
-      );
-      let reply: AgentReply | undefined;
-      if (warm !== undefined) {
-        reply = await warm.session.send({
-          prompt: request.prompt,
-          timeoutMs: request.timeoutMs,
-          ...(request.images === undefined ? {} : { images: request.images }),
-          ...(request.onProgress === undefined ? {} : { onProgress: request.onProgress }),
-        });
-        // One run per started agent: the next walk-in starts clean.
-        void warm.session.close();
-        // The agent died before it answered: try once the usual way.
-        if (!reply.ok && (reply.error === "crash" || reply.error === "unavailable")) {
-          reply = undefined;
-        }
-      }
-      reply ??= await agent.run(request);
+      const how = `${started === undefined ? "" : " (started early)"}${routine.model === undefined ? "" : `, model ${routine.model}`}`;
+      options.record?.(traceBlock(`${routine.name}: asked ${agent.name}${how}`, prompt));
+      const reply =
+        (started === undefined ? undefined : await askStarted(started, request)) ??
+        (await agent.run(request));
       options.record?.(answerBlock(`${routine.name}: ${agent.name}`, reply, startedAt, clock()));
-      let spoken = "";
-      if (reply.ok || reply.error === undefined) {
-        // An agent reporting failure can still have something to tell the user.
-        spoken = reply.spoken;
-      } else {
-        spoken = spokenFailure(reply.error, agent.name);
+      const run = {
+        routine,
+        event,
+        agent: agent.name,
+        reply,
+        spoken: spokenFor(reply, agent.name),
+      };
+      if (run.spoken !== "") {
+        options.recent.recordSpoken(run.spoken);
       }
-      if (spoken !== "") {
-        options.recent.recordSpoken(spoken);
-      }
-      return { routine, event, agent: agent.name, reply, spoken };
+      return run;
     } finally {
-      if (frame !== undefined) {
-        // Frames are never kept after the run.
-        await frame.release();
-      }
+      // Frames are never kept after the run.
+      await frame?.release();
     }
   }
 
@@ -303,10 +244,14 @@ export function createRoutineRunner(options: RoutineRunnerOptions): RoutineRunne
 
   /** A run that threw instead of replying, e.g. an agent's process that couldn't be spawned. */
   function crashed(routine: Routine, event: VarysEvent, error: unknown): RoutineRun {
-    const agent = options.agentFor(routine.agent)?.name ?? routine.agent ?? "the agent";
     const detail = error instanceof Error ? error.message : String(error);
-    const reply: AgentReply = { ok: false, spoken: "", error: "crash", detail };
-    return { routine, event, agent, reply, spoken: spokenFailure("crash", agent) };
+    return failedRun(routine, event, { ok: false, spoken: "", error: "crash", detail });
+  }
+
+  /** A run that never got an answer from the agent, with the line that says why. */
+  function failedRun(routine: Routine, event: VarysEvent, reply: AgentReply): RoutineRun {
+    const agent = options.agentFor(routine.agent)?.name ?? routine.agent ?? "the agent";
+    return { routine, event, agent, reply, spoken: spokenFor(reply, agent) };
   }
 
   async function handle(event: VarysEvent): Promise<RoutineRun[]> {
@@ -361,11 +306,6 @@ export function createRoutineRunner(options: RoutineRunnerOptions): RoutineRunne
       });
     },
     prepare,
-    async close() {
-      const entries = [...ready.values()];
-      ready.clear();
-      for (const entry of entries) clearTimeout(entry.idle);
-      await Promise.all(entries.map((entry) => entry.session.close()));
-    },
+    close: () => warm.close(),
   };
 }
