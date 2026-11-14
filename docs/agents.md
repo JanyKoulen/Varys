@@ -22,6 +22,8 @@ Varys gives an agent ears, eyes and a voice. `varys setup` connects Claude Code 
 | `checkin` | Gives this session a short spoken name and role |
 | `emit` | Sends an event that routines can run on |
 
+Each tool's description says when to use it, so an agent that reads only the tool list uses them well. A session that starts while Varys runs is also told how to reach the user out loud (the SessionStart hook's `additionalContext`), and the MCP server's `instructions` map the tools for agents that find tools by searching. The `varys` skill (in `plugin/skills/varys`, which `varys setup` copies to `~/.agents/skills` for agents that read skills from there) covers routines, setup and what Varys can sense, in files the agent reads only when a request needs them.
+
 If the agent gives up on a tool call after a set time, pass it as `varys mcp --tool-timeout <seconds>`: `watch` then stops in time to answer, and says so. `varys setup` does this for Codex and gives Varys's server 11 minutes there (`tool_timeout_sec` in `~/.codex/config.toml`), so a ten-minute watch runs in full.
 
 That is all an agent needs to use Varys. To have Varys start no agent of its own, so that only your sessions use it, set:
