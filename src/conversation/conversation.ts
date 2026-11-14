@@ -10,7 +10,7 @@ import type { Speech } from "../voice/speech.js";
 import { askInConversation } from "./agent-question.js";
 import { asksVarys, saysGoodbye, speaksToVarys } from "./attention.js";
 import type { Conductor } from "./conductor.js";
-import { stoppedReply, type TaskRun } from "./conversation-router.js";
+import { type Routed, stoppedReply, type TaskRun } from "./conversation-router.js";
 import { createFillers } from "./fillers.js";
 import type { LiveVoiceParts, LiveVoiceSession } from "./live-voice-parts.js";
 import { type SpokenAnswer, startSpokenAnswer } from "./spoken-answer.js";
@@ -207,6 +207,10 @@ export function createConversation(parts: ConversationParts): Conversation {
    * once it is free. `offered` once Varys has asked whether to say it.
    */
   let unheard: { text: string; offered: boolean; at: number } | undefined;
+  /** The user's words on their way to Claude, while where they go is worked out. */
+  let routing = 0;
+  /** How often the user stopped Claude: words still on their way when they did don't start it. */
+  let stops = 0;
 
   /** Plays a short sound on the device, such as the one that says Varys heard the user. */
   const playTone = (tone: AudioChunk) => {
@@ -534,7 +538,7 @@ export function createConversation(parts: ConversationParts): Conversation {
       answeredJustNow: lastSaidAt !== undefined && now() - lastSaidAt < acknowledgeMs,
       vouched: turn.vouched,
       canTell: hearing !== undefined,
-      working: [...answers].some((answer) => answer.running),
+      working: routing > 0 || [...answers].some((answer) => answer.running),
       talking:
         speaking() ||
         answers.size > 0 ||
@@ -704,7 +708,20 @@ export function createConversation(parts: ConversationParts): Conversation {
     const release = stayingOpen.hold();
     let answered = false;
     try {
-      const routed = await live.route(words, { working: answers.size > 0, deviceId });
+      const stopsBefore = stops;
+      routing += 1;
+      let routed: Routed;
+      try {
+        // Other words still on their way count as work, so "stop" stops them.
+        routed = await live.route(words, { working: answers.size > 0 || routing > 1, deviceId });
+      } finally {
+        routing -= 1;
+      }
+      // The user stopped Claude while the words were on their way: they don't start it now.
+      if (stops !== stopsBefore && "answer" in routed) {
+        live.log(`didn't hand "${words}" to Claude: the user stopped it first`);
+        return "";
+      }
       if ("stop" in routed) {
         stopAnswers();
         live.log("stopped Claude's task, as the user asked");
@@ -971,6 +988,7 @@ export function createConversation(parts: ConversationParts): Conversation {
    * goes too: passed on once it stops, it would start Claude again.
    */
   function stopAnswers(): void {
+    stops += 1;
     extra.length = 0;
     for (const spoken of answers) spoken.stop();
   }

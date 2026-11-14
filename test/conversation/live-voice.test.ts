@@ -1378,6 +1378,44 @@ describe("live voice", () => {
     expect(conductor.state("computer")).toBe("idle");
   });
 
+  it("starts no Claude run for a request the user stopped while it was still on its way", async () => {
+    let routedBack: (routed: Routed) => void = () => {};
+    let ran = false;
+    const t = setup({
+      route: (words, state) => {
+        t.routed.push(words);
+        if (words === "Open a PR in the game.") {
+          return new Promise<Routed>((resolve) => {
+            routedBack = resolve;
+          });
+        }
+        return Promise.resolve(state.working ? { stop: true } : { say: "" });
+      },
+    });
+    t.live.watch("computer");
+    t.wake("computer");
+    await flush();
+    const session = t.conversation.sessions[0];
+    void session?.handOff("Open a PR in the game.");
+    await vi.advanceTimersByTimeAsync(500);
+    // The user takes it back while Varys still works out where it goes.
+    await handOn(session, "Stop.");
+    expect(t.spoken).toEqual(["Okay, I stopped."]);
+    routedBack({
+      answer: async (onText) => {
+        ran = true;
+        onText("Opening the PR.");
+        return "Opening the PR.";
+      },
+    });
+    await flush();
+    expect(ran).toBe(false);
+    expect(t.routed).toEqual(["Open a PR in the game."]);
+    expect(t.lines).toContain(
+      `didn't hand "Open a PR in the game." to Claude: the user stopped it first`,
+    );
+  });
+
   it("runs no timer of its own once it has ended", async () => {
     let finish: (text: string) => void = () => {};
     const t = setup({
