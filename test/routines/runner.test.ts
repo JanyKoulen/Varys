@@ -4,7 +4,6 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createEventBus } from "../../src/core/event-bus.js";
 import type { VarysEvent } from "../../src/core/events.js";
-import { fakeAgent, fakeFrameSource } from "../../src/core/fakes.js";
 import type {
   AgentReply,
   AgentRequest,
@@ -14,6 +13,7 @@ import type {
 import { createRecentEvents } from "../../src/memory/recent-events.js";
 import type { Routine, Trigger } from "../../src/routines/routine.js";
 import { createRoutineRunner, type RoutineRun } from "../../src/routines/runner.js";
+import { fakeAgent, fakeFrameSource } from "../fakes.js";
 
 const at = new Date(2026, 9, 18, 8, 30).toISOString();
 const entered: VarysEvent = { type: "person_entered", deviceId: "laptop-camera", at };

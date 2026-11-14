@@ -1,6 +1,5 @@
 import { getEventListeners } from "node:events";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { audioStreamOf, silence } from "../../src/core/fakes.js";
 import type { AudioStream } from "../../src/core/providers.js";
 import { FRAME_SAMPLES } from "../../src/sensors/call-audio.js";
 import {
@@ -13,6 +12,7 @@ import {
   type SensorConnection,
 } from "../../src/sensors/hub.js";
 import type { SensorServerMessage } from "../../src/sensors/protocol.js";
+import { audioStreamOf, silence } from "../fakes.js";
 import { createFakePeer } from "./fake-peer.js";
 import { fakeJpeg } from "./fixtures.js";
 

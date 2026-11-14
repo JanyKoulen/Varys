@@ -8,9 +8,9 @@ import {
   type LiveVoiceSession,
 } from "../../src/conversation/live-voice.js";
 import { handOffSettleMs } from "../../src/conversation/turn-rules.js";
-import { fakeAudioSink, fakeAudioSource, fakeWakeWord, silence } from "../../src/core/fakes.js";
 import type { HandOff, VoiceProfile } from "../../src/core/providers.js";
 import type { Speech, SpeechMarks } from "../../src/voice/speech.js";
+import { fakeAudioSink, fakeAudioSource, fakeWakeWord, silence } from "../fakes.js";
 
 interface FakeSession extends LiveVoiceSession {
   sent: Int16Array[];

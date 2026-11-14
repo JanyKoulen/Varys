@@ -6,6 +6,10 @@ import { type App, type AppParts, createApp, type Device } from "../../src/app/a
 import { parseAppConfig } from "../../src/app/config.js";
 import { retryFileName } from "../../src/control/control-protocol.js";
 import { createEventBus } from "../../src/core/event-bus.js";
+import { varysPaths } from "../../src/core/paths.js";
+import type { AgentReply, TokenUsage } from "../../src/core/providers.js";
+import { ensureAgentWorkspace } from "../../src/memory/workspace.js";
+import type { ActivityDetail } from "../../src/server/activity.js";
 import {
   audioStreamOf,
   fakeAgent,
@@ -14,11 +18,7 @@ import {
   fakeFrameSource,
   fakeTextToSpeech,
   silence,
-} from "../../src/core/fakes.js";
-import { varysPaths } from "../../src/core/paths.js";
-import type { AgentReply, TokenUsage } from "../../src/core/providers.js";
-import { ensureAgentWorkspace } from "../../src/memory/workspace.js";
-import type { ActivityDetail } from "../../src/server/activity.js";
+} from "../fakes.js";
 
 const at = new Date(2026, 9, 18, 8, 30).toISOString();
 

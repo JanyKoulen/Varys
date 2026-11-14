@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { chooseVoice, type VoiceSetupDependencies } from "../../src/app/voice-setup.js";
-import { fakeSpeechToText, fakeTextToSpeech } from "../../src/core/fakes.js";
 import type { KeyCheck } from "../../src/setup/openai-check.js";
 import { parseVoiceConfig } from "../../src/voice/index.js";
+import { fakeSpeechToText, fakeTextToSpeech } from "../fakes.js";
 
 function config(raw: unknown, key?: string) {
   return parseVoiceConfig(raw, {

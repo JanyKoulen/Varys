@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type WebSocket from "ws";
-import { audioStreamOf } from "../../src/core/fakes.js";
 import { encodeFrame } from "../../src/sensors/binary.js";
+import { audioStreamOf } from "../fakes.js";
 import { fakeJpeg } from "../sensors/fixtures.js";
 import { dialVarys, peak, sine } from "./call-phone.js";
 import { messageQueue, ofType, openSocket, startTestServer, type TestServer } from "./helpers.js";

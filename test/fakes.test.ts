@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import type { AgentRequest, WakeDetection } from "../src/core/providers.js";
 import {
   audioStreamOf,
   fakeAgent,
@@ -11,8 +12,7 @@ import {
   fakeTextToSpeech,
   fakeWakeWord,
   silence,
-} from "../../src/core/fakes.js";
-import type { AgentRequest, WakeDetection } from "../../src/core/providers.js";
+} from "./fakes.js";
 
 const request: AgentRequest = {
   runId: "run-1",

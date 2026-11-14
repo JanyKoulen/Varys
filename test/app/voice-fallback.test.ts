@@ -1,14 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { withSpeechFallback, withTranscriptionFallback } from "../../src/app/voice-fallback.js";
-import {
-  audioStreamOf,
-  fakeSpeechToText,
-  fakeTextToSpeech,
-  silence,
-} from "../../src/core/fakes.js";
 import type { AudioChunk, AudioStream, TextToSpeech } from "../../src/core/providers.js";
 import { createAsyncQueue } from "../../src/voice/async-queue.js";
 import { SpeechStalled } from "../../src/voice/audio.js";
+import { audioStreamOf, fakeSpeechToText, fakeTextToSpeech, silence } from "../fakes.js";
 
 async function collect(stream: AudioStream): Promise<AudioChunk[]> {
   const chunks: AudioChunk[] = [];

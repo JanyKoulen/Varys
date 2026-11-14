@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { fakeAudioSource } from "../../src/core/fakes.js";
 import { createMicDiagnostics, observeMicrophones } from "../../src/voice/mic-diagnostics.js";
+import { fakeAudioSource } from "../fakes.js";
 
 const sampleRate = 16_000;
 

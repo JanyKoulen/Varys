@@ -1,5 +1,6 @@
-import type { Unsubscribe } from "./event-bus.js";
-import { timestampNow } from "./events.js";
+// Stand-ins for Varys's providers (agent, voices, camera, microphone) that tests drive by hand.
+import type { Unsubscribe } from "../src/core/event-bus.js";
+import { timestampNow } from "../src/core/events.js";
 import type {
   Agent,
   AgentReply,
@@ -21,7 +22,7 @@ import type {
   VoiceProfile,
   WakeDetection,
   WakeWord,
-} from "./providers.js";
+} from "../src/core/providers.js";
 
 // In-memory providers for tests. They never touch devices, the network or real agent CLIs.
 
