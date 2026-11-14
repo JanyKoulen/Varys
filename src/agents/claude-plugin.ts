@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { isRecord } from "../core/unknown.js";
 
 /** The Varys plugin in Claude Code: plugin `varys` from the marketplace `varys`. */
 export const varysPluginId = "varys@varys";
@@ -12,13 +13,9 @@ export function claudeSettingsPath(env: NodeJS.ProcessEnv = process.env, home = 
 
 /** Whether Claude Code settings turn the Varys plugin on. */
 export function varysPluginEnabledIn(settings: unknown): boolean {
-  if (typeof settings !== "object" || settings === null) return false;
-  const enabled = (settings as Record<string, unknown>).enabledPlugins;
-  return (
-    typeof enabled === "object" &&
-    enabled !== null &&
-    (enabled as Record<string, unknown>)[varysPluginId] === true
-  );
+  return isRecord(settings) && isRecord(settings.enabledPlugins)
+    ? settings.enabledPlugins[varysPluginId] === true
+    : false;
 }
 
 /** Whether the user's Claude Code has the Varys plugin on, from its settings file alone. */

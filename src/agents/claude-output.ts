@@ -1,4 +1,5 @@
 import type { AgentAvailability, AgentReply, TokenUsage } from "../core/providers.js";
+import { isRecord } from "../core/unknown.js";
 import type { CommandResult } from "./process.js";
 import {
   clampSpoken,
@@ -26,9 +27,7 @@ interface ClaudeResult {
 }
 
 function asRecord(value: unknown): Record<string, unknown> | undefined {
-  return typeof value === "object" && value !== null
-    ? (value as Record<string, unknown>)
-    : undefined;
+  return isRecord(value) ? value : undefined;
 }
 
 function count(value: unknown): number {

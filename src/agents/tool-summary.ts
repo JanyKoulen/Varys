@@ -1,3 +1,5 @@
+import { recordOrEmpty } from "../core/unknown.js";
+
 const maxSummary = 160;
 
 /** Input fields that say best what a call does, in order of preference. */
@@ -26,11 +28,11 @@ function clip(text: string): string {
 export function summarizeToolInput(input: unknown): string | undefined {
   if (typeof input === "string") return input.trim() === "" ? undefined : clip(input);
   if (typeof input !== "object" || input === null) return undefined;
-  const record = input as Record<string, unknown>;
+  const record = recordOrEmpty(input);
   for (const key of telling) {
     const value = record[key];
     if (typeof value === "string" && value.trim() !== "") return clip(value);
   }
-  const json = JSON.stringify(record);
+  const json = JSON.stringify(input);
   return json === "{}" ? undefined : clip(json);
 }

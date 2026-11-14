@@ -9,7 +9,7 @@ import type {
   SessionShow,
   ShownChat,
 } from "../core/providers.js";
-import { errorMessage } from "../core/unknown.js";
+import { errorMessage, isRecord, recordOrEmpty } from "../core/unknown.js";
 import { type ClaudeCodeOptions, claudeCodeArgs } from "./claude-args.js";
 import {
   claudeCodeReply,
@@ -68,39 +68,31 @@ function lineKind(line: string): LineKind {
   } catch {
     return { kind: "other" };
   }
-  if (typeof event !== "object" || event === null) return { kind: "other" };
-  const record = event as Record<string, unknown>;
+  if (!isRecord(event)) return { kind: "other" };
+  const record = event;
   if (record.type === "result") return { kind: "result" };
   if (record.type === "system" && record.subtype === "init") return { kind: "turn" };
   if (record.type === "system" && record.subtype === "compact_boundary") {
-    const meta = record.compact_metadata as Record<string, unknown> | undefined;
-    const after = meta?.post_tokens;
+    const after = recordOrEmpty(record.compact_metadata).post_tokens;
     return typeof after === "number" && after > 0
       ? { kind: "compacted", contextTokens: after }
       : { kind: "compacted" };
   }
   // A step of the main conversation, not of a helper agent, which has a context of its own.
   if (record.type === "assistant" && record.parent_tool_use_id == null) {
-    const message = record.message as Record<string, unknown> | undefined;
-    const tokens = contextSize(message?.usage);
+    const tokens = contextSize(recordOrEmpty(record.message).usage);
     if (tokens !== undefined) return { kind: "other", contextTokens: tokens };
   }
   if (record.type === "control_response") {
-    const response = record.response as Record<string, unknown> | undefined;
-    if (typeof response?.request_id === "string") {
+    const response = recordOrEmpty(record.response);
+    if (typeof response.request_id === "string") {
       const said = response.response;
       return {
         kind: "control",
         requestId: response.request_id,
         answer:
           response.subtype === "success"
-            ? {
-                ok: true,
-                response:
-                  typeof said === "object" && said !== null
-                    ? (said as Record<string, unknown>)
-                    : {},
-              }
+            ? { ok: true, response: recordOrEmpty(said) }
             : {
                 ok: false,
                 error: typeof response.error === "string" ? response.error : "refused",
@@ -109,8 +101,7 @@ function lineKind(line: string): LineKind {
     }
   }
   if (record.type === "user" && record.isReplay === true) {
-    const message = record.message as Record<string, unknown> | undefined;
-    return { kind: "replayed", text: messageText(message?.content) };
+    return { kind: "replayed", text: messageText(recordOrEmpty(record.message).content) };
   }
   return { kind: "other" };
 }
@@ -121,8 +112,8 @@ function messageText(content: unknown): string {
   if (!Array.isArray(content)) return "";
   return content
     .map((block) => {
-      const part = block as Record<string, unknown> | null;
-      return part?.type === "text" && typeof part.text === "string" ? part.text : "";
+      const part = recordOrEmpty(block);
+      return part.type === "text" && typeof part.text === "string" ? part.text : "";
     })
     .filter((text) => text !== "")
     .join("\n");
