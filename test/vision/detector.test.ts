@@ -172,6 +172,28 @@ describe("createThreadDetector", () => {
     await detector.close();
   });
 
+  it("fails a check waiting for a thread that is starting again when it is closed", async () => {
+    let time = 0;
+    const threads = [
+      channelThread(fakeRunner(3).runner),
+      channelThread(async () => {
+        throw new Error("the model file is gone");
+      }),
+    ];
+    let started = 0;
+    const detector = await createThreadDetector({
+      start: () => (threads[started++] as ReturnType<typeof channelThread>).thread,
+      threshold: 0.5,
+      now: () => time,
+    });
+    threads[0]?.crash(new Error("crashed"));
+    time += 10_000;
+    // Varys stops while the new thread is still loading its model.
+    const failed = expect(detector.detect(frame)).rejects.toThrow("closed");
+    await detector.close();
+    await failed;
+  });
+
   it("stops a thread that stops answering and starts a fresh one", async () => {
     // Only the watchdog's clock is faked; the thread's messages still travel for real.
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });

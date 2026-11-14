@@ -174,6 +174,8 @@ export async function createThreadDetector(options: {
       if (closing) return;
       closing = true;
       const current = thread;
+      // As if it were lost, so a check still waiting for it to start fails too.
+      loseThread?.(new Error("The person check is closed"));
       thread = undefined;
       failAll(new Error("The person check is closed"));
       if (current === undefined) return;
