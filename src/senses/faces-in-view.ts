@@ -30,6 +30,13 @@ export interface FacesInView {
   describe(deviceId: string, now: number): string | undefined;
   /** "you, facing the camera", for the verbose camera line. */
   brief(deviceId: string, now: number): string | undefined;
+  /**
+   * Whether someone faces this camera now: "facing" for the user head on (anyone, until Varys
+   * knows their face), "away" when nobody is in view or they are turned away, undefined when the
+   * camera has sent nothing lately. With the computer's own camera, it says whether the user
+   * looks at the screen.
+   */
+  watching(deviceId: string, now: number): "facing" | "away" | undefined;
   /** Where the faces are in this camera's latest frame, and which one is the user's. */
   boxes(deviceId: string, now: number): { box: FaceBox; you: boolean }[];
   /** Whether Varys knows the user's face yet. */
@@ -144,6 +151,13 @@ export function createFacesInView(yourFace: YourFace): FacesInView {
           unclear === 1 ? "1 face too small to tell" : `${unclear} faces too small to tell`,
         );
       return parts.join(", ");
+    },
+    watching(deviceId, now) {
+      const sighting = latest(deviceId, now);
+      if (sighting === undefined) return undefined;
+      const headOn = (face: SeenFace) => Math.abs(face.turn) <= facingTurn;
+      if (!yourFace.ready()) return sighting.faces.some(headOn) ? "facing" : "away";
+      return who(sighting).facing ? "facing" : "away";
     },
     boxes(deviceId, now) {
       const sighting = latest(deviceId, now);

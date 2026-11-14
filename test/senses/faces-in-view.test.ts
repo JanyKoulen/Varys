@@ -65,6 +65,29 @@ describe("createFacesInView", () => {
     expect(faces.brief("desk", 1000)).toBe("1 other face");
   });
 
+  it("says whether the user faces the camera now", () => {
+    const faces = knowing();
+    faces.saw("desk", [seen(1)], 0);
+    expect(faces.watching("desk", 1000)).toBe("facing");
+    // Turned to a phone, or someone else at the screen: not the user looking.
+    faces.saw("desk", [seen(1, { turn: 0.6 })], 1000);
+    expect(faces.watching("desk", 2000)).toBe("away");
+    faces.saw("desk", [seen(2)], 2000);
+    expect(faces.watching("desk", 3000)).toBe("away");
+    faces.saw("desk", [], 3000);
+    expect(faces.watching("desk", 4000)).toBe("away");
+    // The camera has sent nothing lately, or never.
+    expect(faces.watching("desk", 60_000)).toBeUndefined();
+    expect(faces.watching("hall", 0)).toBeUndefined();
+
+    // Before Varys knows the user's face, anyone head on counts.
+    const learning = createFacesInView(createYourFace({ file: "face.json", save: async () => {} }));
+    learning.saw("desk", [seen(2)], 0);
+    expect(learning.watching("desk", 0)).toBe("facing");
+    learning.saw("desk", [seen(2, { turn: 0.6 })], 0);
+    expect(learning.watching("desk", 0)).toBe("away");
+  });
+
   it("can't tell without a recent face", () => {
     const faces = knowing();
     expect(faces.describe("desk", 0)).toBeUndefined();
