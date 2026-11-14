@@ -8,6 +8,11 @@ import { withoutName } from "./wake-phrase.js";
 const sampleRate = 16_000;
 /** The room still echoes the question for a moment after playback ends. */
 const playbackTailMs = 750;
+/**
+ * Speech that went on after an answer was heard belongs to the next listen on the device if it
+ * starts this soon, as when the user keeps talking to the local voice. Later, it is old.
+ */
+const carryMs = 1000;
 const maxAnswerChars = 2000;
 
 /** Reports when Varys's own speech is playing on a device (the sensors hub provides one). */
@@ -57,6 +62,16 @@ export function createAnswerCaptureWith(
   const now = parts.now ?? Date.now;
   const maxSpeech = (parts.settings.maxCommandMs / 1000) * sampleRate;
   const listening = new Map<string, number>();
+  /** When Varys's speech last played on each device, so its echo isn't taken for an answer. */
+  const playedAt = new Map<string, number>();
+  parts.speaking?.onSpeaking((deviceId, speaking) => {
+    if (!speaking) playedAt.set(deviceId, now());
+  });
+  /** What a listen that heard its answer left unheard: speech that came on meanwhile. */
+  const leftovers = new Map<
+    string,
+    { detector: SpeechDetector; segments: SpeechSegment[]; at: number }
+  >();
 
   const listen = (deviceId: string, timeoutMs: number, signal?: AbortSignal) =>
     new Promise<string>((resolve) => {
@@ -66,7 +81,12 @@ export function createAnswerCaptureWith(
       }
       listening.set(deviceId, (listening.get(deviceId) ?? 0) + 1);
       const startedAt = now();
-      const detector = parts.createDetector();
+      const left = leftovers.get(deviceId);
+      leftovers.delete(deviceId);
+      const carried = left !== undefined && now() - left.at <= carryMs ? left : undefined;
+      // Without a speaking signal, all there is to go by is that the question just played.
+      if (parts.speaking === undefined) playedAt.set(deviceId, startedAt);
+      const detector = carried?.detector ?? parts.createDetector();
       let speech = 0;
       let transcribing = false;
       /** Speech that ended while an earlier segment was being transcribed. */
@@ -106,6 +126,7 @@ export function createAnswerCaptureWith(
               // "Hey Varys, yes" answers the question too.
               const answer = withoutName(text).slice(0, maxAnswerChars);
               if (answer !== "") {
+                leftovers.set(deviceId, { detector, segments: waiting.splice(0), at: now() });
                 finish(answer);
                 return;
               }
@@ -124,7 +145,8 @@ export function createAnswerCaptureWith(
 
       const unsubscribe = parts.audioSource.onAudio(deviceId, (audio) => {
         if (done || timedOut || audio.length === 0) return;
-        if (parts.speaking?.isSpeaking(deviceId) === true || now() - startedAt < playbackTailMs) {
+        if (parts.speaking?.isSpeaking(deviceId) === true) playedAt.set(deviceId, now());
+        if (now() - (playedAt.get(deviceId) ?? Number.NEGATIVE_INFINITY) < playbackTailMs) {
           skipped += audio.length;
           return;
         }
@@ -147,6 +169,7 @@ export function createAnswerCaptureWith(
       }, timeoutMs);
       timer.unref?.();
       signal?.addEventListener("abort", onAbort);
+      if (carried !== undefined) transcribe(carried.segments);
     });
 
   return {

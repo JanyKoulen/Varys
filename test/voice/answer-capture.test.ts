@@ -43,6 +43,8 @@ function fakeDetector(): SpeechDetector {
 
 function setup(options: { speaking?: boolean; replies?: Array<string | Error> } = {}) {
   let clock = 0;
+  let speaking = options.speaking === true;
+  const speakingHandlers = new Set<(deviceId: string, speaking: boolean) => void>();
   const handlers = new Map<string, (audio: Int16Array) => void>();
   const audioSource: AudioSource = {
     onAudio(deviceId, handler) {
@@ -63,8 +65,11 @@ function setup(options: { speaking?: boolean; replies?: Array<string | Error> } 
       },
     },
     speaking: {
-      isSpeaking: () => options.speaking === true,
-      onSpeaking: () => () => {},
+      isSpeaking: () => speaking,
+      onSpeaking: (handler) => {
+        speakingHandlers.add(handler);
+        return () => speakingHandlers.delete(handler);
+      },
     },
     settings: { maxCommandMs: 2000 },
     createDetector: fakeDetector,
@@ -82,6 +87,11 @@ function setup(options: { speaking?: boolean; replies?: Array<string | Error> } 
     tick: (ms: number) => {
       clock += ms;
     },
+    /** Varys starts or stops speaking on the device. */
+    speak: (deviceId: string, now: boolean) => {
+      speaking = now;
+      for (const handler of speakingHandlers) handler(deviceId, now);
+    },
   };
 }
 
@@ -98,12 +108,34 @@ describe("answer capture", () => {
   });
 
   it("ignores the echo of the question right after it played", async () => {
-    const { listen, emit, heard, tick } = setup();
+    const { listen, emit, heard, tick, speak } = setup();
+    speak("phone", true);
+    speak("phone", false);
     const answer = listen("phone", 50);
     emit("phone", loud(), quiet());
     expect(await answer).toBe("");
     expect(heard).toEqual([]);
     tick(0);
+  });
+
+  it("ignores the echo when Varys stops speaking while it listens", async () => {
+    const { listen, emit, heard, tick, speak } = setup({ speaking: true });
+    const answer = listen("phone", 50);
+    tick(5000);
+    emit("phone", loud(), loud());
+    speak("phone", false);
+    tick(100);
+    emit("phone", loud(), quiet());
+    expect(await answer).toBe("");
+    expect(heard).toEqual([]);
+  });
+
+  it("hears an answer said at once when nothing was playing", async () => {
+    const { listen, emit, tick } = setup();
+    const answer = listen("phone", 50);
+    tick(100);
+    emit("phone", loud(), loud(), quiet());
+    expect(await answer).toBe("Yes, go ahead.");
   });
 
   it("ignores audio while Varys is speaking on the device", async () => {
@@ -173,6 +205,32 @@ describe("answer capture", () => {
     emit("phone", loud(), loud(), loud(), quiet());
     expect(await answer).toBe("Yes, go ahead.");
     expect(heard).toEqual([chunkSize, chunkSize * 3]);
+  });
+
+  it("gives what the user went on to say meanwhile to the next listen, as the local voice asks", async () => {
+    const { listen, emit, heard, tick } = setup({
+      replies: ["Open the report.", "and send it to Sam."],
+    });
+    const first = listen("phone", 5000);
+    tick(1000);
+    emit("phone", loud(), quiet());
+    // Said while the first part is still being transcribed.
+    emit("phone", loud(), loud(), quiet());
+    expect(await first).toBe("Open the report.");
+    expect(await listen("phone", 50)).toBe("and send it to Sam.");
+    expect(heard).toEqual([chunkSize, chunkSize * 2]);
+  });
+
+  it("keeps speech left over from an answer out of a question asked later", async () => {
+    const { listen, emit, heard, tick } = setup({ replies: ["Yes.", "No."] });
+    const first = listen("phone", 5000);
+    tick(1000);
+    emit("phone", loud(), quiet());
+    emit("phone", loud(), loud(), quiet());
+    expect(await first).toBe("Yes.");
+    tick(30_000);
+    expect(await listen("phone", 50)).toBe("");
+    expect(heard).toEqual([chunkSize]);
   });
 
   it("drops a wake phrase in front of the answer, but keeps a plain okay", async () => {
