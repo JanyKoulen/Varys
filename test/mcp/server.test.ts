@@ -1,5 +1,6 @@
+import { getEventListeners } from "node:events";
 import { PassThrough } from "node:stream";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   type ControlClient,
   ControlError,
@@ -277,6 +278,39 @@ describe("MCP handler", () => {
       { text: "Hi.", agent: { id: "a3", name: "site, fix the zap" } },
     ]);
     await handle.close();
+  });
+
+  it("keeps no more than one beat's listener while a session stays open", async () => {
+    const { client } = fakeClient();
+    // The signals the handler listens on, to count what each holds.
+    const signals = new Set<AbortSignal>();
+    const listen = AbortSignal.prototype.addEventListener;
+    const spy = vi.spyOn(AbortSignal.prototype, "addEventListener").mockImplementation(function (
+      this: AbortSignal,
+      ...args
+    ) {
+      signals.add(this);
+      listen.apply(this, args);
+    });
+    const handle = createMcpHandler({
+      client,
+      version: "0",
+      inbox: true,
+      folder: "/home/alex/site",
+      newId: () => "a4",
+      harness: async () => undefined,
+      heartbeatMs: 1,
+    });
+    try {
+      await handle(call(1, "initialize", { clientInfo: { name: "claude-code" } }));
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      for (const signal of signals) {
+        expect(getEventListeners(signal, "abort").length).toBeLessThanOrEqual(1);
+      }
+    } finally {
+      spy.mockRestore();
+      await handle.close();
+    }
   });
 
   it("doesn't check in Varys's own runs", async () => {

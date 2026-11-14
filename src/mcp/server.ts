@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { createInterface } from "node:readline";
+import { setTimeout as sleep } from "node:timers/promises";
 import { z } from "zod";
 import type { AgentKind } from "../agents/kind.js";
 import { allSessionAgents, builtInAgents, findSessionAgent } from "../agents/kinds.js";
@@ -171,11 +172,8 @@ export function createMcpHandler(options: McpServerOptions): McpHandler {
     while (!stopped.signal.aborted) {
       // Varys isn't running or restarted: the next beat lists the session again.
       await checkIn().catch(() => {});
-      await new Promise((resolve) => {
-        const timer = setTimeout(resolve, heartbeatMs);
-        timer.unref?.();
-        stopped.signal.addEventListener("abort", () => resolve(undefined), { once: true });
-      });
+      // Lets go of its abort listener after each beat: the session can stay open for days.
+      await sleep(heartbeatMs, undefined, { signal: stopped.signal, ref: false }).catch(() => {});
     }
   };
 
