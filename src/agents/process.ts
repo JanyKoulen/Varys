@@ -1,5 +1,6 @@
 import { type ChildProcess, spawn } from "node:child_process";
-import { basename } from "node:path";
+import { statSync } from "node:fs";
+import { basename, isAbsolute } from "node:path";
 
 export interface CommandOptions {
   cwd: string;
@@ -37,9 +38,51 @@ const afterExitGraceMs = 500;
 
 const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
+/** Programs that run a script named by their next word, e.g. npm's `node …/bin/claude`. */
+const interpreter = /^(node(js)?|bun|deno|python[\d.]*|(ba|da|z)?sh)(\.exe)?$/i;
+
+/** At most this many spaces are tried inside a path, so a long command line costs little. */
+const maxSpacesInPath = 8;
+
+function isFile(path: string): boolean {
+  try {
+    return statSync(path, { throwIfNoEntry: false })?.isFile() === true;
+  } catch {
+    return false;
+  }
+}
+
 /**
- * Whether a command line runs `program`, by the program itself (`claude`, `claude.exe`,
- * `claude-2.1`) or by the npm package whose script it runs (`node …/@scope/name/cli.js`).
+ * The first two words of a command line as `ps` shows it: the program, and what it runs. `ps`
+ * joins words with spaces, so a path with a space in it, e.g. "/Users/Ann Lee/.local/bin/claude",
+ * is taken whole only where that file exists.
+ */
+function leadingWords(command: string): string[] {
+  const words: string[] = [];
+  let rest = command.trim();
+  while (words.length < 2 && rest !== "") {
+    let word = rest.split(/\s/, 1)[0] ?? rest;
+    if (isAbsolute(word)) {
+      // Where the word could end instead, longest first: before a later space, or at the end.
+      const ends = [...rest.matchAll(/\s+/g), { index: rest.length }]
+        .map((at) => at.index)
+        .filter((end) => end > word.length)
+        .slice(0, maxSpacesInPath)
+        .reverse();
+      const end = ends.find((at) => isFile(rest.slice(0, at)));
+      if (end !== undefined) word = rest.slice(0, end);
+    }
+    words.push(word);
+    rest = rest.slice(word.length).trimStart();
+  }
+  return words;
+}
+
+/**
+ * Whether a command line runs `program`: the program itself (`claude`, `claude.exe`,
+ * `codex-aarch64-apple-darwin`), its script run by an interpreter (`node …/bin/claude`), or the
+ * npm package's script (`node …/@scope/name/cli.js`). Only the script's own name counts, so
+ * `node claude-helper.js` or `vim CLAUDE.md` is something else.
  */
 export function runsProgram(command: string, program: string, npmPackage?: string): boolean {
   const own = new RegExp(`^${escapeRegExp(program)}([-.][\\w.-]*)?$`, "i");
@@ -48,10 +91,14 @@ export function runsProgram(command: string, program: string, npmPackage?: strin
     npmPackage === undefined
       ? undefined
       : new RegExp(`${sep}${npmPackage.split("/").map(escapeRegExp).join(sep)}${sep}`);
-  return command
-    .split(/\s+/)
-    .slice(0, 2)
-    .some((part) => own.test(basename(part)) || script?.test(part) === true);
+  const [runs, runsFile] = leadingWords(command);
+  if (runs === undefined) return false;
+  if (own.test(basename(runs)) || script?.test(runs) === true) return true;
+  return (
+    runsFile !== undefined &&
+    interpreter.test(basename(runs)) &&
+    (basename(runsFile).toLowerCase() === program.toLowerCase() || script?.test(runsFile) === true)
+  );
 }
 
 /** Quotes a word for a POSIX shell, unless it needs no quoting. */

@@ -1,5 +1,8 @@
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { consumeLines, runCommand } from "../../src/agents/process.js";
+import { consumeLines, runCommand, runsProgram } from "../../src/agents/process.js";
 
 const node = process.execPath;
 const base = { cwd: process.cwd(), env: process.env, timeoutMs: 10_000, killGraceMs: 200 };
@@ -167,5 +170,45 @@ describe("runCommand", () => {
     const events = lines.filter((line) => line !== marker).map((line) => JSON.parse(line));
     expect(events[0]).toEqual({ type: "event", i: 0 });
     expect(events.at(-1)).toEqual({ type: "result", result: "done" });
+  });
+});
+
+describe("runsProgram", () => {
+  const claude = (command: string) => runsProgram(command, "claude", "@anthropic-ai/claude-code");
+
+  it("knows the program, its build, its npm script and its package's script", () => {
+    expect(claude("claude")).toBe(true);
+    expect(claude("/Users/sam/.local/bin/claude --resume abc")).toBe(true);
+    expect(claude("claude.exe -p")).toBe(true);
+    expect(claude("node /Users/sam/.nvm/versions/node/v22.11.0/bin/claude --continue")).toBe(true);
+    expect(claude("node /usr/lib/node_modules/@anthropic-ai/claude-code/cli.js")).toBe(true);
+    expect(runsProgram("/opt/homebrew/lib/codex-aarch64-apple-darwin", "codex")).toBe(true);
+  });
+
+  it("doesn't take another program for it because a word names it", () => {
+    expect(claude("node /Users/sam/tools/claude-helper.js")).toBe(false);
+    expect(claude("vim CLAUDE.md")).toBe(false);
+    expect(claude("/usr/bin/vim /Users/sam/notes/claude")).toBe(false);
+    expect(claude("/usr/bin/vim notes/claude")).toBe(false);
+    expect(claude("/bin/zsh -c claude")).toBe(false);
+  });
+
+  it("knows it in a folder with a space in its path, by the files that are there", async () => {
+    const home = await mkdtemp(join(tmpdir(), "varys runs program "));
+    try {
+      const bin = join(home, "Ann Lee", "bin");
+      await mkdir(bin, { recursive: true });
+      for (const file of ["node", "claude", "helper.js"]) await writeFile(join(bin, file), "");
+      expect(claude(`${join(bin, "claude")} --resume abc`)).toBe(true);
+      expect(claude(`${join(bin, "node")} ${join(bin, "claude")}`)).toBe(true);
+      expect(claude(join(bin, "claude"))).toBe(true);
+      // A folder named for the program, holding something else, isn't it.
+      const named = join(home, "claude dev");
+      await mkdir(named);
+      await writeFile(join(named, "node"), "");
+      expect(claude(`${join(named, "node")} ${join(bin, "helper.js")}`)).toBe(false);
+    } finally {
+      await rm(home, { recursive: true, force: true });
+    }
   });
 });
