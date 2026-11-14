@@ -871,6 +871,19 @@ describe("varys commands", () => {
       expect(varysNote(true)).toContain("then messages this session so you can carry on");
     });
 
+    it("tells a new Cursor chat about Varys in Cursor's own words", async () => {
+      const { client } = fakeClient();
+      const started = await exec(["notify", "--source", "cursor"], {
+        client,
+        stdin: JSON.stringify({
+          hook_event_name: "sessionStart",
+          conversation_id: "c1",
+          workspace_roots: ["/home/alex/app"],
+        }),
+      });
+      expect(JSON.parse(started.out)).toEqual({ additional_context: varysNote(false) });
+    });
+
     it("only updates the agent list when a session starts or finishes, and ends it on exit", async () => {
       const { client, calls } = fakeClient();
       const started = await exec(["notify", "--source", "claude-code"], {

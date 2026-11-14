@@ -30,6 +30,16 @@ export function varysNote(takesMessages: boolean): string {
 }
 
 /**
+ * A SessionStart hook's answer that adds `text` to the new session's context, in the agent's own
+ * words: Cursor has a key of its own; Claude Code's form is also Codex's and Gemini CLI's.
+ */
+export function sessionStartAnswer(source: string, text: string): Record<string, unknown> {
+  return source === "cursor"
+    ? { additional_context: text }
+    : { hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: text } };
+}
+
+/**
  * Called from agents' hooks, e.g. Claude Code's and Codex's. It must never block or fail the user's session, so
  * it always prints JSON (`{}` unless it has something to add; Codex expects JSON from hooks)
  * and exits 0.
@@ -96,12 +106,9 @@ export const command: Command = {
             }
             // Varys answered, so it is running: tell the new session it can use it.
             if (starting) {
-              result = JSON.stringify({
-                hookSpecificOutput: {
-                  hookEventName: "SessionStart",
-                  additionalContext: varysNote(socket !== undefined && socket !== ""),
-                },
-              });
+              result = JSON.stringify(
+                sessionStartAnswer(source, varysNote(socket !== undefined && socket !== "")),
+              );
             }
           })(),
         );
