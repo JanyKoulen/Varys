@@ -81,6 +81,25 @@ describe("varys start", () => {
     expect(await client.places()).toEqual([expect.objectContaining({ id: "home" })]);
   });
 
+  it("refuses to start a second Varys while one is running, and leaves the first alone", async () => {
+    await startVarys();
+    const second: string[] = [];
+    await expect(
+      start(
+        { port: 0, verbose: false },
+        {
+          paths: varysPaths(env),
+          env,
+          output: { out: (line) => second.push(line), err: (line) => second.push(line) },
+          stop: new Promise<void>(() => {}),
+        },
+      ),
+    ).rejects.toThrow(/already running/);
+    expect(second).toEqual([]);
+    const client = createControlClient({ home: env.VARYS_HOME as string });
+    expect(await client.places()).toEqual([expect.objectContaining({ id: "home" })]);
+  });
+
   it("stops when asked, and lets go of its port and control file", async () => {
     await startVarys();
     const client = createControlClient({ home: env.VARYS_HOME as string });

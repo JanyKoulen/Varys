@@ -15,6 +15,7 @@ import { createRunQueue } from "../agents/run-queue.js";
 import { openedChatNote, openNewChat } from "../chats/desktop-app.js";
 import { processAlive } from "../chats/harness.js";
 import { createProjects, savedSessions } from "../chats/projects.js";
+import { createControlClient } from "../control/control-client.js";
 import { startControlServer } from "../control/control-server.js";
 import { createConductor } from "../conversation/conductor.js";
 import { createConversationTasks } from "../conversation/conversation-tasks.js";
@@ -136,6 +137,17 @@ export async function start(
   },
 ): Promise<number> {
   const { paths, output, env } = context;
+  // A second Varys would hear the same microphone, run every routine twice and write over the
+  // first one's files, such as when schedules last ran.
+  const runningAlready = await createControlClient(paths)
+    .sensors()
+    .then(
+      () => true,
+      () => false,
+    );
+  if (runningAlready) {
+    throw new UsageError("Varys is already running. Stop it first (Ctrl+C where it runs).");
+  }
   // Everything printed also goes to today's trace file, with what --verbose would add.
   const traceFile = createTraceFile({
     dir: paths.logs,
