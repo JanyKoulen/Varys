@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { AgentInfo } from "../chats/agent-registry.js";
-import type { ControlClient } from "../control/control-client.js";
+import { type ControlClient, NotRunningError } from "../control/control-client.js";
 import { maxKeyFrames, maxObserveSeconds } from "../control/control-protocol.js";
 import { customEventNameProblem } from "../core/events.js";
 import { soundEventNames } from "../core/sounds.js";
@@ -162,7 +162,7 @@ const say = tool({
     openWorldHint: false,
   },
   description:
-    "Say something out loud to the user through Varys's speaker. Keep it to one or two short sentences.",
+    "Say a short line out loud to the user through Varys's speaker, for when they may be away from the screen: something they asked to hear, or want to know right now (a long task is done, you need them). It is spoken, so one or two plain sentences: no markdown, links, file paths or code. Don't narrate progress.",
   args: z.object({
     text: z.string().min(1).max(2000).describe("What to say"),
     device: deviceArg("Speaker"),
@@ -194,7 +194,7 @@ const look = tool({
     openWorldHint: false,
   },
   description:
-    "Get the current frame from one of Varys's cameras, to see the room or what the user shows you. When the user wants a picture taken, to keep or send, set photo: Varys takes one full-quality photo, saves it as a JPEG file and returns its path with a smaller copy to look at. Send or attach that file as it is.",
+    "See through one of Varys's cameras: the current frame, to see the room or what the user holds up. For who is there or what was heard, call now first: it is cheaper and has no picture. When the user wants a picture taken, to keep or send, set photo: Varys saves one full-quality JPEG in ~/Pictures/Varys and returns its path with a smaller copy to look at; send or attach that file as it is. Describe people only as far as the task needs.",
   args: z.object({
     device: deviceArg("Camera"),
     photo: z
@@ -231,7 +231,7 @@ const now = tool({
   name: "now",
   annotations: { title: "What Varys senses now", readOnlyHint: true, openWorldHint: false },
   description:
-    'What Varys senses right now, in a few lines and no picture: who is in view and whether it\'s the user, everyday things in view such as a cat or a cup, what the microphone hears, sounds and light in the last minute, and whether a conversation is open. E.g. before speaking up, or for "who\'s there?" or "what was that sound?". Use look to see the picture.',
+    'What Varys senses right now, in a few lines and no picture: who is in view and whether it\'s the user, everyday things in view such as a cat or a cup, what the microphone hears, sounds and light in the last minute, what Varys is waiting for, and whether a conversation is open. The cheap first check: before speaking up when the user may be away, and for "is anyone here?", "who\'s there?" or "what was that sound?". Use look to see the picture.',
   args: z.object({
     place: z
       .string()
@@ -250,7 +250,7 @@ const watch = tool({
   name: "watch",
   annotations: { title: "Watch for a while", readOnlyHint: true, openWorldHint: false },
   description:
-    "Watch a place for a while, e.g. while the user shows you something for a few minutes, then get back what happened: who was in view, how much moved and when, a movement that repeated and how often, what was heard, and the few frames that differ most, instead of every frame. Returns when the time is up. For a single moment, use now or look.",
+    'Watch a place for a while ("watch me do this", "keep an eye on it for a few minutes"), using no tokens meanwhile, then get back what happened: who was in view, how much moved and when, a movement that repeated and how often (e.g. squats), what was heard, and the few frames that differ most. The counts come from the picture changing, so check them against the frames. Returns when the time is up. For a single moment, use now or look; to wait until something happens, use when.',
   args: z.object({
     seconds: z
       .number()
@@ -307,7 +307,7 @@ const ask = tool({
     openWorldHint: false,
   },
   description:
-    "Ask the user a short question out loud and wait for the spoken answer (transcribed, may be misheard).",
+    "Ask the user a short question out loud and wait for their spoken answer, for a decision you need now while they may be away from the screen. The answer is transcribed speech: it can be misheard or come from someone else in the room, so confirm before anything destructive. Returns (no answer) when nobody answers in time. If the question can wait, end your turn on it instead: Varys reads it out.",
   args: z.object({
     question: z.string().min(1).max(500).describe("The question to ask"),
     device: z.string().exactOptional().describe("Device id; omit for the default"),
@@ -346,7 +346,7 @@ const learn = tool({
     openWorldHint: false,
   },
   description:
-    'Learn the user\'s voice or face now, when they ask for it (e.g. "learn my voice", "remember my face"). Varys says `say` out loud, then listens to the user talk for a few seconds (voice) or looks at them through the camera (face), and plays a tone when it has enough. It replaces what Varys knew of that before. Takes 10 to 60 seconds; end your turn afterwards with a few words on how it went. Only the user\'s own voice and face are learned, kept as numbers, never as recordings or pictures.',
+    "Learn the user's voice or face now, when they ask for it (\"learn my voice\", \"remember my face\") or say Varys doesn't recognise them or keeps missing that it's them talking. Varys says `say` out loud, then listens to the user talk for a few seconds (voice) or looks at them through the camera (face), and plays a tone when it has enough. It replaces what Varys knew of that before. Takes 10 to 60 seconds; end your turn afterwards with a few words on how it went. Only the user's own voice and face are learned, kept as numbers, never as recordings or pictures.",
   args: z.object({
     what: z.enum(["voice", "face"]),
     say: z
@@ -409,7 +409,7 @@ const emit = tool({
   name: "emit",
   annotations: { title: "Send an event to routines", readOnlyHint: false, openWorldHint: false },
   description:
-    "Send Varys a custom event, e.g. build_failed when tests fail. Varys runs the user's routines that start with `on: <event>`. To react to an event later, write a routine file in ~/Varys General/routines with that `on:` line.",
+    'Send Varys a custom event, e.g. build_failed when tests fail. Only the user\'s routines whose `on:` names that event react to it, so for "tell me every time the build fails", emit the event when it happens and, if no routine has that `on:` line yet, add one in ~/Varys General/routines (the varys skill has the format).',
   args: z.object({
     event: z
       .string()
@@ -443,7 +443,7 @@ const when = tool({
     destructiveHint: false,
     openWorldHint: false,
   },
-  description: `Wait for something Varys can sense, then act on it, with no tokens used while waiting. Use it for "tell me when the doorbell rings", or to carry on when the user is back at their desk. Events: person_entered (someone comes in), person_left (the room empties), lights_on, a sound (${soundEventNames.join(", ")}), any other everyday sound by its name in snake_case, e.g. microwave_oven, vacuum_cleaner, water_tap, printer or music (it fires when the sound starts), an everyday thing coming into camera view as <thing>_appeared or the last one leaving as <thing>_gone, e.g. cat_appeared, car_appeared, cell_phone_gone (things the camera knows: the 79 COCO kinds such as dog, bicycle, cup, bottle, laptop, book, dining_table; an extra one coming also counts, so with one car parked a second fires car_appeared), or a custom event. When it happens, Varys speaks the say text and, in a session the user opened, sends this session a message so it can carry on. Fires once. With cancel, stops waiting for that event instead, e.g. when the user says "never mind the doorbell"; the now tool lists what Varys waits for.`,
+  description: `Wait once for something Varys can sense, using no tokens while waiting, then act on it: "tell me when the doorbell rings", or "when I'm back at my desk, walk me through the diff" (person_entered). When it happens, Varys says the say line and, in a session the user opened, messages this session so it can carry on, so end your turn after calling it. For every time something happens, write a routine instead (the varys skill says how). Events: person_entered (someone comes in, such as the user back at their desk), person_left (the room empties), lights_on, a sound (${soundEventNames.join(", ")}), any other everyday sound by its name in snake_case, e.g. microwave_oven, vacuum_cleaner, water_tap, printer or music (it fires when the sound starts), an everyday thing coming into camera view as <thing>_appeared or the last one leaving as <thing>_gone, e.g. cat_appeared, car_appeared, cell_phone_gone (things the camera knows: the 79 COCO kinds such as dog, bicycle, cup, bottle, laptop, book, dining_table; an extra one coming also counts, so with one car parked a second fires car_appeared), or a custom event. Waits belong to Varys, not to this session: they outlast it, and now lists them. When the user calls one off ("never mind the doorbell"), call when with that event and cancel: true, even if another session started it.`,
   args: z.object({
     event: z.string().min(1).max(64).describe("e.g. doorbell or person_entered"),
     say: z
@@ -658,6 +658,13 @@ export async function callTool(
         issue.path.length === 0 ? issue.message : `${issue.path.join(".")}: ${issue.message}`,
       );
       return text(`Invalid arguments: ${problems.join("; ")}`, true);
+    }
+    if (error instanceof NotRunningError) {
+      // What to do next, as the agent would otherwise try other ways to reach the user.
+      return text(
+        "Varys isn't running, so this did nothing. Tell the user in your reply instead; they start Varys with `varys start`.",
+        true,
+      );
     }
     return text(errorMessage(error), true);
   }

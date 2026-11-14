@@ -16,18 +16,30 @@ const supportedVersions = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 
 /**
- * Told to a session the user opened (Claude Code puts it in the session's instructions), so it
- * knows the user may hear it rather than read it.
+ * Told to a session the user opened (Claude Code puts it in the session's instructions). It comes
+ * before the tools: where an agent finds tools by searching for them, as Claude Code does when
+ * many are connected, this is what tells it Varys has any. So it opens with what they are for,
+ * then how the user hears this session. Claude Code cuts it at 2 KB.
  */
 export const sessionInstructions = [
-  "Varys is the user's voice assistant on this computer. The user may have left this screen and",
-  "hear you through Varys instead. When a turn that took a while ends, Varys says the first",
-  "sentence of your last message out loud, with this session's name, and the question you end",
-  "on, if any: so start your last message with the outcome in one plain sentence. If you need",
-  "the user's decision to go on, end your turn with one short question, or use ask when an",
-  "answer is needed now. To pass the user a message, use say; now tells you whether they are",
-  "in the room, and when waits for them to come back. Use say only for something they'd want",
-  "to hear right away, not for progress.",
+  "Varys is the user's voice assistant on this computer: it gives you the microphone, camera and",
+  "speaker of the room they are in, so you can reach them when they are away from the screen.",
+  "Its tools: say speaks a short line; ask asks out loud and returns the spoken answer; now says",
+  "who is in the room, what was heard and what Varys waits for, with no picture; look sees",
+  "through a camera, or takes a photo to keep; watch watches for up to ten minutes and sums it up;",
+  "when waits, using no tokens, for a sound such as the doorbell, someone coming in (the user back",
+  "at their desk), a thing coming into view or a custom event, then says a line and messages this",
+  "session; learn learns the user's voice or face; emit sets off the user's routines. Waits are",
+  "Varys's, not this session's: when the user calls one off (\"never mind the doorbell\"), cancel",
+  "it with when, even if you didn't start it. Use them",
+  "when the user asks, or for something they'd want to hear right away, not for progress. Check",
+  "now before speaking up when they may be away. What you say is spoken: one or two plain",
+  "sentences, no markdown or code.",
+  "When a turn that took a while ends, Varys says the first sentence of your last message out",
+  "loud, with this session's name, and the question you end on, if any: so start your last",
+  "message with the outcome in one plain sentence, and if you need the user's decision to go on,",
+  "end your turn with one short question. The varys skill covers routines, setup and what Varys",
+  "can sense.",
 ].join(" ");
 
 const requestSchema = z.object({

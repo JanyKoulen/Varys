@@ -23,8 +23,8 @@ export function varysNote(takesMessages: boolean): string {
     ? "then messages this session so you can carry on"
     : "then says the line you give it";
   return [
-    "Varys is running on this computer: the user's voice assistant, with the room's camera, microphone and speaker.",
-    `If you need the user (a question, a decision, or work they'd want to hear is done), you can reach them out loud with the varys MCP tools: look sees the room through the camera (to check whether they're at their desk), say speaks a short line, ask asks a question out loud and returns their spoken answer, and when waits (with no tokens used) for them to come back to their desk, a sound like the doorbell, or another event, ${then}.`,
+    "Varys is running on this computer: the user's voice assistant, with the room's camera, microphone and speaker. The user may be away from the screen.",
+    `If you need them (a question, a decision, or work they'd want to hear is done), you can reach them out loud with the varys MCP tools: now says whether they're in the room, with no picture; say speaks a short line; ask asks a question out loud and returns their spoken answer; and when waits (with no tokens used) for them to come back to their desk, a sound like the doorbell, or another event, ${then}.`,
     "Use them only when the user would want to hear it now, in one or two short spoken sentences.",
   ].join("\n");
 }

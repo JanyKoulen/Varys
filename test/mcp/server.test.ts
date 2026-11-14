@@ -1,7 +1,17 @@
 import { PassThrough } from "node:stream";
 import { describe, expect, it } from "vitest";
-import { type ControlClient, ControlError } from "../../src/control/control-client.js";
-import { askerName, createMcpHandler, serveMcp } from "../../src/mcp/server.js";
+import {
+  type ControlClient,
+  ControlError,
+  NotRunningError,
+} from "../../src/control/control-client.js";
+import {
+  askerName,
+  createMcpHandler,
+  serveMcp,
+  sessionInstructions,
+} from "../../src/mcp/server.js";
+import { offeredTo, tools } from "../../src/mcp/tools.js";
 
 function fakeClient(fail = false) {
   const calls: unknown[][] = [];
@@ -151,6 +161,14 @@ describe("MCP handler", () => {
       result: { protocolVersion: string };
     };
     expect(fallback.result.protocolVersion).toBe("2025-11-25");
+  });
+
+  it("tells a session the user opened what each of its tools is for, within Claude Code's 2 KB", () => {
+    // Where tools are found by search, the instructions are what says Varys has them.
+    for (const tool of tools.filter((each) => offeredTo(each, true) && each.name !== "checkin")) {
+      expect(sessionInstructions).toMatch(new RegExp(`\\b${tool.name}\\b`));
+    }
+    expect(new TextEncoder().encode(sessionInstructions).length).toBeLessThanOrEqual(2048);
   });
 
   it("lists the session the user opened, as a plain MCP server", async () => {
@@ -732,6 +750,20 @@ describe("MCP handler", () => {
         ],
       },
     });
+  });
+
+  it("says what to do when Varys isn't running", async () => {
+    const { client } = fakeClient();
+    client.say = async () => {
+      throw new NotRunningError();
+    };
+    const handle = createMcpHandler({ client, version: "0" });
+    const result = (await handle(
+      call(1, "tools/call", { name: "say", arguments: { text: "Hi" } }),
+    )) as { result: { isError: boolean; content: { text: string }[] } };
+    expect(result.result.isError).toBe(true);
+    expect(result.result.content[0]?.text).toContain("Tell the user in your reply");
+    expect(result.result.content[0]?.text).toContain("varys start");
   });
 
   it("reports tool problems as tool errors", async () => {
