@@ -38,8 +38,8 @@ export const sessionInstructions = [
   "two plain sentences, no markdown or code.",
   "When your turn ends and the user doesn't see this chat (its window is behind another, or",
   "they are away from the screen), Varys says the first sentence of your last message out loud,",
-  "with this session's name, and the question you end on, if any, unless you spoke through",
-  "Varys this turn. So start your last message with the outcome in one plain sentence, and if",
+  "with this session's name, and the question you end on, if any, unless you already said your",
+  "answer with say this turn. So start your last message with the outcome in one plain sentence, and if",
   "you need the user's decision to go on, end your turn with one short question. The varys",
   "skill covers routines, setup and what Varys can sense.",
 ].join(" ");

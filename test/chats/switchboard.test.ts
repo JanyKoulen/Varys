@@ -166,6 +166,23 @@ describe("switchboard", () => {
     await switchboard.deliver(done, "Deployed.", "reply");
     clock += 60_000;
     expect(await switchboard.finished(report("waiting") as never, "Deployed.")).toBe(false);
+
+    // Progress it gave along the way isn't its outcome, which is still said at the end.
+    spoken.length = 0;
+    report("working");
+    clock += 60_000;
+    await switchboard.deliver(done, "Found the bug, fixing it now.", "update");
+    await switchboard.deliver(done, "Tests are running.", "fyi");
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    clock += 2 * 60_000;
+    expect(
+      await switchboard.finished(report("waiting") as never, "The bug is fixed and tests pass."),
+    ).toBe(true);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(spoken).toEqual([
+      "website says: Found the bug, fixing it now.",
+      "website says: I'm done. The bug is fixed and tests pass.",
+    ]);
   });
 
   it("says a chat's answer when the user doesn't see it on screen, and only then", async () => {

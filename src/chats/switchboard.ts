@@ -448,8 +448,12 @@ export function createSwitchboard(parts: SwitchboardParts): Switchboard {
   const answerMs = parts.answerMs ?? 30 * 60_000;
   const replyWaitMs = parts.replyWaitMs ?? 2 * 60_000;
   const longTurnMs = parts.longTurnMs ?? 60_000;
-  /** When each session last spoke out loud through Varys, by id. */
-  const spoke = new Map<string, number>();
+  /**
+   * When each session last gave the user an answer out loud through Varys, by id: a line said
+   * as a reply. Progress said as an update or kept as an fyi isn't its outcome, which is still
+   * said when its turn ends.
+   */
+  const answeredAloud = new Map<string, number>();
   /** Each session's last message, from the end of its turn, by id. */
   const lastReply = new Map<string, string | undefined>();
   /** The turn, by when it started, whose outcome the user has heard, by session id. */
@@ -481,8 +485,8 @@ export function createSwitchboard(parts: SwitchboardParts): Switchboard {
   const tellOutcome = async (agent: AgentStatus): Promise<boolean> => {
     const since = agent.workingSince;
     if (since === undefined || told.get(agent.id) === since) return false;
-    const lastSpoke = spoke.get(agent.id);
-    if (lastSpoke !== undefined && lastSpoke >= since) return false;
+    const answeredAt = answeredAloud.get(agent.id);
+    if (answeredAt !== undefined && answeredAt >= since) return false;
     told.set(agent.id, since);
     await deliver(agent, doneLine(lastReply.get(agent.id)), "update");
     return true;
@@ -645,7 +649,7 @@ export function createSwitchboard(parts: SwitchboardParts): Switchboard {
 
   const deliver: Switchboard["deliver"] = async (agent, text, urgency, deviceId) => {
     const message = { agent, text, deviceId };
-    spoke.set(agent.id, now());
+    if (urgency === "reply") answeredAloud.set(agent.id, now());
     if (urgency === "fyi") {
       keep(kept, message);
       return;
@@ -802,7 +806,7 @@ export function createSwitchboard(parts: SwitchboardParts): Switchboard {
       // pause and with its name, unless they see it there: its window in front and them facing
       // it. Where Varys can't tell, a long turn is said, as they have likely walked away, and
       // any turn while they talk with Varys, as they listen rather than read. Not when it
-      // already spoke, and once per turn, as `unanswered` may say it too.
+      // already gave its answer out loud, and once per turn, as `unanswered` may say it too.
       const since = agent.workingSince;
       if (since === undefined) return false;
       const screen = await parts.sees?.(agent).catch(() => undefined);
