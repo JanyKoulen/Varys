@@ -26,7 +26,6 @@ import { guardProcess } from "../core/last-resort.js";
 import { type Output, UsageError } from "../core/output.js";
 import { placeTasksFolder, type VarysPaths } from "../core/paths.js";
 import type { Agent, DeviceListener, TextToSpeech } from "../core/providers.js";
-import { soundKind, soundKinds } from "../core/sounds.js";
 import { createTraceFile } from "../core/trace-file.js";
 import { errorMessage } from "../core/unknown.js";
 import { createDayBook, dayBookFile } from "../memory/day-session.js";
@@ -60,15 +59,8 @@ import { closingTone, heardTone, wakeChime, workingTone } from "../voice/chime.j
 import { createEars, type Ears } from "../voice/hearing.js";
 import {
   createLiveConversation,
-  createSoundWatcher,
   createWakeWord,
-  installModel,
-  isModelInstalled,
-  loadSoundTagger,
   parseVoiceConfig,
-  type SoundTagger,
-  type SoundWatcher,
-  soundTaggerModel,
   spokenLanguage,
 } from "../voice/index.js";
 import { connectWebSocket } from "../voice/live-conversation/openai.js";
@@ -79,6 +71,7 @@ import { openYourVoice, voiceFileName, type YourVoice } from "../voice/your-voic
 import { type App, createApp, type Device } from "./app.js";
 import { agentsNeedingLogin, recordLogin } from "./login-state.js";
 import { startSight } from "./sight.js";
+import { startSounds } from "./sounds.js";
 import { noSenses, startBanner } from "./start-banner.js";
 import { createViewSource } from "./view-source.js";
 import { chooseVoice } from "./voice-setup.js";
@@ -238,70 +231,24 @@ export async function start(
   let talks = false;
   sight.downloadFaces();
   // Everyday sounds, such as a doorbell or a smoke alarm, heard on this computer.
-  let sounds: SoundWatcher | undefined;
+  const hearing = config.sounds.enabled
+    ? await startSounds({
+        ...(config.sounds.listen === undefined ? {} : { listen: config.sounds.listen }),
+        modelsDir: paths.models,
+        bus,
+        microphones: server.microphones,
+        speaking: server.speaking,
+        print,
+        warn,
+        app: () => app,
+      })
+    : undefined;
+  const sounds = hearing?.watcher;
   /** Whether the sound detector has loaded, so what a microphone hears means something. */
-  let soundsReady = () => false;
-  if (config.sounds.enabled) {
-    let tagger: SoundTagger | undefined;
-    const watcher = createSoundWatcher({
-      tagger: {
-        tag: (samples) => tagger?.tag(samples) ?? [],
-        get labels() {
-          return tagger?.labels;
-        },
-      },
-      publish: (event) => bus.publish(event),
-      speaking: server.speaking,
-      // "Tell me when the microwave beeps": any sound a wait or a routine names.
-      wanted: () => app?.waitingFor() ?? [],
-      ...(config.sounds.listen === undefined ? {} : { listen: config.sounds.listen }),
-    });
-    sounds = watcher;
-    soundsReady = () => tagger !== undefined;
-    listeners.push({
-      label: "sounds",
-      watch: (deviceId) => {
-        const stop = server.microphones.onAudio(deviceId, (audio) => {
-          if (tagger !== undefined) watcher.accept(deviceId, audio);
-        });
-        return () => {
-          stop();
-          watcher.forget(deviceId);
-        };
-      },
-      close: () => {},
-    });
-    const listened = config.sounds.listen ?? soundKinds.map((kind) => kind.event);
-    const named = listened.map((event) => soundKind(event)?.words.replace(/^an? /, "") ?? event);
-    const soundWords =
-      named.length > 3 ? `${named.slice(0, 3).join(", ")} and more` : named.join(", ");
-    const hears = `hears ${soundWords}`;
-    if (await isModelInstalled(paths.models, soundTaggerModel)) {
-      try {
-        tagger = await loadSoundTagger(paths.models);
-        status.hears.push(`sounds: ${soundWords}`);
-      } catch (error) {
-        warn(`Sound events are off: ${errorMessage(error)}`);
-      }
-    } else {
-      // A Varys set up before sounds existed: fetch the small model now rather than ask for setup.
-      print(
-        `  Downloading the sound detector (${Math.round(soundTaggerModel.size / 1e6)} MB) in the background…`,
-      );
-      void installModel(soundTaggerModel, { modelsDir: paths.models })
-        .then(() => loadSoundTagger(paths.models))
-        .then((loaded) => {
-          tagger = loaded;
-          const line = `sound detector ready: Varys ${hears}`;
-          if (app === undefined) print(`  ${line}`);
-          else app.log(line);
-        })
-        .catch((error: unknown) => {
-          const line = `Sound events are off: ${errorMessage(error)} (varys setup tries again)`;
-          if (app === undefined) warn(line);
-          else app.log(line);
-        });
-    }
+  const soundsReady = () => hearing?.ready() ?? false;
+  if (hearing !== undefined) {
+    listeners.push(hearing.listener);
+    status.hears.push(...hearing.hears);
   }
 
   // The language the user speaks with Varys: answers and the live voice use it too.
