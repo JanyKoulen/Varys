@@ -1,22 +1,34 @@
 import { randomBytes } from "node:crypto";
-import { renameSync, rmSync, writeFileSync } from "node:fs";
-import { access, rename, rm, writeFile } from "node:fs/promises";
+import { realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { access, realpath, rename, rm, writeFile } from "node:fs/promises";
 
 // Varys's own files hold the user's settings, keys, voice, face and chats. Each is written whole
 // to a temporary file beside it and then renamed over it, so a crash or a second Varys never
 // leaves half a file behind, and only the user can read it. The folder must already exist.
+// A file that is a link, e.g. an agent's settings kept in a dotfiles folder, is written where it
+// really is, so the link stays a link.
 
 /** A temporary name beside `path`, unique to this process and this write. */
 function temporaryFor(path: string): string {
   return `${path}.${process.pid}-${randomBytes(4).toString("hex")}.tmp`;
 }
 
+/** Where `path` really is, following links; `path` itself while nothing is there yet. */
+function realTarget(path: string): string {
+  try {
+    return realpathSync(path);
+  } catch {
+    return path;
+  }
+}
+
 /** Replaces `path` with `contents` in one step, readable and writable by the user only. */
 export async function writePrivateFile(path: string, contents: string | Uint8Array): Promise<void> {
-  const temporary = temporaryFor(path);
+  const target = await realpath(path).catch(() => path);
+  const temporary = temporaryFor(target);
   try {
     await writeFile(temporary, contents, { mode: 0o600 });
-    await rename(temporary, path);
+    await rename(temporary, target);
   } catch (error) {
     await rm(temporary, { force: true });
     throw error;
@@ -25,10 +37,11 @@ export async function writePrivateFile(path: string, contents: string | Uint8Arr
 
 /** {@link writePrivateFile}, for the few places that can't wait. */
 export function writePrivateFileSync(path: string, contents: string): void {
-  const temporary = temporaryFor(path);
+  const target = realTarget(path);
+  const temporary = temporaryFor(target);
   try {
     writeFileSync(temporary, contents, { mode: 0o600 });
-    renameSync(temporary, path);
+    renameSync(temporary, target);
   } catch (error) {
     rmSync(temporary, { force: true });
     throw error;

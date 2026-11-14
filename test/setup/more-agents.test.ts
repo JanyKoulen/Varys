@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { lstat, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -126,6 +126,24 @@ describe("connecting Gemini CLI and Cursor", () => {
       join(home, ".agents", "skills", "varys"),
     ]);
   });
+
+  it.skipIf(process.platform === "win32")(
+    "keeps a settings file linked from a dotfiles folder a link, and changes the real one",
+    async () => {
+      await mkdir(join(home, ".gemini"));
+      await mkdir(join(home, "dotfiles"));
+      const real = join(home, "dotfiles", "gemini.json");
+      await writeFile(real, '{"theme":"dark"}\n');
+      const files = moreAgentFiles(home);
+      await symlink(real, files.geminiSettings);
+      await connectMoreAgents({ userHome: home, cli, say: (l) => lines.push(l) });
+      expect((await lstat(files.geminiSettings)).isSymbolicLink()).toBe(true);
+      expect(JSON.parse(await readFile(real, "utf8"))).toMatchObject({
+        theme: "dark",
+        mcpServers: { varys: expect.anything() },
+      });
+    },
+  );
 
   it("leaves a settings file it can't read as it was, and says so", async () => {
     await mkdir(join(home, ".gemini"));

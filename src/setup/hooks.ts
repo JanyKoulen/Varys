@@ -1,4 +1,4 @@
-import { readFile, realpath } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import {
@@ -95,15 +95,6 @@ const isClaudeHook = (command: unknown) =>
 
 type Json = Record<string, unknown>;
 
-/**
- * Saves an agent's own config file. One kept elsewhere and linked here, e.g. from a dotfiles
- * folder, is written where it really is, so the link stays.
- */
-async function writeConfigFile(path: string, contents: string): Promise<void> {
-  const target = await realpath(path).catch(() => path);
-  await writePrivateFile(target, contents);
-}
-
 /** A JSON settings file as an object; an empty one when it doesn't exist. */
 export async function readJsonObject(path: string): Promise<Json> {
   if (!(await exists(path))) {
@@ -162,7 +153,7 @@ async function updateClaude(path: string, cli: readonly string[] | undefined): P
   if (JSON.stringify(next) === before) {
     return false;
   }
-  await writeConfigFile(path, `${JSON.stringify(next, null, 2)}\n`);
+  await writePrivateFile(path, `${JSON.stringify(next, null, 2)}\n`);
   return true;
 }
 
@@ -192,7 +183,7 @@ type CodexResult = "added" | "removed" | "unchanged" | "taken";
 
 async function updateCodex(path: string, cli: readonly string[] | undefined): Promise<CodexResult> {
   const { bom, root, tables } = tomlParts((await exists(path)) ? await readFile(path, "utf8") : "");
-  const save = (newRoot: string) => writeConfigFile(path, `${bom}${newRoot}${tables}`);
+  const save = (newRoot: string) => writePrivateFile(path, `${bom}${newRoot}${tables}`);
   const ours = varysNotifyLine.test(root);
   if (cli === undefined) {
     if (!ours) return "unchanged";
@@ -264,7 +255,7 @@ async function updateCodexHooks(
   const next: Json = { ...file, hooks };
   if (Object.keys(hooks).length === 0) delete next.hooks;
   if (JSON.stringify(next) === JSON.stringify(file)) return false;
-  await writeConfigFile(path, `${JSON.stringify(next, null, 2)}\n`);
+  await writePrivateFile(path, `${JSON.stringify(next, null, 2)}\n`);
   return true;
 }
 

@@ -1,10 +1,14 @@
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { lstat, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { mcpToolTimeout } from "../../src/cli/commands/mcp.js";
 import { varysPaths } from "../../src/core/paths.js";
-import { toolTimeoutSeconds, withToolTimeout } from "../../src/setup/codex-config.js";
+import {
+  setCodexToolTimeout,
+  toolTimeoutSeconds,
+  withToolTimeout,
+} from "../../src/setup/codex-config.js";
 import { connectAgents } from "../../src/setup/setup.js";
 
 describe("Codex's time per tool call", () => {
@@ -94,6 +98,21 @@ describe("connecting Codex", () => {
   afterEach(async () => {
     await rm(root, { recursive: true, force: true });
   });
+
+  it.skipIf(process.platform === "win32")(
+    "keeps a config.toml linked from a dotfiles folder a link, and changes the real one",
+    async () => {
+      await mkdir(join(root, "dotfiles"));
+      await mkdir(join(root, "codex"));
+      const real = join(root, "dotfiles", "config.toml");
+      await writeFile(real, '[mcp_servers.varys]\ncommand = "node"\n');
+      const link = join(root, "codex", "config.toml");
+      await symlink(real, link);
+      expect(await setCodexToolTimeout(link, 660)).toBe(true);
+      expect((await lstat(link)).isSymbolicLink()).toBe(true);
+      expect(await readFile(real, "utf8")).toContain("tool_timeout_sec = 660");
+    },
+  );
 
   it("registers the server with its timeout and gives it that long in config.toml", async () => {
     const codexHome = join(root, "codex");
