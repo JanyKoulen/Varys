@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest";
 import type { RgbImage } from "../../src/vision/image.js";
 import {
-  findRepetition,
   frameDistance,
   motionLevel,
   pickKeyFrames,
   type Sample,
   thumbnail,
 } from "../../src/vision/key-frames.js";
+import { findRepetition } from "../../src/vision/repetition.js";
 
 const width = 64;
 const height = 36;

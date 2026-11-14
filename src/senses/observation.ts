@@ -4,13 +4,13 @@ import type { FrameSource, JpegBytes, PersonDetection } from "../core/providers.
 import type { PlaceState } from "../server/places.js";
 import { decodeJpeg } from "../vision/image.js";
 import {
-  findRepetition,
   frameDistance,
   motionLevel,
   pickKeyFrames,
   type Sample,
   thumbnail,
 } from "../vision/key-frames.js";
+import { findRepetition } from "../vision/repetition.js";
 import type { FacesInView } from "./faces-in-view.js";
 import type { Sensed } from "./moment.js";
 
