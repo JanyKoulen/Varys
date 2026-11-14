@@ -1,7 +1,10 @@
+import type { ChildProcess } from "node:child_process";
+import { EventEmitter } from "node:events";
 import { PassThrough } from "node:stream";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { runView } from "../../src/cli/view/terminal.js";
-import type { ControlClient } from "../../src/control/control-client.js";
+import { type ControlClient, NotRunningError } from "../../src/control/control-client.js";
+import type { PlacesResponse } from "../../src/control/control-protocol.js";
 import { viewState } from "./view-fixture.js";
 
 /** A terminal for the view: keys typed into stdin, everything drawn kept in `written`. */
@@ -28,7 +31,7 @@ const client = {
   },
 } as Partial<ControlClient> as ControlClient;
 
-function view(io: ReturnType<typeof terminal>) {
+function view(io: ReturnType<typeof terminal>, more: Partial<Parameters<typeof runView>[0]> = {}) {
   return runView({
     client,
     stdin: io.stdin,
@@ -42,6 +45,7 @@ function view(io: ReturnType<typeof terminal>) {
     startVarys: () => {
       throw new Error("not in this test");
     },
+    ...more,
   });
 }
 
@@ -77,4 +81,161 @@ describe("running the terminal view", () => {
       expect(process.listenerCount(signal)).toBe(before);
     });
   }
+
+  it("draws the notice a key gives, once the start-up logo is done", async () => {
+    const io = terminal();
+    const done = view(io, {
+      client: { ...client, places: async () => [place(["Phone"], "Phone")] },
+    });
+    io.stdin.write("c");
+    await vi.waitFor(() => expect(io.written.join("")).toContain("Phone is the only camera"), {
+      timeout: 3000,
+    });
+    io.stdin.write("q");
+    expect(await done).toBe(0);
+  });
+});
+
+/** A place with these cameras, `using` one of them. */
+function place(cameras: string[], using?: string): PlacesResponse["places"][number] {
+  const devices = cameras.map((name) => ({ id: name.toLowerCase(), name }));
+  const used = devices.find((device) => device.name === using);
+  return {
+    id: "home",
+    name: "desk",
+    chosen: {},
+    using: used === undefined ? {} : { camera: used },
+    options: { microphone: devices, camera: devices, speaker: devices },
+  };
+}
+
+/** Varys, running, recording what the view asks it to change. */
+function changingClient(places: PlacesResponse["places"]) {
+  const used: unknown[] = [];
+  const asked = { places: 0 };
+  const recorded = {
+    ...client,
+    places: async () => {
+      asked.places += 1;
+      return places;
+    },
+    async use(request) {
+      used.push(request);
+      return { place: request.place ?? "home", ready: true };
+    },
+  } as Partial<ControlClient> as ControlClient;
+  return { client: recorded, used, asked };
+}
+
+describe("keys in the running view", () => {
+  it("moves the camera on with c, round to the first", async () => {
+    const io = terminal();
+    const { client: varys, used } = changingClient([place(["Phone", "Laptop"], "Laptop")]);
+    const done = view(io, { client: varys });
+    io.stdin.write("c");
+    await vi.waitFor(() =>
+      expect(used).toEqual([{ role: "camera", device: "phone", place: "home" }]),
+    );
+    io.stdin.write("q");
+    expect(await done).toBe(0);
+  });
+
+  it("changes the picked role's device in the devices panel, through automatic", async () => {
+    const io = terminal();
+    const { client: varys, used, asked } = changingClient([place(["Phone", "Laptop"])]);
+    const done = view(io, { client: varys });
+    io.stdin.write("d");
+    // The panel shows once the place's devices are in.
+    await vi.waitFor(() => expect(asked.places).toBe(1));
+    await new Promise((resolve) => setImmediate(resolve));
+    // Down to the camera, on from automatic to the first one, then the other way round to the last.
+    io.stdin.write("j");
+    io.stdin.write("l");
+    await vi.waitFor(() => expect(used).toHaveLength(1));
+    io.stdin.write("h");
+    await vi.waitFor(() => expect(used).toHaveLength(2));
+    expect(used).toEqual([
+      { role: "camera", place: "home", device: "phone" },
+      { role: "camera", place: "home", device: "laptop" },
+    ]);
+    // q closes the panel first, then the view.
+    io.stdin.write("q");
+    io.stdin.write("q");
+    expect(await done).toBe(0);
+  });
+
+  it("asks Varys for a pairing code with p", async () => {
+    const io = terminal();
+    let paired = 0;
+    const varys = {
+      ...client,
+      async pair() {
+        paired += 1;
+        return { links: ["https://10.0.0.2:8443/#pair=abc"], expiresAt: Date.now() + 60_000 };
+      },
+    } as ControlClient;
+    const done = view(io, { client: varys });
+    io.stdin.write("p");
+    await vi.waitFor(() => expect(paired).toBe(1));
+    // The first q closes the code, the second the view.
+    io.stdin.write("q");
+    io.stdin.write("q");
+    expect(await done).toBe(0);
+  });
+});
+
+describe("a Varys started from the view", () => {
+  /** A `varys start` that ends when sent SIGINT, as the real one does. */
+  function fakeVarys() {
+    const signals: string[] = [];
+    const child = Object.assign(new EventEmitter(), {
+      stdout: new PassThrough(),
+      stderr: new PassThrough(),
+      exitCode: null,
+      kill(signal: string) {
+        signals.push(signal);
+        setImmediate(() => child.emit("exit", 0, signal));
+        return true;
+      },
+    });
+    return { child: child as unknown as ChildProcess, signals };
+  }
+
+  const notRunning = {
+    async watch() {
+      throw new NotRunningError();
+    },
+  } as Partial<ControlClient> as ControlClient;
+
+  it("starts Varys with s when it isn't running, and stops it on quit", async () => {
+    const io = terminal();
+    const varys = fakeVarys();
+    let started = 0;
+    const done = view(io, {
+      client: notRunning,
+      startVarys: () => {
+        started += 1;
+        return varys.child;
+      },
+    });
+    // s starts it once the view has found Varys not running; a second s starts nothing more.
+    await vi.waitFor(() => {
+      io.stdin.write("s");
+      expect(started).toBe(1);
+    });
+    io.stdin.write("s");
+    expect(started).toBe(1);
+    io.stdin.write("q");
+    expect(await done).toBe(0);
+    expect(varys.signals).toEqual(["SIGINT"]);
+  });
+
+  it("stops a Varys it was handed, e.g. by setup, when it quits", async () => {
+    const io = terminal();
+    const varys = fakeVarys();
+    const done = view(io, { varys: varys.child });
+    io.stdin.write("q");
+    expect(await done).toBe(0);
+    expect(varys.signals).toEqual(["SIGINT"]);
+  });
 });
