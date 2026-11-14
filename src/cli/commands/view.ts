@@ -22,7 +22,7 @@ export const command: Command = {
     }
     const { spawn } = await import("node:child_process");
     const { runView } = await import("../view/terminal.js");
-    const { parseAppConfig, readConfigFile } = await import("../../app/config.js");
+    const { parseAppConfig, readConfigFile } = await import("../../setup/config.js");
     // A broken config.json is start's to report; the view still opens.
     const agent = await readConfigFile(paths.config)
       .then((raw) => parseAppConfig(raw).agent.default)

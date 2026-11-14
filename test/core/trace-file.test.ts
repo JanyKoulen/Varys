@@ -3,8 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { conversationPrompt } from "../../src/agents/conversation-prompt.js";
-import { createTraceFile, lastConversation, shareable } from "../../src/app/trace-file.js";
 import { traceBlock } from "../../src/core/trace.js";
+import { createTraceFile, lastConversation, shareable } from "../../src/core/trace-file.js";
 
 describe("trace file", () => {
   let dir: string;

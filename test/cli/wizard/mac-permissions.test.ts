@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
+import type { MacPermission } from "../../../src/agents/mac-access.js";
 import { type MacSwitches, macPermissionsStep } from "../../../src/cli/wizard/mac-permissions.js";
 import type { Prompter } from "../../../src/cli/wizard/prompts.js";
-import type { MacPermission } from "../../../src/setup/mac-access.js";
 
 type Id = MacPermission["id"];
 

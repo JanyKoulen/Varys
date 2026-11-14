@@ -3,7 +3,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { vi } from "vitest";
 import { type App, createApp } from "../../src/app/app.js";
-import { parseAppConfig } from "../../src/app/config.js";
 import { createViewSource } from "../../src/app/view-source.js";
 import { hookOutput } from "../../src/chats/approve.js";
 import { hookStatus } from "../../src/chats/notify.js";
@@ -23,6 +22,7 @@ import { createTapeRecorder } from "../../src/recording/tape-recorder.js";
 import { MIC_SAMPLE_RATE } from "../../src/sensors/binary.js";
 import { createSensorHub } from "../../src/sensors/hub.js";
 import { createPlaces, type PlaceSettings, type Role } from "../../src/server/places.js";
+import { parseAppConfig } from "../../src/setup/config.js";
 import type { Ears } from "../../src/voice/hearing.js";
 import {
   type ConnectLiveSocket,

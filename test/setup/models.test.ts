@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { defaultConfig } from "../../src/app/config.js";
 import { varysPaths } from "../../src/core/paths.js";
+import { defaultConfig } from "../../src/setup/config.js";
 import { modelInstallers } from "../../src/setup/models.js";
 
 const paths = varysPaths({ VARYS_HOME: "/home/user/.varys" });

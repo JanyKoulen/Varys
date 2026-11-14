@@ -7,7 +7,7 @@ import {
   findAgentKind,
   loginAdvice,
 } from "../../src/agents/kinds.js";
-import { parseAppConfig } from "../../src/app/config.js";
+import { parseAppConfig } from "../../src/setup/config.js";
 
 const setup = { cwd: "/work", cli: ["node", "/varys/main.js"], settings: {} };
 

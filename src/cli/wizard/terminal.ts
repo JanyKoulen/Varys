@@ -1,10 +1,10 @@
 import { spawn } from "node:child_process";
-import { parseAppConfig, readConfigFile } from "../../app/config.js";
 import { hasClaudeDesktop, moveTodayToDesktop } from "../../chats/desktop-app.js";
 import { createControlClient } from "../../control/control-client.js";
 import type { Output } from "../../core/output.js";
 import type { VarysPaths } from "../../core/paths.js";
 import { createDayBook, dayBookFile } from "../../memory/day-session.js";
+import { parseAppConfig, readConfigFile } from "../../setup/config.js";
 import { colorLevel } from "../view/text.js";
 import { createPrompter, WizardCancelled } from "./prompts.js";
 import { runSetupWizard } from "./setup-wizard.js";

@@ -9,7 +9,7 @@ import {
   savePlaceChoice,
   saveVoiceChoice,
   usesOpenAI,
-} from "../../src/app/config.js";
+} from "../../src/setup/config.js";
 
 describe("places in config.json", () => {
   let dir: string;

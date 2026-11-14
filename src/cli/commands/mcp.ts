@@ -1,5 +1,5 @@
-import { loadAgentKinds } from "../../app/config.js";
 import { serveMcp } from "../../mcp/server.js";
+import { loadAgentKinds } from "../../setup/config.js";
 import type { Command } from "../command.js";
 import { readVersion } from "../version.js";
 

@@ -1,4 +1,4 @@
-import { accessibilityRule } from "../setup/mac-access.js";
+import { accessibilityRule } from "./mac-access.js";
 
 // The rules every run Varys starts follows, whether a routine or the user's spoken request.
 

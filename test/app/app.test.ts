@@ -3,13 +3,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type App, type AppParts, createApp, type Device } from "../../src/app/app.js";
-import { parseAppConfig } from "../../src/app/config.js";
 import { retryFileName } from "../../src/control/control-protocol.js";
 import { createEventBus } from "../../src/core/event-bus.js";
 import { varysPaths } from "../../src/core/paths.js";
 import type { AgentReply, TokenUsage } from "../../src/core/providers.js";
 import { ensureAgentWorkspace } from "../../src/memory/workspace.js";
 import type { ActivityDetail } from "../../src/server/activity.js";
+import { parseAppConfig } from "../../src/setup/config.js";
 import {
   audioStreamOf,
   fakeAgent,

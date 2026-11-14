@@ -11,10 +11,9 @@ import {
   findAgentKind,
   noAgentId,
 } from "../agents/kinds.js";
+import { checkPermission, type MacPermission, macPermissions } from "../agents/mac-access.js";
 import { runCommand } from "../agents/process.js";
 import { inboxAnswers } from "../agents/session-inbox.js";
-import { parseAppConfig, readConfigFile, usesOpenAI } from "../app/config.js";
-import { traceFilePath } from "../app/trace-file.js";
 import type {
   AgentsResponse,
   PlacesResponse,
@@ -23,14 +22,15 @@ import type {
 import { exists } from "../core/files.js";
 import type { Output } from "../core/output.js";
 import type { VarysPaths } from "../core/paths.js";
+import { traceFilePath } from "../core/trace-file.js";
 import { errorMessage } from "../core/unknown.js";
 import { profileFileName, profileMaxChars } from "../memory/profile.js";
 import { loadRoutines } from "../routines/load.js";
 import { faceFileName, faceProgress, parseVisionConfig } from "../vision/index.js";
 import { pickedKeys } from "../voice/config.js";
 import { voiceFileName, voiceProgress } from "../voice/your-voice.js";
+import { parseAppConfig, readConfigFile, usesOpenAI } from "./config.js";
 import { hookLocations, hookStatus, varysEntryIn } from "./hooks.js";
-import { checkPermission, type MacPermission, macPermissions } from "./mac-access.js";
 import { modelInstallers } from "./models.js";
 import { checkOpenAIKey, type KeyCheck } from "./openai-check.js";
 import { describeKeySource, findOpenAIKey, placeholderWarning } from "./openai-key.js";

@@ -10,13 +10,6 @@ import {
   noAgentId,
 } from "../agents/kinds.js";
 import { runCommand } from "../agents/process.js";
-import {
-  ConfigError,
-  defaultConfig,
-  parseAppConfig,
-  readConfigFile,
-  type SpeechMode,
-} from "../app/config.js";
 import { exists, writePrivateFile } from "../core/files.js";
 import { type Output, UsageError } from "../core/output.js";
 import type { VarysPaths } from "../core/paths.js";
@@ -25,6 +18,13 @@ import { ensureAgentWorkspace, moveToGeneralFolder } from "../memory/workspace.j
 import { buildMacAudio } from "../sensors/mac-audio.js";
 import { pickedKeys } from "../voice/config.js";
 import { setCodexToolTimeout, toolTimeoutSeconds } from "./codex-config.js";
+import {
+  ConfigError,
+  defaultConfig,
+  parseAppConfig,
+  readConfigFile,
+  type SpeechMode,
+} from "./config.js";
 import { type AgentName, defaultAgentStatus, defaultCliCommand, doctor } from "./doctor.js";
 import { hookLocations, hookStatus, updateHooks } from "./hooks.js";
 import { type ModelInstaller, modelInstallers } from "./models.js";

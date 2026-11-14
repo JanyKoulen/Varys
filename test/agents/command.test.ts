@@ -12,8 +12,8 @@ import {
 } from "../../src/agents/command.js";
 import { agentKinds } from "../../src/agents/kinds.js";
 import type { CommandResult } from "../../src/agents/process.js";
-import { parseAppConfig } from "../../src/app/config.js";
 import type { AgentRequest, ToolGrant } from "../../src/core/providers.js";
+import { parseAppConfig } from "../../src/setup/config.js";
 
 const fake = fileURLToPath(new URL("./fixtures/fake-cli-agent.mjs", import.meta.url));
 

@@ -1,6 +1,5 @@
 import { join } from "node:path";
 import { parseArgs } from "node:util";
-import { parseAppConfig, readConfigFile, savePlaceChoice } from "../../app/config.js";
 import { type ControlClient, NotRunningError } from "../../control/control-client.js";
 import type { Output } from "../../core/output.js";
 import type { VarysPaths } from "../../core/paths.js";
@@ -11,6 +10,7 @@ import { cameraDeviceId } from "../../sensors/network-camera.js";
 import { COMPUTER_DEVICE_ID } from "../../sensors/protocol.js";
 import { openDeviceStore } from "../../server/devices.js";
 import { findChoice, parseRole, type Role, roles } from "../../server/places.js";
+import { parseAppConfig, readConfigFile, savePlaceChoice } from "../../setup/config.js";
 
 import type { Command } from "../command.js";
 

@@ -1,7 +1,7 @@
 import { appendFileSync, mkdirSync, readdirSync, rmSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { errorMessage } from "../core/unknown.js";
+import { errorMessage } from "./unknown.js";
 
 /**
  * A day's trace: everything `varys start` printed, plus what it leaves out of the terminal

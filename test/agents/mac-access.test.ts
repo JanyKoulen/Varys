@@ -8,7 +8,7 @@ import {
   checkPermission,
   hasAccessibility,
   macPermissions,
-} from "../../src/setup/mac-access.js";
+} from "../../src/agents/mac-access.js";
 
 describe("appRunningVarys", () => {
   it("names the terminal app as System Settings lists it", () => {

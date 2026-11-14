@@ -10,6 +10,7 @@ import {
   loginAdvice,
   noAgentId,
 } from "../agents/kinds.js";
+import { accessibilityAdvice, appRunningVarys, hasAccessibility } from "../agents/mac-access.js";
 import { createRunQueue } from "../agents/run-queue.js";
 import { openedChatNote, openNewChat } from "../chats/desktop-app.js";
 import { processAlive } from "../chats/harness.js";
@@ -26,6 +27,7 @@ import { type Output, UsageError } from "../core/output.js";
 import { placeTasksFolder, type VarysPaths } from "../core/paths.js";
 import type { Agent, DeviceListener, PersonDetection, TextToSpeech } from "../core/providers.js";
 import { soundKind, soundKinds } from "../core/sounds.js";
+import { createTraceFile } from "../core/trace-file.js";
 import { errorMessage } from "../core/unknown.js";
 import { createDayBook, dayBookFile } from "../memory/day-session.js";
 import { profileFileName, readProfile } from "../memory/profile.js";
@@ -44,9 +46,9 @@ import {
 import { MAC_AUDIO_DEVICE_ID, MAC_AUDIO_NAME, startMacAudio } from "../sensors/mac-audio.js";
 import { COMPUTER_DEVICE_ID } from "../sensors/protocol.js";
 import { startServer } from "../server/index.js";
+import { parseAppConfig, readConfigFile, savePlaceChoice } from "../setup/config.js";
 import { defaultCliCommand } from "../setup/doctor.js";
 import { hookLocations, hookStatus } from "../setup/hooks.js";
-import { accessibilityAdvice, appRunningVarys, hasAccessibility } from "../setup/mac-access.js";
 import {
   describeKeySource,
   findOpenAIKey,
@@ -95,10 +97,8 @@ import { loadSpeechDetectors } from "../voice/speech-detector.js";
 import { openYourVoice, voiceFileName, type YourVoice } from "../voice/your-voice.js";
 import { type App, createApp, type Device } from "./app.js";
 import { describeCamera } from "./camera-stats.js";
-import { parseAppConfig, readConfigFile, savePlaceChoice } from "./config.js";
 import { agentsNeedingLogin, recordLogin } from "./login-state.js";
 import { noSenses, startBanner } from "./start-banner.js";
-import { createTraceFile } from "./trace-file.js";
 import { createViewSource } from "./view-source.js";
 import { chooseVoice } from "./voice-setup.js";
 

@@ -64,9 +64,9 @@ import { createScheduleBook, scheduleBookFile } from "../routines/schedule-book.
 import { createWatches, defaultWatchMs, type Watch, watchMessage } from "../senses/watches.js";
 import type { ActivityDetail } from "../server/activity.js";
 import type { Places } from "../server/places.js";
+import type { AppConfig } from "../setup/config.js";
 import { takePhoto } from "../vision/photos.js";
 import { createSpeech, type Speech, type SpeechStart } from "../voice/speech.js";
-import type { AppConfig } from "./config.js";
 
 /** Told to a routine that runs while the user is already talking with Varys. */
 const alreadyTalking =

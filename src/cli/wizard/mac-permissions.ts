@@ -1,4 +1,3 @@
-import { openLink } from "../../chats/desktop-app.js";
 import {
   appRunningVarys,
   askPermission,
@@ -6,7 +5,8 @@ import {
   type MacPermission,
   macPermissions,
   switchAdvice,
-} from "../../setup/mac-access.js";
+} from "../../agents/mac-access.js";
+import { openLink } from "../../chats/desktop-app.js";
 import type { Prompter } from "./prompts.js";
 
 /** How the step reads and asks for each switch; the Mac's own by default. */

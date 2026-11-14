@@ -5,7 +5,7 @@ import {
   type SharedTrace,
   shareable,
   traceFilePath,
-} from "../../app/trace-file.js";
+} from "../../core/trace-file.js";
 import type { Command } from "../command.js";
 import { readTimings, type Timings, timingSummary } from "../trace-timing.js";
 

@@ -1,5 +1,8 @@
 import type { ChildProcess } from "node:child_process";
 import { homedir } from "node:os";
+import type { Output } from "../../core/output.js";
+import type { VarysPaths } from "../../core/paths.js";
+import { errorMessage } from "../../core/unknown.js";
 import {
   parseAppConfig,
   readConfigFile,
@@ -7,10 +10,7 @@ import {
   saveUserName,
   saveVoiceChoice,
   usesOpenAI,
-} from "../../app/config.js";
-import type { Output } from "../../core/output.js";
-import type { VarysPaths } from "../../core/paths.js";
-import { errorMessage } from "../../core/unknown.js";
+} from "../../setup/config.js";
 import {
   type AgentName,
   defaultAgentStatus,

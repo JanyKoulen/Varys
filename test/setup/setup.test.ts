@@ -2,9 +2,9 @@ import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { defaultConfig, parseAppConfig } from "../../src/app/config.js";
 import { varysPaths } from "../../src/core/paths.js";
 import { parseRoutine } from "../../src/routines/routine.js";
+import { defaultConfig, parseAppConfig } from "../../src/setup/config.js";
 import { parseSetupArgs, type SetupDependencies, setup } from "../../src/setup/setup.js";
 import { entranceRoutine } from "../../src/setup/starter-routines.js";
 

@@ -1,6 +1,5 @@
 import { parseArgs } from "node:util";
 import { allSessionAgents, findSessionAgent } from "../../agents/kinds.js";
-import { loadAgentKinds } from "../../app/config.js";
 import { readChatTitle } from "../../chats/chat-title.js";
 import { harnessOf } from "../../chats/harness.js";
 import {
@@ -11,6 +10,7 @@ import {
 } from "../../chats/notify.js";
 import { ControlError } from "../../control/control-client.js";
 import { errorMessage } from "../../core/unknown.js";
+import { loadAgentKinds } from "../../setup/config.js";
 import type { Command } from "../command.js";
 
 /**
