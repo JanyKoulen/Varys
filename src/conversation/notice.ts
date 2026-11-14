@@ -1,7 +1,7 @@
 import type { Pcm16Mono16k } from "../core/providers.js";
 import { errorMessage } from "../core/unknown.js";
-import type { Utterance } from "../voice/attention.js";
 import { joinPcm16 } from "../voice/audio.js";
+import type { Utterance } from "../voice/hearing.js";
 import { saysHold } from "../voice/phrases.js";
 import { forVarys, namesVarys } from "./attention.js";
 import { echoes, mayCommand } from "./turn-rules.js";

@@ -1,12 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { joinPcm16, levelDb } from "../../src/voice/audio.js";
 import {
   closeMinDb,
   createEars,
   createHearing,
   type Ears,
   type Utterance,
-} from "../../src/voice/attention.js";
-import { joinPcm16, levelDb } from "../../src/voice/audio.js";
+} from "../../src/voice/hearing.js";
 import type { SpeechDetector } from "../../src/voice/speech-detector.js";
 import type { VoiceCheck } from "../../src/voice/your-voice.js";
 

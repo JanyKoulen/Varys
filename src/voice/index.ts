@@ -1,3 +1,33 @@
+// Varys's ears and voice: everything between the microphone and words, and between words and
+// the speaker. What the words mean, and who answers them, is src/conversation's job.
+//
+// Hearing
+//   wake-word.ts         "Hey Varys" on this computer (sherpa-onnx keyword spotter)
+//   hearing.ts           close speech vs. a TV or music, and whose voice it is, per microphone
+//   your-voice.ts        learns the user's voice (TitaNet speaker embeddings)
+//   speech-detector.ts   where speech starts and ends (Silero VAD)
+//   answer-capture.ts    hears the answer to a question an agent asked out loud
+//   speech-to-text/      transcriptions, one file per provider, listed in providers.ts
+//   live-conversation/   the live voice that listens in a conversation (OpenAI GPT-Live)
+//   sounds.ts            everyday sounds such as a doorbell (CED audio tagger); sound-eval.ts
+//                        measures it on recordings
+//   phrases.ts, wake-phrase.ts   the words Varys listens for, in transcripts
+//
+// Speaking
+//   speech.ts            says text as it is written, sentence by sentence (sentences.ts)
+//   text-to-speech/      voices, one file per provider, listed in providers.ts; cache.ts keeps
+//                        short sentences said often
+//   chime.ts             the tones Varys plays instead of words
+//
+// Underneath
+//   config.ts, config-values.ts, provider.ts   the "voice" section of config.json and how a
+//                        provider is picked; to add a voice or a transcription, write it in a
+//                        file of its own and list it in that kind's providers.ts
+//   model-catalog.ts, model-store.ts   the local models and how they are downloaded
+//   http.ts, openai-http.ts   requests to cloud providers, with time limits
+//   sherpa.ts, shared-engine.ts   the native sherpa-onnx engines, loaded on first use
+//   audio.ts, audio-pacer.ts, async-queue.ts, mic-diagnostics.ts, secret.ts   small helpers
+
 export type { SpeakingSignal } from "./answer-capture.js";
 export {
   loadVoiceConfig,

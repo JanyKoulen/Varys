@@ -2,7 +2,7 @@ import { appendFileSync, mkdirSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { Routed, RouteState, TaskRun } from "../conversation/conversation-router.js";
 import type { Pcm16Mono16k } from "../core/providers.js";
-import type { Ears } from "../voice/attention.js";
+import type { Ears } from "../voice/hearing.js";
 import type { ConnectLiveSocket, LiveSocket } from "../voice/live-conversation/openai.js";
 import type { VoiceCheck } from "../voice/your-voice.js";
 import { audioEvents, type TapeEntry, type TapeStart, tapeLine, tapeVersion } from "./tape.js";

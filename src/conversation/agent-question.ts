@@ -1,4 +1,4 @@
-import type { HeardUser } from "../voice/attention.js";
+import type { HeardUser } from "../voice/hearing.js";
 import type { Speech } from "../voice/speech.js";
 import type { LiveTranscript } from "./live-voice.js";
 

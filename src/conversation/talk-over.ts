@@ -1,4 +1,4 @@
-import type { Hearing } from "../voice/attention.js";
+import type { Hearing } from "../voice/hearing.js";
 import type { VoiceCheck } from "../voice/your-voice.js";
 import { bargesIn, talkedWithin } from "./turn-rules.js";
 

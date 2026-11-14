@@ -71,8 +71,8 @@ import {
   type ThingInView,
 } from "../vision/index.js";
 import { type AnswerCapture, createAnswerCapture } from "../voice/answer-capture.js";
-import { createEars, type Ears } from "../voice/attention.js";
 import { closingTone, heardTone, wakeChime, workingTone } from "../voice/chime.js";
+import { createEars, type Ears } from "../voice/hearing.js";
 import {
   createLiveConversation,
   createSoundWatcher,

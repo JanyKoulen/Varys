@@ -10,7 +10,7 @@ import {
   type LessonUpdate,
 } from "../../src/senses/lessons.js";
 import { createYourFace } from "../../src/vision/your-face.js";
-import type { Utterance } from "../../src/voice/attention.js";
+import type { Utterance } from "../../src/voice/hearing.js";
 import { createYourVoice, type Embedder } from "../../src/voice/your-voice.js";
 import { faceOf } from "../vision/fixtures.js";
 

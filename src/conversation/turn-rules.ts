@@ -1,5 +1,5 @@
 import { parseApproval } from "../chats/approve.js";
-import type { HeardUser, Utterance, Voice } from "../voice/attention.js";
+import type { HeardUser, Utterance, Voice } from "../voice/hearing.js";
 import { onlyListens, promisesWork } from "../voice/live-conversation/promises.js";
 import {
   acknowledges,

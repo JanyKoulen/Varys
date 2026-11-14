@@ -22,7 +22,7 @@ import { ensureAgentWorkspace } from "../../src/routines/workspace.js";
 import { MIC_SAMPLE_RATE } from "../../src/sensors/binary.js";
 import { createSensorHub } from "../../src/sensors/hub.js";
 import { createPlaces, type PlaceSettings, type Role } from "../../src/server/places.js";
-import type { Ears } from "../../src/voice/attention.js";
+import type { Ears } from "../../src/voice/hearing.js";
 import {
   type ConnectLiveSocket,
   createOpenAILiveConversation,

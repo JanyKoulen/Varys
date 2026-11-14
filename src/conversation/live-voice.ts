@@ -10,7 +10,7 @@ import type {
   WakeWord,
 } from "../core/providers.js";
 import type { ActivityDetail } from "../server/activity.js";
-import { createHearing, type Ears, type Hearing, type Utterance } from "../voice/attention.js";
+import { createHearing, type Ears, type Hearing, type Utterance } from "../voice/hearing.js";
 import type { Speech } from "../voice/speech.js";
 import type { VoiceCheck } from "../voice/your-voice.js";
 import { type Conductor, createConductor } from "./conductor.js";

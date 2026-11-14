@@ -8,7 +8,7 @@ import {
   type TapeHandOff,
   tapeEnd,
 } from "../../src/recording/tape.js";
-import { closeMinDb } from "../../src/voice/attention.js";
+import { closeMinDb } from "../../src/voice/hearing.js";
 import { startsWithWakePhrase, withoutWakePhrase } from "../../src/voice/wake-phrase.js";
 import { voiceThreshold } from "../../src/voice/your-voice.js";
 import type { AgentScript } from "./agent.js";

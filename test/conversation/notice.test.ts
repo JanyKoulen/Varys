@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { createNoticing, type Noticed, type NoticeParts } from "../../src/conversation/notice.js";
-import type { Utterance } from "../../src/voice/attention.js";
+import type { Utterance } from "../../src/voice/hearing.js";
 
 function utterance(overrides: Partial<Utterance> = {}): Utterance {
   return {

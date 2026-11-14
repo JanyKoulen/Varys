@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { bargesInNow, createDucking } from "../../src/conversation/talk-over.js";
-import type { Hearing, Voice } from "../../src/voice/attention.js";
+import type { Hearing, Voice } from "../../src/voice/hearing.js";
 import type { VoiceCheck } from "../../src/voice/your-voice.js";
 
 /** What the microphone hears now, set by each test. */
