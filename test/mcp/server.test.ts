@@ -872,6 +872,28 @@ describe("serveMcp", () => {
     expect(responses.map((response) => response.id).sort()).toEqual([1, 2, null].sort());
     expect(responses.find((response) => response.id === null).error.code).toBe(-32700);
   });
+
+  it("writes a call's progress before its answer", async () => {
+    const input = new PassThrough();
+    const output = new PassThrough();
+    const chunks: string[] = [];
+    output.on("data", (chunk: Buffer) => chunks.push(chunk.toString()));
+    const serving = serveMcp({ client: fakeClient().client, version: "0" }, input, output);
+    const ask = call(1, "tools/call", {
+      name: "ask",
+      arguments: { question: "Merge it?" },
+      _meta: { progressToken: 7 },
+    });
+    input.end(`${JSON.stringify(ask)}\n`);
+    await serving;
+    const lines = chunks
+      .join("")
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line));
+    expect(lines.map((line) => line.method ?? line.id)).toEqual(["notifications/progress", 1]);
+    expect(lines[0].params.progressToken).toBe(7);
+  });
 });
 
 describe("cancelling a call", () => {
@@ -1015,5 +1037,113 @@ describe("the stdio connection", () => {
     arrive?.();
     await closing;
     expect(calls.map(([kind]) => kind)).toEqual(["checkIn", "checkOut"]);
+  });
+});
+
+describe("progress on long calls", () => {
+  const withToken = (id: number, name: string, args: Record<string, unknown>) =>
+    call(id, "tools/call", { name, arguments: args, _meta: { progressToken: `t${id}` } });
+
+  function progressClient() {
+    const { client } = fakeClient();
+    return {
+      ...client,
+      async observe() {
+        await new Promise((resolve) => setTimeout(resolve, 70));
+        return { text: "Watched home for 0:10.", frames: [] };
+      },
+      async learn(
+        request: { what: "voice" | "face" },
+        onUpdate?: (update: {
+          what: "voice" | "face";
+          samples: number;
+          needed: number;
+          started: boolean;
+          note?: string;
+        }) => void,
+      ) {
+        onUpdate?.({ what: request.what, samples: 0, needed: 3, started: false });
+        onUpdate?.({ what: request.what, samples: 0, needed: 3, started: true });
+        onUpdate?.({
+          what: request.what,
+          samples: 2,
+          needed: 3,
+          started: true,
+          note: "Got 2 of 3.",
+        });
+        return {
+          what: request.what,
+          learned: true,
+          samples: 3,
+          needed: 3,
+          text: "Varys knows your voice now.",
+        };
+      },
+    } as ControlClient;
+  }
+
+  type Note = {
+    method: string;
+    params: { progressToken: string; progress: number; total?: number; message: string };
+  };
+
+  it("tells the agent how far a watch has got, when it asked for progress", async () => {
+    const notes: Note[] = [];
+    const handle = createMcpHandler({
+      client: progressClient(),
+      version: "0",
+      progressEveryMs: 20,
+      notify: (message) => notes.push(message as Note),
+    });
+    await handle(withToken(1, "watch", { seconds: 10 }));
+    expect(notes.length).toBeGreaterThanOrEqual(2);
+    expect(notes[0]).toEqual({
+      jsonrpc: "2.0",
+      method: "notifications/progress",
+      params: { progressToken: "t1", progress: 0, total: 10, message: "Watching: 0 of 10 s" },
+    });
+    for (const note of notes) {
+      expect(note.method).toBe("notifications/progress");
+      expect(note.params.progressToken).toBe("t1");
+    }
+    const steps = notes.map((note) => note.params.progress);
+    expect([...steps].sort((a, b) => a - b)).toEqual(steps);
+    expect(new Set(steps).size).toBe(steps.length);
+    // Nothing comes after the answer.
+    const after = notes.length;
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    expect(notes).toHaveLength(after);
+  });
+
+  it("passes on what learning says as it goes, always counting up", async () => {
+    const notes: Note[] = [];
+    const handle = createMcpHandler({
+      client: progressClient(),
+      version: "0",
+      notify: (message) => notes.push(message as Note),
+    });
+    await handle(withToken(2, "learn", { what: "voice" }));
+    expect(notes.map((note) => [note.params.progress, note.params.message])).toEqual([
+      [0, "Getting ready to learn the user's voice"],
+      [1, "Listening to the user's voice: 0 of 3 samples"],
+      [2, "Got 2 of 3."],
+    ]);
+    expect(notes.every((note) => note.params.total === 3)).toBe(true);
+  });
+
+  it("says an ask waits for a spoken answer, and sends nothing without a progress token", async () => {
+    const notes: Note[] = [];
+    const handle = createMcpHandler({
+      client: progressClient(),
+      version: "0",
+      notify: (message) => notes.push(message as Note),
+    });
+    await handle(withToken(3, "ask", { question: "Merge it?", timeout_seconds: 20 }));
+    expect(notes.map((note) => note.params.message)).toEqual([
+      "Asked out loud; waiting up to 20 s for the spoken answer",
+    ]);
+    await handle(call(4, "tools/call", { name: "watch", arguments: { seconds: 10 } }));
+    await handle(call(5, "tools/call", { name: "learn", arguments: { what: "face" } }));
+    expect(notes).toHaveLength(1);
   });
 });

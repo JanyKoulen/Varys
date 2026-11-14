@@ -19,6 +19,17 @@ export interface ToolResult {
   isError?: boolean;
 }
 
+/**
+ * Tells the agent how far a long call has got (MCP's progress notifications), when it asked to
+ * hear. Claude Code shows the latest in its task list once a call runs in the background.
+ */
+export interface Progress {
+  /** A line on what is happening, and how much of `total` is `done`, when that is known. */
+  report(message: string, done?: number, total?: number): void;
+  /** How often a call that goes on by itself, such as a watch, reports. */
+  everyMs: number;
+}
+
 /** Who is calling, so the user's replies can find this session again. */
 export interface Caller {
   /** The agent's short name from its MCP client, e.g. "Claude". */
@@ -41,6 +52,8 @@ export interface Caller {
    * sets it in Codex's config and tells the server with `varys mcp --tool-timeout`.
    */
   toolTimeoutSeconds?: number;
+  /** Where to say how a long call is going; undefined when the agent didn't ask. */
+  progress?: Progress;
 }
 
 /**
@@ -174,6 +187,24 @@ function heldLine(held: "busy" | "pause" | "away" | "asked" | undefined): string
     case "asked":
       return "Kept it for when the user checks in.";
   }
+}
+
+/** Says how far a watch has got, every so often until it ends; returns what stops it. */
+function reportWatching(progress: Progress | undefined, seconds: number, place?: string) {
+  if (progress === undefined) return () => {};
+  const started = Date.now();
+  const report = () => {
+    const done = Math.min(seconds, Math.round((Date.now() - started) / 1000));
+    progress.report(
+      `Watching${place === undefined ? "" : ` ${place}`}: ${done} of ${seconds} s`,
+      done,
+      seconds,
+    );
+  };
+  report();
+  const timer = setInterval(report, progress.everyMs);
+  timer.unref?.();
+  return () => clearInterval(timer);
 }
 
 const say = tool({
@@ -313,10 +344,17 @@ const watch = tool({
   async run(args, client, caller) {
     const limit = watchLimit(caller);
     const seconds = limit === undefined ? args.seconds : Math.min(args.seconds, limit.seconds);
-    const result = await client.observe(
-      { seconds, frames: args.frames, ...(args.place === undefined ? {} : { place: args.place }) },
-      caller.signal,
-    );
+    const stopReporting = reportWatching(caller.progress, seconds, args.place);
+    const result = await client
+      .observe(
+        {
+          seconds,
+          frames: args.frames,
+          ...(args.place === undefined ? {} : { place: args.place }),
+        },
+        caller.signal,
+      )
+      .finally(stopReporting);
     const shorter =
       seconds === args.seconds || limit === undefined
         ? ""
@@ -355,7 +393,10 @@ const ask = tool({
       .describe(`How long to wait for an answer (default 30, at most ${maxAskSeconds})`),
   }),
   audience: "everyone",
-  async run(args, client, { from, agent, signal }) {
+  async run(args, client, { from, agent, signal, progress }) {
+    progress?.report(
+      `Asked out loud; waiting up to ${args.timeout_seconds} s for the spoken answer`,
+    );
     const answer = await client.ask(
       {
         question: args.question,
@@ -400,14 +441,25 @@ const learn = tool({
       .describe("The place's name; omit for where the user is"),
   }),
   audience: "everyone",
-  async run(args, client, { signal }) {
+  async run(args, client, { signal, progress }) {
     const lesson = await client.learn(
       {
         what: args.what,
         say: args.say ?? spokenLessonWords[args.what],
         ...(args.place === undefined ? {} : { place: args.place }),
       },
-      undefined,
+      progress === undefined
+        ? undefined
+        : (update) => {
+            const doing = args.what === "voice" ? "Listening to" : "Looking at";
+            const unit = args.what === "voice" ? "samples" : "looks";
+            const line =
+              update.note ??
+              (update.started
+                ? `${doing} the user's ${args.what}: ${update.samples} of ${update.needed} ${unit}`
+                : `Getting ready to learn the user's ${args.what}`);
+            progress.report(line, update.samples, update.needed);
+          },
       signal,
     );
     return text(

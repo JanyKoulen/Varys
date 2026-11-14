@@ -7,7 +7,7 @@ import { allSessionAgents, builtInAgents, findSessionAgent } from "../agents/kin
 import { type AgentInfo, agentName } from "../chats/agent-registry.js";
 import { type Harness, harnessOf } from "../chats/harness.js";
 import type { ControlClient } from "../control/control-client.js";
-import { callTool, listed, offeredTo, tools } from "./tools.js";
+import { callTool, listed, offeredTo, type Progress, tools } from "./tools.js";
 
 // A minimal MCP server over stdio (newline-delimited JSON-RPC 2.0). Varys only needs a few
 // tools, which doesn't justify the official SDK and its HTTP server dependencies.
@@ -93,6 +93,10 @@ export interface McpServerOptions {
   heartbeatMs?: number;
   /** How long the agent waits for a tool call, in seconds, when it is known. */
   toolTimeoutSeconds?: number;
+  /** Sends the agent a notification, such as a long call's progress; none are sent without it. */
+  notify?: (message: Json) => void;
+  /** How often a watch says how far it has got, for an agent that asked to hear. */
+  progressEveryMs?: number;
 }
 
 export interface McpHandler {
@@ -105,6 +109,51 @@ export interface McpHandler {
 function idOf(message: unknown): string | number | null {
   if (typeof message !== "object" || message === null || !("id" in message)) return null;
   return typeof message.id === "string" || typeof message.id === "number" ? message.id : null;
+}
+
+/** How often a watch says how far it has got. */
+const progressEveryMs = 10_000;
+
+/** The token a call asks to hear its progress by (MCP: `params._meta.progressToken`). */
+function progressToken(params: Record<string, unknown> | undefined): string | number | undefined {
+  const meta = params?._meta;
+  if (typeof meta !== "object" || meta === null || !("progressToken" in meta)) return undefined;
+  const token = meta.progressToken;
+  return typeof token === "string" || typeof token === "number" ? token : undefined;
+}
+
+/**
+ * Reports one call's progress by its token. MCP wants the count to go up with every report,
+ * so a report that doesn't move it on still counts one up. Nothing is sent once the call ended.
+ */
+function progressReporter(
+  token: string | number,
+  notify: (message: Json) => void,
+  everyMs: number,
+): Progress & { end(): void } {
+  let last: number | undefined;
+  let ended = false;
+  return {
+    everyMs,
+    report(message, done, total) {
+      if (ended) return;
+      const progress = last === undefined ? (done ?? 0) : Math.max(last + 1, done ?? 0);
+      last = progress;
+      notify({
+        jsonrpc: "2.0",
+        method: "notifications/progress",
+        params: {
+          progressToken: token,
+          progress,
+          ...(total === undefined ? {} : { total }),
+          message,
+        },
+      });
+    },
+    end() {
+      ended = true;
+    },
+  };
 }
 
 /** Handles one JSON-RPC message and returns the response, or undefined for notifications. */
@@ -251,6 +300,11 @@ export function createMcpHandler(options: McpServerOptions): McpHandler {
         }
         const call = new AbortController();
         running.set(requestId, call);
+        const token = progressToken(params);
+        const progress =
+          token === undefined || options.notify === undefined
+            ? undefined
+            : progressReporter(token, options.notify, options.progressEveryMs ?? progressEveryMs);
         try {
           const result = await callTool(options.client, params?.name, params?.arguments, {
             from,
@@ -262,10 +316,12 @@ export function createMcpHandler(options: McpServerOptions): McpHandler {
             ...(options.toolTimeoutSeconds === undefined
               ? {}
               : { toolTimeoutSeconds: options.toolTimeoutSeconds }),
+            ...(progress === undefined ? {} : { progress }),
           });
           // Nobody waits for the answer to a cancelled call: MCP says to send none.
           return call.signal.aborted || stopped.signal.aborted ? undefined : reply(result);
         } finally {
+          progress?.end();
           running.delete(requestId);
         }
       }
@@ -295,7 +351,6 @@ export async function serveMcp(
   input: NodeJS.ReadableStream = process.stdin,
   output: NodeJS.WritableStream = process.stdout,
 ): Promise<void> {
-  const handle = createMcpHandler(options);
   const pending = new Set<Promise<void>>();
   const lines = createInterface({ input, crlfDelay: Number.POSITIVE_INFINITY });
   // The agent closed its end, e.g. it quit: stop reading, so the session checks out.
@@ -313,6 +368,7 @@ export async function serveMcp(
       hangUp();
     }
   };
+  const handle = createMcpHandler({ ...options, notify: options.notify ?? send });
   for await (const line of lines) {
     if (line.trim() === "") {
       continue;
