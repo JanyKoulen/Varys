@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { writePrivateFile } from "../../core/files.js";
 import type { AudioChunk, AudioStream, TextToSpeech } from "../../core/providers.js";
 import { pcm16FromBytes, pcm16ToBytes } from "../audio.js";
+import { endedQuietly } from "./streamed.js";
 
 /**
  * Varys says a few short things over and over: "On it.", "Okay.", "Was that for me?". Each one
@@ -193,8 +194,9 @@ export function withSpeechCache(
         chunks.push(chunk);
         yield chunk;
       }
-      // Only a sentence said whole is kept: not one cut short or stopped.
-      if (signal?.aborted !== true && chunks.length > 0) {
+      // Only a sentence said whole is kept: not one cut short, stopped, or whose download went
+      // quiet before its end, which may lack its last words.
+      if (signal?.aborted !== true && chunks.length > 0 && !endedQuietly(stream)) {
         keep(key, chunks);
         void options.store?.write(key, chunks);
       }

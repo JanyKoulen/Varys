@@ -1,9 +1,12 @@
 import { mkdtemp, readdir, rm, stat, utimes } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AudioChunk, AudioStream, TextToSpeech } from "../../src/core/providers.js";
+import { Secret } from "../../src/voice/secret.js";
 import { createSpeechStore, withSpeechCache } from "../../src/voice/text-to-speech/cache.js";
+import { createOpenAITextToSpeech } from "../../src/voice/text-to-speech/openai.js";
+import { fakeFetch } from "./helpers.js";
 
 /** A cloud voice that counts what it was asked to say, and can fail partway. */
 function countingVoice() {
@@ -63,6 +66,38 @@ describe("short sentences said again", () => {
     await read(stream);
     await read(await cached.synthesize("Sure."));
     expect(t.asked).toEqual([long, long, "Okay.", "Okay.", "Sure.", "Sure."]);
+  });
+
+  it("asks again for one whose download went quiet before its end, instead of replaying it cut short", async () => {
+    vi.useFakeTimers();
+    try {
+      // 0.6 s of "Okay, I stopped.", then the connection goes quiet without ending.
+      const quiet = () =>
+        new Response(
+          new ReadableStream<Uint8Array>({
+            start(controller) {
+              controller.enqueue(new Uint8Array(24_000 * 2 * 0.6));
+            },
+          }),
+        );
+      const fetch = fakeFetch(quiet(), quiet());
+      const cached = withSpeechCache(
+        createOpenAITextToSpeech({
+          apiKey: new Secret("sk-test"),
+          model: "gpt-4o-mini-tts",
+          voice: "marin",
+          fetch,
+        }),
+      );
+      for (let time = 0; time < 2; time++) {
+        const playing = read(await cached.synthesize("Okay, I stopped."));
+        await vi.advanceTimersByTimeAsync(3500);
+        await playing;
+      }
+      expect(fetch.requests).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("says the common ones ahead, and forgets the least recent when full", async () => {

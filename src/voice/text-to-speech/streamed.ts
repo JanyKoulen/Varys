@@ -14,6 +14,17 @@ export const firstAudioMs = 10_000;
  */
 const fastestCharsPerSecond = 30;
 
+/** Speech whose download went quiet before it ended: it may be cut short by a few words. */
+const endedQuiet = new WeakSet<AudioStream>();
+
+/**
+ * Whether `stream` was ended because its download went quiet. Enough audio came for the text,
+ * so it played, but it may still lack its last words, and is not worth keeping.
+ */
+export function endedQuietly(stream: AudioStream): boolean {
+  return endedQuiet.has(stream);
+}
+
 /**
  * A cloud voice's sentence, downloaded as raw mono PCM16 and played as it arrives. A download
  * that goes quiet is ended through `download`. If less audio came than the text needs, it
@@ -42,18 +53,21 @@ export function streamedSpeech(
     },
     firstAudioMs,
   );
-  return (async function* () {
+  async function* speech(): AudioStream {
     let samples = 0;
     for await (const chunk of audio) {
       samples += chunk.samples.length;
       yield chunk;
     }
     if (!stalled || options.signal?.aborted === true) return;
+    endedQuiet.add(stream);
     const seconds = samples / options.sampleRate;
     if (seconds < options.text.length / fastestCharsPerSecond) {
       throw new SpeechStalled(
         `${options.label} speech stopped after ${seconds.toFixed(1)}s of audio for ${options.text.length} characters`,
       );
     }
-  })();
+  }
+  const stream = speech();
+  return stream;
 }
