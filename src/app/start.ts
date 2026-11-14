@@ -153,7 +153,13 @@ function agents(
  */
 export async function start(
   options: StartOptions,
-  context: { paths: VarysPaths; output: Output; env: NodeJS.ProcessEnv },
+  context: {
+    paths: VarysPaths;
+    output: Output;
+    env: NodeJS.ProcessEnv;
+    /** Resolves when Varys should stop; Ctrl+C or SIGTERM unless given. */
+    stop?: Promise<void>;
+  },
 ): Promise<number> {
   const { paths, output, env } = context;
   // Everything printed also goes to today's trace file, with what --verbose would add.
@@ -1002,10 +1008,11 @@ export async function start(
 
   await app.start();
 
-  await new Promise<void>((resolve) => {
-    process.once("SIGINT", resolve);
-    process.once("SIGTERM", resolve);
-  });
+  await (context.stop ??
+    new Promise<void>((resolve) => {
+      process.once("SIGINT", resolve);
+      process.once("SIGTERM", resolve);
+    }));
   print("Stopping Varys…");
   view.close();
   moment.close();

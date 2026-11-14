@@ -1,0 +1,96 @@
+import { access, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { start } from "../../src/app/start.js";
+import { createControlClient, NotRunningError } from "../../src/control/control-client.js";
+import { controlFilePath } from "../../src/control/control-protocol.js";
+import { varysPaths } from "../../src/core/paths.js";
+
+/**
+ * `varys start` as a whole, on a computer where nothing is set up: no models, no keys. It must
+ * come up, say what is off, answer its tools, and stop cleanly. Nothing here reaches the network:
+ * sounds are off so their model isn't fetched, and the other models are only reported missing.
+ */
+describe("varys start", () => {
+  let home: string;
+  let env: NodeJS.ProcessEnv;
+  let lines: string[];
+  let stop: () => void;
+  let running: Promise<number> | undefined;
+
+  beforeEach(async () => {
+    home = await mkdtemp(join(tmpdir(), "varys-start-"));
+    // Varys reads the user's Claude Code history from their home folder; this one has none.
+    vi.stubEnv("HOME", home);
+    env = { VARYS_HOME: join(home, ".varys"), HOME: home, PATH: process.env.PATH ?? "" };
+    await mkdir(join(home, ".varys"), { recursive: true });
+    await writeFile(
+      join(home, ".varys", "config.json"),
+      `${JSON.stringify({ sounds: { enabled: false } })}\n`,
+    );
+    lines = [];
+    running = undefined;
+  });
+
+  afterEach(async () => {
+    stop?.();
+    await running;
+    vi.unstubAllEnvs();
+    await rm(home, { recursive: true, force: true });
+  });
+
+  /** Starts Varys and resolves once it says it is running. */
+  async function startVarys() {
+    const stopped = new Promise<void>((resolve) => {
+      stop = resolve;
+    });
+    running = start(
+      { port: 0, verbose: false },
+      {
+        paths: varysPaths(env),
+        env,
+        output: { out: (line) => lines.push(line), err: (line) => lines.push(line) },
+        stop: stopped,
+      },
+    );
+    await vi.waitFor(() => expect(lines).toContain("Varys is running."), { timeout: 10_000 });
+  }
+
+  it("comes up with nothing set up, and says what is off", async () => {
+    await startVarys();
+    expect(lines[0]).toBe("Starting Varys…");
+    const off = lines.filter((line) => line.startsWith("  ! "));
+    expect(off.join("\n")).toMatch(/Person detection is off: .*not installed/);
+    expect(off.join("\n")).toMatch(/Speech output is off: .*API key/);
+    expect(lines).toContainEqual(expect.stringMatching(/^ {2}Hears: +off$/));
+    expect(lines).toContainEqual(expect.stringMatching(/^ {2}Sees: +off$/));
+    expect(lines).toContainEqual(expect.stringMatching(/^ {2}Speaks: +off$/));
+    expect(lines).toContainEqual(expect.stringMatching(/things are off: see the ! lines above/));
+  });
+
+  it("sends this computer's browser to the console, and answers its tools while running", async () => {
+    await startVarys();
+    const port = lines.join("\n").match(/Console: +http:\/\/localhost:(\d+)\/console\//)?.[1];
+    expect(port).toBeDefined();
+    // The pages themselves come from the build; the server is up whether or not they are built.
+    const root = await fetch(`http://localhost:${port}/`, { redirect: "manual" });
+    expect(root.headers.get("location")).toBe("/console/");
+
+    const client = createControlClient({ home: env.VARYS_HOME as string });
+    expect(await client.places()).toEqual([expect.objectContaining({ id: "home" })]);
+  });
+
+  it("stops when asked, and lets go of its port and control file", async () => {
+    await startVarys();
+    const client = createControlClient({ home: env.VARYS_HOME as string });
+    await client.places();
+    const started = performance.now();
+    stop();
+    expect(await running).toBe(0);
+    expect(performance.now() - started).toBeLessThan(3000);
+    expect(lines.at(-1)).toBe("Stopping Varys…");
+    await expect(access(controlFilePath({ home: env.VARYS_HOME as string }))).rejects.toThrow();
+    await expect(client.places()).rejects.toThrow(NotRunningError);
+  });
+});
