@@ -9,6 +9,7 @@ import {
   inboxMessage,
   sendToInbox,
 } from "../../src/agents/session-inbox.js";
+import { headline } from "../../src/chats/switchboard.js";
 
 /** A stand-in for a Claude Code session's inbox: collects each line it is sent. */
 function fakeInbox(path: string): Promise<{ server: Server; lines: string[] }> {
@@ -88,9 +89,20 @@ describe("session inbox", () => {
   it("quotes the user's words and asks for a short spoken answer", () => {
     const message = inboxMessage("the jump feels floaty.");
     expect(message).toContain('"the jump feels floaty."');
-    expect(message).toContain("read aloud");
+    expect(message).toContain("out loud");
     expect(inboxMessage("is it fixed?", true)).toContain("The user asked this");
     // "I approve" goes through the permission check, not this message.
     expect(message).toContain("try that step again");
+  });
+
+  it("asks for the answer first, which is the part Varys says", () => {
+    const message = inboxMessage("is the build green?");
+    // Varys says a reply's first sentence and a question it ends on, not its last lines.
+    expect(message).toContain("Start your last message with the answer");
+    expect(message).not.toContain("end with a short spoken answer");
+    // A reply written that way is heard as the answer, and its detail stays in the chat.
+    const reply =
+      "Yes, the build is green. All 2,494 tests pass on main after the last merge, and the two flaky ones held up.\n\n- lint: clean\n- typecheck: clean";
+    expect(headline(reply)).toBe("Yes, the build is green.");
   });
 });
