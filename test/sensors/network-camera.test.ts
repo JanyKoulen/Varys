@@ -309,10 +309,14 @@ describe("startNetworkCamera over http", () => {
     });
     servers.push(server);
     const seen = watch(`${url}/video.mjpg`, 10, { stallMs: 100 });
-    await vi.waitFor(() => expect(requests).toBeGreaterThanOrEqual(2));
-    expect(seen.lines[1]).toBe(
-      "Front door: lost the picture (nothing for 0 seconds); trying again",
+    // On a busy machine the first picture can itself take longer than the stall time, so this
+    // waits for the stall after a picture rather than counting lines.
+    await vi.waitFor(() =>
+      expect(seen.lines).toContain(
+        "Front door: lost the picture (nothing for 0 seconds); trying again",
+      ),
     );
+    await vi.waitFor(() => expect(requests).toBeGreaterThanOrEqual(2));
   });
 });
 

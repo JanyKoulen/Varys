@@ -3,7 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { MessageChannel } from "node:worker_threads";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { parseVisionConfig } from "../../src/vision/config.js";
 import {
   createRfDetrDetector,
@@ -86,6 +86,11 @@ describe("loadPersonDetector", () => {
 });
 
 /** A detector thread served in this thread over a message channel, as a worker would be. */
+/** Waits for `done` without touching the clock, which a test may have faked. */
+async function until(done: () => boolean) {
+  while (!done()) await new Promise((resolve) => setImmediate(resolve));
+}
+
 function channelThread(
   runner: ModelRunner | (() => Promise<ModelRunner>),
   loadFaces?: () => Promise<FaceModels>,
@@ -114,6 +119,10 @@ function channelThread(
 }
 
 describe("createThreadDetector", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it("checks frames in the detector thread and hands back the score, things and brightness", async () => {
     const fake = fakeRunner(3, 2);
     const { thread } = channelThread(fake.runner);
@@ -164,12 +173,18 @@ describe("createThreadDetector", () => {
   });
 
   it("stops a thread that stops answering and starts a fresh one", async () => {
+    // Only the watchdog's clock is faked; the thread's messages still travel for real.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     let time = 0;
     let stuck = true;
     let terminated = 0;
     const fresh = fakeRunner(3).runner;
+    let asked = 0;
     const hanging: ModelRunner = {
-      run: (input) => (stuck ? new Promise(() => {}) : fresh.run(input)),
+      run: (input) => {
+        asked += 1;
+        return stuck ? new Promise(() => {}) : fresh.run(input);
+      },
       close: async () => {},
     };
     const threads = [channelThread(hanging), channelThread(fresh)];
@@ -192,8 +207,11 @@ describe("createThreadDetector", () => {
     // Frames keep coming while it hangs; they don't keep it from counting as stuck.
     const first = detector.detect(frame);
     const failed = expect(first).rejects.toThrow("stopped answering");
-    await new Promise((resolve) => setTimeout(resolve, 30));
+    await until(() => asked === 1);
+    vi.advanceTimersByTime(30);
     const second = detector.detect(frame);
+    await until(() => asked === 2);
+    vi.advanceTimersByTime(20);
     await failed;
     await expect(second).rejects.toThrow("stopped answering");
     expect(terminated).toBe(1);

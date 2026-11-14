@@ -10,15 +10,34 @@ import {
   type TestServer,
 } from "./helpers.js";
 
-const heartbeatMs = 40;
+// Short enough to keep the tests quick, long enough that a busy machine answers a ping in time.
+const heartbeatMs = 100;
 const rounds = (count: number) =>
   new Promise((resolve) => setTimeout(resolve, heartbeatMs * count));
 
-/** A socket like one whose phone left the network: it never answers a ping. */
-function silent(url: string, origin: string, ca: string): Promise<WebSocket> {
+/**
+ * A socket like one whose phone leaves the network: it answers pings until `leave` is called,
+ * or never when `answering` is false.
+ */
+function phone(
+  url: string,
+  origin: string,
+  ca: string,
+  answering = false,
+): Promise<{ socket: WebSocket; leave: () => void }> {
   return new Promise((resolve, reject) => {
     const socket = new WebSocket(url, { origin, ca, autoPong: false });
-    socket.once("open", () => resolve(socket));
+    socket.on("ping", (data) => {
+      if (answering) socket.pong(data);
+    });
+    socket.once("open", () =>
+      resolve({
+        socket,
+        leave: () => {
+          answering = false;
+        },
+      }),
+    );
     socket.on("error", reject);
   });
 }
@@ -38,13 +57,13 @@ describe("heartbeat", () => {
       ca: t.ca,
       origin: t.origin,
     });
-    await rounds(5);
+    await rounds(3);
     expect(socket.readyState).toBe(WebSocket.OPEN);
     socket.close();
   });
 
   it("drops a socket that stops answering within two rounds", async () => {
-    const socket = await silent(`wss://localhost:${t.server.port}/ws/console`, t.origin, t.ca);
+    const { socket } = await phone(`wss://localhost:${t.server.port}/ws/console`, t.origin, t.ca);
     const started = Date.now();
     await closed(socket);
     expect(Date.now() - started).toBeLessThan(heartbeatMs * 4);
@@ -52,12 +71,19 @@ describe("heartbeat", () => {
   });
 
   it("lets go of a device that stops answering, so its roles move on", async () => {
-    const socket = await silent(`wss://localhost:${t.server.port}/ws/sensor`, t.origin, t.ca);
+    // It answers while it says hello, however long that takes, and only then stops.
+    const { socket, leave } = await phone(
+      `wss://localhost:${t.server.port}/ws/sensor`,
+      t.origin,
+      t.ca,
+      true,
+    );
     const messages = messageQueue(socket);
     socket.send(JSON.stringify({ type: "hello-local" }));
     await messages.next(ofType("welcome"));
     socket.send(JSON.stringify({ type: "status", camera: true, microphone: true }));
     await expect.poll(() => t.server.sensorStatus(COMPUTER_DEVICE_ID)?.camera).toBe(true);
+    leave();
     await closed(socket);
     await expect.poll(() => t.server.sensorStatus(COMPUTER_DEVICE_ID)).toBeUndefined();
   });

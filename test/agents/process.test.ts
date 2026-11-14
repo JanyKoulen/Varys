@@ -78,11 +78,13 @@ describe("runCommand", () => {
   it.skipIf(process.platform === "win32")(
     "escalates to SIGTERM and SIGKILL when the process ignores SIGINT",
     async () => {
-      const result = await runCommand(
-        node,
-        script("process.on('SIGINT',()=>{});process.on('SIGTERM',()=>{});setInterval(()=>{},1000)"),
-        { ...base, timeoutMs: 100, killGraceMs: 100 },
-      );
+      // The shell ignores both signals before anything else, and `sleep` inherits that. A Node
+      // child would only ignore them once it had started, which can take longer than the timeout.
+      const result = await runCommand("sh", ["-c", "trap '' INT TERM; sleep 30"], {
+        ...base,
+        timeoutMs: 100,
+        killGraceMs: 100,
+      });
       expect(result.timedOut).toBe(true);
       expect(result.signal).toBe("SIGKILL");
     },
