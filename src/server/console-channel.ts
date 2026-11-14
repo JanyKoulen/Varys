@@ -10,7 +10,7 @@ import type { SensorHub } from "../sensors/hub.js";
 import type { ActivityLog } from "./activity.js";
 import type { DeviceStore } from "./devices.js";
 import type { SocketChannel } from "./https-server.js";
-import type { PairingTokens } from "./pairing.js";
+import { type PairingTokens, pairingLink } from "./pairing.js";
 import type { Places } from "./places.js";
 import type { ConnectedSensors } from "./sensor-channel.js";
 import { createInvalidMessageLimiter, parseJsonMessage, sendJson } from "./socket.js";
@@ -39,6 +39,9 @@ const eyeEveryMs = 1000;
 
 export function createConsoleChannel(options: ConsoleChannelOptions): SocketChannel {
   const consoles = new Set<WebSocket>();
+  const broadcast = (message: ConsoleServerMessage) => {
+    for (const socket of consoles) sendJson(socket, message);
+  };
 
   const deviceList = (): ConsoleServerMessage => ({
     type: "devices",
@@ -52,10 +55,7 @@ export function createConsoleChannel(options: ConsoleChannelOptions): SocketChan
       };
     }),
   });
-  const broadcastDevices = () => {
-    const message = deviceList();
-    for (const socket of consoles) sendJson(socket, message);
-  };
+  const broadcastDevices = () => broadcast(deviceList());
   options.sensors.onChange(broadcastDevices);
   options.hub.onChange(broadcastDevices);
 
@@ -69,10 +69,7 @@ export function createConsoleChannel(options: ConsoleChannelOptions): SocketChan
       options: place.options,
     })),
   });
-  const broadcastPlaces = () => {
-    const message = placeList();
-    for (const socket of consoles) sendJson(socket, message);
-  };
+  const broadcastPlaces = () => broadcast(placeList());
   // A device that turns its microphone on can take a role, even if no role moved.
   options.hub.onChange(broadcastPlaces);
   options.sensors.onChange(broadcastPlaces);
@@ -82,16 +79,10 @@ export function createConsoleChannel(options: ConsoleChannelOptions): SocketChan
     type: "activity",
     entries: options.activity.entries(),
   });
-  options.activity.onChange(() => {
-    const message = activity();
-    for (const socket of consoles) sendJson(socket, message);
-  });
+  options.activity.onChange(() => broadcast(activity()));
 
   const usage = (): ConsoleServerMessage => ({ type: "usage", days: options.usage.days() });
-  options.usage.onChange(() => {
-    const message = usage();
-    for (const socket of consoles) sendJson(socket, message);
-  });
+  options.usage.onChange(() => broadcast(usage()));
 
   // The live panel: sent only while a console is open, and only when it changed.
   let lastLive = "";
@@ -103,7 +94,7 @@ export function createConsoleChannel(options: ConsoleChannelOptions): SocketChan
     const text = JSON.stringify(message);
     if (!force && text === lastLive) return;
     lastLive = text;
-    for (const socket of consoles) sendJson(socket, message);
+    broadcast(message);
   };
   const followLive = () => {
     if (consoles.size > 0 && liveTimer === undefined && options.live !== undefined) {
@@ -142,6 +133,22 @@ export function createConsoleChannel(options: ConsoleChannelOptions): SocketChan
     }
   };
 
+  /**
+   * All a console shows, for one that just connected or asked again. The live panel is otherwise
+   * sent only when it changes, which a quiet room may not do.
+   */
+  const everything = (): ConsoleServerMessage[] => {
+    const live = options.live?.();
+    return [
+      { type: "status", sensorUrls: options.sensorUrls() },
+      deviceList(),
+      placeList(),
+      activity(),
+      usage(),
+      ...(live === undefined ? [] : [{ type: "live", live } as const]),
+    ];
+  };
+
   const handle = async (
     message: ConsoleClientMessage,
     send: (message: ConsoleServerMessage) => void,
@@ -154,12 +161,7 @@ export function createConsoleChannel(options: ConsoleChannelOptions): SocketChan
         followEye();
         break;
       case "refresh":
-        send({ type: "status", sensorUrls: options.sensorUrls() });
-        send(deviceList());
-        send(placeList());
-        send(activity());
-        send(usage());
-        sendLive(true);
+        for (const message of everything()) send(message);
         break;
       case "use": {
         const choice = await options.places.choose(message.role, message.deviceId, message.place);
@@ -170,7 +172,7 @@ export function createConsoleChannel(options: ConsoleChannelOptions): SocketChan
       }
       case "create-pairing": {
         const { token, expiresAt } = options.pairing.create();
-        const links = options.sensorUrls().map((url) => `${url}#pair=${token}`);
+        const links = options.sensorUrls().map((url) => pairingLink(url, token));
         send({ type: "pairing", links, expiresAt });
         break;
       }
@@ -211,14 +213,7 @@ export function createConsoleChannel(options: ConsoleChannelOptions): SocketChan
           send({ type: "error", message: `Something went wrong: ${reason}` });
         });
       });
-      send({ type: "status", sensorUrls: options.sensorUrls() });
-      send(deviceList());
-      send(placeList());
-      send(activity());
-      send(usage());
-      // The panel is otherwise sent only when it changes, which a quiet room may not do.
-      const live = options.live?.();
-      if (live !== undefined) send({ type: "live", live });
+      for (const message of everything()) send(message);
     },
   };
 }

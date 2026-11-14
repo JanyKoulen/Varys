@@ -8,6 +8,14 @@ export interface PairingCode {
   expiresAt: number;
 }
 
+/**
+ * The link a phone opens to pair: the sensor page with the one-time token after `#pair=`. In the
+ * fragment, the token never reaches the server's request line or a Referer header.
+ */
+export function pairingLink(sensorUrl: string, token: string): string {
+  return `${sensorUrl}#pair=${token}`;
+}
+
 export interface PairingTokens {
   create(): PairingCode;
   /** Returns true once for a valid, unexpired token; the token is spent either way. */

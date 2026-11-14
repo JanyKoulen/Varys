@@ -25,7 +25,7 @@ import { createConsoleChannel } from "./console-channel.js";
 import { type DeviceInfo, openDeviceStore } from "./devices.js";
 import { createHttpsServer } from "./https-server.js";
 import { lanAddresses } from "./network.js";
-import { createPairingTokens } from "./pairing.js";
+import { createPairingTokens, pairingLink } from "./pairing.js";
 import { createPlaces, type PlaceSettings, type Places, type Role } from "./places.js";
 import { createSensorChannel } from "./sensor-channel.js";
 import { localDate, openUsageLog, type UsageLog } from "./usage.js";
@@ -279,7 +279,7 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
     pairingLinks() {
       const { token, expiresAt } = pairing.create();
       return {
-        links: sensorUrls().map((url) => `${url}#pair=${token}`),
+        links: sensorUrls().map((url) => pairingLink(url, token)),
         expiresAt,
         code: token,
       };
