@@ -4,6 +4,7 @@ import {
   riskyActions,
   toolOrder,
 } from "../agents/run-rules.js";
+import { clockTime } from "../core/clock.js";
 import type { VarysEvent } from "../core/events.js";
 import { profileSection } from "../memory/profile.js";
 import { describeEvent, recentSection } from "../memory/recent-events.js";
@@ -37,11 +38,6 @@ export interface PromptParts {
   frameMissing?: boolean;
   /** What is going on right now that changes how to answer, e.g. the user is talking to Varys. */
   situation?: string;
-}
-
-function clockTime(at: string): string {
-  const date = new Date(at);
-  return `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
 }
 
 export function routinePrompt({

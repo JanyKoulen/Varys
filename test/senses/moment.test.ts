@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { VoiceState } from "../../src/conversation/conductor.js";
 import { createEventBus } from "../../src/core/event-bus.js";
-import { ago, clockTime, createMoment, type MomentParts } from "../../src/senses/moment.js";
+import { ago, createMoment, type MomentParts } from "../../src/senses/moment.js";
 
 const start = new Date(2026, 10, 11, 21, 30, 0).getTime();
 const iso = (at: number) => new Date(at).toISOString();
@@ -258,7 +258,6 @@ describe("the live picture of the moment", () => {
 
 describe("moment wording", () => {
   it("writes times the same way everywhere", () => {
-    expect(clockTime(new Date(2026, 0, 1, 7, 5).getTime())).toBe("07:05");
     expect(ago(400)).toBe("0 s ago");
     expect(ago(89_000)).toBe("89 s ago");
     expect(ago(150_000)).toBe("3 min ago");

@@ -5,11 +5,11 @@ import type { App } from "../app/app.js";
 import type { AgentStatus } from "../chats/agent-registry.js";
 import type { Projects } from "../chats/projects.js";
 import { spokenName, spokenPassed } from "../chats/switchboard.js";
+import { clockTime } from "../core/clock.js";
 import type { Agent, ShownChat, ToolGrant } from "../core/providers.js";
 import { errorMessage } from "../core/unknown.js";
 import { varysToolName } from "../core/varys-tools.js";
 import type { DayBook } from "../memory/day-session.js";
-import { clockTime } from "../senses/moment.js";
 import { type Places, useByVoice } from "../server/places.js";
 import {
   createRouter,

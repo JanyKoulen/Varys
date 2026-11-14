@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { clockTime } from "../core/clock.js";
 import { customEventNameProblem, happenedIn, type VarysEvent } from "../core/events.js";
 
 /**
@@ -68,12 +69,6 @@ export function eventName(event: VarysEvent): string | undefined {
   }
 }
 
-/** "21:40", on the computer's clock. */
-function clock(at: number): string {
-  const date = new Date(at);
-  return `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
-}
-
 /**
  * One line on what Varys is waiting for, for the `now` tool, so "what are you waiting for?"
  * and "never mind the doorbell" can be answered. Empty when it waits for nothing.
@@ -85,7 +80,7 @@ export function waitingLine(
   const each = watches.map((watch) => {
     const place = watch.place === undefined ? "" : ` in ${watch.place}`;
     const say = watch.say === undefined ? "" : `, to say "${watch.say}"`;
-    return `${watch.event}${place} (for ${watch.by}${say}, until ${clock(watch.until)})`;
+    return `${watch.event}${place} (for ${watch.by}${say}, until ${clockTime(watch.until)})`;
   });
   return `Waiting once for: ${each.join("; ")}. The when tool with cancel stops one.`;
 }

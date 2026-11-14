@@ -1,4 +1,5 @@
 import type { Conductor } from "../conversation/conductor.js";
+import { clockTime } from "../core/clock.js";
 import type { EventBus, Unsubscribe } from "../core/event-bus.js";
 import { placeOf, type VarysEvent } from "../core/events.js";
 import { objectEventText, objectWords } from "../core/objects.js";
@@ -58,12 +59,6 @@ export const lastMinuteMs = 60_000;
 /** What the senses noticed is kept this long, enough for any watch. */
 const keptMs = 15 * 60_000;
 const maxKept = 300;
-
-/** "21:40", the same wherever Varys runs. */
-export function clockTime(at: number): string {
-  const date = new Date(at);
-  return `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
-}
 
 /** "20 s ago", "2 min ago". */
 export function ago(ms: number): string {

@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { spokenFailure } from "../agents/spoken-failure.js";
+import { clockTime } from "../core/clock.js";
 import type { EventBus, Unsubscribe } from "../core/event-bus.js";
 import { placeOf, type VarysEvent } from "../core/events.js";
 import type {
@@ -90,12 +91,6 @@ interface Ready {
 /** The parts of a routine an agent process is started with. */
 function sessionKey(routine: Routine, agent: string): string {
   return JSON.stringify([agent, routine.tools, routine.model, routine.maxTurns]);
-}
-
-/** "08:30", on the computer's clock. */
-function clockTime(at: number): string {
-  const date = new Date(at);
-  return `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
 }
 
 function frameDevice(routine: Routine, event: VarysEvent): string | undefined {

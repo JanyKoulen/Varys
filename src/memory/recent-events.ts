@@ -1,3 +1,4 @@
+import { clockTime } from "../core/clock.js";
 import type { VarysEvent } from "../core/events.js";
 import { writePrivateFile } from "../core/files.js";
 import { objectEventText } from "../core/objects.js";
@@ -80,10 +81,6 @@ export function describeEvent(event: VarysEvent): string {
       return `the ${event.name} event came${from}${where}${data}`;
     }
   }
-}
-
-function clockTime(date: Date): string {
-  return `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
 }
 
 function formatLines(entries: readonly RecentEntry[]): string {
