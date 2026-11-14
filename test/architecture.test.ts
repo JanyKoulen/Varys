@@ -76,6 +76,11 @@ describe("src folders", () => {
     expect(placed.filter((folder) => !folders.includes(folder))).toEqual([]);
   });
 
+  it("are each on AGENTS.md's code map", () => {
+    const map = readFileSync(join(root, "AGENTS.md"), "utf8");
+    expect(folders.filter((folder) => !map.includes(`| \`${folder}\` |`))).toEqual([]);
+  });
+
   it("import only from their own folder and lower layers", () => {
     const wrong: string[] = [];
     for (const file of sourceFiles(src)) {
