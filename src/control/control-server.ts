@@ -463,7 +463,13 @@ export async function startControlServer(
   port = (server.address() as AddressInfo).port;
 
   const file = controlFilePath(paths);
-  await writePrivateFile(file, JSON.stringify({ port, token }));
+  try {
+    await writePrivateFile(file, JSON.stringify({ port, token }));
+  } catch (error) {
+    // Nobody could find this server, and it would keep Varys from exiting.
+    server.close();
+    throw error;
+  }
 
   return {
     port,

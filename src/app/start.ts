@@ -61,6 +61,14 @@ export interface StartOptions {
   verbose: boolean;
 }
 
+export interface StartContext {
+  paths: VarysPaths;
+  output: Output;
+  env: NodeJS.ProcessEnv;
+  /** Resolves when Varys should stop; Ctrl+C or SIGTERM unless given. */
+  stop?: Promise<void>;
+}
+
 export function parseStartArgs(args: string[]): StartOptions {
   const { values } = parseArgs({
     args,
@@ -102,18 +110,52 @@ function agents(
 }
 
 /**
+ * What Varys has started, to close again in the reverse order. One way out, whether Varys stops
+ * or a step of its start fails, so a failed start leaves nothing running either.
+ */
+function createShutdown(warn: (line: string) => void) {
+  const steps: { what: string; close: () => unknown }[] = [];
+  return {
+    /** Closes `what` on the way out. Returns a function that drops the step, for a part that takes it over. */
+    defer(what: string, close: () => unknown): () => void {
+      const step = { what, close };
+      steps.push(step);
+      return () => {
+        const index = steps.indexOf(step);
+        if (index !== -1) steps.splice(index, 1);
+      };
+    },
+    /** Runs every step, newest first; one that fails is reported, and the rest still run. */
+    async run(): Promise<void> {
+      for (const step of steps.splice(0).reverse()) {
+        try {
+          await step.close();
+        } catch (error) {
+          warn(`Could not stop ${step.what}: ${errorMessage(error)}`);
+        }
+      }
+    },
+  };
+}
+
+/**
  * Runs Varys until interrupted: the HTTPS server for the console and phones, person detection,
  * the wake word and spoken commands, routines with the coding agent, and speech output.
  */
-export async function start(
+export async function start(options: StartOptions, context: StartContext): Promise<number> {
+  const shutdown = createShutdown((line) => context.output.out(`  ! ${line}`));
+  try {
+    return await runVarys(options, context, shutdown.defer);
+  } finally {
+    await shutdown.run();
+  }
+}
+
+/** Starts every part, each closing on the way out through `defer`, and runs until told to stop. */
+async function runVarys(
   options: StartOptions,
-  context: {
-    paths: VarysPaths;
-    output: Output;
-    env: NodeJS.ProcessEnv;
-    /** Resolves when Varys should stop; Ctrl+C or SIGTERM unless given. */
-    stop?: Promise<void>;
-  },
+  context: StartContext,
+  defer: (what: string, close: () => unknown) => () => void,
 ): Promise<number> {
   const { paths, output, env } = context;
   // A second Varys would hear the same microphone, run every routine twice and write over the
@@ -143,12 +185,15 @@ export async function start(
     output.out(`  ! ${line}`);
   };
   // A failure nothing catches is written to the trace, and a failed promise doesn't stop Varys.
-  const unguard = guardProcess({
-    log: (line) => {
-      output.out(`  ! ${line}`);
-      traceFile.write(line);
-    },
-  });
+  defer(
+    "the last-resort guard",
+    guardProcess({
+      log: (line) => {
+        output.out(`  ! ${line}`);
+        traceFile.write(line);
+      },
+    }),
+  );
 
   const raw = await readConfigFile(paths.config);
   const config = parseAppConfig(raw);
@@ -184,10 +229,15 @@ export async function start(
         }
       : {}),
   });
+  defer("the server", () => server.close());
   const bus = createEventBus({
     onHandlerError: (error, event) => warn(`handling ${event.type} failed: ${errorMessage(error)}`),
   });
   const listeners: DeviceListener[] = [];
+  // Closed here until the app takes them over.
+  const handOverListeners = defer("the listeners", () => {
+    for (const listener of listeners) listener.close();
+  });
   const status = noSenses();
   /** When Varys last heard the user and stayed quiet, and why, for the terminal view. */
   let stayedQuiet: { at: number; why: string } | undefined;
@@ -258,6 +308,7 @@ export async function start(
     .catch((error: unknown) => warn(`Could not list projects: ${errorMessage(error)}`));
   const projectRefresh = setInterval(() => void projects.refresh().catch(() => {}), 10 * 60_000);
   projectRefresh.unref();
+  defer("listing projects", () => clearInterval(projectRefresh));
   // Claude's side of conversations: Varys's own folder, and projects where a task starts.
   const tasks = createConversationTasks({
     projects,
@@ -315,6 +366,7 @@ export async function start(
     trace: (line) => traceFile.write(line),
   });
   const { textToSpeech, answers, yourVoice, voiceOff, tape } = voice;
+  if (tape !== undefined) defer("the tape", () => tape.close());
   status.speaks.push(...voice.speaks);
   status.hears.push(...voice.hears);
   if (voice.listener !== undefined) listeners.push(voice.listener);
@@ -446,6 +498,7 @@ export async function start(
       ready: () => sight.faces()?.ready() ?? false,
     },
   });
+  defer("the view", () => view.close());
   // The live picture of the moment, fused from every sense, for the `now` tool.
   const moment = createMoment({
     bus,
@@ -466,6 +519,7 @@ export async function start(
         }),
     speaking: (place) => server.speaking.isSpeaking(place),
   });
+  defer("the moment", () => moment.close());
   // Watching for a while and reporting back, for the `watch` tool.
   const observer = createObserver({
     places: server.places,
@@ -545,6 +599,10 @@ export async function start(
     },
     paths,
   );
+  defer("the control server", () => control.close());
+  // From here the app closes the listeners, as it stops.
+  handOverListeners();
+  defer("the app", () => learner.stop());
   // Starts Claude in today's conversation now, so even the first request after a start is
   // answered by an agent that is already running and knows the day so far.
   if (talks) tasks.warm();
@@ -578,12 +636,5 @@ export async function start(
       process.once("SIGTERM", resolve);
     }));
   print("Stopping Varys…");
-  view.close();
-  moment.close();
-  await app.stop();
-  tape?.close();
-  await control.close();
-  await server.close();
-  unguard();
   return 0;
 }

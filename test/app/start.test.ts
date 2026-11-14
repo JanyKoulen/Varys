@@ -112,4 +112,55 @@ describe("varys start", () => {
     await expect(access(controlFilePath({ home: env.VARYS_HOME as string }))).rejects.toThrow();
     await expect(client.places()).rejects.toThrow(NotRunningError);
   });
+
+  /**
+   * The servers, connections, child processes and pipes that would keep `varys start` from
+   * exiting. A server closed a moment ago lets go of its handle on the next turn of the loop.
+   */
+  const holding = () =>
+    process
+      .getActiveResourcesInfo()
+      .filter((kind) => /^(TCP|Pipe|Process|UDP)/.test(kind))
+      .sort();
+
+  it("leaves nothing running once it has stopped", async () => {
+    const before = holding();
+    await startVarys();
+    stop();
+    expect(await running).toBe(0);
+    await vi.waitFor(() => expect(holding()).toEqual(before));
+  });
+
+  /** Starts Varys where a step after the server's start fails, and waits for it to give up. */
+  async function failedStart() {
+    const before = holding();
+    await expect(
+      start(
+        { port: 0, verbose: false },
+        {
+          paths: varysPaths(env),
+          env,
+          output: { out: (line) => lines.push(line), err: (line) => lines.push(line) },
+          stop: new Promise<void>(() => {}),
+        },
+      ),
+    ).rejects.toThrow();
+    expect(lines).toContain("Starting Varys…");
+    return before;
+  }
+
+  it("stops what it started when it can't write its control file, so `varys start` exits", async () => {
+    await mkdir(controlFilePath({ home: env.VARYS_HOME as string }));
+    const before = await failedStart();
+    await vi.waitFor(() => expect(holding()).toEqual(before));
+  });
+
+  it("stops what it started when its routines can't be read, so `varys start` exits", async () => {
+    const paths = varysPaths(env);
+    await mkdir(paths.agent, { recursive: true });
+    await writeFile(paths.routines, "a file where the routines folder belongs");
+    const before = await failedStart();
+    await vi.waitFor(() => expect(holding()).toEqual(before));
+    await expect(access(controlFilePath({ home: env.VARYS_HOME as string }))).rejects.toThrow();
+  });
 });
