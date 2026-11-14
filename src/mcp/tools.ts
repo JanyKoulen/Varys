@@ -130,7 +130,7 @@ function watchLimit({
 }
 
 const deviceArg = (what: string) =>
-  z.string().optional().describe(`${what} device id; omit for the default`);
+  z.string().exactOptional().describe(`${what} device id; omit for the default`);
 
 /** Stops waiting for an event, and says what that stopped or what Varys does wait for. */
 async function stopWaiting(client: ControlClient, event: string): Promise<string> {
@@ -167,7 +167,7 @@ const say = tool({
     device: deviceArg("Speaker"),
     urgency: z
       .enum(["reply", "update", "fyi"])
-      .optional()
+      .exactOptional()
       .describe(
         "reply (default): an answer to the user, said soon. update: progress they didn't ask for, said at the next pause together with other agents' updates. fyi: kept until they check on the agents.",
       ),
@@ -232,7 +232,12 @@ const now = tool({
   description:
     'What Varys senses right now, in a few lines and no picture: who is in view and whether it\'s the user, everyday things in view such as a cat or a cup, what the microphone hears, sounds and light in the last minute, and whether a conversation is open. E.g. before speaking up, or for "who\'s there?" or "what was that sound?". Use look to see the picture.',
   args: z.object({
-    place: z.string().min(1).max(64).optional().describe("Only this place; omit for every place"),
+    place: z
+      .string()
+      .min(1)
+      .max(64)
+      .exactOptional()
+      .describe("Only this place; omit for every place"),
   }),
   audience: "everyone",
   async run(args, client) {
@@ -265,7 +270,7 @@ const watch = tool({
       .string()
       .min(1)
       .max(64)
-      .optional()
+      .exactOptional()
       .describe("Watch this place; omit for the one with a camera"),
   }),
   audience: "everyone",
@@ -304,7 +309,7 @@ const ask = tool({
     "Ask the user a short question out loud and wait for the spoken answer (transcribed, may be misheard).",
   args: z.object({
     question: z.string().min(1).max(500).describe("The question to ask"),
-    device: z.string().optional().describe("Device id; omit for the default"),
+    device: z.string().exactOptional().describe("Device id; omit for the default"),
     timeout_seconds: z
       .number()
       .int()
@@ -347,7 +352,7 @@ const learn = tool({
       .string()
       .min(1)
       .max(300)
-      .optional()
+      .exactOptional()
       .describe(
         "What Varys says first, in the user's language, e.g. \"Talk to me for about ten seconds, about anything.\" Omit for Varys's own words.",
       ),
@@ -355,7 +360,7 @@ const learn = tool({
       .string()
       .min(1)
       .max(64)
-      .optional()
+      .exactOptional()
       .describe("The place's name; omit for where the user is"),
   }),
   audience: "everyone",
@@ -389,8 +394,8 @@ const checkin = tool({
   description:
     "Tell Varys a short spoken name for this session and its role, e.g. when the user names it or your task changes.",
   args: z.object({
-    name: z.string().min(1).max(80).optional().describe('e.g. "Claude on the zap fix"'),
-    role: z.string().min(1).max(200).optional().describe("One line on what this session does"),
+    name: z.string().min(1).max(80).exactOptional().describe('e.g. "Claude on the zap fix"'),
+    role: z.string().min(1).max(200).exactOptional().describe("One line on what this session does"),
   }),
   audience: "everyone",
   async run(args, _client, { checkIn }) {
@@ -410,8 +415,8 @@ const emit = tool({
       .min(1)
       .max(64)
       .describe("Event name: lowercase letters, digits, _ or -, e.g. build_failed"),
-    data: z.string().max(2000).optional().describe("Short details the routine may use"),
-    device: z.string().optional().describe("Device it concerns; omit if none"),
+    data: z.string().max(2000).exactOptional().describe("Short details the routine may use"),
+    device: z.string().exactOptional().describe("Device it concerns; omit if none"),
   }),
   audience: "user sessions",
   notForCaller: "Runs Varys started can't emit events.",
@@ -444,19 +449,24 @@ const when = tool({
       .string()
       .min(1)
       .max(300)
-      .optional()
+      .exactOptional()
       .describe('One short sentence Varys says when it happens, e.g. "Someone\'s at the door."'),
-    place: z.string().min(1).max(64).optional().describe("Only in this place; omit for anywhere"),
+    place: z
+      .string()
+      .min(1)
+      .max(64)
+      .exactOptional()
+      .describe("Only in this place; omit for anywhere"),
     within_minutes: z
       .number()
       .int()
       .min(1)
       .max(1440)
-      .optional()
+      .exactOptional()
       .describe("Stop waiting after this long (default 720, at most 1440)"),
     cancel: z
       .boolean()
-      .optional()
+      .exactOptional()
       .describe("True to stop waiting for this event instead of starting to wait"),
   }),
   audience: "everyone",
@@ -505,7 +515,7 @@ const handoff = tool({
       ),
     same_chat: z
       .boolean()
-      .optional()
+      .exactOptional()
       .describe(
         "True to put it in the user's own chat in the project (the open one, else their latest), when they ask for that or it carries on what they are doing there. Leave out for a task that stands on its own: it gets a new chat.",
       ),

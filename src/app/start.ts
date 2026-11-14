@@ -489,6 +489,7 @@ export async function start(
   const defaultAgent = agentMap[config.agent.default];
   // With `agent.default: "none"` Varys starts no agent: the user's own sessions use its tools.
   const ownAgent = config.agent.default === noAgentId ? undefined : config.agent.default;
+  const ownShortLabel = ownAgent === undefined ? undefined : agentShortLabel(ownAgent, kinds);
   // The folders the user works in, from Claude Code's history: requests about one run there.
   const projects = createProjects({
     file: join(paths.agent, "projects.md"),
@@ -682,12 +683,8 @@ export async function start(
             profile: () => ({
               userName: config.conversation.userName,
               ...(config.conversation.tone === undefined ? {} : { tone: config.conversation.tone }),
-              ...(ownAgent === undefined
-                ? {}
-                : {
-                    agentLabel: agentLabel(ownAgent, kinds),
-                    agentShortLabel: agentShortLabel(ownAgent, kinds),
-                  }),
+              ...(ownAgent === undefined ? {} : { agentLabel: agentLabel(ownAgent, kinds) }),
+              ...(ownShortLabel === undefined ? {} : { agentShortLabel: ownShortLabel }),
               digest: app?.recent.digest() ?? "",
               ...(language === undefined ? {} : { language }),
             }),

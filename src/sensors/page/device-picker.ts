@@ -1,7 +1,8 @@
+/** The devices picked on the page; undefined where the browser should pick. */
 export interface DeviceChoice {
-  cameraId?: string;
-  microphoneId?: string;
-  speakerId?: string;
+  cameraId: string | undefined;
+  microphoneId: string | undefined;
+  speakerId: string | undefined;
 }
 
 export interface DevicePickerElements {

@@ -22,7 +22,7 @@ const toolEntry = z.union([
     .object({
       kind: z.literal("mcp"),
       server: z.string().min(1),
-      tools: z.array(z.string()).optional(),
+      tools: z.array(z.string()).exactOptional(),
     })
     .strict(),
 ]);
@@ -90,9 +90,9 @@ export const placeConfigSchema = z
   .object({
     devices: z.union([z.literal("all"), z.array(deviceRef).min(1)]).default("all"),
     folders: z.union([z.literal("all"), z.array(z.string().min(1)).min(1)]).default("all"),
-    microphone: deviceRef.optional(),
-    camera: deviceRef.optional(),
-    speaker: deviceRef.optional(),
+    microphone: deviceRef.exactOptional(),
+    camera: deviceRef.exactOptional(),
+    speaker: deviceRef.exactOptional(),
   })
   .strict();
 
@@ -105,7 +105,7 @@ export const conversationConfigSchema = z
   .object({
     /** How the live voice addresses the user. */
     userName: z.string().min(1).max(60).default("the user"),
-    tone: z.string().min(1).max(500).optional(),
+    tone: z.string().min(1).max(500).exactOptional(),
     /**
      * A conversation stays open this long after Varys last answered, so a follow-up after a
      * pause needs no wake word. It closes sooner on "that's all" or when the user leaves.
@@ -150,7 +150,7 @@ export const soundsConfigSchema = z
           message: `must be one of ${soundEventNames.join(", ")}`,
         }),
       )
-      .optional(),
+      .exactOptional(),
   })
   .strict();
 
@@ -175,9 +175,9 @@ const fileSchema = z
         z.boolean(),
         z
           .object({
-            microphone: z.string().min(1).optional(),
-            speaker: z.string().min(1).optional(),
-            noEcho: z.boolean().optional(),
+            microphone: z.string().min(1).exactOptional(),
+            speaker: z.string().min(1).exactOptional(),
+            noEcho: z.boolean().exactOptional(),
           })
           .strict(),
       ])
@@ -201,7 +201,7 @@ const fileSchema = z
                     "must be an address such as rtsp://… or http://…, or a /dev/video device",
                 },
               ),
-            framesPerSecond: z.number().min(0.2).max(10).optional(),
+            framesPerSecond: z.number().min(0.2).max(10).exactOptional(),
           })
           .strict(),
       )

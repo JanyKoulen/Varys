@@ -37,7 +37,7 @@ export interface PromptParts {
   /** Set when the routine asked for a frame but none could be captured. */
   frameMissing?: boolean;
   /** What is going on right now that changes how to answer, e.g. the user is talking to Varys. */
-  situation?: string;
+  situation?: string | undefined;
 }
 
 export function routinePrompt({

@@ -275,7 +275,7 @@ describe("handing a request to a project", () => {
 });
 
 describe("project requests in chats the user can see", () => {
-  const openChat = (state: AgentStatus["state"], sessionId = "mine"): AgentStatus => ({
+  const openChat = (state: NonNullable<AgentStatus["state"]>, sessionId = "mine"): AgentStatus => ({
     id: `chat-${sessionId}`,
     name: "website",
     folder: site.folder,

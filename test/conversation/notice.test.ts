@@ -16,14 +16,15 @@ function utterance(overrides: Partial<Utterance> = {}): Utterance {
   };
 }
 
-function setup(overrides: Partial<NoticeParts> & { words?: string } = {}) {
+function setup(overrides: Partial<NoticeParts> & { words?: string; noSpeechToText?: true } = {}) {
   let clock = 1_000_000;
   const opened: Noticed[] = [];
   const learned: Utterance[] = [];
   const details: string[] = [];
   const traces: string[] = [];
+  const { words, noSpeechToText, ...given } = overrides;
   const parts: NoticeParts = {
-    transcribe: async () => overrides.words ?? "",
+    ...(noSpeechToText ? {} : { transcribe: async () => words ?? "" }),
     busy: () => false,
     canOpen: () => true,
     open: (_deviceId, noticed) => opened.push(noticed),
@@ -32,7 +33,7 @@ function setup(overrides: Partial<NoticeParts> & { words?: string } = {}) {
     detail: (line) => details.push(line),
     trace: (line) => traces.push(line),
     now: () => clock,
-    ...overrides,
+    ...given,
   };
   return {
     noticing: createNoticing(parts),
@@ -112,7 +113,7 @@ describe("noticing speech outside a conversation", () => {
   });
 
   it("stays quiet without speech-to-text, or when it fails", async () => {
-    const none = setup({ transcribe: undefined });
+    const none = setup({ noSpeechToText: true });
     await none.noticing.notice("mac", utterance());
     expect(none.details).toEqual([
       "stayed quiet about speech on the Mac: there is no speech-to-text to tell what was said",

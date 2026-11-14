@@ -122,14 +122,14 @@ export async function askApproval(
 
 /** What Claude Code passes the PermissionRequest and PermissionDenied hooks on stdin. */
 export const permissionRequestSchema = z.object({
-  hook_event_name: z.enum(["PermissionRequest", "PermissionDenied"]).optional(),
-  session_id: z.string().min(1).max(200).optional(),
-  cwd: z.string().min(1).max(1024).optional(),
-  transcript_path: z.string().min(1).optional(),
+  hook_event_name: z.enum(["PermissionRequest", "PermissionDenied"]).exactOptional(),
+  session_id: z.string().min(1).max(200).exactOptional(),
+  cwd: z.string().min(1).max(1024).exactOptional(),
+  transcript_path: z.string().min(1).exactOptional(),
   tool_name: z.string().min(1).max(200),
   tool_input: z.record(z.string(), z.unknown()).default({}),
   /** PermissionDenied: why auto mode stopped the step, e.g. "[Data Exfiltration]". */
-  reason: z.string().max(4000).optional(),
+  reason: z.string().max(4000).exactOptional(),
 });
 
 export type PermissionRequest = z.infer<typeof permissionRequestSchema>;

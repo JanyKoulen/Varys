@@ -166,32 +166,32 @@ const frontmatter = z.strictObject(
     place: z
       .string()
       .regex(/^[a-z0-9][a-z0-9-]{0,63}$/, "must be a place name from config.json, e.g. garage")
-      .optional(),
+      .exactOptional(),
     /** Before places, this named cameras and microphones. Events now come from places. */
-    devices: z.unknown().optional(),
-    phrases: oneOrMany(z.string().min(1).max(200)).optional(),
-    sources: oneOrMany(z.string().min(1).max(64)).optional(),
-    every: duration().optional(),
-    at: oneOrMany(clock).optional(),
-    days: oneOrMany(day).optional(),
+    devices: z.unknown().exactOptional(),
+    phrases: oneOrMany(z.string().min(1).max(200)).exactOptional(),
+    sources: oneOrMany(z.string().min(1).max(64)).exactOptional(),
+    every: duration().exactOptional(),
+    at: oneOrMany(clock).exactOptional(),
+    days: oneOrMany(day).exactOptional(),
     tools: z.array(toolEntry, { error: "must be a list, e.g. tools: [read]" }).default([]),
     attach_frame: z.union([z.boolean(), z.string().min(1).max(128)]).default(false),
-    agent: z.string().min(1).max(64).optional(),
+    agent: z.string().min(1).max(64).exactOptional(),
     greeting: z
       .string()
       .trim()
       .min(1, "needs text to say")
       .max(500, "must be at most 500 characters")
-      .optional(),
-    model: modelId.optional(),
-    cooldown: duration().optional(),
-    timeout: duration().optional(),
+      .exactOptional(),
+    model: modelId.exactOptional(),
+    cooldown: duration().exactOptional(),
+    timeout: duration().exactOptional(),
     max_turns: z
       .number({ error: "must be a whole number from 1 to 100" })
       .int("must be a whole number from 1 to 100")
       .min(1, "must be a whole number from 1 to 100")
       .max(100, "must be a whole number from 1 to 100")
-      .optional(),
+      .exactOptional(),
     enabled: z.boolean({ error: "must be true or false" }).default(true),
   },
   {

@@ -790,14 +790,14 @@ export function claudeAllowedCommand(cli: readonly string[], platform = process.
 
 const claudeCodeSettings = z
   .object({
-    model: z.string().min(1).optional(),
-    maxBudgetUsd: z.number().positive().optional(),
+    model: z.string().min(1).exactOptional(),
+    maxBudgetUsd: z.number().positive().exactOptional(),
     /**
      * Lists the chats Varys runs, today's and the ones it starts in projects, on claude.ai and in
      * the Claude phone app, through Claude's Remote Control, so the user can read along and type
      * in them. Off unless true.
      */
-    remoteControl: z.boolean().optional(),
+    remoteControl: z.boolean().exactOptional(),
   })
   .strict();
 

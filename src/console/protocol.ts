@@ -15,7 +15,7 @@ export const consoleClientMessage = z.discriminatedUnion("type", [
     type: z.literal("use"),
     place: z.string().check(z.minLength(1), z.maxLength(64)),
     role: z.enum(["microphone", "camera", "speaker"]),
-    deviceId: z.optional(z.string().check(z.minLength(1), z.maxLength(100))),
+    deviceId: z.exactOptional(z.string().check(z.minLength(1), z.maxLength(100))),
   }),
 ]);
 export type ConsoleClientMessage = z.infer<typeof consoleClientMessage>;
@@ -24,7 +24,7 @@ export const consoleDevice = z.object({
   id: z.string(),
   name: z.string(),
   pairedAt: z.string(),
-  lastSeenAt: z.optional(z.string()),
+  lastSeenAt: z.exactOptional(z.string()),
   connected: z.boolean(),
   /** The device is streaming its camera right now. */
   camera: z.boolean(),
@@ -42,9 +42,9 @@ export const consolePlace = z.object({
   id: z.string(),
   name: z.string(),
   /** The device picked for each role, as config.json names it; missing means automatic. */
-  chosen: perRole(z.optional(z.string())),
+  chosen: perRole(z.exactOptional(z.string())),
   /** The device each role uses right now. */
-  using: perRole(z.optional(roleDevice)),
+  using: perRole(z.exactOptional(roleDevice)),
   /** Connected devices that could take each role. */
   options: perRole(z.array(roleDevice)),
 });
@@ -57,9 +57,9 @@ export type TimelineKind = z.infer<typeof timelineKind>;
 export const activityEntry = z.object({
   at: z.string(),
   text: z.string(),
-  kind: z.optional(timelineKind),
+  kind: z.exactOptional(timelineKind),
   /** A command that reopens the agent session this entry is about. */
-  resume: z.optional(z.string()),
+  resume: z.exactOptional(z.string()),
 });
 export type ActivityEntry = z.infer<typeof activityEntry>;
 
@@ -86,19 +86,19 @@ export const liveState = z.object({
   /** The microphone's level over the last moments, oldest first, each 0 to 1. */
   levels: z.array(z.number()),
   /** What Varys said last, shown while it speaks. */
-  said: z.optional(z.string()),
+  said: z.exactOptional(z.string()),
   /** The agents Varys is working with, most recent first. */
-  agents: z.optional(
+  agents: z.exactOptional(
     z.array(
       z.object({
         name: z.string(),
         /** working, waiting, approval or idle; unset for a run Varys started. */
-        state: z.optional(z.string()),
+        state: z.exactOptional(z.string()),
       }),
     ),
   ),
   /** Messages that just went out to an agent, or came back from one. */
-  moves: z.optional(
+  moves: z.exactOptional(
     z.array(z.object({ at: z.number(), agent: z.string(), way: z.enum(["out", "back"]) })),
   ),
 });
@@ -150,7 +150,7 @@ export const consoleServerMessage = z.discriminatedUnion("type", [
   }),
   z.object({ type: z.literal("live"), live: liveState }),
   /** No eye means no camera is on in the place. */
-  z.object({ type: z.literal("eye"), eye: z.optional(eyeState) }),
+  z.object({ type: z.literal("eye"), eye: z.exactOptional(eyeState) }),
   z.object({
     type: z.literal("usage"),
     /** Tokens used by agent runs Varys started, newest day first. */

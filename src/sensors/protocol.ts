@@ -35,8 +35,8 @@ export const sensorUpdateMessage = z.discriminatedUnion("type", [
     type: z.literal("status"),
     camera: z.boolean(),
     microphone: z.boolean(),
-    speaker: z.optional(z.boolean()),
-    photos: z.optional(z.boolean()),
+    speaker: z.exactOptional(z.boolean()),
+    photos: z.exactOptional(z.boolean()),
   }),
   /**
    * Starts the device's audio call: microphone and speaker over WebRTC, with all ICE
@@ -53,7 +53,7 @@ export const sensorUpdateMessage = z.discriminatedUnion("type", [
     type: z.literal("audio"),
     sampleRate,
     speaker: z.boolean(),
-    echoCancelling: z.optional(z.boolean()),
+    echoCancelling: z.exactOptional(z.boolean()),
   }),
   /**
    * The browser filled in Varys's audio because packets arrived late or not at all, which
@@ -64,7 +64,7 @@ export const sensorUpdateMessage = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("photo-failed"),
     photoId,
-    reason: z.optional(z.string().check(z.maxLength(200))),
+    reason: z.exactOptional(z.string().check(z.maxLength(200))),
   }),
 ]);
 export type SensorUpdateMessage = z.infer<typeof sensorUpdateMessage>;

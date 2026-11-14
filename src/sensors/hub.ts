@@ -317,7 +317,8 @@ export function createSensorHub(options: SensorHubOptions = {}): SensorHub {
           session.received.push({ at, repeated: sameBytes(session.lastReceived, jpeg) });
           while ((session.received[0]?.at ?? at) < at - STATS_WINDOW_MS) session.received.shift();
           session.lastReceived = jpeg;
-          session.size = jpegSize(jpeg) ?? session.size;
+          const size = jpegSize(jpeg);
+          if (size !== undefined) session.size = size;
           if (session.frame !== undefined && at - session.frame.at < MIN_FRAME_INTERVAL_MS) return;
           session.frame = { jpeg, at };
         },

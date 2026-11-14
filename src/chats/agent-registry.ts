@@ -58,9 +58,9 @@ export interface CheckIn {
 
 /** Finds the session a hook came from. */
 export interface HookOrigin {
-  sessionId?: string;
-  harnessPid?: number;
-  folder?: string;
+  sessionId?: string | undefined;
+  harnessPid?: number | undefined;
+  folder?: string | undefined;
 }
 
 export interface StatusUpdate extends HookOrigin {

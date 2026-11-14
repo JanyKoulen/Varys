@@ -418,7 +418,7 @@ export function createCodexAgent(options: CodexOptions): Agent {
   };
 }
 
-const codexSettings = z.object({ model: z.string().min(1).optional() }).strict();
+const codexSettings = z.object({ model: z.string().min(1).exactOptional() }).strict();
 
 export const codexKind: AgentKind = {
   id: "codex",

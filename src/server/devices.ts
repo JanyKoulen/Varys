@@ -10,7 +10,7 @@ const storedDevice = z.object({
   name: z.string(),
   tokenHash: z.string().check(z.regex(/^[0-9a-f]{64}$/)),
   pairedAt: z.string(),
-  lastSeenAt: z.optional(z.string()),
+  lastSeenAt: z.exactOptional(z.string()),
 });
 type StoredDevice = z.infer<typeof storedDevice>;
 

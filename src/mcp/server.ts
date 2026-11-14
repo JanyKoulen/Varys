@@ -32,9 +32,9 @@ export const sessionInstructions = [
 
 const requestSchema = z.object({
   jsonrpc: z.literal("2.0"),
-  id: z.union([z.string(), z.number()]).optional(),
+  id: z.union([z.string(), z.number()]).exactOptional(),
   method: z.string(),
-  params: z.record(z.string(), z.unknown()).optional(),
+  params: z.record(z.string(), z.unknown()).exactOptional(),
 });
 
 /**

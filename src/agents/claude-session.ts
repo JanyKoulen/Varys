@@ -29,7 +29,7 @@ interface Turn {
   signal: AbortSignal | undefined;
   onAbort: () => void;
   /** How much the session held at Claude's last step in this turn, in tokens. */
-  context?: number;
+  context: number | undefined;
   /** Told when Claude Code shortens the session during this turn. */
   onCompacted: (() => void) | undefined;
 }
@@ -644,6 +644,7 @@ export function openClaudeCodeSession(
         signal,
         onAbort: () => end({ ok: false, spoken: "", error: "cancelled" }),
         onCompacted,
+        context: undefined,
       };
       signal?.addEventListener("abort", current.onAbort, { once: true });
       turn.onProgress?.({ type: "started" });

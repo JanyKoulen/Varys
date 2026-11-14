@@ -25,20 +25,20 @@ export const controlInfoSchema = z.object({
 
 export type ControlInfo = z.infer<typeof controlInfoSchema>;
 
-const deviceId = z.string().min(1).max(128).optional();
+const deviceId = z.string().min(1).max(128).exactOptional();
 /** The agent session making a request, so "tell the same agent" can find it again. */
 export const agentInfoSchema = z.object({
   id: z.string().min(1).max(64),
   name: z.string().min(1).max(80),
 });
-const agent = agentInfoSchema.optional();
+const agent = agentInfoSchema.exactOptional();
 
 export const sayRequestSchema = z.object({
   text: z.string().min(1).max(2000),
   deviceId,
   agent,
   /** From an agent: a reply now, an update at the next pause, or news kept until asked. */
-  urgency: z.enum(["reply", "update", "fyi"]).optional(),
+  urgency: z.enum(["reply", "update", "fyi"]).exactOptional(),
 });
 export const lookRequestSchema = z.object({ deviceId });
 /** One full-quality photo, saved as a file. */
@@ -49,15 +49,15 @@ export const photoResponseSchema = z.object({
   /** A smaller copy to look at: a JPEG, base64. */
   preview: z.string(),
   /** Why the camera's live frame was saved instead of a photo. */
-  instead: z.string().optional(),
+  instead: z.string().exactOptional(),
 });
 export const askRequestSchema = z.object({
   question: z.string().min(1).max(500),
   deviceId,
   /** Who is asking, e.g. "Claude", so the user knows whom they're answering. */
-  from: z.string().min(1).max(80).optional(),
+  from: z.string().min(1).max(80).exactOptional(),
   /** Read word for word, e.g. a permission question, never rephrased by a live model. */
-  exact: z.boolean().optional(),
+  exact: z.boolean().exactOptional(),
   timeoutMs: z.number().int().min(1000).max(300_000).default(60_000),
   agent,
 });
@@ -65,12 +65,12 @@ export const askRequestSchema = z.object({
 export const approveRequestSchema = z.object({
   toolName: z.string().min(1).max(200),
   toolInput: z.record(z.string(), z.unknown()).default({}),
-  sessionId: z.string().min(1).max(200).optional(),
-  folder: z.string().min(1).max(1024).optional(),
+  sessionId: z.string().min(1).max(200).exactOptional(),
+  folder: z.string().min(1).max(1024).exactOptional(),
   /** A run Varys started itself. */
-  run: z.boolean().optional(),
+  run: z.boolean().exactOptional(),
   /** Auto mode already stopped the step, for this reason; a yes lets Claude try it again. */
-  stopped: z.string().max(4000).optional(),
+  stopped: z.string().max(4000).exactOptional(),
 });
 /** A session is about to use a tool: is it a stopped step the user then allowed out loud? */
 export const allowedRequestSchema = z.object({
@@ -86,66 +86,66 @@ export const approveResponseSchema = z.object({
 export const tellRequestSchema = z.object({
   text: z.string().min(1).max(4000),
   /** Which session, e.g. "my-app"; omitted means the one that spoke or was told last. */
-  to: z.string().min(1).max(80).optional(),
+  to: z.string().min(1).max(80).exactOptional(),
 });
 /** What happened, in a sentence for the user, e.g. "Told my-app." */
 export const tellResponseSchema = z.object({ result: z.string() });
-const folder = z.string().min(1).max(1024).optional();
-const harnessPid = z.number().int().positive().optional();
+const folder = z.string().min(1).max(1024).exactOptional();
+const harnessPid = z.number().int().positive().exactOptional();
 /** Which agent a session runs, by its id, e.g. "claude-code". */
 export const agentIdSchema = z
   .string()
   .regex(/^[a-z0-9][a-z0-9-]{0,63}$/, "agent ids are lowercase letters, digits and dashes");
-const harness = agentIdSchema.optional();
+const harness = agentIdSchema.exactOptional();
 export const checkInRequestSchema = z.object({
   agent: agentInfoSchema,
   folder,
   harnessPid,
   /** Which agent the session runs, from the process the MCP server found. */
   harness,
-  name: z.string().min(1).max(80).optional(),
-  role: z.string().min(1).max(200).optional(),
+  name: z.string().min(1).max(80).exactOptional(),
+  role: z.string().min(1).max(200).exactOptional(),
 });
 export const checkInResponseSchema = z.object({ name: z.string() });
 /** A session ended: by its id from the MCP server, or by its hook's origin. */
 export const checkOutRequestSchema = z.object({
-  id: z.string().min(1).max(64).optional(),
-  sessionId: z.string().min(1).max(200).optional(),
+  id: z.string().min(1).max(64).exactOptional(),
+  sessionId: z.string().min(1).max(200).exactOptional(),
   folder,
   harnessPid,
 });
 export const agentStateSchema = z.enum(["working", "waiting", "approval", "idle", "ended"]);
 export const statusRequestSchema = z.object({
-  sessionId: z.string().min(1).max(200).optional(),
+  sessionId: z.string().min(1).max(200).exactOptional(),
   folder,
   harnessPid,
   state: agentStateSchema.exclude(["ended"]),
   /** The hook event, e.g. "Stop". */
-  event: z.string().min(1).max(64).optional(),
-  note: z.string().min(1).max(200).optional(),
-  task: z.string().min(1).max(4000).optional(),
+  event: z.string().min(1).max(64).exactOptional(),
+  note: z.string().min(1).max(200).exactOptional(),
+  task: z.string().min(1).max(4000).exactOptional(),
   /** At the end of a turn, its last message, said when it answers the user. */
-  reply: z.string().min(1).max(4000).optional(),
+  reply: z.string().min(1).max(4000).exactOptional(),
   harness,
   /** Where the session takes messages, from its hooks' environment, when its agent has one. */
-  socket: z.string().min(1).max(1024).optional(),
+  socket: z.string().min(1).max(1024).exactOptional(),
   /** Its title in the agent's list of chats and the Claude app, e.g. "Garden plans". */
-  title: z.string().min(1).max(200).optional(),
+  title: z.string().min(1).max(200).exactOptional(),
 });
 /** With `withinMs`: every session active that recently, ended ones too, newest first. */
 export const agentsRequestSchema = z.object({
-  withinMs: z.number().int().positive().optional(),
+  withinMs: z.number().int().positive().exactOptional(),
 });
 export const agentsResponseSchema = z.object({
   agents: z.array(
     agentInfoSchema.extend({
-      role: z.string().optional(),
-      folder: z.string().optional(),
-      state: agentStateSchema.optional(),
-      note: z.string().optional(),
-      sessionId: z.string().optional(),
+      role: z.string().exactOptional(),
+      folder: z.string().exactOptional(),
+      state: agentStateSchema.exactOptional(),
+      note: z.string().exactOptional(),
+      sessionId: z.string().exactOptional(),
       harness,
-      socket: z.string().optional(),
+      socket: z.string().exactOptional(),
       /** Milliseconds since the epoch. */
       lastActive: z.number(),
     }),
@@ -155,40 +155,40 @@ export const renameRequestSchema = z.object({
   agent: z.string().min(1).max(80),
   name: z.string().min(1).max(80),
 });
-export const renameResponseSchema = z.object({ renamed: z.string().optional() });
+export const renameResponseSchema = z.object({ renamed: z.string().exactOptional() });
 export const notifyRequestSchema = z.object({
   source: z.string().min(1).max(64),
   message: z.string().min(1).max(4000),
 });
 export const emitRequestSchema = z.object({
   name: z.string().min(1).max(64),
-  data: z.string().max(2000).optional(),
-  source: z.string().min(1).max(80).optional(),
+  data: z.string().max(2000).exactOptional(),
+  source: z.string().min(1).max(80).exactOptional(),
   deviceId,
 });
 /** Wait once for an event, then say a line and tell the session that asked. */
 export const whenRequestSchema = z.object({
   event: z.string().min(1).max(64),
-  place: z.string().min(1).max(64).optional(),
-  say: z.string().min(1).max(300).optional(),
+  place: z.string().min(1).max(64).exactOptional(),
+  say: z.string().min(1).max(300).exactOptional(),
   withinMs: z
     .number()
     .int()
     .min(60_000)
     .max(24 * 3_600_000)
-    .optional(),
+    .exactOptional(),
   agent,
   /** Who asked, for the log, e.g. "Claude". */
-  by: z.string().min(1).max(80).optional(),
+  by: z.string().min(1).max(80).exactOptional(),
 });
 export const watchSchema = z.object({
   id: z.string(),
   event: z.string(),
-  lookout: z.string().optional(),
-  near: z.array(z.string()).optional(),
-  place: z.string().optional(),
-  say: z.string().optional(),
-  agent: agentInfoSchema.optional(),
+  lookout: z.string().exactOptional(),
+  near: z.array(z.string()).exactOptional(),
+  place: z.string().exactOptional(),
+  say: z.string().exactOptional(),
+  agent: agentInfoSchema.exactOptional(),
   by: z.string(),
   until: z.number(),
 });
@@ -197,14 +197,14 @@ export const whenResponseSchema = z.object({ watch: watchSchema });
 export const cancelWhenRequestSchema = z.object({ event: z.string().min(1).max(64) });
 export const cancelWhenResponseSchema = z.object({ stopped: z.array(watchSchema) });
 /** The live picture of the moment, in one place or every place. */
-export const nowRequestSchema = z.object({ place: z.string().min(1).max(64).optional() });
+export const nowRequestSchema = z.object({ place: z.string().min(1).max(64).exactOptional() });
 export const nowResponseSchema = z.object({ text: z.string() });
 /** The most a watch may last, and key frames it may send back. */
 export const maxObserveSeconds = 600;
 export const maxKeyFrames = 8;
 /** Watch a place for a while, then say what happened, with a few key frames. */
 export const observeRequestSchema = z.object({
-  place: z.string().min(1).max(64).optional(),
+  place: z.string().min(1).max(64).exactOptional(),
   seconds: z.number().int().min(5).max(maxObserveSeconds),
   frames: z.number().int().min(0).max(maxKeyFrames).default(4),
 });
@@ -235,13 +235,13 @@ const role = z.enum(["microphone", "camera", "speaker"]);
 /** Picks the device for a role; no device means automatic. */
 export const useRequestSchema = z.object({
   role,
-  device: z.string().min(1).max(128).optional(),
-  place: z.string().min(1).max(64).optional(),
+  device: z.string().min(1).max(128).exactOptional(),
+  place: z.string().min(1).max(64).exactOptional(),
 });
 const roleDevice = z.object({ id: z.string(), name: z.string() });
 export const useResponseSchema = z.object({
   place: z.string(),
-  device: roleDevice.optional(),
+  device: roleDevice.exactOptional(),
   ready: z.boolean(),
 });
 const perRole = <T extends z.ZodType>(schema: T) =>
@@ -268,16 +268,16 @@ export const placesResponseSchema = z.object({
 export const pairResponseSchema = z.object({
   links: z.array(z.string()),
   expiresAt: z.number(),
-  code: z.string().optional(),
+  code: z.string().exactOptional(),
 });
 /** Varys's own Claude hands a request about a project on to that project's folder. */
 export const handOffRequestSchema = z.object({
   project: z.string().min(1).max(200),
   request: z.string().min(1).max(4000),
   /** Into the user's own chat in the project, rather than a new one. */
-  sameChat: z.boolean().optional(),
+  sameChat: z.boolean().exactOptional(),
   /** A few words naming a new chat for it, as the agent's list of sessions shows it. */
-  name: z.string().min(1).max(80).optional(),
+  name: z.string().min(1).max(80).exactOptional(),
 });
 export const handOffResponseSchema = z.object({ text: z.string() });
 /** A request only a chat the user drives can do, e.g. with computer use, for a new chat. */
@@ -296,39 +296,39 @@ const viewSessionSchema = z.object({
   /** Varys's id for the session. */
   id: z.string(),
   /** The harness's own session id, to resume it. */
-  sessionId: z.string().optional(),
+  sessionId: z.string().exactOptional(),
   name: z.string(),
-  folder: z.string().optional(),
-  state: agentStateSchema.optional(),
-  note: z.string().optional(),
+  folder: z.string().exactOptional(),
+  state: agentStateSchema.exactOptional(),
+  note: z.string().exactOptional(),
   harness,
   /** Milliseconds since the epoch. */
   lastActive: z.number(),
   /** What it said or did before its note, oldest first, for the picked row's card. */
-  steps: z.array(z.string()).optional(),
+  steps: z.array(z.string()).exactOptional(),
   /** When it last finished working, so the view can say so for a moment. */
-  doneAt: z.number().optional(),
+  doneAt: z.number().exactOptional(),
 });
 const viewTaskSchema = z.object({
   title: z.string(),
-  folder: z.string().optional(),
+  folder: z.string().exactOptional(),
   /** The agent session it runs in, to reopen it. */
-  sessionId: z.string().optional(),
+  sessionId: z.string().exactOptional(),
   harness,
-  state: z.string().optional(),
-  note: z.string().optional(),
+  state: z.string().exactOptional(),
+  note: z.string().exactOptional(),
   since: z.number(),
   at: z.number(),
-  steps: z.array(z.string()).optional(),
-  doneAt: z.number().optional(),
+  steps: z.array(z.string()).exactOptional(),
+  doneAt: z.number().exactOptional(),
 });
 const viewRoutineSchema = z.object({
   name: z.string(),
   /** When it runs, in words, e.g. "when you come in". */
   when: z.string(),
   enabled: z.boolean(),
-  lastRun: z.object({ at: z.number(), state: z.string().optional() }).optional(),
-  nextRun: z.number().optional(),
+  lastRun: z.object({ at: z.number(), state: z.string().exactOptional() }).exactOptional(),
+  nextRun: z.number().exactOptional(),
 });
 const viewDeviceSchema = z.object({
   name: z.string(),
@@ -354,17 +354,17 @@ export const viewStateSchema = z.object({
   /** Every place, with its devices. */
   places: z.array(viewPlaceSchema).default([]),
   /** The console, where cameras and microphones are turned on. */
-  consoleUrl: z.string().optional(),
+  consoleUrl: z.string().exactOptional(),
   /** Tokens Varys's own runs used today. */
-  tokensToday: z.number().optional(),
-  eye: viewEyeSchema.optional(),
+  tokensToday: z.number().exactOptional(),
+  eye: viewEyeSchema.exactOptional(),
   voice: voiceStateSchema,
   /** The microphone's level over the last moments, oldest first, each 0 to 1. */
   levels: z.array(z.number().min(0).max(1)),
   /** What the microphone hears right now, most likely first, e.g. `["speech", "music"]`. */
-  hears: z.array(z.string().max(60)).max(5).optional(),
+  hears: z.array(z.string().max(60)).max(5).exactOptional(),
   /** When Varys last heard the user without the wake word and stayed quiet, and why. */
-  stayedQuiet: z.object({ at: z.number(), why: z.string().max(200) }).optional(),
+  stayedQuiet: z.object({ at: z.number(), why: z.string().max(200) }).exactOptional(),
   devices: perRole(z.string()),
   sessions: z.array(viewSessionSchema),
   tasks: z.array(viewTaskSchema),
@@ -374,10 +374,10 @@ export const viewStateSchema = z.object({
       at: z.number(),
       who: z.string(),
       text: z.string(),
-      kind: z.enum(["said", "sent", "started", "asked"]).optional(),
-      to: z.string().optional(),
-      folder: z.string().optional(),
-      chat: z.string().optional(),
+      kind: z.enum(["said", "sent", "started", "asked"]).exactOptional(),
+      to: z.string().exactOptional(),
+      folder: z.string().exactOptional(),
+      chat: z.string().exactOptional(),
     }),
   ),
   /** The latest log lines, oldest first. */
@@ -385,23 +385,23 @@ export const viewStateSchema = z.object({
   /** What happened today, oldest first, for the day's tape: heard, seen, done or said. */
   today: z
     .array(z.object({ at: z.number(), kind: z.enum(["heard", "seen", "done", "said"]) }))
-    .optional(),
+    .exactOptional(),
 });
 const lessonKind = z.enum(["voice", "face"]);
 /** Learns the user's voice or face now. The answer is one JSON line per update, then the result. */
 export const learnRequestSchema = z.object({
   what: lessonKind,
   /** The place's id or name; omitted means where the user last spoke. */
-  place: z.string().min(1).max(64).optional(),
+  place: z.string().min(1).max(64).exactOptional(),
   /** Said out loud first, e.g. what to do; omitted means Varys says nothing. */
-  say: z.string().min(1).max(300).optional(),
+  say: z.string().min(1).max(300).exactOptional(),
 });
 export const lessonUpdateSchema = z.object({
   what: lessonKind,
   samples: z.number().int().min(0),
   needed: z.number().int().min(1),
   started: z.boolean(),
-  note: z.string().optional(),
+  note: z.string().exactOptional(),
 });
 export const lessonResultSchema = z.object({
   what: lessonKind,

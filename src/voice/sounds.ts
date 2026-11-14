@@ -24,7 +24,7 @@ export interface TaggedSound {
 export interface SoundTagger {
   tag(samples: Float32Array): TaggedSound[];
   /** Every sound the model knows, e.g. "Doorbell", when it says. */
-  readonly labels?: readonly string[];
+  readonly labels?: readonly string[] | undefined;
 }
 
 /**
