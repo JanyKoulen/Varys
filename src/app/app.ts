@@ -57,6 +57,7 @@ import type { AppConfig } from "../setup/config.js";
 import { takePhoto } from "../vision/photos.js";
 import type { Speech, SpeechStart } from "../voice/speech.js";
 import { createApprovals, type RunningTask } from "./approvals.js";
+import { createAsking } from "./asking.js";
 import { createSpeaking } from "./speaking.js";
 import { createWaits } from "./waits.js";
 
@@ -202,16 +203,6 @@ export interface App {
   fireSpoken(words: string, deviceId?: string): boolean;
 }
 
-interface PendingAsk {
-  deviceId: string | undefined;
-  /** Where the question is spoken and the answer heard. */
-  target?: string | undefined;
-  resolve: (answer: string) => void;
-}
-
-/** Time to transcribe an answer that was still being spoken when the window closed. */
-const answerGraceMs = 10_000;
-
 function clock(date: Date): string {
   return date.toTimeString().slice(0, 8);
 }
@@ -246,7 +237,6 @@ export function createApp(parts: AppParts): App {
   const recent = createRecentEvents({ file: join(parts.paths.memory, recentFileName) });
   const names = new Map<string, string>();
   const watching = new Map<string, Unsubscribe[]>();
-  const pendingAsks: PendingAsk[] = [];
   const conductor = parts.conductor ?? createConductor();
   const kinds = agentKinds(parts.config.agent.custom);
   const agents = createAgentRegistry({
@@ -269,7 +259,6 @@ export function createApp(parts: AppParts): App {
   let unsubscribeBus: Unsubscribe | undefined;
   let activeRun: { name: string; startedAt: number; sawTool: boolean } | undefined;
   /** Ends every question still waiting, so stopping isn't held up by one. */
-  const stopAsking = new AbortController();
 
   const nameOf = (deviceId: string) => names.get(deviceId) ?? deviceId;
 
@@ -492,20 +481,6 @@ export function createApp(parts: AppParts): App {
     },
   });
 
-  function answerAsk(event: UserSaid): boolean {
-    // Only an answer heard where the question was asked; anything else is a new request.
-    const index = pendingAsks.findIndex((ask) => {
-      const where = ask.target ?? ask.deviceId;
-      return where === undefined || where === event.deviceId;
-    });
-    if (index === -1) {
-      return false;
-    }
-    const [ask] = pendingAsks.splice(index, 1);
-    ask?.resolve(event.transcript);
-    return true;
-  }
-
   async function onEvent(event: VarysEvent): Promise<void> {
     if ("deviceId" in event && event.deviceId !== undefined) {
       lastDevice = event.deviceId;
@@ -520,7 +495,7 @@ export function createApp(parts: AppParts): App {
     if (event.type === "person_left" && event.deviceId !== undefined) {
       for (const listener of parts.listeners) listener.left?.(event.deviceId);
     }
-    if (event.type === "user_said" && answerAsk(event)) {
+    if (event.type === "user_said" && asking.answer(event)) {
       recent.recordEvent(event);
       return;
     }
@@ -591,6 +566,20 @@ export function createApp(parts: AppParts): App {
     now: () => now().getTime(),
   });
 
+  const asking = createAsking({
+    listeners: parts.listeners,
+    conductor,
+    agents,
+    conversation,
+    recent,
+    sayNow,
+    speakerFor,
+    listenForAnswer: parts.listenForAnswer,
+    showTranscripts: parts.showTranscripts === true,
+    nameOf,
+    log,
+  });
+
   const control: ControlHandlers = {
     say: (text, deviceId, agent, urgency) => {
       if (agent === undefined) return speak(text, deviceId);
@@ -616,21 +605,7 @@ export function createApp(parts: AppParts): App {
         ...(instead === undefined ? {} : { instead }),
       };
     },
-    ask: (question, options) => {
-      if (options.agent !== undefined) agents.spoke(options.agent);
-      const asker = options.from ?? options.agent?.name;
-      conversation.add(asker === undefined ? "varys" : speakerName(asker), question, "asked");
-      // Listen where the question was spoken, even if another device is used meanwhile.
-      const target = speakerFor(options.deviceId);
-      // A question is a turn that lasts until it is answered, so one answer can't settle two
-      // questions and nothing else is said between a question and its answer.
-      return conductor
-        .turn(target, () => askNow(question, options, target))
-        .then((answer) => {
-          conversation.add("you", answer);
-          return answer;
-        });
-    },
+    ask: (question, options) => asking.ask(question, options),
     approve: (request, signal) => approvals.approve(request, signal),
     allowed: (step) => approvals.allowed(step),
     notify: async (source, message) => {
@@ -718,87 +693,6 @@ export function createApp(parts: AppParts): App {
       log("started fresh: the next request begins a new conversation");
     },
   };
-
-  async function askNow(
-    question: string,
-    { deviceId, from, exact, timeoutMs, signal }: Parameters<ControlHandlers["ask"]>[1],
-    target: string | undefined,
-  ): Promise<string> {
-    if (signal?.aborted === true || stopAsking.signal.aborted) return "";
-    const listening = new AbortController();
-    let settle: (answer: string) => void = () => {};
-    const answer = new Promise<string>((resolve) => {
-      settle = resolve;
-    });
-    const ask: PendingAsk = { deviceId, target, resolve: (text) => finish(text) };
-    let leave = (_lingerMs?: number) => {};
-    const stop = () => finish("");
-    const finish = (text: string) => {
-      const index = pendingAsks.indexOf(ask);
-      if (index !== -1) {
-        pendingAsks.splice(index, 1);
-      }
-      listening.abort();
-      leave();
-      stopAsking.signal.removeEventListener("abort", stop);
-      settle(text);
-    };
-    signal?.addEventListener("abort", () => finish(""), { once: true });
-    stopAsking.signal.addEventListener("abort", stop, { once: true });
-    const spoken = from === undefined ? question : `${from} asks: ${question}`;
-    const live =
-      target === undefined
-        ? undefined
-        : parts.listeners.reduce<Promise<string | undefined> | undefined>(
-            (sofar, listener) => sofar ?? listener.ask?.(target, spoken, listening.signal),
-            undefined,
-          );
-    if (live !== undefined) {
-      const timer = setTimeout(() => finish(""), timeoutMs + answerGraceMs);
-      timer.unref?.();
-      const text = await Promise.race([live.catch(() => ""), answer]);
-      clearTimeout(timer);
-      if (text !== undefined) {
-        // The conversation marks the device as asking and logs the words it actually says.
-        recent.recordSpoken(spoken);
-        if (text !== "" && parts.showTranscripts) {
-          log(`${nameOf(target ?? "")} answered: "${text}"`, { kind: "heard" });
-        }
-        finish(text);
-        return answer;
-      }
-      // Already over, e.g. the asker hung up while the conversation was connecting.
-      if (listening.signal.aborted) return answer;
-      // The conversation couldn't ask after all; ask aloud instead.
-    }
-    pendingAsks.push(ask);
-    // From the question on, what is said there is the answer, not for the conversation.
-    if (target !== undefined) leave = conductor.enter(target, "asking", { mic: "answer" });
-    await sayNow(spoken, target, { exact: exact === true });
-    // The answer window starts once the question has been heard.
-    const hearing = parts.listenForAnswer !== undefined && target !== undefined;
-    const timer = setTimeout(() => finish(""), timeoutMs + (hearing ? answerGraceMs : 0));
-    timer.unref?.();
-    // The next thing said on that device is the answer, so it goes back to the agent that
-    // asked, even during a live conversation, where no wake word starts a command.
-    if (parts.listenForAnswer !== undefined && target !== undefined) {
-      parts.listenForAnswer(target, timeoutMs, listening.signal).then(
-        (text) => {
-          if (text !== "" && parts.showTranscripts) {
-            log(`${nameOf(target)} answered: "${text}"`, { kind: "heard" });
-          }
-          finish(text);
-        },
-        (error: unknown) => {
-          log(`could not hear the answer: ${errorMessage(error)}`);
-          finish("");
-        },
-      );
-    }
-    const result = await answer;
-    clearTimeout(timer);
-    return result;
-  }
 
   return {
     control,
@@ -907,7 +801,7 @@ export function createApp(parts: AppParts): App {
       for (const listener of parts.listeners) {
         listener.close();
       }
-      stopAsking.abort();
+      asking.stop();
       await runner.close();
       await conductor.settled();
       await recent.flush();
