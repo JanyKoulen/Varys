@@ -9,6 +9,10 @@ import { join } from "node:path";
 // inbox like Claude Code's own: a Unix socket that takes one JSON line,
 // `{"type":"user","message":{"role":"user","content":"…"}}`, and passes its words to the session
 // as the user's next message. Varys learns the socket from VARYS_INBOX.
+// When a session asks the user to allow a step, the plugin asks "Allow?" out loud through
+// `varys approve`, as Claude Code's PermissionRequest hook does, and answers OpenCode's prompt
+// with what the user said. Without a clear answer the prompt stays on screen, and an answer
+// given there first stops the spoken question.
 
 /** What the plugin tells `varys notify`, in Claude Code's hook words. */
 export interface Report {
@@ -29,6 +33,21 @@ export interface Report {
 
 /** Runs `varys notify` with a report, the inbox in its environment; resolves with what it printed. */
 export type Notify = (report: Report, inbox?: string) => Promise<string>;
+
+/** A step to allow, in the words of Claude Code's PermissionRequest hook, which `varys approve` reads. */
+export interface ApprovalRequest {
+  hook_event_name: "PermissionRequest";
+  session_id: string;
+  cwd: string;
+  tool_name: string;
+  tool_input: Record<string, unknown>;
+}
+
+/** Runs `varys approve` until it prints its answer or `signal` aborts; resolves with what it printed. */
+export type Approve = (request: ApprovalRequest, signal: AbortSignal) => Promise<string>;
+
+/** OpenCode's answers to a permission prompt. */
+type PermissionResponse = "once" | "always" | "reject";
 
 interface TextPart {
   type: string;
@@ -61,6 +80,11 @@ export interface OpenCodeClient {
       };
     }): Promise<unknown>;
   };
+  /** Answers a permission prompt. */
+  postSessionIdPermissionsPermissionId(options: {
+    path: { id: string; permissionID: string };
+    body: { response: PermissionResponse };
+  }): Promise<unknown>;
 }
 
 /** The OpenCode events the bridge follows; it ignores every other one. */
@@ -72,16 +96,23 @@ export type OpenCodeEvent =
   | { type: "session.deleted"; properties: { info: { id: string } } }
   | { type: "session.idle"; properties: { sessionID: string } }
   | { type: "session.error"; properties: { sessionID?: string; error?: { name?: string } } }
-  | {
-      type: "permission.asked";
-      properties: { sessionID: string; permission?: string; patterns?: string[] };
-    }
+  | { type: "permission.asked"; properties: PermissionAsked }
+  | { type: "permission.replied"; properties: { sessionID: string; requestID: string } }
   | { type: "permission.updated"; properties: { sessionID: string; title?: string } }
   | {
       type: "question.asked";
       properties: { sessionID: string; questions?: { question?: string }[] };
     }
   | { type: string; properties?: unknown };
+
+/** OpenCode's `permission.asked`: the kind of step (`bash`, `edit`, …) and what it touches. */
+export interface PermissionAsked {
+  id: string;
+  sessionID: string;
+  permission?: string;
+  patterns?: string[];
+  metadata?: Record<string, unknown>;
+}
 
 export interface BridgeOptions {
   client: OpenCodeClient;
@@ -90,6 +121,8 @@ export interface BridgeOptions {
   /** Where the sessions' inbox sockets go, e.g. ~/.varys/inbox. Undefined: no inboxes. */
   inboxFolder: string | undefined;
   notify: Notify;
+  /** Asks the user out loud to allow a step. Undefined: the prompt is only on screen. */
+  approve?: Approve;
 }
 
 export interface Bridge {
@@ -144,11 +177,110 @@ export function startContext(answer: string): string | undefined {
   }
 }
 
+/**
+ * A step OpenCode asks to allow, as the Claude Code tool call Varys knows how to say out loud:
+ * `bash` with `npm test` is Bash running `npm test`.
+ */
+export function inClaudeToolTerms(asked: PermissionAsked): {
+  tool_name: string;
+  tool_input: Record<string, unknown>;
+} {
+  const metadata = asked.metadata ?? {};
+  const text = (...keys: string[]) => {
+    for (const key of keys) {
+      const value = metadata[key];
+      if (typeof value === "string" && value !== "") return value;
+    }
+    return asked.patterns?.join(", ") || undefined;
+  };
+  const tool = (name: string, key: string, value: string | undefined) => ({
+    tool_name: name,
+    tool_input: value === undefined ? {} : { [key]: value },
+  });
+  switch (asked.permission) {
+    case "bash":
+      return {
+        tool_name: "Bash",
+        tool_input: {
+          ...tool("Bash", "command", text("command")).tool_input,
+          ...(typeof metadata.description === "string"
+            ? { description: metadata.description }
+            : {}),
+        },
+      };
+    case "read":
+      return tool("Read", "file_path", text("filepath", "filePath"));
+    case "edit":
+    case "write":
+    case "patch":
+      return tool("Edit", "file_path", text("filepath", "filePath"));
+    case "webfetch":
+      return tool("WebFetch", "url", text("url"));
+    case "websearch":
+      return tool("WebSearch", "query", text("query"));
+    default:
+      // Said as "use external directory", "use varys say".
+      return { tool_name: (asked.permission ?? "a tool").replace(/_/g, " "), tool_input: {} };
+  }
+}
+
+/** OpenCode's answer for what `varys approve` printed; undefined leaves the prompt on screen. */
+export function permissionResponse(printed: string): PermissionResponse | undefined {
+  try {
+    const parsed = JSON.parse(printed) as {
+      hookSpecificOutput?: { decision?: { behavior?: unknown } };
+    };
+    const behavior = parsed.hookSpecificOutput?.decision?.behavior;
+    return behavior === "allow" ? "once" : behavior === "deny" ? "reject" : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export function createBridge(options: BridgeOptions): Bridge {
   const { client, notify } = options;
   const sessions = new Map<string, Promise<OpenSession | undefined>>();
   /** Sessions Varys leaves alone: a subagent's work belongs to the session that started it. */
   const skipped = new Set<string>();
+  /** Steps being asked about out loud, by OpenCode's request id. */
+  const asking = new Map<string, { sessionID: string; stop: AbortController }>();
+
+  /** Stops asking out loud: the prompt was answered, or its session is gone. */
+  const stopAsking = (which: (sessionID: string, requestID: string) => boolean) => {
+    for (const [requestID, each] of asking) {
+      if (which(each.sessionID, requestID)) {
+        each.stop.abort();
+        asking.delete(requestID);
+      }
+    }
+  };
+
+  /** Asks "Allow?" out loud and answers OpenCode's prompt with what the user said. */
+  const askAloud = async (asked: PermissionAsked, approve: Approve) => {
+    const open = await session(asked.sessionID);
+    if (open === undefined || asking.has(asked.id)) return;
+    const stop = new AbortController();
+    asking.set(asked.id, { sessionID: asked.sessionID, stop });
+    try {
+      const printed = await approve(
+        {
+          hook_event_name: "PermissionRequest",
+          session_id: asked.sessionID,
+          cwd: open.cwd,
+          ...inClaudeToolTerms(asked),
+        },
+        stop.signal,
+      );
+      const response = permissionResponse(printed);
+      if (stop.signal.aborted || response === undefined) return;
+      await client.postSessionIdPermissionsPermissionId({
+        path: { id: asked.sessionID, permissionID: asked.id },
+        body: { response },
+      });
+    } finally {
+      if (asking.get(asked.id)?.stop === stop) asking.delete(asked.id);
+    }
+  };
 
   /** Passes words from the inbox to the session, with the agent and model it last used. */
   const prompt = async (sessionID: string, text: string) => {
@@ -229,6 +361,7 @@ export function createBridge(options: BridgeOptions): Bridge {
   };
 
   const end = async (sessionID: string) => {
+    stopAsking((each) => each === sessionID);
     const open = await sessions.get(sessionID);
     sessions.delete(sessionID);
     skipped.delete(sessionID);
@@ -289,18 +422,25 @@ export function createBridge(options: BridgeOptions): Bridge {
         // with the kind of step and the patterns it touches; older ones `permission.updated`.
         case "permission.asked":
         case "permission.updated": {
-          const { sessionID, title, permission, patterns } = properties as {
-            sessionID: string;
-            title?: string;
-            permission?: string;
-            patterns?: string[];
-          };
-          const message = title ?? [permission, ...(patterns ?? [])].filter(Boolean).join(" ");
-          await report(sessionID, {
+          const asked = properties as unknown as PermissionAsked & { title?: string };
+          const message =
+            asked.title ?? [asked.permission, ...(asked.patterns ?? [])].filter(Boolean).join(" ");
+          await report(asked.sessionID, {
             hook_event_name: "Notification",
             notification_type: "permission_prompt",
             ...(message === "" ? {} : { message }),
           });
+          // Not awaited: OpenCode waits for this hook before its next event, which may be the
+          // user answering on screen.
+          if (event.type === "permission.asked" && options.approve !== undefined) {
+            void askAloud(asked, options.approve).catch(() => {});
+          }
+          return;
+        }
+        // The prompt was answered, on screen or by Varys: stop asking about it out loud.
+        case "permission.replied": {
+          const { requestID } = properties as { requestID: string };
+          stopAsking((_, each) => each === requestID);
           return;
         }
         // OpenCode's question tool: the session waits for the user's choice.

@@ -4,10 +4,14 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { inboxMessage, sendToInbox } from "../../src/agents/session-inbox.js";
 import {
+  type ApprovalRequest,
+  type Approve,
   type Bridge,
   createBridge,
   inboxWords,
+  inClaudeToolTerms,
   type OpenCodeClient,
+  permissionResponse,
   type Report,
   startContext,
 } from "../../src/opencode/bridge.js";
@@ -19,6 +23,7 @@ const varysAnswer = JSON.stringify({
 /** An OpenCode session with one exchange, and a record of what the bridge asked of it. */
 function fakeClient(sessions: Record<string, { directory: string; parentID?: string }> = {}) {
   const prompts: unknown[] = [];
+  const replies: unknown[] = [];
   const client: OpenCodeClient = {
     session: {
       get: async ({ path }) => ({ data: sessions[path.id] }),
@@ -43,8 +48,12 @@ function fakeClient(sessions: Record<string, { directory: string; parentID?: str
         return {};
       },
     },
+    postSessionIdPermissionsPermissionId: async (options) => {
+      replies.push(options);
+      return {};
+    },
   };
-  return { client, prompts };
+  return { client, prompts, replies };
 }
 
 describe("Varys's OpenCode bridge", () => {
@@ -62,7 +71,10 @@ describe("Varys's OpenCode bridge", () => {
     await rm(folder, { recursive: true, force: true });
   });
 
-  const start = (client: OpenCodeClient, { inbox = true } = {}) => {
+  const start = (
+    client: OpenCodeClient,
+    { inbox = true, approve }: { inbox?: boolean; approve?: Approve } = {},
+  ) => {
     const inboxFolder = inbox ? join(folder, "inbox") : undefined;
     bridge = createBridge({
       client,
@@ -72,6 +84,7 @@ describe("Varys's OpenCode bridge", () => {
         reports.push({ report, inbox });
         return report.hook_event_name === "SessionStart" ? varysAnswer : "{}";
       },
+      ...(approve === undefined ? {} : { approve }),
     });
     return bridge;
   };
@@ -231,6 +244,116 @@ describe("Varys's OpenCode bridge", () => {
     ]);
   });
 
+  describe("a step to allow", () => {
+    const asked = {
+      type: "permission.asked",
+      properties: {
+        id: "per_1",
+        sessionID: "s6",
+        permission: "bash",
+        patterns: ["npm test"],
+        metadata: { command: "npm test" },
+        always: ["npm *"],
+      },
+    };
+    const answer = (behavior: string) =>
+      JSON.stringify({
+        hookSpecificOutput: { hookEventName: "PermissionRequest", decision: { behavior } },
+      });
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
+
+    it("is asked about out loud, and the user's yes answers OpenCode's prompt", async () => {
+      const { client, replies } = fakeClient({ s6: { directory: "/work/game" } });
+      const requests: ApprovalRequest[] = [];
+      const bridge = start(client, {
+        inbox: false,
+        approve: async (request) => {
+          requests.push(request);
+          return answer("allow");
+        },
+      });
+      await bridge.event({ event: asked });
+      await settle();
+      expect(requests).toEqual([
+        {
+          hook_event_name: "PermissionRequest",
+          session_id: "s6",
+          cwd: "/work/game",
+          tool_name: "Bash",
+          tool_input: { command: "npm test" },
+        },
+      ]);
+      expect(replies).toEqual([
+        { path: { id: "s6", permissionID: "per_1" }, body: { response: "once" } },
+      ]);
+    });
+
+    it("is refused on a spoken no, and left on screen without a clear answer", async () => {
+      for (const [printed, expected] of [
+        [
+          answer("deny"),
+          [{ path: { id: "s6", permissionID: "per_1" }, body: { response: "reject" } }],
+        ],
+        ["{}", []],
+        ["", []],
+      ] as const) {
+        const { client, replies } = fakeClient({ s6: { directory: "/w" } });
+        const bridge = start(client, { inbox: false, approve: async () => printed });
+        await bridge.event({ event: asked });
+        await settle();
+        expect(replies).toEqual(expected);
+        await bridge.dispose();
+      }
+    });
+
+    it("stops being asked once the user answers on screen", async () => {
+      const { client, replies } = fakeClient({ s6: { directory: "/w" } });
+      let stopped = false;
+      const bridge = start(client, {
+        inbox: false,
+        approve: (_, signal) =>
+          new Promise((resolve) => {
+            signal.addEventListener("abort", () => {
+              stopped = true;
+              resolve(answer("allow"));
+            });
+          }),
+      });
+      await bridge.event({ event: asked });
+      await settle();
+      await bridge.event({
+        event: {
+          type: "permission.replied",
+          properties: { sessionID: "s6", requestID: "per_1", reply: "once" },
+        },
+      });
+      await settle();
+      expect(stopped).toBe(true);
+      expect(replies).toEqual([]);
+    });
+
+    it("stops being asked when the session goes", async () => {
+      const { client } = fakeClient({ s6: { directory: "/w" } });
+      let stopped = false;
+      const bridge = start(client, {
+        inbox: false,
+        approve: (_, signal) =>
+          new Promise((resolve) => {
+            signal.addEventListener("abort", () => {
+              stopped = true;
+              resolve("{}");
+            });
+          }),
+      });
+      await bridge.event({ event: asked });
+      await settle();
+      await bridge.event({
+        event: { type: "session.deleted", properties: { info: { id: "s6" } } },
+      });
+      expect(stopped).toBe(true);
+    });
+  });
+
   it("never lets a failure reach OpenCode", async () => {
     const client: OpenCodeClient = {
       session: {
@@ -242,12 +365,49 @@ describe("Varys's OpenCode bridge", () => {
         },
         promptAsync: async () => ({}),
       },
+      postSessionIdPermissionsPermissionId: async () => ({}),
     };
     const bridge = start(client);
     await expect(
       bridge.event({ event: { type: "session.idle", properties: { sessionID: "s5" } } }),
     ).resolves.toBeUndefined();
     await expect(bridge.chatMessage({ sessionID: "s5" }, { parts: [] })).resolves.toBeUndefined();
+  });
+});
+
+describe("a step OpenCode asks to allow", () => {
+  it("is put as the Claude Code tool call Varys knows how to say", () => {
+    const terms = (permission: string, patterns: string[], metadata = {}) =>
+      inClaudeToolTerms({ id: "p", sessionID: "s", permission, patterns, metadata });
+    expect(terms("bash", ["git push"], { command: "git push", description: "Push" })).toEqual({
+      tool_name: "Bash",
+      tool_input: { command: "git push", description: "Push" },
+    });
+    expect(terms("edit", ["src/a.ts"], { filepath: "/w/src/a.ts" })).toEqual({
+      tool_name: "Edit",
+      tool_input: { file_path: "/w/src/a.ts" },
+    });
+    expect(terms("read", ["notes.md"])).toEqual({
+      tool_name: "Read",
+      tool_input: { file_path: "notes.md" },
+    });
+    expect(terms("webfetch", ["https://example.com"])).toEqual({
+      tool_name: "WebFetch",
+      tool_input: { url: "https://example.com" },
+    });
+    expect(terms("external_directory", ["/etc/*"])).toEqual({
+      tool_name: "external directory",
+      tool_input: {},
+    });
+  });
+
+  it("is answered as OpenCode asks, from what `varys approve` printed", () => {
+    const printed = (behavior: string) =>
+      JSON.stringify({ hookSpecificOutput: { decision: { behavior } } });
+    expect(permissionResponse(printed("allow"))).toBe("once");
+    expect(permissionResponse(printed("deny"))).toBe("reject");
+    expect(permissionResponse("{}")).toBeUndefined();
+    expect(permissionResponse("")).toBeUndefined();
   });
 });
 
