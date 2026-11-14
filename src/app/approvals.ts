@@ -1,0 +1,192 @@
+import { rm, writeFile } from "node:fs/promises";
+import { type AgentRegistry, agentName } from "../chats/agent-registry.js";
+import { approveAnswerMs, askApproval, describeToolUse } from "../chats/approve.js";
+import { createStoppedSteps, retryWindowMs } from "../chats/stopped-steps.js";
+import type { ControlHandlers } from "../control/control-server.js";
+import { errorMessage } from "../core/unknown.js";
+import type { Shelf, TaskSession } from "../memory/shelf.js";
+
+// Permission questions asked out loud: a session's "Allow?" (Claude Code's PermissionRequest
+// hook runs `varys approve`), and a step auto mode stopped, whose yes waits for Claude's retry.
+
+/** A task Varys started that is still running, so a permission it asks for marks it. */
+export interface RunningTask {
+  title: string;
+  folder: string | undefined;
+  session: () => TaskSession;
+}
+
+export interface ApprovalsParts {
+  agents: Pick<AgentRegistry, "whose">;
+  shelf: Pick<Shelf, "task">;
+  /** Tasks Varys started that are still running, by shelf id. */
+  running: ReadonlyMap<string, RunningTask>;
+  /** Varys's own folder, where a task without one runs. */
+  home: string;
+  /** The file that wakes the PreToolUse hook while a yes waits for its retry. */
+  retryFile: string;
+  /** Asks the user out loud and resolves with what they say. */
+  ask: ControlHandlers["ask"];
+  log: (line: string) => void;
+  now: () => number;
+}
+
+export interface Approvals {
+  approve: ControlHandlers["approve"];
+  allowed: ControlHandlers["allowed"];
+  /** A session's hooks reported `event`: a question it went on from is out of date. */
+  sessionEvent(sessionId: string, event: string | undefined): void;
+  /** A session ended: its questions are out of date. */
+  sessionEnded(sessionId: string): void;
+  /** The user spoke to the session: a step it is stopped on next is asked about again. */
+  heardFrom(sessionId: string): void;
+  /** Removes the retry file once nothing writes it any more: a yes dies with Varys. */
+  close(): Promise<void>;
+}
+
+/** Hook events after which a session has moved on from a permission question. */
+const movedOnEvents = new Set(["Stop", "StopFailure", "UserPromptSubmit", "agent-turn-complete"]);
+
+export function createApprovals(parts: ApprovalsParts): Approvals {
+  const { agents, shelf, running, log } = parts;
+  /** Permission questions still being asked, by session id, until that session moves on. */
+  const asked = new Map<string, Set<AbortController>>();
+  /** Writes and removes the file that wakes the PreToolUse hook, one change at a time. */
+  let retryFile: Promise<void> = Promise.resolve();
+  /** Steps auto mode stopped: a yes said to one waits here for Claude's retry. */
+  const stoppedSteps = createStoppedSteps({
+    now: parts.now,
+    onWaiting: (waiting) => {
+      const file = parts.retryFile;
+      retryFile = retryFile
+        .then(() => (waiting ? writeFile(file, "", { mode: 0o600 }) : rm(file, { force: true })))
+        .catch((error: unknown) => log(`couldn't update ${file}: ${errorMessage(error)}`));
+    },
+  });
+
+  function stopAsking(sessionId: string): void {
+    for (const asking of asked.get(sessionId) ?? []) asking.abort();
+  }
+
+  return {
+    async approve({ toolName, toolInput, sessionId, folder, run, stopped }, signal) {
+      const agent = agents.whose({
+        ...(sessionId === undefined ? {} : { sessionId }),
+        ...(folder === undefined ? {} : { folder }),
+      });
+      // "backend", without the words of its first task.
+      const who =
+        agent?.name.split(", ")[0] ??
+        (run === true || folder === undefined ? "Claude" : agentName("Claude", folder));
+      const action = describeToolUse(toolName, toolInput);
+      // Auto mode already stopped this step. After a no, or no answer, Claude often tries another
+      // way to do the same thing: that isn't asked again until the user talks to the session.
+      const step =
+        stopped === undefined || sessionId === undefined
+          ? undefined
+          : { sessionId, toolName, toolInput };
+      if (step !== undefined && stoppedSteps.hushed(step.sessionId)) {
+        log(`auto mode stopped ${who} from doing this, not asked again: ${action}`);
+        return { decision: "unclear", answer: "" };
+      }
+      // A task Varys started asks too: it shows as needing the user until answered.
+      const task =
+        run === true
+          ? [...running].reverse().find(([, each]) => {
+              const where = each.folder ?? parts.home;
+              return folder === undefined || folder === where;
+            })
+          : undefined;
+      if (task !== undefined) {
+        const [id, each] = task;
+        shelf.task(id, each.title, "approval", `asks to ${action}`, each.folder, each.session());
+      }
+      const asking = new AbortController();
+      const stop = () => asking.abort();
+      signal.addEventListener("abort", stop, { once: true });
+      const pending = sessionId === undefined ? undefined : (asked.get(sessionId) ?? new Set());
+      if (sessionId !== undefined && pending !== undefined) {
+        pending.add(asking);
+        asked.set(sessionId, pending);
+      }
+      try {
+        const result = await askApproval(
+          (question) =>
+            parts.ask(question, {
+              timeoutMs: approveAnswerMs,
+              // The user must hear exactly what they are allowing.
+              exact: true,
+              signal: asking.signal,
+              ...(agent === undefined ? {} : { agent }),
+            }),
+          who,
+          action,
+          asking.signal,
+        );
+        const outcome = asking.signal.aborted
+          ? "answered on screen"
+          : result.decision === "allow"
+            ? step === undefined
+              ? "allowed"
+              : "allowed, so it may try again"
+            : result.decision === "deny"
+              ? "not allowed"
+              : run === true || step !== undefined
+                ? "no clear answer, so not allowed"
+                : "no clear answer, left on screen";
+        log(
+          step === undefined
+            ? `${who} asked to ${action}: ${outcome}`
+            : `auto mode stopped ${who} from doing this (${stopped}): ${action}: ${outcome}`,
+        );
+        if (step !== undefined && !asking.signal.aborted) {
+          if (result.decision === "allow") {
+            stoppedSteps.allow(step);
+            // Gone unused, the yes stops waking the PreToolUse hook.
+            const expiry = setTimeout(() => stoppedSteps.waiting(), retryWindowMs + 1000);
+            expiry.unref?.();
+          } else {
+            stoppedSteps.hush(step.sessionId);
+          }
+        }
+        return asking.signal.aborted ? { decision: "unclear", answer: "" } : result;
+      } finally {
+        signal.removeEventListener("abort", stop);
+        if (task !== undefined && running.has(task[0])) {
+          const [id, each] = task;
+          shelf.task(id, each.title, "working", undefined, each.folder, each.session());
+        }
+        pending?.delete(asking);
+        if (sessionId !== undefined && pending?.size === 0) asked.delete(sessionId);
+      }
+    },
+
+    async allowed(step) {
+      const yes = stoppedSteps.take(step);
+      if (yes)
+        log(`let through what the user allowed: ${describeToolUse(step.toolName, step.toolInput)}`);
+      return yes;
+    },
+
+    sessionEvent(sessionId, event) {
+      // The session went on (the user answered on screen and it finished or got a new prompt),
+      // so a permission question for it is out of date.
+      if (movedOnEvents.has(event ?? "")) stopAsking(sessionId);
+      // The user typed to the session: a step it gets stopped on next is asked about again.
+      if (event === "UserPromptSubmit") stoppedSteps.unhush(sessionId);
+    },
+
+    sessionEnded(sessionId) {
+      stopAsking(sessionId);
+    },
+
+    heardFrom(sessionId) {
+      stoppedSteps.unhush(sessionId);
+    },
+
+    async close() {
+      await retryFile;
+      await rm(parts.retryFile, { force: true }).catch(() => {});
+    },
+  };
+}
