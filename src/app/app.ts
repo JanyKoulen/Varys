@@ -286,6 +286,13 @@ export function createApp(parts: AppParts): App {
       if (parts.listeners.some((listener) => listener.busy?.(target) === true)) return true;
       return !["idle", "talking"].includes(conductor.state(target));
     },
+    // A message playing by itself isn't a conversation.
+    talking: (deviceId) => {
+      const target = speakerFor(deviceId);
+      return (
+        target !== undefined && ["talking", "working", "asking"].includes(conductor.state(target))
+      );
+    },
     send: async (socket, text, words) => {
       const sent = await deliverTo(socket, text);
       const to = agents.list().find((agent) => agent.socket === socket);

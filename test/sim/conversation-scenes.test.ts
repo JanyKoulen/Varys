@@ -178,6 +178,34 @@ describe("conversation scenes", () => {
     expect(s.tasks[2]?.prompt).not.toContain("open agent sessions");
   });
 
+  it("a chat the user types in while talking with Varys is heard when it answers", async () => {
+    const s = await start();
+    await s.user.says("write an email to my sister");
+    await s.wait(5000);
+    const site = s.sessionHooks("w1", "/Users/alex/code/website", 502);
+    await site.prompts("what did we merge last night");
+    await s.wait(15_000);
+    await site.stops("Last night put 165 commits on main. Want the list?");
+    // Said at the next pause: after the user's own question to Claude has had its answer.
+    await s.wait(40_000);
+
+    expect(s.heard()).toContain(
+      "tts: website says: I'm done. Last night put 165 commits on main. Want the list?",
+    );
+  });
+
+  it("a quick chat answer outside a conversation stays on its screen", async () => {
+    const s = await createSim({ live: brain, agent });
+    sim = s;
+    const site = s.sessionHooks("w1", "/Users/alex/code/website", 502);
+    await site.prompts("what did we merge last night");
+    await s.wait(15_000);
+    await site.stops("Last night put 165 commits on main.");
+    await s.wait(8000);
+
+    expect(s.heard().filter((line) => line.includes("165 commits"))).toEqual([]);
+  });
+
   it("'what's running?' and the time go to Claude, which is told what runs and when it is", async () => {
     const s = await start();
     const game = s.sessionHooks("g1", "/Users/alex/code/game", 501);

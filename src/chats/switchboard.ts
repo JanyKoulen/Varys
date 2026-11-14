@@ -25,6 +25,11 @@ export interface SwitchboardParts {
    * too, so the answer to what the user just asked comes first.
    */
   busy: (deviceId?: string) => boolean;
+  /**
+   * True while a voice conversation is open on the device: the user is listening to Varys, so
+   * a turn of a session they opened is said when it ends, however short.
+   */
+  talking?: (deviceId?: string) => boolean;
   log: (line: string) => void;
   /** How long updates gather before they are said together. */
   bundleMs?: number;
@@ -84,8 +89,8 @@ export interface Switchboard {
   withdraw(agent: AgentStatus, note: string): Promise<boolean>;
   /**
    * A session finished a turn, with its last message. When it was answering something the user
-   * told it, or Varys started it for them, its headline is said; after a long turn, its outcome
-   * is said at the next pause. The rest stays in the chat. Resolves with whether anything was said.
+   * told it, or Varys started it for them, its headline is said; after a long turn, or any turn
+   * while the user is talking with Varys, its outcome is said at the next pause. The rest stays in the chat. Resolves with whether anything was said.
    */
   finished(agent: AgentStatus, reply: string | undefined): Promise<boolean>;
   /**
@@ -787,11 +792,14 @@ export function createSwitchboard(parts: SwitchboardParts): Switchboard {
           return true;
         }
       }
-      // A long turn the user started at its screen: they have likely walked away, so its outcome
-      // reaches them through Varys, at a pause and with its name. A short one is said only if
-      // the user leaves it waiting (unanswered). Not when it already spoke.
+      // A turn the user started at its screen. After a long one they have likely walked away,
+      // and while they talk with Varys they listen rather than read: its outcome reaches them
+      // through Varys, at a pause and with its name. Any other is said only if the user leaves
+      // it waiting (unanswered), which Claude Code reports only when its window isn't in front.
+      // Not when it already spoke.
       const since = agent.workingSince;
-      if (since === undefined || now() - since < longTurnMs) return false;
+      if (since === undefined) return false;
+      if (now() - since < longTurnMs && parts.talking?.() !== true) return false;
       return tellOutcome(agent);
     },
 

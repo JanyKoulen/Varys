@@ -168,6 +168,42 @@ describe("switchboard", () => {
     expect(await switchboard.finished(report("waiting") as never, "Deployed.")).toBe(false);
   });
 
+  it("says a short turn's outcome while the user is talking with Varys", async () => {
+    let clock = 0;
+    let talking = true;
+    const agents = createAgentRegistry({ now: () => clock });
+    const spoken: string[] = [];
+    const switchboard = createSwitchboard({
+      agents,
+      send: async () => ({ sent: true }),
+      speak: async (text) => {
+        spoken.push(text);
+      },
+      busy: () => false,
+      talking: () => talking,
+      log: () => {},
+      bundleMs: 1,
+      now: () => clock,
+    });
+    const report = (state: "working" | "waiting") =>
+      agents.update({ sessionId: "v", folder: "/code/varys", state, harness: "claude-code" });
+
+    // The user typed it while in a conversation with Varys: they listen, so it is said.
+    report("working");
+    clock += 20_000;
+    const done = report("waiting");
+    if (done === undefined) throw new Error("no session");
+    expect(await switchboard.finished(done, "Last night put 165 commits on main.")).toBe(true);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(spoken).toEqual(["Your Varys chat says: I'm done. Last night put 165 commits on main."]);
+
+    // Without a conversation open, a quick turn is left to its screen.
+    talking = false;
+    report("working");
+    clock += 20_000;
+    expect(await switchboard.finished(report("waiting") as never, "Fixed the typo.")).toBe(false);
+  });
+
   it("says each place's updates in that place, waiting only where the user is busy", async () => {
     const said: { text: string; deviceId: string | undefined }[] = [];
     let officeBusy = true;
