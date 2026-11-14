@@ -506,6 +506,20 @@ describe("varys commands", () => {
     expect((await exec(["trace", "--all"])).out).toContain("08:00:05");
   });
 
+  it("prints what agents and devices sent without the terminal's control codes", async () => {
+    const logs = join(home, "logs");
+    await mkdir(logs, { recursive: true });
+    // An agent's message that would set the clipboard and clear the screen, as Varys traced it.
+    await writeFile(
+      join(logs, "varys-2026-10-18.log"),
+      '08:10:00  Claude Code reported "Done.\u001b]52;c;aGk=\u0007\u001b[2J Bye\u0007"\n',
+    );
+    const result = await exec(["trace"]);
+    expect(result.out).toContain('Claude Code reported "Done. Bye"');
+    expect(result.out).not.toContain("\u001b");
+    expect(result.out).not.toContain("\u0007");
+  });
+
   it("leaves the profile and ignored words out of the trace, unless asked for them", async () => {
     const logs = join(home, "logs");
     await mkdir(logs, { recursive: true });

@@ -6,6 +6,7 @@ import type { CommandContext } from "./command.js";
 import { loadCommand } from "./commands/index.js";
 import { closestCommand, helpFor, usage } from "./help.js";
 import { readVersion } from "./version.js";
+import { withoutControls } from "./view/text.js";
 
 export function readStdin(timeoutMs = 1000): Promise<string> {
   if (process.stdin.isTTY) {
@@ -72,9 +73,15 @@ async function printHelp(name: string, output: Output): Promise<number> {
  */
 export async function run(
   args: readonly string[],
-  output: Output,
-  context: CommandContext = defaultContext(output),
+  terminal: Output,
+  context: CommandContext = defaultContext(terminal),
 ): Promise<number> {
+  // Commands print what agents and devices sent, such as `varys start`'s log and the trace, and a
+  // control code in it would reach the terminal, where it could clear the screen or set the clipboard.
+  const output: Output = {
+    out: (line) => terminal.out(withoutControls(line)),
+    err: (line) => terminal.err(withoutControls(line)),
+  };
   const [first, ...rest] = args;
   // In a terminal, `varys` alone (or with view options such as --verbose) opens the live view.
   const viewing =
