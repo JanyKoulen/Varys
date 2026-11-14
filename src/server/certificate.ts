@@ -204,9 +204,13 @@ export async function loadOrCreateCertificate(
   const certPath = join(certsDir, "server.crt");
   const keyPath = join(certsDir, "server.key");
   const [cert, key] = await Promise.all([readIfExists(certPath), readIfExists(keyPath)]);
-  if (cert !== undefined && key !== undefined && certificateCovers(cert, options)) {
-    if (keyMatches(cert, key)) return { cert, key, generated: false };
-  }
+  if (
+    cert !== undefined &&
+    key !== undefined &&
+    certificateCovers(cert, options) &&
+    keyMatches(cert, key)
+  )
+    return { cert, key, generated: false };
   await mkdir(certsDir, { recursive: true, mode: 0o700 });
   const created = createSelfSignedCertificate(options, usableKey(key));
   await writePrivateFile(keyPath, created.key);

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { createEventBus } from "../../src/core/event-bus.js";
 import type { VarysEvent } from "../../src/core/events.js";
+import { errorMessage } from "../../src/core/unknown.js";
 
 const at = "2026-10-18T08:30:00.000Z";
 const entered: VarysEvent = { type: "person_entered", deviceId: "cam", at };
@@ -114,7 +115,7 @@ describe("event bus", () => {
 
     expect(after).toHaveBeenCalledOnce();
     expect(onHandlerError).toHaveBeenCalledTimes(2);
-    const messages = onHandlerError.mock.calls.map(([error]) => (error as Error).message);
+    const messages = onHandlerError.mock.calls.map(([error]) => errorMessage(error));
     expect(messages.sort()).toEqual(["async failure", "sync failure"]);
   });
 

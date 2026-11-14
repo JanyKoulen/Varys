@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { CALL_SAMPLE_RATE, createMixer, DUCKED_GAIN } from "../../src/sensors/call-audio.js";
 
-const level = (frame: Int16Array) => frame[frame.length - 1] ?? 0;
+const level = (frame: Int16Array) => frame.at(-1) ?? 0;
 
 function speaking(seconds: number) {
   let time = 0;

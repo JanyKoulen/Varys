@@ -42,8 +42,8 @@ export function joinFloats(pieces: readonly Float32Array[]): Float32Array {
 export function rms(samples: Int16Array): number {
   if (samples.length === 0) return 0;
   let sum = 0;
-  for (let i = 0; i < samples.length; i++) {
-    const value = (samples[i] ?? 0) / 0x8000;
+  for (const sample of samples) {
+    const value = sample / 0x8000;
     sum += value * value;
   }
   return Math.sqrt(sum / samples.length);

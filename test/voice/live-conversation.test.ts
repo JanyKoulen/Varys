@@ -15,11 +15,11 @@ const profile: VoiceProfile = {
 interface FakeServer {
   url: string;
   headers: Record<string, string>;
-  sent: Array<Record<string, unknown>>;
+  sent: Record<string, unknown>[];
   socket: LiveSocket;
   closed: boolean;
   emit(event: Record<string, unknown>): void;
-  sentOfType(type: string): Array<Record<string, unknown>>;
+  sentOfType(type: string): Record<string, unknown>[];
 }
 
 function setup(

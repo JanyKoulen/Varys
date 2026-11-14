@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { RequestTimeout } from "../../src/core/http.js";
+import { errorMessage } from "../../src/core/unknown.js";
 import { parseVoiceConfig, VoiceConfigError } from "../../src/voice/config.js";
 import { OpenAIRequestError } from "../../src/voice/openai-http.js";
 import { createTextToSpeech } from "../../src/voice/text-to-speech/index.js";
@@ -99,7 +100,7 @@ describe("OpenAI text-to-speech", () => {
       await vi.advanceTimersByTimeAsync(10_000);
       const error = await said;
       expect(error).toBeInstanceOf(RequestTimeout);
-      expect((error as Error).message).toBe("OpenAI's voice did not answer within 10 s");
+      expect(errorMessage(error)).toBe("OpenAI's voice did not answer within 10 s");
     } finally {
       vi.useRealTimers();
     }
@@ -148,7 +149,7 @@ describe("OpenAI text-to-speech", () => {
 
     expect(error).toBeInstanceOf(OpenAIRequestError);
     expect(error).toMatchObject({ status: 401, code: "invalid_api_key" });
-    const message = (error as Error).message;
+    const message = errorMessage(error);
     expect(message).toContain("Incorrect API key provided");
     expect(message).not.toContain("sk-proj");
     expect(message).not.toContain(fakeKey);

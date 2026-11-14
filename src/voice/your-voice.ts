@@ -67,7 +67,7 @@ const sampleRate = 16_000;
 
 function unit(vector: ArrayLike<number>): number[] {
   let sum = 0;
-  for (let i = 0; i < vector.length; i++) sum += (vector[i] ?? 0) ** 2;
+  for (const value of Array.from(vector)) sum += value ** 2;
   const norm = Math.sqrt(sum) || 1;
   return Array.from(vector, (value) => value / norm);
 }

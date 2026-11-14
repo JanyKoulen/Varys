@@ -1,5 +1,6 @@
 import { writeFile } from "node:fs/promises";
 import { describe, expect, it } from "vitest";
+import type { AudioChunk } from "../../src/core/providers.js";
 import { encodeWav } from "../../src/voice/audio.js";
 import {
   createSystemTextToSpeech,
@@ -61,7 +62,7 @@ describe("system voice", () => {
         await writeFile(args[3] ?? "", encodeWav(Int16Array.from([5, 6, 7]), 22_050));
       },
     });
-    const chunks = [];
+    const chunks: AudioChunk[] = [];
     for await (const chunk of await tts.synthesize("I can't reach OpenAI.")) chunks.push(chunk);
     expect(chunks).toEqual([
       { sampleRate: 22_050, channels: 1, samples: Int16Array.from([5, 6, 7]) },

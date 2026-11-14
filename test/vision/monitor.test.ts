@@ -212,7 +212,7 @@ describe("presenceSettings", () => {
 
 describe("presence monitor detection hook", () => {
   it("reports each new frame's detection, but not a repeated frame", async () => {
-    const seen: Array<[string, number]> = [];
+    const seen: [string, number][] = [];
     let current = frame(true);
     const monitor = createPresenceMonitor({
       detector,

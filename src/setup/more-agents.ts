@@ -232,15 +232,16 @@ export async function connectMoreAgents(
     }
   };
 
-  if (await exists(join(userHome, moreAgentFolders["gemini-cli"]))) {
-    if (await attempt(files.geminiSettings, (file) => geminiSettingsWith(file, cli))) {
-      if (cli !== undefined) connected.push("gemini-cli");
-      say(
-        cli === undefined
-          ? `Took Varys out of Gemini CLI's ${files.geminiSettings}.`
-          : `Connected Gemini CLI: Varys's tools and hooks in ${files.geminiSettings}.`,
-      );
-    }
+  if (
+    (await exists(join(userHome, moreAgentFolders["gemini-cli"]))) &&
+    (await attempt(files.geminiSettings, (file) => geminiSettingsWith(file, cli)))
+  ) {
+    if (cli !== undefined) connected.push("gemini-cli");
+    say(
+      cli === undefined
+        ? `Took Varys out of Gemini CLI's ${files.geminiSettings}.`
+        : `Connected Gemini CLI: Varys's tools and hooks in ${files.geminiSettings}.`,
+    );
   }
 
   if (await exists(join(userHome, moreAgentFolders.cursor))) {

@@ -162,8 +162,7 @@ export function observeMicrophones(source: AudioSource, diagnostics: MicDiagnost
 
 /** Nothing but zeros, or next to it: no sound at all, as a muted microphone sends. */
 function onlyZeros(samples: Int16Array): boolean {
-  for (let i = 0; i < samples.length; i++) {
-    const value = samples[i] ?? 0;
+  for (const value of samples) {
     if (value > 1 || value < -1) return false;
   }
   return true;

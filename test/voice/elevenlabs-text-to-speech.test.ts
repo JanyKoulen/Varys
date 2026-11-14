@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { RequestTimeout } from "../../src/core/http.js";
+import { errorMessage } from "../../src/core/unknown.js";
 import { parseVoiceConfig, VoiceConfigError } from "../../src/voice/config.js";
 import { ElevenLabsRequestError } from "../../src/voice/text-to-speech/elevenlabs.js";
 import { createTextToSpeech } from "../../src/voice/text-to-speech/index.js";
@@ -119,7 +120,7 @@ describe("ElevenLabs text-to-speech", () => {
       .catch((caught: unknown) => caught);
     expect(error).toBeInstanceOf(ElevenLabsRequestError);
     expect(error).toMatchObject({ status: 404 });
-    expect((error as Error).message).toBe(
+    expect(errorMessage(error)).toBe(
       "ElevenLabs request failed: A voice with that ID was not found. Set " +
         '"voice.textToSpeech.elevenlabs.voice" to the ID of one of your ElevenLabs voices (not "gone").',
     );

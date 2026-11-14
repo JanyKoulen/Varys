@@ -19,7 +19,43 @@
     "rules": {
       "preset": "recommended",
       "suspicious": {
-        "noExplicitAny": "error"
+        "noExplicitAny": "error",
+        "noEvolvingTypes": "error",
+        "noImplicitAnyLet": "error",
+        "noVar": "error",
+        "useErrorMessage": "error"
+      },
+      "style": {
+        "noInferrableTypes": "error",
+        "noNonNullAssertion": "error",
+        "noParameterAssign": "error",
+        "noUselessElse": "error",
+        "useAtIndex": "error",
+        "useCollapsedIf": "error",
+        "useConsistentArrayType": "error",
+        "useExplicitLengthCheck": "error",
+        "useForOf": "error",
+        "useNodejsImportProtocol": "error",
+        "useNumberNamespace": "error",
+        "useThrowNewError": "error",
+        "useThrowOnlyError": "error"
+      },
+      "nursery": {
+        "noExtendNative": "error",
+        "noFloatingPromises": "error",
+        "noImpliedEval": "error",
+        "noMeaninglessVoidOperator": "error",
+        "noReturnInFinally": "error",
+        "noSelfImport": "error",
+        "noUnsafePlusOperands": "error",
+        "noUselessTypeConversion": "error",
+        "useArraySome": "error",
+        "useExhaustiveSwitchCases": "error",
+        "useIncludes": "error",
+        "useMathMinMax": "error",
+        "usePromiseRejectErrors": "error",
+        "useRegexpTest": "error",
+        "useStringStartsEndsWith": "error"
       }
     }
   },
@@ -35,5 +71,6 @@
         "organizeImports": "on"
       }
     }
-  }
+  },
+  "plugins": ["./lint/no-error-casts.grit"]
 }

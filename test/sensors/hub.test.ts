@@ -35,8 +35,8 @@ function tone(value: number, samples: number, sampleRate = 24_000, channels = 1)
 }
 
 /** Distinct sample values in order, each with how many samples it lasted. */
-function runs(samples: Int16Array): Array<[number, number]> {
-  const out: Array<[number, number]> = [];
+function runs(samples: Int16Array): [number, number][] {
+  const out: [number, number][] = [];
   for (const value of samples) {
     const last = out.at(-1);
     if (last !== undefined && last[0] === value) last[1] += 1;
@@ -581,7 +581,7 @@ describe("speaking signal", () => {
     vi.useFakeTimers();
     const hub = createSensorHub();
     const { peer } = connected(hub);
-    const changes: Array<[string, boolean]> = [];
+    const changes: [string, boolean][] = [];
     hub.speaking.onSpeaking((deviceId, speaking) => changes.push([deviceId, speaking]));
 
     const first = hub.audioSink.play("phone", audioStreamOf([tone(1000, 2400)]));

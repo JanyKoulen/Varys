@@ -33,7 +33,7 @@ if (folder === undefined) {
 }
 const home = process.env.VARYS_HOME || join(homedir(), ".varys");
 const models = option("--models") ?? join(home, "models");
-const limit = Number(option("--limit") ?? Infinity);
+const limit = Number(option("--limit") ?? Number.POSITIVE_INFINITY);
 
 /** Any audio file as 16 kHz, one channel, 16 bit. */
 function decode(file) {

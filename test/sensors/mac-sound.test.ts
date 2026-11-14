@@ -73,7 +73,7 @@ function noise(length: number, seed = 3): Float64Array {
 /** What a microphone hears of `sound` from a speaker: late, with a few reflections. */
 function room(sound: Float64Array, delayMs: number, seed = 4): Float64Array {
   const rand = random(seed);
-  const reflections: Array<[number, number]> = [
+  const reflections: [number, number][] = [
     [0, 1],
     [1.3, 0.5],
     [2.9, -0.35],

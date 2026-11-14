@@ -69,7 +69,7 @@ describe("command agent arguments", () => {
     if (!built.ok) throw new Error(built.reason);
     expect(built.args.slice(0, 2)).toEqual(["--session", "s-9"]);
     const fresh = commandArgs(resuming, request());
-    expect(fresh.ok && fresh.args.length).toBe(1);
+    expect(fresh.ok ? fresh.args : []).toHaveLength(1);
   });
 
   it("puts the request in as written, with its dollar signs and braces", () => {

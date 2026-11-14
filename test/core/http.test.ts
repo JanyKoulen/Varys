@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { RequestTimeout, requestControl } from "../../src/core/http.js";
+import { errorMessage } from "../../src/core/unknown.js";
 
 describe("requestControl", () => {
   beforeEach(() => {
@@ -16,7 +17,7 @@ describe("requestControl", () => {
     await vi.advanceTimersByTimeAsync(1);
     expect(call.signal.aborted).toBe(true);
     expect(call.signal.reason).toBeInstanceOf(RequestTimeout);
-    expect((call.signal.reason as Error).message).toBe("OpenAI did not answer within 10 s");
+    expect(errorMessage(call.signal.reason)).toBe("OpenAI did not answer within 10 s");
   });
 
   it("no longer times out once the clock is stopped, but can still be aborted", async () => {

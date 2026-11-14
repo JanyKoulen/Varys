@@ -63,7 +63,7 @@ function output(outputs: Record<string, FloatTensor>, name: string, length: numb
 }
 
 function clamp01(value: number): number {
-  return value < 0 ? 0 : value > 1 ? 1 : value;
+  return value < 0 ? 0 : Math.min(value, 1);
 }
 
 function overlap(a: Face["box"], b: Face["box"]): number {

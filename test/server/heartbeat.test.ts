@@ -25,16 +25,17 @@ function phone(
   ca: string,
   answering = false,
 ): Promise<{ socket: WebSocket; leave: () => void }> {
+  let answers = answering;
   return new Promise((resolve, reject) => {
     const socket = new WebSocket(url, { origin, ca, autoPong: false });
     socket.on("ping", (data) => {
-      if (answering) socket.pong(data);
+      if (answers) socket.pong(data);
     });
     socket.once("open", () =>
       resolve({
         socket,
         leave: () => {
-          answering = false;
+          answers = false;
         },
       }),
     );

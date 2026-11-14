@@ -116,7 +116,7 @@ describe("Mac audio", () => {
     expect(heard.length).toBeGreaterThan(seconds * rate - 960);
     const loudness = (samples: number[]) =>
       Math.sqrt(samples.reduce((sum, value) => sum + value * value, 0) / samples.length);
-    const before = [];
+    const before: number[] = [];
     for (let i = 3 * rate; i < heard.length; i++) before.push(pairs.readInt16LE(i * 4));
     expect(loudness(heard.slice(3 * rate))).toBeLessThan(loudness(before) / 10);
     expect(

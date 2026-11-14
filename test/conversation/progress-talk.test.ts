@@ -103,7 +103,7 @@ describe("createProgressTalk", () => {
     vi.useFakeTimers();
     let clock = 0;
     let speaking = false;
-    const said: Array<[string, number]> = [];
+    const said: [string, number][] = [];
     const talk = createProgressTalk({
       now: () => clock,
       speaking: () => speaking,
@@ -133,7 +133,7 @@ describe("createProgressTalk", () => {
   it("keeps the bare 'Working on it.' for a long wait, as 'On it.' already said that", async () => {
     vi.useFakeTimers();
     let clock = 0;
-    const said: Array<[string, number]> = [];
+    const said: [string, number][] = [];
     const talk = createProgressTalk({
       now: () => clock,
       speaking: () => false,

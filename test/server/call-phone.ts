@@ -62,6 +62,6 @@ export function sine(frequency: number, ms: number, sampleRate: number, amplitud
 
 export function peak(samples: ArrayLike<number>): number {
   let max = 0;
-  for (let i = 0; i < samples.length; i++) max = Math.max(max, Math.abs(samples[i] ?? 0));
+  for (const sample of Array.from(samples)) max = Math.max(max, Math.abs(sample));
   return max;
 }

@@ -398,13 +398,13 @@ export function createConversation(parts: ConversationParts): Conversation {
     who: string,
     stoppedAt: number | undefined,
     speech: Speech,
-    before: Array<[string, number]> = [],
+    before: [string, number][] = [],
   ): void {
     if (stoppedAt === undefined) return;
     void speech.done.then(() => {
       const marks = speech.marks();
       if (marks.audio === undefined) return;
-      const steps: Array<[string, number | undefined]> = [
+      const steps: [string, number | undefined][] = [
         ...before,
         ["words", marks.text],
         ["sentence ready", marks.sentence],

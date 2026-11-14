@@ -1,0 +1,8 @@
+language js
+
+or {
+  `$value as Error`,
+  `$value as NodeJS.ErrnoException`
+} as $cast where {
+  register_diagnostic(span=$cast, message="A caught value can be anything: read it with errorMessage() or errorCode() from src/core/unknown.ts instead of casting.")
+}

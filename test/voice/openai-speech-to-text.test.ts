@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { RequestTimeout } from "../../src/core/http.js";
+import { errorMessage } from "../../src/core/unknown.js";
 import { parseVoiceConfig, VoiceConfigError } from "../../src/voice/config.js";
 import { OpenAIRequestError } from "../../src/voice/openai-http.js";
 import { createSpeechToText } from "../../src/voice/speech-to-text/index.js";
@@ -60,7 +61,7 @@ describe("OpenAI speech-to-text", () => {
       await vi.advanceTimersByTimeAsync(15_000);
       const error = await heard;
       expect(error).toBeInstanceOf(RequestTimeout);
-      expect((error as Error).message).toBe("OpenAI's transcription did not answer within 15 s");
+      expect(errorMessage(error)).toBe("OpenAI's transcription did not answer within 15 s");
       expect(vi.getTimerCount()).toBe(0);
     } finally {
       vi.useRealTimers();

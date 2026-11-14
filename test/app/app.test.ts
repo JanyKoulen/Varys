@@ -523,7 +523,7 @@ describe("app", () => {
 
   it("uses the session's own name, without the words of its first task", async () => {
     const { tts } = await setup({ overrides: { listenForAnswer: async () => "no" } });
-    app?.control.checkIn({
+    await app?.control.checkIn({
       agent: { id: "a1", name: "backend" },
       folder: "/home/alex/backend",
       name: "Zapper",
