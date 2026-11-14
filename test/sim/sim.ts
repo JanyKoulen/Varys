@@ -778,9 +778,17 @@ export async function createSim(options: SimOptions) {
     async stop() {
       closing.abort();
       view.close();
-      // Stopping waits for speech and sessions to close, which takes time on the fake clock.
-      const stopping = running.stop();
-      await wait(60_000);
+      // Stopping waits for speech and sessions to close, which takes time on the fake clock, and
+      // for files to be written, which takes real time: a busy machine may finish a write only
+      // after the scene's clock has moved on, so the clock keeps moving until it has stopped.
+      let stopped = false;
+      const stopping = running.stop().finally(() => {
+        stopped = true;
+      });
+      for (let waited = 0; waited < 60_000 && !stopped; waited += 500) {
+        await settleDisk(() => !stopped);
+        await wait(500);
+      }
       await stopping;
       tape?.close();
       places.close();
