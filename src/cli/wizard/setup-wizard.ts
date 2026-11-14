@@ -365,26 +365,42 @@ export async function runSetupWizard(deps: WizardDependencies): Promise<WizardRe
     return { code };
   }
 
-  const varys = await tryIt(p, deps.tryIt, {
-    ...(name === undefined ? {} : { name }),
-    step,
-    first: mac ? 6 : 5,
-    hears,
-  });
-  await learnYou(p, deps.tryIt.client, { step: step(steps) });
-  p.say("");
-  setUp();
-  p.say("Things to try out loud:", "ink");
-  p.say('  "Hey Varys, what\'s the weather like today?"', "quiet");
-  p.say('  "Hey Varys, tell me when someone rings the doorbell."', "quiet");
-  p.say('  "Hey Varys, what\'s running?"', "quiet");
-  p.say(
-    "New Claude Code sessions can reach you out loud through Varys now; restart the ones that are open. When a session asks to do something risky, Varys asks you out loud too.",
-  );
-  if (varys !== undefined) {
-    await p.enter("Press Enter for the live view. Varys keeps running there.");
+  // When setup stops part way, e.g. on Ctrl+C, the Varys it started stops too: left running, it
+  // would run on out of sight and keep `varys` from giving the terminal back.
+  const given = deps.tryIt;
+  let started: ChildProcess | undefined;
+  const trying = {
+    ...given,
+    startVarys: () => {
+      started = given.startVarys();
+      return started;
+    },
+  };
+  try {
+    const varys = await tryIt(p, trying, {
+      ...(name === undefined ? {} : { name }),
+      step,
+      first: mac ? 6 : 5,
+      hears,
+    });
+    await learnYou(p, trying.client, { step: step(steps) });
+    p.say("");
+    setUp();
+    p.say("Things to try out loud:", "ink");
+    p.say('  "Hey Varys, what\'s the weather like today?"', "quiet");
+    p.say('  "Hey Varys, tell me when someone rings the doorbell."', "quiet");
+    p.say('  "Hey Varys, what\'s running?"', "quiet");
+    p.say(
+      "New Claude Code sessions can reach you out loud through Varys now; restart the ones that are open. When a session asks to do something risky, Varys asks you out loud too.",
+    );
+    if (varys !== undefined) {
+      await p.enter("Press Enter for the live view. Varys keeps running there.");
+    }
+    return { code, ...(varys === undefined ? {} : { varys }) };
+  } catch (error) {
+    if (started !== undefined && started.exitCode === null) started.kill("SIGINT");
+    throw error;
   }
-  return { code, ...(varys === undefined ? {} : { varys }) };
 }
 
 /** Uses the OpenAI key that is there when it works, or asks for one until one works. */

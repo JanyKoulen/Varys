@@ -1,9 +1,13 @@
+import type { ChildProcess } from "node:child_process";
+import { EventEmitter, once } from "node:events";
 import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { type Prompter, skipped } from "../../../src/cli/wizard/prompts.js";
+import { type Prompter, skipped, WizardCancelled } from "../../../src/cli/wizard/prompts.js";
 import { runSetupWizard, type WizardDependencies } from "../../../src/cli/wizard/setup-wizard.js";
+import type { TryItDependencies } from "../../../src/cli/wizard/try-it.js";
+import type { ViewState } from "../../../src/control/control-protocol.js";
 import { varysPaths } from "../../../src/core/paths.js";
 import type { ModelInstaller } from "../../../src/setup/models.js";
 import type { KeyCheck } from "../../../src/setup/openai-check.js";
@@ -291,5 +295,91 @@ describe("setup wizard", () => {
     expect(shown).toContain(
       "Varys is set up, but one thing still needs fixing: the lines marked ! above. `varys doctor` checks again.",
     );
+  });
+  describe("stopped part way with Ctrl+C", () => {
+    /** A Varys the wizard starts, and the signals it is sent. */
+    function startable() {
+      const signals: string[] = [];
+      const child = Object.assign(new EventEmitter(), {
+        stdout: new EventEmitter(),
+        stderr: new EventEmitter(),
+        exitCode: null,
+        kill: (signal: string) => {
+          signals.push(signal);
+          return true;
+        },
+      }) as unknown as ChildProcess;
+      let started = false;
+      const on = { name: "This computer", on: true };
+      const state: ViewState = {
+        place: { id: "home", name: "Home" },
+        places: [{ id: "home", name: "Home", devices: { microphone: on, speaker: on } }],
+        voice: "ready",
+        levels: [],
+        devices: {},
+        sessions: [],
+        tasks: [],
+        routines: [],
+        conversation: [],
+        log: [],
+      };
+      const tryIt: TryItDependencies = {
+        startVarys: () => {
+          started = true;
+          return child;
+        },
+        client: {
+          sensors: async () => {
+            if (!started) throw new Error("Varys isn't running.");
+            return [];
+          },
+          say: async () => {},
+          learn: async () => {
+            throw new Error("No microphone is on.");
+          },
+          watch: async (onState, signal) => {
+            if (!started) throw new Error("Varys isn't running.");
+            onState(state);
+            if (!signal.aborted) await once(signal, "abort");
+          },
+        },
+        openUrl: async () => {},
+        platform: "linux",
+        soundWaitMs: 10,
+      };
+      return { tryIt, signals };
+    }
+
+    /** The scripted answers, but Ctrl+C at the wait that shows `text`. */
+    function cancelAt(text: string, answers: unknown[]) {
+      const scriptedPrompter = scripted(answers).prompter;
+      const prompter: Prompter = {
+        ...scriptedPrompter,
+        wait: async (shown, task) => {
+          if (shown === text) throw new WizardCancelled();
+          return task(new AbortController().signal);
+        },
+      };
+      return prompter;
+    }
+
+    it("stops the Varys it started when the user stops setup while it starts", async () => {
+      const { tryIt, signals } = startable();
+      const prompter = cancelAt("Starting Varys…", ["local", "Sam"]);
+      await expect(runSetupWizard(deps(prompter, { tryIt }))).rejects.toBeInstanceOf(
+        WizardCancelled,
+      );
+      expect(signals).toEqual(["SIGINT"]);
+    });
+
+    it("stops the Varys it started when the user stops setup at a later step", async () => {
+      const { tryIt, signals } = startable();
+      // Varys starts and says hi; the user stops at "Hey Varys".
+      const prompter = cancelAt('Say "Hey Varys" out loud', ["local", "Sam", true]);
+      await expect(runSetupWizard(deps(prompter, { tryIt }))).rejects.toBeInstanceOf(
+        WizardCancelled,
+      );
+      expect(signals).toEqual(["SIGINT"]);
+    });
   });
 });
