@@ -162,6 +162,15 @@ describe("agent hooks", () => {
     expect(await claudeSettings()).toEqual({});
   });
 
+  it("adds Claude Code hooks to settings saved with a byte order mark", async () => {
+    await mkdir(join(home, ".claude"));
+    await writeFile(join(home, ".claude", "settings.json"), '﻿{ "model": "sonnet" }\n');
+    expect(await install()).toBe(0);
+    const settings = await claudeSettings();
+    expect(settings.model).toBe("sonnet");
+    expect(Object.keys(settings.hooks).length).toBeGreaterThan(0);
+  });
+
   it("refuses to touch Claude Code settings it can't parse", async () => {
     await mkdir(join(home, ".claude"));
     await writeFile(join(home, ".claude", "settings.json"), "{ not json");

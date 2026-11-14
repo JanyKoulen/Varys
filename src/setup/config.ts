@@ -1,9 +1,8 @@
-import { readFile } from "node:fs/promises";
 import { z } from "zod";
 import { type CommandAgentSpec, commandAgentSchema } from "../agents/command.js";
 import type { AgentKind, AgentSettings } from "../agents/kind.js";
 import { agentKinds, builtInAgents, defaultAgentId, noAgentId } from "../agents/kinds.js";
-import { writePrivateFile } from "../core/files.js";
+import { readEditedFile, writePrivateFile } from "../core/files.js";
 import { soundEventNames } from "../core/sounds.js";
 import { errorCode, errorMessage, isRecord, recordOrEmpty } from "../core/unknown.js";
 import type { ComputerAudioSettings } from "../sensors/computer-audio.js";
@@ -394,7 +393,7 @@ function order(key: string): number {
 export async function readConfigFile(path: string): Promise<Record<string, unknown>> {
   let text: string;
   try {
-    text = await readFile(path, "utf8");
+    text = await readEditedFile(path);
   } catch (error) {
     if (errorCode(error) === "ENOENT") {
       return {};

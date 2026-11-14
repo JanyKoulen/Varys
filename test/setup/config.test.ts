@@ -175,6 +175,12 @@ describe("reading config.json", () => {
     expect(await readConfigFile(path)).toEqual({ agent: { default: "codex" } });
   });
 
+  it("reads a file saved with a byte order mark, as some Windows editors save it", async () => {
+    const path = join(folder, "config.json");
+    await writeFile(path, '﻿{"agent":{"default":"codex"}}\n');
+    expect(await readConfigFile(path)).toEqual({ agent: { default: "codex" } });
+  });
+
   it.each([
     ["{bad", /not valid JSON/],
     ["null", /not null/],

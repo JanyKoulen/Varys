@@ -7,7 +7,7 @@ import {
   hookQuote as quote,
 } from "../agents/claude-code.js";
 import { claudeSettingsPath } from "../agents/claude-plugin.js";
-import { exists, writePrivateFile } from "../core/files.js";
+import { exists, readEditedFile, writePrivateFile } from "../core/files.js";
 import { errorMessage, isRecord, recordOrEmpty } from "../core/unknown.js";
 
 export { claudeAllowedCommand, claudeApproveCommand };
@@ -100,7 +100,7 @@ export async function readJsonObject(path: string): Promise<Json> {
   if (!(await exists(path))) {
     return {};
   }
-  const parsed: unknown = JSON.parse(await readFile(path, "utf8"));
+  const parsed: unknown = JSON.parse(await readEditedFile(path));
   if (!isRecord(parsed)) throw new Error(`${path} is not a JSON object`);
   return parsed;
 }

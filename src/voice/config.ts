@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises";
+import { readEditedFile } from "../core/files.js";
 import { varysPaths } from "../core/index.js";
 import { errorCode, errorMessage, recordOrEmpty } from "../core/unknown.js";
 import {
@@ -96,7 +96,7 @@ export async function loadVoiceConfig(env: Env = process.env): Promise<VoiceConf
 async function readConfigFile(path: string): Promise<unknown> {
   let text: string;
   try {
-    text = await readFile(path, "utf8");
+    text = await readEditedFile(path);
   } catch (error) {
     if (isMissingFile(error)) return {};
     throw error;

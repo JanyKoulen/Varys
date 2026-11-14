@@ -1,6 +1,6 @@
-import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { readEditedFile } from "../core/files.js";
 import { isRecord } from "../core/unknown.js";
 
 /** The Varys plugin in Claude Code: plugin `varys` from the marketplace `varys`. */
@@ -24,7 +24,7 @@ export async function varysPluginOn(
   home = homedir(),
 ): Promise<boolean> {
   try {
-    return varysPluginEnabledIn(JSON.parse(await readFile(claudeSettingsPath(env, home), "utf8")));
+    return varysPluginEnabledIn(JSON.parse(await readEditedFile(claudeSettingsPath(env, home))));
   } catch {
     return false;
   }

@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { access, realpath, rename, rm, writeFile } from "node:fs/promises";
+import { access, readFile, realpath, rename, rm, writeFile } from "node:fs/promises";
 
 // Varys's own files hold the user's settings, keys, voice, face and chats. Each is written whole
 // to a temporary file beside it and then renamed over it, so a crash or a second Varys never
@@ -46,6 +46,15 @@ export function writePrivateFileSync(path: string, contents: string): void {
     rmSync(temporary, { force: true });
     throw error;
   }
+}
+
+/**
+ * A text file the user may have edited by hand, e.g. config.json, without the byte order mark
+ * some Windows editors put first (PowerShell 5's UTF-8, Notepad's "UTF-8 with BOM"), which
+ * `JSON.parse` refuses.
+ */
+export async function readEditedFile(path: string): Promise<string> {
+  return (await readFile(path, "utf8")).replace(/^\uFEFF/, "");
 }
 
 /** Whether something is at `path` that this process can see. */
