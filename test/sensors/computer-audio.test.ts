@@ -125,6 +125,17 @@ describe("the computer's own audio", () => {
     t.peer.close();
   });
 
+  it("keeps taking Varys's audio when the computer's clock is set back", async () => {
+    vi.useFakeTimers();
+    const t = setup();
+    await vi.advanceTimersByTimeAsync(1000);
+    // The clock is corrected a minute back, as time sync may do.
+    vi.setSystemTime(Date.now() - 60_000);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(t.pulled()).toBe(100);
+    t.peer.close();
+  });
+
   it("sends speech with a little silence ahead of it, and stops half a second after it ends", async () => {
     vi.useFakeTimers();
     let value = 0;

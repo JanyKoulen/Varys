@@ -83,7 +83,8 @@ const routine = /^(ready|underrun!!!|overrun!!!)/;
  */
 export function createComputerAudioPeer(options: ComputerAudioOptions): ComputerAudioPeer {
   const { backend, log } = options;
-  const now = options.now ?? Date.now;
+  // Only time passing is measured, so a clock that never goes back.
+  const now = options.now ?? (() => performance.now());
   const closeHandlers = new Set<() => void>();
   let audio: CallAudio | undefined;
   let running: { recorder: ChildProcess; player: ChildProcess } | undefined;

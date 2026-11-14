@@ -36,7 +36,8 @@ export function startSpeechPacer(options: {
   now?: () => number;
 }): () => void {
   const { call, send } = options;
-  const now = options.now ?? Date.now;
+  // A clock that only goes forward: setting the computer's clock back mustn't hold up speech.
+  const now = options.now ?? (() => performance.now());
   const clock = now();
   let pulled = 0;
   let quiet = 0;
