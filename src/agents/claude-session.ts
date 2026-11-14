@@ -145,6 +145,34 @@ const showTimeoutMs = 30_000;
 /** Messages Varys sent that Claude Code hasn't given back yet, at most: older ones are let go. */
 const maxUnechoed = 20;
 
+/** Whether the turn was given up; asked again after each wait, since it can happen during one. */
+function cancelled(signal: AbortSignal | undefined): boolean {
+  return signal?.aborted === true;
+}
+
+/**
+ * Waits for `work`, or gives `instead` as soon as `signal` gives up. Once `work` ends, it stops
+ * listening: a signal can outlive many waits, and would keep every one of them otherwise.
+ */
+function untilAborted<T>(work: Promise<T>, signal: AbortSignal, instead: T): Promise<T> {
+  if (signal.aborted) return Promise.resolve(instead);
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => resolve(instead);
+    signal.addEventListener("abort", onAbort, { once: true });
+    const done = () => signal.removeEventListener("abort", onAbort);
+    work.then(
+      (value) => {
+        done();
+        resolve(value);
+      },
+      (error: unknown) => {
+        done();
+        reject(error);
+      },
+    );
+  });
+}
+
 /**
  * The user message for a turn. Images go inline, so the agent sees them without a Read call;
  * the session was opened before the frame existed, so it has no permission to read it anyway.
@@ -208,6 +236,10 @@ export function openClaudeCodeSession(
   let alive = built.ok;
   let current: Turn | undefined;
   let queue: Promise<unknown> = Promise.resolve();
+  /**
+   * What Claude wrote to stderr since the current turn was sent, at most the last 64 KB. Only
+   * that says why the turn failed: an older warning, e.g. a rate limit, may long be over.
+   */
   let stderr = "";
   let lines = "";
   /** Whether any turn was sent yet: only after that can Claude start a turn by itself. */
@@ -453,6 +485,18 @@ export function openClaudeCodeSession(
       }),
     );
   });
+  child?.on("exit", () => {
+    alive = false;
+    // Node says the session closed only once every holder of its pipes lets go, and a process
+    // Claude started can hold them for as long as it lives. What Claude wrote before it ended
+    // has come by the end of the grace; then the pipes are let go, which closes the session.
+    const release = setTimeout(() => {
+      child.stdout?.destroy();
+      child.stderr?.destroy();
+    }, killGraceMs);
+    release.unref();
+    child.once("close", () => clearTimeout(release));
+  });
   child?.on("close", (code, signal) => {
     alive = false;
     endUnprompted();
@@ -534,13 +578,7 @@ export function openClaudeCodeSession(
     const turn = unprompted;
     if (turn === undefined) return;
     if (turn.typed !== undefined) {
-      if (signal === undefined) return turn.done;
-      if (signal.aborted) return;
-      await new Promise<void>((resolve) => {
-        signal.addEventListener("abort", () => resolve(), { once: true });
-        void turn.done.then(() => resolve());
-      });
-      return;
+      return signal === undefined ? turn.done : untilAborted(turn.done, signal, undefined);
     }
     let timer: NodeJS.Timeout | undefined;
     const late = new Promise<"late">((resolve) => {
@@ -569,7 +607,7 @@ export function openClaudeCodeSession(
     if (!alive || child === undefined) {
       return { ok: false, spoken: "", error: "crash", detail: "session ended" };
     }
-    if (signal?.aborted === true) {
+    if (cancelled(signal)) {
       return { ok: false, spoken: "", error: "cancelled" };
     }
     let content: string | unknown[] = turn.prompt;
@@ -586,6 +624,10 @@ export function openClaudeCodeSession(
     }
     if (!alive) {
       return { ok: false, spoken: "", error: "crash", detail: "session ended" };
+    }
+    // Cancelled while its images were read: a listener added now would never be called.
+    if (cancelled(signal)) {
+      return { ok: false, spoken: "", error: "cancelled" };
     }
     return new Promise((resolve) => {
       const end = (reply: AgentReply) => {
@@ -607,6 +649,7 @@ export function openClaudeCodeSession(
       turn.onProgress?.({ type: "started" });
       sentAny = true;
       awaitingStart = true;
+      stderr = "";
       sendUser(content);
     });
   };
@@ -643,13 +686,8 @@ export function openClaudeCodeSession(
         (reply) => compacted && (reply.ok || reply.error === undefined),
         () => false,
       );
-      if (signal === undefined) return result;
       // Stopped while still waiting its turn: it says so at once, and never starts.
-      const stopped = new Promise<boolean>((resolve) => {
-        if (signal.aborted) resolve(false);
-        else signal.addEventListener("abort", () => resolve(false), { once: true });
-      });
-      return Promise.race([result, stopped]);
+      return signal === undefined ? result : untilAborted(result, signal, false);
     },
     async close() {
       if (child === undefined) return;

@@ -481,6 +481,18 @@ ${source}
     expect(pieces.join("")).toBe(spoken);
   });
 
+  it("says why Claude stopped before its result from how it exited, streamed or not", async () => {
+    const claude = await agentOn(`
+  process.stdout.write(JSON.stringify({ type: "system", subtype: "init", session_id: "s" }) + "\\n");
+  process.stderr.write("API Error: 429 rate limit reached\\n");
+  process.exitCode = 1;`);
+    for (const streamed of [false, true]) {
+      const reply = await claude.run(request(streamed ? { onProgress: () => {} } : {}));
+      expect(reply).toMatchObject({ ok: false, spoken: "", error: "rate_limit" });
+      expect(reply.detail).toContain("claude exited with 1");
+    }
+  });
+
   it("times out a run that hangs", async () => {
     const reply = await agent("hang").run(request({ timeoutMs: 300 }));
     expect(reply).toEqual({ ok: false, spoken: "", error: "timeout" });

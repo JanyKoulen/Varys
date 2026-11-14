@@ -566,8 +566,12 @@ export function claudeToolName(line: string): string | undefined {
   return undefined;
 }
 
+/**
+ * The last result event in Claude's output, whether it printed only that (`json`) or every event
+ * (`stream-json`). Without one, Claude stopped before it answered: why is in what it printed and
+ * how it exited, not in whichever event came last.
+ */
 function findResult(stdout: string): ClaudeResult | undefined {
-  let fallback: ClaudeResult | undefined;
   let result: ClaudeResult | undefined;
   for (const line of stdout.split(/\r?\n/)) {
     const trimmed = line.trim();
@@ -575,20 +579,15 @@ function findResult(stdout: string): ClaudeResult | undefined {
       continue;
     }
     try {
-      const parsed: unknown = JSON.parse(trimmed);
-      if (typeof parsed !== "object" || parsed === null) {
-        continue;
-      }
-      const event = parsed as ClaudeResult;
-      fallback = event;
-      if (event.type === "result") {
-        result = event;
+      const event = asRecord(JSON.parse(trimmed));
+      if (event?.type === "result") {
+        result = event as ClaudeResult;
       }
     } catch {
       // Not a result line; keep looking.
     }
   }
-  return result ?? fallback;
+  return result;
 }
 
 export function claudeCodeReply(result: CommandResult): AgentReply {

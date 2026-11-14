@@ -1,3 +1,5 @@
+import { execFileSync } from "node:child_process";
+import { getEventListeners } from "node:events";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -272,6 +274,111 @@ onUser = () => {
     });
   });
 
+  it("says why a turn failed from what Claude wrote during it, not before", async () => {
+    const failing = () =>
+      openFake(`
+onUser = (message) => {
+  const words = message.message.content;
+  send({ type: "system", subtype: "init" });
+  if (words === "warn") {
+    process.stderr.write("warning: rate limit almost reached\\n");
+    answer("fine");
+  } else if (words === "die") {
+    process.stderr.write("fatal: the socket closed\\n");
+    process.exit(3);
+  } else if (words === "log out") {
+    process.stderr.write("Not logged in. Please run /login\\n");
+    process.exit(1);
+  }
+};`);
+    const live = await failing();
+    expect(await live.send({ prompt: "warn", timeoutMs: 5000 })).toMatchObject({ spoken: "fine" });
+    // The next request comes a while later, as a spoken one does.
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    const crashed = await live.send({ prompt: "die", timeoutMs: 5000 });
+    expect(crashed).toMatchObject({ ok: false, error: "crash" });
+    expect(crashed.detail).toContain("the socket closed");
+    expect(crashed.detail).not.toContain("rate limit");
+
+    const again = await failing();
+    expect(await again.send({ prompt: "log out", timeoutMs: 5000 })).toMatchObject({
+      ok: false,
+      error: "auth",
+    });
+  });
+
+  describe("when a process Claude started outlives it, holding its output", () => {
+    let pidFile: string;
+    beforeEach(() => {
+      pidFile = join(scratch, "helper.pid");
+    });
+    afterEach(async () => {
+      const pid = Number(await readFile(pidFile, "utf8").catch(() => ""));
+      if (pid > 0) {
+        try {
+          process.kill(pid);
+        } catch {
+          // Gone already.
+        }
+      }
+    });
+
+    /** Starts a helper on the fake's own output, as a command Claude runs could. "die" ends it. */
+    const outlived = () =>
+      openFake(`
+import { spawn } from "node:child_process";
+import { writeFileSync } from "node:fs";
+const helper = spawn(process.execPath, ["-e", "setTimeout(() => {}, 10000)"], { stdio: "inherit" });
+helper.unref();
+writeFileSync(${JSON.stringify(pidFile)}, String(helper.pid));
+onUser = (message) => {
+  send({ type: "system", subtype: "init" });
+  if (message.message.content === "die") process.exit(3);
+  answer("done");
+};`);
+
+    /** Resolves with what `work` gave, or "still waiting" after a while. */
+    const within = <T>(work: Promise<T>) =>
+      Promise.race([
+        work,
+        new Promise<"still waiting">((resolve) => setTimeout(() => resolve("still waiting"), 2000)),
+      ]);
+
+    it("closes the session without waiting for it", async () => {
+      const live = await outlived();
+      expect(await live.send({ prompt: "hi", timeoutMs: 5000 })).toMatchObject({ spoken: "done" });
+      expect(await within(live.close())).toBeUndefined();
+    });
+
+    it("reports a crash mid-turn as a crash, not a timeout", async () => {
+      const live = await outlived();
+      expect(await within(live.send({ prompt: "die", timeoutMs: 5000 }))).toMatchObject({
+        ok: false,
+        error: "crash",
+      });
+      expect(live.alive).toBe(false);
+    });
+  });
+
+  it.skipIf(process.platform === "win32")(
+    "stops a turn cancelled while its image is read, without sending it",
+    async () => {
+      // A named pipe holds the read until the test writes to it, after the cancel.
+      const frame = join(scratch, "frame.jpg");
+      execFileSync("mkfifo", [frame]);
+      const live = open();
+      const cancel = new AbortController();
+      const reply = live.send({ prompt: "hang", images: [frame], timeoutMs: 2000 }, cancel.signal);
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      cancel.abort();
+      await writeFile(frame, "jpeg-bytes");
+      expect(await reply).toEqual({ ok: false, spoken: "", error: "cancelled" });
+      expect(await live.send({ prompt: "still here?", timeoutMs: 5000 })).toMatchObject({
+        spoken: "Turn 1: still here?",
+      });
+    },
+  );
+
   describe("shown in the Claude app", () => {
     /** Opens a session asked to show, and resolves with where it shows. */
     function openShown(
@@ -392,6 +499,23 @@ onUser = () => {
         { spoken: "Typed: what is on my calendar?", typed: "what is on my calendar?" },
       ]);
       expect(second.spoken).toBe("Turn 2: and now?");
+    });
+
+    it("stops listening to a signal once the wait it gave up on is over", async () => {
+      const { live, where } = openShown({ name: "Varys" });
+      await where;
+      await live.send({ prompt: "app types long", timeoutMs: 5000 });
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      // Waits for the typed turn, then runs its own.
+      const turn = new AbortController();
+      expect(await live.send({ prompt: "and now?", timeoutMs: 5000 }, turn.signal)).toMatchObject({
+        spoken: "Turn 2: and now?",
+      });
+      expect(getEventListeners(turn.signal, "abort")).toEqual([]);
+
+      const compaction = new AbortController();
+      expect(await live.compact?.call(live, "Keep the diary.", compaction.signal)).toBe(true);
+      expect(getEventListeners(compaction.signal, "abort")).toEqual([]);
     });
 
     it("marks what the user typed before Varys said anything", async () => {
