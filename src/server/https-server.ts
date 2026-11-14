@@ -138,6 +138,8 @@ export interface HttpsServer {
   closeSockets(): void;
   /** Drops every open HTTP and HTTPS connection, keep-alive ones too. */
   closeAllConnections(): void;
+  /** Serves a new certificate from the next connection on; open ones keep theirs. */
+  setCredentials(credentials: TlsCredentials): void;
 }
 
 export function createHttpsServer(options: HttpsServerOptions): HttpsServer {
@@ -245,6 +247,9 @@ export function createHttpsServer(options: HttpsServerOptions): HttpsServer {
       tls.closeAllConnections();
       plain.closeAllConnections();
       for (const socket of connections) socket.destroy();
+    },
+    setCredentials({ cert, key }) {
+      tls.setSecureContext({ cert, key });
     },
   };
 }

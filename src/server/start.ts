@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { EyeState, LiveState } from "../console/protocol.js";
 import { type AudioSink, type AudioSource, type FrameSource, varysHome } from "../core/index.js";
+import { errorMessage } from "../core/unknown.js";
 import type { AudioPeer } from "../sensors/call-audio.js";
 import { COMPUTER_AUDIO_DEVICE_ID, COMPUTER_AUDIO_NAME } from "../sensors/computer-audio.js";
 import {
@@ -20,7 +21,7 @@ import {
 } from "../sensors/network-camera.js";
 import { COMPUTER_DEVICE_ID } from "../sensors/protocol.js";
 import { type ActivityLog, createActivityLog } from "./activity.js";
-import { loadOrCreateCertificate } from "./certificate.js";
+import { certificateCovers, loadOrCreateCertificate } from "./certificate.js";
 import { createConsoleChannel } from "./console-channel.js";
 import { type DeviceInfo, openDeviceStore } from "./devices.js";
 import { createHttpsServer } from "./https-server.js";
@@ -64,6 +65,8 @@ export interface StartOptions {
   cameras?: NetworkCameraSettings[];
   /** How often sockets are pinged, and dropped when they stop answering; for tests. */
   heartbeatMs?: number;
+  /** How often the computer's addresses and the certificate are looked at again; for tests. */
+  addressCheckMs?: number;
   /** How cameras are read; for tests. */
   cameraOptions?: Pick<NetworkCameraOptions, "fetch" | "spawn" | "retryMs" | "stallMs">;
 }
@@ -129,12 +132,14 @@ function formatHost(address: string): string {
 export async function startServer(options: StartOptions = {}): Promise<RunningServer> {
   const home = options.home ?? varysHome();
   const log = options.log ?? ((line: string) => process.stderr.write(`${line}\n`));
-  const addresses = options.addresses ?? lanAddresses();
-
-  const credentials = await loadOrCreateCertificate(join(home, "certs"), {
+  const currentAddresses = () => options.addresses ?? lanAddresses();
+  let addresses = currentAddresses();
+  const certificateFor = (list: readonly string[]) => ({
     hostnames: ["localhost"],
-    addresses: ["127.0.0.1", "::1", ...addresses],
+    addresses: ["127.0.0.1", "::1", ...list],
   });
+
+  let credentials = await loadOrCreateCertificate(join(home, "certs"), certificateFor(addresses));
   if (credentials.generated) log("created a new self-signed certificate");
 
   let port = options.port ?? DEFAULT_PORT;
@@ -216,7 +221,7 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
   let live: (() => LiveState | undefined) | undefined;
   let eye: (() => Promise<EyeState | undefined>) | undefined;
 
-  const { server, closeSockets, closeAllConnections } = createHttpsServer({
+  const { server, closeSockets, closeAllConnections, setCredentials } = createHttpsServer({
     credentials,
     pagesDir: options.pagesDir ?? defaultPagesDir(),
     log,
@@ -259,6 +264,33 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
     throw error;
   }
   port = (server.address() as AddressInfo).port;
+
+  // Varys runs for days: the laptop joins another network, Wi-Fi comes up after Varys started,
+  // or the certificate nears its end. Pairing links then name the address the computer has now,
+  // and phones get a certificate that covers it, without a restart.
+  let following = false;
+  const followNetwork = async () => {
+    const next = currentAddresses();
+    const moved = next.join() !== addresses.join();
+    if (following || (!moved && certificateCovers(credentials.cert, certificateFor(next)))) return;
+    following = true;
+    try {
+      if (moved) log(`network address is now ${next.join(" or ") || "none"}`);
+      addresses = next;
+      const renewed = await loadOrCreateCertificate(join(home, "certs"), certificateFor(next));
+      if (renewed.cert !== credentials.cert) {
+        credentials = renewed;
+        setCredentials(renewed);
+      }
+      if (renewed.generated) log("renewed the self-signed certificate");
+    } catch (error) {
+      log(`could not renew the certificate: ${errorMessage(error)}`);
+    } finally {
+      following = false;
+    }
+  };
+  const networkCheck = setInterval(() => void followNetwork(), options.addressCheckMs ?? 30_000);
+  networkCheck.unref();
 
   // Each camera is a device from the start, with its camera on while pictures come in.
   const cameras = cameraList.map(({ id, settings }) => {
@@ -328,6 +360,7 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
     },
     async close() {
       stopped = true;
+      clearInterval(networkCheck);
       await new Promise<void>((resolve, reject) => {
         server.close((error) => (error ? reject(error) : resolve()));
         closeSockets();
