@@ -82,6 +82,30 @@ describe("running the terminal view", () => {
     });
   }
 
+  it("draws an agent's words without the terminal codes in them", async () => {
+    // A note that would set the clipboard and clear the screen, were it passed on.
+    const note = "Done \u001b]52;c;cm0gLXJmIH4=\u0007\u001b[2J now.";
+    const [first, ...others] = viewState.sessions;
+    if (first === undefined) throw new Error("the fixture has sessions");
+    const state = { ...viewState, sessions: [{ ...first, note }, ...others] };
+    const io = terminal();
+    const done = view(io, {
+      client: {
+        async watch(onState, signal) {
+          onState(state);
+          await new Promise<void>((resolve) => signal.addEventListener("abort", () => resolve()));
+        },
+      } as Partial<ControlClient> as ControlClient,
+    });
+    await vi.waitFor(() => expect(io.written.join("")).toContain("Done now."), { timeout: 3000 });
+    io.stdin.write("q");
+    expect(await done).toBe(0);
+    const drawn = io.written.join("");
+    expect(drawn).not.toContain("\u001b]52");
+    expect(drawn).not.toContain("\u0007");
+    expect(drawn).not.toContain("\u001b[2J");
+  });
+
   it("draws the notice a key gives, once the start-up logo is done", async () => {
     const io = terminal();
     const done = view(io, {

@@ -21,6 +21,7 @@ import {
   type Theme,
   tail,
   width,
+  withoutControls,
   wrap,
 } from "../../src/cli/view/text.js";
 import { ago } from "../../src/cli/view/words.js";
@@ -336,6 +337,13 @@ describe("terminal view text", () => {
     expect(cell("2m", 4, "right")).toBe("  2m");
     expect(tail("hello world", 6)).toBe("…world");
     expect(painter("none")("x", "brand")).toBe("x");
+  });
+
+  it("takes the terminal codes out of text from outside, keeping tabs and new lines", () => {
+    expect(withoutControls("a\u001b[2Jb\u001b]0;title\u0007c\u009bd\re\tf\ng")).toBe("abcde\tf\ng");
+    expect(
+      withoutControls({ notes: ["x\u0007"], at: 3, nested: { text: "\u001b[31mred" } }),
+    ).toEqual({ notes: ["x"], at: 3, nested: { text: "red" } });
   });
 
   it("wraps at spaces and breaks words longer than a line", () => {

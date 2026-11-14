@@ -1,4 +1,12 @@
-import { type ColorLevel, type Paint, painter, type Tone, width, wrap } from "../view/text.js";
+import {
+  type ColorLevel,
+  type Paint,
+  painter,
+  type Tone,
+  width,
+  withoutControls,
+  wrap,
+} from "../view/text.js";
 
 /** The terminal the wizard talks through; `process.stdin` and `process.stdout` in use. */
 export interface WizardInput {
@@ -134,14 +142,15 @@ export function createPrompter(input: WizardInput, output: WizardOutput, level: 
   let raw = false;
 
   const lines = (text: string, tone: Tone) => {
-    for (const line of wrap(text, columns() - indent.length * 2)) {
+    // What setup says includes Varys's own output, so it is made safe to show here.
+    for (const line of wrap(withoutControls(text), columns() - indent.length * 2)) {
       write(`${indent}${paint(line, tone)}\n`);
     }
   };
 
   /** A line after a mark such as ✓ or !, wrapped so longer text lines up under its start. */
   const marked = (mark: string, text: string, tone: Tone) => {
-    const [first = "", ...rest] = wrap(text, columns() - indent.length * 2 - 2);
+    const [first = "", ...rest] = wrap(withoutControls(text), columns() - indent.length * 2 - 2);
     write(`${indent}${mark} ${paint(first, tone)}\n`);
     for (const line of rest) write(`${indent}  ${paint(line, tone)}\n`);
   };

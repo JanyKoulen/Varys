@@ -17,7 +17,7 @@ import { openables } from "./agents.js";
 import { type Connection, type Frame, type Openable, panelRoles } from "./frame.js";
 import { nextDevice } from "./overlays.js";
 import { renderBoot, renderView } from "./render.js";
-import { colorLevel, type Theme, themes } from "./text.js";
+import { colorLevel, type Theme, themes, withoutControls } from "./text.js";
 
 /** A key as Node's readline reports it. */
 export interface Key {
@@ -392,7 +392,11 @@ export async function runView(options: ViewOptions): Promise<number> {
     const lines =
       now - bootStart < bootMs
         ? renderBoot((now - bootStart) / bootMs, sizes)
-        : renderView({ ...frame, ...(startLog.length === 0 ? {} : { startLog }) }, sizes);
+        : renderView(
+            // Everything shown comes through here: Varys's state, its output and the notices.
+            withoutControls({ ...frame, ...(startLog.length === 0 ? {} : { startLog }) }),
+            sizes,
+          );
     // Drawn in one write, inside a synchronized update where the terminal supports it.
     stdout.write(
       `\x1b[?2026h\x1b[H${lines.map((line) => `${line}\x1b[K`).join("\r\n")}\x1b[J\x1b[?2026l`,

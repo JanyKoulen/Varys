@@ -176,6 +176,29 @@ export function colorLevel(depth: number, env: NodeJS.ProcessEnv): ColorLevel {
   return "none";
 }
 
+/** Escape sequences a terminal acts on: CSI (ESC [ …) and OSC (ESC ] … BEL or ESC \). */
+// biome-ignore lint/suspicious/noControlCharactersInRegex: these are what it takes out
+const escapes = /\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)?/g;
+/** C0 and C1 control characters, but tab and newline, which wrap and clip turn into spaces. */
+// biome-ignore lint/suspicious/noControlCharactersInRegex: these are what it takes out
+const controls = /[\x00-\x08\x0b-\x1f\x7f-\x9f]/g;
+
+/**
+ * `value` with every string in it made safe to show: text from agents, devices and Varys's own
+ * output reaches the terminal, and a control code in it could move the cursor, clear the screen
+ * or set the clipboard. Escape sequences go whole, so nothing of them is shown.
+ */
+export function withoutControls<T>(value: T): T {
+  if (typeof value === "string") return value.replace(escapes, "").replace(controls, "") as T;
+  if (Array.isArray(value)) return value.map(withoutControls) as T;
+  if (typeof value === "object" && value !== null) {
+    return Object.fromEntries(
+      Object.entries(value).map(([key, item]) => [key, withoutControls(item)]),
+    ) as T;
+  }
+  return value;
+}
+
 /** The text without colour codes (ESC [ … letter). */
 function plain(text: string): string {
   let out = "";

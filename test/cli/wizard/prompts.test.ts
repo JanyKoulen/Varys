@@ -127,6 +127,22 @@ describe("prompts", () => {
     );
   });
 
+  it("says Varys's own output without the terminal codes in it", () => {
+    // Everything written, codes and all.
+    let written = "";
+    const output = {
+      columns: 80,
+      write: (text: string) => {
+        written += text;
+      },
+    };
+    const { input } = terminal();
+    const prompter = createPrompter(input, output, "none");
+    prompter.say("Error: \u001b]52;c;cm0gLXJmIH4=\u0007port \u001b[31m8443\u001b[0m is in use\r");
+    prompter.problem("heard \u001b[2Jsomething");
+    expect(written).toBe("  Error: port 8443 is in use\n  ! heard something\n");
+  });
+
   it("wraps a list item under its text, not under the dot", () => {
     const { prompter, screen } = terminal();
     prompter.say(
