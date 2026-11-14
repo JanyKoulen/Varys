@@ -96,7 +96,9 @@ export async function tryIt(
     () => false,
   );
   if (running) {
-    p.note("Varys is already running. Restart it later to use what you just set.");
+    p.note(
+      "Varys is already running. To use what you just set, run `varys stop`, then start it again.",
+    );
   } else {
     if (deps.platform === "darwin") {
       p.say(

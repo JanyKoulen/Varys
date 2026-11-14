@@ -235,7 +235,7 @@ describe("trying Varys out at the end of setup", () => {
     );
     expect(child).toBeUndefined();
     expect(shown).toContain(
-      "- Varys is already running. Restart it later to use what you just set.",
+      "- Varys is already running. To use what you just set, run `varys stop`, then start it again.",
     );
     expect(varys.said).toEqual(["Hi, I'm Varys."]);
     expect(shown).toContain(

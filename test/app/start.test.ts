@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { start } from "../../src/app/start.js";
+import { stopRunningVarys } from "../../src/cli/stop-varys.js";
 import { createControlClient, NotRunningError } from "../../src/control/control-client.js";
 import { controlFilePath } from "../../src/control/control-protocol.js";
 import { varysPaths } from "../../src/core/paths.js";
@@ -120,6 +121,16 @@ describe("varys start", () => {
     expect(await running).toBe(0);
     expect(lines.at(-1)).toBe("Stopping Varys…");
     await expect(access(controlFilePath({ home: env.VARYS_HOME as string }))).rejects.toThrow();
+  });
+
+  it("answers `varys stop` until everything it started has stopped", async () => {
+    await startVarys();
+    const port = lines.join("\n").match(/Console: +http:\/\/localhost:(\d+)\/console\//)?.[1];
+    const client = createControlClient({ home: env.VARYS_HOME as string });
+    expect(await stopRunningVarys(client, { checkMs: 1 })).toBe("stopped");
+    // A `varys start` right after finds the console's port free, not still held by this one.
+    await expect(fetch(`http://localhost:${port}/`, { redirect: "manual" })).rejects.toThrow();
+    expect(await running).toBe(0);
   });
 
   it("stops cleanly when its terminal window closes", async () => {

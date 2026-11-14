@@ -168,8 +168,14 @@ async function runVarys(
       () => false,
     );
   if (runningAlready) {
-    throw new UsageError("Varys is already running. Stop it first (Ctrl+C where it runs).");
+    throw new UsageError(
+      "Varys is already running. Stop it first with `varys stop`, or Ctrl+C where it runs.",
+    );
   }
+  // The control server is what tells a later `varys start` that Varys still runs, and what
+  // `varys stop` waits on, so it closes last, once everything else has stopped.
+  let closeControl = async () => {};
+  defer("the control server", () => closeControl());
   // Everything printed also goes to today's trace file, with what --verbose would add.
   const traceFile = createTraceFile({
     dir: paths.logs,
@@ -623,7 +629,7 @@ async function runVarys(
     },
     paths,
   );
-  defer("the control server", () => control.close());
+  closeControl = () => control.close();
   // From here the app closes the listeners, as it stops.
   handOverListeners();
   defer("the app", () => learner.stop());
