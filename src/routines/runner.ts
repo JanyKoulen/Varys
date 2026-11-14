@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { EventBus, Unsubscribe } from "../core/event-bus.js";
-import type { VarysEvent } from "../core/events.js";
+import { placeOf, type VarysEvent } from "../core/events.js";
 import type {
   Agent,
   AgentProgress,
@@ -104,7 +104,7 @@ function frameDevice(routine: Routine, event: VarysEvent): string | undefined {
   if (routine.attachFrame.deviceId !== undefined) {
     return routine.attachFrame.deviceId;
   }
-  return "deviceId" in event ? event.deviceId : undefined;
+  return placeOf(event);
 }
 
 export function createRoutineRunner(options: RoutineRunnerOptions): RoutineRunner {

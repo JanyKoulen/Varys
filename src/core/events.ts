@@ -97,6 +97,23 @@ export function customEventNameProblem(name: string): string | undefined {
   return undefined;
 }
 
+/**
+ * Where an event happened. Varys's senses publish the place's id as `deviceId`; events from no
+ * place in particular (a schedule, an agent's notification, most `varys emit`) have none.
+ */
+export function placeOf(event: VarysEvent): string | undefined {
+  return "deviceId" in event ? event.deviceId : undefined;
+}
+
+/**
+ * Whether something kept for `place` (a routine, a wait) hears the event. Unset means every
+ * place, and an event from no place in particular reaches every place.
+ */
+export function happenedIn(place: string | undefined, event: VarysEvent): boolean {
+  const where = placeOf(event);
+  return place === undefined || where === undefined || where === place;
+}
+
 export function timestampNow(): string {
   return new Date().toISOString();
 }

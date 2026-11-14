@@ -24,6 +24,7 @@ import {
 } from "../conversation/conversation-log.js";
 import type { EventBus, Unsubscribe } from "../core/event-bus.js";
 import {
+  placeOf,
   reservedEventNames,
   timestampNow,
   type UserSaid,
@@ -490,7 +491,7 @@ export function createApp(parts: AppParts): App {
 
   /** Where a routine's words go: where its event happened, else the routine's own place. */
   function whereFrom(event: VarysEvent, routine: Routine): string | undefined {
-    return ("deviceId" in event ? event.deviceId : undefined) ?? routine.place;
+    return placeOf(event) ?? routine.place;
   }
 
   /** A step of the routine running now, timed from when it fired. */
@@ -758,7 +759,7 @@ export function createApp(parts: AppParts): App {
 
   /** What was waited for happened: say the line, and tell the session that waited. */
   async function keepWatch(watch: Watch, event: VarysEvent): Promise<void> {
-    const where = ("deviceId" in event ? event.deviceId : undefined) ?? watch.place;
+    const where = placeOf(event) ?? watch.place;
     const session = watch.agent === undefined ? undefined : agents.get(watch.agent.id);
     log(`${watch.event} happened, which ${watch.by} was waiting for`);
     const telling =

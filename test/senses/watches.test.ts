@@ -73,6 +73,13 @@ describe("watches", () => {
     expect(watches.fire(doorbell("home"))).toHaveLength(1);
   });
 
+  it("counts an event from no place in particular in every place, as routines do", () => {
+    const { watches } = harness();
+    watches.add({ event: "doorbell", place: "home", say: "Door!", by: "Claude", withinMs: 60_000 });
+    const emitted: VarysEvent = { type: "custom", name: "doorbell", source: "my-script", at };
+    expect(watches.fire(emitted)).toHaveLength(1);
+  });
+
   it("drops a watch after its time, and keeps waits between a minute and a day", () => {
     const { watches, advance } = harness();
     const short = watches.add({ event: "doorbell", say: "a", by: "x", withinMs: 1 });

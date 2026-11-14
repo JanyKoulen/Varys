@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { eventSchema, reservedEventNames, timestampNow } from "../../src/core/events.js";
+import {
+  eventSchema,
+  happenedIn,
+  placeOf,
+  reservedEventNames,
+  timestampNow,
+  type VarysEvent,
+} from "../../src/core/events.js";
 
 const at = "2026-10-18T08:30:00.000Z";
 
@@ -66,5 +73,23 @@ describe("timestampNow", () => {
       at: timestampNow(),
     });
     expect(result.success).toBe(true);
+  });
+});
+
+describe("places", () => {
+  const at = new Date(0).toISOString();
+  const inGarage: VarysEvent = { type: "person_entered", deviceId: "garage", at };
+  const fromNowhere: VarysEvent = { type: "schedule_tick", routine: "plants", at };
+
+  it("reads where an event happened", () => {
+    expect(placeOf(inGarage)).toBe("garage");
+    expect(placeOf(fromNowhere)).toBeUndefined();
+  });
+
+  it("lets a place hear its own events and those from no place in particular", () => {
+    expect(happenedIn("garage", inGarage)).toBe(true);
+    expect(happenedIn("desk", inGarage)).toBe(false);
+    expect(happenedIn(undefined, inGarage)).toBe(true);
+    expect(happenedIn("desk", fromNowhere)).toBe(true);
   });
 });

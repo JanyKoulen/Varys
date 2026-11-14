@@ -1,4 +1,4 @@
-import type { VarysEvent } from "../core/events.js";
+import { happenedIn, type VarysEvent } from "../core/events.js";
 import type { Routine } from "./routine.js";
 
 function normalize(text: string): string {
@@ -28,18 +28,12 @@ function saidPhrase(transcript: string, phrases: readonly string[]): boolean {
   });
 }
 
-/** A routine with a place only hears what happens there; events from nowhere reach every place. */
-function inPlace(routine: Routine, event: VarysEvent): boolean {
-  const where = "deviceId" in event ? event.deviceId : undefined;
-  return routine.place === undefined || where === undefined || where === routine.place;
-}
-
 /**
  * The enabled routines an event should fire. For `user_said`, routines whose phrases were
  * heard win over routines that accept anything said.
  */
 export function matchRoutines(event: VarysEvent, routines: readonly Routine[]): Routine[] {
-  const enabled = routines.filter((routine) => routine.enabled && inPlace(routine, event));
+  const enabled = routines.filter((routine) => routine.enabled && happenedIn(routine.place, event));
   switch (event.type) {
     case "person_entered":
     case "person_left":

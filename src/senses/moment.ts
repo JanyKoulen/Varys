@@ -1,6 +1,6 @@
 import type { Conductor } from "../conversation/conductor.js";
 import type { EventBus, Unsubscribe } from "../core/event-bus.js";
-import type { VarysEvent } from "../core/events.js";
+import { placeOf, type VarysEvent } from "../core/events.js";
 import { objectEventText, objectWords } from "../core/objects.js";
 import { soundKind, soundSureness } from "../core/sounds.js";
 import type { PlaceState } from "../server/places.js";
@@ -69,10 +69,6 @@ export function clockTime(at: number): string {
 export function ago(ms: number): string {
   const seconds = Math.max(0, Math.round(ms / 1000));
   return seconds < 90 ? `${seconds} s ago` : `${Math.round(seconds / 60)} min ago`;
-}
-
-function placeOf(event: VarysEvent): string | undefined {
-  return "deviceId" in event ? event.deviceId : undefined;
 }
 
 /** "a doorbell", or the label for any other sound, e.g. "microwave oven". */

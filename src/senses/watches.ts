@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { customEventNameProblem, type VarysEvent } from "../core/events.js";
+import { customEventNameProblem, happenedIn, type VarysEvent } from "../core/events.js";
 
 /**
  * Waiting for something Varys can sense, once: "tell me when the doorbell rings", or a coding
@@ -17,7 +17,10 @@ export interface Watch {
   lookout?: string;
   /** For a name Varys can't sense, names close to it that it can, e.g. `cell_phone_appeared`. */
   near?: string[];
-  /** Only what happens in this place counts. Unset means anywhere. */
+  /**
+   * Only what happens in this place counts, or what happens in no place in particular, such as
+   * `varys emit doorbell` from a script. Unset means anywhere.
+   */
   place?: string;
   /** Said out loud when it happens. */
   say?: string;
@@ -130,9 +133,8 @@ export function createWatches(options: { now?: () => number; newId?: () => strin
       prune();
       const name = eventName(event);
       if (name === undefined) return [];
-      const where = "deviceId" in event ? event.deviceId : undefined;
       const fired = watches.filter(
-        (watch) => watch.event === name && (watch.place === undefined || watch.place === where),
+        (watch) => watch.event === name && happenedIn(watch.place, event),
       );
       watches = watches.filter((watch) => !fired.includes(watch));
       return fired;
