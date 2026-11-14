@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { writePrivateFileSync } from "../core/files.js";
 import type { VarysPaths } from "../core/paths.js";
-import { errorMessage } from "../core/unknown.js";
+import { errorMessage, isRecord } from "../core/unknown.js";
 
 /**
  * Today's conversation with Varys, as last saved: which agent session holds it, and what that
@@ -67,8 +67,8 @@ export function dayChatName(day: string): string {
 
 function isShown(value: unknown): value is SavedDay["shown"] {
   if (value === undefined) return true;
-  if (typeof value !== "object" || value === null) return false;
-  const record = value as Record<string, unknown>;
+  if (!isRecord(value)) return false;
+  const record = value;
   return (
     typeof record.id === "string" &&
     record.id !== "" &&
@@ -79,8 +79,8 @@ function isShown(value: unknown): value is SavedDay["shown"] {
 }
 
 function isSavedDay(value: unknown): value is SavedDay {
-  if (typeof value !== "object" || value === null) return false;
-  const record = value as Record<string, unknown>;
+  if (!isRecord(value)) return false;
+  const record = value;
   return (
     typeof record.day === "string" &&
     typeof record.agent === "string" &&

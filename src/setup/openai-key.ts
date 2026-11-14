@@ -1,6 +1,6 @@
 export type OpenAIKeySource = "config" | "env";
 
-import { recordOrEmpty } from "../core/unknown.js";
+import { isRecord, recordOrEmpty } from "../core/unknown.js";
 
 export interface FoundOpenAIKey {
   key: string;
@@ -52,19 +52,12 @@ export function placeholderWarning(found: FoundOpenAIKey): string {
  * where the key goes, but the voice module treats an empty string as invalid.
  */
 export function withoutEmptyKey(config: unknown): unknown {
-  if (typeof config !== "object" || config === null) {
-    return config;
-  }
-  const root = config as Record<string, unknown>;
-  const openai = root.openai;
-  if (typeof openai !== "object" || openai === null) {
-    return config;
-  }
-  const { apiKey, ...rest } = openai as Record<string, unknown>;
+  if (!isRecord(config) || !isRecord(config.openai)) return config;
+  const { apiKey, ...rest } = config.openai;
   if (typeof apiKey !== "string" || apiKey.trim() !== "") {
     return config;
   }
-  return { ...root, openai: rest };
+  return { ...config, openai: rest };
 }
 
 /** Names the source without ever showing the key. */

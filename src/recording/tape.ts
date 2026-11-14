@@ -1,3 +1,4 @@
+import { isRecord } from "../core/unknown.js";
 // A tape is what one run of `varys start` heard and what the live voice sent, with when, so a
 // conversation can be played again in the tests. It holds what the microphone picked up as
 // stretches of speech (never the audio), the words speech-to-text made of them, every event to
@@ -194,8 +195,8 @@ export function tapeEnd(tape: Tape): number {
 }
 
 function isEntry(value: unknown): value is TapeEntry {
-  if (typeof value !== "object" || value === null) return false;
-  const entry = value as Record<string, unknown>;
+  if (!isRecord(value)) return false;
+  const entry = value;
   if (typeof entry.t !== "number" || !Number.isFinite(entry.t)) return false;
   switch (entry.kind) {
     case "tape":
@@ -216,9 +217,8 @@ function isEntry(value: unknown): value is TapeEntry {
       return (
         typeof entry.session === "number" &&
         (entry.dir === "sent" || entry.dir === "got") &&
-        typeof entry.event === "object" &&
-        entry.event !== null &&
-        typeof (entry.event as Record<string, unknown>).type === "string"
+        isRecord(entry.event) &&
+        typeof entry.event.type === "string"
       );
     case "routed":
       return (

@@ -1,4 +1,5 @@
 import type { VarysPaths } from "../core/paths.js";
+import { isRecord } from "../core/unknown.js";
 import {
   detectorModel,
   ensureModel,
@@ -47,10 +48,8 @@ async function plainly(url: string, download: () => Promise<unknown>): Promise<v
 function section(config: unknown, ...keys: string[]): unknown {
   let current = config;
   for (const key of keys) {
-    if (typeof current !== "object" || current === null) {
-      return undefined;
-    }
-    current = (current as Record<string, unknown>)[key];
+    if (!isRecord(current)) return undefined;
+    current = current[key];
   }
   return current;
 }

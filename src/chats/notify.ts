@@ -1,6 +1,7 @@
 import { basename } from "node:path";
 import type { AgentKind } from "../agents/kind.js";
 import { agentLabel, builtInAgents } from "../agents/kinds.js";
+import { isRecord } from "../core/unknown.js";
 import type { AgentState } from "./agent-registry.js";
 
 const maxSentence = 200;
@@ -111,10 +112,8 @@ export function notificationMessage(
   payload: unknown,
   kinds: readonly AgentKind[] = builtInAgents,
 ): string | undefined {
-  if (typeof payload !== "object" || payload === null) {
-    return undefined;
-  }
-  const data = payload as Record<string, unknown>;
+  if (!isRecord(payload)) return undefined;
+  const data = payload;
   const agent = agentLabel(source, kinds);
   const cwd = field(data, "cwd");
   const where = cwd === undefined ? "" : ` in ${basename(cwd)}`;
@@ -193,10 +192,8 @@ export const quietEvents = new Set(["SessionStart", "UserPromptSubmit", "Stop", 
 
 /** Turns a hook payload into a status update for its session; undefined for other events. */
 export function hookStatus(payload: unknown): HookStatus | undefined {
-  if (typeof payload !== "object" || payload === null) {
-    return undefined;
-  }
-  const data = payload as Record<string, unknown>;
+  if (!isRecord(payload)) return undefined;
+  const data = payload;
   const sessionId = field(data, "session_id", "thread-id");
   const folder = field(data, "cwd");
   const event = field(data, "hook_event_name", "type");

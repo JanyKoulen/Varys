@@ -58,7 +58,7 @@ const agentSchema = z
   .strict()
   .superRefine((agent, context) => {
     const builtIn = builtInAgents.map((kind) => kind.id);
-    for (const id of Object.keys(agent.custom as Record<string, unknown>)) {
+    for (const id of Object.keys(agent.custom)) {
       if (builtIn.includes(id) || id === noAgentId) {
         context.addIssue({
           code: "custom",
@@ -67,7 +67,7 @@ const agentSchema = z
         });
       }
     }
-    const ids = [...builtIn, ...Object.keys(agent.custom as Record<string, unknown>), noAgentId];
+    const ids = [...builtIn, ...Object.keys(agent.custom), noAgentId];
     if (!ids.includes(agent.default)) {
       context.addIssue({
         code: "custom",
@@ -246,18 +246,10 @@ export class ConfigError extends Error {}
  * quiet; conversations now stay open for minutes (`quietSeconds`), so it is dropped too.
  */
 function withoutMode(raw: unknown): unknown {
-  if (typeof raw !== "object" || raw === null) return raw;
-  const root = raw as Record<string, unknown>;
-  const conversation = root.conversation;
-  if (
-    typeof conversation !== "object" ||
-    conversation === null ||
-    !("mode" in conversation || "idleSeconds" in conversation)
-  ) {
-    return raw;
-  }
-  const { mode: _mode, idleSeconds: _idle, ...rest } = conversation as Record<string, unknown>;
-  return { ...root, conversation: rest };
+  if (!isRecord(raw) || !isRecord(raw.conversation)) return raw;
+  if (!("mode" in raw.conversation || "idleSeconds" in raw.conversation)) return raw;
+  const { mode: _mode, idleSeconds: _idle, ...rest } = raw.conversation;
+  return { ...raw, conversation: rest };
 }
 
 /**
@@ -265,13 +257,14 @@ function withoutMode(raw: unknown): unknown {
  * events without a device. They become the one place's picks.
  */
 function withPlaces(raw: unknown): unknown {
-  if (typeof raw !== "object" || raw === null) return raw;
-  const { devices, ...root } = raw as Record<string, unknown>;
+  if (!isRecord(raw)) return raw;
+  const { devices, ...root } = raw;
   if (root.places !== undefined || typeof devices !== "object" || devices === null) return root;
-  const old = devices as Record<string, unknown>;
+  const old = recordOrEmpty(devices);
   const home: Record<string, unknown> = { devices: "all", folders: "all" };
   for (const role of ["speaker", "camera"] as const) {
-    if (typeof old[role] === "string" && old[role] !== "") home[role] = old[role];
+    const picked = old[role];
+    if (typeof picked === "string" && picked !== "") home[role] = picked;
   }
   return { ...root, places: { home } };
 }
@@ -293,7 +286,7 @@ export function parseAppConfig(raw: unknown): AppConfig {
       default: agent,
       maxRunsPerDay,
       conversationTools,
-      custom: custom as Record<string, CommandAgentSpec>,
+      custom,
       settings: Object.fromEntries(
         builtInAgents.map((kind) => [
           kind.id,

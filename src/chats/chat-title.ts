@@ -1,5 +1,6 @@
 import { open } from "node:fs/promises";
 import { extname, isAbsolute } from "node:path";
+import { isRecord } from "../core/unknown.js";
 
 /** How much of each end of a transcript is read for the title. */
 const edgeBytes = 64 * 1024;
@@ -22,8 +23,8 @@ export function titleIn(lines: string): string | undefined {
       // A line cut where the part read begins or ends.
       continue;
     }
-    if (typeof entry !== "object" || entry === null) continue;
-    const { type, customTitle, aiTitle } = entry as Record<string, unknown>;
+    if (!isRecord(entry)) continue;
+    const { type, customTitle, aiTitle } = entry;
     if (type === "custom-title" && typeof customTitle === "string") given = customTitle;
     if (type === "ai-title" && typeof aiTitle === "string") made = aiTitle;
   }

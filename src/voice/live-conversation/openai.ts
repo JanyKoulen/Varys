@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { HandOff, LiveConversation, LiveSession, VoiceProfile } from "../../core/index.js";
-import { errorMessage } from "../../core/unknown.js";
+import { errorMessage, isRecord } from "../../core/unknown.js";
 import { pcm16ToBytes } from "../audio.js";
 import { createAudioPacer } from "../audio-pacer.js";
 import type { OpenAILiveConversationSettings } from "../config.js";
@@ -264,7 +264,7 @@ function startSession(
       onError("received a message that is not JSON");
       return;
     }
-    if (typeof event === "object" && event !== null) handleEvent(event as Record<string, unknown>);
+    if (isRecord(event)) handleEvent(event);
   };
   socket.onerror = (error) => onError(redactKeys(error.message));
   socket.onclose = () => finish(endReason ?? "connection_lost");

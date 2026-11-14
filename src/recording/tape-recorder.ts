@@ -2,7 +2,7 @@ import { appendFileSync, mkdirSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { Routed, RouteState, TaskRun } from "../conversation/conversation-router.js";
 import type { Pcm16Mono16k } from "../core/providers.js";
-import { errorMessage } from "../core/unknown.js";
+import { errorMessage, isRecord } from "../core/unknown.js";
 import type { Ears } from "../voice/hearing.js";
 import type { ConnectLiveSocket, LiveSocket } from "../voice/live-conversation/openai.js";
 import type { VoiceCheck } from "../voice/your-voice.js";
@@ -86,12 +86,8 @@ function audioMs(base64: unknown): number {
  */
 function taped(event: Record<string, unknown>): Record<string, unknown> {
   const { event_id: _id, ...rest } = event;
-  if (rest.type === "session.start" && typeof rest.session === "object" && rest.session !== null) {
-    const {
-      instructions: _instructions,
-      input: _input,
-      ...session
-    } = rest.session as Record<string, unknown>;
+  if (rest.type === "session.start" && isRecord(rest.session)) {
+    const { instructions: _instructions, input: _input, ...session } = rest.session;
     return { ...rest, session };
   }
   return rest;

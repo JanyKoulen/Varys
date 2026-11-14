@@ -1,3 +1,4 @@
+import { isRecord } from "../core/unknown.js";
 /** Reading one value of config.json's voice settings, with the setting's path in every error. */
 
 export class VoiceConfigError extends Error {
@@ -6,10 +7,8 @@ export class VoiceConfigError extends Error {
 
 export function optionalObject(value: unknown, path: string): Record<string, unknown> {
   if (value === undefined) return {};
-  if (typeof value !== "object" || value === null || Array.isArray(value)) {
-    throw new VoiceConfigError(`${path} must be an object`);
-  }
-  return value as Record<string, unknown>;
+  if (!isRecord(value)) throw new VoiceConfigError(`${path} must be an object`);
+  return value;
 }
 
 export function optionalString(value: unknown, path: string): string | undefined {
