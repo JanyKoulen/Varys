@@ -19,20 +19,16 @@ import { createControlClient } from "../control/control-client.js";
 import { startControlServer } from "../control/control-server.js";
 import { createConductor } from "../conversation/conductor.js";
 import { createConversationTasks } from "../conversation/conversation-tasks.js";
-import { createLiveVoice } from "../conversation/live-voice.js";
-import type { LiveVoiceParts } from "../conversation/live-voice-parts.js";
-import { createLocalVoice } from "../conversation/local-voice.js";
 import { createEventBus } from "../core/event-bus.js";
 import { guardProcess } from "../core/last-resort.js";
 import { type Output, UsageError } from "../core/output.js";
 import { placeTasksFolder, type VarysPaths } from "../core/paths.js";
-import type { Agent, DeviceListener, TextToSpeech } from "../core/providers.js";
+import type { Agent, DeviceListener } from "../core/providers.js";
 import { createTraceFile } from "../core/trace-file.js";
 import { errorMessage } from "../core/unknown.js";
 import { createDayBook, dayBookFile } from "../memory/day-session.js";
 import { profileFileName, readProfile } from "../memory/profile.js";
 import { ensureAgentWorkspace, moveToGeneralFolder } from "../memory/workspace.js";
-import { createTapeRecorder } from "../recording/tape-recorder.js";
 import { createLessons, type Lessons } from "../senses/lessons.js";
 import { createMoment } from "../senses/moment.js";
 import { createObserver, type Observer } from "../senses/observation.js";
@@ -48,32 +44,17 @@ import { startServer } from "../server/start.js";
 import { parseAppConfig, readConfigFile, savePlaceChoice } from "../setup/config.js";
 import { defaultCliCommand } from "../setup/doctor.js";
 import { hookLocations, hookStatus } from "../setup/hooks.js";
-import {
-  describeKeySource,
-  findOpenAIKey,
-  placeholderWarning,
-  withoutEmptyKey,
-} from "../setup/openai-key.js";
 import { attachFrame, removeLeftoverFrames } from "../vision/capture.js";
 import { parseVisionConfig } from "../vision/config.js";
-import { type AnswerCapture, createAnswerCapture } from "../voice/answer-capture.js";
-import { closingTone, heardTone, wakeChime, workingTone } from "../voice/chime.js";
-import { parseVoiceConfig, spokenLanguage } from "../voice/config.js";
-import { createEars, type Ears } from "../voice/hearing.js";
-import { createLiveConversation } from "../voice/live-conversation/index.js";
-import { connectWebSocket } from "../voice/live-conversation/openai.js";
-import { createMicDiagnostics, observeMicrophones } from "../voice/mic-diagnostics.js";
-import { unheardSpeech } from "../voice/speech.js";
-import { loadSpeechDetectors } from "../voice/speech-detector.js";
-import { createWakeWord } from "../voice/wake-word.js";
-import { openYourVoice, voiceFileName, type YourVoice } from "../voice/your-voice.js";
+import { closingTone } from "../voice/chime.js";
+import { spokenLanguage } from "../voice/config.js";
 import { type App, createApp, type Device } from "./app.js";
 import { agentsNeedingLogin, recordLogin } from "./login-state.js";
 import { startSight } from "./sight.js";
 import { startSounds } from "./sounds.js";
 import { noSenses, startBanner } from "./start-banner.js";
 import { createViewSource } from "./view-source.js";
-import { chooseVoice } from "./voice-setup.js";
+import { startVoice } from "./voice.js";
 
 export interface StartOptions {
   port?: number;
@@ -237,8 +218,6 @@ export async function start(
   let app: App | undefined;
   /** Watches for the `watch` tool, once they can be made; a conversation can end them early. */
   let watcher: Observer | undefined;
-  /** Whether the user can talk to Varys, so today's conversation is worth starting ahead. */
-  let talks = false;
   sight.downloadFaces();
   // Everyday sounds, such as a doorbell or a smoke alarm, heard on this computer.
   const hearing = config.sounds.enabled
@@ -269,7 +248,6 @@ export async function start(
   const defaultAgent = agentMap[config.agent.default];
   // With `agent.default: "none"` Varys starts no agent: the user's own sessions use its tools.
   const ownAgent = config.agent.default === noAgentId ? undefined : config.agent.default;
-  const ownShortLabel = ownAgent === undefined ? undefined : agentShortLabel(ownAgent, kinds);
   // The folders the user works in, from Claude Code's history: requests about one run there.
   const projects = createProjects({
     file: join(paths.agent, "projects.md"),
@@ -310,224 +288,38 @@ export async function start(
       ),
   });
 
-  let textToSpeech: TextToSpeech | undefined;
-  let answers: AnswerCapture | undefined;
-  // Learns the user's voice, so a TV or a guest doesn't reach the agent.
-  let yourVoice: YourVoice | undefined;
-  /** Why Varys can't learn the user's voice, when it can't; for `varys learn voice`. */
-  let voiceOff = "Varys can't hear you to learn your voice: its voice is off (see `varys doctor`).";
-  // A tape of what was heard and what the live voice sent, so the tests can play it again.
-  const tape = config.conversation.tapes
-    ? createTapeRecorder({
-        dir: join(paths.home, "tapes"),
-        start: () => ({
-          user: config.conversation.userName,
-          quietSeconds: config.conversation.quietSeconds,
-          voice: yourVoice === undefined ? "off" : yourVoice.ready() ? "known" : "learning",
-        }),
-        onError: (problem) => warn(`Could not record the tape: ${problem}`),
-      })
-    : undefined;
-  try {
-    const voiceConfig = parseVoiceConfig(withoutEmptyKey(raw), { env, modelsDir: paths.models });
-    const key = findOpenAIKey(raw, env);
-    if (key?.placeholder) {
-      warn(placeholderWarning(key));
-    } else if (key !== undefined) {
-      print(`  OpenAI key: from ${describeKeySource(key.source)}`);
-    }
-    const voice = await chooseVoice(voiceConfig, {
-      ...(key === undefined ? {} : { keySource: describeKeySource(key.source) }),
-      keyIsPlaceholder: key?.placeholder === true,
-      speechCacheDir: join(paths.home, "cache", "speech"),
-      warn,
-      log: (line) => (app === undefined ? print(`  ${line}`) : app.log(line)),
-    });
-    textToSpeech = voice.textToSpeech;
-    status.speaks.push(...voice.status);
-    try {
-      const say = (line: string) => (app === undefined ? print(`  ${line}`) : app.log(line));
-      const wakeWord = await createWakeWord(voiceConfig, {
-        ...(options.verbose
-          ? {
-              onNearMiss: (near) => {
-                const name = app?.nameOf(near.deviceId) ?? near.deviceId;
-                const phrase = near.phrase === undefined ? "" : ` ${near.phrase}`;
-                print(`  wake near-miss on ${name}${phrase}, score ${near.score.toFixed(2)}`);
-              },
-            }
-          : {}),
-      });
-      if (tape !== undefined) wakeWord.onWake((wake) => tape.wake(wake.deviceId));
-      const microphones = observeMicrophones(
-        server.microphones,
-        createMicDiagnostics({
-          verbose: options.verbose,
-          log: (line) => print(`  ${line}`),
-          warn: say,
-          nameOf: (deviceId) => app?.nameOf(deviceId) ?? deviceId,
-        }),
-      );
-      if (voice.speechToText !== undefined) {
-        answers = await createAnswerCapture(voiceConfig, {
-          audioSource: microphones,
-          speechToText: voice.speechToText,
-          speaking: server.speaking,
-          log: (line) => (app === undefined ? print(`  ${line}`) : app.log(line)),
-        });
-      }
-      // The live voice hears the user; without an OpenAI key, speech-to-text does instead.
-      // Either way the words are routed the same way and Claude answers itself.
-      let conversation: LiveVoiceParts["conversation"] | undefined;
-      if (voice.liveVoice) {
-        try {
-          conversation = createLiveConversation(voiceConfig, {
-            onError: (text) => print(`  live voice: ${text}`),
-            ...(tape === undefined ? {} : { connect: tape.live(connectWebSocket) }),
-          });
-          status.hears.push(
-            '"Hey Varys" opens a conversation: the live voice listens, Claude answers',
-          );
-        } catch (error) {
-          warn(`The live voice is off: ${errorMessage(error)}`);
-        }
-      }
-      if (conversation === undefined && answers !== undefined) {
-        const listen = answers.listen;
-        conversation = createLocalVoice({
-          listen: (deviceId, timeoutMs, signal) => listen(deviceId, timeoutMs, signal),
-          conductor,
-          onError: (text) => print(`  local voice: ${text}`),
-        });
-        status.hears.push(
-          ownAgent === undefined
-            ? '"Hey Varys" passes what you say to your open session, without the live voice'
-            : `"Hey Varys" opens a conversation with ${agentLabel(ownAgent, kinds)}, without the live voice`,
-        );
-      }
-      // Each device gets its own speech detector, to hear close speech without the wake word.
-      let ears: ((deviceId: string) => Ears) | undefined;
-      if (conversation !== undefined && config.conversation.attention) {
-        try {
-          const detectors = await loadSpeechDetectors(
-            voiceConfig.modelsDir,
-            voiceConfig.settings.commandCapture,
-          );
-          ears = () => createEars(detectors());
-        } catch (error) {
-          traceFile.write(
-            `  speech detector unavailable, attention goes by loudness: ${errorMessage(error)}`,
-          );
-          ears = () => createEars();
-        }
-        if (tape !== undefined) ears = tape.ears(ears);
-        status.hears.push("clear speech gets attention without the wake word");
-      }
-      if (ears === undefined) {
-        voiceOff = config.conversation.attention
-          ? "Varys can't hear you to learn your voice: conversations are off (see `varys doctor`)."
-          : `Varys learns your voice only with "conversation.attention" on in ${paths.config}.`;
-      } else if (!config.conversation.onlyYourVoice) {
-        voiceOff = `Telling your voice from others is off: "conversation.onlyYourVoice" is false in ${paths.config}.`;
-      }
-      if (ears !== undefined && config.conversation.onlyYourVoice) {
-        yourVoice = await openYourVoice({
-          file: join(paths.home, voiceFileName),
-          modelsDir: voiceConfig.modelsDir,
-          trace: (line) => {
-            // Once the voice is learned, the log says so; the rest is for the trace.
-            if (line.startsWith("learned your voice:")) app?.log(line);
-            else if (app === undefined) traceFile.write(`  ${line}`);
-            else app.record(line);
-          },
-        });
-        status.hears.push(
-          yourVoice.ready()
-            ? "only your voice gets attention"
-            : `learning your voice (${yourVoice.samples()} of 3 so far; \`varys learn voice\` finishes it)`,
-        );
-      }
-      const speechToText = voice.speechToText;
-      if (conversation === undefined) {
-        warn("Conversations are off: they need an OpenAI key or local speech-to-text.");
-      } else {
-        talks = true;
-        listeners.push(
-          createLiveVoice({
-            microphones,
-            speakers: server.speakers,
-            speaking: server.speaking,
-            conductor,
-            wakeWord,
-            conversation,
-            profile: () => ({
-              userName: config.conversation.userName,
-              ...(config.conversation.tone === undefined ? {} : { tone: config.conversation.tone }),
-              ...(ownAgent === undefined ? {} : { agentLabel: agentLabel(ownAgent, kinds) }),
-              ...(ownShortLabel === undefined ? {} : { agentShortLabel: ownShortLabel }),
-              digest: app?.recent.digest() ?? "",
-              ...(language === undefined ? {} : { language }),
-            }),
-            route: tape === undefined ? tasks.route : tape.route(tasks.route),
-            startSpeech: (deviceId, options) =>
-              app?.startSpeech(deviceId, options) ?? unheardSpeech(),
-            stopSpeaking: (deviceId) => app?.stopSpeaking(deviceId),
-            saying: (deviceId) => app?.sayingOn(deviceId) ?? "",
-            saidAt: (deviceId) => app?.saidOn(deviceId),
-            watching: {
-              active: () => watcher?.active() === true,
-              end: (reason) => watcher?.end(reason) ?? 0,
-            },
-            // Starts Claude while the user is still talking, so the first answer is quick.
-            onOpen: () => tasks.warm(),
-            onUnsaid: (answer) => tasks.unsaid(answer),
-            onClose: () => {
-              app?.switchboard.conversationEnded();
-              tasks.ended();
-              // What the conversation taught Claude goes into the profile, quietly.
-              void tasks.delegate()?.remember();
-            },
-            onStartFresh: () => void app?.control.reset(),
-            log: (line, detail) => (app === undefined ? print(line) : app.log(line, detail)),
-            nameOf: (deviceId) => app?.nameOf(deviceId) ?? deviceId,
-            showTranscripts: options.verbose,
-            trace: (line) => app?.record(line),
-            quietMs: config.conversation.quietSeconds * 1000,
-            ...(ears === undefined ? {} : { ears }),
-            ...(yourVoice === undefined
-              ? {}
-              : { voice: tape === undefined ? yourVoice : tape.voice(yourVoice) }),
-            onUserSpoke: (deviceId, startedAt) => sight.userSpoke(deviceId, startedAt),
-            onHeard: (deviceId, utterance) => lessons?.heard(deviceId, utterance),
-            stayedQuiet: (_deviceId, why) => {
-              stayedQuiet = { at: Date.now(), why };
-            },
-            ...(speechToText === undefined
-              ? {}
-              : {
-                  transcribe:
-                    tape === undefined
-                      ? (audio) => speechToText.transcribe(audio)
-                      : tape.transcribe((audio) => speechToText.transcribe(audio)),
-                }),
-            chime: wakeChime(),
-            closingTone: closingTone(),
-            ...(config.conversation.statusSounds
-              ? { heardTone: heardTone(), workingTone: workingTone() }
-              : {}),
-          }),
-        );
-        // Someone switching on the light will likely talk soon; start Claude now.
-        bus.subscribe("custom", (event) => {
-          if (event.name === "lights_on") tasks.warm();
-        });
-      }
-    } catch (error) {
-      warn(`Spoken commands are off: ${errorMessage(error)}`);
-    }
-  } catch (error) {
-    warn(`Voice is off: ${errorMessage(error)}`);
-  }
+  const voice = await startVoice({
+    raw,
+    env,
+    paths,
+    conversation: config.conversation,
+    verbose: options.verbose,
+    server,
+    conductor,
+    bus,
+    tasks,
+    agent:
+      ownAgent === undefined
+        ? undefined
+        : { label: agentLabel(ownAgent, kinds), shortLabel: agentShortLabel(ownAgent, kinds) },
+    language,
+    sight,
+    app: () => app,
+    watcher: () => watcher,
+    lessons: () => lessons,
+    onStayedQuiet: (why) => {
+      stayedQuiet = { at: Date.now(), why };
+    },
+    print,
+    warn,
+    trace: (line) => traceFile.write(line),
+  });
+  const { textToSpeech, answers, yourVoice, voiceOff, tape } = voice;
+  status.speaks.push(...voice.speaks);
+  status.hears.push(...voice.hears);
+  if (voice.listener !== undefined) listeners.push(voice.listener);
+  /** Whether the user can talk to Varys, so today's conversation is worth starting ahead. */
+  const talks = voice.listener !== undefined;
 
   if (ownAgent === undefined) {
     traceFile.write(`  agent: none, folder ${paths.agent}`);

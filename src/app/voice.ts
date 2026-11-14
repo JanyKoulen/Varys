@@ -1,0 +1,321 @@
+import { join } from "node:path";
+import type { Conductor } from "../conversation/conductor.js";
+import type { ConversationTasks } from "../conversation/conversation-tasks.js";
+import { createLiveVoice } from "../conversation/live-voice.js";
+import type { LiveVoiceParts } from "../conversation/live-voice-parts.js";
+import { createLocalVoice } from "../conversation/local-voice.js";
+import type { EventBus } from "../core/event-bus.js";
+import type { VarysPaths } from "../core/paths.js";
+import type { DeviceListener, TextToSpeech } from "../core/providers.js";
+import { errorMessage } from "../core/unknown.js";
+import { createTapeRecorder, type TapeRecorder } from "../recording/tape-recorder.js";
+import type { Lessons } from "../senses/lessons.js";
+import type { Observer } from "../senses/observation.js";
+import type { RunningServer } from "../server/start.js";
+import type { AppConfig } from "../setup/config.js";
+import {
+  describeKeySource,
+  findOpenAIKey,
+  placeholderWarning,
+  withoutEmptyKey,
+} from "../setup/openai-key.js";
+import { type AnswerCapture, createAnswerCapture } from "../voice/answer-capture.js";
+import { closingTone, heardTone, wakeChime, workingTone } from "../voice/chime.js";
+import { parseVoiceConfig } from "../voice/config.js";
+import { createEars, type Ears } from "../voice/hearing.js";
+import { createLiveConversation } from "../voice/live-conversation/index.js";
+import { connectWebSocket } from "../voice/live-conversation/openai.js";
+import { createMicDiagnostics, observeMicrophones } from "../voice/mic-diagnostics.js";
+import { unheardSpeech } from "../voice/speech.js";
+import { loadSpeechDetectors } from "../voice/speech-detector.js";
+import { createWakeWord } from "../voice/wake-word.js";
+import { openYourVoice, voiceFileName, type YourVoice } from "../voice/your-voice.js";
+import type { App } from "./app.js";
+import type { Sight } from "./sight.js";
+import { chooseVoice } from "./voice-setup.js";
+
+// Varys's voice, as `varys start` sets it up: how it speaks, the wake word, the live voice (or
+// local speech-to-text without an OpenAI key), close speech heard without the wake word, the
+// user's own voice, and a tape of it all when tapes are on.
+
+export interface VoiceParts {
+  /** config.json as read: the voice settings and the OpenAI key. */
+  raw: unknown;
+  env: NodeJS.ProcessEnv;
+  paths: Pick<VarysPaths, "home" | "models" | "config">;
+  conversation: AppConfig["conversation"];
+  verbose: boolean;
+  server: Pick<RunningServer, "microphones" | "speakers" | "speaking">;
+  conductor: Conductor;
+  bus: Pick<EventBus, "subscribe">;
+  tasks: Pick<ConversationTasks, "route" | "warm" | "unsaid" | "ended" | "delegate">;
+  /** The agent Varys starts, as the live voice names it; undefined when it starts none. */
+  agent: { label: string; shortLabel: string | undefined } | undefined;
+  /** The language the user speaks with Varys. */
+  language: string | undefined;
+  sight: Pick<Sight, "userSpoke">;
+  /** The running app, once it is made. */
+  app: () => App | undefined;
+  /** Watches for the `watch` tool, once they are made; a conversation can end them early. */
+  watcher: () => Observer | undefined;
+  /** Lessons that learn the user's voice and face on purpose, once they are made. */
+  lessons: () => Lessons | undefined;
+  /** Varys heard the user and stayed quiet, for the terminal view. */
+  onStayedQuiet: (why: string) => void;
+  print: (line: string) => void;
+  warn: (line: string) => void;
+  /** Writes a line to the trace file. */
+  trace: (line: string) => void;
+}
+
+export interface Voice {
+  textToSpeech: TextToSpeech | undefined;
+  /** Hears the answer to an agent's spoken question; needs speech-to-text. */
+  answers: AnswerCapture | undefined;
+  /** The user's own voice, when Varys tells it from others. */
+  yourVoice: YourVoice | undefined;
+  /** Why Varys can't learn the user's voice, when it can't; for `varys learn voice`. */
+  voiceOff: string;
+  /** The tape being recorded, when tapes are on. */
+  tape: TapeRecorder | undefined;
+  /** The live voice on each place's microphone and speaker; undefined when the user can't talk. */
+  listener: DeviceListener | undefined;
+  /** What Varys says and hears with, for the start banner's status lines. */
+  speaks: string[];
+  hears: string[];
+}
+
+export async function startVoice(parts: VoiceParts): Promise<Voice> {
+  const { print, warn, conductor } = parts;
+  const speaks: string[] = [];
+  const hears: string[] = [];
+  /** Where a voice line goes: the log once the app is made, printed before. */
+  const say = (line: string) => {
+    const app = parts.app();
+    if (app === undefined) print(`  ${line}`);
+    else app.log(line);
+  };
+  let listener: DeviceListener | undefined;
+  let textToSpeech: TextToSpeech | undefined;
+  let answers: AnswerCapture | undefined;
+  // Learns the user's voice, so a TV or a guest doesn't reach the agent.
+  let yourVoice: YourVoice | undefined;
+  /** Why Varys can't learn the user's voice, when it can't; for `varys learn voice`. */
+  let voiceOff = "Varys can't hear you to learn your voice: its voice is off (see `varys doctor`).";
+  // A tape of what was heard and what the live voice sent, so the tests can play it again.
+  const tape = parts.conversation.tapes
+    ? createTapeRecorder({
+        dir: join(parts.paths.home, "tapes"),
+        start: () => ({
+          user: parts.conversation.userName,
+          quietSeconds: parts.conversation.quietSeconds,
+          voice: yourVoice === undefined ? "off" : yourVoice.ready() ? "known" : "learning",
+        }),
+        onError: (problem) => warn(`Could not record the tape: ${problem}`),
+      })
+    : undefined;
+  try {
+    const voiceConfig = parseVoiceConfig(withoutEmptyKey(parts.raw), {
+      env: parts.env,
+      modelsDir: parts.paths.models,
+    });
+    const key = findOpenAIKey(parts.raw, parts.env);
+    if (key?.placeholder) {
+      warn(placeholderWarning(key));
+    } else if (key !== undefined) {
+      print(`  OpenAI key: from ${describeKeySource(key.source)}`);
+    }
+    const voice = await chooseVoice(voiceConfig, {
+      ...(key === undefined ? {} : { keySource: describeKeySource(key.source) }),
+      keyIsPlaceholder: key?.placeholder === true,
+      speechCacheDir: join(parts.paths.home, "cache", "speech"),
+      warn,
+      log: say,
+    });
+    textToSpeech = voice.textToSpeech;
+    speaks.push(...voice.status);
+    try {
+      const wakeWord = await createWakeWord(voiceConfig, {
+        ...(parts.verbose
+          ? {
+              onNearMiss: (near) => {
+                const name = parts.app()?.nameOf(near.deviceId) ?? near.deviceId;
+                const phrase = near.phrase === undefined ? "" : ` ${near.phrase}`;
+                print(`  wake near-miss on ${name}${phrase}, score ${near.score.toFixed(2)}`);
+              },
+            }
+          : {}),
+      });
+      if (tape !== undefined) wakeWord.onWake((wake) => tape.wake(wake.deviceId));
+      const microphones = observeMicrophones(
+        parts.server.microphones,
+        createMicDiagnostics({
+          verbose: parts.verbose,
+          log: (line) => print(`  ${line}`),
+          warn: say,
+          nameOf: (deviceId) => parts.app()?.nameOf(deviceId) ?? deviceId,
+        }),
+      );
+      if (voice.speechToText !== undefined) {
+        answers = await createAnswerCapture(voiceConfig, {
+          audioSource: microphones,
+          speechToText: voice.speechToText,
+          speaking: parts.server.speaking,
+          log: say,
+        });
+      }
+      // The live voice hears the user; without an OpenAI key, speech-to-text does instead.
+      // Either way the words are routed the same way and Claude answers itself.
+      let conversation: LiveVoiceParts["conversation"] | undefined;
+      if (voice.liveVoice) {
+        try {
+          conversation = createLiveConversation(voiceConfig, {
+            onError: (text) => print(`  live voice: ${text}`),
+            ...(tape === undefined ? {} : { connect: tape.live(connectWebSocket) }),
+          });
+          hears.push('"Hey Varys" opens a conversation: the live voice listens, Claude answers');
+        } catch (error) {
+          warn(`The live voice is off: ${errorMessage(error)}`);
+        }
+      }
+      if (conversation === undefined && answers !== undefined) {
+        const listen = answers.listen;
+        conversation = createLocalVoice({
+          listen: (deviceId, timeoutMs, signal) => listen(deviceId, timeoutMs, signal),
+          conductor,
+          onError: (text) => print(`  local voice: ${text}`),
+        });
+        hears.push(
+          parts.agent === undefined
+            ? '"Hey Varys" passes what you say to your open session, without the live voice'
+            : `"Hey Varys" opens a conversation with ${parts.agent.label}, without the live voice`,
+        );
+      }
+      // Each device gets its own speech detector, to hear close speech without the wake word.
+      let ears: ((deviceId: string) => Ears) | undefined;
+      if (conversation !== undefined && parts.conversation.attention) {
+        try {
+          const detectors = await loadSpeechDetectors(
+            voiceConfig.modelsDir,
+            voiceConfig.settings.commandCapture,
+          );
+          ears = () => createEars(detectors());
+        } catch (error) {
+          parts.trace(
+            `  speech detector unavailable, attention goes by loudness: ${errorMessage(error)}`,
+          );
+          ears = () => createEars();
+        }
+        if (tape !== undefined) ears = tape.ears(ears);
+        hears.push("clear speech gets attention without the wake word");
+      }
+      if (ears === undefined) {
+        voiceOff = parts.conversation.attention
+          ? "Varys can't hear you to learn your voice: conversations are off (see `varys doctor`)."
+          : `Varys learns your voice only with "conversation.attention" on in ${parts.paths.config}.`;
+      } else if (!parts.conversation.onlyYourVoice) {
+        voiceOff = `Telling your voice from others is off: "conversation.onlyYourVoice" is false in ${parts.paths.config}.`;
+      }
+      if (ears !== undefined && parts.conversation.onlyYourVoice) {
+        yourVoice = await openYourVoice({
+          file: join(parts.paths.home, voiceFileName),
+          modelsDir: voiceConfig.modelsDir,
+          trace: (line) => {
+            // Once the voice is learned, the log says so; the rest is for the trace.
+            const app = parts.app();
+            if (line.startsWith("learned your voice:")) app?.log(line);
+            else if (app === undefined) parts.trace(`  ${line}`);
+            else app.record(line);
+          },
+        });
+        hears.push(
+          yourVoice.ready()
+            ? "only your voice gets attention"
+            : `learning your voice (${yourVoice.samples()} of 3 so far; \`varys learn voice\` finishes it)`,
+        );
+      }
+      const speechToText = voice.speechToText;
+      if (conversation === undefined) {
+        warn("Conversations are off: they need an OpenAI key or local speech-to-text.");
+      } else {
+        listener = createLiveVoice({
+          microphones,
+          speakers: parts.server.speakers,
+          speaking: parts.server.speaking,
+          conductor,
+          wakeWord,
+          conversation,
+          profile: () => ({
+            userName: parts.conversation.userName,
+            ...(parts.conversation.tone === undefined ? {} : { tone: parts.conversation.tone }),
+            ...(parts.agent === undefined ? {} : { agentLabel: parts.agent.label }),
+            ...(parts.agent?.shortLabel === undefined
+              ? {}
+              : { agentShortLabel: parts.agent.shortLabel }),
+            digest: parts.app()?.recent.digest() ?? "",
+            ...(parts.language === undefined ? {} : { language: parts.language }),
+          }),
+          route: tape === undefined ? parts.tasks.route : tape.route(parts.tasks.route),
+          startSpeech: (deviceId, options) =>
+            parts.app()?.startSpeech(deviceId, options) ?? unheardSpeech(),
+          stopSpeaking: (deviceId) => parts.app()?.stopSpeaking(deviceId),
+          saying: (deviceId) => parts.app()?.sayingOn(deviceId) ?? "",
+          saidAt: (deviceId) => parts.app()?.saidOn(deviceId),
+          watching: {
+            active: () => parts.watcher()?.active() === true,
+            end: (reason) => parts.watcher()?.end(reason) ?? 0,
+          },
+          // Starts Claude while the user is still talking, so the first answer is quick.
+          onOpen: () => parts.tasks.warm(),
+          onUnsaid: (answer) => parts.tasks.unsaid(answer),
+          onClose: () => {
+            parts.app()?.switchboard.conversationEnded();
+            parts.tasks.ended();
+            // What the conversation taught Claude goes into the profile, quietly.
+            void parts.tasks.delegate()?.remember();
+          },
+          onStartFresh: () => void parts.app()?.control.reset(),
+          log: (line, detail) => {
+            const app = parts.app();
+            if (app === undefined) print(line);
+            else app.log(line, detail);
+          },
+          nameOf: (deviceId) => parts.app()?.nameOf(deviceId) ?? deviceId,
+          showTranscripts: parts.verbose,
+          trace: (line) => parts.app()?.record(line),
+          quietMs: parts.conversation.quietSeconds * 1000,
+          ...(ears === undefined ? {} : { ears }),
+          ...(yourVoice === undefined
+            ? {}
+            : { voice: tape === undefined ? yourVoice : tape.voice(yourVoice) }),
+          onUserSpoke: (deviceId, startedAt) => parts.sight.userSpoke(deviceId, startedAt),
+          onHeard: (deviceId, utterance) => parts.lessons()?.heard(deviceId, utterance),
+          stayedQuiet: (_deviceId, why) => parts.onStayedQuiet(why),
+          ...(speechToText === undefined
+            ? {}
+            : {
+                transcribe:
+                  tape === undefined
+                    ? (audio) => speechToText.transcribe(audio)
+                    : tape.transcribe((audio) => speechToText.transcribe(audio)),
+              }),
+          chime: wakeChime(),
+          closingTone: closingTone(),
+          ...(parts.conversation.statusSounds
+            ? { heardTone: heardTone(), workingTone: workingTone() }
+            : {}),
+        });
+        // Someone switching on the light will likely talk soon; start Claude now.
+        parts.bus.subscribe("custom", (event) => {
+          if (event.name === "lights_on") parts.tasks.warm();
+        });
+      }
+    } catch (error) {
+      warn(`Spoken commands are off: ${errorMessage(error)}`);
+    }
+  } catch (error) {
+    warn(`Voice is off: ${errorMessage(error)}`);
+  }
+
+  return { textToSpeech, answers, yourVoice, voiceOff, tape, listener, speaks, hears };
+}
