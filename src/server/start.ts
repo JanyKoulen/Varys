@@ -108,6 +108,16 @@ export interface RunningServer {
   close(): Promise<void>;
 }
 
+const COMPUTER_NAME = "This computer";
+
+/** This computer's own audio devices, the Mac's first: places prefer them for hearing and speaking. */
+const localAudioIds = [MAC_AUDIO_DEVICE_ID, COMPUTER_AUDIO_DEVICE_ID] as const;
+type LocalAudioId = (typeof localAudioIds)[number];
+const localAudioNames = new Map<string, string>([
+  [MAC_AUDIO_DEVICE_ID, MAC_AUDIO_NAME],
+  [COMPUTER_AUDIO_DEVICE_ID, COMPUTER_AUDIO_NAME],
+]);
+
 function defaultPagesDir(): string {
   return fileURLToPath(new URL("../pages/", import.meta.url));
 }
@@ -138,16 +148,13 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
     name: settings.name,
     settings,
   }));
+  /** This computer's own microphones and speakers that are ready, by device id. */
+  const localAudio = new Map<LocalAudioId, AudioPeer>();
   const nameOf = (deviceId: string) =>
-    deviceId === MAC_AUDIO_DEVICE_ID
-      ? MAC_AUDIO_NAME
-      : deviceId === COMPUTER_AUDIO_DEVICE_ID
-        ? COMPUTER_AUDIO_NAME
-        : (devices.list().find((device) => device.id === deviceId)?.name ??
-          cameraList.find((camera) => camera.id === deviceId)?.name ??
-          "This computer");
-  let macAudio = false;
-  let computerAudio: AudioPeer | undefined;
+    localAudioNames.get(deviceId) ??
+    devices.list().find((device) => device.id === deviceId)?.name ??
+    cameraList.find((camera) => camera.id === deviceId)?.name ??
+    COMPUTER_NAME;
   const hub = createSensorHub({ log: (deviceId, line) => log(`${nameOf(deviceId)} ${line}`) });
   const sensors = createSensorChannel({
     devices,
@@ -160,21 +167,14 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
     places: options.places ?? {},
     // The console on this computer streams as its own device, which is never in the paired list.
     devices: () => [
-      ...(macAudio ? [{ id: MAC_AUDIO_DEVICE_ID, name: MAC_AUDIO_NAME }] : []),
-      ...(computerAudio ? [{ id: COMPUTER_AUDIO_DEVICE_ID, name: COMPUTER_AUDIO_NAME }] : []),
-      { id: COMPUTER_DEVICE_ID, name: "This computer" },
+      ...localAudioIds.filter((id) => localAudio.has(id)).map((id) => ({ id, name: nameOf(id) })),
+      { id: COMPUTER_DEVICE_ID, name: COMPUTER_NAME },
       ...devices.list().map(({ id, name }) => ({ id, name })),
       ...cameraList.map(({ id, name }) => ({ id, name })),
     ],
     // The Mac's or the computer's own audio hears and speaks unless another device is picked.
     preferred: (role) =>
-      role === "camera"
-        ? undefined
-        : macAudio
-          ? MAC_AUDIO_DEVICE_ID
-          : computerAudio
-            ? COMPUTER_AUDIO_DEVICE_ID
-            : undefined,
+      role === "camera" ? undefined : localAudioIds.find((id) => localAudio.has(id)),
     status: (deviceId) => hub.status(deviceId),
     calling: (deviceId) => hub.calling(deviceId),
     frames: hub.frameSource,
@@ -187,33 +187,31 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
   });
   // Before anyone else hears of a change, so they see the roles as they now are.
   hub.onChange(() => places.refresh());
-  void options.macAudio?.then((peer) => {
-    if (peer === undefined) return;
-    macAudio = true;
-    const sensor = hub.attach(MAC_AUDIO_DEVICE_ID, { sendJson: () => {} });
-    peer.onClose(() => {
-      macAudio = false;
-      sensor.detach();
-    });
-    sensor.status({ camera: false, microphone: true });
-    sensor.call(peer);
-  });
   let stopped = false;
-  void options.computerAudio?.then((peer) => {
-    if (peer === undefined) return;
-    if (stopped) {
-      peer.close();
-      return;
-    }
-    computerAudio = peer;
-    const sensor = hub.attach(COMPUTER_AUDIO_DEVICE_ID, { sendJson: () => {} });
-    peer.onClose(() => {
-      computerAudio = undefined;
-      sensor.detach();
+  /** Makes this computer's own audio a device once it is ready: it hears, and it speaks. */
+  const attachLocalAudio = (
+    id: LocalAudioId,
+    ready: Promise<AudioPeer | undefined> | undefined,
+  ) => {
+    void ready?.then((peer) => {
+      if (peer === undefined) return;
+      // Ready only after Varys stopped, e.g. the Mac helper took its half-minute to build.
+      if (stopped) {
+        peer.close();
+        return;
+      }
+      localAudio.set(id, peer);
+      const sensor = hub.attach(id, { sendJson: () => {} });
+      peer.onClose(() => {
+        localAudio.delete(id);
+        sensor.detach();
+      });
+      sensor.status({ camera: false, microphone: true });
+      sensor.call(peer);
     });
-    sensor.status({ camera: false, microphone: true });
-    sensor.call(peer);
-  });
+  };
+  attachLocalAudio(MAC_AUDIO_DEVICE_ID, options.macAudio);
+  attachLocalAudio(COMPUTER_AUDIO_DEVICE_ID, options.computerAudio);
   sensors.onChange(() => places.refresh());
   const activity = createActivityLog();
   const usage = await openUsageLog(join(home, "usage.json"), { log });
@@ -326,8 +324,8 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
         closeAllConnections();
       });
       places.close();
-      // Its recorder and player would keep running, and its echo canceller stay loaded.
-      computerAudio?.close();
+      // Their recorders and players would keep running, and an echo canceller stay loaded.
+      for (const peer of [...localAudio.values()]) peer.close();
       for (const camera of cameras) camera.close();
       // Closing sensor sockets records "last seen"; let those writes land before returning.
       await new Promise((resolve) => setImmediate(resolve));
