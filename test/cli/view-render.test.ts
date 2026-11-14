@@ -2,14 +2,10 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import {
-  ago,
-  type Frame,
-  nextDevice,
-  openables,
-  renderBoot,
-  renderView,
-} from "../../src/cli/view/render.js";
+import { openables } from "../../src/cli/view/agents.js";
+import type { Frame } from "../../src/cli/view/frame.js";
+import { nextDevice } from "../../src/cli/view/overlays.js";
+import { renderBoot, renderView } from "../../src/cli/view/render.js";
 import {
   claudeChat,
   keyAction,
@@ -27,6 +23,7 @@ import {
   width,
   wrap,
 } from "../../src/cli/view/text.js";
+import { ago } from "../../src/cli/view/words.js";
 import type { ViewState } from "../../src/control/control-protocol.js";
 import { viewNow, viewState } from "./view-fixture.js";
 

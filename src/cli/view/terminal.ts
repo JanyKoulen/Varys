@@ -13,16 +13,10 @@ import type { ViewState } from "../../control/control-protocol.js";
 import type { VarysPaths } from "../../core/paths.js";
 import { errorMessage } from "../../core/unknown.js";
 import { createDayBook, dayBookFile } from "../../memory/day-session.js";
-import {
-  type Connection,
-  type Frame,
-  nextDevice,
-  type Openable,
-  openables,
-  panelRoles,
-  renderBoot,
-  renderView,
-} from "./render.js";
+import { openables } from "./agents.js";
+import { type Connection, type Frame, type Openable, panelRoles } from "./frame.js";
+import { nextDevice } from "./overlays.js";
+import { renderBoot, renderView } from "./render.js";
 import { colorLevel, type Theme, themes } from "./text.js";
 
 /** A key as Node's readline reports it. */
