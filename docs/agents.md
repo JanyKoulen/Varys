@@ -22,6 +22,8 @@ Varys gives an agent ears, eyes and a voice. Claude Code and Codex are connected
 | `checkin` | Gives this session a short spoken name and role |
 | `emit` | Sends an event that routines can run on |
 
+If the agent gives up on a tool call after a set time, pass it as `varys mcp --tool-timeout <seconds>`: `watch` then stops in time to answer, and says so. `varys setup` does this for Codex and gives Varys's server 11 minutes there (`tool_timeout_sec` in `~/.codex/config.toml`), so a ten-minute watch runs in full.
+
 That is all an agent needs to use Varys. To have Varys start no agent of its own, so that only your sessions use it, set:
 
 ```json

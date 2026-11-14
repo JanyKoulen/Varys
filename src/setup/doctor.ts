@@ -294,6 +294,10 @@ async function checkAgents(
       );
     } else {
       pass(`${label} has the varys MCP server`);
+      // Set up before Varys gave Codex longer per tool call: a watch there stops at a minute.
+      if (name === "codex" && !registered.stdout.includes("--tool-timeout")) {
+        note(`Codex gives Varys's tools a minute, so a longer watch is cut short: ${reconnect}.`);
+      }
     }
   }
   return { ready, plugin };

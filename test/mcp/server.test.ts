@@ -411,6 +411,26 @@ describe("MCP handler", () => {
     ]);
   });
 
+  it("watches as long as asked when the agent was given time for it", async () => {
+    const { client, calls } = fakeClient();
+    const codex = createMcpHandler({ client, version: "0", toolTimeoutSeconds: 660 });
+    await codex(call(1, "initialize", { clientInfo: { name: "codex-mcp-client" } }));
+    const full = (await codex(
+      call(2, "tools/call", { name: "watch", arguments: { seconds: 600 } }),
+    )) as { result: { content: { text?: string }[] } };
+    expect(full.result.content[0]?.text).not.toContain("the longest");
+    const tight = createMcpHandler({ client, version: "0", toolTimeoutSeconds: 120 });
+    await tight(call(3, "initialize", { clientInfo: { name: "gemini-cli-mcp-client" } }));
+    const short = (await tight(
+      call(4, "tools/call", { name: "watch", arguments: { seconds: 300 } }),
+    )) as { result: { content: { text?: string }[] } };
+    expect(short.result.content[0]?.text).toContain("Watched 115 s, the longest");
+    expect(calls).toEqual([
+      ["observe", { seconds: 600, frames: 4 }],
+      ["observe", { seconds: 115, frames: 4 }],
+    ]);
+  });
+
   it("waits for an event: Varys's own runs give a line to say, a session is told", async () => {
     const { client, calls } = fakeClient();
     const own = createMcpHandler({ client, version: "0", canEmit: false });

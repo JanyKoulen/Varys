@@ -24,6 +24,7 @@ import { errorMessage, recordOrEmpty } from "../core/unknown.js";
 import { ensureAgentWorkspace, moveToGeneralFolder } from "../memory/workspace.js";
 import { buildMacAudio } from "../sensors/mac-audio.js";
 import { pickedKeys } from "../voice/config.js";
+import { codexToolTimeoutSeconds, setCodexToolTimeout } from "./codex-config.js";
 import { type AgentName, defaultAgentStatus, defaultCliCommand, doctor } from "./doctor.js";
 import { hookLocations, updateHooks } from "./hooks.js";
 import { type ModelInstaller, modelInstallers } from "./models.js";
@@ -416,6 +417,14 @@ export async function connectAgents(options: ConnectOptions): Promise<Connected>
         ? "  Registered the varys MCP server with Codex."
         : "  Could not register the MCP server with Codex.",
     );
+    if (agents.codex) {
+      const longer = await setCodexToolTimeout(locations.codexConfig, codexToolTimeoutSeconds);
+      say(
+        longer
+          ? `  Codex waits up to ${codexToolTimeoutSeconds / 60} minutes for Varys's tools, so a watch runs its full time.`
+          : `  Couldn't find Varys's server in ${locations.codexConfig}; Codex gives its tools a minute.`,
+      );
+    }
   }
 
   const skillAgents = plugin ? (["codex"] as const) : (["claude-code", "codex"] as const);
@@ -448,7 +457,11 @@ export async function registerMcp(
   exec: (command: string, args: string[]) => Promise<number | null>,
   cli: string[],
 ): Promise<boolean> {
-  const mcp = [...cli, "mcp"];
+  // Codex's server gets longer per tool call in its config.toml, and is told how long.
+  const mcp =
+    name === "codex"
+      ? [...cli, "mcp", "--tool-timeout", String(codexToolTimeoutSeconds)]
+      : [...cli, "mcp"];
   const command = name === "codex" ? "codex" : "claude";
   const scope = name === "codex" ? [] : ["--scope", "user"];
   await exec(command, ["mcp", "remove", ...scope, "varys"]);

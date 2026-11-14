@@ -3,16 +3,28 @@ import { serveMcp } from "../../mcp/server.js";
 import type { Command } from "../command.js";
 import { readVersion } from "../version.js";
 
+/**
+ * `varys mcp --tool-timeout <seconds>`: how long the agent waits for a tool call, as setup
+ * configured it. Anything else is ignored, so an agent's extra arguments never stop the server.
+ */
+export function mcpToolTimeout(args: readonly string[]): number | undefined {
+  const at = args.indexOf("--tool-timeout");
+  const seconds = at === -1 ? Number.NaN : Number(args[at + 1]);
+  return Number.isInteger(seconds) && seconds > 0 ? seconds : undefined;
+}
+
 /** Varys's tools for any agent, as an MCP server on stdio; it runs until the agent hangs up. */
 export const command: Command = {
   help: [
     {
       name: "mcp",
+      args: "[--tool-timeout <seconds>]",
       summary:
-        "Serve say, look, now, watch, ask, when, learn, checkin and emit as an MCP server on stdio, for any agent (see docs/agents.md)",
+        "Serve say, look, now, watch, ask, when, learn, checkin and emit as an MCP server on stdio, for any agent (see docs/agents.md); --tool-timeout says how long the agent waits for a tool",
     },
   ],
-  run: async (_args, { client, env, paths }) => {
+  run: async (args, { client, env, paths }) => {
+    const toolTimeoutSeconds = mcpToolTimeout(args);
     await serveMcp({
       client,
       version: readVersion(),
@@ -24,6 +36,7 @@ export const command: Command = {
       // Varys's own runs keep its tools loaded: the "alwaysLoad" in the config Varys passes is
       // not enough when the user registered the server under the same name without it.
       alwaysLoad: env.VARYS_RUN !== undefined,
+      ...(toolTimeoutSeconds === undefined ? {} : { toolTimeoutSeconds }),
     });
     return 0;
   },

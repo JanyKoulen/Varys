@@ -77,6 +77,8 @@ export interface McpServerOptions {
   kinds?: readonly AgentKind[];
   /** How often the session tells Varys it is still open. */
   heartbeatMs?: number;
+  /** How long the agent waits for a tool call, in seconds, when it is known. */
+  toolTimeoutSeconds?: number;
 }
 
 export interface McpHandler {
@@ -243,6 +245,9 @@ export function createMcpHandler(options: McpServerOptions): McpHandler {
             userSession: canEmit,
             takesMessages,
             signal: AbortSignal.any([call.signal, stopped.signal]),
+            ...(options.toolTimeoutSeconds === undefined
+              ? {}
+              : { toolTimeoutSeconds: options.toolTimeoutSeconds }),
           });
           // Nobody waits for the answer to a cancelled call: MCP says to send none.
           return call.signal.aborted || stopped.signal.aborted ? undefined : reply(result);

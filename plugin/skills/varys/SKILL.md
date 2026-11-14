@@ -44,8 +44,9 @@ Guidelines:
   was heard, and the few frames that differ most (4 by default, `frames: 0` for words only).
   Judge the frames yourself; the counts come from the picture changing, so check them against
   what you see. A request Varys runs gives up after five minutes, so it watches at most four;
-  a routine that watches needs a `timeout` longer than the watch. Codex waits a minute for a
-  tool, so there use `varys watch 3m` in the shell for longer.
+  a routine that watches needs a `timeout` longer than the watch. When a watch comes back
+  shorter than asked because the agent can't wait longer for a tool, the result says so and
+  how to watch longer in the shell (`varys watch 3m`).
 - `when` waits once, using no tokens until it happens, for `person_entered`, `person_left`,
   `lights_on`, a sound such as `doorbell` or `baby_crying`, any other everyday sound by its
   name in snake_case (`microwave_oven`, `vacuum_cleaner`, `water_tap`), an everyday thing

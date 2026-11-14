@@ -31,6 +31,11 @@ export interface Caller {
   takesMessages: () => Promise<boolean>;
   /** Aborts when the agent cancels the call or goes away. */
   signal?: AbortSignal;
+  /**
+   * How long the agent waits for a tool call, in seconds, when it is known: `varys setup`
+   * sets it in Codex's config and tells the server with `varys mcp --tool-timeout`.
+   */
+  toolTimeoutSeconds?: number;
 }
 
 /**
@@ -96,10 +101,33 @@ function device(value: string | undefined): { deviceId?: string } {
 const maxAskSeconds = 55;
 /**
  * A run Varys started gives up on its request after five minutes, and Codex on a tool after
- * one, so a watch there is kept shorter.
+ * one unless setup gave it longer, so a watch there is kept shorter.
  */
 const ownRunWatchSeconds = 240;
 const codexWatchSeconds = 55;
+/** Time a watch leaves for its answer to reach the agent before the agent's own limit. */
+const answerMarginSeconds = 5;
+
+/** The longest a caller can wait for a watch, and why; undefined when it waits as long as needed. */
+function watchLimit({
+  from,
+  userSession,
+  toolTimeoutSeconds,
+}: Caller): { seconds: number; why: string } | undefined {
+  const limits: { seconds: number; why: string }[] = [];
+  if (toolTimeoutSeconds !== undefined) {
+    limits.push({
+      seconds: Math.max(1, toolTimeoutSeconds - answerMarginSeconds),
+      why: `the longest ${from ?? "this agent"} waits for a tool`,
+    });
+  } else if (from === "Codex") {
+    limits.push({ seconds: codexWatchSeconds, why: "the longest Codex waits for a tool" });
+  }
+  if (!userSession) {
+    limits.push({ seconds: ownRunWatchSeconds, why: "the longest a request Varys runs can wait" });
+  }
+  return limits.sort((a, b) => a.seconds - b.seconds)[0];
+}
 
 const deviceArg = (what: string) =>
   z.string().optional().describe(`${what} device id; omit for the default`);
@@ -241,20 +269,17 @@ const watch = tool({
       .describe("Watch this place; omit for the one with a camera"),
   }),
   audience: "everyone",
-  async run(args, client, { from, userSession, signal }) {
-    const limit =
-      from === "Codex" ? codexWatchSeconds : userSession ? undefined : ownRunWatchSeconds;
-    const seconds = limit === undefined ? args.seconds : Math.min(args.seconds, limit);
+  async run(args, client, caller) {
+    const limit = watchLimit(caller);
+    const seconds = limit === undefined ? args.seconds : Math.min(args.seconds, limit.seconds);
     const result = await client.observe(
       { seconds, frames: args.frames, ...(args.place === undefined ? {} : { place: args.place }) },
-      signal,
+      caller.signal,
     );
     const shorter =
-      seconds === args.seconds
+      seconds === args.seconds || limit === undefined
         ? ""
-        : from === "Codex"
-          ? `\nWatched ${seconds} s, the longest Codex waits for a tool; for longer, run \`varys watch ${args.seconds}s\` in the shell.`
-          : `\nWatched ${seconds} s, the longest a request Varys runs can wait.`;
+        : `\nWatched ${seconds} s, ${limit.why}${caller.userSession ? `; for longer, run \`varys watch ${args.seconds}s\` in the shell` : ""}.`;
     return {
       content: [
         { type: "text", text: `${result.text}${shorter}` },
