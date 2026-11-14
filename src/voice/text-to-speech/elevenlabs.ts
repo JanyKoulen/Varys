@@ -9,7 +9,7 @@ import {
 } from "../config-values.js";
 import type { ProviderKey } from "../provider.js";
 import type { Secret } from "../secret.js";
-import type { TextToSpeechProvider } from "./providers.js";
+import type { TextToSpeechProvider } from "./provider.js";
 import { firstAudioMs, streamedSpeech } from "./streamed.js";
 
 const apiBase = "https://api.elevenlabs.io/v1";

@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { parseVoiceConfig } from "../../src/voice/config.js";
 import { parakeetModel } from "../../src/voice/model-catalog.js";
 import { createSpeechToText } from "../../src/voice/speech-to-text/index.js";
-import type { ParakeetEngine } from "../../src/voice/speech-to-text/parakeet.js";
+import type { ParakeetEngine } from "../../src/voice/speech-to-text/provider.js";
 
 const fakeKey = "test-key-not-real";
 const speech = new Int16Array([0, 16384, -16384, 32767]);

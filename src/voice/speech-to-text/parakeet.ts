@@ -5,12 +5,7 @@ import { pcm16ToFloat } from "../audio.js";
 import { parakeetModel } from "../model-catalog.js";
 import { sharedEngine } from "../shared-engine.js";
 import { loadSherpa } from "../sherpa.js";
-import type { SpeechToTextProvider } from "./providers.js";
-
-export interface ParakeetEngine {
-  /** Transcribes mono float samples at 16 kHz. */
-  transcribe(samples: Float32Array): Promise<string>;
-}
+import type { ParakeetEngine, SpeechToTextProvider } from "./provider.js";
 
 export interface ParakeetSpeechToTextOptions {
   modelsDir: string;

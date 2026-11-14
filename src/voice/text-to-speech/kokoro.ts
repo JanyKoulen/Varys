@@ -8,25 +8,11 @@ import { kokoroModel } from "../model-catalog.js";
 import { sharedEngine } from "../shared-engine.js";
 import { loadSherpa } from "../sherpa.js";
 import { kokoroSpeakerId } from "./kokoro-voices.js";
-import type { TextToSpeechProvider } from "./providers.js";
+import type { KokoroEngine, TextToSpeechProvider } from "./provider.js";
 
 export interface KokoroTextToSpeechSettings {
   voice: string;
   speed: number;
-}
-
-export interface KokoroEngine {
-  readonly sampleRate: number;
-  /**
-   * Calls `onAudio` once per generated sentence and resolves when the text is done, or as soon
-   * as `onAudio` returns false: nothing more is generated then.
-   */
-  generate(
-    text: string,
-    speakerId: number,
-    speed: number,
-    onAudio: (samples: Float32Array) => boolean,
-  ): Promise<void>;
 }
 
 export interface KokoroTextToSpeechOptions extends KokoroTextToSpeechSettings {

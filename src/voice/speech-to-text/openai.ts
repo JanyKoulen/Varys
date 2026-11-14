@@ -9,7 +9,7 @@ import {
 } from "../config-values.js";
 import { openaiKey, postOpenAI } from "../openai-http.js";
 import type { Secret } from "../secret.js";
-import type { SpeechToTextProvider } from "./providers.js";
+import type { SpeechToTextProvider } from "./provider.js";
 
 export interface OpenAISpeechToTextSettings {
   model: string;

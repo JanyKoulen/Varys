@@ -4,10 +4,8 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ModelInstallError } from "../../src/core/model-store.js";
 import { kokoroModel } from "../../src/voice/model-catalog.js";
-import {
-  createKokoroTextToSpeech,
-  type KokoroEngine,
-} from "../../src/voice/text-to-speech/kokoro.js";
+import { createKokoroTextToSpeech } from "../../src/voice/text-to-speech/kokoro.js";
+import type { KokoroEngine } from "../../src/voice/text-to-speech/provider.js";
 import { collect } from "./helpers.js";
 
 interface Call {

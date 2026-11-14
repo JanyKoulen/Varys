@@ -20,16 +20,10 @@ import {
   type VoiceProvider,
 } from "./provider.js";
 import { Secret } from "./secret.js";
-import {
-  findSpeechToTextProvider,
-  type SpeechToTextProvider,
-  speechToTextProviders,
-} from "./speech-to-text/providers.js";
-import {
-  findTextToSpeechProvider,
-  type TextToSpeechProvider,
-  textToSpeechProviders,
-} from "./text-to-speech/providers.js";
+import type { SpeechToTextProvider } from "./speech-to-text/provider.js";
+import { findSpeechToTextProvider, speechToTextProviders } from "./speech-to-text/providers.js";
+import type { TextToSpeechProvider } from "./text-to-speech/provider.js";
+import { findTextToSpeechProvider, textToSpeechProviders } from "./text-to-speech/providers.js";
 
 export { type SpokenLanguage, VoiceConfigError } from "./config-values.js";
 export { conversationalStyle } from "./text-to-speech/openai.js";

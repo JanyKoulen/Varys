@@ -1,8 +1,9 @@
 import type { SpeechToText } from "../../core/index.js";
 import { createProvider, type VoiceConfig } from "../config.js";
-import { type SpeechToTextDependencies, speechToTextProviders } from "./providers.js";
+import type { SpeechToTextDependencies } from "./provider.js";
+import { speechToTextProviders } from "./providers.js";
 
-export type { SpeechToTextDependencies } from "./providers.js";
+export type { SpeechToTextDependencies } from "./provider.js";
 
 export function createSpeechToText(
   config: VoiceConfig,

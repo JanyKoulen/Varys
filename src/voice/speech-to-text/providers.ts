@@ -1,20 +1,6 @@
-import type { FetchLike } from "../../core/http.js";
-import type { SpeechToText } from "../../core/index.js";
-import type { VoiceProvider } from "../provider.js";
 import { openaiSpeechToText } from "./openai.js";
-import { type ParakeetEngine, parakeetSpeechToText } from "./parakeet.js";
-
-/** Stand-ins for what a transcription reaches for, for tests. */
-export interface SpeechToTextDependencies {
-  fetch?: FetchLike;
-  loadParakeetEngine?: (modelDir: string) => Promise<ParakeetEngine>;
-}
-
-export type SpeechToTextProvider<Settings = unknown> = VoiceProvider<
-  Settings,
-  SpeechToText,
-  SpeechToTextDependencies
->;
+import { parakeetSpeechToText } from "./parakeet.js";
+import type { SpeechToTextProvider } from "./provider.js";
 
 /**
  * The transcriptions Varys can hear with, picked by name in `voice.speechToText.provider`. To
