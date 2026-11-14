@@ -7,16 +7,16 @@ import type {
   AgentTurn,
   TokenUsage,
 } from "../core/providers.js";
-import { type CodexOptions, codexMcpToolName, codexPolicy } from "./codex.js";
+import { isRecord, recordOrEmpty } from "../core/unknown.js";
+import { type CodexOptions, codexMcpToolName, codexPolicy, tokenCount } from "./codex.js";
 import { agentEnvironment } from "./environment.js";
 import { checkImage } from "./grants.js";
 import { consumeLines, isWindows, sendSignal } from "./process.js";
 import {
-  clampSpoken,
   classifyFailure,
   createSpokenFieldReader,
+  finalReply,
   outputTail,
-  parseStructuredReply,
   replyInstructionsIn,
   replyJsonSchema,
 } from "./reply.js";
@@ -79,14 +79,6 @@ const notTools = new Set([
   "exitedReviewMode",
 ]);
 
-function record(value: unknown): Json | undefined {
-  return typeof value === "object" && value !== null ? (value as Json) : undefined;
-}
-
-function count(value: unknown): number {
-  return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : 0;
-}
-
 /**
  * The tool an `item/started` item is, named the way Varys names Claude's tools where it can:
  * an MCP call as `mcp__<server>__<tool>`, so "how's it going?" can say what the task is doing.
@@ -126,28 +118,20 @@ export function codexTurnReply(
   if (usage !== undefined) reply.usage = usage;
   const status = turn.status;
   if (status === "interrupted") return { ...reply, error: "cancelled" };
-  const failure = record(turn.error);
-  if (status === "failed" || failure !== undefined || lastMessage === undefined) {
-    const message = typeof failure?.message === "string" ? failure.message : "";
-    const details = typeof failure?.additionalDetails === "string" ? failure.additionalDetails : "";
+  if (status === "failed" || isRecord(turn.error) || lastMessage === undefined) {
+    const failure = recordOrEmpty(turn.error);
+    const message = typeof failure.message === "string" ? failure.message : "";
+    const details = typeof failure.additionalDetails === "string" ? failure.additionalDetails : "";
     const output = `${message}\n${details}`.trim();
     reply.error = classifyFailure(output);
     reply.detail = `codex turn ${String(status)}: ${outputTail(output || "no answer")}`;
     return reply;
   }
-  const structured = parseStructuredReply(lastMessage);
-  if (structured !== undefined) {
-    reply.ok = structured.ok;
-    reply.spoken = clampSpoken(structured.spoken);
-  } else {
-    reply.ok = lastMessage.trim() !== "";
-    reply.spoken = clampSpoken(lastMessage);
-  }
-  return reply;
+  return { ...reply, ...finalReply(lastMessage) };
 }
 
 function usageBetween(before: Json | undefined, after: Json): TokenUsage {
-  const delta = (key: string) => Math.max(0, count(after[key]) - count(before?.[key]));
+  const delta = (key: string) => Math.max(0, tokenCount(after[key]) - tokenCount(before?.[key]));
   // Codex counts cached input inside inputTokens.
   const cached = delta("cachedInputTokens");
   return {
@@ -246,8 +230,8 @@ export function openCodexSession(
   };
 
   const errorText = (response: Json) => {
-    const error = record(response.error);
-    return typeof error?.message === "string" ? error.message : "codex refused";
+    const { message } = recordOrEmpty(response.error);
+    return typeof message === "string" ? message : "codex refused";
   };
 
   /** Starts the process, and the thread: a new one, or the earlier one to pick up. */
@@ -279,8 +263,8 @@ export function openCodexSession(
       started = await request("thread/start", settings);
     }
     if (started.error !== undefined) return errorText(started);
-    const thread = record(record(started.result)?.thread);
-    if (typeof thread?.id !== "string") return "codex started no thread";
+    const thread = recordOrEmpty(recordOrEmpty(started.result).thread);
+    if (typeof thread.id !== "string") return "codex started no thread";
     threadId = thread.id;
     return undefined;
   })();
@@ -295,7 +279,7 @@ export function openCodexSession(
   };
 
   const onNotification = (method: string, params: Json) => {
-    const named = params.turnId ?? record(params.turn)?.id;
+    const named = params.turnId ?? recordOrEmpty(params.turn).id;
     const turnId = typeof named === "string" ? named : undefined;
     const turn = current;
     // Codex tells of the turn before it answers `turn/start`: the first news of a turn that
@@ -318,25 +302,24 @@ export function openCodexSession(
       }
       case "item/started": {
         if (!ours) return;
-        const item = record(params.item);
-        const call = item === undefined ? undefined : codexItemTool(item);
+        const call = codexItemTool(recordOrEmpty(params.item));
         if (call !== undefined) turn?.onProgress?.({ type: "tool", ...call } as AgentProgress);
         return;
       }
       case "item/completed": {
-        const item = record(params.item);
-        if (item?.type === "agentMessage" && typeof item.text === "string" && turnId) {
+        const item = recordOrEmpty(params.item);
+        if (item.type === "agentMessage" && typeof item.text === "string" && turnId) {
           lastMessage.set(turnId, item.text);
         }
         return;
       }
       case "thread/tokenUsage/updated": {
-        const total = record(record(params.tokenUsage)?.total);
-        if (total !== undefined) totals = total;
+        const total = recordOrEmpty(params.tokenUsage).total;
+        if (isRecord(total)) totals = total;
         return;
       }
       case "turn/completed": {
-        const ended = record(params.turn) ?? {};
+        const ended = recordOrEmpty(params.turn);
         const id = typeof ended.id === "string" ? ended.id : undefined;
         const said = id === undefined ? undefined : lastMessage.get(id);
         if (id !== undefined) lastMessage.delete(id);
@@ -359,20 +342,20 @@ export function openCodexSession(
   child?.stdout?.on("data", (chunk: Buffer) => {
     lines = consumeLines(lines, chunk.toString("utf8"), (line) => {
       if (!line.startsWith("{")) return;
-      let message: Json | undefined;
+      let message: unknown;
       try {
-        message = record(JSON.parse(line));
+        message = JSON.parse(line);
       } catch {
         return;
       }
-      if (message === undefined) return;
+      if (!isRecord(message)) return;
       const method = typeof message.method === "string" ? message.method : undefined;
       if (method !== undefined && message.id !== undefined) {
         answerServer(message.id, method);
         return;
       }
       if (method !== undefined) {
-        onNotification(method, record(message.params) ?? {});
+        onNotification(method, recordOrEmpty(message.params));
         return;
       }
       if (typeof message.id === "number") {
@@ -499,7 +482,7 @@ export function openCodexSession(
         input,
         outputSchema: replyJsonSchema,
       }).then((response) => {
-        const id = record(record(response.result)?.turn)?.id;
+        const id = recordOrEmpty(recordOrEmpty(response.result).turn).id;
         if (typeof id === "string") {
           if (mine !== undefined) mine.id = id;
           return id;

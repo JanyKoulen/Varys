@@ -61,6 +61,18 @@ export function parseStructuredReply(value: unknown): StructuredReply | undefine
   return result.success ? result.data : undefined;
 }
 
+/**
+ * What an agent's last message says: the structured reply when it wrote one, else the message
+ * as it stands, which is an answer when there is anything in it.
+ */
+export function finalReply(lastMessage: string): StructuredReply {
+  const structured = parseStructuredReply(lastMessage);
+  if (structured !== undefined) {
+    return { ok: structured.ok, spoken: clampSpoken(structured.spoken) };
+  }
+  return { ok: lastMessage.trim() !== "", spoken: clampSpoken(lastMessage) };
+}
+
 /** About a minute of speech: room for a real answer, not for reading out a document. */
 const maxSpokenLength = 1200;
 

@@ -9,6 +9,7 @@ import type {
   AgentRequest,
   TokenUsage,
 } from "../core/providers.js";
+import { recordOrEmpty } from "../core/unknown.js";
 import { openCodexSession } from "./codex-session.js";
 import { agentEnvironment } from "./environment.js";
 import { checkEditPath, checkImage, checkName } from "./grants.js";
@@ -21,10 +22,9 @@ import {
   shellQuote,
 } from "./process.js";
 import {
-  clampSpoken,
   classifyFailure,
+  finalReply,
   outputTail,
-  parseStructuredReply,
   replyInstructionsIn,
   replyJsonSchema,
 } from "./reply.js";
@@ -190,17 +190,12 @@ interface CodexEvents {
   usage?: TokenUsage;
 }
 
-function count(value: unknown): number {
+/** A token count as Codex reports it; 0 for anything that isn't one. */
+export function tokenCount(value: unknown): number {
   return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : 0;
 }
 
 const codexNonTools = new Set(["agent_message", "reasoning", "error", "user_message", "todo_list"]);
-
-function asRecord(value: unknown): Record<string, unknown> | undefined {
-  return typeof value === "object" && value !== null
-    ? (value as Record<string, unknown>)
-    : undefined;
-}
 
 /**
  * An MCP call's tool, named the way Claude names it, `mcp__<server>__<tool>`, in `codex exec`
@@ -216,8 +211,8 @@ export function codexMcpToolName(item: Record<string, unknown>): string {
 export function codexToolCall(line: string): { name: string; input?: string } | undefined {
   const name = codexToolName(line);
   if (name === undefined) return undefined;
-  const item = asRecord(asRecord(JSON.parse(line))?.item);
-  const input = summarizeToolInput(item?.command ?? item?.arguments ?? item?.query);
+  const item = recordOrEmpty(recordOrEmpty(JSON.parse(line)).item);
+  const input = summarizeToolInput(item.command ?? item.arguments ?? item.query);
   return { name, ...(input === undefined ? {} : { input }) };
 }
 
@@ -232,12 +227,12 @@ export function codexToolName(line: string): string | undefined {
   } catch {
     return undefined;
   }
-  const event = asRecord(parsed);
-  if (event?.type !== "item.started") {
+  const event = recordOrEmpty(parsed);
+  if (event.type !== "item.started") {
     return undefined;
   }
-  const item = asRecord(event.item);
-  if (item === undefined || typeof item.type !== "string" || codexNonTools.has(item.type)) {
+  const item = recordOrEmpty(event.item);
+  if (typeof item.type !== "string" || codexNonTools.has(item.type)) {
     return undefined;
   }
   if (item.type === "mcp_tool_call") {
@@ -280,13 +275,13 @@ function readEvents(stdout: string): CodexEvents {
       events.failure = String(event.message);
     } else if (event.type === "turn.completed" && "usage" in event) {
       // Codex counts cached input inside input_tokens.
-      const usage = asRecord(event.usage) ?? {};
-      const cached = count(usage.cached_input_tokens);
+      const usage = recordOrEmpty(event.usage);
+      const cached = tokenCount(usage.cached_input_tokens);
       const sofar = events.usage ?? { inputTokens: 0, cachedTokens: 0, outputTokens: 0 };
       events.usage = {
-        inputTokens: sofar.inputTokens + Math.max(0, count(usage.input_tokens) - cached),
+        inputTokens: sofar.inputTokens + Math.max(0, tokenCount(usage.input_tokens) - cached),
         cachedTokens: sofar.cachedTokens + cached,
-        outputTokens: sofar.outputTokens + count(usage.output_tokens),
+        outputTokens: sofar.outputTokens + tokenCount(usage.output_tokens),
       };
     }
   }
@@ -326,15 +321,7 @@ export function codexReply(result: CommandResult, lastMessage: string | undefine
     return reply;
   }
 
-  const structured = parseStructuredReply(lastMessage);
-  if (structured !== undefined) {
-    reply.ok = structured.ok;
-    reply.spoken = clampSpoken(structured.spoken);
-  } else {
-    reply.ok = lastMessage.trim() !== "";
-    reply.spoken = clampSpoken(lastMessage);
-  }
-  return reply;
+  return { ...reply, ...finalReply(lastMessage) };
 }
 
 export function codexAvailability(result: CommandResult): AgentAvailability {

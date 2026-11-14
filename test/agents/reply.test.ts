@@ -3,9 +3,21 @@ import { claudeCodeArgs } from "../../src/agents/claude-code.js";
 import { codexPrompt } from "../../src/agents/codex.js";
 import {
   createSpokenFieldReader,
+  finalReply,
   replyInstructions,
   replyInstructionsIn,
 } from "../../src/agents/reply.js";
+
+describe("finalReply", () => {
+  it("reads the structured reply, or else takes the message as it stands", () => {
+    expect(finalReply('{"ok":false,"spoken":"  Nothing   new. "}')).toEqual({
+      ok: false,
+      spoken: "Nothing new.",
+    });
+    expect(finalReply("Done.\n")).toEqual({ ok: true, spoken: "Done." });
+    expect(finalReply("  ")).toEqual({ ok: false, spoken: "" });
+  });
+});
 
 /** Feeds the JSON in pieces of `size` characters and joins what the reader gives back. */
 function readInPieces(json: string, size: number): string[] {
