@@ -113,6 +113,34 @@ describe("varys start", () => {
     await expect(client.places()).rejects.toThrow(NotRunningError);
   });
 
+  it("stops cleanly when its terminal window closes", async () => {
+    // Stopped by signals, as `varys start` is in a terminal.
+    running = start(
+      { port: 0, verbose: false },
+      {
+        paths: varysPaths(env),
+        env,
+        output: { out: (line) => lines.push(line), err: (line) => lines.push(line) },
+      },
+    );
+    try {
+      await vi.waitFor(() => expect(lines).toContain("Varys is running."), { timeout: 10_000 });
+      // Closing the window hangs up the terminal: Node's own answer to that ends the process at
+      // once, before Varys stops what it started.
+      process.emit("SIGHUP");
+      const stopped = await Promise.race([
+        running,
+        new Promise((resolve) => setTimeout(() => resolve("still running"), 3000)),
+      ]);
+      expect(stopped).toBe(0);
+      expect(lines.at(-1)).toBe("Stopping Varys…");
+    } finally {
+      // The other stop signals' listeners, which the signal that stopped it leaves behind.
+      process.emit("SIGINT");
+      process.emit("SIGTERM");
+    }
+  });
+
   /**
    * The servers, connections, child processes and pipes that would keep `varys start` from
    * exiting. A server closed a moment ago lets go of its handle on the next turn of the loop.

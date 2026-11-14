@@ -65,7 +65,7 @@ export interface StartContext {
   paths: VarysPaths;
   output: Output;
   env: NodeJS.ProcessEnv;
-  /** Resolves when Varys should stop; Ctrl+C or SIGTERM unless given. */
+  /** Resolves when Varys should stop; Ctrl+C, SIGTERM or SIGHUP unless given. */
   stop?: Promise<void>;
 }
 
@@ -636,6 +636,8 @@ async function runVarys(
     new Promise<void>((resolve) => {
       process.once("SIGINT", resolve);
       process.once("SIGTERM", resolve);
+      // Its terminal window closed, which Node answers by ending the process on the spot.
+      process.once("SIGHUP", resolve);
     }));
   print("Stopping Varys…");
   return 0;
