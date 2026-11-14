@@ -1378,6 +1378,45 @@ describe("live voice", () => {
     expect(conductor.state("computer")).toBe("idle");
   });
 
+  it("keeps what the user goes on to say while their change of mind is on its way", async () => {
+    const waiting = new Map<string, (routed: Routed) => void>();
+    const ran: string[] = [];
+    const runs = (words: string): Routed => ({
+      answer: (_onText, aborted) => {
+        ran.push(words);
+        return new Promise((resolve) => aborted.addEventListener("abort", () => resolve("")));
+      },
+    });
+    const t = setup({
+      route: (words) => {
+        t.routed.push(words);
+        if (t.routed.length === 1) return Promise.resolve(runs(words));
+        return new Promise<Routed>((resolve) => waiting.set(words, resolve));
+      },
+    });
+    t.live.watch("computer");
+    t.wake("computer");
+    await flush();
+    const session = t.conversation.sessions[0];
+    await handOn(session, "Open a PR for the login fix.");
+    expect(ran).toEqual(["Open a PR for the login fix."]);
+    // The user changes their mind, and goes on in a second breath while both are on their way.
+    const changed = "Actually, don't open a PR, just push the branch to the staging remote.";
+    const more = "And then tell Sam on the team chat that it is up for review.";
+    void session?.handOff(changed);
+    await vi.advanceTimersByTimeAsync(handOffSettleMs);
+    void session?.handOff(more);
+    await vi.advanceTimersByTimeAsync(handOffSettleMs);
+    expect(t.routed).toEqual(["Open a PR for the login fix.", changed, more]);
+    waiting.get(changed)?.(runs(changed));
+    await flush();
+    expect(t.lines).toContain("stopped Claude's task, as the user changed their mind");
+    waiting.get(more)?.(runs(more));
+    await flush();
+    // Only "stop" takes back words on their way; a change of mind replaced the earlier request.
+    expect(t.lines).not.toContain(`didn't hand "${more}" to Claude: the user stopped it first`);
+  });
+
   it("starts no Claude run for a request the user stopped while it was still on its way", async () => {
     let routedBack: (routed: Routed) => void = () => {};
     let ran = false;

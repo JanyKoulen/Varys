@@ -754,7 +754,7 @@ export function createConversation(parts: ConversationParts): Conversation {
       // does what the user took back, along with what they added to it, and Claude starts on
       // what they want now.
       if (busy === "replace") {
-        stopAnswers();
+        stopAnswers("replaced");
         live.log("stopped Claude's task, as the user changed their mind");
       }
       // While Claude works, what the user adds joins that request: Claude reads it at its next
@@ -985,10 +985,11 @@ export function createConversation(parts: ConversationParts): Conversation {
 
   /**
    * Stops Claude's work in progress and whatever it is saying. What the user added to that work
-   * goes too: passed on once it stops, it would start Claude again.
+   * goes too: passed on once it stops, it would start Claude again. Words still on their way
+   * don't start Claude once the user stopped it, but do once they only asked for something else.
    */
-  function stopAnswers(): void {
-    stops += 1;
+  function stopAnswers(why: "stopped" | "replaced" = "stopped"): void {
+    if (why === "stopped") stops += 1;
     extra.length = 0;
     for (const spoken of answers) spoken.stop();
   }
