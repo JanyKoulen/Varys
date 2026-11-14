@@ -1,6 +1,6 @@
 # How an agent works with Varys
 
-Varys gives an agent ears, eyes and a voice. `varys setup` connects Claude Code and Codex, and gives Gemini CLI and Cursor Varys's tools, skill and hooks when they are installed; any other agent can be plugged in by hand, in up to three ways, from least to most:
+Varys gives an agent ears, eyes and a voice. `varys setup` connects Claude Code and Codex, gives Gemini CLI and Cursor Varys's tools, skill and hooks, and gives OpenCode its tools, skill and a plugin, when they are installed; any other agent can be plugged in by hand, in up to three ways, from least to most:
 
 1. **It uses Varys's tools.** The agent talks out loud, looks through the camera and waits for things to happen. Any agent that can use an MCP server can do this.
 2. **It tells Varys about its sessions.** Varys then lists them, says when one finishes, and passes on what the user says to it.
@@ -47,13 +47,15 @@ Run `varys notify --source <id>` from the agent's hooks, with a JSON payload on 
 
 Gemini CLI's and Cursor's hooks call `varys notify` as they are (`varys setup` adds them to `~/.gemini/settings.json` and `~/.cursor/hooks.json`; Cursor also runs Claude Code's hooks, so it gets its own only when those aren't there): their own events and fields (Gemini CLI's `BeforeAgent` and `AfterAgent`; Cursor's `sessionStart`, `beforeSubmitPrompt`, `afterAgentResponse`, `stop` and `sessionEnd`, with `conversation_id` and `workspace_roots`) are read as the ones above.
 
+OpenCode has no command hooks, so `varys setup` puts a plugin in `~/.config/opencode/plugins/varys.js` that loads Varys's own (`dist/opencode/plugin.js`). It tells `varys notify --source opencode` about each session in the words above, adds what Varys says at a session's start to its system prompt, and gives each session an inbox (below). Subagents' sessions are left out. It adds Varys's tools with `opencode mcp add`; `varys hooks remove` takes the plugin away, and the tools stay in OpenCode's config until you remove `varys` under `mcp` there.
+
 For example, at the end of a turn:
 
 ```
 echo '{"hook_event_name":"Stop","session_id":"s-1","cwd":"/home/sam/my-app","last_assistant_message":"The tests pass."}' | varys notify --source aider
 ```
 
-`varys agents` lists the sessions Varys knows. Varys can pass the user's words only to sessions that have an inbox for them, which today are Claude Code's.
+`varys agents` lists the sessions Varys knows. Varys can pass the user's words only to sessions that have an inbox for them, which today are Claude Code's and OpenCode's. OpenCode's plugin opens a Unix socket for each session and names it to `varys notify` in `VARYS_INBOX`; Varys writes one JSON line to it, `{"type":"user","message":{"role":"user","content":"…"}}`, as it does to Claude Code's, and the plugin passes the words to the session as the user's next message, with the agent and model the user last chose.
 
 ## 3. Let Varys start it
 

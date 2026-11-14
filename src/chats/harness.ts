@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import type { AgentKind } from "../agents/kind.js";
+import type { SessionAgent } from "../agents/kind.js";
 import { builtInAgents } from "../agents/kinds.js";
 import { errorCode } from "../core/unknown.js";
 
@@ -33,7 +33,7 @@ export function parseProcessTable(text: string): Map<number, ProcessRow> {
 export function findHarness(
   rows: Map<number, ProcessRow>,
   pid: number,
-  kinds: readonly AgentKind[] = builtInAgents,
+  kinds: readonly SessionAgent[] = builtInAgents,
 ): Harness | undefined {
   let current = pid;
   for (let depth = 0; depth < maxDepth && current > 1; depth += 1) {
@@ -49,7 +49,7 @@ export function findHarness(
 /** One `ps` call; undefined where there is no `ps` (Windows) or it fails. */
 export function harnessOf(
   pid = process.ppid,
-  kinds: readonly AgentKind[] = builtInAgents,
+  kinds: readonly SessionAgent[] = builtInAgents,
 ): Promise<Harness | undefined> {
   if (process.platform === "win32") return Promise.resolve(undefined);
   return new Promise((resolve) => {

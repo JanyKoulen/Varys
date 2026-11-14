@@ -4,7 +4,7 @@ import {
   agentKinds,
   agentLabel,
   defaultAgentId,
-  findAgentKind,
+  findSessionAgent,
   noAgentId,
 } from "../agents/kinds.js";
 import type { InboxResult, SendToInbox } from "../agents/session-inbox.js";
@@ -330,7 +330,7 @@ export function createApp(parts: AppParts): App {
     if (parts.sendToSession !== undefined) return parts.sendToSession(inbox, text);
     const session = agents.list().find((agent) => agent.socket === inbox);
     // A session listed before Varys kept which agent it runs has the default agent's inbox.
-    const deliver = findAgentKind(session?.harness ?? defaultAgentId, kinds)?.deliver;
+    const deliver = findSessionAgent(session?.harness ?? defaultAgentId, kinds)?.deliver;
     return deliver === undefined
       ? Promise.resolve({ sent: false, reason: "failed", error: "its agent can't take messages" })
       : deliver(inbox, text);

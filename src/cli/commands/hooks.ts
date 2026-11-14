@@ -13,8 +13,11 @@ export const command: Command = {
   run: async (args, { output, env }) => {
     const { defaultCliCommand } = await import("../../setup/doctor.js");
     const { hookLocations, hookStatus, updateHooks } = await import("../../setup/hooks.js");
-    const { claudePluginId, claudePluginInstalled } = await import("../../setup/plugin.js");
+    const { claudePluginId, claudePluginInstalled, packageRoot } = await import(
+      "../../setup/plugin.js"
+    );
     const { connectMoreAgents } = await import("../../setup/more-agents.js");
+    const { defaultExec } = await import("../../setup/setup.js");
     const { homedir } = await import("node:os");
     const locations = hookLocations(env);
     // Claude Code gets its hooks with the Varys plugin; adding them here too would run each twice.
@@ -35,6 +38,8 @@ export const command: Command = {
           cli,
           say: output.out,
           cursorRunsClaudeHooks: (await hookStatus(locations)).claude,
+          exec: defaultExec,
+          packageRoot: packageRoot(),
         });
         return problems + more.problems === 0 ? 0 : 1;
       }

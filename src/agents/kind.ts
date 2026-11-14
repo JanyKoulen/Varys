@@ -37,14 +37,38 @@ export interface AgentAbilities {
   deliver: boolean;
 }
 
-/** One kind of agent Varys works with. */
-export interface AgentKind {
+/**
+ * An agent whose sessions the user opens: they use Varys's tools, tell Varys about themselves
+ * from their hooks, and may take the user's words. Every agent Varys starts is one; some, such
+ * as Gemini CLI, are only this.
+ */
+export interface SessionAgent {
   /** Its id in config.json, in hook reports and in saved sessions, e.g. "claude-code". */
   readonly id: string;
   /** Its full name, e.g. "Claude Code". */
   readonly label: string;
   /** What one of its sessions is called aloud when its folder says nothing, e.g. "Claude". */
   readonly shortLabel: string;
+  /** Whether its sessions take the user's words: see `inboxIn` and `deliver`. */
+  readonly can: Pick<AgentAbilities, "deliver">;
+  /**
+   * Where a hook running inside one of its sessions can deliver messages to that session, read
+   * from the hook's environment.
+   */
+  inboxIn?(env: NodeJS.ProcessEnv): string | undefined;
+  /** Delivers words to an open session, through the inbox `inboxIn` found. Never throws. */
+  deliver?(inbox: string, text: string): Promise<InboxResult>;
+  /** What one of its sessions needs before it takes messages, e.g. "Claude Code 2.1.224 or later". */
+  readonly deliverNeeds?: string;
+  /**
+   * Whether a running process, by its command line, is this agent: a hook or Varys's MCP server
+   * walks up its parent processes to find the session it runs in.
+   */
+  isProcess?(command: string): boolean;
+}
+
+/** One kind of agent Varys works with: it starts runs, as well as the user's own sessions. */
+export interface AgentKind extends SessionAgent {
   /** What it supports beyond starting a run, which every agent does. */
   readonly can: AgentAbilities;
   /** What the user does when its login has expired or is missing. */
@@ -68,18 +92,4 @@ export interface AgentKind {
    * session and the user's first message.
    */
   newSessionCommand?(instructions: string, message: string): string;
-  /**
-   * Where a hook running inside one of its sessions can deliver messages to that session, read
-   * from the hook's environment.
-   */
-  inboxIn?(env: NodeJS.ProcessEnv): string | undefined;
-  /** Delivers words to an open session, through the inbox `inboxIn` found. Never throws. */
-  deliver?(inbox: string, text: string): Promise<InboxResult>;
-  /** What one of its sessions needs before it takes messages, e.g. "Claude Code 2.1.224 or later". */
-  readonly deliverNeeds?: string;
-  /**
-   * Whether a running process, by its command line, is this agent: a hook or Varys's MCP server
-   * walks up its parent processes to find the session it runs in.
-   */
-  isProcess?(command: string): boolean;
 }

@@ -1,5 +1,5 @@
 import { parseArgs } from "node:util";
-import { findAgentKind } from "../../agents/kinds.js";
+import { allSessionAgents, findSessionAgent } from "../../agents/kinds.js";
 import { loadAgentKinds } from "../../app/config.js";
 import { readChatTitle } from "../../chats/chat-title.js";
 import { harnessOf } from "../../chats/harness.js";
@@ -84,9 +84,11 @@ export const command: Command = {
         tasks.push(
           (async () => {
             // Tells two sessions in one folder apart.
-            const harness = await (findHarness ?? (() => harnessOf(process.ppid, kinds)))();
+            const harness = await (
+              findHarness ?? (() => harnessOf(process.ppid, allSessionAgents(kinds)))
+            )();
             const pid = harness === undefined ? {} : { harnessPid: harness.pid };
-            const kind = findAgentKind(source, kinds) ?? findAgentKind(harness?.agent, kinds);
+            const kind = findSessionAgent(source, kinds) ?? findSessionAgent(harness?.agent, kinds);
             const from = kind?.id;
             // Where the session takes messages, if its agent gives its hooks one.
             const socket = kind?.inboxIn?.(env);

@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { createInterface } from "node:readline";
 import { z } from "zod";
 import type { AgentKind } from "../agents/kind.js";
-import { builtInAgents, findAgentKind, sessionOnlyAgents } from "../agents/kinds.js";
+import { allSessionAgents, builtInAgents, findSessionAgent } from "../agents/kinds.js";
 import { type AgentInfo, agentName } from "../chats/agent-registry.js";
 import { type Harness, harnessOf } from "../chats/harness.js";
 import type { ControlClient } from "../control/control-client.js";
@@ -47,7 +47,7 @@ export function askerName(
 ): string | undefined {
   if (typeof clientName !== "string") return undefined;
   const name = clientName.toLowerCase();
-  return [...kinds, ...sessionOnlyAgents].find(
+  return allSessionAgents(kinds).find(
     (kind) => name.includes(kind.id) || name.includes(kind.shortLabel.toLowerCase()),
   )?.shortLabel;
 }
@@ -141,13 +141,16 @@ export function createMcpHandler(options: McpServerOptions): McpHandler {
     if (registration === undefined) return false;
     const { harness } = await registration;
     const kinds = options.kinds ?? builtInAgents;
-    const kind = findAgentKind(harness, kinds) ?? kinds.find((each) => each.shortLabel === from);
+    const kind =
+      findSessionAgent(harness, kinds) ??
+      allSessionAgents(kinds).find((each) => each.shortLabel === from);
     return kind?.can.deliver === true;
   };
 
   /** Finds the agent's process, to join this session to its hooks' reports. */
   const register = async () => {
-    const find = options.harness ?? (() => harnessOf(process.ppid, options.kinds));
+    const find =
+      options.harness ?? (() => harnessOf(process.ppid, allSessionAgents(options.kinds)));
     const harness = await find().catch(() => undefined);
     return harness === undefined ? {} : { harnessPid: harness.pid, harness: harness.agent };
   };

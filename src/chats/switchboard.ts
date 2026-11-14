@@ -1,4 +1,4 @@
-import { findAgentKind } from "../agents/kinds.js";
+import { findSessionAgent } from "../agents/kinds.js";
 import { type InboxResult, inboxMessage } from "../agents/session-inbox.js";
 import { withoutLeadIn } from "../voice/phrases.js";
 import { createSentenceSplitter } from "../voice/sentences.js";
@@ -381,7 +381,7 @@ export function describe(agent: AgentStatus): string {
 }
 
 const unreachable = (agent: AgentStatus) => {
-  const kind = findAgentKind(agent.harness);
+  const kind = findSessionAgent(agent.harness);
   if (kind !== undefined && !kind.can.deliver) {
     return `${agent.name} is a ${kind.label} session, and those can't take messages yet`;
   }

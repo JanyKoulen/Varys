@@ -9,7 +9,14 @@ import { readVersion } from "../version.js";
  */
 export function mcpToolTimeout(args: readonly string[]): number | undefined {
   const at = args.indexOf("--tool-timeout");
-  const seconds = at === -1 ? Number.NaN : Number(args[at + 1]);
+  const joined = args.find((arg) => arg.startsWith("--tool-timeout="));
+  const seconds = Number(
+    joined !== undefined
+      ? joined.slice("--tool-timeout=".length)
+      : at === -1
+        ? Number.NaN
+        : args[at + 1],
+  );
   return Number.isInteger(seconds) && seconds > 0 ? seconds : undefined;
 }
 

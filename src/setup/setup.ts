@@ -458,6 +458,9 @@ export async function connectAgents(options: ConnectOptions): Promise<Connected>
     cli,
     say,
     cursorRunsClaudeHooks: (await hookStatus(locations)).claude,
+    exec,
+    packageRoot: root,
+    ...(options.platform === undefined ? {} : { platform: options.platform }),
   });
   problems += more.problems;
   return { problems, agents, plugin };

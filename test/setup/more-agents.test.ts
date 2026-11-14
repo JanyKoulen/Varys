@@ -2,7 +2,8 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { agentLabel, agentShortLabel } from "../../src/agents/kinds.js";
+import { agentLabel, agentShortLabel, findSessionAgent } from "../../src/agents/kinds.js";
+import { mcpToolTimeout } from "../../src/cli/commands/mcp.js";
 import { askerName } from "../../src/mcp/server.js";
 import {
   connectMoreAgents,
@@ -10,6 +11,8 @@ import {
   cursorMcpWith,
   geminiSettingsWith,
   moreAgentFiles,
+  openCodeMcpArgs,
+  openCodePluginFile,
 } from "../../src/setup/more-agents.js";
 import { installSkill } from "../../src/setup/setup.js";
 
@@ -137,6 +140,79 @@ describe("connecting Gemini CLI and Cursor", () => {
   });
 });
 
+describe("connecting OpenCode", () => {
+  let home: string;
+  let lines: string[];
+  let execs: string[][];
+  const exec = async (command: string, args: string[]) => {
+    execs.push([command, ...args]);
+    return 0;
+  };
+
+  beforeEach(async () => {
+    home = await mkdtemp(join(tmpdir(), "varys-opencode-"));
+    lines = [];
+    execs = [];
+    await mkdir(join(home, ".config", "opencode"), { recursive: true });
+  });
+
+  afterEach(async () => {
+    await rm(home, { recursive: true, force: true });
+  });
+
+  it("adds Varys's tools with OpenCode's own command, and its plugin from this copy", async () => {
+    const result = await connectMoreAgents({
+      userHome: home,
+      cli,
+      say: (l) => lines.push(l),
+      exec,
+      packageRoot: "/opt/varys",
+      platform: "darwin",
+    });
+    expect(result).toEqual({ connected: ["opencode"], problems: 0 });
+    expect(execs).toEqual([["opencode", ...openCodeMcpArgs(cli)]]);
+    expect(openCodeMcpArgs(cli).at(-1)).toBe("--tool-timeout=60");
+    expect(mcpToolTimeout(["--tool-timeout=60"])).toBe(60);
+    const plugin = await readFile(moreAgentFiles(home).openCodePlugin, "utf8");
+    expect(plugin).toBe(openCodePluginFile("/opt/varys/dist/opencode/plugin.js"));
+    expect(plugin).toContain(
+      'export { VarysPlugin } from "file:///opt/varys/dist/opencode/plugin.js";',
+    );
+    expect(lines.at(-1)).toContain("Restart OpenCode");
+  });
+
+  it("gives Windows the tools without the plugin, and says when OpenCode refused them", async () => {
+    const refused = async () => 1;
+    const result = await connectMoreAgents({
+      userHome: home,
+      cli,
+      say: (l) => lines.push(l),
+      exec: refused,
+      packageRoot: "/opt/varys",
+      platform: "win32",
+    });
+    expect(result).toEqual({ connected: [], problems: 1 });
+    expect(await readFile(moreAgentFiles(home).openCodePlugin, "utf8").catch(() => "none")).toBe(
+      "none",
+    );
+  });
+
+  it("takes the plugin out again", async () => {
+    const options = {
+      userHome: home,
+      say: (l: string) => lines.push(l),
+      exec,
+      packageRoot: "/opt/varys",
+    };
+    await connectMoreAgents({ ...options, cli, platform: "linux" });
+    await connectMoreAgents(options);
+    expect(await readFile(moreAgentFiles(home).openCodePlugin, "utf8").catch(() => "none")).toBe(
+      "none",
+    );
+    expect(lines.at(-1)).toContain('remove "varys" under "mcp"');
+  });
+});
+
 describe("names of agents Varys only hears from", () => {
   it("are said properly in reports and for MCP callers", () => {
     expect(agentLabel("gemini-cli")).toBe("Gemini CLI");
@@ -144,5 +220,17 @@ describe("names of agents Varys only hears from", () => {
     expect(agentLabel("aider")).toBe("aider");
     expect(askerName("gemini-cli-mcp-client")).toBe("Gemini");
     expect(askerName("cursor-vscode")).toBe("Cursor");
+    expect(askerName("opencode")).toBe("OpenCode");
+  });
+
+  it("let OpenCode's sessions take the user's words through the inbox its plugin keeps", () => {
+    const openCode = findSessionAgent("opencode");
+    expect(openCode?.can.deliver).toBe(true);
+    expect(openCode?.inboxIn?.({ VARYS_INBOX: "/home/a/.varys/inbox/opencode-s1.sock" })).toBe(
+      "/home/a/.varys/inbox/opencode-s1.sock",
+    );
+    expect(openCode?.inboxIn?.({})).toBeUndefined();
+    expect(findSessionAgent("gemini-cli")?.can.deliver).toBe(false);
+    expect(openCode?.isProcess?.("/usr/local/bin/opencode")).toBe(true);
   });
 });

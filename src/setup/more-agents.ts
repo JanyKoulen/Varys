@@ -1,15 +1,20 @@
-import { join } from "node:path";
+import { mkdir, rm, writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { hookQuote as quote } from "../agents/claude-code.js";
 import { exists, writePrivateFile } from "../core/files.js";
 import { errorMessage, isRecord, recordOrEmpty } from "../core/unknown.js";
 import { toolTimeoutSeconds } from "./codex-config.js";
 import { readJsonObject, withoutVarys } from "./hooks.js";
+import type { Exec } from "./plugin.js";
 
-// Gemini CLI and Cursor: Varys doesn't start them, but the user's sessions in them get Varys
-// as Claude Code's and Codex's do. Each gets the varys MCP server, for the tools, and hooks
-// that call `varys notify`, so Varys lists their sessions and says when one finishes or needs
-// the user (`inClaudeCodeTerms` in src/chats/notify.ts reads their payloads). Both read the
-// varys skill from ~/.agents/skills, which setup fills.
+// Gemini CLI, Cursor and OpenCode: Varys doesn't start them, but the user's sessions in them
+// get Varys as Claude Code's and Codex's do. Each gets the varys MCP server, for the tools, and
+// a way to tell Varys about its sessions, so Varys lists them and says when one finishes or
+// needs the user: Gemini CLI's and Cursor's hooks call `varys notify`, whose payloads
+// `inClaudeCodeTerms` in src/chats/notify.ts reads; OpenCode has no command hooks and gets
+// Varys's plugin instead (src/opencode), which also lets the user's words reach its sessions.
+// All three read the varys skill from ~/.agents/skills, which setup fills.
 //
 // Each agent is set up only when its folder is in the user's home, and only in its own files:
 // a settings file that isn't plain JSON is left alone and reported, never rewritten.
@@ -23,6 +28,8 @@ export interface MoreAgentFiles {
   cursorMcp: string;
   /** Cursor's user hooks, `~/.cursor/hooks.json`. */
   cursorHooks: string;
+  /** Varys's plugin among OpenCode's global plugins, `~/.config/opencode/plugins/varys.js`. */
+  openCodePlugin: string;
 }
 
 export function moreAgentFiles(home: string): MoreAgentFiles {
@@ -30,11 +37,16 @@ export function moreAgentFiles(home: string): MoreAgentFiles {
     geminiSettings: join(home, ".gemini", "settings.json"),
     cursorMcp: join(home, ".cursor", "mcp.json"),
     cursorHooks: join(home, ".cursor", "hooks.json"),
+    openCodePlugin: join(home, ".config", "opencode", "plugins", "varys.js"),
   };
 }
 
 /** Whether the agent is installed for this user: it keeps its settings in this folder. */
-export const moreAgentFolders = { "gemini-cli": ".gemini", cursor: ".cursor" } as const;
+export const moreAgentFolders = {
+  "gemini-cli": ".gemini",
+  cursor: ".cursor",
+  opencode: join(".config", "opencode"),
+} as const;
 export type MoreAgent = keyof typeof moreAgentFolders;
 
 /** The varys MCP server as both agents describe one: a command and its arguments. */
@@ -139,6 +151,38 @@ export function cursorHooksWith(file: Json, cli: readonly string[] | undefined):
   return { version: 1, ...file, hooks };
 }
 
+/**
+ * OpenCode waits for an MCP tool call as long as its `experimental.mcp_timeout` says, a minute
+ * unless the user set it, so `watch` keeps to that.
+ */
+const openCodeToolTimeoutSeconds = 60;
+
+/**
+ * The `opencode mcp add` arguments for Varys's server. `--tool-timeout=60` is one word: OpenCode
+ * stores a bare number as a number, which its own config check then refuses.
+ */
+export function openCodeMcpArgs(cli: readonly string[]): string[] {
+  return [
+    "mcp",
+    "add",
+    "varys",
+    "--",
+    ...cli,
+    "mcp",
+    `--tool-timeout=${openCodeToolTimeoutSeconds}`,
+  ];
+}
+
+/** The one-line file in OpenCode's plugins folder that loads Varys's plugin from this copy. */
+export function openCodePluginFile(entry: string): string {
+  return [
+    "// Added by `varys setup`: Varys's plugin for OpenCode, from this copy of Varys.",
+    "// `varys hooks remove` takes it out again.",
+    `export { VarysPlugin } from ${JSON.stringify(pathToFileURL(entry).href)};`,
+    "",
+  ].join("\n");
+}
+
 /** Rewrites a JSON settings file through `change`; resolves with whether anything changed. */
 async function updateJson(path: string, change: (file: Json) => Json): Promise<boolean> {
   const file = await readJsonObject(path);
@@ -159,10 +203,15 @@ export interface MoreAgentOptions {
    * so it gets no hooks of its own: each turn would be told twice.
    */
   cursorRunsClaudeHooks?: boolean;
+  /** Runs OpenCode's own command, which adds MCP servers to its config in its own format. */
+  exec?: Exec;
+  /** This copy of Varys, whose OpenCode plugin OpenCode loads. */
+  packageRoot?: string;
+  platform?: NodeJS.Platform;
 }
 
 /**
- * Connects Gemini CLI and Cursor to Varys where they are installed, or with no `cli` takes Varys
+ * Connects Gemini CLI, Cursor and OpenCode to Varys where they are installed, or with no `cli` takes Varys
  * out again. Resolves with the agents connected and the number of problems.
  */
 export async function connectMoreAgents(
@@ -211,5 +260,58 @@ export async function connectMoreAgents(
       );
     }
   }
+  if (
+    (await exists(join(userHome, moreAgentFolders.opencode))) ||
+    (await exists(join(userHome, ".local", "share", "opencode")))
+  ) {
+    if (await connectOpenCode(options, files.openCodePlugin)) {
+      if (cli !== undefined) connected.push("opencode");
+    } else {
+      problems += 1;
+    }
+  }
   return { connected, problems };
+}
+
+/**
+ * Gives OpenCode Varys's MCP server, through its own `opencode mcp add`, and Varys's plugin,
+ * which reports its sessions and lets the user's words reach them (src/opencode). Its config
+ * may be JSON with comments, which Varys doesn't rewrite itself. Resolves with whether it worked.
+ */
+async function connectOpenCode(options: MoreAgentOptions, plugin: string): Promise<boolean> {
+  const { cli, say } = options;
+  if (cli === undefined) {
+    await rm(plugin, { force: true });
+    say(
+      `Took Varys's plugin out of OpenCode. Its tools stay in OpenCode's config until you remove "varys" under "mcp" there.`,
+    );
+    return true;
+  }
+  const added =
+    options.exec === undefined ? null : await options.exec("opencode", openCodeMcpArgs(cli));
+  // The plugin runs Varys's `varys` script with /bin/sh.
+  const withPlugin =
+    (options.platform ?? process.platform) !== "win32" && options.packageRoot !== undefined;
+  try {
+    if (withPlugin) {
+      await mkdir(dirname(plugin), { recursive: true });
+      await writeFile(
+        plugin,
+        openCodePluginFile(join(options.packageRoot as string, "dist", "opencode", "plugin.js")),
+      );
+    }
+  } catch (error) {
+    say(`Could not write ${plugin}: ${errorMessage(error)}`);
+    return false;
+  }
+  if (added !== 0) {
+    say("Could not add Varys's tools to OpenCode with `opencode mcp add`.");
+    return false;
+  }
+  say(
+    withPlugin
+      ? `Connected OpenCode: Varys's tools, and its plugin in ${plugin}. Restart OpenCode to load them.`
+      : "Connected OpenCode: Varys's tools. Restart OpenCode to load them.",
+  );
+  return true;
 }
