@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { SeenFace } from "../../src/core/index.js";
+import type { SeenFace } from "../../src/core/providers.js";
 import { createFacesInView } from "../../src/senses/faces-in-view.js";
 import { createYourFace } from "../../src/vision/your-face.js";
 import { faceOf } from "../vision/fixtures.js";

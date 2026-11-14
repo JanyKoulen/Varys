@@ -1,4 +1,4 @@
-import type { PersonEntered, PersonLeft } from "../core/index.js";
+import type { PersonEntered, PersonLeft } from "../core/events.js";
 
 export type PresenceEvent = PersonEntered | PersonLeft;
 

@@ -1,4 +1,4 @@
-import type { AudioStream } from "../../core/index.js";
+import type { AudioStream } from "../../core/providers.js";
 import { endWhenIdle, pcm16Chunks, SpeechStalled } from "../audio.js";
 
 /** Speech streams without pauses this long; a longer one means the download stalled. */

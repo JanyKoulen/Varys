@@ -4,17 +4,16 @@ import { join } from "node:path";
 import { inspect } from "node:util";
 import { afterEach, describe, expect, it } from "vitest";
 import {
-  conversationalStyle,
   loadVoiceConfig,
   parseVoiceConfig,
   spokenLanguage,
   type VoiceConfig,
-  VoiceConfigError,
 } from "../../src/voice/config.js";
+import { VoiceConfigError } from "../../src/voice/config-values.js";
 import { settingsOf } from "../../src/voice/provider.js";
 import { openaiSpeechToText } from "../../src/voice/speech-to-text/openai.js";
 import { kokoroTextToSpeech } from "../../src/voice/text-to-speech/kokoro.js";
-import { openaiTextToSpeech } from "../../src/voice/text-to-speech/openai.js";
+import { conversationalStyle, openaiTextToSpeech } from "../../src/voice/text-to-speech/openai.js";
 
 const fakeKey = "test-key-not-real";
 const modelsDir = "/home/user/.varys/models";

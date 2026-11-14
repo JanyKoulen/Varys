@@ -1,4 +1,4 @@
-import type { Pcm16Mono16k } from "../core/index.js";
+import type { Pcm16Mono16k } from "../core/providers.js";
 import { createSoundWatcher, type SoundTagger, type SoundWatcherOptions } from "./sounds.js";
 
 /**

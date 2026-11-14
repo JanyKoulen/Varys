@@ -1,4 +1,5 @@
-import type { CustomEvent, JpegBytes } from "../core/index.js";
+import type { CustomEvent } from "../core/events.js";
+import type { JpegBytes } from "../core/providers.js";
 import { decodeJpeg, type RgbImage } from "./image.js";
 
 export interface LightWatcherOptions {

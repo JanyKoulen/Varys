@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { FrameSource, JpegBytes, PersonDetection, PersonDetector } from "../core/index.js";
+import type { FrameSource, JpegBytes, PersonDetection, PersonDetector } from "../core/providers.js";
 import type { PresenceConfig } from "./config.js";
 import { createPresenceTracker, type PresenceEvent, type PresenceOptions } from "./presence.js";
 

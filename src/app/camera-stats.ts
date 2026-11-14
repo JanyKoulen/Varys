@@ -1,5 +1,5 @@
-import type { SeenObject } from "../core/index.js";
 import { objectWords } from "../core/objects.js";
+import type { SeenObject } from "../core/providers.js";
 import type { FrameStats } from "../sensors/hub.js";
 
 /** The bars a camera's detections are held to. */

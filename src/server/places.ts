@@ -1,4 +1,4 @@
-import type { AudioSink, AudioSource, FrameSource, Pcm16Mono16k } from "../core/index.js";
+import type { AudioSink, AudioSource, FrameSource, Pcm16Mono16k } from "../core/providers.js";
 import { errorMessage } from "../core/unknown.js";
 import { COMPUTER_AUDIO_DEVICE_ID } from "../sensors/computer-audio.js";
 import type { FrameStats, SensorStatus, SpeakingSignal } from "../sensors/hub.js";

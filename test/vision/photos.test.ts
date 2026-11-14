@@ -2,7 +2,7 @@ import { mkdtemp, readdir, readFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { FrameSource, Photo } from "../../src/core/index.js";
+import type { FrameSource, Photo } from "../../src/core/providers.js";
 import { jpegSize } from "../../src/sensors/jpeg-size.js";
 import { encodeJpeg } from "../../src/vision/image.js";
 import { photoName, takePhoto } from "../../src/vision/photos.js";

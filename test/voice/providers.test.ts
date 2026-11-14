@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { createSpeechToText, createTextToSpeech, parseVoiceConfig } from "../../src/voice/index.js";
+import { parseVoiceConfig } from "../../src/voice/config.js";
 import { isLocal } from "../../src/voice/provider.js";
+import { createSpeechToText } from "../../src/voice/speech-to-text/index.js";
 import { speechToTextProviders } from "../../src/voice/speech-to-text/providers.js";
+import { createTextToSpeech } from "../../src/voice/text-to-speech/index.js";
 import { textToSpeechProviders } from "../../src/voice/text-to-speech/providers.js";
 
 const modelsDir = "/home/user/.varys/models";

@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { WakeDetection } from "../../src/core/index.js";
+import type { WakeDetection } from "../../src/core/providers.js";
 import { parseVoiceConfig } from "../../src/voice/config.js";
 import { keywordSpotterModel } from "../../src/voice/model-catalog.js";
 import {

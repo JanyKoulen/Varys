@@ -1,4 +1,4 @@
-import type { AudioChunk } from "../core/index.js";
+import type { AudioChunk } from "../core/providers.js";
 import { MIC_SAMPLE_RATE } from "./binary.js";
 import {
   createDownsampler,

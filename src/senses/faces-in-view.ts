@@ -1,4 +1,4 @@
-import type { FaceBox, SeenFace } from "../core/index.js";
+import type { FaceBox, SeenFace } from "../core/providers.js";
 import { facingTurn } from "../vision/faces.js";
 import { type FaceLesson, learnMaxTurn, learnMinSize, type YourFace } from "../vision/your-face.js";
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { CustomEvent } from "../../src/core/index.js";
+import type { CustomEvent } from "../../src/core/events.js";
 import {
   nearSoundNames,
   soundEventNames,

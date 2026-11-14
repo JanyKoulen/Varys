@@ -1,4 +1,4 @@
-import type { VoiceProfile } from "../../core/index.js";
+import type { VoiceProfile } from "../../core/providers.js";
 
 const maxDigestChars = 2000;
 

@@ -1,22 +1,20 @@
+import { installModel, isModelInstalled, type ModelSpec } from "../core/model-store.js";
 import type { VarysPaths } from "../core/paths.js";
 import { isRecord } from "../core/unknown.js";
+import { parseVisionConfig } from "../vision/config.js";
+import { detectorModel } from "../vision/detector.js";
 import {
-  detectorModel,
   ensureModel,
   faceModels,
   isModelInstalled as isVisionModelInstalled,
-  parseVisionConfig,
-} from "../vision/index.js";
+} from "../vision/models.js";
 import { pickedProviders } from "../voice/config.js";
 import {
-  installModel,
-  isModelInstalled,
   keywordSpotterModel,
-  type ModelSpec,
   soundTaggerModel,
   speakerModel,
   speechDetectorModel,
-} from "../voice/index.js";
+} from "../voice/model-catalog.js";
 import { explainNetworkError } from "./network-error.js";
 
 export interface ModelInstaller {

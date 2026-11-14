@@ -1,7 +1,8 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { CustomEvent, Pcm16Mono16k } from "../core/index.js";
+import type { CustomEvent } from "../core/events.js";
 import { requireModel } from "../core/model-store.js";
+import type { Pcm16Mono16k } from "../core/providers.js";
 import {
   nearSoundNames,
   type SoundKind,

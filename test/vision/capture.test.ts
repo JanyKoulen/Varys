@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { FrameSource } from "../../src/core/index.js";
+import type { FrameSource } from "../../src/core/providers.js";
 import {
   attachFrame,
   downscaleJpeg,

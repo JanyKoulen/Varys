@@ -1,4 +1,4 @@
-import type { AudioChunk } from "../core/index.js";
+import type { AudioChunk } from "../core/providers.js";
 
 /** Converts float samples in [-1, 1] to PCM16, clipping anything outside that range. */
 export function floatToPcm16(samples: Float32Array): Int16Array {

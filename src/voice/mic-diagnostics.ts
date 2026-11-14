@@ -1,4 +1,4 @@
-import type { AudioSource, Pcm16Mono16k } from "../core/index.js";
+import type { AudioSource, Pcm16Mono16k } from "../core/providers.js";
 import { rms } from "./audio.js";
 
 export interface MicDiagnosticsOptions {

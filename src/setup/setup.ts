@@ -41,8 +41,6 @@ import {
 import { hasKeySlot } from "./service-key.js";
 import { entranceRoutine } from "./starter-routines.js";
 
-export { defaultCliCommand } from "./doctor.js";
-
 export interface SetupOptions {
   mode: SpeechMode;
   /** The agent Varys starts, by its id. */

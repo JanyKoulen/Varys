@@ -1,17 +1,16 @@
 import type { EventBus } from "../core/event-bus.js";
+import { installModel, isModelInstalled } from "../core/model-store.js";
 import type { AudioSource, DeviceListener } from "../core/providers.js";
 import { soundKind, soundKinds } from "../core/sounds.js";
 import { errorMessage } from "../core/unknown.js";
 import type { SpeakingSignal } from "../voice/answer-capture.js";
+import { soundTaggerModel } from "../voice/model-catalog.js";
 import {
   createSoundWatcher,
-  installModel,
-  isModelInstalled,
   loadSoundTagger,
   type SoundTagger,
   type SoundWatcher,
-  soundTaggerModel,
-} from "../voice/index.js";
+} from "../voice/sounds.js";
 import type { App } from "./app.js";
 
 // Everyday sounds, such as a doorbell or a smoke alarm, heard on every microphone Varys

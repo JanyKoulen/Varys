@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import type { HandOff, VoiceProfile } from "../../src/core/index.js";
-import { parseVoiceConfig, VoiceConfigError } from "../../src/voice/config.js";
+import type { HandOff, VoiceProfile } from "../../src/core/providers.js";
+import { parseVoiceConfig } from "../../src/voice/config.js";
+import { VoiceConfigError } from "../../src/voice/config-values.js";
 import { createLiveConversation } from "../../src/voice/live-conversation/index.js";
 import { liveInstructions } from "../../src/voice/live-conversation/instructions.js";
 import type { LiveSocket } from "../../src/voice/live-conversation/openai.js";

@@ -1,5 +1,6 @@
-import type { CustomEvent, SeenObject } from "../core/index.js";
+import type { CustomEvent } from "../core/events.js";
 import { type ObjectChange, objectEventName, objectSighting } from "../core/objects.js";
+import type { SeenObject } from "../core/providers.js";
 
 // Which everyday things each camera has in view, such as a cat, a car or a cup, from the
 // detector's results frame by frame. A single frame is not trusted: like Frigate, a thing

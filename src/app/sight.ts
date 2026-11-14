@@ -6,22 +6,20 @@ import { createFacesInView, type FacesInView } from "../senses/faces-in-view.js"
 import type { FrameStats } from "../sensors/hub.js";
 import type { Places } from "../server/places.js";
 import type { VisionConfig } from "../vision/config.js";
+import { type ClosablePersonDetector, loadPersonDetector } from "../vision/detector.js";
+import { createLightWatcher } from "../vision/lights.js";
 import {
-  type ClosablePersonDetector,
-  createLightWatcher,
-  createObjectTracker,
-  createPresenceMonitor,
-  createYourFace,
   ensureModel,
-  faceFileName,
   faceModels,
   isModelInstalled as isVisionModelInstalled,
-  loadFaceSamples,
-  loadPersonDetector,
+} from "../vision/models.js";
+import { createPresenceMonitor, presenceSettings } from "../vision/monitor.js";
+import {
+  createObjectTracker,
   objectChangeEvent,
-  presenceSettings,
   type ThingInView,
-} from "../vision/index.js";
+} from "../vision/objects-in-view.js";
+import { createYourFace, faceFileName, loadFaceSamples } from "../vision/your-face.js";
 import type { App } from "./app.js";
 import { describeCamera } from "./camera-stats.js";
 

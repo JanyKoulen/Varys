@@ -1,4 +1,4 @@
-import type { AudioSource, SpeechToText } from "../core/index.js";
+import type { AudioSource, SpeechToText } from "../core/providers.js";
 import { errorMessage } from "../core/unknown.js";
 import { floatToPcm16, joinFloats, pcm16ToFloat } from "./audio.js";
 import type { CommandCaptureSettings, VoiceConfig } from "./config.js";

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { SeenObject } from "../../src/core/index.js";
+import type { SeenObject } from "../../src/core/providers.js";
 import { createObjectTracker } from "../../src/vision/objects-in-view.js";
 
 const second = 1000;

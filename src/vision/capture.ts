@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, readdir, rm, rmdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { FrameSource, JpegBytes } from "../core/index.js";
+import type { FrameSource, JpegBytes } from "../core/providers.js";
 import { errorCode } from "../core/unknown.js";
 import type { LookConfig } from "./config.js";
 import { decodeJpeg, encodeJpeg, fitWithin, resizeRgb } from "./image.js";

@@ -1,6 +1,6 @@
 import { join } from "node:path";
-import type { SpeechToText } from "../../core/index.js";
 import { requireModel } from "../../core/model-store.js";
+import type { SpeechToText } from "../../core/providers.js";
 import { pcm16ToFloat } from "../audio.js";
 import { parakeetModel } from "../model-catalog.js";
 import { sharedEngine } from "../shared-engine.js";

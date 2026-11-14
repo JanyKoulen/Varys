@@ -1,4 +1,5 @@
-import { type VoiceConfig, VoiceConfigError } from "../config.js";
+import type { VoiceConfig } from "../config.js";
+import { VoiceConfigError } from "../config-values.js";
 import {
   type ConnectLiveSocket,
   createOpenAILiveConversation,
@@ -28,5 +29,3 @@ export function createLiveConversation(
     ...dependencies,
   });
 }
-
-export { promisesWork } from "./promises.js";

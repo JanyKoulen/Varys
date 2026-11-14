@@ -1,5 +1,5 @@
 import { Worker } from "node:worker_threads";
-import type { PersonDetection, PersonDetector } from "../core/index.js";
+import type { PersonDetection, PersonDetector } from "../core/providers.js";
 import type { DetectorConfig } from "./config.js";
 import type { DetectorMessage, DetectorRequest } from "./detector-host.js";
 import { decodeJpeg } from "./image.js";

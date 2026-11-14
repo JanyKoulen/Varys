@@ -1,5 +1,5 @@
 import { readEditedFile } from "../core/files.js";
-import { varysPaths } from "../core/index.js";
+import { varysPaths } from "../core/paths.js";
 import { errorCode, errorMessage, recordOrEmpty } from "../core/unknown.js";
 import {
   optionalChoice,
@@ -24,9 +24,6 @@ import type { SpeechToTextProvider } from "./speech-to-text/provider.js";
 import { findSpeechToTextProvider, speechToTextProviders } from "./speech-to-text/providers.js";
 import type { TextToSpeechProvider } from "./text-to-speech/provider.js";
 import { findTextToSpeechProvider, textToSpeechProviders } from "./text-to-speech/providers.js";
-
-export { type SpokenLanguage, VoiceConfigError } from "./config-values.js";
-export { conversationalStyle } from "./text-to-speech/openai.js";
 
 /** Which voice Varys speaks with, from text-to-speech/providers.ts, and their settings. */
 export type TextToSpeechSettings = ProviderChoice;

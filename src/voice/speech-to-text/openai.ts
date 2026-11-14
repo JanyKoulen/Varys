@@ -1,5 +1,5 @@
 import { type FetchLike, requestControl } from "../../core/http.js";
-import type { SpeechToText } from "../../core/index.js";
+import type { SpeechToText } from "../../core/providers.js";
 import { encodeWav } from "../audio.js";
 import {
   baseLanguage,

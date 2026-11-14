@@ -1,4 +1,4 @@
-import type { SeenFace, SeenObject } from "../core/index.js";
+import type { SeenFace, SeenObject } from "../core/providers.js";
 import { errorMessage } from "../core/unknown.js";
 import { type FaceModels, seeFaces } from "./faces.js";
 import { decodeJpeg } from "./image.js";

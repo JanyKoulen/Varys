@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createConductor } from "../../src/conversation/conductor.js";
-import type { SeenFace } from "../../src/core/index.js";
+import type { SeenFace } from "../../src/core/providers.js";
 import { createFacesInView } from "../../src/senses/faces-in-view.js";
 import {
   createLessons,

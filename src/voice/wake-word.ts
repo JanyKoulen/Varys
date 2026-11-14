@@ -1,6 +1,7 @@
 import { join } from "node:path";
-import type { Pcm16Mono16k, Unsubscribe, WakeDetection, WakeWord } from "../core/index.js";
+import type { Unsubscribe } from "../core/event-bus.js";
 import { requireModel } from "../core/model-store.js";
+import type { Pcm16Mono16k, WakeDetection, WakeWord } from "../core/providers.js";
 import { applyGain, pcm16ToFloat } from "./audio.js";
 import type { VoiceConfig, WakeWordSettings } from "./config.js";
 import { keywordSpotterModel } from "./model-catalog.js";

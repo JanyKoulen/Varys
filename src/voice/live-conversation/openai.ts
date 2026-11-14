@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { HandOff, LiveConversation, LiveSession, VoiceProfile } from "../../core/index.js";
+import type { HandOff, LiveConversation, LiveSession, VoiceProfile } from "../../core/providers.js";
 import { errorMessage, isRecord } from "../../core/unknown.js";
 import { pcm16ToBytes } from "../audio.js";
 import { createAudioPacer } from "../audio-pacer.js";

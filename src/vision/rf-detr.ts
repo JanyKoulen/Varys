@@ -1,5 +1,5 @@
-import type { SeenObject } from "../core/index.js";
 import { objectNames } from "../core/objects.js";
+import type { SeenObject } from "../core/providers.js";
 import { type RgbImage, resizeRgb } from "./image.js";
 import type { FloatTensor } from "./onnx.js";
 

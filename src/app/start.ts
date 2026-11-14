@@ -44,7 +44,7 @@ import {
 } from "../sensors/computer-audio.js";
 import { MAC_AUDIO_DEVICE_ID, MAC_AUDIO_NAME, startMacAudio } from "../sensors/mac-audio.js";
 import { COMPUTER_DEVICE_ID } from "../sensors/protocol.js";
-import { startServer } from "../server/index.js";
+import { startServer } from "../server/start.js";
 import { parseAppConfig, readConfigFile, savePlaceChoice } from "../setup/config.js";
 import { defaultCliCommand } from "../setup/doctor.js";
 import { hookLocations, hookStatus } from "../setup/hooks.js";
@@ -54,20 +54,18 @@ import {
   placeholderWarning,
   withoutEmptyKey,
 } from "../setup/openai-key.js";
-import { attachFrame, parseVisionConfig, removeLeftoverFrames } from "../vision/index.js";
+import { attachFrame, removeLeftoverFrames } from "../vision/capture.js";
+import { parseVisionConfig } from "../vision/config.js";
 import { type AnswerCapture, createAnswerCapture } from "../voice/answer-capture.js";
 import { closingTone, heardTone, wakeChime, workingTone } from "../voice/chime.js";
+import { parseVoiceConfig, spokenLanguage } from "../voice/config.js";
 import { createEars, type Ears } from "../voice/hearing.js";
-import {
-  createLiveConversation,
-  createWakeWord,
-  parseVoiceConfig,
-  spokenLanguage,
-} from "../voice/index.js";
+import { createLiveConversation } from "../voice/live-conversation/index.js";
 import { connectWebSocket } from "../voice/live-conversation/openai.js";
 import { createMicDiagnostics, observeMicrophones } from "../voice/mic-diagnostics.js";
 import { unheardSpeech } from "../voice/speech.js";
 import { loadSpeechDetectors } from "../voice/speech-detector.js";
+import { createWakeWord } from "../voice/wake-word.js";
 import { openYourVoice, voiceFileName, type YourVoice } from "../voice/your-voice.js";
 import { type App, createApp, type Device } from "./app.js";
 import { agentsNeedingLogin, recordLogin } from "./login-state.js";

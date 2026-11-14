@@ -1,8 +1,8 @@
 import { rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 import type { FetchLike } from "../core/http.js";
-import { varysPaths } from "../core/index.js";
 import { installModel } from "../core/model-store.js";
+import { varysPaths } from "../core/paths.js";
 import { errorCode } from "../core/unknown.js";
 
 export interface ModelSpec {

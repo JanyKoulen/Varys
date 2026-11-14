@@ -1,5 +1,5 @@
 import jpeg from "jpeg-js";
-import type { JpegBytes } from "../core/index.js";
+import type { JpegBytes } from "../core/providers.js";
 
 /** Packed 8-bit RGB pixels, row by row. */
 export interface RgbImage {

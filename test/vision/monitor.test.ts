@@ -1,11 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  createEventBus,
-  type FrameSource,
-  type JpegBytes,
-  type PersonDetector,
-  type VarysEvent,
-} from "../../src/core/index.js";
+import { createEventBus } from "../../src/core/event-bus.js";
+import type { VarysEvent } from "../../src/core/events.js";
+import type { FrameSource, JpegBytes, PersonDetector } from "../../src/core/providers.js";
 import { parseVisionConfig } from "../../src/vision/config.js";
 import { createPresenceMonitor, presenceSettings } from "../../src/vision/monitor.js";
 import type { PresenceEvent } from "../../src/vision/presence.js";

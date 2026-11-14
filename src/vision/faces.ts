@@ -1,4 +1,4 @@
-import type { SeenFace } from "../core/index.js";
+import type { SeenFace } from "../core/providers.js";
 import { type RgbImage, resizeRgb } from "./image.js";
 import type { FloatTensor, ModelRunner } from "./onnx.js";
 

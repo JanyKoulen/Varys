@@ -1,5 +1,5 @@
 import { type FetchLike, requestControl } from "../../core/http.js";
-import type { TextToSpeech } from "../../core/index.js";
+import type { TextToSpeech } from "../../core/providers.js";
 import { isRecord } from "../../core/unknown.js";
 import {
   baseLanguage,

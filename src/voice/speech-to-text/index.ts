@@ -1,4 +1,4 @@
-import type { SpeechToText } from "../../core/index.js";
+import type { SpeechToText } from "../../core/providers.js";
 import { createProvider, type VoiceConfig } from "../config.js";
 import type { SpeechToTextDependencies } from "./provider.js";
 import { speechToTextProviders } from "./providers.js";

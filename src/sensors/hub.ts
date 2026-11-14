@@ -6,7 +6,7 @@ import type {
   FrameSource,
   JpegBytes,
   Photo,
-} from "../core/index.js";
+} from "../core/providers.js";
 import {
   type AudioPeer,
   createMicrophoneInput,

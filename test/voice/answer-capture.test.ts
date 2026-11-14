@@ -2,7 +2,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import type { AudioSource } from "../../src/core/index.js";
+import type { AudioSource } from "../../src/core/providers.js";
 import { createAnswerCapture, createAnswerCaptureWith } from "../../src/voice/answer-capture.js";
 import { parseVoiceConfig } from "../../src/voice/config.js";
 import type { SpeechDetector, SpeechSegment } from "../../src/voice/speech-detector.js";

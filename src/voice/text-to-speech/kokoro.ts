@@ -1,6 +1,6 @@
 import { join } from "node:path";
-import type { AudioChunk, TextToSpeech } from "../../core/index.js";
 import { requireModel } from "../../core/model-store.js";
+import type { AudioChunk, TextToSpeech } from "../../core/providers.js";
 import { createAsyncQueue } from "../async-queue.js";
 import { floatToPcm16 } from "../audio.js";
 import { optionalNumber, optionalString } from "../config-values.js";

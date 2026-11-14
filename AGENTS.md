@@ -28,7 +28,7 @@ From the bottom up:
 | 1 | `core` | The words every part shares: events (`events.ts`), the interfaces Varys plugs parts in through (`providers.ts`: microphones, cameras, speech, agents), the event bus, paths, private files, the trace file, model downloads, small helpers. Imports nothing else. |
 | 2 | `sensors` | Devices: the hub for paired phones and boards, the Mac's and other computers' own audio, network cameras. `sensors/page` is the phone's browser page. |
 | 2 | `memory` | Varys's own files: the user's profile, recent events, the shelf of sessions and tasks, the day's session. |
-| 3 | `voice` | Between sound and words: wake word, hearing, speech-to-text, text-to-speech, the live voice. Its `index.ts` has a map of its files. |
+| 3 | `voice` | Between sound and words: wake word, hearing, speech-to-text, text-to-speech, the live voice. `src/voice/README.md` maps its files. |
 | 3 | `vision` | Between frames and meaning: person, face and object detection, presence, key frames. |
 | 3 | `agents` | Running coding agents: one kind per file (`claude-code.ts`, `codex.ts`, `command.ts` for any command; listed in `kinds.ts`), how each is started (`*-args.ts`) and read (`*-output.ts`), sessions, and the rules every run is told. |
 | 3 | `console` | The console page's protocol and page (`console/page`). |
