@@ -28,7 +28,7 @@ import { profileFileName, profileMaxChars } from "../memory/profile.js";
 import { loadRoutines } from "../routines/load.js";
 import { parseVisionConfig } from "../vision/config.js";
 import { faceFileName, faceProgress } from "../vision/your-face.js";
-import { pickedKeys } from "../voice/config.js";
+import { parseVoiceConfig, pickedKeys } from "../voice/config.js";
 import { voiceFileName, voiceProgress } from "../voice/your-voice.js";
 import { parseAppConfig, readConfigFile, usesOpenAI } from "./config.js";
 import { hookLocations, hookStatus, varysEntryIn } from "./hooks.js";
@@ -148,7 +148,10 @@ export async function doctor(deps: DoctorDependencies): Promise<number> {
     return report.problems();
   }
   const cli = deps.cliCommand ?? defaultCliCommand();
-  const settings = await checkConfig(paths.config, report);
+  const settings = await checkConfig(paths.config, report, {
+    env: deps.env,
+    modelsDir: paths.models,
+  });
   const agents = await checkAgents(deps, settings, cli, report);
   await checkHooks(deps, agents, cli, report);
   await checkKeys(deps, settings.config, report);
@@ -198,11 +201,21 @@ interface Settings {
   kinds: readonly AgentKind[];
 }
 
-async function checkConfig(path: string, { pass, problem }: Report): Promise<Settings> {
+async function checkConfig(
+  path: string,
+  { pass, problem }: Report,
+  voice: Parameters<typeof parseVoiceConfig>[1],
+): Promise<Settings> {
   try {
     const config = await readConfigFile(path);
     const agents = parseAppConfig(config).agent;
-    pass(`Config: ${path}`);
+    // `varys start` reads the voice settings on their own and turns only the voice off.
+    try {
+      parseVoiceConfig(config, voice);
+      pass(`Config: ${path}`);
+    } catch (error) {
+      problem(`Voice is off: ${errorMessage(error)}`, `correct ${path}.`);
+    }
     return {
       config,
       defaultAgent: agents.default,

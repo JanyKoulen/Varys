@@ -290,6 +290,19 @@ describe("doctor", () => {
     );
   });
 
+  it("says when config.json turns the voice off, as `varys start` would", async () => {
+    await healthy();
+    const config = defaultConfig("local", "claude-code");
+    const voice = { ...(config.voice as object), textToSpeech: { provider: "kokor" } };
+    await writeFile(paths().config, JSON.stringify({ ...config, voice }));
+    expect(await doctor(deps())).toBe(1);
+    expect(errors.slice(0, 2)).toEqual([
+      '! Voice is off: voice.textToSpeech.provider must be one of "openai", "kokoro", "elevenlabs"',
+      `  Fix: correct ${paths().config}.`,
+    ]);
+    expect(lines).not.toContain(`✓ Config: ${paths().config}`);
+  });
+
   it("lists the local models that are missing, with how to get them", async () => {
     await healthy();
     const missing = deps({
