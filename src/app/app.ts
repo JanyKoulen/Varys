@@ -58,6 +58,7 @@ import { takePhoto } from "../vision/photos.js";
 import type { Speech, SpeechStart } from "../voice/speech.js";
 import { createApprovals, type RunningTask } from "./approvals.js";
 import { createAsking } from "./asking.js";
+import { createSessionHooks } from "./session-hooks.js";
 import { createSpeaking } from "./speaking.js";
 import { createWaits } from "./waits.js";
 
@@ -580,6 +581,8 @@ export function createApp(parts: AppParts): App {
     log,
   });
 
+  const sessions = createSessionHooks({ agents, shelf, switchboard, approvals, conversation, log });
+
   const control: ControlHandlers = {
     say: (text, deviceId, agent, urgency) => {
       if (agent === undefined) return speak(text, deviceId);
@@ -618,69 +621,11 @@ export function createApp(parts: AppParts): App {
     when: (request) => waits.when(request),
     watches: () => waits.list(),
     cancelWhen: (event) => waits.cancel(event),
-    checkIn: async (checkIn) => {
-      const before = agents.get(checkIn.agent.id);
-      const known = before !== undefined && before.state !== "ended";
-      const { id, name } = agents.checkIn(checkIn);
-      if (!known) log(`${name} checked in`);
-      const after = agents.get(id);
-      // Only news: the heartbeat checks in every half minute.
-      if (after !== undefined && (!known || before?.name !== name)) shelf.session(after);
-      return name;
-    },
-    checkOut: async (id, origin) => {
-      if (origin.sessionId !== undefined) approvals.sessionEnded(origin.sessionId);
-      const ended = agents.checkOut(id, origin);
-      if (ended !== undefined) shelf.session(ended);
-    },
-    status: async (update) => {
-      if (update.sessionId !== undefined) approvals.sessionEvent(update.sessionId, update.event);
-      const agent = agents.update(update);
-      if (agent === undefined) return;
-      shelf.session(agent);
-      if (update.event === "SessionStart") log(`${agent.name} session started`);
-      // It has waited a minute for the user since its turn ended: they didn't see it end.
-      if (update.event === "Notification" && update.state === "idle") {
-        void switchboard
-          .unanswered(agent)
-          .then((said) => {
-            if (said) log(`said ${agent.name}'s outcome: it was waiting for the user`);
-          })
-          .catch((error: unknown) =>
-            log(`couldn't say ${agent.name}'s outcome: ${errorMessage(error)}`),
-          );
-        return;
-      }
-      if (update.event !== "Stop" && update.event !== "agent-turn-complete") return;
-      // Its answer to what the user told it is said; the log still shows it finished.
-      // Not awaited: the hook that reported it mustn't wait for the speech.
-      void switchboard
-        .finished(agent, update.reply)
-        .then((said) => {
-          if (said) conversation.add(speakerName(agent.name), update.reply ?? "Done.");
-        })
-        .catch((error: unknown) =>
-          log(`couldn't say ${agent.name}'s answer: ${errorMessage(error)}`),
-        );
-      const resume =
-        update.harness === undefined || update.sessionId === undefined
-          ? undefined
-          : resumeCommand(update.harness, update.sessionId, update.folder);
-      log(`${agent.name} finished${update.note === undefined ? "" : `: ${update.note}`}`, {
-        kind: "done",
-        ...(resume === undefined ? {} : { resume }),
-      });
-    },
+    checkIn: (checkIn) => sessions.checkIn(checkIn),
+    checkOut: (id, origin) => sessions.checkOut(id, origin),
+    status: (update) => sessions.status(update),
     agents: async (withinMs) => (withinMs === undefined ? agents.list() : agents.active(withinMs)),
-    rename: async (who, name) => {
-      const old = agents.rename(who, name);
-      if (old !== undefined) {
-        log(`renamed ${old} to ${name}`);
-        const renamed = agents.find(name);
-        if (renamed !== undefined) shelf.session(renamed);
-      }
-      return old;
-    },
+    rename: (who, name) => sessions.rename(who, name),
     use: async (role, device, place) => {
       if (parts.places === undefined) throw new Error("Varys has no devices to pick from yet.");
       return parts.places.choose(role, device, place);
