@@ -119,6 +119,9 @@ describe("command agent answers", () => {
     });
     const failed = commandReply(result({ exitCode: 1, stderr: "Error: not logged in" }), spec());
     expect(failed).toMatchObject({ ok: false, error: "auth" });
+    const work = "Updated the changelog info.\nfixing the login form failed";
+    const crashed = commandReply(result({ exitCode: 1, stdout: work, stderr: "Error" }), spec());
+    expect(crashed).toMatchObject({ ok: false, error: "crash" });
     const missing = Object.assign(new Error("spawn aider ENOENT"), { code: "ENOENT" });
     expect(commandReply(result({ spawnError: missing }), spec())).toMatchObject({
       error: "unavailable",

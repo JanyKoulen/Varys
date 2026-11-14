@@ -5,7 +5,13 @@ import type { Agent, AgentAvailability, AgentReply, AgentRequest } from "../core
 import { agentEnvironment } from "./environment.js";
 import type { AgentKind } from "./kind.js";
 import { type CommandResult, runCommand, runsProgram } from "./process.js";
-import { clampSpoken, classifyFailure, outputTail, parseStructuredReply } from "./reply.js";
+import {
+  clampSpoken,
+  classifyFailure,
+  errorText,
+  outputTail,
+  parseStructuredReply,
+} from "./reply.js";
 
 // Any agent that runs from the command line, plugged in through config.json without code, e.g.
 //
@@ -170,7 +176,7 @@ export function commandReply(result: CommandResult, spec: CommandAgentSpec): Age
   }
   if (result.exitCode !== 0) {
     const output = `${result.stderr}\n${result.stdout}`;
-    reply.error = classifyFailure(output);
+    reply.error = classifyFailure(errorText(result.stderr, result.stdout));
     reply.detail = `${label} exited with ${result.exitCode ?? result.signal}: ${outputTail(output)}`;
     return reply;
   }

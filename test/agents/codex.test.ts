@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { codexArgs, codexToolName, createCodexAgent } from "../../src/agents/codex.js";
+import { codexArgs, codexReply, codexToolName, createCodexAgent } from "../../src/agents/codex.js";
 import { codexItemTool } from "../../src/agents/codex-session.js";
 import type { AgentRequest, ToolGrant } from "../../src/core/providers.js";
 import { isVarysTool } from "../../src/core/varys-tools.js";
@@ -124,6 +124,25 @@ describe("codexArgs", () => {
     ["malformed MCP tool names", [{ kind: "mcp", server: "varys", tools: ["say;rm"] }]],
   ])("refuses %s", (_label, tools) => {
     expect(codexArgs(request({ tools }), { cwd }, files).ok).toBe(false);
+  });
+});
+
+describe("codexReply", () => {
+  it("reads a failure from stderr, not from the work in the events", () => {
+    const work = {
+      type: "item.completed",
+      item: { type: "agent_message", text: "Fixed the login form" },
+    };
+    const result = {
+      exitCode: 1,
+      signal: null,
+      stdout: `${JSON.stringify(work)}\n`,
+      stderr: "thread 'main' panicked\n",
+      timedOut: false,
+      aborted: false,
+    };
+    expect(codexReply(result, undefined)).toMatchObject({ ok: false, error: "crash" });
+    expect(codexReply({ ...result, stderr: "Error: not logged in" }, undefined).error).toBe("auth");
   });
 });
 

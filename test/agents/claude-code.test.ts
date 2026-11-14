@@ -493,6 +493,15 @@ ${source}
     }
   });
 
+  it("reads why a streamed run failed from its error, not from the work it did", async () => {
+    const claude = await agentOn(`
+  process.stdout.write(JSON.stringify({ type: "assistant", text: "The page I opened says: please log in to continue." }) + "\\n");
+  process.stderr.write("fatal: the socket closed\\n");
+  process.exitCode = 1;`);
+    const reply = await claude.run(request({ onProgress: () => {} }));
+    expect(reply).toMatchObject({ ok: false, error: "crash" });
+  });
+
   it("times out a run that hangs", async () => {
     const reply = await agent("hang").run(request({ timeoutMs: 300 }));
     expect(reply).toEqual({ ok: false, spoken: "", error: "timeout" });

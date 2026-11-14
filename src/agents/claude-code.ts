@@ -28,6 +28,7 @@ import {
   clampSpoken,
   classifyFailure,
   createSpokenFieldReader,
+  errorText,
   outputTail,
   parseStructuredReply,
   replyInstructionsIn,
@@ -613,7 +614,8 @@ export function claudeCodeReply(result: CommandResult): AgentReply {
     return {
       ok: false,
       spoken: "",
-      error: classifyFailure(output),
+      // In stream-json, stdout is the whole run, which can mention anything: read the error.
+      error: classifyFailure(errorText(result.stderr, result.stdout)),
       detail: `claude exited with ${result.exitCode ?? result.signal}: ${outputTail(output)}`,
     };
   }

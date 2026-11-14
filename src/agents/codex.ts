@@ -316,7 +316,8 @@ export function codexReply(result: CommandResult, lastMessage: string | undefine
 
   if (events.failure !== undefined || result.exitCode !== 0 || lastMessage === undefined) {
     const output = events.failure ?? `${result.stderr}\n${result.stdout}`;
-    reply.error = classifyFailure(output);
+    // Its stdout is the run's events, which can mention anything; the error is in stderr.
+    reply.error = classifyFailure(events.failure ?? outputTail(result.stderr));
     reply.detail = `codex exited with ${result.exitCode ?? result.signal}: ${outputTail(output)}`;
     return reply;
   }

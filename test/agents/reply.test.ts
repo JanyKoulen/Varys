@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 import { claudeCodeArgs } from "../../src/agents/claude-code.js";
 import { codexPrompt } from "../../src/agents/codex.js";
 import {
+  classifyFailure,
   createSpokenFieldReader,
+  errorText,
   finalReply,
   replyInstructions,
   replyInstructionsIn,
@@ -80,5 +82,52 @@ describe("replyInstructionsIn", () => {
       `What's on today?\n\n${replyInstructionsIn("German")}`,
     );
     expect(codexPrompt(request)).toBe(`What's on today?\n\n${replyInstructions}`);
+  });
+});
+
+describe("classifyFailure", () => {
+  it("reads a logged-out agent's error as auth", () => {
+    for (const text of [
+      "Error: not logged in",
+      "Not logged in · Please run /login",
+      "Invalid API key · Please run /login",
+      "Login required",
+      "Please log in to continue",
+      "Your session expired; sign in again",
+      "unexpected status 401 Unauthorized",
+      "Authentication failed",
+      'API Error: {"type":"error","error":{"type":"authentication_error"}}',
+      "OAuth token has expired. Please obtain a new token.",
+    ]) {
+      expect(classifyFailure(text), text).toBe("auth");
+    }
+  });
+
+  it("doesn't take login words inside other words, or in the work, as auth", () => {
+    for (const text of [
+      "Wrote the changelog info",
+      "Closed the dialog index",
+      "fixing the login form failed",
+      "Added authentication to the API, but the tests fail",
+    ]) {
+      expect(classifyFailure(text), text).toBe("crash");
+    }
+  });
+
+  it("reads limits as rate_limit", () => {
+    expect(classifyFailure("Claude AI usage limit reached")).toBe("rate_limit");
+    expect(classifyFailure("429 Too Many Requests")).toBe("rate_limit");
+    expect(classifyFailure("Rate limit exceeded")).toBe("rate_limit");
+  });
+});
+
+describe("errorText", () => {
+  it("takes the end of stderr, or of stdout when stderr is empty", () => {
+    expect(errorText("warming up\nError: not logged in\n", "the login form")).toBe(
+      "warming up\nError: not logged in",
+    );
+    expect(errorText("", "1\n2\n3\n4\n5\n6\nError: login required")).toBe(
+      "3\n4\n5\n6\nError: login required",
+    );
   });
 });

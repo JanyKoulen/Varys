@@ -84,24 +84,50 @@ export function clampSpoken(text: string): string {
   return `${trimmed.slice(0, maxSpokenLength - 1).trimEnd()}…`;
 }
 
-/** Best-effort classification of an agent's error text. Agents report most failures as text. */
+const rateLimited = /\brate[ _-]?limit|\busage limit\b|\btoo many requests\b|\b429\b|\bquota\b/i;
+
+// Whole phrases only: "login" alone is in "fixing the login form failed", which is no sign
+// that the agent itself is logged out.
+const loggedOut = new RegExp(
+  [
+    String.raw`\bnot (logged|signed) in\b`,
+    String.raw`\b(log ?in|sign ?in|authentication) required\b`,
+    String.raw`\bplease (log|sign) ?in\b`,
+    String.raw`\b(log|sign) ?in again\b`,
+    String.raw`\brun /login\b`,
+    String.raw`\bauthentication[ _](failed|error)\b`,
+    String.raw`\b(oauth |access )?token (has )?expired\b`,
+    String.raw`\bfailed to authenticate\b`,
+    String.raw`\bunauthori[sz]ed\b`,
+    String.raw`\b401\b`,
+    String.raw`\binvalid api key\b`,
+    String.raw`\b(invalid|expired|missing) credentials\b`,
+  ].join("|"),
+  "i",
+);
+
+/**
+ * Best-effort classification of an agent's error text. Agents report most failures as text.
+ * Give it the error alone (see `errorText`), never a whole transcript: the work an agent did
+ * can mention logins or limits without being stopped by one.
+ */
 export function classifyFailure(text: string): AgentError {
-  if (/rate.?limit|usage limit|too many requests|\b429\b|quota/i.test(text)) {
-    return "rate_limit";
-  }
-  if (
-    /not logged in|log ?in|authenticat|unauthori[sz]ed|\b401\b|invalid api key|credentials/i.test(
-      text,
-    )
-  ) {
-    return "auth";
-  }
+  if (rateLimited.test(text)) return "rate_limit";
+  if (loggedOut.test(text)) return "auth";
   return "crash";
 }
 
 /** Last few lines of output, for logs. Never spoken. */
 export function outputTail(text: string, lines = 5): string {
   return text.trim().split(/\r?\n/).slice(-lines).join("\n");
+}
+
+/**
+ * Where a failed run's error is: the end of what it wrote to stderr, or the end of stdout for an
+ * agent that writes its errors there and leaves stderr empty.
+ */
+export function errorText(stderr: string, stdout: string): string {
+  return outputTail(stderr) || outputTail(stdout);
 }
 
 /**
