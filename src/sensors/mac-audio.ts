@@ -302,13 +302,16 @@ export function createMacAudioPeer(options: MacAudioOptions): AudioPeer {
         close();
         return;
       }
-      // Code 3: the Mac's audio devices changed, as when headphones come in.
-      if (!restarts.tryAgain(startedAt, code === 3)) {
+      // Code 3: the Mac's audio devices changed, as when headphones come in: a helper that was
+      // running starts again at once. One that stops for it before it got going, as with a
+      // device that keeps dropping in and out, waits and counts as stopping.
+      const changed = code === 3 && ready && now() - startedAt >= RESTART_MS;
+      if (!restarts.tryAgain(startedAt, changed)) {
         options.log("Mac audio keeps stopping; using the console page in Chrome instead");
         close();
         return;
       }
-      restart = setTimeout(launch, code === 3 ? 0 : RESTART_MS);
+      restart = setTimeout(launch, changed ? 0 : RESTART_MS);
       restart.unref?.();
     };
     helper.on("exit", exited);

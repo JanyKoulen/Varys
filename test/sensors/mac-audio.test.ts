@@ -74,6 +74,15 @@ function setup() {
   return { peer, helpers, lines, heard, pulled: () => pulled, closed: () => closed };
 }
 
+/** The newest helper is up and running a while, then the Mac's audio devices change. */
+async function devicesChange(t: ReturnType<typeof setup>) {
+  const helper = t.helpers.at(-1);
+  helper?.stderr.write("ready\n");
+  await vi.advanceTimersByTimeAsync(2000);
+  helper?.exit(3);
+  await vi.advanceTimersByTimeAsync(0);
+}
+
 afterEach(() => {
   vi.useRealTimers();
 });
@@ -189,8 +198,7 @@ describe("Mac audio", () => {
   it("starts the helper again when the Mac's audio devices change, and gives up without the microphone", async () => {
     vi.useFakeTimers();
     const t = setup();
-    t.helpers[0]?.exit(3);
-    await vi.advanceTimersByTimeAsync(0);
+    await devicesChange(t);
     expect(t.helpers).toHaveLength(2);
     expect(t.closed()).toBe(false);
     t.helpers[1]?.exit(2);
@@ -198,6 +206,24 @@ describe("Mac audio", () => {
     expect(t.helpers).toHaveLength(2);
     expect(t.closed()).toBe(true);
     expect(t.lines).toContain("Mac audio is off; using the console page in Chrome instead");
+  });
+
+  it("waits before starting again a helper that keeps stopping for a device change before it is ready", async () => {
+    vi.useFakeTimers();
+    const t = setup();
+    // A headset that keeps dropping in and out: each helper stops before it gets going.
+    t.helpers[0]?.exit(3);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(t.helpers).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(t.helpers).toHaveLength(2);
+    for (let attempt = 0; attempt < 5; attempt++) {
+      t.helpers.at(-1)?.exit(3);
+      await vi.advanceTimersByTimeAsync(2000);
+    }
+    expect(t.helpers).toHaveLength(6);
+    expect(t.closed()).toBe(true);
+    expect(t.lines).toContain("Mac audio keeps stopping; using the console page in Chrome instead");
   });
 
   it("doesn't ask for System Audio Recording once the Mac's sound came through, nor twice", async () => {
@@ -212,8 +238,7 @@ describe("Mac audio", () => {
     const heard = setup();
     heard.helpers[0]?.stdout.write(Buffer.from([0x00, 0x00, 0x10, 0x00]));
     await vi.advanceTimersByTimeAsync(0);
-    heard.helpers[0]?.exit(3);
-    await vi.advanceTimersByTimeAsync(0);
+    await devicesChange(heard);
     heard.helpers[1]?.stderr.write(`${hint}\n`);
     await vi.advanceTimersByTimeAsync(0);
     expect(asked(heard)).toBe(0);
@@ -224,8 +249,7 @@ describe("Mac audio", () => {
     never.helpers[0]?.stdout.write(Buffer.from([0x05, 0x00, 0x00, 0x00]));
     never.helpers[0]?.stderr.write(`${hint}\n`);
     await vi.advanceTimersByTimeAsync(0);
-    never.helpers[0]?.exit(3);
-    await vi.advanceTimersByTimeAsync(0);
+    await devicesChange(never);
     never.helpers[1]?.stderr.write(`${hint}\n`);
     await vi.advanceTimersByTimeAsync(0);
     expect(asked(never)).toBe(1);
