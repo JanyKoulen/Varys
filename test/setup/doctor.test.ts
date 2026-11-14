@@ -430,6 +430,17 @@ describe("doctor", () => {
     );
   });
 
+  it("says when it can't read Claude Code's settings, rather than that hooks are missing", async () => {
+    await healthy();
+    const file = join(user(), ".claude", "settings.json");
+    await writeFile(file, `// mine\n${await readFile(file, "utf8")}`);
+    expect(await doctor(deps())).toBe(1);
+    expect(errors[0]).toBe(
+      `! Varys can't read ${file} (not plain JSON), so it can't check Claude Code's hooks.`,
+    );
+    expect(errors[1]).toBe("  Fix: make it plain JSON again, then run `varys hooks install`.");
+  });
+
   it("flags a place without a speaker and notes one without a camera", async () => {
     await healthy();
     const problems = await doctor(

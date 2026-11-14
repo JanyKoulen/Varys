@@ -324,9 +324,25 @@ export async function updateHooks({ locations, cli, say, only }: HookOptions): P
   return problems;
 }
 
-/** The Varys entry point a command runs, e.g. `/old/varys/dist/cli/main.js`, if it shows one. */
+/**
+ * The Varys entry point a command runs, e.g. `/old/varys/dist/cli/main.js`, if it shows one. A
+ * path in quotes is read whole, spaces and all.
+ */
 export function varysEntryIn(text: string): string | undefined {
-  return /[^\s"'`,[\]=]*main\.js/.exec(text)?.[0];
+  const found = /'([^']*main\.js)'|"([^"]*main\.js)"|[^\s"'`,[\]=]*main\.js/.exec(text);
+  return found === null ? undefined : (found[1] ?? found[2] ?? found[0]);
+}
+
+/** The commands in an event's hook groups. */
+function commandsIn(groups: unknown): string[] {
+  if (!Array.isArray(groups)) return [];
+  return groups.flatMap((group) =>
+    isRecord(group) && Array.isArray(group.hooks)
+      ? group.hooks.flatMap((hook) =>
+          isRecord(hook) && typeof hook.command === "string" ? [hook.command] : [],
+        )
+      : [],
+  );
 }
 
 export interface HookState {
@@ -344,27 +360,46 @@ export interface HookState {
   codexTaken?: string;
   /** Codex's hooks.json has Varys's hooks. */
   codexHooks: boolean;
+  /** Why Claude Code's settings file couldn't be read, e.g. it isn't plain JSON. */
+  claudeUnreadable?: string;
+  /** Why Codex's hooks.json couldn't be read. */
+  codexHooksUnreadable?: string;
   /** With `cli`: Codex's hooks.json has every hook this copy of Varys installs, running it. */
   codexHooksCurrent?: boolean;
+}
+
+/** A settings file as an object, or why it couldn't be read; empty when it doesn't exist. */
+async function readSettings(path: string): Promise<{ json: Json; error?: string }> {
+  try {
+    return { json: await readJsonObject(path) };
+  } catch (error) {
+    // JSON.parse's own message quotes the file, newlines and all.
+    return {
+      json: {},
+      error: error instanceof SyntaxError ? "not plain JSON" : errorMessage(error),
+    };
+  }
 }
 
 export async function hookStatus(
   locations: HookLocations,
   cli?: readonly string[],
 ): Promise<HookState> {
-  const claude = await readJsonObject(locations.claudeSettings).catch(() => ({}) as Json);
-  const installed = (claude.hooks ?? {}) as Json;
+  const claude = await readSettings(locations.claudeSettings);
+  const installed = recordOrEmpty(claude.json.hooks);
   // Only root keys: a `notify` inside a table is another setting.
   const codexText = tomlParts(
     (await exists(locations.codexConfig)) ? await readFile(locations.codexConfig, "utf8") : "",
   ).root;
-  const codexFile = await readJsonObject(locations.codexHooks).catch(() => ({}) as Json);
-  const codexInstalled = (codexFile.hooks ?? {}) as Json;
+  const codexFile = await readSettings(locations.codexHooks);
+  const codexInstalled = recordOrEmpty(codexFile.json.hooks);
   const state: HookState = {
     claude: allClaudeEvents.some((event) => hasVarys(installed[event])),
     codex: varysNotifyLine.test(codexText),
     codexHooks: allCodexEvents.some((event) => hasVarys(codexInstalled[event], isCodexHook)),
   };
+  if (claude.error !== undefined) state.claudeUnreadable = claude.error;
+  if (codexFile.error !== undefined) state.codexHooksUnreadable = codexFile.error;
   if (cli !== undefined) {
     state.claudeCurrent = claudeHooks(cli).every(([event, hook]) =>
       JSON.stringify(installed[event] ?? []).includes(JSON.stringify(hook.command)),
@@ -374,9 +409,7 @@ export async function hookStatus(
     if (state.claude && missing.length > 0) state.claudeMissing = missing;
     if (state.claude && !state.claudeCurrent) {
       const ours = allClaudeEvents.flatMap((event) =>
-        JSON.stringify(installed[event] ?? [])
-          .split('"command":')
-          .filter((part) => isClaudeHook(part)),
+        commandsIn(installed[event]).filter(isClaudeHook),
       );
       const runs = ours.map(varysEntryIn).find((entry) => entry !== cli.at(-1));
       if (runs !== undefined) state.claudeRuns = runs;

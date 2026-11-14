@@ -359,7 +359,12 @@ async function checkHooks(
     plugin === undefined &&
     (await exists(dirname(locations.claudeSettings)))
   ) {
-    if (!hooks.claude) {
+    if (hooks.claudeUnreadable !== undefined) {
+      problem(
+        `Varys can't read ${locations.claudeSettings} (${hooks.claudeUnreadable}), so it can't check Claude Code's hooks.`,
+        `make it plain JSON again, then ${hookFix}`,
+      );
+    } else if (!hooks.claude) {
       problem(
         "Claude Code's hooks aren't installed, so Varys can't tell you when it finishes.",
         hookFix,
@@ -402,7 +407,12 @@ async function checkHooks(
     } else {
       pass("Codex notification installed");
     }
-    if (!hooks.codexHooks) {
+    if (hooks.codexHooksUnreadable !== undefined) {
+      problem(
+        `Varys can't read ${locations.codexHooks} (${hooks.codexHooksUnreadable}), so it can't check Codex's hooks.`,
+        `make it plain JSON again, then ${hookFix}`,
+      );
+    } else if (!hooks.codexHooks) {
       problem(
         "Codex's hooks aren't installed, so Varys doesn't see a Codex session until its first turn ends.",
         hookFix,

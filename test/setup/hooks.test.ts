@@ -167,6 +167,23 @@ describe("agent hooks", () => {
     await writeFile(join(home, ".claude", "settings.json"), "{ not json");
     expect(await install()).toBe(1);
     expect(await readFile(join(home, ".claude", "settings.json"), "utf8")).toBe("{ not json");
+    expect((await hookStatus(locations())).claudeUnreadable).toBe("not plain JSON");
+  });
+
+  it("tells hooks of this copy in a folder with a space from another copy's", async () => {
+    const spaced = ["/usr/bin/node", "/home/sam/My Apps/varys/dist/cli/main.js"];
+    await mkdir(join(home, ".claude"));
+    await updateHooks({ locations: locations(), cli: spaced, say: () => {} });
+    // Set up by this copy before it had the PreToolUse hook.
+    const settings = await claudeSettings();
+    delete settings.hooks.PreToolUse;
+    await writeFile(join(home, ".claude", "settings.json"), JSON.stringify(settings));
+    const state = await hookStatus(locations(), spaced);
+    expect(state).toMatchObject({ claudeCurrent: false, claudeMissing: ["PreToolUse"] });
+    expect(state.claudeRuns).toBeUndefined();
+    expect(await hookStatus(locations(), cli)).toMatchObject({
+      claudeRuns: "/home/sam/My Apps/varys/dist/cli/main.js",
+    });
   });
 
   it("sets Codex's notify program before any table, once, and removes it again", async () => {
