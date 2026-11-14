@@ -3,7 +3,7 @@ import { clockTime } from "../core/clock.js";
 import type { EventBus, Unsubscribe } from "../core/event-bus.js";
 import { placeOf, type VarysEvent } from "../core/events.js";
 import { objectEventText, objectWords } from "../core/objects.js";
-import { soundKind, soundSureness } from "../core/sounds.js";
+import { soundKind, soundStoppedAfter, soundSureness, stoppedSound } from "../core/sounds.js";
 import type { PlaceState } from "../server/places.js";
 import type { FacesInView } from "./faces-in-view.js";
 
@@ -121,7 +121,12 @@ export function createMoment(parts: MomentParts): Moment {
         if (place !== undefined) spoke.set(place, when);
         return;
       case "custom": {
-        if (event.source === "microphone") {
+        const stopped = event.source === "microphone" ? stoppedSound(event.name) : undefined;
+        if (stopped !== undefined && parts.heardAs?.(event.name) === undefined) {
+          const after = soundStoppedAfter(event.data);
+          const text = `${soundWords(stopped, parts.heardAs)} stopped${after === undefined ? "" : ` (${after})`}`;
+          keep({ at: when, ...where, name: event.name, text });
+        } else if (event.source === "microphone") {
           const sureness = soundSureness(event.data);
           const sure = sureness === undefined ? "" : ` (${sureness})`;
           const text = `heard ${soundWords(event.name, parts.heardAs)}${sure}`;

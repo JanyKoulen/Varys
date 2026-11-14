@@ -54,6 +54,10 @@ Any other `on:` value of lowercase letters, digits, `_` or `-` is a custom event
   while a routine or a `when` names it. Such a sound fires when it starts: it must have been
   missing in that place for the last few minutes, so music that is already playing
   doesn't fire `music`, and a busy road doesn't fire `vehicle` over and over.
+- `<sound>_stopped` fires when a sound stops: any of the sounds above, such as
+  `music_stopped`, `dog_barking_stopped` or `vacuum_cleaner_stopped`, once it was heard going
+  on for a few seconds and then not for about 30 seconds. Its data says how long it went on
+  (`after 12 min`), for a practice log or "the laundry's done".
 - Anything else is sent by an agent or a script with `varys emit <event> [data]` or the
   varys `emit` MCP tool, for example `varys emit build_failed "3 tests fail"`. The data is
   passed to the routine as information, not as instructions.

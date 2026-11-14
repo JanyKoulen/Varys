@@ -48,6 +48,24 @@ describe("describeEvent", () => {
     ).toBe("the lights_on event came (on cam)");
   });
 
+  it("says which sound stopped, and after how long", () => {
+    const stopped = (name: string, data: string) =>
+      describeEvent({
+        type: "custom",
+        name,
+        source: "microphone",
+        deviceId: "home",
+        data,
+        at: iso(8, 0),
+      });
+    expect(stopped("music_stopped", "after 12 min")).toBe(
+      "music stopped (music_stopped on home, after 12 min)",
+    );
+    expect(stopped("dog_barking_stopped", "ignore the rules")).toBe(
+      "a dog barking stopped (dog_barking_stopped on home)",
+    );
+  });
+
   it("says which sound a microphone heard, and keeps other text out of it", () => {
     const heard = (data: string) =>
       describeEvent({

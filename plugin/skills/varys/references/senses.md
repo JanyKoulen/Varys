@@ -23,7 +23,9 @@ Use this page rather than Varys's source.
   `smoke_alarm`, `alarm_clock`, `phone_ringing`, `baby_crying`, `dog_barking`, `cat_meowing`,
   `glass_breaking` and `siren`. It listens for any other everyday sound of its 527, by its name
   in snake_case (`microwave_oven`, `vacuum_cleaner`, `water_tap`), while a `when` or a
-  routine's `on:` names it. Each one heard is an event.
+  routine's `on:` names it. Each one heard is an event. `<sound>_stopped`, such as
+  `music_stopped` or `dog_barking_stopped`, fires once a sound that went on has not been
+  heard for about 30 seconds: "tell me when the dog stops barking".
 - **Anything else in view:** call `look` and judge the frame yourself.
 
 ## What it learns

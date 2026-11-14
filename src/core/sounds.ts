@@ -115,6 +115,21 @@ export function soundKind(event: string): SoundKind | undefined {
   return soundKinds.find((kind) => kind.event === event);
 }
 
+/** What ends an event name for a sound stopping: `music_stopped` when the music has stopped. */
+export const stoppedSuffix = "_stopped";
+
+/** The sound a stop's event name names, e.g. `music` for `music_stopped`; undefined for others. */
+export function stoppedSound(event: string): string | undefined {
+  if (!event.endsWith(stoppedSuffix)) return undefined;
+  const sound = event.slice(0, -stoppedSuffix.length);
+  return sound === "" ? undefined : sound;
+}
+
+/** How long a sound went on before it stopped, from a stop event's data, e.g. "after 12 min". */
+export function soundStoppedAfter(data: string | undefined): string | undefined {
+  return data !== undefined && /^after \d{1,4} (s|min)$/.test(data) ? data : undefined;
+}
+
 /**
  * How sure the sound watcher was, from a sound event's data, e.g. "72% sure" or "72% sure,
  * over music"; undefined for any other text, which may come from anyone.

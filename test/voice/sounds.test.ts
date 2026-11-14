@@ -224,6 +224,60 @@ describe("sound watcher", () => {
     expect(events[1]?.data).toBe("70% sure");
   });
 
+  it("hears a sound stop about thirty seconds after it was last heard", () => {
+    const { hear, sounds, events } = harness({ listen: [], wanted: () => ["music_stopped"] });
+    sounds([{ name: "Music", prob: 0.7 }]);
+    hear(2 + 5 * 60);
+    expect(events).toEqual([]);
+    // A song's quiet moment isn't the music stopping.
+    sounds([]);
+    hear(10);
+    sounds([{ name: "Music", prob: 0.7 }]);
+    hear(5);
+    expect(events).toEqual([]);
+    // Quiet, or other sounds, for half a minute: it stopped.
+    sounds([{ name: "Speech", prob: 0.6 }]);
+    hear(29);
+    expect(events).toEqual([]);
+    hear(1);
+    expect(events).toEqual([
+      {
+        type: "custom",
+        name: "music_stopped",
+        source: "microphone",
+        deviceId: "home",
+        data: "after 5 min",
+        at: expect.any(String),
+      },
+    ]);
+    // Once: it has to be heard going on again to stop again.
+    hear(120);
+    expect(events).toHaveLength(1);
+  });
+
+  it("hears a tuned sound stop, and not one that was barely heard", () => {
+    const { hear, sounds, events } = harness({ listen: [], wanted: () => ["dog_barking_stopped"] });
+    hear(2);
+    // One bark is a moment, not barking that goes on.
+    sounds([{ name: "Bark", prob: 0.6 }]);
+    hear(1);
+    sounds([]);
+    hear(60);
+    expect(events).toEqual([]);
+    sounds([{ name: "Bark", prob: 0.6 }]);
+    hear(20);
+    sounds([]);
+    hear(30);
+    expect(events).toMatchObject([{ name: "dog_barking_stopped", data: "after 19 s" }]);
+  });
+
+  it("names what can stop, and the stop names close to one that can't", () => {
+    const { watcher } = harness();
+    expect(watcher.soundsNear("music_stopped")).toEqual([]);
+    expect(watcher.soundsNear("doorbell_stopped")).toEqual([]);
+    expect(watcher.soundsNear("microwave_stopped")).toEqual(["microwave_oven_stopped"]);
+  });
+
   it("keeps a tuned sound's own cutoff, whatever the place usually sounds like", () => {
     const { hear, sounds, events, advance } = harness({ wanted: () => ["doorbell"] });
     sounds([{ name: "Doorbell", prob: 0.5 }]);

@@ -956,12 +956,14 @@ describe("app", () => {
       lookout: "listening for Microwave oven",
     });
     expect(lines.join("\n")).toContain("waiting for microwave_oven (listening for Microwave oven)");
+    const stop = await app.control.when({ event: "microwave_oven_stopped", say: "It's done." });
+    expect(stop).toMatchObject({ lookout: "listening for Microwave oven to stop" });
     const near = await app.control.when({ event: "microwave_beep", say: "Food's ready." });
     expect(near).toMatchObject({ near: ["microwave_oven", "beep", "microwave_appeared"] });
     expect(near.lookout).toBeUndefined();
     await app.control.when({ event: "person_entered", say: "Hi." });
     expect(app.waitingFor().sort()).toEqual(
-      ["microwave_beep", "microwave_oven", "person_entered"].sort(),
+      ["microwave_beep", "microwave_oven", "microwave_oven_stopped", "person_entered"].sort(),
     );
   });
 

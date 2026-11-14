@@ -51,6 +51,8 @@ letters, digits, `_` or `-`. Varys sends these itself:
   `alarm_clock`, `phone_ringing`, `baby_crying`, `dog_barking`, `cat_meowing`,
   `glass_breaking` or `siren` (see [examples/doorbell.md](examples/doorbell.md)), and any other
   sound the model knows when a routine names it, such as `microwave_oven`.
+- `<sound>_stopped` when a sound that went on hasn't been heard for about 30 seconds, such as
+  `music_stopped` or `vacuum_cleaner_stopped`.
 - `<thing>_appeared` and `<thing>_gone` for everyday things the camera knows, such as
   `cat_appeared` or `car_gone`.
 

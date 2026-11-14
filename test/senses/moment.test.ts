@@ -118,9 +118,22 @@ describe("the live picture of the moment", () => {
       at: iso(advance(1000)),
     });
     expect(moment.describe()).toContain("- Last minute: heard microwave oven 0 s ago.");
+    bus.publish({
+      type: "custom",
+      name: "microwave_oven_stopped",
+      source: "microphone",
+      deviceId: "home",
+      data: "after 40 s",
+      at: iso(advance(0)),
+    });
+    expect(moment.describe()).toContain(
+      "- Last minute: heard microwave oven 0 s ago; microwave oven stopped (after 40 s) 0 s ago.",
+    );
     // An agent's own event is no sense's news.
     bus.publish({ type: "custom", name: "build_failed", source: "app", at: iso(advance(1000)) });
-    expect(moment.describe()).toContain("- Last minute: heard microwave oven 1 s ago.");
+    expect(moment.describe()).toContain(
+      "- Last minute: heard microwave oven 1 s ago; microwave oven stopped (after 40 s) 1 s ago.",
+    );
   });
 
   it("names the everyday things in view and those that came or went", () => {

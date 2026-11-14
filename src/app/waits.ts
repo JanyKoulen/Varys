@@ -3,6 +3,7 @@ import type { AgentRegistry } from "../chats/agent-registry.js";
 import type { ControlHandlers } from "../control/control-server.js";
 import { placeOf, reservedEventNames, type VarysEvent } from "../core/events.js";
 import { nearObjectEvents, objectEventWords } from "../core/objects.js";
+import { stoppedSound } from "../core/sounds.js";
 import { errorMessage } from "../core/unknown.js";
 import { createWatches, defaultWatchMs, type Watch, watchMessage } from "../senses/watches.js";
 import type { Places } from "../server/places.js";
@@ -50,7 +51,10 @@ export function createWaits(parts: WaitsParts): Waits {
     const sees = objectEventWords(event);
     if (sees !== undefined) return `watching for ${sees}`;
     const hears = parts.sounds?.heardAs(event);
-    return hears === undefined ? undefined : `listening for ${hears}`;
+    if (hears !== undefined) return `listening for ${hears}`;
+    const sound = stoppedSound(event);
+    const stops = sound === undefined ? undefined : parts.sounds?.heardAs(sound);
+    return stops === undefined ? undefined : `listening for ${stops} to stop`;
   }
 
   /** For a name Varys can't sense, the closest it can: `cell_phone_appeared` for `phone_appeared`. */

@@ -2,7 +2,7 @@ import { clockTime } from "../core/clock.js";
 import type { VarysEvent } from "../core/events.js";
 import { writePrivateFile } from "../core/files.js";
 import { objectEventText } from "../core/objects.js";
-import { soundKind, soundSureness } from "../core/sounds.js";
+import { soundKind, soundStoppedAfter, soundSureness, stoppedSound } from "../core/sounds.js";
 import { errorMessage } from "../core/unknown.js";
 
 export interface RecentEntry {
@@ -68,6 +68,13 @@ export function describeEvent(event: VarysEvent): string {
         const sureness = soundSureness(event.data);
         const sure = sureness === undefined ? "" : `, ${sureness}`;
         return `heard ${sound.words} (${event.name}${where}${sure})`;
+      }
+      const stopped = event.source === "microphone" ? stoppedSound(event.name) : undefined;
+      if (stopped !== undefined) {
+        const where = event.deviceId === undefined ? "" : ` on ${event.deviceId}`;
+        const after = soundStoppedAfter(event.data);
+        const words = soundKind(stopped)?.words ?? stopped.replaceAll("_", " ");
+        return `${words} stopped (${event.name}${where}${after === undefined ? "" : `, ${after}`})`;
       }
       const seen = event.source === "camera" ? objectEventText(event.name, event.data) : undefined;
       if (seen !== undefined) {

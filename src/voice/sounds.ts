@@ -10,6 +10,8 @@ import {
   soundKind,
   soundKinds,
   soundLabelNames,
+  stoppedSound,
+  stoppedSuffix,
 } from "../core/sounds.js";
 import type { SpeakingSignal } from "./answer-capture.js";
 import { pcm16ToFloat } from "./audio.js";
@@ -144,6 +146,36 @@ const musicMemoryMs = 5000;
 /** Labels that are music themselves, such as "Pop music": music playing changes nothing there. */
 const musicLabels = /music/i;
 
+/**
+ * A sound counts as stopped when no check has heard it for this many checks, about half a
+ * minute, as Frigate ends an audio event after 30 s not heard (`max_not_heard`). A song's quiet
+ * moment, or a pause in barking, isn't a stop.
+ */
+const stoppedQuietChecks = 30;
+/** A sound heard in fewer checks than this was a moment, not something that went on. */
+const goingOnChecks = 3;
+
+/** A sound something waits to stop, e.g. `music_stopped`. */
+interface Stopping {
+  event: string;
+  labels: readonly string[];
+  threshold: number;
+}
+
+/** A sound going on while something waits for it to stop. */
+interface GoingOn {
+  since: number;
+  lastHeard: number;
+  heard: number;
+  quiet: number;
+}
+
+/** "after 40 s", "after 12 min". */
+function wentOnFor(ms: number): string {
+  const seconds = Math.max(1, Math.round(ms / 1000));
+  return seconds < 90 ? `after ${seconds} s` : `after ${Math.round(seconds / 60)} min`;
+}
+
 /** What a place has sounded like lately: the share of recent checks each label was in. */
 interface Lately {
   checks: number;
@@ -164,6 +196,8 @@ interface DeviceEars {
   firedAt: Map<string, number>;
   hearing: { labels: string[]; at: number };
   lately: Lately;
+  /** Sounds going on that something waits to stop, by the stop's event name. */
+  going: Map<string, GoingOn>;
   /** When a check last heard music. */
   musicAt?: number;
 }
@@ -272,6 +306,62 @@ export function createSoundWatcher(options: SoundWatcherOptions): SoundWatcher {
     return all;
   };
 
+  /** The sound a stop's event name stands for, if the model knows it, e.g. Music for `music_stopped`. */
+  const stoppingOf = (name: string): Stopping | undefined => {
+    const sound = stoppedSound(name);
+    if (sound === undefined || namesOf().has(name)) return undefined;
+    const tuned = soundKind(sound);
+    if (tuned !== undefined) {
+      return { event: name, labels: tuned.labels, threshold: tuned.threshold };
+    }
+    const label = namesOf().get(sound);
+    return label === undefined
+      ? undefined
+      : { event: name, labels: [label], threshold: anySoundThreshold };
+  };
+  /** The sounds something waits to stop now. */
+  const stopping = (): Stopping[] =>
+    [...new Set(options.wanted?.() ?? [])].flatMap((name) => stoppingOf(name) ?? []);
+
+  /** Follows each sound waited to stop, and publishes the stop once it has gone quiet. */
+  const followStops = (
+    deviceId: string,
+    ears: DeviceEars,
+    probs: ReadonlyMap<string, number>,
+    time: number,
+  ) => {
+    const stops = stopping();
+    const names = new Set(stops.map((stop) => stop.event));
+    for (const name of ears.going.keys()) if (!names.has(name)) ears.going.delete(name);
+    for (const stop of stops) {
+      const prob = Math.max(0, ...stop.labels.map((label) => probs.get(label) ?? 0));
+      const going = ears.going.get(stop.event);
+      if (prob >= stop.threshold) {
+        if (going === undefined) {
+          ears.going.set(stop.event, { since: time, lastHeard: time, heard: 1, quiet: 0 });
+        } else {
+          going.lastHeard = time;
+          going.heard += 1;
+          going.quiet = 0;
+        }
+        continue;
+      }
+      if (going === undefined) continue;
+      going.quiet += 1;
+      if (going.quiet < stoppedQuietChecks) continue;
+      ears.going.delete(stop.event);
+      if (going.heard < goingOnChecks) continue;
+      options.publish({
+        type: "custom",
+        name: stop.event,
+        source: "microphone",
+        deviceId,
+        data: wentOnFor(going.lastHeard - going.since),
+        at: new Date(time).toISOString(),
+      });
+    }
+  };
+
   /** What the model hears in the latest two seconds; nothing in silence, undefined if it failed. */
   const tagWindow = (ears: DeviceEars): Map<string, number> | undefined => {
     const samples = ears.window.slice(0, ears.filled);
@@ -318,6 +408,7 @@ export function createSoundWatcher(options: SoundWatcherOptions): SoundWatcher {
         at: new Date(time).toISOString(),
       });
     }
+    followStops(deviceId, ears, probs, time);
     // After the checks, so a sound is measured against the place as it was before it.
     learnLately(ears.lately, probs);
   };
@@ -334,6 +425,7 @@ export function createSoundWatcher(options: SoundWatcherOptions): SoundWatcher {
           firedAt: new Map(),
           hearing: { labels: [], at: 0 },
           lately: { checks: 0, share: new Map() },
+          going: new Map(),
         };
         devices.set(deviceId, ears);
       }
@@ -362,7 +454,10 @@ export function createSoundWatcher(options: SoundWatcherOptions): SoundWatcher {
     },
     soundsNear(name) {
       if (soundKind(name) !== undefined || namesOf().has(name)) return [];
-      return nearSoundNames(name, namesOf().keys());
+      const sound = stoppedSound(name);
+      if (sound === undefined) return nearSoundNames(name, namesOf().keys());
+      if (stoppingOf(name) !== undefined) return [];
+      return nearSoundNames(sound, namesOf().keys()).map((near) => `${near}${stoppedSuffix}`);
     },
   };
 }
