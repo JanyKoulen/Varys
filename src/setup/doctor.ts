@@ -1,10 +1,11 @@
-import { access, readFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { AgentKind } from "../agents/kind.js";
 import {
   agentKinds,
+  agentLabel,
   builtInAgents,
   defaultAgentId,
   findAgentKind,
@@ -19,6 +20,7 @@ import type {
   PlacesResponse,
   SensorsResponse,
 } from "../control/control-protocol.js";
+import { exists } from "../core/files.js";
 import type { Output } from "../core/output.js";
 import type { VarysPaths } from "../core/paths.js";
 import { errorMessage } from "../core/unknown.js";
@@ -119,16 +121,6 @@ function defaultRun(command: string, args: string[]) {
   );
 }
 
-async function exists(path: string): Promise<boolean> {
-  try {
-    await access(path);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-const labels = { "claude-code": "Claude Code", codex: "Codex" } as const;
 const commands = { "claude-code": "claude", codex: "codex" } as const;
 const reconnect = "run `varys setup --skip-models`";
 
@@ -148,40 +140,101 @@ export function supportsAutoMode(help: string): boolean | undefined {
  */
 export async function doctor(deps: DoctorDependencies): Promise<number> {
   const { paths, output } = deps;
-  const userHome = deps.userHome ?? homedir();
-  const run = deps.run ?? defaultRun;
-  const cli = deps.cliCommand ?? defaultCliCommand();
-  let problems = 0;
-  const elsewhere = (entry: string | undefined) =>
-    `${entry ?? "another copy of Varys"}, not this copy (${cli.at(-1)})`;
-  const pass = (text: string) => output.out(`✓ ${text}`);
-  const note = (text: string) => output.out(`- ${text}`);
-  const problem = (text: string, fix: string) => {
-    problems += 1;
-    output.err(`! ${text}`);
-    output.err(`  Fix: ${fix}`);
-  };
-
+  const report = createReport(output);
   if (!(await exists(paths.config))) {
-    problem(`Varys isn't set up in ${paths.home}.`, "run `varys setup`.");
-    return problems;
+    report.problem(`Varys isn't set up in ${paths.home}.`, "run `varys setup`.");
+    return report.problems();
   }
-  let config: unknown = {};
-  let defaultAgent: string = defaultAgentId;
-  let models: Record<string, string | undefined> = {};
-  let kinds: readonly AgentKind[] = builtInAgents;
+  const cli = deps.cliCommand ?? defaultCliCommand();
+  const settings = await checkConfig(paths.config, report);
+  const agents = await checkAgents(deps, settings, cli, report);
+  await checkHooks(deps, agents, cli, report);
+  await checkKeys(deps, settings.config, report);
+  await checkModels(deps, settings.config, report);
+  await checkRoutines(paths, settings, report);
+  await checkProfile(paths, report);
+  await checkLearned(deps, settings.config, report);
+  await checkRunningVarys(deps, report);
+  await checkMacSwitches(deps, report);
+
+  const problems = report.problems();
+  output.out(
+    problems === 0
+      ? "Everything looks good."
+      : `${problems} problem${problems === 1 ? "" : "s"} to fix; see the ! lines.`,
+  );
+  return problems;
+}
+
+/** How each check reports: a ✓ for what works, a note, or a problem with its fix. */
+interface Report {
+  pass: (text: string) => void;
+  note: (text: string) => void;
+  problem: (text: string, fix: string) => void;
+}
+
+function createReport(output: Output): Report & { problems: () => number } {
+  let problems = 0;
+  return {
+    pass: (text) => output.out(`✓ ${text}`),
+    note: (text) => output.out(`- ${text}`),
+    problem: (text, fix) => {
+      problems += 1;
+      output.err(`! ${text}`);
+      output.err(`  Fix: ${fix}`);
+    },
+    problems: () => problems,
+  };
+}
+
+/** What config.json says, as far as the checks after it need; the defaults when it is broken. */
+interface Settings {
+  config: unknown;
+  defaultAgent: string;
+  /** The model each built-in agent runs on, when config.json picks one. */
+  models: Record<string, string | undefined>;
+  kinds: readonly AgentKind[];
+}
+
+async function checkConfig(path: string, { pass, problem }: Report): Promise<Settings> {
   try {
-    config = await readConfigFile(paths.config);
+    const config = await readConfigFile(path);
     const agents = parseAppConfig(config).agent;
-    defaultAgent = agents.default;
-    kinds = agentKinds(agents.custom);
-    models = Object.fromEntries(
-      Object.entries(agents.settings).map(([id, settings]) => [id, settings.model]),
-    );
-    pass(`Config: ${paths.config}`);
+    pass(`Config: ${path}`);
+    return {
+      config,
+      defaultAgent: agents.default,
+      kinds: agentKinds(agents.custom),
+      models: Object.fromEntries(
+        Object.entries(agents.settings).map(([id, settings]) => [id, settings.model]),
+      ),
+    };
   } catch (error) {
-    problem(errorMessage(error), `correct ${paths.config}, or move it away and run setup.`);
+    problem(errorMessage(error), `correct ${path}, or move it away and run setup.`);
+    return { config: {}, defaultAgent: defaultAgentId, models: {}, kinds: builtInAgents };
   }
+}
+
+/** The agents that are installed and signed in, and Claude Code's Varys plugin if it has one. */
+interface Agents {
+  ready: ReadonlySet<AgentName>;
+  /** It brings the tools, the hooks and the skill in one piece. */
+  plugin: ClaudePluginState | undefined;
+}
+
+/**
+ * The agent Varys starts, and Claude Code and Codex: each installed, signed in and connected to
+ * this copy of Varys, by the plugin or by the MCP server.
+ */
+async function checkAgents(
+  deps: DoctorDependencies,
+  { defaultAgent, kinds }: Settings,
+  cli: readonly string[],
+  report: Report,
+): Promise<Agents> {
+  const { pass, note, problem } = report;
+  const { paths } = deps;
+  const run = deps.run ?? defaultRun;
   const status = deps.agentStatus ?? defaultAgentStatus(paths, kinds);
 
   if (defaultAgent === noAgentId) {
@@ -202,10 +255,9 @@ export async function doctor(deps: DoctorDependencies): Promise<number> {
 
   const ready = new Set<AgentName>();
   const root = deps.packageRoot ?? packageRoot();
-  // Claude Code's Varys plugin, when it has one; it brings the tools, the hooks and the skill.
   let plugin: ClaudePluginState | undefined;
   for (const name of ["claude-code", "codex"] as const) {
-    const label = labels[name];
+    const label = agentLabel(name);
     const available = await status(name);
     if (!available.ok) {
       const reason = `${label}: ${available.reason ?? "not available"}`;
@@ -223,45 +275,71 @@ export async function doctor(deps: DoctorDependencies): Promise<number> {
     }
     ready.add(name);
     if (name === "claude-code") {
-      const version = /\d+\.\d+\.\d+/.exec((await run("claude", ["--version"])).stdout)?.[0];
-      const auto = supportsAutoMode((await run("claude", ["--help"])).stdout);
-      const named = version === undefined ? label : `${label} ${version}`;
-      if (version !== undefined && !atLeast(version, messagingVersion)) {
-        problem(
-          `${named} can't take messages, so Varys can't pass your words to its sessions.`,
-          `update it to ${messagingVersion.join(".")} or later with \`claude update\`.`,
-        );
-      }
-      if (auto === false) {
-        problem(
-          `${named} has no auto mode, which spoken requests run in.`,
-          "update it with `claude update`.",
-        );
-      } else {
-        pass(`${named}: signed in${auto ? ", auto mode available" : ""}`);
-      }
+      await checkClaudeCodeVersion(run, report);
     } else {
       pass(`${label}: signed in`);
     }
 
     const registered = await run(commands[name], ["mcp", "get", "varys"]);
     if (name === "claude-code") {
-      plugin = await checkClaudePlugin(run, root, registered.code === 0, { pass, note, problem });
+      plugin = await checkClaudePlugin(run, root, registered.code === 0, report);
       if (plugin !== undefined) continue;
     }
     if (registered.code !== 0) {
       problem(`The varys MCP server isn't registered with ${label}.`, `${reconnect}.`);
     } else if (!registered.stdout.includes(cli.at(-1) ?? "")) {
       problem(
-        `${label}'s varys MCP server runs ${elsewhere(varysEntryIn(registered.stdout))}.`,
+        `${label}'s varys MCP server runs ${elsewhere(varysEntryIn(registered.stdout), cli)}.`,
         `${reconnect} to point it here.`,
       );
     } else {
       pass(`${label} has the varys MCP server`);
     }
   }
+  return { ready, plugin };
+}
 
-  const locations = hookLocations(deps.env, userHome);
+/** Claude Code is new enough to take messages and to run spoken requests in auto mode. */
+async function checkClaudeCodeVersion(
+  run: NonNullable<DoctorDependencies["run"]>,
+  { pass, problem }: Report,
+): Promise<void> {
+  const label = agentLabel("claude-code");
+  const version = /\d+\.\d+\.\d+/.exec((await run("claude", ["--version"])).stdout)?.[0];
+  const auto = supportsAutoMode((await run("claude", ["--help"])).stdout);
+  const named = version === undefined ? label : `${label} ${version}`;
+  if (version !== undefined && !atLeast(version, messagingVersion)) {
+    problem(
+      `${named} can't take messages, so Varys can't pass your words to its sessions.`,
+      `update it to ${messagingVersion.join(".")} or later with \`claude update\`.`,
+    );
+  }
+  if (auto === false) {
+    problem(
+      `${named} has no auto mode, which spoken requests run in.`,
+      "update it with `claude update`.",
+    );
+  } else {
+    pass(`${named}: signed in${auto ? ", auto mode available" : ""}`);
+  }
+}
+
+/** Where a piece runs from when it isn't this copy of Varys. */
+function elsewhere(entry: string | undefined, cli: readonly string[]): string {
+  return `${entry ?? "another copy of Varys"}, not this copy (${cli.at(-1)})`;
+}
+
+/**
+ * The hooks that tell Varys what agents' sessions do: Claude Code's, unless the plugin brings
+ * them, and Codex's notify program. Each up to date and pointing at this copy of Varys.
+ */
+async function checkHooks(
+  deps: DoctorDependencies,
+  { ready, plugin }: Agents,
+  cli: readonly string[],
+  { pass, note, problem }: Report,
+): Promise<void> {
+  const locations = hookLocations(deps.env, deps.userHome ?? homedir());
   const hooks = await hookStatus(locations, cli);
   const hookFix = "run `varys hooks install`.";
   if (plugin !== undefined && hooks.claude) {
@@ -301,7 +379,7 @@ export async function doctor(deps: DoctorDependencies): Promise<number> {
         "run `varys hooks install`, then restart open sessions (quit and reopen the desktop app).",
       );
     } else if (!hooks.claudeCurrent) {
-      problem(`Claude Code's hooks run ${elsewhere(hooks.claudeRuns)}.`, hookFix);
+      problem(`Claude Code's hooks run ${elsewhere(hooks.claudeRuns, cli)}.`, hookFix);
     } else {
       pass("Claude Code hooks installed");
     }
@@ -315,7 +393,7 @@ export async function doctor(deps: DoctorDependencies): Promise<number> {
     } else if (!hooks.codex) {
       problem("Codex's notification isn't installed.", hookFix);
     } else if (!hooks.codexCurrent) {
-      problem(`Codex's notification runs ${elsewhere(hooks.codexRuns)}.`, hookFix);
+      problem(`Codex's notification runs ${elsewhere(hooks.codexRuns, cli)}.`, hookFix);
     } else {
       pass("Codex notification installed");
     }
@@ -330,7 +408,15 @@ export async function doctor(deps: DoctorDependencies): Promise<number> {
       pass("Codex hooks installed (Codex runs them once you trust them in /hooks)");
     }
   }
+}
 
+/** The key each picked voice service needs: OpenAI's is tried; others are only looked for. */
+async function checkKeys(
+  deps: DoctorDependencies,
+  config: unknown,
+  { pass, note, problem }: Report,
+): Promise<void> {
+  const { paths } = deps;
   if (usesOpenAI(config)) {
     const key = findOpenAIKey(config, deps.env);
     if (key === undefined) {
@@ -375,7 +461,15 @@ export async function doctor(deps: DoctorDependencies): Promise<number> {
   if (keys.length === 0) {
     pass("Local voices: no OpenAI key needed");
   }
+}
 
+/** The local models setup downloads; those Varys fetches itself once it runs are a note. */
+async function checkModels(
+  deps: DoctorDependencies,
+  config: unknown,
+  { pass, note, problem }: Report,
+): Promise<void> {
+  const { paths } = deps;
   const localModels = await (deps.models ?? installedModels(paths))(config);
   const missing = localModels
     .filter((model) => !model.installed && model.background !== true)
@@ -394,7 +488,14 @@ export async function doctor(deps: DoctorDependencies): Promise<number> {
   } else if (localModels.length > later.length) {
     pass(`Local models installed (${localModels.length - later.length})`);
   }
+}
 
+/** Every routine file reads, and each runs on an agent and can actually fire. */
+async function checkRoutines(
+  paths: VarysPaths,
+  { defaultAgent, models }: Settings,
+  { pass, note, problem }: Report,
+): Promise<void> {
   const routines = await loadRoutines(paths.routines);
   if (routines.problems.length > 0) {
     const count = routines.problems.length;
@@ -406,7 +507,7 @@ export async function doctor(deps: DoctorDependencies): Promise<number> {
     if (!routine.enabled) continue;
     const agent = routine.agent ?? defaultAgent;
     const model = routine.model ?? models[agent as AgentName] ?? "its default model";
-    const label = agent in labels ? labels[agent as AgentName] : agent;
+    const label = agentLabel(agent);
     if (agent === noAgentId) {
       note(
         `Routine ${routine.name} never runs: it names no agent, and Varys starts none. Give it an ` +
@@ -430,7 +531,10 @@ export async function doctor(deps: DoctorDependencies): Promise<number> {
       );
     }
   }
+}
 
+/** The profile fits in what reaches the agent. */
+async function checkProfile(paths: VarysPaths, { pass, problem }: Report): Promise<void> {
   const profile = join(paths.memory, profileFileName);
   const profileText = (await exists(profile)) ? (await readFile(profile, "utf8")).trim() : "";
   if (profileText.length > profileMaxChars) {
@@ -441,9 +545,11 @@ export async function doctor(deps: DoctorDependencies): Promise<number> {
   } else {
     pass(`Profile: ${profileText.length} of ${profileMaxChars} characters`);
   }
+}
 
-  await checkLearned(deps, config, { pass, note, problem });
-
+/** While Varys runs: the devices sending to it, its places, audio, cameras and sessions. */
+async function checkRunningVarys(deps: DoctorDependencies, report: Report): Promise<void> {
+  const { pass, note, problem } = report;
   let devices: SensorsResponse["devices"] | undefined;
   try {
     devices = await deps.sensors?.();
@@ -464,20 +570,11 @@ export async function doctor(deps: DoctorDependencies): Promise<number> {
         pass(`${sensor === "camera" ? "Camera" : "Microphone"} on: ${on.join(", ")}`);
       }
     }
-    await checkPlaces(deps, { pass, note, problem });
-    await checkAudio(deps, { pass, note, problem });
-    await checkCameras(deps, { pass, note, problem });
-    await checkInboxes(deps, { pass, note, problem });
+    await checkPlaces(deps, report);
+    await checkAudio(deps, report);
+    await checkCameras(deps, report);
+    await checkInboxes(deps, report);
   }
-
-  await checkMacSwitches(deps, { pass, note, problem });
-
-  output.out(
-    problems === 0
-      ? "Everything looks good."
-      : `${problems} problem${problems === 1 ? "" : "s"} to fix; see the ! lines.`,
-  );
-  return problems;
 }
 
 /**
@@ -550,12 +647,6 @@ async function checkClaudePlugin(
     );
   }
   return plugin;
-}
-
-interface Report {
-  pass: (text: string) => void;
-  note: (text: string) => void;
-  problem: (text: string, fix: string) => void;
 }
 
 /**

@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { writePrivateFile, writePrivateFileSync } from "../../src/core/files.js";
+import { exists, writePrivateFile, writePrivateFileSync } from "../../src/core/files.js";
 
 describe("writePrivateFile", () => {
   let folder: string;
@@ -38,5 +38,19 @@ describe("writePrivateFile", () => {
 
   it("fails when the folder doesn't exist", async () => {
     await expect(writePrivateFile(join(folder, "missing", "state.json"), "x")).rejects.toThrow();
+  });
+});
+
+describe("exists", () => {
+  it("says whether a file or folder is there", async () => {
+    const folder = await mkdtemp(join(tmpdir(), "varys-exists-"));
+    try {
+      expect(await exists(folder)).toBe(true);
+      expect(await exists(join(folder, "config.json"))).toBe(false);
+      await writeFile(join(folder, "config.json"), "{}");
+      expect(await exists(join(folder, "config.json"))).toBe(true);
+    } finally {
+      await rm(folder, { recursive: true, force: true });
+    }
   });
 });

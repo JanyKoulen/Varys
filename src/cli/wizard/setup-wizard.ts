@@ -11,7 +11,12 @@ import {
 import type { Output } from "../../core/output.js";
 import type { VarysPaths } from "../../core/paths.js";
 import { errorMessage } from "../../core/unknown.js";
-import { defaultAgentStatus, defaultCliCommand, doctor } from "../../setup/doctor.js";
+import {
+  type AgentName,
+  defaultAgentStatus,
+  defaultCliCommand,
+  doctor,
+} from "../../setup/doctor.js";
 import { hearingModels, type ModelInstaller, modelInstallers } from "../../setup/models.js";
 import { checkOpenAIKey, type KeyCheck } from "../../setup/openai-check.js";
 import { describeKeySource, findOpenAIKey } from "../../setup/openai-key.js";
@@ -27,8 +32,6 @@ import { learnYou } from "./learn-you.js";
 import { type MacSwitches, macPermissionsStep } from "./mac-permissions.js";
 import { type Prompter, skipped } from "./prompts.js";
 import { type TryItDependencies, tryIt } from "./try-it.js";
-
-type AgentName = "claude-code" | "codex";
 
 export interface WizardDependencies {
   paths: VarysPaths;

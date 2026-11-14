@@ -1,9 +1,10 @@
-import { access, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { varysPluginId } from "../agents/claude-plugin.js";
 import { runCommand } from "../agents/process.js";
+import { exists } from "../core/files.js";
 import type { VarysPaths } from "../core/paths.js";
 import { isRecord } from "../core/unknown.js";
 import { type HookLocations, hookStatus, updateHooks } from "./hooks.js";
@@ -90,15 +91,6 @@ export async function sameFolder(a: string | undefined, b: string): Promise<bool
   if (a === undefined) return false;
   const real = (path: string) => realpath(path).catch(() => resolve(path));
   return (await real(a)) === (await real(b));
-}
-
-async function exists(path: string): Promise<boolean> {
-  try {
-    await access(path);
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 /** A skill folder `varys setup` copied there, as opposed to one the user wrote. */

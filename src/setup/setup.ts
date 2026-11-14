@@ -1,8 +1,14 @@
-import { access, cp, mkdir, readdir, writeFile } from "node:fs/promises";
+import { cp, mkdir, readdir, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
-import { builtInAgents, defaultAgentId, findAgentKind, noAgentId } from "../agents/kinds.js";
+import {
+  agentLabel,
+  builtInAgents,
+  defaultAgentId,
+  findAgentKind,
+  noAgentId,
+} from "../agents/kinds.js";
 import { runCommand } from "../agents/process.js";
 import {
   ConfigError,
@@ -11,14 +17,14 @@ import {
   readConfigFile,
   type SpeechMode,
 } from "../app/config.js";
-import { writePrivateFile } from "../core/files.js";
+import { exists, writePrivateFile } from "../core/files.js";
 import type { Output } from "../core/output.js";
 import type { VarysPaths } from "../core/paths.js";
 import { errorMessage, recordOrEmpty } from "../core/unknown.js";
 import { ensureAgentWorkspace, moveToGeneralFolder } from "../memory/workspace.js";
 import { buildMacAudio } from "../sensors/mac-audio.js";
 import { pickedKeys } from "../voice/config.js";
-import { defaultAgentStatus, defaultCliCommand, doctor } from "./doctor.js";
+import { type AgentName, defaultAgentStatus, defaultCliCommand, doctor } from "./doctor.js";
 import { hookLocations, updateHooks } from "./hooks.js";
 import { type ModelInstaller, modelInstallers } from "./models.js";
 import {
@@ -65,10 +71,6 @@ export interface SetupDependencies {
   verify?: () => Promise<number>;
 }
 
-type AgentName = "claude-code" | "codex";
-
-const agentLabels = { "claude-code": "Claude Code", codex: "Codex" } as const;
-
 export function parseSetupArgs(args: string[]): SetupOptions {
   const { values } = parseArgs({
     args,
@@ -90,15 +92,6 @@ export function parseSetupArgs(args: string[]): SetupOptions {
     installModels: !values["skip-models"],
     register: !values["skip-register"],
   };
-}
-
-async function exists(path: string): Promise<boolean> {
-  try {
-    await access(path);
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 export function defaultExec(command: string, args: string[]): Promise<number | null> {
@@ -168,7 +161,7 @@ export async function setup(options: SetupOptions, deps: SetupDependencies): Pro
     if (available.ok) {
       ready.push(name);
     } else {
-      say(`${agentLabels[name]}: ${available.reason ?? "not available"}; skipped.`);
+      say(`${agentLabel(name)}: ${available.reason ?? "not available"}; skipped.`);
     }
   }
 

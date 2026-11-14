@@ -1,4 +1,4 @@
-import { access, readFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import {
@@ -7,7 +7,7 @@ import {
   hookQuote as quote,
 } from "../agents/claude-code.js";
 import { claudeSettingsPath } from "../agents/claude-plugin.js";
-import { writePrivateFile } from "../core/files.js";
+import { exists, writePrivateFile } from "../core/files.js";
 import { errorMessage, isRecord, recordOrEmpty } from "../core/unknown.js";
 
 export { claudeAllowedCommand, claudeApproveCommand };
@@ -94,15 +94,6 @@ const isClaudeHook = (command: unknown) =>
     /main\.js["']? allowed(?:;|$)/.test(command));
 
 type Json = Record<string, unknown>;
-
-async function exists(path: string): Promise<boolean> {
-  try {
-    await access(path);
-    return true;
-  } catch {
-    return false;
-  }
-}
 
 /** A JSON settings file as an object; an empty one when it doesn't exist. */
 async function readJsonObject(path: string): Promise<Json> {
