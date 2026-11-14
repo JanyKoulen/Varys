@@ -370,7 +370,7 @@ describe("app", () => {
     expect(told).toEqual(["Hello."]);
     expect(tts.spoken).toEqual([]);
     // A permission question is read word for word.
-    await app?.control.ask("Allow?", { deviceId: "phone", exact: true, timeoutMs: 1000 });
+    await app?.control.ask("Allow?", { deviceId: "phone", exact: true, timeoutMs: 50 });
     expect(told).toEqual(["Hello."]);
     expect(tts.spoken).toEqual([{ text: "Allow?" }]);
   });
@@ -791,7 +791,7 @@ describe("app", () => {
 
   it("gives up on a question after the timeout", async () => {
     await setup();
-    expect(await app?.control.ask("Still there?", { timeoutMs: 1000 })).toBe("");
+    expect(await app?.control.ask("Still there?", { timeoutMs: 50 })).toBe("");
   });
 
   it("publishes agent notifications for routines to react to", async () => {
