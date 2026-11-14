@@ -1,8 +1,8 @@
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { describe, expect, it } from "vitest";
-import { consumeLines, runCommand, runsProgram } from "../../src/agents/process.js";
+import { delimiter, join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { consumeLines, programToStart, runCommand, runsProgram } from "../../src/agents/process.js";
 
 const node = process.execPath;
 const base = { cwd: process.cwd(), env: process.env, timeoutMs: 10_000, killGraceMs: 200 };
@@ -210,5 +210,115 @@ describe("runsProgram", () => {
     } finally {
       await rm(home, { recursive: true, force: true });
     }
+  });
+});
+
+describe("programToStart", () => {
+  // The scripts npm (cmd-shim) and pnpm write for a package's command on Windows.
+  const npmShim = (target: string) =>
+    [
+      "@ECHO off",
+      "GOTO start",
+      ":find_dp0",
+      "SET dp0=%~dp0",
+      "EXIT /b",
+      ":start",
+      "SETLOCAL",
+      "CALL :find_dp0",
+      "",
+      'IF EXIST "%dp0%\\node.exe" (',
+      '  SET "_prog=%dp0%\\node.exe"',
+      ") ELSE (",
+      '  SET "_prog=node"',
+      "  SET PATHEXT=%PATHEXT:;.JS;=;%",
+      ")",
+      "",
+      `endLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%"  "%dp0%\\${target}" %*`,
+      "",
+    ].join("\r\n");
+  const pnpmShim = (target: string) =>
+    [
+      "@SETLOCAL",
+      '@IF EXIST "%~dp0\\node.exe" (',
+      `  "%~dp0\\node.exe"  "%~dp0\\${target}" %*`,
+      ") ELSE (",
+      "  @SET PATHEXT=%PATHEXT:;.JS;=;%",
+      `  node  "%~dp0\\${target}" %*`,
+      ")",
+      "",
+    ].join("\r\n");
+  const programShim = (target: string) =>
+    ["@ECHO off", "SET dp0=%~dp0", `"%dp0%\\${target}"   %*`, ""].join("\r\n");
+
+  let home: string;
+  let npm: string;
+  const codexScript = () => join(npm, "node_modules", "@openai", "codex", "bin", "codex.js");
+
+  beforeEach(async () => {
+    home = await mkdtemp(join(tmpdir(), "varys-program-"));
+    npm = join(home, "npm");
+    await mkdir(join(npm, "node_modules", "@openai", "codex", "bin"), { recursive: true });
+    await writeFile(codexScript(), "process.stdout.write(process.argv.slice(2).join(' '))");
+    await writeFile(join(npm, "codex.cmd"), npmShim("node_modules\\@openai\\codex\\bin\\codex.js"));
+  });
+
+  afterEach(async () => {
+    await rm(home, { recursive: true, force: true });
+  });
+
+  it("runs an npm-installed CLI on Windows, which spawn can't start from its .cmd", async () => {
+    const env = { Path: join(home, "empty") + delimiter + npm };
+    const program = programToStart("codex", ["exec", "--json"], env, "win32");
+    expect(program).toEqual({ command: process.execPath, args: [codexScript(), "exec", "--json"] });
+  });
+
+  it("runs the agent's command through its npm script on Windows", async () => {
+    const platform = Object.getOwnPropertyDescriptor(process, "platform");
+    Object.defineProperty(process, "platform", { value: "win32" });
+    try {
+      const env = { ...process.env, PATH: npm };
+      const result = await runCommand("codex", ["exec", "--json"], { ...base, env });
+      expect(result).toMatchObject({ exitCode: 0, stdout: "exec --json" });
+    } finally {
+      if (platform !== undefined) Object.defineProperty(process, "platform", platform);
+    }
+  });
+
+  it("reads pnpm's script, and a script named by its path", async () => {
+    const pnpm = join(home, "pnpm");
+    await mkdir(pnpm);
+    await writeFile(
+      join(pnpm, "codex.cmd"),
+      pnpmShim("..\\npm\\node_modules\\@openai\\codex\\bin\\codex.js"),
+    );
+    expect(programToStart("codex", ["exec"], { PATH: pnpm }, "win32")).toEqual({
+      command: process.execPath,
+      args: [codexScript(), "exec"],
+    });
+    expect(programToStart(join(npm, "codex.cmd"), [], {}, "win32").args).toEqual([codexScript()]);
+  });
+
+  it("starts the program a script runs, such as a package's own .exe", async () => {
+    await mkdir(join(npm, "node_modules", "claude", "bin"), { recursive: true });
+    await writeFile(join(npm, "node_modules", "claude", "bin", "claude.exe"), "");
+    await writeFile(join(npm, "claude.cmd"), programShim("node_modules\\claude\\bin\\claude.exe"));
+    expect(programToStart("claude", ["-p"], { PATH: npm }, "win32")).toEqual({
+      command: join(npm, "node_modules", "claude", "bin", "claude.exe"),
+      args: ["-p"],
+    });
+  });
+
+  it("leaves a program alone where Windows starts it itself, and everywhere else", async () => {
+    const native = join(home, "native");
+    await mkdir(native);
+    await writeFile(join(native, "codex.exe"), "");
+    const asIs = { command: "codex", args: ["exec"] };
+    const both = { PATH: native + delimiter + npm };
+    expect(programToStart("codex", ["exec"], both, "win32")).toEqual(asIs);
+    expect(programToStart("codex", ["exec"], { PATH: npm }, "linux")).toEqual(asIs);
+    expect(programToStart("aider", [], { PATH: npm }, "win32")).toEqual({
+      command: "aider",
+      args: [],
+    });
   });
 });

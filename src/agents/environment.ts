@@ -10,7 +10,8 @@ export function extraPathDirectories(): string[] {
   return [join(homedir(), ".local", "bin"), dirname(process.execPath)];
 }
 
-function pathKey(env: NodeJS.ProcessEnv): string {
+/** The name PATH has in `env`: Windows spells it `Path`. */
+export function pathKey(env: NodeJS.ProcessEnv): string {
   return Object.keys(env).find((key) => key.toUpperCase() === "PATH") ?? "PATH";
 }
 

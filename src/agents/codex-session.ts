@@ -12,7 +12,7 @@ import { type CodexOptions, codexPolicy } from "./codex-args.js";
 import { codexMcpToolName, tokenCount } from "./codex-output.js";
 import { agentEnvironment } from "./environment.js";
 import { checkImage } from "./grants.js";
-import { consumeLines, isWindows, sendSignal } from "./process.js";
+import { consumeLines, isWindows, programToStart, sendSignal } from "./process.js";
 import {
   classifyFailure,
   createSpokenFieldReader,
@@ -190,10 +190,12 @@ export function openCodexSession(
     turn.resolve(reply);
   };
 
+  const env = agentEnvironment(options.env ?? process.env, session.runId);
+  const program = programToStart(command, [...prefix, "app-server"], env);
   const child = read.ok
-    ? spawn(command, [...prefix, "app-server"], {
+    ? spawn(program.command, program.args, {
         cwd: options.cwd,
-        env: agentEnvironment(options.env ?? process.env, session.runId),
+        env,
         stdio: ["pipe", "pipe", "pipe"],
         detached: !isWindows,
         windowsHide: true,

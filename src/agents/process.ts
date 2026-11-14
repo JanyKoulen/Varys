@@ -1,6 +1,7 @@
 import { type ChildProcess, spawn } from "node:child_process";
-import { statSync } from "node:fs";
-import { basename, isAbsolute } from "node:path";
+import { readFileSync, statSync } from "node:fs";
+import { basename, delimiter, dirname, extname, isAbsolute, join } from "node:path";
+import { pathKey } from "./environment.js";
 
 export interface CommandOptions {
   cwd: string;
@@ -99,6 +100,74 @@ export function runsProgram(command: string, program: string, npmPackage?: strin
     interpreter.test(basename(runs)) &&
     (basename(runsFile).toLowerCase() === program.toLowerCase() || script?.test(runsFile) === true)
   );
+}
+
+/**
+ * The `.cmd` or `.bat` script Windows would run for `command`, found as cmd.exe finds it: at the
+ * path given, or in the first folder on PATH that has a program of that name.
+ */
+function windowsScript(command: string, env: NodeJS.ProcessEnv): string | undefined {
+  const extension = extname(command).toLowerCase();
+  if (extension !== "" && extension !== ".cmd" && extension !== ".bat") return undefined;
+  const names =
+    extension === "" ? [".com", ".exe", ".bat", ".cmd"].map((end) => command + end) : [command];
+  const folders = /[\\/]/.test(command)
+    ? [""]
+    : (env[pathKey(env)] ?? "")
+        .split(delimiter)
+        .map((folder) => folder.replace(/^"(.*)"$/, "$1"))
+        .filter((folder) => folder !== "");
+  for (const folder of folders) {
+    for (const name of names) {
+      const file = folder === "" ? name : join(folder, name);
+      // A program found first is what Windows starts anyway.
+      if (isFile(file)) return /\.(cmd|bat)$/i.test(file) ? file : undefined;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * What a script npm, pnpm or Yarn wrote for a package's command starts: the package's file, named
+ * from the script's own folder (`"%dp0%\node_modules\…\cli.js"`), and whether Node runs it.
+ */
+function shimTarget(script: string): { file: string; node: boolean } | undefined {
+  let text: string;
+  try {
+    text = readFileSync(script, "utf8");
+  } catch {
+    return undefined;
+  }
+  const named = [...text.matchAll(/"%~?dp0%?\\([^"%]+)"/gi)].map((match) => match[1] ?? "");
+  const target = named.at(-1);
+  if (target === undefined) return undefined;
+  const file = join(dirname(script), ...target.split("\\"));
+  if (!isFile(file)) return undefined;
+  // The script runs its file with the node.exe beside it if there is one, else with Node on PATH.
+  const node = named.slice(0, -1).some((name) => /^node\.exe$/i.test(name));
+  return node || /\.(exe|com)$/i.test(file) ? { file, node } : undefined;
+}
+
+/**
+ * The program and arguments to spawn for `command`. On Windows, npm installs a CLI such as Codex,
+ * Gemini or an npm-installed Claude Code as a `.cmd` script, which spawn can't start: it finds
+ * only `.exe` and `.com` files, and Node refuses a `.cmd` without a shell (CVE-2024-27980). A
+ * shell is no way out, as cmd.exe can't pass on an argument with a line break, such as Claude's
+ * system prompt. So the script's own target is started instead: its JavaScript file with this
+ * Node, or the program it runs.
+ */
+export function programToStart(
+  command: string,
+  args: readonly string[],
+  env: NodeJS.ProcessEnv,
+  platform: NodeJS.Platform = process.platform,
+): { command: string; args: string[] } {
+  const script = platform === "win32" ? windowsScript(command, env) : undefined;
+  const target = script === undefined ? undefined : shimTarget(script);
+  if (target === undefined) return { command, args: [...args] };
+  return target.node
+    ? { command: process.execPath, args: [target.file, ...args] }
+    : { command: target.file, args: [...args] };
 }
 
 /** Quotes a word for a POSIX shell, unless it needs no quoting. */
@@ -236,7 +305,8 @@ export function runCommand(
       return;
     }
 
-    const child = spawn(command, args, {
+    const program = programToStart(command, args, options.env);
+    const child = spawn(program.command, program.args, {
       cwd: options.cwd,
       env: options.env,
       stdio: ["pipe", "pipe", "pipe"],

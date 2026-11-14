@@ -18,7 +18,7 @@ import {
   createClaudeAnswerReader,
 } from "./claude-output.js";
 import { agentEnvironment } from "./environment.js";
-import { consumeLines, isWindows, sendSignal } from "./process.js";
+import { consumeLines, isWindows, programToStart, sendSignal } from "./process.js";
 
 interface Turn {
   resolve: (reply: AgentReply) => void;
@@ -268,27 +268,31 @@ export function openClaudeCodeSession(
     );
   };
 
-  const child = built.ok
-    ? spawn(
-        command,
-        [
-          ...prefix,
-          ...built.args,
-          "--input-format",
-          "stream-json",
-          // Gives back every user message, so one typed in the Claude app is told from Varys's.
-          ...(show === undefined ? [] : ["--replay-user-messages"]),
-        ],
-        {
-          cwd: options.cwd,
-          env: agentEnvironment(options.env ?? process.env, session.runId, {
-            CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS: "5000",
-          }),
-          stdio: ["pipe", "pipe", "pipe"],
-          detached: !isWindows,
-          windowsHide: true,
-        },
-      )
+  const env = agentEnvironment(options.env ?? process.env, session.runId, {
+    CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS: "5000",
+  });
+  const program =
+    built.ok &&
+    programToStart(
+      command,
+      [
+        ...prefix,
+        ...built.args,
+        "--input-format",
+        "stream-json",
+        // Gives back every user message, so one typed in the Claude app is told from Varys's.
+        ...(show === undefined ? [] : ["--replay-user-messages"]),
+      ],
+      env,
+    );
+  const child = program
+    ? spawn(program.command, program.args, {
+        cwd: options.cwd,
+        env,
+        stdio: ["pipe", "pipe", "pipe"],
+        detached: !isWindows,
+        windowsHide: true,
+      })
     : undefined;
 
   const stop = () => {
