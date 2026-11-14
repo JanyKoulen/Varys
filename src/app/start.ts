@@ -25,7 +25,7 @@ import { createEventBus } from "../core/event-bus.js";
 import { guardProcess } from "../core/last-resort.js";
 import { type Output, UsageError } from "../core/output.js";
 import { placeTasksFolder, type VarysPaths } from "../core/paths.js";
-import type { Agent, DeviceListener, PersonDetection, TextToSpeech } from "../core/providers.js";
+import type { Agent, DeviceListener, TextToSpeech } from "../core/providers.js";
 import { soundKind, soundKinds } from "../core/sounds.js";
 import { createTraceFile } from "../core/trace-file.js";
 import { errorMessage } from "../core/unknown.js";
@@ -33,7 +33,6 @@ import { createDayBook, dayBookFile } from "../memory/day-session.js";
 import { profileFileName, readProfile } from "../memory/profile.js";
 import { ensureAgentWorkspace, moveToGeneralFolder } from "../memory/workspace.js";
 import { createTapeRecorder } from "../recording/tape-recorder.js";
-import { createFacesInView, type FacesInView } from "../senses/faces-in-view.js";
 import { createLessons, type Lessons } from "../senses/lessons.js";
 import { createMoment } from "../senses/moment.js";
 import { createObserver, type Observer } from "../senses/observation.js";
@@ -55,25 +54,7 @@ import {
   placeholderWarning,
   withoutEmptyKey,
 } from "../setup/openai-key.js";
-import {
-  attachFrame,
-  type ClosablePersonDetector,
-  createLightWatcher,
-  createObjectTracker,
-  createPresenceMonitor,
-  createYourFace,
-  ensureModel,
-  faceFileName,
-  faceModels,
-  isModelInstalled as isVisionModelInstalled,
-  loadFaceSamples,
-  loadPersonDetector,
-  objectChangeEvent,
-  parseVisionConfig,
-  presenceSettings,
-  removeLeftoverFrames,
-  type ThingInView,
-} from "../vision/index.js";
+import { attachFrame, parseVisionConfig, removeLeftoverFrames } from "../vision/index.js";
 import { type AnswerCapture, createAnswerCapture } from "../voice/answer-capture.js";
 import { closingTone, heardTone, wakeChime, workingTone } from "../voice/chime.js";
 import { createEars, type Ears } from "../voice/hearing.js";
@@ -96,8 +77,8 @@ import { unheardSpeech } from "../voice/speech.js";
 import { loadSpeechDetectors } from "../voice/speech-detector.js";
 import { openYourVoice, voiceFileName, type YourVoice } from "../voice/your-voice.js";
 import { type App, createApp, type Device } from "./app.js";
-import { describeCamera } from "./camera-stats.js";
 import { agentsNeedingLogin, recordLogin } from "./login-state.js";
+import { startSight } from "./sight.js";
 import { noSenses, startBanner } from "./start-banner.js";
 import { createViewSource } from "./view-source.js";
 import { chooseVoice } from "./voice-setup.js";
@@ -231,196 +212,31 @@ export async function start(
   conductor.onChange((deviceId, state) => app?.trace(`${app.nameOf(deviceId)} is ${state}`));
 
   const vision = parseVisionConfig((raw as { vision?: unknown }).vision ?? {});
-  /** Lines about learning the user's face; the app is made later. */
-  const faceTrace = (line: string) => {
-    if (line.startsWith("learned your face:")) app?.log(line);
-    else if (app === undefined) traceFile.write(`  ${line}`);
-    else app.record(line);
-  };
-  // Tells the user from others on camera by face, once it has learned theirs.
-  let faces: FacesInView | undefined;
-  /** Why Varys can't tell faces apart, when it can't; for `varys learn face`. */
-  let facesOff = `Telling faces apart is off: "vision.faces.enabled" is false in ${paths.config}.`;
-  /** The face models are still downloading. */
-  let facesLoading = false;
   /** Lessons that learn the user's voice and face on purpose; made once the app is. */
   let lessons: Lessons | undefined;
-  if (vision.faces.enabled) {
-    const file = join(paths.home, faceFileName);
-    faces = createFacesInView(
-      createYourFace({ file, samples: await loadFaceSamples(file), trace: faceTrace }),
-    );
-  }
-  /** Fetches the face models after start, when they are missing; set once the detector runs. */
-  let downloadFaces: (() => void) | undefined;
-  /** Whether the cameras are checked for people. */
-  let seesPeople = false;
-  /** Told each person check on a camera, e.g. by a watch in progress. */
-  const detectionListeners = new Set<(place: string, detection: PersonDetection) => void>();
-  /** The everyday things in view in a place, e.g. a cat; undefined while cameras aren't checked. */
-  let thingsInView: (place: string) => ThingInView[] | undefined = () => undefined;
-  try {
-    const load = (withFaces: boolean) =>
-      loadPersonDetector(vision.detector, {
-        home: paths.home,
-        faces: withFaces,
-        onFacesOff: (why) => {
-          faces = undefined;
-          facesOff = `Telling who is on camera is off: ${why}`;
-          warn(facesOff);
-        },
-      });
-    const facesInstalled =
-      faces !== undefined &&
-      (await Promise.all(faceModels.map((spec) => isVisionModelInstalled(spec, paths.home)))).every(
-        Boolean,
-      );
-    let current = await load(facesInstalled);
-    let detectorClosed = false;
-    // The monitor keeps this one; behind it, a detector that also knows faces can take over.
-    const detector: ClosablePersonDetector = {
-      detect: (frame) => current.detect(frame),
-      close: () => {
-        detectorClosed = true;
-        return current.close();
-      },
-    };
-    if (faces !== undefined && !facesInstalled) {
-      const size = faceModels.reduce((sum, spec) => sum + spec.bytes, 0);
-      facesLoading = true;
-      downloadFaces = () => {
-        print(`  Downloading face recognition (${Math.round(size / 1e6)} MB) in the background…`);
-        const say = (line: string) => (app === undefined ? print(`  ${line}`) : app.log(line));
-        void (async () => {
-          try {
-            for (const spec of faceModels) await ensureModel(spec, { home: paths.home });
-            if (detectorClosed) return;
-            const next = await load(true);
-            if (detectorClosed) {
-              await next.close();
-              return;
-            }
-            const old = current;
-            current = next;
-            void old.close();
-            facesLoading = false;
-            if (faces !== undefined)
-              say("face recognition ready: Varys learns your face on camera");
-          } catch (error) {
-            faces = undefined;
-            facesLoading = false;
-            facesOff = `Telling who is on camera is off: ${errorMessage(error)} (varys setup tries again)`;
-            say(facesOff);
-          }
-        })();
-      };
-    }
-    const reported = new Set<string>();
-    const settings = presenceSettings(vision.presence);
-    /** Each camera's latest detection, for the verbose camera line. */
-    const latest = new Map<string, PersonDetection>();
-    const cameras = new Set<string>();
-    // A light switched on in a dark room: someone is probably about to walk in.
-    const lights = createLightWatcher({ publish: (event) => bus.publish(event) });
-    // Everyday things, e.g. a cat or a car: an event when one comes into view or the last leaves.
-    const things = createObjectTracker({
-      threshold: vision.objects.threshold,
-      goneAfterMs: vision.objects.goneAfterSeconds * 1000,
-    });
-    thingsInView = (place) => things.inView(place);
-    // A place that switches to another camera sees another room: that isn't a light coming on,
-    // and what is in view there was already there.
-    const stopCameraMoves = server.places.onChange(() => {
-      for (const place of server.places.ids()) {
-        lights.forget(place);
-        things.forget(place);
-      }
-    });
-    const monitor = createPresenceMonitor({
-      detector,
-      frames: server.frames,
-      publish: (event) => bus.publish(event),
-      onDetection: (deviceId, detection) => {
-        for (const listener of detectionListeners) listener(deviceId, detection);
-        latest.set(deviceId, detection);
-        faces?.saw(deviceId, detection.faces ?? [], Date.now());
-        // The detector measured the picture's brightness while it had it decoded.
-        if (detection.brightness !== undefined) lights.observe(deviceId, detection.brightness);
-        const at = Date.now();
-        const changes = things.observe(deviceId, detection.objects ?? [], at);
-        // Only what something waits for, so a busy room doesn't flood the log and routines.
-        const wanted = changes.length === 0 ? [] : (app?.waitingFor() ?? []);
-        for (const change of changes) {
-          const event = objectChangeEvent(change, deviceId, at);
-          if (wanted.includes(event.name)) bus.publish(event);
-        }
-      },
-      // A camera that is off or not connected fails every check; mention it once, if asked.
-      onError: (deviceId, error) => {
-        if (options.verbose && !reported.has(deviceId)) {
-          reported.add(deviceId);
-          print(`  camera ${deviceId}: ${errorMessage(error)}`);
-        }
-      },
-      ...settings,
-    });
-    // With --verbose, show what each camera sends and what the detector makes of it.
-    const cameraReport = setInterval(() => {
-      if (!options.verbose) return;
-      for (const deviceId of cameras) {
-        const stats = server.frameStats(deviceId);
-        if (stats === undefined) continue;
-        const name = app?.nameOf(deviceId) ?? deviceId;
-        const seen = faces?.brief(deviceId, Date.now());
-        print(
-          `  camera ${describeCamera(name, stats, latest.get(deviceId), { person: vision.detector.threshold, objects: vision.objects.threshold })}${seen === undefined ? "" : `, ${seen}`}`,
-        );
-      }
-    }, 5000);
-    cameraReport.unref();
-    listeners.push({
-      label: "presence",
-      watch: (deviceId) => {
-        monitor.watch(deviceId);
-        cameras.add(deviceId);
-        return () => {
-          monitor.unwatch(deviceId);
-          lights.forget(deviceId);
-          reported.delete(deviceId);
-          cameras.delete(deviceId);
-          latest.delete(deviceId);
-          things.forget(deviceId);
-          faces?.forget(deviceId);
-        };
-      },
-      close: () => {
-        stopCameraMoves();
-        clearInterval(cameraReport);
-        monitor.close();
-        void detector.close();
-      },
-    });
-    seesPeople = true;
-    status.sees.push("person detection on");
-    if (faces !== undefined) {
-      status.sees.push(
-        faces.ready()
-          ? "knows your face on camera"
-          : "learns your face at a camera (`varys learn face` does it now)",
-      );
-    }
-  } catch (error) {
-    faces = undefined;
-    facesOff = `Person detection is off: ${errorMessage(error)}`;
-    warn(facesOff);
-  }
+  const sight = await startSight({
+    vision,
+    home: paths.home,
+    configFile: paths.config,
+    frames: server.frames,
+    places: server.places,
+    frameStats: (deviceId) => server.frameStats(deviceId),
+    bus,
+    verbose: options.verbose,
+    print,
+    warn,
+    app: () => app,
+    trace: (line) => traceFile.write(line),
+  });
+  if (sight.listener !== undefined) listeners.push(sight.listener);
+  status.sees.push(...sight.sees);
 
   let app: App | undefined;
   /** Watches for the `watch` tool, once they can be made; a conversation can end them early. */
   let watcher: Observer | undefined;
   /** Whether the user can talk to Varys, so today's conversation is worth starting ahead. */
   let talks = false;
-  downloadFaces?.();
+  sight.downloadFaces();
   // Everyday sounds, such as a doorbell or a smoke alarm, heard on this computer.
   let sounds: SoundWatcher | undefined;
   /** Whether the sound detector has loaded, so what a microphone hears means something. */
@@ -724,10 +540,7 @@ export async function start(
             ...(yourVoice === undefined
               ? {}
               : { voice: tape === undefined ? yourVoice : tape.voice(yourVoice) }),
-            onUserSpoke: (deviceId, startedAt) => {
-              const note = faces?.userSpoke(deviceId, startedAt, Date.now());
-              if (note !== undefined) faceTrace(note);
-            },
+            onUserSpoke: (deviceId, startedAt) => sight.userSpoke(deviceId, startedAt),
             onHeard: (deviceId, utterance) => lessons?.heard(deviceId, utterance),
             stayedQuiet: (_deviceId, why) => {
               stayedQuiet = { at: Date.now(), why };
@@ -836,7 +649,12 @@ export async function start(
   const ending = closingTone();
   const teach = createLessons({
     voice: () => yourVoice ?? { off: voiceOff },
-    faces: () => (faces === undefined ? { off: facesOff } : { faces, loading: facesLoading }),
+    faces: () => {
+      const faces = sight.faces();
+      return faces === undefined
+        ? { off: sight.facesOff() }
+        : { faces, loading: sight.facesLoading() };
+    },
     conductor,
     places: () =>
       server.places.list().map((place) => ({
@@ -875,8 +693,8 @@ export async function start(
     stayedQuiet: () => stayedQuiet,
     ...(heard === undefined ? {} : { hearing: (place: string) => heard.hearing(place) }),
     faces: {
-      boxes: (deviceId, at) => faces?.boxes(deviceId, at) ?? [],
-      ready: () => faces?.ready() ?? false,
+      boxes: (deviceId, at) => sight.faces()?.boxes(deviceId, at) ?? [],
+      ready: () => sight.faces()?.ready() ?? false,
     },
   });
   // The live picture of the moment, fused from every sense, for the `now` tool.
@@ -885,11 +703,11 @@ export async function start(
     places: server.places,
     sensorStatus: (deviceId) => server.sensorStatus(deviceId),
     conductor,
-    seesPeople: () => seesPeople,
-    things: (place) => thingsInView(place),
+    seesPeople: () => sight.seesPeople(),
+    things: (place) => sight.thingsInView(place),
     faces: {
-      describe: (deviceId, at) => faces?.describe(deviceId, at),
-      ready: () => faces?.ready() ?? false,
+      describe: (deviceId, at) => sight.faces()?.describe(deviceId, at),
+      ready: () => sight.faces()?.ready() ?? false,
     },
     ...(heard === undefined
       ? {}
@@ -904,13 +722,10 @@ export async function start(
     places: server.places,
     frames: server.frames,
     sensorStatus: (deviceId) => server.sensorStatus(deviceId),
-    detections: (listener) => {
-      detectionListeners.add(listener);
-      return () => detectionListeners.delete(listener);
-    },
+    detections: (listener) => sight.onDetection(listener),
     faces: {
-      boxes: (deviceId, at) => faces?.boxes(deviceId, at) ?? [],
-      ready: () => faces?.ready() ?? false,
+      boxes: (deviceId, at) => sight.faces()?.boxes(deviceId, at) ?? [],
+      ready: () => sight.faces()?.ready() ?? false,
     },
     ...(heard === undefined
       ? {}

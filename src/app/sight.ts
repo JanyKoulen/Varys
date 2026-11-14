@@ -1,0 +1,283 @@
+import { join } from "node:path";
+import type { EventBus } from "../core/event-bus.js";
+import type { DeviceListener, FrameSource, PersonDetection } from "../core/providers.js";
+import { errorMessage } from "../core/unknown.js";
+import { createFacesInView, type FacesInView } from "../senses/faces-in-view.js";
+import type { FrameStats } from "../sensors/hub.js";
+import type { Places } from "../server/places.js";
+import type { VisionConfig } from "../vision/config.js";
+import {
+  type ClosablePersonDetector,
+  createLightWatcher,
+  createObjectTracker,
+  createPresenceMonitor,
+  createYourFace,
+  ensureModel,
+  faceFileName,
+  faceModels,
+  isModelInstalled as isVisionModelInstalled,
+  loadFaceSamples,
+  loadPersonDetector,
+  objectChangeEvent,
+  presenceSettings,
+  type ThingInView,
+} from "../vision/index.js";
+import type { App } from "./app.js";
+import { describeCamera } from "./camera-stats.js";
+
+// Varys's sight, as `varys start` sets it up: the person detector on every camera, faces once
+// it has learned the user's, a light coming on, and everyday things coming into view. Each
+// place's camera is checked while the place is watched (`listener`).
+
+export interface SightParts {
+  vision: VisionConfig;
+  /** Varys's home, where the models and the user's face are kept. */
+  home: string;
+  /** config.json, named when a setting turned something off. */
+  configFile: string;
+  frames: FrameSource;
+  places: Pick<Places, "ids" | "onChange">;
+  frameStats: (deviceId: string) => FrameStats | undefined;
+  bus: Pick<EventBus, "publish">;
+  verbose: boolean;
+  print: (line: string) => void;
+  warn: (line: string) => void;
+  /** The running app, once it is made. */
+  app: () => Pick<App, "log" | "record" | "nameOf" | "waitingFor"> | undefined;
+  /** Writes a line to the trace file, before the app is made. */
+  trace: (line: string) => void;
+}
+
+export interface Sight {
+  /** Tells the user from others on camera by face, once it has learned theirs. */
+  faces(): FacesInView | undefined;
+  /** Why Varys can't tell faces apart, when it can't; for `varys learn face`. */
+  facesOff(): string;
+  /** The face models are still downloading. */
+  facesLoading(): boolean;
+  /** Whether the cameras are checked for people. */
+  seesPeople(): boolean;
+  /** The everyday things in view in a place, e.g. a cat; undefined while cameras aren't checked. */
+  thingsInView(place: string): ThingInView[] | undefined;
+  /** The user spoke on a device in their own voice, from `startedAt`: learns the face in view. */
+  userSpoke(deviceId: string, startedAt: number): void;
+  /** Told each person check on a camera, e.g. by a watch in progress. */
+  onDetection(listener: (place: string, detection: PersonDetection) => void): () => void;
+  /** Fetches the face models in the background, when they are missing. */
+  downloadFaces(): void;
+  /** Checks each watched place's camera; undefined when person detection is off. */
+  listener: DeviceListener | undefined;
+  /** What Varys sees, for the start banner's status line. */
+  sees: string[];
+}
+
+export async function startSight(parts: SightParts): Promise<Sight> {
+  const { vision, print, warn } = parts;
+  const sees: string[] = [];
+  let listener: DeviceListener | undefined;
+  /** Lines about learning the user's face; the app is made later. */
+  const faceTrace = (line: string) => {
+    const app = parts.app();
+    if (line.startsWith("learned your face:")) app?.log(line);
+    else if (app === undefined) parts.trace(`  ${line}`);
+    else app.record(line);
+  };
+  // Tells the user from others on camera by face, once it has learned theirs.
+  let faces: FacesInView | undefined;
+  /** Why Varys can't tell faces apart, when it can't; for `varys learn face`. */
+  let facesOff = `Telling faces apart is off: "vision.faces.enabled" is false in ${parts.configFile}.`;
+  /** The face models are still downloading. */
+  let facesLoading = false;
+  if (vision.faces.enabled) {
+    const file = join(parts.home, faceFileName);
+    faces = createFacesInView(
+      createYourFace({ file, samples: await loadFaceSamples(file), trace: faceTrace }),
+    );
+  }
+  /** Fetches the face models after start, when they are missing; set once the detector runs. */
+  let downloadFaces: (() => void) | undefined;
+  /** Whether the cameras are checked for people. */
+  let seesPeople = false;
+  /** Told each person check on a camera, e.g. by a watch in progress. */
+  const detectionListeners = new Set<(place: string, detection: PersonDetection) => void>();
+  /** The everyday things in view in a place, e.g. a cat; undefined while cameras aren't checked. */
+  let thingsInView: (place: string) => ThingInView[] | undefined = () => undefined;
+  try {
+    const load = (withFaces: boolean) =>
+      loadPersonDetector(vision.detector, {
+        home: parts.home,
+        faces: withFaces,
+        onFacesOff: (why) => {
+          faces = undefined;
+          facesOff = `Telling who is on camera is off: ${why}`;
+          warn(facesOff);
+        },
+      });
+    const facesInstalled =
+      faces !== undefined &&
+      (await Promise.all(faceModels.map((spec) => isVisionModelInstalled(spec, parts.home)))).every(
+        Boolean,
+      );
+    let current = await load(facesInstalled);
+    let detectorClosed = false;
+    // The monitor keeps this one; behind it, a detector that also knows faces can take over.
+    const detector: ClosablePersonDetector = {
+      detect: (frame) => current.detect(frame),
+      close: () => {
+        detectorClosed = true;
+        return current.close();
+      },
+    };
+    if (faces !== undefined && !facesInstalled) {
+      const size = faceModels.reduce((sum, spec) => sum + spec.bytes, 0);
+      facesLoading = true;
+      downloadFaces = () => {
+        print(`  Downloading face recognition (${Math.round(size / 1e6)} MB) in the background…`);
+        const say = (line: string) => {
+          const app = parts.app();
+          if (app === undefined) print(`  ${line}`);
+          else app.log(line);
+        };
+        void (async () => {
+          try {
+            for (const spec of faceModels) await ensureModel(spec, { home: parts.home });
+            if (detectorClosed) return;
+            const next = await load(true);
+            if (detectorClosed) {
+              await next.close();
+              return;
+            }
+            const old = current;
+            current = next;
+            void old.close();
+            facesLoading = false;
+            if (faces !== undefined)
+              say("face recognition ready: Varys learns your face on camera");
+          } catch (error) {
+            faces = undefined;
+            facesLoading = false;
+            facesOff = `Telling who is on camera is off: ${errorMessage(error)} (varys setup tries again)`;
+            say(facesOff);
+          }
+        })();
+      };
+    }
+    const reported = new Set<string>();
+    const settings = presenceSettings(vision.presence);
+    /** Each camera's latest detection, for the verbose camera line. */
+    const latest = new Map<string, PersonDetection>();
+    const cameras = new Set<string>();
+    // A light switched on in a dark room: someone is probably about to walk in.
+    const lights = createLightWatcher({ publish: (event) => parts.bus.publish(event) });
+    // Everyday things, e.g. a cat or a car: an event when one comes into view or the last leaves.
+    const things = createObjectTracker({
+      threshold: vision.objects.threshold,
+      goneAfterMs: vision.objects.goneAfterSeconds * 1000,
+    });
+    thingsInView = (place) => things.inView(place);
+    // A place that switches to another camera sees another room: that isn't a light coming on,
+    // and what is in view there was already there.
+    const stopCameraMoves = parts.places.onChange(() => {
+      for (const place of parts.places.ids()) {
+        lights.forget(place);
+        things.forget(place);
+      }
+    });
+    const monitor = createPresenceMonitor({
+      detector,
+      frames: parts.frames,
+      publish: (event) => parts.bus.publish(event),
+      onDetection: (deviceId, detection) => {
+        for (const listener of detectionListeners) listener(deviceId, detection);
+        latest.set(deviceId, detection);
+        faces?.saw(deviceId, detection.faces ?? [], Date.now());
+        // The detector measured the picture's brightness while it had it decoded.
+        if (detection.brightness !== undefined) lights.observe(deviceId, detection.brightness);
+        const at = Date.now();
+        const changes = things.observe(deviceId, detection.objects ?? [], at);
+        // Only what something waits for, so a busy room doesn't flood the log and routines.
+        const wanted = changes.length === 0 ? [] : (parts.app()?.waitingFor() ?? []);
+        for (const change of changes) {
+          const event = objectChangeEvent(change, deviceId, at);
+          if (wanted.includes(event.name)) parts.bus.publish(event);
+        }
+      },
+      // A camera that is off or not connected fails every check; mention it once, if asked.
+      onError: (deviceId, error) => {
+        if (parts.verbose && !reported.has(deviceId)) {
+          reported.add(deviceId);
+          print(`  camera ${deviceId}: ${errorMessage(error)}`);
+        }
+      },
+      ...settings,
+    });
+    // With --verbose, show what each camera sends and what the detector makes of it.
+    const cameraReport = setInterval(() => {
+      if (!parts.verbose) return;
+      for (const deviceId of cameras) {
+        const stats = parts.frameStats(deviceId);
+        if (stats === undefined) continue;
+        const name = parts.app()?.nameOf(deviceId) ?? deviceId;
+        const seen = faces?.brief(deviceId, Date.now());
+        print(
+          `  camera ${describeCamera(name, stats, latest.get(deviceId), { person: vision.detector.threshold, objects: vision.objects.threshold })}${seen === undefined ? "" : `, ${seen}`}`,
+        );
+      }
+    }, 5000);
+    cameraReport.unref();
+    listener = {
+      label: "presence",
+      watch: (deviceId) => {
+        monitor.watch(deviceId);
+        cameras.add(deviceId);
+        return () => {
+          monitor.unwatch(deviceId);
+          lights.forget(deviceId);
+          reported.delete(deviceId);
+          cameras.delete(deviceId);
+          latest.delete(deviceId);
+          things.forget(deviceId);
+          faces?.forget(deviceId);
+        };
+      },
+      close: () => {
+        stopCameraMoves();
+        clearInterval(cameraReport);
+        monitor.close();
+        void detector.close();
+      },
+    };
+    seesPeople = true;
+    sees.push("person detection on");
+    if (faces !== undefined) {
+      sees.push(
+        faces.ready()
+          ? "knows your face on camera"
+          : "learns your face at a camera (`varys learn face` does it now)",
+      );
+    }
+  } catch (error) {
+    faces = undefined;
+    facesOff = `Person detection is off: ${errorMessage(error)}`;
+    warn(facesOff);
+  }
+
+  return {
+    faces: () => faces,
+    facesOff: () => facesOff,
+    facesLoading: () => facesLoading,
+    seesPeople: () => seesPeople,
+    thingsInView: (place) => thingsInView(place),
+    onDetection: (each) => {
+      detectionListeners.add(each);
+      return () => detectionListeners.delete(each);
+    },
+    userSpoke: (deviceId, startedAt) => {
+      const note = faces?.userSpoke(deviceId, startedAt, Date.now());
+      if (note !== undefined) faceTrace(note);
+    },
+    downloadFaces: () => downloadFaces?.(),
+    listener,
+    sees,
+  };
+}
