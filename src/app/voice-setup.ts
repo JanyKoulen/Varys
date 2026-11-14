@@ -161,23 +161,33 @@ export async function chooseVoice(
       warn(`Speech output is off: ${errorMessage(error)}`);
     }
   } else {
-    const backup = localVoice
-      ? {
+    const localBackup = (() => {
+      if (localVoice === undefined) return undefined;
+      try {
+        return {
           label: `local ${localVoice.title} voice`,
           short: localVoice.name,
           instead: `${localVoice.name} voice`,
           tts: deps.createTextToSpeech(withTextToSpeech(config, localVoice.name)),
-        }
-      : await (deps.systemVoice ?? (async () => undefined))().then((found) =>
-          found === undefined
-            ? undefined
-            : {
-                label: found.label,
-                short: found.label,
-                instead: found.label,
-                tts: found.textToSpeech,
-              },
-        );
+        };
+      } catch (error) {
+        // A mistake in the backup's settings costs only the backup, never the voice picked.
+        warn(`The local ${localVoice.title} voice isn't used as a backup: ${errorMessage(error)}`);
+        return undefined;
+      }
+    })();
+    const backup =
+      localBackup ??
+      (await (deps.systemVoice ?? (async () => undefined))().then((found) =>
+        found === undefined
+          ? undefined
+          : {
+              label: found.label,
+              short: found.label,
+              instead: found.label,
+              tts: found.textToSpeech,
+            },
+      ));
     const key = voice.key;
     if (!usable(key)) {
       const missing = key === undefined || config.keys[key.service] === undefined;

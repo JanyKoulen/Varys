@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { chooseVoice, type VoiceSetupDependencies } from "../../src/app/voice-setup.js";
 import type { KeyCheck } from "../../src/setup/openai-check.js";
-import { parseVoiceConfig } from "../../src/voice/index.js";
+import { createTextToSpeech, parseVoiceConfig } from "../../src/voice/index.js";
 import { fakeSpeechToText, fakeTextToSpeech } from "../fakes.js";
 
 function config(raw: unknown, key?: string) {
@@ -69,6 +69,25 @@ describe("chooseVoice", () => {
     expect(choice.status).toEqual(["openai voice (kokoro as backup)"]);
     expect(choice.transcription).toBe("openai, parakeet as backup");
     expect(d.created.sort()).toEqual(["stt:openai", "stt:parakeet", "tts:kokoro", "tts:openai"]);
+  });
+
+  it("keeps the OpenAI voice when the backup Kokoro voice is misspelt", async () => {
+    const d = deps({ kokoro: true, system: true });
+    const made = d.dependencies.createTextToSpeech;
+    // The real Kokoro voice, which checks its settings when it is made.
+    d.dependencies.createTextToSpeech = (c) =>
+      c.settings.textToSpeech.provider === "kokoro" ? createTextToSpeech(c) : made(c);
+    const { choice, warnings } = await choose(
+      { voice: { textToSpeech: { kokoro: { voice: "af_hart" } } } },
+      "sk-good",
+      d,
+    );
+    expect(choice.textToSpeech).toBeDefined();
+    expect(choice.liveVoice).toBe(true);
+    expect(choice.status).toEqual(["openai voice (macOS voice as backup)"]);
+    expect(warnings).toEqual([
+      'The local Kokoro voice isn\'t used as a backup: Unknown Kokoro voice "af_hart". Try "af_heart", "am_michael" or "bf_emma".',
+    ]);
   });
 
   it("backs OpenAI up with the computer's own voice when Kokoro isn't installed", async () => {
