@@ -162,7 +162,7 @@ const say = tool({
     openWorldHint: false,
   },
   description:
-    "Say a short line out loud to the user through Varys's speaker, for when they may be away from the screen: something they asked to hear, or want to know right now (a long task is done, you need them). It is spoken, so one or two plain sentences: no markdown, links, file paths or code. Don't narrate progress.",
+    "Say a short line out loud to the user through Varys's speaker, at the screen or across the room: an answer, something they asked to hear, or news they'd want now (a long task is done, you need them). It is spoken, so one or two plain sentences: no markdown, links, file paths or code. Progress nobody asked for goes as urgency update, and only for steps worth hearing.",
   args: z.object({
     text: z.string().min(1).max(2000).describe("What to say"),
     device: deviceArg("Speaker"),

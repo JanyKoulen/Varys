@@ -33,9 +33,13 @@ place, for one place's speaker, camera or microphone. Without one, Varys picks.
 
 ## Using them well
 
+Use them whenever they help the user: they are how you reach someone who isn't reading the
+screen, see what they show you, and know whether they are there.
+
 - **Speak like a person.** One or two short sentences, no markdown, links, file paths or
-  code. Use `say` when the user asked to be told, or for something they'd want to hear right
-  now ("The refactor is done, please check."). Don't narrate progress.
+  code. Use `say` for an answer, something the user asked to be told, or news they'd want
+  right now ("The refactor is done, please check."). Progress nobody asked for goes as
+  `urgency: update`, and only for steps worth hearing.
 - **`now` first.** It is a few lines and no picture. Call it before `look`, and before speaking
   up when the user may not be there.
 - **`look` only when it helps** the task or the user asked. Describe people only as far as the
