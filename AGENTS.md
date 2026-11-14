@@ -57,6 +57,18 @@ Outside `src/`: `plugin/` is the Claude Code plugin (the `varys` skill, `bin/var
 - Errors: `errorMessage` and `errorCode` (`core/unknown.ts`) read a caught error; `isRecord` checks unknown JSON.
 - Everything Varys says, and every message a user reads, is short, plain and conversational.
 
+## Words agents read
+
+Agents learn Varys only from these, so a change to a tool means a change here too:
+
+- `src/mcp/tools.ts`: each tool's description says what it does and when to use it, and its result or error says what to do next. Agents that read nothing else use the tools from these alone.
+- `src/mcp/server.ts` (`sessionInstructions`): a map of the tools, under the 2 KB Claude Code keeps. Agents that find tools by search learn from it that Varys has them.
+- `src/cli/commands/notify.ts` (`varysNote`): told to a session that starts while Varys runs.
+- `plugin/skills/varys/`: `SKILL.md` stays a short overview; details go in `references/`, one link away.
+- `src/agents/`: what Varys's own runs are told (`about-varys.ts`, `conversation-prompt.ts`, `run-rules.ts`).
+
+Say when, not only what; name no app; anything spoken is one or two plain sentences without markdown or code.
+
 ## Pull requests
 
 Small, one change each, with plain change notes: what was wrong, what changed, what the user notices. `npm run check` passes before a merge. Plans and notes stay out of the repository.
