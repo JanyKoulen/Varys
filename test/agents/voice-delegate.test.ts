@@ -806,6 +806,34 @@ describe("delegate, one conversation a day", () => {
     expect(held.opened).toHaveLength(2);
   });
 
+  it("stops a run of an agent it can't keep warm when Varys stops", async () => {
+    // An agent run once per request, such as any command: it stops only when told to.
+    const runs: AbortSignal[] = [];
+    const agent = {
+      ...fakeAgent(),
+      run: (_request: unknown, signal?: AbortSignal) =>
+        new Promise<AgentReply>((answer) => {
+          if (signal === undefined) return;
+          runs.push(signal);
+          const stop = () => answer({ ok: false, spoken: "", error: "cancelled" });
+          if (signal.aborted) stop();
+          else signal.addEventListener("abort", stop);
+        }),
+    };
+    const delegate = createVoiceDelegate({ agent, tools: [], recent: createRecentEvents() });
+    // Asked with a signal nobody aborts, as a project's task that is answered later is.
+    const answering = delegate("refactor the parser", undefined, new AbortController().signal);
+    await flush();
+    expect(runs).toHaveLength(1);
+
+    await delegate.close();
+    expect(runs[0]?.aborted).toBe(true);
+    await answering;
+    // Nothing starts after Varys has stopped.
+    await delegate("and the tests");
+    expect(runs.every((run) => run.aborted)).toBe(true);
+  });
+
   it("lets go of today's chat on request, unless it is answering there", async () => {
     const { agent, opened, closed } = dayAgent();
     const { book } = memoryBook();

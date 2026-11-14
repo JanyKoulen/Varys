@@ -112,8 +112,8 @@ export interface VoiceDelegate {
    */
   remember(): Promise<void>;
   /**
-   * Stops every agent process it keeps, even one still answering, and starts none after: Varys
-   * is stopping.
+   * Stops every agent process it keeps or runs, even one still answering, and starts none after:
+   * Varys is stopping.
    */
   close(): Promise<void>;
 }
@@ -222,7 +222,8 @@ export function createVoiceDelegate(options: VoiceDelegateOptions): VoiceDelegat
   let warm: WarmAgent | undefined;
   /** Every agent process kept running and not closed yet, warm or finishing its last turns. */
   const kept = new Set<WarmAgent>();
-  let closed = false;
+  /** Aborts as Varys stops: a run started per request stops with it, and no other starts. */
+  const closing = new AbortController();
   const closeAgent = async (entry: WarmAgent): Promise<void> => {
     if (kept.delete(entry)) await entry.session.close();
   };
@@ -374,7 +375,7 @@ export function createVoiceDelegate(options: VoiceDelegateOptions): VoiceDelegat
   };
 
   const openWarm = (): WarmAgent | undefined => {
-    if (closed || agent.openSession === undefined) return undefined;
+    if (closing.signal.aborted || agent.openSession === undefined) return undefined;
     const current = warm;
     if (current?.session.alive === true) {
       // Still working on a request: the next one waits its turn in the same session, where it
@@ -474,7 +475,10 @@ export function createVoiceDelegate(options: VoiceDelegateOptions): VoiceDelegat
     }
     const watch = progress(request.resumeSessionId !== undefined, onTool);
     if (watch !== undefined) request.onProgress = watch;
-    return agent.run(request, signal);
+    return agent.run(
+      request,
+      signal === undefined ? closing.signal : AbortSignal.any([signal, closing.signal]),
+    );
   };
 
   /** Requests since the last look back at the conversation. */
@@ -761,7 +765,7 @@ export function createVoiceDelegate(options: VoiceDelegateOptions): VoiceDelegat
       if (current !== undefined) await retire(current);
     },
     close: async () => {
-      closed = true;
+      closing.abort();
       stopCompacting();
       warm = undefined;
       await Promise.all(
