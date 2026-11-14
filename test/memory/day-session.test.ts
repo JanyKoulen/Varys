@@ -1,7 +1,7 @@
 import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { varysPaths } from "../../src/core/paths.js";
 import { createDayBook, dayBookFile } from "../../src/memory/day-session.js";
 
@@ -66,5 +66,32 @@ describe("day book", () => {
   it("lives with Varys's own data, out of the general folder", () => {
     const paths = varysPaths({ VARYS_HOME: folder });
     expect(dayBookFile(paths)).toBe(join(folder, "day-session.json"));
+  });
+});
+
+// Berlin's clock jumps from 02:00 to 03:00 on 28 Mar 2027 and back from 03:00 to 02:00 on
+// 31 Oct 2027. Node reads TZ again whenever it changes.
+describe("day book across clock changes", () => {
+  const zone = process.env.TZ;
+  beforeAll(() => {
+    process.env.TZ = "Europe/Berlin";
+  });
+  afterAll(() => {
+    if (zone === undefined) delete process.env.TZ;
+    else process.env.TZ = zone;
+  });
+  const book = createDayBook({ file: join(tmpdir(), "varys-no-day-session.json") });
+  const at = (iso: string) => new Date(iso).getTime();
+
+  it("starts the day at 04:00 on the clock when it jumps forward overnight", () => {
+    expect(book.dayOf(at("2027-03-28T01:30:00Z"))).toBe("2027-03-27"); // 03:30
+    expect(book.dayOf(at("2027-03-28T02:00:00Z"))).toBe("2027-03-28"); // 04:00
+    expect(book.endOf(at("2027-03-28T01:30:00Z"))).toBe(at("2027-03-28T02:00:00Z"));
+  });
+
+  it("starts the day at 04:00 on the clock when it goes back overnight", () => {
+    expect(book.dayOf(at("2027-10-31T02:30:00Z"))).toBe("2027-10-30"); // 03:30
+    expect(book.dayOf(at("2027-10-31T03:00:00Z"))).toBe("2027-10-31"); // 04:00
+    expect(book.endOf(at("2027-10-31T02:30:00Z"))).toBe(at("2027-10-31T03:00:00Z"));
   });
 });

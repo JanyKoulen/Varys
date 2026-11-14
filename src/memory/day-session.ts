@@ -49,8 +49,6 @@ export interface DayBookOptions {
   warn?: (line: string) => void;
 }
 
-const hourMs = 3_600_000;
-
 /** Where Varys keeps today's conversation: with its own data, not in the general folder. */
 export function dayBookFile(paths: Pick<VarysPaths, "home">): string {
   return join(paths.home, "day-session.json");
@@ -97,8 +95,15 @@ function isSavedDay(value: unknown): value is SavedDay {
 /** A day book in a small JSON file, written whole each time so it is never half there. */
 export function createDayBook(options: DayBookOptions): DayBook {
   const startHour = options.startHour ?? 4;
-  /** The calendar day of the moment `startHour` hours earlier. */
-  const shifted = (at: number) => new Date(at - startHour * hourMs);
+  /**
+   * The calendar day `at` belongs to: before `startHour` on the clock, the day before. By the
+   * clock's hours, not by `startHour` hours of time, which a clock change makes one more or less.
+   */
+  const shifted = (at: number) => {
+    const date = new Date(at);
+    const before = date.getHours() < startHour ? 1 : 0;
+    return new Date(date.getFullYear(), date.getMonth(), date.getDate() - before);
+  };
   return {
     dayOf(at) {
       const date = shifted(at);
