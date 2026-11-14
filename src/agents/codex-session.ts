@@ -185,6 +185,19 @@ export function openCodexSession(
   let settled: Promise<void> = Promise.resolve();
   let requests = 0;
   const pending = new Map<number, (message: Json) => void>();
+  /** Why the session ended, said to every turn asked for after, such as Codex not installed. */
+  let endReply: AgentReply | undefined;
+
+  /** Marks the session over; the first reason given is the one kept. */
+  const markEnded = (reply: AgentReply) => {
+    alive = false;
+    endReply ??= reply;
+  };
+
+  /** The reply for a turn asked of a session that has ended. */
+  const endedReply = (): AgentReply => ({
+    ...(endReply ?? { ok: false, spoken: "", error: "crash", detail: "session ended" }),
+  });
 
   const finishTurn = (reply: AgentReply) => {
     const turn = current;
@@ -207,6 +220,12 @@ export function openCodexSession(
     if (child === undefined || child.exitCode !== null || child.signalCode !== null) return;
     sendSignal(child, "SIGTERM");
     setTimeout(() => sendSignal(child, "SIGKILL"), killGraceMs).unref();
+  };
+
+  /** Ends the session for good, when Codex stops answering the way it should. */
+  const quit = (detail: string) => {
+    markEnded({ ok: false, spoken: "", error: "crash", detail: `codex app-server: ${detail}` });
+    stop();
   };
 
   const write = (message: Json) => {
@@ -369,7 +388,7 @@ export function openCodexSession(
   });
   child?.stdin?.on("error", () => {});
   const ended = (reply: AgentReply) => {
-    alive = false;
+    markEnded(reply);
     for (const resolve of [...pending.values()]) resolve({ error: { message: "session ended" } });
     pending.clear();
     finishTurn(reply);
@@ -400,8 +419,7 @@ export function openCodexSession(
   const interrupt = (started: Promise<string | undefined>) => {
     settled = new Promise<void>((resolve) => {
       const timer = setTimeout(() => {
-        alive = false;
-        stop();
+        quit("a stopped turn didn't stop in time");
         resolve();
       }, killGraceMs);
       timer.unref();
@@ -419,26 +437,25 @@ export function openCodexSession(
     const response = await request("turn/interrupt", { threadId, turnId });
     // "No active turn": it had already ended, which is fine.
     if (response.error !== undefined && alive && !/no active turn/i.test(errorText(response))) {
-      alive = false;
-      stop();
+      quit(`couldn't stop a turn: ${errorText(response)}`);
     }
   };
 
   /** Why no turn can start, once Codex is ready for one; undefined when one can. */
   const readyForTurn = async (): Promise<AgentReply | undefined> => {
     const problem = await ready;
+    // Whatever ended the session says best why, e.g. that codex isn't installed.
+    if (!alive) return endedReply();
     if (problem !== undefined) {
       return {
         ok: false,
         spoken: "",
-        error: alive ? classifyFailure(problem) : "crash",
+        error: classifyFailure(problem),
         detail: `codex app-server: ${problem}`,
       };
     }
     await settled;
-    if (!alive || threadId === undefined) {
-      return { ok: false, spoken: "", error: "crash", detail: "session ended" };
-    }
+    if (!alive || threadId === undefined) return endedReply();
     return undefined;
   };
 
@@ -452,8 +469,7 @@ export function openCodexSession(
       if (blocked?.error === "timeout" && threadId === undefined && alive) {
         // A whole turn's time without a thread: Codex won't start one now. Ending the process
         // lets the next turn find the session gone, and open another.
-        alive = false;
-        stop();
+        quit("didn't start in time");
       }
       if (blocked !== undefined) return blocked;
       return await startTurn(turn, limit);
@@ -546,7 +562,12 @@ export function openCodexSession(
         else child.once("close", () => resolve());
       });
       finishTurn({ ok: false, spoken: "", error: "cancelled" });
-      alive = false;
+      markEnded({
+        ok: false,
+        spoken: "",
+        error: "crash",
+        detail: "codex app-server: session closed",
+      });
       child.stdin?.end();
       const kill = setTimeout(stop, killGraceMs);
       kill.unref();

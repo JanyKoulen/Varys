@@ -235,8 +235,17 @@ describe("Codex session", () => {
   it("is unavailable when codex isn't installed", async () => {
     const agent = createCodexAgent({ cwd: scratch, command: "varys-no-such-codex" });
     session = agent.openSession?.({ runId: "r", tools: [{ kind: "read" }] });
-    expect(await session?.send({ prompt: "hi", timeoutMs: 5000 })).toMatchObject({ ok: false });
+    const unavailable = {
+      ok: false,
+      error: "unavailable",
+      detail: "codex was not found on PATH",
+    };
+    expect(await session?.send({ prompt: "hi", timeoutMs: 5000 })).toMatchObject(unavailable);
     expect(session?.alive).toBe(false);
+    // Every later turn says so too, as a one-off run does.
+    expect(await session?.send({ prompt: "again", timeoutMs: 5000 })).toMatchObject(unavailable);
+    const run = { runId: "r", prompt: "hi", tools: [], persist: false, timeoutMs: 5000 };
+    expect(await agent.run(run)).toMatchObject(unavailable);
   });
 });
 
