@@ -244,6 +244,13 @@ describe("terminal view", () => {
     expect(text).toContain("LOG");
   });
 
+  it("draws the log in a narrow window, even with a line it can't break", () => {
+    // At 15 columns the log's text gets one column, narrower than 日.
+    const state = { ...viewState, log: [{ at: "2026-10-23T18:29:00", text: "heard 日本語 👋" }] };
+    const lines = render(15, 20, { pane: "log", state });
+    expect(lines.length).toBeGreaterThan(0);
+  });
+
   it("offers to start Varys when it isn't running, with what it said if it stopped", () => {
     const text = render(80, 24, {
       connection: "not running",
@@ -343,6 +350,8 @@ describe("terminal view text", () => {
       "ple.com/a/ve",
       "ry/long/path",
     ]);
+    // A character two columns wide on a line one column wide still gets a line of its own.
+    expect(wrap("日本語", 1)).toEqual(["日", "本", "語"]);
   });
 
   it("says how long ago, in the fewest characters", () => {

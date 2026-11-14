@@ -286,6 +286,8 @@ export function wrap(text: string, columns: number): string[] {
         if (width(head + char) > columns) break;
         head += char;
       }
+      // A character wider than the whole line still gets a line, so the text moves on.
+      if (head === "") head = [...rest][0] ?? "";
       lines.push(head);
       rest = rest.slice(head.length);
     }
