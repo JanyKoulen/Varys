@@ -125,6 +125,8 @@ export interface ConversationTasks {
    * tells the user meanwhile.
    */
   handOff(project: string, request: string, sameChat?: boolean, name?: string): Promise<string>;
+  /** Stops the agent processes kept running for conversations, as Varys stops. */
+  close(): Promise<void>;
 }
 
 /**
@@ -683,6 +685,9 @@ export function createConversationTasks(parts: ConversationTasksParts): Conversa
       await Promise.all([...delegates.values()].map((delegate) => delegate.reset()));
     },
     letGo: async () => (await delegates.get(parts.home)?.letGo()) ?? true,
+    async close() {
+      await Promise.all([...delegates.values()].map((delegate) => delegate.close()));
+    },
 
     async handOff(name, request, sameChat = false, chatName) {
       const app = parts.app();

@@ -338,6 +338,8 @@ async function runVarys(
         place.folders === "all" ? [] : place.folders,
       ),
   });
+  // The agent kept warm for conversations would outlive Varys, and keep it from exiting.
+  defer("the conversations' agents", () => tasks.close());
 
   const voice = await startVoice({
     raw,

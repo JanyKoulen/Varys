@@ -782,6 +782,30 @@ describe("delegate, one conversation a day", () => {
     expect(tomorrow.sessionId()).toBeUndefined();
   });
 
+  it("stops every agent it keeps running when Varys stops, even one still answering", async () => {
+    const held = heldAgent();
+    const delegate = createVoiceDelegate({
+      agent: held.agent,
+      tools: [],
+      recent: createRecentEvents(),
+    });
+    delegate.warm();
+    const answering = delegate("what's the weather");
+    await flush();
+    // A fresh start while it answers: that process finishes its turn, and another is warmed.
+    await delegate.reset();
+    delegate.warm();
+    expect(held.opened).toHaveLength(2);
+    expect(held.closed).toEqual([]);
+
+    await delegate.close();
+    expect(held.closed.sort()).toEqual([0, 1]);
+    await answering;
+    // Nothing starts again after Varys has stopped.
+    delegate.warm();
+    expect(held.opened).toHaveLength(2);
+  });
+
   it("lets go of today's chat on request, unless it is answering there", async () => {
     const { agent, opened, closed } = dayAgent();
     const { book } = memoryBook();

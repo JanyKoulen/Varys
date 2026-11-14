@@ -111,6 +111,11 @@ export interface VoiceDelegate {
    * the profile. Says nothing; does nothing if there was no request since the last time.
    */
   remember(): Promise<void>;
+  /**
+   * Stops every agent process it keeps, even one still answering, and starts none after: Varys
+   * is stopping.
+   */
+  close(): Promise<void>;
 }
 
 /** Words the user said while the agent was working on their request. */
@@ -215,6 +220,12 @@ export function createVoiceDelegate(options: VoiceDelegateOptions): VoiceDelegat
   let session: { id: string; lastAt: number } | undefined;
   /** The running agent process the next request goes to. */
   let warm: WarmAgent | undefined;
+  /** Every agent process kept running and not closed yet, warm or finishing its last turns. */
+  const kept = new Set<WarmAgent>();
+  let closed = false;
+  const closeAgent = async (entry: WarmAgent): Promise<void> => {
+    if (kept.delete(entry)) await entry.session.close();
+  };
   /**
    * Counts fresh starts and moves to another session. A request that was running across one
    * is still answered, but the conversation doesn't go back to its session.
@@ -311,7 +322,7 @@ export function createVoiceDelegate(options: VoiceDelegateOptions): VoiceDelegat
     clearTimeout(entry.idle);
     if (entry.retired) return;
     entry.retired = true;
-    if (entry.turns.length === 0) await entry.session.close();
+    if (entry.turns.length === 0) await closeAgent(entry);
   };
 
   /**
@@ -363,7 +374,7 @@ export function createVoiceDelegate(options: VoiceDelegateOptions): VoiceDelegat
   };
 
   const openWarm = (): WarmAgent | undefined => {
-    if (agent.openSession === undefined) return undefined;
+    if (closed || agent.openSession === undefined) return undefined;
     const current = warm;
     if (current?.session.alive === true) {
       // Still working on a request: the next one waits its turn in the same session, where it
@@ -416,6 +427,7 @@ export function createVoiceDelegate(options: VoiceDelegateOptions): VoiceDelegat
     };
     opened = entry;
     warm = entry;
+    kept.add(entry);
     closeWhenIdle(entry);
     return entry;
   };
@@ -554,7 +566,7 @@ export function createVoiceDelegate(options: VoiceDelegateOptions): VoiceDelegat
         reply = await pending;
       } finally {
         live.turns.splice(live.turns.indexOf(turn), 1);
-        if (live.retired && live.turns.length === 0) void live.session.close();
+        if (live.retired && live.turns.length === 0) void closeAgent(live);
       }
       if (warm === live) closeWhenIdle(live);
       // The warm agent died before answering: try once the usual way, unless part of its
@@ -747,6 +759,18 @@ export function createVoiceDelegate(options: VoiceDelegateOptions): VoiceDelegat
         return;
       }
       if (current !== undefined) await retire(current);
+    },
+    close: async () => {
+      closed = true;
+      stopCompacting();
+      warm = undefined;
+      await Promise.all(
+        [...kept].map((entry) => {
+          clearTimeout(entry.idle);
+          entry.retired = true;
+          return closeAgent(entry);
+        }),
+      );
     },
   });
 }
