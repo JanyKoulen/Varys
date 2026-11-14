@@ -7,7 +7,7 @@ import type {
   AgentTurn,
   TokenUsage,
 } from "../core/providers.js";
-import { type CodexOptions, codexPolicy } from "./codex.js";
+import { type CodexOptions, codexMcpToolName, codexPolicy } from "./codex.js";
 import { agentEnvironment } from "./environment.js";
 import { checkImage } from "./grants.js";
 import { consumeLines, isWindows, sendSignal } from "./process.js";
@@ -97,8 +97,7 @@ export function codexItemTool(item: Json): { name: string; input?: string } | un
   let name: string;
   let input: unknown;
   if (type === "mcpToolCall") {
-    const server = typeof item.server === "string" ? item.server : "mcp";
-    name = `mcp__${server}__${typeof item.tool === "string" ? item.tool : "tool"}`;
+    name = codexMcpToolName(item);
     input = item.arguments;
   } else if (type === "commandExecution") {
     name = "shell";

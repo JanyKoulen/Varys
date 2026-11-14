@@ -202,6 +202,16 @@ function asRecord(value: unknown): Record<string, unknown> | undefined {
     : undefined;
 }
 
+/**
+ * An MCP call's tool, named the way Claude names it, `mcp__<server>__<tool>`, in `codex exec`
+ * runs and sessions alike: Varys tells its own tools and a task's connectors apart by it.
+ */
+export function codexMcpToolName(item: Record<string, unknown>): string {
+  const server = typeof item.server === "string" ? item.server : "mcp";
+  const tool = typeof item.tool === "string" ? item.tool : "tool";
+  return `mcp__${server}__${tool}`;
+}
+
 /** The tool call one Codex `--json` line starts, with a short summary of its input. */
 export function codexToolCall(line: string): { name: string; input?: string } | undefined {
   const name = codexToolName(line);
@@ -231,7 +241,7 @@ export function codexToolName(line: string): string | undefined {
     return undefined;
   }
   if (item.type === "mcp_tool_call") {
-    return typeof item.tool === "string" ? item.tool : "mcp";
+    return codexMcpToolName(item);
   }
   if (item.type === "command_execution") {
     return "shell";

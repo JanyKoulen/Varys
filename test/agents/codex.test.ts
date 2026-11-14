@@ -4,7 +4,9 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { codexArgs, codexToolName, createCodexAgent } from "../../src/agents/codex.js";
+import { codexItemTool } from "../../src/agents/codex-session.js";
 import type { AgentRequest, ToolGrant } from "../../src/core/providers.js";
+import { isVarysTool } from "../../src/core/varys-tools.js";
 
 const fakeCodex = fileURLToPath(new URL("./fixtures/fake-codex.mjs", import.meta.url));
 const cwd = join(tmpdir(), "varys-agent-home");
@@ -96,14 +98,16 @@ describe("codexArgs", () => {
         JSON.stringify({ type: "item.started", item: { type: "reasoning", text: "thinking" } }),
       ),
     ).toBeUndefined();
-    expect(
-      codexToolName(
-        JSON.stringify({
-          type: "item.started",
-          item: { type: "mcp_tool_call", server: "varys", tool: "say" },
-        }),
-      ),
-    ).toBe("say");
+    const say = codexToolName(
+      JSON.stringify({
+        type: "item.started",
+        item: { type: "mcp_tool_call", server: "varys", tool: "say" },
+      }),
+    );
+    // Named as a session names it, so Varys knows its own tools whichever way Codex ran.
+    expect(say).toBe("mcp__varys__say");
+    expect(say).toBe(codexItemTool({ type: "mcpToolCall", server: "varys", tool: "say" })?.name);
+    expect(isVarysTool(say ?? "")).toBe(true);
   });
 
   it("resumes a session with the prompt on stdin", () => {
@@ -163,7 +167,7 @@ describe("Codex adapter with a fake CLI", () => {
       }),
     );
     expect(reply).toMatchObject({ ok: true, spoken: "The build is green." });
-    expect(events).toEqual(["started", "say", "shell"]);
+    expect(events).toEqual(["started", "mcp__varys__say", "shell"]);
   });
 
   it("writes the reply schema, sends the prompt on stdin and marks the run", async () => {
