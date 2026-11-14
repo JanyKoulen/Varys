@@ -604,11 +604,15 @@ export function createApp(parts: AppParts): App {
   const sessions = createSessionHooks({ agents, shelf, switchboard, approvals, conversation, log });
 
   const control: ControlHandlers = {
-    say: (text, deviceId, agent, urgency) => {
-      if (agent === undefined) return speak(text, deviceId);
+    say: async (text, deviceId, agent, urgency) => {
+      if (agent === undefined) {
+        await speak(text, deviceId);
+        return undefined;
+      }
       agents.spoke(agent);
       conversation.add(speakerName(agent.name), text);
-      return switchboard.deliver(agent, text, urgency ?? "reply", deviceId);
+      const delivered = await switchboard.deliver(agent, text, urgency ?? "reply", deviceId);
+      return delivered === "said" ? undefined : delivered;
     },
     look: async (deviceId): Promise<JpegBytes> =>
       parts.sensors.frames.latestFrame(cameraFor(deviceId)),

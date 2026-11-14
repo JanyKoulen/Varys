@@ -70,11 +70,32 @@ describe("Varys's MCP tools", () => {
     const client = {
       async say(request: unknown) {
         said.push(request);
+        return {};
       },
     } as unknown as ControlClient;
     const result = await callTool(client, "say", { text: "Hi.", mood: "cheerful" }, userSession);
     expect(result).toEqual({ content: [{ type: "text", text: "Said it." }] });
     expect(said).toEqual([{ text: "Hi." }]);
+  });
+
+  it("tells the agent when its line wasn't said yet, and when it will be", async () => {
+    const withHeld = (held: string | undefined) =>
+      ({
+        async say() {
+          return held === undefined ? {} : { held };
+        },
+      }) as unknown as ControlClient;
+    const said = async (held: string | undefined) => {
+      const result = await callTool(withHeld(held), "say", { text: "Done." }, userSession);
+      return result.content[0]?.type === "text" ? result.content[0].text : "";
+    };
+    expect(await said(undefined)).toBe("Said it.");
+    expect(await said("pause")).toContain("at the next pause");
+    // Nobody in view: the agent knows it wasn't heard, and can leave it in its reply too.
+    expect(await said("away")).toContain("Nobody is in view");
+    expect(await said("away")).toContain("your reply");
+    expect(await said("asked")).toContain("checks in");
+    expect(await said("busy")).toContain("as soon as");
   });
 
   it("tells agents which tools only look and listen, so they can run them without asking", () => {

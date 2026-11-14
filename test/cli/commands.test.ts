@@ -36,6 +36,7 @@ function fakeClient(
     async say(request) {
       calls.push(["say", request]);
       check();
+      return {};
     },
     async look(request) {
       calls.push(["look", request]);

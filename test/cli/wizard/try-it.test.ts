@@ -42,6 +42,7 @@ function fakeVarys(running = false) {
     },
     say: async ({ text }: { text: string }) => {
       said.push(text);
+      return {};
     },
     learn: async () => {
       throw new Error("Not part of trying Varys out.");

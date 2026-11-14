@@ -45,8 +45,10 @@ import {
   placesResponseSchema,
   renameResponseSchema,
   type SayRequest,
+  type SayResponse,
   type SensorsResponse,
   type StatusRequest,
+  sayResponseSchema,
   sensorsResponseSchema,
   type TellRequest,
   tellResponseSchema,
@@ -74,7 +76,8 @@ export class NotRunningError extends ControlError {
 }
 
 export interface ControlClient {
-  say(request: SayRequest): Promise<void>;
+  /** Resolves once said, or with why an agent's line waits for later. */
+  say(request: SayRequest): Promise<SayResponse>;
   look(request: LookRequest): Promise<Uint8Array>;
   /** One full-quality photo, saved as a file by Varys. */
   photo(request: LookRequest): Promise<PhotoResponse>;
@@ -242,7 +245,8 @@ export function createControlClient(paths: Pick<VarysPaths, "home">): ControlCli
 
   return {
     async say(request) {
-      await post("/say", request, 30_000);
+      // An older Varys answers {} or nothing to read: the line was said.
+      return (await answerOrNothing(post("/say", request, 30_000), sayResponseSchema)) ?? {};
     },
     async look(request) {
       const response = await post("/look", request, 15_000);

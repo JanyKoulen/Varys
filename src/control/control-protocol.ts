@@ -40,6 +40,14 @@ export const sayRequestSchema = z.object({
   /** From an agent: a reply now, an update at the next pause, or news kept until asked. */
   urgency: z.enum(["reply", "update", "fyi"]).exactOptional(),
 });
+/**
+ * What became of an agent's line, when it wasn't said at once: it waits until Varys is done
+ * talking with the user, for the next pause, for someone to come back into view, or for the user
+ * to check on the agents. Left out when said.
+ */
+export const sayResponseSchema = z.object({
+  held: z.enum(["busy", "pause", "away", "asked"]).exactOptional(),
+});
 export const lookRequestSchema = z.object({ deviceId });
 /** One full-quality photo, saved as a file. */
 export const photoResponseSchema = z.object({
@@ -420,6 +428,7 @@ export const askResponseSchema = z.object({ answer: z.string() });
 export const errorResponseSchema = z.object({ error: z.string() });
 
 export type SayRequest = z.infer<typeof sayRequestSchema>;
+export type SayResponse = z.infer<typeof sayResponseSchema>;
 export type LookRequest = z.infer<typeof lookRequestSchema>;
 export type PhotoResponse = z.infer<typeof photoResponseSchema>;
 export type AskRequest = z.input<typeof askRequestSchema>;

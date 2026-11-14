@@ -15,6 +15,12 @@ import type { OnScreen } from "./on-screen.js";
  */
 export type Urgency = "reply" | "update" | "fyi";
 
+/**
+ * What became of an agent's line: said, or kept until Varys is done talking with the user, for
+ * the next pause, for someone to come back into view, or for the user to check on the agents.
+ */
+export type Delivered = "said" | "busy" | "pause" | "away" | "asked";
+
 export interface SwitchboardParts {
   agents: AgentRegistry;
   /** Writes a message to a session's inbox socket; `words` are what the user said, for the view. */
@@ -116,8 +122,8 @@ export interface Switchboard {
    * question: what the user says next is then likely their reply to it.
    */
   lastAnswer(): { agent: AgentStatus; at: number; question: boolean } | undefined;
-  /** An agent said something out loud. Resolves once it is said, or kept for later. */
-  deliver(agent: AgentInfo, text: string, urgency: Urgency, deviceId?: string): Promise<void>;
+  /** An agent said something out loud. Resolves once it is said, or kept for later, with which. */
+  deliver(agent: AgentInfo, text: string, urgency: Urgency, deviceId?: string): Promise<Delivered>;
   /** The camera saw someone come in, or saw the room empty. */
   presence(present: boolean): void;
   /** The conversation closed, which ends talking to one agent. */
@@ -652,26 +658,31 @@ export function createSwitchboard(parts: SwitchboardParts): Switchboard {
     if (urgency === "reply") answeredAloud.set(agent.id, now());
     if (urgency === "fyi") {
       keep(kept, message);
-      return;
+      return "asked";
     }
     // "Tell it…" now means the session that just spoke.
     mentioned = { id: agent.id, at: now() };
     if (away) {
       keep(waiting, message);
-      return;
+      return "away";
     }
     // The agent the user is talking to answers like a conversation, without its name.
     if (agent.id === focused) {
       await parts.speak(text, deviceId);
-      return;
+      return "said";
     }
     if (urgency === "reply") {
-      await whenFree(deviceId);
-      await parts.speak(bundle([message]), deviceId);
-      return;
+      if (!parts.busy(deviceId)) {
+        await parts.speak(bundle([message]), deviceId);
+        return "said";
+      }
+      // Waiting here could outlast the agent's call, which would fail and be tried again.
+      void whenFree(deviceId).then(() => parts.speak(bundle([message]), deviceId));
+      return "busy";
     }
     keep(waiting, message);
     schedule(bundleMs);
+    return "pause";
   };
 
   return {

@@ -40,6 +40,7 @@ import {
   type PairResponse,
   type PhotoResponse,
   renameRequestSchema,
+  type SayResponse,
   type SensorsResponse,
   sayRequestSchema,
   statusRequestSchema,
@@ -52,7 +53,13 @@ import {
 } from "./control-protocol.js";
 
 export interface ControlHandlers {
-  say(text: string, deviceId?: string, agent?: AgentInfo, urgency?: Urgency): Promise<void>;
+  /** Resolves once said, or with why an agent's line waits, when it does. */
+  say(
+    text: string,
+    deviceId?: string,
+    agent?: AgentInfo,
+    urgency?: Urgency,
+  ): Promise<SayResponse["held"] | undefined>;
   /** Resolves with JPEG bytes. */
   look(deviceId?: string): Promise<Uint8Array>;
   /** Takes one full-quality photo and saves it as a file; rejects when there's no camera. */
@@ -249,8 +256,8 @@ function routes(handlers: ControlHandlers, views: Set<ServerResponse>): Record<s
   const done = {};
   return {
     "/say": route(sayRequestSchema, async ({ text, deviceId, agent, urgency }) => {
-      await handlers.say(text, deviceId, agent, urgency);
-      return done;
+      const held = await handlers.say(text, deviceId, agent, urgency);
+      return held === undefined ? done : { held };
     }),
     "/look": route(lookRequestSchema, async ({ deviceId }, { response }) => {
       const jpeg = await handlers.look(deviceId);

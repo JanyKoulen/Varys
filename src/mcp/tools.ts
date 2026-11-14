@@ -153,6 +153,25 @@ function lookout(watch: { event: string; lookout?: string; near?: string[] }): s
   return ` ${watch.event} isn't something Varys can hear or see, so only an event of that name fires it. To wait for something it senses, call when again with ${watch.near.join(" or ")}.`;
 }
 
+/**
+ * What the agent is told of its line: said, or why not yet. "Said it." for a line kept for later
+ * left the agent sure the user had heard it.
+ */
+function heldLine(held: "busy" | "pause" | "away" | "asked" | undefined): string {
+  switch (held) {
+    case undefined:
+      return "Said it.";
+    case "busy":
+      return "Varys is talking with the user, so it says it as soon as they're done.";
+    case "pause":
+      return "Varys says it at the next pause, with other agents' updates.";
+    case "away":
+      return "Nobody is in view, so Varys keeps it and says it when someone comes back. If the user should see it sooner, put it in your reply too.";
+    case "asked":
+      return "Kept it for when the user checks in.";
+  }
+}
+
 const say = tool({
   name: "say",
   annotations: {
@@ -175,13 +194,13 @@ const say = tool({
   }),
   audience: "everyone",
   async run(args, client, { agent }) {
-    await client.say({
+    const { held } = await client.say({
       text: args.text,
       ...device(args.device),
       ...(agent === undefined ? {} : { agent }),
       ...(args.urgency === undefined ? {} : { urgency: args.urgency }),
     });
-    return text(args.urgency === "fyi" ? "Kept it for when the user checks in." : "Said it.");
+    return text(heldLine(held));
   },
 });
 

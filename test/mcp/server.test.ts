@@ -22,6 +22,7 @@ function fakeClient(fail = false) {
       if (fail) {
         throw new ControlError("Varys isn't running.");
       }
+      return {};
     },
     async look(request) {
       calls.push(["look", request]);

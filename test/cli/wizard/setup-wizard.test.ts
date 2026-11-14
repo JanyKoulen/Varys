@@ -335,7 +335,7 @@ describe("setup wizard", () => {
             if (!started) throw new Error("Varys isn't running.");
             return [];
           },
-          say: async () => {},
+          say: async () => ({}),
           learn: async () => {
             throw new Error("No microphone is on.");
           },

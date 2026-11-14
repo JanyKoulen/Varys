@@ -123,6 +123,39 @@ describe("switchboard", () => {
     expect(await switchboard.finished(tester, "Passed again.")).toBe(false);
   });
 
+  it("says whether an agent's line was said, or when it will be", async () => {
+    const { switchboard } = setup();
+    const tester = { id: "web", name: "tester" };
+    expect(await switchboard.deliver(tester, "The build is green.", "reply")).toBe("said");
+    expect(await switchboard.deliver(tester, "Tests are running.", "update")).toBe("pause");
+    expect(await switchboard.deliver(tester, "Coverage went up.", "fyi")).toBe("asked");
+    switchboard.presence(false);
+    expect(await switchboard.deliver(tester, "Need your OK.", "reply")).toBe("away");
+    switchboard.stop();
+  });
+
+  it("answers at once when a reply waits for the user to be free, and says it once they are", async () => {
+    // Waiting on the user could outlast the agent's call, which then failed and was tried again.
+    let busy = true;
+    const spoken: string[] = [];
+    const switchboard = createSwitchboard({
+      agents: createAgentRegistry(),
+      send: async () => ({ sent: true }),
+      speak: async (text) => {
+        spoken.push(text);
+      },
+      busy: () => busy,
+      log: () => {},
+      retryMs: 1,
+    });
+    const tester = { id: "web", name: "tester" };
+    expect(await switchboard.deliver(tester, "The build is green.", "reply")).toBe("busy");
+    expect(spoken).toEqual([]);
+    busy = false;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(spoken).toEqual(["tester says: The build is green."]);
+  });
+
   it("says the outcome of a long turn the user started at the session's screen", async () => {
     let clock = 0;
     const agents = createAgentRegistry({ now: () => clock });
@@ -476,11 +509,11 @@ describe("switchboard", () => {
 
     // Not forever: after a couple of minutes it is said anyway.
     busy = true;
-    const later = switchboard.deliver(done, "Pushed.", "reply");
+    expect(await switchboard.deliver(done, "Pushed.", "reply")).toBe("busy");
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(spoken).toHaveLength(1);
     clock += 3 * 60_000;
-    await later;
+    await new Promise((resolve) => setTimeout(resolve, 20));
     expect(spoken.at(-1)).toBe("website says: Pushed.");
   });
 
