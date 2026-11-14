@@ -378,6 +378,30 @@ describe("audio sink", () => {
     await expect(second).rejects.toThrow("lost its audio connection");
   });
 
+  it("fails at once when the call drops while the speech waits for its next sentence", async () => {
+    const hub = createSensorHub();
+    const { peer } = connected(hub);
+    const speaking: boolean[] = [];
+    hub.speaking.onSpeaking((_, on) => speaking.push(on));
+    let more = () => {};
+    const waiting = new Promise<void>((resolve) => {
+      more = resolve;
+    });
+    // A reply the agent is still writing: its next sentence may be a long while yet.
+    const audio = (async function* () {
+      yield tone(1000, 24_000);
+      await waiting;
+      yield tone(1000, 24_000);
+    })();
+    const done = hub.audioSink.play("phone", audio);
+    await tick();
+    peer.pull();
+    peer.close();
+    await expect(done).rejects.toThrow("lost its audio connection");
+    expect(speaking).toEqual([true, false]);
+    more();
+  });
+
   it("stops at once when told to, dropping what is queued", async () => {
     const hub = createSensorHub();
     const { peer } = connected(hub);

@@ -270,7 +270,13 @@ export function createSensorHub(options: SensorHubOptions = {}): SensorHub {
         // Once stopped, the stream fails what is still read into it: expected, not worth a
         // report. Any other failure still comes through the race.
         playing.catch(() => {});
-        await Promise.race([playing, stopped]);
+        // The device leaving or its call dropping fails the stream; that ends playback now,
+        // not once the provider gets round to its next chunk.
+        const failed = new Promise<never>((_, reject) => {
+          stream.played.catch(reject);
+        });
+        failed.catch(() => {});
+        await Promise.race([playing, stopped, failed]);
       } finally {
         signal?.removeEventListener("abort", stop);
         stream.close();
