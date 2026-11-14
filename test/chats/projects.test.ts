@@ -93,6 +93,25 @@ describe("createProjects", () => {
     expect(await readFile(file, "utf8")).toContain("# Mine\n\n## site\n");
   });
 
+  it("leaves out a project the user removed, and adds it again only to a new list", async () => {
+    await ran(join(home, "code", "client-work"), 1000);
+    await projects().refresh();
+    expect(await readFile(file, "utf8")).toContain("## client-work");
+    // The user takes it out, as the list invites; Varys looks again every few minutes.
+    await writeFile(file, "# Projects\n");
+    await projects().refresh();
+    expect(await readFile(file, "utf8")).toBe("# Projects\n");
+    // A folder Claude Code is used in for the first time is still added.
+    await ran(join(home, "code", "game"), 2000);
+    const list = projects();
+    await list.refresh();
+    expect(list.list().map((project) => project.name)).toEqual(["game"]);
+    // Deleting the whole list starts it over.
+    await rm(file);
+    await projects().refresh();
+    expect(await readFile(file, "utf8")).toContain("## client-work");
+  });
+
   it("names a project by its name or words, but not by common words", async () => {
     await writeFile(
       file,

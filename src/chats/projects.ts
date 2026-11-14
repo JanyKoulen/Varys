@@ -1,6 +1,7 @@
 import { open, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import { basename, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
+import { writePrivateFile } from "../core/files.js";
 
 /** A folder the user works on with Claude Code, and the words they use for it. */
 export interface Project {
@@ -20,6 +21,8 @@ export interface ProjectsOptions {
   /** Claude Code's history: one folder per project, named after its path. */
   claudeProjects?: string;
   home?: string;
+  /** The folders Varys has listed before, so one the user removed isn't added again. */
+  offeredFile?: string;
 }
 
 export interface Projects {
@@ -37,7 +40,8 @@ const header = `# Projects
 Varys keeps this list from the folders you use Claude Code in. When you name a project, or ask
 about one, Varys runs the request in its folder, so the session is listed with that project.
 Edit it freely: add \`words:\` you call a project by, a line \`about:\` it, or remove a project
-you never want Varys to work in. Varys only adds new folders; it never changes what you wrote.
+you never want Varys to work in. Varys only adds folders it hasn't listed before; it never
+changes what you wrote.
 `;
 
 /** Words too common to mean a project on their own. */
@@ -258,6 +262,8 @@ export function createProjects(options: ProjectsOptions): Projects {
   /** Every folder Claude Code was seen in, exactly as it was. */
   const seen = new Set<string>();
 
+  const offeredFile = options.offeredFile ?? join(dirname(options.file), ".projects-offered.json");
+
   const read = async (): Promise<string | undefined> => {
     try {
       return await readFile(options.file, "utf8");
@@ -266,13 +272,27 @@ export function createProjects(options: ProjectsOptions): Projects {
     }
   };
 
+  /** Every folder projects.md has listed, so one the user took out stays out. */
+  const readOffered = async (): Promise<Set<string>> => {
+    try {
+      const list: unknown = JSON.parse(await readFile(offeredFile, "utf8"));
+      return new Set(Array.isArray(list) ? list.filter((each) => typeof each === "string") : []);
+    } catch {
+      return new Set();
+    }
+  };
+
   /** Adds new folders to projects.md, after what is there; never rewrites the user's lines. */
   const add = async (folders: string[]) => {
     const text = await read();
     const known = parseProjects(text ?? "", home);
+    // Without projects.md the list starts over, and every folder may be offered again.
+    const offered = text === undefined ? new Set<string>() : await readOffered();
+    const offeredBefore = offered.size;
     const fresh: Project[] = [];
     for (const folder of folders) {
       if (excluded(folder) || known.some((project) => sameFolder(project.folder, folder))) continue;
+      if (offered.has(folder.trimEnd())) continue;
       if (fresh.some((project) => sameFolder(project.folder, folder))) continue;
       try {
         if (!(await stat(folder)).isDirectory()) continue;
@@ -292,6 +312,10 @@ export function createProjects(options: ProjectsOptions): Projects {
         options.file,
         `${before.trimEnd()}\n${sections === "" ? "" : `\n${sections}\n`}`,
       );
+    }
+    for (const project of [...known, ...fresh]) offered.add(project.folder.trimEnd());
+    if (offered.size !== offeredBefore || text === undefined) {
+      await writePrivateFile(offeredFile, `${JSON.stringify([...offered], null, 2)}\n`);
     }
     for (const folder of folders) seen.add(folder);
     const listed = await resolveFolders(parseProjects((await read()) ?? "", home), [...seen]);
