@@ -155,7 +155,13 @@ async function readControlInfo(paths: Pick<VarysPaths, "home">): Promise<Control
     }
     throw error;
   }
-  const parsed = controlInfoSchema.safeParse(JSON.parse(text));
+  let json: unknown;
+  try {
+    json = JSON.parse(text);
+  } catch {
+    // Left cut short, e.g. by a full disk: the same as one with the wrong fields.
+  }
+  const parsed = controlInfoSchema.safeParse(json);
   if (!parsed.success) {
     throw new ControlError("Varys's control file is invalid; restart Varys.");
   }
