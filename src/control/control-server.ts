@@ -321,6 +321,9 @@ function routes(handlers: ControlHandlers, views: Set<ServerResponse>): Record<s
           return;
         }
         if (line === sent) return;
+        // A viewer that stopped reading, e.g. suspended with Ctrl+Z, gets the latest state once it
+        // reads again, rather than every state in between piling up here.
+        if (response.writableNeedDrain) return;
         sent = line;
         response.write(`${line}\n`);
       };

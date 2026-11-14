@@ -1,6 +1,6 @@
 import { once } from "node:events";
 import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
-import { request } from "node:http";
+import { request, ServerResponse } from "node:http";
 import { createConnection } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -406,6 +406,45 @@ describe("control endpoint", () => {
     stop.abort();
     await watching;
   });
+
+  it("holds the view back while a viewer isn't reading, rather than pile it up", async () => {
+    // Every state differs, and each is ~1 MB, so the kernel's socket buffers fill within moments;
+    // real states are smaller and fill them in minutes, then pile up the same way.
+    const log = [{ at: "18:30:00", text: "x".repeat(1_000_000) }];
+    let tick = 0;
+    viewState = {
+      toJSON: () => {
+        tick += 1;
+        return { ...emptyView, log, tokensToday: tick };
+      },
+    } as unknown as ViewState;
+    let queued = 0;
+    const write = ServerResponse.prototype.write;
+    const spy = vi.spyOn(ServerResponse.prototype, "write").mockImplementation(function (
+      this: ServerResponse,
+      ...args: Parameters<typeof write>
+    ) {
+      const ok = write.apply(this, args);
+      queued = Math.max(queued, this.writableLength);
+      return ok;
+    });
+    try {
+      // A `varys` view suspended with Ctrl+Z: connected, reading nothing.
+      const { token } = JSON.parse(await readFile(controlFilePath({ home }), "utf8"));
+      const viewer = createConnection({ host: "127.0.0.1", port: server.port });
+      await once(viewer, "connect");
+      viewer.pause();
+      viewer.write(
+        `POST /view HTTP/1.1\r\nHost: 127.0.0.1:${server.port}\r\nAuthorization: Bearer ${token}\r\nContent-Length: 2\r\n\r\n{}`,
+      );
+      await new Promise((resolve) => setTimeout(resolve, 2000));
+      viewer.destroy();
+      // At most the state it was sending when the viewer stopped reading, not one per change.
+      expect(queued).toBeLessThan(3_000_000);
+    } finally {
+      spy.mockRestore();
+    }
+  }, 10_000);
 
   it("ends a view it can't draw, and keeps serving", async () => {
     viewState = {
