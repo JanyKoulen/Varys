@@ -1,5 +1,7 @@
+import { once } from "node:events";
 import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import { request } from "node:http";
+import { createConnection } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -245,10 +247,10 @@ describe("control endpoint", () => {
     ).toEqual({ decision: "allow", answer: "yes" });
     const onScreen = new AbortController();
     const waiting = client.approve({ toolName: "Wait" }, onScreen.signal);
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await vi.waitFor(() => expect(calls).toHaveLength(2));
     onScreen.abort();
     await expect(waiting).rejects.toThrow(ControlError);
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await vi.waitFor(() => expect(calls).toContainEqual(["approve stopped"]));
     expect(calls).toEqual([
       ["approve", { toolName: "Bash", toolInput: { command: "ls" }, sessionId: "s1" }],
       ["approve", { toolName: "Wait", toolInput: {} }],
@@ -284,10 +286,10 @@ describe("control endpoint", () => {
     await expect(client.learn({ what: "face" })).rejects.toThrow("No camera is on.");
     const stop = new AbortController();
     const waiting = client.learn({ what: "voice", place: "wait" }, () => {}, stop.signal);
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await vi.waitFor(() => expect(calls).toHaveLength(3));
     stop.abort();
     await expect(waiting).rejects.toThrow(ControlError);
-    await new Promise((resolve) => setTimeout(resolve, 50));
+    await vi.waitFor(() => expect(calls).toContainEqual(["learn stopped"]));
     expect(calls).toEqual([
       ["learn", { what: "voice", say: "Talk to me." }],
       ["learn", { what: "face" }],
@@ -419,10 +421,21 @@ describe("control endpoint", () => {
 
   it("ends open views when it closes", async () => {
     const client = createControlClient({ home });
-    const watching = client.watch(() => {}, new AbortController().signal);
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    let states = 0;
+    const watching = client.watch(() => states++, new AbortController().signal);
+    await vi.waitFor(() => expect(states).toBe(1));
     await server.close();
     await expect(watching).resolves.toBeUndefined();
+  });
+
+  it("closes at once, even with a client connected that hasn't asked anything yet", async () => {
+    // As fetch does after a request is cancelled: a fresh connection kept for the next one.
+    const idle = createConnection({ host: "127.0.0.1", port: server.port });
+    await once(idle, "connect");
+    const started = performance.now();
+    await server.close();
+    expect(performance.now() - started).toBeLessThan(1000);
+    idle.destroy();
   });
 
   it("writes the port and token to a private file and removes it on close", async () => {

@@ -467,7 +467,11 @@ export async function startControlServer(
     async close() {
       // Open views would otherwise hold the server open.
       for (const view of views) view.end();
-      await new Promise<void>((resolve) => server.close(() => resolve()));
+      const closed = new Promise<void>((resolve) => server.close(() => resolve()));
+      // Varys is stopping, so nothing still connected gets an answer. Without this, a connection
+      // a client opened for its next request holds the stop until the client times it out.
+      server.closeAllConnections();
+      await closed;
       await rm(file, { force: true });
     },
   };
