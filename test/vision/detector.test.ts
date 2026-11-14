@@ -163,6 +163,47 @@ describe("createThreadDetector", () => {
     await detector.close();
   });
 
+  it("stops a thread that stops answering and starts a fresh one", async () => {
+    let time = 0;
+    let stuck = true;
+    let terminated = 0;
+    const fresh = fakeRunner(3).runner;
+    const hanging: ModelRunner = {
+      run: (input) => (stuck ? new Promise(() => {}) : fresh.run(input)),
+      close: async () => {},
+    };
+    const threads = [channelThread(hanging), channelThread(fresh)];
+    let started = 0;
+    const detector = await createThreadDetector({
+      start: () => {
+        const { thread } = threads[started++] as ReturnType<typeof channelThread>;
+        return {
+          ...thread,
+          terminate: () => {
+            terminated += 1;
+            return thread.terminate();
+          },
+        };
+      },
+      threshold: 0.5,
+      now: () => time,
+      stuckMs: 50,
+    });
+    // Frames keep coming while it hangs; they don't keep it from counting as stuck.
+    const first = detector.detect(frame);
+    const failed = expect(first).rejects.toThrow("stopped answering");
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    const second = detector.detect(frame);
+    await failed;
+    await expect(second).rejects.toThrow("stopped answering");
+    expect(terminated).toBe(1);
+    stuck = false;
+    time += 10_000;
+    expect((await detector.detect(frame)).person).toBe(true);
+    expect(started).toBe(2);
+    await detector.close();
+  });
+
   it("hands back the faces in view when someone may be there", async () => {
     const outputs: Record<string, FloatTensor> = {};
     for (const stride of [8, 16, 32]) {

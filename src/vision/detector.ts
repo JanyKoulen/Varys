@@ -39,6 +39,12 @@ export interface DetectorThread {
 const CLOSE_WAIT_MS = 2000;
 /** A thread that died is started again no sooner than this, so a broken model isn't reloaded on every frame. */
 const RESTART_MS = 10_000;
+/**
+ * A thread that has frames to answer and answers none for this long is stuck, and is stopped
+ * and started again, as Frigate does with a detector stuck for 10 s. A check takes well under
+ * a second; this leaves room for a slow computer checking several cameras at once.
+ */
+const STUCK_MS = 30_000;
 
 /**
  * A person detector that runs in its own thread, so checking a camera never holds up Varys's
@@ -50,10 +56,16 @@ export async function createThreadDetector(options: {
   now?: () => number;
   /** Told why, when the thread was asked to look for faces and can't. */
   onFacesOff?: (why: string) => void;
+  /** How long a thread may leave frames unanswered before it counts as stuck. */
+  stuckMs?: number;
 }): Promise<ClosablePersonDetector> {
   const now = options.now ?? Date.now;
+  const stuckMs = options.stuckMs ?? STUCK_MS;
   let lostAt: number | undefined;
   let thread: DetectorThread | undefined;
+  /** Gives up on the running thread, failing what it was asked. */
+  let loseThread: ((error: Error) => void) | undefined;
+  let watchdog: ReturnType<typeof setTimeout> | undefined;
   let ready: Promise<void> | undefined;
   let closing = false;
   let nextId = 0;
@@ -64,8 +76,30 @@ export async function createThreadDetector(options: {
   let closed: (() => void) | undefined;
 
   const failAll = (error: Error) => {
+    clearTimeout(watchdog);
+    watchdog = undefined;
     for (const waiter of pending.values()) waiter.reject(error);
     pending.clear();
+  };
+
+  /**
+   * Waits for the thread to answer one of the frames it has. Started when it is given one and
+   * nothing is waited for yet, and again after each answer; more frames don't put it off.
+   */
+  const watch = (restart: boolean) => {
+    if (restart) {
+      clearTimeout(watchdog);
+      watchdog = undefined;
+    }
+    if (watchdog !== undefined || pending.size === 0) return;
+    const current = thread;
+    watchdog = setTimeout(() => {
+      watchdog = undefined;
+      if (current === undefined || thread !== current) return;
+      loseThread?.(new Error(`The person check stopped answering for ${stuckMs / 1000} s`));
+      void current.terminate();
+    }, stuckMs);
+    watchdog.unref?.();
   };
 
   const connect = (): Promise<void> => {
@@ -77,10 +111,12 @@ export async function createThreadDetector(options: {
         if (thread !== started) return;
         thread = undefined;
         ready = undefined;
+        loseThread = undefined;
         lostAt = now();
         reject(error);
         failAll(error);
       };
+      loseThread = lost;
       started.on("message", (message) => {
         if ("ready" in message) {
           if (message.facesOff !== undefined) options.onFacesOff?.(message.facesOff);
@@ -93,6 +129,7 @@ export async function createThreadDetector(options: {
           const waiter = pending.get(message.id);
           if (waiter === undefined) return;
           pending.delete(message.id);
+          watch(true);
           if ("error" in message) waiter.reject(new Error(message.error));
           else {
             waiter.resolve({
@@ -130,6 +167,7 @@ export async function createThreadDetector(options: {
       return new Promise<PersonDetection>((resolve, reject) => {
         pending.set(id, { resolve, reject });
         current.postMessage({ id, frame });
+        watch(false);
       });
     },
     async close() {
