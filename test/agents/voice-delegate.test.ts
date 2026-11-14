@@ -329,6 +329,34 @@ describe("delegate", () => {
     expect(held.closed).toEqual([]);
   });
 
+  it("adds words to a request that runs past the idle wait, rather than opening another agent", async () => {
+    const held = heldAgent({ steer: true });
+    const delegate = createVoiceDelegate({
+      agent: held.agent,
+      tools: [],
+      recent: createRecentEvents(),
+      keepWarmMs: 30,
+    });
+    // Started when the conversation opened, a while before the user spoke.
+    delegate.warm();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    const first = delegate("refactor the parser");
+    // The request is still running when the idle wait is up.
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    const joined = delegate("and add tests");
+    await flush();
+    expect(held.steered).toEqual([addedPrompt("and add tests")]);
+    expect(held.opened).toHaveLength(1);
+    expect(held.closed).toEqual([]);
+
+    await held.answer(0, { ok: true, spoken: "Refactored and tested.", sessionId: "s-1" });
+    expect(await first).toBe("Refactored and tested.");
+    expect(await joined).toBe("");
+    // Idle once it answered: closed after the usual wait.
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    expect(held.closed).toEqual([0]);
+  });
+
   it("asks again on its own when the agent died before it got to the added words", async () => {
     const held = heldAgent({ steer: true });
     const delegate = createVoiceDelegate({

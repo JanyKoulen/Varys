@@ -326,6 +326,8 @@ export function createVoiceDelegate(options: VoiceDelegateOptions): VoiceDelegat
         ? Math.max(keepWarmMs, day.endOf(at) - at)
         : keepWarmMs;
     entry.idle = setTimeout(() => {
+      // Still working on a request, so not idle: the wait starts again once it answers.
+      if (entry.turns.length > 0) return;
       void retire(entry);
     }, wait);
     entry.idle.unref?.();
