@@ -791,9 +791,9 @@ const claudeCodeSettings = z
     model: z.string().min(1).optional(),
     maxBudgetUsd: z.number().positive().optional(),
     /**
-     * Lists the chats Varys runs, today's and the ones it starts in projects, in the Claude app,
-     * through Claude's Remote Control, so the user can read along and type in them. On by
-     * default; false keeps them out of the app.
+     * Lists the chats Varys runs, today's and the ones it starts in projects, on claude.ai and in
+     * the Claude phone app, through Claude's Remote Control, so the user can read along and type
+     * in them. Off unless true.
      */
     remoteControl: z.boolean().optional(),
   })
