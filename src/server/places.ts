@@ -1,7 +1,12 @@
 import type { AudioSink, AudioSource, FrameSource, Pcm16Mono16k } from "../core/providers.js";
 import { errorMessage } from "../core/unknown.js";
 import { COMPUTER_AUDIO_DEVICE_ID } from "../sensors/computer-audio.js";
-import type { FrameStats, SensorStatus, SpeakingSignal } from "../sensors/hub.js";
+import {
+  ECHO_TAIL_MS,
+  type FrameStats,
+  type SensorStatus,
+  type SpeakingSignal,
+} from "../sensors/hub.js";
 import { MAC_AUDIO_DEVICE_ID } from "../sensors/mac-audio.js";
 import { COMPUTER_DEVICE_ID } from "../sensors/protocol.js";
 
@@ -86,6 +91,11 @@ export interface PlacesOptions {
   calling?: (deviceId: string) => boolean;
   /** The device a role uses whenever it can, unless one is picked for it. */
   preferred?: (role: Role) => string | undefined;
+  /**
+   * Whether a device is a speaker in the room that no microphone's echo canceller knows of,
+   * e.g. a Google Home: another device's microphone there would hand Varys's voice back.
+   */
+  roomSpeaker?: (deviceId: string) => boolean;
   frames: FrameSource;
   speakers: AudioSink;
   microphones: AudioSource;
@@ -319,7 +329,19 @@ export function createPlaces(options: PlacesOptions): Places {
     feed?.stop();
     micFeeds.delete(place);
     if (wanted === undefined || handlers === undefined) return;
+    // While a speaker in the room talks, the microphone hears silence instead of Varys.
+    let deafUntil = 0;
     const stop = options.microphones.onAudio(wanted, (audio) => {
+      const speaker = using.get(place)?.speaker?.id;
+      if (speaker !== undefined && speaker !== wanted && options.roomSpeaker?.(speaker) === true) {
+        const at = Date.now();
+        if (options.speaking.isSpeaking(speaker)) deafUntil = at + ECHO_TAIL_MS;
+        if (at < deafUntil) {
+          const quiet = new Int16Array(audio.length);
+          for (const handler of handlers) handler(quiet);
+          return;
+        }
+      }
       for (const handler of handlers) handler(audio);
     });
     micFeeds.set(place, { deviceId: wanted, stop });

@@ -168,6 +168,28 @@ describe("cameras in config.json", () => {
   });
 });
 
+describe("Cast speakers in config.json", () => {
+  it("has none by default, and takes them by name or address", () => {
+    expect(parseAppConfig({}).castSpeakers).toEqual([]);
+    const castSpeakers = [
+      { name: "Living Room speaker" },
+      { name: "Kitchen display", address: "192.168.1.30" },
+    ];
+    expect(parseAppConfig({ castSpeakers }).castSpeakers).toEqual(castSpeakers);
+  });
+
+  it("wants a real address and a name of its own for each", () => {
+    for (const castSpeakers of [
+      [{ name: "Den", address: "den.local; rm -rf" }],
+      [{ name: "" }],
+      [{ name: "Den" }, { name: "den" }],
+      [{ name: "Den", url: "http://x" }],
+    ]) {
+      expect(() => parseAppConfig({ castSpeakers })).toThrow(ConfigError);
+    }
+  });
+});
+
 describe("reading config.json", () => {
   let folder: string;
 

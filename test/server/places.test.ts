@@ -45,6 +45,7 @@ function pool(devices: PoolDevice[] = [computer, phone, webcam]) {
       devices: () => devices,
       status: (id) => hub.status(id),
       calling: (id) => hub.calling(id),
+      roomSpeaker: (id) => hub.playsLines(id),
       frames: hub.frameSource,
       speakers: hub.audioSink,
       microphones: hub.audioSource,
@@ -108,6 +109,35 @@ describe("places", () => {
     phoneSensor.audio(2);
     expect(heard).toEqual([1]);
     expect(places.device("home", "microphone")).toEqual(computer);
+  });
+
+  it("doesn't hear Varys from a speaker in the room that it casts to", async () => {
+    const den = { id: "cast-den", name: "Den speaker" };
+    const { connect, open, hub } = pool([phone, den]);
+    const phoneSensor = connect("p1");
+    let finish = () => {};
+    hub.attach("cast-den", { sendJson() {} }, { camera: false, microphone: false }).player({
+      play: () =>
+        new Promise<void>((resolve) => {
+          finish = resolve;
+        }),
+    });
+    const places = open({ home: { devices: "all", folders: "all", speaker: "Den speaker" } });
+    expect(places.device("home", "speaker")).toEqual(den);
+    const heard: number[] = [];
+    places.microphones.onAudio("home", (audio) => heard.push(audio[0] ?? 0));
+    phoneSensor.audio(1);
+    const playing = places.speakers.play("home", speech());
+    await new Promise((resolve) => setImmediate(resolve));
+    phoneSensor.audio(2);
+    finish();
+    await playing;
+    phoneSensor.audio(3);
+    // Right after, the room's echo still dies away.
+    expect(heard).toEqual([1, 0, 0]);
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    phoneSensor.audio(4);
+    expect(heard).toEqual([1, 0, 0, 4]);
   });
 
   it("switches to a picked device at once and keeps the pick", async () => {

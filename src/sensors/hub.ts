@@ -52,6 +52,15 @@ export interface SensorStatus {
   photos?: boolean;
 }
 
+/**
+ * A speaker that plays whole lines rather than holding a live call, e.g. a speaker Varys casts
+ * to over the network: it takes each line's audio and resolves once that has played there.
+ */
+export interface SpeechPlayer {
+  /** Resolves when the line has played; once `signal` aborts, it stops there and resolves. */
+  play(audio: AudioStream, signal?: AbortSignal): Promise<void>;
+}
+
 export interface AttachedSensor {
   frame(jpeg: Uint8Array): void;
   /** The photo Varys asked for; `preview` is empty when the device sent none. */
@@ -61,6 +70,8 @@ export interface AttachedSensor {
   status(status: SensorStatus): void;
   /** The device's audio call is up; it replaces an earlier one. */
   call(peer: AudioPeer): void;
+  /** The device plays whole lines instead of holding a call, from now on. */
+  player(player: SpeechPlayer): void;
   detach(): void;
 }
 
@@ -91,6 +102,8 @@ export interface SensorHub {
   status(deviceId: string): SensorStatus | undefined;
   /** Whether the device's audio call is up, so speech played there is heard. */
   calling(deviceId: string): boolean;
+  /** Whether the device plays whole lines, as a speaker Varys casts to does, not a call. */
+  playsLines(deviceId: string): boolean;
   frameStats(deviceId: string): FrameStats | undefined;
   /** Called when a sensor attaches, detaches or changes what it captures. */
   onChange(listener: () => void): () => void;
@@ -116,6 +129,8 @@ interface Session {
   size?: { width: number; height: number };
   mixer: Mixer;
   peer?: AudioPeer;
+  /** Plays whole lines, for a speaker without a call. */
+  player?: SpeechPlayer;
   /** Speech waiting for the call to come up. */
   callWaiters: Set<{ resolve(): void; reject(error: Error): void }>;
   /** Photos asked for and not yet sent, by photo id. */
@@ -254,6 +269,17 @@ export function createSensorHub(options: SensorHubOptions = {}): SensorHub {
     async play(deviceId: string, audio: AudioStream, signal?: AbortSignal) {
       const session = sessions.get(deviceId);
       if (session === undefined) throw new Error(`Device ${deviceId} is not connected`);
+      const player = session.player;
+      if (player !== undefined) {
+        if (signal?.aborted === true) return;
+        setSpeaking(deviceId, 1);
+        try {
+          await player.play(audio, signal);
+        } finally {
+          setSpeaking(deviceId, -1);
+        }
+        return;
+      }
       await callReady(deviceId, session, signal);
       if (signal?.aborted === true) return;
       const stream = session.mixer.open();
@@ -297,7 +323,14 @@ export function createSensorHub(options: SensorHubOptions = {}): SensorHub {
     frameSource,
     audioSink,
     speaking: {
-      isSpeaking: (deviceId) => sessions.get(deviceId)?.mixer.speaking() ?? false,
+      isSpeaking: (deviceId) => {
+        const session = sessions.get(deviceId);
+        if (session === undefined) return false;
+        // A player says nothing of its audio: it speaks for as long as it plays a line.
+        return session.player === undefined
+          ? session.mixer.speaking()
+          : activePlayback.has(deviceId);
+      },
       duck: (deviceId, ducked) => sessions.get(deviceId)?.mixer.duck(ducked),
       onSpeaking(handler) {
         speakingHandlers.add(handler);
@@ -389,6 +422,11 @@ export function createSensorHub(options: SensorHubOptions = {}): SensorHub {
           session.callWaiters.clear();
           changed();
         },
+        player(player) {
+          if (!current()) return;
+          session.player = player;
+          changed();
+        },
         detach() {
           const error = new Error(`Device ${deviceId} disconnected during playback`);
           session.mixer.fail(error);
@@ -419,7 +457,11 @@ export function createSensorHub(options: SensorHubOptions = {}): SensorHub {
       },
     },
     status: (deviceId) => sessions.get(deviceId)?.status,
-    calling: (deviceId) => sessions.get(deviceId)?.peer !== undefined,
+    playsLines: (deviceId) => sessions.get(deviceId)?.player !== undefined,
+    calling: (deviceId) => {
+      const session = sessions.get(deviceId);
+      return session?.peer !== undefined || session?.player !== undefined;
+    },
     frameStats(deviceId) {
       const session = sessions.get(deviceId);
       if (session === undefined) return undefined;

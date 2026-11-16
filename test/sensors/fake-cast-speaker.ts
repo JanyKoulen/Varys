@@ -1,0 +1,83 @@
+import { get } from "node:http";
+import type { AddressInfo } from "node:net";
+import { createServer, type Server, type TLSSocket } from "node:tls";
+import {
+  type CastMessage,
+  castNamespaces,
+  createCastReader,
+  encodeCastMessage,
+} from "../../src/sensors/cast-protocol.js";
+import { createSelfSignedCertificate } from "../../src/server/certificate.js";
+
+const credentials = createSelfSignedCertificate({ hostnames: ["localhost"], addresses: [] });
+
+export function fetch(url: string): Promise<{ status: number; body: Buffer }> {
+  return new Promise((resolve, reject) => {
+    get(url, (response) => {
+      const parts: Buffer[] = [];
+      response.on("data", (part: Buffer) => parts.push(part));
+      response.on("end", () =>
+        resolve({ status: response.statusCode ?? 0, body: Buffer.concat(parts) }),
+      );
+    }).on("error", reject);
+  });
+}
+
+/**
+ * A stand-in for a Google Home: starts its player when asked, fetches the line it is given,
+ * then says it finished, or stops when told to.
+ */
+export async function fakeSpeaker(options: { finishes?: boolean } = {}) {
+  const seen: { namespace: string; type: unknown; to: string }[] = [];
+  const fetched: { status: number; body: Buffer }[] = [];
+  let launches = 0;
+  const server: Server = createServer(credentials, (socket: TLSSocket) => {
+    const send = (from: string, namespace: string, data: object) =>
+      socket.write(
+        encodeCastMessage({
+          sourceId: from,
+          destinationId: "sender-varys",
+          namespace,
+          data: JSON.stringify(data),
+        }),
+      );
+    const status = (requestId: number, state: string, idleReason?: string) =>
+      send("web-1", castNamespaces.media, {
+        type: "MEDIA_STATUS",
+        requestId,
+        status: [{ mediaSessionId: 7, playerState: state, ...(idleReason ? { idleReason } : {}) }],
+      });
+    socket.on(
+      "data",
+      createCastReader(async (message: CastMessage) => {
+        const data = JSON.parse(message.data) as Record<string, unknown>;
+        seen.push({ namespace: message.namespace, type: data.type, to: message.destinationId });
+        if (data.type === "LAUNCH") {
+          launches += 1;
+          send("receiver-0", castNamespaces.receiver, {
+            type: "RECEIVER_STATUS",
+            requestId: data.requestId,
+            status: {
+              applications: [{ appId: "CC1AD845", transportId: "web-1", sessionId: "s-1" }],
+            },
+          });
+        } else if (data.type === "LOAD") {
+          const media = data.media as { contentId: string };
+          fetched.push(await fetch(media.contentId));
+          status(Number(data.requestId), "PLAYING");
+          if (options.finishes !== false) setTimeout(() => status(0, "IDLE", "FINISHED"), 20);
+        } else if (data.type === "STOP" && message.namespace === castNamespaces.media) {
+          status(Number(data.requestId), "IDLE", "CANCELLED");
+        }
+      }),
+    );
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  return {
+    server,
+    seen,
+    fetched,
+    launches: () => launches,
+    where: async () => ({ address: "127.0.0.1", port: (server.address() as AddressInfo).port }),
+  };
+}

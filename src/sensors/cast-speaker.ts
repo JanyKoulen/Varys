@@ -1,0 +1,543 @@
+import { randomBytes } from "node:crypto";
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { connect, type TLSSocket } from "node:tls";
+import type { AudioStream } from "../core/providers.js";
+import { errorMessage } from "../core/unknown.js";
+import {
+  type CastMessage,
+  castNamespaces,
+  createCastReader,
+  DEFAULT_MEDIA_RECEIVER,
+  encodeCastMessage,
+} from "./cast-protocol.js";
+import type { SpeechPlayer } from "./hub.js";
+
+// A Cast speaker (Google Home, Nest, a speaker with Chromecast built in) as Varys's speaker.
+// Cast plays an address rather than a live stream: Varys turns each line into a WAV file,
+// serves it once at a secret address on the home network, and has Google's own player on the
+// speaker play it. The player stays open for a minute after a line, so lines close together
+// don't each start with the speaker's "connected" chime. Its microphone is Google's alone, so
+// a room that talks to Varys through one needs another microphone, such as a spare phone.
+
+/** Where a Cast speaker is. */
+export interface CastAddress {
+  address: string;
+  port: number;
+}
+
+/** A line's audio as a WAV file: 16-bit PCM at the rate it came in. */
+export async function wavOf(audio: AudioStream, signal?: AbortSignal): Promise<Buffer | undefined> {
+  const parts: Buffer[] = [];
+  let sampleRate = 24_000;
+  let channels = 1;
+  let first = true;
+  for await (const chunk of audio) {
+    if (signal?.aborted === true) return undefined;
+    if (first) {
+      sampleRate = chunk.sampleRate;
+      channels = chunk.channels;
+      first = false;
+    }
+    parts.push(
+      Buffer.from(chunk.samples.buffer, chunk.samples.byteOffset, chunk.samples.byteLength),
+    );
+  }
+  const data = Buffer.concat(parts);
+  if (data.length === 0) return undefined;
+  const header = Buffer.alloc(44);
+  header.write("RIFF", 0, "ascii");
+  header.writeUInt32LE(36 + data.length, 4);
+  header.write("WAVE", 8, "ascii");
+  header.write("fmt ", 12, "ascii");
+  header.writeUInt32LE(16, 16);
+  header.writeUInt16LE(1, 20);
+  header.writeUInt16LE(channels, 22);
+  header.writeUInt32LE(sampleRate, 24);
+  header.writeUInt32LE(sampleRate * channels * 2, 28);
+  header.writeUInt16LE(channels * 2, 32);
+  header.writeUInt16LE(16, 34);
+  header.write("data", 36, "ascii");
+  header.writeUInt32LE(data.length, 40);
+  return Buffer.concat([header, data]);
+}
+
+/** How long a WAV file plays, in milliseconds. */
+function playLength(wav: Buffer): number {
+  const bytesPerSecond = wav.readUInt32LE(28);
+  return bytesPerSecond === 0 ? 0 : ((wav.length - 44) / bytesPerSecond) * 1000;
+}
+
+/**
+ * Serves each line's WAV file at an address nobody can guess, for as long as it plays. Plain
+ * http: Cast speakers don't trust Varys's own certificate.
+ */
+export interface LineServer {
+  /** The path the file is served at, until `drop`. */
+  offer(wav: Buffer): string;
+  drop(path: string): void;
+  /** The port, once listening. */
+  port(): Promise<number>;
+  close(): void;
+}
+
+export function createLineServer(): LineServer {
+  const files = new Map<string, Buffer>();
+  let server: Server | undefined;
+  let listening: Promise<number> | undefined;
+  return {
+    offer(wav) {
+      const path = `/cast/${randomBytes(16).toString("hex")}.wav`;
+      files.set(path, wav);
+      return path;
+    },
+    drop: (path) => {
+      files.delete(path);
+    },
+    port() {
+      listening ??= new Promise<number>((resolve, reject) => {
+        server = createServer((request, response) => {
+          const wav = files.get(request.url ?? "");
+          if (wav === undefined || (request.method !== "GET" && request.method !== "HEAD")) {
+            response.writeHead(404).end();
+            return;
+          }
+          response.writeHead(200, {
+            "Content-Type": "audio/wav",
+            "Content-Length": wav.length,
+            "Cache-Control": "no-store",
+          });
+          response.end(request.method === "HEAD" ? undefined : wav);
+        });
+        server.once("error", reject);
+        server.listen(0, () => resolve((server?.address() as AddressInfo | null)?.port ?? 0));
+      });
+      return listening;
+    },
+    close() {
+      server?.close();
+      files.clear();
+    },
+  };
+}
+
+type Json = Record<string, unknown>;
+
+/** Whether the line was stopped; read again after waiting, when it may have changed. */
+const stopped = (signal: AbortSignal | undefined) => signal?.aborted === true;
+
+/** An address as it goes in a URL: IPv4 as it is, IPv6 in brackets. */
+export function hostOf(address: string): string {
+  const plain = address.toLowerCase().startsWith("::ffff:") ? address.slice(7) : address;
+  return plain.includes(":") ? `[${plain}]` : plain;
+}
+
+/** One open connection to the speaker, with Google's player running on it. */
+interface Link {
+  socket: TLSSocket;
+  send(namespace: string, data: Json, to?: string): void;
+  /** The next message on `namespace` that `fits`, within `ms`. */
+  next(
+    namespace: string,
+    fits: (data: Json) => boolean,
+    ms: number,
+    signal?: AbortSignal,
+  ): Promise<Json>;
+  /** The player's id on the speaker, to send it media messages. */
+  player: string;
+  /** Its Cast session, to close it. */
+  session: string;
+  closed: boolean;
+  close(): void;
+}
+
+const SENDER = "sender-varys";
+const RECEIVER = "receiver-0";
+const HEARTBEAT_MS = 5000;
+/** How long Google's player stays open after a line, so the next one starts without a chime. */
+const KEEP_OPEN_MS = 60_000;
+
+function parse(message: CastMessage): Json | undefined {
+  try {
+    const data: unknown = JSON.parse(message.data);
+    return typeof data === "object" && data !== null ? (data as Json) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** A player that speaks Varys's lines on the Cast speaker at `where`. */
+export function createCastSpeaker(options: {
+  name: string;
+  /** Where the speaker is now; it may move to another address. */
+  where: () => Promise<CastAddress | undefined>;
+  lines: LineServer;
+  log?: (line: string) => void;
+  connectMs?: number;
+  keepOpenMs?: number;
+}): SpeechPlayer & { close(): void } {
+  const log = options.log ?? (() => {});
+  const connectMs = options.connectMs ?? 10_000;
+  let link: Link | undefined;
+  let idle: ReturnType<typeof setTimeout> | undefined;
+  let requestId = 0;
+  const nextRequest = () => {
+    requestId += 1;
+    return requestId;
+  };
+
+  const open = async (): Promise<Link> => {
+    const where = await options.where();
+    if (where === undefined) throw new Error(`${options.name} isn't on the network`);
+    const socket = connect({
+      host: where.address,
+      port: where.port,
+      // A Cast device's certificate is its own; Google's apps don't check it either.
+      rejectUnauthorized: false,
+      timeout: connectMs,
+    });
+    const waiting = new Set<{
+      namespace: string;
+      fits(data: Json): boolean;
+      take(data: Json): void;
+    }>();
+    const failures = new Set<(error: Error) => void>();
+    const current: Link = {
+      socket,
+      player: "",
+      session: "",
+      closed: false,
+      send(namespace, data, to = RECEIVER) {
+        if (current.closed) return;
+        socket.write(
+          encodeCastMessage({
+            sourceId: SENDER,
+            destinationId: to,
+            namespace,
+            data: JSON.stringify(data),
+          }),
+        );
+      },
+      next(namespace, fits, ms, signal) {
+        return new Promise<Json>((resolve, reject) => {
+          const waiter = {
+            namespace,
+            fits,
+            take(data: Json) {
+              settle();
+              resolve(data);
+            },
+          };
+          const fail = (error: Error) => {
+            settle();
+            reject(error);
+          };
+          const stopped = () => fail(new Error("stopped"));
+          const timer = setTimeout(
+            () => fail(new Error(`${options.name} didn't answer in time`)),
+            ms,
+          );
+          const settle = () => {
+            clearTimeout(timer);
+            waiting.delete(waiter);
+            failures.delete(fail);
+            signal?.removeEventListener("abort", stopped);
+          };
+          waiting.add(waiter);
+          failures.add(fail);
+          signal?.addEventListener("abort", stopped, { once: true });
+        });
+      },
+      close() {
+        if (current.closed) return;
+        current.closed = true;
+        clearInterval(heartbeat);
+        socket.destroy();
+        const error = new Error(`${options.name} closed the connection`);
+        for (const fail of [...failures]) fail(error);
+      },
+    };
+    const read = createCastReader((message) => {
+      const data = parse(message);
+      if (data === undefined) return;
+      if (message.namespace === castNamespaces.heartbeat && data.type === "PING") {
+        current.send(castNamespaces.heartbeat, { type: "PONG" }, message.sourceId);
+        return;
+      }
+      if (
+        message.namespace === castNamespaces.connection &&
+        data.type === "CLOSE" &&
+        message.sourceId === current.player
+      ) {
+        // Someone else took the speaker, e.g. music from a phone.
+        current.close();
+        return;
+      }
+      for (const waiter of waiting) {
+        if (waiter.namespace === message.namespace && waiter.fits(data)) waiter.take(data);
+      }
+    });
+    socket.on("data", (chunk: Buffer) => {
+      try {
+        read(chunk);
+      } catch (error) {
+        log(`${options.name}: ${errorMessage(error)}`);
+        current.close();
+      }
+    });
+    socket.on("error", (error) => {
+      log(`${options.name}: ${error.message}`);
+      current.close();
+    });
+    socket.on("timeout", () => current.close());
+    socket.on("close", () => current.close());
+    const heartbeat = setInterval(
+      () => current.send(castNamespaces.heartbeat, { type: "PING" }),
+      HEARTBEAT_MS,
+    );
+    heartbeat.unref();
+    await new Promise<void>((resolve, reject) => {
+      socket.once("secureConnect", () => {
+        socket.setTimeout(0);
+        resolve();
+      });
+      socket.once("error", reject);
+      socket.once("close", () => reject(new Error(`${options.name} didn't let Varys connect`)));
+    });
+
+    current.send(castNamespaces.connection, { type: "CONNECT" });
+    const launch = nextRequest();
+    const status = current.next(
+      castNamespaces.receiver,
+      (data) => data.requestId === launch && data.type !== undefined,
+      connectMs,
+    );
+    current.send(castNamespaces.receiver, {
+      type: "LAUNCH",
+      appId: DEFAULT_MEDIA_RECEIVER,
+      requestId: launch,
+    });
+    const answer = await status;
+    const apps = (answer.status as Json | undefined)?.applications;
+    const app = Array.isArray(apps)
+      ? (apps as Json[]).find((each) => each.appId === DEFAULT_MEDIA_RECEIVER)
+      : undefined;
+    if (answer.type !== "RECEIVER_STATUS" || app === undefined) {
+      current.close();
+      throw new Error(`${options.name} wouldn't start its player (${String(answer.type)})`);
+    }
+    current.player = String(app.transportId);
+    current.session = String(app.sessionId);
+    current.send(castNamespaces.connection, { type: "CONNECT" }, current.player);
+    return current;
+  };
+
+  /** Closes Google's player, so the speaker is free for other things again. */
+  const release = () => {
+    const done = link;
+    link = undefined;
+    if (done === undefined || done.closed) return;
+    done.send(castNamespaces.receiver, {
+      type: "STOP",
+      sessionId: done.session,
+      requestId: nextRequest(),
+    });
+    setTimeout(() => done.close(), 500).unref();
+  };
+
+  const playOn = async (current: Link, url: string, lengthMs: number, signal?: AbortSignal) => {
+    const load = nextRequest();
+    const started = current.next(
+      castNamespaces.media,
+      (data) => data.requestId === load,
+      connectMs,
+      signal,
+    );
+    current.send(
+      castNamespaces.media,
+      {
+        type: "LOAD",
+        requestId: load,
+        autoplay: true,
+        media: { contentId: url, contentType: "audio/wav", streamType: "BUFFERED" },
+      },
+      current.player,
+    );
+    const answer = await started;
+    if (answer.type !== "MEDIA_STATUS") {
+      throw new Error(`${options.name} couldn't play the line (${String(answer.type)})`);
+    }
+    const media = (answer.status as Json[] | undefined)?.[0];
+    const mediaSession = media?.mediaSessionId;
+    const stop = () =>
+      current.send(
+        castNamespaces.media,
+        { type: "STOP", mediaSessionId: mediaSession, requestId: nextRequest() },
+        current.player,
+      );
+    signal?.addEventListener("abort", stop, { once: true });
+    try {
+      // Played once the player goes idle again: finished, stopped or failed.
+      await current.next(
+        castNamespaces.media,
+        (data) =>
+          Array.isArray(data.status) &&
+          (data.status as Json[]).some(
+            (each) =>
+              each.mediaSessionId === mediaSession &&
+              each.playerState === "IDLE" &&
+              each.idleReason !== undefined,
+          ),
+        lengthMs + connectMs,
+        signal,
+      );
+    } finally {
+      signal?.removeEventListener("abort", stop);
+    }
+  };
+
+  return {
+    async play(audio, signal) {
+      const wav = await wavOf(audio, signal);
+      if (wav === undefined || signal?.aborted === true) return;
+      clearTimeout(idle);
+      const path = options.lines.offer(wav);
+      try {
+        if (link === undefined || link.closed) link = await open();
+        const current = link;
+        const port = await options.lines.port();
+        // The address this computer has on the speaker's network.
+        const url = `http://${hostOf(current.socket.localAddress ?? "")}:${port}${path}`;
+        await playOn(current, url, playLength(wav), signal);
+      } catch (error) {
+        // Stopped while it played: nothing went wrong.
+        if (stopped(signal)) return;
+        link?.close();
+        link = undefined;
+        throw error;
+      } finally {
+        options.lines.drop(path);
+        idle = setTimeout(release, options.keepOpenMs ?? KEEP_OPEN_MS);
+        idle.unref();
+      }
+    },
+    close() {
+      clearTimeout(idle);
+      release();
+    },
+  };
+}
+
+/** One entry of `castSpeakers` in config.json. */
+export interface CastSpeakerSettings {
+  /** Its name in the Google Home app, e.g. "Living Room speaker"; Varys calls it the same. */
+  name: string;
+  /** Its address on the network, when it can't be found by name. */
+  address?: string | undefined;
+}
+
+/** A Cast speaker's device id, from its name: "Living Room speaker" is "cast-living-room-speaker". */
+export function castSpeakerDeviceId(name: string): string {
+  const slug = name
+    .normalize("NFKD")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  return `cast-${slug === "" ? Buffer.from(name).toString("hex").slice(0, 16) : slug}`;
+}
+
+/** Looks for the speakers again this often while any is missing. */
+const SEARCH_MS = 60_000;
+const CAST_PORT = 8009;
+
+/**
+ * Makes each Cast speaker in config.json a device that speaks, once it is found on the network:
+ * by its address when config.json gives one, else by its name. Missing ones are looked for
+ * again every minute, and one that stops answering is looked for again under its name.
+ */
+export function startCastSpeakers(
+  speakers: readonly CastSpeakerSettings[],
+  options: {
+    /** Makes the speaker a device, with `player` as its speaker. */
+    attach: (id: string, player: SpeechPlayer) => void;
+    find: () => Promise<{ name: string; address: string; port: number }[]>;
+    log: (line: string) => void;
+    searchMs?: number;
+  },
+): { close(): void } {
+  if (speakers.length === 0) return { close() {} };
+  const lines = createLineServer();
+  const found = new Map<string, CastAddress>();
+  const players: { close(): void }[] = [];
+  const attached = new Set<string>();
+  let closed = false;
+
+  const search = async () => {
+    const missing = speakers.filter(
+      (speaker) => speaker.address === undefined && !found.has(speaker.name),
+    );
+    if (missing.length === 0) return;
+    const devices = await options.find().catch(() => []);
+    if (closed) return;
+    for (const speaker of missing) {
+      const device = devices.find((each) => each.name.toLowerCase() === speaker.name.toLowerCase());
+      if (device === undefined) continue;
+      found.set(speaker.name, { address: device.address, port: device.port });
+      attachSpeaker(speaker);
+    }
+  };
+
+  const attachSpeaker = (speaker: CastSpeakerSettings) => {
+    const id = castSpeakerDeviceId(speaker.name);
+    if (attached.has(id)) return;
+    attached.add(id);
+    const player = createCastSpeaker({
+      name: speaker.name,
+      where: async () =>
+        speaker.address === undefined
+          ? found.get(speaker.name)
+          : { address: speaker.address, port: CAST_PORT },
+      lines,
+      log: options.log,
+    });
+    players.push(player);
+    options.attach(id, {
+      async play(audio, signal) {
+        try {
+          await player.play(audio, signal);
+        } catch (error) {
+          // It may have moved to another address: look for it again under its name.
+          if (speaker.address === undefined) {
+            found.delete(speaker.name);
+            void search();
+          }
+          throw error;
+        }
+      },
+    });
+    options.log(`${speaker.name} is ready to speak`);
+  };
+
+  for (const speaker of speakers) {
+    if (speaker.address !== undefined) attachSpeaker(speaker);
+  }
+  void search().then(() => {
+    for (const speaker of speakers) {
+      if (!attached.has(castSpeakerDeviceId(speaker.name))) {
+        options.log(
+          `can't find the Cast speaker called ${speaker.name} on the network yet; Varys keeps looking`,
+        );
+      }
+    }
+  });
+  const again = setInterval(() => void search(), options.searchMs ?? SEARCH_MS);
+  again.unref();
+  return {
+    close() {
+      closed = true;
+      clearInterval(again);
+      for (const player of players) player.close();
+      lines.close();
+    },
+  };
+}

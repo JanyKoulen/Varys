@@ -133,6 +133,30 @@ A camera that can't connect to Varys is read by Varys instead. List it under `ca
 
 When a camera stops sending pictures, Varys says so once in its log, keeps trying (less often the longer it is gone) and says when the picture is back. `varys doctor` mentions a camera that has no picture. The password stays in `config.json`, which only your user can read; Varys never writes it to its log.
 
+## Cast speakers
+
+A Google Home, a Nest speaker, or a speaker or TV with Chromecast built in can be Varys's speaker. Varys casts what it says to it over the home Wi-Fi, the same way a phone casts music. List it under `castSpeakers` in `~/.varys/config.json`, with the name it has in the Google Home app, and start Varys again:
+
+```json
+"castSpeakers": [
+  { "name": "Living Room speaker" },
+  { "name": "Kitchen display", "address": "192.168.1.30" }
+]
+```
+
+- `name` is the speaker's name in the Google Home app. Varys finds the speaker on the network by that name, and keeps looking every minute until it shows up.
+- `address` is for a speaker that can't be found by name, for example on another part of the network.
+
+Each speaker is a device that only speaks, so `varys use speaker "Living Room speaker"` picks it, and a place lists it in its `devices`. A place for the TV room can then hear you through a spare phone and answer through the Google Home. While the speaker talks, the place's microphone ignores what it hears, so Varys doesn't take its own voice for yours.
+
+Some limits to know:
+
+- A line starts a second or two later than on a phone, because the speaker fetches it first. That suits things like "your agent is done", not a fast back-and-forth.
+- The speaker plays its "connected" sound before the first line. After that it stays connected for a minute, so lines close together come without it.
+- Casting takes the speaker over: music playing on it stops.
+- Google keeps the speaker's microphone to itself, so a room that talks to Varys needs another microphone, such as a phone.
+- The speaker fetches each line from this computer over plain http, at a one-time address that only works while the line plays.
+
 ## The computer itself
 
 On a Mac, Linux or Windows computer, Varys hears and speaks through the computer's own microphone and speakers without any of this; see the README.

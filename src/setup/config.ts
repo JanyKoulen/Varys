@@ -1,3 +1,4 @@
+import { isIP } from "node:net";
 import { z } from "zod";
 import { type CommandAgentSpec, commandAgentSchema } from "../agents/command.js";
 import type { AgentKind, AgentSettings } from "../agents/kind.js";
@@ -5,6 +6,7 @@ import { agentKinds, builtInAgents, defaultAgentId, noAgentId } from "../agents/
 import { readEditedFile, writePrivateFile } from "../core/files.js";
 import { soundEventNames } from "../core/sounds.js";
 import { errorCode, errorMessage, isRecord, recordOrEmpty } from "../core/unknown.js";
+import { type CastSpeakerSettings, castSpeakerDeviceId } from "../sensors/cast-speaker.js";
 import type { ComputerAudioSettings } from "../sensors/computer-audio.js";
 import { cameraDeviceId, type NetworkCameraSettings } from "../sensors/network-camera.js";
 import { type PlaceSettings, type Role, roles } from "../server/places.js";
@@ -209,6 +211,32 @@ const fileSchema = z
           new Set(cameras.map((camera) => cameraDeviceId(camera.name))).size === cameras.length,
         { message: "each camera needs a name of its own" },
       ),
+    /**
+     * Cast speakers (Google Home, Nest, speakers with Chromecast built in) Varys speaks
+     * through, each a device with a speaker only: found on the network by the name it has in
+     * the Google Home app, or reached at `address`.
+     */
+    castSpeakers: z
+      .array(
+        z
+          .object({
+            name: z.string().trim().min(1).max(60),
+            address: z
+              .string()
+              .refine((address) => isIP(address) !== 0, {
+                message: "must be an IP address such as 192.168.1.20",
+              })
+              .exactOptional(),
+          })
+          .strict(),
+      )
+      .default([])
+      .refine(
+        (speakers) =>
+          new Set(speakers.map((speaker) => castSpeakerDeviceId(speaker.name))).size ===
+          speakers.length,
+        { message: "each speaker needs a name of its own" },
+      ),
     sounds: soundsConfigSchema.prefault({}),
   })
   .loose();
@@ -233,6 +261,7 @@ export interface AppConfig {
   /** Undefined when it is turned off. */
   computerAudio: ComputerAudioSettings | undefined;
   cameras: NetworkCameraSettings[];
+  castSpeakers: CastSpeakerSettings[];
   sounds: SoundsConfig;
 }
 
@@ -304,6 +333,7 @@ export function parseAppConfig(raw: unknown): AppConfig {
           ? {}
           : result.data.computerAudio,
     cameras: result.data.cameras,
+    castSpeakers: result.data.castSpeakers,
     sounds: result.data.sounds,
   };
 }

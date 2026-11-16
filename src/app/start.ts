@@ -222,6 +222,7 @@ async function runVarys(
     savePlace: (place, role, device) => savePlaceChoice(paths.config, place, role, device),
     log: (line) => print(`  server: ${line}`),
     cameras: config.cameras,
+    castSpeakers: config.castSpeakers,
     ...(config.macAudio && process.platform === "darwin"
       ? { macAudio: startMacAudio(join(paths.home, "bin"), (line) => print(`  ${line}`)) }
       : {}),
@@ -412,6 +413,7 @@ async function runVarys(
     { id: COMPUTER_DEVICE_ID, name: "This computer" },
     ...server.devices.list().map(({ id, name }) => ({ id, name })),
     ...server.cameras,
+    ...server.castSpeakers,
   ];
   // Listeners follow places: each hears its microphone, looks through its camera and speaks
   // through its speaker, whichever devices those are right now.

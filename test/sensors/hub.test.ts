@@ -702,3 +702,64 @@ describe("change notifications", () => {
     expect(changes).toBe(3);
   });
 });
+
+describe("speakers that play whole lines", () => {
+  it("hands each line to the player, speaking while it plays", async () => {
+    const hub = createSensorHub();
+    const sensor = hub.attach("cast", fakeConnection().connection, {
+      camera: false,
+      microphone: false,
+    });
+    let finish = () => {};
+    const heard: number[] = [];
+    sensor.player({
+      async play(audio) {
+        for await (const chunk of audio) heard.push(chunk.samples.length);
+        await new Promise<void>((resolve) => {
+          finish = resolve;
+        });
+      },
+    });
+    const speaking: boolean[] = [];
+    hub.speaking.onSpeaking((_, now) => speaking.push(now));
+    expect(hub.calling("cast")).toBe(true);
+    const done = hub.audioSink.play("cast", audioStreamOf([tone(1000, 240), tone(1000, 120)]));
+    await tick();
+    expect(heard).toEqual([240, 120]);
+    expect(hub.speaking.isSpeaking("cast")).toBe(true);
+    finish();
+    await done;
+    expect(hub.speaking.isSpeaking("cast")).toBe(false);
+    expect(speaking).toEqual([true, false]);
+  });
+
+  it("passes the stop on, and plays nothing once stopped", async () => {
+    const hub = createSensorHub();
+    const sensor = hub.attach("cast", fakeConnection().connection);
+    const signals: (AbortSignal | undefined)[] = [];
+    sensor.player({
+      async play(_audio, signal) {
+        signals.push(signal);
+      },
+    });
+    const stop = new AbortController();
+    await hub.audioSink.play("cast", audioStreamOf([tone(1, 10)]), stop.signal);
+    expect(signals).toEqual([stop.signal]);
+    stop.abort();
+    await hub.audioSink.play("cast", audioStreamOf([tone(1, 10)]), stop.signal);
+    expect(signals).toHaveLength(1);
+  });
+
+  it("fails the line when the player does", async () => {
+    const hub = createSensorHub();
+    hub.attach("cast", fakeConnection().connection).player({
+      play: async () => {
+        throw new Error("the speaker didn't answer");
+      },
+    });
+    await expect(hub.audioSink.play("cast", audioStreamOf([tone(1, 10)]))).rejects.toThrow(
+      "the speaker didn't answer",
+    );
+    expect(hub.speaking.isSpeaking("cast")).toBe(false);
+  });
+});
