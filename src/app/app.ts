@@ -85,6 +85,13 @@ export interface Sensors {
   microphones: AudioSource;
 }
 
+/** What a chat's `ask` gets when nobody is here to answer. */
+export const keptQuestion =
+  "(Nobody is here to answer. Varys keeps your question, asks it when the user comes back, and passes their answer to this chat as a new message. End your turn now, saying in your reply what you're waiting for.)";
+/** What a chat's `ask` gets when nobody answered in time. */
+export const answerLater =
+  "(no answer yet. If the user answers in the next minute or so, Varys passes it to this chat as a new message. End your turn now, saying in your reply what you're waiting for.)";
+
 export interface AppParts {
   /** Forgets the agent's conversation so far, for "start fresh". */
   onReset?: () => Promise<void>;
@@ -328,6 +335,13 @@ export function createApp(parts: AppParts): App {
       return sent;
     },
     ...(parts.judgeMoment === undefined ? {} : { judge: parts.judgeMoment }),
+    // Created below; only asked once someone comes back, long after the start.
+    ask: (agent, question) =>
+      asking.ask(question, {
+        agent: { id: agent.id, name: agent.name },
+        from: agent.name,
+        timeoutMs: 60_000,
+      }),
     log: (line) => log(line),
   });
 
@@ -639,7 +653,18 @@ export function createApp(parts: AppParts): App {
         ...(instead === undefined ? {} : { instead }),
       };
     },
-    ask: (question, options) => asking.ask(question, options),
+    ask: async (question, options) => {
+      const chat = options.agent === undefined ? undefined : agents.get(options.agent.id);
+      // Nobody here to answer: asked once they're back, and the answer goes to the chat then.
+      if (chat !== undefined && switchboard.keepQuestion(chat, question)) return keptQuestion;
+      const answer = await asking.ask(question, options);
+      if (answer !== "" || chat?.socket === undefined || options.signal?.aborted === true) {
+        return answer;
+      }
+      // No answer in time: one that comes a little later still goes to the chat.
+      switchboard.awaitAnswer(chat);
+      return answerLater;
+    },
     approve: (request, signal) => approvals.approve(request, signal),
     allowed: (step) => approvals.allowed(step),
     notify: async (source, message) => {

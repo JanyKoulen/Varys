@@ -51,6 +51,11 @@ export interface SwitchboardParts {
    * failed) says it as the chat marked it.
    */
   judge?: (line: JudgedLine) => Promise<Moment | undefined>;
+  /**
+   * Asks a chat's question out loud and resolves with the spoken answer ("" for none): how a
+   * question kept while nobody was here is asked once they are back.
+   */
+  ask?: (agent: AgentStatus, question: string) => Promise<string>;
   log: (line: string) => void;
   /** How long updates gather before they are said together. */
   bundleMs?: number;
@@ -151,6 +156,17 @@ export interface Switchboard {
   conversationEnded(): void;
   /** The agent the user is talking to directly, if any. */
   focus(): string | undefined;
+  /**
+   * A chat asks the user something while nobody is here to answer: Varys keeps the question,
+   * asks it once they are back, and passes their answer to the chat as a new message. False
+   * when it can't (someone is here, or the chat takes no messages), and it is asked now.
+   */
+  keepQuestion(agent: AgentStatus, question: string): boolean;
+  /**
+   * A chat's question went unanswered out loud: what the user says next, for a little while,
+   * goes to that chat as their answer.
+   */
+  awaitAnswer(agent: AgentStatus): void;
   /**
    * What chats said that is kept for when the user checks in or walks in, for Varys General's
    * background, so "what's new?" hears it: each line once. "" when nothing new is kept.
@@ -591,8 +607,10 @@ export function createSwitchboard(parts: SwitchboardParts): Switchboard {
   const kept: Message[] = [];
   /** Lines kept until the user next walks in. */
   const untilBack: Message[] = [];
+  /** Questions chats asked while nobody was here, asked once the user is back. */
+  const questions: { agent: AgentStatus; text: string; at: number }[] = [];
   /** Kept lines Varys General has been given, so each goes into its background once. */
-  const given = new WeakSet<Message>();
+  const given = new WeakSet<object>();
   /** Sessions the user told something, by id, and when: their next answer is said. */
   const asked = new Map<string, number>();
   /** Words waiting for the user to say which of several sessions they are for. */
@@ -815,6 +833,27 @@ export function createSwitchboard(parts: SwitchboardParts): Switchboard {
     return deliver(agent, text, urgency, deviceId);
   };
 
+  /**
+   * Asks the questions kept while nobody was here, one at a time, after what was said meanwhile;
+   * each answer goes to the chat that asked, as a new message that wakes it.
+   */
+  const askKept = async () => {
+    await whenFree(undefined);
+    for (const question of questions.splice(0)) {
+      if (away) {
+        questions.push(question);
+        continue;
+      }
+      const agent = parts.agents.get(question.agent.id) ?? question.agent;
+      const reply = (await parts.ask?.(agent, question.text).catch(() => "")) ?? "";
+      if (reply.trim() === "") {
+        answered = { agent, at: now(), question: true };
+        continue;
+      }
+      await sendTo(agent, sentence(reply));
+    }
+  };
+
   return {
     async route(words) {
       const request = withoutLeadIn(words);
@@ -1012,6 +1051,7 @@ export function createSwitchboard(parts: SwitchboardParts): Switchboard {
         timer = undefined;
         flush("While you were away: ");
       }
+      if (returned && questions.length > 0) void askKept();
     },
 
     conversationEnded() {
@@ -1023,17 +1063,33 @@ export function createSwitchboard(parts: SwitchboardParts): Switchboard {
 
     focus: () => focusedAgent()?.name,
 
+    keepQuestion(agent, question) {
+      if (!away || parts.ask === undefined || agent.socket === undefined) return false;
+      questions.push({ agent, text: question, at: now() });
+      if (questions.length > maxKept) questions.shift();
+      parts.log(`nobody is here: kept ${agent.name}'s question until you're back: "${question}"`);
+      return true;
+    },
+
+    awaitAnswer(agent) {
+      answered = { agent, at: now(), question: true };
+    },
+
     heldNote() {
-      // Lines kept until asked are Varys General's to tell now; lines for the user's return are
-      // still said as they walk in.
-      const news = [...kept.splice(0), ...untilBack.filter((message) => !given.has(message))];
+      // Lines kept until asked are Varys General's to tell now; lines for the user's return,
+      // and questions, are still said as they walk in.
+      const news = [
+        ...kept.splice(0),
+        ...untilBack.filter((message) => !given.has(message)),
+        ...questions.filter((question) => !given.has(question)),
+      ];
       if (news.length === 0) return "";
-      for (const message of news) given.add(message);
+      for (const each of news) given.add(each);
       const lines = news
         .sort((a, b) => a.at - b.at)
         .map(
-          (message) =>
-            `- ${clockTime(message.at)} ${spokenName(message.agent.name)}: ${message.text}`,
+          (each) =>
+            `- ${clockTime(each.at)} ${spokenName(each.agent.name)}${"deviceId" in each ? ":" : " asks:"} ${each.text}`,
         );
       return `What the user's chats said that Varys kept for later, not said out loud yet. When they ask what's new or what they missed, tell them in a sentence or two:\n${lines.join("\n")}`;
     },

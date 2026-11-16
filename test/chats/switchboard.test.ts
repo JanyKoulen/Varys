@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { InboxResult } from "../../src/agents/session-inbox.js";
 import { createAgentRegistry } from "../../src/chats/agent-registry.js";
 import type { JudgedLine } from "../../src/chats/moment-judge.js";
@@ -999,6 +999,57 @@ describe("a chat's headline", () => {
       other.switchboard.presence(false);
       expect(await other.switchboard.deliver(tester, "Done.", "reply")).toBe("away");
       expect(judged).toBe(0);
+    });
+  });
+
+  describe("a chat's question while nobody is here", () => {
+    it("is asked once the user is back, and their answer goes to the chat as a new message", async () => {
+      const asked: string[] = [];
+      const { agents, switchboard, sent } = setup(undefined, {
+        ask: async (agent, question) => {
+          asked.push(`${agent.name}: ${question}`);
+          return "yes, push it";
+        },
+      });
+      const chat = agents.get("web");
+      if (chat === undefined) throw new Error("no chat");
+      expect(switchboard.keepQuestion(chat, "Should I push to main?")).toBe(false);
+      switchboard.presence(false);
+      expect(switchboard.keepQuestion(chat, "Should I push to main?")).toBe(true);
+      expect(switchboard.heldNote()).toMatch(/ asks: Should I push to main\?$/);
+      expect(asked).toEqual([]);
+      switchboard.presence(true);
+      await vi.waitFor(() => expect(sent).toHaveLength(1));
+      expect(asked).toEqual(["tester in web: Should I push to main?"]);
+      expect(sent[0]?.socket).toBe("/sock/web");
+      expect(words(sent[0]?.text)).toBe("yes, push it.");
+    });
+
+    it("leaves the next words to the chat when the user doesn't answer it then", async () => {
+      const { agents, switchboard } = setup(undefined, { ask: async () => "" });
+      const chat = agents.get("web");
+      if (chat === undefined) throw new Error("no chat");
+      switchboard.presence(false);
+      switchboard.keepQuestion(chat, "Should I push to main?");
+      switchboard.presence(true);
+      await vi.waitFor(() => expect(switchboard.lastAnswer()?.question).toBe(true));
+      expect(switchboard.lastAnswer()?.agent.id).toBe("web");
+    });
+
+    it("keeps nothing for a chat that can't take messages", () => {
+      const { agents, switchboard } = setup(undefined, { ask: async () => "yes" });
+      const old = agents.get("old");
+      if (old === undefined) throw new Error("no chat");
+      switchboard.presence(false);
+      expect(switchboard.keepQuestion(old, "Go on?")).toBe(false);
+    });
+
+    it("sends what the user says next to a chat whose question went unanswered", () => {
+      const { agents, switchboard } = setup();
+      const chat = agents.get("web");
+      if (chat === undefined) throw new Error("no chat");
+      switchboard.awaitAnswer(chat);
+      expect(switchboard.lastAnswer()).toMatchObject({ question: true, agent: { id: "web" } });
     });
   });
 });
