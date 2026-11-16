@@ -130,7 +130,10 @@ describe("cast speakers from config.json", () => {
     let searches = 0;
     const where = await speaker.where();
     const speakers = startCastSpeakers([{ name: "living room speaker" }, { name: "Kitchen" }], {
-      attach: (id, player) => attached.set(id, player),
+      attach: (id, player) => {
+        attached.set(id, player);
+        return { detach: () => attached.delete(id) };
+      },
       find: async () => {
         searches += 1;
         return [{ name: "Living Room speaker", ...where }];
@@ -151,16 +154,52 @@ describe("cast speakers from config.json", () => {
     expect(speaker.fetched).toHaveLength(1);
   });
 
-  it("uses the address config.json gives without looking", () => {
+  it("stops being a device while it can't be reached, and comes back when found", async () => {
+    const attached = new Map<string, SpeechPlayer>();
+    const logged: string[] = [];
+    let home = true;
+    const speakers = startCastSpeakers([{ name: "TV speaker" }], {
+      attach: (id, player) => {
+        attached.set(id, player);
+        return { detach: () => attached.delete(id) };
+      },
+      // On another network the speaker's old address answers nothing.
+      find: async () => (home ? [{ name: "TV speaker", address: "127.0.0.1", port: 9 }] : []),
+      log: (line) => logged.push(line),
+      searchMs: 20,
+    });
+    cleanup.push(() => speakers.close());
+    while (!attached.has("cast-tv-speaker")) await new Promise((resolve) => setTimeout(resolve, 5));
+    home = false;
+    await expect(attached.get("cast-tv-speaker")?.play(line())).rejects.toThrow(
+      "TV speaker can't be reached on this network",
+    );
+    expect(attached.has("cast-tv-speaker")).toBe(false);
+    expect(logged).toContain("TV speaker can't be reached; Varys speaks elsewhere until it's back");
+    home = true;
+    while (!attached.has("cast-tv-speaker")) await new Promise((resolve) => setTimeout(resolve, 5));
+  });
+
+  it("uses the address config.json gives once something answers there", async () => {
     const attached: string[] = [];
+    const asked: string[] = [];
     const speakers = startCastSpeakers([{ name: "Den", address: "192.168.1.30" }], {
-      attach: (id) => attached.push(id),
+      attach: (id) => {
+        attached.push(id);
+        return { detach() {} };
+      },
       find: async () => {
         throw new Error("never asked");
+      },
+      reachable: async (address, port) => {
+        asked.push(`${address}:${port}`);
+        return true;
       },
       log: () => {},
     });
     cleanup.push(() => speakers.close());
+    while (attached.length === 0) await new Promise((resolve) => setTimeout(resolve, 5));
     expect(attached).toEqual(["cast-den"]);
+    expect(asked).toEqual(["192.168.1.30:8009"]);
   });
 });

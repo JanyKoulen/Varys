@@ -343,8 +343,10 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
   // Each Cast speaker is a device once it is found, with only a speaker.
   const castSpeakers = startCastSpeakers(options.castSpeakers ?? [], {
     attach: (id, player) => {
-      if (stopped) return;
-      hub.attach(id, { sendJson: () => {} }, { camera: false, microphone: false }).player(player);
+      if (stopped) return { detach() {} };
+      const sensor = hub.attach(id, { sendJson: () => {} }, { camera: false, microphone: false });
+      sensor.player(player);
+      return sensor;
     },
     find: options.findCastDevices ?? (() => findCastDevices()),
     log,

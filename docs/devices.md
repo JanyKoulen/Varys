@@ -147,6 +147,8 @@ A Google Home, a Nest speaker, or a speaker or TV with Chromecast built in can b
 - `name` is the speaker's name in the Google Home app. Varys finds the speaker on the network by that name, and keeps looking every minute until it shows up.
 - `address` is for a speaker that can't be found by name, for example on another part of the network.
 
+When a speaker stops answering, for example because the computer moved to a phone's hotspot, it stops being a device: the place speaks through its other speaker until Varys finds it again, which it checks every minute.
+
 Each speaker is a device that only speaks, so `varys use speaker "Living Room speaker"` picks it, and a place lists it in its `devices`. A place for the TV room can then hear you through a spare phone and answer through the Google Home. While the speaker talks, the place's microphone ignores what it hears, so Varys doesn't take its own voice for yours.
 
 Some limits to know:

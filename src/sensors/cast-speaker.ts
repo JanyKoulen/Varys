@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { createServer, type Server } from "node:http";
-import type { AddressInfo } from "node:net";
+import { type AddressInfo, createConnection } from "node:net";
 import { connect, type TLSSocket } from "node:tls";
 import type { AudioStream } from "../core/providers.js";
 import { errorMessage } from "../core/unknown.js";
@@ -301,8 +301,11 @@ export function createCastSpeaker(options: {
         socket.setTimeout(0);
         resolve();
       });
-      socket.once("error", reject);
-      socket.once("close", () => reject(new Error(`${options.name} didn't let Varys connect`)));
+      // Its own words are in the log; the user hears what it means.
+      const unreachable = () =>
+        reject(new Error(`${options.name} can't be reached on this network`));
+      socket.once("error", unreachable);
+      socket.once("close", unreachable);
     });
 
     current.send(castNamespaces.connection, { type: "CONNECT" });
@@ -450,80 +453,120 @@ export function castSpeakerDeviceId(name: string): string {
 const SEARCH_MS = 60_000;
 const CAST_PORT = 8009;
 
+/** Whether something answers at the address, e.g. a speaker config.json gives by address. */
+export function answers(address: string, port: number, timeoutMs = 3000): Promise<boolean> {
+  return new Promise((resolve) => {
+    const socket = createConnection({ host: address, port, timeout: timeoutMs });
+    const finish = (ok: boolean) => {
+      socket.destroy();
+      resolve(ok);
+    };
+    socket.once("connect", () => finish(true));
+    socket.once("timeout", () => finish(false));
+    socket.once("error", () => finish(false));
+  });
+}
+
 /**
- * Makes each Cast speaker in config.json a device that speaks, once it is found on the network:
- * by its address when config.json gives one, else by its name. Missing ones are looked for
- * again every minute, and one that stops answering is looked for again under its name.
+ * Makes each Cast speaker in config.json a device that speaks while it can be reached: found
+ * on the network by its name, or at the address config.json gives. One that stops answering,
+ * e.g. because the computer moved to another network, stops being a device, so places speak
+ * elsewhere, and is looked for again every minute.
  */
 export function startCastSpeakers(
   speakers: readonly CastSpeakerSettings[],
   options: {
-    /** Makes the speaker a device, with `player` as its speaker. */
-    attach: (id: string, player: SpeechPlayer) => void;
+    /** Makes the speaker a device, with `player` as its speaker, until `detach`. */
+    attach: (id: string, player: SpeechPlayer) => { detach(): void };
     find: () => Promise<{ name: string; address: string; port: number }[]>;
+    /** Whether a speaker answers at an address config.json gives. */
+    reachable?: (address: string, port: number) => Promise<boolean>;
     log: (line: string) => void;
     searchMs?: number;
   },
 ): { close(): void } {
   if (speakers.length === 0) return { close() {} };
   const lines = createLineServer();
+  const reachable = options.reachable ?? ((address, port) => answers(address, port));
+  /** Where each speaker was found, by name. */
   const found = new Map<string, CastAddress>();
-  const players: { close(): void }[] = [];
-  const attached = new Set<string>();
+  const players = new Map<string, SpeechPlayer & { close(): void }>();
+  /** The speakers that are devices now, by name. */
+  const attached = new Map<string, { detach(): void }>();
   let closed = false;
+  let searching: Promise<void> | undefined;
 
-  const search = async () => {
-    const missing = speakers.filter(
-      (speaker) => speaker.address === undefined && !found.has(speaker.name),
-    );
-    if (missing.length === 0) return;
-    const devices = await options.find().catch(() => []);
-    if (closed) return;
-    for (const speaker of missing) {
-      const device = devices.find((each) => each.name.toLowerCase() === speaker.name.toLowerCase());
-      if (device === undefined) continue;
-      found.set(speaker.name, { address: device.address, port: device.port });
-      attachSpeaker(speaker);
-    }
+  const where = (speaker: CastSpeakerSettings): CastAddress | undefined =>
+    speaker.address === undefined
+      ? found.get(speaker.name)
+      : { address: speaker.address, port: CAST_PORT };
+
+  const lose = (speaker: CastSpeakerSettings) => {
+    const device = attached.get(speaker.name);
+    if (device === undefined) return;
+    attached.delete(speaker.name);
+    found.delete(speaker.name);
+    device.detach();
+    options.log(`${speaker.name} can't be reached; Varys speaks elsewhere until it's back`);
   };
 
   const attachSpeaker = (speaker: CastSpeakerSettings) => {
-    const id = castSpeakerDeviceId(speaker.name);
-    if (attached.has(id)) return;
-    attached.add(id);
-    const player = createCastSpeaker({
-      name: speaker.name,
-      where: async () =>
-        speaker.address === undefined
-          ? found.get(speaker.name)
-          : { address: speaker.address, port: CAST_PORT },
-      lines,
-      log: options.log,
-    });
-    players.push(player);
-    options.attach(id, {
-      async play(audio, signal) {
-        try {
-          await player.play(audio, signal);
-        } catch (error) {
-          // It may have moved to another address: look for it again under its name.
-          if (speaker.address === undefined) {
-            found.delete(speaker.name);
-            void search();
+    if (closed || attached.has(speaker.name)) return;
+    let player = players.get(speaker.name);
+    if (player === undefined) {
+      player = createCastSpeaker({
+        name: speaker.name,
+        where: async () => where(speaker),
+        lines,
+        log: options.log,
+      });
+      players.set(speaker.name, player);
+    }
+    const playing = player;
+    attached.set(
+      speaker.name,
+      options.attach(castSpeakerDeviceId(speaker.name), {
+        async play(audio, signal) {
+          try {
+            await playing.play(audio, signal);
+          } catch (error) {
+            lose(speaker);
+            throw error;
           }
-          throw error;
-        }
-      },
-    });
+        },
+      }),
+    );
     options.log(`${speaker.name} is ready to speak`);
   };
 
-  for (const speaker of speakers) {
-    if (speaker.address !== undefined) attachSpeaker(speaker);
-  }
+  const look = async () => {
+    const missing = speakers.filter((speaker) => !attached.has(speaker.name));
+    if (missing.some((speaker) => speaker.address === undefined)) {
+      const devices = await options.find().catch(() => []);
+      for (const speaker of missing) {
+        if (speaker.address !== undefined) continue;
+        const name = speaker.name.toLowerCase();
+        const device = devices.find((each) => each.name.toLowerCase() === name);
+        if (device === undefined) continue;
+        found.set(speaker.name, { address: device.address, port: device.port });
+        attachSpeaker(speaker);
+      }
+    }
+    for (const speaker of missing) {
+      if (speaker.address === undefined) continue;
+      if (await reachable(speaker.address, CAST_PORT)) attachSpeaker(speaker);
+    }
+  };
+  const search = () => {
+    searching ??= look().finally(() => {
+      searching = undefined;
+    });
+    return searching;
+  };
+
   void search().then(() => {
     for (const speaker of speakers) {
-      if (!attached.has(castSpeakerDeviceId(speaker.name))) {
+      if (!attached.has(speaker.name)) {
         options.log(
           `can't find the Cast speaker called ${speaker.name} on the network yet; Varys keeps looking`,
         );
@@ -536,7 +579,7 @@ export function startCastSpeakers(
     close() {
       closed = true;
       clearInterval(again);
-      for (const player of players) player.close();
+      for (const player of players.values()) player.close();
       lines.close();
     },
   };
