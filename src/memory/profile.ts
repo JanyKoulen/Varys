@@ -24,6 +24,8 @@ export const profileRules = [
   'line that will go stale with its month, like "(Nov 2026) applying to 120ft Factory", and drop',
   "it once it is a few weeks old unless it came up again. Leave out health, money, politics,",
   "religion and other people's private matters unless the user asked you to remember them.",
+  'Note when they want to hear from their chats and when not ("evenings: only what needs me"),',
+  'from what they say, such as "not now" or "tell me that when I\'m back": Varys decides by it.',
 ].join("\n");
 
 const keepUpToDate = [

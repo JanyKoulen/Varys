@@ -3,6 +3,7 @@ import { type InboxResult, inboxMessage } from "../agents/session-inbox.js";
 import { withoutLeadIn } from "../voice/phrases.js";
 import { createSentenceSplitter } from "../voice/sentences.js";
 import type { AgentInfo, AgentRegistry, AgentStatus } from "./agent-registry.js";
+import type { JudgedLine, Moment } from "./moment-judge.js";
 import type { OnScreen } from "./on-screen.js";
 
 /**
@@ -17,9 +18,10 @@ export type Urgency = "reply" | "update" | "fyi";
 
 /**
  * What became of an agent's line: said, or kept until Varys is done talking with the user, for
- * the next pause, for someone to come back into view, or for the user to check on the agents.
+ * the next pause, for someone to come back into view, for the user to check on the agents, or
+ * for them to next walk in.
  */
-export type Delivered = "said" | "busy" | "pause" | "away" | "asked";
+export type Delivered = "said" | "busy" | "pause" | "away" | "asked" | "back";
 
 export interface SwitchboardParts {
   agents: AgentRegistry;
@@ -42,6 +44,12 @@ export interface SwitchboardParts {
    * them facing it. Undefined when Varys can't tell, and the turn's length decides.
    */
   sees?: (agent: AgentStatus) => Promise<OnScreen | undefined>;
+  /**
+   * When the user hears a line a chat says unasked: now, when they next walk in, or when they
+   * check in. Varys General decides, from the profile and the moment. Undefined (no judge, or it
+   * failed) says it as the chat marked it.
+   */
+  judge?: (line: JudgedLine) => Promise<Moment | undefined>;
   log: (line: string) => void;
   /** How long updates gather before they are said together. */
   bundleMs?: number;
@@ -566,13 +574,15 @@ export function createSwitchboard(parts: SwitchboardParts): Switchboard {
     const answeredAt = answeredAloud.get(agent.id);
     if (answeredAt !== undefined && answeredAt >= since) return false;
     told.set(agent.id, since);
-    await deliver(agent, doneLine(lastReply.get(agent.id)), "update");
+    await judged(agent, doneLine(lastReply.get(agent.id)), "update");
     return true;
   };
   const now = parts.now ?? Date.now;
   /** Updates waiting for a pause, and anything said while nobody was in the room. */
   const waiting: Message[] = [];
   const kept: Message[] = [];
+  /** Lines kept until the user next walks in. */
+  const untilBack: Message[] = [];
   /** Sessions the user told something, by id, and when: their next answer is said. */
   const asked = new Map<string, number>();
   /** Words waiting for the user to say which of several sessions they are for. */
@@ -757,6 +767,44 @@ export function createSwitchboard(parts: SwitchboardParts): Switchboard {
     return "pause";
   };
 
+  /**
+   * A line a chat says unasked: Varys General judges when the user hears it, unless it answers
+   * their own words, they talk with that chat, or nobody is here to hear it anyway.
+   */
+  const judged = async (
+    agent: AgentInfo,
+    text: string,
+    urgency: Urgency,
+    deviceId?: string,
+  ): Promise<Delivered> => {
+    const status = parts.agents.get(agent.id);
+    const unasked = status === undefined || !answersFor(status);
+    if (
+      parts.judge === undefined ||
+      urgency === "fyi" ||
+      away ||
+      agent.id === focused ||
+      !unasked
+    ) {
+      return deliver(agent, text, urgency, deviceId);
+    }
+    if (urgency === "reply") answeredAloud.set(agent.id, now());
+    const moment = await parts
+      .judge({ agent: spokenName(agent.name), text, soon: urgency === "reply" })
+      .catch(() => undefined);
+    if (moment === "back") {
+      keep(untilBack, { agent, text, deviceId });
+      parts.log(`kept ${agent.name}'s line until you walk in: "${text}"`);
+      return "back";
+    }
+    if (moment === "asked") {
+      keep(kept, { agent, text, deviceId });
+      parts.log(`kept ${agent.name}'s line until you ask: "${text}"`);
+      return "asked";
+    }
+    return deliver(agent, text, urgency, deviceId);
+  };
+
   return {
     async route(words) {
       const request = withoutLeadIn(words);
@@ -781,7 +829,8 @@ export function createSwitchboard(parts: SwitchboardParts): Switchboard {
             : busy.length === 0
               ? `Nothing is running in your ${agents.length === 1 ? "session" : `${agents.length} sessions`} right now.`
               : busy.map((agent) => statusLine(agent)).join(" ");
-        const news = kept.length === 0 ? "" : ` Kept for later: ${bundle(kept.splice(0))}`;
+        const later = [...kept.splice(0), ...untilBack.splice(0)];
+        const news = later.length === 0 ? "" : ` Kept for later: ${bundle(later)}`;
         return `${board}${news}`;
       }
 
@@ -794,8 +843,11 @@ export function createSwitchboard(parts: SwitchboardParts): Switchboard {
         if (found.length === 1 && found[0] !== undefined) {
           const agent = found[0];
           mentioned = { id: agent.id, at: now() };
-          const news = kept.filter((message) => message.agent.id === agent.id);
-          for (const message of news) kept.splice(kept.indexOf(message), 1);
+          const news = [kept, untilBack].flatMap((list) => {
+            const its = list.filter((message) => message.agent.id === agent.id);
+            for (const message of its) list.splice(list.indexOf(message), 1);
+            return its;
+          });
           return `${statusLine(agent)}${news.length === 0 ? "" : ` ${bundle(news)}`}`;
         }
       }
@@ -938,12 +990,13 @@ export function createSwitchboard(parts: SwitchboardParts): Switchboard {
 
     deliver(agent, text, urgency, deviceId) {
       if (urgency === "reply") saidItself.set(agent.id, now());
-      return deliver(agent, text, urgency, deviceId);
+      return judged(agent, text, urgency, deviceId);
     },
 
     presence(present) {
       const returned = present && away;
       away = !present;
+      if (returned) waiting.push(...untilBack.splice(0));
       if (returned && waiting.length > 0) {
         clearTimeout(timer);
         timer = undefined;

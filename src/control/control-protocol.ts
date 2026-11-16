@@ -43,11 +43,11 @@ export const sayRequestSchema = z.object({
 });
 /**
  * What became of an agent's line, when it wasn't said at once: it waits until Varys is done
- * talking with the user, for the next pause, for someone to come back into view, or for the user
- * to check on the agents. Left out when said.
+ * talking with the user, for the next pause, for someone to come back into view, for the user
+ * to check on the agents, or for them to next walk in. Left out when said.
  */
 export const sayResponseSchema = z.object({
-  held: z.enum(["busy", "pause", "away", "asked"]).exactOptional(),
+  held: z.enum(["busy", "pause", "away", "asked", "back"]).exactOptional(),
 });
 export const lookRequestSchema = z.object({ deviceId });
 /** One full-quality photo, saved as a file. */

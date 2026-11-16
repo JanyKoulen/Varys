@@ -14,11 +14,13 @@ import { accessibilityAdvice, appRunningVarys, hasAccessibility } from "../agent
 import { createRunQueue } from "../agents/run-queue.js";
 import { openedChatNote, openNewChat } from "../chats/desktop-app.js";
 import { processAlive } from "../chats/harness.js";
+import { createMomentJudge } from "../chats/moment-judge.js";
 import { createProjects, savedSessions } from "../chats/projects.js";
 import { createControlClient } from "../control/control-client.js";
 import { startControlServer } from "../control/control-server.js";
 import { createConductor } from "../conversation/conductor.js";
 import { createConversationTasks } from "../conversation/conversation-tasks.js";
+import { clockTime } from "../core/clock.js";
 import { createEventBus } from "../core/event-bus.js";
 import { guardProcess } from "../core/last-resort.js";
 import { type Output, UsageError } from "../core/output.js";
@@ -433,7 +435,25 @@ async function runVarys(
     server.places.list().map(({ id, name }) => ({ id, name }));
 
   const screen = createScreen();
+  // Varys General judges when the user hears what a chat says unasked, with a run of its own
+  // so it never waits behind a conversation or a routine.
+  const judgeAgent =
+    ownAgent === undefined ? undefined : agents(config, kinds, paths.agent, language)[ownAgent];
+  /** The live picture of the room, once the senses are up. */
+  let room = () => "";
   app = createApp({
+    ...(judgeAgent === undefined
+      ? {}
+      : {
+          judgeMoment: createMomentJudge({
+            agent: judgeAgent,
+            profile: () => readProfile(join(paths.memory, profileFileName)),
+            room: () => room(),
+            clock: () =>
+              `${new Date().toLocaleDateString("en-US", { weekday: "long" })} ${clockTime(Date.now())}`,
+            log: (line) => app?.log(line),
+          }),
+        }),
     conductor,
     processAlive,
     onReset: () => tasks.reset(),
@@ -557,6 +577,7 @@ async function runVarys(
     speaking: (place) => server.speaking.isSpeaking(place),
   });
   defer("the moment", () => moment.close());
+  room = () => moment.describe();
   // Watching for a while and reporting back, for the `watch` tool.
   const observer = createObserver({
     places: server.places,

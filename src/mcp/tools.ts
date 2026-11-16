@@ -180,7 +180,7 @@ function lookout(watch: { event: string; lookout?: string; near?: string[] }): s
  * What the agent is told of its line: said, or why not yet. "Said it." for a line kept for later
  * left the agent sure the user had heard it.
  */
-function heldLine(held: "busy" | "pause" | "away" | "asked" | undefined): string {
+function heldLine(held: "busy" | "pause" | "away" | "asked" | "back" | undefined): string {
   switch (held) {
     case undefined:
       return "Said it.";
@@ -191,7 +191,9 @@ function heldLine(held: "busy" | "pause" | "away" | "asked" | undefined): string
     case "away":
       return "Nobody is in view, so Varys keeps it and says it when someone comes back. If the user should see it sooner, put it in your reply too.";
     case "asked":
-      return "Kept it for when the user checks in.";
+      return "Kept it for when the user checks in. If they should see it sooner, put it in your reply too.";
+    case "back":
+      return "Not now, from what Varys knows of the user and the moment: kept for when they next walk in. If they should see it sooner, put it in your reply too.";
   }
 }
 

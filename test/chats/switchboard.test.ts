@@ -1,12 +1,14 @@
 import { describe, expect, it } from "vitest";
 import type { InboxResult } from "../../src/agents/session-inbox.js";
 import { createAgentRegistry } from "../../src/chats/agent-registry.js";
+import type { JudgedLine } from "../../src/chats/moment-judge.js";
 import {
   bundle,
   createSwitchboard,
   doneLine,
   headline,
   pick,
+  type SwitchboardParts,
   spokenName,
   statusLine,
 } from "../../src/chats/switchboard.js";
@@ -14,7 +16,10 @@ import {
 /** What the live voice hands on: the user's words, as heard. */
 const task = (said: string) => said;
 
-function setup(reply: (socket: string) => InboxResult = () => ({ sent: true })) {
+function setup(
+  reply: (socket: string) => InboxResult = () => ({ sent: true }),
+  extra: Partial<SwitchboardParts> = {},
+) {
   let clock = 0;
   const agents = createAgentRegistry({ now: () => clock });
   agents.update({
@@ -40,6 +45,7 @@ function setup(reply: (socket: string) => InboxResult = () => ({ sent: true })) 
     busy: () => false,
     log: () => {},
     now: () => clock,
+    ...extra,
   });
   const tick = (ms: number) => {
     clock += ms;
@@ -910,5 +916,68 @@ describe("a chat's headline", () => {
     expect(headline("The build is green. I merged it. Want me to tell Sam?")).toBe(
       "The build is green. Want me to tell Sam?",
     );
+  });
+
+  describe("when the user hears what a chat says unasked", () => {
+    const tester = { id: "web", name: "tester in web" };
+
+    it("asks Varys General, and says it now when it says now", async () => {
+      const asked: JudgedLine[] = [];
+      const { switchboard, spoken } = setup(undefined, {
+        judge: async (line) => {
+          asked.push(line);
+          return "now";
+        },
+      });
+      expect(await switchboard.deliver(tester, "The refactor is done.", "reply")).toBe("said");
+      expect(spoken).toEqual(["tester in web says: The refactor is done."]);
+      expect(asked).toEqual([
+        { agent: "tester in web", text: "The refactor is done.", soon: true },
+      ]);
+    });
+
+    it("keeps it for when the user asks, when that is the moment", async () => {
+      const { switchboard, spoken } = setup(undefined, { judge: async () => "asked" });
+      expect(await switchboard.deliver(tester, "The refactor is done.", "reply")).toBe("asked");
+      expect(spoken).toEqual([]);
+      expect(await switchboard.route(task("how are my agents doing?"))).toContain(
+        "Kept for later: tester in web says: The refactor is done.",
+      );
+    });
+
+    it("keeps it until the user next walks in, when that is the moment", async () => {
+      const { switchboard, spoken } = setup(undefined, { judge: async () => "back" });
+      expect(await switchboard.deliver(tester, "The refactor is done.", "update")).toBe("back");
+      expect(spoken).toEqual([]);
+      switchboard.presence(false);
+      switchboard.presence(true);
+      expect(spoken).toEqual(["While you were away: tester in web says: The refactor is done."]);
+    });
+
+    it("says it as the chat marked it when the judge has no answer", async () => {
+      const { switchboard, spoken } = setup(undefined, {
+        judge: async () => {
+          throw new Error("no run");
+        },
+      });
+      expect(await switchboard.deliver(tester, "The refactor is done.", "reply")).toBe("said");
+      expect(spoken).toHaveLength(1);
+    });
+
+    it("doesn't judge an answer to the user's own words, or anything while nobody is here", async () => {
+      let judged = 0;
+      const judge = async () => {
+        judged += 1;
+        return "asked" as const;
+      };
+      const { switchboard, spoken } = setup(undefined, { judge });
+      await switchboard.route(task("ask the tester whether the flaky test is fixed"));
+      expect(await switchboard.deliver(tester, "It is fixed.", "reply")).toBe("said");
+      expect(spoken).toEqual(["tester in web says: It is fixed."]);
+      const other = setup(undefined, { judge });
+      other.switchboard.presence(false);
+      expect(await other.switchboard.deliver(tester, "Done.", "reply")).toBe("away");
+      expect(judged).toBe(0);
+    });
   });
 });

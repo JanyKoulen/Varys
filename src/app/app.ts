@@ -13,6 +13,7 @@ import {
   type AgentStatus,
   createAgentRegistry,
 } from "../chats/agent-registry.js";
+import type { JudgedLine, Moment } from "../chats/moment-judge.js";
 import { onScreen, type ScreenSignals } from "../chats/on-screen.js";
 import { resumeCommand } from "../chats/resume.js";
 import { createSwitchboard, type Switchboard } from "../chats/switchboard.js";
@@ -103,6 +104,11 @@ export interface AppParts {
    * answer is said when the user doesn't see it there.
    */
   screenSignals?: (agent: AgentStatus) => Promise<ScreenSignals>;
+  /**
+   * When the user hears a line a chat says unasked: Varys General judges it from the profile and
+   * the moment. Without it, lines are said as the chat marked them.
+   */
+  judgeMoment?: (line: JudgedLine) => Promise<Moment | undefined>;
   /** Tells the app to look at the device list again, e.g. after pairing. */
   onDevicesChange?: (listener: () => void) => Unsubscribe;
   /** Told whether an agent's login worked, so a needed login can be remembered across restarts. */
@@ -321,6 +327,7 @@ export function createApp(parts: AppParts): App {
       }
       return sent;
     },
+    ...(parts.judgeMoment === undefined ? {} : { judge: parts.judgeMoment }),
     log: (line) => log(line),
   });
 
