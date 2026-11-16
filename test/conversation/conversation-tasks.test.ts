@@ -32,6 +32,8 @@ function setup(
     open?: AgentStatus[];
     saved?: string[];
     shelf?: ShelfEntry[];
+    /** What the switchboard keeps for when the user checks in. */
+    held?: string;
     warmable?: boolean;
     /**
      * The agent in each folder, instead of the stand-in that answers "Done." at once; none when
@@ -126,6 +128,7 @@ function setup(
       },
       expectOutcome: (session: string) => expected.push(session),
       lastAnswer: () => undefined,
+      heldNote: () => options.held ?? "",
     },
     task: (
       _title: string,
@@ -491,6 +494,17 @@ describe("what just happened", () => {
       '"Varys, how many commits are on my website?" went to a new chat, "how many commits are on my website", in website, which they can open with claude attach 7c5dcf5d',
     );
     expect(prompts[1]).not.toContain("What Varys did lately");
+  });
+
+  it("gives today's chat what chats said that Varys kept, for \"what's new?\"", async () => {
+    const t = setup({
+      held: "What the user's chats said that Varys kept for later: website done.",
+    });
+    await t.tasks.delegate()?.("what's new?");
+    const prompts = t.runs.filter((run) => run.folder === home).map((run) => run.request.prompt);
+    expect(prompts[0]).toContain(
+      "What the user's chats said that Varys kept for later: website done.",
+    );
   });
 
   it("gives today's chat the reason a request failed, which the user only heard in short", async () => {

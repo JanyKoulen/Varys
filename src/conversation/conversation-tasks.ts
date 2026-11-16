@@ -426,8 +426,11 @@ export function createConversationTasks(parts: ConversationTasksParts): Conversa
       background: (followUp) => {
         const sessions = sessionsNote(app.agents.list());
         const today = home ? todayNote() : "";
-        // What happened elsewhere since the last turn: where words went, and what failed.
-        const lately = home ? untold() : "";
+        // What happened elsewhere since the last turn: where words went, and what failed, and
+        // what chats said that is kept for when the user checks in.
+        const lately = home
+          ? [untold(), app.switchboard.heldNote()].filter((each) => each !== "").join("\n\n")
+          : "";
         if (followUp) {
           // Earlier turns already have the rest. A session the user opened, or one that finished,
           // since then is news: without it Claude can't pass words to it or say what it answered.

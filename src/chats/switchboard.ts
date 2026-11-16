@@ -1,5 +1,6 @@
 import { findSessionAgent } from "../agents/kinds.js";
 import { type InboxResult, inboxMessage } from "../agents/session-inbox.js";
+import { clockTime } from "../core/clock.js";
 import { withoutLeadIn } from "../voice/phrases.js";
 import { createSentenceSplitter } from "../voice/sentences.js";
 import type { AgentInfo, AgentRegistry, AgentStatus } from "./agent-registry.js";
@@ -150,6 +151,11 @@ export interface Switchboard {
   conversationEnded(): void;
   /** The agent the user is talking to directly, if any. */
   focus(): string | undefined;
+  /**
+   * What chats said that is kept for when the user checks in or walks in, for Varys General's
+   * background, so "what's new?" hears it: each line once. "" when nothing new is kept.
+   */
+  heldNote(): string;
   stop(): void;
 }
 
@@ -157,6 +163,8 @@ interface Message {
   agent: AgentInfo;
   text: string;
   deviceId: string | undefined;
+  /** When the chat said it. */
+  at: number;
 }
 
 const maxKept = 20;
@@ -583,6 +591,8 @@ export function createSwitchboard(parts: SwitchboardParts): Switchboard {
   const kept: Message[] = [];
   /** Lines kept until the user next walks in. */
   const untilBack: Message[] = [];
+  /** Kept lines Varys General has been given, so each goes into its background once. */
+  const given = new WeakSet<Message>();
   /** Sessions the user told something, by id, and when: their next answer is said. */
   const asked = new Map<string, number>();
   /** Words waiting for the user to say which of several sessions they are for. */
@@ -736,7 +746,7 @@ export function createSwitchboard(parts: SwitchboardParts): Switchboard {
   };
 
   const deliver: Switchboard["deliver"] = async (agent, text, urgency, deviceId) => {
-    const message = { agent, text, deviceId };
+    const message = { agent, text, deviceId, at: now() };
     if (urgency === "reply") answeredAloud.set(agent.id, now());
     if (urgency === "fyi") {
       keep(kept, message);
@@ -793,12 +803,12 @@ export function createSwitchboard(parts: SwitchboardParts): Switchboard {
       .judge({ agent: spokenName(agent.name), text, soon: urgency === "reply" })
       .catch(() => undefined);
     if (moment === "back") {
-      keep(untilBack, { agent, text, deviceId });
+      keep(untilBack, { agent, text, deviceId, at: now() });
       parts.log(`kept ${agent.name}'s line until you walk in: "${text}"`);
       return "back";
     }
     if (moment === "asked") {
-      keep(kept, { agent, text, deviceId });
+      keep(kept, { agent, text, deviceId, at: now() });
       parts.log(`kept ${agent.name}'s line until you ask: "${text}"`);
       return "asked";
     }
@@ -1012,6 +1022,21 @@ export function createSwitchboard(parts: SwitchboardParts): Switchboard {
     },
 
     focus: () => focusedAgent()?.name,
+
+    heldNote() {
+      // Lines kept until asked are Varys General's to tell now; lines for the user's return are
+      // still said as they walk in.
+      const news = [...kept.splice(0), ...untilBack.filter((message) => !given.has(message))];
+      if (news.length === 0) return "";
+      for (const message of news) given.add(message);
+      const lines = news
+        .sort((a, b) => a.at - b.at)
+        .map(
+          (message) =>
+            `- ${clockTime(message.at)} ${spokenName(message.agent.name)}: ${message.text}`,
+        );
+      return `What the user's chats said that Varys kept for later, not said out loud yet. When they ask what's new or what they missed, tell them in a sentence or two:\n${lines.join("\n")}`;
+    },
 
     stop() {
       clearTimeout(timer);

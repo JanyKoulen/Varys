@@ -954,6 +954,27 @@ describe("a chat's headline", () => {
       expect(spoken).toEqual(["While you were away: tester in web says: The refactor is done."]);
     });
 
+    it("gives what it keeps to Varys General once, for when the user asks what's new", async () => {
+      const moments = ["asked", "back"] as const;
+      let next = 0;
+      const { switchboard, spoken, tick } = setup(undefined, {
+        judge: async () => moments[next++],
+      });
+      tick(21 * 3_600_000 + 40 * 60_000);
+      await switchboard.deliver(tester, "Halfway through the tests.", "update");
+      await switchboard.deliver(tester, "The refactor is done.", "reply");
+      const note = switchboard.heldNote();
+      expect(note).toContain("When they ask what's new or what they missed, tell them");
+      expect(note).toMatch(
+        /- \d\d:\d\d tester in web: Halfway through the tests\.\n- \d\d:\d\d tester in web: The refactor is done\.$/,
+      );
+      expect(switchboard.heldNote()).toBe("");
+      // The line kept for their return is still said as they walk in.
+      switchboard.presence(false);
+      switchboard.presence(true);
+      expect(spoken).toEqual(["While you were away: tester in web says: The refactor is done."]);
+    });
+
     it("says it as the chat marked it when the judge has no answer", async () => {
       const { switchboard, spoken } = setup(undefined, {
         judge: async () => {
