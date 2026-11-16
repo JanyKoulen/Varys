@@ -91,7 +91,7 @@ export const command: Command = {
             const kind = findSessionAgent(source, kinds) ?? findSessionAgent(harness?.agent, kinds);
             const from = kind?.id;
             // Where the session takes messages, if its agent gives its hooks one.
-            const socket = kind?.inboxIn?.(env);
+            const socket = kind?.inboxIn?.(env, status.sessionId);
             if (status.end) {
               await client.checkOut({ ...status, ...pid });
             } else {

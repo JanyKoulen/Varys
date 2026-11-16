@@ -25,7 +25,7 @@ function setup(reply: (socket: string) => InboxResult = () => ({ sent: true })) 
     socket: "/sock/web",
   });
   agents.rename("web", "tester");
-  agents.update({ sessionId: "old", folder: "/code/old", state: "idle", harness: "codex" });
+  agents.update({ sessionId: "old", folder: "/code/old", state: "idle", harness: "gemini-cli" });
   const spoken: string[] = [];
   const sent: { socket: string; text: string }[] = [];
   const switchboard = createSwitchboard({
@@ -76,7 +76,7 @@ describe("switchboard", () => {
   it("says when the session named can't take messages", async () => {
     const { switchboard, sent } = setup();
     expect(await switchboard.route(task("tell old to stop"))).toContain(
-      "Codex session, and those can't take messages yet",
+      "Gemini CLI session, and those can't take messages yet",
     );
     expect(await switchboard.route(task("let me talk to old"))).toContain("can't take messages");
     expect(switchboard.focus()).toBeUndefined();

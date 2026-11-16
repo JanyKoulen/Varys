@@ -52,10 +52,11 @@ export interface SessionAgent {
   /** Whether its sessions take the user's words: see `inboxIn` and `deliver`. */
   readonly can: Pick<AgentAbilities, "deliver">;
   /**
-   * Where a hook running inside one of its sessions can deliver messages to that session, read
-   * from the hook's environment.
+   * Where a hook running inside one of its sessions can deliver messages to that session: read
+   * from the hook's environment, e.g. Claude Code's socket, or the session id the hook reported,
+   * e.g. a Codex thread.
    */
-  inboxIn?(env: NodeJS.ProcessEnv): string | undefined;
+  inboxIn?(env: NodeJS.ProcessEnv, sessionId?: string): string | undefined;
   /** Delivers words to an open session, through the inbox `inboxIn` found. Never throws. */
   deliver?(inbox: string, text: string): Promise<InboxResult>;
   /** What one of its sessions needs before it takes messages, e.g. "Claude Code 2.1.224 or later". */

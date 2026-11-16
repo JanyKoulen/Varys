@@ -42,7 +42,15 @@ describe("agent kinds", () => {
       "/tmp/inbox.sock",
     );
     expect(claude?.inboxIn?.({ CLAUDE_CODE_MESSAGING_SOCKET: "" })).toBeUndefined();
-    expect(findAgentKind("codex")?.inboxIn).toBeUndefined();
+  });
+
+  it("finds a Codex session's inbox in the thread id its hooks report", () => {
+    const codex = findAgentKind("codex");
+    const thread = "019a4f2e-7c1b-7d3e-9a10-2b3c4d5e6f70";
+    expect(codex?.can.deliver).toBe(true);
+    expect(codex?.inboxIn?.({}, thread)).toBe(thread);
+    expect(codex?.inboxIn?.({}, "--help")).toBeUndefined();
+    expect(codex?.inboxIn?.({})).toBeUndefined();
   });
 
   it("reopens a session, or the latest one in the folder", () => {

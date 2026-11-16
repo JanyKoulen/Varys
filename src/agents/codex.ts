@@ -6,6 +6,7 @@ import { z } from "zod";
 import type { Agent } from "../core/providers.js";
 import { errorCode } from "../core/unknown.js";
 import { type CodexFiles, type CodexOptions, codexArgs, codexPrompt } from "./codex-args.js";
+import { codexInbox, sendToCodex } from "./codex-inbox.js";
 import { codexAvailability, codexReply, codexToolCall } from "./codex-output.js";
 import { openCodexSession } from "./codex-session.js";
 import { agentEnvironment } from "./environment.js";
@@ -99,8 +100,7 @@ export const codexKind: AgentKind = {
   id: "codex",
   label: "Codex",
   shortLabel: "Codex",
-  // Its sessions have no inbox Varys can write the user's words to.
-  can: { resume: true, session: true, deliver: false },
+  can: { resume: true, session: true, deliver: true },
   loginAdvice: "Codex needs you to log in again: run `codex login`",
   settings: { key: "codex", schema: codexSettings },
   create({ cwd, settings, language }) {
@@ -113,6 +113,10 @@ export const codexKind: AgentKind = {
   },
   resumeCommand: (sessionId) =>
     sessionId === undefined ? "codex resume --last" : `codex resume ${shellQuote(sessionId)}`,
+  // A session takes the user's words through `codex queue`, by its thread id.
+  inboxIn: (_env, sessionId) => codexInbox(sessionId),
+  deliver: (inbox, text) => sendToCodex(inbox, text),
+  deliverNeeds: "Codex 0.149 or later",
   // Codex has no flag for extra instructions, so they open the first message.
   isProcess: (command) => runsProgram(command, "codex", "@openai/codex"),
   newSessionCommand: (instructions, message) =>

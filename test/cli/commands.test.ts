@@ -969,7 +969,7 @@ describe("varys commands", () => {
     it("accepts the payload as an argument", async () => {
       const { client, calls } = fakeClient();
       const payload = JSON.stringify({ type: "agent-turn-complete" });
-      // Codex has no inbox, so a socket in the environment isn't its own.
+      // Codex's inbox is its thread id, so a socket in the environment isn't its own.
       await exec(["notify", "--source", "codex", payload], {
         client,
         env: { CLAUDE_CODE_MESSAGING_SOCKET: "/tmp/other.sock" },
@@ -986,6 +986,23 @@ describe("varys commands", () => {
             harness: "codex",
           },
         ],
+      ]);
+    });
+
+    it("gives a Codex session's thread id as its inbox", async () => {
+      const { client, calls } = fakeClient();
+      const thread = "019a4f2e-7c1b-7d3e-9a10-2b3c4d5e6f70";
+      await exec(["notify", "--source", "codex"], {
+        client,
+        stdin: JSON.stringify({
+          hook_event_name: "Stop",
+          session_id: thread,
+          cwd: "/home/alex/app",
+        }),
+      });
+      expect(calls).toContainEqual([
+        "status",
+        expect.objectContaining({ sessionId: thread, harness: "codex", socket: thread }),
       ]);
     });
 

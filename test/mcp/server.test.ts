@@ -537,7 +537,7 @@ describe("MCP handler", () => {
     await session.close();
   });
 
-  it("doesn't promise a message to a session whose agent takes none, such as Codex", async () => {
+  it("doesn't promise a message to a session whose agent takes none, such as Gemini CLI", async () => {
     const { client, calls } = fakeClient();
     const session = createMcpHandler({
       client,
@@ -545,10 +545,10 @@ describe("MCP handler", () => {
       inbox: true,
       newId: () => "c1",
       folder: "/work/app",
-      harness: async () => ({ pid: 7, agent: "codex" }),
+      harness: async () => ({ pid: 7, agent: "gemini-cli" }),
       heartbeatMs: 60_000,
     });
-    await session(call(1, "initialize", { clientInfo: { name: "codex-mcp-client" } }));
+    await session(call(1, "initialize", { clientInfo: { name: "gemini-cli-mcp-client" } }));
     // Without a line to say, nothing at all would follow.
     const bare = (await session(
       call(2, "tools/call", { name: "when", arguments: { event: "person_entered" } }),
@@ -564,7 +564,7 @@ describe("MCP handler", () => {
     expect(said.result.content[0]?.text).not.toContain("end your turn");
     expect(calls.find((each) => each[0] === "when")).toEqual([
       "when",
-      { event: "person_entered", say: "Alex is back.", by: "Codex" },
+      { event: "person_entered", say: "Alex is back.", by: "Gemini" },
     ]);
     await session.close();
   });
