@@ -88,6 +88,12 @@ interface ToolDefinition<Args extends z.ZodObject> {
   /** Its arguments. Unknown ones are dropped, as agents sometimes add their own. */
   args: Args;
   audience: Audience;
+  /**
+   * Kept loaded in the user's own sessions too, instead of found by a search first: the few
+   * tools a chat needs at the moment the user is away, to tell them or ask them. A chat that
+   * had to think of Varys and search for it first didn't.
+   */
+  upfront?: boolean;
   /** What the tool answers a caller it isn't for. */
   notForCaller?: string;
   run(args: z.output<Args>, client: ControlClient, caller: Caller): Promise<ToolResult>;
@@ -228,6 +234,7 @@ const say = tool({
       ),
   }),
   audience: "everyone",
+  upfront: true,
   async run(args, client, { agent }) {
     const { held } = await client.say({
       text: args.text,
@@ -302,6 +309,7 @@ const now = tool({
       .describe(`How far back to look, in minutes (default 1, at most ${maxLookBackMinutes})`),
   }),
   audience: "everyone",
+  upfront: true,
   async run(args, client) {
     return text(
       await client.now({
@@ -393,6 +401,7 @@ const ask = tool({
       .describe(`How long to wait for an answer (default 30, at most ${maxAskSeconds})`),
   }),
   audience: "everyone",
+  upfront: true,
   async run(args, client, { from, agent, signal, progress }) {
     progress?.report(
       `Asked out loud; waiting up to ${args.timeout_seconds} s for the spoken answer`,

@@ -76,9 +76,9 @@ export interface McpServerOptions {
   /** Whether the `emit` tool is offered. Off for Varys's own runs. */
   canEmit?: boolean;
   /**
-   * Whether Claude Code keeps the tools loaded instead of finding them with a search first,
+   * Whether Claude Code keeps every tool loaded instead of finding them with a search first,
    * which costs a whole step. On for Varys's own runs, whose answers often start with `look` or
-   * `say`; off in the user's sessions, which use them rarely and pay for each loaded tool.
+   * `say`. The user's sessions keep only say, ask and now loaded, and find the rest.
    */
   alwaysLoad?: boolean;
   /** The session's folder, for its spoken name. */
@@ -280,12 +280,15 @@ export function createMcpHandler(options: McpServerOptions): McpHandler {
       case "ping":
         return reply({});
       case "tools/list": {
-        const offered = tools.filter((tool) => offeredTo(tool, canEmit)).map(listed);
+        // Claude Code keeps a tool marked this way loaded instead of finding it by search: every
+        // tool in Varys's own runs, and say, ask and now in the user's sessions.
+        const offered = tools.filter((tool) => offeredTo(tool, canEmit));
         return reply({
-          tools:
-            options.alwaysLoad === true
-              ? offered.map((tool) => ({ ...tool, _meta: { "anthropic/alwaysLoad": true } }))
-              : offered,
+          tools: offered.map((tool) =>
+            options.alwaysLoad === true || tool.upfront === true
+              ? { ...listed(tool), _meta: { "anthropic/alwaysLoad": true } }
+              : listed(tool),
+          ),
         });
       }
       case "tools/call": {

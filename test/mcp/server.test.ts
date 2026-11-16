@@ -383,10 +383,15 @@ describe("MCP handler", () => {
     const ownTools = ((await own(call(1, "tools/list"))) as Listed).result.tools;
     expect(ownTools.map((tool) => tool.name)).toContain("look");
     for (const tool of ownTools) expect(tool._meta).toEqual({ "anthropic/alwaysLoad": true });
-    // The user's own sessions find them when needed, so they don't pay for them every turn.
+    // The user's own sessions keep only what reaches the user while they're away loaded, and
+    // find the rest when needed, so they don't pay for every tool every turn.
     const theirs = createMcpHandler({ client, version: "0" });
     const theirTools = ((await theirs(call(2, "tools/list"))) as Listed).result.tools;
-    for (const tool of theirTools) expect(tool._meta).toBeUndefined();
+    const loaded = theirTools.filter((tool) => tool._meta?.["anthropic/alwaysLoad"] === true);
+    expect(loaded.map((tool) => tool.name).sort()).toEqual(["ask", "now", "say"]);
+    for (const tool of theirTools.filter((tool) => !loaded.includes(tool))) {
+      expect(tool._meta).toBeUndefined();
+    }
   });
 
   it("lets Varys's own runs pass the user's words on to an open session", async () => {
