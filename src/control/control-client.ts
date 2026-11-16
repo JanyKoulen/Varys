@@ -50,6 +50,7 @@ import {
   type StatusRequest,
   sayResponseSchema,
   sensorsResponseSchema,
+  statusResponseSchema,
   type TellRequest,
   tellResponseSchema,
   type UseRequest,
@@ -118,8 +119,11 @@ export interface ControlClient {
   /** Lists this session or keeps it listed; resolves with its current name. */
   checkIn(request: CheckInRequest): Promise<string>;
   checkOut(request: CheckOutRequest, timeoutMs?: number): Promise<void>;
-  /** A hook's report of what its session is doing. */
-  status(request: StatusRequest, timeoutMs?: number): Promise<void>;
+  /**
+   * A hook's report of what its session is doing. At the end of a turn, resolves with a note
+   * that hands the turn back, when Varys has one.
+   */
+  status(request: StatusRequest, timeoutMs?: number): Promise<string | undefined>;
   agents(request?: AgentsRequest): Promise<AgentsResponse["agents"]>;
   /** Resolves with the old name, or undefined when no agent fits. */
   rename(agent: string, name: string): Promise<string | undefined>;
@@ -286,7 +290,11 @@ export function createControlClient(paths: Pick<VarysPaths, "home">): ControlCli
       await post("/checkout", request, timeoutMs);
     },
     async status(request, timeoutMs = 1000) {
-      await post("/status", request, timeoutMs);
+      const reply = await answerOrNothing(
+        post("/status", request, timeoutMs),
+        statusResponseSchema,
+      );
+      return reply?.handBack;
     },
     async agents(request = {}) {
       const reply = await answerOrNothing(post("/agents", request, 5000), agentsResponseSchema);

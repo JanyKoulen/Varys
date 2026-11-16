@@ -46,6 +46,9 @@ Run `varys notify --source <id>` from the agent's hooks, with a JSON payload on 
 | `prompt` | With `UserPromptSubmit`: what the user asked |
 | `last_assistant_message` | With `Stop`: its last message, said out loud when it answers something the user said through Varys (unless the session already told them itself with `say`), or when the user doesn't see it on screen: its app isn't in front, or they aren't facing the computer's camera (without one, the keyboard and mouse were still for a minute) |
 | `message` | With `Notification`: one line on what it needs |
+| `stop_hook_active` | With Claude Code's `Stop`: whether the turn went on because a Stop hook handed it back |
+
+When a Claude Code turn the user started at the screen ends and they didn't see it end, `varys notify` answers the Stop hook with a note (`additionalContext`) that hands the turn back once: the session then tells the user itself with `say`, asks with `ask`, or ends quietly when it can wait. Varys reads the start of its last message only for agents it can't hand a turn back to, or when the turn never comes back.
 
 Gemini CLI's and Cursor's hooks call `varys notify` as they are (`varys setup` adds them to `~/.gemini/settings.json` and `~/.cursor/hooks.json`; Cursor also runs Claude Code's hooks, so it gets its own only when those aren't there): their own events and fields (Gemini CLI's `BeforeAgent` and `AfterAgent`; Cursor's `sessionStart`, `beforeSubmitPrompt`, `afterAgentResponse`, `stop` and `sessionEnd`, with `conversation_id` and `workspace_roots`) are read as the ones above.
 

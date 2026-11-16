@@ -79,6 +79,10 @@ export interface StatusUpdate extends HookOrigin {
   reply?: string;
   /** Its title in the agent's own list of chats and in the Claude app. */
   title?: string;
+  /** At the end of a turn: the agent can be handed its turn back once, with a note. */
+  handsBack?: boolean;
+  /** At the end of a turn that went on because a Stop hook handed it back. */
+  handedBack?: boolean;
 }
 
 interface Entry extends Omit<AgentStatus, "harnessPid"> {

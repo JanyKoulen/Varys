@@ -72,7 +72,7 @@
             "type": "command",
             "command": "/bin/sh",
             "args": ["${CLAUDE_PLUGIN_ROOT}/bin/varys", "notify", "--source", "claude-code"],
-            "timeout": 5
+            "timeout": 10
           }
         ]
       }

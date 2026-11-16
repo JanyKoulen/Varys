@@ -40,6 +40,17 @@ export function sessionStartAnswer(source: string, text: string): Record<string,
 }
 
 /**
+ * A Stop hook's answer that hands the turn back with `note`, in Claude Code's words: the session
+ * goes on, and the note shows as the hook's feedback rather than as an error.
+ */
+export function handBackAnswer(note: string): Record<string, unknown> {
+  return { hookSpecificOutput: { hookEventName: "Stop", additionalContext: note } };
+}
+
+/** How long a Stop hook waits for Varys to say whether to hand the turn back. */
+const handBackTimeoutMs = 4000;
+
+/**
  * Called from agents' hooks, e.g. Claude Code's and Codex's. It must never block or fail the user's session, so
  * it always prints JSON (`{}` unless it has something to add; Codex expects JSON from hooks)
  * and exits 0.
@@ -95,16 +106,26 @@ export const command: Command = {
             if (status.end) {
               await client.checkOut({ ...status, ...pid });
             } else {
-              const { transcript, ...update } = status;
+              const { transcript, stopHook, ...update } = status;
               // Its title in the agent's list of chats and the Claude app tells it apart.
               const title = transcript === undefined ? undefined : await readChatTitle(transcript);
-              await client.status({
-                ...update,
-                ...pid,
-                ...(from === undefined ? {} : { harness: from }),
-                ...(socket === undefined || socket === "" ? {} : { socket }),
-                ...(title === undefined ? {} : { title }),
-              });
+              // Claude Code's Stop hook can hand the turn back with a note, once.
+              const handsBack = stopHook !== undefined && from === "claude-code";
+              const note = await client.status(
+                {
+                  ...update,
+                  ...pid,
+                  ...(from === undefined ? {} : { harness: from }),
+                  ...(socket === undefined || socket === "" ? {} : { socket }),
+                  ...(title === undefined ? {} : { title }),
+                  ...(handsBack ? { handsBack: true } : {}),
+                  ...(stopHook?.active === true ? { handedBack: true } : {}),
+                },
+                handsBack ? handBackTimeoutMs : undefined,
+              );
+              if (handsBack && stopHook.active !== true && note !== undefined) {
+                result = JSON.stringify(handBackAnswer(note));
+              }
             }
             // Varys answered, so it is running: tell the new session it can use it.
             if (starting) {

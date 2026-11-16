@@ -104,7 +104,19 @@ export interface Switchboard {
    * told it, or Varys started it for them, its headline is said; when the user doesn't see it on
    * screen, its outcome is said at the next pause. The rest stays in the chat. Resolves with whether anything was said.
    */
-  finished(agent: AgentStatus, reply: string | undefined): Promise<boolean>;
+  finished(
+    agent: AgentStatus,
+    reply: string | undefined,
+    turn?: { handedBack?: boolean },
+  ): Promise<boolean>;
+  /**
+   * A session the user opened ends a turn they started at its screen, and they didn't see it
+   * end and haven't heard it: resolves with a note that hands the turn back once, so the
+   * session tells them itself, asks what it needs, or lets it wait. Undefined when they saw it,
+   * heard it, or Varys says it for them (an answer to their words). The turn that goes on
+   * then ends with `finished(…, { handedBack: true })`, and nothing more is said for it.
+   */
+  handBack(agent: AgentStatus): Promise<string | undefined>;
   /**
    * A session the user opened has waited a while for them after its turn (Claude Code's
    * idle_prompt), so they didn't see it end: its outcome is said at the next pause, unless it
@@ -448,6 +460,27 @@ function noneFits(passed: { open?: AgentStatus[]; ended?: AgentStatus }): string
   return `${closed} ${listed} A chat closed in its app takes messages again once the user opens it there.`;
 }
 
+/**
+ * What a session is told when its turn is handed back: the user didn't see it end, so it decides
+ * itself whether they hear about it. Varys reading the first sentence of its reply for it meant
+ * the user heard half an answer and never the question the session needed answered.
+ */
+export function handBackNote(away: boolean): string {
+  return [
+    "Varys: the user didn't see this turn end",
+    away
+      ? "(they're out of the room; Varys holds what you say until they're back),"
+      : "(they're away from the screen, or this chat isn't in front),",
+    "so they haven't heard what you did. If it's something they'd want to know, tell them with",
+    "Varys's say tool, in one or two plain spoken sentences. If you need their decision to go",
+    "on, ask them with Varys's ask tool. If it can wait until they look, end your turn without",
+    "saying anything more.",
+  ].join(" ");
+}
+
+/** How long Varys takes at most to tell whether the user saw a turn end, for a Stop hook. */
+const handBackWaitMs = 2500;
+
 export function createSwitchboard(parts: SwitchboardParts): Switchboard {
   const bundleMs = parts.bundleMs ?? 4000;
   const retryMs = parts.retryMs ?? 1000;
@@ -496,6 +529,35 @@ export function createSwitchboard(parts: SwitchboardParts): Switchboard {
   const saidSince = (agent: AgentStatus, at: number) => {
     const said = saidItself.get(agent.id);
     return said !== undefined && said >= at;
+  };
+  /** Turns handed back to their session, by session id: when each started. */
+  const handedBack = new Map<string, number>();
+  /**
+   * Whether the user missed the end of a turn they started at a session's screen: undefined
+   * when they see it there, its window in front and them facing it. Where Varys can't tell, a
+   * long turn counts as missed, as they have likely walked away, and any turn while they talk
+   * with Varys, as they listen rather than read.
+   */
+  const missed = async (agent: AgentStatus): Promise<{ why?: string } | undefined> => {
+    const since = agent.workingSince;
+    if (since === undefined) return undefined;
+    const screen = await parts.sees?.(agent).catch(() => undefined);
+    if (screen?.sees === true) {
+      parts.log(`didn't say ${agent.name}'s answer: ${screen.why}`);
+      return undefined;
+    }
+    if (screen === undefined && now() - since < longTurnMs && parts.talking?.() !== true) {
+      return undefined;
+    }
+    return screen === undefined ? {} : { why: screen.why };
+  };
+  /** Whether Varys says this session's answer itself, as one to the user's own words. */
+  const answersFor = (agent: AgentStatus) => {
+    const at = asked.get(agent.id);
+    if (at !== undefined && now() - at <= answerMs) return true;
+    return [...expected].some(
+      ([session, at]) => now() - at <= startedMs && agent.sessionId?.startsWith(session) === true,
+    );
   };
   /** Says a session's outcome once per turn; false when it already reached the user. */
   const tellOutcome = async (agent: AgentStatus): Promise<boolean> => {
@@ -798,8 +860,36 @@ export function createSwitchboard(parts: SwitchboardParts): Switchboard {
       return passed.result === "sent";
     },
 
-    async finished(agent, reply) {
+    async handBack(agent) {
+      const since = agent.workingSince;
+      if (since === undefined || told.get(agent.id) === since || saidSince(agent, since)) {
+        return undefined;
+      }
+      if (answersFor(agent) || handedBack.get(agent.id) === since) return undefined;
+      // A Stop hook waits for this: past a few seconds, Varys reads the reply as before.
+      const timeout = new Promise<undefined>((resolve) => {
+        const wait = setTimeout(() => resolve(undefined), handBackWaitMs);
+        wait.unref?.();
+      });
+      const unseen = await Promise.race([missed(agent), timeout]);
+      if (unseen === undefined) return undefined;
+      handedBack.set(agent.id, since);
+      parts.log(
+        `handed ${agent.name} its turn back to tell you itself${unseen.why === undefined ? "" : `: ${unseen.why}`}`,
+      );
+      return handBackNote(away);
+    },
+
+    async finished(agent, reply, turn = {}) {
       lastReply.set(agent.id, reply);
+      // The end of a turn handed back: the session told the user itself, or decided it can
+      // wait. Either way it isn't read out, now or once it waits for them.
+      const handed = handedBack.get(agent.id);
+      if (turn.handedBack === true && handed !== undefined && handed === agent.workingSince) {
+        handedBack.delete(agent.id);
+        told.set(agent.id, handed);
+        return false;
+      }
       // A session Varys started for the user: the headline now, the detail stays in its chat.
       for (const [session, at] of expected) {
         if (now() - at > startedMs) expected.delete(session);
@@ -828,22 +918,13 @@ export function createSwitchboard(parts: SwitchboardParts): Switchboard {
         }
       }
       // A turn the user started at its screen. Its outcome reaches them through Varys, at a
-      // pause and with its name, unless they see it there: its window in front and them facing
-      // it. Where Varys can't tell, a long turn is said, as they have likely walked away, and
-      // any turn while they talk with Varys, as they listen rather than read. Not when it
-      // already gave its answer out loud, and once per turn, as `unanswered` may say it too.
-      const since = agent.workingSince;
-      if (since === undefined) return false;
-      const screen = await parts.sees?.(agent).catch(() => undefined);
-      if (screen?.sees === true) {
-        parts.log(`didn't say ${agent.name}'s answer: ${screen.why}`);
-        return false;
-      }
-      if (screen === undefined && now() - since < longTurnMs && parts.talking?.() !== true) {
-        return false;
-      }
+      // pause and with its name, unless they saw it there (`missed`). Not when it already gave
+      // its answer out loud, and once per turn, as `unanswered` may say it too. A session that
+      // can be handed its turn back tells them itself instead; this is for one that can't.
+      const unseen = await missed(agent);
+      if (unseen === undefined) return false;
       const said = await tellOutcome(agent);
-      if (said && screen !== undefined) parts.log(`said ${agent.name}'s answer: ${screen.why}`);
+      if (said && unseen.why !== undefined) parts.log(`said ${agent.name}'s answer: ${unseen.why}`);
       return said;
     },
 

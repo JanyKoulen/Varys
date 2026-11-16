@@ -862,6 +862,55 @@ describe("varys commands", () => {
       ]);
     });
 
+    it("hands a Claude Code turn back once when Varys has a note for it", async () => {
+      const { client, calls } = fakeClient();
+      const timeouts: (number | undefined)[] = [];
+      const handing: ControlClient = {
+        ...client,
+        async status(request, timeoutMs) {
+          calls.push(["status", request]);
+          timeouts.push(timeoutMs);
+          return "Varys: the user didn't see this turn end.";
+        },
+      };
+      const stop = (active: boolean) =>
+        JSON.stringify({
+          hook_event_name: "Stop",
+          session_id: "s1",
+          cwd: "/a",
+          stop_hook_active: active,
+          last_assistant_message: "Merged it.",
+        });
+      const first = await exec(["notify", "--source", "claude-code"], {
+        client: handing,
+        stdin: stop(false),
+      });
+      expect(JSON.parse(first.out)).toEqual({
+        hookSpecificOutput: {
+          hookEventName: "Stop",
+          additionalContext: "Varys: the user didn't see this turn end.",
+        },
+      });
+      expect(calls.at(-1)?.[1]).toMatchObject({ handsBack: true });
+      expect(calls.at(-1)?.[1]).not.toHaveProperty("handedBack");
+      // The hook waits a few seconds for Varys, more than for any other report.
+      expect(timeouts.at(-1)).toBe(4000);
+      // The turn that went on ends: never handed back twice in a row.
+      const second = await exec(["notify", "--source", "claude-code"], {
+        client: handing,
+        stdin: stop(true),
+      });
+      expect(second.out).toBe("{}");
+      expect(calls.at(-1)?.[1]).toMatchObject({ handsBack: true, handedBack: true });
+      // Another agent's hook isn't handed anything back.
+      const codex = await exec(["notify", "--source", "codex"], {
+        client: handing,
+        stdin: stop(false),
+      });
+      expect(codex.out).toBe("{}");
+      expect(calls.at(-1)?.[1]).not.toHaveProperty("handsBack");
+    });
+
     it("reads Gemini CLI's hooks in Claude Code's words", async () => {
       const { client, calls } = fakeClient();
       const result = await exec(["notify", "--source", "gemini"], {

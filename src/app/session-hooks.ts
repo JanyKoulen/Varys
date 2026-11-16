@@ -1,6 +1,7 @@
 import type { AgentRegistry } from "../chats/agent-registry.js";
 import { resumeCommand } from "../chats/resume.js";
 import type { Switchboard } from "../chats/switchboard.js";
+import type { StatusResponse } from "../control/control-protocol.js";
 import type { ControlHandlers } from "../control/control-server.js";
 import { type ConversationLog, speakerName } from "../conversation/conversation-log.js";
 import { errorMessage } from "../core/unknown.js";
@@ -15,7 +16,7 @@ import type { Approvals } from "./approvals.js";
 export interface SessionHooksParts {
   agents: Pick<AgentRegistry, "get" | "checkIn" | "checkOut" | "update" | "rename" | "find">;
   shelf: Pick<Shelf, "session">;
-  switchboard: Pick<Switchboard, "finished" | "unanswered">;
+  switchboard: Pick<Switchboard, "finished" | "unanswered" | "handBack">;
   approvals: Pick<Approvals, "sessionEvent" | "sessionEnded">;
   conversation: Pick<ConversationLog, "add">;
   log: (line: string, detail?: ActivityDetail) => void;
@@ -41,10 +42,10 @@ export function createSessionHooks(parts: SessionHooksParts): SessionHooks {
       const ended = agents.checkOut(id, origin);
       if (ended !== undefined) shelf.session(ended);
     },
-    async status(update) {
+    async status(update): Promise<StatusResponse | undefined> {
       if (update.sessionId !== undefined) approvals.sessionEvent(update.sessionId, update.event);
       const agent = agents.update(update);
-      if (agent === undefined) return;
+      if (agent === undefined) return undefined;
       shelf.session(agent);
       if (update.event === "SessionStart") log(`${agent.name} session started`);
       // It has waited a minute for the user since its turn ended: they didn't see it end.
@@ -57,13 +58,19 @@ export function createSessionHooks(parts: SessionHooksParts): SessionHooks {
           .catch((error: unknown) =>
             log(`couldn't say ${agent.name}'s outcome: ${errorMessage(error)}`),
           );
-        return;
+        return undefined;
       }
-      if (update.event !== "Stop" && update.event !== "agent-turn-complete") return;
+      if (update.event !== "Stop" && update.event !== "agent-turn-complete") return undefined;
+      // The user didn't see a turn they started end: the session gets it back once, to tell
+      // them itself. Its Stop hook waits for this, a few seconds at most.
+      if (update.handsBack === true && update.handedBack !== true) {
+        const note = await switchboard.handBack(agent);
+        if (note !== undefined) return { handBack: note };
+      }
       // Its answer to what the user told it is said; the log still shows it finished.
       // Not awaited: the hook that reported it mustn't wait for the speech.
       void switchboard
-        .finished(agent, update.reply)
+        .finished(agent, update.reply, update.handedBack === true ? { handedBack: true } : {})
         .then((said) => {
           if (said) conversation.add(speakerName(agent.name), update.reply ?? "Done.");
         })
@@ -78,6 +85,7 @@ export function createSessionHooks(parts: SessionHooksParts): SessionHooks {
         kind: "done",
         ...(resume === undefined ? {} : { resume }),
       });
+      return undefined;
     },
     async rename(who, name) {
       const old = agents.rename(who, name);

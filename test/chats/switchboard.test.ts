@@ -241,6 +241,118 @@ describe("switchboard", () => {
     ]);
   });
 
+  it("hands a turn the user didn't see end back to its session, once, to tell them itself", async () => {
+    let clock = 0;
+    let screen: { sees: boolean; why: string } | undefined = {
+      sees: false,
+      why: "its window isn't in front",
+    };
+    const agents = createAgentRegistry({ now: () => clock });
+    const spoken: string[] = [];
+    const logged: string[] = [];
+    const switchboard = createSwitchboard({
+      agents,
+      send: async () => ({ sent: true }),
+      speak: async (text) => {
+        spoken.push(text);
+      },
+      busy: () => false,
+      sees: async () => screen,
+      log: (line) => logged.push(line),
+      bundleMs: 1,
+      now: () => clock,
+    });
+    const report = (state: "working" | "waiting") => {
+      const agent = agents.update({
+        sessionId: "s",
+        folder: "/code/website",
+        state,
+        harness: "claude-code",
+        socket: "/sock/s",
+      });
+      if (agent === undefined) throw new Error("no session");
+      return agent;
+    };
+
+    // The turn ends behind another window: it goes back to the session, with a note.
+    report("working");
+    clock += 10_000;
+    const note = await switchboard.handBack(report("waiting"));
+    expect(note).toContain("the user didn't see this turn end");
+    expect(note).toContain("say tool");
+    expect(note).toContain("end your turn without saying anything more");
+    expect(logged).toContain(
+      "handed website its turn back to tell you itself: its window isn't in front",
+    );
+    // Once per turn: Claude Code calls the Stop hook again when the turn ends anew.
+    expect(await switchboard.handBack(report("waiting"))).toBeUndefined();
+
+    // It told the user itself; the end of the turn isn't read out on top, now or later.
+    expect(
+      await switchboard.deliver({ id: "s", name: "website" }, "The PR is merged.", "reply"),
+    ).toBe("said");
+    expect(
+      await switchboard.finished(report("waiting"), "The PR is merged.", { handedBack: true }),
+    ).toBe(false);
+    expect(await switchboard.unanswered(report("waiting"))).toBe(false);
+    expect(spoken).toEqual(["website says: The PR is merged."]);
+
+    // It decided it can wait: nothing is said, and not later when it waits for the user.
+    spoken.length = 0;
+    clock += 1000;
+    report("working");
+    clock += 10_000;
+    expect(await switchboard.handBack(report("waiting"))).toBeDefined();
+    expect(
+      await switchboard.finished(report("waiting"), "Renamed a variable.", { handedBack: true }),
+    ).toBe(false);
+    expect(await switchboard.unanswered(report("waiting"))).toBe(false);
+    expect(spoken).toEqual([]);
+
+    // The user sees it on screen: the turn simply ends.
+    screen = { sees: true, why: "its window is in front and you're facing the screen" };
+    report("working");
+    clock += 10 * 60_000;
+    expect(await switchboard.handBack(report("waiting"))).toBeUndefined();
+
+    // An answer to the user's own words is said by Varys as before, not handed back.
+    screen = { sees: false, why: "its window isn't in front" };
+    await switchboard.tell("is the site up?", "website");
+    report("working");
+    clock += 10_000;
+    expect(await switchboard.handBack(report("waiting"))).toBeUndefined();
+  });
+
+  it("still says the outcome when a handed-back turn never comes back", async () => {
+    let clock = 0;
+    const agents = createAgentRegistry({ now: () => clock });
+    const spoken: string[] = [];
+    const switchboard = createSwitchboard({
+      agents,
+      send: async () => ({ sent: true }),
+      speak: async (text) => {
+        spoken.push(text);
+      },
+      busy: () => false,
+      sees: async () => ({ sees: false, why: "you aren't facing the screen" }),
+      log: () => {},
+      bundleMs: 1,
+      now: () => clock,
+    });
+    const report = (state: "working" | "waiting") => {
+      const agent = agents.update({ sessionId: "s", folder: "/code/website", state });
+      if (agent === undefined) throw new Error("no session");
+      return agent;
+    };
+    report("working");
+    clock += 10_000;
+    expect(await switchboard.handBack(report("waiting"))).toBeDefined();
+    // An older Claude Code ends the turn anyway; a minute later it waits for the user.
+    expect(await switchboard.unanswered(report("waiting"))).toBe(true);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(spoken).toEqual(["website says: I'm done."]);
+  });
+
   it("says a chat's answer when the user doesn't see it on screen, and only then", async () => {
     let clock = 0;
     let screen: { sees: boolean; why: string } | undefined = {

@@ -43,6 +43,7 @@ import {
   renameRequestSchema,
   type SayResponse,
   type SensorsResponse,
+  type StatusResponse,
   sayRequestSchema,
   statusRequestSchema,
   tellRequestSchema,
@@ -96,7 +97,8 @@ export interface ControlHandlers {
   /** Resolves with the session's current name. */
   checkIn(checkIn: CheckIn): Promise<string>;
   checkOut(id: string | undefined, origin: HookOrigin): Promise<void>;
-  status(update: StatusUpdate): Promise<void>;
+  /** Resolves with a note handing the turn back, at the end of one, when Varys has one. */
+  status(update: StatusUpdate): Promise<StatusResponse | undefined>;
   /** Open sessions; with `withinMs`, every session active that recently, ended ones too. */
   agents(withinMs?: number): Promise<AgentStatus[]>;
   /** Resolves with the old name, or undefined when no agent fits. */
@@ -301,8 +303,7 @@ function routes(handlers: ControlHandlers, views: Set<ServerResponse>): Record<s
       return done;
     }),
     "/status": route(statusRequestSchema, async (update) => {
-      await handlers.status(update);
-      return done;
+      return (await handlers.status(update)) ?? done;
     }),
     "/agents": route(agentsRequestSchema, async ({ withinMs }) => ({
       agents: await handlers.agents(withinMs),

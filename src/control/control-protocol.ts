@@ -140,6 +140,17 @@ export const statusRequestSchema = z.object({
   socket: z.string().min(1).max(1024).exactOptional(),
   /** Its title in the agent's list of chats and the Claude app, e.g. "Garden plans". */
   title: z.string().min(1).max(200).exactOptional(),
+  /**
+   * At the end of a turn: the agent can be handed its turn back once with a note (Claude Code's
+   * Stop hook), to tell the user itself when they didn't see the turn end.
+   */
+  handsBack: z.boolean().exactOptional(),
+  /** At the end of a turn that went on because a Stop hook handed it back. */
+  handedBack: z.boolean().exactOptional(),
+});
+/** What Varys answers a hook's report: a note handing the turn back, at the end of one. */
+export const statusResponseSchema = z.object({
+  handBack: z.string().min(1).max(2000).exactOptional(),
 });
 /** With `withinMs`: every session active that recently, ended ones too, newest first. */
 export const agentsRequestSchema = z.object({
@@ -451,6 +462,7 @@ export type WatchState = z.infer<typeof watchSchema>;
 export type CheckInRequest = z.infer<typeof checkInRequestSchema>;
 export type CheckOutRequest = z.infer<typeof checkOutRequestSchema>;
 export type StatusRequest = z.infer<typeof statusRequestSchema>;
+export type StatusResponse = z.infer<typeof statusResponseSchema>;
 export type AgentsRequest = z.infer<typeof agentsRequestSchema>;
 export type AgentsResponse = z.infer<typeof agentsResponseSchema>;
 export type SensorsResponse = z.infer<typeof sensorsResponseSchema>;

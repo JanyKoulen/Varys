@@ -63,6 +63,12 @@ export function claudeHookCommand(cli: readonly string[]): string {
   return [...cli, "notify", "--source", "claude-code"].map((part) => quote(part)).join(" ");
 }
 
+/**
+ * A Stop hook waits a few seconds for Varys to say whether to hand the turn back, when the user
+ * didn't see it end.
+ */
+const stopHookTimeout = 10;
+
 /** Events Claude Code needn't wait for: the user's prompt goes on while Varys hears of it. */
 const backgroundEvents = new Set<string>(["UserPromptSubmit"]);
 
@@ -72,7 +78,11 @@ function claudeHooks(cli: readonly string[]): [string, Json][] {
   return [
     ...claudeEvents.map((event): [string, Json] => [
       event,
-      backgroundEvents.has(event) ? { ...notify, async: true } : notify,
+      backgroundEvents.has(event)
+        ? { ...notify, async: true }
+        : event === "Stop"
+          ? { ...notify, timeout: stopHookTimeout }
+          : notify,
     ]),
     ...(["PermissionRequest", "PermissionDenied"] as const).map((event): [string, Json] => [
       event,

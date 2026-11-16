@@ -184,6 +184,11 @@ export type HookStatus =
       reply?: string;
       /** The session's transcript, where its title in the agent's list of chats is kept. */
       transcript?: string;
+      /**
+       * At the end of a turn: whether the agent's Stop hook can hand it back (Claude Code's
+       * `stop_hook_active` says so), and whether this turn went on because one did.
+       */
+      stopHook?: { active: boolean };
     }
   | { end: true; event: string; sessionId?: string; folder?: string };
 
@@ -228,11 +233,13 @@ export function hookStatus(payload: unknown): HookStatus | undefined {
     case "agent-turn-complete": {
       const last = field(data, "last_assistant_message", "last-assistant-message");
       const reply = last === undefined ? "" : spokenReply(last);
+      const active = data.stop_hook_active;
       return {
         ...going,
         state: "waiting",
         ...note(last),
         ...(reply === "" ? {} : { reply }),
+        ...(typeof active === "boolean" ? { stopHook: { active } } : {}),
       };
     }
     case "Notification": {
