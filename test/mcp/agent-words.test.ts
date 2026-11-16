@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { describe, expect, it } from "vitest";
+import { inboxMessage } from "../../src/agents/session-inbox.js";
 import { varysNote } from "../../src/cli/commands/notify.js";
 import { sessionInstructions } from "../../src/mcp/server.js";
 import { tools } from "../../src/mcp/tools.js";
@@ -27,6 +28,22 @@ describe("the words agents read about Varys", () => {
       expect(text, where).not.toMatch(/use them only|only when the user would want/i);
       expect(text, where).not.toMatch(/Use them\s+when the user asks/);
     }
+  });
+
+  it("never tell a chat that Varys speaks for it, which kept chats from using say", async () => {
+    const texts = {
+      sessionInstructions,
+      varysNote: varysNote(true),
+      inboxMessage: inboxMessage("is it done?"),
+      skill: await skill(),
+    };
+    for (const [where, text] of Object.entries(texts)) {
+      expect(text, where).not.toMatch(/say it twice|says that much for you|Varys reads it out/);
+      expect(text, where).not.toMatch(/Varys says the first sentence|Don't use Varys's say/);
+    }
+    // They say what to do instead: tell the user, or ask, through Varys when they are away.
+    expect(sessionInstructions).toMatch(/they hear you only through Varys/);
+    expect(varysNote(true)).toMatch(/Varys is the only way they hear you/);
   });
 
   it("name look in the note a new session gets, beside now, say, ask and when", () => {

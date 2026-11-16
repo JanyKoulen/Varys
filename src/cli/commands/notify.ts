@@ -25,7 +25,7 @@ export function varysNote(takesMessages: boolean): string {
   return [
     "Varys is running on this computer: the user's voice assistant, with the room's camera, microphone and speaker. The user may be away from the screen.",
     `Use the varys MCP tools whenever they help you serve the user: now says whether they're in the room and what was heard, with no picture; look sees through the camera; say speaks a short line; ask asks a question out loud and returns their spoken answer; and when waits (with no tokens used) for them to come back to their desk, a sound like the doorbell, or another event, ${then}.`,
-    "Speak for what they'd want to hear now, such as a question, a decision or finished work, in one or two short spoken sentences, rather than every step.",
+    "When they're away from the screen, Varys is the only way they hear you: say what you finished or found that they'd want to know, and ask when you need their decision to go on, in one or two short spoken sentences rather than every step.",
   ].join("\n");
 }
 

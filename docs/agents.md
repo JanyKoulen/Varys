@@ -44,7 +44,7 @@ Run `varys notify --source <id>` from the agent's hooks, with a JSON payload on 
 | `session_id` | The session's id |
 | `cwd` | Its folder, which names it ("my-app") |
 | `prompt` | With `UserPromptSubmit`: what the user asked |
-| `last_assistant_message` | With `Stop`: its last message, said out loud when it answers something the user said through Varys, or when the user doesn't see it on screen: its app isn't in front, or they aren't facing the computer's camera (without one, the keyboard and mouse were still for a minute) |
+| `last_assistant_message` | With `Stop`: its last message, said out loud when it answers something the user said through Varys (unless the session already told them itself with `say`), or when the user doesn't see it on screen: its app isn't in front, or they aren't facing the computer's camera (without one, the keyboard and mouse were still for a minute) |
 | `message` | With `Notification`: one line on what it needs |
 
 Gemini CLI's and Cursor's hooks call `varys notify` as they are (`varys setup` adds them to `~/.gemini/settings.json` and `~/.cursor/hooks.json`; Cursor also runs Claude Code's hooks, so it gets its own only when those aren't there): their own events and fields (Gemini CLI's `BeforeAgent` and `AfterAgent`; Cursor's `sessionStart`, `beforeSubmitPrompt`, `afterAgentResponse`, `stop` and `sessionEnd`, with `conversation_id` and `workspace_roots`) are read as the ones above.

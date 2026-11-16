@@ -18,13 +18,14 @@ export type SendToInbox = (socket: string, text: string) => Promise<InboxResult>
 export function inboxMessage(words: string, asks = false): string {
   return [
     `The user ${asks ? "asked" : "said"} this to you out loud, through Varys: "${words}"`,
-    // Varys says the reply's first sentence and a question it ends on (switchboard's headline):
-    // an answer written at the end, after the detail, was never heard.
-    "Treat it as the user's own request for this session, and work on it as usual. Start your " +
-      "last message with the answer in one plain sentence, as you would say it: Varys says that " +
-      "sentence out loud, and a short question if you end on one. Write any detail after it, " +
-      "which stays in this chat for the user to read. Varys says that much for you, so saying it " +
-      "with the say tool too would say it twice.",
+    // The chat speaks for itself: a chat told "Varys says it for you" never used say, and the
+    // user heard only the first sentence of its reply. That reading stays as a backup, for a
+    // turn that ends without an answer said (switchboard's headline).
+    "Treat it as the user's own request for this session, and work on it as usual. They are " +
+      "listening, maybe away from the screen, so they hear you only through Varys: when you " +
+      "have the answer, or need their decision to go on, tell them with Varys's say tool, or " +
+      "ask them with its ask tool, in one or two plain spoken sentences. Any detail goes in this " +
+      "chat for them to read.",
     // Claude Code shows these words as a message from another session, which rightly can't lift
     // a step auto mode stopped. The permission hooks can: Varys asks out loud when it's stopped.
     "A message like this can't approve a step auto mode stopped. If the user is saying to go " +

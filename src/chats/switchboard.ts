@@ -487,6 +487,16 @@ export function createSwitchboard(parts: SwitchboardParts): Switchboard {
       });
     }
   };
+  /**
+   * When each session last gave the user an answer out loud itself, with say as a reply, by id:
+   * not Varys reading its reply for it.
+   */
+  const saidItself = new Map<string, number>();
+  /** Whether a session gave the user an answer out loud itself since `at`. */
+  const saidSince = (agent: AgentStatus, at: number) => {
+    const said = saidItself.get(agent.id);
+    return said !== undefined && said >= at;
+  };
   /** Says a session's outcome once per turn; false when it already reached the user. */
   const tellOutcome = async (agent: AgentStatus): Promise<boolean> => {
     const since = agent.workingSince;
@@ -798,17 +808,21 @@ export function createSwitchboard(parts: SwitchboardParts): Switchboard {
         (session) => agent.sessionId?.startsWith(session) === true,
       );
       if (started !== undefined) {
+        const at = expected.get(started) ?? now();
         expected.delete(started);
         if (agent.workingSince !== undefined) told.set(agent.id, agent.workingSince);
+        if (saidSince(agent, at)) return false;
         await answer(agent, headline(reply) || "I'm done.");
         return true;
       }
-      // Its answer to what the user told it: the headline too, never the whole reply.
+      // Its answer to what the user told it: the headline too, never the whole reply. Not when
+      // it already told them itself, with say: that was its answer, in its own words.
       const at = asked.get(agent.id);
       if (at !== undefined) {
         asked.delete(agent.id);
         if (now() - at <= answerMs) {
           if (agent.workingSince !== undefined) told.set(agent.id, agent.workingSince);
+          if (saidSince(agent, at)) return false;
           await answer(agent, headline(reply) || "I'm done.");
           return true;
         }
@@ -841,7 +855,10 @@ export function createSwitchboard(parts: SwitchboardParts): Switchboard {
 
     lastAnswer: () => (answered === undefined ? undefined : { ...answered }),
 
-    deliver,
+    deliver(agent, text, urgency, deviceId) {
+      if (urgency === "reply") saidItself.set(agent.id, now());
+      return deliver(agent, text, urgency, deviceId);
+    },
 
     presence(present) {
       const returned = present && away;

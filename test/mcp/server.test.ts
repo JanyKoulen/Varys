@@ -189,7 +189,7 @@ describe("MCP handler", () => {
     };
     // No channel: the user's words reach the session through Claude Code's own inbox.
     expect(init.result.capabilities).toEqual({ tools: {} });
-    expect(init.result.instructions).toContain("start your last message with the outcome");
+    expect(init.result.instructions).toContain("they hear you only through Varys");
     await new Promise((resolve) => setTimeout(resolve, 10));
     expect(calls).toContainEqual([
       "checkIn",

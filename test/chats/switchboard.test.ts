@@ -123,6 +123,29 @@ describe("switchboard", () => {
     expect(await switchboard.finished(tester, "Passed again.")).toBe(false);
   });
 
+  it("doesn't read out the reply of a session that already told the user itself", async () => {
+    const { agents, switchboard, spoken, tick } = setup();
+    const tester = agents.match("tester")[0];
+    if (tester === undefined) throw new Error("no tester");
+    await switchboard.route(task("ask the tester whether the build is green"));
+    tick(3000);
+    // It answers out loud with say, in its own words, and then ends its turn.
+    expect(await switchboard.deliver(tester, "Yes, it's green.", "reply")).toBe("said");
+    tick(2000);
+    expect(await switchboard.finished(tester, "Yes, the build is green. Details below.")).toBe(
+      false,
+    );
+    expect(spoken).toEqual(["tester in web says: Yes, it's green."]);
+    // Progress alone isn't its answer: the reply is still read out.
+    spoken.length = 0;
+    await switchboard.route(task("tell the tester to run the suite"));
+    tick(1000);
+    await switchboard.deliver(tester, "Running the suite now.", "update");
+    tick(2000);
+    expect(await switchboard.finished(tester, "All 120 tests pass.")).toBe(true);
+    expect(spoken).toContain("tester in web says: All 120 tests pass.");
+  });
+
   it("says whether an agent's line was said, or when it will be", async () => {
     const { switchboard } = setup();
     const tester = { id: "web", name: "tester" };

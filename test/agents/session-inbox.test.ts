@@ -9,7 +9,6 @@ import {
   inboxMessage,
   sendToInbox,
 } from "../../src/agents/session-inbox.js";
-import { headline } from "../../src/chats/switchboard.js";
 
 /** A stand-in for a Claude Code session's inbox: collects each line it is sent. */
 function fakeInbox(path: string): Promise<{ server: Server; lines: string[] }> {
@@ -95,14 +94,12 @@ describe("session inbox", () => {
     expect(message).toContain("try that step again");
   });
 
-  it("asks for the answer first, which is the part Varys says", () => {
+  it("asks the chat to tell the user itself, out loud, through Varys", () => {
     const message = inboxMessage("is the build green?");
-    // Varys says a reply's first sentence and a question it ends on, not its last lines.
-    expect(message).toContain("Start your last message with the answer");
-    expect(message).not.toContain("end with a short spoken answer");
-    // A reply written that way is heard as the answer, and its detail stays in the chat.
-    const reply =
-      "Yes, the build is green. All 2,494 tests pass on main after the last merge, and the two flaky ones held up.\n\n- lint: clean\n- typecheck: clean";
-    expect(headline(reply)).toBe("Yes, the build is green.");
+    // A chat told "Varys says that much for you" never used say, so the user heard only the
+    // first sentence of its reply, and never the question it needed answered.
+    expect(message).toContain("tell them with Varys's say tool");
+    expect(message).toContain("ask them with its ask tool");
+    expect(message).not.toMatch(/say it twice|for you|Don't use/);
   });
 });

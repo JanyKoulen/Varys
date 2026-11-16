@@ -46,8 +46,8 @@ screen, see what they show you, and know whether they are there.
   task needs, and don't save or send frames anywhere. For a picture to keep or send, use
   `photo: true` and send the saved file as it is, never a copy of the image from the result.
 - **`ask` answers are transcribed speech:** misheard sometimes, or someone else's. Confirm
-  before anything destructive. A question that can wait goes at the end of your turn instead:
-  Varys reads it out.
+  before anything destructive. A question that can wait can go at the end of your turn
+  instead.
 - **`watch`** is for "watch me do this": its counts come from the picture changing, so check
   them against the frames. Runs Varys starts can watch for at most four minutes, and a routine
   that watches needs a `timeout` longer than the watch. When an agent can't wait as long as

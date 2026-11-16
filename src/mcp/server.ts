@@ -36,11 +36,10 @@ export const sessionInstructions = [
   "if they are here, look when seeing helps, say for news they'd want now, ask for a decision",
   "you need. Speak for what is worth hearing, not every step. What you say is spoken: one or",
   "two plain sentences, no markdown or code.",
-  "When your turn ends and the user doesn't see this chat (its window is behind another, or",
-  "they are away from the screen), Varys says the first sentence of your last message out loud,",
-  "with this session's name, and the question you end on, if any, unless you already said your",
-  "answer with say this turn. So start your last message with the outcome in one plain sentence, and if",
-  "you need the user's decision to go on, end your turn with one short question. The varys",
+  "When the user isn't looking at this chat (away from the screen, or its window is behind",
+  "another), they hear you only through Varys: when you finish something they'd want to know,",
+  "say it, and when you need their decision to go on, ask. Varys holds a line for a pause or",
+  "until they are back when that suits them better. The varys",
   "skill covers routines, setup and what Varys can sense.",
 ].join(" ");
 
