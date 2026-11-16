@@ -1,5 +1,6 @@
 import { NotRunningError } from "../../control/control-client.js";
 import type { PlacesResponse } from "../../control/control-protocol.js";
+import { behindWarning, checkoutVersion, versionWords } from "../../setup/version.js";
 import { type Command, fail } from "../command.js";
 import { stateWords } from "./agents.js";
 
@@ -23,25 +24,30 @@ export const command: Command = {
         "Whether Varys is running, and what hears, sees and speaks in each place, what each open agent is doing and what Varys waits for",
     },
   ],
-  run: async (_args, { output, client }) => {
+  run: async (_args, { output, client, env, version: askVersion }) => {
     try {
-      const [places, agents, watches] = await Promise.all([
+      // No fetch here, so status stays instant: `varys start` fetched the newest Varys.
+      const [places, agents, watches, version] = await Promise.all([
         client.places(),
         client.agents(),
         client.watches(),
+        (askVersion ?? (() => checkoutVersion({ env, fetch: false })))(),
       ]);
       const open = agents.map((agent) =>
         agent.state === undefined ? agent.name : `${agent.name} (${stateWords[agent.state]})`,
       );
+      const behind = behindWarning(version);
       const waits = watches.map((watch) =>
         watch.place === undefined ? watch.event : `${watch.event} in ${watch.place}`,
       );
       output.out(
         [
           "Varys is running.",
+          ...(version === undefined ? [] : [`  Version: ${versionWords(version)}`]),
           ...places.map((place) => `  ${place.name}: ${senses(place)}`),
           `  Agents: ${open.length === 0 ? "none open" : open.join(", ")}`,
           ...(waits.length === 0 ? [] : [`  Waiting once for: ${waits.join(", ")}`]),
+          ...(behind === undefined ? [] : [`  ! ${behind}`]),
         ].join("\n"),
       );
       return 0;

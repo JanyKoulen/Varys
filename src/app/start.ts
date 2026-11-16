@@ -45,6 +45,12 @@ import { startServer } from "../server/start.js";
 import { parseAppConfig, readConfigFile, savePlaceChoice } from "../setup/config.js";
 import { defaultCliCommand } from "../setup/doctor.js";
 import { hookLocations, hookStatus } from "../setup/hooks.js";
+import {
+  behindWarning,
+  type CheckoutVersion,
+  checkoutVersion,
+  versionWords,
+} from "../setup/version.js";
 import { attachFrame, removeLeftoverFrames } from "../vision/capture.js";
 import { parseVisionConfig } from "../vision/config.js";
 import { closingTone } from "../voice/chime.js";
@@ -68,6 +74,8 @@ export interface StartContext {
   env: NodeJS.ProcessEnv;
   /** Resolves when Varys should stop; Ctrl+C, SIGTERM or SIGHUP unless given. */
   stop?: Promise<void>;
+  /** Which commit runs and how far behind the newest; asks git unless given, for tests. */
+  version?: () => Promise<CheckoutVersion | undefined>;
 }
 
 export function parseStartArgs(args: string[]): StartOptions {
@@ -185,6 +193,10 @@ async function runVarys(
     output.out(line);
     traceFile.write(line);
   };
+  // Asked now, while the rest starts, so the fetch adds no wait.
+  const versionCheck = (
+    context.version ?? (() => checkoutVersion({ env: context.env, fetch: true }))
+  )();
   /** How many `!` lines were printed before Varys runs, for the banner's last word. */
   let problems = 0;
   const warn = (line: string) => {
@@ -643,9 +655,16 @@ async function runVarys(
   if (talks) tasks.warm();
 
   const accessible = await hasAccessibility();
+  const version = await versionCheck;
+  const behind = behindWarning(version);
+  if (behind !== undefined) {
+    warn(behind);
+    traceFile.write(`! ${behind}`);
+  }
   print("");
   for (const line of startBanner({
     senses: status,
+    ...(version === undefined ? {} : { version: versionWords(version) }),
     consoleUrl: server.consoleUrl,
     phoneUrls: server.sensorUrls,
     ...(accessible === false

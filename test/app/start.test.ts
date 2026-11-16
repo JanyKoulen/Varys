@@ -7,6 +7,7 @@ import { stopRunningVarys } from "../../src/cli/stop-varys.js";
 import { createControlClient, NotRunningError } from "../../src/control/control-client.js";
 import { controlFilePath } from "../../src/control/control-protocol.js";
 import { varysPaths } from "../../src/core/paths.js";
+import type { CheckoutVersion } from "../../src/setup/version.js";
 
 /**
  * `varys start` as a whole, on a computer where nothing is set up: no models, no keys. It must
@@ -42,7 +43,7 @@ describe("varys start", () => {
   });
 
   /** Starts Varys and resolves once it says it is running. */
-  async function startVarys() {
+  async function startVarys(version?: CheckoutVersion) {
     const stopped = new Promise<void>((resolve) => {
       stop = resolve;
     });
@@ -53,6 +54,7 @@ describe("varys start", () => {
         env,
         output: { out: (line) => lines.push(line), err: (line) => lines.push(line) },
         stop: stopped,
+        version: async () => version,
       },
     );
     await vi.waitFor(() => expect(lines).toContain("Varys is running."), { timeout: 10_000 });
@@ -68,6 +70,25 @@ describe("varys start", () => {
     expect(lines).toContainEqual(expect.stringMatching(/^ {2}Sees: +off$/));
     expect(lines).toContainEqual(expect.stringMatching(/^ {2}Speaks: +off$/));
     expect(lines).toContainEqual(expect.stringMatching(/things are off: see the ! lines above/));
+  });
+
+  it("says which commit runs, and loudly how to update when it is behind", async () => {
+    await startVarys({
+      commit: "1a2b3c4",
+      date: "2026-11-15 19:26",
+      behind: 200,
+      fetched: true,
+      detached: true,
+      root: "/Users/alex/Varys-test",
+    });
+    expect(lines).toContainEqual(
+      expect.stringMatching(
+        /^ {2}! YOU ARE 200 CHANGES BEHIND the newest Varys\. Update, then start again: cd \/Users\/alex\/Varys-test && git fetch origin && git checkout -f --detach origin\/main && npm ci/,
+      ),
+    );
+    expect(lines).toContain(
+      "  Version:  1a2b3c4 from 2026-11-15 19:26, 200 changes behind the newest",
+    );
   });
 
   it("sends this computer's browser to the console, and answers its tools while running", async () => {
@@ -93,6 +114,7 @@ describe("varys start", () => {
           env,
           output: { out: (line) => second.push(line), err: (line) => second.push(line) },
           stop: new Promise<void>(() => {}),
+          version: async () => undefined,
         },
       ),
     ).rejects.toThrow(/already running/);
@@ -190,6 +212,7 @@ describe("varys start", () => {
           env,
           output: { out: (line) => lines.push(line), err: (line) => lines.push(line) },
           stop: new Promise<void>(() => {}),
+          version: async () => undefined,
         },
       ),
     ).rejects.toThrow();

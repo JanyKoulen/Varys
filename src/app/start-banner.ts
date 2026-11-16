@@ -21,6 +21,8 @@ export interface BannerParts {
   trace: string;
   /** Whether the user can talk to Varys now. */
   talks: boolean;
+  /** Which commit runs and how far behind the newest it is; undefined outside a git checkout. */
+  version?: string;
   /** How many `!` lines were printed above, each something that is off. */
   problems: number;
 }
@@ -42,6 +44,7 @@ export function startBanner(parts: BannerParts): string[] {
   const or = (values: readonly string[]) => (values.length === 0 ? ["off"] : values);
   const lines = [
     "Varys is running.",
+    ...(parts.version === undefined ? [] : row("Version", [parts.version])),
     ...row("Hears", or(senses.hears)),
     ...row("Sees", or(senses.sees)),
     ...row("Speaks", or(senses.speaks)),

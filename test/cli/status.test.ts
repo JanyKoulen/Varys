@@ -3,6 +3,7 @@ import type { CommandContext } from "../../src/cli/command.js";
 import { run } from "../../src/cli/run.js";
 import { type ControlClient, NotRunningError } from "../../src/control/control-client.js";
 import { varysPaths } from "../../src/core/paths.js";
+import type { CheckoutVersion } from "../../src/setup/version.js";
 
 type Running = Pick<ControlClient, "places" | "agents" | "watches">;
 
@@ -27,7 +28,7 @@ function running(overrides: Partial<Running> = {}): Running {
   };
 }
 
-async function status(client: Running) {
+async function status(client: Running, version?: CheckoutVersion) {
   const out: string[] = [];
   const err: string[] = [];
   const context: CommandContext = {
@@ -36,6 +37,7 @@ async function status(client: Running) {
     client: client as ControlClient,
     env: {},
     readStdin: async () => "",
+    version: async () => version,
   };
   const code = await run(["status"], context.output, context);
   return { code, out: out.join("\n"), err: err.join("\n") };
@@ -79,6 +81,25 @@ describe("varys status", () => {
       "  Kitchen: hears with Sam's iPhone, sees nothing, says nothing",
       "  Agents: app (working), website (needs your approval), notes",
       "  Waiting once for: doorbell, person in Kitchen",
+    ]);
+  });
+
+  it("says which commit runs and, loudly, how to update when it is behind", async () => {
+    const version = {
+      commit: "c4bb5ad",
+      date: "2026-11-16 21:40",
+      behind: 3,
+      fetched: false,
+      detached: true,
+      root: "/Users/alex/Varys",
+    };
+    const { out } = await status(running(), version);
+    expect(out.split("\n")).toEqual([
+      "Varys is running.",
+      "  Version: c4bb5ad from 2026-11-16 21:40, 3 changes behind the newest",
+      "  This computer: hears with Mac microphone, sees with FaceTime camera, speaks through Mac speakers",
+      "  Agents: none open",
+      "  ! YOU ARE 3 CHANGES BEHIND the newest Varys. Update, then start again: cd /Users/alex/Varys && git fetch origin && git checkout -f --detach origin/main && npm ci && npm run build",
     ]);
   });
 

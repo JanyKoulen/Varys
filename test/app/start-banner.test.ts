@@ -47,6 +47,14 @@ describe("what varys start prints once running", () => {
     );
   });
 
+  it("says which commit runs, right under the first line", () => {
+    const lines = startBanner({ ...parts, version: "c4bb5ad from 2026-11-16 21:40, the newest" });
+    expect(lines.slice(0, 2)).toEqual([
+      "Varys is running.",
+      "  Version:  c4bb5ad from 2026-11-16 21:40, the newest",
+    ]);
+  });
+
   it("says what is off, counts the problems above, and doesn't offer talking when it can't", () => {
     const lines = startBanner({
       ...parts,

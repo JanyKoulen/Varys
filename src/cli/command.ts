@@ -4,6 +4,7 @@ import type { ControlClient } from "../control/control-client.js";
 import type { Output } from "../core/output.js";
 import type { VarysPaths } from "../core/paths.js";
 import { errorMessage } from "../core/unknown.js";
+import type { CheckoutVersion } from "../setup/version.js";
 
 /**
  * One `varys <name>` command: what its help says and what it does. Each lives in its own file
@@ -54,6 +55,8 @@ export interface CommandContext {
    * installed; for tests.
    */
   openInDesktop?: ((sessionId: string, folder: string) => Promise<void>) | undefined;
+  /** Which commit this copy runs, compared with the newest fetched; asks git unless given, for tests. */
+  version?: () => Promise<CheckoutVersion | undefined>;
 }
 
 /** Prints what went wrong and resolves with the exit code for it. */
