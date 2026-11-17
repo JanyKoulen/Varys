@@ -9,14 +9,17 @@ import { loadSherpa, type SherpaKeywordSpotter, type SherpaOnlineStream } from "
 
 /**
  * Wake phrases in the spotter's BPE tokens, from the model's bpe.model. The second spelling of
- * each phrase catches the common "VAR-iss" pronunciation. "Hi Varys", "Okay Varys" and the name
- * alone count too: people don't always say "hey".
+ * each phrase catches the common "VAR-iss" pronunciation, and the last one "VAIR-eez", which
+ * people say most: alone, the first three heard a user's own "Varys" 23 times in 64 and a range
+ * of voices saying "Hey Varys" 16 times in 51; with it, 33 in 64 and 50 in 51. "Hi Varys",
+ * "Okay Varys" and the name alone count too: people don't always say "hey".
  */
+const nameTokens = ["▁VA RY S", "▁VA RI S", "▁ VER IES", "▁VA R IES"];
 const wakePhrases: ReadonlyArray<{ label: string; tokens: readonly string[] }> = [
-  { label: "hey_varys", tokens: ["▁HE Y ▁VA RY S", "▁HE Y ▁VA RI S", "▁HE Y ▁ VER IES"] },
-  { label: "hi_varys", tokens: ["▁HI ▁VA RY S", "▁HI ▁VA RI S", "▁HI ▁ VER IES"] },
-  { label: "okay_varys", tokens: ["▁OKAY ▁VA RY S", "▁OKAY ▁VA RI S", "▁OKAY ▁ VER IES"] },
-  { label: "varys", tokens: ["▁VA RY S", "▁VA RI S", "▁ VER IES"] },
+  { label: "hey_varys", tokens: nameTokens.map((tokens) => `▁HE Y ${tokens}`) },
+  { label: "hi_varys", tokens: nameTokens.map((tokens) => `▁HI ${tokens}`) },
+  { label: "okay_varys", tokens: nameTokens.map((tokens) => `▁OKAY ${tokens}`) },
+  { label: "varys", tokens: nameTokens },
 ];
 
 /** Thresholds below the wake threshold, used only to report how close a miss was. */
