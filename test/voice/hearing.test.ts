@@ -285,6 +285,31 @@ describe("hearing, once it knows the user's voice", () => {
     expect(learned).toEqual(["user", "user"]);
   });
 
+  it("keeps what the user says over music that never pauses, from shortly before their voice", () => {
+    play(-75, 2000);
+    // Music fills the room, with no pause to end an utterance.
+    play(-20, 15_000, "tv");
+    const userFrom = clock;
+    play(-20, 3000);
+    play(-20, 5000, "tv");
+    play(-75, 1000);
+
+    expect(heard).toHaveLength(1);
+    expect(heard[0]).toEqual(expect.objectContaining({ voice: "user", mine: true }));
+    // Kept from about two seconds before the user's voice, not the 15 s of music before it.
+    const keptMs = (heard[0]?.audio.length ?? 0) * 100;
+    expect(keptMs).toBeGreaterThan(clock - 1000 - userFrom);
+    expect(keptMs).toBeLessThan(clock - 1000 - userFrom + 3500);
+    expect(heard[0]?.startedAt).toBeGreaterThan(userFrom - 3500);
+  });
+
+  it("still takes music that never pauses, without the user's voice, for music", () => {
+    play(-75, 2000);
+    play(-20, 25_000, "tv");
+    play(-75, 1000);
+    expect(heard[0]).toEqual(expect.objectContaining({ voice: "other", mine: false }));
+  });
+
   it("goes by loudness alone until it knows the voice", () => {
     ready = false;
     play(-75, 2000);

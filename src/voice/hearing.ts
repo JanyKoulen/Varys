@@ -124,6 +124,11 @@ const voiceEveryMs = 1000;
 const askedEveryMs = 250;
 /** "Hey Varys" heard this soon after an utterance ended still vouches for it. */
 const vouchMs = 2000;
+/**
+ * The user's voice found in a long stretch of someone else's or of music is kept from this long
+ * before the bit of speech that told it, so their first words aren't cut.
+ */
+const userLeadMs = 2000;
 const farWhy = "it sounded far away, like a TV, music or someone else";
 
 /**
@@ -163,6 +168,8 @@ interface Going {
   quietMs: number;
   lastClose: number | undefined;
   speech: Pcm16Mono16k[];
+  /** Where in `audio` each piece of `speech` is. */
+  speechAt: number[];
   speechMs: number;
   /** How much of its speech had been heard when its voice was last checked. */
   checkedMs: number;
@@ -231,8 +238,10 @@ export function createHearing(
     if (going.speechMs - going.checkedMs < Math.max(newMs, 1)) return;
     const window: Pcm16Mono16k[] = [];
     let ms = 0;
-    for (let i = going.speech.length - 1; i >= 0 && ms < voiceWindowMs; i--) {
-      const piece = going.speech[i] as Pcm16Mono16k;
+    let first = going.speech.length;
+    while (first > 0 && ms < voiceWindowMs) {
+      first -= 1;
+      const piece = going.speech[first] as Pcm16Mono16k;
       window.unshift(piece);
       ms += (piece.length / sampleRate) * 1000;
     }
@@ -248,12 +257,44 @@ export function createHearing(
     going.score = Math.max(going.score ?? -1, score);
     const verdict = judgeVoice(score, ms, voice.threshold);
     if (verdict === "user") {
+      if (going.voice === "other" || (going.voice === "unknown" && (busyBefore || busy()))) {
+        fromUser(going, going.speechAt[first] ?? 0);
+      }
       going.voice = "user";
       lastUser = now();
     } else if (verdict === "other") {
       if (going.voice === "unknown") going.voice = "other";
       lastOther = now();
     }
+  };
+
+  /**
+   * The user's voice came in a long stretch of someone else's or of music, which fills the
+   * pauses that would end an utterance: the utterance starts again shortly before it, so what
+   * the user says isn't thrown away with the rest for going on too long.
+   */
+  const fromUser = (going: Going, at: number) => {
+    let from = at;
+    let lead = 0;
+    while (from > 0 && lead < userLeadMs) {
+      from -= 1;
+      lead += ((going.audio[from]?.length ?? 0) / sampleRate) * 1000;
+    }
+    if (from === 0) return;
+    const pieceMs = (piece: Pcm16Mono16k) => (piece.length / sampleRate) * 1000;
+    const dropped = going.audio.slice(0, from).reduce((sum, piece) => sum + pieceMs(piece), 0);
+    const keep = going.speechAt.flatMap((index, i) => (index >= from ? [i] : []));
+    going.audio = going.audio.slice(from);
+    going.speech = keep.map((i) => going.speech[i] as Pcm16Mono16k);
+    going.speechAt = keep.map((i) => (going.speechAt[i] ?? from) - from);
+    going.ms -= dropped;
+    going.speechMs = going.speech.reduce((sum, piece) => sum + pieceMs(piece), 0);
+    going.checkedMs = going.speechMs;
+    going.closeMs = Math.min(going.closeMs, going.ms);
+    going.startedAt += dropped;
+    trace?.(
+      `heard your voice after ${Math.round(dropped / 1000)}s of other sound, and listens from there`,
+    );
   };
 
   const learn = (heard: Utterance) => {
@@ -333,6 +374,7 @@ export function createHearing(
           quietMs: 0,
           lastClose: undefined,
           speech: [],
+          speechAt: [],
           speechMs: 0,
           checkedMs: 0,
           voice: "unknown",
@@ -349,6 +391,7 @@ export function createHearing(
         }
         if (heard.speech && heard.levelDb >= voicedMinDb) {
           utterance.speech.push(audio);
+          utterance.speechAt.push(utterance.audio.length - 1);
           utterance.speechMs += ms;
           check(utterance, voiceEveryMs);
         }
