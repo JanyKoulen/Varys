@@ -18,6 +18,15 @@ describe("forVarys", () => {
     expect(forVarys("Varys turn it down", { ...quietRoom, busyRoom: true }).verdict).toBe("yes");
   });
 
+  it("takes a word speech-to-text makes of the name, set off by a comma, as the name", () => {
+    for (const words of ["Paris, the music stopped. Why?", "Various, could you stop the music?"]) {
+      expect(forVarys(words, { ...quietRoom, busyRoom: true }).verdict).toBe("yes");
+    }
+    for (const words of ["Paris is lovely in the spring", "We tried various ways to fix it"]) {
+      expect(forVarys(words, quietRoom).verdict).toBe("no");
+    }
+  });
+
   it("doesn't take the name inside a sentence as talking to Varys", () => {
     expect(forVarys("I'm working on the Varys project", quietRoom)).toEqual({
       verdict: "no",

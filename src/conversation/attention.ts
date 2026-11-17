@@ -23,8 +23,13 @@ export interface ForVarys {
   reason: string;
 }
 
-/** The name said first, after any lead-in: "Okay, so, Varys, …". */
-const nameFirst = String.raw`${leading(leadIns)}${name}\b`;
+/**
+ * The name said first, after any lead-in: "Okay, so, Varys, …". A real word speech-to-text makes
+ * of the name counts too when a comma sets it off, as the name is: "Paris, the music stopped."
+ * Nobody starts a sentence to someone that way, while it is how a user's "Varys" over loud
+ * music came out.
+ */
+const nameFirst = String.raw`${leading(leadIns)}(?:${name}\b|${oneOf(nameSoundalikes)}(?=\s*,))`;
 /** The name said last: "thanks, Varys". */
 const nameLast = String.raw`\b${name}\W*$`;
 /**
