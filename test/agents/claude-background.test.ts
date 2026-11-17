@@ -178,7 +178,7 @@ describe("startClaudeBackground", () => {
         approveCommand: "varys approve",
         allowedCommand: "varys allowed",
       }),
-      { maxRunsPerDay: 1 },
+      { maxUnaskedRunsPerHour: 1 },
     );
     const started = await agent.startVisible?.({ prompt: "hi", name: "say hi", tools: user });
     expect(started?.ok).toBe(true);

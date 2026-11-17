@@ -45,7 +45,12 @@ const agentSchema = z
      * user's own sessions use Varys's tools, and spoken requests go to the one they work in.
      */
     default: z.string().min(1).default(defaultAgentId),
-    maxRunsPerDay: z.number().int().min(1).max(10_000).default(100),
+    /**
+     * Runs Varys starts by itself in any hour (routines, looking back over a conversation,
+     * judging when to speak), in case something keeps starting them. What the user asks for is
+     * never limited.
+     */
+    maxUnaskedRunsPerHour: z.number().int().min(1).max(10_000).default(60),
     /**
      * Tools for requests made in a live voice conversation. By default the user's own agent
      * settings decide, and the agent asks out loud before anything hard to undo.
@@ -244,7 +249,8 @@ const fileSchema = z
 export interface AgentConfig {
   /** The agent Varys starts for voice requests and routines, by its id, e.g. "claude-code". */
   default: string;
-  maxRunsPerDay: number;
+  /** Runs Varys starts by itself, allowed in any hour. */
+  maxUnaskedRunsPerHour: number;
   conversationTools: z.infer<typeof toolEntry>[];
   /** Command-line agents config.json adds, by id. */
   custom: Record<string, CommandAgentSpec>;
@@ -280,6 +286,16 @@ function withoutMode(raw: unknown): unknown {
 }
 
 /**
+ * `agent.maxRunsPerDay` capped every run, so a busy day of talking ran out by evening. Only runs
+ * nobody asked for are limited now, by the hour (`maxUnaskedRunsPerHour`), so it is dropped.
+ */
+function withoutDailyCap(raw: unknown): unknown {
+  if (!isRecord(raw) || !isRecord(raw.agent) || !("maxRunsPerDay" in raw.agent)) return raw;
+  const { maxRunsPerDay: _cap, ...agent } = raw.agent;
+  return { ...raw, agent };
+}
+
+/**
  * Before places, `devices.speaker` and `devices.camera` named the speaker and camera for
  * events without a device. They become the one place's picks.
  */
@@ -297,13 +313,13 @@ function withPlaces(raw: unknown): unknown {
 }
 
 export function parseAppConfig(raw: unknown): AppConfig {
-  const result = fileSchema.safeParse(withPlaces(withoutMode(raw ?? {})));
+  const result = fileSchema.safeParse(withPlaces(withoutDailyCap(withoutMode(raw ?? {}))));
   if (!result.success) {
     throw new ConfigError(`config.json has problems:\n${z.prettifyError(result.error)}`);
   }
   const {
     default: agent,
-    maxRunsPerDay,
+    maxUnaskedRunsPerHour,
     conversationTools,
     custom,
     ...sections
@@ -311,7 +327,7 @@ export function parseAppConfig(raw: unknown): AppConfig {
   return {
     agent: {
       default: agent,
-      maxRunsPerDay,
+      maxUnaskedRunsPerHour,
       conversationTools,
       custom,
       settings: Object.fromEntries(
@@ -496,7 +512,7 @@ export function usesOpenAI(config: unknown): boolean {
 export function defaultConfig(mode: SpeechMode, agent: string): Record<string, unknown> {
   return {
     ...(mode === "openai" ? { openai: { apiKey: "" } } : {}),
-    agent: { default: agent, maxRunsPerDay: 100 },
+    agent: { default: agent },
     voice: {
       textToSpeech: { provider: mode === "local" ? "kokoro" : "openai" },
       speechToText: { provider: mode === "local" ? "parakeet" : "openai" },

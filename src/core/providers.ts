@@ -167,6 +167,13 @@ export interface AgentRequest {
   /** Unique per run. Exported to the agent process as VARYS_RUN. */
   runId: string;
   prompt: string;
+  /**
+   * The user asked for this just now, out loud or typed, so Varys never holds it back. Runs
+   * Varys starts by itself (routines, looking back over a conversation, judging when to speak)
+   * leave it unset: too many of those in an hour are stopped, in case something keeps starting
+   * them.
+   */
+  asked?: boolean;
   tools: ToolGrant[];
   /** Absolute paths of images inside the agent's working folder. */
   images?: string[];
@@ -201,8 +208,8 @@ export type AgentError =
   | "unavailable"
   /** Dropped from the run queue because newer runs were waiting. */
   | "busy"
-  /** Varys's own daily run cap was reached. */
-  | "daily_limit"
+  /** Too many runs nobody asked for started within the hour (`maxUnaskedRunsPerHour`). */
+  | "run_limit"
   /** Cancelled through the abort signal. */
   | "cancelled";
 
@@ -325,6 +332,13 @@ export type ShownChat = { ok: true; id: string; url: string } | { ok: false; rea
 
 export interface AgentTurn {
   prompt: string;
+  /**
+   * The user asked for this just now, out loud or typed, so Varys never holds it back. Runs
+   * Varys starts by itself (routines, looking back over a conversation, judging when to speak)
+   * leave it unset: too many of those in an hour are stopped, in case something keeps starting
+   * them.
+   */
+  asked?: boolean;
   /** Absolute paths of JPEG or PNG images, sent along with the prompt. */
   images?: string[];
   timeoutMs: number;

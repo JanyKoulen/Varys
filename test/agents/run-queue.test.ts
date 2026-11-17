@@ -108,7 +108,23 @@ describe("run queue", () => {
     expect(await active).toMatchObject({ ok: true, spoken: "active" });
   });
 
-  it("enforces the daily cap and resets it the next day", async () => {
+  it("never holds back what the user asked for", async () => {
+    const queue = createRunQueue(
+      {
+        name: "instant",
+        available: async () => ({ ok: true }),
+        run: async (req) => ({ ok: true, spoken: req.runId }),
+      },
+      { maxUnaskedRunsPerHour: 1 },
+    );
+
+    for (const id of ["1", "2", "3"]) {
+      expect(await queue.run({ ...request(id), asked: true })).toMatchObject({ ok: true });
+    }
+    expect(queue.unaskedRunsThisHour()).toBe(0);
+  });
+
+  it("stops runs nobody asked for after too many in an hour, and lets them go again later", async () => {
     let now = new Date(2026, 9, 18, 9, 0);
     const queue = createRunQueue(
       {
@@ -116,20 +132,53 @@ describe("run queue", () => {
         available: async () => ({ ok: true }),
         run: async (req) => ({ ok: true, spoken: req.runId }),
       },
-      { maxRunsPerDay: 2, now: () => now },
+      { maxUnaskedRunsPerHour: 2, now: () => now },
     );
 
     expect((await queue.run(request("1"))).ok).toBe(true);
+    now = new Date(2026, 9, 18, 9, 30);
     expect((await queue.run(request("2"))).ok).toBe(true);
-    expect(await queue.run(request("3"))).toMatchObject({ ok: false, error: "daily_limit" });
-    expect(queue.runsToday()).toBe(2);
+    expect(await queue.run(request("3"))).toMatchObject({ ok: false, error: "run_limit" });
+    // What the user asks for still runs.
+    expect(await queue.run({ ...request("4"), asked: true })).toMatchObject({ ok: true });
+    expect(queue.unaskedRunsThisHour()).toBe(2);
 
-    now = new Date(2026, 9, 19, 0, 1);
-    expect((await queue.run(request("4"))).ok).toBe(true);
-    expect(queue.runsToday()).toBe(1);
+    // An hour after the first, there is room for one again.
+    now = new Date(2026, 9, 18, 10, 1);
+    expect(queue.unaskedRunsThisHour()).toBe(1);
+    expect((await queue.run(request("5"))).ok).toBe(true);
+    expect(await queue.run(request("6"))).toMatchObject({ ok: false, error: "run_limit" });
   });
 
-  it("passes a request to shorten a session on, counted as a run", async () => {
+  it("lets the user's turns in a session through, and stops its own", async () => {
+    const queue = createRunQueue(
+      {
+        name: "sessions",
+        available: async () => ({ ok: true }),
+        run: async (req) => ({ ok: true, spoken: req.runId }),
+        openSession: () => ({
+          alive: true,
+          send: async (turn) => ({ ok: true, spoken: turn.prompt }),
+          close: async () => {},
+        }),
+      },
+      { maxUnaskedRunsPerHour: 1 },
+    );
+    const session = queue.openSession?.({ runId: "r1", tools: [] });
+    const turn = (prompt: string, asked?: boolean) => ({
+      prompt,
+      timeoutMs: 1000,
+      ...(asked === undefined ? {} : { asked }),
+    });
+    expect(await session?.send(turn("look back"))).toMatchObject({ ok: true });
+    expect(await session?.send(turn("look back again"))).toMatchObject({ error: "run_limit" });
+    expect(await session?.send(turn("what time is it", true))).toMatchObject({
+      ok: true,
+      spoken: "what time is it",
+    });
+  });
+
+  it("passes a request to shorten a session on, counted as a run nobody asked for", async () => {
     const focuses: string[] = [];
     const queue = createRunQueue(
       {
@@ -146,12 +195,12 @@ describe("run queue", () => {
           close: async () => {},
         }),
       },
-      { maxRunsPerDay: 1 },
+      { maxUnaskedRunsPerHour: 1 },
     );
     const session = queue.openSession?.({ runId: "r1", tools: [] });
     expect(await session?.compact?.("Keep the diary.")).toBe(true);
     expect(focuses).toEqual(["Keep the diary."]);
-    // Over the day's limit, it isn't asked.
+    // Over the hour's limit, it isn't asked.
     expect(await session?.compact?.("Keep the diary.")).toBe(false);
     expect(focuses).toHaveLength(1);
   });

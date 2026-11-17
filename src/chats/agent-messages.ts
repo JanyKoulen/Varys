@@ -22,8 +22,8 @@ export function failureMessage(
       return reply.detail ?? `${label} isn't installed or can't be found`;
     case "denied":
       return `the routine asks for tools ${label} can't be limited to${reply.detail ? ` (${reply.detail})` : ""}`;
-    case "daily_limit":
-      return "today's limit of agent runs is reached (agent.maxRunsPerDay in config.json)";
+    case "run_limit":
+      return "too many runs Varys started by itself this hour (agent.maxUnaskedRunsPerHour in config.json)";
     case "busy":
       return "skipped because newer requests were waiting";
     case "cancelled":

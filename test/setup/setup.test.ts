@@ -44,7 +44,7 @@ describe("config", () => {
     expect(parseAppConfig(defaultConfig("openai", "claude-code"))).toEqual({
       agent: {
         default: "claude-code",
-        maxRunsPerDay: 100,
+        maxUnaskedRunsPerHour: 60,
         conversationTools: [{ kind: "user" }],
         custom: {},
         settings: { "claude-code": {}, codex: {} },
@@ -105,6 +105,12 @@ describe("config", () => {
       onlyYourVoice: true,
       tapes: true,
     });
+  });
+
+  it("drops the old daily run cap, since what the user asks for is never limited now", () => {
+    const { agent } = parseAppConfig({ agent: { default: "claude-code", maxRunsPerDay: 1000 } });
+    expect(agent).not.toHaveProperty("maxRunsPerDay");
+    expect(agent.maxUnaskedRunsPerHour).toBe(60);
   });
 
   it("rejects unknown agent settings", () => {

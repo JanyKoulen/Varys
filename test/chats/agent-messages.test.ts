@@ -25,7 +25,10 @@ describe("failure messages", () => {
   it.each([
     ["rate_limit", "Claude Code has hit its usage limit; try again later"],
     ["timeout", "Claude Code took longer than the routine's timeout and was stopped"],
-    ["daily_limit", "today's limit of agent runs is reached (agent.maxRunsPerDay in config.json)"],
+    [
+      "run_limit",
+      "too many runs Varys started by itself this hour (agent.maxUnaskedRunsPerHour in config.json)",
+    ],
     ["busy", "skipped because newer requests were waiting"],
   ] as const)("explains %s", (error, text) => {
     expect(failureMessage({ ok: false, spoken: "", error }, "claude-code")).toBe(text);

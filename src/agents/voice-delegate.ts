@@ -460,10 +460,12 @@ export function createVoiceDelegate(options: VoiceDelegateOptions): VoiceDelegat
     onText?: (text: string) => void,
     signal?: AbortSignal,
     onTool?: (name: string, input?: string) => void,
+    asked = true,
   ) => {
     const request: AgentRequest = {
       runId: newRunId(),
       prompt,
+      asked,
       tools: options.tools,
       persist: true,
       timeoutMs,
@@ -551,6 +553,8 @@ export function createVoiceDelegate(options: VoiceDelegateOptions): VoiceDelegat
       const pending = live.session.send(
         {
           prompt,
+          // Looking back over a conversation is Varys's own; everything else here is the user's.
+          asked: !remember,
           timeoutMs,
           ...(watch === undefined ? {} : { onProgress: watch }),
           ...(onText === undefined
@@ -585,7 +589,7 @@ export function createVoiceDelegate(options: VoiceDelegateOptions): VoiceDelegat
         reply = undefined;
       }
     }
-    reply ??= await runCold(prompt, timeoutMs, onText, signal, onTool);
+    reply ??= await runCold(prompt, timeoutMs, onText, signal, onTool, !remember);
     options.record?.(answerBlock(agent.name, reply, startedAt, now()));
     options.onReply?.(reply);
     const current = asked === generation;

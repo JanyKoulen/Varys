@@ -102,7 +102,7 @@ function agents(
   cwd: string,
   language: string | undefined,
 ): Record<string, Agent> {
-  const shared = { maxRunsPerDay: config.agent.maxRunsPerDay };
+  const shared = { maxUnaskedRunsPerHour: config.agent.maxUnaskedRunsPerHour };
   const cli = defaultCliCommand();
   return Object.fromEntries(
     kinds.map((kind) => [

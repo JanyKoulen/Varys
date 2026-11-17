@@ -564,9 +564,11 @@ describe("delegate", () => {
 
   it("asks the agent to keep what it learned once a conversation ends, and says nothing", async () => {
     const prompts: string[] = [];
+    const asked: (boolean | undefined)[] = [];
     const delegate = createVoiceDelegate({
       agent: fakeAgent((request) => {
         prompts.push(request.prompt);
+        asked.push(request.asked);
         return { ok: true, spoken: "Calling Sam Lee.", sessionId: "s-1" };
       }),
       tools: [],
@@ -579,6 +581,8 @@ describe("delegate", () => {
     await delegate.remember();
     expect(prompts).toHaveLength(2);
     expect(prompts[1]).toBe(rememberPrompt);
+    // The user asked for the first; the look back is Varys's own, so it can be held back.
+    expect(asked).toEqual([true, false]);
   });
 
   it("records the whole prompt and answer of each hand-off", async () => {
@@ -655,6 +659,8 @@ function dayAgent(name = "fake") {
   const opened: AgentSessionOptions[] = [];
   const closed: number[] = [];
   const prompts: string[] = [];
+  /** Whether the user asked for each turn. */
+  const asked: (boolean | undefined)[] = [];
   const focuses: string[] = [];
   const state = {
     tokens: 50_000,
@@ -674,6 +680,7 @@ function dayAgent(name = "fake") {
         },
         async send(turn: AgentTurn) {
           prompts.push(turn.prompt);
+          asked.push(turn.asked);
           state.tokens += 10_000;
           return {
             ok: true,
@@ -693,7 +700,7 @@ function dayAgent(name = "fake") {
       };
     },
   };
-  return { agent, opened, closed, prompts, focuses, state };
+  return { agent, opened, closed, prompts, asked, focuses, state };
 }
 
 const fullRulesMark = "do it without asking for a go-ahead yourself";
@@ -1039,7 +1046,7 @@ describe("delegate, one conversation a day", () => {
 
   it("shortens a big day's session once a conversation ends, then gives it the rules again", async () => {
     const now = clock(9);
-    const { agent, prompts, focuses, state } = dayAgent();
+    const { agent, prompts, asked, focuses, state } = dayAgent();
     const { book, current } = memoryBook();
     const records: string[] = [];
     const delegate = createVoiceDelegate({
@@ -1055,6 +1062,8 @@ describe("delegate, one conversation a day", () => {
     expect(state.tokens).toBe(60_000);
     // The look back at the conversation brings it over the limit.
     await delegate.remember();
+    // The user asked for the first turn; the look back is Varys's own.
+    expect(asked).toEqual([true, false]);
     expect(focuses).toEqual([compactFocus]);
     expect(records.some((line) => line.includes("shortened today's session"))).toBe(true);
     expect(current()?.briefTurns).toBeUndefined();

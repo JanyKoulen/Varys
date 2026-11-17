@@ -4,14 +4,18 @@ import { errorMessage } from "../core/unknown.js";
 export interface RunQueueOptions {
   /** Runs allowed to wait while one is active. The oldest waiting run is dropped first. */
   maxPending?: number;
-  /** Runs started per local calendar day. */
-  maxRunsPerDay?: number;
+  /**
+   * Runs Varys starts by itself (not `asked`) allowed in any hour, in case something keeps
+   * starting them. What the user asks for is never held back.
+   */
+  maxUnaskedRunsPerHour?: number;
   now?: () => Date;
 }
 
 export interface QueuedAgent extends Agent {
   pending(): number;
-  runsToday(): number;
+  /** Runs Varys started by itself in the last hour. */
+  unaskedRunsThisHour(): number;
 }
 
 interface Waiting {
@@ -21,28 +25,41 @@ interface Waiting {
   onAbort: () => void;
 }
 
-function dayKey(date: Date): string {
-  return `${date.getFullYear()}-${date.getMonth() + 1}-${date.getDate()}`;
-}
+const hourMs = 60 * 60 * 1000;
 
 /** Wraps an agent so that only one run happens at a time, with a short FIFO queue. */
 export function createRunQueue(agent: Agent, options: RunQueueOptions = {}): QueuedAgent {
   const maxPending = options.maxPending ?? 3;
-  const maxRunsPerDay = options.maxRunsPerDay ?? 100;
+  const maxUnasked = options.maxUnaskedRunsPerHour ?? 60;
   const now = options.now ?? (() => new Date());
   const waiting: Waiting[] = [];
   let active = false;
-  let day = dayKey(now());
-  let started = 0;
+  /** When each unasked run of the last hour started. */
+  let unasked: number[] = [];
 
-  function countToday(): number {
-    const today = dayKey(now());
-    if (today !== day) {
-      day = today;
-      started = 0;
-    }
-    return started;
+  function countUnasked(): number {
+    const since = now().getTime() - hourMs;
+    unasked = unasked.filter((at) => at > since);
+    return unasked.length;
   }
+
+  /**
+   * Whether a run may start, counting it if so. The user's own requests always may; runs Varys
+   * starts by itself stop once too many started within the hour.
+   */
+  function mayStart(asked: boolean | undefined): boolean {
+    if (asked === true) return true;
+    if (countUnasked() >= maxUnasked) return false;
+    unasked.push(now().getTime());
+    return true;
+  }
+
+  const tooMany = {
+    ok: false,
+    spoken: "",
+    error: "run_limit",
+    detail: `${maxUnasked} runs Varys started by itself in the last hour; nobody asked for them (agent.maxUnaskedRunsPerHour in config.json)`,
+  } satisfies AgentReply;
 
   function release(entry: Waiting, reply: AgentReply): void {
     entry.signal?.removeEventListener("abort", entry.onAbort);
@@ -53,15 +70,7 @@ export function createRunQueue(agent: Agent, options: RunQueueOptions = {}): Que
     if (signal?.aborted) {
       return { ok: false, spoken: "", error: "cancelled" } satisfies AgentReply;
     }
-    if (countToday() >= maxRunsPerDay) {
-      return {
-        ok: false,
-        spoken: "",
-        error: "daily_limit",
-        detail: `reached the limit of ${maxRunsPerDay} runs today`,
-      } satisfies AgentReply;
-    }
-    started += 1;
+    if (!mayStart(request.asked)) return { ...tooMany };
     try {
       return await agent.run(request, signal);
     } catch (error) {
@@ -105,31 +114,21 @@ export function createRunQueue(agent: Agent, options: RunQueueOptions = {}): Que
               ...(session.compact === undefined
                 ? {}
                 : {
-                    // Shortening the session is a run of the agent too.
+                    // Shortening the session is a run of the agent too, one nobody asked for.
                     compact: (focus: string, signal?: AbortSignal) => {
-                      if (countToday() >= maxRunsPerDay) return Promise.resolve(false);
-                      started += 1;
+                      if (!mayStart(false)) return Promise.resolve(false);
                       return session.compact?.(focus, signal) ?? Promise.resolve(false);
                     },
                   }),
-              // Each turn counts as a run toward the daily limit.
               send(turn, signal) {
-                if (countToday() >= maxRunsPerDay) {
-                  return Promise.resolve({
-                    ok: false,
-                    spoken: "",
-                    error: "daily_limit",
-                    detail: `reached the limit of ${maxRunsPerDay} runs today`,
-                  } satisfies AgentReply);
-                }
-                started += 1;
+                if (!mayStart(turn.asked)) return Promise.resolve({ ...tooMany });
                 return session.send(turn, signal);
               },
             };
           },
         }),
     pending: () => waiting.length,
-    runsToday: countToday,
+    unaskedRunsThisHour: countUnasked,
 
     run(request, signal) {
       // Its abort has already fired, so it would never leave the queue, yet could push out a
