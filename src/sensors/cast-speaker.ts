@@ -12,6 +12,7 @@ import {
   encodeCastMessage,
 } from "./cast-protocol.js";
 import type { SpeechPlayer } from "./hub.js";
+import { createTurnDown } from "./turn-down.js";
 
 // A Cast speaker (Google Home, Nest, a speaker with Chromecast built in) as Varys's speaker.
 // Cast plays an address rather than a live stream: Varys turns each line into a WAV file,
@@ -166,6 +167,16 @@ function parse(message: CastMessage): Json | undefined {
   }
 }
 
+/** A Cast speaker that speaks Varys's lines, and turns down what else it plays. */
+export interface CastPlayer extends SpeechPlayer {
+  /**
+   * Turns what the speaker plays for someone else, such as music from a phone, down while the
+   * user may be talking to Varys, or back to the volume it had. Nothing playing, nothing to do.
+   */
+  quieter(on: boolean): Promise<void>;
+  close(): void;
+}
+
 /** A player that speaks Varys's lines on the Cast speaker at `where`. */
 export function createCastSpeaker(options: {
   name: string;
@@ -175,7 +186,8 @@ export function createCastSpeaker(options: {
   log?: (line: string) => void;
   connectMs?: number;
   keepOpenMs?: number;
-}): SpeechPlayer & { close(): void } {
+  maxQuieterMs?: number;
+}): CastPlayer {
   const log = options.log ?? (() => {});
   const connectMs = options.connectMs ?? 10_000;
   let link: Link | undefined;
@@ -186,7 +198,8 @@ export function createCastSpeaker(options: {
     return requestId;
   };
 
-  const open = async (): Promise<Link> => {
+  /** A connection to the speaker itself, which can ask how loud it is and start a player. */
+  const connectTo = async (): Promise<Link> => {
     const where = await options.where();
     if (where === undefined) throw new Error(`${options.name} isn't on the network`);
     const socket = connect({
@@ -309,6 +322,11 @@ export function createCastSpeaker(options: {
     });
 
     current.send(castNamespaces.connection, { type: "CONNECT" });
+    return current;
+  };
+
+  const open = async (): Promise<Link> => {
+    const current = await connectTo();
     const launch = nextRequest();
     const status = current.next(
       castNamespaces.receiver,
@@ -399,10 +417,75 @@ export function createCastSpeaker(options: {
     }
   };
 
+  /** The speaker's own state: its volume and the apps running on it. */
+  const receiverStatus = async (current: Link): Promise<Json> => {
+    const asked = nextRequest();
+    const answer = current.next(
+      castNamespaces.receiver,
+      (data) => data.requestId === asked && data.type === "RECEIVER_STATUS",
+      connectMs,
+    );
+    current.send(castNamespaces.receiver, { type: "GET_STATUS", requestId: asked });
+    const status = (await answer).status;
+    return typeof status === "object" && status !== null ? (status as Json) : {};
+  };
+  const levelOf = (status: Json): number | undefined => {
+    const volume = status.volume as Json | undefined;
+    const level = Number(volume?.level);
+    return volume?.muted === true || !Number.isFinite(level) ? undefined : level;
+  };
+  const setLevel = async (current: Link, level: number) => {
+    const asked = nextRequest();
+    const answer = current.next(
+      castNamespaces.receiver,
+      (data) => data.requestId === asked,
+      connectMs,
+    );
+    current.send(castNamespaces.receiver, {
+      type: "SET_VOLUME",
+      volume: { level },
+      requestId: asked,
+    });
+    await answer;
+  };
+
+  /** A connection for the volume alone, open while the speaker is turned down. */
+  let control: Link | undefined;
+  const controlLink = async () => {
+    control = control === undefined || control.closed ? await connectTo() : control;
+    return control;
+  };
+  const turnDown = createTurnDown(
+    {
+      async playing() {
+        const status = await receiverStatus(await controlLink());
+        const apps = Array.isArray(status.applications) ? (status.applications as Json[]) : [];
+        // Varys's own player doesn't count: its lines aren't someone else's sound.
+        return apps.some((app) => app.isIdleScreen !== true && app.sessionId !== link?.session);
+      },
+      read: async () => levelOf(await receiverStatus(await controlLink())),
+      write: async (level) => setLevel(await controlLink(), level),
+    },
+    {
+      log: (line) => log(`${options.name}: ${line}`),
+      ...(options.maxQuieterMs === undefined ? {} : { maxMs: options.maxQuieterMs }),
+    },
+  );
+  const quieter = async (on: boolean) => {
+    await turnDown(on);
+    if (!turnDown.down) {
+      control?.close();
+      control = undefined;
+    }
+  };
+
   return {
+    quieter,
     async play(audio, signal) {
       const wav = await wavOf(audio, signal);
       if (wav === undefined || signal?.aborted === true) return;
+      // Varys's own line plays at the speaker's own volume.
+      if (turnDown.down) await quieter(false);
       clearTimeout(idle);
       const path = options.lines.offer(wav);
       try {
@@ -427,6 +510,7 @@ export function createCastSpeaker(options: {
     close() {
       clearTimeout(idle);
       release();
+      void quieter(false);
     },
   };
 }
@@ -490,7 +574,7 @@ export function startCastSpeakers(
   const reachable = options.reachable ?? ((address, port) => answers(address, port));
   /** Where each speaker was found, by name. */
   const found = new Map<string, CastAddress>();
-  const players = new Map<string, SpeechPlayer & { close(): void }>();
+  const players = new Map<string, CastPlayer>();
   /** The speakers that are devices now, by name. */
   const attached = new Map<string, { detach(): void }>();
   let closed = false;
@@ -534,6 +618,7 @@ export function startCastSpeakers(
             throw error;
           }
         },
+        quieter: (on) => playing.quieter(on),
       }),
     );
     options.log(`${speaker.name} is ready to speak`);

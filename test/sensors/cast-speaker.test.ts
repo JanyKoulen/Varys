@@ -119,6 +119,89 @@ describe("cast speaker", () => {
 });
 
 describe("cast speakers from config.json", () => {
+  it("turns music on the speaker down while the user may talk to Varys, and back up", async () => {
+    const speaker = await fakeSpeaker({ playing: "music-app" });
+    const lines = createLineServer();
+    const player = createCastSpeaker({ name: "Kitchen", where: speaker.where, lines });
+    cleanup.push(
+      () => player.close(),
+      () => lines.close(),
+      () => speaker.server.close(),
+    );
+    await player.quieter(true);
+    expect(speaker.volume.level).toBe(0.2);
+    // Asked again while down, it stays where it is.
+    await player.quieter(true);
+    expect(speaker.volume.level).toBe(0.2);
+    await player.quieter(false);
+    expect(speaker.volume.level).toBe(0.8);
+  });
+
+  it("leaves a speaker that plays nothing as it is", async () => {
+    const speaker = await fakeSpeaker();
+    const lines = createLineServer();
+    const player = createCastSpeaker({ name: "Kitchen", where: speaker.where, lines });
+    cleanup.push(
+      () => player.close(),
+      () => lines.close(),
+      () => speaker.server.close(),
+    );
+    await player.quieter(true);
+    await player.quieter(false);
+    expect(speaker.volume.level).toBe(0.8);
+    expect(speaker.seen.some((each) => each.type === "SET_VOLUME")).toBe(false);
+  });
+
+  it("keeps a volume the user set while it was down", async () => {
+    const speaker = await fakeSpeaker({ playing: "music-app" });
+    const lines = createLineServer();
+    const player = createCastSpeaker({ name: "Kitchen", where: speaker.where, lines });
+    cleanup.push(
+      () => player.close(),
+      () => lines.close(),
+      () => speaker.server.close(),
+    );
+    await player.quieter(true);
+    speaker.volume.level = 0.5;
+    await player.quieter(false);
+    expect(speaker.volume.level).toBe(0.5);
+  });
+
+  it("plays Varys's own line at the speaker's volume", async () => {
+    const speaker = await fakeSpeaker({ playing: "music-app" });
+    const lines = createLineServer();
+    const player = createCastSpeaker({ name: "Kitchen", where: speaker.where, lines });
+    cleanup.push(
+      () => player.close(),
+      () => lines.close(),
+      () => speaker.server.close(),
+    );
+    await player.quieter(true);
+    await player.play(line());
+    expect(speaker.volume.level).toBe(0.8);
+    expect(speaker.fetched).toHaveLength(1);
+  });
+
+  it("goes back up by itself if nothing turns it up", async () => {
+    const speaker = await fakeSpeaker({ playing: "music-app" });
+    const lines = createLineServer();
+    const player = createCastSpeaker({
+      name: "Kitchen",
+      where: speaker.where,
+      lines,
+      maxQuieterMs: 50,
+    });
+    cleanup.push(
+      () => player.close(),
+      () => lines.close(),
+      () => speaker.server.close(),
+    );
+    await player.quieter(true);
+    expect(speaker.volume.level).toBe(0.2);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(speaker.volume.level).toBe(0.8);
+  });
+
   it("names a speaker's device after it", () => {
     expect(castSpeakerDeviceId("Living Room speaker")).toBe("cast-living-room-speaker");
   });

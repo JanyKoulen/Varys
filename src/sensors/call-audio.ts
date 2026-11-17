@@ -53,6 +53,11 @@ export interface AudioPeer {
    * echo, as browsers and the Mac do.
    */
   readonly echoCancelling?: boolean;
+  /**
+   * Turns down what else the device plays, such as music, while the user may be talking to
+   * Varys, or back up. A device that can't leaves this out.
+   */
+  quieter?(on: boolean): Promise<void>;
 }
 
 export interface MixerStream {

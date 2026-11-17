@@ -25,10 +25,16 @@ export function fetch(url: string): Promise<{ status: number; body: Buffer }> {
 
 /**
  * A stand-in for a Google Home: starts its player when asked, fetches the line it is given,
- * then says it finished, or stops when told to.
+ * then says it finished, or stops when told to. It tells its volume and the apps playing on it
+ * (`playing`, such as music from a phone), and sets its volume when told to.
  */
-export async function fakeSpeaker(options: { finishes?: boolean } = {}) {
+export async function fakeSpeaker(options: { finishes?: boolean; playing?: string } = {}) {
   const seen: { namespace: string; type: unknown; to: string }[] = [];
+  const volume = { level: 0.8 };
+  const apps = () =>
+    options.playing === undefined
+      ? []
+      : [{ appId: options.playing, sessionId: "music-1", isIdleScreen: false }];
   const fetched: { status: number; body: Buffer }[] = [];
   let launches = 0;
   const server: Server = createServer(credentials, (socket: TLSSocket) => {
@@ -52,7 +58,16 @@ export async function fakeSpeaker(options: { finishes?: boolean } = {}) {
       createCastReader(async (message: CastMessage) => {
         const data = JSON.parse(message.data) as Record<string, unknown>;
         seen.push({ namespace: message.namespace, type: data.type, to: message.destinationId });
-        if (data.type === "LAUNCH") {
+        if (data.type === "GET_STATUS" || data.type === "SET_VOLUME") {
+          if (data.type === "SET_VOLUME") {
+            volume.level = (data.volume as { level: number }).level;
+          }
+          send("receiver-0", castNamespaces.receiver, {
+            type: "RECEIVER_STATUS",
+            requestId: data.requestId,
+            status: { applications: apps(), volume: { level: volume.level, muted: false } },
+          });
+        } else if (data.type === "LAUNCH") {
           launches += 1;
           send("receiver-0", castNamespaces.receiver, {
             type: "RECEIVER_STATUS",
@@ -78,6 +93,7 @@ export async function fakeSpeaker(options: { finishes?: boolean } = {}) {
     seen,
     fetched,
     launches: () => launches,
+    volume,
     where: async () => ({ address: "127.0.0.1", port: (server.address() as AddressInfo).port }),
   };
 }

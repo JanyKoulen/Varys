@@ -778,6 +778,27 @@ describe("live voice", () => {
     expect(ducks).toEqual([true, false, true, false]);
   });
 
+  it("turns the room's music down on Hey Varys, and back up once the user is done", async () => {
+    const quieter: boolean[] = [];
+    const t = setup({
+      ears: () => () => ({ speech: false, levelDb: -60 }),
+      speaking: { isSpeaking: () => false, quieter: (_id, on) => quieter.push(on) },
+    });
+    t.live.watch("computer");
+    t.wake("computer");
+    await flush();
+    expect(quieter).toEqual([true]);
+    for (let i = 0; i < 49; i++) {
+      t.microphones.emit("computer", new Int16Array(1600));
+      await vi.advanceTimersByTimeAsync(100);
+    }
+    expect(quieter).toEqual([true]);
+    t.microphones.emit("computer", new Int16Array(1600));
+    await vi.advanceTimersByTimeAsync(200);
+    t.microphones.emit("computer", new Int16Array(1600));
+    expect(quieter).toEqual([true, false]);
+  });
+
   it("passes on what the live voice promised to do and never handed on", async () => {
     const t = setup();
     t.live.watch("computer");

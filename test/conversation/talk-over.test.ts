@@ -15,6 +15,7 @@ function fakeHearing() {
     closeSpeechMs: () => heard.closeSpeechMs,
     current: () => [],
     lastCloseAt: () => heard.lastCloseAt,
+    lastUserAt: () => undefined,
     userSince: () => ({ heard: true, why: "test" }),
     voiceNow: () => heard.voice,
     vouch: () => {},

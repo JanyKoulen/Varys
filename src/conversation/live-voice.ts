@@ -6,6 +6,7 @@ import { createConductor } from "./conductor.js";
 import { type Conversation, createConversation, type OpenedBy } from "./conversation.js";
 import type { LiveVoiceParts } from "./live-voice-parts.js";
 import { createNoticing } from "./notice.js";
+import { createRoomSound } from "./room-sound.js";
 import { createDucking } from "./talk-over.js";
 
 /**
@@ -37,6 +38,8 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
   const duck = parts.speaking?.duck;
   const ducking =
     duck === undefined ? undefined : createDucking({ duck, isSpeaking: speakingOn, now });
+  const quieter = parts.speaking?.quieter;
+  const roomSound = quieter === undefined ? undefined : createRoomSound({ quieter, now });
 
   const noticing = createNoticing({
     ...(parts.transcribe === undefined ? {} : { transcribe: parts.transcribe }),
@@ -75,6 +78,7 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
         .catch(() => {});
     }
     parts.onOpen?.(deviceId);
+    roomSound?.opened(deviceId);
     parts.log(
       openedBy === undefined
         ? `heard Hey Varys on ${parts.nameOf(deviceId)}, listening…`
@@ -102,8 +106,9 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
   const stopWaking = parts.wakeWord.onWake((wake) => {
     const { deviceId } = wake;
     if (watched.has(deviceId) && !busy(deviceId) && !conversations.has(deviceId)) {
-      // "Hey Varys" is the user: Varys learns their voice from it.
+      // "Hey Varys" is the user: Varys learns their voice from it, and hears them over the music.
       hearings.get(deviceId)?.vouch();
+      roomSound?.mayTalk(deviceId, true);
       open(deviceId);
     }
   });
@@ -147,11 +152,17 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
           : createHearing(parts.ears(deviceId), (utterance) => heard(deviceId, utterance), now, {
               ...(parts.voice === undefined ? {} : { voice: parts.voice }),
               ...(parts.trace === undefined ? {} : { trace: parts.trace }),
+              ...(roomSound === undefined
+                ? {}
+                : { onMaybeUser: () => roomSound.mayTalk(deviceId, false) }),
             });
       if (hearing !== undefined) hearings.set(deviceId, hearing);
       const stopAudio = parts.microphones.onAudio(deviceId, (audio) => {
         hearing?.accept(audio);
-        if (hearing !== undefined) ducking?.heard(deviceId, hearing);
+        if (hearing !== undefined) {
+          ducking?.heard(deviceId, hearing);
+          roomSound?.heard(deviceId, hearing);
+        }
         // An agent is hearing its answer here; that answer isn't meant for the conversation.
         if (conductor.mic(deviceId) === "answer") return;
         const conversation = conversations.get(deviceId);
@@ -162,6 +173,7 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
         watched.delete(deviceId);
         hearings.delete(deviceId);
         ducking?.forget(deviceId);
+        roomSound?.forget(deviceId);
         stopAudio();
         parts.wakeWord.forget(deviceId);
         conversations.get(deviceId)?.close("the device disconnected");

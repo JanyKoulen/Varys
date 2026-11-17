@@ -51,9 +51,16 @@ function setup() {
   const lines: string[] = [];
   const heard: Int16Array[] = [];
   let pulled = 0;
+  const volume = { level: 0.6 };
   const peer = createMacAudioPeer({
     helper: "/bin/varys-audio",
     log: (line) => lines.push(line),
+    volume: {
+      read: async () => volume.level,
+      write: async (level) => {
+        volume.level = level;
+      },
+    },
     spawn: () => {
       const helper = fakeHelper();
       helpers.push(helper);
@@ -71,7 +78,7 @@ function setup() {
     },
     heard: (samples) => heard.push(samples),
   });
-  return { peer, helpers, lines, heard, pulled: () => pulled, closed: () => closed };
+  return { peer, helpers, lines, heard, volume, pulled: () => pulled, closed: () => closed };
 }
 
 /** The newest helper is up and running a while, then the Mac's audio devices change. */
@@ -88,6 +95,24 @@ afterEach(() => {
 });
 
 describe("Mac audio", () => {
+  it("turns music on the Mac down while the user may talk to Varys, and back up", async () => {
+    const t = setup();
+    // Nothing playing: nothing to turn down.
+    await t.peer.quieter?.(true);
+    expect(t.volume.level).toBe(0.6);
+    await t.peer.quieter?.(false);
+    // The Mac plays music: pairs of what the microphone heard and what the Mac played.
+    const pairs = Buffer.alloc(480 * 4);
+    for (let i = 0; i < 480; i++) pairs.writeInt16LE(1000, i * 4 + 2);
+    t.helpers[0]?.stdout.write(pairs);
+    await new Promise((resolve) => setImmediate(resolve));
+    await t.peer.quieter?.(true);
+    expect(t.volume.level).toBe(0.15);
+    await t.peer.quieter?.(false);
+    expect(t.volume.level).toBe(0.6);
+    t.peer.close();
+  });
+
   it("hands on what the microphone hears, even when a pair is split between reads", async () => {
     const t = setup();
     const helper = t.helpers[0];

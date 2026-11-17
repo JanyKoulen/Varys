@@ -59,6 +59,11 @@ export interface SensorStatus {
 export interface SpeechPlayer {
   /** Resolves when the line has played; once `signal` aborts, it stops there and resolves. */
   play(audio: AudioStream, signal?: AbortSignal): Promise<void>;
+  /**
+   * Turns down what the device plays for someone else, such as music, while the user may be
+   * talking to Varys, or back up again. A device that can't leaves this out.
+   */
+  quieter?(on: boolean): Promise<void>;
 }
 
 export interface AttachedSensor {
@@ -85,6 +90,11 @@ export interface SpeakingSignal {
   isSpeaking(deviceId: string): boolean;
   /** Plays Varys's speech on the device quieter while the user talks over it, or as before. */
   duck(deviceId: string, ducked: boolean): void;
+  /**
+   * Turns down what else the device plays, such as music on a Cast speaker, while the user may
+   * be talking to Varys, or back up. Does nothing on a device that can't.
+   */
+  quieter(deviceId: string, on: boolean): void;
   onSpeaking(handler: (deviceId: string, speaking: boolean) => void): () => void;
 }
 
@@ -282,6 +292,8 @@ export function createSensorHub(options: SensorHubOptions = {}): SensorHub {
       }
       await callReady(deviceId, session, signal);
       if (signal?.aborted === true) return;
+      // Varys's own line plays at the device's own volume.
+      void session.peer?.quieter?.(false);
       const stream = session.mixer.open();
       const chunks = audio[Symbol.asyncIterator]();
       // Stopped: what is queued is dropped at once, and nothing more is read or waited for.
@@ -332,6 +344,11 @@ export function createSensorHub(options: SensorHubOptions = {}): SensorHub {
           : activePlayback.has(deviceId);
       },
       duck: (deviceId, ducked) => sessions.get(deviceId)?.mixer.duck(ducked),
+      quieter(deviceId, on) {
+        const session = sessions.get(deviceId);
+        if (session?.player?.quieter !== undefined) void session.player.quieter(on);
+        else void session?.peer?.quieter?.(on);
+      },
       onSpeaking(handler) {
         speakingHandlers.add(handler);
         return () => speakingHandlers.delete(handler);

@@ -16,6 +16,7 @@ import {
   RESTART_MS,
 } from "./helper-process.js";
 import { createMacSoundRemover } from "./mac-sound.js";
+import { createTurnDown, type DeviceVolume } from "./turn-down.js";
 
 // The Mac's own microphone and speaker for Varys, through a small Swift program that uses the
 // echo cancelling FaceTime uses. Varys plays what it says there instead of through a browser
@@ -49,6 +50,21 @@ const MAC_SOUND_LOG_MS = 5 * 60_000;
  * permission is there.
  */
 const NOT_ALLOWED_HINT = "other apps are playing but Varys hears none of it";
+/** Sound the Mac played this recently, while Varys said nothing, counts as the Mac playing. */
+const OTHER_SOUND_MS = 2000;
+
+/** The Mac's output volume, through AppleScript; none for an output that has no volume. */
+export const macOutputVolume: Pick<DeviceVolume, "read" | "write"> = {
+  async read() {
+    const { stdout } = await run("osascript", ["-e", "output volume of (get volume settings)"]);
+    const level = Number(stdout.trim());
+    return Number.isFinite(level) ? level / 100 : undefined;
+  },
+  async write(level) {
+    const volume = String(Math.round(Math.min(1, Math.max(0, level)) * 100));
+    await run("osascript", ["-e", `set volume output volume ${volume}`]);
+  },
+};
 
 const infoPlist = `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -142,6 +158,8 @@ export interface MacAudioOptions {
   log: (line: string) => void;
   spawn?: (path: string) => ChildProcess;
   now?: () => number;
+  /** The Mac's output volume; AppleScript unless a test says otherwise. */
+  volume?: Pick<DeviceVolume, "read" | "write">;
 }
 
 /**
@@ -168,6 +186,20 @@ export function createMacAudioPeer(options: MacAudioOptions): AudioPeer {
   let heardTheMac = false;
   /** The hint about allowing System Audio Recording was given in this run. */
   let hinted = false;
+  /** When the Mac last played something, and when that was Varys. */
+  let playedAt: number | undefined;
+  let varysAt: number | undefined;
+  const volume = options.volume ?? macOutputVolume;
+  const turnDown = createTurnDown(
+    {
+      ...volume,
+      playing: async () =>
+        playedAt !== undefined &&
+        now() - playedAt < OTHER_SOUND_MS &&
+        (varysAt === undefined || now() - varysAt >= OTHER_SOUND_MS),
+    },
+    { log: (line) => options.log(`Mac audio: ${line}`) },
+  );
 
   const close = () => {
     if (closed) return;
@@ -237,7 +269,9 @@ export function createMacAudioPeer(options: MacAudioOptions): AudioPeer {
     helper.stdout?.on("data", (chunk: Buffer) => {
       const [heard, played] = read(chunk) ?? [];
       if (heard === undefined || played === undefined) return;
-      heardTheMac ||= played.some((sample) => sample !== 0);
+      const playing = played.some((sample) => sample !== 0);
+      heardTheMac ||= playing;
+      if (playing) playedAt = now();
       const clean = remover.remove(heard, played);
       if (clean.length > 0) call.heard(clean);
       logMacSound();
@@ -279,7 +313,9 @@ export function createMacAudioPeer(options: MacAudioOptions): AudioPeer {
       const frames: Int16Array[] = [];
       let sent = 0;
       while (waiting + sent < AHEAD_SAMPLES) {
-        frames.push(call.nextFrame());
+        const frame = call.nextFrame();
+        if (frame.some((sample) => sample !== 0)) varysAt = at;
+        frames.push(frame);
         sent += FRAME_SAMPLES;
       }
       sentSince += sent;
@@ -329,7 +365,11 @@ export function createMacAudioPeer(options: MacAudioOptions): AudioPeer {
     onClose(handler) {
       closeHandlers.add(handler);
     },
-    close,
+    quieter: (on) => turnDown(on),
+    close() {
+      void turnDown(false);
+      close();
+    },
   };
 }
 

@@ -70,6 +70,8 @@ export interface Hearing {
   current(): Pcm16Mono16k[];
   /** When close speech was last heard, if ever. */
   lastCloseAt(): number | undefined;
+  /** When the user's voice was last heard, if ever. */
+  lastUserAt(): number | undefined;
   /**
    * Whether the user spoke since then: in their voice once Varys knows it, else close to the
    * device. Words that reach Varys later, e.g. from the live voice, are the user's only if so.
@@ -89,6 +91,11 @@ export interface Hearing {
 export interface HearingOptions {
   /** Tells the user's voice from others once it has learned it. */
   voice?: VoiceCheck;
+  /**
+   * The user may be talking over music or a TV: their voice is too drowned out to be sure, but
+   * comes through more than the room's sound does on its own. Called as the speech goes on.
+   */
+  onMaybeUser?: () => void;
   trace?: (line: string) => void;
 }
 
@@ -112,6 +119,13 @@ const busyShare = 0.6;
 const sampleRate = 16_000;
 /** Speech at least this loud is checked for the user's voice, near or not. */
 const voicedMinDb = closeMinDb - 10;
+/**
+ * Over music this alike to the user's voice may be them. On recordings of a user talking over
+ * songs at the volume they were played, a voice this alike was theirs in 55% of 2-second checks
+ * at even loudness and 25% when the song was 5 dB louder; other voices, the songs on their own
+ * and other voices over the songs reached it in at most 1%.
+ */
+export const maybeUserScore = 0.3;
 /** Less speech than this is too little to tell a voice by. */
 const voiceMinMs = 800;
 /** This much speech tells a voice reliably. */
@@ -189,7 +203,7 @@ export function createHearing(
   now: () => number = Date.now,
   options: HearingOptions = {},
 ): Hearing {
-  const { voice, trace } = options;
+  const { voice, trace, onMaybeUser } = options;
   /** Recent pieces, for the room's quiet and how busy it was. */
   const room: Piece[] = [];
   let before: Pcm16Mono16k[] = [];
@@ -256,8 +270,10 @@ export function createHearing(
     }
     going.score = Math.max(going.score ?? -1, score);
     const verdict = judgeVoice(score, ms, voice.threshold);
+    const busyNow = busyBefore || busy();
+    if (score >= maybeUserScore && busyNow) onMaybeUser?.();
     if (verdict === "user") {
-      if (going.voice === "other" || (going.voice === "unknown" && (busyBefore || busy()))) {
+      if (going.voice === "other" || (going.voice === "unknown" && busyNow)) {
         fromUser(going, going.speechAt[first] ?? 0);
       }
       going.voice = "user";
@@ -420,6 +436,7 @@ export function createHearing(
     closeSpeechMs: () => utterance?.closeMs ?? 0,
     current: () => utterance?.audio ?? [],
     lastCloseAt: () => lastClose,
+    lastUserAt: () => lastUser,
     userSince(since) {
       if (!knowsVoice()) {
         return lastClose !== undefined && lastClose >= since

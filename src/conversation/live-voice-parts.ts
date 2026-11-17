@@ -56,6 +56,8 @@ export interface LiveVoiceParts {
     isSpeaking(deviceId: string): boolean;
     /** Plays Varys quieter on the device while the user talks over it. */
     duck?(deviceId: string, ducked: boolean): void;
+    /** Turns down what else the device's speaker plays, such as music, or back up. */
+    quieter?(deviceId: string, on: boolean): void;
   };
   wakeWord: WakeWord & {
     accept(deviceId: string, audio: Pcm16Mono16k): void;
