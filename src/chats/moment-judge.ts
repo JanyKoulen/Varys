@@ -43,12 +43,12 @@ export function judgePrompt(line: JudgedLine, context: MomentContext): string {
     `<room>${shown(context.room)}</room>`,
     "",
     "What Varys knows about the user:",
-    `<profile>${shown(context.profile)}</profile>`,
+    `<profile>${shown(context.profile === "" ? "(nothing yet)" : context.profile)}</profile>`,
     "",
-    "Decide when they hear it, the way someone who knows them well would:",
-    "- now: say it now. Pick this when they need to decide something for the chat to go on, when it is what they were waiting for, or when nothing above suggests otherwise.",
-    "- back: keep it until they next walk into the room.",
-    "- asked: keep it until they ask what's new.",
+    "Decide when they hear it, the way a thoughtful assistant would. Use common sense about the time, what the room shows and what kind of news it is, and follow whatever the profile says about when they want to hear from their chats, which wins over your own guess:",
+    "- now: say it now: they need to decide something for the chat to go on, it is what they were waiting for, or it is worth breaking in for at this moment.",
+    "- back: keep it until they next walk into the room, as they aren't here to hear it.",
+    "- asked: keep it until they ask what's new: progress, or news that can wait while they relax, sleep, have company or focus on something else.",
     "Answer with just that one word: now, back or asked.",
   ].join("\n");
 }
@@ -70,16 +70,15 @@ export interface MomentJudgeParts {
 }
 
 /**
- * Asks Claude when the user hears a line. With no profile yet there is nothing to judge by, so
- * it is said now, as before, without a run. Resolves undefined when the run fails or says
- * nothing clear: the line is then said as it would be without a judge.
+ * Asks Claude when the user hears a line: common sense about the moment, and what the profile
+ * says they want. Resolves undefined when the run fails or says nothing clear: the line is then
+ * said as it would be without a judge.
  */
 export function createMomentJudge(
   parts: MomentJudgeParts,
 ): (line: JudgedLine) => Promise<Moment | undefined> {
   return async (line) => {
-    const profile = await parts.profile().catch(() => "");
-    if (profile.trim() === "") return "now";
+    const profile = (await parts.profile().catch(() => "")).trim();
     const prompt = judgePrompt(line, { profile, clock: parts.clock(), room: parts.room() });
     try {
       const reply = await parts.agent.run({

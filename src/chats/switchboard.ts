@@ -1091,7 +1091,7 @@ export function createSwitchboard(parts: SwitchboardParts): Switchboard {
           (each) =>
             `- ${clockTime(each.at)} ${spokenName(each.agent.name)}${"deviceId" in each ? ":" : " asks:"} ${each.text}`,
         );
-      return `What the user's chats said that Varys kept for later, not said out loud yet. When they ask what's new or what they missed, tell them in a sentence or two:\n${lines.join("\n")}`;
+      return `What the user's chats said that Varys kept for later, not said out loud yet. When they ask what's new or what they missed, tell them in a sentence or two. If the profile doesn't yet say how they want news like this, ask them in a few words whether to keep doing it this way, and note their answer there:\n${lines.join("\n")}`;
     },
 
     stop() {

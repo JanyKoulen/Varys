@@ -38,11 +38,12 @@ describe("Varys General judging when the user hears a line", () => {
     expect(logs).toEqual([]);
   });
 
-  it("says it now without a run while there is no profile to judge by", async () => {
+  it("judges by common sense while the profile says nothing yet", async () => {
     const { agent, requests } = agentSaying("asked");
     const judge = createMomentJudge({ ...base, agent, profile: async () => "", log: () => {} });
-    expect(await judge(line)).toBe("now");
-    expect(requests).toEqual([]);
+    expect(await judge(line)).toBe("asked");
+    expect(requests[0]?.prompt).toContain("<profile>(nothing yet)</profile>");
+    expect(requests[0]?.prompt).toContain("Use common sense");
   });
 
   it("leaves it to the chat when the run gives no clear answer", async () => {
