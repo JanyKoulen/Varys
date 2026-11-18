@@ -30,3 +30,16 @@ export function hasKeySlot(config: unknown, service: string): boolean {
   const section = recordOrEmpty(config)[service];
   return isRecord(section) && "apiKey" in section;
 }
+
+/** A service's key and where it came from, in the order the voice module reads it. */
+export function readServiceKey(
+  config: unknown,
+  key: ProviderKey,
+  env: NodeJS.ProcessEnv,
+): { value: string; source: KeySource } | undefined {
+  const source = findServiceKey(config, key, env);
+  if (source === undefined) return undefined;
+  const value =
+    source === "config" ? recordOrEmpty(recordOrEmpty(config)[key.service]).apiKey : env[key.env];
+  return { value: String(value).trim(), source };
+}

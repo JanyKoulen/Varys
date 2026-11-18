@@ -71,6 +71,7 @@ export function createOpenAISpeechToText(options: OpenAISpeechToTextOptions): Sp
 export const openaiSpeechToText: SpeechToTextProvider<OpenAISpeechToTextSettings> = {
   name: "openai",
   title: "OpenAI",
+  about: "follows accents and noisy rooms well",
   key: openaiKey,
   settings(section, { path, language }) {
     const keywords = optionalStringList(section.keywords, `${path}.keywords`) ?? ["Varys"];

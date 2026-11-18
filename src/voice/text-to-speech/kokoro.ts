@@ -64,6 +64,7 @@ export function createKokoroTextToSpeech(options: KokoroTextToSpeechOptions): Te
 export const kokoroTextToSpeech: TextToSpeechProvider<KokoroTextToSpeechSettings> = {
   name: "kokoro",
   title: "Kokoro",
+  about: "a clear voice, a moment slower to start",
   models: [kokoroModel],
   settings: (section, { path }) => ({
     voice: optionalString(section.voice, `${path}.voice`) ?? "af_heart",

@@ -28,6 +28,7 @@ export function createParakeetSpeechToText(options: ParakeetSpeechToTextOptions)
 export const parakeetSpeechToText: SpeechToTextProvider<Record<string, never>> = {
   name: "parakeet",
   title: "Parakeet",
+  about: "accurate in English, works offline",
   models: [parakeetModel],
   settings: () => ({}),
   create: (_settings, { modelsDir }, { loadParakeetEngine }) =>

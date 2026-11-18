@@ -6,7 +6,7 @@ export const command: Command = {
     {
       name: "setup",
       summary:
-        "Guided setup in a terminal: connect your agents, pick the voice, add the OpenAI key; with options or without a terminal, create ~/.varys, download local models, connect your agents and check it all (--local for on-device voices, --agent codex, --agent none for no agent of Varys's own, --skip-models)",
+        "Guided setup in a terminal: connect your agents, pick how Varys hears and speaks, add any keys; with options or without a terminal, create ~/.varys, download local models, connect your agents and check it all (--local for on-device voices, --agent codex, --agent none for no agent of Varys's own, --skip-models)",
     },
   ],
   run: async (args, { output, paths, env, client, interactive }) => {

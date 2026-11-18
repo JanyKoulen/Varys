@@ -9,7 +9,7 @@ import {
   saveLeftOutAgents,
   savePlaceChoice,
   saveSpokenApprovals,
-  saveVoiceChoice,
+  saveVoicePick,
   usesOpenAI,
 } from "../../src/setup/config.js";
 
@@ -133,28 +133,27 @@ describe("the voice choice in config.json", () => {
     await rm(dir, { recursive: true, force: true });
   });
 
-  it("switches between local and online voices, keeping a cloud voice that was picked", async () => {
+  it("saves how Varys hears and speaks, keeping each provider's own settings", async () => {
     await writeFile(
       file,
       JSON.stringify({
-        voice: { textToSpeech: { provider: "elevenlabs", elevenlabs: { voice: "v1" } } },
+        openai: { apiKey: "" },
+        voice: { textToSpeech: { provider: "openai", elevenlabs: { voice: "v1" } } },
       }),
     );
-    await saveVoiceChoice(file, "openai", "sk-test");
-    const online = JSON.parse(await readFile(file, "utf8"));
-    expect(online.voice).toEqual({
+    await saveVoicePick(
+      file,
+      { speechToText: "parakeet", textToSpeech: "elevenlabs" },
+      { elevenlabs: "el-test" },
+    );
+    const saved = JSON.parse(await readFile(file, "utf8"));
+    expect(saved.voice).toEqual({
       textToSpeech: { provider: "elevenlabs", elevenlabs: { voice: "v1" } },
-      speechToText: { provider: "openai" },
-    });
-    expect(online.openai).toEqual({ apiKey: "sk-test" });
-
-    await saveVoiceChoice(file, "local");
-    expect(JSON.parse(await readFile(file, "utf8")).voice).toEqual({
-      textToSpeech: { provider: "kokoro", elevenlabs: { voice: "v1" } },
       speechToText: { provider: "parakeet" },
     });
-    await saveVoiceChoice(file, "openai");
-    expect(JSON.parse(await readFile(file, "utf8")).voice.textToSpeech.provider).toBe("openai");
+    expect(saved.elevenlabs).toEqual({ apiKey: "el-test" });
+    // A key not given stays as it was.
+    expect(saved.openai).toEqual({ apiKey: "" });
   });
 
   it("knows which keys the picked voices need", () => {

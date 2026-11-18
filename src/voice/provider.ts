@@ -60,6 +60,8 @@ export interface VoiceProvider<Settings, Made, Dependencies> {
   readonly name: string;
   /** How Varys names it to the user, e.g. "Kokoro". */
   readonly title: string;
+  /** What it is like next to the others, in a few words, for setup's list: "the most lifelike voices". */
+  readonly about: string;
   /** A cloud provider's API key. */
   readonly key?: ProviderKey;
   /** The models a provider that runs on this computer needs; setup downloads them. */

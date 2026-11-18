@@ -147,6 +147,7 @@ async function requestError(response: Response, voice: string): Promise<ElevenLa
 export const elevenlabsTextToSpeech: TextToSpeechProvider<ElevenLabsTextToSpeechSettings> = {
   name: "elevenlabs",
   title: "ElevenLabs",
+  about: "the most lifelike voices",
   key: elevenlabsKey,
   settings(section, { path, language }) {
     const speed = optionalNumber(section.speed, `${path}.speed`, { min: 0.7, max: 1.2 });

@@ -34,8 +34,18 @@ export interface ModelInstaller {
   installed(): Promise<boolean>;
 }
 
-/** What Varys needs to hear "Hey Varys" and the words after it, by their installers' names. */
-export const hearingModels: readonly string[] = ["wake word", "speech detector"];
+/**
+ * What Varys needs to hear "Hey Varys" and the words after it, by their installers' names: the
+ * transcription's own models too when it runs on this computer.
+ */
+export function hearingModels(config: unknown): string[] {
+  const ears = pickedProviders(config).speechToText;
+  return [
+    "wake word",
+    "speech detector",
+    ...(ears?.models === undefined ? [] : [`${ears.title} speech recognition`]),
+  ];
+}
 
 /** Runs a download, failing with why in words the user can act on. */
 async function plainly(url: string, download: () => Promise<unknown>): Promise<void> {

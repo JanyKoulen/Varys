@@ -11,7 +11,7 @@ import { type CastSpeakerSettings, castSpeakerDeviceId } from "../sensors/cast-s
 import type { ComputerAudioSettings } from "../sensors/computer-audio.js";
 import { cameraDeviceId, type NetworkCameraSettings } from "../sensors/network-camera.js";
 import { type PlaceSettings, type Role, roles } from "../server/places.js";
-import { pickedKeys, pickedProviders } from "../voice/config.js";
+import { pickedKeys } from "../voice/config.js";
 import { type ConnectableAgent, connectableAgents } from "./agents.js";
 
 // The agent, places and conversation sections of ~/.varys/config.json. Voice and vision read
@@ -417,39 +417,34 @@ async function writePlaceChoice(
   await writeConfigFile(path, { ...root, places: { ...places, [place]: ordered } });
 }
 
+/** How Varys hears and speaks, by provider name, as `voice.speechToText` and `voice.textToSpeech` say. */
+export interface VoicePick {
+  speechToText: string;
+  textToSpeech: string;
+}
+
 /**
- * Switches config.json to online voices, OpenAI's unless another cloud voice is picked (with the
- * OpenAI key, when given), or to the voices on this computer, keeping every other setting, the
- * voices' own settings too.
+ * Saves how Varys hears and speaks, and any keys given by service (`{ elevenlabs: "…" }` becomes
+ * `elevenlabs.apiKey`), keeping every other setting, the providers' own settings too.
  */
-export async function saveVoiceChoice(
+export async function saveVoicePick(
   path: string,
-  mode: SpeechMode,
-  apiKey?: string,
+  pick: VoicePick,
+  keys: Readonly<Record<string, string>> = {},
 ): Promise<void> {
   const root = recordOrEmpty(await readConfigFile(path));
   const voice = recordOrEmpty(root.voice);
   const part = (key: string) => recordOrEmpty(voice[key]);
-  // Online, a cloud voice or transcription already picked, such as ElevenLabs', stays.
-  const picked = pickedProviders(root);
-  const online = (provider: { name: string; models?: unknown } | undefined) =>
-    provider !== undefined && provider.models === undefined ? provider.name : "openai";
   const next: Record<string, unknown> = {
     ...root,
     voice: {
       ...voice,
-      textToSpeech: {
-        ...part("textToSpeech"),
-        provider: mode === "local" ? "kokoro" : online(picked.textToSpeech),
-      },
-      speechToText: {
-        ...part("speechToText"),
-        provider: mode === "local" ? "parakeet" : online(picked.speechToText),
-      },
+      textToSpeech: { ...part("textToSpeech"), provider: pick.textToSpeech },
+      speechToText: { ...part("speechToText"), provider: pick.speechToText },
     },
   };
-  if (apiKey !== undefined) {
-    next.openai = { ...recordOrEmpty(root.openai), apiKey };
+  for (const [service, apiKey] of Object.entries(keys)) {
+    next[service] = { ...recordOrEmpty(root[service]), apiKey };
   }
   await writeConfigFile(path, next);
 }
