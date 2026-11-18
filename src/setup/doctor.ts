@@ -38,6 +38,7 @@ import { parseVisionConfig } from "../vision/config.js";
 import { faceFileName, faceProgress } from "../vision/your-face.js";
 import { parseVoiceConfig, pickedKeys } from "../voice/config.js";
 import { voiceFileName, voiceProgress } from "../voice/your-voice.js";
+import type { ConnectableAgent } from "./agents.js";
 import { parseAppConfig, readConfigFile, usesOpenAI } from "./config.js";
 import { hookLocations, hookStatus, varysEntryIn } from "./hooks.js";
 import { checkOpenAIKey, type KeyCheck } from "./key-check.js";
@@ -211,6 +212,8 @@ interface Settings {
   /** The model each built-in agent runs on, when config.json picks one. */
   models: Record<string, string | undefined>;
   kinds: readonly AgentKind[];
+  /** The user's agents that don't get Varys, as they picked in setup. */
+  leftOut: readonly ConnectableAgent[];
 }
 
 async function checkConfig(
@@ -232,13 +235,20 @@ async function checkConfig(
       config,
       defaultAgent: agents.default,
       kinds: agentKinds(agents.custom),
+      leftOut: agents.leftOut,
       models: Object.fromEntries(
         Object.entries(agents.settings).map(([id, settings]) => [id, settings.model]),
       ),
     };
   } catch (error) {
     problem(errorMessage(error), `correct ${path}, or move it away and run setup.`);
-    return { config: {}, defaultAgent: defaultAgentId, models: {}, kinds: builtInAgents };
+    return {
+      config: {},
+      defaultAgent: defaultAgentId,
+      models: {},
+      kinds: builtInAgents,
+      leftOut: [],
+    };
   }
 }
 
@@ -247,6 +257,7 @@ interface Agents {
   ready: ReadonlySet<AgentName>;
   /** It brings the tools, the hooks and the skill in one piece. */
   plugin: ClaudePluginState | undefined;
+  leftOut: readonly ConnectableAgent[];
 }
 
 /**
@@ -255,7 +266,7 @@ interface Agents {
  */
 async function checkAgents(
   deps: DoctorDependencies,
-  { defaultAgent, kinds }: Settings,
+  { defaultAgent, kinds, leftOut }: Settings,
   cli: readonly string[],
   report: Report,
 ): Promise<Agents> {
@@ -300,12 +311,16 @@ async function checkAgents(
       }
       continue;
     }
-    ready.add(name);
     if (name === "claude-code") {
       await checkClaudeCodeVersion(run, report);
     } else {
       pass(`${label}: signed in`);
     }
+    if (leftOut.includes(name)) {
+      note(leftOutWords(label));
+      continue;
+    }
+    ready.add(name);
 
     const registered = await run(commands[name], ["mcp", "get", "varys"]);
     if (name === "claude-code") {
@@ -327,7 +342,7 @@ async function checkAgents(
       }
     }
   }
-  return { ready, plugin };
+  return { ready, plugin, leftOut };
 }
 
 /** Claude Code is new enough to take messages and to run spoken requests in auto mode. */
@@ -366,7 +381,7 @@ function elsewhere(entry: string | undefined, cli: readonly string[]): string {
  */
 async function checkHooks(
   deps: DoctorDependencies,
-  { ready, plugin }: Agents,
+  { ready, plugin, leftOut }: Agents,
   cli: readonly string[],
   { pass, note, problem }: Report,
 ): Promise<void> {
@@ -449,7 +464,7 @@ async function checkHooks(
       pass("Codex hooks installed (Codex runs them once you trust them in /hooks)");
     }
   }
-  await checkMoreAgents(deps, cli, hooks.claude, { pass, note, problem });
+  await checkMoreAgents(deps, cli, hooks.claude, leftOut, { pass, note, problem });
 }
 
 /** Says when risky steps aren't asked out loud, as the user chose in setup. */
@@ -465,6 +480,11 @@ function checkSpokenApprovals(config: unknown, { note }: Report): void {
   }
 }
 
+/** Said of an agent the user left out, which isn't missing anything. */
+function leftOutWords(label: string): string {
+  return `${label} doesn't get Varys, as you picked in setup; \`varys setup\` can add it.`;
+}
+
 const moreAgentNames = { "gemini-cli": "Gemini CLI", cursor: "Cursor", opencode: "OpenCode" };
 
 /** Gemini CLI, Cursor and OpenCode, where they are installed: Varys's tools and session reports. */
@@ -472,6 +492,7 @@ async function checkMoreAgents(
   deps: DoctorDependencies,
   cli: readonly string[],
   cursorRunsClaudeHooks: boolean,
+  leftOut: readonly ConnectableAgent[],
   { pass, note, problem }: Report,
 ): Promise<void> {
   const statuses = await moreAgentStatus({
@@ -482,6 +503,10 @@ async function checkMoreAgents(
   });
   for (const { agent, state, file } of statuses) {
     const name = moreAgentNames[agent];
+    if (leftOut.includes(agent)) {
+      note(leftOutWords(name));
+      continue;
+    }
     switch (state) {
       case "connected":
         pass(`${name} connected`);

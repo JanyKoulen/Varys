@@ -12,6 +12,7 @@ import type { ComputerAudioSettings } from "../sensors/computer-audio.js";
 import { cameraDeviceId, type NetworkCameraSettings } from "../sensors/network-camera.js";
 import { type PlaceSettings, type Role, roles } from "../server/places.js";
 import { pickedKeys, pickedProviders } from "../voice/config.js";
+import { type ConnectableAgent, connectableAgents } from "./agents.js";
 
 // The agent, places and conversation sections of ~/.varys/config.json. Voice and vision read
 // their own sections from the same file.
@@ -59,6 +60,11 @@ const agentSchema = z
     conversationTools: z.array(toolEntry).default([{ kind: "user" }]),
     /** Any other agent that runs from the command line, by an id of the user's choosing. */
     custom: z.record(agentId, commandAgentSchema).default({}),
+    /**
+     * The user's agents that don't get Varys, as they picked in setup: setup doesn't connect
+     * them, and `varys doctor` doesn't ask for them.
+     */
+    leftOut: z.array(z.enum(connectableAgents)).default([]),
     ...agentSections,
   })
   .strict()
@@ -261,6 +267,8 @@ export interface AgentConfig {
   conversationTools: z.infer<typeof toolEntry>[];
   /** Command-line agents config.json adds, by id. */
   custom: Record<string, CommandAgentSpec>;
+  /** The user's agents that don't get Varys. */
+  leftOut: ConnectableAgent[];
   /** Each agent's own settings, by its id, e.g. its model. */
   settings: Record<string, AgentSettings>;
 }
@@ -329,6 +337,7 @@ export function parseAppConfig(raw: unknown): AppConfig {
     maxUnaskedRunsPerHour,
     conversationTools,
     custom,
+    leftOut,
     ...sections
   } = result.data.agent;
   return {
@@ -337,6 +346,7 @@ export function parseAppConfig(raw: unknown): AppConfig {
       maxUnaskedRunsPerHour,
       conversationTools,
       custom,
+      leftOut,
       settings: Object.fromEntries(
         builtInAgents.map((kind) => [
           kind.id,
@@ -463,6 +473,28 @@ export function saveUserName(path: string, name: string): Promise<void> {
 /** Keeps whether Varys asks out loud before a chat does something risky. */
 export function saveSpokenApprovals(path: string, on: boolean): Promise<void> {
   return saveConversationSetting(path, "spokenApprovals", on);
+}
+
+/** The user's agents that don't get Varys; none when config.json can't be read. */
+export async function leftOutAgents(path: string): Promise<ConnectableAgent[]> {
+  try {
+    return parseAppConfig(await readConfigFile(path)).agent.leftOut;
+  } catch {
+    return [];
+  }
+}
+
+/** Keeps which of the user's agents don't get Varys; none takes the setting out. */
+export async function saveLeftOutAgents(
+  path: string,
+  leftOut: readonly ConnectableAgent[],
+): Promise<void> {
+  const root = recordOrEmpty(await readConfigFile(path));
+  const { leftOut: _old, ...agent } = recordOrEmpty(root.agent);
+  await writeConfigFile(path, {
+    ...root,
+    agent: leftOut.length === 0 ? agent : { ...agent, leftOut: [...leftOut] },
+  });
 }
 
 const keyOrder = ["devices", "folders", ...roles];

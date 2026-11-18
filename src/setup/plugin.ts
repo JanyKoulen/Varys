@@ -94,7 +94,7 @@ export async function sameFolder(a: string | undefined, b: string): Promise<bool
 }
 
 /** A skill folder `varys setup` copied there, as opposed to one the user wrote. */
-async function isCopiedSkill(folder: string): Promise<boolean> {
+export async function isCopiedSkill(folder: string): Promise<boolean> {
   const skill = await readFile(join(folder, "SKILL.md"), "utf8").catch(() => "");
   return /^name: varys$/m.test(skill) && (await exists(join(folder, "references")));
 }

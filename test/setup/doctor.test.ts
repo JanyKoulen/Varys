@@ -129,6 +129,26 @@ describe("doctor", () => {
     expect(problems).toBeGreaterThan(0);
   });
 
+  it("doesn't ask for an agent the user left out", async () => {
+    await healthy();
+    await mkdir(join(user(), ".gemini"), { recursive: true });
+    const config = {
+      ...defaultConfig("local", "claude-code"),
+      agent: { leftOut: ["codex", "gemini-cli"] },
+    };
+    await writeFile(paths().config, JSON.stringify(config));
+    const ready = async () => ({ ok: true });
+    expect(await doctor(deps({ agentStatus: ready }))).toBe(0);
+    expect(errors).toEqual([]);
+    expect(lines).toContain("✓ Codex: signed in");
+    expect(lines).toContain(
+      "- Codex doesn't get Varys, as you picked in setup; `varys setup` can add it.",
+    );
+    expect(lines).toContain(
+      "- Gemini CLI doesn't get Varys, as you picked in setup; `varys setup` can add it.",
+    );
+  });
+
   it("passes a complete setup", async () => {
     await healthy();
     expect(await doctor(deps())).toBe(0);

@@ -1,4 +1,4 @@
-import { cp } from "node:fs/promises";
+import { cp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { agentLabel } from "../agents/kinds.js";
 import { exists } from "../core/files.js";
@@ -10,6 +10,7 @@ import {
   claudePluginId,
   type Exec,
   installClaudePlugin,
+  isCopiedSkill,
   packageRoot,
   pluginFolder,
   recordNode,
@@ -229,6 +230,55 @@ export async function connectAgents(options: ConnectOptions): Promise<Connected>
     for (const id of more) agents[id] = result.connected.includes(id);
   }
   return { problems, agents, plugin };
+}
+
+export interface DisconnectOptions {
+  /** The agents to take Varys out of. */
+  agents: readonly ConnectableAgent[];
+  /** The agents that keep Varys, which may read the same copy of the skill. */
+  keep: readonly ConnectableAgent[];
+  env: NodeJS.ProcessEnv;
+  userHome: string;
+  exec: Exec;
+  say: (line: string) => void;
+}
+
+/**
+ * Takes Varys out of each of the given agents: Claude Code's plugin, and what an earlier setup
+ * added to it piece by piece; Codex's MCP server and hooks; OpenCode's, Gemini CLI's and
+ * Cursor's settings. The copy of the skill they share goes once no agent that keeps Varys reads
+ * it. An agent that never had Varys is left as it is. Resolves with the number of problems.
+ */
+export async function disconnectAgents(options: DisconnectOptions): Promise<number> {
+  const { agents, exec, say, userHome } = options;
+  const locations = hookLocations(options.env, userHome);
+  let problems = 0;
+  if (agents.includes("claude-code")) {
+    const uninstalled =
+      (await exec("claude", ["plugin", "uninstall", claudePluginId, "--scope", "user"])) === 0;
+    const removed = [
+      ...(uninstalled ? ["the Varys plugin"] : []),
+      ...(await removeOldClaudeSetup({ exec, locations, userHome })),
+    ];
+    if (removed.length > 0) say(`Took Varys out of Claude Code: ${removed.join(", ")}.`);
+  }
+  if (agents.includes("codex")) {
+    if ((await exec("codex", ["mcp", "remove", "varys"])) === 0) {
+      say("Took the varys MCP server out of Codex.");
+    }
+    problems += await updateHooks({ locations, say, agents: ["codex"] });
+  }
+  const more = agents.filter((id): id is MoreAgent => !isStartable(id));
+  if (more.length > 0) {
+    problems += (await connectMoreAgents({ agents: more, userHome, say })).problems;
+  }
+  const shared = join(userHome, ".agents", "skills", "varys");
+  const readers = (list: readonly ConnectableAgent[]) => list.some((id) => id !== "claude-code");
+  if (readers(agents) && !readers(options.keep) && (await isCopiedSkill(shared))) {
+    await rm(shared, { recursive: true, force: true });
+    say(`Took the varys skill out of ${shared}.`);
+  }
+  return problems;
 }
 
 /**

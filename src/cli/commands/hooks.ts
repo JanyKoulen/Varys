@@ -10,13 +10,14 @@ export const command: Command = {
       examples: ["varys hooks status"],
     },
   ],
-  run: async (args, { output, env }) => {
+  run: async (args, { output, env, paths }) => {
     const { defaultCliCommand } = await import("../../setup/doctor.js");
     const { hookLocations, hookStatus, updateHooks } = await import("../../setup/hooks.js");
     const { claudePluginId, claudePluginInstalled, packageRoot } = await import(
       "../../setup/plugin.js"
     );
-    const { connectMoreAgents } = await import("../../setup/more-agents.js");
+    const { connectMoreAgents, installedMoreAgents } = await import("../../setup/more-agents.js");
+    const { leftOutAgents } = await import("../../setup/config.js");
     const { defaultExec } = await import("../../setup/setup.js");
     const { homedir } = await import("node:os");
     const locations = hookLocations(env);
@@ -27,13 +28,18 @@ export const command: Command = {
       case "install": {
         if (plugin) output.out(pluginNote);
         const cli = defaultCliCommand();
+        // The agents the user left out in setup stay out.
+        const leftOut: readonly string[] = await leftOutAgents(paths.config);
+        const kept = <T extends string>(agents: readonly T[]) =>
+          agents.filter((agent) => !leftOut.includes(agent));
         const problems = await updateHooks({
           locations,
           cli,
           say: output.out,
-          ...(plugin ? { agents: ["codex"] as const } : {}),
+          agents: kept(plugin ? ["codex"] : ["claude-code", "codex"]),
         });
         const more = await connectMoreAgents({
+          agents: kept(await installedMoreAgents(homedir())),
           userHome: homedir(),
           cli,
           say: output.out,

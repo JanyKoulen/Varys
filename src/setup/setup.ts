@@ -11,7 +11,7 @@ import { errorMessage, recordOrEmpty } from "../core/unknown.js";
 import { ensureAgentWorkspace, moveToGeneralFolder } from "../memory/workspace.js";
 import { buildMacAudio } from "../sensors/mac-audio.js";
 import { pickedKeys } from "../voice/config.js";
-import { connectAgents, findAgents } from "./agents.js";
+import { type ConnectableAgent, connectAgents, findAgents } from "./agents.js";
 import {
   ConfigError,
   defaultConfig,
@@ -143,10 +143,16 @@ export async function setup(options: SetupOptions, deps: SetupDependencies): Pro
     status,
     ...(deps.platform === undefined ? {} : { platform: deps.platform }),
   });
-  const ready = found.filter((agent) => agent.ready).map((agent) => agent.id);
+  // The agents the user left out in the wizard stay out.
+  const { leftOut } = parseAppConfig(config).agent;
+  const ready: ConnectableAgent[] = [];
   for (const agent of found) {
-    // The others are optional, and most people have none of them.
-    if (!agent.ready && (agent.id === "claude-code" || agent.id === "codex")) {
+    if (agent.ready && leftOut.includes(agent.id)) {
+      say(`${agent.label}: left out, as you picked; \`varys setup\` in a terminal can add it.`);
+    } else if (agent.ready) {
+      ready.push(agent.id);
+    } else if (agent.id === "claude-code" || agent.id === "codex") {
+      // The others are optional, and most people have none of them.
       say(`${agent.label}: ${agent.reason ?? "not available"}; skipped.`);
     }
   }

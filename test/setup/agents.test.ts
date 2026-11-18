@@ -1,9 +1,14 @@
-import { mkdir, mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { varysPaths } from "../../src/core/paths.js";
-import { connectAgents, findAgents } from "../../src/setup/agents.js";
+import {
+  type ConnectableAgent,
+  connectAgents,
+  disconnectAgents,
+  findAgents,
+} from "../../src/setup/agents.js";
 import { moreAgentFiles } from "../../src/setup/more-agents.js";
 
 describe("the agents setup connects", () => {
@@ -87,5 +92,88 @@ describe("the agents setup connects", () => {
     await expect(stat(join(home, ".codex", "config.toml"))).rejects.toThrow();
     await expect(stat(join(home, ".codex", "hooks.json"))).rejects.toThrow();
     expect(execs).toEqual([]);
+  });
+});
+
+describe("taking Varys out of agents", () => {
+  let home: string;
+  let execs: string[][];
+  let lines: string[];
+
+  beforeEach(async () => {
+    home = await mkdtemp(join(tmpdir(), "varys-agents-"));
+    execs = [];
+    lines = [];
+  });
+  afterEach(async () => {
+    await rm(home, { recursive: true, force: true });
+  });
+
+  const cli = ["node", "/opt/varys/cli/main.js"];
+  const exec = async (command: string, args: string[]) => {
+    execs.push([command, ...args]);
+    return 0;
+  };
+
+  async function connected(agents: ConnectableAgent[]) {
+    const source = join(home, "skill");
+    await mkdir(join(source, "references"), { recursive: true });
+    await writeFile(join(source, "SKILL.md"), "---\nname: varys\n---\n");
+    const paths = varysPaths({ VARYS_HOME: join(home, "varys") });
+    await mkdir(paths.home, { recursive: true });
+    await connectAgents({
+      agents,
+      paths,
+      env: {},
+      userHome: home,
+      exec,
+      cli,
+      say: () => {},
+      skillSource: source,
+      packageRoot: home,
+      platform: "linux",
+    });
+    execs = [];
+  }
+
+  const disconnect = (agents: ConnectableAgent[], keep: ConnectableAgent[]) =>
+    disconnectAgents({ agents, keep, env: {}, userHome: home, exec, say: (l) => lines.push(l) });
+
+  it("takes out Claude Code's plugin and Codex's server and hooks", async () => {
+    for (const folder of [".claude", ".codex"]) await mkdir(join(home, folder));
+    await connected(["claude-code", "codex"]);
+    expect(await readFile(join(home, ".codex", "config.toml"), "utf8")).toContain("varys");
+
+    expect(await disconnect(["claude-code", "codex"], [])).toBe(0);
+
+    expect(execs).toContainEqual([
+      "claude",
+      "plugin",
+      "uninstall",
+      "varys@varys",
+      "--scope",
+      "user",
+    ]);
+    expect(execs).toContainEqual(["codex", "mcp", "remove", "varys"]);
+    expect(await readFile(join(home, ".codex", "config.toml"), "utf8")).not.toContain("notify");
+    expect(JSON.parse(await readFile(join(home, ".codex", "hooks.json"), "utf8"))).toEqual({});
+    expect(lines).toContain(
+      "Took Varys out of Claude Code: the Varys plugin, the varys MCP server.",
+    );
+    await expect(stat(join(home, ".agents", "skills", "varys"))).rejects.toThrow();
+  });
+
+  it("keeps the shared skill while another agent still reads it", async () => {
+    for (const folder of [".codex", ".gemini"]) await mkdir(join(home, folder));
+    await connected(["codex", "gemini-cli"]);
+    const skill = join(home, ".agents", "skills", "varys");
+    expect((await stat(skill)).isDirectory()).toBe(true);
+
+    await disconnect(["gemini-cli"], ["codex"]);
+    expect((await stat(skill)).isDirectory()).toBe(true);
+    expect(JSON.parse(await readFile(moreAgentFiles(home).geminiSettings, "utf8"))).toEqual({});
+
+    await disconnect(["codex"], []);
+    await expect(stat(skill)).rejects.toThrow();
   });
 });

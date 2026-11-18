@@ -6,6 +6,7 @@ import {
   ConfigError,
   parseAppConfig,
   readConfigFile,
+  saveLeftOutAgents,
   savePlaceChoice,
   saveSpokenApprovals,
   saveVoiceChoice,
@@ -88,6 +89,34 @@ describe("places in config.json", () => {
     expect(JSON.parse(await readFile(file, "utf8")).places).toEqual({
       home: { devices: "all", folders: "all", microphone: "phone", camera: "laptop" },
     });
+  });
+});
+
+describe("agents left out in config.json", () => {
+  let dir: string;
+  let file: string;
+
+  beforeEach(async () => {
+    dir = await mkdtemp(join(tmpdir(), "varys-config-"));
+    file = join(dir, "config.json");
+  });
+
+  afterEach(async () => {
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  it("keeps the agents the user left out, and takes the setting out when there are none", async () => {
+    await writeFile(file, JSON.stringify({ agent: { default: "codex" } }));
+    await saveLeftOutAgents(file, ["cursor", "claude-code"]);
+    const saved = await readConfigFile(file);
+    expect(saved.agent).toEqual({ default: "codex", leftOut: ["cursor", "claude-code"] });
+    expect(parseAppConfig(saved).agent.leftOut).toEqual(["cursor", "claude-code"]);
+    await saveLeftOutAgents(file, []);
+    expect((await readConfigFile(file)).agent).toEqual({ default: "codex" });
+  });
+
+  it("says which agent it doesn't know", () => {
+    expect(() => parseAppConfig({ agent: { leftOut: ["vim"] } })).toThrow(/leftOut/);
   });
 });
 

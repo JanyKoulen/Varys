@@ -46,6 +46,7 @@ describe("config", () => {
         maxUnaskedRunsPerHour: 60,
         conversationTools: [{ kind: "user" }],
         custom: {},
+        leftOut: [],
         settings: { "claude-code": {}, codex: {} },
       },
       places: { home: { devices: "all", folders: "all" } },
@@ -243,6 +244,19 @@ describe("setup", () => {
       "  Restart open Claude Code sessions (quit and reopen the desktop app) to load it.",
     );
     expect(lines.join("\n")).toContain('"help me set up Varys"');
+  });
+
+  it("leaves out the agents the user left out", async () => {
+    await mkdir(join(root, "varys"), { recursive: true });
+    await writeFile(
+      join(root, "varys", "config.json"),
+      JSON.stringify({ agent: { leftOut: ["claude-code"] } }),
+    );
+    await setup({ ...options, installModels: false }, deps({ exec: plugin() }));
+    expect(execs).toEqual([]);
+    expect(lines).toContain(
+      "Claude Code: left out, as you picked; `varys setup` in a terminal can add it.",
+    );
   });
 
   it("takes out what an earlier setup added to Claude Code piece by piece", async () => {

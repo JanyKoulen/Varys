@@ -61,6 +61,14 @@ export async function moreAgentInstalled(userHome: string, agent: MoreAgent): Pr
   );
 }
 
+/** The agents of these three that are installed for this user. */
+export async function installedMoreAgents(userHome: string): Promise<MoreAgent[]> {
+  const installed = await Promise.all(
+    moreAgents.map(async (agent) => ((await moreAgentInstalled(userHome, agent)) ? agent : [])),
+  );
+  return installed.flat();
+}
+
 /** The varys MCP server as both agents describe one: a command and its arguments. */
 function mcpServer(cli: readonly string[], toolTimeout?: number): Json {
   const [command = "", ...args] = cli;
@@ -233,10 +241,7 @@ export async function connectMoreAgents(
 ): Promise<{ connected: MoreAgent[]; problems: number }> {
   const { userHome, cli, say } = options;
   const files = moreAgentFiles(userHome);
-  const installed = await Promise.all(
-    moreAgents.map(async (agent) => ((await moreAgentInstalled(userHome, agent)) ? agent : [])),
-  );
-  const agents = options.agents ?? installed.flat();
+  const agents = options.agents ?? (await installedMoreAgents(userHome));
   const connected: MoreAgent[] = [];
   let problems = 0;
   const attempt = async (path: string, change: (file: Json) => Json): Promise<boolean> => {
