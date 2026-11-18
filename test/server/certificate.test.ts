@@ -103,6 +103,36 @@ describe("loadOrCreateCertificate", () => {
     );
   });
 
+  it("keeps covering earlier addresses, so going back to a network keeps the certificate", async () => {
+    const certsDir = join(dir, "certs");
+    const home = await loadOrCreateCertificate(certsDir, names);
+    // On the phone's hotspot: a new certificate, for the hotspot and still for home.
+    const hotspot = { ...names, addresses: ["127.0.0.1", "::1", "172.20.10.2"] };
+    const away = await loadOrCreateCertificate(certsDir, hotspot);
+    expect(away.generated).toBe(true);
+    expect(certificateCovers(away.cert, names)).toBe(true);
+    expect(certificateCovers(away.cert, hotspot)).toBe(true);
+    // Back home, and on the hotspot again: the same certificate, which phones already accepted.
+    const back = await loadOrCreateCertificate(certsDir, names);
+    const again = await loadOrCreateCertificate(certsDir, hotspot);
+    expect(back).toMatchObject({ generated: false, cert: away.cert });
+    expect(again).toMatchObject({ generated: false, cert: away.cert });
+    expect(keyFingerprint(away.cert)).toBe(keyFingerprint(home.cert));
+  });
+
+  it("keeps only the last few earlier addresses, newest first", async () => {
+    const certsDir = join(dir, "certs");
+    const at = (n: number) => ({ ...names, addresses: ["127.0.0.1", "::1", `10.0.0.${n}`] });
+    for (let n = 1; n <= 12; n++) await loadOrCreateCertificate(certsDir, at(n));
+    const { cert } = await loadOrCreateCertificate(certsDir, at(12));
+    const covers = (n: number) => certificateCovers(cert, at(n));
+    // 10.0.0.12 now, and the eight before it; the oldest are dropped.
+    expect([12, 11, 4].map(covers)).toEqual([true, true, true]);
+    expect([3, 2, 1].map(covers)).toEqual([false, false, false]);
+    const ips = (new X509Certificate(cert).subjectAltName ?? "").match(/IP Address/g) ?? [];
+    expect(ips).toHaveLength(2 + 1 + 8);
+  });
+
   it("makes a new key when the old one can't be used", async () => {
     const certsDir = join(dir, "certs");
     const first = await loadOrCreateCertificate(certsDir, names);

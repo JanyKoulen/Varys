@@ -193,9 +193,33 @@ export interface LoadedCredentials extends TlsCredentials {
   generated: boolean;
 }
 
+/** Earlier addresses a new certificate keeps covering, besides the ones Varys has now. */
+const keptAddresses = 8;
+
+/**
+ * The addresses a certificate covers, newest first as Varys writes them; none for one it can't
+ * read. Node writes IPv6 in full, e.g. "0:0:0:0:0:0:0:1".
+ */
+function coveredAddresses(cert: string | undefined): string[] {
+  if (cert === undefined) return [];
+  try {
+    const names = new X509Certificate(cert).subjectAltName ?? "";
+    return names
+      .split(", ")
+      .filter((name) => name.startsWith("IP Address:"))
+      .map((name) => name.slice("IP Address:".length))
+      .filter((address) => isIPv4(address) || (isIPv6(address) && !address.includes(".")));
+  } catch {
+    return [];
+  }
+}
+
 /**
  * Reuses the certificate in `certsDir` when it still fits, otherwise makes a new one with the
- * same key, so devices that pinned the key keep trusting Varys after its address changes.
+ * same key, so devices that pinned the key keep trusting Varys after its address changes. The
+ * new one also covers the last few addresses the old one did: a laptop that goes back and forth
+ * between home Wi-Fi and a phone's hotspot keeps one certificate, and a phone that accepted it
+ * isn't asked again each time.
  */
 export async function loadOrCreateCertificate(
   certsDir: string,
@@ -212,7 +236,14 @@ export async function loadOrCreateCertificate(
   )
     return { cert, key, generated: false };
   await mkdir(certsDir, { recursive: true, mode: 0o700 });
-  const created = createSelfSignedCertificate(options, usableKey(key));
+  const now = options.addresses.map((address) => ipBytes(address).toString("hex"));
+  const earlier = coveredAddresses(cert)
+    .filter((address) => !now.includes(ipBytes(address).toString("hex")))
+    .slice(0, keptAddresses);
+  const created = createSelfSignedCertificate(
+    { ...options, addresses: [...options.addresses, ...earlier] },
+    usableKey(key),
+  );
   await writePrivateFile(keyPath, created.key);
   await writePrivateFile(certPath, created.cert);
   return { ...created, generated: true };
