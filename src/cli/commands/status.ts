@@ -1,6 +1,11 @@
 import { NotRunningError } from "../../control/control-client.js";
 import type { PlacesResponse } from "../../control/control-protocol.js";
-import { behindWarning, checkoutVersion, versionWords } from "../../setup/version.js";
+import {
+  behindWarning,
+  checkoutVersion,
+  staleBuildWarning,
+  versionWords,
+} from "../../setup/version.js";
 import { type Command, fail } from "../command.js";
 import { stateWords } from "./agents.js";
 
@@ -36,7 +41,7 @@ export const command: Command = {
       const open = agents.map((agent) =>
         agent.state === undefined ? agent.name : `${agent.name} (${stateWords[agent.state]})`,
       );
-      const behind = behindWarning(version);
+      const behind = behindWarning(version) ?? staleBuildWarning(version);
       const waits = watches.map((watch) =>
         watch.place === undefined ? watch.event : `${watch.event} in ${watch.place}`,
       );

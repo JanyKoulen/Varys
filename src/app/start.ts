@@ -51,6 +51,7 @@ import {
   behindWarning,
   type CheckoutVersion,
   checkoutVersion,
+  staleBuildWarning,
   versionWords,
 } from "../setup/version.js";
 import { attachFrame, removeLeftoverFrames } from "../vision/capture.js";
@@ -677,7 +678,7 @@ async function runVarys(
 
   const accessible = await hasAccessibility();
   const version = await versionCheck;
-  const behind = behindWarning(version);
+  const behind = behindWarning(version) ?? staleBuildWarning(version);
   if (behind !== undefined) {
     warn(behind);
     traceFile.write(`! ${behind}`);

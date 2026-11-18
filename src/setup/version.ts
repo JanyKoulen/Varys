@@ -1,5 +1,7 @@
-import { realpath } from "node:fs/promises";
+import { readFile, realpath } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
 import { runCommand, shellQuote } from "../agents/process.js";
+import { isRecord } from "../core/unknown.js";
 import { packageRoot } from "./plugin.js";
 
 /** Which Varys this copy is, when it is a git checkout. */
@@ -16,6 +18,11 @@ export interface CheckoutVersion {
   detached: boolean;
   /** The checkout's folder. */
   root: string;
+  /**
+   * The commit the running build was made from, when it isn't the checkout's: the code was
+   * updated without `npm run build`, so Varys still runs the older code.
+   */
+  builtFrom?: string;
 }
 
 export interface VersionOptions {
@@ -24,6 +31,25 @@ export interface VersionOptions {
   fetch: boolean;
   /** How long the fetch may take before Varys gives up on it. */
   fetchTimeoutMs?: number;
+  /**
+   * The stamp `npm run build` leaves beside the running code, dist/build.json, with the commit it
+   * was built from; none when Varys runs from its sources.
+   */
+  buildStamp?: string;
+}
+
+/** Beside this file once built: dist/build.json. */
+const ownStamp = fileURLToPath(new URL("../build.json", import.meta.url));
+
+/** The commit a build was stamped with, or undefined without a readable stamp. */
+async function stampedCommit(file: string): Promise<string | undefined> {
+  try {
+    const stamp: unknown = JSON.parse(await readFile(file, "utf8"));
+    const commit = isRecord(stamp) ? stamp.commit : undefined;
+    return typeof commit === "string" && /^[0-9a-f]{7,64}$/.test(commit) ? commit : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /**
@@ -52,11 +78,16 @@ export async function checkoutVersion(
     const head = await git([
       "log",
       "-1",
-      "--format=%h%x09%cd",
+      "--format=%h%x09%cd%x09%H",
       "--date=format-local:%Y-%m-%d %H:%M",
     ]);
-    const [commit, date] = head?.split("\t") ?? [];
+    const [commit, date, full] = head?.split("\t") ?? [];
     if (commit === undefined || date === undefined) return undefined;
+    const built = await stampedCommit(options.buildStamp ?? ownStamp);
+    const builtFrom =
+      built === undefined || full === undefined || built === full
+        ? undefined
+        : built.slice(0, commit.length);
     const fetched =
       options.fetch &&
       (await git(["fetch", "--quiet", "origin", "main"], options.fetchTimeoutMs ?? 5000)) !==
@@ -71,6 +102,7 @@ export async function checkoutVersion(
       fetched,
       detached: branch === undefined,
       root,
+      ...(builtFrom === undefined ? {} : { builtFrom }),
     };
   } catch {
     return undefined;
@@ -79,7 +111,7 @@ export async function checkoutVersion(
 
 /** The version in a few words, e.g. "c4bb5ad from 2026-11-16 21:40, the newest". */
 export function versionWords(version: CheckoutVersion): string {
-  const made = `${version.commit} from ${version.date}`;
+  const made = `${version.commit} from ${version.date}${version.builtFrom === undefined ? "" : `, built from ${version.builtFrom}`}`;
   if (version.behind === undefined || (version.behind === 0 && !version.fetched)) return made;
   if (version.behind === 0) return `${made}, the newest`;
   return `${made}, ${changes(version.behind)} behind the newest`;
@@ -92,6 +124,16 @@ export function behindWarning(version: CheckoutVersion | undefined): string | un
     ? "git fetch origin && git checkout -f --detach origin/main"
     : "git pull --ff-only";
   return `YOU ARE ${changes(version.behind).toUpperCase()} BEHIND the newest Varys. Update, then start again: cd ${shellQuote(version.root)} && ${get} && npm ci && npm run build`;
+}
+
+/**
+ * What to say, loudly, when the running build is older than its checkout, as after a `git pull`
+ * without `npm run build`; undefined when it isn't. An update that is behind says it first,
+ * since it builds too.
+ */
+export function staleBuildWarning(version: CheckoutVersion | undefined): string | undefined {
+  if (version?.builtFrom === undefined || behindWarning(version) !== undefined) return undefined;
+  return `THIS COPY STILL RUNS ${version.builtFrom}, AN OLDER BUILD than its code at ${version.commit}. Build it, then start again: cd ${shellQuote(version.root)} && npm run build`;
 }
 
 function changes(count: number): string {

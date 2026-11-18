@@ -7,6 +7,7 @@ import {
   behindWarning,
   type CheckoutVersion,
   checkoutVersion,
+  staleBuildWarning,
   versionWords,
 } from "../../src/setup/version.js";
 
@@ -75,6 +76,42 @@ describe("which Varys a checkout runs", () => {
     const version = await checkoutVersion({ env, fetch: true }, copy);
     expect(version).toMatchObject({ behind: 0, fetched: false });
     expect(versionWords(version as CheckoutVersion)).not.toMatch(/newest/);
+  });
+
+  it("says loudly when the running build is older than the code, as after a pull without a build", async () => {
+    const stamp = join(dir, "build.json");
+    const old = git(copy, "rev-parse", "HEAD");
+    await writeFile(stamp, `${JSON.stringify({ commit: old })}\n`);
+    // Built now: nothing to say.
+    const fresh = await checkoutVersion({ env, fetch: true, buildStamp: stamp }, copy);
+    expect(fresh?.builtFrom).toBeUndefined();
+    expect(staleBuildWarning(fresh)).toBeUndefined();
+
+    // The code moved on (here a commit of its own), the build didn't.
+    await commit(copy, "two");
+    const stale = await checkoutVersion({ env, fetch: true, buildStamp: stamp }, copy);
+    expect(stale).toMatchObject({ behind: 0, builtFrom: old.slice(0, stale?.commit.length) });
+    expect(versionWords(stale as CheckoutVersion)).toContain(`, built from ${old.slice(0, 7)}`);
+    expect(staleBuildWarning(stale)).toBe(
+      `THIS COPY STILL RUNS ${stale?.builtFrom}, AN OLDER BUILD than its code at ${stale?.commit}. Build it, then start again: cd ${copy} && npm run build`,
+    );
+
+    // Behind as well: the update, which builds too, is what is said.
+    await commit(upstream, "three");
+    const behind = await checkoutVersion({ env, fetch: true, buildStamp: stamp }, copy);
+    expect(behind?.behind).toBe(1);
+    expect(staleBuildWarning(behind)).toBeUndefined();
+  });
+
+  it("says nothing of the build without a stamp, or with one it can't read", async () => {
+    await commit(copy, "two");
+    for (const content of [undefined, "not json", '{"commit":"../../etc"}']) {
+      const stamp = join(dir, "stamp.json");
+      await rm(stamp, { force: true });
+      if (content !== undefined) await writeFile(stamp, content);
+      const version = await checkoutVersion({ env, fetch: false, buildStamp: stamp }, copy);
+      expect(version?.builtFrom).toBeUndefined();
+    }
   });
 
   it("says nothing outside a checkout of its own", async () => {
