@@ -6,7 +6,7 @@
 # Varys goes in ~/.varys/app and the `varys` command in ~/.local/bin. It runs on the Node.js
 # already here when that is version 22 or newer; otherwise Node 24 is downloaded, checked against
 # nodejs.org's published checksums, and kept for Varys alone in ~/.varys/node. Running this again
-# updates Varys in place, and `varys uninstall` takes it all out again.
+# updates Varys in place and keeps its settings.
 #
 # Written for sh, so it runs the same with the sh, bash and zsh that Macs and Linux come with.
 set -eu
@@ -289,16 +289,20 @@ install_varys
 add_command
 add_to_path
 
-if [ "$run_setup" = yes ] && at_terminal; then
+if [ -f "$varys_home/config.json" ]; then
+  # Set up before: this run updated Varys, and setup's answers stand.
+  say ""
+  say "Varys is up to date, and your settings are as they were."
+elif [ "$run_setup" = yes ] && at_terminal; then
   say ""
   say "Varys is installed. Now its setup."
   say ""
   exec "$launcher" setup </dev/tty
+else
+  say ""
+  say "Varys is installed. To finish, run this in a terminal: varys setup"
+  say "Setup connects your agents, picks Varys's voice and checks your microphone, so it needs you there."
 fi
-
-say ""
-say "Varys is installed. To finish, run this in a terminal: varys setup"
-say "Setup connects your agents, picks Varys's voice and checks your microphone, so it needs you there."
 if [ "$path_changed" = yes ]; then
   say "Open a new terminal first, so it finds the varys command."
 fi

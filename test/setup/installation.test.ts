@@ -1,0 +1,135 @@
+import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import {
+  type Capture,
+  findInstallation,
+  installerFolders,
+  newestPublished,
+  versionAt,
+} from "../../src/setup/installation.js";
+
+describe("how this copy of Varys was installed", () => {
+  let dir: string;
+  const env = { HOME: "/home/ann" };
+
+  beforeEach(async () => {
+    dir = await mkdtemp(join(tmpdir(), "varys-installation-"));
+  });
+
+  afterEach(async () => {
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  async function copyAt(...path: string[]): Promise<string> {
+    const root = join(dir, ...path);
+    await mkdir(root, { recursive: true });
+    await writeFile(
+      join(root, "package.json"),
+      JSON.stringify({ name: "varys", version: "1.2.3" }),
+    );
+    return root;
+  }
+
+  it("knows a git checkout, which is the user's own folder", async () => {
+    const root = await copyAt("Varys");
+    await mkdir(join(root, ".git"));
+    expect(await findInstallation(join(dir, ".varys"), { root, env })).toEqual({
+      kind: "checkout",
+      root,
+    });
+  });
+
+  it("knows the copy install.sh made in ~/.varys/app", async () => {
+    const home = join(dir, ".varys");
+    const root = await copyAt(".varys", "app", "lib", "node_modules", "varys");
+    expect(await findInstallation(home, { root, env })).toEqual({
+      kind: "installer",
+      root,
+      folders: {
+        app: join(home, "app"),
+        package: root,
+        node: join(home, "node"),
+        launcher: "/home/ann/.local/bin/varys",
+      },
+    });
+  });
+
+  it("knows a checkout install.sh linked in with --from, as the checkout", async () => {
+    const home = join(dir, ".varys");
+    const checkout = await copyAt("Varys");
+    await mkdir(join(checkout, ".git"));
+    await mkdir(join(home, "app", "lib", "node_modules"), { recursive: true });
+    const linked = join(home, "app", "lib", "node_modules", "varys");
+    await symlink(checkout, linked);
+    expect((await findInstallation(home, { root: checkout, env })).kind).toBe("checkout");
+  });
+
+  it("knows npm's global packages, Homebrew's and npx's", async () => {
+    const home = join(dir, ".varys");
+    const npm = await copyAt("usr", "lib", "node_modules", "varys");
+    expect(await findInstallation(home, { root: npm, env })).toEqual({
+      kind: "npm",
+      root: npm,
+      prefix: join(dir, "usr"),
+    });
+    const brew = await copyAt(
+      "Cellar",
+      "varys",
+      "1.2.3",
+      "libexec",
+      "lib",
+      "node_modules",
+      "varys",
+    );
+    expect((await findInstallation(home, { root: brew, env })).kind).toBe("homebrew");
+    const npx = await copyAt(".npm", "_npx", "abc", "node_modules", "varys");
+    expect((await findInstallation(home, { root: npx, env })).kind).toBe("npx");
+    const inside = await copyAt("project", "node_modules", "varys");
+    expect((await findInstallation(home, { root: inside, env })).kind).toBe("elsewhere");
+  });
+
+  it("reads the version a copy has now", async () => {
+    expect(await versionAt(await copyAt("Varys"))).toBe("1.2.3");
+    expect(await versionAt(join(dir, "nothing"))).toBeUndefined();
+  });
+
+  it("puts the command where install.sh does, or where VARYS_BIN_DIR says", () => {
+    expect(installerFolders("/h/.varys", { HOME: "/h" }).launcher).toBe("/h/.local/bin/varys");
+    expect(installerFolders("/h/.varys", { VARYS_BIN_DIR: "/opt/bin" }).launcher).toBe(
+      "/opt/bin/varys",
+    );
+  });
+});
+
+describe("the newest Varys on npm", () => {
+  const answering =
+    (code: number, stdout: string): Capture =>
+    async () => ({ code, stdout });
+
+  it("is the version npm has, when the package is this project's", async () => {
+    const npm = answering(
+      0,
+      JSON.stringify({
+        version: "1.4.0",
+        "repository.url": "git+https://github.com/JanyKoulen/Varys.git",
+      }),
+    );
+    expect(await newestPublished({}, npm)).toEqual({ version: "1.4.0" });
+  });
+
+  it("doesn't count a package of that name from someone else", async () => {
+    const npm = answering(
+      0,
+      JSON.stringify({ version: "6.6.6", "repository.url": "git+https://github.com/x/varys.git" }),
+    );
+    expect(await newestPublished({}, npm)).toEqual({ problem: "not published" });
+  });
+
+  it("says when there is none, and when npm can't be asked", async () => {
+    const missing = answering(1, JSON.stringify({ error: { code: "E404" } }));
+    expect(await newestPublished({}, missing)).toEqual({ problem: "not published" });
+    expect(await newestPublished({}, answering(1, ""))).toEqual({ problem: "unreachable" });
+  });
+});

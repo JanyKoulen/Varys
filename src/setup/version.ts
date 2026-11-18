@@ -120,10 +120,15 @@ export function versionWords(version: CheckoutVersion): string {
 /** What to say, loudly, when the copy is behind; undefined when it isn't (or nobody knows). */
 export function behindWarning(version: CheckoutVersion | undefined): string | undefined {
   if (version?.behind === undefined || version.behind === 0) return undefined;
+  return `YOU ARE ${changes(version.behind).toUpperCase()} BEHIND the newest Varys. Update, then start again: ${checkoutUpdate(version)}`;
+}
+
+/** The commands that bring a checkout up to the newest Varys and build it. */
+export function checkoutUpdate(version: Pick<CheckoutVersion, "root" | "detached">): string {
   const get = version.detached
     ? "git fetch origin && git checkout -f --detach origin/main"
     : "git pull --ff-only";
-  return `YOU ARE ${changes(version.behind).toUpperCase()} BEHIND the newest Varys. Update, then start again: cd ${shellQuote(version.root)} && ${get} && npm ci && npm run build`;
+  return `cd ${shellQuote(version.root)} && ${get} && npm ci && npm run build`;
 }
 
 /**

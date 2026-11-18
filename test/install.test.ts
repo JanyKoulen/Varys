@@ -185,6 +185,19 @@ describe.skipIf(process.platform === "win32")("install.sh", () => {
     expect(first.out).toContain("Open a new terminal first");
   }, 60_000);
 
+  it("keeps the settings of a Varys set up before, and doesn't start setup again", async () => {
+    const first = await install(["--from", tarball]);
+    await writeFile(join(first.home, ".varys", "config.json"), "{}\n");
+    const again = spawnSync("sh", [script, "--from", tarball], {
+      encoding: "utf8",
+      env: { HOME: first.home, PATH: `${join(first.home, "system-bin")}:${systemBin}` },
+    });
+    expect(again.status).toBe(0);
+    expect(again.stdout).toContain("your settings are as they were");
+    expect(again.stdout).not.toContain("varys setup");
+    expect(await readFile(join(first.home, ".varys", "config.json"), "utf8")).toBe("{}\n");
+  }, 60_000);
+
   it("leaves the shell's startup files alone when asked", async () => {
     const run = await install(["--from", tarball, "--no-modify-path"]);
     expect(run.code).toBe(0);

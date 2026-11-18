@@ -11,6 +11,7 @@ const loaders = {
   start: () => import("./start.js"),
   stop: () => import("./stop.js"),
   status: () => import("./status.js"),
+  update: () => import("./update.js"),
   view: () => import("./view.js"),
   today: () => import("./today.js"),
   doctor: () => import("./doctor.js"),
