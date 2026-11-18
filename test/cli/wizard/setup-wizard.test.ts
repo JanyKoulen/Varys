@@ -474,7 +474,7 @@ describe("setup wizard", () => {
     expect(tries).toBe(2);
     expect(installed).toEqual(["wake word (wake-word)"]);
     expect(code).toBe(0);
-    expect(shown).toContain("└ Varys is set up.");
+    expect(shown).toContain("# Varys is ready, Sam");
   });
 
   it("goes on without a download when the user skips trying again", async () => {
@@ -497,9 +497,32 @@ describe("setup wizard", () => {
     );
     expect(shown.filter((line) => line.startsWith("! Couldn't download"))).toHaveLength(1);
     expect(code).toBe(1);
-    expect(shown).toContain(
-      "└ Varys is set up, but one thing still needs fixing: the lines marked ! above. `varys doctor` checks again.",
-    );
+    expect(shown).toContain("# Varys is set up, Sam, but one thing still needs fixing");
+    expect(shown).toContain("The lines marked ! above say how. `varys doctor` checks again.");
+  });
+
+  it("ends with what is on and off, how to change it, and things to try from the picks", async () => {
+    const { prompter, shown } = scripted(["Quick", "Sam"]);
+    await runSetupWizard({
+      ...deps(prompter, {
+        platform: "darwin",
+        macSwitches: {
+          check: async (id) => id !== "screen",
+          ask: async () => true,
+          microphone: async () => "allowed",
+          askMicrophone: async () => true,
+          openPage: async () => {},
+        },
+      }),
+      env: { OPENAI_API_KEY: "sk-real-key" },
+    });
+    const end = shown.slice(shown.indexOf("# Varys is ready, Sam"));
+    expect(end).toContain("✓ Claude Code has Varys");
+    expect(end).toContain("✓ Hears you and speaks with OpenAI");
+    expect(end).toContain("✓ Asks you out loud before a chat does something risky");
+    expect(end).toContain("- Off: Screen Recording. `varys setup permissions` turns them on.");
+    expect(end).toContain('  "Hey Varys, ask Claude Code to run the tests in my project."');
+    expect(end.at(-1)).toBe("└ Run `varys` to start it and see what it's doing.");
   });
   describe("stopped part way with Ctrl+C", () => {
     /** A Varys the wizard starts, and how it is told to stop: asked, or sent a signal. */

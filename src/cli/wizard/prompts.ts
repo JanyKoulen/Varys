@@ -268,21 +268,41 @@ export function createPrompter(input: WizardInput, output: WizardOutput, level: 
    * A choice's row, cut to the terminal so that it stays one line and redraws cleanly. `pointer`
    * marks the row the arrows are on, in a list where the mark itself says ticked or not.
    */
-  const choiceRow = (
+  /**
+   * A choice: its mark, its label and its detail beside it, or, when `stacked`, the detail on a
+   * line of its own under the label, for lists whose details don't fit beside their labels.
+   */
+  const choiceRows = (
     choice: Choice<unknown>,
     labelWidth: number,
     mark: string,
-    { bright = false, pointer = false } = {},
-  ): Row => {
+    { bright = false, pointer = false, stacked = false } = {},
+  ): Row[] => {
     const tone: Tone = choice.disabled === true ? "faint" : bright ? "ink" : "quiet";
+    const detailTone: Tone = choice.disabled === true ? "faint" : "quiet";
     const label = choice.label + " ".repeat(labelWidth - width(choice.label));
-    const detail = clip(withoutControls(choice.detail ?? ""), room() - 4 - labelWidth);
     const lead = pointer ? `${paint("│", "faint")} ${paint("›", "brand")}` : rail();
-    return {
-      text: `${lead}${mark} ${paint(label, tone, bright)}${detail === "" ? "" : `  ${paint(detail, choice.disabled === true ? "faint" : "quiet")}`}`,
-      keep: false,
-    };
+    const text = withoutControls(choice.detail ?? "");
+    if (stacked) {
+      const row = { text: `${lead}${mark} ${paint(choice.label, tone, bright)}`, keep: false };
+      if (text === "") return [row];
+      return [
+        row,
+        { text: `${rail()}  ${paint(clip(text, room() - 2), detailTone)}`, keep: false },
+      ];
+    }
+    const detail = clip(text, room() - 4 - labelWidth);
+    return [
+      {
+        text: `${lead}${mark} ${paint(label, tone, bright)}${detail === "" ? "" : `  ${paint(detail, detailTone)}`}`,
+        keep: false,
+      },
+    ];
   };
+
+  /** Whether some choice's detail doesn't fit beside the labels, so every detail goes under. */
+  const stackedList = (choices: readonly Choice<unknown>[], labelWidth: number) =>
+    choices.some((choice) => width(choice.detail ?? "") > room() - 4 - labelWidth);
 
   const hint = (text: string): Row => ({ text: `${rail()}${paint(text, "faint")}`, keep: false });
 
@@ -383,9 +403,10 @@ export function createPrompter(input: WizardInput, output: WizardOutput, level: 
       let at = Math.min(Math.max(0, initial), choices.length - 1);
       if (choices[at]?.disabled === true) at = nextOpen(choices, at, 1);
       const labelWidth = Math.max(...choices.map((choice) => width(choice.label)));
+      const stacked = stackedList(choices, labelWidth);
       const view = () => [
-        ...choices.map((choice, index) =>
-          choiceRow(
+        ...choices.flatMap((choice, index) =>
+          choiceRows(
             choice,
             labelWidth,
             choice.disabled === true
@@ -393,12 +414,13 @@ export function createPrompter(input: WizardInput, output: WizardOutput, level: 
               : index === at
                 ? paint("●", "brand")
                 : paint("○", "faint"),
-            { bright: index === at },
+            { bright: index === at, stacked },
           ),
         ),
         hint("↑↓ to choose · Enter picks · Esc skips"),
       ];
-      emit(...view());
+      let drawn = view();
+      emit(...drawn);
       const result = await readUntil<{ value: (typeof choices)[number]["value"] | Skipped }>(
         (key) => {
           if (key.name === "up") at = nextOpen(choices, at, -1);
@@ -406,12 +428,14 @@ export function createPrompter(input: WizardInput, output: WizardOutput, level: 
           else if (key.name === "enter") return { value: choices[at]?.value as never };
           else if (key.name === "escape") return { value: skipped };
           else return undefined;
-          replace(choices.length + 1, view());
+          const next = view();
+          replace(drawn.length, next);
+          drawn = next;
           return undefined;
         },
       );
       const picked = result.value === skipped ? "skipped" : (choices[at]?.label ?? "");
-      replace(choices.length + 1, [answered(question, picked)]);
+      replace(drawn.length, [answered(question, picked)]);
       return result.value;
     },
 
@@ -424,9 +448,10 @@ export function createPrompter(input: WizardInput, output: WizardOutput, level: 
       );
       let at = choices[0]?.disabled === true ? nextOpen(choices, 0, 1) : 0;
       const labelWidth = Math.max(...choices.map((choice) => width(choice.label)));
+      const stacked = stackedList(choices, labelWidth);
       const view = () => [
-        ...choices.map((choice, index) =>
-          choiceRow(
+        ...choices.flatMap((choice, index) =>
+          choiceRows(
             choice,
             labelWidth,
             choice.disabled === true
@@ -434,14 +459,15 @@ export function createPrompter(input: WizardInput, output: WizardOutput, level: 
               : on.has(index)
                 ? paint("◼", "brand")
                 : paint("◻", "faint"),
-            { bright: on.has(index), pointer: index === at },
+            { bright: on.has(index), pointer: index === at, stacked },
           ),
         ),
         hint("↑↓ to move · Space ticks · Enter takes the ticked ones · Esc skips"),
       ];
       const tickedValues = () =>
         choices.filter((_, index) => on.has(index)).map((choice) => choice.value);
-      emit(...view());
+      let drawn = view();
+      emit(...drawn);
       const result = await readUntil<{ value: (typeof choices)[number]["value"][] | Skipped }>(
         (key) => {
           if (key.name === "up") at = nextOpen(choices, at, -1);
@@ -453,13 +479,15 @@ export function createPrompter(input: WizardInput, output: WizardOutput, level: 
           } else if (key.name === "enter") return { value: tickedValues() };
           else if (key.name === "escape") return { value: skipped };
           else return undefined;
-          replace(choices.length + 1, view());
+          const next = view();
+          replace(drawn.length, next);
+          drawn = next;
           return undefined;
         },
       );
       const labels = choices.filter((_, index) => on.has(index)).map((choice) => choice.label);
       const picked = result.value === skipped ? "skipped" : labels.join(", ") || "none";
-      replace(choices.length + 1, [answered(question, picked)]);
+      replace(drawn.length, [answered(question, picked)]);
       return result.value;
     },
 
@@ -504,13 +532,13 @@ export function createPrompter(input: WizardInput, output: WizardOutput, level: 
             ...(row.group === undefined
               ? []
               : [{ text: `${rail()}${paint(row.group, "quiet")}`, keep: false }]),
-            choiceRow(row, labelWidth, marks[row.state], {
+            ...choiceRows(row, labelWidth, marks[row.state], {
               bright: index === at,
               pointer: index === at,
             }),
           ]),
           { text: rail(), keep: false },
-          choiceRow({ value: leave, label: leave }, width(leave), paint("→", "brand"), {
+          ...choiceRows({ value: leave, label: leave }, width(leave), paint("→", "brand"), {
             bright: at === list.length,
             pointer: at === list.length,
           }),

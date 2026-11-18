@@ -1,11 +1,9 @@
 import { objectEventWords } from "../core/objects.js";
 import { soundKind } from "../core/sounds.js";
+import { listed } from "../core/words.js";
 import type { Trigger } from "./routine.js";
 
-function either(words: readonly string[]): string {
-  if (words.length <= 1) return words.join("");
-  return `${words.slice(0, -1).join(", ")} or ${words.at(-1)}`;
-}
+const either = (words: readonly string[]) => listed(words, "or");
 
 function every(ms: number): string {
   const minutes = Math.round(ms / 60_000);

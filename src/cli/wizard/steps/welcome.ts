@@ -69,6 +69,7 @@ function plan(facts: WelcomeFacts): string[] {
       : "set up how Varys hears and speaks",
     ...(facts.mac ? ["ask what Varys and its chats may use on this Mac"] : []),
     ...(facts.tryIt ? ["start Varys so you can say hi"] : []),
+    "help you pick a few things for Varys to do from today",
     `keep your routines and Varys's chats in ${facts.agentFolder}, a folder you can open`,
   ];
 }

@@ -1,4 +1,5 @@
 import { errorMessage } from "../../../core/unknown.js";
+import { listed } from "../../../core/words.js";
 import type { ModelInstaller } from "../../../setup/models.js";
 import type { Prompter } from "../prompts.js";
 
@@ -102,11 +103,6 @@ function showFailures(p: Prompter, failures: FailedDownload[]): void {
   }
   for (const [reason, names] of reasons) {
     const end = /[.?!]$/.test(reason) ? "" : ".";
-    const unique = [...new Set(names)];
-    const listed =
-      unique.length === 1
-        ? unique.join("")
-        : `${unique.slice(0, -1).join(", ")} and ${unique.at(-1)}`;
-    p.problem(`Couldn't download the ${listed}: ${reason}${end}`);
+    p.problem(`Couldn't download the ${listed([...new Set(names)])}: ${reason}${end}`);
   }
 }

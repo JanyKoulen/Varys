@@ -1,4 +1,5 @@
 import type { VarysPaths } from "../../../core/paths.js";
+import { listed } from "../../../core/words.js";
 import {
   type AgentStatus,
   type ConnectableAgent,
@@ -80,7 +81,7 @@ export async function agentsStep(
       exec: deps.exec,
       say: () => {},
     });
-    p.note(`${listed(ready, leftOut)} ${leftOut.length === 1 ? "doesn't" : "don't"} get Varys.`);
+    p.note(`${labels(ready, leftOut)} ${leftOut.length === 1 ? "doesn't" : "don't"} get Varys.`);
   }
 }
 
@@ -163,9 +164,6 @@ async function connect(
 }
 
 /** "Codex", "Codex and Cursor", "Codex, OpenCode and Cursor", in the list's order. */
-function listed(agents: readonly FoundAgent[], ids: readonly ConnectableAgent[]): string {
-  const labels = agents.filter((agent) => ids.includes(agent.id)).map((agent) => agent.label);
-  return labels.length === 1
-    ? (labels[0] ?? "")
-    : `${labels.slice(0, -1).join(", ")} and ${labels.at(-1)}`;
+function labels(agents: readonly FoundAgent[], ids: readonly ConnectableAgent[]): string {
+  return listed(agents.filter((agent) => ids.includes(agent.id)).map((agent) => agent.label));
 }

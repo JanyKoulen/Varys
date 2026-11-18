@@ -9,6 +9,7 @@ import {
   microphoneSettings,
 } from "../../../agents/mac-access.js";
 import { openLink } from "../../../chats/desktop-app.js";
+import { listed } from "../../../core/words.js";
 import { askMicrophone } from "../../../sensors/mac-audio.js";
 import { parseAppConfig, readConfigFile, saveSpokenApprovals } from "../../../setup/config.js";
 import type { Prompter, Toggle } from "../prompts.js";
@@ -58,10 +59,6 @@ const aborted = (signal: AbortSignal) =>
   new Promise<undefined>((resolve) =>
     signal.addEventListener("abort", () => resolve(undefined), { once: true }),
   );
-
-/** "A, B and C". */
-const listed = (names: string[]) =>
-  names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
 
 const askAloud = {
   on: "Varys asks you out loud before a chat does something risky",

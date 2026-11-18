@@ -21,14 +21,15 @@ import {
 import type { ProviderKey } from "../../voice/provider.js";
 import { stopStartedVarys } from "../stop-varys.js";
 import { learnYou } from "./learn-you.js";
-import { type SetupPart, setupParts } from "./parts.js";
+import { partNames, type SetupPart, setupParts } from "./parts.js";
 import type { Prompter } from "./prompts.js";
 import { type AgentsStepDependencies, agentsStep } from "./steps/agents.js";
+import { doneStep, readSetUp } from "./steps/done.js";
 import { downloads, finishDownloads, modelName } from "./steps/downloads.js";
 import { findKeys, showFound } from "./steps/found.js";
 import { hearingAndSpeakingStep } from "./steps/hearing-and-speaking.js";
 import { nameStep } from "./steps/name.js";
-import { type MacSwitches, permissionsStep } from "./steps/permissions.js";
+import { type MacSwitches, permissionsStep, realSwitches } from "./steps/permissions.js";
 import { routinesStep } from "./steps/routines.js";
 import { welcomeStep } from "./steps/welcome.js";
 import { type TryItDependencies, tryIt } from "./try-it.js";
@@ -294,22 +295,27 @@ async function runSteps(deps: WizardDependencies, signal: AbortSignal): Promise<
   }
 
   const code = problems === 0 ? 0 : 1;
-  // Setup goes on past a problem, so the end says whether one is still there.
-  const setUp = () =>
-    problems === 0
-      ? p.outro("Varys is set up.")
-      : p.outro(
-          `Varys is set up, but ${problems === 1 ? "one thing still needs" : `${problems} things still need`} fixing: the lines marked ! above. \`varys doctor\` checks again.`,
-          "work",
-        );
-  if (deps.tryIt === undefined) {
-    await routinesStep(p, { folder: paths.routines }, { step: step(steps), ask: pace !== "keep" });
-    p.say("");
-    p.say(
-      "New Claude Code sessions can now reach you out loud through Varys. Restart the ones that are open.",
+  // The last screen: what is on and off now, and how to change each.
+  const finish = async (routines: readonly string[]) =>
+    doneStep(
+      p,
+      await readSetUp({
+        configPath: paths.config,
+        agents,
+        routines,
+        ...(mac ? { switches: deps.macSwitches ?? realSwitches } : {}),
+      }),
+      { problems, parts: partNames() },
     );
-    p.say("Run `varys` to start it and see what it's doing.");
-    setUp();
+  const tone = problems === 0 ? "good" : "work";
+  if (deps.tryIt === undefined) {
+    const routines = await routinesStep(
+      p,
+      { folder: paths.routines },
+      { step: step(steps), ask: pace !== "keep" },
+    );
+    await finish(routines);
+    p.outro("Run `varys` to start it and see what it's doing.", tone);
     return { code };
   }
 
@@ -333,7 +339,7 @@ async function runSteps(deps: WizardDependencies, signal: AbortSignal): Promise<
       quick: pace !== "custom",
     });
     await learnYou(p, trying.client, { step: step(steps - 1) });
-    await routinesStep(
+    const routines = await routinesStep(
       p,
       {
         folder: paths.routines,
@@ -341,18 +347,13 @@ async function runSteps(deps: WizardDependencies, signal: AbortSignal): Promise<
       },
       { step: step(steps), ask: pace !== "keep" },
     );
-    p.say("");
-    p.say("Things to try out loud:", "ink");
-    p.say('  "Hey Varys, what\'s the weather like today?"', "quiet");
-    p.say('  "Hey Varys, tell me when someone rings the doorbell."', "quiet");
-    p.say('  "Hey Varys, what\'s running?"', "quiet");
-    p.say(
-      "New Claude Code sessions can reach you out loud through Varys now; restart the ones that are open. When a session asks to do something risky, Varys asks you out loud too.",
-    );
-    if (varys !== undefined) {
+    await finish(routines);
+    if (varys === undefined) {
+      p.outro("Run `varys` to start it and see what it's doing.", tone);
+    } else {
       await p.enter("Press Enter for the live view. Varys keeps running there.");
+      p.outro("Opening the live view.", tone);
     }
-    setUp();
     return { code, ...(varys === undefined ? {} : { varys }) };
   } catch (error) {
     if (started !== undefined && started.exitCode === null) {

@@ -1,3 +1,4 @@
+import { listed } from "../../../core/words.js";
 import type { FoundAgent } from "../../../setup/agents.js";
 import { findServiceKey, type KeySource } from "../../../setup/service-key.js";
 import { providerKeys } from "../../../voice/config.js";
@@ -34,9 +35,4 @@ export function showFound(p: Prompter, agents: readonly FoundAgent[], keys: read
         : `${key.title} key in your shell (${key.env})`,
     );
   }
-}
-
-/** "a", "a and b", "a, b and c". */
-function listed(names: readonly string[]): string {
-  return names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
 }

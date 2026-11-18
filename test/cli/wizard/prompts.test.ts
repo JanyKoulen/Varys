@@ -252,6 +252,25 @@ describe("prompts", () => {
     expect(second.screen()).toMatch(/voice\n│\n│ {2}Setup takes/);
   });
 
+  it("puts every detail under its label when one doesn't fit beside it", async () => {
+    const { prompter, screen } = terminal(" ", "\r");
+    const picked = prompter.multiSelect("", [
+      {
+        value: "greet",
+        label: "Greet me when I sit down",
+        detail: "says welcome back when you walk in, and what happened while you were away",
+      },
+      { value: "mail", label: "Every 30 minutes", detail: "tells you about important new email" },
+    ]);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(screen()).toMatch(
+      /◼ Greet me when I sit down\n│ {4}says welcome back when you walk in, and what happened while you were away\n/,
+    );
+    expect(screen()).not.toContain("…");
+    expect(await picked).toEqual(["greet"]);
+    expect(screen()).toMatch(/│ {2}› Greet me when I sit down\n$/);
+  });
+
   it("folds a finished step to its heading, its results and its answer", async () => {
     const { prompter, screen } = terminal("\r");
     prompter.intro("eyes, ears and a voice");

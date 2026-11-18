@@ -1,3 +1,5 @@
+import { listed } from "../../core/words.js";
+
 /**
  * The parts of setup that `varys setup <part>` runs on their own, to change one thing without
  * going through the rest. A step that can run alone gets a line here and a case in
@@ -17,8 +19,7 @@ export function isSetupPart(word: string): word is SetupPart {
   return Object.hasOwn(setupParts, word);
 }
 
-/** "voice, name and permissions", for messages. */
+/** "agents, voice, name or permissions", for messages. */
 export function partNames(): string {
-  const names = Object.keys(setupParts);
-  return `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+  return listed(Object.keys(setupParts), "or");
 }
