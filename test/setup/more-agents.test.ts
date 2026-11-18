@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { agentLabel, agentShortLabel, findSessionAgent } from "../../src/agents/kinds.js";
 import { mcpToolTimeout } from "../../src/cli/commands/mcp.js";
 import { askerName } from "../../src/mcp/server.js";
+import { installSkill } from "../../src/setup/agents.js";
 import {
   connectMoreAgents,
   cursorHooksWith,
@@ -15,7 +16,6 @@ import {
   openCodeMcpArgs,
   openCodePluginFile,
 } from "../../src/setup/more-agents.js";
-import { installSkill } from "../../src/setup/setup.js";
 
 const cli = ["/usr/bin/node", "/opt/varys/dist/cli/main.js"];
 
@@ -122,8 +122,7 @@ describe("connecting Gemini CLI and Cursor", () => {
     const source = join(home, "skill");
     await mkdir(source);
     await writeFile(join(source, "SKILL.md"), "---\nname: varys\n---\n");
-    await mkdir(join(home, ".gemini"));
-    expect(await installSkill(home, source, ["claude-code", "codex"])).toEqual([
+    expect(await installSkill(home, source, ["gemini-cli"])).toEqual([
       join(home, ".agents", "skills", "varys"),
     ]);
   });

@@ -31,7 +31,7 @@ export const command: Command = {
           locations,
           cli,
           say: output.out,
-          ...(plugin ? { only: "codex" as const } : {}),
+          ...(plugin ? { agents: ["codex"] as const } : {}),
         });
         const more = await connectMoreAgents({
           userHome: homedir(),

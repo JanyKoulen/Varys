@@ -248,7 +248,11 @@ describe("doctor", () => {
 
   it("passes Claude Code with the Varys plugin, which brings the tools and hooks", async () => {
     await healthy();
-    await updateHooks({ locations: hookLocations({}, user()), only: "claude-code", say: () => {} });
+    await updateHooks({
+      locations: hookLocations({}, user()),
+      agents: ["claude-code"],
+      say: () => {},
+    });
     const plugin = { enabled: true, installPath: "/c", readFromFolder: "/opt/varys/plugin" };
     expect(await doctor(withPlugin(plugin))).toBe(0);
     expect(errors).toEqual([]);

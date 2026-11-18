@@ -48,6 +48,18 @@ export const moreAgentFolders = {
   opencode: join(".config", "opencode"),
 } as const;
 export type MoreAgent = keyof typeof moreAgentFolders;
+const moreAgents = Object.keys(moreAgentFolders) as MoreAgent[];
+
+/**
+ * Whether the agent is installed for this user. OpenCode may keep only its data, in
+ * ~/.local/share/opencode, until the user changes a setting.
+ */
+export async function moreAgentInstalled(userHome: string, agent: MoreAgent): Promise<boolean> {
+  return (
+    (await exists(join(userHome, moreAgentFolders[agent]))) ||
+    (agent === "opencode" && (await exists(join(userHome, ".local", "share", "opencode"))))
+  );
+}
 
 /** The varys MCP server as both agents describe one: a command and its arguments. */
 function mcpServer(cli: readonly string[], toolTimeout?: number): Json {
@@ -193,6 +205,8 @@ async function updateJson(path: string, change: (file: Json) => Json): Promise<b
 }
 
 export interface MoreAgentOptions {
+  /** The agents to connect, or take Varys out of; by default, each one that is installed. */
+  agents?: readonly MoreAgent[];
   userHome: string;
   /** How to run this copy of Varys. Omit to take Varys out of these agents again. */
   cli?: readonly string[];
@@ -211,14 +225,18 @@ export interface MoreAgentOptions {
 }
 
 /**
- * Connects Gemini CLI, Cursor and OpenCode to Varys where they are installed, or with no `cli` takes Varys
- * out again. Resolves with the agents connected and the number of problems.
+ * Connects Gemini CLI, Cursor and OpenCode to Varys, or with no `cli` takes Varys out again.
+ * Resolves with the agents connected and the number of problems.
  */
 export async function connectMoreAgents(
   options: MoreAgentOptions,
 ): Promise<{ connected: MoreAgent[]; problems: number }> {
   const { userHome, cli, say } = options;
   const files = moreAgentFiles(userHome);
+  const installed = await Promise.all(
+    moreAgents.map(async (agent) => ((await moreAgentInstalled(userHome, agent)) ? agent : [])),
+  );
+  const agents = options.agents ?? installed.flat();
   const connected: MoreAgent[] = [];
   let problems = 0;
   const attempt = async (path: string, change: (file: Json) => Json): Promise<boolean> => {
@@ -233,7 +251,7 @@ export async function connectMoreAgents(
   };
 
   if (
-    (await exists(join(userHome, moreAgentFolders["gemini-cli"]))) &&
+    agents.includes("gemini-cli") &&
     (await attempt(files.geminiSettings, (file) => geminiSettingsWith(file, cli)))
   ) {
     if (cli !== undefined) connected.push("gemini-cli");
@@ -244,7 +262,7 @@ export async function connectMoreAgents(
     );
   }
 
-  if (await exists(join(userHome, moreAgentFolders.cursor))) {
+  if (agents.includes("cursor")) {
     const tools = await attempt(files.cursorMcp, (file) => cursorMcpWith(file, cli));
     const ownHooks = cli !== undefined && options.cursorRunsClaudeHooks !== true;
     const hooks = await attempt(files.cursorHooks, (file) =>
@@ -261,10 +279,7 @@ export async function connectMoreAgents(
       );
     }
   }
-  if (
-    (await exists(join(userHome, moreAgentFolders.opencode))) ||
-    (await exists(join(userHome, ".local", "share", "opencode")))
-  ) {
+  if (agents.includes("opencode")) {
     if (await connectOpenCode(options, files.openCodePlugin)) {
       if (cli !== undefined) connected.push("opencode");
     } else {

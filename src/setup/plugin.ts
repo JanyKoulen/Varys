@@ -121,7 +121,7 @@ export async function removeOldClaudeSetup({
     removed.push("the varys MCP server");
   }
   if ((await hookStatus(locations)).claude) {
-    await updateHooks({ locations, only: "claude-code", say: () => {} });
+    await updateHooks({ locations, agents: ["claude-code"], say: () => {} });
     removed.push(`the hooks in ${locations.claudeSettings}`);
   }
   const skill = join(userHome, ".claude", "skills", "varys");

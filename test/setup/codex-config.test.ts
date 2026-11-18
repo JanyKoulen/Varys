@@ -4,12 +4,12 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { mcpToolTimeout } from "../../src/cli/commands/mcp.js";
 import { varysPaths } from "../../src/core/paths.js";
+import { connectAgents } from "../../src/setup/agents.js";
 import {
   setCodexToolTimeout,
   toolTimeoutSeconds,
   withToolTimeout,
 } from "../../src/setup/codex-config.js";
-import { connectAgents } from "../../src/setup/setup.js";
 
 describe("Codex's time per tool call", () => {
   it("is long enough for the longest watch", () => {
@@ -136,7 +136,7 @@ describe("connecting Codex", () => {
     };
 
     const connected = await connectAgents({
-      ready: ["codex"],
+      agents: ["codex"],
       paths,
       env: { CODEX_HOME: codexHome },
       userHome: join(root, "user"),

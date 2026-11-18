@@ -3,6 +3,7 @@ import { homedir } from "node:os";
 import type { Output } from "../../core/output.js";
 import type { VarysPaths } from "../../core/paths.js";
 import { errorMessage } from "../../core/unknown.js";
+import { connectAgents, findAgents } from "../../setup/agents.js";
 import {
   parseAppConfig,
   readConfigFile,
@@ -11,19 +12,13 @@ import {
   saveVoiceChoice,
   usesOpenAI,
 } from "../../setup/config.js";
-import {
-  type AgentName,
-  defaultAgentStatus,
-  defaultCliCommand,
-  doctor,
-} from "../../setup/doctor.js";
+import { defaultAgentStatus, defaultCliCommand, doctor } from "../../setup/doctor.js";
 import { checkOpenAIKey, type KeyCheck } from "../../setup/key-check.js";
 import { hearingModels, type ModelInstaller, modelInstallers } from "../../setup/models.js";
 import { describeKeySource, findOpenAIKey } from "../../setup/openai-key.js";
 import {
   addStarterRoutine,
   type BuildMacAudio,
-  connectAgents,
   defaultExec,
   prepareHome,
   prepareMacAudio,
@@ -232,23 +227,26 @@ async function runSteps(deps: WizardDependencies, signal: AbortSignal): Promise<
     macAudioBuilt = true;
   });
 
-  let claude = await status("claude-code");
-  while (!claude.ok) {
+  const find = () =>
+    findAgents({
+      userHome,
+      status,
+      ...(deps.platform === undefined ? {} : { platform: deps.platform }),
+    });
+  let agents = await find();
+  const claude = () => agents.find((agent) => agent.id === "claude-code");
+  while (claude()?.ready === false) {
     p.problem(
-      `Claude Code isn't ready: ${claude.reason ?? "not found"}.`,
+      `Claude Code isn't ready: ${claude()?.reason ?? "not found"}.`,
       "Install it from https://code.claude.com, then run `claude` once and sign in.",
     );
     if (!(await p.enter("Press Enter to check again, or Esc to go on without it."))) break;
-    claude = await status("claude-code");
+    agents = await find();
   }
-  const codex = await status("codex");
-  const ready: AgentName[] = [
-    ...(claude.ok ? (["claude-code"] as const) : []),
-    ...(codex.ok ? (["codex"] as const) : []),
-  ];
+  const ready = agents.filter((agent) => agent.ready);
   if (ready.length > 0) {
     const connected = await connectAgents({
-      ready,
+      agents: ready.map((agent) => agent.id),
       paths,
       env,
       userHome,
@@ -259,11 +257,10 @@ async function runSteps(deps: WizardDependencies, signal: AbortSignal): Promise<
       ...(deps.packageRoot === undefined ? {} : { packageRoot: deps.packageRoot }),
       ...(deps.platform === undefined ? {} : { platform: deps.platform }),
     });
-    for (const name of ready) {
-      const label = name === "codex" ? "Codex" : "Claude Code";
-      if (connected.agents[name] === true) {
+    for (const { id, label } of ready) {
+      if (connected.agents[id] === true) {
         p.done(
-          `${label} is connected: its chats can talk to you out loud through Varys${name === "claude-code" && connected.plugin ? " (the Varys plugin)" : ""}`,
+          `${label} is connected: its chats can talk to you out loud through Varys${id === "claude-code" && connected.plugin ? " (the Varys plugin)" : ""}`,
         );
       } else {
         p.problem(
