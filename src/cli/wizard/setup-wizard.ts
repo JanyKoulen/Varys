@@ -17,7 +17,7 @@ import { checkOpenAIKey, type KeyCheck } from "../../setup/key-check.js";
 import { hearingModels, type ModelInstaller, modelInstallers } from "../../setup/models.js";
 import { describeKeySource, findOpenAIKey } from "../../setup/openai-key.js";
 import {
-  addStarterRoutine,
+  addStarterRoutines,
   type BuildMacAudio,
   defaultExec,
   prepareHome,
@@ -270,7 +270,7 @@ async function runSteps(deps: WizardDependencies, signal: AbortSignal): Promise<
       }
     }
   }
-  await addStarterRoutine(paths, quiet);
+  await addStarterRoutines(paths, quiet);
   p.done("Started downloading what hears and sees you, in the background");
 
   // 2. The voice.

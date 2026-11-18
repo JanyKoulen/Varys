@@ -1,12 +1,11 @@
-import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { varysPaths } from "../../src/core/paths.js";
-import { parseRoutine } from "../../src/routines/routine.js";
 import { defaultConfig, parseAppConfig } from "../../src/setup/config.js";
 import { parseSetupArgs, type SetupDependencies, setup } from "../../src/setup/setup.js";
-import { entranceRoutine } from "../../src/setup/starter-routines.js";
+import { starterRoutine } from "../../src/setup/starter-routines.js";
 
 describe("setup arguments", () => {
   it("defaults to OpenAI voices, Claude Code, models and registration", () => {
@@ -120,14 +119,6 @@ describe("config", () => {
     expect(() => parseAppConfig({ agent: { default: "hermes" } })).toThrow("config.json");
     expect(() => parseAppConfig({ agent: { maxRuns: 5 } })).toThrow();
   });
-
-  it("ships a valid entrance routine", () => {
-    const result = parseRoutine("walk-in", entranceRoutine);
-    expect(result.ok).toBe(true);
-    expect(result.ok && result.routine.trigger.on).toBe("person_entered");
-    expect(result.ok && result.routine.attachFrame).toEqual({});
-    expect(result.ok && result.routine.greeting).toBe("Welcome back");
-  });
 });
 
 describe("setup", () => {
@@ -219,8 +210,10 @@ describe("setup", () => {
     if (process.platform !== "win32") {
       expect((await stat(join(home, "config.json"))).mode & 0o777).toBe(0o600);
     }
-    expect(await readFile(join(home, "Varys General", "routines", "walk-in.md"), "utf8")).toBe(
-      entranceRoutine,
+    // Only the routine that is on by default: nothing that watches the camera unasked.
+    expect(await readdir(join(home, "Varys General", "routines"))).toEqual(["agent-done.md"]);
+    expect(await readFile(join(home, "Varys General", "routines", "agent-done.md"), "utf8")).toBe(
+      starterRoutine("agent-done").text,
     );
     // Conversations answer "Hey Varys" themselves, so there is no routine for it.
     await expect(stat(join(home, "Varys General", "routines", "talk.md"))).rejects.toThrow();

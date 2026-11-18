@@ -1,4 +1,4 @@
-import { mkdir, readdir, writeFile } from "node:fs/promises";
+import { mkdir, readdir } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
@@ -22,7 +22,7 @@ import {
 import { defaultAgentStatus, defaultCliCommand, doctor } from "./doctor.js";
 import { type ModelInstaller, modelInstallers } from "./models.js";
 import { hasKeySlot } from "./service-key.js";
-import { entranceRoutine } from "./starter-routines.js";
+import { applyStarters, starterRoutines } from "./starter-routines.js";
 
 export interface SetupOptions {
   mode: SpeechMode;
@@ -132,7 +132,7 @@ export async function setup(options: SetupOptions, deps: SetupDependencies): Pro
     }
   }
 
-  await addStarterRoutine(paths, say);
+  await addStarterRoutines(paths, say);
 
   const userHome = deps.userHome ?? homedir();
   const status = deps.agentStatus ?? defaultAgentStatus(paths);
@@ -299,11 +299,19 @@ function writeConfig(path: string, config: Record<string, unknown>): Promise<voi
   return writePrivateFile(path, `${JSON.stringify(config, null, 2)}\n`);
 }
 
-/** Adds the walk-in routine when there are no routines yet. */
-export async function addStarterRoutine(paths: VarysPaths, say: (line: string) => void) {
+/**
+ * Adds the starter routines that are on by default, while there are no routines yet: setup
+ * without questions writes nothing else the user didn't ask for.
+ */
+export async function addStarterRoutines(paths: VarysPaths, say: (line: string) => void) {
   const routines = (await readdir(paths.routines)).filter((file) => file.endsWith(".md"));
-  if (routines.length === 0) {
-    await writeFile(join(paths.routines, "walk-in.md"), entranceRoutine);
-    say("Added routines/walk-in.md (greets you when you walk in).");
+  if (routines.length > 0) return;
+  const defaults = starterRoutines.filter((starter) => starter.byDefault);
+  await applyStarters(
+    paths.routines,
+    defaults.map((starter) => starter.name),
+  );
+  for (const starter of defaults) {
+    say(`Added the routine "${starter.label}" (routines/${starter.name}.md).`);
   }
 }

@@ -7,7 +7,7 @@ import { defaultConfig } from "../../src/setup/config.js";
 import { type DoctorDependencies, doctor, supportsAutoMode } from "../../src/setup/doctor.js";
 import { hookLocations, updateHooks } from "../../src/setup/hooks.js";
 import { connectMoreAgents, moreAgentFiles } from "../../src/setup/more-agents.js";
-import { entranceRoutine } from "../../src/setup/starter-routines.js";
+import { starterRoutine } from "../../src/setup/starter-routines.js";
 
 const cli = ["node", "/opt/varys/cli/main.js"];
 const help =
@@ -37,7 +37,7 @@ describe("doctor", () => {
     await mkdir(memory, { recursive: true });
     await mkdir(join(user(), ".claude"), { recursive: true });
     await writeFile(config, JSON.stringify(defaultConfig("local", "claude-code")));
-    await writeFile(join(routines, "walk-in.md"), entranceRoutine);
+    await writeFile(join(routines, "walk-in.md"), starterRoutine("walk-in").text);
     await writeFile(join(memory, "profile.md"), "Likes tea.\n");
     await updateHooks({ locations: hookLocations({}, user()), cli, say: () => {} });
   }
@@ -379,7 +379,7 @@ describe("doctor", () => {
   it("shows each routine's model and whether a walk-in greets at once", async () => {
     await healthy();
     const { routines } = paths();
-    await writeFile(join(routines, "walk-in.md"), entranceRoutine);
+    await writeFile(join(routines, "walk-in.md"), starterRoutine("walk-in").text);
     await writeFile(
       join(routines, "hello.md"),
       "---\non: person_entered\nagent: codex\n---\nSay hello.\n",

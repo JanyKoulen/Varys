@@ -17,7 +17,10 @@ waiting for my review, in one sentence.
 ```
 
 Every setting is in [routine-format.md](routine-format.md), and there are complete routines in
-[examples/](examples/). Varys starts with `walk-in.md` (on `person_entered`) and `talk.md`.
+[examples/](examples/). Setup offers a few starters and writes only the ones the user picks:
+`agent-done.md` (an agent finished or needs them; ticked unless they untick it), `walk-in.md`
+(greets them when they sit down), `email.md` (new email that matters, every 30 minutes),
+`morning-brief.md`, and `leave.md` (notes where they left off, for the brief).
 
 ## Adding or changing a routine
 
@@ -73,6 +76,6 @@ can't emit events, so a routine can't set itself off.
   line out. Varys picks either up within seconds, with no restart.
 - **Remove**: deleting the file can't be undone, so ask once ("Delete the morning briefing, or
   just pause it?") unless they clearly said delete.
-- **Ideas** ("what can you automate?", or the user has no routines but `walk-in.md`): offer two
+- **Ideas** ("what can you automate?", or the user has only starter routines): offer two
   or three in a sentence each, picked from [examples/](examples/) and what they have connected
   (a calendar, mail, a coding agent), and build the one they choose.

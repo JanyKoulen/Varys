@@ -29,7 +29,7 @@ at the end. It changes nothing, and each `!` line it prints comes with the fix.
    `speaker`, and limit `folders` to project folders sessions started from there may reach.
    Restart Varys after changing places, and give routines that belong to one place a
    `place:` line.
-4. **Routines.** See [routines.md](routines.md). Varys starts with `walk-in.md` and `talk.md`.
+4. **Routines.** See [routines.md](routines.md). Setup writes the starter routines the user picks.
 5. **Voice and face.** Once Varys runs, have it learn the user's voice and face: call `learn`
    with `voice`, then with `face` (Varys tells the user what to do), or have the user run
    `varys learn` in a terminal. Setup in a terminal ends with this step.
