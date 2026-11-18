@@ -2,7 +2,7 @@ import { progressPhrases } from "../conversation/progress-talk.js";
 import { isModelInstalled } from "../core/model-store.js";
 import type { SpeechToText, TextToSpeech } from "../core/providers.js";
 import { errorMessage } from "../core/unknown.js";
-import { checkOpenAIKey, type KeyCheck } from "../setup/openai-check.js";
+import { checkOpenAIKey, type KeyCheck } from "../setup/key-check.js";
 import type { VoiceConfig } from "../voice/config.js";
 import { isLocal, type ProviderKey } from "../voice/provider.js";
 import { createSpeechToText } from "../voice/speech-to-text/index.js";

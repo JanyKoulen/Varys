@@ -32,9 +32,9 @@ import { parseVoiceConfig, pickedKeys } from "../voice/config.js";
 import { voiceFileName, voiceProgress } from "../voice/your-voice.js";
 import { parseAppConfig, readConfigFile, usesOpenAI } from "./config.js";
 import { hookLocations, hookStatus, varysEntryIn } from "./hooks.js";
+import { checkOpenAIKey, type KeyCheck } from "./key-check.js";
 import { modelInstallers } from "./models.js";
 import { moreAgentStatus } from "./more-agents.js";
-import { checkOpenAIKey, type KeyCheck } from "./openai-check.js";
 import { describeKeySource, findOpenAIKey, placeholderWarning } from "./openai-key.js";
 import {
   type ClaudePluginState,

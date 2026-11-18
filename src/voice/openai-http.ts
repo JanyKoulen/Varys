@@ -11,6 +11,12 @@ export const openaiKey: ProviderKey = {
   title: "OpenAI",
   env: "OPENAI_API_KEY",
   page: "https://platform.openai.com/api-keys",
+  // Listing the models is free and fails with 401 for a bad key.
+  check: {
+    url: `${openaiApiBase}/models`,
+    headers: (key) => ({ Authorization: `Bearer ${key}` }),
+    rejected: [401, 403],
+  },
 };
 
 export class OpenAIRequestError extends Error {

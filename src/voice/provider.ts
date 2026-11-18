@@ -14,6 +14,20 @@ export interface ProviderKey {
   env: string;
   /** Where to make a key, for messages. */
   page: string;
+  /** A free, quick request that tells a working key from one the service turns down. */
+  check: KeyCheckRequest;
+}
+
+/** How to ask a service whether a key works, without spending anything. */
+export interface KeyCheckRequest {
+  url: string;
+  /** The headers that carry the key. */
+  headers(key: string): Record<string, string>;
+  /**
+   * The statuses the service answers a key it turns down with. Any other failure says nothing
+   * about the key, e.g. a key allowed to speak but not to read the account.
+   */
+  rejected: readonly number[];
 }
 
 /** What a provider reads its settings with. */

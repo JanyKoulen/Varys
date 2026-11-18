@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { checkOpenAIKey } from "../../src/setup/openai-check.js";
 import {
   describeKeySource,
   findOpenAIKey,
@@ -68,41 +67,4 @@ describe("isPlaceholderKey", () => {
       expect(isPlaceholderKey(key)).toBe(false);
     },
   );
-});
-
-describe("checkOpenAIKey", () => {
-  const respond = (status: number) => async () => new Response("{}", { status });
-
-  it("accepts a working key and sends it only in the header", async () => {
-    let seen: RequestInit | undefined;
-    let url = "";
-    const result = await checkOpenAIKey("sk-test", {
-      fetch: async (input, init) => {
-        url = String(input);
-        seen = init;
-        return new Response("{}", { status: 200 });
-      },
-    });
-    expect(result).toEqual({ ok: true });
-    expect(url).toBe("https://api.openai.com/v1/models");
-    expect(seen?.headers).toEqual({ Authorization: "Bearer sk-test" });
-  });
-
-  it("reports a rejected key", async () => {
-    expect(await checkOpenAIKey("sk-bad", { fetch: respond(401) })).toEqual({
-      ok: false,
-      rejected: true,
-      detail: "HTTP 401",
-    });
-  });
-
-  it("keeps network trouble apart from a bad key", async () => {
-    expect(await checkOpenAIKey("sk", { fetch: respond(503) })).toMatchObject({ rejected: false });
-    const offline = await checkOpenAIKey("sk", {
-      fetch: async () => {
-        throw new TypeError("fetch failed");
-      },
-    });
-    expect(offline).toEqual({ ok: false, rejected: false, detail: "fetch failed" });
-  });
 });

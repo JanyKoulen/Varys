@@ -1,4 +1,4 @@
-import type { KeyCheck } from "../setup/openai-check.js";
+import type { KeyCheck } from "../setup/key-check.js";
 
 export interface VoiceDownOptions {
   /** Asks OpenAI whether the key works, to tell a key it turns down from a network that is down. */

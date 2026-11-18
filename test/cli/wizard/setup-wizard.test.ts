@@ -9,8 +9,8 @@ import { runSetupWizard, type WizardDependencies } from "../../../src/cli/wizard
 import type { TryItDependencies } from "../../../src/cli/wizard/try-it.js";
 import type { ViewState } from "../../../src/control/control-protocol.js";
 import { varysPaths } from "../../../src/core/paths.js";
+import type { KeyCheck } from "../../../src/setup/key-check.js";
 import type { ModelInstaller } from "../../../src/setup/models.js";
-import type { KeyCheck } from "../../../src/setup/openai-check.js";
 
 /** Answers the wizard's questions in order and keeps what it showed. */
 function scripted(answers: unknown[]) {

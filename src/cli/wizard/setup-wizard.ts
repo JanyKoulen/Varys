@@ -17,8 +17,8 @@ import {
   defaultCliCommand,
   doctor,
 } from "../../setup/doctor.js";
+import { checkOpenAIKey, type KeyCheck } from "../../setup/key-check.js";
 import { hearingModels, type ModelInstaller, modelInstallers } from "../../setup/models.js";
-import { checkOpenAIKey, type KeyCheck } from "../../setup/openai-check.js";
 import { describeKeySource, findOpenAIKey } from "../../setup/openai-key.js";
 import {
   addStarterRoutine,

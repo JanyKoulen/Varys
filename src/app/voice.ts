@@ -13,7 +13,7 @@ import type { Lessons } from "../senses/lessons.js";
 import type { Observer } from "../senses/observation.js";
 import type { RunningServer } from "../server/start.js";
 import type { AppConfig } from "../setup/config.js";
-import { checkOpenAIKey } from "../setup/openai-check.js";
+import { checkOpenAIKey } from "../setup/key-check.js";
 import {
   describeKeySource,
   findOpenAIKey,

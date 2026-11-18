@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createVoiceDown } from "../../src/app/voice-down.js";
-import type { KeyCheck } from "../../src/setup/openai-check.js";
+import type { KeyCheck } from "../../src/setup/key-check.js";
 
 function setup(check: KeyCheck) {
   let at = 0;

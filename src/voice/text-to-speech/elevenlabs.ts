@@ -21,6 +21,13 @@ export const elevenlabsKey: ProviderKey = {
   title: "ElevenLabs",
   env: "ELEVENLABS_API_KEY",
   page: "https://elevenlabs.io/app/settings/api-keys",
+  // A bad key gets 401; a good one allowed only to speak gets 403, which says nothing about it:
+  // https://elevenlabs.io/docs/eleven-api/resources/errors
+  check: {
+    url: `${apiBase}/user`,
+    headers: (key) => ({ "xi-api-key": key }),
+    rejected: [401],
+  },
 };
 
 export interface ElevenLabsTextToSpeechSettings {

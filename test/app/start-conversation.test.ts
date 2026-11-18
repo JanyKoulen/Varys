@@ -22,7 +22,7 @@ vi.mock("../../src/voice/answer-capture.js", () => ({
 }));
 // The made-up key would go to OpenAI, which turns it away when this computer is online, and
 // Varys then has no conversation to start Claude for.
-vi.mock("../../src/setup/openai-check.js", () => ({
+vi.mock("../../src/setup/key-check.js", () => ({
   checkOpenAIKey: async () => ({ ok: true }),
 }));
 
