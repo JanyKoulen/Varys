@@ -182,8 +182,8 @@ function parseChoice(
   };
 }
 
-/** The keys any listed provider or the live voice needs, one per service. */
-function providerKeys(): ProviderKey[] {
+/** The keys any listed provider or the live voice needs, one per service, OpenAI first. */
+export function providerKeys(): ProviderKey[] {
   const keys = new Map<string, ProviderKey>([[openaiKey.service, openaiKey]]);
   for (const provider of [...textToSpeechProviders, ...speechToTextProviders]) {
     if (provider.key !== undefined) keys.set(provider.key.service, provider.key);

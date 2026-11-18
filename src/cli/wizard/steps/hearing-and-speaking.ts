@@ -51,35 +51,41 @@ const mixAndMatch = "mix";
 export async function hearingAndSpeakingStep(
   p: Prompter,
   deps: HearingAndSpeakingDependencies,
-  options: { step?: string } = {},
+  options: { step?: string; quick?: boolean } = {},
 ): Promise<Ears> {
-  p.heading("How should Varys hear you and speak?", options.step);
-  const now = current(await readConfigFile(deps.configPath));
+  const config = await readConfigFile(deps.configPath);
+  const now = current(config);
   const sizes = await downloadSizes(deps.modelsDir);
   const pairs = quickPairs(sizes);
-  const at = pairs.findIndex((pair) => same(pair, now));
-
-  const choice = await p.select<Pair | typeof mixAndMatch>(
-    "",
-    [
-      ...pairs.map((pair) => ({ value: pair, label: pair.label, detail: pair.detail })),
-      {
-        value: mixAndMatch,
-        label: "Mix and match",
-        detail: "pick how it hears you and how it speaks on their own",
-      },
-    ],
-    at === -1 ? pairs.length : at,
-  );
   let ears: Ears = now;
-  if (choice === mixAndMatch) {
-    ears = {
-      hearing: (await pick(p, "How should Varys hear you?", "hearing", now, sizes)) ?? now.hearing,
-      speaking:
-        (await pick(p, "How should Varys speak to you?", "speaking", now, sizes)) ?? now.speaking,
-    };
-  } else if (choice !== skipped) {
-    ears = { hearing: choice.hearing, speaking: choice.speaking };
+  if (options.quick === true) {
+    p.heading("Hearing and speaking", options.step);
+    ears = quickPick(pairs, now, (key) => hasKey(config, key, deps.env));
+  } else {
+    p.heading("How should Varys hear you and speak?", options.step);
+    const at = pairs.findIndex((pair) => same(pair, now));
+    const choice = await p.select<Pair | typeof mixAndMatch>(
+      "",
+      [
+        ...pairs.map((pair) => ({ value: pair, label: pair.label, detail: pair.detail })),
+        {
+          value: mixAndMatch,
+          label: "Mix and match",
+          detail: "pick how it hears you and how it speaks on their own",
+        },
+      ],
+      at === -1 ? pairs.length : at,
+    );
+    if (choice === mixAndMatch) {
+      ears = {
+        hearing:
+          (await pick(p, "How should Varys hear you?", "hearing", now, sizes)) ?? now.hearing,
+        speaking:
+          (await pick(p, "How should Varys speak to you?", "speaking", now, sizes)) ?? now.speaking,
+      };
+    } else if (choice !== skipped) {
+      ears = { hearing: choice.hearing, speaking: choice.speaking };
+    }
   }
 
   // One key for each service picked, asked once even when it both hears and speaks.
@@ -100,7 +106,31 @@ export async function hearingAndSpeakingStep(
     keys,
   );
   p.done(said(ears));
+  if (options.quick === true) {
+    p.note(
+      isLocal(ears.hearing) && isLocal(ears.speaking)
+        ? "No key for a voice service here, so it's the free one. Custom setup offers others."
+        : "Custom setup offers other voices.",
+    );
+  }
   return ears;
+}
+
+/**
+ * Quick setup's pick, without asking: what is picked now while every key it needs is there, else
+ * the first pair whose key is, else this computer's, which needs none.
+ */
+function quickPick(pairs: readonly Pair[], now: Ears, keyThere: (key: ProviderKey) => boolean) {
+  const ready = (ears: Ears) =>
+    [ears.hearing, ears.speaking].every(({ key }) => key === undefined || keyThere(key));
+  const pair = ready(now) ? now : pairs.find(ready);
+  return pair === undefined ? now : { hearing: pair.hearing, speaking: pair.speaking };
+}
+
+/** A real key for `key`'s service in config.json or the environment, not a placeholder. */
+function hasKey(config: unknown, key: ProviderKey, env: NodeJS.ProcessEnv): boolean {
+  const found = readServiceKey(config, key, env);
+  return found !== undefined && !isPlaceholderKey(found.value);
 }
 
 /** What config.json picks now, or the defaults. */

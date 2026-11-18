@@ -20,7 +20,9 @@ import { stopStartedVarys } from "../stop-varys.js";
 import { learnYou } from "./learn-you.js";
 import { type MacSwitches, macPermissionsStep } from "./mac-permissions.js";
 import { type Prompter, skipped } from "./prompts.js";
+import { findKeys, showFound } from "./steps/found.js";
 import { hearingAndSpeakingStep } from "./steps/hearing-and-speaking.js";
+import { welcomeStep } from "./steps/welcome.js";
 import { type TryItDependencies, tryIt } from "./try-it.js";
 
 export interface WizardDependencies {
@@ -186,29 +188,15 @@ async function runSteps(deps: WizardDependencies, signal: AbortSignal): Promise<
   let config = await prepareHome(paths, "openai", "claude-code", quiet);
   const first = (await installers(config, paths)).filter((installer) => !installer.background);
   const megabytes = Math.round(first.reduce((sum, installer) => sum + installer.bytes, 0) / 1e6);
-  p.intro("eyes, ears and a voice for your coding agent");
-  p.say(
-    deps.tryIt === undefined
-      ? "Setup asks three things: how Varys hears you and speaks, a key if you pick a service that needs one, and your name. About two minutes."
-      : "Setup asks three things: how Varys hears you and speaks, a key if you pick a service that needs one, and your name. Then it starts Varys so you can say hi. A few minutes.",
-  );
-  p.say("While you answer, it:", "quiet");
-  p.say("· adds the Varys plugin to Claude Code, so its chats can talk to you out loud", "quiet");
-  p.say(
-    `· keeps your routines and Varys's chats in ${shortPath(paths.agent, userHome)}, a folder you can open`,
-    "quiet",
-  );
-  if (megabytes > 0) {
-    p.say(
-      `· downloads ${megabytes} MB so Varys can hear "Hey Varys" and see you on this computer`,
-      "quiet",
-    );
-  }
-  if (mac) p.say("· asks what Varys's chats may do in your Mac's apps", "quiet");
-  p.say("Esc skips a question, Ctrl+C stops. Running setup again keeps what you set.", "quiet");
+  const pace = await welcomeStep(p, {
+    megabytes,
+    agentFolder: shortPath(paths.agent, userHome),
+    mac,
+    tryIt: deps.tryIt !== undefined,
+  });
 
   // 1. What can be found out without asking.
-  p.heading("Checking this computer", step(1));
+  p.heading("Found on this computer", step(1));
   const download = downloads(p, signal);
   download.add(first);
   // On a Mac, the helper for its own microphone and speakers builds meanwhile.
@@ -228,6 +216,7 @@ async function runSteps(deps: WizardDependencies, signal: AbortSignal): Promise<
       ...(deps.platform === undefined ? {} : { platform: deps.platform }),
     });
   let agents = await find();
+  showFound(p, agents, findKeys(config, env));
   const claude = () => agents.find((agent) => agent.id === "claude-code");
   while (claude()?.ready === false) {
     p.problem(
@@ -271,7 +260,7 @@ async function runSteps(deps: WizardDependencies, signal: AbortSignal): Promise<
   await hearingAndSpeakingStep(
     p,
     { configPath: paths.config, modelsDir: paths.models, env, checkKey },
-    { step: step(2) },
+    { step: step(2), quick: pace === "quick" },
   );
   config = await readConfigFile(paths.config);
   download.add((await installers(config, paths)).filter((installer) => !installer.background));
