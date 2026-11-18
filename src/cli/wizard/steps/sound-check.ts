@@ -3,7 +3,7 @@ import type { PlacesResponse, ViewState } from "../../../control/control-protoco
 import { errorMessage } from "../../../core/unknown.js";
 import { lastTiming } from "../../trace-timing.js";
 import { type Choice, type Prompter, skipped } from "../prompts.js";
-import { levelBar, waitForState } from "../varys-state.js";
+import { levelBar, microphoneOn, speakerOn, waitForState } from "../varys-state.js";
 
 /** What the sound check needs from the running Varys. */
 export interface SoundCheckDependencies {
@@ -19,8 +19,8 @@ export interface SoundCheckDependencies {
 export interface SoundCheckOptions {
   /** The user's name, for Varys's question. */
   name?: string;
-  /** The heading's step, e.g. "step 6 of 8". */
-  step: string;
+  /** The heading's step, e.g. "step 6 of 8"; none when it runs on its own. */
+  step?: string;
   /** Quick setup: the microphone and speaker Varys picked, with no choice offered up front. */
   quick?: boolean;
   /** Whether a microphone and a speaker are on. */
@@ -84,6 +84,27 @@ export async function soundCheckStep(
     return false;
   }
   return askFirstQuestion(p, deps, options.canSpeak);
+}
+
+/**
+ * `varys setup sound`: the sound check on its own, on the Varys that runs, with every choice of
+ * device offered. Resolves false when no Varys is running to check.
+ */
+export async function soundCheckAlone(
+  p: Prompter,
+  deps: SoundCheckDependencies,
+  name: string | undefined,
+): Promise<boolean> {
+  const state = await waitForState(deps.client, () => true, AbortSignal.timeout(3_000)).catch(
+    () => undefined,
+  );
+  if (state === undefined) return false;
+  await soundCheckStep(p, deps, {
+    ...(name === undefined ? {} : { name }),
+    canListen: microphoneOn(state),
+    canSpeak: speakerOn(state),
+  });
+  return true;
 }
 
 /** The place the view shows, the first, with the devices it uses and could use. */

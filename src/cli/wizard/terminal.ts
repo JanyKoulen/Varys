@@ -43,9 +43,14 @@ export async function runWizardInTerminal(context: {
   const { paths, env } = context;
   const level = colorLevel(process.stdout.getColorDepth?.() ?? 1, env);
   const prompter = createPrompter(process.stdin, process.stdout, level);
+  const client = createControlClient(paths);
+  const trace = () => readTrace(paths.logs, new Date());
   if (context.part !== undefined) {
     try {
-      return await runSetupPart({ paths, env, prompter }, context.part);
+      return await runSetupPart(
+        { paths, env, prompter, sound: { client, readTrace: trace } },
+        context.part,
+      );
     } catch (error) {
       if (!(error instanceof WizardCancelled)) throw error;
       context.output.out("");
@@ -55,7 +60,6 @@ export async function runWizardInTerminal(context: {
       prompter.close();
     }
   }
-  const client = createControlClient(paths);
   const script = process.argv[1] ?? "";
   const startVarys = () =>
     spawn(process.execPath, [script, "start"], { env, stdio: ["ignore", "pipe", "pipe"] });
@@ -81,7 +85,7 @@ export async function runWizardInTerminal(context: {
         client,
         openUrl,
         platform: process.platform,
-        readTrace: () => readTrace(paths.logs, new Date()),
+        readTrace: trace,
         ...(openToday === undefined ? {} : { openToday }),
       },
     });

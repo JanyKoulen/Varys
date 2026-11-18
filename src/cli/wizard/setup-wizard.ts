@@ -7,7 +7,7 @@ import { exists } from "../../core/files.js";
 import type { Output } from "../../core/output.js";
 import type { VarysPaths } from "../../core/paths.js";
 import { findAgents } from "../../setup/agents.js";
-import { readConfigFile } from "../../setup/config.js";
+import { parseAppConfig, readConfigFile } from "../../setup/config.js";
 import { defaultAgentStatus, defaultCliCommand, doctor } from "../../setup/doctor.js";
 import { checkServiceKey, type KeyCheck } from "../../setup/key-check.js";
 import { hearingModels, type ModelInstaller, modelInstallers } from "../../setup/models.js";
@@ -31,6 +31,7 @@ import { hearingAndSpeakingStep } from "./steps/hearing-and-speaking.js";
 import { nameStep } from "./steps/name.js";
 import { type MacSwitches, permissionsStep, realSwitches } from "./steps/permissions.js";
 import { routinesStep } from "./steps/routines.js";
+import { type SoundCheckDependencies, soundCheckAlone } from "./steps/sound-check.js";
 import { welcomeStep } from "./steps/welcome.js";
 import { type TryItDependencies, tryIt } from "./try-it.js";
 
@@ -59,6 +60,8 @@ export interface WizardDependencies {
   chat?: Pick<ControlClient, "typed">;
   /** Starts Varys afterwards and has the user try it; without it, setup ends at the checks. */
   tryIt?: TryItDependencies;
+  /** The running Varys, for `varys setup sound`. */
+  sound?: SoundCheckDependencies;
 }
 
 export interface WizardResult {
@@ -146,6 +149,15 @@ export async function runSetupPart(deps: WizardDependencies, part: SetupPart): P
           ...(deps.chat === undefined ? {} : { client: deps.chat }),
         });
         break;
+      case "sound": {
+        const saved = parseAppConfig(await readConfigFile(paths.config)).conversation.userName;
+        const name = saved === "the user" ? undefined : saved;
+        if (deps.sound === undefined || !(await soundCheckAlone(p, deps.sound, name))) {
+          p.outro("Varys isn't running. Start it with `varys start`, then try again.", "work");
+          return 1;
+        }
+        break;
+      }
       case "permissions":
         await permissionsStep(p, {
           env,
@@ -163,7 +175,7 @@ export async function runSetupPart(deps: WizardDependencies, part: SetupPart): P
       return 1;
     }
     p.outro(
-      part === "permissions" || part === "routines"
+      part === "permissions" || part === "routines" || part === "sound"
         ? "Done."
         : "Saved. A running Varys uses it once it starts again.",
     );

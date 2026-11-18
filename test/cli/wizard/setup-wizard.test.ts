@@ -15,6 +15,7 @@ import type { ViewState } from "../../../src/control/control-protocol.js";
 import { varysPaths } from "../../../src/core/paths.js";
 import type { KeyCheck } from "../../../src/setup/key-check.js";
 import type { ModelInstaller } from "../../../src/setup/models.js";
+import { scripted as fakeTerminal, fakeVarys } from "./fake-varys.js";
 
 /** Answers the wizard's questions in order and keeps what it showed. */
 function scripted(answers: unknown[]) {
@@ -323,6 +324,35 @@ describe("setup wizard", () => {
       const routines = join(root, "varys", "Varys General", "routines");
       expect((await readdir(routines)).sort()).toEqual(["agent-done.md", "leave.md"]);
     });
+
+    it("checks the sound on the Varys that runs, with the name setup knows", async () => {
+      await runSetupPart(deps(scripted(["Sam"]).prompter), "name");
+      const varys = fakeVarys({ running: true, answers: ["Yes."] });
+      const { prompter, shown } = fakeTerminal([], (text) => {
+        if (text === "Say it out loud") varys.converse("what can you do?", "Plenty.");
+      });
+      const code = await runSetupPart(
+        { ...deps(prompter), sound: { client: varys.client } },
+        "sound",
+      );
+      expect(code).toBe(0);
+      expect(varys.asked).toEqual(["Can you hear me, Sam?"]);
+      expect(shown).toContain('✓ Varys answered: "Plenty."');
+      expect(shown.at(-1)).toBe("└ Done.");
+    });
+
+    it("says to start Varys first for the sound check", async () => {
+      const varys = fakeVarys();
+      const { prompter, shown } = fakeTerminal([]);
+      const code = await runSetupPart(
+        { ...deps(prompter), sound: { client: varys.client } },
+        "sound",
+      );
+      expect(code).toBe(1);
+      expect(shown.at(-1)).toBe(
+        "└ Varys isn't running. Start it with `varys start`, then try again.",
+      );
+    }, 10_000);
 
     it("says when a download didn't finish, and how to try again", async () => {
       const { prompter, shown } = scripted(["This computer for both", false]);

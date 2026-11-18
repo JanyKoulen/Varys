@@ -11,6 +11,7 @@ export const setupParts = {
   name: "what Varys calls you",
   permissions: "what Varys may use, and whether it asks out loud before risky steps",
   routines: "what you want Varys for: its routines",
+  sound: "whether you and Varys hear each other",
 } as const;
 
 export type SetupPart = keyof typeof setupParts;
