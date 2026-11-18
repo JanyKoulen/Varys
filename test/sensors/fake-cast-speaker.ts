@@ -25,10 +25,13 @@ export function fetch(url: string): Promise<{ status: number; body: Buffer }> {
 
 /**
  * A stand-in for a Google Home: starts its player when asked, fetches the line it is given,
- * then says it finished, or stops when told to. It tells its volume and the apps playing on it
+ * then says it finished, or stops when told to; it says the load failed when it can't fetch the
+ * line, and with `breaks`, that the line broke off after it started. It tells its volume and the apps playing on it
  * (`playing`, such as music from a phone), and sets its volume when told to.
  */
-export async function fakeSpeaker(options: { finishes?: boolean; playing?: string } = {}) {
+export async function fakeSpeaker(
+  options: { finishes?: boolean; playing?: string; breaks?: boolean } = {},
+) {
   const seen: { namespace: string; type: unknown; to: string }[] = [];
   const volume = { level: 0.8 };
   const apps = () =>
@@ -78,8 +81,18 @@ export async function fakeSpeaker(options: { finishes?: boolean; playing?: strin
           });
         } else if (data.type === "LOAD") {
           const media = data.media as { contentId: string };
-          fetched.push(await fetch(media.contentId));
+          const got = await fetch(media.contentId).catch(() => undefined);
+          // As a real speaker does when the computer turns it away, e.g. by its firewall.
+          if (got === undefined || got.status !== 200) {
+            send("web-1", castNamespaces.media, { type: "LOAD_FAILED", requestId: data.requestId });
+            return;
+          }
+          fetched.push(got);
           status(Number(data.requestId), "PLAYING");
+          if (options.breaks === true) {
+            setTimeout(() => status(0, "IDLE", "ERROR"), 20);
+            return;
+          }
           if (options.finishes !== false) setTimeout(() => status(0, "IDLE", "FINISHED"), 20);
         } else if (data.type === "STOP" && message.namespace === castNamespaces.media) {
           status(Number(data.requestId), "IDLE", "CANCELLED");

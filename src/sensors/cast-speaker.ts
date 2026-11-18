@@ -167,6 +167,19 @@ function parse(message: CastMessage): Json | undefined {
   }
 }
 
+/**
+ * The speaker answers, but can't fetch Varys's line from this computer: something on the
+ * computer, most often its firewall, turns the speaker's request away. Not "can't be reached".
+ */
+export class CastFetchError extends Error {}
+
+/** What to do when a speaker can't fetch Varys's lines, for the log. */
+export function castFetchAdvice(platform: NodeJS.Platform = process.platform): string {
+  return platform === "darwin"
+    ? "let node accept incoming connections: System Settings > Network > Firewall > Options"
+    : "let other devices on the network reach this computer through its firewall";
+}
+
 /** A Cast speaker that speaks Varys's lines, and turns down what else it plays. */
 export interface CastPlayer extends SpeechPlayer {
   /**
@@ -385,6 +398,10 @@ export function createCastSpeaker(options: {
       current.player,
     );
     const answer = await started;
+    // The speaker couldn't fetch the line it was given.
+    if (answer.type === "LOAD_FAILED") {
+      throw new CastFetchError(`${options.name} couldn't get Varys's voice from this computer`);
+    }
     if (answer.type !== "MEDIA_STATUS") {
       throw new Error(`${options.name} couldn't play the line (${String(answer.type)})`);
     }
@@ -399,7 +416,7 @@ export function createCastSpeaker(options: {
     signal?.addEventListener("abort", stop, { once: true });
     try {
       // Played once the player goes idle again: finished, stopped or failed.
-      await current.next(
+      const ended = await current.next(
         castNamespaces.media,
         (data) =>
           Array.isArray(data.status) &&
@@ -412,6 +429,13 @@ export function createCastSpeaker(options: {
         lengthMs + connectMs,
         signal,
       );
+      const reason = (ended.status as Json[]).find(
+        (each) => each.mediaSessionId === mediaSession,
+      )?.idleReason;
+      // Started, then it couldn't get the rest of the line: it wasn't heard.
+      if (reason === "ERROR" && !stopped(signal)) {
+        throw new CastFetchError(`${options.name} couldn't get Varys's voice from this computer`);
+      }
     } finally {
       signal?.removeEventListener("abort", stop);
     }
@@ -567,6 +591,8 @@ export function startCastSpeakers(
     reachable?: (address: string, port: number) => Promise<boolean>;
     log: (line: string) => void;
     searchMs?: number;
+    /** What to do when a speaker can't fetch Varys's lines; this computer's firewall advice by default. */
+    advice?: string;
   },
 ): { close(): void } {
   if (speakers.length === 0) return { close() {} };
@@ -585,12 +611,22 @@ export function startCastSpeakers(
       ? found.get(speaker.name)
       : { address: speaker.address, port: CAST_PORT };
 
-  const lose = (speaker: CastSpeakerSettings) => {
+  /** Speakers already told to be let through the firewall, so it is said once. */
+  const advised = new Set<string>();
+  const lose = (speaker: CastSpeakerSettings, error?: unknown) => {
     const device = attached.get(speaker.name);
     if (device === undefined) return;
     attached.delete(speaker.name);
     found.delete(speaker.name);
     device.detach();
+    if (error instanceof CastFetchError) {
+      const advice = advised.has(speaker.name) ? "" : ` (${options.advice ?? castFetchAdvice()})`;
+      advised.add(speaker.name);
+      options.log(
+        `${speaker.name} answers, but can't get Varys's voice from this computer${advice}; Varys speaks elsewhere until it can`,
+      );
+      return;
+    }
     options.log(`${speaker.name} can't be reached; Varys speaks elsewhere until it's back`);
   };
 
@@ -614,7 +650,7 @@ export function startCastSpeakers(
           try {
             await playing.play(audio, signal);
           } catch (error) {
-            lose(speaker);
+            lose(speaker, error);
             throw error;
           }
         },

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { castNamespaces } from "../../src/sensors/cast-protocol.js";
 import {
+  CastFetchError,
   castSpeakerDeviceId,
   createCastSpeaker,
   createLineServer,
@@ -96,6 +97,35 @@ describe("cast speaker", () => {
       () => lines.close(),
     );
     await expect(player.play(line())).rejects.toThrow("Kitchen isn't on the network");
+  });
+
+  it("says the speaker can't get the line from this computer, not that it is unreachable", async () => {
+    const speaker = await fakeSpeaker();
+    // A line server nobody can reach, as behind a firewall that turns the speaker away.
+    const closed = createLineServer();
+    const port = await closed.port();
+    closed.close();
+    const lines = { ...createLineServer(), port: async () => port };
+    const player = createCastSpeaker({ name: "Kitchen", where: speaker.where, lines });
+    cleanup.push(
+      () => player.close(),
+      () => speaker.server.close(),
+    );
+    const failed = player.play(line());
+    await expect(failed).rejects.toBeInstanceOf(CastFetchError);
+    await expect(failed).rejects.toThrow("Kitchen couldn't get Varys's voice from this computer");
+  });
+
+  it("doesn't count a line that broke off as played", async () => {
+    const speaker = await fakeSpeaker({ breaks: true });
+    const lines = createLineServer();
+    const player = createCastSpeaker({ name: "Kitchen", where: speaker.where, lines });
+    cleanup.push(
+      () => player.close(),
+      () => lines.close(),
+      () => speaker.server.close(),
+    );
+    await expect(player.play(line())).rejects.toBeInstanceOf(CastFetchError);
   });
 
   it("closes the player after a quiet minute, freeing the speaker", async () => {
@@ -261,6 +291,38 @@ describe("cast speakers from config.json", () => {
     expect(logged).toContain("TV speaker can't be reached; Varys speaks elsewhere until it's back");
     home = true;
     while (!attached.has("cast-tv-speaker")) await new Promise((resolve) => setTimeout(resolve, 5));
+  });
+
+  it("says once what to do when the speaker answers but can't get Varys's voice", async () => {
+    const speaker = await fakeSpeaker({ breaks: true });
+    const attached = new Map<string, SpeechPlayer>();
+    const logged: string[] = [];
+    const { address, port } = await speaker.where();
+    const speakers = startCastSpeakers([{ name: "TV speaker" }], {
+      attach: (id, player) => {
+        attached.set(id, player);
+        return { detach: () => attached.delete(id) };
+      },
+      find: async () => [{ name: "TV speaker", address, port }],
+      log: (text) => logged.push(text),
+      searchMs: 20,
+      advice: "let it through the firewall",
+    });
+    cleanup.push(
+      () => speakers.close(),
+      () => speaker.server.close(),
+    );
+    for (let time = 0; time < 2; time++) {
+      while (!attached.has("cast-tv-speaker")) {
+        await new Promise((resolve) => setTimeout(resolve, 5));
+      }
+      await expect(attached.get("cast-tv-speaker")?.play(line())).rejects.toThrow(CastFetchError);
+    }
+    expect(logged.filter((text) => text.startsWith("TV speaker answers"))).toEqual([
+      "TV speaker answers, but can't get Varys's voice from this computer (let it through the firewall); Varys speaks elsewhere until it can",
+      "TV speaker answers, but can't get Varys's voice from this computer; Varys speaks elsewhere until it can",
+    ]);
+    expect(logged.join("\n")).not.toContain("can't be reached");
   });
 
   it("uses the address config.json gives once something answers there", async () => {
