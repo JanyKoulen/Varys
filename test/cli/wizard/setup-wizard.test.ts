@@ -523,12 +523,23 @@ describe("setup wizard", () => {
       },
     };
     const { code } = await runSetupWizard(
-      deps(prompter, { installers: async () => [broken], verify: async () => 1 }),
+      deps(prompter, {
+        installers: async () => [broken],
+        verify: async (output) => {
+          output.err("! The wake word model is missing. `varys setup` downloads it.");
+          return 1;
+        },
+      }),
     );
     expect(shown.filter((line) => line.startsWith("! Couldn't download"))).toHaveLength(1);
     expect(code).toBe(1);
     expect(shown).toContain("# Varys is set up, Sam, but one thing still needs fixing");
-    expect(shown).toContain("The lines marked ! above say how. `varys doctor` checks again.");
+    // The check's finding is on the last screen, under its heading.
+    const end = shown.slice(
+      shown.indexOf("# Varys is set up, Sam, but one thing still needs fixing"),
+    );
+    expect(end).toContain("! The wake word model is missing. `varys setup` downloads it.");
+    expect(end).toContain("`varys doctor` checks again once they're fixed.");
   });
 
   it("ends with what is on and off, how to change it, and things to try from the picks", async () => {

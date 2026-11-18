@@ -23,7 +23,7 @@ function talkThrough(varys: FakeVarys) {
   };
 }
 
-const step = (n: number) => `setup ${n} of 6`;
+const steps = { start: "step 5 of 6", sound: "step 6 of 6", camera: "step 7 of 6" };
 
 describe("trying Varys out at the end of setup", () => {
   it("starts Varys, opens the camera page, checks the sound and has the user ask something", async () => {
@@ -40,7 +40,7 @@ describe("trying Varys out at the end of setup", () => {
         },
         platform: "darwin",
       },
-      { name: "User One", step, first: 5 },
+      { name: "User One", steps },
     );
     expect(child).toBe(varys.child);
     expect(opened).toEqual(["http://localhost:8443/console/#setup"]);
@@ -77,7 +77,7 @@ describe("trying Varys out at the end of setup", () => {
         },
         retryMs: 1,
       },
-      { step, first: 5 },
+      { steps },
     );
     expect(tries).toBe(2);
     expect(shown).toContain("… Opening today's chat…");
@@ -100,7 +100,7 @@ describe("trying Varys out at the end of setup", () => {
           return { ok: true, name: "x" };
         },
       },
-      { step, first: 5 },
+      { steps },
     );
     expect(tries).toBe(0);
     expect(shown).toContain("- `varys today` opens it in the Claude app any time.");
@@ -118,7 +118,7 @@ describe("trying Varys out at the end of setup", () => {
         openUrl: async () => {},
         platform: "linux",
       },
-      { step, first: 5 },
+      { steps },
     );
     expect(child).toBeUndefined();
     expect(shown).toContain(
@@ -144,7 +144,7 @@ describe("trying Varys out at the end of setup", () => {
         openUrl: async () => {},
         platform: "linux",
       },
-      { step, first: 5 },
+      { steps },
     );
     expect(child).toBeUndefined();
     expect(shown).toContain("! Varys stopped while starting:");
@@ -172,7 +172,7 @@ describe("trying Varys out at the end of setup", () => {
         platform: "linux",
         soundWaitMs: 20,
       },
-      { step, first: 5 },
+      { steps },
     );
     expect(shown).toContain("! No microphone or speaker is on, so Varys can't hear you yet.");
     expect(opened).toEqual(["http://localhost:8443/console/#setup"]);
@@ -197,7 +197,7 @@ describe("trying Varys out at the end of setup", () => {
         platform: "linux",
         soundWaitMs: 20,
       },
-      { step, first: 5 },
+      { steps },
     );
     expect(shown).toContain("! No microphone is on, so Varys can't hear you yet.");
     expect(varys.said).toEqual(["Hi, I'm Varys."]);

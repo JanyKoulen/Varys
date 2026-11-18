@@ -186,12 +186,35 @@ export async function runSetupPart(deps: WizardDependencies, part: SetupPart): P
   }
 }
 
+/** The steps of the whole setup, in the order they run. */
+type SetupStep =
+  | "found"
+  | "agents"
+  | "voice"
+  | "name"
+  | "finish"
+  | "permissions"
+  | "start"
+  | "sound"
+  | "camera"
+  | "learn"
+  | "routines";
+
 async function runSteps(deps: WizardDependencies, signal: AbortSignal): Promise<WizardResult> {
   const { paths, env, prompter: p } = deps;
   const mac = (deps.platform ?? process.platform) === "darwin";
-  // The Mac's permissions are a step of their own, after the downloads.
-  const steps = (deps.tryIt === undefined ? 6 : 10) + (mac ? 1 : 0);
-  const step = (n: number) => `step ${n} of ${steps}`;
+  // Every step in order, for "step 3 of 10": a step added here is numbered everywhere.
+  const plan: SetupStep[] = [
+    "found",
+    "agents",
+    "voice",
+    "name",
+    "finish",
+    ...(mac ? (["permissions"] as const) : []),
+    ...(deps.tryIt === undefined ? [] : (["start", "sound", "camera", "learn"] as const)),
+    "routines",
+  ];
+  const step = (id: SetupStep) => `step ${plan.indexOf(id) + 1} of ${plan.length}`;
   const userHome = deps.userHome ?? homedir();
   const cli = deps.cliCommand ?? defaultCliCommand();
   const status = deps.agentStatus ?? defaultAgentStatus(paths);
@@ -221,7 +244,7 @@ async function runSteps(deps: WizardDependencies, signal: AbortSignal): Promise<
   );
 
   // 1. What can be found out without asking.
-  p.heading("Found on this computer", step(1));
+  p.heading("Found on this computer", step("found"));
   const download = downloads(p, signal);
   download.add(first);
   // On a Mac, the helper for its own microphone and speakers builds meanwhile.
@@ -245,7 +268,7 @@ async function runSteps(deps: WizardDependencies, signal: AbortSignal): Promise<
 
   // 2. Which of the user's agents get Varys.
   await agentsStep(p, agentsDependencies(deps), {
-    step: step(2),
+    step: step("agents"),
     quick: pace !== "custom",
     found: agents,
   });
@@ -254,16 +277,16 @@ async function runSteps(deps: WizardDependencies, signal: AbortSignal): Promise<
   await hearingAndSpeakingStep(
     p,
     { configPath: paths.config, modelsDir: paths.models, env, checkKey },
-    { step: step(3), quick: pace !== "custom" },
+    { step: step("voice"), quick: pace !== "custom" },
   );
   config = await readConfigFile(paths.config);
   download.add((await installers(config, paths)).filter((installer) => !installer.background));
 
   // 4. The user's name.
-  const name = await nameStep(p, paths.config, { step: step(4), ask: pace !== "keep" });
+  const name = await nameStep(p, paths.config, { step: step("name"), ask: pace !== "keep" });
 
   // 5. Finish the downloads and check it all.
-  p.heading("Finishing up", step(5));
+  p.heading("Finishing up", step("finish"));
   const failures = await finishDownloads(p, download);
   const hearing = hearingModels(config);
   const hears = !failures.some(({ installer }) => hearing.includes(modelName(installer)));
@@ -287,24 +310,17 @@ async function runSteps(deps: WizardDependencies, signal: AbortSignal): Promise<
         ...(helper?.ok === true ? { helper: helper.path } : {}),
         ...(deps.macSwitches === undefined ? {} : { switches: deps.macSwitches }),
       },
-      { step: step(6) },
+      { step: step("permissions") },
     );
   }
-  const found: string[] = [];
-  const check: Output = { out: quiet, err: (line) => found.push(line) };
+  // Checked once everything is in place; what it finds is shown on the last screen.
+  const findings: string[] = [];
+  const check: Output = { out: quiet, err: (line) => findings.push(line) };
   const problems = await (
     deps.verify ??
     ((output: Output) =>
       doctor({ paths, output, env, userHome, cliCommand: cli, agentStatus: status }))
   )(check);
-  if (problems === 0) {
-    p.done("Checked everything: it all works");
-  } else {
-    for (const line of found) {
-      if (line.startsWith("! ")) p.problem(line.slice(2));
-      else p.say(line.trim(), "quiet");
-    }
-  }
 
   const code = problems === 0 ? 0 : 1;
   // The last screen: what is on and off now, and how to change each.
@@ -317,14 +333,14 @@ async function runSteps(deps: WizardDependencies, signal: AbortSignal): Promise<
         routines,
         ...(mac ? { switches: deps.macSwitches ?? realSwitches } : {}),
       }),
-      { problems, parts: partNames() },
+      { problems, findings, parts: partNames() },
     );
   const tone = problems === 0 ? "good" : "work";
   if (deps.tryIt === undefined) {
     const routines = await routinesStep(
       p,
       { folder: paths.routines },
-      { step: step(steps), ask: pace !== "keep" },
+      { step: step("routines"), ask: pace !== "keep" },
     );
     await finish(routines);
     p.outro("Run `varys` to start it and see what it's doing.", tone);
@@ -345,19 +361,18 @@ async function runSteps(deps: WizardDependencies, signal: AbortSignal): Promise<
   try {
     const varys = await tryIt(p, trying, {
       ...(name === undefined ? {} : { name }),
-      step,
-      first: mac ? 7 : 6,
+      steps: { start: step("start"), sound: step("sound"), camera: step("camera") },
       hears,
       quick: pace !== "custom",
     });
-    await learnYou(p, trying.client, { step: step(steps - 1) });
+    await learnYou(p, trying.client, { step: step("learn") });
     const routines = await routinesStep(
       p,
       {
         folder: paths.routines,
         ...(varys === undefined || deps.chat === undefined ? {} : { client: deps.chat }),
       },
-      { step: step(steps), ask: pace !== "keep" },
+      { step: step("routines"), ask: pace !== "keep" },
     );
     await finish(routines);
     if (varys === undefined) {

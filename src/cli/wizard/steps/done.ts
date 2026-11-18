@@ -58,12 +58,13 @@ export async function readSetUp(sources: SetUpSources): Promise<SetUp> {
 
 /**
  * The last screen: what is on, what is off and how to change each, then things to try that fit
- * what was picked. `problems` counts what the check before it found still wrong.
+ * what was picked. `problems` counts what the check before it found still wrong, and `findings`
+ * are its lines, "! " before each problem.
  */
 export function doneStep(
   p: Prompter,
   setUp: SetUp,
-  options: { problems: number; parts: string },
+  options: { problems: number; findings: readonly string[]; parts: string },
 ): void {
   const you = setUp.name === undefined ? "" : `, ${setUp.name}`;
   const { problems } = options;
@@ -72,7 +73,13 @@ export function doneStep(
       ? `Varys is ready${you}`
       : `Varys is set up${you}, but ${problems === 1 ? "one thing still needs" : `${problems} things still need`} fixing`,
   );
-  if (problems > 0) p.say("The lines marked ! above say how. `varys doctor` checks again.", "work");
+  if (problems > 0) {
+    for (const line of options.findings) {
+      if (line.startsWith("! ")) p.problem(line.slice(2));
+      else p.say(line.trim(), "quiet");
+    }
+    p.say("`varys doctor` checks again once they're fixed.", "quiet");
+  }
 
   if (setUp.agents.length > 0)
     p.done(`${listed(setUp.agents)} ${setUp.agents.length === 1 ? "has" : "have"} Varys`);

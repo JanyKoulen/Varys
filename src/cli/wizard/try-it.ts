@@ -4,8 +4,9 @@ import type { ControlClient } from "../../control/control-client.js";
 import type { ViewState } from "../../control/control-protocol.js";
 import { stopStartedVarys } from "../stop-varys.js";
 import { type Prompter, skipped } from "./prompts.js";
+import { cameraStep } from "./steps/camera.js";
 import { soundCheckStep } from "./steps/sound-check.js";
-import { cameraOn, microphoneOn, soundOn, speakerOn, waitForState } from "./varys-state.js";
+import { microphoneOn, soundOn, speakerOn, waitForState } from "./varys-state.js";
 
 /** What the wizard needs to start Varys and have the user try it. */
 export interface TryItDependencies {
@@ -45,8 +46,8 @@ export async function tryIt(
   deps: TryItDependencies,
   options: {
     name?: string;
-    step: (n: number) => string;
-    first: number;
+    /** Each step's label, e.g. "step 7 of 10". */
+    steps: { start: string; sound: string; camera: string };
     /** False when what hears "Hey Varys" didn't download, so the user isn't asked to say it. */
     hears?: boolean;
     /** Quick setup: no choices that have a good default. */
@@ -54,7 +55,7 @@ export async function tryIt(
   },
 ): Promise<ChildProcess | undefined> {
   const { client } = deps;
-  p.heading("Starting Varys", options.step(options.first));
+  p.heading("Starting Varys", options.steps.start);
   let child: ChildProcess | undefined;
   const running = await client.sensors().then(
     () => true,
@@ -146,7 +147,7 @@ export async function tryIt(
     },
     {
       ...(options.name === undefined ? {} : { name: options.name }),
-      step: options.step(options.first + 1),
+      step: options.steps.sound,
       canListen: sound === undefined || microphoneOn(sound),
       canSpeak: sound === undefined || speakerOn(sound),
       ...(options.hears === undefined ? {} : { hears: options.hears }),
@@ -155,32 +156,7 @@ export async function tryIt(
   );
   if (answered) await showToday(p, deps);
 
-  // The camera: the one thing that needs the browser, unless the console tab already brought it.
-  p.heading("Camera", options.step(options.first + 2));
-  const now = await waitForState(client, () => true, AbortSignal.timeout(3_000)).catch(
-    () => undefined,
-  );
-  if (now !== undefined && cameraOn(now)) {
-    p.done("A camera is already on");
-  } else if (consoleUrl === undefined) {
-    p.note("No camera for now. Open the console any time to add it.");
-  } else {
-    p.say(
-      "Varys sees you through this computer's camera, from a browser tab: the one step a terminal can't do.",
-    );
-    if (await p.enter("Press Enter to open the camera page, or Esc to skip.")) {
-      const page = `${consoleUrl}#setup`;
-      await deps.openUrl(page).catch(() => undefined);
-      p.say(`If it didn't open, go to ${page}`, "quiet");
-      const camera = await p.wait("Click Allow camera on the page…", (signal) =>
-        waitForState(client, cameraOn, signal),
-      );
-      if (camera === skipped) p.note("No camera for now. Open the console any time to add it.");
-      else p.done("Camera connected. Keep that tab open so Varys can see you.");
-    } else {
-      p.note("No camera for now. Open the console any time to add it.");
-    }
-  }
+  await cameraStep(p, deps, { step: options.steps.camera, consoleUrl });
   return child;
 }
 
