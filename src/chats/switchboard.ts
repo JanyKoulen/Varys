@@ -175,6 +175,14 @@ export interface Switchboard {
   stop(): void;
 }
 
+/** A question a chat asked while nobody was here, asked once the user is back. */
+interface KeptQuestion {
+  agent: AgentStatus;
+  text: string;
+  /** When the chat asked it. */
+  at: number;
+}
+
 interface Message {
   agent: AgentInfo;
   text: string;
@@ -608,7 +616,7 @@ export function createSwitchboard(parts: SwitchboardParts): Switchboard {
   /** Lines kept until the user next walks in. */
   const untilBack: Message[] = [];
   /** Questions chats asked while nobody was here, asked once the user is back. */
-  const questions: { agent: AgentStatus; text: string; at: number }[] = [];
+  const questions: KeptQuestion[] = [];
   /** Kept lines Varys General has been given, so each goes into its background once. */
   const given = new WeakSet<object>();
   /** Sessions the user told something, by id, and when: their next answer is said. */
@@ -837,6 +845,18 @@ export function createSwitchboard(parts: SwitchboardParts): Switchboard {
    * Asks the questions kept while nobody was here, one at a time, after what was said meanwhile;
    * each answer goes to the chat that asked, as a new message that wakes it.
    */
+  /**
+   * The chat that asked, while its question still waits for the user: not when it ended, or when
+   * it was given something to do since, as when the user answered in the chat itself, on another
+   * screen or by Remote Control.
+   */
+  const stillAsking = (question: KeptQuestion): AgentStatus | undefined => {
+    const agent = parts.agents.get(question.agent.id);
+    if (agent === undefined || agent.state === "ended") return undefined;
+    if ((agent.workingSince ?? Number.NEGATIVE_INFINITY) > question.at) return undefined;
+    return agent;
+  };
+
   const askKept = async () => {
     await whenFree(undefined);
     for (const question of questions.splice(0)) {
@@ -844,7 +864,11 @@ export function createSwitchboard(parts: SwitchboardParts): Switchboard {
         questions.push(question);
         continue;
       }
-      const agent = parts.agents.get(question.agent.id) ?? question.agent;
+      const agent = stillAsking(question);
+      if (agent === undefined) {
+        parts.log(`not asking ${question.agent.name}'s kept question: it moved on without it`);
+        continue;
+      }
       const reply = (await parts.ask?.(agent, question.text).catch(() => "")) ?? "";
       if (reply.trim() === "") {
         answered = { agent, at: now(), question: true };
@@ -1081,7 +1105,9 @@ export function createSwitchboard(parts: SwitchboardParts): Switchboard {
       const news = [
         ...kept.splice(0),
         ...untilBack.filter((message) => !given.has(message)),
-        ...questions.filter((question) => !given.has(question)),
+        ...questions.filter(
+          (question) => !given.has(question) && stillAsking(question) !== undefined,
+        ),
       ];
       if (news.length === 0) return "";
       for (const each of news) given.add(each);

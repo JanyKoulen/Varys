@@ -1036,6 +1036,32 @@ describe("a chat's headline", () => {
       expect(switchboard.lastAnswer()?.agent.id).toBe("web");
     });
 
+    it("isn't asked once the user answered in the chat itself, or the chat ended", async () => {
+      const asked: string[] = [];
+      const { agents, switchboard, sent, tick } = setup(undefined, {
+        ask: async (_agent, question) => {
+          asked.push(question);
+          return "yes";
+        },
+      });
+      agents.update({ sessionId: "second", folder: "/code/api", state: "working", socket: "/s" });
+      const web = agents.get("web");
+      const api = agents.get("second");
+      if (web === undefined || api === undefined) throw new Error("no chat");
+      switchboard.presence(false);
+      expect(switchboard.keepQuestion(web, "Should I push to main?")).toBe(true);
+      expect(switchboard.keepQuestion(api, "Deploy now?")).toBe(true);
+      tick(60_000);
+      // The user typed their answer into the first chat from their phone; the other one closed.
+      agents.update({ sessionId: "web", state: "working" });
+      agents.checkOut("second");
+      expect(switchboard.heldNote()).toBe("");
+      switchboard.presence(true);
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      expect(asked).toEqual([]);
+      expect(sent).toEqual([]);
+    });
+
     it("keeps nothing for a chat that can't take messages", () => {
       const { agents, switchboard } = setup(undefined, { ask: async () => "yes" });
       const old = agents.get("old");
