@@ -5,10 +5,24 @@
   "description": "Gives your coding agent eyes, ears and a voice.",
   "license": "MIT",
   "author": "Jany Koulen",
+  "homepage": "https://github.com/JanyKoulen/Varys#readme",
+  "bugs": {
+    "url": "https://github.com/JanyKoulen/Varys/issues"
+  },
   "repository": {
     "type": "git",
     "url": "git+https://github.com/JanyKoulen/Varys.git"
   },
+  "keywords": [
+    "claude-code",
+    "codex",
+    "mcp",
+    "voice",
+    "wake-word",
+    "speech",
+    "camera",
+    "agent"
+  ],
   "type": "module",
   "bin": {
     "varys": "dist/cli/main.js"
@@ -17,7 +31,8 @@
     "dist",
     "native",
     "plugin",
-    ".claude-plugin"
+    ".claude-plugin",
+    "install.sh"
   ],
   "engines": {
     "node": ">=22"

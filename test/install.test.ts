@@ -1,0 +1,243 @@
+import { execFileSync, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { existsSync } from "node:fs";
+import {
+  chmod,
+  copyFile,
+  mkdir,
+  mkdtemp,
+  readFile,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+// install.sh, run for real against a small stand-in for Varys packed with `npm pack`, in a home
+// folder of its own, with nothing from the network: Node comes from the PATH or a mirror folder.
+
+const script = resolve("install.sh");
+const realNode = process.execPath;
+const realNpm = join(dirname(realNode), "npm");
+// What the script needs from the system, without the Node on this computer's PATH.
+const tools = [
+  "sh",
+  "uname",
+  "mktemp",
+  "curl",
+  "tar",
+  "gzip",
+  "grep",
+  "head",
+  "cut",
+  "sha256sum",
+  "shasum",
+  "dirname",
+  "basename",
+  "mkdir",
+  "mv",
+  "rm",
+  "chmod",
+  "cat",
+  "sed",
+  "sysctl",
+  "env",
+  "perl",
+];
+
+let dir: string;
+let systemBin: string;
+let tarball: string;
+
+async function makeStandIn(): Promise<string> {
+  const source = join(dir, "stand-in");
+  await mkdir(join(source, "dist", "cli"), { recursive: true });
+  await mkdir(join(source, "plugin", "bin"), { recursive: true });
+  await writeFile(
+    join(source, "package.json"),
+    JSON.stringify({ name: "varys", version: "9.8.7", type: "module" }),
+  );
+  await writeFile(
+    join(source, "dist", "cli", "main.js"),
+    'console.log(["ran", process.execPath, ...process.argv.slice(2)].join(" "));\n',
+  );
+  await copyFile("plugin/bin/varys", join(source, "plugin", "bin", "varys"));
+  execFileSync(realNpm, ["pack", "--pack-destination", dir], {
+    cwd: source,
+    stdio: "ignore",
+    env: { ...process.env, PATH: `${dirname(realNode)}:${process.env.PATH ?? ""}` },
+  });
+  return join(dir, "varys-9.8.7.tgz");
+}
+
+/** A Node download, as nodejs.org lays it out, of this computer's own Node. */
+async function makeMirror(corrupt = false): Promise<string> {
+  const mirror = join(dir, corrupt ? "bad-mirror" : "mirror");
+  const os = process.platform === "darwin" ? "darwin" : "linux";
+  const arch = process.arch === "arm64" ? "arm64" : "x64";
+  const name = `node-v24.0.0-${os}-${arch}`;
+  const bin = join(mirror, "build", name, "bin");
+  await mkdir(bin, { recursive: true });
+  await writeFile(join(bin, "node"), `#!/bin/sh\nexec "${realNode}" "$@"\n`);
+  await writeFile(join(bin, "npm"), `#!/bin/sh\nexec "${realNpm}" "$@"\n`);
+  await chmod(join(bin, "node"), 0o755);
+  await chmod(join(bin, "npm"), 0o755);
+  const folder = join(mirror, "latest-v24.x");
+  await mkdir(folder, { recursive: true });
+  const file = join(folder, `${name}.tar.gz`);
+  execFileSync("tar", ["-czf", file, "-C", join(mirror, "build"), name]);
+  const sum = createHash("sha256")
+    .update(await readFile(file))
+    .digest("hex");
+  await writeFile(
+    join(folder, "SHASUMS256.txt"),
+    `${corrupt ? "0".repeat(64) : sum}  ${name}.tar.gz\n${"1".repeat(64)}  ${name}.tar.xz\n`,
+  );
+  return pathToFileURL(mirror).href;
+}
+
+interface Run {
+  code: number | null;
+  out: string;
+  home: string;
+}
+
+async function install(
+  args: string[],
+  options: { node?: boolean; npmView?: string; env?: Record<string, string> } = {},
+): Promise<Run> {
+  const home = await mkdtemp(join(dir, "home-"));
+  const bin = join(home, "system-bin");
+  await mkdir(bin);
+  if (options.node !== false) await symlink(realNode, join(bin, "node"));
+  if (options.npmView !== undefined) {
+    await writeFile(join(bin, "npm"), `#!/bin/sh\necho "${options.npmView}"\n`);
+    await chmod(join(bin, "npm"), 0o755);
+  } else if (options.node !== false) {
+    await symlink(realNpm, join(bin, "npm"));
+  }
+  const result = spawnSync("sh", [script, "--no-setup", ...args], {
+    cwd: dir,
+    encoding: "utf8",
+    env: {
+      HOME: home,
+      PATH: `${bin}:${systemBin}`,
+      SHELL: "/bin/zsh",
+      npm_config_cache: join(dir, "npm-cache"),
+      ...options.env,
+    },
+  });
+  return { code: result.status, out: `${result.stdout}${result.stderr}`, home };
+}
+
+function varys(home: string, ...args: string[]): string {
+  return execFileSync(join(home, ".local", "bin", "varys"), args, {
+    encoding: "utf8",
+    env: { HOME: home, PATH: systemBin },
+  });
+}
+
+describe.skipIf(process.platform === "win32")("install.sh", () => {
+  beforeAll(async () => {
+    dir = await mkdtemp(join(tmpdir(), "varys-install-"));
+    systemBin = join(dir, "system-bin");
+    await mkdir(systemBin);
+    for (const tool of tools) {
+      const found = spawnSync("sh", ["-c", `command -v ${tool}`], { encoding: "utf8" });
+      const path = found.stdout.trim();
+      if (found.status === 0 && path.startsWith("/")) await symlink(path, join(systemBin, tool));
+    }
+    tarball = await makeStandIn();
+  }, 60_000);
+
+  afterAll(async () => {
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  it("installs a packed Varys with the Node already here, and a varys command that runs it", async () => {
+    const run = await install(["--from", "./varys-9.8.7.tgz"]);
+    expect(run.out).toContain("Varys 9.8.7 in ~/.varys/app");
+    expect(run.code).toBe(0);
+    expect(varys(run.home, "status")).toBe(`ran ${realNode} status\n`);
+    expect(await readFile(join(run.home, ".varys", "node-path"), "utf8")).toContain("node");
+    // Without a terminal, it says what to run next instead of starting setup.
+    expect(run.out).toContain("run this in a terminal: varys setup");
+  }, 60_000);
+
+  it("puts ~/.local/bin on the PATH once, however often it runs", async () => {
+    const first = await install(["--from", tarball]);
+    const again = spawnSync("sh", [script, "--no-setup", "--from", tarball], {
+      encoding: "utf8",
+      env: {
+        HOME: first.home,
+        PATH: `${join(first.home, "system-bin")}:${systemBin}`,
+        SHELL: "/bin/zsh",
+        npm_config_cache: join(dir, "npm-cache"),
+      },
+    });
+    expect(again.status).toBe(0);
+    const zshrc = await readFile(join(first.home, ".zshrc"), "utf8");
+    expect(zshrc.match(/Added by the Varys installer/g)).toHaveLength(1);
+    expect(zshrc).toContain('export PATH="$HOME/.local/bin:$PATH"');
+    expect(first.out).toContain("Open a new terminal first");
+  }, 60_000);
+
+  it("leaves the shell's startup files alone when asked", async () => {
+    const run = await install(["--from", tarball, "--no-modify-path"]);
+    expect(run.code).toBe(0);
+    expect(existsSync(join(run.home, ".zshrc"))).toBe(false);
+    expect(run.out).toContain("~/.local/bin isn't on your PATH");
+  }, 60_000);
+
+  it("downloads Node for Varys alone when there is none, checked against its checksum", async () => {
+    const run = await install(["--from", tarball], {
+      node: false,
+      env: { VARYS_NODE_MIRROR: await makeMirror() },
+    });
+    expect(run.out).toContain("Node 24 for Varys");
+    expect(run.code).toBe(0);
+    const node = join(run.home, ".varys", "node", "bin", "node");
+    expect(await readFile(join(run.home, ".varys", "node-path"), "utf8")).toBe(`${node}\n`);
+    expect(varys(run.home, "now")).toBe(`ran ${realNode} now\n`);
+  }, 60_000);
+
+  it("refuses a Node download whose checksum doesn't match", async () => {
+    const run = await install(["--from", tarball], {
+      node: false,
+      env: { VARYS_NODE_MIRROR: await makeMirror(true) },
+    });
+    expect(run.code).toBe(1);
+    expect(run.out).toContain("doesn't match its published checksum");
+    expect(existsSync(join(run.home, ".varys", "node"))).toBe(false);
+  }, 60_000);
+
+  it("installs nothing from npm while the package called varys isn't this project's", async () => {
+    const run = await install([], { npmView: "git+https://github.com/someone-else/varys.git" });
+    expect(run.code).toBe(1);
+    expect(run.out).toContain("Varys isn't on npm yet");
+    expect(existsSync(join(run.home, ".varys", "app"))).toBe(false);
+  });
+
+  it("leaves a varys command it didn't make where it is", async () => {
+    const home = await mkdtemp(join(dir, "home-"));
+    await mkdir(join(home, ".local", "bin"), { recursive: true });
+    await writeFile(join(home, ".local", "bin", "varys"), "#!/bin/sh\necho mine\n");
+    const run = spawnSync("sh", [script, "--no-setup", "--from", tarball], {
+      encoding: "utf8",
+      env: { HOME: home, PATH: `${dirname(realNode)}:${systemBin}` },
+    });
+    expect(run.status).toBe(1);
+    expect(run.stderr).toContain("isn't the installer's");
+    expect(await readFile(join(home, ".local", "bin", "varys"), "utf8")).toContain("mine");
+  });
+
+  it("says which options there are", () => {
+    const run = spawnSync("sh", [script, "--nope"], { encoding: "utf8" });
+    expect(run.status).toBe(1);
+    expect(run.stderr).toContain("there is no option --nope");
+    expect(spawnSync("sh", [script, "--help"], { encoding: "utf8" }).stdout).toContain("--from");
+  });
+});
