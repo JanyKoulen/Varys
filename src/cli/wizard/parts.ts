@@ -8,6 +8,7 @@ export const setupParts = {
   voice: "how Varys hears you and speaks",
   name: "what Varys calls you",
   permissions: "what Varys may use, and whether it asks out loud before risky steps",
+  routines: "what you want Varys for: its routines",
 } as const;
 
 export type SetupPart = keyof typeof setupParts;

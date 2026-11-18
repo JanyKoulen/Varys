@@ -645,6 +645,12 @@ async function runVarys(
         );
         return openedChatNote(opened);
       },
+      typed: async (text, signal) => {
+        const today = tasks.delegate();
+        if (today === undefined) throw new Error("Varys has no agent of its own to answer in.");
+        app?.log(`you typed to Varys: "${text}"`);
+        return today(text, undefined, signal);
+      },
       learn: (request, onUpdate, signal) =>
         teach.give(
           {

@@ -47,6 +47,7 @@ import {
   sayRequestSchema,
   statusRequestSchema,
   tellRequestSchema,
+  typedRequestSchema,
   useRequestSchema,
   type ViewState,
   type WatchState,
@@ -146,6 +147,8 @@ export interface ControlHandlers {
    * do, e.g. computer use; resolves with what to tell the user.
    */
   openChat?(request: string): Promise<string>;
+  /** Gives today's chat words the user typed; resolves with its answer. */
+  typed?(text: string, signal: AbortSignal): Promise<string>;
   /**
    * Learns the user's voice or face now, calling `onUpdate` as it goes; `signal` stops it.
    * Rejects when Varys can't learn it now, e.g. no camera is on.
@@ -353,6 +356,10 @@ function routes(handlers: ControlHandlers, views: Set<ServerResponse>): Record<s
     })),
     "/open-chat": route(openChatRequestSchema, async ({ request }) => ({
       text: await present(handlers.openChat)(request),
+    })),
+    // Hanging up, e.g. Ctrl+C in setup, stops the agent's answer.
+    "/typed": route(typedRequestSchema, async ({ text }, { hungUp }) => ({
+      answer: await present(handlers.typed)(text, hungUp),
     })),
     // Hanging up, e.g. Ctrl+C in the terminal, stops the lesson; it keeps nothing.
     "/learn": async ({ body, hungUp, response }) => {

@@ -165,6 +165,14 @@ describe("control endpoint", () => {
         }
         return { text: "Watched home for 0:10.", frames: [{ at: 1, note: "0:00", image: "/9g=" }] };
       },
+      async typed(text, signal) {
+        calls.push(["typed", text]);
+        if (text === "wait") {
+          await new Promise((resolve) => signal.addEventListener("abort", resolve));
+          calls.push(["typed stopped"]);
+        }
+        return "Done: every evening at six, I'll tell you what's left on your list.";
+      },
       view: () => viewState,
       stop() {
         calls.push(["stop"]);
@@ -378,6 +386,20 @@ describe("control endpoint", () => {
       ["observe", { seconds: 10, frames: 4, place: "attic" }],
       ["observe", { seconds: 10, frames: 4, place: "slow" }],
     ]);
+  });
+
+  it("gives today's chat typed words, and stops it when the caller hangs up", async () => {
+    const client = createControlClient({ home });
+    await expect(client.typed({ text: "Make this a routine: what's left, at six" })).resolves.toBe(
+      "Done: every evening at six, I'll tell you what's left on your list.",
+    );
+    const stop = new AbortController();
+    const waiting = client.typed({ text: "wait" }, stop.signal);
+    await vi.waitFor(() => expect(calls).toContainEqual(["typed", "wait"]));
+    stop.abort();
+    await expect(waiting).rejects.toThrow();
+    await vi.waitFor(() => expect(calls).toContainEqual(["typed stopped"]));
+    await expect(client.typed({ text: "" })).rejects.toThrow(ControlError);
   });
 
   it("validates requests", async () => {

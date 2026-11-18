@@ -118,6 +118,10 @@ function fakeClient(fail = false) {
       calls.push(["openChat", request]);
       return "Opened a new chat in the user's Claude app.";
     },
+    async typed(request) {
+      calls.push(["typed", request]);
+      return "";
+    },
     async pair() {
       return { links: [], expiresAt: 0 };
     },

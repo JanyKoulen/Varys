@@ -52,7 +52,9 @@ import {
   sensorsResponseSchema,
   statusResponseSchema,
   type TellRequest,
+  type TypedRequest,
   tellResponseSchema,
+  typedResponseSchema,
   type UseRequest,
   type UseResponse,
   useResponseSchema,
@@ -66,6 +68,8 @@ import {
 
 /** Time allowed for Varys to wait for a reply in progress and say the question. */
 const askSpeakingMs = 120_000;
+/** Today's chat answering typed words: as long as a spoken request may take, and a question. */
+const typedAnswerMs = 10 * 60_000;
 /** A lesson waits for a download, says what to do, then listens or looks for under a minute. */
 const lessonMs = 5 * 60_000;
 export class ControlError extends Error {}
@@ -138,6 +142,11 @@ export interface ControlClient {
   handOff(request: HandOffRequest): Promise<string>;
   /** Opens a new chat the user drives, with the request typed in; resolves with what to tell them. */
   openChat(request: OpenChatRequest): Promise<string>;
+  /**
+   * Gives today's chat with Varys words the user typed, as if said out loud; resolves with its
+   * answer. `signal` stops it.
+   */
+  typed(request: TypedRequest, signal?: AbortSignal): Promise<string>;
   /**
    * Learns the user's voice or face now, calling `onUpdate` as it goes; `signal` stops it.
    * Rejects when Varys can't learn it now.
@@ -338,6 +347,14 @@ export function createControlClient(paths: Pick<VarysPaths, "home">): ControlCli
     async openChat(request) {
       const { text } = await answer(post("/open-chat", request, 15_000), openChatResponseSchema);
       return text;
+    },
+    async typed(request, signal) {
+      // The agent may work a while, and ask the user out loud before a step.
+      const reply = await answer(
+        post("/typed", request, typedAnswerMs, signal),
+        typedResponseSchema,
+      );
+      return reply.answer;
     },
     async learn(request, onUpdate = () => {}, signal) {
       let response: Response;

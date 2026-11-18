@@ -74,6 +74,7 @@ export async function runWizardInTerminal(context: {
       paths,
       env,
       prompter,
+      chat: client,
       tryIt: {
         startVarys,
         client,

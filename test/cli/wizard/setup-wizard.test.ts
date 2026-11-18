@@ -1,6 +1,6 @@
 import type { ChildProcess } from "node:child_process";
 import { EventEmitter, once } from "node:events";
-import { access, mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
+import { access, mkdir, mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -38,8 +38,15 @@ function scripted(answers: unknown[]) {
       const answer = next("select", question || choices.map((choice) => choice.label).join("/"));
       return (choices.find((choice) => choice.label === answer)?.value ?? answer) as never;
     },
+    // The routines question comes last: a test that doesn't answer it with a list or Esc keeps
+    // the routines as they are.
     multiSelect: async (question, choices) =>
-      next("multiSelect", question || choices.map((choice) => choice.label).join("/")) as never,
+      Array.isArray(answers[0]) || answers[0] === skipped
+        ? (next(
+            "multiSelect",
+            question || choices.map((choice) => choice.label).join("/"),
+          ) as never)
+        : skipped,
     toggles: async ({ rows }) => {
       for (const row of rows()) shown.push(`${row.label}: ${row.status}`);
     },
@@ -174,10 +181,10 @@ describe("setup wizard", () => {
       ...deps(prompter),
       env: { OPENAI_API_KEY: "sk-real-key", ELEVENLABS_API_KEY: "el-key" },
     });
-    const start = shown.indexOf("# Found on this computer (step 1 of 5)");
+    const start = shown.indexOf("# Found on this computer (step 1 of 6)");
     const found = shown.slice(
       start + 1,
-      shown.indexOf("# Which of your agents get Varys? (step 2 of 5)"),
+      shown.indexOf("# Which of your agents get Varys? (step 2 of 6)"),
     );
     expect(start).toBeGreaterThan(-1);
     expect(found).toContain("✓ Coding agents: Claude Code");
@@ -189,7 +196,7 @@ describe("setup wizard", () => {
   it("takes OpenAI for both without asking on Quick when its key is there", async () => {
     const { prompter, shown } = scripted(["Quick", "Sam"]);
     await runSetupWizard({ ...deps(prompter), env: { OPENAI_API_KEY: "sk-real-key" } });
-    expect(shown).toContain("# Hearing and speaking (step 3 of 5)");
+    expect(shown).toContain("# Hearing and speaking (step 3 of 6)");
     expect(shown.some((line) => line.includes("Mix and match"))).toBe(false);
     expect(shown).toContain(
       "✓ Your OpenAI key works (from the OPENAI_API_KEY environment variable)",
@@ -214,7 +221,7 @@ describe("setup wizard", () => {
   it("goes Quick when the user presses Esc at the first question", async () => {
     const { prompter, shown } = scripted([skipped, "Sam"]);
     await runSetupWizard(deps(prompter));
-    expect(shown).toContain("# Hearing and speaking (step 3 of 5)");
+    expect(shown).toContain("# Hearing and speaking (step 3 of 6)");
   });
 
   describe("run again", () => {
@@ -230,7 +237,7 @@ describe("setup wizard", () => {
       expect(code).toBe(0);
       expect(shown).toContain("Varys is already set up on this computer.");
       expect(shown).toContain("? Keep it/Review/Start over");
-      expect(shown).toContain("# Your name (step 4 of 5)");
+      expect(shown).toContain("# Your name (step 4 of 6)");
       expect(shown).toContain("✓ Varys calls you Sam");
       expect(shown.filter((line) => line.startsWith("? "))).toHaveLength(1);
     });
@@ -307,6 +314,16 @@ describe("setup wizard", () => {
       expect((await config()).conversation?.userName).toBe("Alex");
     });
 
+    it("asks what Varys is for and writes the picked routines at once", async () => {
+      const { prompter, shown } = scripted([["agent-done", "leave"]]);
+      expect(await runSetupPart(deps(prompter), "routines")).toBe(0);
+      expect(shown).toContain("# What do you want Varys for?");
+      expect(shown).toContain("✓ On: When I leave, remember where I left off");
+      expect(shown.at(-1)).toBe("└ Done.");
+      const routines = join(root, "varys", "Varys General", "routines");
+      expect((await readdir(routines)).sort()).toEqual(["agent-done.md", "leave.md"]);
+    });
+
     it("says when a download didn't finish, and how to try again", async () => {
       const { prompter, shown } = scripted(["This computer for both", false]);
       const failing: ModelInstaller = {
@@ -331,8 +348,9 @@ describe("setup wizard", () => {
     const { prompter, shown } = scripted(["Custom", skipped, "OpenAI for both", "sk-good", "Sam"]);
     await runSetupWizard(deps(prompter, { platform: "darwin" }));
     expect(shown).toContain("· ask what Varys and its chats may use on this Mac");
-    expect(shown).toContain("# Finishing up (step 5 of 6)");
-    expect(shown).toContain("# Permissions (step 6 of 6)");
+    expect(shown).toContain("# Finishing up (step 5 of 7)");
+    expect(shown).toContain("# Permissions (step 6 of 7)");
+    expect(shown).toContain("# What do you want Varys for? (step 7 of 7)");
   });
 
   it("asks for a key, and moves to local voices when OpenAI turns it down", async () => {

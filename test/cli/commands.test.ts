@@ -189,6 +189,9 @@ function fakeClient(
     async openChat() {
       return "";
     },
+    async typed() {
+      return "";
+    },
     async pair() {
       check();
       return {

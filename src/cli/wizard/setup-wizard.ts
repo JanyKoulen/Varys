@@ -2,6 +2,7 @@ import type { ChildProcess } from "node:child_process";
 import { rename } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
+import type { ControlClient } from "../../control/control-client.js";
 import { exists } from "../../core/files.js";
 import type { Output } from "../../core/output.js";
 import type { VarysPaths } from "../../core/paths.js";
@@ -28,6 +29,7 @@ import { findKeys, showFound } from "./steps/found.js";
 import { hearingAndSpeakingStep } from "./steps/hearing-and-speaking.js";
 import { nameStep } from "./steps/name.js";
 import { type MacSwitches, permissionsStep } from "./steps/permissions.js";
+import { routinesStep } from "./steps/routines.js";
 import { welcomeStep } from "./steps/welcome.js";
 import { type TryItDependencies, tryIt } from "./try-it.js";
 
@@ -52,6 +54,8 @@ export interface WizardDependencies {
   checkKey?: (service: ProviderKey, key: string) => Promise<KeyCheck>;
   /** Checks everything at the end; resolves with the number of problems. */
   verify?: (output: Output) => Promise<number>;
+  /** The running Varys's own chat, which writes a routine from the user's words. */
+  chat?: Pick<ControlClient, "typed">;
   /** Starts Varys afterwards and has the user try it; without it, setup ends at the checks. */
   tryIt?: TryItDependencies;
 }
@@ -135,6 +139,12 @@ export async function runSetupPart(deps: WizardDependencies, part: SetupPart): P
       case "name":
         await nameStep(p, paths.config);
         break;
+      case "routines":
+        await routinesStep(p, {
+          folder: paths.routines,
+          ...(deps.chat === undefined ? {} : { client: deps.chat }),
+        });
+        break;
       case "permissions":
         await permissionsStep(p, {
           env,
@@ -152,7 +162,9 @@ export async function runSetupPart(deps: WizardDependencies, part: SetupPart): P
       return 1;
     }
     p.outro(
-      part === "permissions" ? "Done." : "Saved. A running Varys uses it once it starts again.",
+      part === "permissions" || part === "routines"
+        ? "Done."
+        : "Saved. A running Varys uses it once it starts again.",
     );
     return 0;
   } catch (error) {
@@ -165,7 +177,7 @@ async function runSteps(deps: WizardDependencies, signal: AbortSignal): Promise<
   const { paths, env, prompter: p } = deps;
   const mac = (deps.platform ?? process.platform) === "darwin";
   // The Mac's permissions are a step of their own, after the downloads.
-  const steps = (deps.tryIt === undefined ? 5 : 8) + (mac ? 1 : 0);
+  const steps = (deps.tryIt === undefined ? 6 : 9) + (mac ? 1 : 0);
   const step = (n: number) => `step ${n} of ${steps}`;
   const userHome = deps.userHome ?? homedir();
   const cli = deps.cliCommand ?? defaultCliCommand();
@@ -291,6 +303,7 @@ async function runSteps(deps: WizardDependencies, signal: AbortSignal): Promise<
           "work",
         );
   if (deps.tryIt === undefined) {
+    await routinesStep(p, { folder: paths.routines }, { step: step(steps), ask: pace !== "keep" });
     p.say("");
     p.say(
       "New Claude Code sessions can now reach you out loud through Varys. Restart the ones that are open.",
@@ -318,7 +331,15 @@ async function runSteps(deps: WizardDependencies, signal: AbortSignal): Promise<
       first: mac ? 7 : 6,
       hears,
     });
-    await learnYou(p, trying.client, { step: step(steps) });
+    await learnYou(p, trying.client, { step: step(steps - 1) });
+    await routinesStep(
+      p,
+      {
+        folder: paths.routines,
+        ...(varys === undefined || deps.chat === undefined ? {} : { client: deps.chat }),
+      },
+      { step: step(steps), ask: pace !== "keep" },
+    );
     p.say("");
     p.say("Things to try out loud:", "ink");
     p.say('  "Hey Varys, what\'s the weather like today?"', "quiet");
