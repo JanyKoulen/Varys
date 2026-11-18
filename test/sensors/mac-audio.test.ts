@@ -3,7 +3,7 @@ import { EventEmitter } from "node:events";
 import { PassThrough } from "node:stream";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { FRAME_SAMPLES } from "../../src/sensors/call-audio.js";
-import { createMacAudioPeer } from "../../src/sensors/mac-audio.js";
+import { askMicrophone, createMacAudioPeer } from "../../src/sensors/mac-audio.js";
 
 interface FakeHelper {
   process: ChildProcess;
@@ -306,5 +306,37 @@ describe("Mac audio", () => {
     }
     expect(t.helpers).toHaveLength(6);
     expect(t.closed()).toBe(true);
+  });
+});
+
+describe("askMicrophone", () => {
+  it("is a yes once the helper hears, and a no when it stops for want of the microphone", async () => {
+    const allowed = fakeHelper();
+    const kill = vi.spyOn(allowed.process, "kill");
+    const yes = askMicrophone("/bin/varys-audio", { spawn: () => allowed.process });
+    allowed.stderr.write("ready\n");
+    await expect(yes).resolves.toBe(true);
+    expect(kill).toHaveBeenCalled();
+
+    const denied = fakeHelper();
+    const no = askMicrophone("/bin/varys-audio", { spawn: () => denied.process });
+    denied.process.emit("close", 2);
+    await expect(no).resolves.toBe(false);
+
+    const broken = fakeHelper();
+    const unknown = askMicrophone("/bin/varys-audio", { spawn: () => broken.process });
+    broken.process.emit("close", 1);
+    await expect(unknown).resolves.toBeUndefined();
+  });
+
+  it("stops the question when the caller no longer waits for it", async () => {
+    const helper = fakeHelper();
+    const stop = new AbortController();
+    const asked = askMicrophone("/bin/varys-audio", {
+      spawn: () => helper.process,
+      signal: stop.signal,
+    });
+    stop.abort();
+    await expect(asked).resolves.toBeUndefined();
   });
 });

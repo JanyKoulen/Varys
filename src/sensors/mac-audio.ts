@@ -153,6 +153,39 @@ async function compile(plist: string, path: string, flags: string[]): Promise<st
   }
 }
 
+/**
+ * Has macOS ask for the microphone now, the way it asks when Varys first listens: starts the
+ * helper, which asks before anything else, and stops it once it has the answer. Resolves with
+ * whether the microphone is allowed, or undefined when the helper stopped for another reason.
+ */
+export function askMicrophone(
+  helper: string,
+  options: { signal?: AbortSignal; spawn?: (path: string) => ChildProcess } = {},
+): Promise<boolean | undefined> {
+  // Fd 3 is open, as the helper writes its levels there once it hears.
+  const start =
+    options.spawn ?? ((path) => spawn(path, [], { stdio: ["pipe", "ignore", "pipe", "pipe"] }));
+  const child = start(helper);
+  return new Promise<boolean | undefined>((resolve) => {
+    const answer = (allowed: boolean | undefined) => {
+      resolve(allowed);
+      options.signal?.removeEventListener("abort", stop);
+      child.stdin?.end();
+      child.kill();
+    };
+    const stop = () => answer(undefined);
+    options.signal?.addEventListener("abort", stop, { once: true });
+    // It says "ready" once it hears, which it does only when allowed; code 2 is a no.
+    eachLine(child.stderr, (line) => {
+      if (line === "ready") answer(true);
+    });
+    // After its last words on stderr, so a "ready" just before it stopped still counts.
+    child.on("close", (code) => answer(code === 2 ? false : undefined));
+    child.on("error", () => answer(undefined));
+    child.stdin?.on("error", () => {});
+  });
+}
+
 export interface MacAudioOptions {
   helper: string;
   log: (line: string) => void;

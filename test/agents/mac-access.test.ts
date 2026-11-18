@@ -5,6 +5,7 @@ import {
   accessibilitySettings,
   appRunningVarys,
   askPermission,
+  checkMicrophone,
   checkPermission,
   hasAccessibility,
   macPermissions,
@@ -95,5 +96,18 @@ describe("accessibilityRule", () => {
   });
   it("says nothing elsewhere", () => {
     expect(accessibilityRule({}, "linux")).toBe("");
+  });
+});
+
+describe("checkMicrophone", () => {
+  it("reads macOS's answer for the app Varys runs in, without asking", async () => {
+    const scripts: string[] = [];
+    const mac = { platform: "darwin" as const };
+    expect(await checkMicrophone({ ...mac, run: answers("3", scripts) })).toBe("allowed");
+    expect(await checkMicrophone({ ...mac, run: answers("2") })).toBe("denied");
+    expect(await checkMicrophone({ ...mac, run: answers("0") })).toBe("unasked");
+    expect(await checkMicrophone({ ...mac, run: answers("") })).toBeUndefined();
+    expect(scripts[0]).toContain("authorizationStatusForMediaType");
+    expect(await checkMicrophone({ platform: "linux", run: answers("3") })).toBeUndefined();
   });
 });

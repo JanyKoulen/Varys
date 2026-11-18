@@ -70,6 +70,15 @@ export const macPermissions: readonly MacPermission[] = [
   },
 ];
 
+/**
+ * The microphone switch for the app Varys runs in. On a Mac, Varys hears through a small helper
+ * of its own (see sensors/mac-audio.ts), which counts as part of that app too.
+ */
+export const microphoneSettings = pane("Microphone");
+
+/** Whether the app Varys runs in may use the microphone, or that macOS hasn't asked yet. */
+export type MicrophoneAccess = "allowed" | "denied" | "unasked";
+
 /** The page in System Settings where Accessibility is turned on for an app. */
 export const accessibilitySettings = pane("Accessibility");
 
@@ -173,6 +182,32 @@ export async function checkPermission(
         // Checking asks the user the first time, so only `askPermission` does it.
         return undefined;
     }
+  } catch {
+    return undefined;
+  }
+}
+
+/** AVAuthorizationStatus: not asked yet, restricted (by whoever manages the Mac), denied, allowed. */
+const microphoneStatuses: Record<string, MicrophoneAccess> = {
+  "0": "unasked",
+  "1": "denied",
+  "2": "denied",
+  "3": "allowed",
+};
+
+/**
+ * Whether the app Varys runs in may use the microphone, without asking: undefined when that
+ * can't be told, or not on a Mac. macOS asks the first time the helper listens.
+ */
+export async function checkMicrophone(
+  options: Omit<CheckOptions, "probe" | "home"> = {},
+): Promise<MicrophoneAccess | undefined> {
+  if ((options.platform ?? process.platform) !== "darwin") return undefined;
+  try {
+    const status = await (options.run ?? runScript)(
+      "ObjC.import('AVFoundation'); $.AVCaptureDevice.authorizationStatusForMediaType($.AVMediaTypeAudio)",
+    );
+    return microphoneStatuses[status];
   } catch {
     return undefined;
   }

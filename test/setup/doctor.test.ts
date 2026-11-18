@@ -49,6 +49,7 @@ describe("doctor", () => {
       env: { SHELL: "/bin/zsh" },
       // macOS's own switches belong to whichever terminal runs the tests.
       macSwitch: async () => undefined,
+      macMicrophone: async () => undefined,
       userHome: user(),
       cliCommand: cli,
       models: async () => [{ label: "wake word (wake-word)", installed: true }],
@@ -172,6 +173,21 @@ describe("doctor", () => {
     expect(lines).toContain(
       "- Doesn't know your face yet (0 of 3), so it can't tell you from others on camera. While Varys runs, `varys learn face` learns it from a few seconds at the camera.",
     );
+  });
+
+  it("says when the Mac's microphone is off for the terminal, unless Varys doesn't use it", async () => {
+    await healthy();
+    expect(await doctor(deps({ macMicrophone: async () => "denied" }))).toBe(1);
+    expect(errors).toEqual([
+      "! Mac Microphone: off, so Varys can't hear you through the Mac's own microphone.",
+      "  Fix: turn on the app you start Varys from in System Settings > Privacy & Security > Microphone, then start Varys again.",
+    ]);
+
+    lines.length = 0;
+    const config = JSON.parse(await readFile(paths().config, "utf8"));
+    await writeFile(paths().config, JSON.stringify({ ...config, macAudio: false }));
+    expect(await doctor(deps({ macMicrophone: async () => "denied" }))).toBe(0);
+    expect(lines.some((line) => line.includes("Mac Microphone"))).toBe(false);
   });
 
   it("says when risky steps aren't asked out loud", async () => {

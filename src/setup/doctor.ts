@@ -11,7 +11,15 @@ import {
   findAgentKind,
   noAgentId,
 } from "../agents/kinds.js";
-import { checkPermission, type MacPermission, macPermissions } from "../agents/mac-access.js";
+import {
+  appRunningVarys,
+  checkMicrophone,
+  checkPermission,
+  type MacPermission,
+  type MicrophoneAccess,
+  macPermissions,
+  switchAdvice,
+} from "../agents/mac-access.js";
 import { runCommand } from "../agents/process.js";
 import { inboxAnswers } from "../agents/session-inbox.js";
 import type {
@@ -23,7 +31,7 @@ import { exists } from "../core/files.js";
 import type { Output } from "../core/output.js";
 import type { VarysPaths } from "../core/paths.js";
 import { traceFilePath } from "../core/trace-file.js";
-import { errorMessage } from "../core/unknown.js";
+import { errorMessage, recordOrEmpty } from "../core/unknown.js";
 import { profileFileName, profileMaxChars } from "../memory/profile.js";
 import { loadRoutines } from "../routines/load.js";
 import { parseVisionConfig } from "../vision/config.js";
@@ -85,6 +93,8 @@ export interface DoctorDependencies {
   now?: () => Date;
   /** Whether a Mac permission switch is on for the app Varys runs in; macOS's own by default. */
   macSwitch?: (id: MacPermission["id"]) => Promise<boolean | undefined>;
+  /** Whether the app Varys runs in may use the microphone; macOS's own answer by default. */
+  macMicrophone?: () => Promise<MicrophoneAccess | undefined>;
 }
 
 /** The first Claude Code with cross-session messaging, which Varys delivers the user's words by. */
@@ -161,6 +171,7 @@ export async function doctor(deps: DoctorDependencies): Promise<number> {
   await checkProfile(paths, report);
   await checkLearned(deps, settings.config, report);
   await checkRunningVarys(deps, report);
+  await checkMacMicrophone(deps, settings.config, report);
   await checkMacSwitches(deps, report);
 
   const problems = report.problems();
@@ -657,6 +668,27 @@ async function checkRunningVarys(deps: DoctorDependencies, report: Report): Prom
     await checkAudio(deps, report);
     await checkCameras(deps, report);
     await checkInboxes(deps, report);
+  }
+}
+
+/**
+ * On a Mac, Varys hears through the Mac's own microphone, which macOS allows per app: the one
+ * Varys runs in. Turned off there, Varys falls back to a browser tab and can't hear without it.
+ */
+async function checkMacMicrophone(
+  deps: DoctorDependencies,
+  config: unknown,
+  { pass, problem }: Report,
+) {
+  if (recordOrEmpty(config).macAudio === false) return;
+  const access = await (deps.macMicrophone ?? (() => checkMicrophone()))();
+  if (access === "allowed") {
+    pass("Mac Microphone: on, so Varys hears you through the Mac's own microphone");
+  } else if (access === "denied") {
+    problem(
+      "Mac Microphone: off, so Varys can't hear you through the Mac's own microphone.",
+      `${switchAdvice(appRunningVarys(deps.env), "Microphone")}, then start Varys again.`,
+    );
   }
 }
 
