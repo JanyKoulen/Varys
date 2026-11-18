@@ -125,7 +125,7 @@ describe("setup wizard", () => {
     >;
 
   it("connects Claude Code, keeps a working key from the environment and saves the name", async () => {
-    const { prompter, shown } = scripted(["Custom", "OpenAI for both", "User One"]);
+    const { prompter, shown } = scripted(["Custom", skipped, "OpenAI for both", "User One"]);
     const { code } = await runSetupWizard({
       ...deps(prompter),
       env: { OPENAI_API_KEY: "sk-real-key" },
@@ -148,7 +148,7 @@ describe("setup wizard", () => {
   });
 
   it("says first what it will do and what it downloads, then asks Quick or Custom", async () => {
-    const { prompter, shown } = scripted(["Custom", "OpenAI for both", "sk-good", "Sam"]);
+    const { prompter, shown } = scripted(["Custom", skipped, "OpenAI for both", "sk-good", "Sam"]);
     await runSetupWizard(deps(prompter));
     const plan = shown.slice(0, shown.indexOf("# How do you want to set up?"));
     expect(plan[0]).toBe("┌ eyes, ears and a voice for your coding agent");
@@ -165,15 +165,15 @@ describe("setup wizard", () => {
   });
 
   it("lists what it found before it asks anything else", async () => {
-    const { prompter, shown } = scripted(["Custom", "OpenAI for both", "Sam"]);
+    const { prompter, shown } = scripted(["Custom", skipped, "OpenAI for both", "Sam"]);
     await runSetupWizard({
       ...deps(prompter),
       env: { OPENAI_API_KEY: "sk-real-key", ELEVENLABS_API_KEY: "el-key" },
     });
-    const start = shown.indexOf("# Found on this computer (step 1 of 4)");
+    const start = shown.indexOf("# Found on this computer (step 1 of 5)");
     const found = shown.slice(
       start + 1,
-      shown.indexOf("# How should Varys hear you and speak? (step 2 of 4)"),
+      shown.indexOf("# Which of your agents get Varys? (step 2 of 5)"),
     );
     expect(start).toBeGreaterThan(-1);
     expect(found).toContain("✓ Coding agents: Claude Code");
@@ -185,7 +185,7 @@ describe("setup wizard", () => {
   it("takes OpenAI for both without asking on Quick when its key is there", async () => {
     const { prompter, shown } = scripted(["Quick", "Sam"]);
     await runSetupWizard({ ...deps(prompter), env: { OPENAI_API_KEY: "sk-real-key" } });
-    expect(shown).toContain("# Hearing and speaking (step 2 of 4)");
+    expect(shown).toContain("# Hearing and speaking (step 3 of 5)");
     expect(shown.some((line) => line.includes("Mix and match"))).toBe(false);
     expect(shown).toContain(
       "✓ Your OpenAI key works (from the OPENAI_API_KEY environment variable)",
@@ -210,20 +210,21 @@ describe("setup wizard", () => {
   it("goes Quick when the user presses Esc at the first question", async () => {
     const { prompter, shown } = scripted([skipped, "Sam"]);
     await runSetupWizard(deps(prompter));
-    expect(shown).toContain("# Hearing and speaking (step 2 of 4)");
+    expect(shown).toContain("# Hearing and speaking (step 3 of 5)");
   });
 
   it("counts the Mac's permissions as a step of their own", async () => {
-    const { prompter, shown } = scripted(["Custom", "OpenAI for both", "sk-good", "Sam"]);
+    const { prompter, shown } = scripted(["Custom", skipped, "OpenAI for both", "sk-good", "Sam"]);
     await runSetupWizard(deps(prompter, { platform: "darwin" }));
     expect(shown).toContain("· ask what Varys's chats may do in this Mac's apps");
-    expect(shown).toContain("# Finishing up (step 4 of 5)");
-    expect(shown).toContain("# Permissions (step 5 of 5)");
+    expect(shown).toContain("# Finishing up (step 5 of 6)");
+    expect(shown).toContain("# Permissions (step 6 of 6)");
   });
 
   it("asks for a key, and moves to local voices when OpenAI turns it down", async () => {
     const { prompter, shown } = scripted([
       "Custom",
+      skipped,
       "OpenAI for both",
       "sk-wrong",
       "Use Parakeet and Kokoro on this computer instead",
@@ -245,7 +246,7 @@ describe("setup wizard", () => {
   });
 
   it("never leaves Varys deaf: without a key, it hears and speaks on this computer", async () => {
-    const { prompter, shown } = scripted(["Custom", "OpenAI for both", skipped, "Sam"]);
+    const { prompter, shown } = scripted(["Custom", skipped, "OpenAI for both", skipped, "Sam"]);
     await runSetupWizard(deps(prompter));
     const saved = await config();
     expect(saved.voice).toEqual({
@@ -259,7 +260,7 @@ describe("setup wizard", () => {
   });
 
   it("saves a key that works", async () => {
-    const { prompter, shown } = scripted(["Custom", "OpenAI for both", "sk-good", "Sam"]);
+    const { prompter, shown } = scripted(["Custom", skipped, "OpenAI for both", "sk-good", "Sam"]);
     await runSetupWizard(deps(prompter));
     expect(shown).toContain("✓ Key works. Saved in config.json, which only you can read");
     expect((await config()).openai?.apiKey).toBe("sk-good");
@@ -267,7 +268,7 @@ describe("setup wizard", () => {
   });
 
   it("builds the Mac audio helper while it asks, before Varys first starts", async () => {
-    const { prompter, shown } = scripted(["Custom", "OpenAI for both", "sk-good", "Sam"]);
+    const { prompter, shown } = scripted(["Custom", skipped, "OpenAI for both", "sk-good", "Sam"]);
     const built: string[] = [];
     await runSetupWizard(
       deps(prompter, {
@@ -285,7 +286,7 @@ describe("setup wizard", () => {
   });
 
   it("says once how sound works when the Mac audio helper can't be built", async () => {
-    const { prompter, shown } = scripted(["Custom", "OpenAI for both", "sk-good", "Sam"]);
+    const { prompter, shown } = scripted(["Custom", skipped, "OpenAI for both", "sk-good", "Sam"]);
     await runSetupWizard(
       deps(prompter, {
         platform: "darwin",
@@ -300,10 +301,12 @@ describe("setup wizard", () => {
     );
   });
 
-  it("says how to get Claude Code, and goes on without it when asked", async () => {
+  it("says how to get an agent, and goes on without one when asked", async () => {
     const { prompter, shown } = scripted(["Custom", false, skipped, skipped, skipped]);
     await runSetupWizard(deps(prompter, { claude: false }));
-    expect(shown).toContain("! Claude Code isn't ready: claude-code is not installed.");
+    expect(shown).toContain(
+      "! No coding agent is ready for Varys. Claude Code: claude-code is not installed.",
+    );
     expect(execs).toEqual([]);
     // Esc keeps OpenAI, but without a key Varys hears on this computer.
     expect(shown).toContain(
@@ -312,7 +315,14 @@ describe("setup wizard", () => {
   });
 
   it("says why a download failed, tries again when asked, and ends honestly", async () => {
-    const { prompter, shown } = scripted(["Custom", "OpenAI for both", "sk-good", "Sam", true]);
+    const { prompter, shown } = scripted([
+      "Custom",
+      skipped,
+      "OpenAI for both",
+      "sk-good",
+      "Sam",
+      true,
+    ]);
     let tries = 0;
     const flaky: ModelInstaller = {
       ...model("wake word (wake-word)"),
@@ -336,7 +346,14 @@ describe("setup wizard", () => {
   });
 
   it("goes on without a download when the user skips trying again", async () => {
-    const { prompter, shown } = scripted(["Custom", "OpenAI for both", "sk-good", "Sam", false]);
+    const { prompter, shown } = scripted([
+      "Custom",
+      skipped,
+      "OpenAI for both",
+      "sk-good",
+      "Sam",
+      false,
+    ]);
     const broken: ModelInstaller = {
       ...model("wake word (wake-word)"),
       install: async () => {
@@ -437,7 +454,7 @@ describe("setup wizard", () => {
       };
       // Ctrl+C at the voice, while the download runs.
       const prompter: Prompter = {
-        ...scripted([]).prompter,
+        ...scripted([skipped]).prompter,
         select: async (_question, choices) => {
           if (choices[0]?.value === "quick") return "custom" as never;
           throw new WizardCancelled();
@@ -451,7 +468,12 @@ describe("setup wizard", () => {
 
     it("stops the Varys it started when the user stops setup while it starts", async () => {
       const { tryIt, signals } = startable();
-      const prompter = cancelAt("Starting Varys…", ["Custom", "This computer for both", "Sam"]);
+      const prompter = cancelAt("Starting Varys…", [
+        "Custom",
+        skipped,
+        "This computer for both",
+        "Sam",
+      ]);
       await expect(runSetupWizard(deps(prompter, { tryIt }))).rejects.toBeInstanceOf(
         WizardCancelled,
       );
@@ -463,6 +485,7 @@ describe("setup wizard", () => {
       // Varys starts and says hi; the user stops at "Hey Varys".
       const prompter = cancelAt('Say "Hey Varys" out loud', [
         "Custom",
+        skipped,
         "This computer for both",
         "Sam",
         true,

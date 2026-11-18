@@ -3,7 +3,7 @@ import { homedir } from "node:os";
 import type { Output } from "../../core/output.js";
 import type { VarysPaths } from "../../core/paths.js";
 import { errorMessage } from "../../core/unknown.js";
-import { connectAgents, findAgents } from "../../setup/agents.js";
+import { findAgents } from "../../setup/agents.js";
 import { parseAppConfig, readConfigFile, saveUserName } from "../../setup/config.js";
 import { defaultAgentStatus, defaultCliCommand, doctor } from "../../setup/doctor.js";
 import { checkServiceKey, type KeyCheck } from "../../setup/key-check.js";
@@ -19,6 +19,7 @@ import type { ProviderKey } from "../../voice/provider.js";
 import { stopStartedVarys } from "../stop-varys.js";
 import { learnYou } from "./learn-you.js";
 import { type Prompter, skipped } from "./prompts.js";
+import { agentsStep } from "./steps/agents.js";
 import { findKeys, showFound } from "./steps/found.js";
 import { hearingAndSpeakingStep } from "./steps/hearing-and-speaking.js";
 import { type MacSwitches, permissionsStep } from "./steps/permissions.js";
@@ -153,9 +154,10 @@ function showFailures(p: Prompter, failures: FailedDownload[]): void {
 }
 
 /**
- * The first-run setup in the terminal: checks the computer and connects Claude Code without
- * asking, then asks only what it can't find out (how Varys hears and speaks, a key for a service
- * picked, the user's name), downloading the models meanwhile. Esc skips a question; running it again keeps what's there.
+ * The first-run setup in the terminal: checks the computer, then asks only what it can't find
+ * out (which agents get Varys, how Varys hears and speaks, a key for a service picked, the
+ * user's name), downloading the models meanwhile. Esc skips a question; running it again keeps
+ * what's there.
  */
 export async function runSetupWizard(deps: WizardDependencies): Promise<WizardResult> {
   // Setup stopped part way, e.g. with Ctrl+C, stops its downloads too: hundreds of megabytes
@@ -173,7 +175,7 @@ async function runSteps(deps: WizardDependencies, signal: AbortSignal): Promise<
   const { paths, env, prompter: p } = deps;
   const mac = (deps.platform ?? process.platform) === "darwin";
   // The Mac's permissions are a step of their own, after the downloads.
-  const steps = (deps.tryIt === undefined ? 4 : 7) + (mac ? 1 : 0);
+  const steps = (deps.tryIt === undefined ? 5 : 8) + (mac ? 1 : 0);
   const step = (n: number) => `step ${n} of ${steps}`;
   const userHome = deps.userHome ?? homedir();
   const cli = deps.cliCommand ?? defaultCliCommand();
@@ -209,64 +211,43 @@ async function runSteps(deps: WizardDependencies, signal: AbortSignal): Promise<
     macAudioBuilt = true;
   });
 
-  const find = () =>
-    findAgents({
-      userHome,
-      status,
-      ...(deps.platform === undefined ? {} : { platform: deps.platform }),
-    });
-  let agents = await find();
+  const agents = await findAgents({
+    userHome,
+    status,
+    ...(deps.platform === undefined ? {} : { platform: deps.platform }),
+  });
   showFound(p, agents, findKeys(config, env));
-  const claude = () => agents.find((agent) => agent.id === "claude-code");
-  while (claude()?.ready === false) {
-    p.problem(
-      `Claude Code isn't ready: ${claude()?.reason ?? "not found"}.`,
-      "Install it from https://code.claude.com, then run `claude` once and sign in.",
-    );
-    if (!(await p.enter("Press Enter to check again, or Esc to go on without it."))) break;
-    agents = await find();
-  }
-  const ready = agents.filter((agent) => agent.ready);
-  if (ready.length > 0) {
-    const connected = await connectAgents({
-      agents: ready.map((agent) => agent.id),
-      paths,
-      env,
-      userHome,
-      exec,
-      cli,
-      say: quiet,
-      ...(deps.skillSource === undefined ? {} : { skillSource: deps.skillSource }),
-      ...(deps.packageRoot === undefined ? {} : { packageRoot: deps.packageRoot }),
-      ...(deps.platform === undefined ? {} : { platform: deps.platform }),
-    });
-    for (const { id, label } of ready) {
-      if (connected.agents[id] === true) {
-        p.done(
-          `${label} is connected: its chats can talk to you out loud through Varys${id === "claude-code" && connected.plugin ? " (the Varys plugin)" : ""}`,
-        );
-      } else {
-        p.problem(
-          `${label} is ready, but connecting it to Varys didn't fully work.`,
-          "Run `varys doctor` after setup to see what's missing.",
-        );
-      }
-    }
-  }
   await addStarterRoutines(paths, quiet);
   p.done("Started downloading what hears and sees you, in the background");
 
-  // 2. How Varys hears and speaks.
+  // 2. Which of the user's agents get Varys.
+  await agentsStep(
+    p,
+    {
+      paths,
+      env,
+      userHome,
+      cli,
+      status,
+      exec,
+      ...(deps.skillSource === undefined ? {} : { skillSource: deps.skillSource }),
+      ...(deps.packageRoot === undefined ? {} : { packageRoot: deps.packageRoot }),
+      ...(deps.platform === undefined ? {} : { platform: deps.platform }),
+    },
+    { step: step(2), quick: pace === "quick", found: agents },
+  );
+
+  // 3. How Varys hears and speaks.
   await hearingAndSpeakingStep(
     p,
     { configPath: paths.config, modelsDir: paths.models, env, checkKey },
-    { step: step(2), quick: pace === "quick" },
+    { step: step(3), quick: pace === "quick" },
   );
   config = await readConfigFile(paths.config);
   download.add((await installers(config, paths)).filter((installer) => !installer.background));
 
-  // 3. The user's name.
-  p.heading("What should Varys call you?", step(3));
+  // 4. The user's name.
+  p.heading("What should Varys call you?", step(4));
   const known = parseAppConfig(config).conversation.userName;
   const answered = await p.text("Your name:", known === "the user" ? undefined : known);
   const name = answered === skipped ? undefined : answered;
@@ -277,8 +258,8 @@ async function runSteps(deps: WizardDependencies, signal: AbortSignal): Promise<
     p.note('Varys will just say "you".');
   }
 
-  // 4. Finish the downloads and check it all.
-  p.heading("Finishing up", step(4));
+  // 5. Finish the downloads and check it all.
+  p.heading("Finishing up", step(5));
   // A model that didn't download is tried again while the user wants; one still missing shows
   // up in the check below, with how to get it.
   let failures = await download.wait("Downloading what hears and sees you");
@@ -310,7 +291,7 @@ async function runSteps(deps: WizardDependencies, signal: AbortSignal): Promise<
         ...(helper?.ok === true ? { helper: helper.path } : {}),
         ...(deps.macSwitches === undefined ? {} : { switches: deps.macSwitches }),
       },
-      { step: step(5) },
+      { step: step(6) },
     );
   }
   const found: string[] = [];
@@ -363,7 +344,7 @@ async function runSteps(deps: WizardDependencies, signal: AbortSignal): Promise<
     const varys = await tryIt(p, trying, {
       ...(name === undefined ? {} : { name }),
       step,
-      first: mac ? 6 : 5,
+      first: mac ? 7 : 6,
       hears,
     });
     await learnYou(p, trying.client, { step: step(steps) });
