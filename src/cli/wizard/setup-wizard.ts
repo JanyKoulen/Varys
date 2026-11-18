@@ -1,10 +1,12 @@
 import type { ChildProcess } from "node:child_process";
+import { rename } from "node:fs/promises";
 import { homedir } from "node:os";
+import { dirname, join } from "node:path";
+import { exists } from "../../core/files.js";
 import type { Output } from "../../core/output.js";
 import type { VarysPaths } from "../../core/paths.js";
-import { errorMessage } from "../../core/unknown.js";
 import { findAgents } from "../../setup/agents.js";
-import { parseAppConfig, readConfigFile, saveUserName } from "../../setup/config.js";
+import { readConfigFile } from "../../setup/config.js";
 import { defaultAgentStatus, defaultCliCommand, doctor } from "../../setup/doctor.js";
 import { checkServiceKey, type KeyCheck } from "../../setup/key-check.js";
 import { hearingModels, type ModelInstaller, modelInstallers } from "../../setup/models.js";
@@ -18,10 +20,13 @@ import {
 import type { ProviderKey } from "../../voice/provider.js";
 import { stopStartedVarys } from "../stop-varys.js";
 import { learnYou } from "./learn-you.js";
-import { type Prompter, skipped } from "./prompts.js";
-import { agentsStep } from "./steps/agents.js";
+import { type SetupPart, setupParts } from "./parts.js";
+import type { Prompter } from "./prompts.js";
+import { type AgentsStepDependencies, agentsStep } from "./steps/agents.js";
+import { downloads, finishDownloads, modelName } from "./steps/downloads.js";
 import { findKeys, showFound } from "./steps/found.js";
 import { hearingAndSpeakingStep } from "./steps/hearing-and-speaking.js";
+import { nameStep } from "./steps/name.js";
 import { type MacSwitches, permissionsStep } from "./steps/permissions.js";
 import { welcomeStep } from "./steps/welcome.js";
 import { type TryItDependencies, tryIt } from "./try-it.js";
@@ -56,101 +61,9 @@ export interface WizardResult {
   /** The Varys the wizard started, still running, for the live view to keep. */
   varys?: ChildProcess;
 }
-/** A download that didn't finish, and why. */
-interface FailedDownload {
-  installer: ModelInstaller;
-  reason: string;
-}
-
-/**
- * Downloads models one after another in the background, keeping count for a progress bar, until
- * `signal` aborts.
- */
-function downloads(say: Prompter, signal: AbortSignal) {
-  const queued: ModelInstaller[] = [];
-  let failed: FailedDownload[] = [];
-  let total = 0;
-  let finished = 0;
-  let current = 0;
-  let onProgress = () => {};
-  let running: Promise<void> = Promise.resolve();
-  const run = (installer: ModelInstaller) => {
-    total += installer.bytes;
-    running = running.then(async () => {
-      try {
-        if (!(await installer.installed())) {
-          await installer.install((received) => {
-            current = received;
-            onProgress();
-          }, signal);
-        }
-      } catch (error) {
-        failed.push({ installer, reason: errorMessage(error) });
-      }
-      current = 0;
-      finished += installer.bytes;
-      onProgress();
-    });
-  };
-  return {
-    add(installers: ModelInstaller[]) {
-      for (const installer of installers) {
-        if (queued.some((known) => known.label === installer.label)) continue;
-        queued.push(installer);
-        run(installer);
-      }
-    },
-    /** Downloads again what didn't finish. */
-    retry() {
-      const again = failed;
-      failed = [];
-      total = 0;
-      finished = 0;
-      for (const { installer } of again) run(installer);
-    },
-    /** Shows a progress bar until every download is done; resolves with what failed. */
-    async wait(label: string): Promise<FailedDownload[]> {
-      if (finished < total) {
-        const bar = say.progress(label);
-        onProgress = () => bar.update(Math.min(total, finished + current), total);
-        onProgress();
-        await running;
-        if (failed.length === 0) {
-          bar.end(`Downloaded what hears and sees you (${Math.round(total / 1e6)} MB)`);
-        } else {
-          bar.end("Some downloads didn't finish", false);
-        }
-      } else {
-        await running;
-      }
-      return failed;
-    },
-  };
-}
-
 /** A folder in the user's home as ~/…, the way they'd type it. */
 function shortPath(folder: string, userHome: string): string {
   return folder.startsWith(`${userHome}/`) ? `~/${folder.slice(userHome.length + 1)}` : folder;
-}
-
-/** "wake word (wake-word)" → "wake word". */
-const modelName = (installer: ModelInstaller) => installer.label.replace(/ \(.*\)$/, "");
-
-/** Says which downloads failed and why, grouped by reason: usually one for all. */
-function showFailures(p: Prompter, failures: FailedDownload[]): void {
-  const reasons = new Map<string, string[]>();
-  for (const { installer, reason } of failures) {
-    reasons.set(reason, [...(reasons.get(reason) ?? []), modelName(installer)]);
-  }
-  for (const [reason, names] of reasons) {
-    const end = /[.?!]$/.test(reason) ? "" : ".";
-    const unique = [...new Set(names)];
-    const listed =
-      unique.length === 1
-        ? unique.join("")
-        : `${unique.slice(0, -1).join(", ")} and ${unique.at(-1)}`;
-    p.problem(`Couldn't download the ${listed}: ${reason}${end}`);
-  }
 }
 
 /**
@@ -171,6 +84,83 @@ export async function runSetupWizard(deps: WizardDependencies): Promise<WizardRe
   }
 }
 
+/** What the agents step needs, from the wizard's own dependencies or their defaults. */
+function agentsDependencies(deps: WizardDependencies): AgentsStepDependencies {
+  const { paths, env } = deps;
+  return {
+    paths,
+    env,
+    userHome: deps.userHome ?? homedir(),
+    cli: deps.cliCommand ?? defaultCliCommand(),
+    status: deps.agentStatus ?? defaultAgentStatus(paths),
+    exec: deps.exec ?? defaultExec,
+    ...(deps.skillSource === undefined ? {} : { skillSource: deps.skillSource }),
+    ...(deps.packageRoot === undefined ? {} : { packageRoot: deps.packageRoot }),
+    ...(deps.platform === undefined ? {} : { platform: deps.platform }),
+  };
+}
+
+/**
+ * `varys setup <part>`: one part of setup on its own, to change one thing, then out. Resolves
+ * with the exit code.
+ */
+export async function runSetupPart(deps: WizardDependencies, part: SetupPart): Promise<number> {
+  const { paths, env, prompter: p } = deps;
+  const checkKey =
+    deps.checkKey ?? ((service: ProviderKey, key: string) => checkServiceKey(service, key));
+  const installers = deps.installers ?? modelInstallers;
+  const stopping = new AbortController();
+  try {
+    await prepareHome(paths, "openai", "claude-code", () => {});
+    p.intro(setupParts[part]);
+    let missing = 0;
+    switch (part) {
+      case "voice": {
+        await hearingAndSpeakingStep(p, {
+          configPath: paths.config,
+          modelsDir: paths.models,
+          env,
+          checkKey,
+        });
+        // What the new pick hears and speaks with, downloaded before setup ends.
+        const download = downloads(p, stopping.signal);
+        const config = await readConfigFile(paths.config);
+        download.add((await installers(config, paths)).filter((model) => !model.background));
+        missing = (await finishDownloads(p, download)).length;
+        break;
+      }
+      case "agents":
+        await agentsStep(p, agentsDependencies(deps));
+        break;
+      case "name":
+        await nameStep(p, paths.config);
+        break;
+      case "permissions":
+        await permissionsStep(p, {
+          env,
+          configPath: paths.config,
+          ...(deps.platform === undefined ? {} : { platform: deps.platform }),
+          ...(deps.macSwitches === undefined ? {} : { switches: deps.macSwitches }),
+        });
+        break;
+    }
+    if (missing > 0) {
+      p.outro(
+        "Saved, but a download didn't finish. `varys setup " + part + "` tries again.",
+        "work",
+      );
+      return 1;
+    }
+    p.outro(
+      part === "permissions" ? "Done." : "Saved. A running Varys uses it once it starts again.",
+    );
+    return 0;
+  } catch (error) {
+    stopping.abort();
+    throw error;
+  }
+}
+
 async function runSteps(deps: WizardDependencies, signal: AbortSignal): Promise<WizardResult> {
   const { paths, env, prompter: p } = deps;
   const mac = (deps.platform ?? process.platform) === "darwin";
@@ -180,22 +170,30 @@ async function runSteps(deps: WizardDependencies, signal: AbortSignal): Promise<
   const userHome = deps.userHome ?? homedir();
   const cli = deps.cliCommand ?? defaultCliCommand();
   const status = deps.agentStatus ?? defaultAgentStatus(paths);
-  const exec = deps.exec ?? defaultExec;
   const installers = deps.installers ?? modelInstallers;
   const checkKey =
     deps.checkKey ?? ((service: ProviderKey, key: string) => checkServiceKey(service, key));
   const quiet = () => {};
 
   // Nothing hidden: before it connects or downloads anything, setup says what it asks and does.
+  const before = await exists(paths.config);
   let config = await prepareHome(paths, "openai", "claude-code", quiet);
-  const first = (await installers(config, paths)).filter((installer) => !installer.background);
+  const needed = async () =>
+    (await installers(config, paths)).filter((installer) => !installer.background);
+  let first = await needed();
   const megabytes = Math.round(first.reduce((sum, installer) => sum + installer.bytes, 0) / 1e6);
-  const pace = await welcomeStep(p, {
-    megabytes,
-    agentFolder: shortPath(paths.agent, userHome),
-    mac,
-    tryIt: deps.tryIt !== undefined,
-  });
+  const pace = await welcomeStep(
+    p,
+    { megabytes, agentFolder: shortPath(paths.agent, userHome), mac, tryIt: !!deps.tryIt, before },
+    async () => {
+      // Set aside, not deleted: the user can take a setting back from it.
+      const aside = join(dirname(paths.config), "config-before-start-over.json");
+      await rename(paths.config, aside);
+      config = await prepareHome(paths, "openai", "claude-code", quiet);
+      first = await needed();
+      return shortPath(aside, userHome);
+    },
+  );
 
   // 1. What can be found out without asking.
   p.heading("Found on this computer", step(1));
@@ -221,54 +219,27 @@ async function runSteps(deps: WizardDependencies, signal: AbortSignal): Promise<
   p.done("Started downloading what hears and sees you, in the background");
 
   // 2. Which of the user's agents get Varys.
-  await agentsStep(
-    p,
-    {
-      paths,
-      env,
-      userHome,
-      cli,
-      status,
-      exec,
-      ...(deps.skillSource === undefined ? {} : { skillSource: deps.skillSource }),
-      ...(deps.packageRoot === undefined ? {} : { packageRoot: deps.packageRoot }),
-      ...(deps.platform === undefined ? {} : { platform: deps.platform }),
-    },
-    { step: step(2), quick: pace === "quick", found: agents },
-  );
+  await agentsStep(p, agentsDependencies(deps), {
+    step: step(2),
+    quick: pace !== "custom",
+    found: agents,
+  });
 
   // 3. How Varys hears and speaks.
   await hearingAndSpeakingStep(
     p,
     { configPath: paths.config, modelsDir: paths.models, env, checkKey },
-    { step: step(3), quick: pace === "quick" },
+    { step: step(3), quick: pace !== "custom" },
   );
   config = await readConfigFile(paths.config);
   download.add((await installers(config, paths)).filter((installer) => !installer.background));
 
   // 4. The user's name.
-  p.heading("What should Varys call you?", step(4));
-  const known = parseAppConfig(config).conversation.userName;
-  const answered = await p.text("Your name:", known === "the user" ? undefined : known);
-  const name = answered === skipped ? undefined : answered;
-  if (name !== undefined && name.length <= 60) {
-    await saveUserName(paths.config, name);
-    p.done(`Varys will call you ${name}`);
-  } else {
-    p.note('Varys will just say "you".');
-  }
+  const name = await nameStep(p, paths.config, { step: step(4), ask: pace !== "keep" });
 
   // 5. Finish the downloads and check it all.
   p.heading("Finishing up", step(5));
-  // A model that didn't download is tried again while the user wants; one still missing shows
-  // up in the check below, with how to get it.
-  let failures = await download.wait("Downloading what hears and sees you");
-  while (failures.length > 0) {
-    showFailures(p, failures);
-    if (!(await p.enter("Press Enter to try again, or Esc to go on without them."))) break;
-    download.retry();
-    failures = await download.wait("Downloading again");
-  }
+  const failures = await finishDownloads(p, download);
   const hearing = hearingModels(config);
   const hears = !failures.some(({ installer }) => hearing.includes(modelName(installer)));
   if (!macAudioBuilt) p.say("Building the Mac audio helper (about half a minute)…", "quiet");

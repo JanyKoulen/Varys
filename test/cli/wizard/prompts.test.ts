@@ -241,6 +241,17 @@ describe("prompts", () => {
     expect(value).toBe("here");
   });
 
+  it("puts one bare rail after the intro, whatever comes next", () => {
+    const first = terminal();
+    first.prompter.intro("one part");
+    first.prompter.heading("Your name");
+    expect(first.screen()).toMatch(/one part\n│\n◆ {2}Your name/);
+    const second = terminal();
+    second.prompter.intro("eyes, ears and a voice");
+    second.prompter.say("Setup takes a few minutes.");
+    expect(second.screen()).toMatch(/voice\n│\n│ {2}Setup takes/);
+  });
+
   it("folds a finished step to its heading, its results and its answer", async () => {
     const { prompter, screen } = terminal("\r");
     prompter.intro("eyes, ears and a voice");

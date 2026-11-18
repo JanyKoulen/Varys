@@ -106,7 +106,8 @@ export async function hearingAndSpeakingStep(
     keys,
   );
   p.done(said(ears));
-  if (options.quick === true) {
+  // Said only when Quick changed the pick, not when it kept what was set.
+  if (options.quick === true && !same(ears, now)) {
     p.note(
       isLocal(ears.hearing) && isLocal(ears.speaking)
         ? "No key for a voice service here, so it's the free one. Custom setup offers others."

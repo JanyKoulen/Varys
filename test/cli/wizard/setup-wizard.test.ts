@@ -1,11 +1,15 @@
 import type { ChildProcess } from "node:child_process";
 import { EventEmitter, once } from "node:events";
-import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
+import { access, mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type Prompter, skipped, WizardCancelled } from "../../../src/cli/wizard/prompts.js";
-import { runSetupWizard, type WizardDependencies } from "../../../src/cli/wizard/setup-wizard.js";
+import {
+  runSetupPart,
+  runSetupWizard,
+  type WizardDependencies,
+} from "../../../src/cli/wizard/setup-wizard.js";
 import type { TryItDependencies } from "../../../src/cli/wizard/try-it.js";
 import type { ViewState } from "../../../src/control/control-protocol.js";
 import { varysPaths } from "../../../src/core/paths.js";
@@ -190,7 +194,7 @@ describe("setup wizard", () => {
     expect(shown).toContain(
       "✓ Your OpenAI key works (from the OPENAI_API_KEY environment variable)",
     );
-    expect(shown).toContain("- Custom setup offers other voices.");
+    expect(shown.some((line) => line.includes("Custom setup offers"))).toBe(false);
   });
 
   it("takes this computer for both on Quick when there is no key, and says why", async () => {
@@ -213,10 +217,120 @@ describe("setup wizard", () => {
     expect(shown).toContain("# Hearing and speaking (step 3 of 5)");
   });
 
+  describe("run again", () => {
+    /** Sets up once, on Quick with the name given. */
+    async function setUpOnce(name: string) {
+      await runSetupWizard(deps(scripted(["Quick", name]).prompter));
+    }
+
+    it("offers to keep, review or start over, and keeps everything without a question", async () => {
+      await setUpOnce("Sam");
+      const { prompter, shown } = scripted(["Keep it"]);
+      const { code } = await runSetupWizard(deps(prompter));
+      expect(code).toBe(0);
+      expect(shown).toContain("Varys is already set up on this computer.");
+      expect(shown).toContain("? Keep it/Review/Start over");
+      expect(shown).toContain("# Your name (step 4 of 5)");
+      expect(shown).toContain("✓ Varys calls you Sam");
+      expect(shown.filter((line) => line.startsWith("? "))).toHaveLength(1);
+    });
+
+    it("keeps it on Esc", async () => {
+      await setUpOnce("Sam");
+      const { prompter, shown } = scripted([skipped]);
+      await runSetupWizard(deps(prompter));
+      expect(shown).toContain("✓ Varys calls you Sam");
+    });
+
+    it("asks every question on Review, with what is set now", async () => {
+      await setUpOnce("Sam");
+      const { prompter, shown } = scripted([
+        "Review",
+        ["claude-code"],
+        "This computer for both",
+        "Alex",
+      ]);
+      await runSetupWizard(deps(prompter));
+      expect(shown).toContain("? Your name:");
+      expect((await config()).conversation?.userName).toBe("Alex");
+    });
+
+    it("sets the old settings aside on Start over, then sets up from scratch", async () => {
+      await setUpOnce("Sam");
+      const { prompter, shown } = scripted(["Start over", "Quick", skipped]);
+      await runSetupWizard(deps(prompter));
+      const aside = join(root, "varys", "config-before-start-over.json");
+      expect(shown).toContain(`✓ Your old settings are in ${aside}`);
+      expect(shown).toContain("? Quick/Custom");
+      const old = JSON.parse(await readFile(aside, "utf8")) as {
+        conversation?: { userName?: string };
+      };
+      expect(old.conversation?.userName).toBe("Sam");
+      expect((await config()).conversation?.userName).toBeUndefined();
+    });
+  });
+
+  describe("one part on its own", () => {
+    it("changes the voice and downloads what it needs, and nothing else", async () => {
+      const { prompter, shown } = scripted(["This computer for both"]);
+      const code = await runSetupPart(deps(prompter), "voice");
+      expect(code).toBe(0);
+      expect(shown[0]).toBe("┌ how Varys hears you and speaks");
+      expect(shown.some((line) => line.startsWith("# Found"))).toBe(false);
+      expect(installed).toContain("Kokoro voice");
+      expect(shown.at(-1)).toBe("└ Saved. A running Varys uses it once it starts again.");
+      expect(execs).toEqual([]);
+    });
+
+    it("connects the agents ticked, without the rest of setup", async () => {
+      const { prompter, shown } = scripted([["claude-code"]]);
+      const code = await runSetupPart(deps(prompter), "agents");
+      expect(code).toBe(0);
+      expect(shown[0]).toBe("┌ which of your coding agents get Varys");
+      expect(execs).toContainEqual([
+        "claude",
+        "plugin",
+        "install",
+        "varys@varys",
+        "--scope",
+        "user",
+      ]);
+      expect(installed).toEqual([]);
+    });
+
+    it("asks the name even when there is one", async () => {
+      const { prompter } = scripted(["Sam"]);
+      await runSetupPart(deps(prompter), "name");
+      const again = scripted(["Alex"]);
+      await runSetupPart(deps(again.prompter), "name");
+      expect(again.shown).toContain("? Your name:");
+      expect((await config()).conversation?.userName).toBe("Alex");
+    });
+
+    it("says when a download didn't finish, and how to try again", async () => {
+      const { prompter, shown } = scripted(["This computer for both", false]);
+      const failing: ModelInstaller = {
+        ...model("Kokoro voice"),
+        install: async () => {
+          throw new Error("offline");
+        },
+      };
+      const code = await runSetupPart(
+        deps(prompter, { installers: async () => [failing] }),
+        "voice",
+      );
+      expect(code).toBe(1);
+      expect(shown.at(-1)).toBe(
+        "└ Saved, but a download didn't finish. `varys setup voice` tries again.",
+      );
+      await expect(access(join(root, "varys", "config.json"))).resolves.toBeUndefined();
+    });
+  });
+
   it("counts the Mac's permissions as a step of their own", async () => {
     const { prompter, shown } = scripted(["Custom", skipped, "OpenAI for both", "sk-good", "Sam"]);
     await runSetupWizard(deps(prompter, { platform: "darwin" }));
-    expect(shown).toContain("· ask what Varys's chats may do in this Mac's apps");
+    expect(shown).toContain("· ask what Varys and its chats may use on this Mac");
     expect(shown).toContain("# Finishing up (step 5 of 6)");
     expect(shown).toContain("# Permissions (step 6 of 6)");
   });

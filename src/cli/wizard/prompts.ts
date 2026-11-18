@@ -214,7 +214,15 @@ export function createPrompter(input: WizardInput, output: WizardOutput, level: 
   let step: { text: string } | undefined;
   let rows: Row[] = [];
 
+  // After the intro, a bare rail before the next lines; a heading or the outro brings its own.
+  let railDue = false;
+  const bareRail = () => {
+    if (railDue) write(`${paint("│", "faint")}\n`);
+    railDue = false;
+  };
+
   const emit = (...next: Row[]) => {
+    bareRail();
     for (const row of next) write(`${row.text}\n`);
     rows.push(...next);
   };
@@ -335,10 +343,11 @@ export function createPrompter(input: WizardInput, output: WizardOutput, level: 
       write(
         `${paint("┌", "faint")}  ${paint("▓▒░ V A R Y S ░▒▓", "brand", true)}  ${paint(tagline, "quiet")}\n`,
       );
-      emit({ text: paint("│", "faint"), keep: false });
+      railDue = true;
     },
     outro(text, tone = "good") {
       fold();
+      railDue = false;
       write(`${paint("│", "faint")}\n`);
       const [first = "", ...rest] = wrap(withoutControls(text), room());
       write(`${paint("└", "faint")}  ${paint(first, tone, true)}\n`);
@@ -346,6 +355,7 @@ export function createPrompter(input: WizardInput, output: WizardOutput, level: 
     },
     heading(text, label) {
       fold();
+      railDue = false;
       write(`${paint("│", "faint")}\n`);
       const right = label === undefined ? "" : paint(label, "quiet");
       const gap = Math.max(2, columns() - 3 - width(text) - width(label ?? ""));

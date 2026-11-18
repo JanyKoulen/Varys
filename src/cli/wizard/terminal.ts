@@ -6,8 +6,9 @@ import type { VarysPaths } from "../../core/paths.js";
 import { createDayBook, dayBookFile } from "../../memory/day-session.js";
 import { parseAppConfig, readConfigFile } from "../../setup/config.js";
 import { colorLevel } from "../view/text.js";
+import type { SetupPart } from "./parts.js";
 import { createPrompter, WizardCancelled } from "./prompts.js";
-import { runSetupWizard } from "./setup-wizard.js";
+import { runSetupPart, runSetupWizard } from "./setup-wizard.js";
 
 /** Opens a page in the default browser. */
 export function openUrl(url: string, platform: NodeJS.Platform = process.platform): Promise<void> {
@@ -35,10 +36,24 @@ export async function runWizardInTerminal(context: {
   paths: VarysPaths;
   env: NodeJS.ProcessEnv;
   output: Output;
+  /** One part of setup on its own, as `varys setup voice`. */
+  part?: SetupPart;
 }): Promise<number> {
   const { paths, env } = context;
   const level = colorLevel(process.stdout.getColorDepth?.() ?? 1, env);
   const prompter = createPrompter(process.stdin, process.stdout, level);
+  if (context.part !== undefined) {
+    try {
+      return await runSetupPart({ paths, env, prompter }, context.part);
+    } catch (error) {
+      if (!(error instanceof WizardCancelled)) throw error;
+      context.output.out("");
+      context.output.out("Stopped. Nothing after the last ✓ was saved.");
+      return 130;
+    } finally {
+      prompter.close();
+    }
+  }
   const client = createControlClient(paths);
   const script = process.argv[1] ?? "";
   const startVarys = () =>
