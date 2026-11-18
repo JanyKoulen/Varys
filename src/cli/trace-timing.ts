@@ -16,6 +16,31 @@ const stepOrder = ["handed to Claude", "words", "sentence ready", "sound"];
 /** Seconds for each step of each kind of reply, e.g. "Claude's answer" → "sound" → [2.1, 3.4]. */
 export type Timings = Map<string, Map<string, number[]>>;
 
+/** One timed reply: whose, and the seconds of each step after the user stopped talking. */
+interface TimedReply {
+  who: string;
+  steps: Map<string, number>;
+}
+
+function timedReply(line: string): TimedReply | undefined {
+  const timing = timingLine.exec(line);
+  if (timing === null) return undefined;
+  const steps = new Map<string, number>();
+  for (const part of (timing[2] ?? "").split(", ")) {
+    const parsed = step.exec(part.trim());
+    if (parsed !== null) steps.set(parsed[1] ?? "", Number(parsed[2]));
+  }
+  return { who: timing[1] ?? "", steps };
+}
+
+/** The steps of the last reply of `who` timed in `text`, e.g. "sound" → 2.5 seconds. */
+export function lastTiming(text: string, who: string): Map<string, number> | undefined {
+  return text
+    .split("\n")
+    .map(timedReply)
+    .findLast((reply) => reply?.who === who)?.steps;
+}
+
 export function readTimings(text: string, timings: Timings = new Map()): Timings {
   const add = (who: string, name: string, seconds: number) => {
     const steps = timings.get(who) ?? new Map<string, number[]>();
@@ -26,13 +51,9 @@ export function readTimings(text: string, timings: Timings = new Map()): Timings
   };
   let handedAt: number | undefined;
   for (const line of text.split("\n")) {
-    const timing = timingLine.exec(line);
-    if (timing !== null) {
-      const who = timing[1] ?? "";
-      for (const part of (timing[2] ?? "").split(", ")) {
-        const parsed = step.exec(part.trim());
-        if (parsed !== null) add(who, parsed[1] ?? "", Number(parsed[2]));
-      }
+    const reply = timedReply(line);
+    if (reply !== undefined) {
+      for (const [name, seconds] of reply.steps) add(reply.who, name, seconds);
       continue;
     }
     const handed = handedOn.exec(line);

@@ -541,6 +541,9 @@ describe("setup wizard", () => {
             return [];
           },
           say: async () => ({}),
+          ask: async () => "Yes.",
+          places: async () => [],
+          use: async () => ({ place: "home", ready: true }),
           learn: async () => {
             throw new Error("No microphone is on.");
           },
@@ -614,13 +617,12 @@ describe("setup wizard", () => {
 
     it("stops the Varys it started when the user stops setup at a later step", async () => {
       const { tryIt, signals } = startable();
-      // Varys starts and says hi; the user stops at "Hey Varys".
-      const prompter = cancelAt('Say "Hey Varys" out loud', [
+      // Varys starts and asks whether the user hears it; the user stops there.
+      const prompter = cancelAt("Answer out loud", [
         "Custom",
         skipped,
         "This computer for both",
         "Sam",
-        true,
       ]);
       await expect(runSetupWizard(deps(prompter, { tryIt }))).rejects.toBeInstanceOf(
         WizardCancelled,

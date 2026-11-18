@@ -2,15 +2,19 @@ import type { ChildProcess } from "node:child_process";
 import type { MovedToday } from "../../chats/desktop-app.js";
 import type { ControlClient } from "../../control/control-client.js";
 import type { ViewState } from "../../control/control-protocol.js";
-import { errorMessage } from "../../core/unknown.js";
 import { stopStartedVarys } from "../stop-varys.js";
 import { type Prompter, skipped } from "./prompts.js";
+import { soundCheckStep } from "./steps/sound-check.js";
+import { cameraOn, microphoneOn, soundOn, speakerOn, waitForState } from "./varys-state.js";
 
 /** What the wizard needs to start Varys and have the user try it. */
 export interface TryItDependencies {
   /** Starts `varys start` in the background. */
   startVarys: () => ChildProcess;
-  client: Pick<ControlClient, "watch" | "say" | "sensors" | "learn" | "stop">;
+  client: Pick<
+    ControlClient,
+    "watch" | "say" | "ask" | "places" | "use" | "sensors" | "learn" | "stop"
+  >;
   /** Opens a page in the user's browser. */
   openUrl: (url: string) => Promise<void>;
   platform: NodeJS.Platform;
@@ -25,57 +29,16 @@ export interface TryItDependencies {
   startTimeoutMs?: number;
   /** How long the computer's own microphone and speaker may take to come on. */
   soundWaitMs?: number;
+  /** Today's trace, where Varys times each answer, for the sound check to show. */
+  readTrace?: () => Promise<string | undefined>;
+  /** How long Varys listens for the answer to its question in the sound check. */
+  answerMs?: number;
 }
-
-/** Follows the running Varys until `ready` says yes; keeps trying while it is still starting. */
-export async function waitForState(
-  client: Pick<ControlClient, "watch">,
-  ready: (state: ViewState) => boolean,
-  signal: AbortSignal,
-  onState: (state: ViewState) => void = () => {},
-): Promise<ViewState> {
-  while (!signal.aborted) {
-    const stop = new AbortController();
-    const abort = () => stop.abort();
-    signal.addEventListener("abort", abort);
-    let found: ViewState | undefined;
-    try {
-      await client.watch((state) => {
-        onState(state);
-        if (found === undefined && ready(state)) {
-          found = state;
-          stop.abort();
-        }
-      }, stop.signal);
-    } catch {
-      // Not running yet, or it just restarted.
-    } finally {
-      signal.removeEventListener("abort", abort);
-    }
-    if (found !== undefined) return found;
-    await new Promise((resolve) => setTimeout(resolve, 500));
-  }
-  throw new Error("stopped waiting");
-}
-
-/** The microphone's level as a bar, for a step where the user talks. */
-export const levelBar = (paint: Prompter["paint"], level: number) => {
-  const full = Math.round(Math.min(1, level * 3) * 20);
-  return `${paint("mic", "quiet")} ${paint("█".repeat(full), "listen")}${paint("░".repeat(20 - full), "faint")}`;
-};
-
-export const cameraOn = (state: ViewState) =>
-  state.places.some((place) => place.devices.camera?.on);
-export const microphoneOn = (state: ViewState) =>
-  state.places.some((place) => place.devices.microphone?.on);
-const speakerOn = (state: ViewState) => state.places.some((place) => place.devices.speaker?.on);
-const soundOn = (state: ViewState) => microphoneOn(state) && speakerOn(state);
-const heardWake = (line: string) =>
-  line.startsWith("heard Hey Varys on") || line.startsWith("paying attention on");
 
 /**
- * The second half of setup: starts Varys, lets the camera in from the browser, has Varys say hi
- * and the user say "Hey Varys". Resolves with the Varys it started, for the live view to keep.
+ * The second half of setup, three steps: starts Varys, checks the sound both ways with a first
+ * question, then lets the camera in from the browser. Resolves with the Varys it started, for the
+ * live view to keep.
  */
 export async function tryIt(
   p: Prompter,
@@ -86,6 +49,8 @@ export async function tryIt(
     first: number;
     /** False when what hears "Hey Varys" didn't download, so the user isn't asked to say it. */
     hears?: boolean;
+    /** Quick setup: no choices that have a good default. */
+    quick?: boolean;
   },
 ): Promise<ChildProcess | undefined> {
   const { client } = deps;
@@ -139,31 +104,13 @@ export async function tryIt(
     p.done("Varys is running");
   }
 
-  // The camera: the one thing that needs the browser.
   const first = await waitForState(client, () => true, AbortSignal.timeout(10_000)).catch(
     () => undefined,
   );
   const consoleUrl = first?.consoleUrl;
-  if (first !== undefined && cameraOn(first)) {
-    p.done("A camera is already on");
-  } else if (consoleUrl !== undefined) {
-    p.say(
-      "Varys sees you through this computer's camera, from a browser tab: the one step a terminal can't do.",
-    );
-    if (await p.enter("Press Enter to open the camera page, or Esc to skip.")) {
-      const page = `${consoleUrl}#setup`;
-      await deps.openUrl(page).catch(() => undefined);
-      p.say(`If it didn't open, go to ${page}`, "quiet");
-      const camera = await p.wait("Click Allow camera on the page…", (signal) =>
-        waitForState(client, cameraOn, signal),
-      );
-      if (camera === skipped) p.note("No camera for now. Open the console any time to add it.");
-      else p.done("Camera connected. Keep that tab open so Varys can see you.");
-    }
-  }
 
   // Sound. The Mac's or computer's own microphone and speaker are on as soon as Varys runs, or
-  // the console tab brings them; without them, the steps below could only wait.
+  // the console tab brings them; without them, the sound check could only wait.
   let sound: ViewState | undefined;
   await waitForState(client, soundOn, AbortSignal.timeout(deps.soundWaitMs ?? 5_000), (state) => {
     sound = state;
@@ -189,81 +136,50 @@ export async function tryIt(
       }
     }
   }
-  const canSpeak = sound === undefined || speakerOn(sound);
-  const canListen = sound === undefined || microphoneOn(sound);
-  const turnOn = "Open the console any time and click Start camera and microphone.";
 
-  // Varys speaks.
-  if (!canSpeak) {
-    p.note(`Varys can't say hi without a speaker. ${turnOn}`);
+  const answered = await soundCheckStep(
+    p,
+    {
+      client,
+      ...(deps.readTrace === undefined ? {} : { readTrace: deps.readTrace }),
+      ...(deps.answerMs === undefined ? {} : { answerMs: deps.answerMs }),
+    },
+    {
+      ...(options.name === undefined ? {} : { name: options.name }),
+      step: options.step(options.first + 1),
+      canListen: sound === undefined || microphoneOn(sound),
+      canSpeak: sound === undefined || speakerOn(sound),
+      ...(options.hears === undefined ? {} : { hears: options.hears }),
+      ...(options.quick === undefined ? {} : { quick: options.quick }),
+    },
+  );
+  if (answered) await showToday(p, deps);
+
+  // The camera: the one thing that needs the browser, unless the console tab already brought it.
+  p.heading("Camera", options.step(options.first + 2));
+  const now = await waitForState(client, () => true, AbortSignal.timeout(3_000)).catch(
+    () => undefined,
+  );
+  if (now !== undefined && cameraOn(now)) {
+    p.done("A camera is already on");
+  } else if (consoleUrl === undefined) {
+    p.note("No camera for now. Open the console any time to add it.");
   } else {
-    try {
-      await client.say({ text: `Hi${options.name ? ` ${options.name}` : ""}, I'm Varys.` });
-      const heard = await p.select("Did you hear Varys say hi?", [
-        { value: true, label: "Yes" },
-        { value: false, label: "No" },
-      ]);
-      if (heard === false) {
-        p.note("Check the volume, or press d in the live view to pick another speaker.");
-      }
-    } catch (error) {
-      p.problem(`Varys couldn't speak: ${errorMessage(error)}`);
-    }
-  }
-
-  // The user speaks.
-  p.heading('Say "Hey Varys"', options.step(options.first + 1));
-  if (options.hears === false) {
-    p.problem(
-      "Varys can't hear \"Hey Varys\" yet: what hears it didn't download.",
-      "Run `varys setup` again once the download works; it keeps everything you set.",
+    p.say(
+      "Varys sees you through this computer's camera, from a browser tab: the one step a terminal can't do.",
     );
-    return child;
-  }
-  if (!canListen) {
-    p.note(`Varys can't hear "Hey Varys" without a microphone. ${turnOn}`);
-    return child;
-  }
-  let latest: ViewState | undefined;
-  const live = () => levelBar(p.paint, latest?.levels.at(-1) ?? 0);
-  const seen = new Set((latest ?? first)?.log.map((line) => `${line.at} ${line.text}`) ?? []);
-  const since = Date.now();
-  const woke = await p.wait(
-    'Say "Hey Varys" out loud',
-    (signal) =>
-      waitForState(
-        client,
-        (state) =>
-          state.log.some((line) => !seen.has(`${line.at} ${line.text}`) && heardWake(line.text)),
-        signal,
-        (state) => {
-          latest = state;
-        },
-      ),
-    live,
-  );
-  if (woke === skipped) {
-    p.note('Say "Hey Varys" whenever you like; it also helps Varys learn your voice.');
-    return child;
-  }
-  p.done("Varys heard you");
-  const answer = await p.wait(
-    "Now ask something, like: what time is it?",
-    (signal) =>
-      waitForState(
-        client,
-        (state) => state.conversation.some((line) => line.who === "varys" && line.at > since),
-        signal,
-        (state) => {
-          latest = state;
-        },
-      ),
-    live,
-  );
-  if (answer !== skipped) {
-    const said = answer.conversation.filter((line) => line.who === "varys" && line.at > since);
-    p.done(`Varys: ${said.at(-1)?.text ?? ""}`);
-    await showToday(p, deps);
+    if (await p.enter("Press Enter to open the camera page, or Esc to skip.")) {
+      const page = `${consoleUrl}#setup`;
+      await deps.openUrl(page).catch(() => undefined);
+      p.say(`If it didn't open, go to ${page}`, "quiet");
+      const camera = await p.wait("Click Allow camera on the page…", (signal) =>
+        waitForState(client, cameraOn, signal),
+      );
+      if (camera === skipped) p.note("No camera for now. Open the console any time to add it.");
+      else p.done("Camera connected. Keep that tab open so Varys can see you.");
+    } else {
+      p.note("No camera for now. Open the console any time to add it.");
+    }
   }
   return child;
 }

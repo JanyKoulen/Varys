@@ -177,7 +177,7 @@ async function runSteps(deps: WizardDependencies, signal: AbortSignal): Promise<
   const { paths, env, prompter: p } = deps;
   const mac = (deps.platform ?? process.platform) === "darwin";
   // The Mac's permissions are a step of their own, after the downloads.
-  const steps = (deps.tryIt === undefined ? 6 : 9) + (mac ? 1 : 0);
+  const steps = (deps.tryIt === undefined ? 6 : 10) + (mac ? 1 : 0);
   const step = (n: number) => `step ${n} of ${steps}`;
   const userHome = deps.userHome ?? homedir();
   const cli = deps.cliCommand ?? defaultCliCommand();
@@ -330,6 +330,7 @@ async function runSteps(deps: WizardDependencies, signal: AbortSignal): Promise<
       step,
       first: mac ? 7 : 6,
       hears,
+      quick: pace !== "custom",
     });
     await learnYou(p, trying.client, { step: step(steps - 1) });
     await routinesStep(

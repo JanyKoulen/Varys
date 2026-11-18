@@ -2,7 +2,7 @@ import type { ControlClient } from "../../control/control-client.js";
 import { type LessonKind, lessonLines, lessonWaiting } from "../../senses/lesson-words.js";
 import type { LessonResult, LessonUpdate } from "../../senses/lessons.js";
 import { type Prompter, skipped } from "./prompts.js";
-import { cameraOn, levelBar, microphoneOn, waitForState } from "./try-it.js";
+import { cameraOn, levelBar, microphoneOn, waitForState } from "./varys-state.js";
 
 /**
  * The last step of setup: about twenty seconds in which Varys learns the user's voice, from

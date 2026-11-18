@@ -3,6 +3,7 @@ import { hasClaudeDesktop, moveTodayToDesktop } from "../../chats/desktop-app.js
 import { createControlClient } from "../../control/control-client.js";
 import type { Output } from "../../core/output.js";
 import type { VarysPaths } from "../../core/paths.js";
+import { readTrace } from "../../core/trace-file.js";
 import { createDayBook, dayBookFile } from "../../memory/day-session.js";
 import { parseAppConfig, readConfigFile } from "../../setup/config.js";
 import { colorLevel } from "../view/text.js";
@@ -80,6 +81,7 @@ export async function runWizardInTerminal(context: {
         client,
         openUrl,
         platform: process.platform,
+        readTrace: () => readTrace(paths.logs, new Date()),
         ...(openToday === undefined ? {} : { openToday }),
       },
     });
