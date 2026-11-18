@@ -77,6 +77,67 @@ describe("run queue", () => {
     ]);
   });
 
+  it("lets what the user asked for wait ahead of Varys's own runs", async () => {
+    const controlled = controlledAgent();
+    const queue = createRunQueue(controlled.agent);
+
+    const started: string[] = [];
+    const replies = [
+      queue.run(request("routine")),
+      queue.run(request("own")),
+      queue.run({ ...request("first"), asked: true }),
+      queue.run({ ...request("second"), asked: true }),
+    ];
+    for (let i = 0; i < 4; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      started.push(controlled.running[0]?.runId ?? "");
+      await controlled.finishNext();
+    }
+
+    await Promise.all(replies);
+    expect(started).toEqual(["routine", "first", "second", "own"]);
+    expect(controlled.maxConcurrent()).toBe(1);
+  });
+
+  it("drops Varys's own runs to make room before anything the user asked for", async () => {
+    const controlled = controlledAgent();
+    const queue = createRunQueue(controlled.agent, { maxPending: 2 });
+
+    const active = queue.run(request("active"));
+    const asked = queue.run({ ...request("asked"), asked: true });
+    const own = queue.run(request("own"));
+    const later = queue.run(request("later"));
+
+    // The user's request waited longest, yet Varys's own oldest run goes instead.
+    expect(await own).toMatchObject({ ok: false, error: "busy" });
+    for (let i = 0; i < 3; i++) {
+      await controlled.finishNext();
+    }
+    expect((await Promise.all([active, asked, later])).map((reply) => reply.spoken)).toEqual([
+      "active",
+      "asked",
+      "later",
+    ]);
+  });
+
+  it("drops the oldest of the user's requests only when nothing else waits", async () => {
+    const controlled = controlledAgent();
+    const queue = createRunQueue(controlled.agent, { maxPending: 1 });
+
+    const active = queue.run(request("active"));
+    const oldest = queue.run({ ...request("oldest"), asked: true });
+    const own = queue.run(request("own"));
+    // Varys's own run made room for nobody: it is the one dropped.
+    expect(await own).toMatchObject({ ok: false, error: "busy" });
+    const newest = queue.run({ ...request("newest"), asked: true });
+
+    expect(await oldest).toMatchObject({ ok: false, error: "busy" });
+    await controlled.finishNext();
+    await controlled.finishNext();
+    expect(await active).toMatchObject({ spoken: "active" });
+    expect(await newest).toMatchObject({ spoken: "newest" });
+  });
+
   it("removes a waiting request when it is cancelled", async () => {
     const controlled = controlledAgent();
     const queue = createRunQueue(controlled.agent);

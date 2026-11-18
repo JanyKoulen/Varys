@@ -2,7 +2,10 @@ import type { Agent, AgentReply, AgentRequest } from "../core/providers.js";
 import { errorMessage } from "../core/unknown.js";
 
 export interface RunQueueOptions {
-  /** Runs allowed to wait while one is active. The oldest waiting run is dropped first. */
+  /**
+   * Runs allowed to wait while one is active. When too many wait, the oldest run Varys started by
+   * itself is dropped first; one the user asked for only when nothing else waits.
+   */
   maxPending?: number;
   /**
    * Runs Varys starts by itself (not `asked`) allowed in any hour, in case something keeps
@@ -27,7 +30,11 @@ interface Waiting {
 
 const hourMs = 60 * 60 * 1000;
 
-/** Wraps an agent so that only one run happens at a time, with a short FIFO queue. */
+/**
+ * Wraps an agent so that only one run happens at a time, with a short queue. What the user asks
+ * for waits ahead of runs Varys starts by itself, such as a routine, and is the last to be dropped
+ * when too many wait, the way an operating system lets what someone is waiting on go first.
+ */
 export function createRunQueue(agent: Agent, options: RunQueueOptions = {}): QueuedAgent {
   const maxPending = options.maxPending ?? 3;
   const maxUnasked = options.maxUnaskedRunsPerHour ?? 60;
@@ -60,6 +67,21 @@ export function createRunQueue(agent: Agent, options: RunQueueOptions = {}): Que
     error: "run_limit",
     detail: `${maxUnasked} runs Varys started by itself in the last hour; nobody asked for them (agent.maxUnaskedRunsPerHour in config.json)`,
   } satisfies AgentReply;
+
+  const byVarys = (entry: Waiting) => entry.request.asked !== true;
+
+  /** In line: the user's request after theirs, ahead of the runs Varys started by itself. */
+  function enqueue(entry: Waiting): void {
+    const firstOwn = byVarys(entry) ? -1 : waiting.findIndex(byVarys);
+    if (firstOwn === -1) waiting.push(entry);
+    else waiting.splice(firstOwn, 0, entry);
+  }
+
+  /** The run that makes room: the oldest Varys started by itself, else the oldest waiting. */
+  function makeRoom(): Waiting | undefined {
+    const own = waiting.findIndex(byVarys);
+    return waiting.splice(own === -1 ? 0 : own, 1)[0];
+  }
 
   function release(entry: Waiting, reply: AgentReply): void {
     entry.signal?.removeEventListener("abort", entry.onAbort);
@@ -150,9 +172,9 @@ export function createRunQueue(agent: Agent, options: RunQueueOptions = {}): Que
           },
         };
         signal?.addEventListener("abort", entry.onAbort, { once: true });
-        waiting.push(entry);
+        enqueue(entry);
         while (waiting.length > maxPending + (active ? 0 : 1)) {
-          const dropped = waiting.shift();
+          const dropped = makeRoom();
           if (dropped !== undefined) {
             release(dropped, {
               ok: false,
