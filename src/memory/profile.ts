@@ -1,4 +1,5 @@
 import { readFile } from "node:fs/promises";
+import { writePrivateFile } from "../core/files.js";
 
 /** Varys's living profile of the user, in the agent's memory folder. */
 export const profileFileName = "profile.md";
@@ -14,6 +15,40 @@ export async function readProfile(file: string): Promise<string> {
     return "";
   }
   return text.length > profileMaxChars ? `${text.slice(0, profileMaxChars)}…` : text;
+}
+
+/** One thing the user said about themselves, under a short label, e.g. "Work". */
+export interface ProfileFact {
+  label: string;
+  text: string;
+  /** When it was said, for a line that goes stale, as "(Nov 2026) …". */
+  dated?: Date;
+}
+
+/** What one answer may add to the profile. */
+const maxFactChars = 400;
+
+/**
+ * Starts the profile from what the user said when Varys got to know them, as "Label: text" lines
+ * under their name, once: a profile that already has something in it is left alone. Resolves
+ * with whether it was written.
+ */
+export async function startProfile(
+  file: string,
+  name: string | undefined,
+  facts: readonly ProfileFact[],
+): Promise<boolean> {
+  if ((await readProfile(file)) !== "" || facts.length === 0) return false;
+  const month = new Intl.DateTimeFormat("en-US", { month: "short", year: "numeric" });
+  const line = ({ label, text, dated }: ProfileFact) => {
+    const said = text.trim().replace(/\s+/g, " ").slice(0, maxFactChars);
+    const sentence = `${said.charAt(0).toUpperCase()}${said.slice(1)}`;
+    const ended = /[.!?]$/.test(sentence) ? sentence : `${sentence}.`;
+    return `${label}: ${dated === undefined ? "" : `(${month.format(dated)}) `}${ended}`;
+  };
+  const lines = [...(name === undefined ? [] : [`Name: ${name}.`]), ...facts.map(line)];
+  await writePrivateFile(file, `${lines.join("\n")}\n`);
+  return true;
 }
 
 /** How the profile is kept: short, current, and only what helps. */

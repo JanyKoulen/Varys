@@ -6,6 +6,7 @@ import type { ControlClient } from "../../control/control-client.js";
 import { exists } from "../../core/files.js";
 import type { Output } from "../../core/output.js";
 import type { VarysPaths } from "../../core/paths.js";
+import { profileFileName } from "../../memory/profile.js";
 import { findAgents } from "../../setup/agents.js";
 import { parseAppConfig, readConfigFile } from "../../setup/config.js";
 import { defaultAgentStatus, defaultCliCommand, doctor } from "../../setup/doctor.js";
@@ -27,6 +28,7 @@ import { type AgentsStepDependencies, agentsStep } from "./steps/agents.js";
 import { doneStep, readSetUp } from "./steps/done.js";
 import { downloads, finishDownloads, modelName } from "./steps/downloads.js";
 import { findKeys, showFound } from "./steps/found.js";
+import { getToKnowYouStep } from "./steps/get-to-know-you.js";
 import { hearingAndSpeakingStep } from "./steps/hearing-and-speaking.js";
 import { nameStep } from "./steps/name.js";
 import { type MacSwitches, permissionsStep, realSwitches } from "./steps/permissions.js";
@@ -56,8 +58,11 @@ export interface WizardDependencies {
   checkKey?: (service: ProviderKey, key: string) => Promise<KeyCheck>;
   /** Checks everything at the end; resolves with the number of problems. */
   verify?: (output: Output) => Promise<number>;
-  /** The running Varys's own chat, which writes a routine from the user's words. */
-  chat?: Pick<ControlClient, "typed">;
+  /**
+   * The running Varys: its own chat writes a routine from the user's words, and it asks the
+   * user's questions out loud.
+   */
+  chat?: Pick<ControlClient, "typed" | "ask" | "watch">;
   /** Starts Varys afterwards and has the user try it; without it, setup ends at the checks. */
   tryIt?: TryItDependencies;
   /** The running Varys, for `varys setup sound`. */
@@ -198,7 +203,8 @@ type SetupStep =
   | "sound"
   | "camera"
   | "learn"
-  | "routines";
+  | "routines"
+  | "know-you";
 
 async function runSteps(deps: WizardDependencies, signal: AbortSignal): Promise<WizardResult> {
   const { paths, env, prompter: p } = deps;
@@ -213,6 +219,7 @@ async function runSteps(deps: WizardDependencies, signal: AbortSignal): Promise<
     ...(mac ? (["permissions"] as const) : []),
     ...(deps.tryIt === undefined ? [] : (["start", "sound", "camera", "learn"] as const)),
     "routines",
+    "know-you",
   ];
   const step = (id: SetupStep) => `step ${plan.indexOf(id) + 1} of ${plan.length}`;
   const userHome = deps.userHome ?? homedir();
@@ -342,6 +349,11 @@ async function runSteps(deps: WizardDependencies, signal: AbortSignal): Promise<
       { folder: paths.routines },
       { step: step("routines"), ask: pace !== "keep" },
     );
+    await getToKnowYouStep(
+      p,
+      { profileFile: join(paths.memory, profileFileName), ...(name === undefined ? {} : { name }) },
+      { step: step("know-you"), ask: pace !== "keep" },
+    );
     await finish(routines);
     p.outro("Run `varys` to start it and see what it's doing.", tone);
     return { code };
@@ -373,6 +385,15 @@ async function runSteps(deps: WizardDependencies, signal: AbortSignal): Promise<
         ...(varys === undefined || deps.chat === undefined ? {} : { client: deps.chat }),
       },
       { step: step("routines"), ask: pace !== "keep" },
+    );
+    await getToKnowYouStep(
+      p,
+      {
+        profileFile: join(paths.memory, profileFileName),
+        ...(name === undefined ? {} : { name }),
+        ...(varys === undefined || deps.chat === undefined ? {} : { client: deps.chat }),
+      },
+      { step: step("know-you"), ask: pace !== "keep" },
     );
     await finish(routines);
     if (varys === undefined) {
