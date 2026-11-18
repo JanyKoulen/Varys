@@ -44,6 +44,7 @@ const groups: readonly Group[] = [
       "doctor",
       "permissions",
       "update",
+      "uninstall",
     ],
   },
   {

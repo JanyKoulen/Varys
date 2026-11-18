@@ -6,7 +6,7 @@
 # Varys goes in ~/.varys/app and the `varys` command in ~/.local/bin. It runs on the Node.js
 # already here when that is version 22 or newer; otherwise Node 24 is downloaded, checked against
 # nodejs.org's published checksums, and kept for Varys alone in ~/.varys/node. Running this again
-# updates Varys in place and keeps its settings.
+# updates Varys in place and keeps its settings, and `varys uninstall` takes it out again.
 #
 # Written for sh, so it runs the same with the sh, bash and zsh that Macs and Linux come with.
 set -eu
