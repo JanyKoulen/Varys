@@ -174,6 +174,17 @@ describe("doctor", () => {
     );
   });
 
+  it("says when risky steps aren't asked out loud", async () => {
+    await healthy();
+    const config = JSON.parse(await readFile(paths().config, "utf8"));
+    config.conversation = { ...config.conversation, spokenApprovals: false };
+    await writeFile(paths().config, JSON.stringify(config));
+    expect(await doctor(deps())).toBe(0);
+    expect(lines).toContain(
+      "- Varys doesn't ask out loud before a chat does something risky (conversation.spokenApprovals in config.json).",
+    );
+  });
+
   it("reads what Varys learned from its files, and says when telling apart is off", async () => {
     await healthy();
     const config = JSON.parse(await readFile(paths().config, "utf8"));

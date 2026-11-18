@@ -22,7 +22,10 @@ describe("approvals", () => {
     await rm(dir, { recursive: true, force: true });
   });
 
-  function approvals(answer: (signal: AbortSignal | undefined) => Promise<string>) {
+  function approvals(
+    answer: (signal: AbortSignal | undefined) => Promise<string>,
+    spokenApprovals = true,
+  ) {
     return createApprovals({
       agents: { whose: () => undefined },
       shelf: { task: (_id, _title, state) => shelved.push(state) },
@@ -30,6 +33,7 @@ describe("approvals", () => {
       home: dir,
       retryFile,
       ask: (_question, options) => answer(options.signal),
+      spokenApprovals,
       log: (line) => lines.push(line),
       now: () => Date.now(),
     });
@@ -48,6 +52,18 @@ describe("approvals", () => {
     await expect(asks.allowed(step)).resolves.toBe(false);
     await asks.close();
     await expect(stat(retryFile)).rejects.toThrow();
+  });
+
+  it("leaves the question on screen without asking when spoken approvals are off", async () => {
+    let asked = 0;
+    const asks = approvals(async () => {
+      asked += 1;
+      return "yes";
+    }, false);
+    const result = await asks.approve(step, new AbortController().signal);
+    expect(result.decision).toBe("unclear");
+    expect(asked).toBe(0);
+    expect(lines.at(-1)).toContain("spoken approvals are off");
   });
 
   it("doesn't ask about a session's stopped steps again after a no, until the user talks to it", async () => {

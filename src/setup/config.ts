@@ -134,6 +134,12 @@ export const conversationConfigSchema = z
      */
     onlyYourVoice: z.boolean().default(true),
     /**
+     * When a chat wants to do something risky, Varys reads out what it wants to do and the
+     * user answers yes or no out loud. False leaves the question on the chat's own screen, and
+     * Varys's own chats, which have no one at their screen, don't do it.
+     */
+    spokenApprovals: z.boolean().default(true),
+    /**
      * Each run records a tape on this computer, in ~/.varys/tapes, for a week: when speech was
      * heard, what the live voice sent and where the user's words went, never the audio. The
      * tests can play a tape again to see how Varys does with it now. False records nothing.
@@ -438,11 +444,25 @@ export async function saveVoiceChoice(
   await writeConfigFile(path, next);
 }
 
-/** Keeps what the live voice calls the user. */
-export async function saveUserName(path: string, name: string): Promise<void> {
+/** Keeps one setting of the conversation section, and everything else in the file. */
+async function saveConversationSetting(
+  path: string,
+  key: keyof ConversationConfig,
+  value: unknown,
+): Promise<void> {
   const root = recordOrEmpty(await readConfigFile(path));
   const conversation = recordOrEmpty(root.conversation);
-  await writeConfigFile(path, { ...root, conversation: { ...conversation, userName: name } });
+  await writeConfigFile(path, { ...root, conversation: { ...conversation, [key]: value } });
+}
+
+/** Keeps what the live voice calls the user. */
+export function saveUserName(path: string, name: string): Promise<void> {
+  return saveConversationSetting(path, "userName", name);
+}
+
+/** Keeps whether Varys asks out loud before a chat does something risky. */
+export function saveSpokenApprovals(path: string, on: boolean): Promise<void> {
+  return saveConversationSetting(path, "spokenApprovals", on);
 }
 
 const keyOrder = ["devices", "folders", ...roles];

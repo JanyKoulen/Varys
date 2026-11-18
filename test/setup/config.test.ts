@@ -7,6 +7,7 @@ import {
   parseAppConfig,
   readConfigFile,
   savePlaceChoice,
+  saveSpokenApprovals,
   saveVoiceChoice,
   usesOpenAI,
 } from "../../src/setup/config.js";
@@ -135,6 +136,32 @@ describe("the voice choice in config.json", () => {
         voice: { textToSpeech: { provider: "elevenlabs" }, speechToText: { provider: "parakeet" } },
       }),
     ).toBe(false);
+  });
+});
+
+describe("spoken approvals in config.json", () => {
+  let dir: string;
+  let file: string;
+
+  beforeEach(async () => {
+    dir = await mkdtemp(join(tmpdir(), "varys-config-"));
+    file = join(dir, "config.json");
+  });
+
+  afterEach(async () => {
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  it("are on unless turned off, and turning them off keeps the rest of the file", async () => {
+    expect(parseAppConfig({}).conversation.spokenApprovals).toBe(true);
+    await writeFile(file, JSON.stringify({ conversation: { userName: "User One" }, macAudio: false }));
+    await saveSpokenApprovals(file, false);
+    const saved = await readConfigFile(file);
+    expect(saved).toEqual({
+      conversation: { userName: "User One", spokenApprovals: false },
+      macAudio: false,
+    });
+    expect(parseAppConfig(saved).conversation.spokenApprovals).toBe(false);
   });
 });
 

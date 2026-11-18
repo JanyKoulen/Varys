@@ -604,6 +604,7 @@ export function createApp(parts: AppParts): App {
     home: parts.paths.agent,
     retryFile: retryFilePath(parts.paths),
     ask: (question, options) => control.ask(question, options),
+    spokenApprovals: parts.config.conversation.spokenApprovals,
     log,
     now: () => now().getTime(),
   });

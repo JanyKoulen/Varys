@@ -154,6 +154,7 @@ export async function doctor(deps: DoctorDependencies): Promise<number> {
   });
   const agents = await checkAgents(deps, settings, cli, report);
   await checkHooks(deps, agents, cli, report);
+  checkSpokenApprovals(settings.config, report);
   await checkKeys(deps, settings.config, report);
   await checkModels(deps, settings.config, report);
   await checkRoutines(paths, settings, report);
@@ -438,6 +439,19 @@ async function checkHooks(
     }
   }
   await checkMoreAgents(deps, cli, hooks.claude, { pass, note, problem });
+}
+
+/** Says when risky steps aren't asked out loud, as the user chose in setup. */
+function checkSpokenApprovals(config: unknown, { note }: Report): void {
+  try {
+    if (!parseAppConfig(config).conversation.spokenApprovals) {
+      note(
+        "Varys doesn't ask out loud before a chat does something risky (conversation.spokenApprovals in config.json).",
+      );
+    }
+  } catch {
+    // A broken config was reported above.
+  }
 }
 
 const moreAgentNames = { "gemini-cli": "Gemini CLI", cursor: "Cursor", opencode: "OpenCode" };

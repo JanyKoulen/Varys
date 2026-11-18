@@ -27,6 +27,8 @@ export interface ApprovalsParts {
   retryFile: string;
   /** Asks the user out loud and resolves with what they say. */
   ask: ControlHandlers["ask"];
+  /** Whether the user wants these questions out loud; off leaves them on the chat's screen. */
+  spokenApprovals: boolean;
   log: (line: string) => void;
   now: () => number;
 }
@@ -79,6 +81,10 @@ export function createApprovals(parts: ApprovalsParts): Approvals {
         agent?.name.split(", ")[0] ??
         (run === true || folder === undefined ? "Claude" : agentName("Claude", folder));
       const action = describeToolUse(toolName, toolInput);
+      if (!parts.spokenApprovals) {
+        log(`${who} asked to ${action}: not asked out loud, as spoken approvals are off`);
+        return { decision: "unclear", answer: "" };
+      }
       // Auto mode already stopped this step. After a no, or no answer, Claude often tries another
       // way to do the same thing: that isn't asked again until the user talks to the session.
       const step =

@@ -56,6 +56,7 @@ describe("config", () => {
         statusSounds: true,
         attention: true,
         onlyYourVoice: true,
+        spokenApprovals: true,
         tapes: true,
       },
       macAudio: true,
@@ -91,6 +92,7 @@ describe("config", () => {
         statusSounds: true,
         attention: true,
         onlyYourVoice: true,
+        spokenApprovals: true,
         tapes: true,
       });
     }
@@ -103,6 +105,7 @@ describe("config", () => {
       statusSounds: true,
       attention: true,
       onlyYourVoice: true,
+      spokenApprovals: true,
       tapes: true,
     });
   });
