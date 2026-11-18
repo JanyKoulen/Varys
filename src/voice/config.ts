@@ -1,4 +1,5 @@
 import { readEditedFile } from "../core/files.js";
+import { jsonMistakeWords } from "../core/json-mistake.js";
 import { varysPaths } from "../core/paths.js";
 import { errorCode, errorMessage, recordOrEmpty } from "../core/unknown.js";
 import {
@@ -101,8 +102,7 @@ async function readConfigFile(path: string): Promise<unknown> {
   try {
     return JSON.parse(text);
   } catch (error) {
-    const reason = errorMessage(error);
-    throw new VoiceConfigError(`config.json is not valid JSON: ${reason}`);
+    throw new VoiceConfigError(jsonMistakeWords(path, text, errorMessage(error)));
   }
 }
 

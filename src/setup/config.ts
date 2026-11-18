@@ -4,6 +4,7 @@ import { type CommandAgentSpec, commandAgentSchema } from "../agents/command.js"
 import type { AgentKind, AgentSettings } from "../agents/kind.js";
 import { agentKinds, builtInAgents, defaultAgentId, noAgentId } from "../agents/kinds.js";
 import { readEditedFile, writePrivateFile } from "../core/files.js";
+import { jsonMistakeWords } from "../core/json-mistake.js";
 import { soundEventNames } from "../core/sounds.js";
 import { errorCode, errorMessage, isRecord, recordOrEmpty } from "../core/unknown.js";
 import { type CastSpeakerSettings, castSpeakerDeviceId } from "../sensors/cast-speaker.js";
@@ -468,7 +469,7 @@ export async function readConfigFile(path: string): Promise<Record<string, unkno
   try {
     parsed = JSON.parse(text);
   } catch (error) {
-    throw new ConfigError(`config.json is not valid JSON: ${errorMessage(error)}`);
+    throw new ConfigError(jsonMistakeWords(path, text, errorMessage(error)));
   }
   if (!isRecord(parsed)) {
     const found =
