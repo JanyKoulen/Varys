@@ -477,6 +477,8 @@ describe("control endpoint", () => {
     // As fetch does after a request is cancelled: a fresh connection kept for the next one.
     const idle = createConnection({ host: "127.0.0.1", port: server.port });
     await once(idle, "connect");
+    // Closing it from the server's side is a reset on a Mac, an error nobody else would catch.
+    idle.on("error", () => {});
     const started = performance.now();
     await server.close();
     expect(performance.now() - started).toBeLessThan(1000);

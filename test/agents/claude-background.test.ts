@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -94,7 +94,9 @@ describe("startClaudeBackground", () => {
   let dir: string;
   let record: string;
   beforeEach(async () => {
-    dir = await mkdtemp(join(tmpdir(), "varys-bg-"));
+    // Its real path: on a Mac the temporary folder is under /var, a link to /private/var, and
+    // the started process reports where it really runs.
+    dir = await realpath(await mkdtemp(join(tmpdir(), "varys-bg-")));
     record = join(dir, "calls.jsonl");
   });
   afterEach(async () => {

@@ -117,6 +117,16 @@ describe("the Varys plugin for Claude Code", () => {
       return JSON.parse(stdout) as { node: string; args: string[] };
     };
 
+    /**
+     * A Node that always fails, made here: `/bin/false` is `/usr/bin/false` on a Mac, and a
+     * missing one sends the launcher on to whatever Node it finds next.
+     */
+    const failingNode = async () => {
+      const file = join(dir, "failing-node");
+      await writeFile(file, "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+      return file;
+    };
+
     it.skipIf(process.platform === "win32")(
       "is executable, so Claude Code can put it on the PATH",
       async () => {
@@ -160,7 +170,7 @@ describe("the Varys plugin for Claude Code", () => {
       "answers a hook at once while Varys isn't running, without starting Node",
       async () => {
         // A Node that fails: the hook must not get as far as starting it.
-        const env = { VARYS_HOME: join(dir, "home"), VARYS_NODE: "/bin/false" };
+        const env = { VARYS_HOME: join(dir, "home"), VARYS_NODE: await failingNode() };
         const { stdout } = await run("/bin/sh", [varys, "notify", "--source", "claude-code"], {
           env,
         });
@@ -177,7 +187,7 @@ describe("the Varys plugin for Claude Code", () => {
       "answers the hook before every tool call at once, unless a spoken yes waits for its retry",
       async () => {
         const home = join(dir, "home");
-        const env = { VARYS_HOME: home, VARYS_NODE: "/bin/false" };
+        const env = { VARYS_HOME: home, VARYS_NODE: await failingNode() };
         // Varys is running, but no step the user allowed waits.
         await writeFile(join(home, "control.json"), "{}");
         const { stdout } = await run("/bin/sh", [varys, "allowed"], { env });

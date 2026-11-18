@@ -9,6 +9,12 @@ import { controlFilePath } from "../../src/control/control-protocol.js";
 import { varysPaths } from "../../src/core/paths.js";
 import type { CheckoutVersion } from "../../src/setup/version.js";
 
+// No voice built into the computer, such as macOS's `say`: with one, speech is never off.
+vi.mock("../../src/voice/text-to-speech/system.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../src/voice/text-to-speech/system.js")>()),
+  findSystemVoice: async () => undefined,
+}));
+
 /**
  * `varys start` as a whole, on a computer where nothing is set up: no models, no keys. It must
  * come up, say what is off, answer its tools, and stop cleanly. Nothing here reaches the network:
@@ -29,7 +35,8 @@ describe("varys start", () => {
     await mkdir(join(home, ".varys"), { recursive: true });
     await writeFile(
       join(home, ".varys", "config.json"),
-      `${JSON.stringify({ sounds: { enabled: false } })}\n`,
+      // Not the Mac's own speakers and microphone, whatever computer runs the tests.
+      `${JSON.stringify({ sounds: { enabled: false }, macAudio: false })}\n`,
     );
     lines = [];
     running = undefined;

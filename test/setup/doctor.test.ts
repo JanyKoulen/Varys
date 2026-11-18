@@ -47,6 +47,8 @@ describe("doctor", () => {
       paths: paths(),
       output: { out: (line) => lines.push(line), err: (line) => errors.push(line) },
       env: { SHELL: "/bin/zsh" },
+      // macOS's own switches belong to whichever terminal runs the tests.
+      macSwitch: async () => undefined,
       userHome: user(),
       cliCommand: cli,
       models: async () => [{ label: "wake word (wake-word)", installed: true }],

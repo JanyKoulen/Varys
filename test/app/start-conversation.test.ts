@@ -20,6 +20,11 @@ vi.mock("../../src/voice/wake-word.js", async (importOriginal) => {
 vi.mock("../../src/voice/answer-capture.js", () => ({
   createAnswerCapture: async () => ({ listen: async () => "" }),
 }));
+// The made-up key would go to OpenAI, which turns it away when this computer is online, and
+// Varys then has no conversation to start Claude for.
+vi.mock("../../src/setup/openai-check.js", () => ({
+  checkOpenAIKey: async () => ({ ok: true }),
+}));
 
 /** Whether a process is still running. */
 function alive(pid: number): boolean {
@@ -67,7 +72,12 @@ describe.skipIf(process.platform === "win32")("varys start with a voice", () => 
     await mkdir(join(home, ".varys"), { recursive: true });
     await writeFile(
       join(home, ".varys", "config.json"),
-      `${JSON.stringify({ sounds: { enabled: false }, conversation: { attention: false } })}\n`,
+      `${JSON.stringify({
+        sounds: { enabled: false },
+        conversation: { attention: false },
+        // Not the Mac's own speakers and microphone, whatever computer runs the tests.
+        macAudio: false,
+      })}\n`,
     );
   });
 
@@ -105,5 +115,5 @@ describe.skipIf(process.platform === "win32")("varys start with a voice", () => 
     const left = started.filter(alive);
     for (const pid of left) process.kill(pid, "SIGKILL");
     expect(left).toEqual([]);
-  });
+  }, 30_000);
 });

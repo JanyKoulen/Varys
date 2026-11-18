@@ -156,9 +156,22 @@ describe("short sentences kept on disk", () => {
 
     // Another voice, or other instructions for it, says it afresh.
     const other = countingVoice();
-    const changed = withSpeechCache(other.voice, { store: createSpeechStore(dir, { voice: "b" }) });
+    const otherStore = createSpeechStore(dir, { voice: "b" });
+    const changed = withSpeechCache(other.voice, {
+      store: {
+        read: (key) => otherStore.read(key),
+        write: (key, chunks) => {
+          const writing = otherStore.write(key, chunks);
+          writes.push(writing);
+          return writing;
+        },
+      },
+    });
     await read(await changed.synthesize("On it."));
     expect(other.asked).toEqual(["On it."]);
+    // Its own copy is written in the background too: done before the folder is cleaned up.
+    await vi.waitFor(() => expect(writes).toHaveLength(2));
+    await Promise.all(writes);
   });
 
   it("are written whole, for the user only, with no temporary file left over", async () => {
