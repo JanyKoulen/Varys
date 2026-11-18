@@ -1,5 +1,6 @@
 import {
   type ColorLevel,
+  clip,
   type Paint,
   painter,
   type Tone,
@@ -20,6 +21,8 @@ export interface WizardInput {
 export interface WizardOutput {
   write(text: string): unknown;
   columns?: number;
+  /** How many lines the terminal shows; a step folds only while all of it is on screen. */
+  rows?: number;
 }
 
 /** Ctrl+C: the user wants out of the whole wizard. */
@@ -39,6 +42,17 @@ export interface Choice<T> {
   label: string;
   /** One line beside the label, e.g. what it costs. */
   detail?: string;
+  /** Shown greyed out and passed over, e.g. an agent that isn't installed. */
+  disabled?: boolean;
+}
+
+/** The next choice from `at` that can be picked, going `step` (1 or -1), wrapping around. */
+function nextOpen(choices: readonly Choice<unknown>[], at: number, step: 1 | -1): number {
+  for (let tried = 1; tried <= choices.length; tried += 1) {
+    const index = (at + step * tried + choices.length * tried) % choices.length;
+    if (choices[index]?.disabled !== true) return index;
+  }
+  return at;
 }
 
 /** A key as read from the raw terminal. */
@@ -95,6 +109,15 @@ export function readKeys(chunk: string): WizardKey[] {
 
 export interface Prompter {
   paint: Paint;
+  /** The opening line, with Varys's name; setup starts with it. */
+  intro(tagline: string): void;
+  /** The closing line; the steps above it stay as they are. */
+  outro(text: string, tone?: Tone): void;
+  /**
+   * Starts a step, e.g. "Which voice should Varys use?". The step before it folds into its
+   * heading and its results (✓, !, - and the answers picked), so finished steps take little room.
+   */
+  heading(text: string, step?: string): void;
   /** A line of text, wrapped to the terminal, with a tone; "· " at its start makes it a list item. */
   say(text: string, tone?: Tone): void;
   /** "✓ text" in green. */
@@ -103,9 +126,9 @@ export interface Prompter {
   problem(text: string, fix?: string): void;
   /** "- text", quietly. */
   note(text: string): void;
-  /** A step's heading, e.g. "Which voice should Varys use?". */
-  heading(text: string, step?: string): void;
   select<T>(question: string, choices: Choice<T>[], initial?: number): Promise<T | Skipped>;
+  /** Space ticks and unticks, Enter takes what is ticked (possibly nothing), Esc skips. */
+  multiSelect<T>(question: string, choices: Choice<T>[], ticked?: T[]): Promise<T[] | Skipped>;
   /** Typed text shown as dots; Enter with nothing typed skips. */
   secret(question: string): Promise<string | Skipped>;
   /** A line of text; Enter keeps `fallback`. */
@@ -129,31 +152,96 @@ export interface Prompter {
   close(): void;
 }
 
-const indent = "  ";
+/** A line on screen; `keep` lines stay when their step folds. */
+interface Row {
+  text: string;
+  keep: boolean;
+}
+
+const spinner = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
 
 /**
- * Small question prompts on the raw terminal, drawn line by line so the answers stay on screen
- * after each step. Esc skips a question; Ctrl+C stops the wizard.
+ * Small question prompts on the raw terminal, drawn down one rail the way the setups of
+ * OpenClaw and OpenCode are: ┌ Varys, ◆ the step at hand, ◇ the steps done, └ the end. Answers
+ * stay on screen; a finished step folds to its results. Esc skips a question; Ctrl+C stops the
+ * wizard.
  */
 export function createPrompter(input: WizardInput, output: WizardOutput, level: ColorLevel) {
   const paint = painter(level);
   const columns = () => Math.max(40, Math.min(output.columns || 80, 100));
+  /** Room for text after the rail and its gap. */
+  const room = () => columns() - 5;
+  const rail = () => `${paint("│", "faint")}  `;
   const write = (text: string) => output.write(text);
   let raw = false;
 
-  const lines = (text: string, tone: Tone) => {
-    // What setup says includes Varys's own output, so it is made safe to show here.
-    for (const line of wrap(withoutControls(text), columns() - indent.length * 2)) {
-      write(`${indent}${paint(line, tone)}\n`);
-    }
+  // The step being drawn: its heading and the rows under it, so that it can fold when done.
+  let step: { text: string } | undefined;
+  let rows: Row[] = [];
+
+  const emit = (...next: Row[]) => {
+    for (const row of next) write(`${row.text}\n`);
+    rows.push(...next);
   };
 
-  /** A line after a mark such as ✓ or !, wrapped so longer text lines up under its start. */
-  const marked = (mark: string, text: string, tone: Tone) => {
-    const [first = "", ...rest] = wrap(withoutControls(text), columns() - indent.length * 2 - 2);
-    write(`${indent}${mark} ${paint(first, tone)}\n`);
-    for (const line of rest) write(`${indent}  ${paint(line, tone)}\n`);
+  /** Redraws the last `count` rows in place. */
+  const replace = (count: number, next: Row[]) => {
+    if (count > 0) write(`\x1b[${count}F`);
+    for (const row of next) write(`\x1b[2K${row.text}\n`);
+    // Clears what the old drawing had below the new one.
+    write("\x1b[J");
+    rows.splice(rows.length - count, count, ...next);
   };
+
+  /** Folds the step at hand into its heading and the rows it keeps, if all of it is on screen. */
+  const fold = () => {
+    const height = rows.length + 1;
+    if (step !== undefined && height < (output.rows ?? Number.POSITIVE_INFINITY) - 1) {
+      write(`\x1b[${height}F\x1b[J`);
+      write(`${paint("◇", "good")}  ${paint(step.text, "quiet")}\n`);
+      for (const row of rows) if (row.keep) write(`${row.text}\n`);
+    }
+    step = undefined;
+    rows = [];
+  };
+
+  /** Text on the rail, wrapped; what setup says includes Varys's own output, so it is made safe. */
+  const lines = (text: string, tone: Tone, keep = false): Row[] =>
+    wrap(withoutControls(text), room()).map((line) => ({
+      text: `${rail()}${paint(line, tone)}`,
+      keep,
+    }));
+
+  /** A line after a mark such as ✓ or !, wrapped so longer text lines up under its start. */
+  const marked = (mark: string, text: string, tone: Tone, keep: boolean): Row[] => {
+    const [first = "", ...rest] = wrap(withoutControls(text), room() - 2);
+    return [
+      { text: `${rail()}${mark} ${paint(first, tone)}`, keep },
+      ...rest.map((line) => ({ text: `${rail()}  ${paint(line, tone)}`, keep })),
+    ];
+  };
+
+  /**
+   * A choice's row, cut to the terminal so that it stays one line and redraws cleanly. `pointer`
+   * marks the row the arrows are on, in a list where the mark itself says ticked or not.
+   */
+  const choiceRow = (
+    choice: Choice<unknown>,
+    labelWidth: number,
+    mark: string,
+    { bright = false, pointer = false } = {},
+  ): Row => {
+    const tone: Tone = choice.disabled === true ? "faint" : bright ? "ink" : "quiet";
+    const label = choice.label + " ".repeat(labelWidth - width(choice.label));
+    const detail = clip(withoutControls(choice.detail ?? ""), room() - 4 - labelWidth);
+    const lead = pointer ? `${paint("│", "faint")} ${paint("›", "brand")}` : rail();
+    return {
+      text: `${lead}${mark} ${paint(label, tone, bright)}${detail === "" ? "" : `  ${paint(detail, choice.disabled === true ? "faint" : "quiet")}`}`,
+      keep: false,
+    };
+  };
+
+  const hint = (text: string): Row => ({ text: `${rail()}${paint(text, "faint")}`, keep: false });
 
   /** Reads keys until `handle` returns a value. */
   function readUntil<T>(handle: (key: WizardKey) => T | undefined): Promise<T> {
@@ -197,73 +285,153 @@ export function createPrompter(input: WizardInput, output: WizardOutput, level: 
     });
   }
 
-  /** Redraws the `count` lines a prompt drew last, in place. */
-  const redraw = (count: number, next: string[]) => {
-    if (count > 0) write(`\x1b[${count}F`);
-    for (const line of next) write(`\x1b[2K${line}\n`);
-    // Clears what the old drawing had below the new one.
-    write("\x1b[J");
-  };
+  /** What a question leaves on screen once answered: the answer, kept when the step folds. */
+  const answered = (question: string, answer: string): Row => ({
+    text: `${rail()}${paint("›", "quiet")} ${paint(answer, "ink")}`,
+    // An answer under a question of its own means little without it, and the lines after it
+    // say what came of it; an answer to the step's own question is what the step folds to.
+    keep: question === "",
+  });
 
   const prompter: Prompter = {
     paint,
+    intro(tagline) {
+      fold();
+      write(
+        `${paint("┌", "faint")}  ${paint("▓▒░ V A R Y S ░▒▓", "brand", true)}  ${paint(tagline, "quiet")}\n`,
+      );
+      emit({ text: paint("│", "faint"), keep: false });
+    },
+    outro(text, tone = "good") {
+      fold();
+      write(`${paint("│", "faint")}\n`);
+      const [first = "", ...rest] = wrap(withoutControls(text), room());
+      write(`${paint("└", "faint")}  ${paint(first, tone, true)}\n`);
+      for (const line of rest) write(`   ${paint(line, tone, true)}\n`);
+    },
+    heading(text, label) {
+      fold();
+      write(`${paint("│", "faint")}\n`);
+      const right = label === undefined ? "" : paint(label, "quiet");
+      const gap = Math.max(2, columns() - 3 - width(text) - width(label ?? ""));
+      write(
+        `${paint("◆", "brand", true)}  ${paint(text, "ink", true)}${" ".repeat(gap)}${right}\n`,
+      );
+      step = { text };
+    },
     // A list item ("· …") wraps under its text, not under the dot.
     say: (text, tone = "ink") =>
-      text.startsWith("· ") ? marked(paint("·", tone), text.slice(2), tone) : lines(text, tone),
-    done: (text) => marked(paint("✓", "good", true), text, "ink"),
+      emit(
+        ...(text.startsWith("· ")
+          ? marked(paint("·", tone), text.slice(2), tone, false)
+          : lines(text, tone)),
+      ),
+    done: (text) => emit(...marked(paint("✓", "good", true), text, "ink", true)),
     problem(text, fix) {
-      marked(paint("!", "bad", true), text, "ink");
-      if (fix !== undefined) lines(`  ${fix}`, "quiet");
+      emit(...marked(paint("!", "bad", true), text, "ink", true));
+      if (fix !== undefined) emit(...lines(`  ${fix}`, "quiet", true));
     },
-    note: (text) => marked(paint("-", "quiet"), text, "quiet"),
-    heading(text, step) {
-      const right = step === undefined ? "" : paint(step, "quiet");
-      const gap = Math.max(2, columns() - indent.length - width(text) - width(step ?? "") - 2);
-      write(`\n${indent}${paint(text, "brand", true)}${" ".repeat(gap)}${right}\n`);
-    },
+    note: (text) => emit(...marked(paint("-", "quiet"), text, "quiet", true)),
 
     async select(question, choices, initial = 0) {
-      if (question !== "") lines(question, "ink");
+      if (question !== "") emit(...lines(question, "ink"));
       let at = Math.min(Math.max(0, initial), choices.length - 1);
+      if (choices[at]?.disabled === true) at = nextOpen(choices, at, 1);
       const labelWidth = Math.max(...choices.map((choice) => width(choice.label)));
-      const view = () =>
-        choices.map((choice, index) => {
-          const mark = index === at ? paint("›", "brand", true) : " ";
-          const label = choice.label + " ".repeat(labelWidth - width(choice.label));
-          const detail = choice.detail === undefined ? "" : `  ${paint(choice.detail, "quiet")}`;
-          return `${indent}${mark} ${paint(label, index === at ? "brand" : "ink", index === at)}${detail}`;
-        });
-      const hint = `${indent}${paint("↑↓ to choose, Enter to pick, Esc to skip", "faint")}`;
-      redraw(0, [...view(), hint]);
+      const view = () => [
+        ...choices.map((choice, index) =>
+          choiceRow(
+            choice,
+            labelWidth,
+            choice.disabled === true
+              ? paint("–", "faint")
+              : index === at
+                ? paint("●", "brand")
+                : paint("○", "faint"),
+            { bright: index === at },
+          ),
+        ),
+        hint("↑↓ to choose · Enter picks · Esc skips"),
+      ];
+      emit(...view());
       const result = await readUntil<{ value: (typeof choices)[number]["value"] | Skipped }>(
         (key) => {
-          if (key.name === "up") at = (at - 1 + choices.length) % choices.length;
-          else if (key.name === "down") at = (at + 1) % choices.length;
+          if (key.name === "up") at = nextOpen(choices, at, -1);
+          else if (key.name === "down") at = nextOpen(choices, at, 1);
           else if (key.name === "enter") return { value: choices[at]?.value as never };
           else if (key.name === "escape") return { value: skipped };
           else return undefined;
-          redraw(choices.length + 1, [...view(), hint]);
+          replace(choices.length + 1, view());
           return undefined;
         },
       );
-      // Leaves only the pick on screen.
       const picked = result.value === skipped ? "skipped" : (choices[at]?.label ?? "");
-      redraw(choices.length + 1, [`${indent}${paint("›", "brand", true)} ${paint(picked, "ink")}`]);
+      replace(choices.length + 1, [answered(question, picked)]);
+      return result.value;
+    },
+
+    async multiSelect(question, choices, ticked = []) {
+      if (question !== "") emit(...lines(question, "ink"));
+      const on = new Set(
+        choices.flatMap((choice, index) =>
+          choice.disabled !== true && ticked.includes(choice.value) ? [index] : [],
+        ),
+      );
+      let at = choices[0]?.disabled === true ? nextOpen(choices, 0, 1) : 0;
+      const labelWidth = Math.max(...choices.map((choice) => width(choice.label)));
+      const view = () => [
+        ...choices.map((choice, index) =>
+          choiceRow(
+            choice,
+            labelWidth,
+            choice.disabled === true
+              ? paint("–", "faint")
+              : on.has(index)
+                ? paint("◼", "brand")
+                : paint("◻", "faint"),
+            { bright: on.has(index), pointer: index === at },
+          ),
+        ),
+        hint("↑↓ to move · Space ticks · Enter takes the ticked ones · Esc skips"),
+      ];
+      const tickedValues = () =>
+        choices.filter((_, index) => on.has(index)).map((choice) => choice.value);
+      emit(...view());
+      const result = await readUntil<{ value: (typeof choices)[number]["value"][] | Skipped }>(
+        (key) => {
+          if (key.name === "up") at = nextOpen(choices, at, -1);
+          else if (key.name === "down") at = nextOpen(choices, at, 1);
+          else if (key.name === "text" && key.text.includes(" ")) {
+            if (choices[at]?.disabled === true) return undefined;
+            if (on.has(at)) on.delete(at);
+            else on.add(at);
+          } else if (key.name === "enter") return { value: tickedValues() };
+          else if (key.name === "escape") return { value: skipped };
+          else return undefined;
+          replace(choices.length + 1, view());
+          return undefined;
+        },
+      );
+      const labels = choices.filter((_, index) => on.has(index)).map((choice) => choice.label);
+      const picked = result.value === skipped ? "skipped" : labels.join(", ") || "none";
+      replace(choices.length + 1, [answered(question, picked)]);
       return result.value;
     },
 
     async secret(question) {
       let typed = "";
-      const line = () =>
-        `${indent}${paint(question, "ink")} ${paint("•".repeat(Math.min(typed.length, 40)), "brand")}`;
-      redraw(0, [line()]);
+      const line = () => ({
+        text: `${rail()}${paint(question, "ink")} ${paint("•".repeat(Math.min(typed.length, 40)), "brand")}`,
+        keep: false,
+      });
+      emit(line());
       const result = await readUntil<{ value: string | Skipped }>((key) => {
         if (key.name === "enter") return { value: typed.trim() === "" ? skipped : typed.trim() };
         if (key.name === "escape") return { value: skipped };
         if (key.name === "backspace") typed = typed.slice(0, -1);
         else if (key.name === "text") typed += key.text;
         else return undefined;
-        redraw(1, [line()]);
+        replace(1, [line()]);
         return undefined;
       });
       return result.value;
@@ -273,8 +441,8 @@ export function createPrompter(input: WizardInput, output: WizardOutput, level: 
       let typed = "";
       const shown = () =>
         typed === "" && fallback !== undefined ? paint(fallback, "faint") : paint(typed, "brand");
-      const line = () => `${indent}${paint(question, "ink")} ${shown()}`;
-      redraw(0, [line()]);
+      const line = () => ({ text: `${rail()}${paint(question, "ink")} ${shown()}`, keep: false });
+      emit(line());
       const result = await readUntil<{ value: string | Skipped }>((key) => {
         if (key.name === "enter") {
           const value = typed.trim() === "" ? fallback : typed.trim();
@@ -284,14 +452,14 @@ export function createPrompter(input: WizardInput, output: WizardOutput, level: 
         if (key.name === "backspace") typed = typed.slice(0, -1);
         else if (key.name === "text") typed += key.text;
         else return undefined;
-        redraw(1, [line()]);
+        replace(1, [line()]);
         return undefined;
       });
       return result.value;
     },
 
     async enter(question) {
-      write(`${indent}${paint(question, "ink")}\n`);
+      emit(...lines(question, "ink"));
       return readUntil<boolean>((key) =>
         key.name === "enter" ? true : key.name === "escape" ? false : undefined,
       );
@@ -299,14 +467,20 @@ export function createPrompter(input: WizardInput, output: WizardOutput, level: 
 
     async wait<T>(text: string, task: (signal: AbortSignal) => Promise<T>, live?: () => string) {
       const stop = new AbortController();
-      const view = () => [
-        `${indent}${paint("…", "listen", true)} ${paint(text, "ink")}  ${paint("(Esc to skip)", "faint")}`,
-        ...(live === undefined ? [] : [`${indent}  ${live()}`]),
+      let frame = 0;
+      const view = (): Row[] => [
+        {
+          text: `${rail()}${paint(spinner[frame % spinner.length] ?? "…", "work")} ${paint(text, "ink")}  ${paint("Esc skips", "faint")}`,
+          keep: false,
+        },
+        ...(live === undefined ? [] : [{ text: `${rail()}  ${live()}`, keep: false }]),
       ];
       const shown = view();
-      redraw(0, shown);
-      const timer =
-        live === undefined ? undefined : setInterval(() => redraw(shown.length, view()), 100);
+      emit(...shown);
+      const timer = setInterval(() => {
+        frame += 1;
+        replace(shown.length, view());
+      }, 100);
       const skip = listen<Skipped>(
         (key) => (key.name === "escape" ? skipped : undefined),
         stop.signal,
@@ -322,27 +496,32 @@ export function createPrompter(input: WizardInput, output: WizardOutput, level: 
       } finally {
         clearInterval(timer);
         stop.abort();
-        redraw(shown.length, []);
+        replace(shown.length, []);
       }
     },
 
     progress(label) {
       let drawn = false;
-      const bar = (done: number, total: number) => {
+      let frame = 0;
+      const bar = (done: number, total: number): Row => {
         const share = total > 0 ? Math.min(1, done / total) : 0;
         const size = 20;
         const full = Math.round(share * size);
         const megabytes = (bytes: number) => Math.round(bytes / 1e6);
-        return `${indent}${paint("↓", "listen")} ${paint(label, "ink")}  ${paint("█".repeat(full), "brand")}${paint("░".repeat(size - full), "faint")}  ${paint(`${megabytes(done)} of ${megabytes(total)} MB`, "quiet")}`;
+        frame += 1;
+        return {
+          text: `${rail()}${paint(spinner[frame % spinner.length] ?? "↓", "work")} ${paint(label, "ink")}  ${paint("█".repeat(full), "work")}${paint("░".repeat(size - full), "faint")}  ${paint(`${megabytes(done)} of ${megabytes(total)} MB`, "quiet")}`,
+          keep: false,
+        };
       };
       return {
         update(done, total) {
-          redraw(drawn ? 1 : 0, [bar(done, total)]);
+          replace(drawn ? 1 : 0, [bar(done, total)]);
           drawn = true;
         },
         end(text, ok = true) {
           const mark = ok ? paint("✓", "good", true) : paint("!", "bad", true);
-          redraw(drawn ? 1 : 0, [`${indent}${mark} ${paint(text, "ink")}`]);
+          replace(drawn ? 1 : 0, marked(mark, text, "ink", true));
           drawn = false;
         },
       };

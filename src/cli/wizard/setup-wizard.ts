@@ -184,7 +184,7 @@ async function runSteps(deps: WizardDependencies, signal: AbortSignal): Promise<
   const mac = (deps.platform ?? process.platform) === "darwin";
   // The Mac's permissions are a step of their own, after the downloads.
   const steps = (deps.tryIt === undefined ? 4 : 7) + (mac ? 1 : 0);
-  const step = (n: number) => `setup ${n} of ${steps}`;
+  const step = (n: number) => `step ${n} of ${steps}`;
   const userHome = deps.userHome ?? homedir();
   const cli = deps.cliCommand ?? defaultCliCommand();
   const status = deps.agentStatus ?? defaultAgentStatus(paths);
@@ -197,8 +197,7 @@ async function runSteps(deps: WizardDependencies, signal: AbortSignal): Promise<
   let config = await prepareHome(paths, "openai", "claude-code", quiet);
   const first = (await installers(config, paths)).filter((installer) => !installer.background);
   const megabytes = Math.round(first.reduce((sum, installer) => sum + installer.bytes, 0) / 1e6);
-  p.say("");
-  p.say("VARYS  eyes, ears and a voice for Claude Code", "brand");
+  p.intro("eyes, ears and a voice for your coding agent");
   p.say(
     deps.tryIt === undefined
       ? "Setup asks three things: which voice, an OpenAI key if you pick OpenAI's, and your name. About two minutes."
@@ -365,19 +364,18 @@ async function runSteps(deps: WizardDependencies, signal: AbortSignal): Promise<
   // Setup goes on past a problem, so the end says whether one is still there.
   const setUp = () =>
     problems === 0
-      ? p.say("Varys is set up.", "good")
-      : p.say(
+      ? p.outro("Varys is set up.")
+      : p.outro(
           `Varys is set up, but ${problems === 1 ? "one thing still needs" : `${problems} things still need`} fixing: the lines marked ! above. \`varys doctor\` checks again.`,
           "work",
         );
   if (deps.tryIt === undefined) {
     p.say("");
-    setUp();
     p.say(
       "New Claude Code sessions can now reach you out loud through Varys. Restart the ones that are open.",
     );
     p.say("Run `varys` to start it and see what it's doing.");
-    p.say("");
+    setUp();
     return { code };
   }
 
@@ -401,7 +399,6 @@ async function runSteps(deps: WizardDependencies, signal: AbortSignal): Promise<
     });
     await learnYou(p, trying.client, { step: step(steps) });
     p.say("");
-    setUp();
     p.say("Things to try out loud:", "ink");
     p.say('  "Hey Varys, what\'s the weather like today?"', "quiet");
     p.say('  "Hey Varys, tell me when someone rings the doorbell."', "quiet");
@@ -412,6 +409,7 @@ async function runSteps(deps: WizardDependencies, signal: AbortSignal): Promise<
     if (varys !== undefined) {
       await p.enter("Press Enter for the live view. Varys keeps running there.");
     }
+    setUp();
     return { code, ...(varys === undefined ? {} : { varys }) };
   } catch (error) {
     if (started !== undefined && started.exitCode === null) {

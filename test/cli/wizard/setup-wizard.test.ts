@@ -26,11 +26,15 @@ function scripted(answers: unknown[]) {
     done: (text) => shown.push(`✓ ${text}`),
     problem: (text) => shown.push(`! ${text}`),
     note: (text) => shown.push(`- ${text}`),
+    intro: (text) => shown.push(`┌ ${text}`),
+    outro: (text) => shown.push(`└ ${text}`),
     heading: (text, step) => shown.push(step === undefined ? `# ${text}` : `# ${text} (${step})`),
     select: async (question, choices) => {
       const answer = next("select", question || choices.map((choice) => choice.label).join("/"));
       return answer as never;
     },
+    multiSelect: async (question, choices) =>
+      next("multiSelect", question || choices.map((choice) => choice.label).join("/")) as never,
     secret: async (question) => next("secret", question) as string,
     text: async (question) => next("text", question) as string,
     enter: async (question) => next("enter", question) as boolean,
@@ -136,7 +140,7 @@ describe("setup wizard", () => {
   it("says first what it asks, what it changes and what it downloads", async () => {
     const { prompter, shown } = scripted(["openai", "sk-good", "Sam"]);
     await runSetupWizard(deps(prompter));
-    const plan = shown.slice(0, shown.indexOf("# Checking this computer (setup 1 of 4)"));
+    const plan = shown.slice(0, shown.indexOf("# Checking this computer (step 1 of 4)"));
     expect(plan.join("\n")).toContain("Setup asks three things");
     expect(plan).toContain(
       "· adds the Varys plugin to Claude Code, so its chats can talk to you out loud",
@@ -155,8 +159,8 @@ describe("setup wizard", () => {
     const { prompter, shown } = scripted(["openai", "sk-good", "Sam"]);
     await runSetupWizard(deps(prompter, { platform: "darwin" }));
     expect(shown).toContain("· asks what Varys's chats may do in your Mac's apps");
-    expect(shown).toContain("# Finishing up (setup 4 of 5)");
-    expect(shown).toContain("# What may Varys do on this Mac? (setup 5 of 5)");
+    expect(shown).toContain("# Finishing up (step 4 of 5)");
+    expect(shown).toContain("# What may Varys do on this Mac? (step 5 of 5)");
   });
 
   it("asks for a key, and moves to local voices when OpenAI turns it down", async () => {
@@ -276,7 +280,7 @@ describe("setup wizard", () => {
     expect(tries).toBe(2);
     expect(installed).toEqual(["wake word (wake-word)"]);
     expect(code).toBe(0);
-    expect(shown).toContain("Varys is set up.");
+    expect(shown).toContain("└ Varys is set up.");
   });
 
   it("goes on without a download when the user skips trying again", async () => {
@@ -293,7 +297,7 @@ describe("setup wizard", () => {
     expect(shown.filter((line) => line.startsWith("! Couldn't download"))).toHaveLength(1);
     expect(code).toBe(1);
     expect(shown).toContain(
-      "Varys is set up, but one thing still needs fixing: the lines marked ! above. `varys doctor` checks again.",
+      "└ Varys is set up, but one thing still needs fixing: the lines marked ! above. `varys doctor` checks again.",
     );
   });
   describe("stopped part way with Ctrl+C", () => {

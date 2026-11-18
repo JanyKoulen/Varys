@@ -121,8 +121,8 @@ describe("prompts", () => {
     const lines = screen().trimEnd().split("\n");
     expect(lines.length).toBeGreaterThan(1);
     for (const line of lines) expect(line.length).toBeLessThanOrEqual(80);
-    expect(lines[1]).toMatch(/^ {4}\S/);
-    expect(lines.map((line) => line.trim()).join(" ")).toBe(
+    expect(lines[1]).toMatch(/^│ {4}\S/);
+    expect(lines.map((line) => line.slice(1).trim()).join(" ")).toBe(
       "! Couldn't download the wake word, speech detector and voice recognition: couldn't find github.com: is this computer online?",
     );
   });
@@ -140,7 +140,7 @@ describe("prompts", () => {
     const prompter = createPrompter(input, output, "none");
     prompter.say("Error: \u001b]52;c;cm0gLXJmIH4=\u0007port \u001b[31m8443\u001b[0m is in use\r");
     prompter.problem("heard \u001b[2Jsomething");
-    expect(written).toBe("  Error: port 8443 is in use\n  ! heard something\n");
+    expect(written).toBe("│  Error: port 8443 is in use\n│  ! heard something\n");
   });
 
   it("wraps a list item under its text, not under the dot", () => {
@@ -151,7 +151,69 @@ describe("prompts", () => {
     );
     const lines = screen().trimEnd().split("\n");
     expect(lines.length).toBeGreaterThan(1);
-    expect(lines[0]).toMatch(/^ {2}· adds/);
-    expect(lines[1]).toMatch(/^ {4}\S/);
+    expect(lines[0]).toMatch(/^│ {2}· adds/);
+    expect(lines[1]).toMatch(/^│ {4}\S/);
+  });
+
+  it("ticks with Space and takes the ticked ones on Enter, passing over what can't be picked", async () => {
+    const { prompter, screen } = terminal(" ", "\x1b[B", " ", "\x1b[B", " ", "\r");
+    const picked = await prompter.multiSelect(
+      "",
+      [
+        { value: "claude", label: "Claude Code" },
+        { value: "opencode", label: "OpenCode", detail: "not installed", disabled: true },
+        { value: "codex", label: "Codex" },
+      ],
+      ["claude"],
+    );
+    // Claude Code was ticked and Space unticked it; Down passed over OpenCode to Codex, ticked
+    // with Space; the last Down wrapped round to Claude Code, ticked again.
+    expect(picked).toEqual(["claude", "codex"]);
+    expect(screen()).toContain("› Claude Code, Codex");
+  });
+
+  it("starts a select on the first choice that can be picked", async () => {
+    const { prompter } = terminal("\r");
+    const value = await prompter.select("", [
+      { value: "gone", label: "Gone", disabled: true },
+      { value: "here", label: "Here" },
+    ]);
+    expect(value).toBe("here");
+  });
+
+  it("folds a finished step to its heading, its results and its answer", async () => {
+    const { prompter, screen } = terminal("\r");
+    prompter.intro("eyes, ears and a voice");
+    prompter.heading("Which voice?", "step 1 of 2");
+    prompter.say("A long explanation that only matters while the question is open.");
+    await prompter.select("", [{ value: "local", label: "On this computer" }]);
+    prompter.done("Varys speaks on this computer");
+    prompter.heading("Your name", "step 2 of 2");
+    prompter.outro("Varys is set up.");
+    // The fold redraws the step from its heading down, so the screen ends with it folded.
+    const folded = screen().slice(screen().lastIndexOf("◇  Which voice?"));
+    expect(folded).toContain("◇  Which voice?");
+    expect(folded).toContain("› On this computer");
+    expect(folded).toContain("✓ Varys speaks on this computer");
+    expect(folded).not.toContain("A long explanation");
+    expect(screen()).toContain("┌  ▓▒░ V A R Y S ░▒▓  eyes, ears and a voice");
+    expect(screen().trimEnd().endsWith("└  Varys is set up.")).toBe(true);
+  });
+
+  it("leaves a step unfolded when it no longer fits on screen", () => {
+    let written = "";
+    const { input } = terminal();
+    const prompter = createPrompter(
+      input,
+      { columns: 80, rows: 4, write: (text: string) => (written += text) },
+      "none",
+    );
+    prompter.heading("Checking this computer");
+    prompter.say("one");
+    prompter.say("two");
+    prompter.say("three");
+    prompter.heading("Next");
+    expect(written).not.toContain("◇");
+    expect(written).toContain("│  two");
   });
 });

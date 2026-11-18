@@ -54,8 +54,11 @@ function prompter(skip: string[] = []) {
     done: (text) => shown.push(`✓ ${text}`),
     problem: (text, fix) => shown.push(`! ${text}${fix === undefined ? "" : ` / ${fix}`}`),
     note: (text) => shown.push(`- ${text}`),
+    intro: (text) => shown.push(`┌ ${text}`),
+    outro: (text) => shown.push(`└ ${text}`),
     heading: (text, step) => shown.push(`# ${text} (${step})`),
     select: async () => skipped,
+    multiSelect: async () => skipped,
     secret: async () => skipped,
     text: async () => skipped,
     enter: async () => false,
@@ -96,9 +99,9 @@ describe("teaching Varys your voice and face at the end of setup", () => {
       return learned(what, needed);
     });
     const { p, shown, live } = prompter();
-    await learnYou(p, varys.client, { step: "setup 7 of 7" });
+    await learnYou(p, varys.client, { step: "step 7 of 7" });
     expect(varys.asked).toEqual(["voice", "face"]);
-    expect(shown[0]).toBe("# Teach Varys your voice and face (setup 7 of 7)");
+    expect(shown[0]).toBe("# Teach Varys your voice and face (step 7 of 7)");
     expect(shown).toContain('  "Hey Varys, what\'s the weather like this afternoon?"');
     expect(shown).toContain(
       "Look at the camera for a few seconds: alone in view, close, and head on.",
@@ -116,7 +119,7 @@ describe("teaching Varys your voice and face at the end of setup", () => {
       return { what, learned: false, samples: 1, needed: 3, text: "Didn't learn your voice." };
     });
     const { p, shown } = prompter();
-    await learnYou(p, varys.client, { step: "setup 7 of 7" });
+    await learnYou(p, varys.client, { step: "step 7 of 7" });
     expect(shown).toContain(
       "! Didn't learn your voice. / `varys learn voice` tries again any time.",
     );
@@ -136,7 +139,7 @@ describe("teaching Varys your voice and face at the end of setup", () => {
       );
     });
     const esc = prompter(["Varys is listening"]);
-    await learnYou(esc.p, skipping.client, { step: "setup 7 of 7" });
+    await learnYou(esc.p, skipping.client, { step: "step 7 of 7" });
     // Esc stops the lesson itself, not just the wait.
     expect(stopped).toEqual(["voice"]);
     expect(esc.shown).toContain("- Skipped. `varys learn voice` tries again any time.");
@@ -149,7 +152,7 @@ describe("teaching Varys your voice and face at the end of setup", () => {
       camera: false,
     });
     const { p, shown } = prompter();
-    await learnYou(p, noCamera.client, { step: "setup 7 of 7" });
+    await learnYou(p, noCamera.client, { step: "step 7 of 7" });
     expect(noCamera.asked).toEqual(["voice"]);
     expect(shown).toContain(
       "- Your face: later, once a camera is on. `varys learn face` does it then.",
@@ -162,10 +165,10 @@ describe("teaching Varys your voice and face at the end of setup", () => {
       camera: false,
     });
     const none = prompter();
-    await learnYou(none.p, neither.client, { step: "setup 7 of 7" });
+    await learnYou(none.p, neither.client, { step: "step 7 of 7" });
     expect(neither.asked).toEqual([]);
     expect(none.shown).toEqual([
-      "# Teach Varys your voice and face (setup 7 of 7)",
+      "# Teach Varys your voice and face (step 7 of 7)",
       "- Varys learns your voice and face once a microphone and camera are on: `varys learn` does it then.",
     ]);
   });
@@ -173,7 +176,7 @@ describe("teaching Varys your voice and face at the end of setup", () => {
   it("leaves it for later when Varys isn't running", async () => {
     const varys = fakeVarys(async (what) => learned(what, 3), false);
     const { p, shown } = prompter();
-    await learnYou(p, varys.client, { step: "setup 7 of 7" });
+    await learnYou(p, varys.client, { step: "step 7 of 7" });
     expect(varys.asked).toEqual([]);
     expect(shown).toContain("- Varys isn't running. Once it is, `varys learn` does this step.");
   });
