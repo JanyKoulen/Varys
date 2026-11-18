@@ -46,6 +46,35 @@ export interface Choice<T> {
   disabled?: boolean;
 }
 
+/** A row of a live list of switches: one switch as it is now. */
+export interface Toggle<T> {
+  value: T;
+  /** Starts a group of rows under this heading, e.g. "To hear and see you". */
+  group?: string;
+  label: string;
+  /** On, off, or not known yet: what its mark shows. */
+  state: "on" | "off" | "unknown";
+  /** Its state in a word or two, e.g. "on" or "not asked". */
+  status: string;
+  /** Why it matters, in one short sentence. */
+  detail: string;
+  /** What Enter does on it, e.g. "Enter asks macOS"; without one, the arrows pass it over. */
+  action?: string;
+  /** What the user is waiting on while that runs, e.g. "Answer macOS's question". */
+  busy?: string;
+}
+
+export interface TogglesOptions<T> {
+  /** The rows, read again for each drawing. */
+  rows: () => Toggle<T>[];
+  /** Does what Enter on a row does. It draws nothing itself; Esc aborts `signal`. */
+  act: (value: T, signal: AbortSignal) => Promise<void>;
+  /** Reads the switches again; runs every second while the list is up. */
+  refresh?: () => Promise<void>;
+  /** The last row, which leaves the list, e.g. "Continue". */
+  leave: string;
+}
+
 /** The next choice from `at` that can be picked, going `step` (1 or -1), wrapping around. */
 function nextOpen(choices: readonly Choice<unknown>[], at: number, step: 1 | -1): number {
   for (let tried = 1; tried <= choices.length; tried += 1) {
@@ -129,6 +158,12 @@ export interface Prompter {
   select<T>(question: string, choices: Choice<T>[], initial?: number): Promise<T | Skipped>;
   /** Space ticks and unticks, Enter takes what is ticked (possibly nothing), Esc skips. */
   multiSelect<T>(question: string, choices: Choice<T>[], ticked?: T[]): Promise<T[] | Skipped>;
+  /**
+   * A live list of switches. Enter acts on a row and the list stays, drawn again as the rows
+   * change, e.g. when the user comes back from System Settings. Enter on the last row, or Esc,
+   * leaves it. It leaves nothing on screen: the step says what came of it.
+   */
+  toggles<T>(options: TogglesOptions<T>): Promise<void>;
   /** Typed text shown as dots; Enter with nothing typed skips. */
   secret(question: string): Promise<string | Skipped>;
   /** A line of text; Enter keeps `fallback`. */
@@ -416,6 +451,123 @@ export function createPrompter(input: WizardInput, output: WizardOutput, level: 
       const picked = result.value === skipped ? "skipped" : labels.join(", ") || "none";
       replace(choices.length + 1, [answered(question, picked)]);
       return result.value;
+    },
+
+    async toggles<T>({ rows, act, refresh, leave }: TogglesOptions<T>) {
+      /** The row the arrows are on; one past the last is the row that leaves. */
+      let at: number | undefined;
+      let busy: { text: string; stop: AbortController } | undefined;
+      let frame = 0;
+      const marks = {
+        on: paint("●", "good"),
+        off: paint("○", "faint"),
+        unknown: paint("◌", "work"),
+      };
+      const view = (): Row[] => {
+        const list = rows();
+        // It starts on the first switch that still wants turning on, and once a switch is
+        // done with, it goes on to the next one that has something to do.
+        const from = at ?? 0;
+        const next = list.findIndex(
+          (row, index) =>
+            index >= from && row.action !== undefined && (at !== undefined || row.state !== "on"),
+        );
+        if (at === undefined || (at < list.length && list[at]?.action === undefined)) {
+          at = next < 0 ? list.length : next;
+        }
+        // Names in one column, states in the next, why after them.
+        const nameWidth = Math.max(...list.map((row) => width(row.label)));
+        const named = list.map((row) => ({
+          ...row,
+          label: `${row.label}${" ".repeat(nameWidth - width(row.label))}  ${row.status}`,
+        }));
+        const labelWidth = Math.max(...named.map((row) => width(row.label)));
+        const picked = list[at];
+        const status = busy
+          ? {
+              text: `${rail()}${paint(spinner[frame % spinner.length] ?? "…", "work")} ${paint(busy.text, "ink")}  ${paint("Esc stops waiting", "faint")}`,
+              keep: false,
+            }
+          : hint(`${picked?.action ?? "Enter continues"} · ↑↓ to move · Esc continues`);
+        return [
+          ...named.flatMap((row, index) => [
+            ...(row.group === undefined
+              ? []
+              : [{ text: `${rail()}${paint(row.group, "quiet")}`, keep: false }]),
+            choiceRow(row, labelWidth, marks[row.state], {
+              bright: index === at,
+              pointer: index === at,
+            }),
+          ]),
+          { text: rail(), keep: false },
+          choiceRow({ value: leave, label: leave }, width(leave), paint("→", "brand"), {
+            bright: at === list.length,
+            pointer: at === list.length,
+          }),
+          status,
+        ];
+      };
+      let drawn = view();
+      emit(...drawn);
+      let up = true;
+      const draw = () => {
+        // A check or an action that ends after the list is gone draws nothing.
+        if (!up) return;
+        const next = view();
+        replace(drawn.length, next);
+        drawn = next;
+      };
+      let reading = false;
+      const timer = setInterval(() => {
+        frame += 1;
+        if (busy !== undefined) draw();
+        // Every second, the switches are read again: the user may have changed one meanwhile.
+        if (frame % 10 !== 0 || reading || refresh === undefined) return;
+        reading = true;
+        refresh()
+          .catch(() => {})
+          .finally(() => {
+            reading = false;
+            draw();
+          });
+      }, 100);
+      const move = (step: 1 | -1) => {
+        const list = rows();
+        let next = at ?? list.length;
+        do next = (next + step + list.length + 1) % (list.length + 1);
+        while (next !== list.length && list[next]?.action === undefined);
+        at = next;
+      };
+      try {
+        await readUntil<true>((key) => {
+          if (busy !== undefined) {
+            if (key.name === "escape") busy.stop.abort();
+            return undefined;
+          }
+          const row = at === undefined ? undefined : rows()[at];
+          if (key.name === "escape") return true;
+          if (key.name === "enter") {
+            if (row?.action === undefined) return true;
+            const stop = new AbortController();
+            busy = { text: row.busy ?? "Working on it…", stop };
+            act(row.value, stop.signal)
+              .catch(() => {})
+              .finally(() => {
+                busy = undefined;
+                draw();
+              });
+          } else if (key.name === "up") move(-1);
+          else if (key.name === "down") move(1);
+          else return undefined;
+          draw();
+          return undefined;
+        });
+      } finally {
+        up = false;
+        clearInterval(timer);
+        busy?.stop.abort();
+        replace(drawn.length, []);
+      }
     },
 
     async secret(question) {

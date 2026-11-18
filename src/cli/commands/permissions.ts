@@ -1,34 +1,37 @@
+import { join } from "node:path";
 import type { Command } from "../command.js";
 
-/** Walks through what macOS lets Varys's chats do, as setup does, to turn more on later. */
+/** The permissions screen of setup, on its own: to see what is on and change it later. */
 export const command: Command = {
   help: [
     {
       name: "permissions",
       summary:
-        "On a Mac, see and turn on what Varys's chats may do in your apps: Accessibility, Automation, Screen Recording, Full Disk Access",
+        "See and change what Varys may use: on a Mac, the microphone and what its chats may do in your apps; anywhere, whether it asks out loud before risky steps",
     },
   ],
-  run: async (_args, { output, env }) => {
-    if (process.platform !== "darwin") {
-      output.out("Nothing to turn on here: only a Mac asks before apps may use other apps.");
-      return 0;
-    }
+  run: async (_args, { output, env, paths }) => {
     if (!process.stdin.isTTY || !process.stdout.isTTY) {
-      output.err("`varys permissions` needs a terminal, as it asks a question for each switch.");
+      output.err("`varys permissions` needs a terminal, as you pick what to turn on there.");
       return 1;
     }
     const { colorLevel } = await import("../view/text.js");
     const { createPrompter, WizardCancelled } = await import("../wizard/prompts.js");
-    const { macPermissionsStep } = await import("../wizard/mac-permissions.js");
+    const { permissionsStep } = await import("../wizard/steps/permissions.js");
+    const { builtMacAudio } = await import("../../sensors/mac-audio.js");
     const prompter = createPrompter(
       process.stdin,
       process.stdout,
       colorLevel(process.stdout.getColorDepth?.() ?? 1, env),
     );
     try {
-      prompter.heading("What may Varys do on this Mac?");
-      await macPermissionsStep(prompter, env);
+      // The Mac audio helper asks for the microphone; setup or a start built it.
+      const helper = await builtMacAudio(join(paths.home, "bin")).catch(() => undefined);
+      await permissionsStep(prompter, {
+        env,
+        configPath: paths.config,
+        ...(helper === undefined ? {} : { helper }),
+      });
       return 0;
     } catch (error) {
       if (error instanceof WizardCancelled) return 130;

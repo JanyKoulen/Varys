@@ -36,6 +36,9 @@ function scripted(answers: unknown[]) {
     },
     multiSelect: async (question, choices) =>
       next("multiSelect", question || choices.map((choice) => choice.label).join("/")) as never,
+    toggles: async ({ rows }) => {
+      for (const row of rows()) shown.push(`${row.label}: ${row.status}`);
+    },
     secret: async (question) => next("secret", question) as string,
     text: async (question) => next("text", question) as string,
     enter: async (question) => next("enter", question) as boolean,
@@ -104,7 +107,13 @@ describe("setup wizard", () => {
       checkKey: async () => overrides.check ?? { ok: true },
       verify: async () => 0,
       platform: "linux",
-      macSwitches: { check: async () => true, ask: async () => true, openPage: async () => {} },
+      macSwitches: {
+        check: async () => true,
+        ask: async () => true,
+        microphone: async () => "allowed",
+        askMicrophone: async () => true,
+        openPage: async () => {},
+      },
       ...overrides,
     };
   }
@@ -209,7 +218,7 @@ describe("setup wizard", () => {
     await runSetupWizard(deps(prompter, { platform: "darwin" }));
     expect(shown).toContain("· ask what Varys's chats may do in this Mac's apps");
     expect(shown).toContain("# Finishing up (step 4 of 5)");
-    expect(shown).toContain("# What may Varys do on this Mac? (step 5 of 5)");
+    expect(shown).toContain("# Permissions (step 5 of 5)");
   });
 
   it("asks for a key, and moves to local voices when OpenAI turns it down", async () => {

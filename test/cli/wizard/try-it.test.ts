@@ -96,6 +96,7 @@ function scripted(answers: unknown[], onWait: (text: string) => void = () => {})
     heading: (text) => shown.push(`# ${text}`),
     select: async () => answers.shift() as never,
     multiSelect: async () => answers.shift() as never,
+    toggles: async () => {},
     secret: async () => answers.shift() as string,
     text: async () => answers.shift() as string,
     enter: async () => answers.shift() as boolean,

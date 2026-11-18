@@ -172,6 +172,66 @@ describe("prompts", () => {
     expect(screen()).toContain("› Claude Code, Codex");
   });
 
+  it("keeps a list of switches up while Enter acts on them, drawn again as they change", async () => {
+    const { prompter, screen } = terminal("\r", "\x1b[B", "\r");
+    let microphone = false;
+    const acted: string[] = [];
+    await prompter.toggles({
+      rows: () => [
+        {
+          value: "microphone",
+          group: "To hear you",
+          label: "Microphone",
+          state: microphone ? "on" : "off",
+          status: microphone ? "on" : "off",
+          detail: 'hears "Hey Varys"',
+          ...(microphone ? {} : { action: "Enter asks macOS" }),
+        },
+        { value: "camera", label: "Camera", state: "unknown", status: "in Chrome", detail: "" },
+      ],
+      act: async (value) => {
+        acted.push(value);
+        microphone = true;
+      },
+      leave: "Continue",
+    });
+    // Enter turned the microphone on; Down passed over the camera, which has nothing to do, to
+    // Continue, and Enter there left.
+    expect(acted).toEqual(["microphone"]);
+    expect(screen()).toContain("To hear you");
+    expect(screen()).toContain('○ Microphone  off        hears "Hey Varys"');
+    expect(screen()).toContain('● Microphone  on         hears "Hey Varys"');
+    expect(screen()).toContain("Enter asks macOS · ↑↓ to move · Esc continues");
+  });
+
+  it("stops waiting on a switch with Esc, and leaves with the next", async () => {
+    const { prompter, screen } = terminal("\r", "\x1b", "\x1b");
+    let stopped = false;
+    await prompter.toggles({
+      rows: () => [
+        {
+          value: "screen",
+          label: "Screen Recording",
+          state: "unknown",
+          status: "not asked",
+          detail: "",
+          action: "Enter asks macOS",
+          busy: "Answer macOS's question",
+        },
+      ],
+      act: (_value, signal) =>
+        new Promise<void>((resolve) =>
+          signal.addEventListener("abort", () => {
+            stopped = true;
+            resolve();
+          }),
+        ),
+      leave: "Continue",
+    });
+    expect(stopped).toBe(true);
+    expect(screen()).toContain("Answer macOS's question  Esc stops waiting");
+  });
+
   it("starts a select on the first choice that can be picked", async () => {
     const { prompter } = terminal("\r");
     const value = await prompter.select("", [

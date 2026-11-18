@@ -18,8 +18,10 @@ export interface MacPermission {
   title: string;
   /** What Varys's chats can do with it, in a few plain words. */
   gives: string;
-  /** Asked for in setup by default; the others are the user's choice. */
-  recommended: boolean;
+  /** Its name, short enough for a list: "Screen Recording". */
+  name: string;
+  /** What it is for, short enough for a list: "lets a chat …". */
+  why: string;
   /** The System Settings page with the switch. */
   settings: string;
   /** How macOS words a refusal of it, for the chats to recognize. */
@@ -35,8 +37,9 @@ export const macPermissions: readonly MacPermission[] = [
   {
     id: "accessibility",
     title: "Accessibility",
+    name: "Accessibility",
     gives: "read what your apps show and press buttons and keys in them",
-    recommended: true,
+    why: "lets a chat read and click in your apps",
     settings: pane("Accessibility"),
     refusal: "not allowed assistive access, or not allowed to send keystrokes",
     needsRestart: false,
@@ -44,8 +47,9 @@ export const macPermissions: readonly MacPermission[] = [
   {
     id: "automation",
     title: "Automation",
+    name: "Automation",
     gives: "control your apps with AppleScript, such as playing music or opening a chat",
-    recommended: true,
+    why: "lets a chat run AppleScript in your apps",
     settings: pane("Automation"),
     refusal: "not authorized to send Apple events",
     needsRestart: false,
@@ -53,8 +57,9 @@ export const macPermissions: readonly MacPermission[] = [
   {
     id: "screen",
     title: "Screen & System Audio Recording",
+    name: "Screen Recording",
     gives: "take a screenshot to see what is on your screen",
-    recommended: false,
+    why: "lets a chat see your screen when you ask",
     settings: pane("ScreenCapture"),
     refusal: "a screenshot that fails or shows only the desktop background",
     needsRestart: true,
@@ -62,8 +67,9 @@ export const macPermissions: readonly MacPermission[] = [
   {
     id: "files",
     title: "Full Disk Access",
+    name: "Full Disk Access",
     gives: "read other apps' data on disk, such as your messages, mail and notes",
-    recommended: false,
+    why: "lets a chat read your messages and mail",
     settings: pane("AllFiles"),
     refusal: "Operation not permitted when reading another app's files",
     needsRestart: true,

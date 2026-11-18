@@ -79,6 +79,22 @@ function sourcePath(): string {
   return fileURLToPath(new URL("../../native/mac-audio.swift", import.meta.url));
 }
 
+/** Where the helper for this source goes, named by the source's hash so a change builds anew. */
+async function helperFiles(binDir: string) {
+  const source = await readFile(sourcePath());
+  const hash = createHash("sha256").update(source).digest("hex").slice(0, 12);
+  const path = join(binDir, `varys-audio-${hash}`);
+  return { path, plainPath: `${path}-plain`, failedNote: `${path}.failed` };
+}
+
+/** The helper's path when it is built for this source already, without building it. */
+export async function builtMacAudio(binDir: string): Promise<string | undefined> {
+  const { path, plainPath, failedNote } = await helperFiles(binDir);
+  if (existsSync(path)) return path;
+  if (existsSync(plainPath) && existsSync(failedNote)) return plainPath;
+  return undefined;
+}
+
 /**
  * Builds the helper with the Mac's Swift compiler (part of Xcode's command line tools) the
  * first time, and again whenever its source changes. Returns its path, or why it can't. If the
@@ -89,13 +105,9 @@ export async function buildMacAudio(
   binDir: string,
   log: (line: string) => void,
 ): Promise<{ ok: true; path: string } | { ok: false; reason: string }> {
-  const source = await readFile(sourcePath());
-  const hash = createHash("sha256").update(source).digest("hex").slice(0, 12);
-  const path = join(binDir, `varys-audio-${hash}`);
-  const plainPath = `${path}-plain`;
-  const failedNote = `${path}.failed`;
-  if (existsSync(path)) return { ok: true, path };
-  if (existsSync(plainPath) && existsSync(failedNote)) return { ok: true, path: plainPath };
+  const { path, plainPath, failedNote } = await helperFiles(binDir);
+  const built = await builtMacAudio(binDir);
+  if (built !== undefined) return { ok: true, path: built };
   try {
     await run("xcrun", ["--find", "swiftc"]);
   } catch {

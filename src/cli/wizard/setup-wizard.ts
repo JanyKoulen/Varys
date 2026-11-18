@@ -18,10 +18,10 @@ import {
 import type { ProviderKey } from "../../voice/provider.js";
 import { stopStartedVarys } from "../stop-varys.js";
 import { learnYou } from "./learn-you.js";
-import { type MacSwitches, macPermissionsStep } from "./mac-permissions.js";
 import { type Prompter, skipped } from "./prompts.js";
 import { findKeys, showFound } from "./steps/found.js";
 import { hearingAndSpeakingStep } from "./steps/hearing-and-speaking.js";
+import { type MacSwitches, permissionsStep } from "./steps/permissions.js";
 import { welcomeStep } from "./steps/welcome.js";
 import { type TryItDependencies, tryIt } from "./try-it.js";
 
@@ -299,10 +299,19 @@ async function runSteps(deps: WizardDependencies, signal: AbortSignal): Promise<
       `Varys uses the console page in Chrome for sound until the Mac audio helper builds (${helper.reason}).`,
     );
   }
-  // On a Mac, what macOS lets Varys's chats do in other apps.
+  // On a Mac, what macOS lets Varys and its chats use.
   if (mac) {
-    p.heading("What may Varys do on this Mac?", step(5));
-    await macPermissionsStep(p, env, deps.macSwitches);
+    await permissionsStep(
+      p,
+      {
+        env,
+        configPath: paths.config,
+        platform: "darwin",
+        ...(helper?.ok === true ? { helper: helper.path } : {}),
+        ...(deps.macSwitches === undefined ? {} : { switches: deps.macSwitches }),
+      },
+      { step: step(5) },
+    );
   }
   const found: string[] = [];
   const check: Output = { out: quiet, err: (line) => found.push(line) };

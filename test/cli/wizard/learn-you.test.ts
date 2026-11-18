@@ -59,6 +59,7 @@ function prompter(skip: string[] = []) {
     heading: (text, step) => shown.push(`# ${text} (${step})`),
     select: async () => skipped,
     multiSelect: async () => skipped,
+    toggles: async () => {},
     secret: async () => skipped,
     text: async () => skipped,
     enter: async () => false,

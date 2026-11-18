@@ -216,7 +216,7 @@ export async function setup(options: SetupOptions, deps: SetupDependencies): Pro
 export type BuildMacAudio = typeof buildMacAudio;
 
 /** How setup left the Mac's audio helper: built, or why not. */
-export type MacAudioResult = { ok: true } | { ok: false; reason: string };
+export type MacAudioResult = { ok: true; path: string } | { ok: false; reason: string };
 
 /**
  * Builds the small program through which Varys hears and speaks with the Mac's own microphone
@@ -233,7 +233,7 @@ export async function prepareMacAudio(
   if (recordOrEmpty(config).macAudio === false) return undefined;
   try {
     const built = await (options.build ?? buildMacAudio)(join(paths.home, "bin"), options.log);
-    return built.ok ? { ok: true } : { ok: false, reason: built.reason };
+    return built.ok ? { ok: true, path: built.path } : { ok: false, reason: built.reason };
   } catch (error) {
     return { ok: false, reason: errorMessage(error) };
   }
