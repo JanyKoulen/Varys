@@ -386,3 +386,23 @@ export const noWords = [
 ];
 /** Phrases with a no in them that mean yes. */
 export const yesDespiteNo = ["no problem", "no worries", "not a problem", "why not"];
+
+// How the words end.
+
+/**
+ * The words trail off: "Varys, could you take a photo of me and..." The transcription writes
+ * "..." where the user stopped in the middle of a thought, in any language: they are likely to
+ * go on.
+ */
+export function trailsOff(text: string): boolean {
+  return /(\.\.\.|…)["'”’)\]]*$/.test(text.trim());
+}
+
+/**
+ * The words end like a sentence: "Check the build." The transcription puts the full stop where
+ * it heard the user end, in any language, so no word list is needed. Words that trail off
+ * ("…and...") don't.
+ */
+export function endsLikeSentence(text: string): boolean {
+  return !trailsOff(text) && /[.!?。？！]["'”’)\]]*$/.test(text.trim());
+}

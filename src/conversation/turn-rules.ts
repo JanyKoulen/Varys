@@ -4,6 +4,7 @@ import { onlyListens, promisesWork } from "../voice/live-conversation/promises.j
 import {
   acknowledges,
   changesMind,
+  endsLikeSentence,
   saysDone,
   saysHold,
   saysOnlyFillers,
@@ -107,24 +108,6 @@ export function saysNothing(words: string): boolean {
   return (
     wordCount(words) === 0 || saysOnlyFillers(words) || acknowledges(words) || onlyListens(words)
   );
-}
-
-/**
- * The words trail off: "Varys, could you take a photo of me and..." The transcription writes
- * "..." where the user stopped in the middle of a thought, in any language: they are likely to
- * go on.
- */
-export function trailsOff(text: string): boolean {
-  return /(\.\.\.|…)["'”’)\]]*$/.test(text.trim());
-}
-
-/**
- * The words end like a sentence: "Check the build." The transcription puts the full stop where
- * it heard the user end, in any language, so no word list is needed. Words that trail off
- * ("…and...") don't.
- */
-export function endsLikeSentence(text: string): boolean {
-  return !trailsOff(text) && /[.!?。？！]["'”’)\]]*$/.test(text.trim());
 }
 
 /** Close speech heard this recently: the user may not be done. */

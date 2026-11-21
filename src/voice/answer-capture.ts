@@ -2,6 +2,7 @@ import type { AudioSource, SpeechToText } from "../core/providers.js";
 import { errorMessage } from "../core/unknown.js";
 import { floatToPcm16, joinFloats, pcm16ToFloat } from "./audio.js";
 import type { CommandCaptureSettings, VoiceConfig } from "./config.js";
+import { endsLikeSentence } from "./phrases.js";
 import { loadSpeechDetectors, type SpeechDetector, type SpeechSegment } from "./speech-detector.js";
 import { withoutName } from "./wake-phrase.js";
 
@@ -14,6 +15,12 @@ const playbackTailMs = 750;
  */
 const carryMs = 1000;
 const maxAnswerChars = 2000;
+/**
+ * Words that don't end like a sentence, "I…" or "check the build and", are the user pausing to
+ * think: the answer is over only once they have been quiet this long, as a conversation waits
+ * (`midThoughtMs`). Words that end like a sentence are the answer as soon as they are heard.
+ */
+const midThoughtQuietMs = 2500;
 
 /** Reports when Varys's own speech is playing on a device (the sensors hub provides one). */
 export interface SpeakingSignal {
@@ -36,8 +43,9 @@ export interface AnswerCaptureParts {
  */
 export interface AnswerCapture {
   /**
-   * Resolves with the first non-empty transcript heard before the timeout, or "" when nothing
-   * was said in time or the signal aborted. Noise that transcribes to nothing is skipped.
+   * Resolves with the first thing said before the timeout, or "" when nothing was said in time
+   * or the signal aborted. Noise that transcribes to nothing is skipped, and after words that
+   * stop mid-thought, "I…", what the user goes on to say belongs to the same answer.
    */
   listen(deviceId: string, timeoutMs: number, signal?: AbortSignal): Promise<string>;
   /** True while an answer is awaited on the device, so other listeners can stand aside. */
@@ -55,12 +63,14 @@ export async function createAnswerCapture(
 
 export function createAnswerCaptureWith(
   parts: AnswerCaptureParts & {
-    settings: Pick<CommandCaptureSettings, "maxCommandMs">;
+    settings: Pick<CommandCaptureSettings, "maxCommandMs" | "pauseMs">;
     createDetector: () => SpeechDetector;
   },
 ): AnswerCapture {
   const now = parts.now ?? Date.now;
   const maxSpeech = (parts.settings.maxCommandMs / 1000) * sampleRate;
+  // The detector already waited `pauseMs` of quiet before it ended the speech.
+  const moreMs = Math.max(0, midThoughtQuietMs - parts.settings.pauseMs);
   const listening = new Map<string, number>();
   /** When Varys's speech last played on each device, so its echo isn't taken for an answer. */
   const playedAt = new Map<string, number>();
@@ -95,12 +105,20 @@ export function createAnswerCaptureWith(
       let done = false;
       /** Audio ignored because the device was playing, to explain an answer that wasn't heard. */
       let skipped = 0;
+      /** What the user said so far, when it didn't end like a sentence. */
+      const heard: string[] = [];
+      /** When the detector last ended a stretch of speech. */
+      let endedAt = 0;
+      /** Waits for more after words that stop mid-thought. */
+      let more: ReturnType<typeof setTimeout> | undefined;
+      const answerSoFar = () => heard.join(" ").slice(0, maxAnswerChars);
 
       const finish = (text: string) => {
         if (done) return;
         done = true;
         unsubscribe();
         clearTimeout(timer);
+        clearTimeout(more);
         signal?.removeEventListener("abort", onAbort);
         const count = (listening.get(deviceId) ?? 1) - 1;
         if (count > 0) listening.set(deviceId, count);
@@ -112,9 +130,23 @@ export function createAnswerCaptureWith(
         }
         resolve(text);
       };
+      /**
+       * Once the user has been quiet long enough after words that stop mid-thought, they are the
+       * answer. Speech that started meanwhile is heard out first.
+       */
+      const waitForMore = () => {
+        clearTimeout(more);
+        more = setTimeout(
+          () => {
+            if (!transcribing && !detector.speaking) finish(answerSoFar());
+          },
+          Math.max(0, endedAt + moreMs - now()),
+        );
+        more.unref?.();
+      };
       const transcribe = (segments: SpeechSegment[]) => {
         if (segments.length === 0) {
-          if (timedOut) finish("");
+          if (timedOut) finish(answerSoFar());
           return;
         }
         transcribing = true;
@@ -124,16 +156,20 @@ export function createAnswerCaptureWith(
             (text) => {
               transcribing = false;
               // "Hey Varys, yes" answers the question too.
-              const answer = withoutName(text).slice(0, maxAnswerChars);
-              if (answer !== "") {
+              const words = withoutName(text);
+              if (words !== "") heard.push(words);
+              const answer = answerSoFar();
+              if (answer !== "" && endsLikeSentence(answer)) {
                 leftovers.set(deviceId, { detector, segments: waiting.splice(0), at: now() });
                 finish(answer);
                 return;
               }
-              // A cough or a door transcribes to nothing; the real answer may have started meanwhile.
+              // A cough or a door transcribes to nothing, and "I…" is only a start: the rest of
+              // the answer may have started meanwhile.
               const next = waiting.splice(0);
               if (timedOut) next.push(...detector.flush());
               if (next.length > 0 || timedOut) transcribe(next);
+              else if (answer !== "") waitForMore();
             },
             (error: unknown) => {
               parts.log?.(`could not transcribe the answer: ${errorMessage(error)}`);
@@ -153,10 +189,12 @@ export function createAnswerCaptureWith(
         // Audio keeps going to the detector during transcription, so an answer that starts then
         // isn't cut.
         let segments = detector.accept(pcm16ToFloat(audio));
+        if (segments.length > 0) endedAt = now();
         speech = detector.speaking ? speech + audio.length : 0;
         if (speech >= maxSpeech) {
           speech = 0;
           segments = [...segments, ...detector.flush()];
+          endedAt = now();
         }
         if (segments.length === 0) return;
         if (transcribing) waiting.push(...segments);

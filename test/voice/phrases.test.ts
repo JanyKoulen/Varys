@@ -4,6 +4,7 @@ import {
   acknowledges,
   asksFreshStart,
   changesMind,
+  endsLikeSentence,
   nameSoundalikes,
   nameSpellings,
   saysDone,
@@ -11,6 +12,7 @@ import {
   saysOnlyFillers,
   saysStop,
   saysWrongChat,
+  trailsOff,
   withoutLeadIn,
 } from "../../src/voice/phrases.js";
 import { withoutWakePhrase } from "../../src/voice/wake-phrase.js";
@@ -226,5 +228,26 @@ describe("starting fresh", () => {
 
   it.each(["start the oven", "clear the table", "forget it"])("'%s' doesn't", (words) => {
     expect(asksFreshStart(words)).toBe(false);
+  });
+});
+
+describe("how the words end", () => {
+  it("tells words that end like a sentence by their punctuation, in any language", () => {
+    expect(endsLikeSentence("Check the build.")).toBe(true);
+    expect(endsLikeSentence("What time is it?")).toBe(true);
+    expect(endsLikeSentence("Kolla bygget!")).toBe(true);
+    expect(endsLikeSentence("今何時？")).toBe(true);
+    expect(endsLikeSentence("check the build,")).toBe(false);
+    expect(endsLikeSentence("check the build and")).toBe(false);
+  });
+
+  it("tells words that trail off, which don't end like a sentence", () => {
+    expect(trailsOff("Varys, could you take a photo of me and...")).toBe(true);
+    expect(trailsOff("change the song to…")).toBe(true);
+    expect(trailsOff('"so I was thinking..."')).toBe(true);
+    expect(trailsOff("Check the build.")).toBe(false);
+    expect(trailsOff("Contact One ... S-Contact One")).toBe(false);
+    expect(endsLikeSentence("Varys, could you take a photo of me and...")).toBe(false);
+    expect(endsLikeSentence("change the song to…")).toBe(false);
   });
 });

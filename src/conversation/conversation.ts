@@ -5,7 +5,7 @@ import { errorMessage } from "../core/unknown.js";
 import type { ActivityDetail } from "../server/activity.js";
 import { joinPcm16 } from "../voice/audio.js";
 import type { HeardUser, Hearing, Utterance } from "../voice/hearing.js";
-import { asksFreshStart, saysHold, saysStop } from "../voice/phrases.js";
+import { asksFreshStart, saysHold, saysStop, trailsOff } from "../voice/phrases.js";
 import type { Speech } from "../voice/speech.js";
 import { askInConversation } from "./agent-question.js";
 import { asksVarys, saysGoodbye, speaksToVarys } from "./attention.js";
@@ -29,7 +29,6 @@ import {
   shortAddition,
   stopsAnswer,
   talkedWithin,
-  trailsOff,
   userDoneMaxMs,
   whileBusy,
 } from "./turn-rules.js";

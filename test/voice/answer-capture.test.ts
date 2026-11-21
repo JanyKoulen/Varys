@@ -1,7 +1,7 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AudioSource } from "../../src/core/providers.js";
 import { createAnswerCapture, createAnswerCaptureWith } from "../../src/voice/answer-capture.js";
 import { parseVoiceConfig } from "../../src/voice/config.js";
@@ -71,7 +71,7 @@ function setup(options: { speaking?: boolean; replies?: Array<string | Error> } 
         return () => speakingHandlers.delete(handler);
       },
     },
-    settings: { maxCommandMs: 2000 },
+    settings: { maxCommandMs: 2000, pauseMs: 800 },
     createDetector: fakeDetector,
     now: () => clock,
   });
@@ -253,6 +253,77 @@ describe("answer capture", () => {
     tick(1000);
     emit("phone", loud(), quiet());
     expect(await answer).toBe("Okay, very good.");
+  });
+
+  describe("an answer that stops mid-thought", () => {
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("waits for the rest after a pause to think", async () => {
+      vi.useFakeTimers();
+      const { listen, emit, tick } = setup({ replies: ["I", "work on Varys."] });
+      let answer: string | undefined;
+      void listen("phone", 30_000).then((text) => {
+        answer = text;
+      });
+      tick(1000);
+      emit("phone", loud(), quiet());
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(answer).toBeUndefined();
+      emit("phone", loud(), loud(), quiet());
+      await vi.advanceTimersByTimeAsync(0);
+      expect(answer).toBe("I work on Varys.");
+    });
+
+    it("is the answer once the user stays quiet after it", async () => {
+      vi.useFakeTimers();
+      const { listen, emit, tick } = setup({ replies: ["Mostly in the evening"] });
+      let answer: string | undefined;
+      void listen("phone", 30_000).then((text) => {
+        answer = text;
+      });
+      tick(1000);
+      emit("phone", loud(), quiet());
+      // With the detector's own 0.8 s pause, that is 2.5 s of quiet.
+      await vi.advanceTimersByTimeAsync(1699);
+      expect(answer).toBeUndefined();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(answer).toBe("Mostly in the evening");
+    });
+
+    it("hears out speech that is still going on when the wait is over", async () => {
+      vi.useFakeTimers();
+      const { listen, emit, tick } = setup({ replies: ["I", "think so."] });
+      let answer: string | undefined;
+      void listen("phone", 30_000).then((text) => {
+        answer = text;
+      });
+      tick(1000);
+      emit("phone", loud(), quiet());
+      await vi.advanceTimersByTimeAsync(0);
+      emit("phone", loud());
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(answer).toBeUndefined();
+      emit("phone", quiet());
+      await vi.advanceTimersByTimeAsync(0);
+      expect(answer).toBe("I think so.");
+    });
+
+    it("keeps what was said when time runs out", async () => {
+      vi.useFakeTimers();
+      const { listen, emit, tick } = setup({ replies: ["I", "  "] });
+      let answer: string | undefined;
+      void listen("phone", 1500).then((text) => {
+        answer = text;
+      });
+      tick(1000);
+      emit("phone", loud(), quiet());
+      await vi.advanceTimersByTimeAsync(0);
+      emit("phone", loud());
+      await vi.advanceTimersByTimeAsync(1500);
+      expect(answer).toBe("I");
+    });
   });
 
   it("asks the user to run setup when the speech detector model is missing", async () => {
