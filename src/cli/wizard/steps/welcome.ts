@@ -65,8 +65,8 @@ function plan(facts: WelcomeFacts): string[] {
   return [
     "connect Varys to the coding agents on this computer",
     facts.megabytes > 0
-      ? `set up how Varys hears and speaks, and download ${facts.megabytes} MB so it hears "Hey Varys" and sees you`
-      : "set up how Varys hears and speaks",
+      ? `set up how Varys speaks and listens, and download ${facts.megabytes} MB so it hears "Hey Varys" and sees you`
+      : "set up how Varys speaks and listens",
     ...(facts.mac ? ["ask what Varys and its chats may use on this Mac"] : []),
     ...(facts.tryIt ? ["start Varys so you can say hi"] : []),
     "help you pick a few things for Varys to do from today",

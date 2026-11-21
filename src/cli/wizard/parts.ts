@@ -7,7 +7,7 @@ import { listed } from "../../core/words.js";
  */
 export const setupParts = {
   agents: "which of your coding agents get Varys",
-  voice: "how Varys hears you and speaks",
+  voice: "how Varys speaks and listens",
   name: "what Varys calls you",
   permissions: "what Varys may use, and whether it asks out loud before risky steps",
   routines: "what you want Varys for: its routines",

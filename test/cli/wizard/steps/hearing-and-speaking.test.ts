@@ -52,7 +52,7 @@ function scripted(answers: unknown[]) {
   return { prompter, shown, asked };
 }
 
-describe("how Varys hears and speaks", () => {
+describe("how Varys speaks and listens", () => {
   let dir: string;
   let checked: string[];
 
@@ -81,22 +81,29 @@ describe("how Varys hears and speaks", () => {
     },
   });
 
-  it("offers the pairs Varys has, then mix and match", async () => {
-    const { prompter, asked } = scripted(["This computer for both"]);
-    await hearingAndSpeakingStep(prompter, deps());
-    expect(asked[0]?.labels).toEqual([
-      "OpenAI for both",
-      "This computer for both",
-      "Mix and match",
-    ]);
-    expect(asked[0]?.details[1]).toBe("free and private, a little slower. A 620 MB download.");
-    // OpenAI is the default.
-    expect(asked[0]?.initial).toBe("OpenAI for both");
-  });
-
-  it("stays on this computer without asking for any key", async () => {
-    const { prompter, shown } = scripted(["This computer for both"]);
+  it("asks how Varys speaks, then how it listens, each from every provider", async () => {
+    const { prompter, asked, shown } = scripted(["Kokoro (local)", "Parakeet (local)"]);
     const ears = await hearingAndSpeakingStep(prompter, deps());
+    expect(shown[0]).toBe("# Voice");
+    expect(asked[0]).toMatchObject({
+      question: "How should Varys speak?",
+      labels: ["OpenAI", "Kokoro (local)", "ElevenLabs"],
+      details: [
+        "Natural and quick. Paid, needs an OpenAI API key.",
+        "A clear voice, a moment slower. Free, 132 MB download.",
+        "The most lifelike voices. Paid, needs an ElevenLabs API key.",
+      ],
+      // OpenAI is the default.
+      initial: "OpenAI",
+    });
+    expect(asked[1]).toMatchObject({
+      question: "How should Varys listen?",
+      labels: ["OpenAI", "Parakeet (local)"],
+      details: [
+        "Handles accents and noise well. Paid, needs an OpenAI API key.",
+        "Accurate in English, works offline. Free, 487 MB download.",
+      ],
+    });
     expect([ears.hearing.name, ears.speaking.name]).toEqual(["parakeet", "kokoro"]);
     expect(checked).toEqual([]);
     expect((await saved()).voice).toEqual({
@@ -104,74 +111,79 @@ describe("how Varys hears and speaks", () => {
       textToSpeech: { provider: "kokoro" },
     });
     expect(shown).toContain(
-      "✓ Varys hears you and speaks on this computer: nothing you say leaves it",
+      "✓ Varys speaks and listens on this computer, so nothing you say leaves it",
     );
   });
 
-  it("asks one OpenAI key for both, checks it and saves it", async () => {
-    const { prompter, shown } = scripted(["OpenAI for both", "sk-good"]);
+  it("asks for an OpenAI key once, and uses it for listening too", async () => {
+    const { prompter, shown, asked } = scripted(["OpenAI", "sk-good", "OpenAI"]);
     await hearingAndSpeakingStep(prompter, deps());
     expect(shown.filter((line) => line === "? OpenAI key (hidden):")).toHaveLength(1);
     expect(checked).toEqual(["openai:sk-good"]);
+    expect(asked[1]?.details[0]).toBe(
+      "Handles accents and noise well. Paid, uses your OpenAI key.",
+    );
+    expect(shown).toContain("✓ Uses the same OpenAI key");
     expect((await saved()).openai).toEqual({ apiKey: "sk-good" });
-    expect(shown).toContain("✓ Varys hears you and speaks with OpenAI");
+    expect(shown).toContain("✓ Varys speaks and listens with OpenAI");
   });
 
   it("keeps a working key from the environment where it is", async () => {
-    const { prompter, shown } = scripted(["OpenAI for both"]);
+    const { prompter, shown, asked } = scripted(["OpenAI", "OpenAI"]);
     await hearingAndSpeakingStep(prompter, deps({ OPENAI_API_KEY: "sk-env" }));
+    expect(asked[0]?.details[0]).toBe("Natural and quick. Paid, uses your OpenAI key.");
     expect(shown).toContain(
       "✓ Your OpenAI key works (from the OPENAI_API_KEY environment variable)",
     );
+    expect(checked).toEqual(["openai:sk-env"]);
     expect((await saved()).openai).toBeUndefined();
   });
 
-  it("mixes: hears on this computer and speaks with ElevenLabs, with its own key", async () => {
-    const { prompter, shown, asked } = scripted([
-      "Mix and match",
-      "Parakeet",
-      "ElevenLabs",
-      "el-good",
-    ]);
+  it("speaks with ElevenLabs and listens on this computer, with only ElevenLabs' key", async () => {
+    const { prompter, shown } = scripted(["ElevenLabs", "el-good", "Parakeet (local)"]);
     const ears = await hearingAndSpeakingStep(prompter, deps());
-    expect(asked[1]).toMatchObject({
-      question: "How should Varys hear you?",
-      labels: ["OpenAI", "Parakeet"],
-    });
-    expect(asked[1]?.details[1]).toBe(
-      "accurate in English, works offline. Free, on this computer, a 487 MB download.",
-    );
-    expect(asked[2]?.labels).toEqual(["OpenAI", "Kokoro", "ElevenLabs"]);
-    expect(asked[2]?.details[2]).toBe(
-      "the most lifelike voices. Paid per use, your ElevenLabs key.",
-    );
     expect([ears.hearing.name, ears.speaking.name]).toEqual(["parakeet", "elevenlabs"]);
     expect(checked).toEqual(["elevenlabs:el-good"]);
     const config = await saved();
     expect(config.elevenlabs).toEqual({ apiKey: "el-good" });
     expect(config.openai).toBeUndefined();
     expect(shown).toContain(
-      "✓ Varys hears you with Parakeet, on this computer, and speaks with ElevenLabs",
+      "✓ Varys speaks with ElevenLabs and listens with Parakeet on this computer",
     );
   });
 
-  it("never leaves Varys deaf: no key gives way to this computer, for what needed it", async () => {
-    const { prompter, shown } = scripted(["Mix and match", "OpenAI", "ElevenLabs", skipped]);
+  it("goes back to the question when the user has no key", async () => {
+    const { prompter, asked } = scripted(["ElevenLabs", skipped, "Kokoro (local)", "OpenAI"]);
     const ears = await hearingAndSpeakingStep(prompter, deps({ OPENAI_API_KEY: "sk-env" }));
-    // OpenAI still hears; only the voice that needed ElevenLabs' key moves.
+    expect(asked.map((question) => question.question)).toEqual([
+      "How should Varys speak?",
+      "How should Varys speak?",
+      "How should Varys listen?",
+    ]);
+    expect(asked[1]?.initial).toBe("Kokoro (local)");
     expect([ears.hearing.name, ears.speaking.name]).toEqual(["openai", "kokoro"]);
-    expect(shown).toContain(
-      "- No ElevenLabs key, so Varys uses Kokoro on this computer. Run `varys setup` again to add one later.",
-    );
   });
 
-  it("offers another try or this computer when a key is turned down", async () => {
+  it("never leaves Varys deaf: Esc without a key gives way to this computer, asked once", async () => {
+    const { prompter, shown } = scripted([skipped, skipped, skipped]);
+    const ears = await hearingAndSpeakingStep(prompter, deps());
+    expect([ears.hearing.name, ears.speaking.name]).toEqual(["parakeet", "kokoro"]);
+    expect(shown.filter((line) => line === "? OpenAI key (hidden):")).toHaveLength(1);
+    expect(shown).toContain(
+      "- No OpenAI key, so Varys uses Kokoro on this computer. Run `varys setup voice` to add one later.",
+    );
+    expect(shown).toContain("- Varys uses Parakeet on this computer.");
+  });
+
+  it("offers another try or another choice when a key is turned down", async () => {
     const { prompter, shown } = scripted([
-      "OpenAI for both",
+      "OpenAI",
       "bad",
       "Try another key",
       "bad",
-      "Use Parakeet and Kokoro on this computer instead",
+      "Choose another way to speak",
+      "Kokoro (local)",
+      "Parakeet (local)",
     ]);
     const ears = await hearingAndSpeakingStep(prompter, deps());
     expect(
@@ -182,7 +194,7 @@ describe("how Varys hears and speaks", () => {
   });
 
   it("saves a key it couldn't check, and says so", async () => {
-    const { prompter, shown } = scripted(["OpenAI for both", "sk-maybe"]);
+    const { prompter, shown } = scripted(["OpenAI", "sk-maybe", "OpenAI"]);
     await hearingAndSpeakingStep(
       prompter,
       deps({}, () => ({ ok: false, rejected: false, detail: "no answer within 5 seconds" })),
@@ -195,7 +207,7 @@ describe("how Varys hears and speaks", () => {
 
   it("asks for a real key when config.json holds a placeholder", async () => {
     await writeFile(configPath(), JSON.stringify({ openai: { apiKey: "sk-..." } }));
-    const { prompter, shown } = scripted(["OpenAI for both", "sk-real"]);
+    const { prompter, shown } = scripted(["OpenAI", "sk-real", "OpenAI"]);
     await hearingAndSpeakingStep(prompter, deps());
     expect(shown).toContain(
       '! The OpenAI key in "openai.apiKey" in ~/.varys/config.json is a placeholder, not a real key.',
@@ -214,19 +226,47 @@ describe("how Varys hears and speaks", () => {
         },
       }),
     );
-    const { prompter, asked } = scripted(["Mix and match", skipped, skipped]);
+    const { prompter, asked } = scripted([skipped, skipped]);
     const ears = await hearingAndSpeakingStep(prompter, deps());
-    expect(asked.map((question) => question.initial)).toEqual([
-      "Mix and match",
-      "Parakeet",
-      "ElevenLabs",
-    ]);
+    expect(asked.map((question) => question.initial)).toEqual(["ElevenLabs", "Parakeet (local)"]);
     expect([ears.hearing.name, ears.speaking.name]).toEqual(["parakeet", "elevenlabs"]);
     expect(checked).toEqual(["elevenlabs:el-set"]);
     // The voice's own settings stay.
     expect((await saved()).voice.textToSpeech).toEqual({
       provider: "elevenlabs",
       elevenlabs: { voice: "v1" },
+    });
+  });
+
+  describe("on Quick", () => {
+    it("takes OpenAI for speaking and listening without asking when its key is there", async () => {
+      const { prompter, shown, asked } = scripted([]);
+      await hearingAndSpeakingStep(prompter, deps({ OPENAI_API_KEY: "sk-env" }), { quick: true });
+      expect(asked).toEqual([]);
+      expect(checked).toEqual(["openai:sk-env"]);
+      expect(shown).toContain("✓ Varys speaks and listens with OpenAI");
+    });
+
+    it("asks both questions when no key is there", async () => {
+      const { prompter, asked } = scripted(["Kokoro (local)", "Parakeet (local)"]);
+      await hearingAndSpeakingStep(prompter, deps(), { quick: true });
+      expect(asked.map((question) => question.question)).toEqual([
+        "How should Varys speak?",
+        "How should Varys listen?",
+      ]);
+    });
+
+    it("moves to this computer when the key there is turned down and none is given", async () => {
+      const { prompter, shown, asked } = scripted([skipped]);
+      const ears = await hearingAndSpeakingStep(prompter, deps({ OPENAI_API_KEY: "bad" }), {
+        quick: true,
+      });
+      expect(asked).toEqual([]);
+      expect([ears.hearing.name, ears.speaking.name]).toEqual(["parakeet", "kokoro"]);
+      expect(shown).toContain(
+        "- No OpenAI key, so Varys uses Kokoro and Parakeet on this computer. Run `varys setup voice` to add one later.",
+      );
+      expect(shown).toContain("- To pick other voices, run `varys setup voice`.");
     });
   });
 });

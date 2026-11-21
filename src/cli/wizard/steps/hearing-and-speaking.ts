@@ -28,25 +28,31 @@ export interface Ears {
 
 type Provider = SpeechToTextProvider | TextToSpeechProvider;
 
-/** Every provider of each kind. */
+/** Each kind's question and every provider of that kind, in the order they are asked. */
 const kinds = {
-  hearing: speechToTextProviders,
-  speaking: textToSpeechProviders,
+  speaking: { question: "How should Varys speak?", providers: textToSpeechProviders },
+  hearing: { question: "How should Varys listen?", providers: speechToTextProviders },
 } as const;
 
-/** One question answers both: everything with one service's key, or everything on this computer. */
-interface Pair extends Ears {
-  label: string;
-  detail: string;
+/** A service's key as settled in this step: kept where it was, or pasted now. */
+type Settled = "kept" | { pasted: string };
+
+/** What the step knows while it runs: config.json as it was, the download sizes, the keys settled. */
+interface Context {
+  p: Prompter;
+  deps: HearingAndSpeakingDependencies;
+  config: unknown;
+  sizes: Map<string, number>;
+  keys: Map<string, Settled>;
+  /** Services the user went on without a key for, so Esc doesn't ask for one again. */
+  declined: Set<string>;
 }
 
-const mixAndMatch = "mix";
-
 /**
- * Asks how Varys hears the user and how it speaks: a pair that goes together, or each on its
- * own, from the providers Varys has. Then makes sure each service picked has a working key,
- * checked as soon as it is pasted. Whatever is skipped, Varys can still hear: a service left
- * without a key gives way to the one on this computer.
+ * Asks how Varys speaks, then how it listens, each from every provider Varys has. A provider that
+ * needs a key asks for it right after it is picked, checked as soon as it is pasted, and a key
+ * given once serves every pick of that service. Whatever is skipped, Varys can still hear: a
+ * service left without a key gives way to the one on this computer.
  */
 export async function hearingAndSpeakingStep(
   p: Prompter,
@@ -55,57 +61,38 @@ export async function hearingAndSpeakingStep(
 ): Promise<Ears> {
   const config = await readConfigFile(deps.configPath);
   const now = current(config);
-  const sizes = await downloadSizes(deps.modelsDir);
-  const pairs = quickPairs(sizes);
-  let ears: Ears = now;
+  const context: Context = {
+    p,
+    deps,
+    config,
+    sizes: await downloadSizes(deps.modelsDir),
+    keys: new Map(),
+    declined: new Set(),
+  };
+  p.heading("Voice", options.step);
   // Quick takes the pick without asking only when a service's key is there for it. Without one,
   // the choice is the user's to make: a paid service with a key, or a large free download.
   const quick =
-    options.quick === true
-      ? quickPick(pairs, now, (key) => hasKey(config, key, deps.env))
-      : undefined;
+    options.quick === true ? quickPick(now, (key) => hasKey(config, key, deps.env)) : undefined;
+  let ears: Ears;
   if (quick !== undefined) {
-    p.heading("Hearing and speaking", options.step);
     ears = quick;
-  } else {
-    p.heading("How should Varys hear you and speak?", options.step);
-    const at = pairs.findIndex((pair) => same(pair, now));
-    const choice = await p.select<Pair | typeof mixAndMatch>(
-      "",
-      [
-        ...pairs.map((pair) => ({ value: pair, label: pair.label, detail: pair.detail })),
-        {
-          value: mixAndMatch,
-          label: "Mix and match",
-          detail: mixDetail(pairs),
-        },
-      ],
-      at === -1 ? pairs.length : at,
-    );
-    if (choice === mixAndMatch) {
-      ears = {
-        hearing:
-          (await pick(p, "How should Varys hear you?", "hearing", now, sizes)) ?? now.hearing,
-        speaking:
-          (await pick(p, "How should Varys speak to you?", "speaking", now, sizes)) ?? now.speaking,
-      };
-    } else if (choice !== skipped) {
-      ears = { hearing: choice.hearing, speaking: choice.speaking };
+    for (const service of services(ears)) {
+      const instead = localInstead(ears, service);
+      if ((await settleKey(context, service, `Use ${instead} instead`)) === "none") {
+        ears = withoutService(p, ears, service);
+      }
     }
+  } else {
+    const speaking = await choose(context, "speaking", now);
+    const hearing = await choose(context, "hearing", now);
+    ears = { hearing, speaking };
   }
 
-  // One key for each service picked, asked once even when it both hears and speaks.
   const keys: Record<string, string> = {};
-  const services = new Map<string, ProviderKey>();
-  for (const provider of [ears.hearing, ears.speaking]) {
-    if (provider.key !== undefined) services.set(provider.key.service, provider.key);
+  for (const [service, settled] of context.keys) {
+    if (settled !== "kept") keys[service] = settled.pasted;
   }
-  for (const service of services.values()) {
-    const answer = await askKey(p, deps, service, ears);
-    if (answer === "none") ears = withoutService(p, ears, service);
-    else if (answer !== "kept") keys[service.service] = answer.pasted;
-  }
-
   await saveVoicePick(
     deps.configPath,
     { speechToText: ears.hearing.name, textToSpeech: ears.speaking.name },
@@ -113,35 +100,96 @@ export async function hearingAndSpeakingStep(
   );
   p.done(said(ears));
   // Said only when Quick changed the pick, not when it kept what was set.
-  if (quick !== undefined && !same(ears, now)) p.note("Custom setup offers other voices.");
+  if (quick !== undefined && !same(ears, now)) {
+    p.note("To pick other voices, run `varys setup voice`.");
+  }
   return ears;
 }
 
 /**
- * Quick setup's pick, without asking: what is picked now while every key it needs is there, else
- * the first pair of a service whose key is. Undefined when no service's key is there, so the user
- * picks: Quick never decides on its own between a paid service and a large download.
+ * One kind, from every provider of that kind, with its key if it needs one. Esc at the key goes
+ * back to the question; Esc at the question keeps what is set, or this computer's provider when
+ * what is set has no key.
  */
-function quickPick(
-  pairs: readonly Pair[],
+async function choose<Kind extends keyof Ears>(
+  context: Context,
+  kind: Kind,
   now: Ears,
-  keyThere: (key: ProviderKey) => boolean,
-): Ears | undefined {
-  const ready = (ears: Ears) =>
-    [ears.hearing, ears.speaking].every(({ key }) => key === undefined || keyThere(key));
-  if (ready(now)) return now;
-  const pair = pairs.find((pair) => pair.hearing.key !== undefined && ready(pair));
-  return pair === undefined ? undefined : { hearing: pair.hearing, speaking: pair.speaking };
+): Promise<Ears[Kind]> {
+  const { question, providers } = kinds[kind] as {
+    question: string;
+    providers: readonly Ears[Kind][];
+  };
+  const local = providers.find(isLocal) ?? now[kind];
+  let initial = now[kind];
+  for (;;) {
+    const choices: Choice<Ears[Kind]>[] = providers.map((provider) => ({
+      value: provider,
+      label: isLocal(provider) ? `${provider.title} (local)` : provider.title,
+      detail: `${capitalized(provider.about)}. ${cost(context, provider)}.`,
+    }));
+    const answer = await context.p.select(
+      question,
+      choices,
+      Math.max(0, providers.indexOf(initial)),
+    );
+    const provider = answer === skipped ? now[kind] : answer;
+    if (provider.key === undefined) return provider;
+    if (answer === skipped && context.declined.has(provider.key.service)) {
+      context.p.note(`Varys uses ${local.title} on this computer.`);
+      return local;
+    }
+    const settled = await settleKey(context, provider.key, `Choose another way to ${verb(kind)}`);
+    if (settled !== "none") return provider;
+    if (answer === skipped) {
+      context.p.note(
+        `No ${provider.key.title} key, so Varys uses ${local.title} on this computer. Run \`varys setup voice\` to add one later.`,
+      );
+      return local;
+    }
+    initial = local;
+  }
 }
 
-/** "pick how it hears you and how it speaks on their own (ElevenLabs too)". */
-function mixDetail(pairs: readonly Pair[]): string {
-  const paired = new Set(pairs.flatMap((pair) => [pair.hearing, pair.speaking]));
-  const others = [...speechToTextProviders, ...textToSpeechProviders]
-    .filter((provider) => !paired.has(provider) && provider.key !== undefined)
-    .map((provider) => provider.title);
-  const also = others.length > 0 ? ` (${others.join(", ")} too)` : "";
-  return `pick how it hears you and how it speaks on their own${also}`;
+const verb = (kind: keyof Ears) => (kind === "speaking" ? "speak" : "listen");
+
+/** "Paid, uses your OpenAI key", "Paid, needs an OpenAI API key" or "Free, 132 MB download". */
+function cost(context: Context, provider: Provider): string {
+  const key = provider.key;
+  if (key !== undefined) {
+    const there = context.keys.has(key.service) || hasKey(context.config, key, context.deps.env);
+    return there ? `Paid, uses your ${key.title} key` : `Paid, needs ${article(key.title)} API key`;
+  }
+  const bytes = context.sizes.get(provider.name) ?? 0;
+  return bytes > 0 ? `Free, ${Math.round(bytes / 1e6)} MB download` : "Free, downloaded already";
+}
+
+const article = (word: string) => `${/^[aeiou]/i.test(word) ? "an" : "a"} ${word}`;
+
+/**
+ * Quick setup's pick, without asking: what is picked now while every key it needs is there, else
+ * the first service that both listens and speaks whose key is. Undefined when no service's key is
+ * there, so the user picks: Quick never decides on its own between a paid service and a large
+ * download.
+ */
+function quickPick(now: Ears, keyThere: (key: ProviderKey) => boolean): Ears | undefined {
+  if (services(now).every(keyThere)) return now;
+  for (const hearing of speechToTextProviders) {
+    const key = hearing.key;
+    if (key === undefined || !keyThere(key)) continue;
+    const speaking = textToSpeechProviders.find((voice) => voice.key?.service === key.service);
+    if (speaking !== undefined) return { hearing, speaking };
+  }
+  return undefined;
+}
+
+/** The services `ears` needs a key for, each once. */
+function services(ears: Ears): ProviderKey[] {
+  const found = new Map<string, ProviderKey>();
+  for (const { key } of [ears.speaking, ears.hearing]) {
+    if (key !== undefined) found.set(key.service, key);
+  }
+  return [...found.values()];
 }
 
 /** A real key for `key`'s service in config.json or the environment, not a placeholder. */
@@ -174,78 +222,35 @@ async function downloadSizes(modelsDir: string): Promise<Map<string, number>> {
   return sizes;
 }
 
-/** "a 487 MB download", or that it's there already. */
-function download(bytes: number): string {
-  return bytes > 0 ? `a ${Math.round(bytes / 1e6)} MB download` : "downloaded already";
-}
-
-/**
- * The pairs that go together, from the providers Varys has: one for each service that both hears
- * and speaks, with one key, and one for this computer, free and private.
- */
-function quickPairs(sizes: Map<string, number>): Pair[] {
-  const pairs: Pair[] = [];
-  for (const hearing of speechToTextProviders) {
-    const key = hearing.key;
-    if (key === undefined) continue;
-    const speaking = textToSpeechProviders.find((voice) => voice.key?.service === key.service);
-    if (speaking === undefined || pairs.some((pair) => pair.hearing.key === key)) continue;
-    pairs.push({
-      hearing,
-      speaking,
-      label: `${key.title} for both`,
-      detail: `natural and quick. Paid per use with your ${key.title} key.`,
-    });
-  }
-  const hearing = speechToTextProviders.find(isLocal);
-  const speaking = textToSpeechProviders.find(isLocal);
-  if (hearing !== undefined && speaking !== undefined) {
-    const size = (sizes.get(hearing.name) ?? 0) + (sizes.get(speaking.name) ?? 0);
-    pairs.push({
-      hearing,
-      speaking,
-      label: "This computer for both",
-      detail: `free and private, a little slower. ${capitalized(download(size))}.`,
-    });
-  }
-  return pairs;
-}
-
 const capitalized = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
-/** One kind on its own, from every provider of that kind. */
-async function pick<Kind extends keyof Ears>(
-  p: Prompter,
-  question: string,
-  kind: Kind,
-  now: Ears,
-  sizes: Map<string, number>,
-): Promise<Ears[Kind] | undefined> {
-  const providers = kinds[kind] as readonly Ears[Kind][];
-  const choices: Choice<Ears[Kind]>[] = providers.map((provider) => ({
-    value: provider,
-    label: provider.title,
-    detail: `${provider.about}. ${cost(provider, sizes)}.`,
-  }));
-  const answer = await p.select(question, choices, Math.max(0, providers.indexOf(now[kind])));
-  return answer === skipped ? undefined : answer;
-}
-
-function cost(provider: Provider, sizes: Map<string, number>): string {
-  if (provider.key !== undefined) return `Paid per use, your ${provider.key.title} key`;
-  return `Free, on this computer, ${download(sizes.get(provider.name) ?? 0)}`;
-}
-
 /**
- * A working key for `service`: "kept" when the one there works or can't be checked, the one
- * pasted, or "none" when the user goes on without one.
+ * A working key for `service`, settled once for the whole step: the one there when it works or
+ * can't be checked, or the one pasted. "none" when the user goes on without one; `other` labels
+ * the way out when a pasted key is turned down.
  */
+async function settleKey(
+  context: Context,
+  service: ProviderKey,
+  other: string,
+): Promise<Settled | "none"> {
+  const { p, keys } = context;
+  if (keys.has(service.service)) {
+    p.done(`Uses the same ${service.title} key`);
+    return keys.get(service.service) as Settled;
+  }
+  const settled = await askKey(p, context.deps, service, other);
+  if (settled === "none") context.declined.add(service.service);
+  else keys.set(service.service, settled);
+  return settled;
+}
+
 async function askKey(
   p: Prompter,
   deps: HearingAndSpeakingDependencies,
   service: ProviderKey,
-  ears: Ears,
-): Promise<"kept" | "none" | { pasted: string }> {
+  other: string,
+): Promise<Settled | "none"> {
   const { title } = service;
   const found = readServiceKey(await readConfigFile(deps.configPath), service, deps.env);
   if (found !== undefined) {
@@ -265,8 +270,7 @@ async function askKey(
       p.problem(`${title} turned down the key in ${where}.`);
     }
   }
-  const instead = localInstead(ears, service);
-  p.say(`Get your ${title} key at ${service.page} and paste it here. No key? Press Esc.`, "quiet");
+  p.say(`Paste your ${title} API key. Get one at ${service.page}. Esc goes back.`, "quiet");
   for (;;) {
     const key = await p.secret(`${title} key (hidden):`);
     if (key === skipped) return "none";
@@ -282,7 +286,7 @@ async function askKey(
     p.problem(`${title} turned that key down (${check.detail}).`);
     const next = await p.select("", [
       { value: "again", label: "Try another key" },
-      { value: "instead", label: `Use ${instead} instead` },
+      { value: "other", label: other },
     ]);
     if (next !== "again") return "none";
   }
@@ -292,8 +296,8 @@ async function askKey(
 function localInstead(ears: Ears, service: ProviderKey): string {
   const swapped = swap(ears, service);
   const names = [
-    ...(swapped.hearing === ears.hearing ? [] : [swapped.hearing.title]),
     ...(swapped.speaking === ears.speaking ? [] : [swapped.speaking.title]),
+    ...(swapped.hearing === ears.hearing ? [] : [swapped.hearing.title]),
   ];
   return `${names.join(" and ")} on this computer`;
 }
@@ -308,24 +312,24 @@ function swap(ears: Ears, service: ProviderKey): Ears {
   };
 }
 
-/** Without a key for `service`, Varys hears and speaks on this computer instead, and says so. */
+/** Without a key for `service`, Varys speaks and listens on this computer instead, and says so. */
 function withoutService(p: Prompter, ears: Ears, service: ProviderKey): Ears {
   const swapped = swap(ears, service);
   p.note(
-    `No ${service.title} key, so Varys uses ${localInstead(ears, service)}. Run \`varys setup\` again to add one later.`,
+    `No ${service.title} key, so Varys uses ${localInstead(ears, service)}. Run \`varys setup voice\` to add one later.`,
   );
   return swapped;
 }
 
-/** "Varys hears you with Parakeet, on this computer, and speaks with ElevenLabs". */
+/** "Varys speaks with ElevenLabs and listens with Parakeet on this computer". */
 function said({ hearing, speaking }: Ears): string {
   if (isLocal(hearing) && isLocal(speaking)) {
-    return "Varys hears you and speaks on this computer: nothing you say leaves it";
+    return "Varys speaks and listens on this computer, so nothing you say leaves it";
+  }
+  if (hearing.key !== undefined && hearing.key.service === speaking.key?.service) {
+    return `Varys speaks and listens with ${hearing.title}`;
   }
   const where = (provider: Provider) =>
-    isLocal(provider) ? `${provider.title}, on this computer,` : provider.title;
-  if (hearing.key !== undefined && hearing.key === speaking.key) {
-    return `Varys hears you and speaks with ${hearing.title}`;
-  }
-  return `Varys hears you with ${where(hearing)} and speaks with ${where(speaking).replace(/,$/, "")}`;
+    isLocal(provider) ? `${provider.title} on this computer` : provider.title;
+  return `Varys speaks with ${where(speaking)} and listens with ${where(hearing)}`;
 }

@@ -73,7 +73,7 @@ export function createOpenAITextToSpeech(options: OpenAITextToSpeechOptions): Te
 export const openaiTextToSpeech: TextToSpeechProvider<OpenAITextToSpeechSettings> = {
   name: "openai",
   title: "OpenAI",
-  about: "natural, and quick to start",
+  about: "natural and quick",
   key: openaiKey,
   settings(section, { path, liveVoice }) {
     const instructions =
