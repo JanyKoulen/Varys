@@ -10,7 +10,7 @@ export interface ParakeetEngine {
 /** Stand-ins for what a transcription reaches for, for tests. */
 export interface SpeechToTextDependencies {
   fetch?: FetchLike;
-  loadParakeetEngine?: (modelDir: string) => Promise<ParakeetEngine>;
+  loadParakeetEngine?: (modelDir: string, keywords: readonly string[]) => Promise<ParakeetEngine>;
 }
 
 /** A transcription Varys can hear with. The ones it knows are listed in `providers.ts`. */

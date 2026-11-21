@@ -1,10 +1,11 @@
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { parseVoiceConfig } from "../../src/voice/config.js";
 import { parakeetModel } from "../../src/voice/model-catalog.js";
 import { createSpeechToText } from "../../src/voice/speech-to-text/index.js";
+import { bpeVocab } from "../../src/voice/speech-to-text/parakeet.js";
 import type { ParakeetEngine } from "../../src/voice/speech-to-text/provider.js";
 
 const fakeKey = "test-key-not-real";
@@ -79,5 +80,57 @@ describe("Parakeet speech-to-text", () => {
       loadParakeetEngine: async () => ({ transcribe: async () => "" }),
     });
     await expect(stt.transcribe(speech)).rejects.toThrow("The parakeet model is not installed");
+  });
+});
+
+describe("Parakeet's keywords", () => {
+  let modelsDir: string;
+
+  beforeEach(async () => {
+    modelsDir = await mkdtemp(join(tmpdir(), "varys-models-"));
+    await mkdir(join(modelsDir, parakeetModel.target));
+  });
+
+  afterEach(async () => {
+    await rm(modelsDir, { recursive: true, force: true });
+  });
+
+  async function keywordsFor(speechToText: Record<string, unknown>) {
+    let given: readonly string[] | undefined;
+    const stt = createSpeechToText(config({ provider: "parakeet", ...speechToText }, modelsDir), {
+      loadParakeetEngine: async (_dir, keywords) => {
+        given = keywords;
+        return { transcribe: async () => "" };
+      },
+    });
+    await stt.transcribe(speech);
+    return given;
+  }
+
+  it("favours Varys's name unless told other words", async () => {
+    expect(await keywordsFor({})).toEqual(["Varys"]);
+    expect(await keywordsFor({ parakeet: { keywords: ["Varys", "User One"] } })).toEqual([
+      "Varys",
+      "User One",
+    ]);
+    expect(await keywordsFor({ parakeet: { keywords: [] } })).toEqual([]);
+  });
+
+  it("refuses keywords sherpa-onnx would read as something else", () => {
+    for (const keyword of ["Varys/User One", "Varys :3", "two\nlines"]) {
+      expect(() => config({ provider: "parakeet", parakeet: { keywords: [keyword] } })).toThrow(
+        'voice.speechToText.parakeet.keywords must not contain "/", line breaks or words starting with ":"',
+      );
+    }
+  });
+
+  it("makes the word pieces' vocabulary from the model's tokens, once", async () => {
+    const dir = join(modelsDir, parakeetModel.target);
+    await writeFile(join(dir, "tokens.txt"), "<unk> 0\n▁V 1\nar 2\nys 3\n");
+    const path = await bpeVocab(dir);
+    expect(await readFile(path, "utf8")).toBe("<unk> 0\n▁V -1\nar -2\nys -3\n");
+    await writeFile(join(dir, "tokens.txt"), "changed 0\n");
+    expect(await bpeVocab(dir)).toBe(path);
+    expect(await readFile(path, "utf8")).toBe("<unk> 0\n▁V -1\nar -2\nys -3\n");
   });
 });

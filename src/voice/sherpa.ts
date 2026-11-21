@@ -44,7 +44,8 @@ export interface SherpaOfflineStream {
 }
 
 export interface SherpaOfflineRecognizer {
-  createStream(): SherpaOfflineStream;
+  /** `hotwords`, phrases split by "/", are favoured in this stream (modified beam search only). */
+  createStream(hotwords?: string): SherpaOfflineStream;
   decodeAsync(stream: SherpaOfflineStream): Promise<{ text: string }>;
 }
 
@@ -55,7 +56,13 @@ export interface SherpaOfflineRecognizerConfig {
     tokens: string;
     modelType?: string;
     numThreads?: number;
+    /** "bpe" with `bpeVocab` lets hotwords be written as plain words. */
+    modelingUnit?: string;
+    bpeVocab?: string;
   };
+  decodingMethod?: "greedy_search" | "modified_beam_search";
+  maxActivePaths?: number;
+  hotwordsScore?: number;
 }
 
 export interface SherpaOnlineStream {

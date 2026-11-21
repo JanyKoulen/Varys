@@ -60,7 +60,7 @@ describe("voice config", () => {
       provider: "openai",
       providers: {
         openai: { model: "gpt-transcribe", keywords: ["Varys"], languages: [] },
-        parakeet: {},
+        parakeet: { keywords: ["Varys"] },
       },
     });
   });
