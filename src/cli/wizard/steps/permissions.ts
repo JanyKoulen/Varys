@@ -264,11 +264,19 @@ async function macScreen(p: Prompter, deps: PermissionsDependencies): Promise<vo
   if (left.length > 0) {
     p.note(`Left off: ${listed(left.map(({ name }) => name))}. \`varys permissions\` changes it.`);
   }
-  if (reopen.length > 0) {
-    p.note(
-      `Quit ${app} and open it again, so ${listed(reopen.map(({ name }) => name))} can take effect.`,
-    );
-  }
+  if (reopen.length > 0) p.note(reopenNote(reopen, appRunningVarys(deps.env)));
   if (aloud) p.done(askAloud.on);
   else p.note(askAloud.off);
+}
+
+/**
+ * Why the app has to start again, and which: macOS gives these switches to the app the terminal
+ * runs in, such as Visual Studio Code, not to Varys, and the app picks them up when it starts.
+ */
+function reopenNote(reopen: readonly MacPermission[], app: string | undefined): string {
+  const names = listed(reopen.map(({ name }) => name));
+  const them = reopen.length === 1 ? "it" : "them";
+  return app === undefined
+    ? `Quit the app this terminal runs in and open it again, so ${names} can take effect. macOS gives ${them} to that app, not to Varys.`
+    : `Quit ${app} and open it again, so ${names} can take effect. macOS gives ${them} to the app this terminal runs in, ${app}, not to Varys.`;
 }

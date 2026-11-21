@@ -139,7 +139,7 @@ describe("permissionsStep", () => {
     expect(lists[1]).toContain("Screen Recording: after reopen (Enter opens System Settings)");
     expect(shown).toContain("✓ On: Microphone and Accessibility");
     expect(shown).toContain(
-      "- Quit Terminal and open it again, so Screen Recording can take effect.",
+      "- Quit Terminal and open it again, so Screen Recording can take effect. macOS gives it to the app this terminal runs in, Terminal, not to Varys.",
     );
     expect(shown).toContain(
       "- Risky steps wait on the chat's own screen; Varys doesn't ask out loud",
