@@ -478,13 +478,21 @@ export function spokenPassed(passed: Passed): string {
   }
 }
 
+/** What a "none fits" answer adds about which chats Varys can reach at all. */
+const reach =
+  "A chat closed in its app takes messages again once the user opens it there. Varys only " +
+  "knows chats running on this computer: one running in the cloud, on claude.ai or the web, " +
+  "never reaches it.";
+
 /** How many open sessions a "none fits" answer names. */
 const maxNamed = 6;
 
 /**
  * Why words for a session by name went nowhere, and what can take them: the sessions that are
  * open, by the names they answer to, and whether the one named has closed. A chat that isn't
- * running, e.g. one closed in the Claude app, takes messages again once it is open.
+ * running, e.g. one closed in the Claude app, takes messages again once it is open. A chat
+ * running in the cloud (claude.ai, the phone app, the web) has no hooks on this computer, so Varys
+ * never sees it: saying so keeps Claude from telling the user to bring it up in the app.
  */
 function noneFits(passed: { open?: AgentStatus[]; ended?: AgentStatus }): string {
   if (passed.open === undefined) return "No session fits that name.";
@@ -497,7 +505,7 @@ function noneFits(passed: { open?: AgentStatus[]; ended?: AgentStatus }): string
     names.length === 0
       ? "No session that takes messages is open now."
       : `Open now: ${names.slice(0, maxNamed).join("; ")}${names.length > maxNamed ? `; and ${names.length - maxNamed} more` : ""}.`;
-  return `${closed} ${listed} A chat closed in its app takes messages again once the user opens it there.`;
+  return `${closed} ${listed} ${reach}`;
 }
 
 /**

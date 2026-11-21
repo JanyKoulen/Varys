@@ -754,7 +754,7 @@ describe("switchboard", () => {
       "Told tester in web; its answer is said when it comes.",
     );
     expect(await switchboard.tell("hello", "nobody")).toBe(
-      "No open session fits that name, and Varys hasn't seen one by that name lately. Open now: tester in web. A chat closed in its app takes messages again once the user opens it there.",
+      "No open session fits that name, and Varys hasn't seen one by that name lately. Open now: tester in web. A chat closed in its app takes messages again once the user opens it there. Varys only knows chats running on this computer: one running in the cloud, on claude.ai or the web, never reaches it.",
     );
   });
 
@@ -776,7 +776,7 @@ describe("switchboard", () => {
     });
     agents.checkOut(undefined, { sessionId: "t" });
     expect(await switchboard.tell("how many contributions today?", "topic one")).toBe(
-      'Your Topic One chat isn\'t open any more. Open now: tester in web; Your Varys chat ("check the latest PR"). A chat closed in its app takes messages again once the user opens it there.',
+      'Your Topic One chat isn\'t open any more. Open now: tester in web; Your Varys chat ("check the latest PR"). A chat closed in its app takes messages again once the user opens it there. Varys only knows chats running on this computer: one running in the cloud, on claude.ai or the web, never reaches it.',
     );
   });
 
