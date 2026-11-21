@@ -18,17 +18,23 @@ describe("appRunningVarys", () => {
     expect(appRunningVarys({ TERM_PROGRAM: "SomeNewTerm" })).toBe("SomeNewTerm");
     expect(appRunningVarys({})).toBeUndefined();
   });
-  it("goes by the app's bundle id first, as editors built on VS Code all say vscode", () => {
-    const cursor = {
-      TERM_PROGRAM: "vscode",
-      __CFBundleIdentifier: "com.todesktop.230313mzl4w4u92",
+  it("tells apart apps TERM_PROGRAM names alike by their bundle id", () => {
+    const vscode = (bundle: string) => ({ TERM_PROGRAM: "vscode", __CFBundleIdentifier: bundle });
+    expect(appRunningVarys(vscode("com.todesktop.230313mzl4w4u92"))).toBe("Cursor");
+    expect(appRunningVarys(vscode("com.microsoft.VSCode"))).toBe("Visual Studio Code");
+    expect(appRunningVarys(vscode("com.example.new"))).toBe("Visual Studio Code");
+    const tmux = (bundle: string) => ({ TERM_PROGRAM: "tmux", __CFBundleIdentifier: bundle });
+    expect(appRunningVarys(tmux("com.mitchellh.ghostty"))).toBe("Ghostty");
+    expect(appRunningVarys(tmux("com.example.new"))).toBeUndefined();
+    // A known terminal says itself which it is; a shell no terminal opened names no app.
+    const terminal = {
+      TERM_PROGRAM: "Apple_Terminal",
+      __CFBundleIdentifier: "com.microsoft.VSCode",
     };
-    expect(appRunningVarys(cursor)).toBe("Cursor");
-    const code = { TERM_PROGRAM: "vscode", __CFBundleIdentifier: "com.microsoft.VSCode" };
-    expect(appRunningVarys(code)).toBe("Visual Studio Code");
+    expect(appRunningVarys(terminal)).toBe("Terminal");
     expect(
-      appRunningVarys({ TERM_PROGRAM: "vscode", __CFBundleIdentifier: "com.example.new" }),
-    ).toBe("Visual Studio Code");
+      appRunningVarys({ __CFBundleIdentifier: "com.anthropic.claudefordesktop" }),
+    ).toBeUndefined();
   });
 });
 

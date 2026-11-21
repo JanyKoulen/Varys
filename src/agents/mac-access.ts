@@ -89,9 +89,9 @@ export type MicrophoneAccess = "allowed" | "denied" | "unasked";
 export const accessibilitySettings = pane("Accessibility");
 
 /**
- * Apps a terminal runs in, by their bundle id, as System Settings lists them. macOS gives every
- * app's processes `__CFBundleIdentifier`, so it says which app a terminal runs in even when
- * TERM_PROGRAM doesn't: Cursor and Windsurf call themselves "vscode" there.
+ * Apps a terminal runs in, by their bundle id, as System Settings lists them. macOS gives an
+ * app's processes `__CFBundleIdentifier`, which tells apart what TERM_PROGRAM names alike:
+ * Cursor and Windsurf call themselves "vscode" there, and tmux names itself, not the app.
  */
 const appNames: Record<string, string> = {
   "com.apple.Terminal": "Terminal",
@@ -106,7 +106,11 @@ const appNames: Record<string, string> = {
   "com.github.wez.wezterm": "WezTerm",
   "co.zeit.hyper": "Hyper",
   "com.anthropic.claudefordesktop": "Claude",
+  "com.vscodium": "VSCodium",
 };
+
+/** What TERM_PROGRAM says for more than one app, or for none: the bundle id says which. */
+const unclearPrograms = new Set(["vscode", "tmux"]);
 
 /** Terminal apps by the name they give themselves in TERM_PROGRAM. */
 const terminalNames: Record<string, string> = {
@@ -118,14 +122,22 @@ const terminalNames: Record<string, string> = {
   WezTerm: "WezTerm",
   Hyper: "Hyper",
   tabby: "Tabby",
+  "claude-desktop": "Claude",
 };
 
-/** The app Varys runs in, as System Settings lists it, when the terminal says which it is. */
+/**
+ * The app Varys runs in, as System Settings lists it, when the terminal says which it is.
+ * Without TERM_PROGRAM it isn't a terminal the user opened (an agent's own shell, say), where
+ * the bundle id may name an app other than the one macOS asks about, so it names none.
+ */
 export function appRunningVarys(env: NodeJS.ProcessEnv = process.env): string | undefined {
-  const bundle = env.__CFBundleIdentifier;
-  if (bundle !== undefined && appNames[bundle] !== undefined) return appNames[bundle];
   const program = env.TERM_PROGRAM;
   if (program === undefined || program === "") return undefined;
+  const bundle = env.__CFBundleIdentifier;
+  if (unclearPrograms.has(program) && bundle !== undefined && appNames[bundle] !== undefined) {
+    return appNames[bundle];
+  }
+  if (program === "tmux") return undefined;
   return terminalNames[program] ?? program;
 }
 
