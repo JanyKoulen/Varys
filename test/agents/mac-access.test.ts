@@ -18,6 +18,18 @@ describe("appRunningVarys", () => {
     expect(appRunningVarys({ TERM_PROGRAM: "SomeNewTerm" })).toBe("SomeNewTerm");
     expect(appRunningVarys({})).toBeUndefined();
   });
+  it("goes by the app's bundle id first, as editors built on VS Code all say vscode", () => {
+    const cursor = {
+      TERM_PROGRAM: "vscode",
+      __CFBundleIdentifier: "com.todesktop.230313mzl4w4u92",
+    };
+    expect(appRunningVarys(cursor)).toBe("Cursor");
+    const code = { TERM_PROGRAM: "vscode", __CFBundleIdentifier: "com.microsoft.VSCode" };
+    expect(appRunningVarys(code)).toBe("Visual Studio Code");
+    expect(
+      appRunningVarys({ TERM_PROGRAM: "vscode", __CFBundleIdentifier: "com.example.new" }),
+    ).toBe("Visual Studio Code");
+  });
 });
 
 describe("accessibilityAdvice", () => {
@@ -50,9 +62,10 @@ describe("checkPermission and askPermission", () => {
     expect(
       await checkPermission("screen", { platform: "darwin", run: answers("false", scripts) }),
     ).toBe(false);
-    expect(scripts[2]).toContain("CGPreflightScreenCaptureAccess");
+    // Bound by hand: osascript's bridge doesn't know these calls on newer versions of macOS.
+    expect(scripts[2]).toContain("ObjC.bindFunction('CGPreflightScreenCaptureAccess'");
     await askPermission("screen", { platform: "darwin", run: answers("false", scripts) });
-    expect(scripts[3]).toContain("CGRequestScreenCaptureAccess");
+    expect(scripts[3]).toContain("ObjC.bindFunction('CGRequestScreenCaptureAccess'");
   });
   it("tells Full Disk Access by whether macOS's own permission list can be read", async () => {
     const seen: string[] = [];
@@ -63,8 +76,30 @@ describe("checkPermission and askPermission", () => {
     const base = { platform: "darwin" as const, home: "/Users/me" };
     expect(await checkPermission("files", { ...base, probe: probe("read") })).toBe(true);
     expect(await checkPermission("files", { ...base, probe: probe("denied") })).toBe(false);
-    expect(await checkPermission("files", { ...base, probe: probe("missing") })).toBeUndefined();
-    expect(seen[0]).toBe("/Users/me/Library/Application Support/com.apple.TCC/TCC.db");
+    expect(seen).toEqual([
+      "/Library/Application Support/com.apple.TCC/TCC.db",
+      "/Library/Application Support/com.apple.TCC/TCC.db",
+    ]);
+  });
+  it("tries the next file Full Disk Access guards when one isn't there", async () => {
+    // Newer versions of macOS have no permissions list in the user's own Library.
+    const seen: string[] = [];
+    const files: Record<string, "read" | "denied" | "missing"> = {
+      "/Users/me/Library/Safari/Bookmarks.plist": "denied",
+    };
+    const probe = async (path: string) => {
+      seen.push(path);
+      return files[path] ?? "missing";
+    };
+    const base = { platform: "darwin" as const, home: "/Users/me" };
+    expect(await checkPermission("files", { ...base, probe })).toBe(false);
+    expect(seen).toEqual([
+      "/Library/Application Support/com.apple.TCC/TCC.db",
+      "/Users/me/Library/Application Support/com.apple.TCC/TCC.db",
+      "/Users/me/Library/Safari/Bookmarks.plist",
+    ]);
+    const nothing = async () => "missing" as const;
+    expect(await checkPermission("files", { ...base, probe: nothing })).toBeUndefined();
   });
   it("checks Automation only by asking, and hears a no", async () => {
     const run = answers("5");
@@ -107,7 +142,7 @@ describe("checkMicrophone", () => {
     expect(await checkMicrophone({ ...mac, run: answers("2") })).toBe("denied");
     expect(await checkMicrophone({ ...mac, run: answers("0") })).toBe("unasked");
     expect(await checkMicrophone({ ...mac, run: answers("") })).toBeUndefined();
-    expect(scripts[0]).toContain("authorizationStatusForMediaType");
+    expect(scripts[0]).toContain("NSClassFromString('AVCaptureDevice')");
     expect(await checkMicrophone({ platform: "linux", run: answers("3") })).toBeUndefined();
   });
 });

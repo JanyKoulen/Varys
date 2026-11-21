@@ -88,6 +88,26 @@ export type MicrophoneAccess = "allowed" | "denied" | "unasked";
 /** The page in System Settings where Accessibility is turned on for an app. */
 export const accessibilitySettings = pane("Accessibility");
 
+/**
+ * Apps a terminal runs in, by their bundle id, as System Settings lists them. macOS gives every
+ * app's processes `__CFBundleIdentifier`, so it says which app a terminal runs in even when
+ * TERM_PROGRAM doesn't: Cursor and Windsurf call themselves "vscode" there.
+ */
+const appNames: Record<string, string> = {
+  "com.apple.Terminal": "Terminal",
+  "com.googlecode.iterm2": "iTerm",
+  "com.mitchellh.ghostty": "Ghostty",
+  "dev.warp.Warp-Stable": "Warp",
+  "com.microsoft.VSCode": "Visual Studio Code",
+  "com.microsoft.VSCodeInsiders": "Visual Studio Code - Insiders",
+  "com.todesktop.230313mzl4w4u92": "Cursor",
+  "com.exafunction.windsurf": "Windsurf",
+  "dev.zed.Zed": "Zed",
+  "com.github.wez.wezterm": "WezTerm",
+  "co.zeit.hyper": "Hyper",
+  "com.anthropic.claudefordesktop": "Claude",
+};
+
 /** Terminal apps by the name they give themselves in TERM_PROGRAM. */
 const terminalNames: Record<string, string> = {
   Apple_Terminal: "Terminal",
@@ -102,6 +122,8 @@ const terminalNames: Record<string, string> = {
 
 /** The app Varys runs in, as System Settings lists it, when the terminal says which it is. */
 export function appRunningVarys(env: NodeJS.ProcessEnv = process.env): string | undefined {
+  const bundle = env.__CFBundleIdentifier;
+  if (bundle !== undefined && appNames[bundle] !== undefined) return appNames[bundle];
   const program = env.TERM_PROGRAM;
   if (program === undefined || program === "") return undefined;
   return terminalNames[program] ?? program;
@@ -150,6 +172,36 @@ const probeFile: ProbeFile = async (path) => {
   }
 };
 
+/**
+ * Files only Full Disk Access opens, the first one that exists deciding. macOS has no call that
+ * says whether it is on, so this is how it is told (Apple's own advice is to try reading what
+ * needs it). macOS's permissions list for the whole Mac comes first: it is on every Mac, while
+ * the user's own copy is gone on newer versions of macOS.
+ */
+export const fullDiskFiles = [
+  "/Library/Application Support/com.apple.TCC/TCC.db",
+  "~/Library/Application Support/com.apple.TCC/TCC.db",
+  "~/Library/Safari/Bookmarks.plist",
+  "~/Library/Messages/chat.db",
+] as const;
+
+/**
+ * The scripts that read a switch. Screen Recording's calls are bound by hand, as the bridge
+ * osascript uses no longer knows them on newer versions of macOS, and AVCaptureDevice is found
+ * by its name for the same reason ("soun" is AVMediaTypeAudio).
+ */
+const scripts = {
+  accessibility: "ObjC.import('ApplicationServices'); $.AXIsProcessTrusted()",
+  askAccessibility:
+    "ObjC.import('ApplicationServices'); $.AXIsProcessTrustedWithOptions($({AXTrustedCheckOptionPrompt: true}))",
+  screen:
+    "ObjC.import('CoreGraphics'); ObjC.bindFunction('CGPreflightScreenCaptureAccess', ['bool', []]); $.CGPreflightScreenCaptureAccess()",
+  askScreen:
+    "ObjC.import('CoreGraphics'); ObjC.bindFunction('CGRequestScreenCaptureAccess', ['bool', []]); $.CGRequestScreenCaptureAccess()",
+  microphone:
+    "ObjC.import('AVFoundation'); $.NSClassFromString('AVCaptureDevice').authorizationStatusForMediaType('soun')",
+};
+
 export interface CheckOptions {
   platform?: NodeJS.Platform;
   run?: RunScript;
@@ -172,17 +224,17 @@ export async function checkPermission(
   try {
     switch (id) {
       case "accessibility":
-        return yesNo(await run("ObjC.import('ApplicationServices'); $.AXIsProcessTrusted()"));
+        return yesNo(await run(scripts.accessibility));
       case "screen":
-        return yesNo(await run("ObjC.import('CoreGraphics'); $.CGPreflightScreenCaptureAccess()"));
+        return yesNo(await run(scripts.screen));
       case "files": {
-        // macOS's own permissions list: on every Mac, and readable only with Full Disk Access.
-        const file = join(
-          options.home ?? homedir(),
-          "Library/Application Support/com.apple.TCC/TCC.db",
-        );
-        const read = await (options.probe ?? probeFile)(file);
-        return read === "read" ? true : read === "denied" ? false : undefined;
+        const home = options.home ?? homedir();
+        for (const file of fullDiskFiles) {
+          const path = file.startsWith("~/") ? join(home, file.slice(2)) : file;
+          const read = await (options.probe ?? probeFile)(path);
+          if (read !== "missing") return read === "read";
+        }
+        return undefined;
       }
       case "automation":
         // Checking asks the user the first time, so only `askPermission` does it.
@@ -210,9 +262,7 @@ export async function checkMicrophone(
 ): Promise<MicrophoneAccess | undefined> {
   if ((options.platform ?? process.platform) !== "darwin") return undefined;
   try {
-    const status = await (options.run ?? runScript)(
-      "ObjC.import('AVFoundation'); $.AVCaptureDevice.authorizationStatusForMediaType($.AVMediaTypeAudio)",
-    );
+    const status = await (options.run ?? runScript)(scripts.microphone);
     return microphoneStatuses[status];
   } catch {
     return undefined;
@@ -233,13 +283,9 @@ export async function askPermission(
   try {
     switch (id) {
       case "accessibility":
-        return yesNo(
-          await run(
-            "ObjC.import('ApplicationServices'); $.AXIsProcessTrustedWithOptions($({AXTrustedCheckOptionPrompt: true}))",
-          ),
-        );
+        return yesNo(await run(scripts.askAccessibility));
       case "screen":
-        return yesNo(await run("ObjC.import('CoreGraphics'); $.CGRequestScreenCaptureAccess()"));
+        return yesNo(await run(scripts.askScreen));
       case "automation":
         await run('tell application "System Events" to count processes', "AppleScript");
         return true;

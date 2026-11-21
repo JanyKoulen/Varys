@@ -101,10 +101,19 @@ type Row = "microphone" | "camera" | MacPermission["id"] | "approvals";
 
 async function macScreen(p: Prompter, deps: PermissionsDependencies): Promise<void> {
   const switches = deps.switches ?? realSwitches;
-  const app = appRunningVarys(deps.env) ?? "the app you start Varys from";
-  const appName = appRunningVarys(deps.env) ?? "that app";
+  const known = appRunningVarys(deps.env);
+  const app = known ?? "the app you start Varys from";
+  const appName = known ?? "that app";
+  // The rows have room for a few words only, so what to switch on, and where, is said here.
+  const reopenFirst = listed(macPermissions.filter((m) => m.needsRestart).map(({ name }) => name));
   p.say(
-    `macOS asks before ${app} lets Varys hear you, and lets its chats use your apps. Turn on what you want: this list follows System Settings as you go.`,
+    [
+      known === undefined
+        ? "macOS gives these switches to the app this terminal runs in, not to Varys."
+        : `macOS gives these switches to the app this terminal runs in, ${known}, not to Varys.`,
+      `Enter opens each one's page in System Settings: turn on ${appName} there, adding it with + if it isn't listed.`,
+      `This list follows System Settings as you go, though macOS may count ${reopenFirst} only once you quit and reopen ${appName}.`,
+    ].join(" "),
     "quiet",
   );
 
@@ -167,20 +176,15 @@ async function macScreen(p: Prompter, deps: PermissionsDependencies): Promise<vo
     if (state === true) return { ...base, state: "on", status: "on", detail: why };
     // macOS has its own question for these, which it asks only once.
     const question = id !== "files" && !asked.has(id);
-    if (visited.has(id) && needsRestart) {
-      return {
-        ...base,
-        state: "unknown",
-        status: "after reopen",
-        detail: `macOS uses it once you reopen ${appName}`,
-        action: "Enter opens System Settings",
-      };
-    }
+    // Once its page is open, the row says what to switch on there, in as few words as fit. The
+    // state is read again every second, so a switch macOS takes at once shows here as on; one it
+    // takes only once the app starts again stays off until then.
+    const there = needsRestart ? `turn on ${appName}, or reopen it` : `turn on ${appName} there`;
     return {
       ...base,
       state: state === false ? "off" : "unknown",
-      status: state === false ? "off" : "not asked",
-      detail: visited.has(id) ? `turn on ${appName} there, then come back` : why,
+      status: state === false ? "off" : visited.has(id) ? "not on yet" : "not asked",
+      detail: visited.has(id) ? there : why,
       action: question ? "Enter asks macOS" : "Enter opens System Settings",
       ...(question ? { busy: `Answer macOS's question about ${name}` } : {}),
     };
@@ -277,6 +281,6 @@ function reopenNote(reopen: readonly MacPermission[], app: string | undefined): 
   const names = listed(reopen.map(({ name }) => name));
   const them = reopen.length === 1 ? "it" : "them";
   return app === undefined
-    ? `Quit the app this terminal runs in and open it again, so ${names} can take effect. macOS gives ${them} to that app, not to Varys.`
-    : `Quit ${app} and open it again, so ${names} can take effect. macOS gives ${them} to the app this terminal runs in, ${app}, not to Varys.`;
+    ? `If you turned on ${names}, quit the app this terminal runs in and open it again, then run \`varys permissions\`. macOS gives ${them} to that app, not to Varys, and some apps only pick ${them} up when they start.`
+    : `If you turned on ${names} for ${app}, quit ${app} and open it again, then run \`varys permissions\`. macOS gives ${them} to the app this terminal runs in, not to Varys, and ${app} only picks ${them} up when it starts.`;
 }

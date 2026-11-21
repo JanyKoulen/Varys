@@ -12,6 +12,8 @@ type Id = MacPermission["id"];
 function scripted(presses: string[], answers: unknown[] = []) {
   const shown: string[] = [];
   const lists: string[][] = [];
+  /** Each row's why or what to do, as the list last showed it. */
+  const details: Record<string, string> = {};
   const list = (rows: Toggle<string>[]) =>
     rows.map((row) => `${row.label}: ${row.status}${row.action ? ` (${row.action})` : ""}`);
   const prompter = {
@@ -36,9 +38,10 @@ function scripted(presses: string[], answers: unknown[] = []) {
         await options.refresh?.();
       }
       lists.push(list(options.rows()));
+      for (const row of options.rows()) details[row.label] = row.detail;
     },
   } as unknown as Prompter;
-  return { prompter, shown, lists };
+  return { prompter, shown, lists, details };
 }
 
 /** The Mac's switches as `state` says, with `afterPage` taking over once a page was opened. */
@@ -134,17 +137,34 @@ describe("permissionsStep", () => {
       "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility",
       "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture",
     ]);
-    // Accessibility came on in System Settings; Screen Recording counts once Terminal reopens.
+    // Accessibility came on in System Settings; Screen Recording is still off there.
     expect(lists[1]).toContain("Accessibility: on");
-    expect(lists[1]).toContain("Screen Recording: after reopen (Enter opens System Settings)");
+    expect(lists[1]).toContain("Screen Recording: off (Enter opens System Settings)");
     expect(shown).toContain("✓ On: Microphone and Accessibility");
     expect(shown).toContain(
-      "- Quit Terminal and open it again, so Screen Recording can take effect. macOS gives it to the app this terminal runs in, Terminal, not to Varys.",
+      "- If you turned on Screen Recording for Terminal, quit Terminal and open it again, then run `varys permissions`. macOS gives it to the app this terminal runs in, not to Varys, and Terminal only picks it up when it starts.",
     );
     expect(shown).toContain(
       "- Risky steps wait on the chat's own screen; Varys doesn't ask out loud",
     );
     expect((await saved()).conversation.spokenApprovals).toBe(false);
+  });
+
+  it("names the app to switch on, where, and when to reopen it", async () => {
+    const { prompter, shown, details } = scripted(["files", "accessibility"]);
+    const { switches, opened } = mac({ accessibility: false, screen: true });
+    const vscode = { TERM_PROGRAM: "vscode", __CFBundleIdentifier: "com.microsoft.VSCode" };
+    await permissionsStep(prompter, { env: vscode, configPath, platform: "darwin", switches });
+    expect(opened).toEqual([
+      "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles",
+      "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility",
+    ]);
+    expect(details["Screen Recording"]).toBe("lets a chat see your screen when you ask");
+    expect(shown[1]).toBe(
+      "macOS gives these switches to the app this terminal runs in, Visual Studio Code, not to Varys. Enter opens each one's page in System Settings: turn on Visual Studio Code there, adding it with + if it isn't listed. This list follows System Settings as you go, though macOS may count Screen Recording and Full Disk Access only once you quit and reopen Visual Studio Code.",
+    );
+    expect(details["Full Disk Access"]).toBe("turn on Visual Studio Code, or reopen it");
+    expect(details.Accessibility).toBe("turn on Visual Studio Code there");
   });
 
   it("leaves the microphone to Chrome when Varys doesn't hear through the Mac", async () => {
