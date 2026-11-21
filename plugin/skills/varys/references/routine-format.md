@@ -74,7 +74,7 @@ just never fires; `varys check` lists the custom events your routines wait for.
 | `user` | Whatever the user's own Claude Code or Codex settings allow: their permission rules, MCP servers and connectors. Nothing else is added and nothing prompts. |
 | `read` | Read files in the agent folder (`~/Varys General/`) |
 | `edit: memory/**` | Edit files matching the glob, relative to the agent folder. Must stay inside it. |
-| `shell: gh pr list` | Run commands that start with these words |
+| `shell: gh pr list` | Run commands that start with these words, and `sleep` to wait before trying one again |
 | `mcp: github` | All tools of that MCP server |
 | `mcp: github/list_pull_requests` | One tool of that MCP server |
 | `mcp: varys/say` | Speak a line out loud immediately, while the routine is still running |

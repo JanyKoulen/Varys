@@ -3,6 +3,7 @@ import {
   computerUseElsewhere,
   riskyActions,
   toolOrder,
+  tryAgainRule,
 } from "../agents/run-rules.js";
 import { clockTime } from "../core/clock.js";
 import type { VarysEvent } from "../core/events.js";
@@ -102,6 +103,8 @@ export function routinePrompt({
   } else if (routine.tools.some((grant) => grant.kind === "browser")) {
     sections.push(toolOrder);
   }
+  // Nobody is there to say "try again" when a routine's step fails for a moment.
+  if (routine.tools.length > 0) sections.push(tryAgainRule);
   if (routine.tools.some((grant) => grant.kind === "user")) {
     sections.push(riskRules(asksAloud, grantsAsk(routine)));
   }

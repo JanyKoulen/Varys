@@ -227,7 +227,9 @@ function translateGrant(grant: ToolGrant, permissions: Permissions): string | un
       }
       const command = grant.prefix.join(" ");
       builtIn.add("Bash");
-      allowed.push(`Bash(${command})`, `Bash(${command} *)`);
+      // A run may wait before it tries its command again, e.g. for a device that isn't ready.
+      // Claude Code checks each part of `sleep 5 && …` on its own, so nothing else gets in.
+      allowed.push(`Bash(${command})`, `Bash(${command} *)`, "Bash(sleep *)");
       return undefined;
     }
     case "mcp": {

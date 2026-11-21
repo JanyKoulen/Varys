@@ -114,6 +114,8 @@ describe("claudeCodeArgs", () => {
       "Edit(memory/**)",
       "Bash(gh pr list)",
       "Bash(gh pr list *)",
+      // To wait before trying the command again.
+      "Bash(sleep *)",
       "mcp__varys__say",
       "mcp__varys__look",
       "mcp__github",

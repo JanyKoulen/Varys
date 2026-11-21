@@ -153,6 +153,28 @@ describe("routinePrompt", () => {
     expect(withAsk).toContain("ask the user out loud with the varys ask tool");
   });
 
+  it("has a routine try a step that failed for a moment again before it gives up", () => {
+    const withTools = (tools: ToolGrant[]) =>
+      routinePrompt({
+        routine: routine("walk-in", { on: "person_entered" }, { tools }),
+        event: entered,
+        digest: "",
+      });
+    const prompt = withTools([{ kind: "shell", prefix: ["scripts/play.sh"] }]);
+    expect(prompt).toContain("try the same step\nagain after 5 seconds");
+    expect(prompt).toContain("four tries in all");
+    expect(prompt).toContain("`sleep 5` (then 10, then 20)");
+    // Never what was refused, or what would happen twice.
+    expect(prompt).toContain("Don't try again what was refused");
+    // Before the routine's own words, which may say what to do once it failed.
+    expect(prompt.indexOf("four tries in all")).toBeLessThan(
+      prompt.indexOf("Routine instructions:"),
+    );
+    expect(withTools([{ kind: "user" }])).toContain("four tries in all");
+    // Without tools there is no step to try again.
+    expect(withTools([])).not.toContain("four tries in all");
+  });
+
   it("mentions a missing frame", () => {
     const prompt = routinePrompt({
       routine: routine("look", { on: "person_entered" }),

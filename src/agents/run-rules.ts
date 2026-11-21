@@ -40,6 +40,21 @@ export const toolOrder = [
   .join("\n");
 
 /**
+ * For runs nobody watches, such as routines: a step that fails for a moment (a device that
+ * isn't ready yet, a busy app, a timeout) gets a few more tries with a growing wait before the
+ * run gives up, the way workflow tools retry (n8n's Retry On Fail, Step Functions' Retry with
+ * backoff). Only what may pass on its own, and never what would do something twice.
+ */
+export const tryAgainRule = [
+  "When a step fails in a way that may pass on its own, such as a device or app that isn't",
+  "ready, can't be found yet or is busy, a timeout or a dropped connection, try the same step",
+  "again after 5 seconds, then after 10, then after 20: four tries in all. To wait, run",
+  "`sleep 5` (then 10, then 20) as a command of its own, when you can run commands; a longer",
+  "sleep is refused. Only then say it didn't work. Don't try again what was refused or blocked,",
+  "or what would do something twice, such as sending a message.",
+].join("\n");
+
+/**
  * For runs with the user's own tools. A job only computer use can do goes to a new chat the user
  * drives, never to whichever other chat happens to be open: Claude Code's own session tools are
  * turned off in these runs for that reason.
