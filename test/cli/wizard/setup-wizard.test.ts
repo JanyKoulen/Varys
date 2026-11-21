@@ -209,13 +209,12 @@ describe("setup wizard", () => {
     expect(shown.some((line) => line.includes("Custom setup offers"))).toBe(false);
   });
 
-  it("takes this computer for both on Quick when there is no key, and says why", async () => {
-    const { prompter, shown } = scripted(["Quick", "Sam"]);
+  it("asks how Varys hears and speaks on Quick when there is no key", async () => {
+    const { prompter, shown } = scripted(["Quick", "This computer for both", "Sam"]);
     await runSetupWizard(deps(prompter));
-    expect(shown.some((line) => line.includes("Mix and match"))).toBe(false);
-    expect(shown).toContain(
-      "- No key for a voice service here, so it's the free one. Custom setup offers others.",
-    );
+    expect(shown).toContain("# How should Varys hear you and speak? (step 3 of 7)");
+    expect(shown.some((line) => line.includes("Mix and match"))).toBe(true);
+    expect(shown.some((line) => line.includes("Custom setup offers"))).toBe(false);
     const saved = await config();
     expect(saved.voice).toEqual({
       textToSpeech: { provider: "kokoro" },
@@ -223,16 +222,25 @@ describe("setup wizard", () => {
     });
   });
 
-  it("goes Quick when the user presses Esc at the first question", async () => {
-    const { prompter, shown } = scripted([skipped, "Sam"]);
+  it("asks for the key on Quick when the user picks a service without one", async () => {
+    const { prompter, shown } = scripted(["Quick", "OpenAI for both", "sk-good", "Sam"]);
     await runSetupWizard(deps(prompter));
-    expect(shown).toContain("# Hearing and speaking (step 3 of 7)");
+    expect(shown).toContain("? OpenAI key (hidden):");
+    expect(shown).toContain("✓ Key works. Saved in config.json, which only you can read");
+    const saved = await config();
+    expect(saved.openai).toEqual({ apiKey: "sk-good" });
+  });
+
+  it("goes Quick when the user presses Esc at the first question", async () => {
+    const { prompter, shown } = scripted([skipped, "This computer for both", "Sam"]);
+    await runSetupWizard(deps(prompter));
+    expect(shown).toContain("# How should Varys hear you and speak? (step 3 of 7)");
   });
 
   describe("run again", () => {
     /** Sets up once, on Quick with the name given. */
     async function setUpOnce(name: string) {
-      await runSetupWizard(deps(scripted(["Quick", name]).prompter));
+      await runSetupWizard(deps(scripted(["Quick", "This computer for both", name]).prompter));
     }
 
     it("offers to keep, review or start over, and keeps everything without a question", async () => {
@@ -269,7 +277,12 @@ describe("setup wizard", () => {
 
     it("sets the old settings aside on Start over, then sets up from scratch", async () => {
       await setUpOnce("Sam");
-      const { prompter, shown } = scripted(["Start over", "Quick", skipped]);
+      const { prompter, shown } = scripted([
+        "Start over",
+        "Quick",
+        "This computer for both",
+        skipped,
+      ]);
       await runSetupWizard(deps(prompter));
       const aside = join(root, "varys", "config-before-start-over.json");
       expect(shown).toContain(`✓ Your old settings are in ${aside}`);

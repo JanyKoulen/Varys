@@ -58,9 +58,15 @@ export async function hearingAndSpeakingStep(
   const sizes = await downloadSizes(deps.modelsDir);
   const pairs = quickPairs(sizes);
   let ears: Ears = now;
-  if (options.quick === true) {
+  // Quick takes the pick without asking only when a service's key is there for it. Without one,
+  // the choice is the user's to make: a paid service with a key, or a large free download.
+  const quick =
+    options.quick === true
+      ? quickPick(pairs, now, (key) => hasKey(config, key, deps.env))
+      : undefined;
+  if (quick !== undefined) {
     p.heading("Hearing and speaking", options.step);
-    ears = quickPick(pairs, now, (key) => hasKey(config, key, deps.env));
+    ears = quick;
   } else {
     p.heading("How should Varys hear you and speak?", options.step);
     const at = pairs.findIndex((pair) => same(pair, now));
@@ -71,7 +77,7 @@ export async function hearingAndSpeakingStep(
         {
           value: mixAndMatch,
           label: "Mix and match",
-          detail: "pick how it hears you and how it speaks on their own",
+          detail: mixDetail(pairs),
         },
       ],
       at === -1 ? pairs.length : at,
@@ -107,25 +113,35 @@ export async function hearingAndSpeakingStep(
   );
   p.done(said(ears));
   // Said only when Quick changed the pick, not when it kept what was set.
-  if (options.quick === true && !same(ears, now)) {
-    p.note(
-      isLocal(ears.hearing) && isLocal(ears.speaking)
-        ? "No key for a voice service here, so it's the free one. Custom setup offers others."
-        : "Custom setup offers other voices.",
-    );
-  }
+  if (quick !== undefined && !same(ears, now)) p.note("Custom setup offers other voices.");
   return ears;
 }
 
 /**
  * Quick setup's pick, without asking: what is picked now while every key it needs is there, else
- * the first pair whose key is, else this computer's, which needs none.
+ * the first pair of a service whose key is. Undefined when no service's key is there, so the user
+ * picks: Quick never decides on its own between a paid service and a large download.
  */
-function quickPick(pairs: readonly Pair[], now: Ears, keyThere: (key: ProviderKey) => boolean) {
+function quickPick(
+  pairs: readonly Pair[],
+  now: Ears,
+  keyThere: (key: ProviderKey) => boolean,
+): Ears | undefined {
   const ready = (ears: Ears) =>
     [ears.hearing, ears.speaking].every(({ key }) => key === undefined || keyThere(key));
-  const pair = ready(now) ? now : pairs.find(ready);
-  return pair === undefined ? now : { hearing: pair.hearing, speaking: pair.speaking };
+  if (ready(now)) return now;
+  const pair = pairs.find((pair) => pair.hearing.key !== undefined && ready(pair));
+  return pair === undefined ? undefined : { hearing: pair.hearing, speaking: pair.speaking };
+}
+
+/** "pick how it hears you and how it speaks on their own (ElevenLabs too)". */
+function mixDetail(pairs: readonly Pair[]): string {
+  const paired = new Set(pairs.flatMap((pair) => [pair.hearing, pair.speaking]));
+  const others = [...speechToTextProviders, ...textToSpeechProviders]
+    .filter((provider) => !paired.has(provider) && provider.key !== undefined)
+    .map((provider) => provider.title);
+  const also = others.length > 0 ? ` (${others.join(", ")} too)` : "";
+  return `pick how it hears you and how it speaks on their own${also}`;
 }
 
 /** A real key for `key`'s service in config.json or the environment, not a placeholder. */
