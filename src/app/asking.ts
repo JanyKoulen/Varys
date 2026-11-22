@@ -1,5 +1,6 @@
 import type { AgentRegistry } from "../chats/agent-registry.js";
 import type { ControlHandlers } from "../control/control-server.js";
+import { maxSayMs } from "../conversation/agent-question.js";
 import type { Conductor } from "../conversation/conductor.js";
 import { type ConversationLog, speakerName } from "../conversation/conversation-log.js";
 import type { UserSaid } from "../core/events.js";
@@ -49,6 +50,11 @@ interface PendingAsk {
 
 /** Time to transcribe an answer that was still being spoken when the window closed. */
 const answerGraceMs = 10_000;
+/**
+ * How long an open conversation may take to ask: it finishes what it is saying first, and gives
+ * up after `maxSayMs`, so the question can still be asked aloud.
+ */
+const askInConversationMs = maxSayMs + 10_000;
 
 export function createAsking(parts: AskingParts): Asking {
   const { log } = parts;
@@ -100,17 +106,32 @@ export function createAsking(parts: AskingParts): Asking {
     };
     signal?.addEventListener("abort", () => finish(""), { once: true });
     stopAsking.signal.addEventListener("abort", stop, { once: true });
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    /** No answer within `ms` from now is no answer. */
+    const giveUpIn = (ms: number) => {
+      clearTimeout(timer);
+      timer = setTimeout(() => finish(""), ms);
+      timer.unref?.();
+    };
+    let asked = false;
+    // The answer window starts once the conversation has said the question.
+    const askedLive = () => {
+      if (asked || listening.signal.aborted) return;
+      asked = true;
+      since = now();
+      giveUpIn(timeoutMs + answerGraceMs);
+    };
     const spoken = from === undefined ? question : `${from} asks: ${question}`;
     const live =
       target === undefined
         ? undefined
         : parts.listeners.reduce<Promise<string | undefined> | undefined>(
-            (sofar, listener) => sofar ?? listener.ask?.(target, spoken, listening.signal),
+            (sofar, listener) =>
+              sofar ?? listener.ask?.(target, spoken, listening.signal, askedLive),
             undefined,
           );
     if (live !== undefined) {
-      const timer = setTimeout(() => finish(""), timeoutMs + answerGraceMs);
-      timer.unref?.();
+      if (!asked) giveUpIn(askInConversationMs);
       const text = await Promise.race([live.catch(() => ""), answer]);
       clearTimeout(timer);
       if (text !== undefined) {
@@ -133,8 +154,7 @@ export function createAsking(parts: AskingParts): Asking {
     since = now();
     // The answer window starts once the question has been heard.
     const hearing = parts.listenForAnswer !== undefined && target !== undefined;
-    const timer = setTimeout(() => finish(""), timeoutMs + (hearing ? answerGraceMs : 0));
-    timer.unref?.();
+    giveUpIn(timeoutMs + (hearing ? answerGraceMs : 0));
     // The next thing said on that device is the answer, so it goes back to the agent that
     // asked, even during a live conversation, where no wake word starts a command.
     if (parts.listenForAnswer !== undefined && target !== undefined) {

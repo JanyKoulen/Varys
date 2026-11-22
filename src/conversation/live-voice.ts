@@ -136,8 +136,8 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
       conversations.get(deviceId)?.hush();
     },
     busy: (deviceId) => conversations.get(deviceId)?.busy() === true,
-    ask(deviceId, question, signal) {
-      return conversations.get(deviceId)?.ask(question, signal);
+    ask(deviceId, question, signal, asked) {
+      return conversations.get(deviceId)?.ask(question, signal, asked);
     },
     left(deviceId) {
       conversations.get(deviceId)?.left();

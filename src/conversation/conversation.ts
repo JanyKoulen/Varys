@@ -1,4 +1,5 @@
 import { parseApproval } from "../chats/approve.js";
+import { defined } from "../core/defined.js";
 import type { AudioChunk, HandOff, Pcm16Mono16k } from "../core/providers.js";
 import { traceBlock } from "../core/trace.js";
 import { errorMessage } from "../core/unknown.js";
@@ -129,9 +130,14 @@ export interface Conversation {
   heard(utterance: Utterance): void;
   /**
    * Asks an agent's question in it and resolves with what the user says next; undefined when it
-   * can't, e.g. with a voice that hears words rather than the microphone.
+   * can't, e.g. with a voice that hears words rather than the microphone. Calls `asked` once
+   * the question has been said.
    */
-  ask(question: string, signal: AbortSignal): Promise<string | undefined> | undefined;
+  ask(
+    question: string,
+    signal: AbortSignal,
+    asked?: () => void,
+  ): Promise<string | undefined> | undefined;
   /** Varys said something outside it: the live voice keeps quiet rather than repeat it. */
   hush(): void;
   /**
@@ -1134,7 +1140,7 @@ export function createConversation(parts: ConversationParts): Conversation {
         if (!speaking()) hearing?.learn(utterance);
       }
     },
-    ask(question, signal) {
+    ask(question, signal, asked) {
       // A voice that hears words rather than the microphone hears the answer the usual way.
       if (session.hear !== undefined || signal.aborted) return undefined;
       const release = stayingOpen.hold("answered");
@@ -1155,6 +1161,7 @@ export function createConversation(parts: ConversationParts): Conversation {
         saidByUser: (wordsAt) => hearing?.userSince(wordsAt - heardBeforeMs),
         detail,
         now,
+        ...defined({ asked }),
       }).finally(() => {
         // Shortly after, a hand-off is still the live voice passing on that answer.
         asking?.(answerEchoMs);

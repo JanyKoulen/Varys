@@ -3,7 +3,7 @@ import type { Speech } from "../voice/speech.js";
 import type { LiveTranscript } from "./live-voice-parts.js";
 
 /** How long Varys may take to finish what it is saying before it asks. */
-const maxSayMs = 60_000;
+export const maxSayMs = 60_000;
 /** How often Varys checks whether it has stopped talking: the speaker only says so when asked. */
 const pollMs = 100;
 /** An answer is complete once the user stops for this long, if the live voice hasn't replied. */
@@ -18,6 +18,8 @@ export interface QuestionParts {
   speaking: () => boolean;
   /** Says the question now, in Varys's one voice: the asker already has the device's turn. */
   say: (text: string) => Speech;
+  /** The question has been said, so the time to answer starts. */
+  asked?: () => void;
   /** What the live voice writes down as the user and it talk. */
   onTranscript: (handler: (update: LiveTranscript) => void) => () => void;
   /** Resolves once the conversation has ended. */
@@ -68,6 +70,7 @@ function hearAnswer(parts: QuestionParts, question: Speech): Promise<string> {
     }, pollMs);
     void question.done.then(() => {
       asked = true;
+      parts.asked?.();
     });
     const done = () => {
       if (finished) return;

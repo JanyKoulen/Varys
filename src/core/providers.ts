@@ -386,12 +386,14 @@ export interface DeviceListener {
   /**
    * Asks in an open live conversation and resolves with what the user says next, so the
    * conversation that already hears them well also hears the answer. Undefined when it can't;
-   * resolves with undefined if it couldn't ask after all.
+   * resolves with undefined if it couldn't ask after all. Calls `asked` once the question has
+   * been said, which may be a while after, when Varys first finishes what it is saying.
    */
   ask?(
     deviceId: string,
     question: string,
     signal: AbortSignal,
+    asked?: () => void,
   ): Promise<string | undefined> | undefined;
   /**
    * Background for an open conversation on the device: words Varys said word for word outside
