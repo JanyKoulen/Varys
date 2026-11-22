@@ -209,6 +209,12 @@ describe("cameras in config.json", () => {
       { name: "Front door", url: "rtsp://admin:pw@192.168.1.20:554/stream2" },
       { name: "Desk", url: "/dev/video0", framesPerSecond: 1 },
       { name: "Garage", url: "http://192.168.1.21/snapshot.jpg" },
+      {
+        name: "Porch",
+        url: "http://ha:8123/api/camera_proxy_stream/camera.porch",
+        headers: { Authorization: "Bearer abc" },
+      },
+      { name: "Gate", url: "rtsp://cam/2", microphone: true },
     ];
     expect(parseAppConfig({ cameras }).addedDevices.cameras).toEqual(cameras);
   });
@@ -218,6 +224,8 @@ describe("cameras in config.json", () => {
       [{ name: "Front door", url: "192.168.1.20" }],
       [{ name: "Front door", url: "-i /etc/passwd" }],
       [{ name: "Front door", url: "rtsp://cam/1", framesPerSecond: 30 }],
+      [{ name: "Front door", url: "http://cam/1", headers: { "X-A": "one\r\nX-B: two" } }],
+      [{ name: "Front door", url: "http://cam/1", headers: { "Bad name": "x" } }],
       [{ name: "", url: "rtsp://cam/1" }],
       [
         { name: "Front door", url: "rtsp://cam/1" },

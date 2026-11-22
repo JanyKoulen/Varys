@@ -5,15 +5,19 @@ import type { AddressInfo } from "node:net";
 import { PassThrough } from "node:stream";
 import jpeg from "jpeg-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { startAddedDevices } from "../../src/sensors/device-kinds.js";
+import { createSensorHub } from "../../src/sensors/hub.js";
+import { createJpegSplitter } from "../../src/sensors/jpeg-stream.js";
 import {
   cameraDeviceId,
-  createJpegSplitter,
   ffmpegArguments,
+  ffmpegAudioArguments,
   type NetworkCamera,
   type NetworkCameraOptions,
-  redact,
+  networkCameraKind,
   startNetworkCamera,
 } from "../../src/sensors/network-camera.js";
+import { redact } from "../../src/sensors/redact.js";
 
 function picture(shade: number): Uint8Array {
   const width = 16;
@@ -124,6 +128,22 @@ describe("ffmpegArguments", () => {
     );
     expect(rtsp).toContain("fps=2,scale='min(1280,iw)':-2");
     expect(rtsp.at(-1)).toBe("-");
+  });
+
+  it("sends an http address's headers, and reads a microphone as raw 16 kHz audio", () => {
+    const http = ffmpegArguments("http://ha:8123/api/camera_proxy/camera.door", 2, {
+      Authorization: "Bearer abc",
+    });
+    expect(http.slice(http.indexOf("-headers"), http.indexOf("-headers") + 4)).toEqual([
+      "-headers",
+      "Authorization: Bearer abc\r\n",
+      "-i",
+      "http://ha:8123/api/camera_proxy/camera.door",
+    ]);
+    expect(ffmpegArguments("rtsp://cam/1", 2, { Authorization: "x" })).not.toContain("-headers");
+    const audio = ffmpegAudioArguments("rtsp://cam/1");
+    expect(audio).toContain("rtsp://cam/1");
+    expect(audio.slice(-8)).toEqual(["-vn", "-ac", "1", "-ar", "16000", "-f", "s16le", "-"]);
   });
 });
 
@@ -252,6 +272,36 @@ describe("startNetworkCamera over http", () => {
       "Front door: no picture (it didn't accept the user name and password); trying again",
     );
     expect(seen.pictures).toEqual([]);
+  });
+
+  it("sends its headers, such as Home Assistant's token, and keeps them out of the log", async () => {
+    const token = "Bearer eyJhbGciOiJIUzI1NiJ9.secret";
+    let accepted = token;
+    const { server, url } = await serve((request, response) => {
+      const ok = request.headers.authorization === accepted;
+      response.writeHead(ok ? 200 : 401, { "content-type": "image/jpeg" });
+      response.end(ok ? picture(4) : undefined);
+    });
+    servers.push(server);
+    const seen = { pictures: [] as Uint8Array[], lines: [] as string[] };
+    const options = {
+      onPicture: (jpeg: Uint8Array) => seen.pictures.push(jpeg),
+      onLive: () => {},
+      log: (line: string) => seen.lines.push(line),
+      retryMs: 20,
+    };
+    const settings = { name: "Door", url: `${url}/api/camera_proxy/camera.door` };
+    cameras.push(startNetworkCamera({ ...settings, headers: { Authorization: token } }, options));
+    await vi.waitFor(() => expect(seen.pictures.length).toBeGreaterThan(0));
+    cameras.pop()?.close();
+    accepted = "something else";
+    cameras.push(startNetworkCamera({ ...settings, headers: { Authorization: token } }, options));
+    await vi.waitFor(() =>
+      expect(seen.lines.some((line) => line.includes("no picture"))).toBe(true),
+    );
+    expect(seen.lines.at(-1)).toBe(
+      "Door: no picture (it didn't accept the login in its headers); trying again",
+    );
   });
 
   it("reads an MJPEG stream, no more often than asked", async () => {
@@ -403,5 +453,47 @@ describe("startNetworkCamera with ffmpeg", () => {
     await vi.waitFor(() => expect(seen.pictures).toHaveLength(1));
     cameras.pop()?.close();
     expect(running?.killed).toBe(true);
+  });
+});
+
+describe("a camera with its microphone", () => {
+  it("is heard through ffmpeg as well as seen", async () => {
+    let started = 0;
+    const { spawn: fake, calls } = fakeFfmpeg(() => {});
+    // The first ffmpeg reads pictures, the second the microphone.
+    const spawn = ((command: string, args: string[]) => {
+      const child = (fake as unknown as (c: string, a: string[]) => FakeChild)(command, args);
+      started += 1;
+      const hears = args.includes("s16le");
+      setImmediate(() => {
+        if (!hears) child.stdout.write(picture(5));
+        else {
+          const pcm = Buffer.alloc(9600);
+          for (let i = 0; i < 4800; i++) pcm.writeInt16LE(2000, i * 2);
+          child.stdout.write(pcm);
+        }
+      });
+      return child;
+    }) as unknown as NonNullable<NetworkCameraOptions["spawn"]>;
+    const hub = createSensorHub();
+    const heard: Int16Array[] = [];
+    hub.audioSource.onAudio("camera-porch", (samples) => heard.push(samples));
+    const running = startAddedDevices(
+      { cameras: [{ name: "Porch", url: "rtsp://cam/1", microphone: true }] },
+      hub,
+      { log() {}, spawn },
+      [networkCameraKind],
+    );
+    await vi.waitFor(() =>
+      expect(hub.status("camera-porch")).toEqual({
+        camera: true,
+        microphone: true,
+        speaker: false,
+      }),
+    );
+    await vi.waitFor(() => expect(heard.length).toBeGreaterThan(0));
+    expect(calls.map((call) => call.command)).toEqual(["ffmpeg", "ffmpeg"]);
+    expect(started).toBe(2);
+    running.close();
   });
 });

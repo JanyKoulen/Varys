@@ -37,11 +37,14 @@ function kindNamed(name: string): DeviceKind | undefined {
   return deviceKinds.find((kind) => kind.noun === wanted || kind.key.toLowerCase() === wanted);
 }
 
-/** A setting's value as typed: a number, true or false, a JSON list, or else the text itself. */
+/**
+ * A setting's value as typed: a number, true or false, a JSON list or object, or else the text
+ * itself.
+ */
 function typedValue(text: string): unknown {
   if (/^-?\d+(\.\d+)?$/.test(text)) return Number(text);
   if (text === "true" || text === "false") return text === "true";
-  if (text.startsWith("[")) {
+  if (text.startsWith("[") || text.startsWith("{")) {
     try {
       return JSON.parse(text);
     } catch {

@@ -3,12 +3,16 @@ import { createHash, randomBytes } from "node:crypto";
 import { z } from "zod";
 import { type DeviceKind, deviceIdFrom, deviceName } from "./device-kind.js";
 import { eachLine } from "./helper-process.js";
+import { createJpegSplitter, isJpeg } from "./jpeg-stream.js";
+import { createMicrophonePeer, keepRunning } from "./program-runner.js";
+import { decoded, redact } from "./redact.js";
 
 // A camera that Varys reads by its address instead of one that connects to it: a camera on the
-// network, or one plugged into a box without a screen. A picture's or an MJPEG stream's http
-// address is read directly; anything else (an rtsp:// stream, /dev/video0 on Linux) is read
-// with ffmpeg, when it is installed. Each camera becomes a device of its own, with a camera and
-// nothing else. See docs/devices.md.
+// network, a camera system's stream (Home Assistant, Frigate, go2rtc), or one plugged into a box
+// without a screen. A picture's or an MJPEG stream's http address is read directly; anything
+// else (an rtsp:// stream, /dev/video0 on Linux) is read with ffmpeg, when it is installed. Each
+// camera becomes a device of its own, with a camera, and its microphone when asked for. See
+// docs/devices.md.
 
 /** One entry of `cameras` in config.json. */
 export const networkCameraEntry = z
@@ -22,6 +26,18 @@ export const networkCameraEntry = z
       }),
     /** Pictures a second Varys takes; two by default. */
     framesPerSecond: z.number().min(0.2).max(10).exactOptional(),
+    /**
+     * Sent with each request to an http address, e.g. Home Assistant's
+     * `{ "Authorization": "Bearer <token>" }`. Their values stay out of the log.
+     */
+    headers: z
+      .record(
+        z.string().regex(/^[A-Za-z0-9!#$%&'*+.^_`|~-]+$/, { message: "must be a header's name" }),
+        z.string().regex(/^[^\r\n]*$/, { message: "must be one line" }),
+      )
+      .exactOptional(),
+    /** Varys also hears through the camera's own microphone, read with ffmpeg. */
+    microphone: z.boolean().exactOptional(),
   })
   .strict();
 
@@ -37,164 +53,6 @@ export function cameraDeviceId(name: string): string {
 /** Whether ffmpeg, rather than Varys itself, reads the camera. */
 function isHttp(url: string): boolean {
   return /^https?:\/\//i.test(url);
-}
-
-/** Query parameters that cameras take a password or key in. */
-const secretParameter = /pass|pwd|token|key|secret|auth|sig/i;
-
-/** `text` with its %-escapes undone, or as it is when they don't make sense. */
-function decoded(text: string): string {
-  try {
-    return decodeURIComponent(text);
-  } catch {
-    return text;
-  }
-}
-
-/**
- * Whatever in the address must stay out of the log: the password and keys, each as written
- * and as decoded, longest first. It reads the address as written rather than through `URL`,
- * which turns escapes it doesn't like into an error and hides how the address spelled them.
- */
-function secretsOf(url: string): string[] {
-  const secrets = new Set<string>();
-  const add = (raw: string) => {
-    const plain = decoded(raw.replaceAll("+", " "));
-    for (const form of [raw, decoded(raw), plain, encodeURIComponent(plain)]) secrets.add(form);
-  };
-  // A password may hold an @ of its own: the user name and password end at the last one.
-  const userInfo = /^[a-z][a-z0-9+.-]*:\/\/([^/?#\s]*)@/i.exec(url)?.[1];
-  const colon = userInfo?.indexOf(":") ?? -1;
-  if (userInfo !== undefined && colon >= 0) add(userInfo.slice(colon + 1));
-  const query = (url.split("#")[0] ?? "").split("?").slice(1).join("?");
-  for (const pair of query.split("&")) {
-    const at = pair.indexOf("=");
-    if (at > 0 && secretParameter.test(decoded(pair.slice(0, at)))) add(pair.slice(at + 1));
-  }
-  return [...secrets].filter((secret) => secret !== "").sort((a, b) => b.length - a.length);
-}
-
-/** A line for the log, with the address's user name, password and keys taken out. */
-export function redact(text: string, url: string): string {
-  let clean = text;
-  for (const secret of secretsOf(url)) clean = clean.split(secret).join("***");
-  return clean.replace(/\/\/[^/\s]*@/g, "//***@");
-}
-
-const SOI = 0xd8;
-const EOI = 0xd9;
-const SOS = 0xda;
-/** Bytes kept while waiting for a picture's end; past this the stream isn't pictures. */
-const MAX_PICTURE_BYTES = 8_000_000;
-
-/**
- * Cuts a stream of JPEG pictures, such as an MJPEG stream or ffmpeg's output, into whole
- * pictures. It follows each picture's own structure rather than looking for an end marker, so
- * a small picture inside a picture (a camera's thumbnail) doesn't end it early. Bytes between
- * pictures, such as an MJPEG stream's part headers, are skipped.
- */
-export function createJpegSplitter(
-  onPicture: (jpeg: Uint8Array) => void,
-): (chunk: Uint8Array) => void {
-  let buffer = new Uint8Array(0);
-  // Where the picture being read starts in `buffer`, and how far it has been read.
-  let start = -1;
-  let at = 0;
-  let inScan = false;
-
-  const findStart = (from: number): number => {
-    for (let index = from; index + 1 < buffer.length; index++) {
-      if (buffer[index] === 0xff && buffer[index + 1] === SOI) return index;
-    }
-    return -1;
-  };
-
-  const drop = (upTo: number) => {
-    buffer = buffer.slice(upTo);
-    start = -1;
-    at = 0;
-    inScan = false;
-  };
-
-  return (chunk) => {
-    const joined = new Uint8Array(buffer.length + chunk.length);
-    joined.set(buffer);
-    joined.set(chunk, buffer.length);
-    buffer = joined;
-    for (;;) {
-      if (start < 0) {
-        start = findStart(0);
-        if (start < 0) {
-          // Keep a last 0xff: it may be the first half of the next picture's start.
-          buffer = buffer.slice(Math.max(0, buffer.length - 1));
-          return;
-        }
-        at = start + 2;
-        inScan = false;
-      }
-      let ended = -1;
-      let broken = false;
-      while (at + 1 < buffer.length) {
-        if (inScan) {
-          // Inside the compressed data a marker is 0xff followed by anything but 0 (a stuffed
-          // byte) or a restart marker.
-          if (buffer[at] !== 0xff) {
-            at += 1;
-            continue;
-          }
-          const next = buffer[at + 1] ?? 0;
-          if (next === 0 || (next >= 0xd0 && next <= 0xd7) || next === 0xff) {
-            at += next === 0xff ? 1 : 2;
-            continue;
-          }
-          inScan = false;
-        }
-        if (buffer[at] !== 0xff) {
-          broken = true;
-          break;
-        }
-        const marker = buffer[at + 1] ?? 0;
-        if (marker === 0xff) {
-          at += 1;
-          continue;
-        }
-        if (marker === EOI) {
-          ended = at + 2;
-          break;
-        }
-        if (marker === SOI) {
-          broken = true;
-          break;
-        }
-        if ((marker >= 0xd0 && marker <= 0xd7) || marker === 0x01) {
-          at += 2;
-          continue;
-        }
-        if (at + 3 >= buffer.length) break;
-        const length = ((buffer[at + 2] ?? 0) << 8) | (buffer[at + 3] ?? 0);
-        if (length < 2) {
-          broken = true;
-          break;
-        }
-        if (at + 2 + length > buffer.length) break;
-        at += 2 + length;
-        if (marker === SOS) inScan = true;
-      }
-      if (ended >= 0) {
-        onPicture(buffer.slice(start, ended));
-        drop(ended);
-        continue;
-      }
-      if (broken) {
-        // Not a picture after all: look for the next one after this start.
-        const next = findStart(start + 2);
-        drop(next < 0 ? Math.max(0, buffer.length - 1) : next);
-        continue;
-      }
-      if (buffer.length - start > MAX_PICTURE_BYTES) drop(buffer.length);
-      return;
-    }
-  };
 }
 
 /** A user name and password, answered the way the camera asks: Basic or Digest. */
@@ -266,6 +124,8 @@ type Fetch = typeof fetch;
 
 interface SourceOptions {
   url: string;
+  /** Sent with each request to an http address. */
+  headers: Readonly<Record<string, string>>;
   interval: number;
   signal: AbortSignal;
   onPicture: (jpeg: Uint8Array) => void;
@@ -305,7 +165,7 @@ async function readHttp(options: SourceOptions & { fetch: Fetch }): Promise<void
     for (let attempt = 0; ; attempt++) {
       const authorization = auth.header("GET", uri);
       const response = await options.fetch(address, {
-        headers: authorization === undefined ? {} : { authorization },
+        headers: { ...options.headers, ...(authorization === undefined ? {} : { authorization }) },
         signal: timeout
           ? AbortSignal.any([signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS)])
           : signal,
@@ -313,7 +173,11 @@ async function readHttp(options: SourceOptions & { fetch: Fetch }): Promise<void
       if (response.status !== 401) return response;
       await response.body?.cancel();
       if (user === "" && password === "") {
-        throw new Error("it asks for a user name and password; put them in its address");
+        throw new Error(
+          Object.keys(options.headers).length > 0
+            ? "it didn't accept the login in its headers"
+            : "it asks for a user name and password; put them in its address",
+        );
       }
       // A second refusal, or a way of asking Varys can't answer, means the password is wrong.
       if (attempt > 0 || !auth.challenge(response.headers.get("www-authenticate"))) {
@@ -344,12 +208,7 @@ async function readHttp(options: SourceOptions & { fetch: Fetch }): Promise<void
       head = new Uint8Array(Buffer.concat([head, value]));
     }
     const start = Buffer.from(head.subarray(0, 64)).toString("latin1").trimStart();
-    kind =
-      head[0] === 0xff && head[1] === SOI
-        ? "picture"
-        : start.startsWith("--")
-          ? "stream"
-          : undefined;
+    kind = isJpeg(head) ? "picture" : start.startsWith("--") ? "stream" : undefined;
     if (kind === undefined) {
       await reader.cancel();
       throw new NotPictures(`it sends ${type || "something"} rather than JPEG pictures`);
@@ -385,7 +244,7 @@ async function readHttp(options: SourceOptions & { fetch: Fetch }): Promise<void
   let picture = new Uint8Array(Buffer.concat(chunks));
   let due = Date.now();
   for (;;) {
-    if (picture[0] !== 0xff || picture[1] !== SOI) throw new Error("its picture isn't a JPEG");
+    if (!isJpeg(picture)) throw new Error("its picture isn't a JPEG");
     onPicture(picture);
     due = Math.max(due + interval, Date.now());
     await wait(due - Date.now(), signal);
@@ -399,19 +258,33 @@ async function readHttp(options: SourceOptions & { fetch: Fetch }): Promise<void
   }
 }
 
-/** The arguments that have ffmpeg read a camera and write JPEG pictures to its output. */
-export function ffmpegArguments(url: string, framesPerSecond: number): string[] {
+/** The arguments that have ffmpeg open a camera, with its headers for an http address. */
+function ffmpegInput(url: string, headers: Readonly<Record<string, string>>): string[] {
+  const lines = Object.entries(headers).map(([key, value]) => `${key}: ${value}\r\n`);
   const input = /^rtsps?:\/\//i.test(url)
     ? ["-rtsp_transport", "tcp", "-i", url]
     : url.startsWith("/dev/video")
       ? ["-f", "v4l2", "-i", url]
-      : ["-i", url];
+      : [...(isHttp(url) && lines.length > 0 ? ["-headers", lines.join("")] : []), "-i", url];
+  return ["-nostdin", "-hide_banner", "-loglevel", "error", ...input];
+}
+
+/** The arguments that have ffmpeg write what a camera's microphone hears as raw 16 kHz audio. */
+export function ffmpegAudioArguments(
+  url: string,
+  headers: Readonly<Record<string, string>> = {},
+): string[] {
+  return [...ffmpegInput(url, headers), "-vn", "-ac", "1", "-ar", "16000", "-f", "s16le", "-"];
+}
+
+/** The arguments that have ffmpeg read a camera and write JPEG pictures to its output. */
+export function ffmpegArguments(
+  url: string,
+  framesPerSecond: number,
+  headers: Readonly<Record<string, string>> = {},
+): string[] {
   return [
-    "-nostdin",
-    "-hide_banner",
-    "-loglevel",
-    "error",
-    ...input,
+    ...ffmpegInput(url, headers),
     "-an",
     // No wider than 1280: plenty for seeing who is there, and quick to look at.
     "-vf",
@@ -435,10 +308,14 @@ function readWithFfmpeg(
     if (signal.aborted) return resolve();
     let ffmpeg: ChildProcess;
     try {
-      ffmpeg = options.spawn("ffmpeg", ffmpegArguments(url, options.framesPerSecond), {
-        stdio: ["ignore", "pipe", "pipe"],
-        windowsHide: true,
-      });
+      ffmpeg = options.spawn(
+        "ffmpeg",
+        ffmpegArguments(url, options.framesPerSecond, options.headers),
+        {
+          stdio: ["ignore", "pipe", "pipe"],
+          windowsHide: true,
+        },
+      );
     } catch (error) {
       return reject(error);
     }
@@ -508,6 +385,7 @@ export function startNetworkCamera(
   const retryMs = options.retryMs ?? RETRY_MS;
   const maxRetryMs = options.maxRetryMs ?? MAX_RETRY_MS;
   const stallMs = options.stallMs ?? STALL_MS;
+  const headers = settings.headers ?? {};
   const closing = new AbortController();
   let viaFfmpeg = !isHttp(url);
   let live = false;
@@ -551,6 +429,7 @@ export function startNetworkCamera(
         if (viaFfmpeg) {
           await readWithFfmpeg({
             url,
+            headers,
             interval,
             signal,
             onPicture,
@@ -558,7 +437,14 @@ export function startNetworkCamera(
             spawn: options.spawn ?? spawnProcess,
           });
         } else {
-          await readHttp({ url, interval, signal, onPicture, fetch: options.fetch ?? fetch });
+          await readHttp({
+            url,
+            headers,
+            interval,
+            signal,
+            onPicture,
+            fetch: options.fetch ?? fetch,
+          });
         }
       } catch (error) {
         failure = error;
@@ -583,7 +469,7 @@ export function startNetworkCamera(
           ? `nothing for ${Math.round(stallMs / 1000)} seconds`
           : reasonOf(failure);
         options.log(
-          `${name}: ${everLive ? "lost the picture" : "no picture"} (${redact(reason, url)}); trying again`,
+          `${name}: ${everLive ? "lost the picture" : "no picture"} (${hideSecrets(reason, settings)}); trying again`,
         );
         reported = true;
       }
@@ -600,6 +486,19 @@ export function startNetworkCamera(
   };
 }
 
+/** A line for the log without the camera's password, keys and the values of its headers. */
+function hideSecrets(text: string, settings: NetworkCameraSettings): string {
+  const values = Object.values(settings.headers ?? {}).flatMap((value) => [
+    value,
+    // "Bearer abc…": the token on its own, too.
+    ...value.split(/\s+/).filter((part) => part.length >= 8),
+  ]);
+  return values
+    .filter((value) => value.length >= 4)
+    .sort((a, b) => b.length - a.length)
+    .reduce((clean, value) => clean.split(value).join("***"), redact(text, settings.url));
+}
+
 /** Cameras Varys reads by their address: `cameras` in config.json. */
 export const networkCameraKind: DeviceKind<NetworkCameraSettings> = {
   key: "cameras",
@@ -608,11 +507,44 @@ export const networkCameraKind: DeviceKind<NetworkCameraSettings> = {
     'varys devices add camera "Front door" --url rtsp://user:password@192.168.1.20:554/stream2',
   entry: networkCameraEntry,
   deviceId: (entry) => cameraDeviceId(entry.name),
-  // A camera and nothing else, on while pictures come in.
-  start: (entry, link, tools) =>
-    startNetworkCamera(entry, {
+  // A camera, on while pictures come in, and its microphone while ffmpeg hears it; no speaker.
+  start(entry, link, tools) {
+    let camera = false;
+    let microphone = false;
+    const say = () => link.status({ camera, microphone, speaker: false });
+    const pictures = startNetworkCamera(entry, {
       ...tools,
       onPicture: (jpeg) => link.frame(jpeg),
-      onLive: (live) => link.status({ camera: live, microphone: false, speaker: false }),
-    }),
+      onLive(live) {
+        camera = live;
+        say();
+      },
+    });
+    if (entry.microphone !== true) return pictures;
+    // With no speaker of its own, there is no echo to keep out.
+    const mic = createMicrophonePeer(16_000, true);
+    link.call(mic.peer);
+    const stopHearing = keepRunning(
+      entry.name,
+      {
+        what: "microphone",
+        command: ["ffmpeg", ...ffmpegAudioArguments(entry.url, entry.headers)],
+        hide: (text) => hideSecrets(text, entry),
+        onStart: () => mic.restart(),
+        onOutput: (chunk) => mic.hear(chunk),
+        onLive(live) {
+          microphone = live;
+          say();
+        },
+      },
+      tools,
+    );
+    return {
+      close() {
+        stopHearing();
+        mic.peer.close();
+        pictures.close();
+      },
+    };
+  },
 };

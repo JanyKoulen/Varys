@@ -73,6 +73,9 @@ describe("varys devices", () => {
       speaker: "paplay --raw",
       camera: ["a", "b"],
     });
+    expect(settingsOf(["--headers", '{"Authorization":"Bearer t"}'])).toEqual({
+      headers: { Authorization: "Bearer t" },
+    });
     expect(settingsOf(["url"])).toBeUndefined();
   });
 

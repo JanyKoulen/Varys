@@ -943,8 +943,8 @@ async function checkCameras(deps: DoctorDependencies, { note }: Report) {
       )
     ) {
       note(
-        `${line.slice(0, 240)}. Check its program under \`programs\` in config.json: run it in a ` +
-          "terminal to see what it says.",
+        `${line.slice(0, 240)}. Check its settings with \`varys devices\`, and run its program ` +
+          "(a camera's microphone: ffmpeg) in a terminal to see what it says.",
       );
       continue;
     }

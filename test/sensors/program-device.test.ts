@@ -5,11 +5,8 @@ import jpeg from "jpeg-js";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { startAddedDevices } from "../../src/sensors/device-kinds.js";
 import { createSensorHub } from "../../src/sensors/hub.js";
-import {
-  programDeviceEntry,
-  programDeviceKind,
-  splitCommand,
-} from "../../src/sensors/program-device.js";
+import { programDeviceEntry, programDeviceKind } from "../../src/sensors/program-device.js";
+import { splitCommand } from "../../src/sensors/program-runner.js";
 import { audioStreamOf } from "../fakes.js";
 
 // The programs are small Node scripts, so the tests run the same on every computer.

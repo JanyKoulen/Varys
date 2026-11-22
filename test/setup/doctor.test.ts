@@ -640,7 +640,7 @@ describe("doctor", () => {
     const said = lines.join("\n");
     expect(said).toContain("Kitchen: no microphone (arecord: main:850");
     expect(said).toContain("Porch: rpicam-vid isn't installed");
-    expect(said).toContain("`programs` in config.json");
+    expect(said).toContain("Check its settings with `varys devices`");
     expect(said).not.toContain("Desk");
   });
 

@@ -1,0 +1,122 @@
+// Pictures one after the other, as an MJPEG stream, ffmpeg or a camera program sends them.
+
+const SOI = 0xd8;
+const EOI = 0xd9;
+const SOS = 0xda;
+/** Bytes kept while waiting for a picture's end; past this the stream isn't pictures. */
+const MAX_PICTURE_BYTES = 8_000_000;
+
+/**
+ * Cuts a stream of JPEG pictures, such as an MJPEG stream or ffmpeg's output, into whole
+ * pictures. It follows each picture's own structure rather than looking for an end marker, so
+ * a small picture inside a picture (a camera's thumbnail) doesn't end it early. Bytes between
+ * pictures, such as an MJPEG stream's part headers, are skipped.
+ */
+export function createJpegSplitter(
+  onPicture: (jpeg: Uint8Array) => void,
+): (chunk: Uint8Array) => void {
+  let buffer = new Uint8Array(0);
+  // Where the picture being read starts in `buffer`, and how far it has been read.
+  let start = -1;
+  let at = 0;
+  let inScan = false;
+
+  const findStart = (from: number): number => {
+    for (let index = from; index + 1 < buffer.length; index++) {
+      if (buffer[index] === 0xff && buffer[index + 1] === SOI) return index;
+    }
+    return -1;
+  };
+
+  const drop = (upTo: number) => {
+    buffer = buffer.slice(upTo);
+    start = -1;
+    at = 0;
+    inScan = false;
+  };
+
+  return (chunk) => {
+    const joined = new Uint8Array(buffer.length + chunk.length);
+    joined.set(buffer);
+    joined.set(chunk, buffer.length);
+    buffer = joined;
+    for (;;) {
+      if (start < 0) {
+        start = findStart(0);
+        if (start < 0) {
+          // Keep a last 0xff: it may be the first half of the next picture's start.
+          buffer = buffer.slice(Math.max(0, buffer.length - 1));
+          return;
+        }
+        at = start + 2;
+        inScan = false;
+      }
+      let ended = -1;
+      let broken = false;
+      while (at + 1 < buffer.length) {
+        if (inScan) {
+          // Inside the compressed data a marker is 0xff followed by anything but 0 (a stuffed
+          // byte) or a restart marker.
+          if (buffer[at] !== 0xff) {
+            at += 1;
+            continue;
+          }
+          const next = buffer[at + 1] ?? 0;
+          if (next === 0 || (next >= 0xd0 && next <= 0xd7) || next === 0xff) {
+            at += next === 0xff ? 1 : 2;
+            continue;
+          }
+          inScan = false;
+        }
+        if (buffer[at] !== 0xff) {
+          broken = true;
+          break;
+        }
+        const marker = buffer[at + 1] ?? 0;
+        if (marker === 0xff) {
+          at += 1;
+          continue;
+        }
+        if (marker === EOI) {
+          ended = at + 2;
+          break;
+        }
+        if (marker === SOI) {
+          broken = true;
+          break;
+        }
+        if ((marker >= 0xd0 && marker <= 0xd7) || marker === 0x01) {
+          at += 2;
+          continue;
+        }
+        if (at + 3 >= buffer.length) break;
+        const length = ((buffer[at + 2] ?? 0) << 8) | (buffer[at + 3] ?? 0);
+        if (length < 2) {
+          broken = true;
+          break;
+        }
+        if (at + 2 + length > buffer.length) break;
+        at += 2 + length;
+        if (marker === SOS) inScan = true;
+      }
+      if (ended >= 0) {
+        onPicture(buffer.slice(start, ended));
+        drop(ended);
+        continue;
+      }
+      if (broken) {
+        // Not a picture after all: look for the next one after this start.
+        const next = findStart(start + 2);
+        drop(next < 0 ? Math.max(0, buffer.length - 1) : next);
+        continue;
+      }
+      if (buffer.length - start > MAX_PICTURE_BYTES) drop(buffer.length);
+      return;
+    }
+  };
+}
+
+/** Whether the bytes start as a JPEG picture does. */
+export function isJpeg(bytes: Uint8Array): boolean {
+  return bytes[0] === 0xff && bytes[1] === SOI;
+}

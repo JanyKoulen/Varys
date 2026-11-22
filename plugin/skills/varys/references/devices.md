@@ -57,9 +57,12 @@ matters is how the device lets others in.
     (`http://…/snapshot.jpg`) works too.
   `rtsp://` needs ffmpeg on the computer (`brew install ffmpeg`, `sudo apt install ffmpeg`).
   Cloud-only cameras (Ring, Nest cameras, Arlo, Blink) have no address of their own; they work
-  only through a bridge such as Scrypted or Home Assistant that gives one.
-- **A camera's own microphone.** Add a program next to the camera:
-  `varys devices add program "Front door mic" --microphone "ffmpeg -loglevel error -rtsp_transport tcp -i <its rtsp address> -vn -ac 1 -ar 16000 -f s16le -"`.
+  only through a bridge that gives one, such as Scrypted, or Home Assistant (below).
+- **A camera's own microphone.** Add `--microphone true` to the camera (it needs ffmpeg).
+- **Home Assistant's cameras**, whatever their make:
+  `varys devices add camera "Front door" --url http://homeassistant.local:8123/api/camera_proxy_stream/camera.front_door --headers '{"Authorization":"Bearer <token>"}'`,
+  with a long-lived access token the user makes in their Home Assistant profile, under
+  Security, and the camera's entity id from Home Assistant.
 - **Frigate, go2rtc or Scrypted already running.** Use their stream: go2rtc
   `rtsp://<host>:8554/<stream>` or `http://<host>:1984/api/frame.jpeg?src=<stream>`, Frigate
   `http://<host>:5000/api/<camera>/latest.jpg`, Scrypted's Rebroadcast address.

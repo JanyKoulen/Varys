@@ -131,9 +131,20 @@ A camera that can't connect to Varys is read by Varys instead. Add it with `vary
 
 - `url` is the camera's own address for its picture or video. An `http://` address of a picture or of an MJPEG stream is read by Varys itself; Basic and Digest logins work with the user name and password in the address. Anything else, such as an `rtsp://` stream or a USB camera (`/dev/video0` on Linux), is read with [ffmpeg](https://ffmpeg.org), which has to be installed (`sudo apt install ffmpeg`). Most cameras have a second, smaller stream (often `stream2`, `sub` or `102` in the address); it is plenty for seeing who is there and much lighter to read.
 - `framesPerSecond` is how many pictures a second Varys takes, from 0.2 to 10; 2 by default.
-- `name` is how Varys names the camera, as a paired device's name. Each camera is a device with only a camera, so `varys use camera "Front door"` picks it, and a place lists it in its `devices`.
+- `headers` are sent with each request to an `http://` address, for a camera system that wants a token rather than a password in the address.
+- `microphone: true` has Varys hear through the camera's own microphone too, read with ffmpeg. A camera outside hears the street, so give it a place of its own rather than letting it be the home's microphone.
+- `name` is how Varys names the camera, as a paired device's name. Each camera is a device with a camera, and its microphone when asked for, so `varys use camera "Front door"` picks it, and a place lists it in its `devices`.
 
-When a camera stops sending pictures, Varys says so once in its log, keeps trying (less often the longer it is gone) and says when the picture is back. `varys doctor` mentions a camera that has no picture. The password stays in `config.json`, which only your user can read; Varys never writes it to its log.
+Camera systems give an address too:
+
+| System | Address |
+|---|---|
+| Home Assistant, any camera it has | `http://homeassistant.local:8123/api/camera_proxy_stream/camera.front_door`, with `"headers": { "Authorization": "Bearer <token>" }`: a long-lived access token from your Home Assistant profile, under Security |
+| go2rtc | `rtsp://<host>:8554/<stream>`, or `http://<host>:1984/api/frame.jpeg?src=<stream>` |
+| Frigate | `http://<host>:5000/api/<camera>/latest.jpg` |
+| Scrypted | the address its Rebroadcast plugin shows for the camera |
+
+When a camera stops sending pictures, Varys says so once in its log, keeps trying (less often the longer it is gone) and says when the picture is back. `varys doctor` mentions a camera that has no picture. The password and the headers stay in `config.json`, which only your user can read; Varys never writes them to its log.
 
 ## Any program as a microphone, speaker or camera
 
