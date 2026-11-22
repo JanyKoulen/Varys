@@ -117,8 +117,8 @@ export const codexKind: AgentKind = {
   inboxIn: (_env, sessionId) => codexInbox(sessionId),
   deliver: (inbox, text) => sendToCodex(inbox, text),
   deliverNeeds: "Codex 0.149 or later",
-  // Codex has no flag for extra instructions, so they open the first message.
   isProcess: (command) => runsProgram(command, "codex", "@openai/codex"),
+  // Codex has no flag for extra instructions, so they open the first message.
   newSessionCommand: (instructions, message) =>
     `codex ${shellQuote(`${instructions}\n\n${message}`)}`,
 };

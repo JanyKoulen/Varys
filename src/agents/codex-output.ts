@@ -31,20 +31,9 @@ export function codexMcpToolName(item: Record<string, unknown>): string {
   return `mcp__${server}__${tool}`;
 }
 
-/** The tool call one Codex `--json` line starts, with a short summary of its input. */
-export function codexToolCall(line: string): { name: string; input?: string } | undefined {
-  const name = codexToolName(line);
-  if (name === undefined) return undefined;
-  const item = recordOrEmpty(recordOrEmpty(JSON.parse(line)).item);
-  const input = summarizeToolInput(item.command ?? item.arguments ?? item.query);
-  return { name, ...defined({ input }) };
-}
-
-/** The tool name in one Codex `--json` line, if that line starts a tool call. */
-export function codexToolName(line: string): string | undefined {
-  if (!line.startsWith("{")) {
-    return undefined;
-  }
+/** The item an `item.started` line of Codex's `--json` output starts, if it is a tool call. */
+function startedTool(line: string): Record<string, unknown> | undefined {
+  if (!line.startsWith("{")) return undefined;
   let parsed: unknown;
   try {
     parsed = JSON.parse(line);
@@ -52,23 +41,30 @@ export function codexToolName(line: string): string | undefined {
     return undefined;
   }
   const event = recordOrEmpty(parsed);
-  if (event.type !== "item.started") {
-    return undefined;
-  }
+  if (event.type !== "item.started") return undefined;
   const item = recordOrEmpty(event.item);
-  if (typeof item.type !== "string" || codexNonTools.has(item.type)) {
-    return undefined;
-  }
-  if (item.type === "mcp_tool_call") {
-    return codexMcpToolName(item);
-  }
-  if (item.type === "command_execution") {
-    return "shell";
-  }
-  if (item.type === "web_search") {
-    return "web_search";
-  }
-  return item.type;
+  return typeof item.type === "string" && !codexNonTools.has(item.type) ? item : undefined;
+}
+
+/** A tool call's name, named the way Claude's are where Codex's differ. */
+function itemToolName(item: Record<string, unknown>): string {
+  if (item.type === "mcp_tool_call") return codexMcpToolName(item);
+  if (item.type === "command_execution") return "shell";
+  return String(item.type);
+}
+
+/** The tool call one Codex `--json` line starts, with a short summary of its input. */
+export function codexToolCall(line: string): { name: string; input?: string } | undefined {
+  const item = startedTool(line);
+  if (item === undefined) return undefined;
+  const input = summarizeToolInput(item.command ?? item.arguments ?? item.query);
+  return { name: itemToolName(item), ...defined({ input }) };
+}
+
+/** The tool name in one Codex `--json` line, if that line starts a tool call. */
+export function codexToolName(line: string): string | undefined {
+  const item = startedTool(line);
+  return item === undefined ? undefined : itemToolName(item);
 }
 
 function readEvents(stdout: string): CodexEvents {

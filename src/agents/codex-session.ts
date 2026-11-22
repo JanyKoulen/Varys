@@ -1,6 +1,5 @@
 import { defined } from "../core/defined.js";
 import type {
-  AgentProgress,
   AgentReply,
   AgentSession,
   AgentSessionOptions,
@@ -242,9 +241,7 @@ export function openCodexSession(
       config,
       developerInstructions: replyInstructionsIn(options.language),
       ...defined({ sandbox: policy.sandbox }),
-      ...((session.model ?? options.model) === undefined
-        ? {}
-        : { model: session.model ?? options.model }),
+      ...defined({ model: session.model ?? options.model }),
     };
     const resume = session.resumeSessionId;
     let started =
@@ -296,7 +293,7 @@ export function openCodexSession(
       case "item/started": {
         if (!ours) return;
         const call = codexItemTool(recordOrEmpty(params.item));
-        if (call !== undefined) turn?.onProgress?.({ type: "tool", ...call } as AgentProgress);
+        if (call !== undefined) turn?.onProgress?.({ type: "tool", ...call });
         return;
       }
       case "item/completed": {

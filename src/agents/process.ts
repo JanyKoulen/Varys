@@ -29,7 +29,7 @@ export interface CommandResult {
   spawnError?: NodeJS.ErrnoException;
 }
 
-export const isWindows = process.platform === "win32";
+const isWindows = process.platform === "win32";
 
 /**
  * How long output may keep arriving after the process exits. A background child it left running
@@ -260,7 +260,7 @@ export function consumeLines(
   return text.slice(start);
 }
 
-export function sendSignal(child: ChildProcess, signal: NodeJS.Signals): void {
+function sendSignal(child: ChildProcess, signal: NodeJS.Signals): void {
   if (child.pid === undefined) {
     return;
   }

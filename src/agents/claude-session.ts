@@ -208,11 +208,12 @@ export function openClaudeCodeSession(
       tools: session.tools,
       persist: true,
       timeoutMs: 0,
-      ...(session.resumeSessionId === undefined
-        ? {}
-        : { resumeSessionId: session.resumeSessionId }),
       ...(session.forkSession === true ? { forkSession: true } : {}),
-      ...defined({ model: session.model, maxTurns: session.maxTurns }),
+      ...defined({
+        resumeSessionId: session.resumeSessionId,
+        model: session.model,
+        maxTurns: session.maxTurns,
+      }),
       // Streams events, which a long-lived session needs anyway, with the answer as it is
       // written for turns that want it.
       onProgress: () => {},

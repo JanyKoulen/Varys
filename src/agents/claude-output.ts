@@ -53,35 +53,48 @@ export interface ToolCall {
   input?: string;
 }
 
+/** One line of Claude's stream-json output as an object; undefined for anything else. */
+function parseLine(line: string): Record<string, unknown> | undefined {
+  if (!line.startsWith("{")) return undefined;
+  try {
+    return asRecord(JSON.parse(line));
+  } catch {
+    return undefined;
+  }
+}
+
+/** The tool calls an assistant message starts: its `tool_use` blocks. */
+function toolUses(event: Record<string, unknown>): { name: string; input: unknown }[] {
+  const content = event.type === "assistant" ? asRecord(event.message)?.content : undefined;
+  if (!Array.isArray(content)) return [];
+  return content.flatMap((block) => {
+    const record = asRecord(block);
+    return record?.type === "tool_use" && typeof record.name === "string"
+      ? [{ name: record.name, input: record.input }]
+      : [];
+  });
+}
+
+/** A tool call reported as an event of its own, as some Claude Code versions do. */
+function toolEvent(event: Record<string, unknown>): string | undefined {
+  return (event.type === "tool_use" || event.type === "tool_call") && typeof event.name === "string"
+    ? event.name
+    : undefined;
+}
+
 /** Every tool call one Claude stream-json line starts, with a short summary of each input. */
 export function claudeToolCalls(line: string): ToolCall[] {
-  if (!line.startsWith("{")) {
-    return [];
-  }
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(line);
-  } catch {
-    return [];
-  }
-  const event = asRecord(parsed);
+  const event = parseLine(line);
   // A partial message only repeats, piece by piece, a call its whole message reports.
-  if (event?.type === "stream_event") {
-    return [];
+  if (event === undefined || event.type === "stream_event") return [];
+  if (event.type === "assistant") {
+    return toolUses(event).map(({ name, input }) => ({
+      name,
+      ...defined({ input: summarizeToolInput(input) }),
+    }));
   }
-  const content = event?.type === "assistant" ? asRecord(event.message)?.content : undefined;
-  if (!Array.isArray(content)) {
-    const name = claudeToolName(line);
-    return name === undefined ? [] : [{ name }];
-  }
-  const calls: ToolCall[] = [];
-  for (const block of content) {
-    const record = asRecord(block);
-    if (record?.type !== "tool_use" || typeof record.name !== "string") continue;
-    const input = summarizeToolInput(record.input);
-    calls.push({ name: record.name, ...defined({ input }) });
-  }
-  return calls;
+  const name = toolEvent(event);
+  return name === undefined ? [] : [{ name }];
 }
 
 /** The tool Claude Code gives the model for the `--json-schema` reply. */
@@ -135,30 +148,10 @@ export function createClaudeAnswerReader(onText: (text: string) => void): (line:
 
 /** The tool name in one Claude stream-json line, if that line starts a tool call. */
 export function claudeToolName(line: string): string | undefined {
-  if (!line.startsWith("{")) {
-    return undefined;
-  }
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(line);
-  } catch {
-    return undefined;
-  }
-  const event = asRecord(parsed);
-  if (event === undefined) {
-    return undefined;
-  }
-  if (event.type === "assistant") {
-    const content = asRecord(event.message)?.content;
-    if (Array.isArray(content)) {
-      for (const block of content) {
-        const record = asRecord(block);
-        if (record?.type === "tool_use" && typeof record.name === "string") {
-          return record.name;
-        }
-      }
-    }
-  }
+  const event = parseLine(line);
+  if (event === undefined) return undefined;
+  const first = toolUses(event)[0];
+  if (first !== undefined) return first.name;
   if (event.type === "stream_event") {
     const inner = asRecord(event.event);
     const block = asRecord(inner?.content_block);
@@ -170,10 +163,7 @@ export function claudeToolName(line: string): string | undefined {
       return block.name;
     }
   }
-  if ((event.type === "tool_use" || event.type === "tool_call") && typeof event.name === "string") {
-    return event.name;
-  }
-  return undefined;
+  return toolEvent(event);
 }
 
 /**
@@ -184,18 +174,8 @@ export function claudeToolName(line: string): string | undefined {
 function findResult(stdout: string): ClaudeResult | undefined {
   let result: ClaudeResult | undefined;
   for (const line of stdout.split(/\r?\n/)) {
-    const trimmed = line.trim();
-    if (!trimmed.startsWith("{")) {
-      continue;
-    }
-    try {
-      const event = asRecord(JSON.parse(trimmed));
-      if (event?.type === "result") {
-        result = event as ClaudeResult;
-      }
-    } catch {
-      // Not a result line; keep looking.
-    }
+    const event = parseLine(line.trim());
+    if (event?.type === "result") result = event as ClaudeResult;
   }
   return result;
 }
@@ -223,13 +203,10 @@ function errorEvents(stdout: string): string {
       errors.push(trimmed);
       continue;
     }
-    try {
-      const event = asRecord(JSON.parse(trimmed));
-      const error = errorOf(event) ?? errorOf(asRecord(event?.event));
-      if (error !== undefined) errors.push(error);
-    } catch {
-      // Cut short, e.g. by a kill: not an error event.
-    }
+    // A line cut short, e.g. by a kill, is no error event.
+    const event = parseLine(trimmed);
+    const error = errorOf(event) ?? errorOf(asRecord(event?.event));
+    if (error !== undefined) errors.push(error);
   }
   return outputTail(errors.join("\n"));
 }

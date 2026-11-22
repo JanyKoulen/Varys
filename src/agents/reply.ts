@@ -155,8 +155,9 @@ export function createSpokenFieldReader(): (json: string) => string {
   let at = -1;
   let closed = false;
   return (json) => {
-    buffer += json;
+    // Once the field has closed, the rest of the reply is never read, so it is not kept.
     if (closed) return "";
+    buffer += json;
     if (at === -1) {
       const start = /"spoken"\s*:\s*"/.exec(buffer);
       if (start === null) return "";
