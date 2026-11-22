@@ -83,6 +83,33 @@ describe("createSpeech", () => {
     expect(speech.stopped).toBe(true);
   });
 
+  it("synthesizes the first sentence at once and two at a time, so a voice's limit isn't hit", async () => {
+    let active = 0;
+    let most = 0;
+    const started: string[] = [];
+    const played: string[] = [];
+    const speech = createSpeech({
+      synthesize: async (text) => {
+        started.push(text);
+        active += 1;
+        most = Math.max(most, active);
+        return (async function* (): AudioStream {
+          await new Promise((resolve) => setTimeout(resolve, 5));
+          active -= 1;
+          yield { sampleRate: 24_000, channels: 1, samples: Int16Array.of(started.indexOf(text)) };
+        })();
+      },
+      play: async (audio: AsyncIterable<AudioChunk>) => {
+        for await (const chunk of audio) played.push(started[chunk.samples[0] ?? 0] ?? "");
+      },
+    });
+    speech.end("One. Two. Three. Four. Five.");
+    expect(started).toEqual(["One.", "Two."]);
+    await speech.done;
+    expect(most).toBe(2);
+    expect(played).toEqual(["One.", "Two.", "Three.", "Four.", "Five."]);
+  });
+
   it("skips a sentence the voice fails on and goes on", async () => {
     const { speech, played } = speechFor({ failOn: "Two." });
     speech.end("One. Two. Three.");

@@ -4,8 +4,8 @@ import { createSentenceSplitter, endsClearly } from "./sentences.js";
 
 /**
  * Something Varys is saying, fed as it is written. Each sentence is synthesized as soon as it
- * is complete and plays right after the one before, as one stream, so the first words are
- * heard while the rest is still being written.
+ * is complete, and the one before is playing or done, and plays right after the one before,
+ * as one stream, so the first words are heard while the rest is still being written.
  */
 export interface Speech {
   /** Adds the next piece of text. */
@@ -88,6 +88,13 @@ interface Sentence {
   audio: Promise<AudioStream>;
 }
 
+/**
+ * Sentences synthesized at once: the one playing and the next. The next is ready by the time
+ * the one before ends, and a cloud voice that limits requests at once (ElevenLabs allows a
+ * few) never turns one away.
+ */
+const synthesizedAtOnce = 2;
+
 const collapse = (text: string) => text.replace(/\s+/g, " ").trim();
 
 /** What `whole` adds to `written`, or "" if `whole` doesn't start with it. */
@@ -113,29 +120,51 @@ export function createSpeech(options: SpeechOptions): Speech {
   let ended = false;
   let started = false;
   let pause: ReturnType<typeof setTimeout> | undefined;
+  /** Sentences waiting for their turn to be synthesized, each one's start. */
+  const waiting: Array<() => void> = [];
+  let synthesizing = 0;
   let finish = () => {};
   const done = new Promise<void>((resolve) => {
     finish = resolve;
   });
 
+  const synthesizeWaiting = () => {
+    while (synthesizing < synthesizedAtOnce && !abort.signal.aborted) {
+      const start = waiting.shift();
+      if (start === undefined) return;
+      synthesizing++;
+      start();
+    }
+  };
+
+  async function* sentenceAudio(sentence: Sentence): AsyncGenerator<AudioChunk> {
+    let stream: AudioStream;
+    try {
+      stream = await sentence.audio;
+    } catch (error) {
+      if (!abort.signal.aborted) options.onError?.(error);
+      return;
+    }
+    try {
+      for await (const chunk of stream) {
+        if (abort.signal.aborted) return;
+        marks.audio ??= now();
+        yield chunk;
+      }
+    } catch (error) {
+      if (!abort.signal.aborted) options.onError?.(error);
+    }
+  }
+
   async function* audio(): AsyncGenerator<AudioChunk> {
     for await (const sentence of sentences) {
       if (abort.signal.aborted) return;
-      let stream: AudioStream;
       try {
-        stream = await sentence.audio;
-      } catch (error) {
-        if (!abort.signal.aborted) options.onError?.(error);
-        continue;
-      }
-      try {
-        for await (const chunk of stream) {
-          if (abort.signal.aborted) return;
-          marks.audio ??= now();
-          yield chunk;
-        }
-      } catch (error) {
-        if (!abort.signal.aborted) options.onError?.(error);
+        yield* sentenceAudio(sentence);
+      } finally {
+        // This sentence is said: the next one waiting starts.
+        synthesizing--;
+        synthesizeWaiting();
       }
     }
   }
@@ -149,9 +178,18 @@ export function createSpeech(options: SpeechOptions): Speech {
       const sentence = text.length <= room ? text : `${cut}…`;
       said = said === "" ? sentence : `${said} ${sentence}`;
       marks.sentence ??= now();
-      const synthesis = options.synthesize(sentence, abort.signal);
+      const synthesis = new Promise<AudioStream>((resolve, reject) => {
+        waiting.push(() => {
+          try {
+            resolve(options.synthesize(sentence, abort.signal));
+          } catch (error) {
+            reject(error);
+          }
+        });
+      });
       synthesis.catch(() => {});
       sentences.push({ text: sentence, audio: synthesis });
+      synthesizeWaiting();
       if (!started) {
         started = true;
         options.play(audio(), abort.signal).then(finish, finish);
