@@ -485,6 +485,10 @@ export function createPlaces(options: PlacesOptions): Places {
         if (speaker === undefined) throw missing(id, "speaker");
         return options.speakers.play(speaker, audio, signal);
       },
+      playsLines(id) {
+        const speaker = roleDevice(id, "speaker");
+        return speaker !== undefined && options.speakers.playsLines?.(speaker) === true;
+      },
     },
     microphones: {
       onAudio(id, handler) {

@@ -723,6 +723,7 @@ describe("speakers that play whole lines", () => {
     const speaking: boolean[] = [];
     hub.speaking.onSpeaking((_, now) => speaking.push(now));
     expect(hub.calling("cast")).toBe(true);
+    expect(hub.audioSink.playsLines?.("cast")).toBe(true);
     const done = hub.audioSink.play("cast", audioStreamOf([tone(1000, 240), tone(1000, 120)]));
     await tick();
     expect(heard).toEqual([240, 120]);

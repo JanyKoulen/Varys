@@ -274,6 +274,8 @@ export function createSensorHub(options: SensorHubOptions = {}): SensorHub {
     },
   };
 
+  const playsLines = (deviceId: string) => sessions.get(deviceId)?.player !== undefined;
+
   const audioSink: AudioSink = {
     async play(deviceId: string, audio: AudioStream, signal?: AbortSignal) {
       const session = sessions.get(deviceId);
@@ -328,6 +330,7 @@ export function createSensorHub(options: SensorHubOptions = {}): SensorHub {
         }
       }
     },
+    playsLines,
   };
 
   return {
@@ -475,7 +478,7 @@ export function createSensorHub(options: SensorHubOptions = {}): SensorHub {
       },
     },
     status: (deviceId) => sessions.get(deviceId)?.status,
-    playsLines: (deviceId) => sessions.get(deviceId)?.player !== undefined,
+    playsLines,
     calling: (deviceId) => {
       const session = sessions.get(deviceId);
       return session?.peer !== undefined || session?.player !== undefined;

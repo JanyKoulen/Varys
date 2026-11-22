@@ -145,15 +145,16 @@ export function createSpeaking(parts: SpeakingParts): Speaking {
             return;
           }
           const rest = resumable(audio);
+          const playsLines = () => parts.speakers.playsLines?.(target) === true;
           try {
-            await parts.speakers.play(target, rest.next(), signal);
+            await parts.speakers.play(target, rest.next(playsLines()), signal);
           } catch (error) {
             log(`could not speak on ${nameOf(target)}: ${errorMessage(error)}`);
             // The speaker went away mid-speech, e.g. a phone that locked: the place's speaker
             // as it is now says the rest, once.
             if (!signal.aborted) {
               try {
-                await parts.speakers.play(target, rest.next(), signal);
+                await parts.speakers.play(target, rest.next(playsLines()), signal);
               } catch (again) {
                 log(`could not speak on ${nameOf(target)} again: ${errorMessage(again)}`);
               }
@@ -212,38 +213,48 @@ export function createSpeaking(parts: SpeakingParts): Speaking {
 }
 
 /**
- * A speech's audio, handed to one player after another: the next player starts with the piece
- * the one before was playing when it failed, which the user may not have heard, and goes on
- * with what it hadn't played. A player that stops reading doesn't end the audio; `close` does.
+ * A speech's audio, handed to one player after another: the next player starts with what the
+ * one before may not have played when it failed, and goes on with what it hadn't read. For a
+ * player that streams, that is the piece it was playing; for one that plays whole lines, every
+ * piece it read, as none of it may have been heard. A player that stops reading doesn't end the
+ * audio; `close` does.
  */
-function resumable(audio: AudioStream): { next(): AudioStream; close(): void } {
+function resumable(audio: AudioStream): {
+  next(playsLines: boolean): AudioStream;
+  close(): void;
+} {
   const source = audio[Symbol.asyncIterator]();
   const over: IteratorResult<AudioChunk> = { done: true, value: undefined };
   /** The current player. */
   let player = 0;
   /** A piece being read, which goes to whichever player is current once it comes. */
   let reading: Promise<IteratorResult<AudioChunk>> | undefined;
-  /** The last piece handed to a player. */
-  let last: AudioChunk | undefined;
+  /** What the current player read that the user may not have heard. */
+  let unheard: AudioChunk[] = [];
   return {
-    next() {
+    next(playsLines) {
       player += 1;
       const mine = player;
-      let again = last;
+      const again = unheard;
+      unheard = [];
+      const handed = (piece: AudioChunk): IteratorResult<AudioChunk> => {
+        if (!playsLines) unheard = [];
+        unheard.push(piece);
+        return { done: false, value: piece };
+      };
       const pieces: AsyncIterator<AudioChunk> = {
         async next() {
           if (mine !== player) return over;
-          if (again !== undefined) {
-            const piece = again;
-            again = undefined;
-            return { done: false, value: piece };
-          }
+          const piece = again.shift();
+          if (piece !== undefined) return handed(piece);
           reading ??= source.next();
-          const piece = await reading;
+          const read = await reading;
           if (mine !== player) return over;
           reading = undefined;
-          last = piece.done === true ? undefined : piece.value;
-          return piece;
+          if (read.done !== true) return handed(read.value);
+          // A player that streams has played all it read; one of whole lines plays it now.
+          if (!playsLines) unheard = [];
+          return read;
         },
         async return() {
           return over;

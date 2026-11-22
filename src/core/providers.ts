@@ -135,6 +135,11 @@ export interface AudioSink {
    * including audio it was already sent, and this resolves.
    */
   play(deviceId: string, audio: AudioStream, signal?: AbortSignal): Promise<void>;
+  /**
+   * Whether the device plays whole lines, as a speaker Varys casts to does: it reads all of the
+   * audio before any of it is heard. Left out, it streams the audio as it comes.
+   */
+  playsLines?(deviceId: string): boolean;
 }
 
 /**

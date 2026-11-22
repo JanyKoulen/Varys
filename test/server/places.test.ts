@@ -161,6 +161,7 @@ describe("places", () => {
     });
     const places = open({ home: { devices: "all", folders: "all", speaker: "Den speaker" } });
     expect(places.device("home", "speaker")).toEqual(den);
+    expect(places.speakers.playsLines?.("home")).toBe(true);
     const heard: number[] = [];
     places.microphones.onAudio("home", (audio) => heard.push(audio[0] ?? 0));
     phoneSensor.audio(1);
@@ -232,6 +233,7 @@ describe("places", () => {
     const places = open({ home: { devices: "all", folders: "all", speaker: "p1" } });
     const speaking: string[] = [];
     places.speaking.onSpeaking((id, on) => speaking.push(`${id} ${on}`));
+    expect(places.speakers.playsLines?.("home")).toBe(false);
     await places.speakers.play("home", speech());
     expect(speaking).toEqual(["p1 true", "home true", "p1 false", "home false"]);
     expect([...new Set(played)]).toEqual(["p1"]);
