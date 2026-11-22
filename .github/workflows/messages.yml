@@ -5,6 +5,10 @@ name: Messages
 on:
   pull_request:
     types: [opened, edited, synchronize, reopened]
+  # The commit a squash merge makes on main is written at the merge, after the pull request's
+  # own checks ran: this flags one that took a footer or co-author line from the description.
+  push:
+    branches: [main]
 
 permissions:
   contents: read
@@ -20,9 +24,20 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Commit messages
+        if: ${{ github.event_name == 'pull_request' }}
         run: node scripts/check-message.mjs --range "$BASE..$HEAD"
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
           HEAD: ${{ github.event.pull_request.head.sha }}
       - name: Title and description
+        if: ${{ github.event_name == 'pull_request' }}
         run: node scripts/check-message.mjs --pr
+      - name: Commits pushed to main
+        if: ${{ github.event_name == 'push' }}
+        # A new branch has no commit before it (all zeros): then only the last one is checked.
+        run: |
+          if [ "${BEFORE#0000000}" = "$BEFORE" ]; then range="$BEFORE..$AFTER"; else range="$AFTER~1..$AFTER"; fi
+          node scripts/check-message.mjs --range "$range"
+        env:
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.event.after }}

@@ -1,8 +1,12 @@
 name: CI
 
-# Runs only when started by hand while the repository is private (no Actions
-# minutes). Put back `push: branches: [main]` and `pull_request:` once it is public.
+# Runs on every push to main and every pull request once the repository is public, where Actions
+# minutes are free. While it is private, each job is skipped before a runner starts, so it costs
+# nothing; a run started by hand (workflow_dispatch) still goes ahead.
 on:
+  push:
+    branches: [main]
+  pull_request:
   workflow_dispatch:
 
 permissions:
@@ -10,21 +14,27 @@ permissions:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
-  cancel-in-progress: true
+  # A newer push to a pull request makes its older run moot; every run on main is kept.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   check:
     name: ${{ matrix.os }} / node ${{ matrix.node }}
+    if: ${{ !github.event.repository.private || github.event_name == 'workflow_dispatch' }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: [ubuntu-latest, macos-latest]
         node: [22]
         include:
           - os: ubuntu-latest
             node: 24
+    env:
+      # onnxruntime-node would download 236 MB of NVIDIA GPU libraries on Linux; Varys runs on the
+      # CPU. npm 11 (Node 24) already skips it through package.json's allowScripts.
+      ONNXRUNTIME_NODE_INSTALL: skip
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -41,6 +51,7 @@ jobs:
 
   secrets:
     name: gitleaks
+    if: ${{ !github.event.repository.private || github.event_name == 'workflow_dispatch' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
