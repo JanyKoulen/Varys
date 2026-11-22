@@ -78,6 +78,21 @@ describe("matchRoutines", () => {
     ).toEqual(["good-night"]);
   });
 
+  it("fires a phrase that starts or ends with words like let's, please, now or Varys", () => {
+    const fires = (phrase: string, transcript: string) =>
+      matchRoutines({ type: "user_said", deviceId: "mic", at, transcript }, [
+        routine("phrase", { on: "user_said", phrases: [phrase] }),
+      ]).length === 1;
+    expect(fires("let's go", "Let's go.")).toBe(true);
+    expect(fires("ok bye", "OK, bye!")).toBe(true);
+    expect(fires("please stop", "Please stop.")).toBe(true);
+    expect(fires("start the movie now", "Start the movie now")).toBe(true);
+    expect(fires("good night varys", "Good night, Varys.")).toBe(true);
+    expect(fires("good night varys", "Varys, good night")).toBe(true);
+    expect(fires("thanks", "Thanks!")).toBe(true);
+    expect(fires("let's go", "Let's not go anywhere tonight")).toBe(false);
+  });
+
   it("filters agent notifications by source", () => {
     const note = (source: string) =>
       names({ type: "agent_notification", source, message: "done", at });

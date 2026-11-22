@@ -20,12 +20,16 @@ const tail = /(?:\s+(?:varys|please|now|thanks|thank you|for me))*$/;
  * else, which Claude handles.
  */
 function saidPhrase(transcript: string, phrases: readonly string[]): boolean {
-  const heard = normalize(transcript).replace(leadIn, "").replace(tail, "");
-  return phrases.some((phrase) => {
-    const wanted = normalize(phrase);
-    if (wanted === "") return false;
-    return heard === wanted || heard.startsWith(`${wanted} `) || heard.endsWith(` ${wanted}`);
-  });
+  const request = (text: string) => normalize(text).replace(leadIn, "").replace(tail, "");
+  const said = (heard: string, wanted: string) =>
+    wanted !== "" &&
+    (heard === wanted || heard.startsWith(`${wanted} `) || heard.endsWith(` ${wanted}`));
+  // The phrase loses the same words around it as what was heard, so "let's go" or "good night
+  // Varys" still match; one that is nothing but such words, like "thanks", is taken as it is.
+  return phrases.some(
+    (phrase) =>
+      said(request(transcript), request(phrase)) || said(normalize(transcript), normalize(phrase)),
+  );
 }
 
 /**
