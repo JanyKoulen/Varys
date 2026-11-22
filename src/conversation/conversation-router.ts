@@ -2,7 +2,6 @@ import { basename } from "node:path";
 import type { AgentStatus } from "../chats/agent-registry.js";
 import type { Switchboard } from "../chats/switchboard.js";
 import { statusLine } from "../chats/switchboard-words.js";
-import { defined } from "../core/defined.js";
 import type { ShelfEntry } from "../memory/shelf.js";
 import {
   leadIns,
@@ -54,10 +53,11 @@ export type StartTask = (
 
 export interface RouterParts {
   /**
-   * Adds the user's words to the task that is running, so they join its answer. False when
-   * none is running or it can't take them.
+   * Adds the user's words to the task that is running in `folder`, or in the general chat
+   * without one, so they join its answer. False when none is running there or it can't take
+   * them.
    */
-  steer?: (words: string) => boolean;
+  steer?: (words: string, folder?: string) => boolean;
   /** "Use the phone camera": what was done, or undefined when the words are something else. */
   use: (words: string) => Promise<string | undefined>;
   switchboard: Pick<Switchboard, "route">;
@@ -406,10 +406,19 @@ export function createRouter(parts: RouterParts): Router {
     return { say: line };
   };
 
+  /**
+   * Words said while the task in `folder` runs join it; without a folder, the general chat's.
+   * A task running in another folder doesn't take them: they are not about its work.
+   */
+  const steerIn = (folder?: string): { steer?: (words: string) => boolean } => {
+    const steer = parts.steer;
+    return steer === undefined ? {} : { steer: (words) => steer(words, folder) };
+  };
+
   /** The general chat takes the user's words, joining its run when one is going. */
   const toGeneralChat = (words: string): Routed => ({
     answer: inGeneral(parts.task(words, { fresh: false, title: taskName(withoutLeadIn(words)) })),
-    ...defined({ steer: parts.steer }),
+    ...steerIn(),
   });
 
   const startTask = async (words: string, folder: string): Promise<Routed> => {
@@ -575,7 +584,7 @@ export function createRouter(parts: RouterParts): Router {
             fresh: false,
             title: taskName(words),
           }),
-          ...defined({ steer: parts.steer }),
+          ...steerIn(current),
         };
       }
       // The general chat: the user talks about something else now, so "send it" no longer

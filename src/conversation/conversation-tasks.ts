@@ -656,8 +656,9 @@ export function createConversationTasks(parts: ConversationTasksParts): Conversa
           }
           return { folder, at: last.at, question: last.question };
         },
-        // Words said while Claude works join its request, in whichever folder it runs.
-        steer: (words) => [...delegates.values()].some((delegate) => delegate.steer(words)),
+        // Words said while Claude works join its request in the folder they are about: a
+        // project's follow-up its task there, anything else the general chat's.
+        steer: (words, folder = parts.home) => delegates.get(folder)?.steer(words) === true,
         routine: (said, deviceId) => app.fireSpoken(said, deviceId),
         ...(parts.projects === undefined
           ? {}

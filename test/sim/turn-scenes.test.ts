@@ -1,4 +1,7 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { handOffQuietMs } from "../../src/conversation/turn-rules.js";
 import type { AgentScript } from "./agent.js";
 import type { LiveBrain } from "./gpt-live.js";
@@ -234,5 +237,62 @@ describe("turn scenes", () => {
     expect(s.tasks.map((task) => task.request)).toEqual(["Varys how are you"]);
     // The live voice's own "Hi Alex, all good here." isn't said: the answer is Claude's.
     expect(s.heard().join("\n")).not.toContain("all good here");
+  });
+});
+
+describe("words said while a project's task runs", () => {
+  let sim: Sim | undefined;
+  let folder: string;
+
+  /** The game's task takes a while, so the user says more while it runs. */
+  const projectAgent: AgentScript = async (task, { work, signal }) => {
+    if (/jump bug/i.test(task.request)) {
+      for (let waited = 0; waited < 40_000 && signal?.aborted !== true; waited += 500) {
+        await work(500);
+      }
+      return { ok: true, spoken: "The jump bug is fixed." };
+    }
+    await work(1500);
+    if (/weather/i.test(task.request)) return { ok: true, spoken: "Twelve degrees in Lisbon." };
+    return { ok: true, spoken: "Done." };
+  };
+
+  beforeEach(async () => {
+    // A real folder: a project whose folder is gone isn't run.
+    folder = await mkdtemp(join(tmpdir(), "varys-game-"));
+  });
+  afterEach(async () => {
+    await sim?.stop();
+    sim = undefined;
+    await rm(folder, { recursive: true, force: true });
+  });
+
+  async function startTask(): Promise<Sim> {
+    const live: LiveBrain = () => ({ say: "On it.", handOff: true });
+    sim = await createSim({ live, agent: projectAgent, projects: [{ name: "game", folder }] });
+    await sim.user.says("Hey Varys");
+    await sim.wait(1500);
+    await sim.user.says("in the game project fix the jump bug please");
+    await sim.wait(10_000);
+    return sim;
+  }
+
+  it("a follow-up that names no project joins the project's task", async () => {
+    const s = await startTask();
+    await s.user.says("and make it faster");
+    await s.wait(6000);
+
+    const game = s.tasks.find((task) => /jump bug/.test(task.request));
+    expect(game?.added).toEqual(["and make it faster"]);
+  });
+
+  it("a question about something else gets an answer of its own, not added to the project's task", async () => {
+    const s = await startTask();
+    await s.user.says("what's the weather in Lisbon tomorrow");
+    await s.wait(15_000);
+
+    const game = s.tasks.find((task) => /jump bug/.test(task.request));
+    expect(game?.added).toEqual([]);
+    expect(s.heard()).toContain("tts: Twelve degrees in Lisbon.");
   });
 });
