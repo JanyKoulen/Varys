@@ -454,34 +454,55 @@ export function createRouter(parts: RouterParts): Router {
     return { answer: parts.task(said, { folder, fresh: !followUp, title }) };
   };
 
-  /** "the game add a pause menu" → the game folder and "add a pause menu". */
-  const inFolder = (rest: string): Promise<Routed> | Routed => {
-    const words = rest.split(/\s+/);
-    for (let count = Math.min(maxNameWords, words.length - 1); count >= 1; count -= 1) {
-      const name = words
+  /**
+   * How many of the first `words` name the project, and its folders: the most that name the
+   * folder of a recent session or of the place, else the fewest that name a project in
+   * projects.md. Those match a name or word anywhere in the text, so more would take in the task.
+   */
+  const projectName = (
+    words: readonly string[],
+  ): { count: number; found: string[] } | undefined => {
+    const most = Math.min(maxNameWords, words.length);
+    const nameOf = (count: number) =>
+      words
         .slice(0, count)
         .join(" ")
         .replace(/[,:;]$/, "");
-      const found = parts.folders().filter((folder) => folderMatches(name, folder));
-      if (found.length === 0) continue;
-      const task = words
-        .slice(count)
-        .join(" ")
-        .replace(/^[,:;-]\s*/, "")
-        .replace(/^(?:to|and)\s+/i, "")
-        .trim();
-      if (task === "") return { say: "What should the task be?" };
-      // Never guess between folders: the user says which.
-      if (found.length > 1) {
-        choice = { words: task, folders: found, named: false, at: now() };
-        return {
-          say: `There are ${found.length}: ${found.map(describeFolder).join(", or ")}. Which one?`,
-        };
-      }
-      return startTask(task, found[0] as string);
+    for (let count = most; count >= 1; count -= 1) {
+      const found = parts.folders().filter((folder) => folderMatches(nameOf(count), folder));
+      if (found.length > 0) return { count, found };
     }
-    const name = rest.split(/[,:;]/)[0]?.split(/\s+/).slice(0, 2).join(" ") ?? rest;
-    return { say: `I don't know a project called ${name.replace(/^the\s+/i, "")}.` };
+    for (let count = 1; count <= most; count += 1) {
+      const found = (parts.projects?.(nameOf(count)) ?? []).map((project) => project.folder);
+      if (found.length > 0) return { count, found };
+    }
+    return undefined;
+  };
+
+  /** "the game add a pause menu" → the game folder and "add a pause menu". */
+  const inFolder = (rest: string): Promise<Routed> | Routed => {
+    const words = rest.split(/\s+/);
+    const named = projectName(words);
+    if (named === undefined) {
+      const name = rest.split(/[,:;]/)[0]?.split(/\s+/).slice(0, 2).join(" ") ?? rest;
+      return { say: `I don't know a project called ${name.replace(/^the\s+/i, "")}.` };
+    }
+    const { count, found } = named;
+    const task = words
+      .slice(count)
+      .join(" ")
+      .replace(/^[,:;-]\s*/, "")
+      .replace(/^(?:to|and)(?:\s+|$)/i, "")
+      .trim();
+    if (task === "") return { say: "What should the task be?" };
+    // Never guess between folders: the user says which.
+    if (found.length > 1) {
+      choice = { words: task, folders: found, named: false, at: now() };
+      return {
+        say: `There are ${found.length}: ${found.map(describeFolder).join(", or ")}. Which one?`,
+      };
+    }
+    return startTask(task, found[0] as string);
   };
 
   return {

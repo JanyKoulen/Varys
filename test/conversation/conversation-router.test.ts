@@ -106,6 +106,18 @@ describe("conversation router", () => {
     ]);
   });
 
+  it("asks for the task when the user names only the project", async () => {
+    const t = setup();
+    for (const said of [
+      "start a new session in the game",
+      "open a new chat in my-game",
+      "start a task in the game and",
+    ]) {
+      expect(says(await t.route(said))).toBe("What should the task be?");
+    }
+    expect(t.started).toEqual([]);
+  });
+
   it("says so when no project has that name", async () => {
     const t = setup();
     expect(says(await t.route("start a task in the website to fix the header"))).toBe(
@@ -337,6 +349,15 @@ describe("folderMatches", () => {
       expect(t.started).toEqual([
         { words: "copy the website's prices to the shop", folder: site.folder, fresh: true },
       ]);
+    });
+
+    it("starts a new task in a project no session ran in today", async () => {
+      const t = setup({ projects, folders: () => [] });
+      expect(says(await t.route("start a new task in the shop to update the prices"))).toBe(
+        undefined,
+      );
+      expect(says(await t.route("start a task in the shop"))).toBe("What should the task be?");
+      expect(t.started).toEqual([{ words: "update the prices", folder: shop.folder, fresh: true }]);
     });
 
     it("leaves 'my chat in the website' to Claude, which knows the user's chats", async () => {
