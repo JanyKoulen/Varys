@@ -52,6 +52,9 @@ export interface SensorChannelOptions {
   authTimeoutMs?: number;
   /** What a socket may send before it paired or said hello; see {@link UNAUTHENTICATED_BYTES}. */
   unauthenticatedBytes?: number;
+  /** Sockets waiting to pair or say hello at once; see {@link WAITING_PER_ADDRESS}. */
+  waitingPerAddress?: number;
+  waitingInAll?: number;
 }
 
 /**
@@ -61,10 +64,21 @@ export interface SensorChannelOptions {
  */
 const UNAUTHENTICATED_BYTES = 64 * 1024;
 
+/**
+ * Sockets that may wait to pair or say hello at once, from one address and from all. A phone
+ * needs one; without a cap, one computer on the network could open thousands, each holding its
+ * share of {@link UNAUTHENTICATED_BYTES} and a TLS connection, until Varys runs out of memory.
+ */
+export const WAITING_PER_ADDRESS = 8;
+export const WAITING_IN_ALL = 64;
+
 export function createSensorChannel(
   options: SensorChannelOptions,
 ): SocketChannel & ConnectedSensors {
   const sockets = new Map<string, WebSocket>();
+  /** Sockets not yet past pairing or hello, by the address they came from. */
+  const waiting = new Map<string, number>();
+  let waitingTotal = 0;
   const listeners = new Set<() => void>();
   const changed = () => {
     for (const listener of listeners) listener();
@@ -260,6 +274,27 @@ export function createSensorChannel(
       const origin = originOf(request);
       const host = hostnameOf(origin.host);
       const invalid = createInvalidMessageLimiter(socket);
+      const address = request.socket.remoteAddress ?? "";
+      if (
+        (waiting.get(address) ?? 0) >= (options.waitingPerAddress ?? WAITING_PER_ADDRESS) ||
+        waitingTotal >= (options.waitingInAll ?? WAITING_IN_ALL)
+      ) {
+        // As for a hello that came too late: a phone's page tries again in a moment.
+        socket.close(CLOSE_TIMED_OUT, "Too many connections waiting to pair");
+        return;
+      }
+      waiting.set(address, (waiting.get(address) ?? 0) + 1);
+      waitingTotal += 1;
+      let waits = true;
+      const stopWaiting = () => {
+        if (!waits) return;
+        waits = false;
+        waitingTotal -= 1;
+        const left = (waiting.get(address) ?? 1) - 1;
+        if (left > 0) waiting.set(address, left);
+        else waiting.delete(address);
+      };
+      socket.once("close", stopWaiting);
       let state: "waiting" | "authenticating" | "ready" = "waiting";
 
       const timer = setTimeout(() => {
@@ -305,6 +340,7 @@ export function createSensorChannel(
             if (device === undefined || socket.readyState !== socket.OPEN) return;
             state = "ready";
             stopCounting();
+            stopWaiting();
             sensor = { attached: register(socket, device, host), device };
           },
           (error: unknown) => {

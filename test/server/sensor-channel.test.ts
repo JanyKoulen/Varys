@@ -91,6 +91,46 @@ describe("pairing a phone over the sensor socket", () => {
     expect(socket.closeCode).toBe(CLOSE_TIMED_OUT);
   });
 
+  it("lets only a few sockets from one address wait to pair at once", async () => {
+    const pairing = createPairingTokens();
+    const channel = createSensorChannel({
+      devices: await openDeviceStore(join(dir, "devices.json")),
+      pairing,
+      hub: createSensorHub(),
+      calls: { answer: () => Promise.reject(new Error("no calls here")) },
+      log: () => {},
+      waitingPerAddress: 2,
+      waitingInAll: 3,
+    });
+    const open = (remoteAddress: string) => {
+      const socket = phoneSocket();
+      const request = { socket: Object.assign(new EventEmitter(), { remoteAddress }), headers: {} };
+      channel.accept(socket as unknown as WebSocket, request as IncomingMessage, false);
+      return socket;
+    };
+    const [first, second] = [open("192.168.1.66"), open("192.168.1.66")];
+    // A third from the same computer is turned away, as a hello that came too late is.
+    expect(open("192.168.1.66").closeCode).toBe(CLOSE_TIMED_OUT);
+    const phone = open("192.168.1.30");
+    expect(phone.closeCode).toBeUndefined();
+    // Three wait in all: even another address waits its turn.
+    expect(open("192.168.1.31").closeCode).toBe(CLOSE_TIMED_OUT);
+
+    // One that hangs up, and one that pairs, make room again.
+    first?.close();
+    const { token } = pairing.create();
+    phone.emit(
+      "message",
+      Buffer.from(JSON.stringify({ type: "pair", pairingToken: token, name: "Sam's phone" })),
+      false,
+    );
+    await vi.waitFor(() => expect(phone.sent[0]?.type).toBe("paired"));
+    expect(open("192.168.1.66").closeCode).toBeUndefined();
+    expect(open("192.168.1.31").closeCode).toBeUndefined();
+    expect(second?.closeCode).toBeUndefined();
+    second?.close();
+  });
+
   it("keeps a phone's name and place when it pairs again at this computer's new address", async () => {
     const devices = await openDeviceStore(join(dir, "devices.json"));
     const pairing = createPairingTokens();
