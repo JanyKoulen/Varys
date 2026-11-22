@@ -6,3 +6,8 @@ pre-commit:
     - name: lint
       glob: "*.{js,mjs,ts,json}"
       run: npx biome check --no-errors-on-unmatched --files-ignore-unknown=true {staged_files}
+
+commit-msg:
+  jobs:
+    - name: message
+      run: node scripts/check-message.mjs {1}

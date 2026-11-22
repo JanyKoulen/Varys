@@ -1,0 +1,28 @@
+name: Messages
+
+# Commit messages and pull request text stay plain change notes (scripts/check-message.mjs).
+# Skipped while the repository is private, which has no Actions minutes.
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+
+permissions:
+  contents: read
+
+jobs:
+  messages:
+    if: ${{ !github.event.repository.private }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Commit messages
+        run: node scripts/check-message.mjs --range "$BASE..$HEAD"
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+      - name: Title and description
+        run: node scripts/check-message.mjs --pr
