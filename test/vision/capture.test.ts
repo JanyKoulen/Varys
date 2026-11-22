@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -8,6 +8,7 @@ import {
   downscaleJpeg,
   framesFolder,
   removeLeftoverFrames,
+  removeOldPictures,
   withAttachedFrame,
 } from "../../src/vision/capture.js";
 import { parseVisionConfig } from "../../src/vision/config.js";
@@ -145,5 +146,26 @@ describe("removeLeftoverFrames", () => {
     expect(await removeLeftoverFrames(workDir)).toBe(1);
     expect(await readdir(workDir)).toEqual([]);
     expect(await removeLeftoverFrames(workDir)).toBe(0);
+  });
+});
+
+describe("removeOldPictures", () => {
+  it("removes pictures taken for agents over an hour ago, and keeps the rest", async () => {
+    const dir = join(workDir, ".frames");
+    await mkdir(dir);
+    const now = Date.now();
+    const hoursAgo = (hours: number) => new Date(now - hours * 60 * 60_000);
+    for (const [name, at] of [
+      ["look-old.jpg", hoursAgo(2)],
+      ["watch-old-1.jpg", hoursAgo(26)],
+      ["look-new.jpg", hoursAgo(0.5)],
+      ["notes.txt", hoursAgo(48)],
+    ] as const) {
+      await writeFile(join(dir, name), "x");
+      await utimes(join(dir, name), at, at);
+    }
+    expect(await removeOldPictures(dir, now)).toBe(2);
+    expect((await readdir(dir)).sort()).toEqual(["look-new.jpg", "notes.txt"]);
+    expect(await removeOldPictures(join(workDir, "missing"), now)).toBe(0);
   });
 });

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, readdir, rm, rmdir, writeFile } from "node:fs/promises";
+import { mkdir, readdir, rm, rmdir, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { FrameSource, JpegBytes } from "../core/providers.js";
 import { errorCode } from "../core/unknown.js";
@@ -112,4 +112,38 @@ export async function removeLeftoverFrames(workDir: string): Promise<number> {
   }
   await rm(dir, { recursive: true, force: true });
   return entries.length;
+}
+
+/** How long a picture an agent took with `varys look` or `varys watch` is kept for it to read. */
+export const pictureKeepMs = 60 * 60_000;
+
+/**
+ * Deletes the pictures in `dir` older than `keepMs`: those `varys look` and `varys watch` save
+ * for an agent to read, and any a crashed routine run left. They show the home, so they don't
+ * pile up. Resolves with how many went.
+ */
+export async function removeOldPictures(
+  dir: string,
+  now: number = Date.now(),
+  keepMs: number = pictureKeepMs,
+): Promise<number> {
+  let names: string[];
+  try {
+    names = await readdir(dir);
+  } catch {
+    return 0;
+  }
+  let removed = 0;
+  for (const name of names) {
+    if (!name.endsWith(".jpg")) continue;
+    const path = join(dir, name);
+    try {
+      if (now - (await stat(path)).mtimeMs < keepMs) continue;
+      await rm(path, { force: true });
+      removed++;
+    } catch {
+      // Gone already, or not Varys's to remove.
+    }
+  }
+  return removed;
 }

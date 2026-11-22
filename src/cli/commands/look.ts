@@ -1,6 +1,7 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
+import { removeOldPictures } from "../../vision/capture.js";
 import { type Command, fail } from "../command.js";
 
 export const command: Command = {
@@ -34,7 +35,9 @@ export const command: Command = {
       const time = (now ?? (() => new Date()))().getTime();
       const file = values.out ?? join(paths.frames, `look-${time}.jpg`);
       if (values.out === undefined) {
-        await mkdir(paths.frames, { recursive: true });
+        await mkdir(paths.frames, { recursive: true, mode: 0o700 });
+        // Pictures taken for an agent before are read by now: they don't pile up.
+        await removeOldPictures(paths.frames, time);
       }
       await writeFile(file, jpeg, { mode: 0o600 });
       output.out(file);

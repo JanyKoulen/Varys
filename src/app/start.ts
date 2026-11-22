@@ -55,7 +55,7 @@ import {
   staleBuildWarning,
   versionWords,
 } from "../setup/version.js";
-import { attachFrame, removeLeftoverFrames } from "../vision/capture.js";
+import { attachFrame, removeLeftoverFrames, removeOldPictures } from "../vision/capture.js";
 import { parseVisionConfig } from "../vision/config.js";
 import { closingTone } from "../voice/chime.js";
 import { spokenLanguage } from "../voice/config.js";
@@ -229,6 +229,7 @@ async function runVarys(
     await mkdir(placeTasksFolder(paths, place), { recursive: true, mode: 0o700 });
   }
   await removeLeftoverFrames(paths.agent);
+  await removeOldPictures(paths.frames);
 
   traceFile.write(`\n==== Varys started ${new Date().toString()}`);
   print("Starting Varys…");

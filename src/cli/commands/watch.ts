@@ -4,6 +4,7 @@ import { parseArgs } from "node:util";
 import { maxKeyFrames, maxObserveSeconds } from "../../control/control-protocol.js";
 import { defined } from "../../core/defined.js";
 import { parseDuration } from "../../routines/duration.js";
+import { removeOldPictures } from "../../vision/capture.js";
 import { type Command, fail } from "../command.js";
 
 /** Watches a place for a while; prints what happened and saves the key frames. */
@@ -48,8 +49,10 @@ export const command: Command = {
       });
       output.out(result.text);
       const folder = values.out ?? paths.frames;
-      await mkdir(folder, { recursive: true });
+      await mkdir(folder, { recursive: true, mode: 0o700 });
       const time = (now ?? (() => new Date()))().getTime();
+      // Pictures taken for an agent before are read by now: they don't pile up.
+      if (values.out === undefined) await removeOldPictures(paths.frames, time);
       for (const [index, frame] of result.frames.entries()) {
         const file = join(folder, `watch-${time}-${index + 1}.jpg`);
         await writeFile(file, Buffer.from(frame.image, "base64"), { mode: 0o600 });
