@@ -17,8 +17,16 @@ export interface DeviceEntry {
   [setting: string]: unknown;
 }
 
-/** A device's name in its entry: short enough to say and to show in a list. */
-export const deviceName = z.string().trim().min(1).max(40);
+/**
+ * A device's name in its entry: short enough to say and to show in a list, and without
+ * control characters, which would reach the log and the terminal as they are.
+ */
+export const deviceName = z
+  .string()
+  .trim()
+  .min(1)
+  .max(40)
+  .refine((name) => !/\p{Cc}/u.test(name), { message: "can't hold control characters" });
 
 /**
  * A device's id from its kind's prefix and its name: "Front door" is "camera-front-door", and
