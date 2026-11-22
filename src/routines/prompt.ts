@@ -11,21 +11,13 @@ import { profileSection } from "../memory/profile.js";
 import { describeEvent, recentSection } from "../memory/recent-events.js";
 import type { Routine } from "./routine.js";
 
-function grantsSay(routine: Routine): boolean {
+/** Whether the routine may call this tool of Varys's own, e.g. `say`. */
+function grantsVarysTool(routine: Routine, tool: string): boolean {
   return routine.tools.some(
     (grant) =>
       grant.kind === "mcp" &&
       grant.server === "varys" &&
-      (grant.tools === undefined || grant.tools.includes("say")),
-  );
-}
-
-function grantsAsk(routine: Routine): boolean {
-  return routine.tools.some(
-    (grant) =>
-      grant.kind === "mcp" &&
-      grant.server === "varys" &&
-      (grant.tools === undefined || grant.tools.includes("ask")),
+      (grant.tools === undefined || grant.tools.includes(tool)),
   );
 }
 
@@ -89,7 +81,7 @@ export function routinePrompt({
       `Varys already said "${routine.greeting}" out loud when this routine fired. Don't say it again.`,
     );
   }
-  if (grantsSay(routine)) {
+  if (grantsVarysTool(routine, "say")) {
     sections.push(
       [
         "You can speak immediately with the varys say tool. Use it for a line the user should hear",
@@ -106,7 +98,7 @@ export function routinePrompt({
   // Nobody is there to say "try again" when a routine's step fails for a moment.
   if (routine.tools.length > 0) sections.push(tryAgainRule);
   if (routine.tools.some((grant) => grant.kind === "user")) {
-    sections.push(riskRules(asksAloud, grantsAsk(routine)));
+    sections.push(riskRules(asksAloud, grantsVarysTool(routine, "ask")));
   }
   sections.push(`Routine instructions:\n${routine.instructions}`);
   return sections.join("\n\n");
