@@ -2,7 +2,14 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { consumeLines, programToStart, runCommand, runsProgram } from "../../src/agents/process.js";
+import {
+  consumeLines,
+  endProgram,
+  programToStart,
+  runCommand,
+  runsProgram,
+  spawnProgram,
+} from "../../src/agents/process.js";
 
 const node = process.execPath;
 const base = { cwd: process.cwd(), env: process.env, timeoutMs: 10_000, killGraceMs: 200 };
@@ -320,5 +327,26 @@ describe("programToStart", () => {
       command: "aider",
       args: [],
     });
+  });
+});
+
+describe("endProgram", () => {
+  const start = (script: string) =>
+    spawnProgram({ command: process.execPath, args: ["-e", script] }, { env: process.env });
+
+  it("closes the program's input and waits for it to exit", async () => {
+    const child = start("process.stdin.resume(); process.stdin.on('end', () => process.exit(0))");
+    await endProgram(child, 5000);
+    expect(child.exitCode).toBe(0);
+  });
+
+  it("stops a program that keeps running after its input closes", async () => {
+    const child = start(
+      "process.on('SIGTERM', () => {}); setInterval(() => {}, 1000); console.log('ready')",
+    );
+    // Only once it ignores SIGTERM, so that it takes the SIGKILL to stop it.
+    await new Promise((resolve) => child.stdout?.once("data", resolve));
+    await endProgram(child, 100);
+    expect(child.signalCode).toBe(process.platform === "win32" ? null : "SIGKILL");
   });
 });

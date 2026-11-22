@@ -280,6 +280,46 @@ export function sendSignal(child: ChildProcess, signal: NodeJS.Signals): void {
 }
 
 /**
+ * Starts a program (from `programToStart`) with pipes for its input and output, in its own
+ * process group so that `sendSignal` reaches the children it starts too.
+ */
+export function spawnProgram(
+  program: { command: string; args: readonly string[] },
+  options: { cwd?: string | undefined; env: NodeJS.ProcessEnv },
+): ChildProcess {
+  return spawn(program.command, program.args, {
+    cwd: options.cwd,
+    env: options.env,
+    stdio: ["pipe", "pipe", "pipe"],
+    detached: !isWindows,
+    windowsHide: true,
+  });
+}
+
+/** Asks a running program to stop, and kills it if it is still running `graceMs` later. */
+export function stopProgram(child: ChildProcess, graceMs: number): void {
+  if (child.exitCode !== null || child.signalCode !== null) return;
+  sendSignal(child, "SIGTERM");
+  setTimeout(() => sendSignal(child, "SIGKILL"), graceMs).unref();
+}
+
+/**
+ * Closes a long-running program's input and waits for it to exit, stopping it if it hasn't
+ * `graceMs` later.
+ */
+export async function endProgram(child: ChildProcess, graceMs: number): Promise<void> {
+  const exited = new Promise<void>((resolve) => {
+    if (child.exitCode !== null || child.signalCode !== null) resolve();
+    else child.once("close", () => resolve());
+  });
+  child.stdin?.end();
+  const kill = setTimeout(() => stopProgram(child, graceMs), graceMs);
+  kill.unref();
+  await exited;
+  clearTimeout(kill);
+}
+
+/**
  * Runs a command with an argument array (never a shell) in its own process group.
  * Neither agent CLI has a wall-clock limit, so the timeout is enforced here: SIGINT first so
  * the agent can end its turn cleanly, then SIGTERM, then SIGKILL.
@@ -306,13 +346,7 @@ export function runCommand(
     }
 
     const program = programToStart(command, args, options.env);
-    const child = spawn(program.command, program.args, {
-      cwd: options.cwd,
-      env: options.env,
-      stdio: ["pipe", "pipe", "pipe"],
-      detached: !isWindows,
-      windowsHide: true,
-    });
+    const child = spawnProgram(program, options);
 
     child.on("spawn", () => options.onSpawn?.());
     const stdout = collect(child.stdout, maxOutputBytes, options.onStdout);

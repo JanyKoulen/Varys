@@ -1,4 +1,3 @@
-import { spawn } from "node:child_process";
 import { defined } from "../core/defined.js";
 import type {
   AgentProgress,
@@ -13,7 +12,7 @@ import { type CodexOptions, codexPolicy } from "./codex-args.js";
 import { codexMcpToolName, tokenCount } from "./codex-output.js";
 import { agentEnvironment } from "./environment.js";
 import { checkImage } from "./grants.js";
-import { consumeLines, isWindows, programToStart, sendSignal } from "./process.js";
+import { consumeLines, endProgram, programToStart, spawnProgram, stopProgram } from "./process.js";
 import {
   classifyFailure,
   createSpokenFieldReader,
@@ -193,20 +192,10 @@ export function openCodexSession(
 
   const env = agentEnvironment(options.env ?? process.env, session.runId);
   const program = programToStart(command, [...prefix, "app-server"], env);
-  const child = read.ok
-    ? spawn(program.command, program.args, {
-        cwd: options.cwd,
-        env,
-        stdio: ["pipe", "pipe", "pipe"],
-        detached: !isWindows,
-        windowsHide: true,
-      })
-    : undefined;
+  const child = read.ok ? spawnProgram(program, { cwd: options.cwd, env }) : undefined;
 
   const stop = () => {
-    if (child === undefined || child.exitCode !== null || child.signalCode !== null) return;
-    sendSignal(child, "SIGTERM");
-    setTimeout(() => sendSignal(child, "SIGKILL"), killGraceMs).unref();
+    if (child !== undefined) stopProgram(child, killGraceMs);
   };
 
   /** Ends the session for good, when Codex stops answering the way it should. */
@@ -546,10 +535,6 @@ export function openCodexSession(
     },
     async close() {
       if (child === undefined) return;
-      const exited = new Promise<void>((resolve) => {
-        if (child.exitCode !== null || child.signalCode !== null) resolve();
-        else child.once("close", () => resolve());
-      });
       finishTurn({ ok: false, spoken: "", error: "cancelled" });
       markEnded({
         ok: false,
@@ -557,11 +542,7 @@ export function openCodexSession(
         error: "crash",
         detail: "codex app-server: session closed",
       });
-      child.stdin?.end();
-      const kill = setTimeout(stop, killGraceMs);
-      kill.unref();
-      await exited;
-      clearTimeout(kill);
+      await endProgram(child, killGraceMs);
     },
   };
 }

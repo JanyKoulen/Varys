@@ -1,4 +1,3 @@
-import { spawn } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { extname } from "node:path";
 import { defined } from "../core/defined.js";
@@ -19,7 +18,7 @@ import {
   createClaudeAnswerReader,
 } from "./claude-output.js";
 import { agentEnvironment } from "./environment.js";
-import { consumeLines, isWindows, programToStart, sendSignal } from "./process.js";
+import { consumeLines, endProgram, programToStart, spawnProgram, stopProgram } from "./process.js";
 
 interface Turn {
   resolve: (reply: AgentReply) => void;
@@ -285,20 +284,10 @@ export function openClaudeCodeSession(
       ],
       env,
     );
-  const child = program
-    ? spawn(program.command, program.args, {
-        cwd: options.cwd,
-        env,
-        stdio: ["pipe", "pipe", "pipe"],
-        detached: !isWindows,
-        windowsHide: true,
-      })
-    : undefined;
+  const child = program ? spawnProgram(program, { cwd: options.cwd, env }) : undefined;
 
   const stop = () => {
-    if (child === undefined || child.exitCode !== null || child.signalCode !== null) return;
-    sendSignal(child, "SIGTERM");
-    setTimeout(() => sendSignal(child, "SIGKILL"), killGraceMs).unref();
+    if (child !== undefined) stopProgram(child, killGraceMs);
   };
 
   const write = (message: unknown) => {
@@ -687,17 +676,9 @@ export function openClaudeCodeSession(
     },
     async close() {
       if (child === undefined) return;
-      const exited = new Promise<void>((resolve) => {
-        if (child.exitCode !== null || child.signalCode !== null) resolve();
-        else child.once("close", () => resolve());
-      });
       alive = false;
       finishTurn({ ok: false, spoken: "", error: "cancelled" });
-      child.stdin?.end();
-      const kill = setTimeout(stop, killGraceMs);
-      kill.unref();
-      await exited;
-      clearTimeout(kill);
+      await endProgram(child, killGraceMs);
     },
   };
 }
