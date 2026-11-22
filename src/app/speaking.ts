@@ -1,6 +1,12 @@
 import type { Conductor } from "../conversation/conductor.js";
 import { defined } from "../core/defined.js";
-import type { AudioSink, DeviceListener, TextToSpeech } from "../core/providers.js";
+import type {
+  AudioChunk,
+  AudioSink,
+  AudioStream,
+  DeviceListener,
+  TextToSpeech,
+} from "../core/providers.js";
 import { errorMessage } from "../core/unknown.js";
 import type { RecentEvents } from "../memory/recent-events.js";
 import type { ActivityDetail } from "../server/activity.js";
@@ -138,10 +144,22 @@ export function createSpeaking(parts: SpeakingParts): Speaking {
             speech.stop();
             return;
           }
+          const rest = resumable(audio);
           try {
-            await parts.speakers.play(target, audio, signal);
+            await parts.speakers.play(target, rest.next(), signal);
           } catch (error) {
             log(`could not speak on ${nameOf(target)}: ${errorMessage(error)}`);
+            // The speaker went away mid-speech, e.g. a phone that locked: the place's speaker
+            // as it is now says the rest, once.
+            if (!signal.aborted) {
+              try {
+                await parts.speakers.play(target, rest.next(), signal);
+              } catch (again) {
+                log(`could not speak on ${nameOf(target)} again: ${errorMessage(again)}`);
+              }
+            }
+          } finally {
+            rest.close();
           }
         };
         return options.queued === false ? play() : conductor.turn(target, play);
@@ -191,4 +209,51 @@ export function createSpeaking(parts: SpeakingParts): Speaking {
   }
 
   return { speak, sayNow, startSpeech, stopSpeaking, saidOn, sayingOn };
+}
+
+/**
+ * A speech's audio, handed to one player after another: the next player starts with the piece
+ * the one before was playing when it failed, which the user may not have heard, and goes on
+ * with what it hadn't played. A player that stops reading doesn't end the audio; `close` does.
+ */
+function resumable(audio: AudioStream): { next(): AudioStream; close(): void } {
+  const source = audio[Symbol.asyncIterator]();
+  const over: IteratorResult<AudioChunk> = { done: true, value: undefined };
+  /** The current player. */
+  let player = 0;
+  /** A piece being read, which goes to whichever player is current once it comes. */
+  let reading: Promise<IteratorResult<AudioChunk>> | undefined;
+  /** The last piece handed to a player. */
+  let last: AudioChunk | undefined;
+  return {
+    next() {
+      player += 1;
+      const mine = player;
+      let again = last;
+      const pieces: AsyncIterator<AudioChunk> = {
+        async next() {
+          if (mine !== player) return over;
+          if (again !== undefined) {
+            const piece = again;
+            again = undefined;
+            return { done: false, value: piece };
+          }
+          reading ??= source.next();
+          const piece = await reading;
+          if (mine !== player) return over;
+          reading = undefined;
+          last = piece.done === true ? undefined : piece.value;
+          return piece;
+        },
+        async return() {
+          return over;
+        },
+      };
+      return { [Symbol.asyncIterator]: () => pieces };
+    },
+    close() {
+      player += 1;
+      void source.return?.()?.catch(() => {});
+    },
+  };
 }
