@@ -2,6 +2,7 @@ import type { ControlClient } from "../../../control/control-client.js";
 import type { PlacesResponse, ViewState } from "../../../control/control-protocol.js";
 import { defined } from "../../../core/defined.js";
 import { errorMessage } from "../../../core/unknown.js";
+import { deviceInSentence } from "../../../core/words.js";
 import { lastTiming } from "../../trace-timing.js";
 import { type Choice, type Prompter, skipped } from "../prompts.js";
 import { levelBar, microphoneOn, speakerOn, waitForState } from "../varys-state.js";
@@ -122,8 +123,8 @@ function devicesLine(place: Place | undefined): string | undefined {
   const { microphone, speaker } = place?.using ?? {};
   if (microphone === undefined || speaker === undefined) return undefined;
   return microphone.id === speaker.id
-    ? `Varys listens and speaks through ${microphone.name}.`
-    : `Varys listens with ${microphone.name} and speaks through ${speaker.name}.`;
+    ? `Varys listens and speaks through ${deviceInSentence(microphone.name)}.`
+    : `Varys listens with ${deviceInSentence(microphone.name)} and speaks through ${deviceInSentence(speaker.name)}.`;
 }
 
 async function showDevices(p: Prompter, client: SoundCheckDependencies["client"]): Promise<void> {

@@ -304,14 +304,11 @@ async function checkAgents(
     const label = agentLabel(name);
     const available = await status(name);
     if (!available.ok) {
-      const reason = `${label}: ${available.reason ?? "not available"}`;
+      const why = available.reason ?? "not available";
+      // "Claude Code is not logged in", not "Claude Code: Claude Code is not logged in".
+      const reason = why.startsWith(label) ? why : `${label}: ${why}`;
       if (name === defaultAgent) {
-        problem(
-          reason,
-          name === "codex"
-            ? "install Codex and run `codex login`."
-            : "install Claude Code from https://code.claude.com, run `claude` once and log in.",
-        );
+        problem(reason, agentFix(name, available.installed === true));
       } else {
         note(`${reason} (optional)`);
       }
@@ -994,4 +991,13 @@ async function checkInboxes(deps: DoctorDependencies, { pass, note }: Report) {
     }
   }
   if (reachable.length > 0) pass(`Sessions that take your words: ${reachable.join(", ")}`);
+}
+
+/** What to do about a built-in agent that isn't ready: install it, or only sign in. */
+function agentFix(name: "claude-code" | "codex", installed: boolean): string {
+  if (name === "codex")
+    return installed ? "run `codex login`." : "install Codex and run `codex login`.";
+  return installed
+    ? "run `claude` once and log in."
+    : "install Claude Code from https://code.claude.com, run `claude` once and log in.";
 }

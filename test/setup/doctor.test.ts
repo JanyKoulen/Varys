@@ -737,6 +737,26 @@ describe("doctor", () => {
     expect(problems).toBe(4);
   });
 
+  it("asks only for a sign-in when Claude Code is there but signed out", async () => {
+    await healthy();
+    await doctor(
+      deps({
+        agentStatus: async (name) =>
+          name === "codex"
+            ? { ok: true }
+            : {
+                ok: false,
+                installed: true,
+                reason: "Claude Code is not logged in; run `claude` and log in",
+              },
+      }),
+    );
+    expect(errors.slice(0, 2)).toEqual([
+      "! Claude Code is not logged in; run `claude` and log in",
+      "  Fix: run `claude` once and log in.",
+    ]);
+  });
+
   it("names the copy Codex runs, and explains a notify program Codex already has", async () => {
     await healthy();
     const codexConfig = join(user(), ".codex", "config.toml");
