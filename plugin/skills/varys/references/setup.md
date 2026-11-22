@@ -19,7 +19,9 @@ at the end. It changes nothing, and each `!` line it prints comes with the fix.
    `varys use` lists which microphone, camera and speaker Varys uses, and what else is on;
    `varys use <mic|camera|speaker> <device> [--place <place>]` picks one by its name, and `auto` lets
    Varys pick one that is on. On macOS, the user should choose Allow when asked whether node may
-   accept incoming network connections, or phones get no audio. A device without a browser (a
+   accept incoming network connections, or phones get no audio. When a page says the connection
+   isn't secure, `varys trust` trusts Varys's certificate on the computer (it asks the user first)
+   and prints the steps that trust it on a phone; it only vouches for the local network. A device without a browser (a
    Raspberry Pi, a small board with a microphone) pairs with a code from `varys pair`;
    docs/devices.md in the Varys folder says how it connects, and has an example. A camera on
    the network, a USB camera on a computer without a screen, an Amazon Echo, or anything a
