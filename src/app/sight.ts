@@ -210,6 +210,8 @@ export async function startSight(parts: SightParts): Promise<Sight> {
           print(`  camera ${deviceId}: ${errorMessage(error)}`);
         }
       },
+      // A face lesson or a watch wants every frame it can get.
+      closely: (deviceId) => detectionListeners.size > 0 || faces?.watched(deviceId) === true,
       ...settings,
     });
     // With --verbose, show what each camera sends and what the detector makes of it.

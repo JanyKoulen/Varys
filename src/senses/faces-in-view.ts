@@ -45,6 +45,8 @@ export interface FacesInView {
   lesson(): FaceLesson;
   /** Calls `listener` with the faces in each new frame from this camera, until unsubscribed. */
   watch(deviceId: string, listener: (faces: readonly SeenFace[], at: number) => void): () => void;
+  /** Whether something watches this camera's faces now, such as a lesson. */
+  watched(deviceId: string): boolean;
   /** Forgets a camera that went away. */
   forget(deviceId: string): void;
 }
@@ -185,6 +187,7 @@ export function createFacesInView(yourFace: YourFace): FacesInView {
         if (set.size === 0 && watchers.get(deviceId) === set) watchers.delete(deviceId);
       };
     },
+    watched: (deviceId) => (watchers.get(deviceId)?.size ?? 0) > 0,
     forget(deviceId) {
       sightings.delete(deviceId);
     },

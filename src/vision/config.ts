@@ -17,7 +17,7 @@ const detectorConfigSchema = z.discriminatedUnion("provider", [rfDetrNano]);
 
 const presenceConfigSchema = z
   .object({
-    /** Frames checked per second on each camera. */
+    /** Frames checked per second on each camera; once someone is in view, one a second. */
     framesPerSecond: z.number().min(0.2).max(10).default(3),
     /** Consecutive frames with a person before person_entered. */
     enterFrames: z.number().int().min(1).max(50).default(3),

@@ -130,4 +130,14 @@ describe("face boxes for the console", () => {
     expect(faces.boxes("desk", 60_000)).toEqual([]);
     expect(faces.boxes("kitchen", 2000)).toEqual([]);
   });
+
+  it("says whether something watches a camera's faces now", () => {
+    const faces = knowing();
+    expect(faces.watched("desk")).toBe(false);
+    const stop = faces.watch("desk", () => {});
+    expect(faces.watched("desk")).toBe(true);
+    expect(faces.watched("hall")).toBe(false);
+    stop();
+    expect(faces.watched("desk")).toBe(false);
+  });
 });

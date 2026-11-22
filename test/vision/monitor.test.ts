@@ -20,7 +20,13 @@ const detector: PersonDetector = {
   },
 };
 
-function harness(overrides: { frames?: FrameSource } = {}) {
+function harness(
+  overrides: {
+    frames?: FrameSource;
+    presentIntervalMs?: number;
+    closely?: (deviceId: string) => boolean;
+  } = {},
+) {
   let clock = 0;
   let current: JpegBytes | undefined;
   const events: PresenceEvent[] = [];
@@ -37,6 +43,10 @@ function harness(overrides: { frames?: FrameSource } = {}) {
     onError: (_deviceId, error) => errors.push(error),
     presence: { enterFrames: 2, leaveFrames: 2, leaveAfterMs: 2000 },
     intervalMs: 500,
+    ...(overrides.presentIntervalMs === undefined
+      ? {}
+      : { presentIntervalMs: overrides.presentIntervalMs }),
+    ...(overrides.closely === undefined ? {} : { closely: overrides.closely }),
     now: () => clock,
   });
   return {
@@ -156,6 +166,47 @@ describe("presence monitor", () => {
       expect(h.events).toHaveLength(1);
     });
 
+    it("checks once a second while someone stays in view, and fully again once a check misses them", async () => {
+      let person = true;
+      const times: number[] = [];
+      const h = harness({
+        presentIntervalMs: 1000,
+        frames: {
+          async latestFrame() {
+            times.push(Date.now());
+            return frame(person);
+          },
+        },
+      });
+      const start = Date.now();
+      h.monitor.watch("desk");
+      // Entering takes two checks at the full rate; from there, one a second.
+      await vi.advanceTimersByTimeAsync(3100);
+      expect(times.map((at) => at - start)).toEqual([0, 500, 1500, 2500]);
+      person = false;
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(times.map((at) => at - start)).toEqual([0, 500, 1500, 2500, 3500, 4000, 4500, 5000]);
+      h.monitor.close();
+    });
+
+    it("keeps the full rate on a camera watched closely, such as for a face lesson", async () => {
+      let calls = 0;
+      const h = harness({
+        presentIntervalMs: 1000,
+        closely: () => true,
+        frames: {
+          async latestFrame() {
+            calls += 1;
+            return frame(true);
+          },
+        },
+      });
+      h.monitor.watch("desk");
+      await vi.advanceTimersByTimeAsync(2100);
+      expect(calls).toBe(5);
+      h.monitor.close();
+    });
+
     it("reports errors and keeps polling", async () => {
       let calls = 0;
       const h = harness({
@@ -198,9 +249,15 @@ describe("presence monitor", () => {
 });
 
 describe("presenceSettings", () => {
+  it("never checks someone in view more often than the config asks", () => {
+    const slow = parseVisionConfig({ presence: { framesPerSecond: 0.5 } }).presence;
+    expect(presenceSettings(slow).presentIntervalMs).toBe(2000);
+  });
+
   it("turns the config into monitor timings", () => {
     expect(presenceSettings(parseVisionConfig({}).presence)).toEqual({
       intervalMs: 333,
+      presentIntervalMs: 1000,
       presence: { enterFrames: 3, leaveFrames: 3, leaveAfterMs: 10_000 },
     });
   });

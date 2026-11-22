@@ -3,12 +3,22 @@ import type { FrameSource, JpegBytes, PersonDetection, PersonDetector } from "..
 import type { PresenceConfig } from "./config.js";
 import { createPresenceTracker, type PresenceEvent, type PresenceOptions } from "./presence.js";
 
+/**
+ * Someone already in view is checked once a second: they count as gone only after the room
+ * has looked empty for seconds (`leaveAfterSeconds`), and the first check that misses them
+ * goes back to the full rate.
+ */
+const presentIntervalMs = 1000;
+
 export function presenceSettings(config: PresenceConfig): {
   intervalMs: number;
+  presentIntervalMs: number;
   presence: PresenceOptions;
 } {
+  const intervalMs = Math.round(1000 / config.framesPerSecond);
   return {
-    intervalMs: Math.round(1000 / config.framesPerSecond),
+    intervalMs,
+    presentIntervalMs: Math.max(intervalMs, presentIntervalMs),
     presence: {
       enterFrames: config.enterFrames,
       leaveFrames: config.leaveFrames,
@@ -33,6 +43,10 @@ export interface PresenceMonitorOptions {
   presence: PresenceOptions;
   /** Time between the start of two checks on the same camera. */
   intervalMs: number;
+  /** The same, while someone is in view and the last check saw them; `intervalMs` unless given. */
+  presentIntervalMs?: number;
+  /** A camera that something watches closely now, e.g. a lesson, is checked at `intervalMs`. */
+  closely?: (deviceId: string) => boolean;
   now?: () => number;
 }
 
@@ -58,6 +72,14 @@ export function createPresenceMonitor(options: PresenceMonitorOptions): Presence
   const loops = new Map<string, Loop>();
   // Only a digest is kept, so no frame outlives the check that used it.
   const lastDigest = new Map<string, string>();
+  /** Cameras whose last check saw someone. */
+  const seeing = new Set<string>();
+
+  /** Time between the starts of two checks on a camera, slower while someone stays in view. */
+  const intervalOf = (deviceId: string) =>
+    seeing.has(deviceId) && tracker.isPresent(deviceId) && options.closely?.(deviceId) !== true
+      ? (options.presentIntervalMs ?? options.intervalMs)
+      : options.intervalMs;
 
   async function check(deviceId: string, active: () => boolean = () => true): Promise<void> {
     const frame = await options.frames.latestFrame(deviceId);
@@ -69,6 +91,8 @@ export function createPresenceMonitor(options: PresenceMonitorOptions): Presence
     options.onFrame?.(deviceId, frame);
     const detection = await options.detector.detect(frame, deviceId);
     if (!active()) return;
+    if (detection.person) seeing.add(deviceId);
+    else seeing.delete(deviceId);
     options.onDetection?.(deviceId, detection);
     const event = tracker.observe(deviceId, detection.person, now());
     if (event !== undefined) options.publish(event);
@@ -83,7 +107,7 @@ export function createPresenceMonitor(options: PresenceMonitorOptions): Presence
         if (!loop.stopped) options.onError(deviceId, error);
       }
       if (!loop.stopped) {
-        schedule(deviceId, loop, Math.max(0, options.intervalMs - (now() - startedAt)));
+        schedule(deviceId, loop, Math.max(0, intervalOf(deviceId) - (now() - startedAt)));
       }
     }, delayMs);
   }
@@ -96,6 +120,7 @@ export function createPresenceMonitor(options: PresenceMonitorOptions): Presence
       loops.delete(deviceId);
     }
     lastDigest.delete(deviceId);
+    seeing.delete(deviceId);
     tracker.forget(deviceId);
   }
 
