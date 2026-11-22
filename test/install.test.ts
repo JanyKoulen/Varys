@@ -22,7 +22,10 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 const script = resolve("install.sh");
 const realNode = process.execPath;
 const realNpm = join(dirname(realNode), "npm");
-// What the script needs from the system, without the Node on this computer's PATH.
+// What the script needs from the system, without the Node on this computer's PATH. Each is the
+// system's own copy, found in these folders rather than on the PATH, where a wrapper of the same
+// name (a sandbox's guard around rm, a version manager's shim) can stand in front of it.
+const systemFolders = "/usr/bin:/bin:/usr/sbin:/sbin";
 const tools = [
   "sh",
   "uname",
@@ -146,7 +149,10 @@ describe.skipIf(process.platform === "win32")("install.sh", () => {
     systemBin = join(dir, "system-bin");
     await mkdir(systemBin);
     for (const tool of tools) {
-      const found = spawnSync("sh", ["-c", `command -v ${tool}`], { encoding: "utf8" });
+      const found = spawnSync("sh", ["-c", `command -v ${tool}`], {
+        encoding: "utf8",
+        env: { PATH: systemFolders },
+      });
       const path = found.stdout.trim();
       if (found.status === 0 && path.startsWith("/")) await symlink(path, join(systemBin, tool));
     }
