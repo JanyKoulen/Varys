@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type PageFetch, stableOrigin, WHERE_PATH } from "../../src/sensors/page/stable-name.js";
+import { type PageFetch, WHERE_PATH, whereToPair } from "../../src/sensors/page/stable-name.js";
 import { WHERE_PATH as SERVED } from "../../src/server/https-server.js";
 
 const byAddress = { protocol: "https:", hostname: "192.168.1.50", port: "8443" };
@@ -24,26 +24,29 @@ describe("moving the phone page to the computer's name", () => {
 
   it("moves when the phone reaches the name with a certificate it trusts", async () => {
     const { fetcher, asked } = computer("anns-mac.local");
-    expect(await stableOrigin({ location: byAddress, fetch: fetcher })).toBe(
-      "https://anns-mac.local:8443",
-    );
+    expect(await whereToPair({ location: byAddress, fetch: fetcher })).toEqual({
+      at: "name",
+      origin: "https://anns-mac.local:8443",
+    });
     expect(asked[1]?.[0]).toBe("https://anns-mac.local:8443/where");
     expect(asked[1]?.[1]).toMatchObject({ mode: "no-cors", credentials: "omit" });
   });
 
   it("stays when the name doesn't answer or the phone doesn't trust its certificate", async () => {
     const { fetcher } = computer("anns-mac.local", true);
-    expect(await stableOrigin({ location: byAddress, fetch: fetcher })).toBeUndefined();
+    expect(await whereToPair({ location: byAddress, fetch: fetcher })).toEqual({ at: "address" });
   });
 
-  it("stays when it is already there, or the computer has no name", async () => {
+  it("stays on the address when the computer has no name", async () => {
+    expect(await whereToPair({ location: byAddress, fetch: computer(undefined).fetcher })).toEqual({
+      at: "address",
+    });
+  });
+
+  it("pairs right there once the page moved to the name, instead of guiding the phone again", async () => {
     const there = { ...byAddress, hostname: "anns-mac.local" };
-    expect(
-      await stableOrigin({ location: there, fetch: computer("anns-mac.local").fetcher }),
-    ).toBeUndefined();
-    expect(
-      await stableOrigin({ location: byAddress, fetch: computer(undefined).fetcher }),
-    ).toBeUndefined();
+    const { fetcher } = computer("anns-mac.local");
+    expect(await whereToPair({ location: there, fetch: fetcher })).toEqual({ at: "here" });
   });
 
   it("goes nowhere but a .local name", async () => {
@@ -54,7 +57,7 @@ describe("moving the phone page to the computer's name", () => {
       42,
     ]) {
       const { fetcher, asked } = computer(name);
-      expect(await stableOrigin({ location: byAddress, fetch: fetcher })).toBeUndefined();
+      expect(await whereToPair({ location: byAddress, fetch: fetcher })).toEqual({ at: "address" });
       expect(asked).toHaveLength(1);
     }
   });

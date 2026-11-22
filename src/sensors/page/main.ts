@@ -8,7 +8,7 @@ import {
   storedDeviceToken,
   takePairingToken,
 } from "./link";
-import { type PageFetch, stableOrigin } from "./stable-name";
+import { type PageFetch, whereToPair } from "./stable-name";
 import { type CaptureStatus, type Streaming, startStreaming } from "./streaming";
 import { authorityName, guideSteps, phoneKind } from "./trust-guide";
 
@@ -195,12 +195,19 @@ function showPairForm(pairingToken: string): void {
 
 const pageFetch: PageFetch = (input, init) => fetch(input, init);
 
-/** Moves to the computer's name with the pairing code; false when this phone can't go there yet. */
+/**
+ * Pairs on the computer's name: moves there with the pairing code, or shows the form when the
+ * page is there already. False when this phone can't go there yet.
+ */
 async function moveToStableName(pairingToken: string): Promise<boolean> {
-  const origin = await stableOrigin({ location, fetch: pageFetch });
-  if (origin === undefined) return false;
+  const place = await whereToPair({ location, fetch: pageFetch });
+  if (place.at === "address") return false;
+  if (place.at === "here") {
+    showPairForm(pairingToken);
+    return true;
+  }
   forgetPairingToken();
-  location.replace(`${origin}/sensor/#pair=${pairingToken}`);
+  location.replace(`${place.origin}/sensor/#pair=${pairingToken}`);
   return true;
 }
 
