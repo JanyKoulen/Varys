@@ -1,11 +1,15 @@
+import { readFileSync } from "node:fs";
+import { z } from "zod";
 import type { InboxResult } from "../agents/session-inbox.js";
 import type { AgentRegistry } from "../chats/agent-registry.js";
+import { watchSchema } from "../control/control-protocol.js";
 import type { ControlHandlers } from "../control/control-server.js";
 import { defined } from "../core/defined.js";
 import { placeOf, reservedEventNames, type VarysEvent } from "../core/events.js";
+import { writePrivateFile } from "../core/files.js";
 import { nearObjectEvents, objectEventWords } from "../core/objects.js";
 import { stoppedSound } from "../core/sounds.js";
-import { errorMessage } from "../core/unknown.js";
+import { errorCode, errorMessage } from "../core/unknown.js";
 import { createWatches, defaultWatchMs, type Watch, watchMessage } from "../senses/watches.js";
 import type { Places } from "../server/places.js";
 
@@ -31,6 +35,8 @@ export interface WaitsParts {
   clock: () => string;
   log: (line: string) => void;
   now: () => number;
+  /** Where the waits are kept, so they outlast a restart of Varys. Unset keeps them in memory. */
+  file?: string;
 }
 
 export interface Waits {
@@ -41,11 +47,41 @@ export interface Waits {
   events(): string[];
   /** Something happened: each wait for it is kept, and said and told in the background. */
   happened(event: VarysEvent): void;
+  /** Once the waits are written down, e.g. before Varys stops. */
+  saved(): Promise<void>;
+}
+
+/** The waits kept in `file`, or none when there is no file or it can't be read. */
+function savedWaits(file: string, log: (line: string) => void): Watch[] {
+  let reason: string;
+  try {
+    const parsed = z.array(watchSchema).safeParse(JSON.parse(readFileSync(file, "utf8")));
+    if (parsed.success) return parsed.data;
+    reason = "it isn't a list of waits";
+  } catch (error) {
+    if (errorCode(error) === "ENOENT") return [];
+    reason = errorMessage(error);
+  }
+  log(`couldn't read the waits from before, so they are dropped: ${reason}`);
+  return [];
 }
 
 export function createWaits(parts: WaitsParts): Waits {
-  const { log } = parts;
-  const watches = createWatches({ now: parts.now });
+  const { log, file } = parts;
+  /** Writes, one after another, so the last one written is the list as it is now. */
+  let saving = Promise.resolve();
+  const save = (list: readonly Watch[]) => {
+    if (file === undefined) return;
+    const text = `${JSON.stringify(list, null, 2)}\n`;
+    saving = saving
+      .then(() => writePrivateFile(file, text))
+      .catch((error: unknown) => log(`couldn't keep the waits: ${errorMessage(error)}`));
+  };
+  const saved = file === undefined ? [] : savedWaits(file, log);
+  const watches = createWatches({ now: parts.now, saved, onChange: save });
+  for (const watch of watches.list()) {
+    log(`still waiting for ${watch.event} for ${watch.by}, as before Varys restarted`);
+  }
 
   /** What Varys keeps an eye or an ear out for while something waits for `event`. */
   function lookoutFor(event: string): string | undefined {
@@ -120,6 +156,8 @@ export function createWaits(parts: WaitsParts): Waits {
     },
 
     events: () => watches.list().map((watch) => watch.event),
+
+    saved: () => saving,
 
     happened(event) {
       for (const watch of watches.fire(event)) {

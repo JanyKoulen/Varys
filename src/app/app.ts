@@ -595,6 +595,7 @@ export function createApp(parts: AppParts): App {
     clock: () => clock(now()),
     log,
     now: () => now().getTime(),
+    file: join(parts.paths.home, "waits.json"),
   });
 
   const approvals = createApprovals({
@@ -810,6 +811,7 @@ export function createApp(parts: AppParts): App {
       await shelf.flush();
       // A yes dies with Varys; the file would only make every tool call start Node.
       await approvals.close();
+      await waits.saved();
     },
   };
 }

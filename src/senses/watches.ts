@@ -94,15 +94,26 @@ export function watchMessage(watch: Watch, happened: string, at: string): string
   ].join("\n");
 }
 
-export function createWatches(options: { now?: () => number; newId?: () => string } = {}): Watches {
+export function createWatches(
+  options: {
+    now?: () => number;
+    newId?: () => string;
+    /** Waits kept from before, e.g. from before Varys restarted. Those past their time are dropped. */
+    saved?: readonly Watch[];
+    /** Called with every wait still waiting whenever one is added, kept or stopped. */
+    onChange?: (watches: readonly Watch[]) => void;
+  } = {},
+): Watches {
   const now = options.now ?? Date.now;
   const newId = options.newId ?? (() => randomUUID().slice(0, 8));
-  let watches: Watch[] = [];
+  let watches: Watch[] = (options.saved ?? []).slice(-maxWatches).map((watch) => ({ ...watch }));
 
   const prune = () => {
     const time = now();
     watches = watches.filter((watch) => watch.until > time);
   };
+  prune();
+  const changed = () => options.onChange?.([...watches]);
 
   return {
     add(request) {
@@ -124,6 +135,7 @@ export function createWatches(options: { now?: () => number; newId?: () => strin
       );
       if (same !== undefined) {
         same.until = Math.max(same.until, until);
+        changed();
         return same;
       }
       if (watches.length >= maxWatches) {
@@ -132,6 +144,7 @@ export function createWatches(options: { now?: () => number; newId?: () => strin
       const { withinMs: _, ...rest } = request;
       const watch: Watch = { ...rest, id: newId(), until };
       watches.push(watch);
+      changed();
       return watch;
     },
     fire(event) {
@@ -142,6 +155,7 @@ export function createWatches(options: { now?: () => number; newId?: () => strin
         (watch) => watch.event === name && happenedIn(watch.place, event),
       );
       watches = watches.filter((watch) => !fired.includes(watch));
+      if (fired.length > 0) changed();
       return fired;
     },
     list() {
@@ -151,12 +165,15 @@ export function createWatches(options: { now?: () => number; newId?: () => strin
     cancel(id) {
       const before = watches.length;
       watches = watches.filter((watch) => watch.id !== id);
-      return watches.length < before;
+      if (watches.length === before) return false;
+      changed();
+      return true;
     },
     stop(event) {
       prune();
       const stopped = watches.filter((watch) => watch.event === event);
       watches = watches.filter((watch) => watch.event !== event);
+      if (stopped.length > 0) changed();
       return stopped;
     },
   };
