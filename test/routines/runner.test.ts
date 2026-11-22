@@ -182,6 +182,38 @@ describe("routine runner", () => {
     expect(agent.requests[0]?.prompt).toContain("none was available");
   });
 
+  it("takes the frame from its own place for an event that came from nowhere in particular", async () => {
+    const agent = fakeAgent({ ok: true, spoken: "A parcel." });
+    const runner = createRoutineRunner({
+      routines: () => [
+        routine(
+          "doorbell",
+          { on: "event", event: "doorbell" },
+          { place: "porch", attachFrame: {} },
+        ),
+      ],
+      agentFor: () => agent,
+      recent: createRecentEvents(),
+      framesDir: folder,
+      frames: fakeFrameSource({ porch: new TextEncoder().encode("jpeg") }),
+    });
+
+    await runner.handle({ type: "custom", name: "doorbell", source: "home-assistant", at });
+
+    expect(agent.requests[0]?.images).toHaveLength(1);
+  });
+
+  it("says a frame is missing when nothing tells where to take it from", async () => {
+    const { agent, runner } = setup([
+      routine("doorbell", { on: "event", event: "doorbell" }, { attachFrame: {} }),
+    ]);
+
+    await runner.handle({ type: "custom", name: "doorbell", source: "home-assistant", at });
+
+    expect(agent.requests[0]?.images).toBeUndefined();
+    expect(agent.requests[0]?.prompt).toContain("none was available");
+  });
+
   it("fires the greeting hook before the agent and passes the model", async () => {
     const order: string[] = [];
     const agent = fakeAgent(async (request: AgentRequest) => {

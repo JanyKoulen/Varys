@@ -93,14 +93,15 @@ function spokenFor(reply: AgentReply, agent: string): string {
   return reply.ok || reply.error === undefined ? reply.spoken : spokenFailure(reply.error, agent);
 }
 
+/**
+ * The camera a routine's frame comes from: the one it names, else where its event happened, else
+ * its own place, e.g. for a doorbell a smart home reports from nowhere in particular.
+ */
 function frameDevice(routine: Routine, event: VarysEvent): string | undefined {
   if (routine.attachFrame === false) {
     return undefined;
   }
-  if (routine.attachFrame.deviceId !== undefined) {
-    return routine.attachFrame.deviceId;
-  }
-  return placeOf(event);
+  return routine.attachFrame.deviceId ?? placeOf(event) ?? routine.place;
 }
 
 export function createRoutineRunner(options: RoutineRunnerOptions): RoutineRunner {
@@ -197,7 +198,7 @@ export function createRoutineRunner(options: RoutineRunnerOptions): RoutineRunne
         event,
         digest: options.recent.digest(),
         ...(options.profile === undefined ? {} : { profile: await options.profile() }),
-        frameMissing: device !== undefined && frame === undefined,
+        frameMissing: routine.attachFrame !== false && frame === undefined,
         situation: options.situation?.(event),
         asksAloud: agent.asksAloud === true,
       });
