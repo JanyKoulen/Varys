@@ -72,7 +72,7 @@ export function createApprovals(parts: ApprovalsParts): Approvals {
   }
 
   return {
-    async approve({ toolName, toolInput, sessionId, folder, run, stopped }, signal) {
+    async approve({ toolName, toolInput, sessionId, folder, run, stopped, programs }, signal) {
       const agent = agents.whose({
         ...defined({ sessionId, folder }),
       });
@@ -80,7 +80,7 @@ export function createApprovals(parts: ApprovalsParts): Approvals {
       const who =
         agent?.name.split(", ")[0] ??
         (run === true || folder === undefined ? "Claude" : agentName("Claude", folder));
-      const action = describeToolUse(toolName, toolInput);
+      const action = describeToolUse(toolName, toolInput, programs);
       if (!parts.spokenApprovals) {
         log(`${who} asked to ${action}: not asked out loud, as spoken approvals are off`);
         return { decision: "unclear", answer: "" };

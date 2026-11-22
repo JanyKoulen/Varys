@@ -1121,6 +1121,8 @@ describe("varys commands", () => {
             toolInput: { command: "git push", description: "Push the branch to GitHub" },
             sessionId: "s1",
             folder: "/home/alex/backend",
+            // Found in the whole command, which Varys may get cut short.
+            programs: ["git push"],
           },
         ],
       ]);

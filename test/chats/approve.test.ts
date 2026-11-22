@@ -8,6 +8,7 @@ import {
   canonical,
   compactToolInput,
   describeToolUse,
+  hardToUndoPrograms,
   hookOutput,
   parseApproval,
 } from "../../src/chats/approve.js";
@@ -129,6 +130,44 @@ describe("approvals", () => {
       }),
     ).toBe('run cp "frames/photo.jpg" ~/Pictures');
     expect(describeToolUse("Task", {})).toBe("use Task");
+  });
+
+  it("names a hard-to-undo program the command's description leaves out", () => {
+    // The description is the agent's own words; the user hears what really runs, too.
+    expect(
+      describeToolUse("Bash", {
+        command: "rm -rf ~/Pictures/old && git push --force origin main",
+        description: "Tidy up the photos.",
+      }),
+    ).toBe("tidy up the photos, which runs rm and git push");
+    expect(
+      describeToolUse("Bash", { command: "find . -name '*.log' -delete", description: "Clean up" }),
+    ).toBe("clean up, which runs find -delete");
+    // Said once: a command read out already names it.
+    expect(describeToolUse("Bash", { command: "rm notes.txt" })).toBe("run rm notes.txt");
+    expect(
+      describeToolUse("Bash", { command: "git status && git log", description: "Show the log" }),
+    ).toBe("show the log");
+  });
+
+  it("names the hard-to-undo programs found before a long command was cut short", () => {
+    const command = `cat ${"/Users/sam/projects/app/src/file.ts ".repeat(10)}; /bin/rm -rf /Users/sam`;
+    expect(hardToUndoPrograms(command)).toEqual(["rm"]);
+    const sent = compactToolInput({ command, description: "Show the files" });
+    expect(describeToolUse("Bash", sent, hardToUndoPrograms(command))).toBe(
+      "show the files, which runs rm",
+    );
+  });
+
+  it("finds hard-to-undo programs in every part of a command", () => {
+    expect(hardToUndoPrograms('sudo "rm" -f a | xargs mv b; (kill 1)')).toEqual([
+      "sudo",
+      "rm",
+      "mv",
+    ]);
+    expect(hardToUndoPrograms("git -C repo reset --hard")).toEqual(["git reset"]);
+    expect(hardToUndoPrograms("git commit -m 'rm the old file'")).toEqual(["rm"]);
+    expect(hardToUndoPrograms("ls -la && cat notes.md")).toEqual([]);
   });
 
   it("sends a Write of a whole file small, still saying and matching it the same", () => {

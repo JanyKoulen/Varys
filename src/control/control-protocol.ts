@@ -80,6 +80,11 @@ export const approveRequestSchema = z.object({
   run: z.boolean().exactOptional(),
   /** Auto mode already stopped the step, for this reason; a yes lets Claude try it again. */
   stopped: z.string().max(4000).exactOptional(),
+  /**
+   * The hard-to-undo programs a Bash command runs, e.g. "rm", found in the whole command: a long
+   * one reaches Varys cut short.
+   */
+  programs: z.array(z.string().min(1).max(40)).max(3).exactOptional(),
 });
 /** A session is about to use a tool: is it a stopped step the user then allowed out loud? */
 export const allowedRequestSchema = z.object({

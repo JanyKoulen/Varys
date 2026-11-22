@@ -59,8 +59,70 @@ function lowerFirst(text: string): string {
   return /^[A-Z][a-z]/.test(text) ? `${text[0]?.toLowerCase()}${text.slice(1)}` : text;
 }
 
-/** "run echo hi", "use Gmail search threads", in words the user can answer out loud. */
-export function describeToolUse(toolName: string, input: Record<string, unknown>): string {
+/** Programs that delete, overwrite or reach beyond the computer in ways that are hard to undo. */
+const hardToUndo = new Set([
+  "rm",
+  "rmdir",
+  "unlink",
+  "shred",
+  "dd",
+  "truncate",
+  "mv",
+  "chmod",
+  "chown",
+  "sudo",
+  "kill",
+  "pkill",
+  "killall",
+]);
+/** What git does that is hard to undo. */
+const hardToUndoInGit = new Set(["push", "reset", "clean", "rebase"]);
+
+/**
+ * The hard-to-undo programs a command runs, e.g. ["rm", "git push"], at most three. They are said
+ * with the command's description, which the agent wrote itself and could get wrong: "tidy up the
+ * photos" that runs rm should say so.
+ */
+export function hardToUndoPrograms(command: string): string[] {
+  const words = command
+    .split(/[\s;&|()`<>]+/)
+    .map((word) => word.replace(/^["']+|["']+$/g, ""))
+    .filter((word) => word !== "");
+  const found: string[] = [];
+  const add = (name: string) => {
+    if (!found.includes(name)) found.push(name);
+  };
+  words.forEach((word, index) => {
+    const name = word.split("/").pop() ?? word;
+    if (hardToUndo.has(name)) add(name);
+    else if (word === "-delete") add("find -delete");
+    else if (name === "git") {
+      // Past git's own options, e.g. "git -C repo push".
+      let at = index + 1;
+      while (words[at]?.startsWith("-")) at += /^-[Cc]$/.test(words[at] ?? "") ? 2 : 1;
+      const command = words[at];
+      if (command !== undefined && hardToUndoInGit.has(command)) add(`git ${command}`);
+    }
+  });
+  return found.slice(0, 3);
+}
+
+function listed(names: readonly string[]): string {
+  return names.length < 2
+    ? (names[0] ?? "")
+    : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+}
+
+/**
+ * "run echo hi", "use Gmail search threads", in words the user can answer out loud. `programs`
+ * are the hard-to-undo programs a Bash command runs, found in the whole command before it was
+ * made short to send; from the command itself without them.
+ */
+export function describeToolUse(
+  toolName: string,
+  input: Record<string, unknown>,
+  programs?: readonly string[],
+): string {
   const field = (key: string) =>
     typeof input[key] === "string"
       ? clip(spokenPaths(input[key].replace(compactedEnd, "…")))
@@ -82,11 +144,22 @@ export function describeToolUse(toolName: string, input: Record<string, unknown>
     return details.length === 0 ? action : `${action}, ${details.join(", ")}`;
   }
   switch (toolName) {
-    case "Bash":
-      if (field("description") !== undefined) {
-        return lowerFirst(field("description") ?? "").replace(/\.$/, "");
-      }
-      return field("command") === undefined ? "run a command" : `run ${field("command")}`;
+    case "Bash": {
+      const command = typeof input.command === "string" ? input.command : "";
+      const said =
+        field("description") !== undefined
+          ? lowerFirst(field("description") ?? "").replace(/\.$/, "")
+          : field("command") === undefined
+            ? "run a command"
+            : `run ${field("command")}`;
+      // Each one not already said, e.g. past where a long command is cut off; "push the
+      // branch" already says git push.
+      const unsaid = (programs ?? hardToUndoPrograms(command)).filter((program) => {
+        const word = program.split(" ").pop() ?? program;
+        return !new RegExp(`(^|\\s)${word}`, "i").test(said);
+      });
+      return unsaid.length === 0 ? said : `${said}, which runs ${listed(unsaid)}`;
+    }
     case "Read":
       return `read ${field("file_path") ?? "a file"}`;
     case "Write":

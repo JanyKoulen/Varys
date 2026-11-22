@@ -1,6 +1,7 @@
 import {
   answeredOnScreen,
   compactToolInput,
+  hardToUndoPrograms,
   hookOutput,
   judged,
   permissionRequestSchema,
@@ -39,6 +40,10 @@ export const command: Command = {
       const parsed = permissionRequestSchema.safeParse(JSON.parse((await readStdin()) || "null"));
       if (!parsed.success) return 0;
       const request = parsed.data;
+      // Found in the whole command: Varys gets a long one cut short.
+      const command = request.tool_name === "Bash" ? request.tool_input.command : undefined;
+      const programs = typeof command === "string" ? hardToUndoPrograms(command) : [];
+      const named = programs.length === 0 ? {} : { programs };
       if (request.hook_event_name === "PermissionDenied") {
         if (request.session_id === undefined || !judged(request.reason)) return 0;
         const { decision } = await client.approve({
@@ -46,6 +51,7 @@ export const command: Command = {
           toolInput: compactToolInput(request.tool_input),
           sessionId: request.session_id,
           stopped: request.reason ?? "",
+          ...named,
           ...defined({ folder: request.cwd }),
           ...(env.VARYS_RUN === undefined ? {} : { run: true }),
         });
@@ -70,6 +76,7 @@ export const command: Command = {
           toolName: request.tool_name,
           toolInput: compactToolInput(request.tool_input),
           ...defined({ sessionId: request.session_id, folder: request.cwd }),
+          ...named,
           ...(env.VARYS_RUN === undefined ? {} : { run: true }),
         },
         onScreen.signal,
