@@ -224,6 +224,11 @@ function coveredAddresses(cert: string | undefined): string[] {
 export async function loadOrCreateCertificate(
   certsDir: string,
   options: CertificateOptions,
+  /**
+   * Addresses a new certificate covers too, but that don't need one, e.g. a VPN's beside the
+   * Wi-Fi: phones there keep the certificate they accepted when only such an address is new.
+   */
+  alsoCover: readonly string[] = [],
 ): Promise<LoadedCredentials> {
   const certPath = join(certsDir, "server.crt");
   const keyPath = join(certsDir, "server.key");
@@ -236,12 +241,13 @@ export async function loadOrCreateCertificate(
   )
     return { cert, key, generated: false };
   await mkdir(certsDir, { recursive: true, mode: 0o700 });
-  const now = options.addresses.map((address) => ipBytes(address).toString("hex"));
+  const wanted = [...new Set([...options.addresses, ...alsoCover])];
+  const now = wanted.map((address) => ipBytes(address).toString("hex"));
   const earlier = coveredAddresses(cert)
     .filter((address) => !now.includes(ipBytes(address).toString("hex")))
     .slice(0, keptAddresses);
   const created = createSelfSignedCertificate(
-    { ...options, addresses: [...options.addresses, ...earlier] },
+    { ...options, addresses: [...wanted, ...earlier] },
     usableKey(key),
   );
   await writePrivateFile(keyPath, created.key);

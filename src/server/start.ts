@@ -34,7 +34,7 @@ import { certificateCovers, loadOrCreateCertificate } from "./certificate.js";
 import { createConsoleChannel } from "./console-channel.js";
 import { type DeviceInfo, openDeviceStore } from "./devices.js";
 import { createHttpsServer } from "./https-server.js";
-import { lanAddresses } from "./network.js";
+import { lanNetwork } from "./network.js";
 import { createPairingTokens, pairingLink } from "./pairing.js";
 import { createPlaces, type PlaceSettings, type Places, type Role } from "./places.js";
 import { createSensorChannel } from "./sensor-channel.js";
@@ -159,8 +159,12 @@ function formatHost(address: string): string {
 export async function startServer(options: StartOptions = {}): Promise<RunningServer> {
   const home = options.home ?? varysHome();
   const log = options.log ?? ((line: string) => process.stderr.write(`${line}\n`));
-  const currentAddresses = () => options.addresses ?? lanAddresses();
-  let addresses = currentAddresses();
+  const currentNetwork = () =>
+    options.addresses
+      ? { addresses: options.addresses, certified: options.addresses }
+      : lanNetwork();
+  const network = currentNetwork();
+  let addresses = network.addresses;
   const certificateFor = (list: readonly string[]) => ({
     hostnames: ["localhost"],
     addresses: ["127.0.0.1", "::1", ...list],
@@ -180,7 +184,8 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
 
   let credentials = await loadOrCreateCertificate(
     join(home, "certs"),
-    certificateFor(addresses),
+    certificateFor(network.certified),
+    network.addresses,
   ).catch(giveUp);
   if (credentials.generated) log("created a new self-signed certificate");
 
@@ -409,20 +414,26 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
 
   // Varys runs for days: the laptop joins another network, Wi-Fi comes up after Varys started,
   // or the certificate nears its end. Pairing links then name the address the computer has now,
-  // and phones get a certificate that covers it, without a restart.
+  // and phones get a certificate that covers it, without a restart. A Docker or VPN network that
+  // comes up beside the Wi-Fi keeps the certificate: phones there accepted that one.
   let following = false;
   const followNetwork = async () => {
-    const next = currentAddresses();
-    const moved = next.join() !== addresses.join();
-    if (following || (!moved && certificateCovers(credentials.cert, certificateFor(next)))) return;
+    const next = currentNetwork();
+    const moved = next.addresses.join() !== addresses.join();
+    const covered = certificateCovers(credentials.cert, certificateFor(next.certified));
+    if (following || (!moved && covered)) return;
     following = true;
     try {
-      addresses = next;
+      addresses = next.addresses;
       if (moved) {
-        log(`network address is now ${next.join(" or ") || "none"}`);
+        log(`network address is now ${next.addresses.join(" or ") || "none"}`);
         for (const listener of addressListeners) listener();
       }
-      const renewed = await loadOrCreateCertificate(join(home, "certs"), certificateFor(next));
+      const renewed = await loadOrCreateCertificate(
+        join(home, "certs"),
+        certificateFor(next.certified),
+        next.addresses,
+      );
       if (renewed.cert !== credentials.cert) {
         credentials = renewed;
         setCredentials(renewed);

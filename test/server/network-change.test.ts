@@ -29,6 +29,18 @@ function wifi(address: string): NodeJS.Dict<NetworkInterfaceInfo[]> {
   };
 }
 
+/** The fingerprint of the certificate the server hands a new connection now. */
+function servedFingerprint(port: number): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const socket = connect({ host: "127.0.0.1", port, rejectUnauthorized: false }, () => {
+      const fingerprint = socket.getPeerX509Certificate()?.fingerprint256 ?? "";
+      socket.destroy();
+      resolve(fingerprint);
+    });
+    socket.once("error", reject);
+  });
+}
+
 /** Whether the certificate the server hands a new connection now covers `address`. */
 function servedCertificateCovers(port: number, address: string): Promise<boolean> {
   return new Promise((resolve, reject) => {
@@ -113,5 +125,46 @@ describe("the computer's network changes while Varys runs", () => {
     await vi.waitFor(async () =>
       expect(await servedCertificateCovers(port, "10.0.0.7")).toBe(true),
     );
+  });
+
+  it("keeps the certificate phones on the Wi-Fi accepted when a Docker network comes up", async () => {
+    network.interfaces = wifi("192.168.1.20");
+    const lines: string[] = [];
+    server = await startServer({
+      home,
+      pagesDir: join(home, "pages"),
+      port: 0,
+      host: "127.0.0.1",
+      log: (line) => lines.push(line),
+      findSpeakers: false,
+      addressCheckMs: 10,
+    });
+    const { port } = server;
+    const before = await servedFingerprint(port);
+
+    // `docker compose up` makes a bridge network beside the Wi-Fi.
+    const bridge = wifi("172.18.0.1").wlan0;
+    network.interfaces = { ...wifi("192.168.1.20"), "br-3f2a9c1d": bridge };
+    await vi.waitFor(() =>
+      expect(lines).toContain("network address is now 192.168.1.20 or 172.18.0.1"),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(await servedFingerprint(port)).toBe(before);
+    expect(lines).not.toContain("renewed the self-signed certificate");
+  });
+
+  it("covers a VPN's address too whenever it makes a certificate", async () => {
+    const vpn = wifi("100.101.102.103").wlan0;
+    network.interfaces = { ...wifi("192.168.1.20"), tailscale0: vpn };
+    server = await startServer({
+      home,
+      pagesDir: join(home, "pages"),
+      port: 0,
+      host: "127.0.0.1",
+      log: () => {},
+      findSpeakers: false,
+      addressCheckMs: 10,
+    });
+    expect(await servedCertificateCovers(server.port, "100.101.102.103")).toBe(true);
   });
 });

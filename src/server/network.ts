@@ -20,6 +20,19 @@ function isVirtualInterface(name: string): boolean {
  * Virtual ones are kept last, for a computer that has only a VPN.
  */
 export function lanAddresses(interfaces: Interfaces = networkInterfaces()): string[] {
+  return lanNetwork(interfaces).addresses;
+}
+
+/**
+ * The computer's LAN addresses, as `lanAddresses` lists them, and the ones its certificate must
+ * cover: those on real networks, or all of them on a computer that has only virtual ones. A
+ * Docker or VPN network that comes up beside the Wi-Fi then doesn't replace the certificate
+ * phones on the Wi-Fi already accepted.
+ */
+export function lanNetwork(interfaces: Interfaces = networkInterfaces()): {
+  addresses: string[];
+  certified: string[];
+} {
   const virtual = new Map<string, boolean>();
   for (const [name, entries] of Object.entries(interfaces)) {
     for (const entry of entries ?? []) {
@@ -32,10 +45,12 @@ export function lanAddresses(interfaces: Interfaces = networkInterfaces()): stri
       }
     }
   }
-  return [...virtual.keys()].sort(
+  const addresses = [...virtual.keys()].sort(
     (left, right) =>
       Number(virtual.get(left)) - Number(virtual.get(right)) || comparePrivateFirst(left, right),
   );
+  const real = addresses.filter((address) => !virtual.get(address));
+  return { addresses, certified: real.length > 0 ? real : addresses };
 }
 
 function isPrivateIPv4(address: string): boolean {
