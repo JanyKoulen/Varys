@@ -193,6 +193,29 @@ describe("cast speaker", () => {
     expect(speaker.launches()).toBe(2);
     expect(log).toHaveBeenCalledWith("Kitchen: stopped answering");
   });
+  it("closes a watching connection the speaker never answered, before it watches again", async () => {
+    const speaker = await fakeSpeaker({ tellsStatus: false });
+    const lines = createLineServer();
+    const player = createCastSpeaker({
+      name: "Kitchen",
+      where: speaker.where,
+      lines,
+      connectMs: 50,
+      rewatchMs: 20,
+    });
+    cleanup.push(
+      () => player.close(),
+      () => lines.close(),
+      () => speaker.server.close(),
+    );
+    player.watch(() => {});
+    let most = 0;
+    for (let tick = 0; tick < 20; tick++) {
+      await new Promise((resolve) => setTimeout(resolve, 25));
+      most = Math.max(most, speaker.connections());
+    }
+    expect(most).toBe(1);
+  });
 });
 
 describe("cast speakers from config.json", () => {

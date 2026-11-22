@@ -31,7 +31,13 @@ export function fetch(url: string): Promise<{ status: number; body: Buffer }> {
  * stops another app later, and tells every sender, as a real speaker does.
  */
 export async function fakeSpeaker(
-  options: { finishes?: boolean; playing?: string; breaks?: boolean } = {},
+  options: {
+    finishes?: boolean;
+    playing?: string;
+    breaks?: boolean;
+    /** False for a speaker that takes connections but never says how it is. */
+    tellsStatus?: boolean;
+  } = {},
 ) {
   const seen: { namespace: string; type: unknown; to: string }[] = [];
   const volume = { level: 0.8 };
@@ -71,6 +77,7 @@ export async function fakeSpeaker(
           return;
         }
         seen.push({ namespace: message.namespace, type: data.type, to: message.destinationId });
+        if (data.type === "GET_STATUS" && options.tellsStatus === false) return;
         if (data.type === "GET_STATUS" || data.type === "SET_VOLUME") {
           if (data.type === "SET_VOLUME") {
             volume.level = (data.volume as { level: number }).level;
@@ -137,6 +144,8 @@ export async function fakeSpeaker(
     seen,
     fetched,
     launches: () => launches,
+    /** Connections open to it now. */
+    connections: () => senders.size,
     /** Stops answering on every open connection, without closing them. */
     hang() {
       for (const socket of senders) hung.add(socket);

@@ -547,32 +547,40 @@ export function createCastSpeaker(options: {
     busy = now;
     watching?.(now);
   };
+  const watchAgainLater = () => {
+    if (ended) return;
+    rewatch = setTimeout(() => void startWatching(), options.rewatchMs ?? REWATCH_MS);
+    rewatch.unref();
+  };
   const startWatching = async () => {
     if (ended || watching === undefined) return;
+    let opened: Link;
     try {
-      const current = await connectTo();
-      if (ended) {
-        current.close();
-        return;
-      }
-      watcher = current;
-      current.onStatus = (status) => {
-        if (!mine || othersIn(status)) tell(othersIn(status));
-      };
-      current.socket.once("close", () => {
-        if (watcher === current) watcher = undefined;
-        // Can't tell what it plays now: not busy, as before it was watched.
-        tell(false);
-        if (!ended) {
-          rewatch = setTimeout(() => void startWatching(), options.rewatchMs ?? REWATCH_MS);
-          rewatch.unref();
-        }
-      });
-      tell(othersIn(await receiverStatus(current)));
+      opened = await connectTo();
     } catch {
-      if (ended) return;
-      rewatch = setTimeout(() => void startWatching(), options.rewatchMs ?? REWATCH_MS);
-      rewatch.unref();
+      watchAgainLater();
+      return;
+    }
+    if (ended) {
+      opened.close();
+      return;
+    }
+    watcher = opened;
+    opened.onStatus = (status) => {
+      if (!mine || othersIn(status)) tell(othersIn(status));
+    };
+    opened.socket.once("close", () => {
+      if (watcher === opened) watcher = undefined;
+      // Can't tell what it plays now: not busy, as before it was watched.
+      tell(false);
+      watchAgainLater();
+    });
+    try {
+      tell(othersIn(await receiverStatus(opened)));
+    } catch {
+      // A speaker that never said how it is: the connection goes, and its closing watches
+      // again later. Left open, each try would add one more connection to the speaker.
+      opened.close();
     }
   };
   const turnDown = createTurnDown(
