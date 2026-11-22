@@ -7,7 +7,7 @@ import {
   traceFilePath,
 } from "../../core/trace-file.js";
 import type { Command } from "../command.js";
-import { readTimings, type Timings, timingSummary } from "../trace-timing.js";
+import { readTimings, timingSummary } from "../trace-timing.js";
 
 /** What `varys trace` left out, with how to see it. */
 function leftOut(shared: SharedTrace | undefined): string | undefined {
@@ -65,7 +65,7 @@ export const command: Command = {
       }
       let all = texts.join("\n");
       if (values["since-start"]) all = all.slice(Math.max(0, all.lastIndexOf(startMarker)));
-      const timings = readTimings(all, new Map() as Timings);
+      const timings = readTimings(all);
       const span = values["since-start"] ? "since Varys last started" : "over the last week";
       if (timings.size === 0) {
         output.err(`No timed replies ${span} yet. Talk to Varys, then try again.`);

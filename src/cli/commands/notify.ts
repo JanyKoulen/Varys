@@ -10,7 +10,7 @@ import {
 } from "../../chats/notify.js";
 import { ControlError } from "../../control/control-client.js";
 import { defined } from "../../core/defined.js";
-import { errorMessage } from "../../core/unknown.js";
+import { errorMessage, isRecord } from "../../core/unknown.js";
 import { loadAgentKinds } from "../../setup/config.js";
 import type { Command } from "../command.js";
 
@@ -80,7 +80,7 @@ export const command: Command = {
       const source = values.source ?? "agent";
       // Gemini CLI's and Cursor's hooks are read in Claude Code's words.
       const payload = inClaudeCodeTerms(JSON.parse(raw || "null"));
-      const event = (payload as { hook_event_name?: unknown } | null)?.hook_event_name;
+      const event = isRecord(payload) ? payload.hook_event_name : undefined;
       // These only keep Varys's list of sessions up to date; the list says when a turn ends.
       const quiet = quietEvents.has(String(event));
       // The built-in agents and any added in config.json: their names, processes and inboxes.

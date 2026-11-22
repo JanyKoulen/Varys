@@ -2,7 +2,6 @@ import { existsSync } from "node:fs";
 import { readdir, rm } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { createInterface } from "node:readline/promises";
 import { isWithin } from "../core/paths.js";
 import { errorMessage } from "../core/unknown.js";
 import {
@@ -14,6 +13,7 @@ import {
 } from "../setup/installation.js";
 import type { Exec } from "../setup/plugin.js";
 import { disconnectAgents, removeInstallerFiles } from "../setup/uninstall.js";
+import { askYesNo } from "./ask-yes-no.js";
 import type { CommandContext } from "./command.js";
 import { stopRunningVarys } from "./stop-varys.js";
 
@@ -29,15 +29,6 @@ export interface UninstallOptions {
   run?: RunVisibly;
   /** Asks the person at the terminal; resolves with whether they said yes. */
   confirm?: (question: string) => Promise<boolean>;
-}
-
-async function askYesNo(question: string): Promise<boolean> {
-  const terminal = createInterface({ input: process.stdin, output: process.stdout });
-  try {
-    return /^y(es)?$/i.test((await terminal.question(`${question} (y/N) `)).trim());
-  } finally {
-    terminal.close();
-  }
 }
 
 /**

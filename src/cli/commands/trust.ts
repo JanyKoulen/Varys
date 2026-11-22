@@ -1,4 +1,3 @@
-import { createInterface } from "node:readline/promises";
 import { parseArgs } from "node:util";
 import type { ControlClient } from "../../control/control-client.js";
 import { lanAddresses } from "../../server/network.js";
@@ -10,16 +9,8 @@ import {
   trustState,
   untrustHere,
 } from "../../setup/trust.js";
+import { askYesNo } from "../ask-yes-no.js";
 import { type Command, type CommandContext, fail } from "../command.js";
-
-async function askYesNo(question: string): Promise<boolean> {
-  const terminal = createInterface({ input: process.stdin, output: process.stdout });
-  try {
-    return /^y(es)?$/i.test((await terminal.question(`${question} (y/N) `)).trim());
-  } finally {
-    terminal.close();
-  }
-}
 
 /** The port the running Varys serves on, from its console's address; the usual one otherwise. */
 async function servedPort(client: Pick<ControlClient, "watch">): Promise<number> {

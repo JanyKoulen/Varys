@@ -1,3 +1,5 @@
+import { errorCode, isRecord } from "../core/unknown.js";
+
 /** Codes a TLS check fails with when something on the network shows its own certificate. */
 const certificateCodes = new Set([
   "SELF_SIGNED_CERT_IN_CHAIN",
@@ -27,13 +29,13 @@ const brokenCodes = new Set([
   "UND_ERR_SOCKET",
 ]);
 
-/** The first `code` in an error or the errors that caused it. */
-function errorCode(error: unknown): string | undefined {
+/** The first `code` in an error or the errors that caused it, as fetch keeps it in `cause`. */
+function causeCode(error: unknown): string | undefined {
   let current: unknown = error;
-  for (let depth = 0; depth < 5 && typeof current === "object" && current !== null; depth += 1) {
-    const code = (current as { code?: unknown }).code;
-    if (typeof code === "string") return code;
-    current = (current as { cause?: unknown }).cause;
+  for (let depth = 0; depth < 5 && isRecord(current); depth += 1) {
+    const code = errorCode(current);
+    if (code !== undefined) return code;
+    current = current.cause;
   }
   return undefined;
 }
@@ -55,7 +57,7 @@ function hostOf(url: string | undefined): string {
  */
 export function explainNetworkError(error: unknown, url?: string): string {
   const host = hostOf(url);
-  const code = errorCode(error);
+  const code = causeCode(error);
   if (code !== undefined && (certificateCodes.has(code) || code.startsWith("CERT_"))) {
     return (
       `this network answers for ${host} with a certificate Node doesn't trust, as a company ` +
@@ -70,7 +72,7 @@ export function explainNetworkError(error: unknown, url?: string): string {
     return `the connection to ${host} broke off (${code}); check the internet connection`;
   }
   if (error instanceof Error) {
-    const cause = (error as { cause?: unknown }).cause;
+    const { cause } = error;
     // "fetch failed" alone says nothing; its cause usually does.
     if (error.message === "fetch failed" && cause instanceof Error && cause.message !== "") {
       return `couldn't reach ${host} (${cause.message})`;
