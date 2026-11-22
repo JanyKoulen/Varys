@@ -4,7 +4,7 @@ import { z } from "zod";
 import { type DeviceKind, deviceIdFrom, deviceName } from "./device-kind.js";
 import { eachLine } from "./helper-process.js";
 import { jpegSize, MAX_DECODE_MEGAPIXELS } from "./jpeg-size.js";
-import { createJpegSplitter, isJpeg } from "./jpeg-stream.js";
+import { createJpegSplitter, isJpeg, MAX_PICTURE_BYTES } from "./jpeg-stream.js";
 import { createMicrophonePeer, keepRunning } from "./program-runner.js";
 import { decoded, redact } from "./redact.js";
 
@@ -149,6 +149,28 @@ function wait(ms: number, signal: AbortSignal): Promise<void> {
 }
 
 /**
+ * The rest of a picture's bytes, after `head`. A picture larger than any camera's is given up
+ * on as it arrives, rather than held whole: whatever answers at the address can send anything.
+ */
+async function readPicture(
+  reader: ReadableStreamDefaultReader<Uint8Array>,
+  head: Uint8Array,
+): Promise<Uint8Array> {
+  const chunks: Uint8Array[] = [head];
+  let length = head.length;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) return new Uint8Array(Buffer.concat(chunks));
+    length += value.length;
+    if (length > MAX_PICTURE_BYTES) {
+      await reader.cancel();
+      throw new Error(`its picture is larger than ${MAX_PICTURE_BYTES / 1_000_000} MB`);
+    }
+    chunks.push(value);
+  }
+}
+
+/**
  * Reads a camera's http address: a picture, taken again every `interval`, or an MJPEG stream.
  * Returns when the signal is aborted; throws when the camera stops answering.
  */
@@ -236,13 +258,7 @@ async function readHttp(options: SourceOptions & { fetch: Fetch }): Promise<void
   }
 
   // A picture: taken again on the beat, so a slow answer doesn't slow the rate down.
-  const chunks: Uint8Array[] = [head];
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    chunks.push(value);
-  }
-  let picture = new Uint8Array(Buffer.concat(chunks));
+  let picture = await readPicture(reader, head);
   let due = Date.now();
   for (;;) {
     if (!isJpeg(picture)) throw new Error("its picture isn't a JPEG");
@@ -255,7 +271,9 @@ async function readHttp(options: SourceOptions & { fetch: Fetch }): Promise<void
       await response.body?.cancel();
       throw new Error(`it answered ${response.status} ${response.statusText}`.trim());
     }
-    picture = new Uint8Array(await response.arrayBuffer());
+    const next = response.body?.getReader();
+    if (next === undefined) throw new Error("it sent nothing");
+    picture = await readPicture(next, new Uint8Array(0));
   }
 }
 

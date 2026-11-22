@@ -4,7 +4,7 @@ const SOI = 0xd8;
 const EOI = 0xd9;
 const SOS = 0xda;
 /** Bytes kept while waiting for a picture's end; past this the stream isn't pictures. */
-const MAX_PICTURE_BYTES = 8_000_000;
+export const MAX_PICTURE_BYTES = 8_000_000;
 
 /**
  * Cuts a stream of JPEG pictures, such as an MJPEG stream or ffmpeg's output, into whole

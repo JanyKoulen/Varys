@@ -312,6 +312,39 @@ describe("startNetworkCamera over http", () => {
     expect(seen.lines.at(-1)).toBe("Front door: the picture is back");
   });
 
+  it("gives up on a picture larger than any camera's, rather than holding it all", async () => {
+    let asked = 0;
+    const { server, url } = await serve((_request, response) => {
+      asked += 1;
+      response.writeHead(200, { "content-type": "image/jpeg" });
+      // A small picture first, then one far too large, as from something that isn't a camera.
+      if (asked === 1) {
+        response.end(picture(40));
+        return;
+      }
+      response.write(Buffer.from([0xff, 0xd8]));
+      const chunk = Buffer.alloc(1_000_000);
+      let sent = 0;
+      const more = () => {
+        while (sent < 20 && !response.destroyed) {
+          sent += 1;
+          if (!response.write(chunk)) {
+            response.once("drain", more);
+            return;
+          }
+        }
+        response.end();
+      };
+      more();
+    });
+    servers.push(server);
+    const seen = watch(`${url}/snap`, 20);
+    await vi.waitFor(() => expect(seen.live).toEqual([true, false]));
+    expect(seen.lines[1]).toBe(
+      "Front door: lost the picture (its picture is larger than 8 MB); trying again",
+    );
+  });
+
   it("says when the password is wrong, without saying the password", async () => {
     const { server, url } = await serve((request, response) => {
       const ok = request.headers.authorization === `Basic ${btoa("admin:right")}`;
