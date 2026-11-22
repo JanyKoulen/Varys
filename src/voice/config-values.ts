@@ -1,5 +1,6 @@
+// Reading one value of config.json's voice settings, with the setting's path in every error.
+
 import { isRecord } from "../core/unknown.js";
-/** Reading one value of config.json's voice settings, with the setting's path in every error. */
 
 export class VoiceConfigError extends Error {
   override name = "VoiceConfigError";

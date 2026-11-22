@@ -121,7 +121,7 @@ export function parseVoiceConfig(
   const language = optionalLanguage(voice.language, "voice.language");
   const shared = {
     liveVoice: liveConversation.openai.voice,
-    ...(language === undefined ? {} : { language: language.tag }),
+    ...defined({ language: language?.tag }),
   };
   const settings: VoiceSettings = {
     ...defined({ language }),
@@ -314,9 +314,7 @@ export function pickedProviders(raw: unknown): {
   const speechToText = findSpeechToTextProvider(
     name("speechToText", speechToTextProviders[0]?.name ?? "openai"),
   );
-  return {
-    ...defined({ textToSpeech, speechToText }),
-  };
+  return defined({ textToSpeech, speechToText });
 }
 
 /** The API keys the picked voice and transcription need, one per service. */

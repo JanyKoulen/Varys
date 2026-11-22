@@ -47,6 +47,8 @@ export function parseSoundLabels(csv: string): string[] {
 
 /** More than the model has: it returns them all. */
 const allLabels = 10_000;
+/** Every sound is tagged at 16 kHz, the rate devices send. */
+const sampleRate = 16_000;
 
 /** Loads CED-tiny from the models folder. Throws if `varys setup` hasn't downloaded it. */
 export async function loadSoundTagger(modelsDir: string): Promise<SoundTagger> {
@@ -61,7 +63,7 @@ export async function loadSoundTagger(modelsDir: string): Promise<SoundTagger> {
     labels,
     tag(samples) {
       const stream = tagging.createStream();
-      stream.acceptWaveform({ samples, sampleRate: sampleRate });
+      stream.acceptWaveform({ samples, sampleRate });
       // Every label: -1 means the model's default, its top five, which hides a doorbell
       // whenever five broader labels such as "Music" or "Inside, small room" score higher.
       return tagging.compute(stream, labels.length > 0 ? labels.length : allLabels);
@@ -104,7 +106,6 @@ export interface SoundWatcher {
   soundsNear(name: string): string[];
 }
 
-const sampleRate = 16_000;
 const windowSamples = 2 * sampleRate;
 const hopSamples = sampleRate;
 /** About -50 dBFS: quieter windows aren't checked at all, which saves the work. */
