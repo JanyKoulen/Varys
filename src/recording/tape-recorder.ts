@@ -1,7 +1,8 @@
-import { appendFileSync, mkdirSync, readdirSync, rmSync } from "node:fs";
+import { appendFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { Routed, RouteState, TaskRun } from "../conversation/conversation-router.js";
 import { defined } from "../core/defined.js";
+import { removeFilesBefore } from "../core/files.js";
 import type { Pcm16Mono16k } from "../core/providers.js";
 import { errorMessage, isRecord } from "../core/unknown.js";
 import type { Ears } from "../voice/hearing.js";
@@ -136,11 +137,7 @@ export function createTapeRecorder(options: TapeRecorderOptions): TapeRecorder {
     oldest.setDate(oldest.getDate() - keepDays + 1);
     oldest.setHours(0, 0, 0, 0);
     const cutoff = `${prefix}${stamp(oldest)}${suffix}`;
-    for (const name of readdirSync(options.dir)) {
-      if (name.startsWith(prefix) && name.endsWith(suffix) && name < cutoff) {
-        rmSync(join(options.dir, name), { force: true });
-      }
-    }
+    removeFilesBefore(options.dir, { prefix, suffix }, cutoff);
   };
 
   const live = (connect: ConnectLiveSocket): ConnectLiveSocket => {

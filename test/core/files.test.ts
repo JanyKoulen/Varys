@@ -12,7 +12,12 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { exists, writePrivateFile, writePrivateFileSync } from "../../src/core/files.js";
+import {
+  exists,
+  removeFilesBefore,
+  writePrivateFile,
+  writePrivateFileSync,
+} from "../../src/core/files.js";
 
 describe("writePrivateFile", () => {
   let folder: string;
@@ -75,6 +80,30 @@ describe("exists", () => {
       expect(await exists(join(folder, "config.json"))).toBe(false);
       await writeFile(join(folder, "config.json"), "{}");
       expect(await exists(join(folder, "config.json"))).toBe(true);
+    } finally {
+      await rm(folder, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("removeFilesBefore", () => {
+  it("deletes only the matching files that sort before the cutoff", async () => {
+    const folder = await mkdtemp(join(tmpdir(), "varys-prune-"));
+    try {
+      const names = [
+        "trace-2026-11-01.log",
+        "trace-2026-11-02.log",
+        "trace-2026-11-03.log",
+        "trace-2026-11-01.txt",
+        "notes-2026-11-01.log",
+      ];
+      for (const name of names) await writeFile(join(folder, name), "");
+      removeFilesBefore(folder, { prefix: "trace-", suffix: ".log" }, "trace-2026-11-03.log");
+      expect((await readdir(folder)).sort()).toEqual([
+        "notes-2026-11-01.log",
+        "trace-2026-11-01.txt",
+        "trace-2026-11-03.log",
+      ]);
     } finally {
       await rm(folder, { recursive: true, force: true });
     }

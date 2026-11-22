@@ -1,6 +1,7 @@
-import { appendFileSync, mkdirSync, readdirSync, rmSync } from "node:fs";
+import { appendFileSync, mkdirSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { removeFilesBefore } from "./files.js";
 import { errorCode, errorMessage } from "./unknown.js";
 
 /**
@@ -53,11 +54,7 @@ export function createTraceFile(options: TraceFileOptions): TraceFile {
     const oldest = new Date(date);
     oldest.setDate(oldest.getDate() - keepDays + 1);
     const cutoff = `${prefix}${day(oldest)}${suffix}`;
-    for (const name of readdirSync(options.dir)) {
-      if (name.startsWith(prefix) && name.endsWith(suffix) && name < cutoff) {
-        rmSync(join(options.dir, name), { force: true });
-      }
-    }
+    removeFilesBefore(options.dir, { prefix, suffix }, cutoff);
   };
 
   return {

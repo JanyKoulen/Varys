@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
-import { realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { access, readFile, realpath, rename, rm, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 
 // Varys's own files hold the user's settings, keys, voice, face and chats. Each is written whole
 // to a temporary file beside it and then renamed over it, so a crash or a second Varys never
@@ -64,5 +65,21 @@ export async function exists(path: string): Promise<boolean> {
     return true;
   } catch {
     return false;
+  }
+}
+
+/**
+ * Deletes the files in `dir` named `prefix…suffix` whose names sort before `cutoff`: with a date
+ * in the name, e.g. `trace-2026-11-15.log`, the ones older than the cutoff's date.
+ */
+export function removeFilesBefore(
+  dir: string,
+  { prefix, suffix }: { prefix: string; suffix: string },
+  cutoff: string,
+): void {
+  for (const name of readdirSync(dir)) {
+    if (name.startsWith(prefix) && name.endsWith(suffix) && name < cutoff) {
+      rmSync(join(dir, name), { force: true });
+    }
   }
 }

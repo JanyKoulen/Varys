@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { type ChildProcess, spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -41,6 +41,43 @@ export function desktopRefusal(printed: string): string | undefined {
   return lines.at(-1);
 }
 
+/**
+ * Waits for a program that hands something to an app: resolves once it exits cleanly, or once
+ * it has run `waitMs` (the app has it by then, so the caller isn't held up). Rejects with what
+ * went wrong, from `failure` given the end of what it printed.
+ */
+function handOver(
+  start: () => ChildProcess,
+  { waitMs, keepChars }: { waitMs: number; keepChars: number },
+  failure: (said: string, code: number | null) => string,
+): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const child = start();
+    let said = "";
+    const collect = (chunk: Buffer) => {
+      said = (said + chunk.toString("utf8")).slice(-keepChars);
+    };
+    child.stdout?.on("data", collect);
+    child.stderr?.on("data", collect);
+    const timer = setTimeout(() => {
+      child.stdout?.destroy();
+      child.stderr?.destroy();
+      child.unref();
+      resolve();
+    }, waitMs);
+    timer.unref();
+    child.once("error", (error) => {
+      clearTimeout(timer);
+      reject(error);
+    });
+    child.once("exit", (code) => {
+      clearTimeout(timer);
+      if (code === 0) resolve();
+      else reject(new Error(failure(said, code)));
+    });
+  });
+}
+
 /** How long `claude --desktop` may take to hand the chat over before it is left to finish. */
 const handOverMs = 15_000;
 
@@ -57,40 +94,17 @@ export function openInClaudeDesktop(
     "--desktop",
     ...(sessionId === undefined ? ["--continue"] : ["--resume", sessionId]),
   ];
-  return new Promise((resolve, reject) => {
+  return handOver(
     // `claude --desktop` refuses to run without a terminal, so it gets one from `script`.
-    const child = spawn("script", ["-q", "/dev/null", command, ...args], {
-      cwd: folder,
-      stdio: ["ignore", "pipe", "pipe"],
-      detached: true,
-    });
-    let said = "";
-    const collect = (chunk: Buffer) => {
-      said = (said + chunk.toString("utf8")).slice(-2000);
-    };
-    child.stdout?.on("data", collect);
-    child.stderr?.on("data", collect);
-    const timer = setTimeout(() => {
-      // Still handing over: the app has it by now, so don't hold the caller up.
-      child.stdout?.destroy();
-      child.stderr?.destroy();
-      child.unref();
-      resolve();
-    }, handOverMs);
-    timer.unref();
-    child.once("error", (error) => {
-      clearTimeout(timer);
-      reject(error);
-    });
-    child.once("exit", (code) => {
-      clearTimeout(timer);
-      if (code === 0) {
-        resolve();
-        return;
-      }
-      reject(new Error(desktopRefusal(said) ?? `claude --desktop exited with ${code}`));
-    });
-  });
+    () =>
+      spawn("script", ["-q", "/dev/null", command, ...args], {
+        cwd: folder,
+        stdio: ["ignore", "pipe", "pipe"],
+        detached: true,
+      }),
+    { waitMs: handOverMs, keepChars: 2000 },
+    (said, code) => desktopRefusal(said) ?? `claude --desktop exited with ${code}`,
+  );
 }
 
 /** What came of moving today's chat into the Claude desktop app. */
@@ -174,35 +188,14 @@ export function openLink(url: string, platform: NodeJS.Platform = process.platfo
         ? // `start` in cmd would split the link at its "&".
           ["rundll32", ["url.dll,FileProtocolHandler", url]]
         : ["xdg-open", [url]];
-  return new Promise((resolve, reject) => {
-    const child = spawn(command, args, { stdio: ["ignore", "ignore", "pipe"], detached: true });
-    let said = "";
-    child.stderr?.on("data", (chunk: Buffer) => {
-      said = (said + chunk.toString("utf8")).slice(-500);
-    });
-    const timer = setTimeout(() => {
-      // Still going: the app has it by now.
-      child.stderr?.destroy();
-      child.unref();
-      resolve();
-    }, openLinkMs);
-    timer.unref();
-    child.once("error", (error) => {
-      clearTimeout(timer);
-      reject(error);
-    });
-    child.once("exit", (code) => {
-      clearTimeout(timer);
-      if (code === 0) {
-        resolve();
-        return;
-      }
+  return handOver(
+    () => spawn(command, args, { stdio: ["ignore", "ignore", "pipe"], detached: true }),
+    { waitMs: openLinkMs, keepChars: 500 },
+    (said, code) => {
       const last = said.trim().split("\n").at(-1)?.trim();
-      reject(
-        new Error(last === undefined || last === "" ? `${command} exited with ${code}` : last),
-      );
-    });
-  });
+      return last === undefined || last === "" ? `${command} exited with ${code}` : last;
+    },
+  );
 }
 
 /** What came of opening a new chat for a request. */

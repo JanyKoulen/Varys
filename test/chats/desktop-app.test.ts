@@ -1,6 +1,7 @@
+import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import {
   desktopRefusal,
   hasClaudeDesktop,
@@ -8,6 +9,7 @@ import {
   newChatLink,
   openElsewhere,
   openedChatNote,
+  openLink,
   openNewChat,
 } from "../../src/chats/desktop-app.js";
 import { createDayBook, type DayBook, type SavedDay } from "../../src/memory/day-session.js";
@@ -152,5 +154,38 @@ describe("openedChatNote", () => {
     const note = openedChatNote({ ok: false, detail: "open exited with 1" });
     expect(note).toContain("Couldn't open a new chat (open exited with 1)");
     expect(note).toContain("Varys's own chats can't use");
+  });
+});
+
+describe.skipIf(process.platform === "win32" || process.platform === "darwin")("openLink", () => {
+  const path = process.env.PATH;
+  let bin: string | undefined;
+  afterEach(async () => {
+    process.env.PATH = path;
+    if (bin !== undefined) await rm(bin, { recursive: true, force: true });
+  });
+
+  /** Puts an `xdg-open` that runs `script` first on the PATH. */
+  async function fakeOpener(script: string) {
+    bin = await mkdtemp(join(tmpdir(), "varys-open-"));
+    const file = join(bin, "xdg-open");
+    await writeFile(file, `#!/bin/sh\n${script}\n`);
+    await chmod(file, 0o755);
+    process.env.PATH = `${bin}:${path ?? ""}`;
+  }
+
+  it("resolves once the opener hands the link on", async () => {
+    await fakeOpener("exit 0");
+    await expect(openLink("claude://x", "linux")).resolves.toBeUndefined();
+  });
+
+  it("rejects with the last line the opener said when it fails", async () => {
+    await fakeOpener("echo 'looking' >&2; echo 'no app for claude links' >&2; exit 3");
+    await expect(openLink("claude://x", "linux")).rejects.toThrow("no app for claude links");
+  });
+
+  it("rejects with the exit code when the opener says nothing", async () => {
+    await fakeOpener("exit 4");
+    await expect(openLink("claude://x", "linux")).rejects.toThrow("xdg-open exited with 4");
   });
 });
