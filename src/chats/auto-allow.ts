@@ -1,5 +1,5 @@
-import { realpath } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { realpath, stat } from "node:fs/promises";
+import { homedir, tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, resolve, sep } from "node:path";
 import { varysToolName } from "../core/varys-tools.js";
 
@@ -60,11 +60,33 @@ async function real(path: string): Promise<string | undefined> {
   }
 }
 
-/** The system's temp folders, as real paths: on a Mac, /tmp is /private/tmp. */
-export async function tempRoots(env: NodeJS.ProcessEnv = process.env): Promise<string[]> {
+/** Whether the file has more than one name, so changing it changes a file elsewhere too. */
+async function linkedElsewhere(path: string): Promise<boolean> {
+  try {
+    return (await stat(path)).nlink > 1;
+  } catch {
+    // Not there yet: Write makes a new file.
+    return false;
+  }
+}
+
+/**
+ * The system's temp folders, as real paths: on a Mac, /tmp is /private/tmp. A TMPDIR set to the
+ * home folder, or to a folder that holds it, doesn't count: the user's own files would be in it.
+ */
+export async function tempRoots(
+  env: NodeJS.ProcessEnv = process.env,
+  home: string = homedir(),
+): Promise<string[]> {
   const candidates = [tmpdir(), "/tmp", ...(env.TMPDIR === undefined ? [] : [env.TMPDIR])];
-  const roots = await Promise.all(candidates.map(real));
-  return [...new Set(roots.filter((root): root is string => root !== undefined && root !== "/"))];
+  const [roots, realHome] = await Promise.all([Promise.all(candidates.map(real)), real(home)]);
+  const ownFiles = (root: string) =>
+    [home, realHome].some((path) => path === root || path?.startsWith(`${root}${sep}`));
+  return [
+    ...new Set(
+      roots.filter((root): root is string => root !== undefined && root !== "/" && !ownFiles(root)),
+    ),
+  ];
 }
 
 /**
@@ -73,6 +95,9 @@ export async function tempRoots(env: NodeJS.ProcessEnv = process.env): Promise<s
  */
 export async function inTemp(path: string, cwd: string, roots: string[]): Promise<boolean> {
   if (path === "" || /[*?]/.test(dirname(path))) return false;
+  // The system follows a link before "..", so "/tmp/link/../notes" can be anywhere the link
+  // goes, while resolve() below would read it as /tmp/notes.
+  if (path.split(/[\\/]/).includes("..")) return false;
   const full = isAbsolute(path) ? resolve(path) : resolve(cwd, path);
   const name = basename(full);
   if (name === "" || name === "." || name === "..") return false;
@@ -103,7 +128,11 @@ export async function autoAllowed(
   if (toolName === "Write" || toolName === "Edit" || toolName === "MultiEdit") {
     const path = input.file_path;
     if (typeof path !== "string" || /[*?]/.test(path)) return undefined;
-    return (await inTemp(path, where, roots)) ? "a file in the temp folder" : undefined;
+    if (!(await inTemp(path, where, roots))) return undefined;
+    // A file with another name elsewhere, a hard link, is changed there too.
+    return (await linkedElsewhere(isAbsolute(path) ? path : resolve(where, path)))
+      ? undefined
+      : "a file in the temp folder";
   }
   if (toolName !== "Bash" || typeof input.command !== "string") return undefined;
   const words = plainWords(input.command.trim());

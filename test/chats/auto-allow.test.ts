@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { link, mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { join, sep } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -100,6 +100,43 @@ describe("autoAllowed", () => {
     }
   });
 
+  it("asks when a link in the temp folder comes before ..", async (context) => {
+    const outside = await mkdtemp(join(process.cwd(), ".auto-allow-outside-"));
+    try {
+      context.skip(await inTemp(outside, outside, roots));
+      await mkdir(join(outside, "sub"));
+      await writeFile(join(outside, "notes.txt"), "keep");
+      await symlink(join(outside, "sub"), join(scratch, "link"));
+      // The system reads this as notes.txt next to sub, outside the temp folder.
+      const climb = join(scratch, "link") + sep + ".." + sep + "notes.txt";
+      expect(await bash(`rm -f ${climb}`)).toBeUndefined();
+      expect(await autoAllowed("Write", { file_path: climb }, project, roots)).toBeUndefined();
+    } finally {
+      await rm(outside, { recursive: true, force: true });
+    }
+  });
+
+  it("asks before changing a temp file that is a hard link to another", async (context) => {
+    const outside = await mkdtemp(join(process.cwd(), ".auto-allow-outside-"));
+    try {
+      context.skip(await inTemp(outside, outside, roots));
+      await writeFile(join(outside, "notes.txt"), "keep");
+      try {
+        await link(join(outside, "notes.txt"), join(scratch, "notes.txt"));
+      } catch {
+        // The temp folder is on another disk, where no hard link can reach.
+        context.skip();
+      }
+      const linked = join(scratch, "notes.txt");
+      expect(await autoAllowed("Edit", { file_path: linked }, project, roots)).toBeUndefined();
+      expect(await autoAllowed("Write", { file_path: linked }, project, roots)).toBeUndefined();
+      // Removing it takes away only that name.
+      expect(await bash(`rm ${linked}`)).toBeDefined();
+    } finally {
+      await rm(outside, { recursive: true, force: true });
+    }
+  });
+
   it("lets Varys's own say and ask through, but not look", async () => {
     expect(await autoAllowed("mcp__varys__say", {}, project, roots)).toBeDefined();
     expect(await autoAllowed("mcp__varys__look", {}, project, roots)).toBeUndefined();
@@ -107,5 +144,19 @@ describe("autoAllowed", () => {
     expect(await autoAllowed("mcp__plugin_varys_varys__ask", {}, project, roots)).toBeDefined();
     expect(await autoAllowed("mcp__plugin_varys_varys__look", {}, project, roots)).toBeUndefined();
     expect(await autoAllowed("mcp__gmail__send", {}, project, roots)).toBeUndefined();
+  });
+});
+
+describe("tempRoots", () => {
+  it("leaves out a TMPDIR that is the home folder or holds it", async () => {
+    const home = await mkdtemp(join(tmpdir(), "varys-home-"));
+    try {
+      const realHome = await realpath(home);
+      const roots = await tempRoots({ TMPDIR: home }, home);
+      // Neither the home folder nor the temp folder it is in: the user's files would be in both.
+      expect(roots.filter((root) => `${realHome}${sep}`.startsWith(`${root}${sep}`))).toEqual([]);
+    } finally {
+      await rm(home, { recursive: true, force: true });
+    }
   });
 });
