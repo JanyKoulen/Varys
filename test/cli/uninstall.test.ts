@@ -101,6 +101,24 @@ describe("varys uninstall", () => {
     expect(result.out).toContain(`Kept your routines and profile in ${paths.agent}`);
   });
 
+  it("with --all, keeps the routines, profile and photos kept inside VARYS_HOME", async () => {
+    const paths = varysPaths({ VARYS_HOME: join(home, ".varys") });
+    await mkdir(join(paths.agent, "routines"), { recursive: true });
+    await writeFile(join(paths.agent, "routines", "walk-in.md"), "Hi.\n");
+    await mkdir(paths.photos, { recursive: true });
+    await writeFile(join(paths.photos, "door.jpg"), "jpeg");
+    await mkdir(join(paths.home, "models"), { recursive: true });
+    await writeFile(paths.config, "{}");
+
+    const result = await uninstall({ yes: true, all: true });
+
+    expect(existsSync(join(paths.agent, "routines", "walk-in.md"))).toBe(true);
+    expect(existsSync(join(paths.photos, "door.jpg"))).toBe(true);
+    expect(existsSync(paths.config)).toBe(false);
+    expect(existsSync(join(paths.home, "models"))).toBe(false);
+    expect(result.out).toContain(`Kept your routines and profile in ${paths.agent}`);
+  });
+
   it("removes an npm copy with npm, under its prefix", async () => {
     const result = await uninstall({
       yes: true,
