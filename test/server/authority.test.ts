@@ -11,6 +11,7 @@ import {
   authorityName,
   createAuthority,
   createServerCertificate,
+  credentialsCover,
   isLocalAddress,
   isLocalName,
   issuedBy,
@@ -179,6 +180,23 @@ describe("loadOrCreateCertificate with Varys's authority", () => {
     expect(names).toContain("IP Address:10.0.0.2");
     expect(names).not.toContain("example.com");
     expect(names).not.toContain("8.8.8.8");
+  });
+
+  it("signs itself a certificate for an address its authority may not vouch for, with the same key", async () => {
+    const withPublic = { ...names, addresses: [...names.addresses, "203.0.113.9"] };
+    const first = await loadOrCreateCertificate(dir, withPublic);
+    expect(first.outside).toBeDefined();
+    const outside = new X509Certificate(first.outside ?? "");
+    expect(outside.checkIP("203.0.113.9")).toBe("203.0.113.9");
+    expect(outside.verify(outside.publicKey)).toBe(true);
+    expect(keyFingerprint(first.outside ?? "")).toBe(keyFingerprint(first.cert));
+    expect(credentialsCover(first, withPublic)).toBe(true);
+    // Kept, so a phone there that accepted it isn't asked again.
+    const second = await loadOrCreateCertificate(dir, withPublic);
+    expect(second).toMatchObject({ generated: false, outside: first.outside, cert: first.cert });
+    // And none for a computer with only local addresses.
+    expect((await loadOrCreateCertificate(dir, names)).outside).toBeUndefined();
+    expect(credentialsCover({ cert: first.cert }, withPublic)).toBe(false);
   });
 
   it("replaces an authority near its end, and the certificate it signed", async () => {

@@ -12,6 +12,7 @@ import { mkdir, readFile } from "node:fs/promises";
 import { isIPv4, isIPv6 } from "node:net";
 import { hostname } from "node:os";
 import { join } from "node:path";
+import { defined } from "../core/defined.js";
 import { writePrivateFile } from "../core/files.js";
 import { errorCode } from "../core/unknown.js";
 import {
@@ -298,9 +299,13 @@ function commonNameOf(cert: X509Certificate): string {
   return line.slice(3);
 }
 
-/** True when the certificate is still valid for a while and covers every name we serve. */
-export function certificateCovers(cert: string, options: CertificateOptions): boolean {
-  const now = options.now ?? new Date();
+/** True when the certificate is valid for a while yet and covers every one of these names. */
+function coversAll(
+  cert: string,
+  hostnames: readonly string[],
+  addresses: readonly string[],
+  now: Date,
+): boolean {
   let parsed: X509Certificate;
   try {
     parsed = new X509Certificate(cert);
@@ -309,13 +314,37 @@ export function certificateCovers(cert: string, options: CertificateOptions): bo
   }
   if (new Date(parsed.validFrom).getTime() > now.getTime()) return false;
   if (new Date(parsed.validTo).getTime() < now.getTime() + RENEW_BEFORE_DAYS * DAY_MS) return false;
-  // Names Varys's authority may not vouch for are never covered; asking for them again would
-  // only make a new certificate each time.
   return (
-    options.hostnames.filter(isLocalName).every((name) => parsed.checkHost(name) !== undefined) &&
-    options.addresses
-      .filter(isLocalAddress)
-      .every((address) => parsed.checkIP(address) !== undefined)
+    hostnames.every((name) => parsed.checkHost(name) !== undefined) &&
+    addresses.every((address) => parsed.checkIP(address) !== undefined)
+  );
+}
+
+/**
+ * True when the certificate is still valid for a while and covers every name we serve that
+ * Varys's authority may vouch for. The others are never in it; asking for them again would only
+ * make a new certificate each time.
+ */
+export function certificateCovers(cert: string, options: CertificateOptions): boolean {
+  return coversAll(
+    cert,
+    options.hostnames.filter(isLocalName),
+    options.addresses.filter(isLocalAddress),
+    options.now ?? new Date(),
+  );
+}
+
+/** True when the certificates cover every name and address we serve, outside ones too. */
+export function credentialsCover(
+  credentials: Pick<LoadedCredentials, "cert" | "outside">,
+  options: CertificateOptions,
+): boolean {
+  const outside = options.addresses.filter((address) => !isLocalAddress(address));
+  return (
+    certificateCovers(credentials.cert, options) &&
+    (outside.length === 0 ||
+      (credentials.outside !== undefined &&
+        coversAll(credentials.outside, [], outside, options.now ?? new Date())))
   );
 }
 
@@ -401,6 +430,11 @@ async function readIfExists(path: string): Promise<string | undefined> {
 export interface LoadedCredentials extends TlsCredentials {
   /** Varys's own authority, which signed `cert`: the certificate a device trusts once. */
   authority: string;
+  /**
+   * For addresses the authority may not vouch for, such as a public one: a certificate Varys
+   * signs itself, with the same key, as before it had an authority. Devices there accept it once.
+   */
+  outside?: string;
   generated: boolean;
 }
 
@@ -475,29 +509,63 @@ export async function loadOrCreateCertificate(
   const keyPath = join(certsDir, "server.key");
   const authority = await loadOrCreateAuthority(certsDir, options.now);
   const [cert, key] = await Promise.all([readIfExists(certPath), readIfExists(keyPath)]);
+  const wanted = [...new Set([...options.addresses, ...alsoCover])];
+  const now = wanted.map((address) => ipBytes(address).toString("hex"));
+  const earlier = (from: string | undefined, local: boolean) =>
+    coveredAddresses(from)
+      .filter(
+        (address) =>
+          isLocalAddress(address) === local && !now.includes(ipBytes(address).toString("hex")),
+      )
+      .slice(0, keptAddresses);
+
+  let server: TlsCredentials & { generated: boolean };
   if (
     cert !== undefined &&
     key !== undefined &&
     certificateCovers(cert, options) &&
     keyMatches(cert, key) &&
     issuedBy(cert, authority.cert)
-  )
-    return { cert, key, authority: authority.cert, generated: false };
-  const wanted = [...new Set([...options.addresses, ...alsoCover])];
-  const now = wanted.map((address) => ipBytes(address).toString("hex"));
-  const earlier = coveredAddresses(cert)
-    .filter((address) => isLocalAddress(address) && !now.includes(ipBytes(address).toString("hex")))
-    .slice(0, keptAddresses);
-  const created = createServerCertificate(
+  ) {
+    server = { cert, key, generated: false };
+  } else {
+    const created = createServerCertificate(
+      {
+        ...options,
+        hostnames: options.hostnames.filter(isLocalName),
+        addresses: [...wanted, ...earlier(cert, true)].filter(isLocalAddress),
+      },
+      authority,
+      usableKey(key),
+    );
+    await writePrivateFile(keyPath, created.key);
+    await writePrivateFile(certPath, created.cert);
+    server = { ...created, generated: true };
+  }
+
+  const outsidePath = join(certsDir, "outside.crt");
+  const needed = options.addresses.filter((address) => !isLocalAddress(address));
+  const loaded = { cert: server.cert, key: server.key, authority: authority.cert };
+  if (needed.length === 0) return { ...loaded, generated: server.generated };
+  const outside = await readIfExists(outsidePath);
+  if (
+    outside !== undefined &&
+    coversAll(outside, [], needed, options.now ?? new Date()) &&
+    keyMatches(outside, server.key)
+  ) {
+    return { ...loaded, outside, generated: server.generated };
+  }
+  const created = createSelfSignedCertificate(
     {
-      ...options,
-      hostnames: options.hostnames.filter(isLocalName),
-      addresses: [...wanted, ...earlier].filter(isLocalAddress),
+      hostnames: [],
+      addresses: [
+        ...wanted.filter((address) => !isLocalAddress(address)),
+        ...earlier(outside, false),
+      ],
+      ...defined({ now: options.now }),
     },
-    authority,
-    usableKey(key),
+    createPrivateKey(server.key),
   );
-  await writePrivateFile(keyPath, created.key);
-  await writePrivateFile(certPath, created.cert);
-  return { ...created, authority: authority.cert, generated: true };
+  await writePrivateFile(outsidePath, created.cert);
+  return { ...loaded, outside: created.cert, generated: true };
 }

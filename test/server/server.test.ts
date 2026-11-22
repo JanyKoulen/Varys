@@ -1,5 +1,6 @@
 import { X509Certificate } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { isLocalAddress } from "../../src/server/certificate.js";
 import { lanAddresses } from "../../src/server/network.js";
 import {
   closed,
@@ -260,7 +261,11 @@ describe.skipIf(lanAddress === undefined)("https server reached over the network
   });
 
   it("serves the sensor page", async () => {
-    const res = await httpsGet(`https://${lanAddress}:${t.server.port}/sensor/`, { ca: t.ca });
+    // An address Varys's authority may vouch for gets its certificate; any other, such as a
+    // container's, the one Varys signs itself.
+    const ca = lanAddress !== undefined && isLocalAddress(lanAddress) ? t.ca : t.outside;
+    expect(ca).toBeDefined();
+    const res = await httpsGet(`https://${lanAddress}:${t.server.port}/sensor/`, { ca: ca ?? "" });
     expect(res.status).toBe(200);
     expect(t.server.sensorUrls).toEqual([`https://${lanAddress}:${t.server.port}/sensor/`]);
   });

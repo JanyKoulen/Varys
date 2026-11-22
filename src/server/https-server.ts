@@ -10,7 +10,7 @@ import type { Duplex } from "node:stream";
 import { type WebSocket, WebSocketServer } from "ws";
 import { errorMessage } from "../core/unknown.js";
 import { hostnameOf, isLocalRequest, isSameOrigin, originOf } from "./access.js";
-import { certificateDer, type TlsCredentials } from "./certificate.js";
+import { certificateDer, isLocalAddress, type TlsCredentials } from "./certificate.js";
 import { SECURITY_HEADERS, sendText, serveFile } from "./static-files.js";
 
 export interface SocketChannel {
@@ -28,6 +28,8 @@ export interface SocketChannel {
 /** The server's certificate and key, and the authority that signed it, which devices trust. */
 export interface ServerCredentials extends TlsCredentials {
   authority?: string;
+  /** With the same key, for connections to an address the authority may not vouch for. */
+  outside?: string;
 }
 
 /**
@@ -170,11 +172,18 @@ export interface HttpsServer {
 
 export function createHttpsServer(options: HttpsServerOptions): HttpsServer {
   const tls = createTlsServer({ cert: options.credentials.cert, key: options.credentials.key });
+  // A connection to an address Varys's authority may not vouch for, such as a public one, gets
+  // the certificate Varys signs itself instead.
+  const outsideTls = createTlsServer({
+    cert: options.credentials.outside ?? options.credentials.cert,
+    key: options.credentials.key,
+  });
   let credentials = options.credentials;
   const plain = createHttpServer();
 
   for (const [web, secure] of [
     [tls, true],
+    [outsideTls, true],
     [plain, false],
   ] as const) {
     web.on("request", (request, response) => {
@@ -242,10 +251,17 @@ export function createHttpsServer(options: HttpsServerOptions): HttpsServer {
     });
   };
   tls.on("upgrade", upgrade(true));
+  outsideTls.on("upgrade", upgrade(true));
   plain.on("upgrade", upgrade(false));
 
   // Phones that have not accepted the certificate yet abort the handshake; that is expected.
   tls.on("tlsClientError", () => {});
+  outsideTls.on("tlsClientError", () => {});
+  const secureServerFor = (socket: Socket) => {
+    const address = socket.localAddress ?? "";
+    const unmapped = address.toLowerCase().startsWith("::ffff:") ? address.slice(7) : address;
+    return credentials.outside !== undefined && !isLocalAddress(unmapped) ? outsideTls : tls;
+  };
 
   const connections = new Set<Socket>();
   const server = createNetServer((socket) => {
@@ -258,7 +274,7 @@ export function createHttpsServer(options: HttpsServerOptions): HttpsServer {
       socket.setTimeout(0);
       socket.pause();
       socket.unshift(first);
-      (first[0] === TLS_HANDSHAKE ? tls : plain).emit("connection", socket);
+      (first[0] === TLS_HANDSHAKE ? secureServerFor(socket) : plain).emit("connection", socket);
       process.nextTick(() => socket.resume());
     });
   });
@@ -274,12 +290,15 @@ export function createHttpsServer(options: HttpsServerOptions): HttpsServer {
     },
     closeAllConnections() {
       tls.closeAllConnections();
+      outsideTls.closeAllConnections();
       plain.closeAllConnections();
       for (const socket of connections) socket.destroy();
     },
     setCredentials(next) {
       credentials = next;
       tls.setSecureContext({ cert: next.cert, key: next.key });
+      if (next.outside !== undefined)
+        outsideTls.setSecureContext({ cert: next.outside, key: next.key });
     },
   };
 }

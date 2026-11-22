@@ -30,7 +30,7 @@ import {
 import { MAC_AUDIO_DEVICE_ID, MAC_AUDIO_NAME } from "../sensors/mac-audio.js";
 import { COMPUTER_DEVICE_ID, namedApart } from "../sensors/protocol.js";
 import { type ActivityLog, createActivityLog } from "./activity.js";
-import { certificateCovers, loadOrCreateCertificate } from "./certificate.js";
+import { credentialsCover, loadOrCreateCertificate } from "./certificate.js";
 import { createConsoleChannel } from "./console-channel.js";
 import { type DeviceInfo, openDeviceStore } from "./devices.js";
 import { createHttpsServer } from "./https-server.js";
@@ -420,7 +420,7 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
   const followNetwork = async () => {
     const next = currentNetwork();
     const moved = next.addresses.join() !== addresses.join();
-    const covered = certificateCovers(credentials.cert, certificateFor(next.certified));
+    const covered = credentialsCover(credentials, certificateFor(next.certified));
     if (following || (!moved && covered)) return;
     following = true;
     try {
@@ -434,7 +434,7 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
         certificateFor(next.certified),
         next.addresses,
       );
-      if (renewed.cert !== credentials.cert) {
+      if (renewed.cert !== credentials.cert || renewed.outside !== credentials.outside) {
         credentials = renewed;
         setCredentials(renewed);
       }

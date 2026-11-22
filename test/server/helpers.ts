@@ -11,6 +11,11 @@ export interface TestServer {
   server: RunningServer;
   home: string;
   ca: string;
+  /**
+   * The certificate Varys signs itself for addresses its authority may not vouch for, such as a
+   * container's; undefined when it has none.
+   */
+  outside: string | undefined;
   origin: string;
   cleanup(): Promise<void>;
 }
@@ -34,10 +39,12 @@ export async function startTestServer(options: StartOptions = {}): Promise<TestS
     ...options,
   });
   const ca = await readFile(join(home, "certs", "authority.crt"), "utf8");
+  const outside = await readFile(join(home, "certs", "outside.crt"), "utf8").catch(() => undefined);
   return {
     server,
     home,
     ca,
+    outside,
     origin: `https://localhost:${server.port}`,
     async cleanup() {
       await server.close();
