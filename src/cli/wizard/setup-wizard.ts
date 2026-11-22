@@ -193,10 +193,7 @@ export async function runSetupPart(deps: WizardDependencies, part: SetupPart): P
         break;
     }
     if (missing > 0) {
-      p.outro(
-        "Saved, but a download didn't finish. `varys setup " + part + "` tries again.",
-        "work",
-      );
+      p.outro(`Saved, but a download didn't finish. \`varys setup ${part}\` tries again.`, "work");
       return 1;
     }
     p.outro(

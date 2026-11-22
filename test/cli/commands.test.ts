@@ -741,7 +741,7 @@ describe("varys commands", () => {
     expect(calls).toEqual([["now", { place: "desk" }]]);
     expect(await exec(["now", "--minutes", "30"], { client })).toMatchObject({ code: 0 });
     expect(await exec(["now", "--minutes", "half"], { client })).toMatchObject({
-      code: 1,
+      code: 2,
       err: expect.stringContaining("--minutes takes a whole number from 1 to 60"),
     });
     expect(calls).toEqual([
@@ -1408,7 +1408,7 @@ describe("varys commands", () => {
         { client },
       );
       expect(result.code).toBe(0);
-      expect(result.out).toMatch(/^Waiting for doorbell until /);
+      expect(result.out).toMatch(/^Waiting for doorbell until \d\d:\d\d\./);
       expect(calls).toEqual([
         [
           "when",
@@ -1420,7 +1420,9 @@ describe("varys commands", () => {
     it("lists what Varys waits for", async () => {
       const { client } = fakeClient();
       const result = await exec(["when"], { client });
-      expect(result.out).toMatch(/^doorbell: for Claude, says "Someone's at the door.", until /);
+      expect(result.out).toMatch(
+        /^doorbell: for Claude, says "Someone's at the door.", until \d\d:\d\d$/m,
+      );
       expect(result.out).toContain("varys when --cancel <event>");
     });
 

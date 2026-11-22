@@ -27,6 +27,10 @@ describe("when a routine runs, in words", () => {
     expect(runsWhen({ on: "schedule", schedule: { every: 30 * 60_000 } })).toBe("every 30 minutes");
     expect(runsWhen({ on: "schedule", schedule: { every: 3 * 3_600_000 } })).toBe("every 3 hours");
     expect(runsWhen({ on: "schedule", schedule: { every: 86_400_000 } })).toBe("every day");
+    expect(runsWhen({ on: "schedule", schedule: { every: 90_000 } })).toBe("every 90 seconds");
+    expect(runsWhen({ on: "schedule", schedule: { every: 25 * 3_600_000 } })).toBe(
+      "every 25 hours",
+    );
     expect(runsWhen({ on: "schedule", schedule: { at: ["08:30"] } })).toBe("at 08:30 every day");
     expect(
       runsWhen({ on: "schedule", schedule: { at: ["08:30", "18:00"], days: ["sat", "sun"] } }),

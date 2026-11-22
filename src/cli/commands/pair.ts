@@ -35,7 +35,7 @@ export const command: Command = {
         output.out("  Varys found no network address for devices to reach it on.");
       }
       try {
-        const cert = await readFile(join(paths.home, "certs", "server.crt"), "utf8");
+        const cert = await readFile(join(paths.certs, "server.crt"), "utf8");
         output.out(`  Its key's SHA-256 fingerprint: ${keyFingerprint(cert)}`);
       } catch {
         // No certificate yet; Varys makes one when it starts.

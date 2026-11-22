@@ -25,7 +25,7 @@ export const command: Command = {
       (!Number.isInteger(minutes) || minutes < 1 || minutes > maxLookBackMinutes)
     ) {
       output.err(`--minutes takes a whole number from 1 to ${maxLookBackMinutes}.`);
-      return 1;
+      return 2;
     }
     try {
       output.out(

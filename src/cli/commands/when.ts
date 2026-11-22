@@ -1,4 +1,5 @@
 import { parseArgs } from "node:util";
+import { clockTime } from "../../core/clock.js";
 import { defined } from "../../core/defined.js";
 import { parseDuration } from "../../routines/duration.js";
 import { maxWatchMs, watchEventProblem } from "../../senses/watches.js";
@@ -53,10 +54,7 @@ export const command: Command = {
         const watches = await client.watches();
         if (watches.length === 0) output.out("Varys isn't waiting for anything.");
         for (const watch of watches) {
-          const until = new Date(watch.until).toLocaleTimeString([], {
-            hour: "2-digit",
-            minute: "2-digit",
-          });
+          const until = clockTime(watch.until);
           const place = watch.place === undefined ? "" : ` in ${watch.place}`;
           const say = watch.say === undefined ? "" : `, says "${watch.say}"`;
           output.out(`${watch.event}${place}: for ${watch.by}${say}, until ${until}`);
@@ -83,10 +81,7 @@ export const command: Command = {
         ...(withinMs === undefined ? {} : { withinMs: Math.max(60_000, withinMs) }),
         by: "a script",
       });
-      const until = new Date(watch.until).toLocaleTimeString([], {
-        hour: "2-digit",
-        minute: "2-digit",
-      });
+      const until = clockTime(watch.until);
       const senses =
         watch.lookout !== undefined
           ? ` Varys is ${watch.lookout}.`

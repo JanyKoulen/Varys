@@ -6,7 +6,9 @@ import type { Trigger } from "./routine.js";
 const either = (words: readonly string[]) => listed(words, "or");
 
 function every(ms: number): string {
-  const minutes = Math.round(ms / 60_000);
+  // A schedule runs at most once a minute, but `every: 90s` is still not whole minutes.
+  if (ms % 60_000 !== 0) return `every ${Math.round(ms / 1000)} seconds`;
+  const minutes = ms / 60_000;
   if (minutes % 1440 === 0) return minutes === 1440 ? "every day" : `every ${minutes / 1440} days`;
   if (minutes % 60 === 0) return minutes === 60 ? "every hour" : `every ${minutes / 60} hours`;
   return minutes === 1 ? "every minute" : `every ${minutes} minutes`;

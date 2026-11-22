@@ -6,6 +6,7 @@ import {
   maxLookBackMinutes,
   maxObserveSeconds,
 } from "../control/control-protocol.js";
+import { clockTime } from "../core/clock.js";
 import { defined } from "../core/defined.js";
 import { customEventNameProblem } from "../core/events.js";
 import { soundEventNames } from "../core/sounds.js";
@@ -586,10 +587,7 @@ const when = tool({
       ...(tellable ? { agent } : {}),
       ...defined({ by: from }),
     });
-    const until = new Date(watch.until).toLocaleTimeString([], {
-      hour: "2-digit",
-      minute: "2-digit",
-    });
+    const until = clockTime(watch.until);
     const then = tellable
       ? " This session gets a message when it happens; end your turn now instead of waiting."
       : "";
