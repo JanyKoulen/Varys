@@ -1,11 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CustomEvent } from "../../src/core/events.js";
-import { encodeJpeg } from "../../src/vision/image.js";
 import { brightness, createLightWatcher, lightsCameOn } from "../../src/vision/lights.js";
-
-function grey(level: number, width = 32, height = 24): Uint8Array {
-  return encodeJpeg({ width, height, data: new Uint8Array(width * height * 3).fill(level) }, 90);
-}
 
 function harness() {
   let clock = 0;
@@ -14,7 +9,7 @@ function harness() {
   /** Shows one frame a second later than the last. */
   const show = (level: number, deviceId = "desk") => {
     clock += 1000;
-    watcher.check(deviceId, grey(level));
+    watcher.observe(deviceId, level);
   };
   return { watcher, events, show, advance: (ms: number) => (clock += ms) };
 }
@@ -75,7 +70,7 @@ describe("lights watcher", () => {
     const { watcher, events, show } = harness();
     show(10);
     // Same instant: not checked.
-    watcher.check("desk", grey(200));
+    watcher.observe("desk", 200);
     watcher.forget("desk");
     show(200);
     expect(events).toEqual([]);
@@ -90,11 +85,5 @@ describe("lights watcher", () => {
     advance(1000);
     watcher.observe("desk", 150);
     expect(events).toEqual([expect.objectContaining({ name: "lights_on", deviceId: "desk" })]);
-  });
-
-  it("ignores frames it can't decode", () => {
-    const { watcher, events } = harness();
-    watcher.check("desk", new Uint8Array([1, 2, 3]));
-    expect(events).toEqual([]);
   });
 });

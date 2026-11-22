@@ -10,7 +10,7 @@ import { decodeJpeg, encodeJpeg, fitWithin, resizeRgb } from "./image.js";
 export const framesFolder = "varys-frames";
 
 /** A frame handed to a routine run. Cloud vision providers will add their own variants. */
-export interface FileFrame {
+interface FileFrame {
   kind: "file";
   path: string;
   /** Path relative to the agent working folder, for the prompt. */
@@ -115,7 +115,7 @@ export async function removeLeftoverFrames(workDir: string): Promise<number> {
 }
 
 /** How long a picture an agent took with `varys look` or `varys watch` is kept for it to read. */
-export const pictureKeepMs = 60 * 60_000;
+const pictureKeepMs = 60 * 60_000;
 
 /**
  * Deletes the pictures in `dir` older than `keepMs`: those `varys look` and `varys watch` save

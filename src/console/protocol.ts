@@ -20,7 +20,7 @@ export const consoleClientMessage = z.discriminatedUnion("type", [
 ]);
 export type ConsoleClientMessage = z.infer<typeof consoleClientMessage>;
 
-export const consoleDevice = z.object({
+const consoleDevice = z.object({
   id: z.string(),
   name: z.string(),
   pairedAt: z.string(),
@@ -38,7 +38,7 @@ const perRole = <T extends z.ZodMiniType>(schema: T) =>
   z.object({ microphone: schema, camera: schema, speaker: schema });
 
 /** A place and the device that hears, sees and speaks for it. */
-export const consolePlace = z.object({
+const consolePlace = z.object({
   id: z.string(),
   name: z.string(),
   /** The device picked for each role, as config.json names it; missing means automatic. */
@@ -51,10 +51,10 @@ export const consolePlace = z.object({
 export type ConsolePlace = z.infer<typeof consolePlace>;
 
 /** What a timeline entry is about: something heard, seen, done by an agent, or said. */
-export const timelineKind = z.enum(["heard", "seen", "done", "said"]);
+const timelineKind = z.enum(["heard", "seen", "done", "said"]);
 export type TimelineKind = z.infer<typeof timelineKind>;
 
-export const activityEntry = z.object({
+const activityEntry = z.object({
   at: z.string(),
   text: z.string(),
   kind: z.exactOptional(timelineKind),
@@ -63,7 +63,7 @@ export const activityEntry = z.object({
 });
 export type ActivityEntry = z.infer<typeof activityEntry>;
 
-export const agentUsage = z.object({
+const agentUsage = z.object({
   agent: z.string(),
   runs: z.number(),
   inputTokens: z.number(),
@@ -73,15 +73,15 @@ export const agentUsage = z.object({
 export type AgentUsage = z.infer<typeof agentUsage>;
 
 /** Token use on one local day, e.g. "2026-10-21". */
-export const usageDay = z.object({ date: z.string(), agents: z.array(agentUsage) });
+const usageDay = z.object({ date: z.string(), agents: z.array(agentUsage) });
 export type UsageDay = z.infer<typeof usageDay>;
 
 /** What the voice is doing right now, as the terminal view says it. */
-export const liveVoice = z.enum(["no mic", "ready", "listening", "working", "asking", "speaking"]);
+const liveVoice = z.enum(["no mic", "ready", "listening", "working", "asking", "speaking"]);
 export type LiveVoice = z.infer<typeof liveVoice>;
 
 /** What the console's live panel draws: the voice, and how loud the microphone is. */
-export const liveState = z.object({
+const liveState = z.object({
   voice: liveVoice,
   /** The microphone's level over the last moments, oldest first, each 0 to 1. */
   levels: z.array(z.number()),
@@ -105,7 +105,7 @@ export const liveState = z.object({
 export type LiveState = z.infer<typeof liveState>;
 
 /** A small picture of what the place's camera sees, with the faces and sounds Varys found. */
-export const eyeState = z.object({
+const eyeState = z.object({
   camera: z.string(),
   /** A small JPEG, as a data URL. */
   image: z.string(),

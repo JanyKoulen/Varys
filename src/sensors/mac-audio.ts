@@ -61,7 +61,7 @@ const NOT_ALLOWED_HINT = "other apps are playing but Varys hears none of it";
 const OTHER_SOUND_MS = 2000;
 
 /** The Mac's output volume, through AppleScript; none for an output that has no volume. */
-export const macOutputVolume: Pick<DeviceVolume, "read" | "write"> = {
+const macOutputVolume: Pick<DeviceVolume, "read" | "write"> = {
   async read() {
     const { stdout } = await run("osascript", ["-e", "output volume of (get volume settings)"]);
     const level = Number(stdout.trim());

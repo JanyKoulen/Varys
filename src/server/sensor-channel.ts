@@ -59,7 +59,7 @@ export interface SensorChannelOptions {
  * while the socket takes a whole photo once a device is in: without this, anyone on the network
  * could open sockets that each make Varys hold megabytes it never asked for.
  */
-export const UNAUTHENTICATED_BYTES = 64 * 1024;
+const UNAUTHENTICATED_BYTES = 64 * 1024;
 
 export function createSensorChannel(
   options: SensorChannelOptions,

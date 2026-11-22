@@ -85,7 +85,7 @@ async function readStore(path: string): Promise<StoredDevice[]> {
  * `name`, or "name 2", "name 3" and so on when a paired device has it: two family phones that
  * both kept "iPhone" can then be told apart, by the user and in what Varys says.
  */
-export function unusedName(name: string, taken: readonly string[]): string {
+function unusedName(name: string, taken: readonly string[]): string {
   const used = new Set(taken.map((each) => each.trim().toLowerCase()));
   if (!used.has(name.trim().toLowerCase())) return name;
   for (let count = 2; ; count++) {

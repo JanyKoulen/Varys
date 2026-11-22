@@ -609,7 +609,7 @@ function windowsSourcePath(): string {
 }
 
 /** The C# compiler that ships with Windows, as part of .NET Framework 4. */
-export function findWindowsCompiler(env: NodeJS.ProcessEnv = process.env): string | undefined {
+function findWindowsCompiler(env: NodeJS.ProcessEnv = process.env): string | undefined {
   const windows = env.SystemRoot ?? env.windir ?? env.WINDIR ?? "C:\\Windows";
   for (const folder of ["Framework64", "Framework"]) {
     const path = join(windows, "Microsoft.NET", folder, "v4.0.30319", "csc.exe");
@@ -623,7 +623,7 @@ export function findWindowsCompiler(env: NodeJS.ProcessEnv = process.env): strin
  * whenever its source changes. Nothing is downloaded and nothing needs signing. Returns its
  * path, or why it can't.
  */
-export async function buildWindowsAudio(
+async function buildWindowsAudio(
   binDir: string,
   log: (line: string) => void,
   compiler = findWindowsCompiler(),

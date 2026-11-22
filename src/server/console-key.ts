@@ -14,7 +14,7 @@ import { writePrivateFile } from "../core/files.js";
 export const CONSOLE_KEY_PARAM = "key";
 
 /** The cookie that holds the key once the link was opened, so the address bar can drop it. */
-export const CONSOLE_COOKIE = "varys-console";
+const CONSOLE_COOKIE = "varys-console";
 
 /** 128 random bits, short enough for the link to fit on one line of the terminal view. */
 const KEY_PATTERN = /^[A-Za-z0-9_-]{22,64}$/;

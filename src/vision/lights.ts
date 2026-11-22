@@ -1,6 +1,5 @@
 import type { CustomEvent } from "../core/events.js";
-import type { JpegBytes } from "../core/providers.js";
-import { decodeJpeg, type RgbImage } from "./image.js";
+import type { RgbImage } from "./image.js";
 
 export interface LightWatcherOptions {
   publish: (event: CustomEvent) => void;
@@ -12,9 +11,10 @@ export interface LightWatcherOptions {
 }
 
 export interface LightWatcher {
-  /** Looks at one frame. Cheap to call for every frame: most are skipped. */
-  check(deviceId: string, frame: JpegBytes): void;
-  /** Like `check`, for a frame whose brightness was already measured, e.g. by the detector. */
+  /**
+   * Takes a frame's brightness, as the detector measured it in its own thread. Cheap to call for
+   * every frame: most are skipped.
+   */
   observe(deviceId: string, level: number): void;
   forget(deviceId: string): void;
 }
@@ -86,17 +86,6 @@ export function createLightWatcher(options: LightWatcherOptions): LightWatcher {
   };
 
   return {
-    check(deviceId, frame) {
-      const time = now();
-      if (!due(deviceId, time)) return;
-      let level: number;
-      try {
-        level = brightness(decodeJpeg(frame, { maxMegapixels: 4 }));
-      } catch {
-        return;
-      }
-      observe(deviceId, level, time);
-    },
     observe(deviceId, level) {
       const time = now();
       if (due(deviceId, time)) observe(deviceId, level, time);

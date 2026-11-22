@@ -7,7 +7,7 @@ import { startSpeechPacer } from "./speech-pacer.js";
 // docs/devices.md.
 
 /** What the device said about its audio when it started sending it. */
-export interface SocketAudioSettings {
+interface SocketAudioSettings {
   /** Samples per second, both ways. */
   sampleRate: number;
   /** Whether it plays Varys's speech; a device with only a microphone is sent nothing. */

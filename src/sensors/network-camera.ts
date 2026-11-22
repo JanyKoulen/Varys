@@ -16,7 +16,7 @@ import { decoded, redact } from "./redact.js";
 // docs/devices.md.
 
 /** One entry of `cameras` in config.json. */
-export const networkCameraEntry = z
+const networkCameraEntry = z
   .object({
     name: deviceName,
     /** Where its picture comes from; a user name and password can be in the address. */
@@ -44,7 +44,7 @@ export const networkCameraEntry = z
 
 export type NetworkCameraSettings = z.infer<typeof networkCameraEntry>;
 
-export const DEFAULT_FRAMES_PER_SECOND = 2;
+const DEFAULT_FRAMES_PER_SECOND = 2;
 
 /** A camera's device id, from its name: "Front door" is "camera-front-door". */
 export function cameraDeviceId(name: string): string {

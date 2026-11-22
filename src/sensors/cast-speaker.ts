@@ -185,7 +185,7 @@ function parse(message: CastMessage): Json | undefined {
 export class CastFetchError extends Error {}
 
 /** What to do when a speaker can't fetch Varys's lines, for the log. */
-export function castFetchAdvice(platform: NodeJS.Platform = process.platform): string {
+function castFetchAdvice(platform: NodeJS.Platform = process.platform): string {
   return platform === "darwin"
     ? "let node accept incoming connections: System Settings > Network > Firewall > Options"
     : "let other devices on the network reach this computer through its firewall";
@@ -677,7 +677,7 @@ const SEARCH_MS = 60_000;
 const CAST_PORT = 8009;
 
 /** Whether something answers at the address, e.g. a speaker config.json gives by address. */
-export function answers(address: string, port: number, timeoutMs = 3000): Promise<boolean> {
+function answers(address: string, port: number, timeoutMs = 3000): Promise<boolean> {
   return new Promise((resolve) => {
     const socket = createConnection({ host: address, port, timeout: timeoutMs });
     const finish = (ok: boolean) => {

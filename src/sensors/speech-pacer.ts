@@ -10,13 +10,13 @@ const TICK_MS = 10;
  * Each time Varys starts talking after a pause, the device gets this much silence first: a
  * cushion that rides out a busy moment in Varys or on the network without a break in its voice.
  */
-export const LEAD_SAMPLES = (CALL_SAMPLE_RATE * 120) / 1000;
+const LEAD_SAMPLES = (CALL_SAMPLE_RATE * 120) / 1000;
 /**
  * After this much silence nothing more is handed on until Varys talks again. The device runs
  * dry and starts afresh next time, so its clock and Varys's never drift apart over a long day,
  * and a quiet device costs nothing on the network.
  */
-export const QUIET_FRAMES = 500 / FRAME_MS;
+const QUIET_FRAMES = 500 / FRAME_MS;
 /** Further behind than this (a stalled event loop), the pacer skips ahead instead of bursting. */
 const MAX_CATCH_UP_FRAMES = 10;
 

@@ -66,8 +66,6 @@ export const faceModels: readonly ModelSpec[] = [
   models["face-embedder-sface"],
 ];
 
-export type ModelId = keyof typeof models;
-
 /** `home` overrides the Varys home folder, otherwise ~/.varys or VARYS_HOME is used. */
 function modelsDir(home?: string): string {
   return varysPaths(home === undefined ? process.env : { VARYS_HOME: home }).models;

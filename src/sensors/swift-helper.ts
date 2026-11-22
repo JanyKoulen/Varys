@@ -13,7 +13,7 @@ import { errorMessage, isRecord } from "../core/unknown.js";
 const run = promisify(execFile);
 
 /** A helper's source in native/, e.g. "mac-camera.swift". */
-export function swiftSource(file: string): string {
+function swiftSource(file: string): string {
   return fileURLToPath(new URL(`../../native/${file}`, import.meta.url));
 }
 

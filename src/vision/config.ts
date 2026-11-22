@@ -13,9 +13,9 @@ const rfDetrNano = z
   })
   .strict();
 
-export const detectorConfigSchema = z.discriminatedUnion("provider", [rfDetrNano]);
+const detectorConfigSchema = z.discriminatedUnion("provider", [rfDetrNano]);
 
-export const presenceConfigSchema = z
+const presenceConfigSchema = z
   .object({
     /** Frames checked per second on each camera. */
     framesPerSecond: z.number().min(0.2).max(10).default(3),
@@ -49,7 +49,7 @@ const agentLook = z
   })
   .strict();
 
-export const lookConfigSchema = z.discriminatedUnion("provider", [agentLook]);
+const lookConfigSchema = z.discriminatedUnion("provider", [agentLook]);
 
 // Telling the user from other people by face. Varys learns the face from the times the user's
 // voice is heard while one face is in view, and keeps only numbers for it, never a picture.
@@ -59,7 +59,7 @@ const facesConfigSchema = z
   })
   .strict();
 
-export const visionConfigSchema = z
+const visionConfigSchema = z
   .object({
     detector: detectorConfigSchema.prefault({ provider: "rf-detr-nano" }),
     presence: presenceConfigSchema.prefault({}),
@@ -71,8 +71,6 @@ export const visionConfigSchema = z
 
 export type DetectorConfig = z.infer<typeof detectorConfigSchema>;
 export type PresenceConfig = z.infer<typeof presenceConfigSchema>;
-export type ObjectsConfig = z.infer<typeof objectsConfigSchema>;
-export type FacesConfig = z.infer<typeof facesConfigSchema>;
 export type LookConfig = z.infer<typeof lookConfigSchema>;
 export type VisionConfig = z.infer<typeof visionConfigSchema>;
 

@@ -384,11 +384,6 @@ function authorityUsable(cert: string, key: string, now: Date): boolean {
   }
 }
 
-/** The SHA-256 fingerprint of a whole certificate, as AA:BB:…, as phones show it. */
-export function certificateFingerprint(cert: string): string {
-  return new X509Certificate(cert).fingerprint256;
-}
-
 /** A certificate in DER, the form phones install. */
 export function certificateDer(cert: string): Buffer {
   return new X509Certificate(cert).raw;

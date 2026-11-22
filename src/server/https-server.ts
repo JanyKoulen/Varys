@@ -34,7 +34,7 @@ export interface SocketChannel {
 }
 
 /** The server's certificate and key, and the authority that signed it, which devices trust. */
-export interface ServerCredentials extends TlsCredentials {
+interface ServerCredentials extends TlsCredentials {
   authority?: string;
   /** With the same key, for connections to an address the authority may not vouch for. */
   outside?: string;

@@ -20,7 +20,7 @@ import {
 // runs without a wake word of its own. A satellite talks to one server at a time: one that
 // Home Assistant uses is taken out of Home Assistant first. See docs/devices.md.
 
-export const DEFAULT_PORT = 10_700;
+const DEFAULT_PORT = 10_700;
 
 /** `host` or `host:port`, `[v6]:port` for an IPv6 address with a port. */
 function parseAddress(address: string): { host: string; port: number } | undefined {

@@ -6,8 +6,6 @@ import { writePrivateFile } from "../core/files.js";
 import type { TokenUsage } from "../core/providers.js";
 import { errorCode, errorMessage } from "../core/unknown.js";
 
-export type { UsageDay };
-
 const storeFile = z.object({
   version: z.literal(1),
   days: z.array(

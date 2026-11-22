@@ -2,7 +2,7 @@ import * as z from "zod/mini";
 
 const token = z.string().check(z.regex(/^[A-Za-z0-9_-]{43}$/));
 
-export const deviceName = z.string().check(
+const deviceName = z.string().check(
   z.trim(),
   z.minLength(1),
   z.maxLength(40),
@@ -112,7 +112,7 @@ export const sensorUpdateMessage = z.discriminatedUnion("type", [
 ]);
 export type SensorUpdateMessage = z.infer<typeof sensorUpdateMessage>;
 
-export const rejectionReason = z.enum(["invalid-pairing-code", "unknown-device", "not-local"]);
+const rejectionReason = z.enum(["invalid-pairing-code", "unknown-device", "not-local"]);
 export type RejectionReason = z.infer<typeof rejectionReason>;
 
 /** Device id of the computer's own camera, microphone and speaker. */

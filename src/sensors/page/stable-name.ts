@@ -2,7 +2,7 @@
 export const WHERE_PATH = "/where";
 
 /** The page's own address, as `location` has it. */
-export interface PageAddress {
+interface PageAddress {
   protocol: string;
   hostname: string;
   port: string;

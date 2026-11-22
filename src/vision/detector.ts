@@ -3,28 +3,10 @@ import { defined } from "../core/defined.js";
 import type { PersonDetection, PersonDetector } from "../core/providers.js";
 import type { DetectorConfig } from "./config.js";
 import type { DetectorMessage, DetectorRequest } from "./detector-host.js";
-import { decodeJpeg } from "./image.js";
 import { faceModels, isModelInstalled, type ModelSpec, modelPath, models } from "./models.js";
-import type { ModelRunner } from "./onnx.js";
-import { objectReportScore, personScore, seenObjects, toModelInput } from "./rf-detr.js";
 
 export interface ClosablePersonDetector extends PersonDetector {
   close(): Promise<void>;
-}
-
-export function createRfDetrDetector(
-  runner: ModelRunner,
-  options: { threshold: number },
-): ClosablePersonDetector {
-  return {
-    async detect(frame) {
-      const outputs = await runner.run(toModelInput(decodeJpeg(frame)));
-      const score = personScore(outputs);
-      const objects = seenObjects(outputs, objectReportScore);
-      return { person: score >= options.threshold, score, objects };
-    },
-    close: () => runner.close(),
-  };
 }
 
 /** What the client needs of the detector thread; a `Worker`, or a fake in tests. */

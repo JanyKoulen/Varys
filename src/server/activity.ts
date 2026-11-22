@@ -1,7 +1,5 @@
 import type { ActivityEntry, TimelineKind } from "../console/protocol.js";
 
-export type { ActivityEntry, TimelineKind };
-
 /** What else the console shows with a line: its kind, and how to reopen its agent session. */
 export interface ActivityDetail {
   kind?: TimelineKind;
@@ -19,7 +17,7 @@ export interface ActivityLog {
 
 export const ACTIVITY_LIMIT = 50;
 /** Marks kept for the day's tape: a busy day, not a week. */
-export const MARK_LIMIT = 2000;
+const MARK_LIMIT = 2000;
 const MAX_TEXT = 500;
 
 export function createActivityLog(now: () => Date = () => new Date()): ActivityLog {

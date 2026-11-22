@@ -62,7 +62,7 @@ export const programDeviceEntry = z
 
 export type ProgramDeviceSettings = z.infer<typeof programDeviceEntry>;
 
-export const DEFAULT_SAMPLE_RATE = 16_000;
+const DEFAULT_SAMPLE_RATE = 16_000;
 
 function wasStopped(signal: AbortSignal | undefined): boolean {
   return signal?.aborted === true;
@@ -73,7 +73,7 @@ function wasStopped(signal: AbortSignal | undefined): boolean {
  * and the line has played when the program has finished. That way the speaker is free between
  * lines, as a Bluetooth speaker that sleeps or a Snapcast pipe wants.
  */
-export function createProgramPlayer(
+function createProgramPlayer(
   name: string,
   command: [string, ...string[]],
   sampleRate: number,

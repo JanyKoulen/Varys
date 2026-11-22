@@ -36,7 +36,7 @@ export const webcamEntry = z
 
 export type WebcamSettings = z.infer<typeof webcamEntry>;
 
-export const DEFAULT_WEBCAM_FPS = 3;
+const DEFAULT_WEBCAM_FPS = 3;
 /** As wide as a phone's page sends its pictures. */
 const WIDEST = 640;
 /**

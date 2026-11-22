@@ -3,7 +3,7 @@ import { digestsEqual, hashToken, newToken } from "./tokens.js";
 export const PAIRING_TTL_MS = 10 * 60 * 1000;
 const MAX_ACTIVE = 5;
 
-export interface PairingCode {
+interface PairingCode {
   token: string;
   expiresAt: number;
 }
