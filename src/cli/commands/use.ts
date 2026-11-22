@@ -5,7 +5,7 @@ import { defined } from "../../core/defined.js";
 import type { Output } from "../../core/output.js";
 import type { VarysPaths } from "../../core/paths.js";
 import { errorMessage } from "../../core/unknown.js";
-import { castSpeakerDeviceId } from "../../sensors/cast-speaker.js";
+import { castSpeakerDeviceId } from "../../sensors/cast-speakers.js";
 import { COMPUTER_AUDIO_DEVICE_ID, COMPUTER_AUDIO_NAME } from "../../sensors/computer-audio.js";
 import { listAddedDevices } from "../../sensors/device-kinds.js";
 import { MAC_AUDIO_DEVICE_ID, MAC_AUDIO_NAME } from "../../sensors/mac-audio.js";

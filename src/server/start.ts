@@ -13,7 +13,7 @@ import {
   type CastSpeakerSettings,
   castSpeakerDeviceId,
   startCastSpeakers,
-} from "../sensors/cast-speaker.js";
+} from "../sensors/cast-speakers.js";
 import { COMPUTER_AUDIO_DEVICE_ID, COMPUTER_AUDIO_NAME } from "../sensors/computer-audio.js";
 import type { DeviceTools } from "../sensors/device-kind.js";
 import {

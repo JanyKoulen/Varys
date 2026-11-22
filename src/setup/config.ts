@@ -10,7 +10,7 @@ import { readEditedFile, writePrivateFile } from "../core/files.js";
 import { jsonMistakeWords } from "../core/json-mistake.js";
 import { soundEventNames } from "../core/sounds.js";
 import { errorCode, errorMessage, isRecord, recordOrEmpty } from "../core/unknown.js";
-import { type CastSpeakerSettings, castSpeakerDeviceId } from "../sensors/cast-speaker.js";
+import { type CastSpeakerSettings, castSpeakerDeviceId } from "../sensors/cast-speakers.js";
 import type { ComputerAudioSettings } from "../sensors/computer-audio.js";
 import { type DeviceEntry, type DeviceKind, deviceIdFrom } from "../sensors/device-kind.js";
 import { type AddedDevices, deviceKinds } from "../sensors/device-kinds.js";

@@ -1,14 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { createLineServer, wavOf } from "../../src/sensors/cast-lines.js";
 import { castNamespaces } from "../../src/sensors/cast-protocol.js";
-import {
-  CastFetchError,
-  castSpeakerDeviceId,
-  createCastSpeaker,
-  createLineServer,
-  hostOf,
-  startCastSpeakers,
-  wavOf,
-} from "../../src/sensors/cast-speaker.js";
+import { CastFetchError, createCastSpeaker, hostOf } from "../../src/sensors/cast-speaker.js";
+import { castSpeakerDeviceId, startCastSpeakers } from "../../src/sensors/cast-speakers.js";
 import type { SpeechPlayer } from "../../src/sensors/hub.js";
 import { audioStreamOf } from "../fakes.js";
 import { fakeSpeaker, fetch } from "./fake-cast-speaker.js";
