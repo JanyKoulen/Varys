@@ -3,7 +3,7 @@ import { createServer, type RequestListener, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createControlClient } from "../../src/control/control-client.js";
 import { controlFilePath } from "../../src/control/control-protocol.js";
 
@@ -60,6 +60,32 @@ describe("control client, when Varys answers badly", () => {
     await expect(client.say({ text: "hi" })).rejects.toThrow("No camera is connected.");
     body = "<html>oops</html>";
     await expect(client.say({ text: "hi" })).rejects.toThrow("Varys returned 500");
+  });
+
+  it("waits as long as Varys's own work can take, so a slow start isn't reported as failed", async () => {
+    const client = await varys((_request, response) => {
+      response.writeHead(200, { "content-type": "application/json" });
+      response.end(JSON.stringify({ text: "Started.", result: "Told it." }));
+    });
+    const waits: number[] = [];
+    const timeout = vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
+      waits.push(ms);
+      return new AbortController().signal;
+    });
+    try {
+      await client.handOff({ project: "website", request: "check the PR" });
+      await client.tell({ text: "use the staging database" });
+      await client.say({ text: "x".repeat(2000) });
+    } finally {
+      timeout.mockRestore();
+    }
+    const [handOff = 0, tell = 0, say = 0] = waits;
+    // `claude --bg` twice at 30 s, then passing the words on at up to 15 s.
+    expect(handOff).toBeGreaterThan(75_000);
+    // `codex queue` at up to 15 s.
+    expect(tell).toBeGreaterThan(15_000);
+    // 20 s to judge the moment, then two minutes or so of speech.
+    expect(say).toBeGreaterThan(20_000 + (2000 / 15) * 1000);
   });
 
   it("asks for a restart when a Varys from before lessons is running", async () => {

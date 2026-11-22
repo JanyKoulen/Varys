@@ -72,6 +72,17 @@ const askSpeakingMs = 120_000;
 const typedAnswerMs = 10 * 60_000;
 /** A lesson waits for a download, says what to do, then listens or looks for under a minute. */
 const lessonMs = 5 * 60_000;
+// Each budget below covers the longest Varys's own work can take, with room to spare: a call
+// that gives up first tells the agent it failed while the work still happens, and the agent
+// does it again.
+/** A line waits up to 20 s for its moment to be judged, then for its turn on the speaker. */
+const sayWaitMs = 60_000;
+/** Then it is said: about 15 characters a second, so this leaves room. */
+const sayPerCharacterMs = 100;
+/** Words for a Codex chat wait up to 15 s for `codex queue`. */
+const tellMs = 30_000;
+/** `claude --bg` gets 30 s, once more on a refusal, and passing words on 15 s. */
+const handOffMs = 90_000;
 export class ControlError extends Error {}
 /** Varys isn't running, as opposed to running and refusing the request. */
 export class NotRunningError extends ControlError {
@@ -259,7 +270,9 @@ export function createControlClient(paths: Pick<VarysPaths, "home">): ControlCli
   return {
     async say(request) {
       // An older Varys answers {} or nothing to read: the line was said.
-      return (await answerOrNothing(post("/say", request, 30_000), sayResponseSchema)) ?? {};
+      // Varys answers once the line has been said, so a long one takes a while.
+      const timeoutMs = sayWaitMs + request.text.length * sayPerCharacterMs;
+      return (await answerOrNothing(post("/say", request, timeoutMs), sayResponseSchema)) ?? {};
     },
     async look(request) {
       const response = await post("/look", request, 15_000);
@@ -288,7 +301,7 @@ export function createControlClient(paths: Pick<VarysPaths, "home">): ControlCli
       return allowed;
     },
     async tell(request) {
-      const { result } = await answer(post("/tell", request, 10_000), tellResponseSchema);
+      const { result } = await answer(post("/tell", request, tellMs), tellResponseSchema);
       return result;
     },
     async checkIn(request) {
@@ -341,7 +354,7 @@ export function createControlClient(paths: Pick<VarysPaths, "home">): ControlCli
       return answer(post("/pair", {}, 5000), pairResponseSchema);
     },
     async handOff(request) {
-      const { text } = await answer(post("/handoff", request, 10_000), handOffResponseSchema);
+      const { text } = await answer(post("/handoff", request, handOffMs), handOffResponseSchema);
       return text;
     },
     async openChat(request) {
