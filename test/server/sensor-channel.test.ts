@@ -133,4 +133,42 @@ describe("pairing a phone over the sensor socket", () => {
     expect(other.paired.deviceId).not.toBe(first.paired.deviceId);
     expect(devices.list().map((device) => device.name)).toEqual(["iPhone", "iPhone 2"]);
   });
+
+  it("pairs a second phone of the same name on the computer's .local name as a new phone, while the first is away", async () => {
+    const devices = await openDeviceStore(join(dir, "devices.json"));
+    const pairing = createPairingTokens();
+    const channel = createSensorChannel({
+      devices,
+      pairing,
+      hub: createSensorHub(),
+      calls: { answer: () => Promise.reject(new Error("no calls here")) },
+      log: () => {},
+      // The computer still has the address the first phone paired on.
+      ownHosts: () => ["localhost", "anns-mac.local", "192.168.1.20"],
+    });
+    const pairAt = async (host: string) => {
+      const socket = phoneSocket();
+      const request = {
+        socket: Object.assign(new EventEmitter(), { remoteAddress: "192.168.1.30" }),
+        headers: { host: `${host}:8443` },
+      };
+      channel.accept(socket as unknown as WebSocket, request as IncomingMessage, false);
+      const pair = { type: "pair", pairingToken: pairing.create().token, name: "iPhone" };
+      socket.emit("message", Buffer.from(JSON.stringify(pair)), false);
+      await vi.waitFor(() => expect(socket.sent.at(-1)?.type).toBe("paired"));
+      await devices.flush();
+      return { socket, paired: socket.sent.at(-1) as { deviceId: string; deviceToken: string } };
+    };
+
+    const first = await pairAt("192.168.1.20");
+    first.socket.close();
+    await devices.flush();
+    // Another iPhone, which trusts Varys's certificate, pairs on the computer's name.
+    const second = await pairAt("anns-mac.local");
+
+    expect(second.paired.deviceId).not.toBe(first.paired.deviceId);
+    expect(devices.list().map((device) => device.name)).toEqual(["iPhone", "iPhone 2"]);
+    // The first phone's page still has its token, and it still works.
+    expect(devices.authenticate(first.paired.deviceToken)?.id).toBe(first.paired.deviceId);
+  });
 });

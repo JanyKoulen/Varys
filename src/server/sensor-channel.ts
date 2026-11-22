@@ -44,6 +44,11 @@ export interface SensorChannelOptions {
   /** Sets up each device's audio call. */
   calls: CallAnswerer;
   log: (line: string) => void;
+  /**
+   * The names and addresses this computer answers on now, lowercased: a phone that paired on
+   * one of them still has its token there.
+   */
+  ownHosts?: () => readonly string[];
   authTimeoutMs?: number;
   /** What a socket may send before it paired or said hello; see {@link UNAUTHENTICATED_BYTES}. */
   unauthenticatedBytes?: number;
@@ -211,7 +216,12 @@ export function createSensorChannel(
       }
       // This computer's address changed, so the phone's page lost its token: it is the same
       // phone, with its name and place, not a new one.
-      const returning = options.devices.returning(message.name, host, (id) => sockets.has(id));
+      const returning = options.devices.returning(
+        message.name,
+        host,
+        (id) => sockets.has(id),
+        (earlier) => options.ownHosts?.().includes(earlier) ?? false,
+      );
       if (returning !== undefined && host !== undefined) {
         const { device, token } = await options.devices.renew(returning.id, host);
         if (socket.readyState !== socket.OPEN) return undefined;

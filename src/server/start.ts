@@ -251,6 +251,11 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
     pairing,
     hub,
     calls: options.calls ?? createWebRtcCalls(),
+    ownHosts: () => [
+      "localhost",
+      ...(options.localName === undefined ? [] : [options.localName.toLowerCase()]),
+      ...addresses,
+    ],
     log,
   });
   let stopped = false;

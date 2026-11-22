@@ -36,12 +36,15 @@ export interface DeviceStore {
   /**
    * The device that is pairing again after this computer's address changed, if it is one: the
    * phone's browser kept its token for the old address and can't take it to the new one. It is
-   * the one device of that name that is away and last reached Varys at another address.
+   * the one device of that name that is away and last reached Varys at another address, one
+   * this computer no longer answers on (`stillHere`): a phone that can still reach its own
+   * address kept its token, so one pairing elsewhere under its name is another phone.
    */
   returning(
     name: string,
     host: string | undefined,
     connected: (id: string) => boolean,
+    stillHere?: (host: string) => boolean,
   ): DeviceInfo | undefined;
   /** A new token for a device pairing again at `host`; it keeps its id, name and place. */
   renew(id: string, host: string): Promise<{ device: DeviceInfo; token: string }>;
@@ -142,14 +145,15 @@ export async function openDeviceStore(
       }
       return { device: publicInfo(device), token };
     },
-    returning(name, host, connected) {
+    returning(name, host, connected, stillHere = () => false) {
       if (host === undefined) return undefined;
       const away = devices.filter(
         (entry) =>
           baseName(entry.name) === baseName(name) &&
           !connected(entry.id) &&
           entry.host !== undefined &&
-          entry.host !== host,
+          entry.host !== host &&
+          !stillHere(entry.host),
       );
       return away.length === 1 && away[0] !== undefined ? publicInfo(away[0]) : undefined;
     },
