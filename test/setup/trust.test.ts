@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { loadOrCreateCertificate } from "../../src/server/certificate.js";
 import {
+  consoleOverHttps,
   phoneSteps,
   readAuthority,
   trustHere,
@@ -134,6 +135,20 @@ describe("trusting Varys's certificate on this computer", () => {
       "-i",
       join(home, "certs", "authority.crt"),
     ]);
+  });
+
+  it("serves the console over HTTPS where every browser trusts the certificate, not on Linux", async () => {
+    await withCertificate();
+    await mkdir(join(userHome, ".pki", "nssdb"), { recursive: true });
+    const { exec } = fakeExec();
+    expect(await consoleOverHttps(home, { platform: "darwin", exec, userHome })).toBe(true);
+    expect(await consoleOverHttps(home, { platform: "win32", exec, userHome })).toBe(true);
+    expect(
+      await consoleOverHttps(home, { platform: "darwin", exec: fakeExec(1).exec, userHome }),
+    ).toBe(false);
+    // Chrome's store trusts it, but Firefox, the usual browser on Linux, keeps its own and would
+    // warn about the console's link.
+    expect(await consoleOverHttps(home, { platform: "linux", exec, userHome })).toBe(false);
   });
 
   it("tells a phone where to get it, what to tap, and how to check it is Varys's", async () => {

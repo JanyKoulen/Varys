@@ -113,6 +113,18 @@ export async function trustState(home: string, tools: TrustTools = {}): Promise<
   return "unknown";
 }
 
+/**
+ * Whether the console's link can be HTTPS: the computer trusts Varys's certificate for every
+ * browser on it. On a Mac and on Windows the trust is the system's, which browsers share; on
+ * Linux it is only Chrome's store, and Firefox, the usual browser there, would warn about the
+ * link, so the console stays on plain http://localhost, which every browser trusts.
+ */
+export async function consoleOverHttps(home: string, tools: TrustTools = {}): Promise<boolean> {
+  const platform = tools.platform ?? process.platform;
+  if (platform !== "darwin" && platform !== "win32") return false;
+  return (await trustState(home, tools)) === "trusted";
+}
+
 export interface TrustOutcome {
   ok: boolean;
   /** What happened, or what the user can do instead, in a sentence. */

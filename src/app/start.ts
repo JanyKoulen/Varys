@@ -49,7 +49,7 @@ import { startServer } from "../server/start.js";
 import { parseAppConfig, readConfigFile, savePlaceChoice } from "../setup/config.js";
 import { defaultCliCommand } from "../setup/doctor.js";
 import { hookLocations, hookStatus } from "../setup/hooks.js";
-import { trustState } from "../setup/trust.js";
+import { consoleOverHttps } from "../setup/trust.js";
 import {
   behindWarning,
   type CheckoutVersion,
@@ -238,7 +238,7 @@ async function runVarys(
   const server = await startServer({
     home: paths.home,
     ...defined({ localName: await localName() }),
-    secureConsole: (await trustState(paths.home)) === "trusted",
+    secureConsole: await consoleOverHttps(paths.home),
     ...defined({ port: options.port }),
     places: config.places,
     savePlace: (place, role, device) => savePlaceChoice(paths.config, place, role, device),
