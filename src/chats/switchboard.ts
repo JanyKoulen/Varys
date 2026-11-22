@@ -204,6 +204,8 @@ const maxKept = 20;
 const startedMs = 12 * 3_600_000;
 /** "Ask it" means the session the user named or checked on this recently. */
 const mentionedMs = 10 * 60_000;
+/** How often what is kept for sessions that ended long ago is let go. */
+const forgetEveryMs = 3_600_000;
 /** How long Varys takes at most to tell whether the user saw a turn end, for a Stop hook. */
 const handBackWaitMs = 2500;
 
@@ -316,6 +318,21 @@ export function createSwitchboard(parts: SwitchboardParts): Switchboard {
   let mentioned: { id: string; at: number } | undefined;
   let away = false;
   let timer: NodeJS.Timeout | undefined;
+
+  /**
+   * Lets go of what is kept for sessions the registry no longer knows, ended a while ago:
+   * Varys runs for days, and each session's last reply would otherwise stay.
+   */
+  let forgotAt = Number.NEGATIVE_INFINITY;
+  const forgetEnded = () => {
+    if (now() - forgotAt < forgetEveryMs) return;
+    forgotAt = now();
+    for (const byId of [answeredAloud, lastReply, told, saidItself, handedBack, asked]) {
+      for (const id of byId.keys()) {
+        if (parts.agents.get(id) === undefined) byId.delete(id);
+      }
+    }
+  };
 
   const keep = (list: Message[], message: Message) => {
     list.push(message);
@@ -692,6 +709,7 @@ export function createSwitchboard(parts: SwitchboardParts): Switchboard {
     },
 
     async finished(agent, reply, turn = {}) {
+      forgetEnded();
       lastReply.set(agent.id, reply);
       // The end of a turn handed back: the session told the user itself, or decided it can
       // wait. Either way it isn't read out, now or once it waits for them.
