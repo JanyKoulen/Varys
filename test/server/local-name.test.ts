@@ -37,7 +37,10 @@ describe("the server with a local name", () => {
 
       // The phone page learns the name, and may check it reaches the computer there.
       const where = await httpsGet(`${t.origin}/where`, { ca: t.ca });
-      expect(JSON.parse(where.body)).toEqual({ name: "test-mac.local" });
+      expect(JSON.parse(where.body)).toEqual({
+        name: "test-mac.local",
+        authority: new X509Certificate(t.ca).subject.slice(3),
+      });
       const page = await httpsGet(`${t.origin}/sensor/`, { ca: t.ca });
       expect(page.headers["content-security-policy"]).toContain(
         "connect-src 'self' https://test-mac.local:*;",
@@ -51,7 +54,9 @@ describe("the server with a local name", () => {
     const t = await startTestServer();
     try {
       expect(t.server.consoleUrl).toBe(`http://localhost:${t.server.port}/console/`);
-      expect(JSON.parse((await httpsGet(`${t.origin}/where`, { ca: t.ca })).body)).toEqual({});
+      expect(JSON.parse((await httpsGet(`${t.origin}/where`, { ca: t.ca })).body)).toEqual({
+        authority: new X509Certificate(t.ca).subject.slice(3),
+      });
       const page = await httpsGet(`${t.origin}/sensor/`, { ca: t.ca });
       expect(page.headers["content-security-policy"]).toContain("connect-src 'self';");
     } finally {

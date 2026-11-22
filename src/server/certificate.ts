@@ -293,6 +293,15 @@ export function createServerCertificate(
   return { cert, key: exportKey(privateKey) };
 }
 
+/** The name a certificate goes by, e.g. "Varys on Anns-Mac"; undefined for one it can't read. */
+export function authorityCommonName(cert: string): string | undefined {
+  try {
+    return commonNameOf(new X509Certificate(cert));
+  } catch {
+    return undefined;
+  }
+}
+
 function commonNameOf(cert: X509Certificate): string {
   const line = cert.subject.split("\n").find((part) => part.startsWith("CN="));
   if (line === undefined) throw new Error("the authority has no name");

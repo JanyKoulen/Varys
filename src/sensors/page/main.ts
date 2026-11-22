@@ -1,5 +1,6 @@
 import { createDevicePicker } from "./device-picker";
 import {
+  forgetPairingToken,
   type LinkAuth,
   type LinkState,
   openSensorLink,
@@ -7,8 +8,9 @@ import {
   storedDeviceToken,
   takePairingToken,
 } from "./link";
-import { stableOrigin } from "./stable-name";
+import { type PageFetch, stableOrigin } from "./stable-name";
 import { type CaptureStatus, type Streaming, startStreaming } from "./streaming";
+import { authorityName, guideSteps, phoneKind } from "./trust-guide";
 
 function element<T extends HTMLElement>(id: string, type: new () => T): T {
   const found = document.getElementById(id);
@@ -25,6 +27,10 @@ const controls = element("controls", HTMLElement);
 const startButton = element("start", HTMLButtonElement);
 const stopButton = element("stop", HTMLButtonElement);
 const preview = element("preview", HTMLVideoElement);
+const trustGuide = element("trust-guide", HTMLElement);
+const trustSteps = element("trust-steps", HTMLOListElement);
+const trustDone = element("trust-done", HTMLButtonElement);
+const trustSkip = element("trust-skip", HTMLButtonElement);
 
 let link: SensorLink | undefined;
 let streaming: Streaming | undefined;
@@ -187,13 +193,56 @@ function showPairForm(pairingToken: string): void {
   });
 }
 
+const pageFetch: PageFetch = (input, init) => fetch(input, init);
+
+/** Moves to the computer's name with the pairing code; false when this phone can't go there yet. */
+async function moveToStableName(pairingToken: string): Promise<boolean> {
+  const origin = await stableOrigin({ location, fetch: pageFetch });
+  if (origin === undefined) return false;
+  forgetPairingToken();
+  location.replace(`${origin}/sensor/#pair=${pairingToken}`);
+  return true;
+}
+
+/**
+ * Walks the phone through trusting Varys's certificate, once, before it pairs: then the page
+ * has no warning, and the phone stays paired when the computer's address changes. Skipping
+ * pairs on the address, as before.
+ */
+async function guideTrust(pairingToken: string): Promise<void> {
+  const kind = phoneKind(navigator.userAgent, navigator.maxTouchPoints);
+  const steps = guideSteps(kind, await authorityName(pageFetch));
+  trustSteps.replaceChildren(
+    ...steps.map((step) => Object.assign(document.createElement("li"), { textContent: step })),
+  );
+  status.textContent = "One more thing, once for this phone.";
+  trustGuide.hidden = false;
+  const skip = () => {
+    trustGuide.hidden = true;
+    showError(undefined);
+    showPairForm(pairingToken);
+  };
+  trustSkip.addEventListener("click", skip);
+  trustDone.addEventListener("click", () => {
+    trustDone.disabled = true;
+    showError(undefined);
+    void moveToStableName(pairingToken).then((moved) => {
+      trustDone.disabled = false;
+      if (!moved) {
+        showError(
+          "This phone doesn't reach your computer by name with the certificate yet. Check the steps, or tap Skip to pair by address.",
+        );
+      }
+    });
+  });
+}
+
 if (pairingToken !== undefined) {
   // A phone that trusts Varys's certificate pairs on the computer's name instead of its
   // address, so a new address later doesn't unpair it. The one-time code goes along unused.
   status.textContent = "Looking for your computer…";
-  void stableOrigin({ location, fetch: (input, init) => fetch(input, init) }).then((origin) => {
-    if (origin === undefined) showPairForm(pairingToken);
-    else location.replace(`${origin}/sensor/#pair=${pairingToken}`);
+  void moveToStableName(pairingToken).then((moved) => {
+    if (!moved) void guideTrust(pairingToken);
   });
 } else if (deviceToken !== undefined) {
   connect({ deviceToken });

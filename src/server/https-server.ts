@@ -11,7 +11,12 @@ import { type WebSocket, WebSocketServer } from "ws";
 import { defined } from "../core/defined.js";
 import { errorMessage } from "../core/unknown.js";
 import { hostnameOf, isLocalRequest, isSameOrigin, originOf } from "./access.js";
-import { certificateDer, isLocalAddress, type TlsCredentials } from "./certificate.js";
+import {
+  authorityCommonName,
+  certificateDer,
+  isLocalAddress,
+  type TlsCredentials,
+} from "./certificate.js";
 import { contentSecurityPolicy, SECURITY_HEADERS, sendText, serveFile } from "./static-files.js";
 
 export interface SocketChannel {
@@ -138,7 +143,13 @@ async function handleRequest(
   }
   if (path === WHERE_PATH) {
     response.writeHead(200, { ...SECURITY_HEADERS, "Content-Type": "application/json" });
-    response.end(headOnly ? undefined : JSON.stringify(defined({ name: options.localName })));
+    // The name the phone's Settings show for Varys's certificate, to turn it on by.
+    const authority = credentials().authority;
+    const where = defined({
+      name: options.localName,
+      authority: authority === undefined ? undefined : authorityCommonName(authority),
+    });
+    response.end(headOnly ? undefined : JSON.stringify(where));
     return;
   }
   const { authority } = credentials();

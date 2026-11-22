@@ -311,6 +311,58 @@
         border-color: var(--red);
         color: var(--red);
       }
+      /* Trusting Varys's certificate, once per phone, before it pairs. */
+      #trust-guide h2 {
+        margin: 0;
+        font-size: 0.85rem;
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
+        color: var(--amber);
+      }
+      .quiet {
+        margin: 0;
+        font-size: 0.85rem;
+        color: var(--quiet);
+      }
+      .steps {
+        margin: 0;
+        padding: 0.8rem 0.9rem 0.8rem 2.2rem;
+        border: 1px solid var(--frame);
+        border-left: 3px solid var(--cyan);
+        background: var(--panel);
+        display: grid;
+        gap: 0.55rem;
+      }
+      .steps li::marker {
+        color: var(--cyan);
+        font-weight: 800;
+      }
+      a.button {
+        display: grid;
+        place-items: center;
+        font-weight: 700;
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
+        text-decoration: none;
+      }
+      a.button:focus-visible {
+        outline: 2px solid var(--cyan);
+        outline-offset: 2px;
+      }
+      .secondary {
+        width: 100%;
+        background: transparent;
+        border-color: var(--cyan);
+        color: var(--cyan);
+      }
+      .plain {
+        width: 100%;
+        background: transparent;
+        border-color: transparent;
+        color: var(--quiet);
+        font-weight: 400;
+      }
+      #trust-guide:not([hidden]),
       #pair-form:not([hidden]),
       #controls:not([hidden]) {
         display: flex;
@@ -349,6 +401,17 @@
       </header>
       <p id="status" role="status">Loading…</p>
       <p id="error" role="alert" hidden></p>
+      <section id="trust-guide" aria-labelledby="trust-title" hidden>
+        <h2 id="trust-title">Stop the “not secure” warning</h2>
+        <p class="quiet">
+          Trust Varys's own certificate on this phone. It only vouches for your computer and your
+          home network, and the phone stays paired when your computer's address changes.
+        </p>
+        <ol id="trust-steps" class="steps"></ol>
+        <a id="get-certificate" class="primary button" href="/varys.crt">Get certificate</a>
+        <button id="trust-done" class="secondary" type="button">Done</button>
+        <button id="trust-skip" class="plain" type="button">Skip for now</button>
+      </section>
       <form id="pair-form" hidden>
         <label for="device-name">Name this phone</label>
         <input id="device-name" maxlength="40" autocomplete="off" required />

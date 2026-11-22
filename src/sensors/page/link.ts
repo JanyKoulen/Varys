@@ -40,12 +40,57 @@ export function storedDeviceToken(): string | undefined {
   return localStorage.getItem(TOKEN_KEY) ?? undefined;
 }
 
-/** Takes a one-time pairing token from the URL fragment and removes it from the address bar. */
+const PAIRING_KEY = "varys-pairing";
+/** As long as the computer keeps a pairing code. */
+const PAIRING_KEPT_MS = 10 * 60 * 1000;
+
+/**
+ * Takes a one-time pairing token from the URL fragment and removes it from the address bar. It
+ * is kept for this tab until it is used or expires: the phone leaves for Settings to trust
+ * Varys's certificate, and the browser may load the page again when it comes back.
+ */
 export function takePairingToken(): string | undefined {
   const match = /^#pair=([A-Za-z0-9_-]+)$/.exec(location.hash);
-  if (match === null) return undefined;
-  history.replaceState(null, "", location.pathname + location.search);
-  return match[1];
+  if (match !== null) {
+    history.replaceState(null, "", location.pathname + location.search);
+    try {
+      sessionStorage.setItem(
+        PAIRING_KEY,
+        JSON.stringify({ token: match[1], until: Date.now() + PAIRING_KEPT_MS }),
+      );
+    } catch {
+      // Private browsing may refuse; the code still works on this load.
+    }
+    return match[1];
+  }
+  try {
+    const kept: unknown = JSON.parse(sessionStorage.getItem(PAIRING_KEY) ?? "null");
+    if (
+      typeof kept === "object" &&
+      kept !== null &&
+      "token" in kept &&
+      "until" in kept &&
+      typeof kept.token === "string" &&
+      /^[A-Za-z0-9_-]+$/.test(kept.token) &&
+      typeof kept.until === "number" &&
+      kept.until > Date.now()
+    ) {
+      return kept.token;
+    }
+    sessionStorage.removeItem(PAIRING_KEY);
+  } catch {
+    // Nothing kept.
+  }
+  return undefined;
+}
+
+/** The pairing code was used, or the page moved on with it: forget it. */
+export function forgetPairingToken(): void {
+  try {
+    sessionStorage.removeItem(PAIRING_KEY);
+  } catch {
+    // Nothing kept.
+  }
 }
 
 function parse(data: unknown): SensorServerMessage | undefined {
@@ -97,6 +142,8 @@ export function openSensorLink(initialAuth: LinkAuth, handlers: LinkHandlers): S
       if ("local" in auth) {
         send({ type: "hello-local" });
       } else if ("pairingToken" in auth) {
+        // The computer spends the code on this try, whatever comes of it.
+        forgetPairingToken();
         send({ type: "pair", pairingToken: auth.pairingToken, name: auth.name });
       } else {
         send({ type: "hello", deviceToken: auth.deviceToken });
