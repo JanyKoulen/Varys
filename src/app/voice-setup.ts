@@ -107,7 +107,7 @@ function keyHint(key: ProviderKey | undefined): string {
 export async function chooseVoice(
   config: VoiceConfig,
   options: {
-    /** Where the OpenAI key came from, for messages; see `findOpenAIKey`. */
+    /** Where the OpenAI key came from, for messages; see `readServiceKey`. */
     keySource?: string;
     /** The OpenAI key is a copied placeholder: treat OpenAI as unusable without asking it. */
     keyIsPlaceholder?: boolean;

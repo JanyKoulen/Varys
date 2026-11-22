@@ -1,8 +1,11 @@
 import { isModelInstalled } from "../../../core/model-store.js";
 import { readConfigFile, saveVoicePick } from "../../../setup/config.js";
 import type { KeyCheck } from "../../../setup/key-check.js";
-import { isPlaceholderKey } from "../../../setup/openai-key.js";
-import { describeServiceKeySource, readServiceKey } from "../../../setup/service-key.js";
+import {
+  describeServiceKeySource,
+  isPlaceholderKey,
+  readServiceKey,
+} from "../../../setup/service-key.js";
 import { pickedProviders } from "../../../voice/config.js";
 import { isLocal, type ProviderKey } from "../../../voice/provider.js";
 import type { SpeechToTextProvider } from "../../../voice/speech-to-text/provider.js";

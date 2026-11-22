@@ -16,11 +16,12 @@ import type { RunningServer } from "../server/start.js";
 import type { AppConfig } from "../setup/config.js";
 import { checkOpenAIKey } from "../setup/key-check.js";
 import {
-  describeKeySource,
-  findOpenAIKey,
+  describeServiceKeySource,
+  isPlaceholderKey,
   placeholderWarning,
+  readServiceKey,
   withoutEmptyKey,
-} from "../setup/openai-key.js";
+} from "../setup/service-key.js";
 import { type AnswerCapture, createAnswerCapture } from "../voice/answer-capture.js";
 import { closingTone, heardTone, wakeChime, workingTone } from "../voice/chime.js";
 import { parseVoiceConfig } from "../voice/config.js";
@@ -28,6 +29,7 @@ import { createEars, type Ears } from "../voice/hearing.js";
 import { createLiveConversation } from "../voice/live-conversation/index.js";
 import { connectWebSocket } from "../voice/live-conversation/openai.js";
 import { createMicDiagnostics, observeMicrophones } from "../voice/mic-diagnostics.js";
+import { openaiKey } from "../voice/openai-http.js";
 import { unheardSpeech } from "../voice/speech.js";
 import { loadSpeechDetectors } from "../voice/speech-detector.js";
 import { createWakeWord } from "../voice/wake-word.js";
@@ -119,19 +121,22 @@ export async function startVoice(parts: VoiceParts): Promise<Voice> {
       })
     : undefined;
   try {
-    const voiceConfig = parseVoiceConfig(withoutEmptyKey(parts.raw), {
+    const voiceConfig = parseVoiceConfig(withoutEmptyKey(parts.raw, openaiKey.service), {
       env: parts.env,
       modelsDir: parts.paths.models,
     });
-    const key = findOpenAIKey(parts.raw, parts.env);
-    if (key?.placeholder) {
-      warn(placeholderWarning(key));
-    } else if (key !== undefined) {
-      print(`  OpenAI key: from ${describeKeySource(key.source)}`);
+    const key = readServiceKey(parts.raw, openaiKey, parts.env);
+    const keyIsPlaceholder = key !== undefined && isPlaceholderKey(key.value);
+    const keySource =
+      key === undefined ? undefined : describeServiceKeySource(openaiKey, key.source);
+    if (key !== undefined && keyIsPlaceholder) {
+      warn(placeholderWarning(openaiKey, key.source));
+    } else if (keySource !== undefined) {
+      print(`  OpenAI key: from ${keySource}`);
     }
     const voice = await chooseVoice(voiceConfig, {
-      ...(key === undefined ? {} : { keySource: describeKeySource(key.source) }),
-      keyIsPlaceholder: key?.placeholder === true,
+      ...defined({ keySource }),
+      keyIsPlaceholder,
       speechCacheDir: join(parts.paths.home, "cache", "speech"),
       warn,
       log: say,
@@ -180,7 +185,7 @@ export async function startVoice(parts: VoiceParts): Promise<Voice> {
           });
           hears.push('"Hey Varys" opens a conversation: the live voice listens, Claude answers');
           if (key !== undefined) {
-            const apiKey = key.key;
+            const apiKey = key.value;
             voiceDown = createVoiceDown({
               checkKey: () => checkOpenAIKey(apiKey),
               warn: say,

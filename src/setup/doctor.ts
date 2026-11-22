@@ -37,14 +37,14 @@ import { loadRoutines } from "../routines/load.js";
 import { parseVisionConfig } from "../vision/config.js";
 import { faceFileName, faceProgress } from "../vision/your-face.js";
 import { parseVoiceConfig, pickedKeys } from "../voice/config.js";
+import type { ProviderKey } from "../voice/provider.js";
 import { voiceFileName, voiceProgress } from "../voice/your-voice.js";
 import type { AgentCheck, ConnectableAgent } from "./agents.js";
-import { parseAppConfig, readConfigFile, usesOpenAI } from "./config.js";
+import { parseAppConfig, readConfigFile } from "./config.js";
 import { hookLocations, hookStatus, varysEntryIn } from "./hooks.js";
-import { checkOpenAIKey, type KeyCheck } from "./key-check.js";
+import { checkServiceKey, type KeyCheck } from "./key-check.js";
 import { modelInstallers } from "./models.js";
 import { moreAgentStatus } from "./more-agents.js";
-import { describeKeySource, findOpenAIKey, placeholderWarning } from "./openai-key.js";
 import {
   type ClaudePluginState,
   claudePluginId,
@@ -53,7 +53,12 @@ import {
   pluginFolder,
   sameFolder,
 } from "./plugin.js";
-import { describeServiceKeySource, findServiceKey } from "./service-key.js";
+import {
+  describeServiceKeySource,
+  isPlaceholderKey,
+  placeholderWarning,
+  readServiceKey,
+} from "./service-key.js";
 
 export type AgentName = "claude-code" | "codex";
 
@@ -74,7 +79,8 @@ export interface DoctorDependencies {
   agentStatus?: AgentCheck;
   /** How agents should run this CLI: the node binary and the entry point. */
   cliCommand?: string[];
-  checkKey?: (key: string) => Promise<KeyCheck>;
+  /** Asks a service whether a key works; by default, with the free request its key names. */
+  checkKey?: (service: ProviderKey, key: string) => Promise<KeyCheck>;
   /** Devices from the running Varys; rejects when it isn't running. */
   sensors?: () => Promise<SensorsResponse["devices"]>;
   /** The places and the device each uses per role, from the running Varys. */
@@ -529,52 +535,39 @@ async function checkMoreAgents(
   }
 }
 
-/** The key each picked voice service needs: OpenAI's is tried; others are only looked for. */
+/** The key each picked voice service needs, each asked of its service without showing it. */
 async function checkKeys(
   deps: DoctorDependencies,
   config: unknown,
   { pass, note, problem }: Report,
 ): Promise<void> {
-  const { paths } = deps;
-  if (usesOpenAI(config)) {
-    const key = findOpenAIKey(config, deps.env);
-    if (key === undefined) {
-      problem(
-        "OpenAI voices need an API key.",
-        `put your key between the quotes of "apiKey": "" in ${paths.config} (keys are at ` +
-          "https://platform.openai.com/api-keys), or set OPENAI_API_KEY, or run " +
-          "`varys setup --local` for voices that run on this computer.",
-      );
-    } else if (key.placeholder) {
-      problem(placeholderWarning(key), "paste your real key.");
-    } else {
-      const checked = await (deps.checkKey ?? checkOpenAIKey)(key.key);
-      const source = describeKeySource(key.source);
-      if (checked.ok) {
-        pass(`OpenAI key works (from ${source})`);
-      } else if (checked.rejected) {
-        problem(
-          `OpenAI turned down the key in ${source} (${checked.detail}).`,
-          "make a new key at https://platform.openai.com/api-keys.",
-        );
-      } else {
-        note(`Couldn't reach OpenAI to check the key: ${checked.detail}`);
-      }
-    }
-  }
-  // Other services' keys can only be checked by using them: say where the key is, or that
-  // it's missing.
   const keys = pickedKeys(config);
-  for (const key of keys.filter((each) => each.service !== "openai")) {
-    const source = findServiceKey(config, key, deps.env);
-    if (source === undefined) {
+  for (const key of keys) {
+    const found = readServiceKey(config, key, deps.env);
+    if (found === undefined) {
       problem(
         `${key.title} needs an API key.`,
-        `put your key between the quotes of "${key.service}": { "apiKey": "" } in ${paths.config} ` +
-          `(keys are at ${key.page}), or set ${key.env}.`,
+        `put your key between the quotes of "${key.service}": { "apiKey": "" } in ${deps.paths.config} ` +
+          `(keys are at ${key.page}), or set ${key.env}, or run \`varys setup --local\` for voices ` +
+          "that run on this computer.",
+      );
+      continue;
+    }
+    if (isPlaceholderKey(found.value)) {
+      problem(placeholderWarning(key, found.source), "paste your real key.");
+      continue;
+    }
+    const source = describeServiceKeySource(key, found.source);
+    const checked = await (deps.checkKey ?? checkServiceKey)(key, found.value);
+    if (checked.ok) {
+      pass(`${key.title} key works (from ${source})`);
+    } else if (checked.rejected) {
+      problem(
+        `${key.title} turned down the key in ${source} (${checked.detail}).`,
+        `make a new key at ${key.page}.`,
       );
     } else {
-      pass(`${key.title} key found (in ${describeServiceKeySource(key, source)})`);
+      note(`Couldn't reach ${key.title} to check the key: ${checked.detail}`);
     }
   }
   if (keys.length === 0) {

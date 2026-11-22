@@ -6,6 +6,7 @@ import { varysPaths } from "../../src/core/paths.js";
 import { defaultConfig } from "../../src/setup/config.js";
 import { type DoctorDependencies, doctor, supportsAutoMode } from "../../src/setup/doctor.js";
 import { hookLocations, updateHooks } from "../../src/setup/hooks.js";
+import type { KeyCheck } from "../../src/setup/key-check.js";
 import { connectMoreAgents, moreAgentFiles } from "../../src/setup/more-agents.js";
 import { starterRoutine } from "../../src/setup/starter-routines.js";
 
@@ -784,7 +785,7 @@ describe("doctor", () => {
     it("asks for a missing key and flags a placeholder", async () => {
       await withOpenAI("");
       expect(await doctor(deps())).toBe(1);
-      expect(errors[0]).toBe("! OpenAI voices need an API key.");
+      expect(errors[0]).toBe("! OpenAI needs an API key.");
       expect(errors[1]).toContain("or set OPENAI_API_KEY");
 
       errors = [];
@@ -802,14 +803,14 @@ describe("doctor", () => {
         await doctor(
           deps({
             env,
-            checkKey: async (key) => {
-              checked.push(key);
+            checkKey: async (service, key) => {
+              checked.push(`${service.service}: ${key}`);
               return { ok: true };
             },
           }),
         ),
       ).toBe(0);
-      expect(checked).toEqual(["sk-test-aaaabbbb"]);
+      expect(checked).toEqual(["openai: sk-test-aaaabbbb"]);
       expect(lines).toContain("✓ OpenAI key works (from the OPENAI_API_KEY environment variable)");
 
       lines = [];
@@ -850,7 +851,12 @@ describe("a cloud voice's key", () => {
       textToSpeech: { provider: "elevenlabs" },
       speechToText: { provider: "parakeet" },
     };
-    const run = async (config: unknown, env: NodeJS.ProcessEnv = {}) => {
+    const checked: string[] = [];
+    const run = async (
+      config: unknown,
+      env: NodeJS.ProcessEnv = {},
+      answer: KeyCheck = { ok: true },
+    ) => {
       await writeFile(paths.config, JSON.stringify(config));
       const lines: string[] = [];
       const errors: string[] = [];
@@ -866,6 +872,10 @@ describe("a cloud voice's key", () => {
         sensors: async () => [],
         places: async () => [],
         agents: async () => [],
+        checkKey: async (service, key) => {
+          checked.push(`${service.service}: ${key}`);
+          return answer;
+        },
       });
       return { lines, errors };
     };
@@ -876,7 +886,21 @@ describe("a cloud voice's key", () => {
 
     const found = await run({ voice }, { ELEVENLABS_API_KEY: "test-elevenlabs-key" });
     expect(found.lines).toContain(
-      "✓ ElevenLabs key found (in the ELEVENLABS_API_KEY environment variable)",
+      "✓ ElevenLabs key works (from the ELEVENLABS_API_KEY environment variable)",
+    );
+    expect(checked).toEqual(["elevenlabs: test-elevenlabs-key"]);
+
+    const turnedDown = await run(
+      { voice },
+      { ELEVENLABS_API_KEY: "test-elevenlabs-key" },
+      {
+        ok: false,
+        rejected: true,
+        detail: "HTTP 401",
+      },
+    );
+    expect(turnedDown.errors).toContain(
+      "! ElevenLabs turned down the key in the ELEVENLABS_API_KEY environment variable (HTTP 401).",
     );
     expect(found.lines.join("\n")).not.toContain("test-elevenlabs-key");
   });

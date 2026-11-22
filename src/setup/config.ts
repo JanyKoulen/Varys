@@ -14,7 +14,6 @@ import type { ComputerAudioSettings } from "../sensors/computer-audio.js";
 import { type DeviceEntry, type DeviceKind, deviceIdFrom } from "../sensors/device-kind.js";
 import { type AddedDevices, deviceKinds } from "../sensors/device-kinds.js";
 import { type PlaceSettings, type Role, roles } from "../server/places.js";
-import { pickedKeys } from "../voice/config.js";
 import { type ConnectableAgent, connectableAgents } from "./agents.js";
 
 // The agent, places and conversation sections of ~/.varys/config.json. Voice and vision read
@@ -635,11 +634,6 @@ export async function loadAgentKinds(path: string): Promise<AgentKind[]> {
 }
 
 export type SpeechMode = "openai" | "local";
-
-/** Whether the config's voice or transcription is OpenAI's, so it needs an OpenAI key. */
-export function usesOpenAI(config: unknown): boolean {
-  return pickedKeys(config).some((key) => key.service === "openai");
-}
 
 /**
  * The config `varys setup` writes. OpenAI voices are the default because they sound best; local

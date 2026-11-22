@@ -12,8 +12,8 @@ import {
   saveSpokenApprovals,
   saveUserName,
   saveVoicePick,
-  usesOpenAI,
 } from "../../src/setup/config.js";
+import { pickedKeys } from "../../src/voice/config.js";
 
 describe("places in config.json", () => {
   let dir: string;
@@ -159,13 +159,17 @@ describe("the voice choice in config.json", () => {
   });
 
   it("knows which keys the picked voices need", () => {
-    expect(usesOpenAI({})).toBe(true);
-    expect(usesOpenAI({ voice: { textToSpeech: { provider: "elevenlabs" } } })).toBe(true);
+    const services = (config: unknown) => pickedKeys(config).map((key) => key.service);
+    expect(services({})).toEqual(["openai"]);
+    expect(services({ voice: { textToSpeech: { provider: "elevenlabs" } } })).toEqual([
+      "elevenlabs",
+      "openai",
+    ]);
     expect(
-      usesOpenAI({
+      services({
         voice: { textToSpeech: { provider: "elevenlabs" }, speechToText: { provider: "parakeet" } },
       }),
-    ).toBe(false);
+    ).toEqual(["elevenlabs"]);
   });
 });
 
