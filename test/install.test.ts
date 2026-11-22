@@ -8,6 +8,7 @@ import {
   mkdtemp,
   readFile,
   rm,
+  stat,
   symlink,
   writeFile,
 } from "node:fs/promises";
@@ -171,6 +172,26 @@ describe.skipIf(process.platform === "win32")("install.sh", () => {
     expect(await readFile(join(run.home, ".varys", "node-path"), "utf8")).toContain("node");
     // Without a terminal, it says what to run next instead of starting setup.
     expect(run.out).toContain("run this in a terminal: varys setup");
+    // Keys, logs and what Varys heard go in there: only the user may look inside.
+    expect((await stat(join(run.home, ".varys"))).mode & 0o777).toBe(0o700);
+  }, 60_000);
+
+  it("does nothing when the download is cut off part of the way", async () => {
+    const whole = await readFile(script, "utf8");
+    const lines = whole.split("\n");
+    for (const kept of [0.25, 0.5, 0.75, 0.99].map((part) => Math.floor(lines.length * part))) {
+      const home = await mkdtemp(join(dir, "cut-"));
+      const cut = join(home, "install.sh");
+      await writeFile(cut, lines.slice(0, kept).join("\n"));
+      spawnSync("sh", [cut, "--no-setup", "--from", tarball], {
+        cwd: dir,
+        encoding: "utf8",
+        env: { HOME: home, PATH: `${dirname(realNode)}:${systemBin}`, SHELL: "/bin/zsh" },
+      });
+      expect(existsSync(join(home, ".varys"))).toBe(false);
+      expect(existsSync(join(home, ".local"))).toBe(false);
+      expect(existsSync(join(home, ".zshrc"))).toBe(false);
+    }
   }, 60_000);
 
   it("puts ~/.local/bin on the PATH once, however often it runs", async () => {

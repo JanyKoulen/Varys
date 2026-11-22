@@ -177,8 +177,9 @@ download_node() {
   ticked "Node $("$node" -v | cut -c 2-), only for Varys, in $(short "$private_node")"
 }
 
-# Stops unless the npm package `varys` is this project's: until Varys is published there, the
-# name could belong to someone else.
+# Stops unless the npm package `varys` says it comes from this project's repository: until Varys
+# is published there, the name could belong to someone else. A package says that of itself, so
+# this keeps out a package that is plainly another project's, not one that pretends.
 check_published() {
   where=$(npm view varys repository.url 2>/dev/null || true)
   case $where in
@@ -211,6 +212,9 @@ install_varys() {
     from=varys
   fi
   say "  Installing Varys from $(short "$from")..."
+  # Varys keeps keys, logs and what it heard in there: only the user may look inside.
+  mkdir -p "$varys_home"
+  chmod 700 "$varys_home"
   mkdir -p "$app"
   # onnxruntime-node would download 236 MB of NVIDIA GPU libraries on Linux that Varys never uses.
   ONNXRUNTIME_NODE_INSTALL=skip npm install --global --prefix "$app" --no-fund --no-audit \
@@ -281,28 +285,34 @@ at_terminal() {
   [ -t 1 ] && (: </dev/tty) 2>/dev/null
 }
 
-say "Installing Varys"
-node=
-path_changed=no
-find_node
-install_varys
-add_command
-add_to_path
+# Everything happens from here, at the very end of the file: when `curl | sh` is cut off part of
+# the way, sh has only read definitions and stops having done nothing.
+main() {
+  say "Installing Varys"
+  node=
+  path_changed=no
+  find_node
+  install_varys
+  add_command
+  add_to_path
 
-if [ -f "$varys_home/config.json" ] && [ ! -f "$varys_home/setup-unfinished" ]; then
-  # Set up before: this run updated Varys, and setup's answers stand.
-  say ""
-  say "Varys is up to date, and your settings are as they were."
-elif [ "$run_setup" = yes ] && at_terminal; then
-  say ""
-  say "Varys is installed. Now its setup."
-  say ""
-  exec "$launcher" setup </dev/tty
-else
-  say ""
-  say "Varys is installed. To finish, run this in a terminal: varys setup"
-  say "Setup connects your agents, picks Varys's voice and checks your microphone, so it needs you there."
-fi
-if [ "$path_changed" = yes ]; then
-  say "Open a new terminal first, so it finds the varys command."
-fi
+  if [ -f "$varys_home/config.json" ] && [ ! -f "$varys_home/setup-unfinished" ]; then
+    # Set up before: this run updated Varys, and setup's answers stand.
+    say ""
+    say "Varys is up to date, and your settings are as they were."
+  elif [ "$run_setup" = yes ] && at_terminal; then
+    say ""
+    say "Varys is installed. Now its setup."
+    say ""
+    exec "$launcher" setup </dev/tty
+  else
+    say ""
+    say "Varys is installed. To finish, run this in a terminal: varys setup"
+    say "Setup connects your agents, picks Varys's voice and checks your microphone, so it needs you there."
+  fi
+  if [ "$path_changed" = yes ]; then
+    say "Open a new terminal first, so it finds the varys command."
+  fi
+}
+
+main

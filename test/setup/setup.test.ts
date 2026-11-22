@@ -199,11 +199,14 @@ describe("setup", () => {
     await mkdir(join(root, "skill"), { recursive: true });
     await writeFile(join(root, "skill", "SKILL.md"), "---\nname: varys\n---\n");
     await mkdir(join(root, "user", ".claude"), { recursive: true });
+    // Made before setup with the usual mode, as npm or the installer leave it.
+    await mkdir(join(root, "varys"), { recursive: true, mode: 0o755 });
 
     const code = await setup(options, deps({ exec: plugin() }));
 
     expect(code).toBe(0);
     const home = join(root, "varys");
+    if (process.platform !== "win32") expect((await stat(home)).mode & 0o777).toBe(0o700);
     const config = JSON.parse(await readFile(join(home, "config.json"), "utf8"));
     expect(config.voice.textToSpeech.provider).toBe("openai");
     expect(config.openai).toEqual({ apiKey: "" });
