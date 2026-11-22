@@ -8,6 +8,7 @@ import {
   isModelInstalled,
   ModelInstallError,
   type ModelSpec,
+  requireModel,
 } from "../../src/core/model-store.js";
 import { fakeFetch, streamResponse } from "../voice/helpers.js";
 
@@ -79,6 +80,26 @@ describe("model store", () => {
     const fetch = fakeFetch();
     await installModel(spec(), { modelsDir, fetch, extract: fakeExtract });
     expect(fetch.requests).toEqual([]);
+  });
+
+  it("finds a model cut short, so native code never loads it, and downloads it again", async () => {
+    const whole = spec({ files: { "model.onnx": payload.byteLength } });
+    await mkdir(join(modelsDir, "test-model-v1"));
+    await writeFile(join(modelsDir, "test-model-v1", "model.onnx"), payload.subarray(0, 4));
+    await writeFile(join(modelsDir, "vad.onnx"), payload.subarray(0, 4));
+    expect(await isModelInstalled(modelsDir, whole)).toBe(false);
+    await expect(requireModel(modelsDir, whole)).rejects.toThrow(
+      new ModelInstallError(
+        'The test-model model is damaged. Run "varys setup" to download it again.',
+      ),
+    );
+    const file = spec({ kind: "file", target: "vad.onnx" });
+    await expect(requireModel(modelsDir, file)).rejects.toThrow("damaged");
+
+    const fetch = fakeFetch(streamResponse([payload]));
+    const path = await installModel(whole, { modelsDir, fetch, extract: fakeExtract });
+    expect(await readFile(join(path, "model.onnx"))).toEqual(Buffer.from(payload));
+    expect(await requireModel(modelsDir, whole)).toBe(path);
   });
 
   it("rejects a download with the wrong checksum and leaves nothing behind", async () => {

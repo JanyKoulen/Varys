@@ -33,6 +33,12 @@ export const keywordSpotterModel: ModelSpec = {
   size: 17_626_723,
   kind: "archive",
   target: "sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01",
+  files: {
+    "encoder-epoch-12-avg-2-chunk-16-left-64.int8.onnx": 4_807_159,
+    "decoder-epoch-12-avg-2-chunk-16-left-64.int8.onnx": 277_985,
+    "joiner-epoch-12-avg-2-chunk-16-left-64.int8.onnx": 163_380,
+    "tokens.txt": 5006,
+  },
 };
 
 /** Silero VAD (MIT), used to hear where a spoken command ends. */
@@ -57,6 +63,7 @@ export const soundTaggerModel: ModelSpec = {
   size: 28_531_989,
   kind: "archive",
   target: "sherpa-onnx-ced-tiny-audio-tagging-2024-04-19",
+  files: { "model.int8.onnx": 6_133_417, "class_labels_indices.csv": 14_675 },
 };
 
 /**

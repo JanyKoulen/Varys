@@ -17,6 +17,11 @@ export interface ModelSpec {
   kind: "archive" | "file";
   /** Directory (for archives) or file name created under the models folder. */
   target: string;
+  /**
+   * For an archive, the size in bytes of files Varys loads from it, by their path in `target`,
+   * so a damaged copy is found before it is loaded.
+   */
+  files?: Readonly<Record<string, number>>;
 }
 
 export interface InstallOptions {
@@ -50,28 +55,61 @@ export function modelPath(modelsDir: string, spec: ModelSpec): string {
   return join(modelsDir, spec.target);
 }
 
-export async function isModelInstalled(modelsDir: string, spec: ModelSpec): Promise<boolean> {
+/**
+ * Whether a model is there and the size it was downloaded at. A model file cut short, e.g. by a
+ * full disk or a copy stopped halfway, aborts the native code that loads it, beyond any catch.
+ */
+async function modelState(
+  modelsDir: string,
+  spec: ModelSpec,
+): Promise<"missing" | "damaged" | "whole"> {
+  const path = modelPath(modelsDir, spec);
   try {
-    await access(modelPath(modelsDir, spec));
-    return true;
+    await access(path);
   } catch {
-    return false;
+    return "missing";
   }
+  const sizes: [string, number][] =
+    spec.kind === "file"
+      ? [[path, spec.size]]
+      : Object.entries(spec.files ?? {}).map(([name, size]) => [join(path, name), size]);
+  for (const [file, size] of sizes) {
+    try {
+      if ((await stat(file)).size !== size) return "damaged";
+    } catch {
+      return "damaged";
+    }
+  }
+  return "whole";
+}
+
+export async function isModelInstalled(modelsDir: string, spec: ModelSpec): Promise<boolean> {
+  return (await modelState(modelsDir, spec)) === "whole";
 }
 
 export async function requireModel(modelsDir: string, spec: ModelSpec): Promise<string> {
-  if (!(await isModelInstalled(modelsDir, spec))) {
+  const state = await modelState(modelsDir, spec);
+  if (state === "missing") {
     throw new ModelInstallError(
       `The ${spec.id} model is not installed. Run "varys setup" to download it.`,
+    );
+  }
+  if (state === "damaged") {
+    throw new ModelInstallError(
+      `The ${spec.id} model is damaged. Run "varys setup" to download it again.`,
     );
   }
   return modelPath(modelsDir, spec);
 }
 
-/** Downloads, verifies and unpacks a model. Does nothing if it is already installed. */
+/**
+ * Downloads, verifies and unpacks a model. Does nothing if it is already installed, and
+ * replaces a damaged one.
+ */
 export async function installModel(spec: ModelSpec, options: InstallOptions): Promise<string> {
   const destination = modelPath(options.modelsDir, spec);
-  if (await isModelInstalled(options.modelsDir, spec)) return destination;
+  const state = await modelState(options.modelsDir, spec);
+  if (state === "whole") return destination;
 
   const downloadsDir = join(options.modelsDir, ".downloads");
   await removeLeftovers(downloadsDir, (options.now ?? Date.now)() - leftoverMs);
@@ -92,6 +130,7 @@ export async function installModel(spec: ModelSpec, options: InstallOptions): Pr
         throw new ModelInstallError(`The ${spec.id} archive did not contain ${spec.target}`);
       }
     }
+    if (state === "damaged") await rm(destination, { recursive: true, force: true });
     try {
       await rename(staged, destination);
     } catch (error) {

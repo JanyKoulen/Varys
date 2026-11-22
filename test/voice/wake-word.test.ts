@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, truncate, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -167,6 +167,16 @@ function scoringEngine(): KeywordSpotterEngine {
   };
 }
 
+/** The wake-word model as setup leaves it: its files there, each its own size. */
+async function installSpotter(modelsDir: string): Promise<void> {
+  const dir = join(modelsDir, keywordSpotterModel.target);
+  await mkdir(dir);
+  for (const [name, size] of Object.entries(keywordSpotterModel.files ?? {})) {
+    await writeFile(join(dir, name), "");
+    await truncate(join(dir, name), size);
+  }
+}
+
 describe("createWakeWord", () => {
   let modelsDir: string;
 
@@ -179,7 +189,7 @@ describe("createWakeWord", () => {
   });
 
   it("loads the spotter from the installed model with the configured settings", async () => {
-    await mkdir(join(modelsDir, keywordSpotterModel.target));
+    await installSpotter(modelsDir);
     const config = parseVoiceConfig(
       { voice: { wakeWord: { threshold: 0.4 } } },
       { env: {}, modelsDir },
@@ -205,7 +215,7 @@ describe("createWakeWord", () => {
   });
 
   it("loads near-miss detectors when a listener is set", async () => {
-    await mkdir(join(modelsDir, keywordSpotterModel.target));
+    await installSpotter(modelsDir);
     const config = parseVoiceConfig({}, { env: {}, modelsDir });
     const flags: boolean[] = [];
     await createWakeWord(
