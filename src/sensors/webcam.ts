@@ -6,7 +6,7 @@ import { z } from "zod";
 import { errorMessage, isRecord } from "../core/unknown.js";
 import { type DeviceKind, type DeviceTools, deviceIdFrom, deviceName } from "./device-kind.js";
 import { eachLine } from "./helper-process.js";
-import { createJpegSplitter } from "./jpeg-stream.js";
+import { createJpegSplitter, ffmpegPictureOutput } from "./jpeg-stream.js";
 import { keepRunning } from "./program-runner.js";
 import { compileSwift, swiftCompilerMissing, swiftHelperPath } from "./swift-helper.js";
 
@@ -96,16 +96,7 @@ export function ffmpegWebcamArguments(input: readonly string[], framesPerSecond:
     "-loglevel",
     "error",
     ...input,
-    "-an",
-    "-vf",
-    `fps=${framesPerSecond},scale='min(${WIDEST},iw)':-2`,
-    "-f",
-    "image2pipe",
-    "-c:v",
-    "mjpeg",
-    "-q:v",
-    "5",
-    "-",
+    ...ffmpegPictureOutput(framesPerSecond, WIDEST),
   ];
 }
 

@@ -5,7 +5,12 @@ import { defined } from "../core/defined.js";
 import { type DeviceKind, deviceIdFrom, deviceName } from "./device-kind.js";
 import { eachLine, stopProcess } from "./helper-process.js";
 import { jpegSize, MAX_DECODE_MEGAPIXELS } from "./jpeg-size.js";
-import { createJpegSplitter, isJpeg, MAX_PICTURE_BYTES } from "./jpeg-stream.js";
+import {
+  createJpegSplitter,
+  ffmpegPictureOutput,
+  isJpeg,
+  MAX_PICTURE_BYTES,
+} from "./jpeg-stream.js";
 import { createMicrophonePeer, keepRunning } from "./program-runner.js";
 import { decoded, redact } from "./redact.js";
 import { createRetries, quietFor, STALL_MS } from "./retries.js";
@@ -304,20 +309,8 @@ export function ffmpegArguments(
   framesPerSecond: number,
   headers: Readonly<Record<string, string>> = {},
 ): string[] {
-  return [
-    ...ffmpegInput(url, headers),
-    "-an",
-    // No wider than 1280: plenty for seeing who is there, and quick to look at.
-    "-vf",
-    `fps=${framesPerSecond},scale='min(1280,iw)':-2`,
-    "-f",
-    "image2pipe",
-    "-c:v",
-    "mjpeg",
-    "-q:v",
-    "5",
-    "-",
-  ];
+  // No wider than 1280: plenty for seeing who is there, and quick to look at.
+  return [...ffmpegInput(url, headers), ...ffmpegPictureOutput(framesPerSecond, 1280)];
 }
 
 /** Reads the camera with ffmpeg. Returns when the signal is aborted; throws when ffmpeg stops. */

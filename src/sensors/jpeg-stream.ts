@@ -140,6 +140,25 @@ export function createJpegSplitter(
   };
 }
 
+/**
+ * What has ffmpeg write a camera's pictures as such a stream: without sound, as often as asked,
+ * and no wider than `widest`.
+ */
+export function ffmpegPictureOutput(framesPerSecond: number, widest: number): string[] {
+  return [
+    "-an",
+    "-vf",
+    `fps=${framesPerSecond},scale='min(${widest},iw)':-2`,
+    "-f",
+    "image2pipe",
+    "-c:v",
+    "mjpeg",
+    "-q:v",
+    "5",
+    "-",
+  ];
+}
+
 /** Whether the bytes start as a JPEG picture does. */
 export function isJpeg(bytes: Uint8Array): boolean {
   return bytes[0] === 0xff && bytes[1] === SOI;
