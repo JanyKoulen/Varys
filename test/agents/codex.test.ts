@@ -145,6 +145,8 @@ describe("codexReply", () => {
     };
     expect(codexReply(result, undefined)).toMatchObject({ ok: false, error: "crash" });
     expect(codexReply({ ...result, stderr: "Error: not logged in" }, undefined).error).toBe("auth");
+    const offline = "error sending request for url (https://api.openai.com/v1/responses)";
+    expect(codexReply({ ...result, stderr: offline }, undefined).error).toBe("offline");
   });
 });
 

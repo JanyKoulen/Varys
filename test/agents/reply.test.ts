@@ -119,6 +119,23 @@ describe("classifyFailure", () => {
     expect(classifyFailure("429 Too Many Requests")).toBe("rate_limit");
     expect(classifyFailure("Rate limit exceeded")).toBe("rate_limit");
   });
+
+  it("reads a network that is down as offline, so asking again isn't the advice", () => {
+    for (const text of [
+      "API Error: Connection error.",
+      "Connection error.",
+      "TypeError: fetch failed",
+      "getaddrinfo ENOTFOUND api.anthropic.com",
+      "getaddrinfo EAI_AGAIN api.anthropic.com",
+      "read ECONNRESET",
+      "connect ETIMEDOUT 160.79.104.10:443",
+      "stream error: error sending request for url (https://api.openai.com/v1/responses)",
+    ]) {
+      expect(classifyFailure(text), text).toBe("offline");
+    }
+    // Some other connection, e.g. the work's own database: not the agent's network.
+    expect(classifyFailure("the tests failed with a database connection error")).toBe("crash");
+  });
 });
 
 describe("errorText", () => {

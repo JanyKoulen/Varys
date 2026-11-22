@@ -13,6 +13,10 @@ describe("spokenFailure", () => {
     expect(spokenFailure(undefined, "codex")).toBe(
       "Sorry, something went wrong with Codex; ask me what just happened to hear more.",
     );
+    // Asking what happened would fail the same way: the user hears what is wrong.
+    expect(spokenFailure("offline", "claude-code")).toBe(
+      "Sorry, Claude Code can't reach the internet right now; try again once this computer is back online.",
+    );
     // Said only when the user asked for the stop, and Varys says it then itself.
     expect(spokenFailure("cancelled", "claude-code")).toBe("");
   });

@@ -206,6 +206,8 @@ export type AgentError =
   | "denied"
   | "crash"
   | "unavailable"
+  /** The agent couldn't reach its service over the network, e.g. the computer is offline. */
+  | "offline"
   /** Dropped from the run queue because newer runs were waiting. */
   | "busy"
   /** Too many runs nobody asked for started within the hour (`maxUnaskedRunsPerHour`). */

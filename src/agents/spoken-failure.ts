@@ -19,6 +19,8 @@ export function spokenFailure(error: AgentError | undefined, agentName: string):
       return `Sorry, ${agent} has hit its usage limit; it works again once the limit resets.`;
     case "unavailable":
       return `Sorry, I couldn't reach ${agent}; varys doctor in a terminal shows why.`;
+    case "offline":
+      return `Sorry, ${agent} can't reach the internet right now; try again once this computer is back online.`;
     case "run_limit":
       return "I've held back things I start by myself, since too many started this hour; what you ask me still works.";
     case "busy":

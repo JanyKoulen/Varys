@@ -527,6 +527,15 @@ ${source}
     expect(reply).toMatchObject({ ok: false, error: "rate_limit" });
   });
 
+  it("reads a run that couldn't reach the API as offline", async () => {
+    const claude = await agentOn(`
+  const result = { type: "result", subtype: "success", is_error: true, result: "API Error: Connection error.", session_id: "s" };
+  process.stdout.write(JSON.stringify(result) + "\\n");
+  process.exitCode = 1;`);
+    const reply = await claude.run(request());
+    expect(reply).toMatchObject({ ok: false, error: "offline" });
+  });
+
   it("times out a run that hangs", async () => {
     const reply = await agent("hang").run(request({ timeoutMs: 300 }));
     expect(reply).toEqual({ ok: false, spoken: "", error: "timeout" });

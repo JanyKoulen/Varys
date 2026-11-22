@@ -106,6 +106,20 @@ const loggedOut = new RegExp(
   "i",
 );
 
+// The network failing under the agent: Claude Code's "API Error: Connection error.", Node's
+// "fetch failed" and its codes, and Codex's "error sending request for url". A plain
+// "connection error" can be any other connection, e.g. a script's database.
+const offline = new RegExp(
+  [
+    String.raw`\bAPI Error: Connection error\b`,
+    String.raw`^Connection error\.?$`,
+    String.raw`\bfetch failed\b`,
+    String.raw`\b(ENOTFOUND|EAI_AGAIN|ECONNRESET|ETIMEDOUT|ENETUNREACH|ENETDOWN|EHOSTUNREACH)\b`,
+    String.raw`\berror sending request for url\b`,
+  ].join("|"),
+  "m",
+);
+
 /**
  * Best-effort classification of an agent's error text. Agents report most failures as text.
  * Give it the error alone (see `errorText`), never a whole transcript: the work an agent did
@@ -114,6 +128,7 @@ const loggedOut = new RegExp(
 export function classifyFailure(text: string): AgentError {
   if (rateLimited.test(text)) return "rate_limit";
   if (loggedOut.test(text)) return "auth";
+  if (offline.test(text)) return "offline";
   return "crash";
 }
 

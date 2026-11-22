@@ -31,6 +31,7 @@ describe("failure messages", () => {
       "too many runs Varys started by itself this hour (agent.maxUnaskedRunsPerHour in config.json)",
     ],
     ["busy", "skipped because newer requests were waiting"],
+    ["offline", "Claude Code couldn't reach the internet"],
   ] as const)("explains %s", (error, text) => {
     expect(failureMessage({ ok: false, spoken: "", error }, "claude-code")).toBe(text);
   });

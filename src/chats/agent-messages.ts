@@ -18,6 +18,8 @@ export function failureMessage(
       return `${label} took longer than the routine's timeout and was stopped`;
     case "unavailable":
       return reply.detail ?? `${label} isn't installed or can't be found`;
+    case "offline":
+      return `${label} couldn't reach the internet`;
     case "denied":
       return `the routine asks for tools ${label} can't be limited to${reply.detail ? ` (${reply.detail})` : ""}`;
     case "run_limit":
