@@ -2,6 +2,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { defined } from "../../src/core/defined.js";
 import {
   ConfigError,
   parseAppConfig,
@@ -374,5 +375,17 @@ describe("conversation tools in config.json", () => {
     expect(() => parseAppConfig({ agent: { conversationTools: [{ kind: "usr" }] } })).toThrow(
       /Expected 'user' \| 'read' \| 'web' \| 'mcp'/,
     );
+  });
+
+  it("refuses MCP names an agent would read as another rule", () => {
+    const tools = (server: string, tools?: string[]) =>
+      parseAppConfig({
+        agent: { conversationTools: [{ kind: "mcp", server, ...defined({ tools }) }] },
+      });
+    expect(() => tools("a,Bash")).toThrow(/invalid MCP server name/);
+    expect(() => tools("calendar", ["list),Bash(curl"])).toThrow(/invalid MCP tool name/);
+    expect(tools("calendar", ["list_events"]).agent.conversationTools).toEqual([
+      { kind: "mcp", server: "calendar", tools: ["list_events"] },
+    ]);
   });
 });

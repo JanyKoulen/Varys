@@ -3,6 +3,7 @@ import { isIP } from "node:net";
 import { dirname } from "node:path";
 import { z } from "zod";
 import { type CommandAgentSpec, commandAgentSchema } from "../agents/command.js";
+import { checkName } from "../agents/grants.js";
 import type { AgentKind, AgentSettings } from "../agents/kind.js";
 import { agentKinds, builtInAgents, defaultAgentId, noAgentId } from "../agents/kinds.js";
 import { readEditedFile, writePrivateFile } from "../core/files.js";
@@ -19,6 +20,15 @@ import { type ConnectableAgent, connectableAgents } from "./agents.js";
 // The agent, places and conversation sections of ~/.varys/config.json. Voice and vision read
 // their own sections from the same file.
 
+/** A name Claude Code can put in its allowed tools without it reading as another rule. */
+const toolName = (kind: string) =>
+  z
+    .string()
+    .min(1)
+    .refine((name) => checkName(kind, name) === undefined, {
+      error: (issue) => checkName(kind, String(issue.input)),
+    });
+
 // By kind, so a mistake names what is wrong with the entry, e.g. a missing `server`.
 const toolEntry = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("user") }),
@@ -26,8 +36,8 @@ const toolEntry = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("web") }),
   z.strictObject({
     kind: z.literal("mcp"),
-    server: z.string().min(1),
-    tools: z.array(z.string()).exactOptional(),
+    server: toolName("MCP server"),
+    tools: z.array(toolName("MCP tool")).exactOptional(),
   }),
 ]);
 
