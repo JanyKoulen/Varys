@@ -1,4 +1,4 @@
-import { mkdir, readdir, rename, rmdir, stat, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readdir, rename, rmdir, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { VarysPaths } from "../core/paths.js";
 import { errorCode } from "../core/unknown.js";
@@ -40,9 +40,9 @@ Edit this file to change how Varys behaves for you.
 /** Points Claude Code at AGENTS.md, which Codex reads directly. */
 const claudeInstructions = "@AGENTS.md\n";
 
-async function writeIfMissing(path: string, contents: string): Promise<void> {
+async function writeIfMissing(path: string, contents: string, mode?: number): Promise<void> {
   try {
-    await writeFile(path, contents, { flag: "wx" });
+    await writeFile(path, contents, { flag: "wx", ...(mode === undefined ? {} : { mode }) });
   } catch (error) {
     if (errorCode(error) !== "EEXIST") {
       throw error;
@@ -57,12 +57,33 @@ async function writeIfMissing(path: string, contents: string): Promise<void> {
 export async function ensureAgentWorkspace(
   paths: Pick<VarysPaths, "agent" | "memory" | "frames">,
 ): Promise<void> {
-  await mkdir(paths.memory, { recursive: true });
-  await mkdir(paths.frames, { recursive: true });
+  // What Varys knows about the user and the pictures it took of the home are for the user's
+  // eyes only, also on a computer other accounts share.
+  await mkdir(paths.memory, { recursive: true, mode: 0o700 });
+  await mkdir(paths.frames, { recursive: true, mode: 0o700 });
   await writeIfMissing(join(paths.agent, "AGENTS.md"), defaultInstructions);
   await writeIfMissing(join(paths.agent, "CLAUDE.md"), claudeInstructions);
   // Empty until the agent learns something; it fills the profile in itself.
-  await writeIfMissing(join(paths.memory, profileFileName), "");
+  const profile = join(paths.memory, profileFileName);
+  await writeIfMissing(profile, "", 0o600);
+  // Made by an earlier Varys, which left them readable by everyone.
+  for (const [path, mode] of [
+    [paths.memory, 0o700],
+    [paths.frames, 0o700],
+    [profile, 0o600],
+  ] as const) {
+    await keepPrivate(path, mode);
+  }
+}
+
+/** Takes away what other accounts may do with `path`, leaving the user's own rights. */
+async function keepPrivate(path: string, mode: number): Promise<void> {
+  try {
+    const now = (await stat(path)).mode & 0o777;
+    if ((now & 0o077) !== 0) await chmod(path, now & mode);
+  } catch {
+    // Not ours to change, e.g. a folder on a shared drive; Varys works on as before.
+  }
 }
 
 async function exists(path: string): Promise<boolean> {

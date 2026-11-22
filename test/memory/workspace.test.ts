@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -25,6 +25,37 @@ describe("ensureAgentWorkspace", () => {
     expect(await readFile(join(paths.agent, "CLAUDE.md"), "utf8")).toBe("@AGENTS.md\n");
     expect(await readFile(join(paths.agent, "AGENTS.md"), "utf8")).toContain("memory/recent.md");
   });
+
+  const mode = async (path: string) => (await stat(path)).mode & 0o777;
+
+  it.skipIf(process.platform === "win32")(
+    "keeps the profile and pictures for the user's eyes only",
+    async () => {
+      const paths = varysPaths({ VARYS_HOME: home });
+      await ensureAgentWorkspace(paths);
+
+      expect(await mode(join(paths.memory, "profile.md"))).toBe(0o600);
+      expect(await mode(paths.memory)).toBe(0o700);
+      expect(await mode(paths.frames)).toBe(0o700);
+    },
+  );
+
+  it.skipIf(process.platform === "win32")(
+    "closes a profile an earlier Varys left readable by everyone, keeping what it says",
+    async () => {
+      const paths = varysPaths({ VARYS_HOME: home });
+      await mkdir(paths.memory, { recursive: true, mode: 0o755 });
+      await chmod(paths.memory, 0o755);
+      await writeFile(join(paths.memory, "profile.md"), "# Sam\n", { mode: 0o644 });
+      await chmod(join(paths.memory, "profile.md"), 0o644);
+
+      await ensureAgentWorkspace(paths);
+
+      expect(await mode(join(paths.memory, "profile.md"))).toBe(0o600);
+      expect(await mode(paths.memory)).toBe(0o700);
+      expect(await readFile(join(paths.memory, "profile.md"), "utf8")).toBe("# Sam\n");
+    },
+  );
 
   it("keeps instructions the user has edited", async () => {
     const paths = varysPaths({ VARYS_HOME: home });
