@@ -28,7 +28,7 @@ export type ControlInfo = z.infer<typeof controlInfoSchema>;
 
 const deviceId = z.string().min(1).max(128).exactOptional();
 /** The agent session making a request, so "tell the same agent" can find it again. */
-export const agentInfoSchema = z.object({
+const agentInfoSchema = z.object({
   id: z.string().min(1).max(64),
   name: z.string().min(1).max(80),
 });
@@ -102,7 +102,7 @@ export const tellResponseSchema = z.object({ result: z.string() });
 const folder = z.string().min(1).max(1024).exactOptional();
 const harnessPid = z.number().int().positive().exactOptional();
 /** Which agent a session runs, by its id, e.g. "claude-code". */
-export const agentIdSchema = z
+const agentIdSchema = z
   .string()
   .regex(/^[a-z0-9][a-z0-9-]{0,63}$/, "agent ids are lowercase letters, digits and dashes");
 const harness = agentIdSchema.exactOptional();
@@ -123,7 +123,7 @@ export const checkOutRequestSchema = z.object({
   folder,
   harnessPid,
 });
-export const agentStateSchema = z.enum(["working", "waiting", "approval", "idle", "ended"]);
+const agentStateSchema = z.enum(["working", "waiting", "approval", "idle", "ended"]);
 export const statusRequestSchema = z.object({
   sessionId: z.string().min(1).max(200).exactOptional(),
   folder,
@@ -422,14 +422,14 @@ export const learnRequestSchema = z.object({
   /** Said out loud first, e.g. what to do; omitted means Varys says nothing. */
   say: z.string().min(1).max(300).exactOptional(),
 });
-export const lessonUpdateSchema = z.object({
+const lessonUpdateSchema = z.object({
   what: lessonKind,
   samples: z.number().int().min(0),
   needed: z.number().int().min(1),
   started: z.boolean(),
   note: z.string().exactOptional(),
 });
-export const lessonResultSchema = z.object({
+const lessonResultSchema = z.object({
   what: lessonKind,
   learned: z.boolean(),
   samples: z.number().int().min(0),

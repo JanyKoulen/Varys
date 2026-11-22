@@ -133,7 +133,7 @@ export interface ConversationTasks {
  * The first message of a chat Varys starts for the user's words: their words, then how Varys
  * passes on what the chat answers. The chat keeps the detail; the user hears the headline.
  */
-export function visiblePrompt(words: string): string {
+function visiblePrompt(words: string): string {
   return `${words.trim()}\n\n(Said out loud to Varys, which started this chat for it. Work here as usual: the user can open this chat and read it. Varys says the first sentence of your last message out loud, so start that message with the outcome in one plain sentence, and end with a short question only when you need their decision.)`;
 }
 
@@ -161,7 +161,7 @@ const registerMs = 15_000;
 const registerPollMs = 250;
 
 /** The projects, for the general task's background: where to hand a request on. */
-export function projectsNote(projects: readonly { name: string; about?: string }[]): string {
+function projectsNote(projects: readonly { name: string; about?: string }[]): string {
   if (projects.length === 0) return "";
   const listed = projects
     .slice(0, 30)

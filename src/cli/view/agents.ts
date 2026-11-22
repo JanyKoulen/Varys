@@ -66,7 +66,7 @@ export function voiceLook(
 }
 
 /** How long a row says "done" after its agent finished working. */
-export const doneFlashMs = 10_000;
+const doneFlashMs = 10_000;
 
 /** Whether this row's agent finished working a moment ago. */
 function justDone(item: { doneAt?: number; state?: string }, now: number): boolean {

@@ -62,8 +62,6 @@ export interface Moment {
   close(): void;
 }
 
-/** How far back "the last minute" goes. */
-export const lastMinuteMs = 60_000;
 /** The longest look back `now` gives, in minutes. */
 export const maxLookBackMinutes = 60;
 /** What the senses noticed is kept this long, enough for any watch and any look back. */

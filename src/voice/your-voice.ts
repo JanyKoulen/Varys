@@ -65,9 +65,9 @@ export const voiceFileName = "your-voice.json";
  */
 export const voiceThreshold = 0.4;
 /** Less speech than this is too little to learn from; shorter bits are kept until there's more. */
-export const learnMinMs = 1500;
+const learnMinMs = 1500;
 /** Samples needed before Varys trusts what it learned. */
-export const readySamples = 3;
+const readySamples = 3;
 const readyMs = 4500;
 /** In a lesson, longer speech is cut into samples about this long, so talking on counts too. */
 const lessonPieceMs = 2500;
@@ -320,7 +320,7 @@ export async function loadVoiceSamples(file: string): Promise<Sample[]> {
 }
 
 /** The speaker model as an embedder. Throws if it isn't installed or can't be loaded. */
-export function loadEmbedder(modelsDir: string): Embedder {
+function loadEmbedder(modelsDir: string): Embedder {
   const sherpa = loadSherpa();
   const extractor = new sherpa.SpeakerEmbeddingExtractor({
     model: modelPath(modelsDir, speakerModel),

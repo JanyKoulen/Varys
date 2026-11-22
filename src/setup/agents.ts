@@ -285,11 +285,7 @@ export async function disconnectAgents(options: DisconnectOptions): Promise<numb
  * Registers the varys MCP server with an agent, replacing an earlier registration, which may
  * point at another copy of Varys. Resolves with whether it worked.
  */
-export async function registerMcp(
-  name: StartableAgent,
-  exec: Exec,
-  cli: string[],
-): Promise<boolean> {
+async function registerMcp(name: StartableAgent, exec: Exec, cli: string[]): Promise<boolean> {
   // Codex's server gets longer per tool call in its config.toml, and is told how long.
   const mcp =
     name === "codex"

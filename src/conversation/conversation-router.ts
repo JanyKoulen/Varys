@@ -195,7 +195,7 @@ export function folderMatches(name: string, folder: string): boolean {
 }
 
 /** "40 seconds", "2 minutes", for how long something has run. */
-export function spokenDuration(ms: number): string {
+function spokenDuration(ms: number): string {
   const seconds = Math.max(1, Math.round(ms / 1000));
   if (seconds < 60) return `${seconds} second${seconds === 1 ? "" : "s"}`;
   const minutes = Math.round(seconds / 60);
@@ -222,7 +222,7 @@ function newsRank(agent: AgentStatus): number {
  * only open, with nothing to tell them apart ("your Varys chat is open"), are counted instead of
  * listed: a dozen of those lines would say nothing and push out the ones that matter.
  */
-export function chatLines(sessions: readonly AgentStatus[]): { lines: string[]; quiet: number } {
+function chatLines(sessions: readonly AgentStatus[]): { lines: string[]; quiet: number } {
   const ordered = sessions
     .filter((agent) => agent.state !== "ended")
     .sort((a, b) => newsRank(a) - newsRank(b) || b.lastActive - a.lastActive);

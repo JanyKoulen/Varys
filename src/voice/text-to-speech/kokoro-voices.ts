@@ -3,7 +3,7 @@
  * language and gender: a = American English, b = British English, e = Spanish, f = French,
  * h = Hindi, i = Italian, j = Japanese, p = Brazilian Portuguese, z = Mandarin.
  */
-export const kokoroVoices: readonly string[] = [
+const kokoroVoices: readonly string[] = [
   "af_alloy",
   "af_aoede",
   "af_bella",

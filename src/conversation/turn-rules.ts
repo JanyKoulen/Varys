@@ -43,17 +43,17 @@ export const handOffQuietMs = 1000;
  * close speech for this long after words that end like a sentence: long enough for a breath,
  * short enough not to keep the user waiting when the live voice stays silent.
  */
-export const endOfTurnMs = 1500;
+const endOfTurnMs = 1500;
 /**
  * After words that don't end like a sentence, "check the build and", the user is more likely
  * pausing to think: Varys waits this long for more.
  */
-export const midThoughtMs = 2500;
+const midThoughtMs = 2500;
 /**
  * Where nothing hears the microphone for close speech, only the words tell: a turn without a
  * hand-off is over once no words came for this long.
  */
-export const wordsOnlyEndMs = 2500;
+const wordsOnlyEndMs = 2500;
 /** How much longer Varys waits for the microphone to go quiet, at most, e.g. with a TV close by. */
 export const userDoneMaxMs = 4000;
 /**
@@ -70,28 +70,28 @@ export const liveLateMs = 3000;
 /** "Yeah" this soon after Claude's answer is the user acknowledging it, not a new request. */
 export const acknowledgeMs = 30_000;
 /** A hand-off of the same words this soon after Varys passed them on is the live voice, late. */
-export const lateHandOffMs = 8000;
+const lateHandOffMs = 8000;
 /** Said while Claude works, this many words or fewer join the request instead of a new turn. */
-export const extraWords = 4;
+const extraWords = 4;
 /** Bits said meanwhile are passed on once Claude is done only if they add up to this many words. */
-export const extraMinWords = 2;
+const extraMinWords = 2;
 /**
  * Close speech for this long over Claude's answer stops it at once. Anything shorter is
  * checked once said: "stop" stops it, "okay, great" lets it go on.
  */
-export const bargeInMs = 1000;
+const bargeInMs = 1000;
 /**
  * Over the live voice's own reply, the user's words stop it only if the microphone heard them
  * close by this recently; older, they were sound from across the room.
  */
 export const overVoiceCloseMs = 4000;
 
-export function wordCount(text: string): number {
+function wordCount(text: string): number {
   return text.split(/\s+/).filter((word) => /[\p{L}\p{N}]/u.test(word)).length;
 }
 
 /** Words without case or punctuation, to tell the same words handed on twice. */
-export function plain(text: string): string {
+function plain(text: string): string {
   return text
     .toLowerCase()
     .replace(/[^\p{L}\p{N}]+/gu, " ")
@@ -187,7 +187,7 @@ export interface TurnSituation extends UnansweredSituation {
  * tell a voice by, the user may say it from across the room or out of breath, and missing it
  * leaves Varys talking over them, while a TV saying "stop" only makes Varys stop.
  */
-export function steersVarys(user: HeardUser): boolean {
+function steersVarys(user: HeardUser): boolean {
   return user.heard || user.other !== true;
 }
 
@@ -424,7 +424,7 @@ export function stopsLiveReply(words: string): boolean {
 }
 
 /** Longer than this, speech over Varys is more than "stop" or "wait". */
-export const commandMaxMs = 3000;
+const commandMaxMs = 3000;
 
 /**
  * Speech over Claude's answer that wasn't close or in the user's voice, but may still be the

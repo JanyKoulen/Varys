@@ -2,8 +2,6 @@ import type { AgentKind } from "../agents/kind.js";
 import { agentLabel, builtInAgents, loginAdvice } from "../agents/kinds.js";
 import type { AgentReply } from "../core/providers.js";
 
-export { agentLabel, loginAdvice };
-
 /** One plain line for the log and console when a run didn't produce a reply. */
 export function failureMessage(
   reply: AgentReply,

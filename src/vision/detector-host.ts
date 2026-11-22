@@ -29,7 +29,7 @@ export interface DetectorPort {
 }
 
 /** Faces are looked for only in frames that score at least this for a person. */
-export const faceCheckScore = 0.3;
+const faceCheckScore = 0.3;
 
 /**
  * Loads the model and answers each frame with its person score, the other things in it and its

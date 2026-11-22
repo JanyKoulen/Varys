@@ -43,7 +43,7 @@ export function generalFolder(env: NodeJS.ProcessEnv = process.env): string {
   return join(homedir(), generalName);
 }
 
-export const generalName = "Varys General";
+const generalName = "Varys General";
 
 /** Photos Varys takes when asked: `~/Pictures/Varys`, or inside `VARYS_HOME` when set. */
 export function photosFolder(env: NodeJS.ProcessEnv = process.env): string {

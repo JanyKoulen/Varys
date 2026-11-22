@@ -162,7 +162,7 @@ function ownRunSettings(hooks: AskFirstHooks | undefined): Record<string, unknow
 }
 
 /** The hooks a run gets from its options, if it has the approve hook. */
-export function askFirstHooks(
+function askFirstHooks(
   options: Pick<ClaudeCodeOptions, "approveCommand" | "allowedCommand">,
 ): AskFirstHooks | undefined {
   if (options.approveCommand === undefined) return undefined;
@@ -379,7 +379,7 @@ export function claudeCodeArgs(
 }
 
 /** Varys's MCP server with its tools always loaded, as Claude Code's MCP config takes it. */
-export function varysMcpConfig(command: string, args: readonly string[]) {
+function varysMcpConfig(command: string, args: readonly string[]) {
   return {
     mcpServers: { varys: { type: "stdio", command, args: [...args], alwaysLoad: true } },
   };

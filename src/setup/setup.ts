@@ -239,7 +239,7 @@ export async function prepareMacAudio(
   }
 }
 
-export function macAudioLine(result: MacAudioResult): string {
+function macAudioLine(result: MacAudioResult): string {
   return result.ok
     ? "Mac audio: ready. Varys hears and speaks through the Mac's own microphone and speakers."
     : `Mac audio: not built (${result.reason}). Until it is, Varys hears and speaks through ` +

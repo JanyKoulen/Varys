@@ -29,7 +29,7 @@ export const presenceConfigSchema = z
   .strict();
 
 // Everyday things besides people, e.g. a cat, a car or a cup, found by the same detector.
-export const objectsConfigSchema = z
+const objectsConfigSchema = z
   .object({
     /** Minimum score a thing needs in a frame to count as seen there. */
     threshold: z.number().min(0.3).max(0.95).default(0.5),
@@ -53,7 +53,7 @@ export const lookConfigSchema = z.discriminatedUnion("provider", [agentLook]);
 
 // Telling the user from other people by face. Varys learns the face from the times the user's
 // voice is heard while one face is in view, and keeps only numbers for it, never a picture.
-export const facesConfigSchema = z
+const facesConfigSchema = z
   .object({
     enabled: z.boolean().default(true),
   })

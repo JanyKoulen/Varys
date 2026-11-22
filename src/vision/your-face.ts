@@ -24,9 +24,9 @@ export const learnMinSize = 80;
 /** Faces turned further than this (eye widths) aren't learned from: SFace is best head on. */
 export const learnMaxTurn = 0.25;
 /** Samples needed, all alike, before Varys trusts what it learned. */
-export const readySamples = 3;
+const readySamples = 3;
 /** A lesson takes more, from frames close together: a few seconds of looking at the camera. */
-export const lessonSamples = 5;
+const lessonSamples = 5;
 /** Frames this close together in a lesson add little; the next one counts. */
 const lessonEveryMs = 500;
 /** Kept, newest last. Light and glasses change; old samples fall out. */

@@ -3,7 +3,7 @@
 export type LessonKind = "voice" | "face";
 
 /** Sentences to read out loud in a voice lesson. Any speech works; these just help start. */
-export const voiceLessonSentences = [
+const voiceLessonSentences = [
   "Hey Varys, what's the weather like this afternoon?",
   "Hey Varys, tell me when someone rings the doorbell.",
   "Hey Varys, what did I miss while I was away?",

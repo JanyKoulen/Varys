@@ -26,7 +26,7 @@ function replies(entry: Entry): boolean {
  * How long Varys took to answer each thing the user said, by the reply's place in the
  * conversation: from the user's words to Varys's first reply.
  */
-export function answerTimes(conversation: readonly Entry[]): Map<number, number> {
+function answerTimes(conversation: readonly Entry[]): Map<number, number> {
   const times = new Map<number, number>();
   let since: number | undefined;
   conversation.forEach((entry, index) => {
@@ -40,7 +40,7 @@ export function answerTimes(conversation: readonly Entry[]): Map<number, number>
 }
 
 /** When the user last spoke, while Varys hasn't answered yet. */
-export function waitingSince(state: ViewState): number | undefined {
+function waitingSince(state: ViewState): number | undefined {
   if (state.voice !== "working") return undefined;
   const last = state.conversation.findLastIndex((entry) => entry.who === "you");
   if (last < 0) return undefined;
@@ -49,7 +49,7 @@ export function waitingSince(state: ViewState): number | undefined {
 }
 
 /** "0.8s", "7.4s", "16s", "2m 05s": a wait, in the fewest characters. */
-export function seconds(ms: number): string {
+function seconds(ms: number): string {
   if (ms < 10_000) return `${(ms / 1000).toFixed(1)}s`;
   if (ms < 60_000) return `${Math.round(ms / 1000)}s`;
   const whole = Math.round(ms / 1000);

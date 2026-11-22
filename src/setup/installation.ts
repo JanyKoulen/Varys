@@ -92,7 +92,7 @@ export async function versionAt(root: string): Promise<string | undefined> {
 }
 
 /** The repository the npm package `varys` must come from to be this project's. */
-export const repository = "github.com/JanyKoulen/Varys";
+const repository = "github.com/JanyKoulen/Varys";
 
 /** The newest Varys on npm, or why there is none to have. */
 export type Newest = { version: string } | { problem: "not published" | "unreachable" };
@@ -117,7 +117,7 @@ export type Capture = (
   env: NodeJS.ProcessEnv,
 ) => Promise<{ code: number | null; stdout: string }>;
 
-export const capture: Capture = async (command, args, env) => {
+const capture: Capture = async (command, args, env) => {
   const result = await runCommand(command, args, { cwd: homedir(), env, timeoutMs: 60_000 });
   return { code: result.spawnError === undefined ? result.exitCode : null, stdout: result.stdout };
 };

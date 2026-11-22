@@ -339,7 +339,7 @@ function noteOf(agent: AgentStatus): string {
  * chat called after its place and without a title has its topic instead: `your Varys chat ("check
  * the latest PR")`, so several of them read differently.
  */
-export function titledName(agent: AgentStatus, { topic = false } = {}): string {
+function titledName(agent: AgentStatus, { topic = false } = {}): string {
   const name = spokenName(agent.name);
   const title = agent.title === undefined ? "" : plainWords(agent.title);
   if (title !== "")
@@ -391,7 +391,7 @@ export function statusLine(agent: AgentStatus, { titled = false, topic = false }
  * A session with something to tell the user: working, or waiting for their approval. Idle ones
  * and ones that finished are left out of a status, which would only list them.
  */
-export function hasNews(agent: AgentStatus): boolean {
+function hasNews(agent: AgentStatus): boolean {
   return agent.state === "working" || agent.state === "approval";
 }
 
@@ -445,7 +445,7 @@ export function pick(request: string, agents: readonly AgentStatus[]): AgentStat
 }
 
 /** `game ("fix the jump") is working: ...`, to tell same-named sessions apart. */
-export function describe(agent: AgentStatus): string {
+function describe(agent: AgentStatus): string {
   return statusLine(agent, { titled: true }).replace(/\.$/, "");
 }
 
@@ -513,7 +513,7 @@ function noneFits(passed: { open?: AgentStatus[]; ended?: AgentStatus }): string
  * itself whether they hear about it. Varys reading the first sentence of its reply for it meant
  * the user heard half an answer and never the question the session needed answered.
  */
-export function handBackNote(away: boolean): string {
+function handBackNote(away: boolean): string {
   return [
     "Varys: the user didn't see this turn end",
     away

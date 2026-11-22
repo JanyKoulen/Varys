@@ -8,7 +8,7 @@ import { closestCommand, helpFor, usage } from "./help.js";
 import { readVersion } from "./version.js";
 import { withoutControls } from "./view/text.js";
 
-export function readStdin(timeoutMs = 1000): Promise<string> {
+function readStdin(timeoutMs = 1000): Promise<string> {
   if (process.stdin.isTTY) {
     return Promise.resolve("");
   }
@@ -29,7 +29,7 @@ export function readStdin(timeoutMs = 1000): Promise<string> {
   });
 }
 
-export function defaultContext(output: Output): CommandContext {
+function defaultContext(output: Output): CommandContext {
   const paths = varysPaths();
   return {
     output,

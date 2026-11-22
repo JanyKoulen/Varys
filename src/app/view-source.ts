@@ -49,7 +49,7 @@ export interface ViewSource {
 }
 
 /** A message to or from an agent shows on the console's switchboard this long. */
-export const liveMoveMs = 8000;
+const liveMoveMs = 8000;
 /** The switchboard keeps a run's agent in view this long after its last message. */
 const liveAgentMs = 60_000;
 const maxLiveAgents = 6;
@@ -59,7 +59,7 @@ const maxSteps = 3;
 const maxTracked = 100;
 
 /** Sessions and tasks the view lists: those active in the last 5 hours. */
-export const viewWindowMs = 5 * 3_600_000;
+const viewWindowMs = 5 * 3_600_000;
 const levelEveryMs = 100;
 const levelCount = 12;
 const maxLog = 40;

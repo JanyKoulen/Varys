@@ -23,7 +23,7 @@ export interface ParakeetSpeechToTextOptions extends ParakeetSpeechToTextSetting
   loadEngine?: (modelDir: string, keywords: readonly string[]) => Promise<ParakeetEngine>;
 }
 
-export function createParakeetSpeechToText(options: ParakeetSpeechToTextOptions): SpeechToText {
+function createParakeetSpeechToText(options: ParakeetSpeechToTextOptions): SpeechToText {
   const load = options.loadEngine ?? loadParakeetEngine;
   const engine = sharedEngine(() =>
     requireModel(options.modelsDir, parakeetModel).then((dir) => load(dir, options.keywords)),
@@ -122,7 +122,7 @@ export async function bpeVocab(modelDir: string): Promise<string> {
 }
 
 /** tokens.txt's "piece id" lines as "piece score" lines. */
-export function vocabFromTokens(tokens: string): string {
+function vocabFromTokens(tokens: string): string {
   const lines = tokens
     .split("\n")
     .map((line) => line.trim().split(/\s+/))

@@ -3,34 +3,34 @@ import { z } from "zod";
 const timestamp = z.iso.datetime({ offset: true });
 const deviceId = z.string().min(1).max(128);
 
-export const personEnteredSchema = z.object({
+const personEnteredSchema = z.object({
   type: z.literal("person_entered"),
   deviceId,
   at: timestamp,
 });
 
-export const personLeftSchema = z.object({
+const personLeftSchema = z.object({
   type: z.literal("person_left"),
   deviceId,
   at: timestamp,
 });
 
 /** `transcript` is whatever the microphone heard. Treat it as untrusted input. */
-export const userSaidSchema = z.object({
+const userSaidSchema = z.object({
   type: z.literal("user_said"),
   deviceId,
   at: timestamp,
   transcript: z.string().max(2000),
 });
 
-export const agentNotificationSchema = z.object({
+const agentNotificationSchema = z.object({
   type: z.literal("agent_notification"),
   source: z.string().min(1).max(64),
   message: z.string().max(4000),
   at: timestamp,
 });
 
-export const scheduleTickSchema = z.object({
+const scheduleTickSchema = z.object({
   type: z.literal("schedule_tick"),
   routine: z.string().min(1).max(128),
   at: timestamp,
@@ -45,7 +45,7 @@ export const customEventNamePattern = /^[a-z][a-z0-9_-]{0,63}$/;
  * An event an agent, a script or Varys itself names, e.g. `varys emit build_failed`. Routines
  * pick it up with `on: build_failed`. `data` is whoever emitted it's text: treat it as untrusted.
  */
-export const customEventSchema = z.object({
+const customEventSchema = z.object({
   type: z.literal("custom"),
   name: z.string().regex(customEventNamePattern, "use lowercase letters, digits, _ or -"),
   /** Who emitted it, e.g. "camera" or "my-app". */

@@ -106,7 +106,7 @@ const irregular: Record<string, string> = {
 };
 
 /** "cat", "cell phone", "computer mouse". */
-export function objectNoun(name: string): string {
+function objectNoun(name: string): string {
   return spoken[name] ?? name.replaceAll("_", " ");
 }
 

@@ -9,7 +9,7 @@ import type { FloatTensor, ModelRunner } from "./onnx.js";
 /** YuNet as exported to ONNX takes a fixed 640x640 BGR picture, 0 to 255, no mean or scale. */
 export const faceDetectorSize = 640;
 /** SFace takes a 112x112 RGB face, 0 to 255, lined up on the standard five-point template. */
-export const faceEmbedderSize = 112;
+const faceEmbedderSize = 112;
 
 export interface Point {
   x: number;

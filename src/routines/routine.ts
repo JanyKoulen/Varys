@@ -43,7 +43,7 @@ export interface Routine {
   enabled: boolean;
 }
 
-export const routineNamePattern = /^[a-z0-9][a-z0-9-]{0,63}$/;
+const routineNamePattern = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const maxInstructionsLength = 8000;
 const defaultTimeoutMs = 120_000;
 const maxTimeoutMs = 15 * 60_000;

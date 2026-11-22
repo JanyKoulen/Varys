@@ -33,7 +33,7 @@ export interface OpenAISpeechToTextOptions extends OpenAISpeechToTextSettings {
  */
 const transcriptionTimeoutMs = 15_000;
 
-export function createOpenAISpeechToText(options: OpenAISpeechToTextOptions): SpeechToText {
+function createOpenAISpeechToText(options: OpenAISpeechToTextOptions): SpeechToText {
   return {
     async transcribe(audio) {
       if (audio.length === 0) return "";

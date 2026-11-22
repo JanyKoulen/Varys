@@ -112,7 +112,7 @@ function tool<Args extends z.ZodObject>(definition: ToolDefinition<Args>): Tool 
   };
 }
 
-export function text(message: string, isError = false): ToolResult {
+function text(message: string, isError = false): ToolResult {
   return isError
     ? { content: [{ type: "text", text: message }], isError }
     : { content: [{ type: "text", text: message }] };

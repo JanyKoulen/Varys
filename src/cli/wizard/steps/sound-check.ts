@@ -31,7 +31,7 @@ export interface SoundCheckOptions {
 }
 
 /** The first real question, whose answer says what Varys is for. */
-export const firstQuestion = "Hey Varys, what can you help me with?";
+const firstQuestion = "Hey Varys, what can you help me with?";
 
 /** A level at or above this is someone talking, well above a quiet room's hum. */
 const talkingLevel = 0.4;

@@ -56,7 +56,7 @@ export async function disconnectAgents({
 }
 
 /** The files a shell reads at start, where install.sh may have put Varys's PATH line. */
-export function shellProfiles(home: string, env: NodeJS.ProcessEnv): string[] {
+function shellProfiles(home: string, env: NodeJS.ProcessEnv): string[] {
   return [
     join(env.ZDOTDIR || home, ".zshrc"),
     join(home, ".bashrc"),
@@ -66,7 +66,7 @@ export function shellProfiles(home: string, env: NodeJS.ProcessEnv): string[] {
 }
 
 /** Fish reads this file of install.sh's whole. */
-export function fishProfile(home: string): string {
+function fishProfile(home: string): string {
   return join(home, ".config", "fish", "conf.d", "varys.fish");
 }
 

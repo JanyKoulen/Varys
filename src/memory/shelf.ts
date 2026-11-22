@@ -6,7 +6,7 @@ import type { VarysPaths } from "../core/paths.js";
 import { errorMessage } from "../core/unknown.js";
 
 /** The place everything belongs to until places can be set up. */
-export const defaultPlace = "home";
+const defaultPlace = "home";
 
 /** Shelf ids of tasks Varys started, as against runs of routines. */
 export const taskIdPrefix = "task-";

@@ -19,7 +19,7 @@ export interface OnScreen {
 }
 
 /** Keyboard or mouse use this recent means the user is at the screen. */
-export const recentInputMs = 60_000;
+const recentInputMs = 60_000;
 
 /** Whether the user sees the answer, and why; undefined when Varys can't tell at all. */
 export function onScreen(signals: ScreenSignals): OnScreen | undefined {

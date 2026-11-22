@@ -98,7 +98,7 @@ const placeId = z
  * A place: which devices belong to it, which project folders its sessions may reach, and the
  * device picked for each role. Unpicked roles use any of its devices that is on.
  */
-export const placeConfigSchema = z
+const placeConfigSchema = z
   .object({
     devices: z.union([z.literal("all"), z.array(deviceRef).min(1)]).default("all"),
     folders: z.union([z.literal("all"), z.array(z.string().min(1)).min(1)]).default("all"),
@@ -108,12 +108,12 @@ export const placeConfigSchema = z
   })
   .strict();
 
-export const placesConfigSchema = z
+const placesConfigSchema = z
   .record(placeId, placeConfigSchema)
   .refine((places) => Object.keys(places).length > 0, "needs at least one place")
   .default({ home: { devices: "all", folders: "all" } });
 
-export const conversationConfigSchema = z
+const conversationConfigSchema = z
   .object({
     /** How the live voice addresses the user. */
     userName: z.string().min(1).max(60).default("the user"),
@@ -154,7 +154,7 @@ export const conversationConfigSchema = z
   })
   .strict();
 
-export const soundsConfigSchema = z
+const soundsConfigSchema = z
   .object({
     /**
      * Microphones listen for everyday sounds, such as a doorbell or a smoke alarm, on this

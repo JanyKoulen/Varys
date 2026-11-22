@@ -190,7 +190,7 @@ const probeFile: ProbeFile = async (path) => {
  * needs it). macOS's permissions list for the whole Mac comes first: it is on every Mac, while
  * the user's own copy is gone on newer versions of macOS.
  */
-export const fullDiskFiles = [
+const fullDiskFiles = [
   "/Library/Application Support/com.apple.TCC/TCC.db",
   "~/Library/Application Support/com.apple.TCC/TCC.db",
   "~/Library/Safari/Bookmarks.plist",

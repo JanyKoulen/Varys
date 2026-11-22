@@ -174,7 +174,7 @@ export function openCommand(
  * Where Claude Code saved a session: the folder it ran in, from its transcript, or undefined
  * if no transcript has that id. `claude --resume` only finds a session from that folder.
  */
-export async function savedSession(
+async function savedSession(
   sessionId: string,
   claudeProjects = join(homedir(), ".claude", "projects"),
 ): Promise<{ folder: string | undefined } | undefined> {

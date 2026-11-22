@@ -53,7 +53,7 @@ export interface SchedulerOptions {
  * A tick this much after its time is late, e.g. after the computer slept: the tick says when it
  * was due, so the agent can tell a morning briefing that runs at noon.
  */
-export const lateAfterMs = 2 * 60_000;
+const lateAfterMs = 2 * 60_000;
 
 export interface Scheduler {
   /** Replaces the routines being scheduled, keeping the next run of unchanged ones. */

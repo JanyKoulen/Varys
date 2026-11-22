@@ -43,7 +43,7 @@ export type CommandName = keyof typeof loaders;
 
 export const commandNames = Object.keys(loaders) as CommandName[];
 
-export function isCommandName(name: string): name is CommandName {
+function isCommandName(name: string): name is CommandName {
   return Object.hasOwn(loaders, name);
 }
 

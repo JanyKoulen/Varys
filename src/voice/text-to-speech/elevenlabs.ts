@@ -63,7 +63,7 @@ export interface ElevenLabsTextToSpeechOptions extends ElevenLabsTextToSpeechSet
  * Speaks with ElevenLabs' streaming endpoint, so playback starts with the first audio:
  * https://elevenlabs.io/docs/api-reference/text-to-speech/stream
  */
-export function createElevenLabsTextToSpeech(options: ElevenLabsTextToSpeechOptions): TextToSpeech {
+function createElevenLabsTextToSpeech(options: ElevenLabsTextToSpeechOptions): TextToSpeech {
   return {
     async synthesize(text, voice, signal) {
       const download = requestControl({

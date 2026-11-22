@@ -25,7 +25,7 @@ export interface TraceFileOptions {
 const prefix = "varys-";
 const suffix = ".log";
 /** What `varys start` logs when a live conversation opens; a conversation's trace starts here. */
-export const conversationStartMarker = "heard Hey Varys on ";
+const conversationStartMarker = "heard Hey Varys on ";
 
 function day(date: Date): string {
   const month = String(date.getMonth() + 1).padStart(2, "0");

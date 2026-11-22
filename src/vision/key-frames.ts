@@ -5,8 +5,8 @@ import { type RgbImage, resizeRgb } from "./image.js";
 // frames that differ most from each other (a movement that repeats is found in
 // repetition.ts). Plain arithmetic on 576 numbers per frame; no model runs.
 
-export const thumbWidth = 32;
-export const thumbHeight = 18;
+const thumbWidth = 32;
+const thumbHeight = 18;
 
 /**
  * A frame as 32 x 18 grey values with their average taken out, so a camera adjusting its
@@ -39,7 +39,7 @@ export function frameDistance(a: Float32Array, b: Float32Array): number {
 }
 
 /** Below this, two frames differ by no more than camera noise. */
-export const stillDistance = 1.5;
+const stillDistance = 1.5;
 /** A frame this different from every chosen one shows something new. */
 const newViewDistance = 4;
 

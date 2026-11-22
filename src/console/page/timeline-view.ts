@@ -58,7 +58,7 @@ export function timelineItems(entries: ActivityEntry[]): HTMLLIElement[] {
 }
 
 /** "12,345" up to ten thousand, then "12.3k" or "1.2M", so a row stays short. */
-export function tokenCount(count: number): string {
+function tokenCount(count: number): string {
   if (count < 10_000) return count.toLocaleString();
   if (count < 1_000_000) return `${(count / 1000).toFixed(1)}k`;
   return `${(count / 1_000_000).toFixed(1)}M`;

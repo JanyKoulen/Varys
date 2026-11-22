@@ -82,7 +82,7 @@ function mcpServer(cli: readonly string[], toolTimeout?: number): Json {
   };
 }
 
-export function notifyCommand(cli: readonly string[], source: MoreAgent): string {
+function notifyCommand(cli: readonly string[], source: MoreAgent): string {
   return [...cli, "notify", "--source", source].map((part) => quote(part)).join(" ");
 }
 

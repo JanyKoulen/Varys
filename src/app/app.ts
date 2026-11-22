@@ -86,10 +86,10 @@ export interface Sensors {
 }
 
 /** What a chat's `ask` gets when nobody is here to answer. */
-export const keptQuestion =
+const keptQuestion =
   "(Nobody is here to answer. Varys keeps your question, asks it when the user comes back, and passes their answer to this chat as a new message. End your turn now, saying in your reply what you're waiting for.)";
 /** What a chat's `ask` gets when nobody answered in time. */
-export const answerLater =
+const answerLater =
   "(no answer yet. If the user answers in the next minute or so, Varys passes it to this chat as a new message. End your turn now, saying in your reply what you're waiting for.)";
 
 export interface AppParts {

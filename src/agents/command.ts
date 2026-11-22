@@ -81,7 +81,7 @@ export const commandAgentSchema = z
 export type CommandAgentSpec = z.infer<typeof commandAgentSchema>;
 
 /** What a command-line agent is told about the run, after the request. */
-export const commandInstructions = [
+const commandInstructions = [
   "You are running unattended for Varys, a voice assistant on the user's computer.",
   "Nobody is at the keyboard during this run. If you have Varys's MCP tools (look, say, ask),",
   "use them to see the room or talk to the user.",
@@ -91,14 +91,14 @@ export const commandInstructions = [
 ].join(" ");
 
 /** How to answer, in the language the user speaks with Varys when it isn't English. */
-export function commandInstructionsIn(language?: string): string {
+function commandInstructionsIn(language?: string): string {
   return language === undefined
     ? commandInstructions
     : `${commandInstructions} The user speaks ${language} with Varys, so write that answer in ${language}.`;
 }
 
 /** The whole text sent to the agent: the request, its camera frames, and how to answer. */
-export function commandPrompt(request: AgentRequest, language?: string): string {
+function commandPrompt(request: AgentRequest, language?: string): string {
   const images = request.images ?? [];
   const frames =
     images.length === 0
@@ -190,10 +190,7 @@ export function commandReply(result: CommandResult, spec: CommandAgentSpec): Age
   return reply;
 }
 
-export function commandAvailability(
-  result: CommandResult,
-  spec: CommandAgentSpec,
-): AgentAvailability {
+function commandAvailability(result: CommandResult, spec: CommandAgentSpec): AgentAvailability {
   const label = spec.label ?? spec.command;
   if (result.spawnError !== undefined) {
     return {

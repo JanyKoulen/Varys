@@ -10,8 +10,6 @@ import { claudeSettingsPath } from "../agents/claude-plugin.js";
 import { exists, readEditedFile, writePrivateFile } from "../core/files.js";
 import { errorMessage, isRecord, recordOrEmpty } from "../core/unknown.js";
 
-export { claudeAllowedCommand, claudeApproveCommand };
-
 // Agent hooks that call `varys notify`, so Varys knows every session the user has (its folder,
 // what it is doing and its last line) and can say "Claude Code needs you". `varys notify` stays
 // silent inside runs Varys started itself (VARYS_RUN), always prints `{}` and always exits 0, so

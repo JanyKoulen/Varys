@@ -14,7 +14,7 @@ export interface LoadedRoutines {
 }
 
 /** Far more than any routine needs (its instructions stop at 8000 characters). */
-export const maxRoutineFileBytes = 64 * 1024;
+const maxRoutineFileBytes = 64 * 1024;
 
 function reason(error: unknown): string {
   const code = errorCode(error);

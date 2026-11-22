@@ -3,10 +3,12 @@ import { lstat, mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from "n
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { hookQuote } from "../../src/agents/claude-code.js";
 import {
   claudeAllowedCommand,
   claudeApproveCommand,
+  hookQuote,
+} from "../../src/agents/claude-code.js";
+import {
   claudeHookCommand,
   codexHookCommand,
   codexNotifyLine,

@@ -102,7 +102,7 @@ export interface HearingOptions {
 /** Close speech is at least this loud, whatever the room. */
 export const closeMinDb = -35;
 /** ...and this much louder than the room's quiet. */
-export const closeAboveRoomDb = 20;
+const closeAboveRoomDb = 20;
 /** Shorter than this is a cough, a word from another room, a door. */
 const minCloseMs = 250;
 /** A pause this long ends an utterance. */
@@ -125,7 +125,7 @@ const voicedMinDb = closeMinDb - 10;
  * at even loudness and 25% when the song was 5 dB louder; other voices, the songs on their own
  * and other voices over the songs reached it in at most 1%.
  */
-export const maybeUserScore = 0.3;
+const maybeUserScore = 0.3;
 /** Less speech than this is too little to tell a voice by. */
 const voiceMinMs = 800;
 /** This much speech tells a voice reliably. */
@@ -149,7 +149,7 @@ const farWhy = "it sounded far away, like a TV, music or someone else";
  * Whose voice speech is in, from how alike it is to the user's and how long it is: a short bit
  * is only taken as someone else's if it is clearly unlike the user.
  */
-export function judgeVoice(score: number, ms: number, threshold: number): Voice {
+function judgeVoice(score: number, ms: number, threshold: number): Voice {
   if (ms < voiceMinMs) return "unknown";
   if (score >= threshold) return "user";
   return ms >= voiceSureMs || score < threshold / 2 ? "other" : "unknown";

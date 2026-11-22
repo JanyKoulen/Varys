@@ -5,7 +5,7 @@ import { sendToInbox } from "./session-inbox.js";
 // Agents Varys doesn't start: `varys setup` connects their sessions, which then use Varys's
 // tools and report through `varys notify --source <id>` (src/setup/more-agents.ts).
 
-export const geminiCliAgent: SessionAgent = {
+const geminiCliAgent: SessionAgent = {
   id: "gemini-cli",
   label: "Gemini CLI",
   shortLabel: "Gemini",
@@ -14,7 +14,7 @@ export const geminiCliAgent: SessionAgent = {
 };
 
 /** Cursor's hooks run in its editor's helper processes, which say nothing of Cursor by name. */
-export const cursorAgent: SessionAgent = {
+const cursorAgent: SessionAgent = {
   id: "cursor",
   label: "Cursor",
   shortLabel: "Cursor",
@@ -26,7 +26,7 @@ export const cursorAgent: SessionAgent = {
  * keeps an inbox for it, a Unix socket that takes Claude Code's inbox line, and passes the
  * socket to `varys notify` as VARYS_INBOX.
  */
-export const openCodeAgent: SessionAgent = {
+const openCodeAgent: SessionAgent = {
   id: "opencode",
   label: "OpenCode",
   shortLabel: "OpenCode",

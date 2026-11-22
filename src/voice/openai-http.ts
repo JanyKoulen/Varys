@@ -3,7 +3,7 @@ import { isRecord } from "../core/unknown.js";
 import type { ProviderKey } from "./provider.js";
 import type { Secret } from "./secret.js";
 
-export const openaiApiBase = "https://api.openai.com/v1";
+const openaiApiBase = "https://api.openai.com/v1";
 
 /** The key OpenAI's voice, transcription and live voice share. */
 export const openaiKey: ProviderKey = {

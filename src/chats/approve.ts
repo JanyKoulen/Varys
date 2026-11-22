@@ -105,7 +105,7 @@ export function describeToolUse(toolName: string, input: Record<string, unknown>
 }
 
 /** The question, and the one re-ask for a cough, a mumble or an answer that came too late. */
-export function approvalQuestions(who: string, action: string): [string, string] {
+function approvalQuestions(who: string, action: string): [string, string] {
   const first = `${who[0]?.toUpperCase() ?? ""}${who.slice(1)}`;
   return [
     `${first} wants to ${action}. Allow?`,

@@ -15,7 +15,7 @@ const travelMs = 1400;
 const rowPx = 34;
 const minHeightPx = 120;
 
-export function agentColor(name: string): string {
+function agentColor(name: string): string {
   let hash = 0;
   for (const char of name) hash = (hash * 31 + (char.codePointAt(0) ?? 0)) >>> 0;
   return agentColors[hash % agentColors.length] ?? agentColors[0] ?? "#b48cff";
