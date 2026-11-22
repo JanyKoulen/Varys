@@ -41,6 +41,7 @@ function view(io: ReturnType<typeof terminal>, more: Partial<Parameters<typeof r
       home: "/tmp/varys-view",
       routines: "/tmp/varys-view/routines",
       agent: "/tmp/varys-view/agent",
+      config: "/tmp/varys-view/config.json",
     },
     startVarys: () => {
       throw new Error("not in this test");

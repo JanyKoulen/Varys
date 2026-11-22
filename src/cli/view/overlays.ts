@@ -18,6 +18,7 @@ const helpKeys: readonly [key: string, does: string][] = [
   ["e", "change how Varys behaves, with Claude"],
   ["d", "pick the microphone, camera and speaker"],
   ["c", "switch to the next camera"],
+  ["w", "turn this computer's own camera on or off"],
   ["p", "pair a phone: shows a code to scan"],
   ["tab", "switch between the flow and Varys's log"],
   ["t", "change the colours"],

@@ -418,7 +418,9 @@ export function createApp(parts: AppParts): App {
 
   function cameraFor(deviceId: string | undefined): string {
     const camera = speakerFor(deviceId);
-    if (camera === undefined) throw new Error("No camera is connected.");
+    if (camera === undefined) {
+      throw new Error("No camera is on. `varys camera on` turns on the computer's own camera.");
+    }
     return camera;
   }
 

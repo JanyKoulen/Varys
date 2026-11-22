@@ -30,6 +30,7 @@ isn't available. If a tool says Varys isn't running, tell the user in your norma
 `say`, `ask`, `look` and `emit` take a device id, and `now`, `watch`, `when` and `learn` a
 place, for one place's speaker, camera or microphone. Without one, Varys picks.
 `varys use <mic|camera|speaker> <device>` changes which device that is (`auto` lets Varys pick).
+`varys camera on` has Varys look through the computer's own camera, no browser tab (`off` stops it).
 `varys devices add` adds a camera or any other device, used at once.
 
 ## Using them well

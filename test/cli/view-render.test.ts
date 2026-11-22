@@ -377,6 +377,7 @@ describe("terminal view keys", () => {
     expect(keyAction({ name: "n" }, "connected", false)).toEqual({ type: "routine" });
     expect(keyAction({ name: "e" }, "connected", false)).toEqual({ type: "behaviour" });
     expect(keyAction({ name: "c" }, "connected", false)).toEqual({ type: "camera" });
+    expect(keyAction({ name: "w" }, "connected", false)).toEqual({ type: "webcam" });
     expect(keyAction({ name: "p" }, "connected", false)).toEqual({ type: "pair" });
     expect(keyAction({ name: "t" }, "connected", false)).toEqual({ type: "theme" });
     expect(keyAction({ name: "tab" }, "connected", false)).toEqual({ type: "toggle" });

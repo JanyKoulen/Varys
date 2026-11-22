@@ -86,7 +86,7 @@ function onAs(places: PlacesResponse["places"], id: string): string[] {
 }
 
 /** What Varys last said about the device today, in its log: "no picture (…); trying again". */
-async function lastSaid(context: CommandContext, name: string): Promise<string | undefined> {
+export async function lastSaid(context: CommandContext, name: string): Promise<string | undefined> {
   const today = traceFilePath(context.paths.logs, (context.now ?? (() => new Date()))());
   const text = await readFile(today, "utf8").catch(() => "");
   const lines = text.split("\n");

@@ -728,7 +728,7 @@ describe("doctor", () => {
       "! The varys MCP server isn't registered with Codex.",
       "  Fix: run `varys setup --skip-models`.",
       "! No camera is sending to Varys.",
-      "  Fix: open the console, pick your devices and click Start camera and microphone.",
+      "  Fix: run `varys camera on` for the computer's own camera, or open the console, pick your devices and click Start camera and microphone.",
       "! No microphone is sending to Varys.",
       "  Fix: open the console, pick your devices and click Start camera and microphone.",
     ]);

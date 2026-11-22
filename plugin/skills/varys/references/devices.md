@@ -27,6 +27,10 @@ matters is how the device lets others in.
 
 ## Which way each device joins
 
+- **The computer's own camera** (a Mac's FaceTime camera, a USB webcam, an iPhone nearby as a
+  Continuity Camera). `varys camera on`, or `varys camera on "<part of its name>"` for another
+  one; `varys camera` lists them, `varys camera off` stops it. No browser tab needed. A Mac asks
+  once to allow the camera for the terminal; Linux and Windows need ffmpeg.
 - **A phone or tablet, any make.** The console's Add a phone, then scan the QR code on the same
   Wi-Fi. It hears, sees and speaks. A spare old phone is the easiest microphone for another room.
 - **Google Home, Nest speakers, a TV or speaker with Chromecast.** Varys finds them by itself;

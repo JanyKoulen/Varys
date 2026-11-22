@@ -239,3 +239,11 @@ Some limits to know:
 ## The computer itself
 
 On a Mac, Linux or Windows computer, Varys hears and speaks through the computer's own microphone and speakers without any of this; see the README.
+
+It looks through the computer's own camera after `varys camera on`, which adds it to `webcams` in config.json:
+
+```json
+"webcams": [{ "name": "Mac camera", "camera": "FaceTime" }]
+```
+
+`camera` is the camera's name or part of it (on Linux also its `/dev/video` path); without it, the computer's default camera. `framesPerSecond` is three unless set. On a Mac a small Swift program reads it with AVFoundation, built the first time with the Swift compiler the audio helper uses; the first time macOS asks to allow the camera for the terminal. On Linux ffmpeg reads it through v4l2, on Windows through DirectShow.

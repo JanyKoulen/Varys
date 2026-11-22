@@ -13,6 +13,11 @@ import type { ViewState } from "../../control/control-protocol.js";
 import type { VarysPaths } from "../../core/paths.js";
 import { errorMessage } from "../../core/unknown.js";
 import { createDayBook, dayBookFile } from "../../memory/day-session.js";
+import {
+  computerCameras,
+  turnComputerCameraOff,
+  turnComputerCameraOn,
+} from "../../setup/computer-camera.js";
 import { stopStartedVarys } from "../stop-varys.js";
 import { openables } from "./agents.js";
 import { type Connection, type Frame, type Openable, panelRoles } from "./frame.js";
@@ -34,6 +39,7 @@ export type KeyAction =
   | { type: "routine" }
   | { type: "behaviour" }
   | { type: "camera" }
+  | { type: "webcam" }
   | { type: "devices" }
   | { type: "closeDevices" }
   | { type: "deviceRole"; by: number }
@@ -112,6 +118,8 @@ export function keyAction(
       return { type: "behaviour" };
     case "c":
       return { type: "camera" };
+    case "w":
+      return { type: "webcam" };
     case "d":
       return { type: "devices" };
     case "p":
@@ -337,7 +345,7 @@ export interface ViewOptions {
   stdin: NodeJS.ReadStream;
   stdout: NodeJS.WriteStream;
   env: NodeJS.ProcessEnv;
-  paths: Pick<VarysPaths, "home" | "routines" | "agent">;
+  paths: Pick<VarysPaths, "home" | "routines" | "agent" | "config">;
   /** The user's agent, by its id, which opens to make a routine or change how Varys behaves. */
   agent?: string;
   /** Starts Varys in the background, for when it isn't running yet. */
@@ -509,7 +517,7 @@ export async function runView(options: ViewOptions): Promise<number> {
       const place = places.find((each) => each.id === frame.state?.place.id) ?? places[0];
       const cameras = place?.options.camera ?? [];
       if (place === undefined || cameras.length === 0) {
-        notice("no camera yet: pair a phone with p, or open the console");
+        notice("no camera yet: w turns on this computer's camera, p pairs a phone");
         return;
       }
       const at = cameras.findIndex((camera) => camera.id === place.using.camera?.id);
@@ -523,6 +531,34 @@ export async function runView(options: ViewOptions): Promise<number> {
       notice(`camera: ${next.name}`);
     } catch (error) {
       failed(error);
+    }
+  };
+
+  /** Turns this computer's own camera on as Varys's eyes, or off when it is on. */
+  let switching = false;
+  const toggleWebcam = async () => {
+    if (switching) return;
+    switching = true;
+    const context = { paths: options.paths, client, log: notice };
+    try {
+      if ((await computerCameras(options.paths.config)).length > 0) {
+        const names = await turnComputerCameraOff(context);
+        notice(`camera off: Varys stopped looking through ${names.join(" and ")}`);
+        return;
+      }
+      notice("turning on this computer's camera…");
+      const result = await turnComputerCameraOn(context);
+      notice(
+        !result.ok
+          ? result.reason
+          : result.state === "on"
+            ? `camera on: Varys looks through ${result.name}; w turns it off`
+            : `${result.name} isn't on yet; Tab shows Varys's log`,
+      );
+    } catch (error) {
+      failed(error);
+    } finally {
+      switching = false;
     }
   };
 
@@ -655,6 +691,9 @@ export async function runView(options: ViewOptions): Promise<number> {
         }
         case "camera":
           void nextCamera();
+          return;
+        case "webcam":
+          void toggleWebcam();
           return;
         case "pair":
           void pair();

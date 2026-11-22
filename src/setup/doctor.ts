@@ -681,10 +681,14 @@ async function checkRunningVarys(deps: DoctorDependencies, report: Report): Prom
     );
   } else {
     const consoleFix = "open the console, pick your devices and click Start camera and microphone.";
+    const fixes = {
+      camera: `run \`varys camera on\` for the computer's own camera, or ${consoleFix}`,
+      microphone: consoleFix,
+    };
     for (const sensor of ["camera", "microphone"] as const) {
       const on = devices.filter((device) => device[sensor]).map((device) => device.name);
       if (on.length === 0) {
-        problem(`No ${sensor} is sending to Varys.`, consoleFix);
+        problem(`No ${sensor} is sending to Varys.`, fixes[sensor]);
       } else {
         pass(`${sensor === "camera" ? "Camera" : "Microphone"} on: ${on.join(", ")}`);
       }
