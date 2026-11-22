@@ -78,6 +78,19 @@ describe("Varys's MCP tools", () => {
     expect(said).toEqual([{ text: "Hi." }]);
   });
 
+  it("takes an empty device as the default one, as agents sometimes send it", async () => {
+    const said: unknown[] = [];
+    const client = {
+      async say(request: unknown) {
+        said.push(request);
+        return {};
+      },
+    } as unknown as ControlClient;
+    const result = await callTool(client, "say", { text: "Hi.", device: " " }, userSession);
+    expect(result).toEqual({ content: [{ type: "text", text: "Said it." }] });
+    expect(said).toEqual([{ text: "Hi." }]);
+  });
+
   it("tells the agent when its line wasn't said yet, and when it will be", async () => {
     const withHeld = (held: string | undefined) =>
       ({

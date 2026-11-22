@@ -120,8 +120,9 @@ function text(message: string, isError = false): ToolResult {
     : { content: [{ type: "text", text: message }] };
 }
 
+/** The device asked for; none, the default, for an empty one, as agents sometimes send. */
 function device(value: string | undefined): { deviceId?: string } {
-  return value === undefined ? {} : { deviceId: value };
+  return value === undefined || value.trim() === "" ? {} : { deviceId: value };
 }
 
 const maxAskSeconds = 55;
