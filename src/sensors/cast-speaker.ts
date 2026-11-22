@@ -11,6 +11,7 @@ import {
   DEFAULT_MEDIA_RECEIVER,
   encodeCastMessage,
 } from "./cast-protocol.js";
+import { deviceIdFrom } from "./device-kind.js";
 import type { SpeechPlayer } from "./hub.js";
 import { createTurnDown } from "./turn-down.js";
 
@@ -668,12 +669,7 @@ export interface CastSpeakerSettings {
 
 /** A Cast speaker's device id, from its name: "Living Room speaker" is "cast-living-room-speaker". */
 export function castSpeakerDeviceId(name: string): string {
-  const slug = name
-    .normalize("NFKD")
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "");
-  return `cast-${slug === "" ? Buffer.from(name).toString("hex").slice(0, 16) : slug}`;
+  return deviceIdFrom("cast", name);
 }
 
 /** Looks for the speakers again this often while any is missing. */

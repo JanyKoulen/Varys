@@ -304,6 +304,9 @@ describe("cast speakers from config.json", () => {
 
   it("names a speaker's device after it", () => {
     expect(castSpeakerDeviceId("Living Room speaker")).toBe("cast-living-room-speaker");
+    expect(castSpeakerDeviceId("Wohnzimmer Lautsprecher Küche")).toBe(
+      "cast-wohnzimmer-lautsprecher-kuche",
+    );
   });
 
   it("makes a speaker a device once it is found by name, and keeps looking for the rest", async () => {

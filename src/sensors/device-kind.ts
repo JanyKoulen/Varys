@@ -21,12 +21,15 @@ export interface DeviceEntry {
 export const deviceName = z.string().trim().min(1).max(40);
 
 /**
- * A device's id from its kind's prefix and its name: "Front door" is "camera-front-door". A name
- * with no letters or digits to spell it with, such as "車庫", gets a short hash of itself.
+ * A device's id from its kind's prefix and its name: "Front door" is "camera-front-door", and
+ * "Küche" is "camera-kuche". A name with no letters or digits to spell it with, such as "車庫",
+ * gets a short hash of itself.
  */
 export function deviceIdFrom(prefix: string, name: string): string {
   const slug = name
     .normalize("NFKD")
+    // The accents NFKD split off their letters, so "ü" is spelled "u", not "u-".
+    .replace(/\p{M}/gu, "")
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "");

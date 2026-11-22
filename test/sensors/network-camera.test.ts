@@ -49,6 +49,7 @@ describe("cameraDeviceId", () => {
   it("makes a device id from the camera's name", () => {
     expect(cameraDeviceId("Front door")).toBe("camera-front-door");
     expect(cameraDeviceId("  Café 2 ")).toBe("camera-cafe-2");
+    expect(cameraDeviceId("Küche")).toBe("camera-kuche");
     expect(cameraDeviceId("車庫")).toMatch(/^camera-[0-9a-f]{8}$/);
   });
 });
