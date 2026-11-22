@@ -289,7 +289,7 @@ install_varys
 add_command
 add_to_path
 
-if [ -f "$varys_home/config.json" ]; then
+if [ -f "$varys_home/config.json" ] && [ ! -f "$varys_home/setup-unfinished" ]; then
   # Set up before: this run updated Varys, and setup's answers stand.
   say ""
   say "Varys is up to date, and your settings are as they were."

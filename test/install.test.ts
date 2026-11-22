@@ -198,6 +198,19 @@ describe.skipIf(process.platform === "win32")("install.sh", () => {
     expect(await readFile(join(first.home, ".varys", "config.json"), "utf8")).toBe("{}\n");
   }, 60_000);
 
+  it("still offers setup when the first setup was stopped before its end", async () => {
+    const first = await install(["--from", tarball]);
+    await writeFile(join(first.home, ".varys", "config.json"), "{}\n");
+    await writeFile(join(first.home, ".varys", "setup-unfinished"), "");
+    const again = spawnSync("sh", [script, "--from", tarball], {
+      encoding: "utf8",
+      env: { HOME: first.home, PATH: `${join(first.home, "system-bin")}:${systemBin}` },
+    });
+    expect(again.status).toBe(0);
+    expect(again.stdout).not.toContain("your settings are as they were");
+    expect(again.stdout).toContain("varys setup");
+  }, 60_000);
+
   it("leaves the shell's startup files alone when asked", async () => {
     const run = await install(["--from", tarball, "--no-modify-path"]);
     expect(run.code).toBe(0);

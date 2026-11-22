@@ -23,6 +23,7 @@ import {
 } from "../../setup/setup.js";
 import type { ProviderKey } from "../../voice/provider.js";
 import { stopStartedVarys } from "../stop-varys.js";
+import { markSetupFinished, markSetupUnfinished, setUpBefore } from "./first-run.js";
 import { learnYou } from "./learn-you.js";
 import { partNames, type SetupPart, setupParts } from "./parts.js";
 import type { Prompter } from "./prompts.js";
@@ -92,7 +93,9 @@ export async function runSetupWizard(deps: WizardDependencies): Promise<WizardRe
   // still coming would keep `varys` from giving the terminal back.
   const stopping = new AbortController();
   try {
-    return await runSteps(deps, stopping.signal);
+    const result = await runSteps(deps, stopping.signal);
+    await markSetupFinished(deps.paths);
+    return result;
   } catch (error) {
     stopping.abort();
     throw error;
@@ -128,7 +131,10 @@ export async function runSetupPart(deps: WizardDependencies, part: SetupPart): P
   const installers = deps.installers ?? modelInstallers;
   const stopping = new AbortController();
   try {
+    const fresh = !(await exists(paths.config));
     await prepareHome(paths, {}, () => {});
+    // One part isn't all of setup: `varys` alone still offers the rest.
+    if (fresh) await markSetupUnfinished(paths);
     p.intro(setupParts[part]);
     let missing = 0;
     switch (part) {
@@ -234,8 +240,10 @@ async function runSteps(deps: WizardDependencies, signal: AbortSignal): Promise<
   const quiet = () => {};
 
   // Nothing hidden: before it connects or downloads anything, setup says what it asks and does.
-  const before = await exists(paths.config);
+  const before = await setUpBefore(paths);
   let config = await prepareHome(paths, {}, quiet);
+  // Stopped before its end, e.g. with Ctrl+C on the first screen, setup counts as not done yet.
+  if (!before) await markSetupUnfinished(paths);
   const needed = async () =>
     (await installers(config, paths)).filter((installer) => !installer.background);
   let first = await needed();
@@ -248,6 +256,7 @@ async function runSteps(deps: WizardDependencies, signal: AbortSignal): Promise<
       const aside = join(dirname(paths.config), "config-before-start-over.json");
       await rename(paths.config, aside);
       config = await prepareHome(paths, {}, quiet);
+      await markSetupUnfinished(paths);
       first = await needed();
       return shortPath(aside, userHome);
     },

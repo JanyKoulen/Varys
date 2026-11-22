@@ -4,6 +4,7 @@ import { access, mkdir, mkdtemp, readdir, readFile, rm } from "node:fs/promises"
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { isFirstRun } from "../../../src/cli/wizard/first-run.js";
 import { type Prompter, skipped, WizardCancelled } from "../../../src/cli/wizard/prompts.js";
 import {
   runSetupPart,
@@ -668,6 +669,30 @@ describe("setup wizard", () => {
       };
       return prompter;
     }
+
+    it("counts as not set up when stopped on its first screen, and as set up once done", async () => {
+      const paths = varysPaths({ VARYS_HOME: join(root, "varys") });
+      const notRunning = { sensors: () => Promise.reject(new Error("not running")) };
+      const stopsAtOnce: Prompter = {
+        ...scripted([]).prompter,
+        select: async () => {
+          throw new WizardCancelled();
+        },
+      };
+      await expect(runSetupWizard(deps(stopsAtOnce))).rejects.toBeInstanceOf(WizardCancelled);
+      expect(await isFirstRun(paths, notRunning)).toBe(true);
+
+      const { prompter, shown } = scripted([
+        "Quick",
+        skipped,
+        "Kokoro (local)",
+        "Parakeet (local)",
+        "Sam",
+      ]);
+      await runSetupWizard(deps(prompter));
+      expect(shown).not.toContain("Varys is already set up on this computer.");
+      expect(await isFirstRun(paths, notRunning)).toBe(false);
+    });
 
     it("stops its downloads when the user stops setup, so the terminal comes back", async () => {
       let stopped: AbortSignal | undefined;
