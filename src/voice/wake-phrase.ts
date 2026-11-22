@@ -1,4 +1,4 @@
-import { greetings, heyMisheard, name, oneOf } from "./phrases.js";
+import { greetings, heyMisheard, leadIns, leading, name, oneOf } from "./phrases.js";
 
 // What speech-to-text makes of "Hey Varys": the name is spelled several ways.
 
@@ -12,8 +12,10 @@ const wakePhrase = new RegExp(
   String.raw`${before}(?:${byName}|${greeting}[\s,.!?-]+v[a-z']{2,8})${after}`,
   "i",
 );
-/** Only a spelling of the name, with or without a greeting before it. */
-const namePhrase = new RegExp(`${before}${byName}${after}`, "i");
+/** The name at the start of an answer, after small words only: "Okay, so, Varys, yes". */
+const nameFirst = new RegExp(`${leading([...leadIns, ...heyMisheard])}${name}${after}`, "i");
+/** The name said to at the end of an answer, its full stop kept: "Yes, Varys." */
+const nameLast = new RegExp(String.raw`\s*,\s*${name}(?![a-z])[\s,-]*([.!?]*)\s*$`, "i");
 const onlyGreeting = new RegExp(String.raw`^[\s,.!?-]*(?:${greeting}[\s,.!?-]*)?$`, "i");
 
 /** True when a transcript starts with the wake phrase. */
@@ -30,12 +32,12 @@ export function withoutWakePhrase(transcript: string): string {
 }
 
 /**
- * Removes Varys's name, as in "Hey Varys, yes", from the start of a transcript that wasn't
- * heard as a wake phrase, such as an answer. Unlike the wake phrase, a greeting before another
- * word with a V is kept: "Okay, very good" is an answer. Without the name, it is left whole.
+ * Removes Varys's name from an answer: "Hey Varys, yes", "Yes, Varys." and "Varys, okay." are
+ * all the answer said to the name. Unlike the wake phrase, a greeting before another word with
+ * a V is kept: "Okay, very good" is an answer. Only the name, "Hey Varys.", leaves nothing.
  */
 export function withoutName(transcript: string): string {
-  return namePhrase.test(transcript) ? without(namePhrase, transcript) : transcript.trim();
+  return transcript.replace(nameFirst, "").replace(nameLast, "$1").trim();
 }
 
 function without(phrase: RegExp, transcript: string): string {

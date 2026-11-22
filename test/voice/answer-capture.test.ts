@@ -107,6 +107,14 @@ describe("answer capture", () => {
     expect(handlers.has("phone")).toBe(false);
   });
 
+  it("hears a yes said to Varys's name at once, not when the question times out", async () => {
+    const { listen, emit, tick } = setup({ replies: ["Yes, Varys."] });
+    const answer = listen("phone", 5000);
+    tick(1000);
+    emit("phone", loud(), loud(), quiet());
+    expect(await answer).toBe("Yes.");
+  });
+
   it("ignores the echo of the question right after it played", async () => {
     const { listen, emit, heard, tick, speak } = setup();
     speak("phone", true);

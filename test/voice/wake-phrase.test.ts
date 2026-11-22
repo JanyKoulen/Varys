@@ -30,6 +30,17 @@ describe("withoutName", () => {
     ["Okay, very good.", "Okay, very good."],
     ["Okay, validate it first.", "Okay, validate it first."],
     ["Okay.", "Okay."],
+    // An answer said to the name keeps its words, before the name or after it.
+    ["Yes, Varys.", "Yes."],
+    ["Go ahead, Varys!", "Go ahead!"],
+    ["No, Varys", "No"],
+    ["I work on Varys.", "I work on Varys."],
+    ["Varys, okay.", "okay."],
+    ["Um, hey Varys, yes.", "yes."],
+    // A greeting with the name only calls Varys.
+    ["Okay, Varys.", ""],
+    ["Varys?", ""],
+    ["Yes, the various ones.", "Yes, the various ones."],
   ])("%s", (input, expected) => {
     expect(withoutName(input)).toBe(expected);
   });
