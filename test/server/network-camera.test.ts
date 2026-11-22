@@ -45,7 +45,7 @@ describe("a network camera", () => {
   });
 
   it("is a device of its own, and the place's camera", async () => {
-    expect(t.server.addedDevices).toEqual([
+    expect(t.server.addedDevices()).toEqual([
       { id: "camera-front-door", name: "Front door", kind: "camera" },
     ]);
     await expect.poll(() => t.server.places.device("home", "camera")?.name).toBe("Front door");
@@ -71,5 +71,33 @@ describe("a network camera", () => {
     await expect.poll(() => t.server.places.device("home", "camera")).toBeUndefined();
     up = true;
     await expect.poll(() => t.server.places.device("home", "camera")?.name).toBe("Front door");
+  });
+});
+
+/** Cameras added to and taken out of config.json while Varys runs. */
+describe("a camera added while Varys runs", () => {
+  it("comes on without a restart, and goes when it is taken out", async () => {
+    const camera = createServer((_request, response) => {
+      response.writeHead(200, { "content-type": "image/jpeg" });
+      response.end(picture());
+    });
+    await new Promise<void>((resolve) => camera.listen(0, "127.0.0.1", resolve));
+    const url = `http://127.0.0.1:${(camera.address() as AddressInfo).port}/snap.jpg`;
+    const t = await startTestServer({ deviceTools: { retryMs: 20 } });
+    try {
+      expect(t.server.addedDevices()).toEqual([]);
+      t.server.setAddedDevices({ cameras: [{ name: "Porch", url }] });
+      expect(t.server.addedDevices()).toEqual([
+        { id: "camera-porch", name: "Porch", kind: "camera" },
+      ]);
+      await expect.poll(() => t.server.places.device("home", "camera")?.name).toBe("Porch");
+      t.server.setAddedDevices({ cameras: [] });
+      expect(t.server.sensorStatus("camera-porch")).toBeUndefined();
+      await expect.poll(() => t.server.places.device("home", "camera")).toBeUndefined();
+    } finally {
+      await t.cleanup();
+      camera.closeAllConnections();
+      await new Promise((resolve) => camera.close(resolve));
+    }
   });
 });

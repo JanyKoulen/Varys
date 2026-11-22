@@ -30,6 +30,7 @@ const loaders = {
   trace: () => import("./trace.js"),
   use: () => import("./use.js"),
   pair: () => import("./pair.js"),
+  devices: () => import("./devices.js"),
   check: () => import("./check.js"),
   emit: () => import("./emit.js"),
   hooks: () => import("./hooks.js"),

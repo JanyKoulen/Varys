@@ -106,7 +106,9 @@ export interface RunningServer {
   /** Frame rate, repeats and size per camera over the last few seconds; for diagnostics. */
   frameStats(deviceId: string): FrameStats | undefined;
   /** The devices config.json adds, such as cameras by address. */
-  addedDevices: readonly AddedDevice[];
+  addedDevices(): readonly AddedDevice[];
+  /** Follows a change to the devices config.json adds, without a restart. */
+  setAddedDevices(added: AddedDevices): void;
   /** The Cast speakers in config.json, found or not, then the others found on the network. */
   castSpeakers(): { id: string; name: string }[];
   /** Whether a device is sending camera and microphone; undefined while it isn't connected. */
@@ -188,7 +190,8 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
 
   const devices = await openDeviceStore(join(home, "devices.json")).catch(giveUp);
   const pairing = createPairingTokens();
-  const addedList = listAddedDevices(options.addedDevices ?? {});
+  /** The devices config.json adds, as they are now. */
+  let addedList: readonly AddedDevice[] = listAddedDevices(options.addedDevices ?? {});
   /** This computer's own microphones and speakers that are ready, by device id. */
   const localAudio = new Map<LocalAudioId, AudioPeer>();
   /**
@@ -446,7 +449,13 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
     microphones: places.microphones,
     speaking: places.speaking,
     frameStats: (id) => places.frameStats(id),
-    addedDevices: added.list,
+    addedDevices: () => added.list(),
+    setAddedDevices(next) {
+      if (stopped) return;
+      added.update(next);
+      addedList = added.list();
+      places.refresh();
+    },
     castSpeakers: castSpeakerList,
     sensorStatus: (deviceId) => hub.status(deviceId),
     pairingLinks() {

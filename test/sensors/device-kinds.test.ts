@@ -11,7 +11,8 @@ function fakeKind() {
   const kind: DeviceKind<{ name: string; [setting: string]: unknown }> = {
     key: "bells",
     noun: "bell",
-    entry: z.strictObject({ name: z.string() }),
+    example: 'varys devices add bell "Front"',
+    entry: z.strictObject({ name: z.string(), loud: z.boolean().optional() }),
     deviceId: (entry) => `bell-${entry.name.toLowerCase()}`,
     start(entry, link) {
       links.set(entry.name, link);
@@ -38,6 +39,27 @@ describe("devices config.json adds", () => {
     expect(hub.status("bell-front")).toEqual({ camera: false, microphone: false, speaker: false });
     links.get("Front")?.status({ camera: true, microphone: false, speaker: false });
     expect(hub.status("bell-front")?.camera).toBe(true);
+    running.close();
+  });
+
+  it("follow a change: new ones reached, changed ones started over, the rest left alone", () => {
+    const { kind, links, closed } = fakeKind();
+    const hub = createSensorHub();
+    const running = startAddedDevices(
+      { bells: [{ name: "Front" }, { name: "Back" }] },
+      hub,
+      { log() {} },
+      [kind],
+    );
+    const front = links.get("Front");
+    running.update({ bells: [{ name: "Front" }, { name: "Back", loud: true }, { name: "Side" }] });
+    expect(closed).toEqual(["Back"]);
+    expect(links.get("Front")).toBe(front);
+    expect(hub.status("bell-side")).toBeDefined();
+    running.update({ bells: [{ name: "Side" }] });
+    expect(closed).toEqual(["Back", "Front", "Back"]);
+    expect(hub.status("bell-front")).toBeUndefined();
+    expect(running.list()).toEqual([{ id: "bell-side", name: "Side", kind: "bell" }]);
     running.close();
   });
 

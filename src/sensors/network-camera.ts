@@ -604,6 +604,8 @@ export function startNetworkCamera(
 export const networkCameraKind: DeviceKind<NetworkCameraSettings> = {
   key: "cameras",
   noun: "camera",
+  example:
+    'varys devices add camera "Front door" --url rtsp://user:password@192.168.1.20:554/stream2',
   entry: networkCameraEntry,
   deviceId: (entry) => cameraDeviceId(entry.name),
   // A camera and nothing else, on while pictures come in.

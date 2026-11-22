@@ -35,7 +35,13 @@ export function listAddedDevices(
 }
 
 export interface RunningDevices {
-  readonly list: readonly AddedDevice[];
+  /** The devices config.json adds now. */
+  list(): readonly AddedDevice[];
+  /**
+   * Follows a change to config.json: a device no longer listed is let go, a new one reached,
+   * and one whose entry changed starts over with it. The others carry on as they are.
+   */
+  update(added: AddedDevices): void;
   close(): void;
 }
 
@@ -50,22 +56,44 @@ export function startAddedDevices(
   kinds: readonly DeviceKind[] = deviceKinds,
 ): RunningDevices {
   const nothing = { camera: false, microphone: false, speaker: false };
-  const running = kinds.flatMap((kind) =>
-    (added[kind.key] ?? []).map((entry) => {
-      const sensor = hub.attach(kind.deviceId(entry), { sendJson: () => {} }, nothing);
+  /** Each device reached, by id, with its entry as it was when it started. */
+  const running = new Map<string, { entry: string; close(): void }>();
+  let list: readonly AddedDevice[] = [];
+
+  const update = (next: AddedDevices) => {
+    const wanted = new Map(
+      kinds.flatMap((kind) =>
+        (next[kind.key] ?? []).map((entry) => [kind.deviceId(entry), { kind, entry }] as const),
+      ),
+    );
+    for (const [id, device] of running) {
+      const still = wanted.get(id);
+      if (still !== undefined && JSON.stringify(still.entry) === device.entry) continue;
+      device.close();
+      running.delete(id);
+    }
+    for (const [id, { kind, entry }] of wanted) {
+      if (running.has(id)) continue;
+      const sensor = hub.attach(id, { sendJson: () => {} }, nothing);
       const reached = kind.start(entry, sensor, tools);
-      return {
+      running.set(id, {
+        entry: JSON.stringify(entry),
         close() {
           reached.close();
           sensor.detach();
         },
-      };
-    }),
-  );
+      });
+    }
+    list = listAddedDevices(next, kinds);
+  };
+  update(added);
+
   return {
-    list: listAddedDevices(added, kinds),
+    list: () => list,
+    update,
     close() {
-      for (const device of running) device.close();
+      for (const device of running.values()) device.close();
+      running.clear();
     },
   };
 }

@@ -56,6 +56,8 @@ export interface DeviceKind<Entry extends DeviceEntry = DeviceEntry> {
   readonly key: string;
   /** What one of its devices is called, e.g. "camera", in what Varys says about a wrong entry. */
   readonly noun: string;
+  /** How one is added from the command line, e.g. `varys devices add camera "Front door" --url …`. */
+  readonly example: string;
   /** What an entry in its list holds. A wrong entry is said to be wrong from it, by its path. */
   readonly entry: z.ZodType<Entry>;
   /**

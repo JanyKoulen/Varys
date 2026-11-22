@@ -119,7 +119,7 @@ Browsers make a call instead: `{ "type": "call-offer", "callId": 1, "sdp": "…"
 
 ## Cameras by address
 
-A camera that can't connect to Varys is read by Varys instead. List it under `cameras` in `~/.varys/config.json` and start Varys again:
+A camera that can't connect to Varys is read by Varys instead. Add it with `varys devices add camera "Front door" --url rtsp://user:password@192.168.1.20:554/stream2`, or list it under `cameras` in `~/.varys/config.json` yourself:
 
 ```json
 "cameras": [
@@ -137,7 +137,7 @@ When a camera stops sending pictures, Varys says so once in its log, keeps tryin
 
 ## Any program as a microphone, speaker or camera
 
-Anything that can record, play or film from the command line can be a device: a USB or Bluetooth microphone, a Bluetooth speaker such as an Amazon Echo paired with the computer, a Snapcast pipe that plays in every room, a Raspberry Pi's camera, or the microphone of a camera on the network. List it under `programs` in `~/.varys/config.json` and start Varys again:
+Anything that can record, play or film from the command line can be a device: a USB or Bluetooth microphone, a Bluetooth speaker such as an Amazon Echo paired with the computer, a Snapcast pipe that plays in every room, a Raspberry Pi's camera, or the microphone of a camera on the network. Add it with `varys devices add program "Kitchen mic" --microphone "arecord …"`, or list it under `programs` in `~/.varys/config.json` yourself:
 
 ```json
 "programs": [
@@ -169,6 +169,14 @@ Some programs that work:
 An Amazon Echo or a Google Nest speaker keeps its microphone to itself, so it can be Varys's speaker but not its microphone. Pair an Echo with the computer over Bluetooth ("Alexa, pair Bluetooth") and use it as above, or pick it as the computer's own speaker; a Google speaker is easier still (see [Cast speakers](#cast-speakers)).
 
 Each program device is a device like any other: `varys use microphone "Kitchen mic"` picks it, and a place lists it in its `devices`.
+
+## Adding, changing and taking out devices
+
+`varys devices add <camera|program> "<name>" --<setting> <value> …` writes a device into `config.json`, keeping everything else in it, and says what is wrong with a setting before writing anything. Settings are the entry's fields, `--frames-per-second 1` for `framesPerSecond`. The same name again changes that device. `varys devices` lists them, with which are on, and `varys devices remove "<name>"` takes one out.
+
+A running Varys follows `config.json`: a device added, changed or taken out, with `varys devices` or by hand, is used or let go within a few seconds, without a restart. While the file has a mistake, Varys says so once and keeps its devices as they were. After adding one, `varys devices add` waits a few seconds and says whether it came on, or what Varys last said about it.
+
+To have an agent do it, say what you want ("add the camera outside", "use my Echo"): the varys skill walks it through each kind and make.
 
 ## Cast speakers
 

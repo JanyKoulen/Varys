@@ -1,6 +1,6 @@
 ---
 name: varys
-description: Varys gives the agent the microphone, camera and speaker of the user's room. Use when the user mentions Varys or wants to be told, asked or reminded out loud; asks who is in the room, what Varys can see, hear or recognize, or what that sound was; wants something watched, a photo taken, or to be told when something happens (the doorbell, someone coming in, being back at their desk); asks Varys to learn their voice or face, or says it doesn't recognize them; wants to add, change, list, pause or remove a routine (what happens when they walk in, leave, say something, switch on the light, on a schedule, or when an event of their own such as a failed build happens); or wants help setting Varys up (devices, places, cameras).
+description: Varys gives the agent the microphone, camera and speaker of the user's room. Use when the user mentions Varys or wants to be told, asked or reminded out loud; asks who is in the room, what Varys can see, hear or recognize, or what that sound was; wants something watched, a photo taken, or to be told when something happens (the doorbell, someone coming in, being back at their desk); asks Varys to learn their voice or face, or says it doesn't recognize them; wants to add, change, list, pause or remove a routine (what happens when they walk in, leave, say something, switch on the light, on a schedule, or when an event of their own such as a failed build happens); wants Varys to use a device of theirs (an Alexa or Google speaker, a camera outside, a microphone in another room, any make); or wants help setting Varys up (devices, places, cameras).
 license: MIT
 ---
 
@@ -30,6 +30,7 @@ isn't available. If a tool says Varys isn't running, tell the user in your norma
 `say`, `ask`, `look` and `emit` take a device id, and `now`, `watch`, `when` and `learn` a
 place, for one place's speaker, camera or microphone. Without one, Varys picks.
 `varys use <mic|camera|speaker> <device>` changes which device that is (`auto` lets Varys pick).
+`varys devices add` adds a camera or any other device, used at once.
 
 ## Using them well
 
@@ -72,6 +73,8 @@ Read the one that fits the request:
   removing routines, and the events they can run on.
 - [references/routine-format.md](references/routine-format.md): every routine setting.
 - [references/examples/](references/examples/): complete routines to start from.
+- [references/devices.md](references/devices.md): walking the user through adding a device of
+  any make (phones, Google and Amazon speakers, cameras, microphones), step by step.
 - [references/setup.md](references/setup.md): installing Varys, phones and other devices,
   network cameras, places, and `varys doctor`.
 

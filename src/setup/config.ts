@@ -11,7 +11,7 @@ import { soundEventNames } from "../core/sounds.js";
 import { errorCode, errorMessage, isRecord, recordOrEmpty } from "../core/unknown.js";
 import { type CastSpeakerSettings, castSpeakerDeviceId } from "../sensors/cast-speaker.js";
 import type { ComputerAudioSettings } from "../sensors/computer-audio.js";
-import { deviceIdFrom } from "../sensors/device-kind.js";
+import { type DeviceEntry, type DeviceKind, deviceIdFrom } from "../sensors/device-kind.js";
 import { type AddedDevices, deviceKinds } from "../sensors/device-kinds.js";
 import { type PlaceSettings, type Role, roles } from "../server/places.js";
 import { pickedKeys } from "../voice/config.js";
@@ -387,8 +387,75 @@ async function writeConfigFile(path: string, config: unknown): Promise<void> {
   await writePrivateFile(path, `${JSON.stringify(config, null, 2)}\n`);
 }
 
-/** Picks still being saved, by config file: each waits for the one before. */
-const placeSaves = new Map<string, Promise<void>>();
+/** Changes still being saved, by config file: each waits for the one before. */
+const configSaves = new Map<string, Promise<unknown>>();
+
+/**
+ * Changes config.json once the change before it is saved: two at once, e.g. an agent picking a
+ * camera and a microphone together, would each write over the other's.
+ */
+function oneAtATime<T>(path: string, change: () => Promise<T>): Promise<T> {
+  const saved = (configSaves.get(path) ?? Promise.resolve()).catch(() => {}).then(change);
+  configSaves.set(path, saved);
+  return saved;
+}
+
+/** The same name, as far as picking a device by its name goes: "Front door" is "front-door". */
+function sameName(left: unknown, right: string): boolean {
+  return typeof left === "string" && deviceIdFrom("", left) === deviceIdFrom("", right);
+}
+
+/**
+ * Adds a device to its kind's list in config.json, or changes the one there of the same name,
+ * keeping everything else in the file. Throws a ConfigError saying what is wrong, and writes
+ * nothing, when the entry or the file it would make doesn't hold.
+ */
+export function saveAddedDevice(
+  path: string,
+  kind: DeviceKind,
+  entry: unknown,
+): Promise<{ entry: DeviceEntry; changed: boolean }> {
+  return oneAtATime(path, async () => {
+    const parsed = kind.entry.safeParse(entry);
+    if (!parsed.success) {
+      throw new ConfigError(`That ${kind.noun} has problems:\n${z.prettifyError(parsed.error)}`);
+    }
+    const root = await readConfigFile(path);
+    const list = Array.isArray(root[kind.key]) ? [...(root[kind.key] as unknown[])] : [];
+    const at = list.findIndex((other) => isRecord(other) && sameName(other.name, parsed.data.name));
+    if (at >= 0) list[at] = parsed.data;
+    else list.push(parsed.data);
+    const next = { ...root, [kind.key]: list };
+    parseAppConfig(next);
+    await writeConfigFile(path, next);
+    return { entry: parsed.data, changed: at >= 0 };
+  });
+}
+
+/**
+ * Takes the device of this name out of config.json, whatever its kind, keeping everything else
+ * in the file. Resolves with its name and kind as the file had them, or undefined when the file
+ * adds no device of that name.
+ */
+export function removeAddedDevice(
+  path: string,
+  name: string,
+): Promise<{ name: string; kind: DeviceKind } | undefined> {
+  return oneAtATime(path, async () => {
+    const root = await readConfigFile(path);
+    for (const kind of deviceKinds) {
+      const list = Array.isArray(root[kind.key]) ? (root[kind.key] as unknown[]) : [];
+      const found = list.find((entry) => isRecord(entry) && sameName(entry.name, name));
+      if (!isRecord(found) || typeof found.name !== "string") continue;
+      await writeConfigFile(path, {
+        ...root,
+        [kind.key]: list.filter((entry) => entry !== found),
+      });
+      return { name: found.name, kind };
+    }
+    return undefined;
+  });
+}
 
 /**
  * Keeps the device picked for a role in a place, or removes the pick for automatic. Writes an
@@ -402,11 +469,7 @@ export function savePlaceChoice(
   role: Role,
   device: string | undefined,
 ): Promise<void> {
-  const saved = (placeSaves.get(path) ?? Promise.resolve())
-    .catch(() => {})
-    .then(() => writePlaceChoice(path, place, role, device));
-  placeSaves.set(path, saved);
-  return saved;
+  return oneAtATime(path, () => writePlaceChoice(path, place, role, device));
 }
 
 async function writePlaceChoice(

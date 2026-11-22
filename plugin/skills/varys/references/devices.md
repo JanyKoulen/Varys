@@ -1,0 +1,86 @@
+# Adding a device
+
+Contents: how to walk the user through it; which way each kind of device joins (phones, Google
+and Amazon speakers, other speakers, headphones and microphones, cameras of every make, camera
+systems such as Frigate, a microphone in another room, Snapcast); changing what Varys does with
+it afterwards.
+
+When the user wants Varys to use a device of theirs ("use my Alexa", "add the camera outside",
+"Varys should hear me in the kitchen"), walk them through it one step at a time. Do the steps
+yourself; ask only for what you can't find out, such as a password or which button to press;
+check it works; then say in a sentence what Varys does with it now. Any make can work: what
+matters is how the device lets others in.
+
+1. **Find out what it is and what it's for:** its make or model, whether Varys should hear
+   through it, see through it or speak through it, and which room it's in.
+2. **Pick the way it joins** from the list below. Be honest when a device keeps something to
+   itself: an Amazon Echo's or a Google speaker's microphone can't be used, only its speaker.
+3. **Add it.** `varys devices add <kind> "<name>" --setting value …` writes it into
+   `~/.varys/config.json` and a running Varys uses it within seconds, no restart. The reply says
+   whether it came on, or what Varys last said about it (a wrong password, nothing at that
+   address); fix that and run the same line again, which changes it. `varys devices` lists
+   them, `varys devices remove "<name>"` takes one out. docs/devices.md in the Varys folder has
+   every setting. Never print a password back to the user.
+4. **Use it.** `varys use <mic|camera|speaker> "<name>"` makes Varys use it rather than another.
+5. **Check and say.** `varys doctor` while Varys runs, then tell the user what changed and offer
+   what they may want differently (see the end).
+
+## Which way each device joins
+
+- **A phone or tablet, any make.** The console's Add a phone, then scan the QR code on the same
+  Wi-Fi. It hears, sees and speaks. A spare old phone is the easiest microphone for another room.
+- **Google Home, Nest speakers, a TV or speaker with Chromecast.** Varys finds them by itself;
+  `varys use speaker "<its name in the Google Home app>"`. Speaker only.
+- **Amazon Echo (Alexa).** Speaker only, over Bluetooth. The user says "Alexa, pair Bluetooth"
+  and pairs it in the computer's Bluetooth settings. On a Mac it is then offered like the Mac's
+  own speakers: `varys use speaker "<its name>"`. On Linux, find its sink with
+  `pactl list short sinks` and add
+  `varys devices add program "Echo" --speaker "paplay --raw --rate=16000 --channels=1 --format=s16le --device=<sink>"`.
+  It must stay in Bluetooth range of the computer.
+- **Other speakers** (a HomePod, Sonos, a soundbar). If the computer can play to it, by
+  Bluetooth, AirPlay from a Mac or a cable, pick it as the computer's speaker. Otherwise there
+  is no open way in yet; say so.
+- **Headphones, speakerphones, USB or Bluetooth microphones on the computer.** Offered by name
+  with the computer's own: `varys use mic "<name>"`. On Linux a specific one can also be a
+  program: `varys devices add program "Desk mic" --microphone "parec --raw --rate=16000 --channels=1 --format=s16le --device=<source>"`
+  (`pactl list short sources`). Headphones keep Varys from hearing itself.
+- **A camera on the network** (Reolink, Hikvision, Dahua, Amcrest, Tapo, UniFi and most others).
+  `varys devices add camera "Front door" --url "<address>"`. Ask for its IP address (the
+  router's or the camera app's device list) and its user name and password. The smaller second
+  stream is plenty:
+  - Reolink: `rtsp://user:password@IP:554/h264Preview_01_sub`
+  - Hikvision: `rtsp://user:password@IP:554/Streaming/Channels/102`
+  - Dahua, Amcrest: `rtsp://user:password@IP:554/cam/realmonitor?channel=1&subtype=1`
+  - Tapo: `rtsp://user:password@IP:554/stream2`, with the camera account made in the Tapo app
+  - UniFi Protect: switch RTSP on for the camera in Protect and use the address it shows
+  - Others: the camera's manual or its ONVIF settings give the RTSP address; a snapshot address
+    (`http://…/snapshot.jpg`) works too.
+  `rtsp://` needs ffmpeg on the computer (`brew install ffmpeg`, `sudo apt install ffmpeg`).
+  Cloud-only cameras (Ring, Nest cameras, Arlo, Blink) have no address of their own; they work
+  only through a bridge such as Scrypted or Home Assistant that gives one.
+- **A camera's own microphone.** Add a program next to the camera:
+  `varys devices add program "Front door mic" --microphone "ffmpeg -loglevel error -rtsp_transport tcp -i <its rtsp address> -vn -ac 1 -ar 16000 -f s16le -"`.
+- **Frigate, go2rtc or Scrypted already running.** Use their stream: go2rtc
+  `rtsp://<host>:8554/<stream>` or `http://<host>:1984/api/frame.jpeg?src=<stream>`, Frigate
+  `http://<host>:5000/api/<camera>/latest.jpg`, Scrypted's Rebroadcast address.
+- **A USB camera on a computer without a screen:** `--url /dev/video0`. On a computer with a
+  screen, the console's camera is simpler.
+- **A Raspberry Pi or small board in another room** as microphone and speaker: it pairs with a
+  code from `varys pair`, and docs/examples/plain-device.py in the Varys folder is a working
+  one. On the computer Varys runs on, a Pi camera is
+  `varys devices add program "Porch" --camera "rpicam-vid -t 0 -n --codec mjpeg --framerate 2 -o -"`.
+- **Every room at once through Snapcast:**
+  `varys devices add program "Whole house" --speaker "ffmpeg -loglevel error -f s16le -ar 16000 -ac 1 -i - -ar 48000 -ac 2 -f s16le -y /tmp/snapfifo"`.
+
+## Changing what Varys does with it
+
+Once it's on, say what Varys now does ("I'll speak through the Echo from now on") and offer
+the change the user may want:
+
+- **Which device, when there are several:** `varys use`, or `auto` to let Varys pick one that
+  is on. A routine can run `varys use` too, e.g. the TV room speaker in the evening.
+- **A camera outside, or a room of its own:** give it its own place (see
+  [setup.md](setup.md), Places), e.g. `"outside": { "devices": ["Front door"] }`, so someone
+  walking past outside isn't taken for the user being home, and routines with `place: outside`
+  can say "someone's at the door".
+- **What happens when it sees or hears something:** a routine; see [routines.md](routines.md).

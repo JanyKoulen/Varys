@@ -59,6 +59,7 @@ import { attachFrame, removeLeftoverFrames } from "../vision/capture.js";
 import { parseVisionConfig } from "../vision/config.js";
 import { closingTone } from "../voice/chime.js";
 import { spokenLanguage } from "../voice/config.js";
+import { followAddedDevices } from "./added-devices.js";
 import { type App, createApp, type Device } from "./app.js";
 import { agentsNeedingLogin, recordLogin } from "./login-state.js";
 import { startSight } from "./sight.js";
@@ -255,6 +256,14 @@ async function runVarys(
       : {}),
   });
   defer("the server", () => server.close());
+  // A device added to config.json, by `varys devices add`, an agent or by hand, is used at once.
+  const stopFollowing = followAddedDevices({
+    path: paths.config,
+    current: config.addedDevices,
+    apply: (added) => server.setAddedDevices(added),
+    log: (line) => print(`  ${line}`),
+  });
+  defer("following config.json's devices", stopFollowing);
   const bus = createEventBus({
     onHandlerError: (error, event) => warn(`handling ${event.type} failed: ${errorMessage(error)}`),
   });
@@ -429,7 +438,7 @@ async function runVarys(
       : [{ id: COMPUTER_AUDIO_DEVICE_ID, name: COMPUTER_AUDIO_NAME }]),
     { id: COMPUTER_DEVICE_ID, name: "This computer" },
     ...server.devices.list().map(({ id, name }) => ({ id, name })),
-    ...server.addedDevices.map(({ id, name }) => ({ id, name })),
+    ...server.addedDevices().map(({ id, name }) => ({ id, name })),
     ...server.castSpeakers(),
   ];
   // Listeners follow places: each hears its microphone, looks through its camera and speaks

@@ -41,7 +41,7 @@ export const sessionInstructions = [
   "another), they hear you only through Varys: when you finish something they'd want to know,",
   "say it, and when you need their decision to go on, ask. Varys holds a line for a pause or",
   "until they are back when that suits them better. The varys",
-  "skill covers routines, setup and what Varys can sense.",
+  "skill covers routines, adding devices of any make, setup and what Varys can sense.",
 ].join(" ");
 
 const requestSchema = z.object({

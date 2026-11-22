@@ -1,0 +1,89 @@
+import { stat } from "node:fs/promises";
+import { errorMessage } from "../core/unknown.js";
+import { type AddedDevices, listAddedDevices } from "../sensors/device-kinds.js";
+import { parseAppConfig, readConfigFile } from "../setup/config.js";
+
+// The devices config.json adds, such as cameras and programs, follow the file while Varys runs:
+// one added with `varys devices add`, by an agent or by hand is used within seconds, and one
+// taken out is let go, without a restart.
+
+/** How often config.json is looked at. */
+const CHECK_MS = 2000;
+
+export interface FollowOptions {
+  path: string;
+  /** The devices Varys started with. */
+  current: AddedDevices;
+  /** Uses the devices the file adds now. */
+  apply(added: AddedDevices): void;
+  log(line: string): void;
+  everyMs?: number;
+}
+
+/** What changed, in a few words: "added Porch camera, took out Kitchen mic". */
+function changes(before: AddedDevices, after: AddedDevices): string {
+  const names = (added: AddedDevices) =>
+    new Map(listAddedDevices(added).map((device) => [device.id, device.name]));
+  const old = names(before);
+  const now = names(after);
+  const added = [...now].filter(([id]) => !old.has(id)).map(([, name]) => name);
+  const gone = [...old].filter(([id]) => !now.has(id)).map(([, name]) => name);
+  const kept = [...now].filter(([id]) => old.has(id)).length;
+  return [
+    ...(added.length > 0 ? [`added ${added.join(", ")}`] : []),
+    ...(gone.length > 0 ? [`took out ${gone.join(", ")}`] : []),
+    ...(added.length === 0 && gone.length === 0 && kept > 0 ? ["changed a device's settings"] : []),
+  ].join(", ");
+}
+
+/** Follows the devices config.json adds until stopped; resolves nothing, never throws. */
+export function followAddedDevices(options: FollowOptions): () => void {
+  let current = JSON.stringify(options.current);
+  let devices = options.current;
+  let seen: string | undefined;
+  let checking = false;
+  /** The last problem said, so a file left broken is said to be once. */
+  let said: string | undefined;
+
+  const check = async () => {
+    if (checking) return;
+    checking = true;
+    try {
+      const file = await stat(options.path).catch(() => undefined);
+      const stamp = file === undefined ? "none" : `${file.mtimeMs}:${file.size}`;
+      if (stamp === seen) return;
+      const first = seen === undefined;
+      seen = stamp;
+      // The file as Varys started with it is the one it already uses.
+      if (first) return;
+      let next: AddedDevices;
+      try {
+        next = parseAppConfig(await readConfigFile(options.path)).addedDevices;
+      } catch (error) {
+        const problem = errorMessage(error);
+        if (problem !== said) {
+          options.log(
+            `config.json has a mistake, so its devices stay as they were until it's fixed: ${problem.split("\n").slice(0, 3).join(" ")}`,
+          );
+        }
+        said = problem;
+        return;
+      }
+      said = undefined;
+      const text = JSON.stringify(next);
+      if (text === current) return;
+      options.log(`config.json ${changes(devices, next)}`);
+      current = text;
+      devices = next;
+      options.apply(next);
+    } catch (error) {
+      options.log(`couldn't read config.json's devices: ${errorMessage(error)}`);
+    } finally {
+      checking = false;
+    }
+  };
+  void check();
+  const timer = setInterval(() => void check(), options.everyMs ?? CHECK_MS);
+  timer.unref();
+  return () => clearInterval(timer);
+}

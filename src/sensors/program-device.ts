@@ -362,6 +362,8 @@ export function createProgramPlayer(
 export const programDeviceKind: DeviceKind<ProgramDeviceSettings> = {
   key: "programs",
   noun: "program",
+  example:
+    'varys devices add program "Kitchen mic" --microphone "arecord -q -r 16000 -c 1 -f S16_LE -t raw"',
   entry: programDeviceEntry,
   deviceId: (entry) => deviceIdFrom("program", entry.name),
   start(entry, link, tools) {

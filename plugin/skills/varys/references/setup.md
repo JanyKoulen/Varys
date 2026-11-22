@@ -22,10 +22,10 @@ at the end. It changes nothing, and each `!` line it prints comes with the fix.
    accept incoming network connections, or phones get no audio. A device without a browser (a
    Raspberry Pi, a small board with a microphone) pairs with a code from `varys pair`;
    docs/devices.md in the Varys folder says how it connects, and has an example. A camera on
-   the network, or a USB camera on a computer without a screen, is an entry under `"cameras"`
-   in `~/.varys/config.json`: `[{ "name": "Front door", "url": "rtsp://user:password@192.168.1.20:554/stream2" }]`.
-   Read the file first and keep everything else in it; ask the user for the camera's address
-   rather than guessing it. `rtsp://` and `/dev/video0` need ffmpeg; restart Varys after.
+   the network, a USB camera on a computer without a screen, an Amazon Echo, or anything a
+   program can record or play is added with `varys devices add`, and a running Varys uses it at
+   once: [devices.md](devices.md) walks through each kind and make. Ask the user for a camera's
+   address rather than guessing it.
 3. **Places.** Everything is one place, `home`, by default; don't add places unless the user
    wants a separate area with its own devices and routines. A place is an entry under
    `"places"` in `~/.varys/config.json`, for example
