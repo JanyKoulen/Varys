@@ -70,12 +70,15 @@ export interface McpServerOptions {
   client: ControlClient;
   version: string;
   /**
-   * Whether this is a session the user opened, which lists itself with Varys. Off for Varys's
-   * own runs.
+   * Whether the session lists itself with Varys, so Varys can name it and pass it the user's
+   * words. Off by default and for Varys's own runs.
    */
   inbox?: boolean;
-  /** Whether the `emit` tool is offered. Off for Varys's own runs. */
-  canEmit?: boolean;
+  /**
+   * Whether the tools are those of a session the user opened, e.g. `emit`, rather than those of
+   * one of Varys's own runs. On by default.
+   */
+  userSession?: boolean;
   /**
    * Whether Claude Code keeps every tool loaded instead of finding them with a search first,
    * which costs a whole step. On for Varys's own runs, whose answers often start with `look` or
@@ -162,7 +165,7 @@ export function createMcpHandler(options: McpServerOptions): McpHandler {
   const folder = options.folder ?? process.cwd();
   const heartbeatMs = options.heartbeatMs ?? 30_000;
   const stopped = new AbortController();
-  const canEmit = options.canEmit !== false;
+  const userSession = options.userSession !== false;
   let from: string | undefined;
   let agent: AgentInfo | undefined;
   /** The name from the folder, and one the session picked for itself. */
@@ -280,7 +283,7 @@ export function createMcpHandler(options: McpServerOptions): McpHandler {
       case "tools/list": {
         // Claude Code keeps a tool marked this way loaded instead of finding it by search: every
         // tool in Varys's own runs, and say, ask and now in the user's sessions.
-        const offered = tools.filter((tool) => offeredTo(tool, canEmit));
+        const offered = tools.filter((tool) => offeredTo(tool, userSession));
         return reply({
           tools: offered.map((tool) =>
             options.alwaysLoad === true || tool.upfront === true
@@ -310,7 +313,7 @@ export function createMcpHandler(options: McpServerOptions): McpHandler {
             from,
             agent,
             checkIn: registration === undefined ? undefined : checkIn,
-            userSession: canEmit,
+            userSession,
             takesMessages,
             signal: AbortSignal.any([call.signal, stopped.signal]),
             ...(options.toolTimeoutSeconds === undefined

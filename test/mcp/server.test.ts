@@ -369,7 +369,7 @@ describe("MCP handler", () => {
 
   it("doesn't let Varys's own runs emit, so a routine can't set itself off", async () => {
     const { client, calls } = fakeClient();
-    const handle = createMcpHandler({ client, version: "0", canEmit: false });
+    const handle = createMcpHandler({ client, version: "0", userSession: false });
     const list = (await handle(call(1, "tools/list"))) as {
       result: { tools: { name: string }[] };
     };
@@ -383,7 +383,7 @@ describe("MCP handler", () => {
   it("keeps the tools loaded in Varys's own runs, so using one skips a search step", async () => {
     const { client } = fakeClient();
     type Listed = { result: { tools: { name: string; _meta?: Record<string, unknown> }[] } };
-    const own = createMcpHandler({ client, version: "0", canEmit: false, alwaysLoad: true });
+    const own = createMcpHandler({ client, version: "0", userSession: false, alwaysLoad: true });
     const ownTools = ((await own(call(1, "tools/list"))) as Listed).result.tools;
     expect(ownTools.map((tool) => tool.name)).toContain("look");
     for (const tool of ownTools) expect(tool._meta).toEqual({ "anthropic/alwaysLoad": true });
@@ -400,7 +400,7 @@ describe("MCP handler", () => {
 
   it("lets Varys's own runs pass the user's words on to an open session", async () => {
     const { client, calls } = fakeClient();
-    const handle = createMcpHandler({ client, version: "0", canEmit: false });
+    const handle = createMcpHandler({ client, version: "0", userSession: false });
     const list = (await handle(call(1, "tools/list"))) as {
       result: { tools: { name: string }[] };
     };
@@ -463,7 +463,7 @@ describe("MCP handler", () => {
 
   it("keeps a watch short where the caller would give up waiting", async () => {
     const { client, calls } = fakeClient();
-    const own = createMcpHandler({ client, version: "0", canEmit: false });
+    const own = createMcpHandler({ client, version: "0", userSession: false });
     const result = (await own(
       call(1, "tools/call", { name: "watch", arguments: { seconds: 600, frames: 2 } }),
     )) as { result: { content: { text?: string }[] } };
@@ -504,7 +504,7 @@ describe("MCP handler", () => {
 
   it("waits for an event: Varys's own runs give a line to say, a session is told", async () => {
     const { client, calls } = fakeClient();
-    const own = createMcpHandler({ client, version: "0", canEmit: false });
+    const own = createMcpHandler({ client, version: "0", userSession: false });
     const tools = (await own(call(1, "tools/list"))) as { result: { tools: { name: string }[] } };
     expect(tools.result.tools.map((tool) => tool.name)).toContain("when");
     expect(
@@ -580,7 +580,7 @@ describe("MCP handler", () => {
 
   it("stops waiting when asked, or says what Varys does wait for", async () => {
     const { client, calls } = fakeClient();
-    const handle = createMcpHandler({ client, version: "0", canEmit: false });
+    const handle = createMcpHandler({ client, version: "0", userSession: false });
     const stopped = (await handle(
       call(1, "tools/call", { name: "when", arguments: { event: "doorbell", cancel: true } }),
     )) as { result: { content: { text: string }[] } };
@@ -601,7 +601,7 @@ describe("MCP handler", () => {
 
   it("lets Varys's own runs hand a request to a project", async () => {
     const { client, calls } = fakeClient();
-    const handle = createMcpHandler({ client, version: "0", canEmit: false });
+    const handle = createMcpHandler({ client, version: "0", userSession: false });
     const list = (await handle(call(1, "tools/list"))) as {
       result: { tools: { name: string }[] };
     };
@@ -621,7 +621,7 @@ describe("MCP handler", () => {
 
   it("lets Varys's own runs open a new chat for a job only computer use can do", async () => {
     const { client, calls } = fakeClient();
-    const handle = createMcpHandler({ client, version: "0", canEmit: false });
+    const handle = createMcpHandler({ client, version: "0", userSession: false });
     const list = (await handle(call(1, "tools/list"))) as {
       result: { tools: { name: string; inputSchema: { required: string[] } }[] };
     };
@@ -644,7 +644,7 @@ describe("MCP handler", () => {
 
   it("keeps handing on and opening chats to Varys's own runs", async () => {
     const { client, calls } = fakeClient();
-    const handle = createMcpHandler({ client, version: "0", canEmit: true });
+    const handle = createMcpHandler({ client, version: "0", userSession: true });
     const list = (await handle(call(1, "tools/list"))) as {
       result: { tools: { name: string }[] };
     };
@@ -660,7 +660,7 @@ describe("MCP handler", () => {
 
   it("asks for a name for the chat a request is handed to", async () => {
     const { client, calls } = fakeClient();
-    const handle = createMcpHandler({ client, version: "0", canEmit: false });
+    const handle = createMcpHandler({ client, version: "0", userSession: false });
     const list = (await handle(call(1, "tools/list"))) as {
       result: { tools: { name: string; inputSchema: { required: string[] } }[] };
     };
@@ -697,7 +697,7 @@ describe("MCP handler", () => {
 
   it("learns the user's voice or face when asked, in Varys's words or the agent's", async () => {
     const { client, calls } = fakeClient();
-    const handle = createMcpHandler({ client, version: "0", canEmit: false });
+    const handle = createMcpHandler({ client, version: "0", userSession: false });
     const tools = (await handle(call(1, "tools/list"))) as {
       result: { tools: { name: string }[] };
     };
