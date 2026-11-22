@@ -177,6 +177,34 @@ describe("answer capture", () => {
     expect(heard).toEqual([chunkSize, chunkSize * 2]);
   });
 
+  it("hears nothing more once the signal aborts during a transcription", async () => {
+    const { listen, emit, heard, tick } = setup({ replies: ["I…", "and the other one."] });
+    const controller = new AbortController();
+    const answer = listen("phone", 5000, controller.signal);
+    tick(1000);
+    emit("phone", loud(), quiet());
+    // Said while the first words are still being transcribed, then the question is called off.
+    emit("phone", loud(), loud(), quiet());
+    controller.abort();
+    expect(await answer).toBe("");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(heard).toEqual([chunkSize]);
+  });
+
+  it("keeps speech from a listen given up meanwhile out of the next one", async () => {
+    const { listen, emit, heard, tick } = setup({ replies: ["Yes.", "No."] });
+    const controller = new AbortController();
+    const first = listen("phone", 5000, controller.signal);
+    tick(1000);
+    emit("phone", loud(), quiet());
+    emit("phone", loud(), loud(), quiet());
+    controller.abort();
+    expect(await first).toBe("");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(await listen("phone", 50)).toBe("");
+    expect(heard).toEqual([chunkSize]);
+  });
+
   it("gives up with nothing when transcription fails", async () => {
     const { listen, emit, tick } = setup({ replies: [new Error("offline")] });
     const answer = listen("phone", 5000);

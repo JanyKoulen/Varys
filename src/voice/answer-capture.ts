@@ -155,6 +155,8 @@ export function createAnswerCaptureWith(
           .then(
             (text) => {
               transcribing = false;
+              // Given up meanwhile, e.g. the question was called off: nothing more is heard.
+              if (done) return;
               // "Hey Varys, yes" answers the question too.
               const words = withoutName(text);
               if (words !== "") heard.push(words);
@@ -172,6 +174,7 @@ export function createAnswerCaptureWith(
               else if (answer !== "") waitForMore();
             },
             (error: unknown) => {
+              if (done) return;
               parts.log?.(`could not transcribe the answer: ${errorMessage(error)}`);
               finish("");
             },
