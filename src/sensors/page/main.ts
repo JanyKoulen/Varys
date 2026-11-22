@@ -73,12 +73,14 @@ function showCapture({ camera, microphone }: CaptureStatus): void {
       : camera
         ? "Watching (microphone off)"
         : "Listening (camera off)";
-  document.title = active ? "● Varys sensor" : "Varys sensor";
+  document.title = active ? "● Varys camera" : "Varys camera";
+  document.body.toggleAttribute("data-live", active);
   startButton.hidden = active;
   stopButton.hidden = !active;
 }
 
 function showState(state: LinkState): void {
+  document.body.dataset.link = state.kind;
   switch (state.kind) {
     case "connecting":
       status.textContent = "Connecting to your computer…";
@@ -184,6 +186,7 @@ if (pairingToken !== undefined) {
 } else if (deviceToken !== undefined) {
   connect({ deviceToken });
 } else {
+  document.body.dataset.link = "unpaired";
   status.textContent =
     "To add this phone, open the Varys console on your computer and scan the QR code.";
 }

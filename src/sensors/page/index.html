@@ -2,57 +2,244 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Varys sensor</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#05060c" />
+    <title>Varys camera</title>
     <style>
+      /* The terminal view's neon colours: cyan ready, magenta live, amber waiting, green good,
+         red wrong. */
       :root {
-        color-scheme: light dark;
-        font-family: system-ui, sans-serif;
+        color-scheme: dark;
+        --ground: #05060c;
+        --panel: #0b0e1c;
+        --frame: #28305e;
+        --ink: #d8e1ff;
+        --quiet: #6b7394;
+        --cyan: #00e5ff;
+        --magenta: #ff2bd6;
+        --amber: #ffb000;
+        --green: #39ff88;
+        --red: #ff3860;
+        --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+        font-family: var(--mono);
         line-height: 1.5;
+        background: var(--ground);
+        color: var(--ink);
+      }
+      * {
+        box-sizing: border-box;
       }
       body {
         margin: 0;
+        min-height: 100dvh;
+        background:
+          radial-gradient(ellipse at 50% -10%, #00e5ff14, transparent 60%),
+          repeating-linear-gradient(0deg, #ffffff05 0 1px, transparent 1px 3px), var(--ground);
       }
       main {
-        max-width: 32rem;
+        max-width: 34rem;
         margin: 0 auto;
-        padding: 1.5rem;
-      }
-      input,
-      button {
-        font: inherit;
-        padding: 0.6rem 0.9rem;
-        border-radius: 0.6rem;
-        border: 1px solid color-mix(in srgb, currentColor 35%, transparent);
-        background: transparent;
-        color: inherit;
-      }
-      button {
-        cursor: pointer;
-      }
-      #pair-form:not([hidden]) {
+        padding: max(1rem, env(safe-area-inset-top)) 1rem max(1.5rem, env(safe-area-inset-bottom));
         display: flex;
         flex-direction: column;
-        gap: 0.75rem;
+        gap: 1rem;
       }
-      #indicator:not([hidden]) {
+      header {
         display: flex;
         align-items: center;
+        justify-content: space-between;
         gap: 0.75rem;
-        position: sticky;
-        top: 0;
-        padding: 1rem 1.5rem;
-        background: #b3261e;
-        color: #fff;
-        font-size: 1.25rem;
+        padding-bottom: 0.75rem;
+        border-bottom: 1px solid var(--frame);
+      }
+      .brand {
+        margin: 0;
+        font-size: 1.15rem;
+        font-weight: 800;
+        letter-spacing: 0.32em;
+        color: var(--cyan);
+        text-shadow: 0 0 12px #00e5ff66;
+      }
+      .brand span {
+        color: var(--quiet);
+        font-weight: 400;
+        letter-spacing: 0.08em;
+        text-shadow: none;
+      }
+      /* Whether this page reaches the computer; main.ts sets data-link on <body>. */
+      .link {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.45rem;
+        font-size: 0.75rem;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        color: var(--amber);
+        white-space: nowrap;
+      }
+      .link::before {
+        content: "";
+        width: 0.55rem;
+        height: 0.55rem;
+        border-radius: 50%;
+        background: currentColor;
+        box-shadow: 0 0 8px currentColor;
+      }
+      .link::after {
+        content: "connecting";
+      }
+      body[data-link="ready"] .link {
+        color: var(--green);
+      }
+      body[data-link="ready"] .link::after {
+        content: "linked";
+      }
+      body[data-link="offline"] .link::after {
+        content: "reconnecting";
+      }
+      body[data-link="rejected"] .link,
+      body[data-link="revoked"] .link,
+      body[data-link="unpaired"] .link {
+        color: var(--red);
+      }
+      body[data-link="rejected"] .link::after,
+      body[data-link="revoked"] .link::after,
+      body[data-link="unpaired"] .link::after {
+        content: "not linked";
+      }
+      #status {
+        margin: 0;
+        color: var(--quiet);
+      }
+      #status::before {
+        content: "› ";
+        color: var(--cyan);
+      }
+      #error {
+        margin: 0;
+        padding: 0.6rem 0.8rem;
+        border: 1px solid #ff386066;
+        border-left-width: 3px;
+        background: #ff38600f;
+        color: var(--red);
+        overflow-wrap: anywhere;
+      }
+      #error::before {
+        content: "! ";
+        font-weight: 800;
+      }
+      #error[hidden] {
+        display: none;
+      }
+
+      /* The camera, framed by corner brackets like the console's picture of what Varys sees. */
+      .viewport {
+        position: relative;
+        border: 1px solid var(--frame);
+        background: #000;
+        min-height: 12rem;
+        display: grid;
+        place-items: center;
+        overflow: hidden;
+      }
+      .viewport::before {
+        content: "";
+        position: absolute;
+        inset: 0.5rem;
+        pointer-events: none;
+        border: 2px solid var(--cyan);
+        opacity: 0.85;
+        z-index: 2;
+        -webkit-mask:
+          linear-gradient(#000 0 0) top left / 1.4rem 1.4rem no-repeat,
+          linear-gradient(#000 0 0) top right / 1.4rem 1.4rem no-repeat,
+          linear-gradient(#000 0 0) bottom left / 1.4rem 1.4rem no-repeat,
+          linear-gradient(#000 0 0) bottom right / 1.4rem 1.4rem no-repeat;
+        mask:
+          linear-gradient(#000 0 0) top left / 1.4rem 1.4rem no-repeat,
+          linear-gradient(#000 0 0) top right / 1.4rem 1.4rem no-repeat,
+          linear-gradient(#000 0 0) bottom left / 1.4rem 1.4rem no-repeat,
+          linear-gradient(#000 0 0) bottom right / 1.4rem 1.4rem no-repeat;
+      }
+      body[data-live] .viewport::before {
+        border-color: var(--magenta);
+      }
+      .preview {
+        display: block;
+        width: 100%;
+        max-height: 58dvh;
+        object-fit: contain;
+        background: #000;
+      }
+      .preview[hidden] {
+        display: none;
+      }
+      .mirrored {
+        transform: scaleX(-1);
+      }
+      .idle {
+        display: grid;
+        justify-items: center;
+        gap: 0.75rem;
+        padding: 2.5rem 1rem;
+        color: var(--quiet);
+        text-align: center;
+        font-size: 0.85rem;
+        letter-spacing: 0.12em;
+        text-transform: uppercase;
+      }
+      .viewport:has(.preview:not([hidden])) .idle {
+        display: none;
+      }
+      .eye {
+        width: 4.5rem;
+        height: 4.5rem;
+        border-radius: 50%;
+        border: 2px solid var(--frame);
+        display: grid;
+        place-items: center;
+      }
+      .eye::after {
+        content: "";
+        width: 1.4rem;
+        height: 1.4rem;
+        border-radius: 50%;
+        background: var(--cyan);
+        opacity: 0.35;
+        box-shadow: 0 0 18px var(--cyan);
+        animation: breathe 3.2s ease-in-out infinite;
+      }
+      @keyframes breathe {
+        50% {
+          opacity: 0.75;
+          transform: scale(1.15);
+        }
+      }
+      /* Live: what the camera and microphone are doing, over the picture. */
+      #indicator:not([hidden]) {
+        position: absolute;
+        top: 1.15rem;
+        left: 1.6rem;
+        z-index: 3;
+        display: inline-flex;
+        align-items: center;
+        gap: 0.5rem;
+        padding: 0.3rem 0.65rem;
+        background: #05060ccc;
+        border: 1px solid var(--magenta);
+        color: var(--magenta);
+        font-size: 0.75rem;
         font-weight: 700;
+        letter-spacing: 0.1em;
+        text-transform: uppercase;
       }
       #indicator::before {
         content: "";
-        width: 0.9rem;
-        height: 0.9rem;
+        width: 0.55rem;
+        height: 0.55rem;
         border-radius: 50%;
-        background: #fff;
+        background: currentColor;
+        box-shadow: 0 0 8px currentColor;
         animation: pulse 1.6s ease-in-out infinite;
       }
       @keyframes pulse {
@@ -61,70 +248,129 @@
         }
       }
       @media (prefers-reduced-motion: reduce) {
-        #indicator::before {
+        #indicator::before,
+        .eye::after {
           animation: none;
         }
       }
-      .preview {
-        display: block;
+
+      label,
+      .field {
+        display: grid;
+        gap: 0.35rem;
+        font-size: 0.75rem;
+        letter-spacing: 0.12em;
+        text-transform: uppercase;
+        color: var(--quiet);
+      }
+      input,
+      select,
+      button {
+        font: inherit;
+        font-size: 1rem;
+        letter-spacing: normal;
+        text-transform: none;
+        color: var(--ink);
+        background: var(--panel);
+        border: 1px solid var(--frame);
+        border-radius: 0;
+        padding: 0.75rem 0.85rem;
+        min-height: 3rem;
+      }
+      input:focus-visible,
+      select:focus-visible,
+      button:focus-visible {
+        outline: 2px solid var(--cyan);
+        outline-offset: 2px;
+      }
+      button {
+        cursor: pointer;
+        font-weight: 700;
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
+      }
+      button:disabled {
+        opacity: 0.5;
+        cursor: progress;
+      }
+      .primary {
         width: 100%;
-        max-height: 40vh;
-        object-fit: contain;
-        background: #000;
-        border-radius: 0.6rem;
-        margin-bottom: 1rem;
+        min-height: 3.6rem;
+        background: var(--cyan);
+        border-color: var(--cyan);
+        color: var(--ground);
+        box-shadow: 0 0 24px #00e5ff40;
       }
-      .preview[hidden] {
-        display: none;
+      .primary:hover:not(:disabled) {
+        box-shadow: 0 0 32px #00e5ff80;
       }
-      .mirrored {
-        transform: scaleX(-1);
+      .stop {
+        width: 100%;
+        min-height: 3.6rem;
+        background: transparent;
+        border-color: var(--red);
+        color: var(--red);
       }
-      #camera-picker {
+      #pair-form:not([hidden]),
+      #controls:not([hidden]) {
         display: flex;
         flex-direction: column;
-        gap: 0.25rem;
-        margin-bottom: 1rem;
-        font-weight: 600;
+        gap: 1rem;
       }
-      select {
-        font: inherit;
-        font-weight: normal;
-        padding: 0.6rem;
-        border-radius: 0.6rem;
+      [hidden] {
+        display: none;
       }
-      #controls button {
-        width: 100%;
-        padding: 1rem;
-        font-size: 1.1rem;
+      .notes {
+        margin: 0;
+        padding: 0;
+        list-style: none;
+        font-size: 0.85rem;
+        color: var(--quiet);
+        display: grid;
+        gap: 0.3rem;
       }
-      #error {
-        color: #b3261e;
+      .notes li::before {
+        content: "› ";
+        color: var(--cyan);
+      }
+      @media (min-width: 48rem) {
+        main {
+          padding-top: 3rem;
+        }
       }
     </style>
     <script type="module" src="./main.js"></script>
   </head>
-  <body>
-    <div id="indicator" role="status" aria-live="polite" hidden></div>
+  <body data-link="connecting">
     <main>
-      <h1>Varys sensor</h1>
+      <header>
+        <h1 class="brand">VARYS <span>camera</span></h1>
+        <span class="link" role="presentation"></span>
+      </header>
       <p id="status" role="status">Loading…</p>
       <p id="error" role="alert" hidden></p>
       <form id="pair-form" hidden>
-        <label for="device-name">Name</label>
+        <label for="device-name">Name this phone</label>
         <input id="device-name" maxlength="40" autocomplete="off" required />
-        <button type="submit">Add this phone</button>
+        <button class="primary" type="submit">Add this phone</button>
       </form>
       <div id="controls" hidden>
-        <p>
-          Varys uses this phone's camera and microphone and sends them only to your computer.
-          Keep this page open and the preview on screen; the screen stays on while it runs.
-          Point the camera at the room you walk into.
-        </p>
-        <video id="preview" class="preview" muted playsinline hidden></video>
+        <div class="viewport">
+          <div id="indicator" role="status" aria-live="polite" hidden></div>
+          <video id="preview" class="preview" muted playsinline hidden></video>
+          <div class="idle" aria-hidden="true">
+            <span class="eye"></span>
+            <span>Camera off</span>
+          </div>
+        </div>
+        <button id="start" class="primary" type="button">Start camera and mic</button>
+        <button id="stop" class="stop" type="button" hidden>Stop</button>
         <label id="camera-picker">Camera <select id="camera-select"></select></label>
-        <button id="start" type="button">Start camera and microphone</button>
-        <button id="stop" type="button" hidden>Stop</button>
+        <ul class="notes">
+          <li>Goes only to Varys on your computer.</li>
+          <li>Keep this page open; the screen stays on while it runs.</li>
+          <li>Point it at the room you walk into.</li>
+        </ul>
       </div>
     </main>
   </body>
