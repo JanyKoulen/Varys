@@ -1,6 +1,6 @@
 import { stat } from "node:fs/promises";
 import { errorMessage } from "../core/unknown.js";
-import { type AddedDevices, listAddedDevices } from "../sensors/device-kinds.js";
+import { type AddedDevices, deviceKinds, listAddedDevices } from "../sensors/device-kinds.js";
 import { parseAppConfig, readConfigFile } from "../setup/config.js";
 
 // The devices config.json adds, such as cameras and programs, follow the file while Varys runs:
@@ -36,9 +36,14 @@ function changes(before: AddedDevices, after: AddedDevices): string {
   ].join(", ");
 }
 
+/** The devices as text to compare, a kind the file leaves out the same as one it lists empty. */
+function text(added: AddedDevices): string {
+  return JSON.stringify(deviceKinds.map((kind) => added[kind.key] ?? []));
+}
+
 /** Follows the devices config.json adds until stopped; resolves nothing, never throws. */
 export function followAddedDevices(options: FollowOptions): () => void {
-  let current = JSON.stringify(options.current);
+  let current = text(options.current);
   let devices = options.current;
   let seen: string | undefined;
   let checking = false;
@@ -52,10 +57,8 @@ export function followAddedDevices(options: FollowOptions): () => void {
       const file = await stat(options.path).catch(() => undefined);
       const stamp = file === undefined ? "none" : `${file.mtimeMs}:${file.size}`;
       if (stamp === seen) return;
-      const first = seen === undefined;
       seen = stamp;
-      // The file as Varys started with it is the one it already uses.
-      if (first) return;
+      // The first look too: the file may have changed while Varys started, after it read it.
       let next: AddedDevices;
       try {
         next = parseAppConfig(await readConfigFile(options.path)).addedDevices;
@@ -70,10 +73,10 @@ export function followAddedDevices(options: FollowOptions): () => void {
         return;
       }
       said = undefined;
-      const text = JSON.stringify(next);
-      if (text === current) return;
+      const now = text(next);
+      if (now === current) return;
       options.log(`config.json ${changes(devices, next)}`);
-      current = text;
+      current = now;
       devices = next;
       options.apply(next);
     } catch (error) {

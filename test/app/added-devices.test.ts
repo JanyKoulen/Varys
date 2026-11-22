@@ -72,4 +72,23 @@ describe("following the devices config.json adds", () => {
     await expect.poll(() => applied.length).toBe(1);
     stop();
   });
+
+  it("uses a device added after Varys read config.json, while it was still starting", async () => {
+    const path = join(folder, "config.json");
+    // Varys read config.json with no devices; `varys camera on` added one before it followed it.
+    await write(path, { webcams: [{ name: "Computer camera" }] });
+    const applied: AddedDevices[] = [];
+    const stop = followAddedDevices({
+      path,
+      current: { cameras: [], programs: [] },
+      apply: (added) => applied.push(added),
+      log: () => {},
+      everyMs: 20,
+    });
+    try {
+      await expect.poll(() => applied.at(-1)?.webcams).toEqual([{ name: "Computer camera" }]);
+    } finally {
+      stop();
+    }
+  });
 });
