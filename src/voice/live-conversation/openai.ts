@@ -20,6 +20,11 @@ const maxAppendChars = 1800;
  */
 const dealtWith = "Varys has dealt with it. Say nothing about it.";
 const defaultCloseTimeoutMs = 15_000;
+/**
+ * How long a session may take to start. A server that takes the connection and then says nothing
+ * would otherwise leave the user talking to no one until the conversation went quiet.
+ */
+const defaultStartTimeoutMs = 10_000;
 const maxWordsChars = 2000;
 /**
  * Words the user said this long before they spoke again are an older thought, not the start of
@@ -89,6 +94,7 @@ export interface OpenAILiveConversationOptions extends OpenAILiveConversationSet
   connect?: ConnectLiveSocket;
   onError?: (message: string) => void;
   closeTimeoutMs?: number;
+  startTimeoutMs?: number;
   now?: () => number;
 }
 
@@ -128,6 +134,13 @@ function startSession(
   });
 
   const socket = connect(liveUrl, { Authorization: `Bearer ${options.apiKey.reveal()}` });
+  const startTimer = setTimeout(() => {
+    if (started) return;
+    onError("the session did not start in time");
+    finish("could_not_connect");
+  }, options.startTimeoutMs ?? defaultStartTimeoutMs);
+  startTimer.unref?.();
+  void endedPromise.then(() => clearTimeout(startTimer));
 
   const send = (event: Record<string, unknown>) => {
     if (ended) return;

@@ -27,6 +27,7 @@ function setup(
   options: {
     handOff?: HandOff;
     closeTimeoutMs?: number;
+    startTimeoutMs?: number;
     settings?: Record<string, unknown>;
     now?: () => number;
   } = {},
@@ -40,6 +41,7 @@ function setup(
   const live = createLiveConversation(config, {
     onError: (message) => errors.push(message),
     closeTimeoutMs: options.closeTimeoutMs ?? 1000,
+    ...(options.startTimeoutMs === undefined ? {} : { startTimeoutMs: options.startTimeoutMs }),
     ...(options.now === undefined ? {} : { now: options.now }),
     connect: (url, headers) => {
       const server: FakeServer = {
@@ -479,6 +481,24 @@ describe("GPT-Live conversation", () => {
     server.socket.onclose?.();
     await session.ended;
     expect(session.endReason).toBe("connection_lost");
+  });
+
+  it("gives up when the connection opens but the session never starts", async () => {
+    const { session, server, errors } = setup({ startTimeoutMs: 5 });
+    server.socket.onopen?.();
+    session.sendAudio(new Int16Array(160));
+    await session.ended;
+    expect(session.endReason).toBe("could_not_connect");
+    expect(server.closed).toBe(true);
+    expect(errors).toContain("the session did not start in time");
+  });
+
+  it("keeps a session that started, however long it then runs", async () => {
+    const { session, server } = setup({ startTimeoutMs: 5 });
+    server.emit({ type: "session.started" });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(session.endReason).toBeUndefined();
+    expect(server.closed).toBe(false);
   });
 
   it("says it could not connect when the connection ends before the session starts", async () => {
