@@ -41,8 +41,13 @@ export function createJpegSplitter(
   let inScan = false;
 
   const findStart = (from: number): number => {
-    for (let index = from; index + 1 < buffer.length; index++) {
-      if (buffer[index] === 0xff && buffer[index + 1] === SOI) return index;
+    for (
+      let index = buffer.indexOf(0xff, from);
+      index >= 0;
+      index = buffer.indexOf(0xff, index + 1)
+    ) {
+      if (index + 1 >= buffer.length) return -1;
+      if (buffer[index + 1] === SOI) return index;
     }
     return -1;
   };
@@ -74,7 +79,10 @@ export function createJpegSplitter(
           // Inside the compressed data a marker is 0xff followed by anything but 0 (a stuffed
           // byte) or a restart marker.
           if (buffer[at] !== 0xff) {
-            at += 1;
+            // Most of a picture is its compressed data: the next marker is found natively rather
+            // than byte by byte, which a 30-frames-a-second camera would feel.
+            const next = buffer.indexOf(0xff, at + 1);
+            at = next < 0 ? buffer.length : next;
             continue;
           }
           const next = buffer[at + 1] ?? 0;

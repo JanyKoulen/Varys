@@ -147,10 +147,9 @@ interface Session {
   photos: Map<number, { resolve(photo: Photo): void; reject(error: Error): void }>;
 }
 
+/** Compared natively: a camera's frames are large, and every one is compared with the last. */
 function sameBytes(left: Uint8Array | undefined, right: Uint8Array): boolean {
-  if (left === undefined || left.length !== right.length) return false;
-  for (let i = 0; i < left.length; i++) if (left[i] !== right[i]) return false;
-  return true;
+  return left !== undefined && left.length === right.length && Buffer.compare(left, right) === 0;
 }
 
 /**
