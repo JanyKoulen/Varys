@@ -299,6 +299,21 @@ describe("setup wizard", () => {
       expect(old.conversation?.userName).toBe("Sam");
       expect((await config()).conversation?.userName).toBeUndefined();
     });
+
+    it("keeps the settings set aside the first time when starting over again", async () => {
+      await setUpOnce("Sam");
+      const again = ["Start over", "Quick", "Kokoro (local)", "Parakeet (local)", skipped];
+      await runSetupWizard(deps(scripted([...again]).prompter));
+      const { prompter, shown } = scripted([...again]);
+      await runSetupWizard(deps(prompter));
+      const first = join(root, "varys", "config-before-start-over.json");
+      const second = join(root, "varys", "config-before-start-over-2.json");
+      expect(shown).toContain(`✓ Your old settings are in ${second}`);
+      const old = JSON.parse(await readFile(first, "utf8")) as {
+        conversation?: { userName?: string };
+      };
+      expect(old.conversation?.userName).toBe("Sam");
+    });
   });
 
   describe("one part on its own", () => {

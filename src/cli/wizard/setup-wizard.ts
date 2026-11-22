@@ -102,6 +102,17 @@ export async function runSetupWizard(deps: WizardDependencies): Promise<WizardRe
   }
 }
 
+/**
+ * `<name>.json` in `folder`, or `<name>-2.json` and so on when that is taken: starting over a
+ * second time keeps the settings set aside the first time.
+ */
+async function freeName(folder: string, name: string): Promise<string> {
+  for (let count = 1; ; count++) {
+    const path = join(folder, `${name}${count === 1 ? "" : `-${count}`}.json`);
+    if (!(await exists(path))) return path;
+  }
+}
+
 /** What the agents step needs, from the wizard's own dependencies or their defaults. */
 function agentsDependencies(deps: WizardDependencies): AgentsStepDependencies {
   const { paths, env } = deps;
@@ -253,7 +264,7 @@ async function runSteps(deps: WizardDependencies, signal: AbortSignal): Promise<
     { megabytes, agentFolder: shortPath(paths.agent, userHome), mac, tryIt: !!deps.tryIt, before },
     async () => {
       // Set aside, not deleted: the user can take a setting back from it.
-      const aside = join(dirname(paths.config), "config-before-start-over.json");
+      const aside = await freeName(dirname(paths.config), "config-before-start-over");
       await rename(paths.config, aside);
       config = await prepareHome(paths, {}, quiet);
       await markSetupUnfinished(paths);
