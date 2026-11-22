@@ -1,7 +1,13 @@
 import { homedir } from "node:os";
-import { join, resolve } from "node:path";
+import { join, posix, resolve, win32 } from "node:path";
 import { describe, expect, it } from "vitest";
-import { generalFolder, photosFolder, varysHome, varysPaths } from "../../src/core/paths.js";
+import {
+  generalFolder,
+  isWithin,
+  photosFolder,
+  varysHome,
+  varysPaths,
+} from "../../src/core/paths.js";
 
 describe("varys paths", () => {
   it("defaults to ~/.varys", () => {
@@ -45,5 +51,20 @@ describe("varys paths", () => {
   it("puts the general folder in the user's home folder, or where VARYS_GENERAL says", () => {
     expect(generalFolder({})).toBe(join(homedir(), "Varys General"));
     expect(generalFolder({ VARYS_GENERAL: "elsewhere" })).toBe(resolve("elsewhere"));
+  });
+});
+
+describe("isWithin", () => {
+  it("knows a folder, what is inside it and what is beside it", () => {
+    expect(isWithin("/home/a/.varys", "/home/a/.varys", posix)).toBe(true);
+    expect(isWithin("/home/a/.varys", "/home/a/.varys/General", posix)).toBe(true);
+    expect(isWithin("/home/a/.varys", "/home/a/Varys General", posix)).toBe(false);
+    expect(isWithin("/home/a/.varys", "/home/a/.varys-old", posix)).toBe(false);
+    expect(isWithin("/home/a/.varys", "/home/a/.varys/..x", posix)).toBe(true);
+  });
+
+  it("counts a folder on another drive as outside", () => {
+    expect(isWithin("C:\\Users\\a\\.varys", "D:\\Varys General", win32)).toBe(false);
+    expect(isWithin("C:\\Users\\a\\.varys", "C:\\Users\\a\\.varys\\General", win32)).toBe(true);
   });
 });

@@ -1,8 +1,9 @@
 import { existsSync } from "node:fs";
 import { readdir, rm } from "node:fs/promises";
 import { homedir } from "node:os";
-import { join, relative, sep } from "node:path";
+import { join } from "node:path";
 import { createInterface } from "node:readline/promises";
+import { isWithin } from "../core/paths.js";
 import { errorMessage } from "../core/unknown.js";
 import {
   findInstallation,
@@ -102,19 +103,13 @@ export async function uninstallVarys(context: CommandContext, options: Uninstall
   return problems === 0 ? 0 : 1;
 }
 
-/** Whether `folder` is `inside` or holds it. */
-function holds(folder: string, inside: string): boolean {
-  const path = relative(folder, inside);
-  return path === "" || (!path.startsWith(`..${sep}`) && path !== ".." && !path.startsWith(sep));
-}
-
 /**
  * Removes Varys's home, but for the user's routines, profile and photos, which are kept: with
  * VARYS_HOME set, they live inside it.
  */
 async function removeVarysHome(paths: CommandContext["paths"]): Promise<void> {
   const kept = [paths.agent, paths.photos].filter(
-    (folder) => holds(paths.home, folder) && existsSync(folder),
+    (folder) => isWithin(paths.home, folder) && existsSync(folder),
   );
   if (kept.length === 0) {
     await rm(paths.home, { recursive: true, force: true });
@@ -123,7 +118,7 @@ async function removeVarysHome(paths: CommandContext["paths"]): Promise<void> {
   const names = await readdir(paths.home).catch(() => []);
   for (const name of names) {
     const entry = join(paths.home, name);
-    if (kept.some((folder) => holds(entry, folder))) continue;
+    if (kept.some((folder) => isWithin(entry, folder))) continue;
     await rm(entry, { recursive: true, force: true });
   }
 }

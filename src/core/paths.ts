@@ -1,5 +1,5 @@
 import { homedir } from "node:os";
-import { join, resolve } from "node:path";
+import nodePath, { join, resolve } from "node:path";
 
 export interface VarysPaths {
   /** Varys's own settings, keys, models and logs, out of sight. */
@@ -82,4 +82,23 @@ export function varysPaths(env: NodeJS.ProcessEnv = process.env): VarysPaths {
 /** Where tasks started in a place work when they belong to no project, e.g. an email. */
 export function placeTasksFolder(paths: Pick<VarysPaths, "places">, place: string): string {
   return join(paths.places, place, "tasks");
+}
+
+/**
+ * Whether `path` is `folder` or inside it. A path on another drive (Windows) is outside, though
+ * `relative` gives it back whole rather than starting with "..".
+ */
+export function isWithin(
+  folder: string,
+  path: string,
+  {
+    relative,
+    isAbsolute,
+    sep,
+  }: Pick<typeof nodePath, "relative" | "isAbsolute" | "sep"> = nodePath,
+): boolean {
+  const inside = relative(folder, path);
+  return (
+    inside === "" || (inside !== ".." && !inside.startsWith(`..${sep}`) && !isAbsolute(inside))
+  );
 }
