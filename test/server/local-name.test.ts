@@ -1,0 +1,50 @@
+import { X509Certificate } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { localName } from "../../src/server/network.js";
+import { startTestServer } from "./helpers.js";
+
+describe("this computer's name on the local network", () => {
+  it("is the Mac's Bonjour name, the one in Sharing settings", async () => {
+    expect(await localName("darwin", "whatever", async () => "Anns-MacBook-Air")).toBe(
+      "anns-macbook-air.local",
+    );
+  });
+
+  it("is the host name elsewhere, or on a Mac that doesn't say", async () => {
+    expect(await localName("linux", "kitchen-pi")).toBe("kitchen-pi.local");
+    expect(await localName("win32", "DESKTOP-1A2B3C.home.lan")).toBe("desktop-1a2b3c.local");
+    expect(await localName("darwin", "Anns-Mac.local", async () => undefined)).toBe(
+      "anns-mac.local",
+    );
+  });
+
+  it("is none for a name that can't be one", async () => {
+    expect(await localName("linux", "")).toBeUndefined();
+    expect(await localName("linux", "ann's mac")).toBeUndefined();
+    expect(await localName("darwin", "x", async () => "-bad-")).toBeUndefined();
+  });
+});
+
+describe("the server with a local name", () => {
+  it("covers the name in its certificate, and serves the console over HTTPS once trusted", async () => {
+    const t = await startTestServer({ localName: "test-mac.local", secureConsole: true });
+    try {
+      const cert = new X509Certificate(await readFile(join(t.home, "certs", "server.crt")));
+      expect(cert.checkHost("test-mac.local")).toBe("test-mac.local");
+      expect(t.server.consoleUrl).toBe(`https://localhost:${t.server.port}/console/`);
+    } finally {
+      await t.cleanup();
+    }
+  });
+
+  it("serves the console over plain HTTP until then", async () => {
+    const t = await startTestServer();
+    try {
+      expect(t.server.consoleUrl).toBe(`http://localhost:${t.server.port}/console/`);
+    } finally {
+      await t.cleanup();
+    }
+  });
+});

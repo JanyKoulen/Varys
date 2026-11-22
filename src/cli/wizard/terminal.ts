@@ -7,6 +7,7 @@ import type { VarysPaths } from "../../core/paths.js";
 import { readTrace } from "../../core/trace-file.js";
 import { createDayBook, dayBookFile } from "../../memory/day-session.js";
 import { parseAppConfig, readConfigFile } from "../../setup/config.js";
+import { trustHere, trustState } from "../../setup/trust.js";
 import { colorLevel } from "../view/text.js";
 import type { SetupPart } from "./parts.js";
 import { createPrompter, WizardCancelled } from "./prompts.js";
@@ -87,6 +88,7 @@ export async function runWizardInTerminal(context: {
         openUrl,
         platform: process.platform,
         readTrace: trace,
+        trust: { state: () => trustState(paths.home), trust: () => trustHere(paths.home) },
         ...defined({ openToday }),
       },
     });

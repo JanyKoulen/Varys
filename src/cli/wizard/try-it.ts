@@ -7,6 +7,7 @@ import { stopStartedVarys } from "../stop-varys.js";
 import { type Prompter, skipped } from "./prompts.js";
 import { cameraStep } from "./steps/camera.js";
 import { soundCheckStep } from "./steps/sound-check.js";
+import { type TrustStepDependencies, trustStep } from "./steps/trust.js";
 import { microphoneOn, soundOn, speakerOn, waitForState } from "./varys-state.js";
 
 /** What the wizard needs to start Varys and have the user try it. */
@@ -35,6 +36,8 @@ export interface TryItDependencies {
   readTrace?: () => Promise<string | undefined>;
   /** How long Varys listens for the answer to its question in the sound check. */
   answerMs?: number;
+  /** Trusts Varys's certificate on this computer, once the user says so. */
+  trust?: Omit<TrustStepDependencies, "platform">;
 }
 
 /**
@@ -156,6 +159,7 @@ export async function tryIt(
   if (answered) await showToday(p, deps);
 
   await cameraStep(p, deps, { step: options.steps.camera, consoleUrl });
+  if (deps.trust !== undefined) await trustStep(p, { ...deps.trust, platform: deps.platform });
   return child;
 }
 

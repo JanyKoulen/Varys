@@ -85,6 +85,13 @@ export interface StartOptions {
   heartbeatMs?: number;
   /** How often the computer's addresses and the certificate are looked at again; for tests. */
   addressCheckMs?: number;
+  /**
+   * This computer's name on the local network, e.g. "anns-mac.local", which the certificate
+   * covers too: it stays the same when the address changes.
+   */
+  localName?: string;
+  /** This computer trusts Varys's certificate, so its console can be HTTPS too. */
+  secureConsole?: boolean;
   /** How added devices are reached; for tests. */
   deviceTools?: Omit<DeviceTools, "log">;
 }
@@ -166,7 +173,7 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
   const network = currentNetwork();
   let addresses = network.addresses;
   const certificateFor = (list: readonly string[]) => ({
-    hostnames: ["localhost"],
+    hostnames: ["localhost", ...(options.localName === undefined ? [] : [options.localName])],
     addresses: ["127.0.0.1", "::1", ...list],
   });
 
@@ -458,8 +465,8 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
   return {
     port,
     // Plain HTTP on this computer: browsers allow the camera and microphone there without a
-    // certificate, so the console opens without a warning.
-    consoleUrl: `http://localhost:${port}/console/`,
+    // certificate. Once the computer trusts Varys's certificate, HTTPS, with no warning at all.
+    consoleUrl: `${options.secureConsole === true ? "https" : "http"}://localhost:${port}/console/`,
     sensorUrls: sensorUrls(),
     places,
     frames: places.frames,

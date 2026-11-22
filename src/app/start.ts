@@ -44,10 +44,12 @@ import {
 import { MAC_AUDIO_DEVICE_ID, MAC_AUDIO_NAME, startMacAudio } from "../sensors/mac-audio.js";
 import { COMPUTER_DEVICE_ID } from "../sensors/protocol.js";
 import { createScreen } from "../sensors/screen.js";
+import { localName } from "../server/network.js";
 import { startServer } from "../server/start.js";
 import { parseAppConfig, readConfigFile, savePlaceChoice } from "../setup/config.js";
 import { defaultCliCommand } from "../setup/doctor.js";
 import { hookLocations, hookStatus } from "../setup/hooks.js";
+import { trustState } from "../setup/trust.js";
 import {
   behindWarning,
   type CheckoutVersion,
@@ -235,6 +237,8 @@ async function runVarys(
   print("Starting Varys…");
   const server = await startServer({
     home: paths.home,
+    ...defined({ localName: await localName() }),
+    secureConsole: (await trustState(paths.home)) === "trusted",
     ...defined({ port: options.port }),
     places: config.places,
     savePlace: (place, role, device) => savePlaceChoice(paths.config, place, role, device),
