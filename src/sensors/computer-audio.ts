@@ -5,8 +5,15 @@ import { mkdir, readFile, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import { errorMessage } from "../core/unknown.js";
-import { type AudioPeer, CALL_SAMPLE_RATE, type CallAudio } from "./call-audio.js";
+import { errorMessage, isRecord } from "../core/unknown.js";
+import {
+  type AudioPeer,
+  CALL_SAMPLE_RATE,
+  type CallAudio,
+  type LocalAudioDevice,
+  type LocalAudioRoute,
+  type LocalAudioRoutes,
+} from "./call-audio.js";
 import {
   createPcm16Reader,
   createRestarts,
@@ -14,6 +21,7 @@ import {
   pcm16Bytes,
   RESTART_MS,
 } from "./helper-process.js";
+import { cleanDeviceName } from "./protocol.js";
 import { startSpeechPacer } from "./speech-pacer.js";
 
 // The computer's own microphone and speaker on Linux and Windows, without a browser tab, so a
@@ -61,7 +69,14 @@ export interface AudioBackend {
   start(): { recorder: ChildProcess; player: ChildProcess };
   /** Undoes what setting it up changed, such as loading an echo canceller. */
   close?(): Promise<void>;
+  /** The computer's microphones and speakers, when the sound system can say. */
+  devices?(): Promise<LocalAudioDevice[]>;
+  /** Records and plays these devices from the next `start`, by the sound system's names. */
+  reroute?(route: LocalAudioRoute): Promise<void>;
 }
+
+/** How often the computer's microphones and speakers are looked at again. */
+const DEVICES_MS = 10_000;
 
 /** A peer that says whether its microphone hears its own speaker; see `AudioPeer`. */
 export type ComputerAudioPeer = AudioPeer & { readonly echoCancelling: boolean };
@@ -70,6 +85,8 @@ export interface ComputerAudioOptions {
   backend: AudioBackend;
   log: (line: string) => void;
   now?: () => number;
+  /** How often the devices are looked at again; for tests. */
+  devicesMs?: number;
 }
 
 /** Lines the sound tools print that say nothing new: Varys pausing between sentences. */
@@ -93,6 +110,13 @@ export function createComputerAudioPeer(options: ComputerAudioOptions): Computer
   let startedAt = 0;
   let stopPacer: (() => void) | undefined;
   let restart: ReturnType<typeof setTimeout> | undefined;
+  /** The computer's microphones and speakers, as the sound system last said. */
+  let devices: LocalAudioDevice[] = [];
+  const deviceListeners = new Set<() => void>();
+  let lookAgain: ReturnType<typeof setInterval> | undefined;
+  let route: LocalAudioRoute = {};
+  /** Moving to other devices: one at a time, the latest wins. */
+  let moving = Promise.resolve();
 
   const stopProcesses = () => {
     const current = running;
@@ -106,6 +130,7 @@ export function createComputerAudioPeer(options: ComputerAudioOptions): Computer
     if (closed) return;
     closed = true;
     clearTimeout(restart);
+    clearInterval(lookAgain);
     stopProcesses();
     void backend.close?.().catch(() => {});
     for (const handler of closeHandlers) handler();
@@ -185,11 +210,58 @@ export function createComputerAudioPeer(options: ComputerAudioOptions): Computer
     }
   };
 
+  const lookAtDevices = async () => {
+    const listed = await backend.devices?.().catch(() => undefined);
+    if (listed === undefined || closed) return;
+    const before = JSON.stringify(devices);
+    devices = listed;
+    if (JSON.stringify(listed) !== before) for (const listener of deviceListeners) listener();
+  };
+
+  const routes: LocalAudioRoutes | undefined =
+    backend.devices === undefined || backend.reroute === undefined
+      ? undefined
+      : {
+          devices: () => devices,
+          onDevices(listener) {
+            deviceListeners.add(listener);
+            return () => deviceListeners.delete(listener);
+          },
+          use(next) {
+            if (next.microphone === route.microphone && next.speaker === route.speaker) return;
+            route = { ...next };
+            const wanted = route;
+            moving = moving.then(async () => {
+              if (closed || wanted !== route) return;
+              const name = (id: string | undefined, role: string) =>
+                id === undefined
+                  ? `the default ${role}`
+                  : (devices.find((device) => device.uid === id)?.name ?? id);
+              log(
+                `Computer audio now uses ${name(wanted.microphone, "microphone")} and ${name(wanted.speaker, "speaker")}`,
+              );
+              const wasRunning = running !== undefined;
+              stopProcesses();
+              clearTimeout(restart);
+              await backend.reroute?.(wanted).catch((error: unknown) => {
+                log(`Computer audio couldn't switch devices: ${errorMessage(error)}`);
+              });
+              if (wasRunning || audio !== undefined) launch();
+            });
+          },
+        };
+
   return {
     echoCancelling: backend.echoCancelling,
+    ...(routes === undefined ? {} : { routes }),
     start(callAudio) {
       audio = callAudio;
       launch();
+      if (routes !== undefined) {
+        void lookAtDevices();
+        lookAgain = setInterval(() => void lookAtDevices(), options.devicesMs ?? DEVICES_MS);
+        lookAgain.unref?.();
+      }
     },
     onClose(handler) {
       closeHandlers.add(handler);
@@ -264,15 +336,16 @@ export async function pulseBackend(
   let module: string | undefined;
   /** Calls off unloading the echo canceller as Varys exits, once closing did it. */
   let keepAtExit = () => {};
-  if (settings.noEcho !== true) {
+  /** Loads the echo canceller on these devices, or the default ones; whether it loaded. */
+  const loadEchoCanceller = async (masters: LocalAudioRoute): Promise<boolean> => {
     const base = [
       "load-module",
       "module-echo-cancel",
       "aec_method=webrtc",
       `source_name=${ECHO_SOURCE}`,
       `sink_name=${ECHO_SINK}`,
-      ...(settings.microphone === undefined ? [] : [`source_master=${settings.microphone}`]),
-      ...(settings.speaker === undefined ? [] : [`sink_master=${settings.speaker}`]),
+      ...(masters.microphone === undefined ? [] : [`source_master=${masters.microphone}`]),
+      ...(masters.speaker === undefined ? [] : [`sink_master=${masters.speaker}`]),
     ];
     const named = [
       ...base,
@@ -282,15 +355,9 @@ export async function pulseBackend(
     // Names in the sound settings are a nicety; an older sound system may only take the rest.
     for (const args of [named, base]) {
       const index = (await command("pactl", args).catch(() => ({ stdout: "" }))).stdout.trim();
-      if (/^\d+$/.test(index)) {
-        module = index;
-        break;
-      }
-    }
-    if (module !== undefined) {
-      microphone = ECHO_SOURCE;
-      speaker = ECHO_SINK;
-      const unload = module;
+      if (!/^\d+$/.test(index)) continue;
+      module = index;
+      const unload = index;
       keepAtExit = (deps.atExit ?? defaultAtExit)(() => {
         try {
           execFileSync("pactl", ["unload-module", unload], { timeout: 2000, stdio: "ignore" });
@@ -298,8 +365,30 @@ export async function pulseBackend(
           // Gone already, or the sound service stopped first.
         }
       });
+      return true;
     }
-  }
+    return false;
+  };
+  const unloadEchoCanceller = async () => {
+    if (module === undefined) return;
+    const loadedModule = module;
+    module = undefined;
+    // Unloaded now: at exit it would be unloaded twice, or its number could name another one.
+    keepAtExit();
+    await command("pactl", ["unload-module", loadedModule]).catch(() => {});
+  };
+  /** Records and plays these devices, through the echo canceller when it loads. */
+  const useDevices = async (masters: LocalAudioRoute) => {
+    if (settings.noEcho !== true && (await loadEchoCanceller(masters))) {
+      microphone = ECHO_SOURCE;
+      speaker = ECHO_SINK;
+      return;
+    }
+    microphone = masters.microphone;
+    speaker = masters.speaker;
+  };
+  await useDevices({ microphone: settings.microphone, speaker: settings.speaker });
+  const cancelsEcho = module !== undefined;
 
   const format = (device: string | undefined) => [
     "--format=s16le",
@@ -310,21 +399,88 @@ export async function pulseBackend(
   ];
   let unloaded = false;
   return {
-    label: module === undefined ? "PulseAudio" : "PulseAudio with echo cancelling",
-    echoCancelling: module !== undefined || settings.noEcho === true,
+    label: cancelsEcho ? "PulseAudio with echo cancelling" : "PulseAudio",
+    echoCancelling: cancelsEcho || settings.noEcho === true,
     start: () => ({
       // Small pieces from the microphone, so speech reaches Varys without delay.
       recorder: start("parec", [...format(microphone), "--latency-msec=20"]),
       player: start("pacat", [...format(speaker), "--latency-msec=60"]),
     }),
+    async devices() {
+      const [sources, sinks] = await Promise.all([
+        pulseDevices(command, "sources"),
+        pulseDevices(command, "sinks"),
+      ]);
+      return [
+        ...sources.map((device) => ({ ...device, input: true, output: false })),
+        ...sinks.map((device) => ({ ...device, input: false, output: true })),
+      ];
+    },
+    async reroute(route) {
+      if (unloaded) return;
+      await unloadEchoCanceller();
+      // A device picked in Varys, else the one config.json names, else the default.
+      await useDevices({
+        microphone: route.microphone ?? settings.microphone,
+        speaker: route.speaker ?? settings.speaker,
+      });
+    },
     async close() {
-      if (module === undefined || unloaded) return;
+      if (unloaded) return;
       unloaded = true;
-      // Unloaded now: at exit it would be unloaded twice, or its number could name another one.
-      keepAtExit();
-      await command("pactl", ["unload-module", module]).catch(() => {});
+      await unloadEchoCanceller();
     },
   };
+}
+
+/** The sound system's own names for Varys's echo cancelled devices and for what a sink plays. */
+function ownOrMonitor(name: string): boolean {
+  return name === ECHO_SOURCE || name === ECHO_SINK || name.endsWith(".monitor");
+}
+
+/**
+ * The microphones or speakers PulseAudio or PipeWire has, by name and description, from
+ * `pactl -f json list` or else its plain English listing. What a speaker plays, which it also
+ * lists as a source, and Varys's own echo cancelled devices are left out.
+ */
+export async function pulseDevices(
+  command: Run,
+  kind: "sources" | "sinks",
+): Promise<{ uid: string; name: string }[]> {
+  const found: { uid: string; name: string }[] = [];
+  const add = (uid: unknown, description: unknown) => {
+    if (typeof uid !== "string" || uid === "" || ownOrMonitor(uid)) return;
+    const name = cleanDeviceName(typeof description === "string" ? description : uid);
+    if (name !== undefined && !found.some((device) => device.uid === uid)) {
+      found.push({ uid, name });
+    }
+  };
+  const json = await command("pactl", ["-f", "json", "list", kind]).catch(() => undefined);
+  let parsed: unknown;
+  try {
+    parsed = json === undefined ? undefined : JSON.parse(json.stdout);
+  } catch {
+    parsed = undefined;
+  }
+  if (Array.isArray(parsed)) {
+    for (const entry of parsed) if (isRecord(entry)) add(entry.name, entry.description);
+    return found;
+  }
+  // Older pactl: its listing in English, a block per device with "Name:" and "Description:".
+  const plain = await command("env", ["LC_ALL=C", "pactl", "list", kind]).catch(() => ({
+    stdout: "",
+  }));
+  let uid: string | undefined;
+  for (const line of plain.stdout.split("\n")) {
+    const name = /^\s+Name: (.+)$/.exec(line)?.[1];
+    if (name !== undefined) uid = name.trim();
+    const description = /^\s+Description: (.+)$/.exec(line)?.[1];
+    if (description !== undefined && uid !== undefined) {
+      add(uid, description.trim());
+      uid = undefined;
+    }
+  }
+  return found;
 }
 
 /**

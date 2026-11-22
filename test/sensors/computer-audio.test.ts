@@ -11,6 +11,7 @@ import {
   ECHO_SOURCE,
   leftoverEchoCancellers,
   pulseBackend,
+  pulseDevices,
   startComputerAudio,
 } from "../../src/sensors/computer-audio.js";
 
@@ -229,6 +230,45 @@ describe("the computer's own audio", () => {
   });
 });
 
+describe("the computer's own devices", () => {
+  it("lists them as they change, and starts recording and playing again on a picked one", async () => {
+    const fake = fakeBackend();
+    const listed = [{ uid: "bluez_output.A0", name: "JBL Flip 5", input: false, output: true }];
+    const reroutes: unknown[] = [];
+    fake.backend.devices = async () => listed;
+    fake.backend.reroute = async (route) => {
+      reroutes.push(route);
+    };
+    const lines: string[] = [];
+    const peer = createComputerAudioPeer({
+      backend: fake.backend,
+      log: (line) => lines.push(line),
+      devicesMs: 5,
+    });
+    let changes = 0;
+    peer.routes?.onDevices(() => {
+      changes += 1;
+    });
+    peer.start({ nextFrame: () => new Int16Array(960), heard: () => {} });
+    await vi.waitFor(() => expect(peer.routes?.devices()).toEqual(listed));
+    expect(changes).toBe(1);
+    peer.routes?.use({ speaker: "bluez_output.A0" });
+    await vi.waitFor(() => expect(fake.runs).toHaveLength(2));
+    expect(reroutes).toEqual([{ speaker: "bluez_output.A0" }]);
+    expect(lines).toContain("Computer audio now uses the default microphone and JBL Flip 5");
+    // The first recorder was stopped for it: its exit starts nothing more.
+    fake.runs[0]?.recorder.exit(0);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(fake.runs).toHaveLength(2);
+    peer.close();
+  });
+
+  it("has none to pick from a sound system that can't list them", () => {
+    const peer = createComputerAudioPeer({ backend: fakeBackend().backend, log: () => {} });
+    expect(peer.routes).toBeUndefined();
+  });
+});
+
 /** A sound system that answers the commands it is given, as `answers` says. */
 function fakeSystem(answers: Record<string, string | Error>) {
   const commands: string[] = [];
@@ -306,6 +346,65 @@ describe("PulseAudio and PipeWire", () => {
     expect(system.spawned.map((fake) => fake.args.at(-2))).toEqual([
       "--device=alsa_input.usb",
       "--device=alsa_output.usb",
+    ]);
+  });
+
+  it("lists the microphones and speakers, without what speakers play or Varys's own", async () => {
+    const system = fakeSystem({
+      "pactl -f json list sources": JSON.stringify([
+        { name: "alsa_input.usb-Speakerphone", description: "USB Speakerphone" },
+        { name: "alsa_output.pci.analog-stereo.monitor", description: "Monitor of Built-in" },
+        { name: ECHO_SOURCE, description: "Varys microphone" },
+      ]),
+      "pactl -f json list sinks": JSON.stringify([
+        { name: "bluez_output.A0_B1", description: "JBL Flip 5\u001b[2J" },
+      ]),
+    });
+    expect(await pulseDevices(system.deps.run, "sources")).toEqual([
+      { uid: "alsa_input.usb-Speakerphone", name: "USB Speakerphone" },
+    ]);
+    expect(await pulseDevices(system.deps.run, "sinks")).toEqual([
+      { uid: "bluez_output.A0_B1", name: "JBL Flip 5[2J" },
+    ]);
+  });
+
+  it("reads an older pactl's English listing when it has no JSON", async () => {
+    const system = fakeSystem({
+      "pactl -f json": new Error("Invalid option"),
+      "env LC_ALL=C pactl list sinks":
+        "Sink #0\n\tState: RUNNING\n\tName: alsa_output.pci.analog-stereo\n\tDescription: Built-in Audio Analog Stereo\n\tDriver: x\n\nSink #1\n\tName: varys_speaker\n\tDescription: Varys speaker\n",
+    });
+    expect(await pulseDevices(system.deps.run, "sinks")).toEqual([
+      { uid: "alsa_output.pci.analog-stereo", name: "Built-in Audio Analog Stereo" },
+    ]);
+  });
+
+  it("moves its echo canceller to a picked device, and back to config.json's", async () => {
+    const system = fakeSystem({ "pactl load-module": "27\n" });
+    const backend = await pulseBackend({ speaker: "alsa_output.usb" }, system.deps);
+    await backend?.reroute?.({ microphone: "bluez_input.A0" });
+    expect(system.commands.slice(-2)).toEqual([
+      "pactl unload-module 27",
+      expect.stringContaining("source_master=bluez_input.A0 sink_master=alsa_output.usb"),
+    ]);
+    backend?.start();
+    expect(system.spawned.map((fake) => fake.args.at(-2))).toEqual([
+      `--device=${ECHO_SOURCE}`,
+      `--device=${ECHO_SINK}`,
+    ]);
+    // Only the one loaded last is left to unload at exit.
+    expect(system.exits).toHaveLength(1);
+  });
+
+  it("records and plays a picked device itself when the echo canceller won't load", async () => {
+    const system = fakeSystem({ "pactl load-module": new Error("failed") });
+    const backend = await pulseBackend({}, system.deps);
+    await backend?.reroute?.({ speaker: "bluez_output.A0_B1" });
+    backend?.start();
+    expect(system.spawned.map((fake) => fake.args.at(-2))).toEqual([
+      // The default microphone: no device named.
+      "--client-name=Varys",
+      "--device=bluez_output.A0_B1",
     ]);
   });
 
