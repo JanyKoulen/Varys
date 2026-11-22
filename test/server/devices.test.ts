@@ -28,6 +28,14 @@ describe("device store", () => {
     expect(JSON.stringify(store.list())).not.toContain("tokenHash");
   });
 
+  it("gives a second phone with the same name a number, so the two can be told apart", async () => {
+    const store = await openDeviceStore(path);
+    expect((await store.add("iPhone")).device.name).toBe("iPhone");
+    expect((await store.add("iphone")).device.name).toBe("iphone 2");
+    expect((await store.add("iPhone")).device.name).toBe("iPhone 3");
+    expect((await store.add("Kitchen")).device.name).toBe("Kitchen");
+  });
+
   it("persists devices across restarts", async () => {
     const first = await openDeviceStore(path);
     const { device, token } = await first.add("Desk phone");
