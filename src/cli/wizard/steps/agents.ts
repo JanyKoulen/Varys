@@ -1,5 +1,7 @@
+import { builtInAgents, noAgentId } from "../../../agents/kinds.js";
 import { defined } from "../../../core/defined.js";
 import type { VarysPaths } from "../../../core/paths.js";
+import { recordOrEmpty } from "../../../core/unknown.js";
 import { listed } from "../../../core/words.js";
 import {
   type AgentCheck,
@@ -9,7 +11,12 @@ import {
   type FoundAgent,
   findAgents,
 } from "../../../setup/agents.js";
-import { leftOutAgents, saveLeftOutAgents } from "../../../setup/config.js";
+import {
+  leftOutAgents,
+  readConfigFile,
+  saveDefaultAgent,
+  saveLeftOutAgents,
+} from "../../../setup/config.js";
 import type { Exec } from "../../../setup/plugin.js";
 import { type Choice, type Prompter, skipped } from "../prompts.js";
 
@@ -56,6 +63,7 @@ export async function agentsStep(
   const ticked = ready.filter((agent) => !before.includes(agent.id)).map((agent) => agent.id);
   if (options.quick === true) {
     await connect(p, deps, ready, ticked);
+    await ownAgentFrom(p, deps, found, ticked);
     return;
   }
 
@@ -73,6 +81,7 @@ export async function agentsStep(
     ...leftOut,
   ]);
   await connect(p, deps, ready, chosen);
+  await ownAgentFrom(p, deps, found, chosen);
   if (leftOut.length > 0) {
     await disconnectAgents({
       agents: leftOut,
@@ -84,6 +93,32 @@ export async function agentsStep(
     });
     p.note(`${labels(ready, leftOut)} ${leftOut.length === 1 ? "doesn't" : "don't"} get Varys.`);
   }
+}
+
+/**
+ * Varys runs the user's spoken requests and routines on an agent of its own, Claude Code unless
+ * set otherwise. When that one isn't on this computer and another that Varys can start is, as on
+ * a computer with only Codex, that one takes over. "none", picked by the user, stays.
+ */
+async function ownAgentFrom(
+  p: Prompter,
+  deps: AgentsStepDependencies,
+  found: readonly FoundAgent[],
+  chosen: readonly ConnectableAgent[],
+): Promise<void> {
+  const agent = recordOrEmpty(recordOrEmpty(await readConfigFile(deps.paths.config)).agent);
+  const current = typeof agent.default === "string" ? agent.default : builtInAgents[0]?.id;
+  if (current === noAgentId) return;
+  if (found.some((one) => one.id === current && one.ready)) return;
+  // Only a built-in agent: one config.json adds is the user's own pick, not this step's.
+  if (!builtInAgents.some((kind) => kind.id === current)) return;
+  const other = found.find(
+    (one) =>
+      one.ready && chosen.includes(one.id) && builtInAgents.some((kind) => kind.id === one.id),
+  );
+  if (other === undefined) return;
+  await saveDefaultAgent(deps.paths.config, other.id);
+  p.done(`Varys runs what you ask it out loud on ${other.label}`);
 }
 
 /**

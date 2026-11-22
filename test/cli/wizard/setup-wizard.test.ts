@@ -164,6 +164,25 @@ describe("setup wizard", () => {
     expect(saved.openai?.apiKey).toBe("");
   });
 
+  it("runs Varys's own work on Codex on a computer with Codex and no Claude Code", async () => {
+    const { prompter, shown } = scripted(["Quick", "Kokoro (local)", "Parakeet (local)", "Sam"]);
+    await runSetupWizard(
+      deps(prompter, {
+        agentStatus: async (name) =>
+          name === "codex" ? { ok: true } : { ok: false, reason: `${name} is not installed` },
+      }),
+    );
+    expect(shown).toContain("✓ Varys runs what you ask it out loud on Codex");
+    expect((await config()).agent?.default).toBe("codex");
+  });
+
+  it("keeps Claude Code as Varys's own agent when it is there", async () => {
+    const { prompter, shown } = scripted(["Quick", "Kokoro (local)", "Parakeet (local)", "Sam"]);
+    await runSetupWizard(deps(prompter));
+    expect(shown.some((line) => line.includes("Varys runs what you ask"))).toBe(false);
+    expect((await config()).agent?.default).toBe("claude-code");
+  });
+
   it("says first what it will do and what it downloads, then asks Quick or Custom", async () => {
     const { prompter, shown } = scripted(["Custom", skipped, "OpenAI", "sk-good", "OpenAI", "Sam"]);
     await runSetupWizard(deps(prompter));
