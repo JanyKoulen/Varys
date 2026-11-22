@@ -1565,6 +1565,39 @@ describe("live voice", () => {
     expect(t.spoken).toEqual(["The cheapest is TAP at 89 euros."]);
   });
 
+  it("hears Hey Varys again when the live voice's connection drops while Claude works", async () => {
+    const conductor = createConductor();
+    let finish: (text: string) => void = () => {};
+    const t = setup({
+      conductor,
+      route: async () => ({
+        answer: (onText) =>
+          new Promise<string>((resolve) => {
+            finish = (text) => {
+              onText(text);
+              resolve(text);
+            };
+          }),
+      }),
+    });
+    t.live.watch("computer");
+    t.wake("computer");
+    await flush();
+    const session = t.conversation.sessions[0];
+    await handOn(session, "Find the cheapest flight to Lisbon next Friday.");
+    expect(conductor.state("computer")).toBe("working");
+    session?.end("connection_lost");
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(conductor.state("computer")).toBe("idle");
+    // Claude still works, and the user doesn't have to wait for it to talk to Varys.
+    t.wake("computer");
+    await flush();
+    expect(t.conversation.sessions).toHaveLength(2);
+    finish("The cheapest is TAP at 89 euros.");
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(t.spoken).toContain("The cheapest is TAP at 89 euros.");
+  });
+
   it("says why it can't hear the user when the live voice can't connect", async () => {
     const reasons: string[] = [];
     const t = setup({

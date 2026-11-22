@@ -190,6 +190,8 @@ export function createConversation(parts: ConversationParts): Conversation {
   const answers = new Set<SpokenAnswer>();
   /** Claude's answers let go before they were heard, as the user went on to something new. */
   const dropped = new Set<SpokenAnswer>();
+  /** Ends the device's "working" state for each of Claude's answers still being worked on. */
+  const workingHolds = new Set<() => void>();
   /** Claude's answers waiting for the user to be done, each looking again when asked. */
   const waitingForUser = new Set<() => void>();
   /**
@@ -353,6 +355,10 @@ export function createConversation(parts: ConversationParts): Conversation {
     // Varys closing it stops Claude's work. The live voice going away by itself, e.g. its
     // connection dropping, doesn't: Claude's answer is still said, in Varys's own voice.
     if (closedBecause !== undefined) stopAnswers();
+    // An answer that goes on is said in turn, like any other message: the device no longer
+    // works for a conversation that is gone, so "Hey Varys" opens a new one there.
+    for (const release of workingHolds) release();
+    workingHolds.clear();
     userMayBeDone();
     turns.close();
     fillers.close();
@@ -871,6 +877,7 @@ export function createConversation(parts: ConversationParts): Conversation {
     const handedAt = now();
     const release = stayingOpen.hold();
     const working = conductor.enter(deviceId, "working");
+    workingHolds.add(working);
     live.log("handing it to Claude…");
     /** When the user last spoke for this request: a filler after it already let them know. */
     const heardAt = lastHeardAt ?? now();
@@ -901,7 +908,10 @@ export function createConversation(parts: ConversationParts): Conversation {
       },
       hush: () => fillers.hush(),
       userDone: whenUserDone,
-      onWorked: () => working(),
+      onWorked: () => {
+        working();
+        workingHolds.delete(working);
+      },
       detail: step,
       log: live.log,
       now,
