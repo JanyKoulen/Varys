@@ -1,5 +1,6 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { defined } from "../core/defined.js";
 import type { FrameSource, JpegBytes, Photo } from "../core/providers.js";
 import { errorCode, errorMessage } from "../core/unknown.js";
 import { jpegSize } from "../sensors/jpeg-size.js";
@@ -94,6 +95,6 @@ export async function takePhoto(options: PhotoOptions): Promise<SavedPhoto> {
     path,
     ...size,
     preview: previewOf(photo.preview),
-    ...(instead === undefined ? {} : { instead }),
+    ...defined({ instead }),
   };
 }

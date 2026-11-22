@@ -4,6 +4,7 @@ import type { ConversationTasks } from "../conversation/conversation-tasks.js";
 import { createLiveVoice } from "../conversation/live-voice.js";
 import type { LiveVoiceParts } from "../conversation/live-voice-parts.js";
 import { createLocalVoice } from "../conversation/local-voice.js";
+import { defined } from "../core/defined.js";
 import type { EventBus } from "../core/event-bus.js";
 import type { VarysPaths } from "../core/paths.js";
 import type { DeviceListener, TextToSpeech } from "../core/providers.js";
@@ -203,7 +204,7 @@ export async function startVoice(parts: VoiceParts): Promise<Voice> {
         conversation = withLiveVoiceFallback(conversation, localVoice, {
           tell: (deviceId, text) => parts.app()?.startSpeech(deviceId).end(text),
           log: say,
-          ...(voiceDown === undefined ? {} : { voiceDown }),
+          ...defined({ voiceDown }),
         });
         hears.push("transcription on this computer takes over when the live voice can't connect");
       }
@@ -271,13 +272,13 @@ export async function startVoice(parts: VoiceParts): Promise<Voice> {
           conversation,
           profile: () => ({
             userName: parts.conversation.userName,
-            ...(parts.conversation.tone === undefined ? {} : { tone: parts.conversation.tone }),
+            ...defined({ tone: parts.conversation.tone }),
             ...(parts.agent === undefined ? {} : { agentLabel: parts.agent.label }),
             ...(parts.agent?.shortLabel === undefined
               ? {}
               : { agentShortLabel: parts.agent.shortLabel }),
             digest: parts.app()?.recent.digest() ?? "",
-            ...(parts.language === undefined ? {} : { language: parts.language }),
+            ...defined({ language: parts.language }),
           }),
           route: tape === undefined ? parts.tasks.route : tape.route(parts.tasks.route),
           startSpeech: (deviceId, options) =>
@@ -304,12 +305,12 @@ export async function startVoice(parts: VoiceParts): Promise<Voice> {
             if (app === undefined) print(line);
             else app.log(line, detail);
           },
-          ...(voiceDown === undefined ? {} : { voiceDown }),
+          ...defined({ voiceDown }),
           nameOf: (deviceId) => parts.app()?.nameOf(deviceId) ?? deviceId,
           showTranscripts: parts.verbose,
           trace: (line) => parts.app()?.record(line),
           quietMs: parts.conversation.quietSeconds * 1000,
-          ...(ears === undefined ? {} : { ears }),
+          ...defined({ ears }),
           ...(yourVoice === undefined
             ? {}
             : { voice: tape === undefined ? yourVoice : tape.voice(yourVoice) }),

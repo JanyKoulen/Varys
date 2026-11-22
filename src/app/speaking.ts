@@ -1,4 +1,5 @@
 import type { Conductor } from "../conversation/conductor.js";
+import { defined } from "../core/defined.js";
 import type { AudioSink, DeviceListener, TextToSpeech } from "../core/providers.js";
 import { errorMessage } from "../core/unknown.js";
 import type { RecentEvents } from "../memory/recent-events.js";
@@ -118,8 +119,7 @@ export function createSpeaking(parts: SpeakingParts): Speaking {
     let late = false;
     const speech = createSpeech({
       now: () => now(),
-      ...(options.idleMs === undefined ? {} : { idleMs: options.idleMs }),
-      ...(options.leadIn === undefined ? {} : { leadIn: options.leadIn }),
+      ...defined({ idleMs: options.idleMs, leadIn: options.leadIn }),
       synthesize: (text, signal) =>
         voice === undefined
           ? Promise.resolve((async function* () {})())

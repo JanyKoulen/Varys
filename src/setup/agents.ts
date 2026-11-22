@@ -1,6 +1,7 @@
 import { cp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { agentLabel } from "../agents/kinds.js";
+import { defined } from "../core/defined.js";
 import { exists } from "../core/files.js";
 import type { VarysPaths } from "../core/paths.js";
 import { setCodexToolTimeout, toolTimeoutSeconds } from "./codex-config.js";
@@ -224,7 +225,7 @@ export async function connectAgents(options: ConnectOptions): Promise<Connected>
       cursorRunsClaudeHooks: (await hookStatus(locations)).claude,
       exec,
       packageRoot: root,
-      ...(options.platform === undefined ? {} : { platform: options.platform }),
+      ...defined({ platform: options.platform }),
     });
     problems += result.problems;
     for (const id of more) agents[id] = result.connected.includes(id);

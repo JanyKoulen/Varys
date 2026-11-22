@@ -1,5 +1,6 @@
 import type { ControlClient } from "../../../control/control-client.js";
 import type { PlacesResponse, ViewState } from "../../../control/control-protocol.js";
+import { defined } from "../../../core/defined.js";
 import { errorMessage } from "../../../core/unknown.js";
 import { lastTiming } from "../../trace-timing.js";
 import { type Choice, type Prompter, skipped } from "../prompts.js";
@@ -100,7 +101,7 @@ export async function soundCheckAlone(
   );
   if (state === undefined) return false;
   await soundCheckStep(p, deps, {
-    ...(name === undefined ? {} : { name }),
+    ...defined({ name }),
     canListen: microphoneOn(state),
     canSpeak: speakerOn(state),
   });

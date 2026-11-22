@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import { defined } from "../../core/defined.js";
 import type { Command } from "../command.js";
 
 /** The permissions screen of setup, on its own: to see what is on and change it later. */
@@ -30,7 +31,7 @@ export const command: Command = {
       await permissionsStep(prompter, {
         env,
         configPath: paths.config,
-        ...(helper === undefined ? {} : { helper }),
+        ...defined({ helper }),
       });
       return 0;
     } catch (error) {

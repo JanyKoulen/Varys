@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import { defined } from "../core/defined.js";
 import type {
   Agent,
   AgentProgress,
@@ -261,7 +262,7 @@ export function createVoiceDelegate(options: VoiceDelegateOptions): VoiceDelegat
       ruled = {
         id: saved.sessionId,
         briefTurns: saved.briefTurns,
-        ...(saved.profile === undefined ? {} : { profile: saved.profile }),
+        ...defined({ profile: saved.profile }),
       };
     }
     if (saved.contextTokens !== undefined) {
@@ -290,7 +291,7 @@ export function createVoiceDelegate(options: VoiceDelegateOptions): VoiceDelegat
       ...(ruled?.id === id
         ? {
             briefTurns: ruled.briefTurns,
-            ...(ruled.profile === undefined ? {} : { profile: ruled.profile }),
+            ...defined({ profile: ruled.profile }),
           }
         : {}),
       ...(context?.id === id ? { contextTokens: context.tokens } : {}),
@@ -359,7 +360,7 @@ export function createVoiceDelegate(options: VoiceDelegateOptions): VoiceDelegat
         : undefined;
     return {
       name,
-      ...(rejoin === undefined ? {} : { rejoin }),
+      ...defined({ rejoin }),
       onShown: (result) => {
         const live = entry();
         if (result.ok && live !== undefined && !live.retired) {
@@ -402,7 +403,7 @@ export function createVoiceDelegate(options: VoiceDelegateOptions): VoiceDelegat
               resumeSessionId: session.id,
               ...(handedOver(session.id) ? { forkSession: true } : {}),
             }),
-        ...(show === undefined ? {} : { show }),
+        ...defined({ show }),
         onUnprompted: (reply, typed) => {
           if (typed !== undefined) {
             // The user typed in the chat where it shows, and reads the answer there.
@@ -469,7 +470,7 @@ export function createVoiceDelegate(options: VoiceDelegateOptions): VoiceDelegat
       tools: options.tools,
       persist: true,
       timeoutMs,
-      ...(onText === undefined ? {} : { onText }),
+      ...defined({ onText }),
     };
     if (recent() && session !== undefined) {
       request.resumeSessionId = session.id;
@@ -556,7 +557,7 @@ export function createVoiceDelegate(options: VoiceDelegateOptions): VoiceDelegat
           // Looking back over a conversation is Varys's own; everything else here is the user's.
           asked: !remember,
           timeoutMs,
-          ...(watch === undefined ? {} : { onProgress: watch }),
+          ...defined({ onProgress: watch }),
           ...(onText === undefined
             ? {}
             : {
@@ -694,7 +695,7 @@ export function createVoiceDelegate(options: VoiceDelegateOptions): VoiceDelegat
       ruled = {
         id: reply.sessionId,
         briefTurns: brief && known?.id === reply.sessionId ? known.briefTurns + 1 : 0,
-        ...(given === undefined ? {} : { profile: given }),
+        ...defined({ profile: given }),
       };
       saveDay();
     }

@@ -1,4 +1,5 @@
 import { Worker } from "node:worker_threads";
+import { defined } from "../core/defined.js";
 import type { PersonDetection, PersonDetector } from "../core/providers.js";
 import type { DetectorConfig } from "./config.js";
 import type { DetectorMessage, DetectorRequest } from "./detector-host.js";
@@ -137,7 +138,7 @@ export async function createThreadDetector(options: {
               score: message.score,
               brightness: message.brightness,
               objects: message.objects,
-              ...(message.faces === undefined ? {} : { faces: message.faces }),
+              ...defined({ faces: message.faces }),
             });
           }
         }
@@ -230,12 +231,12 @@ export async function loadPersonDetector(
       const workerData = {
         model: modelPath(spec, options.home),
         threads: config.threads,
-        ...(faces === undefined ? {} : { faces }),
+        ...defined({ faces }),
       };
       return createThreadDetector({
         start: () => new Worker(new URL("./detector-worker.js", import.meta.url), { workerData }),
         threshold: config.threshold,
-        ...(options.onFacesOff === undefined ? {} : { onFacesOff: options.onFacesOff }),
+        ...defined({ onFacesOff: options.onFacesOff }),
       });
     }
   }

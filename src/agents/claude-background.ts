@@ -1,3 +1,4 @@
+import { defined } from "../core/defined.js";
 import type { VisibleSession, VisibleStart } from "../core/providers.js";
 import { type AskFirstHooks, askFirstSettings, type ClaudeArgs } from "./claude-args.js";
 import { varysPluginOn } from "./claude-plugin.js";
@@ -131,14 +132,13 @@ async function launch(
   // runs both: the user would be asked twice.
   const plugin = await varysPluginOn(options.env ?? process.env);
   const built = backgroundArgs(start, {
-    ...(options.model === undefined ? {} : { model: options.model }),
-    ...(remoteControl === undefined ? {} : { remoteControl }),
+    ...defined({ model: options.model, remoteControl }),
     ...(plugin || options.approveCommand === undefined
       ? {}
       : {
           hooks: {
             approve: options.approveCommand,
-            ...(options.allowedCommand === undefined ? {} : { allowed: options.allowedCommand }),
+            ...defined({ allowed: options.allowedCommand }),
           },
         }),
   });

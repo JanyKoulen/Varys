@@ -2,6 +2,7 @@ import type { ChildProcess } from "node:child_process";
 import type { MovedToday } from "../../chats/desktop-app.js";
 import type { ControlClient } from "../../control/control-client.js";
 import type { ViewState } from "../../control/control-protocol.js";
+import { defined } from "../../core/defined.js";
 import { stopStartedVarys } from "../stop-varys.js";
 import { type Prompter, skipped } from "./prompts.js";
 import { cameraStep } from "./steps/camera.js";
@@ -142,16 +143,14 @@ export async function tryIt(
     p,
     {
       client,
-      ...(deps.readTrace === undefined ? {} : { readTrace: deps.readTrace }),
-      ...(deps.answerMs === undefined ? {} : { answerMs: deps.answerMs }),
+      ...defined({ readTrace: deps.readTrace, answerMs: deps.answerMs }),
     },
     {
-      ...(options.name === undefined ? {} : { name: options.name }),
+      ...defined({ name: options.name }),
       step: options.steps.sound,
       canListen: sound === undefined || microphoneOn(sound),
       canSpeak: sound === undefined || speakerOn(sound),
-      ...(options.hears === undefined ? {} : { hears: options.hears }),
-      ...(options.quick === undefined ? {} : { quick: options.quick }),
+      ...defined({ hears: options.hears, quick: options.quick }),
     },
   );
   if (answered) await showToday(p, deps);

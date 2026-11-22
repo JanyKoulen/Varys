@@ -1,3 +1,4 @@
+import { defined } from "../core/defined.js";
 import type { EventBus } from "../core/event-bus.js";
 import { installModel, isModelInstalled } from "../core/model-store.js";
 import type { AudioSource, DeviceListener } from "../core/providers.js";
@@ -56,7 +57,7 @@ export async function startSounds(parts: SoundsParts): Promise<Sounds> {
     speaking: parts.speaking,
     // "Tell me when the microwave beeps": any sound a wait or a routine names.
     wanted: () => parts.app()?.waitingFor() ?? [],
-    ...(parts.listen === undefined ? {} : { listen: parts.listen }),
+    ...defined({ listen: parts.listen }),
   });
   const listener: DeviceListener = {
     label: "sounds",

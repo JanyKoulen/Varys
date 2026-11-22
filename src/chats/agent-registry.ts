@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { basename } from "node:path";
 import type { AgentKind } from "../agents/kind.js";
 import { agentShortLabel as shortLabelOf } from "../agents/kinds.js";
+import { defined } from "../core/defined.js";
 
 /** An agent session Varys knows of, e.g. Claude Code in a project. */
 export interface AgentInfo {
@@ -402,18 +403,20 @@ export function createAgentRegistry(
     id: entry.id,
     name: entry.name,
     lastActive: entry.lastActive,
-    ...(entry.role === undefined ? {} : { role: entry.role }),
-    ...(entry.folder === undefined ? {} : { folder: entry.folder }),
-    ...(entry.state === undefined ? {} : { state: entry.state }),
-    ...(entry.note === undefined ? {} : { note: entry.note }),
-    ...(entry.sessionId === undefined ? {} : { sessionId: entry.sessionId }),
-    ...(entry.harness === undefined ? {} : { harness: entry.harness }),
-    ...(entry.socket === undefined ? {} : { socket: entry.socket }),
-    ...(entry.ownName === undefined ? {} : { ownName: entry.ownName }),
-    ...(entry.topic === undefined ? {} : { topic: entry.topic }),
-    ...(entry.title === undefined ? {} : { title: entry.title }),
-    ...(entry.workingSince === undefined ? {} : { workingSince: entry.workingSince }),
-    ...(entry.harnessPid === undefined ? {} : { harnessPid: entry.harnessPid }),
+    ...defined({
+      role: entry.role,
+      folder: entry.folder,
+      state: entry.state,
+      note: entry.note,
+      sessionId: entry.sessionId,
+      harness: entry.harness,
+      socket: entry.socket,
+      ownName: entry.ownName,
+      topic: entry.topic,
+      title: entry.title,
+      workingSince: entry.workingSince,
+      harnessPid: entry.harnessPid,
+    }),
   });
 
   const placeIn = (entry: Entry, folder: string, harness: string | undefined) => {

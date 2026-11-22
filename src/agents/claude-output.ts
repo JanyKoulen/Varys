@@ -1,3 +1,4 @@
+import { defined } from "../core/defined.js";
 import type { AgentAvailability, AgentReply, TokenUsage } from "../core/providers.js";
 import { isRecord } from "../core/unknown.js";
 import type { CommandResult } from "./process.js";
@@ -79,7 +80,7 @@ export function claudeToolCalls(line: string): ToolCall[] {
     const record = asRecord(block);
     if (record?.type !== "tool_use" || typeof record.name !== "string") continue;
     const input = summarizeToolInput(record.input);
-    calls.push({ name: record.name, ...(input === undefined ? {} : { input }) });
+    calls.push({ name: record.name, ...defined({ input }) });
   }
   return calls;
 }

@@ -1,3 +1,4 @@
+import { defined } from "../core/defined.js";
 import type { SeenFace, SeenObject } from "../core/providers.js";
 import { errorMessage } from "../core/unknown.js";
 import { type FaceModels, seeFaces } from "./faces.js";
@@ -55,7 +56,7 @@ export function serveDetector(
           facesOff = errorMessage(error);
         }
       }
-      port.postMessage({ ready: true, ...(facesOff === undefined ? {} : { facesOff }) });
+      port.postMessage({ ready: true, ...defined({ facesOff }) });
     },
     (error) => port.postMessage({ failed: errorMessage(error) }),
   );
@@ -85,7 +86,7 @@ export function serveDetector(
         score,
         objects: seenObjects(outputs, objectReportScore),
         brightness: brightness(image),
-        ...(seen === undefined ? {} : { faces: seen }),
+        ...defined({ faces: seen }),
       });
     } catch (error) {
       port.postMessage({ id: request.id, error: errorMessage(error) });

@@ -1,4 +1,5 @@
 import { relative, sep } from "node:path";
+import { defined } from "../core/defined.js";
 import type { AgentRequest, ToolGrant } from "../core/providers.js";
 import { profileFileName } from "../memory/profile.js";
 import { varysPluginId } from "./claude-plugin.js";
@@ -168,7 +169,7 @@ function askFirstHooks(
   if (options.approveCommand === undefined) return undefined;
   return {
     approve: options.approveCommand,
-    ...(options.allowedCommand === undefined ? {} : { allowed: options.allowedCommand }),
+    ...defined({ allowed: options.allowedCommand }),
   };
 }
 

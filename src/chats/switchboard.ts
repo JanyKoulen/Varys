@@ -1,6 +1,7 @@
 import { findSessionAgent } from "../agents/kinds.js";
 import { type InboxResult, inboxMessage } from "../agents/session-inbox.js";
 import { clockTime } from "../core/clock.js";
+import { defined } from "../core/defined.js";
 import { withoutLeadIn } from "../voice/phrases.js";
 import { createSentenceSplitter } from "../voice/sentences.js";
 import type { AgentInfo, AgentRegistry, AgentStatus } from "./agent-registry.js";
@@ -728,7 +729,7 @@ export function createSwitchboard(parts: SwitchboardParts): Switchboard {
       return {
         result: "none",
         open: parts.agents.list().filter((agent) => agent.socket !== undefined),
-        ...(ended === undefined ? {} : { ended }),
+        ...defined({ ended }),
       };
     }
     // Never guess between sessions: the user says which.

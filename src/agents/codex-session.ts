@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { defined } from "../core/defined.js";
 import type {
   AgentProgress,
   AgentReply,
@@ -104,7 +105,7 @@ export function codexItemTool(item: Json): { name: string; input?: string } | un
     name = type;
   }
   const summary = summarizeToolInput(input);
-  return { name, ...(summary === undefined ? {} : { input: summary }) };
+  return { name, ...defined({ input: summary }) };
 }
 
 /** The reply for a finished turn, from its status and the last thing the agent wrote. */
@@ -251,7 +252,7 @@ export function openCodexSession(
       approvalPolicy: "never",
       config,
       developerInstructions: replyInstructionsIn(options.language),
-      ...(policy.sandbox === undefined ? {} : { sandbox: policy.sandbox }),
+      ...defined({ sandbox: policy.sandbox }),
       ...((session.model ?? options.model) === undefined
         ? {}
         : { model: session.model ?? options.model }),

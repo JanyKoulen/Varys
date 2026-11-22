@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import { hasClaudeDesktop, moveTodayToDesktop } from "../../chats/desktop-app.js";
 import { createControlClient } from "../../control/control-client.js";
+import { defined } from "../../core/defined.js";
 import type { Output } from "../../core/output.js";
 import type { VarysPaths } from "../../core/paths.js";
 import { readTrace } from "../../core/trace-file.js";
@@ -86,7 +87,7 @@ export async function runWizardInTerminal(context: {
         openUrl,
         platform: process.platform,
         readTrace: trace,
-        ...(openToday === undefined ? {} : { openToday }),
+        ...defined({ openToday }),
       },
     });
   } catch (error) {
@@ -110,7 +111,7 @@ export async function runWizardInTerminal(context: {
     stdout: process.stdout,
     env,
     paths,
-    ...(agent === undefined ? {} : { agent }),
+    ...defined({ agent }),
     startVarys,
     varys: result.varys,
   });

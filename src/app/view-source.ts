@@ -2,6 +2,7 @@ import type { EyeState, LiveState } from "../console/protocol.js";
 import type { ViewState, VoiceState } from "../control/control-protocol.js";
 import type { Conductor, VoiceState as DeviceState } from "../conversation/conductor.js";
 import { speakerName } from "../conversation/conversation-log.js";
+import { defined } from "../core/defined.js";
 import type { Unsubscribe } from "../core/event-bus.js";
 import type { AudioSource, FrameSource } from "../core/providers.js";
 import { taskIdPrefix } from "../memory/shelf.js";
@@ -252,10 +253,10 @@ export function createViewSource(parts: ViewSourceParts): ViewSource {
         : {
             lastRun: {
               at: last.at,
-              ...(last.state === undefined ? {} : { state: last.state }),
+              ...defined({ state: last.state }),
             },
           }),
-      ...(nextRun === undefined ? {} : { nextRun }),
+      ...defined({ nextRun }),
     };
   };
 
@@ -268,7 +269,7 @@ export function createViewSource(parts: ViewSourceParts): ViewSource {
   const track = (key: string, note: string | undefined, state: string | undefined, at: number) => {
     let entry = tracks.get(key);
     if (entry === undefined) {
-      entry = { steps: [], ...(state === undefined ? {} : { state }) };
+      entry = { steps: [], ...defined({ state }) };
       tracks.set(key, entry);
       if (tracks.size > maxTracked) tracks.delete(tracks.keys().next().value ?? key);
     }
@@ -283,7 +284,7 @@ export function createViewSource(parts: ViewSourceParts): ViewSource {
     else entry.state = state;
     return {
       ...(entry.steps.length === 0 ? {} : { steps: [...entry.steps] }),
-      ...(entry.doneAt === undefined ? {} : { doneAt: entry.doneAt }),
+      ...defined({ doneAt: entry.doneAt }),
     };
   };
 
@@ -329,13 +330,13 @@ export function createViewSource(parts: ViewSourceParts): ViewSource {
       return {
         voice,
         levels: voice === "no mic" ? levels.map(() => 0) : [...levels],
-        ...(said === undefined ? {} : { said }),
+        ...defined({ said }),
         ...(shown.length === 0
           ? {}
           : {
               agents: shown.map(([name, state]) => ({
                 name,
-                ...(state === undefined ? {} : { state }),
+                ...defined({ state }),
               })),
             }),
         ...(moves.length === 0 ? {} : { moves }),
@@ -384,13 +385,15 @@ export function createViewSource(parts: ViewSourceParts): ViewSource {
       const sessions =
         app?.agents.active(viewWindowMs).map((agent) => ({
           id: agent.id,
-          ...(agent.sessionId === undefined ? {} : { sessionId: agent.sessionId }),
+          ...defined({ sessionId: agent.sessionId }),
           name: agent.name,
           lastActive: agent.lastActive,
-          ...(agent.folder === undefined ? {} : { folder: agent.folder }),
-          ...(agent.state === undefined ? {} : { state: agent.state }),
-          ...(agent.note === undefined ? {} : { note: agent.note }),
-          ...(agent.harness === undefined ? {} : { harness: agent.harness }),
+          ...defined({
+            folder: agent.folder,
+            state: agent.state,
+            note: agent.note,
+            harness: agent.harness,
+          }),
           ...track(`session:${agent.id}`, agent.note, agent.state, at),
         })) ?? [];
       const tasks =
@@ -413,11 +416,13 @@ export function createViewSource(parts: ViewSourceParts): ViewSource {
             title: entry.title,
             since: entry.since,
             at: entry.at,
-            ...(entry.folder === undefined ? {} : { folder: entry.folder }),
-            ...(entry.sessionId === undefined ? {} : { sessionId: entry.sessionId }),
-            ...(entry.harness === undefined ? {} : { harness: entry.harness }),
-            ...(entry.state === undefined ? {} : { state: entry.state }),
-            ...(entry.note === undefined ? {} : { note: entry.note }),
+            ...defined({
+              folder: entry.folder,
+              sessionId: entry.sessionId,
+              harness: entry.harness,
+              state: entry.state,
+              note: entry.note,
+            }),
             ...track(
               `task:${entry.sessionId ?? `${entry.title}@${entry.since}`}`,
               entry.note,
@@ -442,9 +447,7 @@ export function createViewSource(parts: ViewSourceParts): ViewSource {
       return {
         place: { id: current?.id ?? "", name: current?.name ?? "" },
         places,
-        ...(parts.consoleUrl === undefined ? {} : { consoleUrl: parts.consoleUrl }),
-        ...(tokensToday === undefined ? {} : { tokensToday }),
-        ...(eye === undefined ? {} : { eye }),
+        ...defined({ consoleUrl: parts.consoleUrl, tokensToday, eye }),
         voice,
         levels: voice === "no mic" ? levels.map(() => 0) : [...levels],
         ...(hears.length === 0 || voice === "no mic" ? {} : { hears }),

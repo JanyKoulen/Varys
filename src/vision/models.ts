@@ -1,5 +1,6 @@
 import { rm, stat } from "node:fs/promises";
 import { join } from "node:path";
+import { defined } from "../core/defined.js";
 import type { FetchLike } from "../core/http.js";
 import { installModel } from "../core/model-store.js";
 import { varysPaths } from "../core/paths.js";
@@ -115,9 +116,7 @@ export async function ensureModel(spec: ModelSpec, options: DownloadOptions = {}
     },
     {
       modelsDir: modelsDir(options.home),
-      ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
-      ...(options.onProgress === undefined ? {} : { onProgress: options.onProgress }),
-      ...(options.signal === undefined ? {} : { signal: options.signal }),
+      ...defined({ fetch: options.fetch, onProgress: options.onProgress, signal: options.signal }),
     },
   );
 }

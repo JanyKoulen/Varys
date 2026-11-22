@@ -21,6 +21,7 @@ import { startControlServer } from "../control/control-server.js";
 import { createConductor } from "../conversation/conductor.js";
 import { createConversationTasks } from "../conversation/conversation-tasks.js";
 import { clockTime } from "../core/clock.js";
+import { defined } from "../core/defined.js";
 import { createEventBus } from "../core/event-bus.js";
 import { guardProcess } from "../core/last-resort.js";
 import { type Output, UsageError } from "../core/output.js";
@@ -93,7 +94,7 @@ export function parseStartArgs(args: string[]): StartOptions {
   if (port !== undefined && (!Number.isInteger(port) || port < 1 || port > 65_535)) {
     throw new UsageError("--port must be a number between 1 and 65535");
   }
-  return { ...(port === undefined ? {} : { port }), verbose: values.verbose };
+  return { ...defined({ port }), verbose: values.verbose };
 }
 
 /** The agents Varys runs in `cwd`, by id: its own folder, or a project's for a task started there. */
@@ -113,7 +114,7 @@ function agents(
           cwd,
           cli,
           settings: config.agent.settings[kind.id] ?? {},
-          ...(language === undefined ? {} : { language }),
+          ...defined({ language }),
         }),
         shared,
       ),
@@ -232,7 +233,7 @@ async function runVarys(
   print("Starting Varys…");
   const server = await startServer({
     home: paths.home,
-    ...(options.port === undefined ? {} : { port: options.port }),
+    ...defined({ port: options.port }),
     places: config.places,
     savePlace: (place, role, device) => savePlaceChoice(paths.config, place, role, device),
     log: (line) => print(`  server: ${line}`),
@@ -296,7 +297,7 @@ async function runVarys(
   // Everyday sounds, such as a doorbell or a smoke alarm, heard on this computer.
   const hearing = config.sounds.enabled
     ? await startSounds({
-        ...(config.sounds.listen === undefined ? {} : { listen: config.sounds.listen }),
+        ...defined({ listen: config.sounds.listen }),
         modelsDir: paths.models,
         bus,
         microphones: server.microphones,
@@ -489,7 +490,7 @@ async function runVarys(
     },
     listeners,
     agents: agentMap,
-    ...(sounds === undefined ? {} : { sounds }),
+    ...defined({ sounds }),
     attachFrame: async (deviceId) => {
       const { frame, release } = await attachFrame(vision.look, {
         frames: server.frames,
@@ -502,7 +503,7 @@ async function runVarys(
     showTranscripts: options.verbose,
     traceRoutines: options.verbose,
     traceFile: (text) => traceFile.write(text),
-    ...(textToSpeech === undefined ? {} : { textToSpeech }),
+    ...defined({ textToSpeech }),
     ...(answers === undefined ? {} : { listenForAnswer: answers.listen }),
   });
   const learner = app;
@@ -656,8 +657,7 @@ async function runVarys(
         teach.give(
           {
             what: request.what,
-            ...(request.place === undefined ? {} : { place: request.place }),
-            ...(request.say === undefined ? {} : { say: request.say }),
+            ...defined({ place: request.place, say: request.say }),
           },
           onUpdate,
           signal,

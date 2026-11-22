@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { builtInAgents, defaultAgentId, findAgentKind, noAgentId } from "../agents/kinds.js";
 import { runCommand } from "../agents/process.js";
+import { defined } from "../core/defined.js";
 import { exists, writePrivateFile } from "../core/files.js";
 import { type Output, UsageError } from "../core/output.js";
 import type { VarysPaths } from "../core/paths.js";
@@ -102,7 +103,7 @@ export async function setup(options: SetupOptions, deps: SetupDependencies): Pro
   const macAudio = prepareMacAudio(paths, config, {
     log: (line) => say(`  ${line}`),
     platform: deps.platform ?? process.platform,
-    ...(deps.buildMacAudio === undefined ? {} : { build: deps.buildMacAudio }),
+    ...defined({ build: deps.buildMacAudio }),
   });
 
   if (options.installModels) {
@@ -141,7 +142,7 @@ export async function setup(options: SetupOptions, deps: SetupDependencies): Pro
   const found = await findAgents({
     userHome,
     status,
-    ...(deps.platform === undefined ? {} : { platform: deps.platform }),
+    ...defined({ platform: deps.platform }),
   });
   // The agents the user left out in the wizard stay out.
   const { leftOut } = parseAppConfig(config).agent;
@@ -166,9 +167,11 @@ export async function setup(options: SetupOptions, deps: SetupDependencies): Pro
       exec,
       cli,
       say,
-      ...(deps.skillSource === undefined ? {} : { skillSource: deps.skillSource }),
-      ...(deps.packageRoot === undefined ? {} : { packageRoot: deps.packageRoot }),
-      ...(deps.platform === undefined ? {} : { platform: deps.platform }),
+      ...defined({
+        skillSource: deps.skillSource,
+        packageRoot: deps.packageRoot,
+        platform: deps.platform,
+      }),
     });
     problems += connected.problems;
     if (ready.includes("claude-code")) {

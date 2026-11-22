@@ -9,6 +9,7 @@ import {
   quietEvents,
 } from "../../chats/notify.js";
 import { ControlError } from "../../control/control-client.js";
+import { defined } from "../../core/defined.js";
 import { errorMessage } from "../../core/unknown.js";
 import { loadAgentKinds } from "../../setup/config.js";
 import type { Command } from "../command.js";
@@ -115,9 +116,9 @@ export const command: Command = {
                 {
                   ...update,
                   ...pid,
-                  ...(from === undefined ? {} : { harness: from }),
+                  ...defined({ harness: from }),
                   ...(socket === undefined || socket === "" ? {} : { socket }),
-                  ...(title === undefined ? {} : { title }),
+                  ...defined({ title }),
                   ...(handsBack ? { handsBack: true } : {}),
                   ...(stopHook?.active === true ? { handedBack: true } : {}),
                 },

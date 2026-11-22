@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import { defined } from "../core/defined.js";
 import type { Unsubscribe } from "../core/event-bus.js";
 import { requireModel } from "../core/model-store.js";
 import type { Pcm16Mono16k, WakeDetection, WakeWord } from "../core/providers.js";
@@ -143,7 +144,7 @@ export function createWakeWordWithEngine(
             options.onNearMiss({
               deviceId,
               score: result.score,
-              ...(result.phrase === undefined ? {} : { phrase: result.phrase }),
+              ...defined({ phrase: result.phrase }),
               at: at.toISOString(),
             });
           } catch (error) {
@@ -215,7 +216,7 @@ async function loadKeywordSpotterEngine(
           }
           if (wakePhrase !== undefined) return { wake: true, phrase: wakePhrase };
           if (score !== undefined) {
-            return { wake: false, score, ...(phrase === undefined ? {} : { phrase }) };
+            return { wake: false, score, ...defined({ phrase }) };
           }
           return { wake: false };
         },

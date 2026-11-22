@@ -1,3 +1,4 @@
+import { defined } from "../core/defined.js";
 import type { Pcm16Mono16k } from "../core/providers.js";
 import { errorMessage } from "../core/unknown.js";
 import { levelDb, pcm16ToFloat } from "./audio.js";
@@ -351,10 +352,10 @@ export function createHearing(
       endedAt: now(),
       close,
       voice: ended.voice,
-      ...(ended.score === undefined ? {} : { voiceScore: ended.score }),
+      ...defined({ voiceScore: ended.score }),
       mine: why === undefined,
       busyRoom: busyBefore,
-      ...(why === undefined ? {} : { why }),
+      ...defined({ why }),
       audio: ended.audio,
       speech: ended.speech,
     };

@@ -1,3 +1,4 @@
+import { defined } from "../../core/defined.js";
 import { type FetchLike, requestControl } from "../../core/http.js";
 import type { SpeechToText } from "../../core/providers.js";
 import { encodeWav } from "../audio.js";
@@ -53,7 +54,7 @@ function createOpenAISpeechToText(options: OpenAISpeechToTextOptions): SpeechToT
           path: "/audio/transcriptions",
           body: form,
           signal: call.signal,
-          ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
+          ...defined({ fetch: options.fetch }),
         });
         result = await response.json();
       } finally {
@@ -92,7 +93,7 @@ export const openaiSpeechToText: SpeechToTextProvider<OpenAISpeechToTextSettings
     return createOpenAISpeechToText({
       ...settings,
       apiKey: key,
-      ...(fetch === undefined ? {} : { fetch }),
+      ...defined({ fetch }),
     });
   },
 };

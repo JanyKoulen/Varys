@@ -1,3 +1,4 @@
+import { defined } from "../core/defined.js";
 import type { Unsubscribe } from "../core/event-bus.js";
 import type { DeviceListener } from "../core/providers.js";
 import type { ActivityDetail } from "../server/activity.js";
@@ -42,19 +43,16 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
   const roomSound = quieter === undefined ? undefined : createRoomSound({ quieter, now });
 
   const noticing = createNoticing({
-    ...(parts.transcribe === undefined ? {} : { transcribe: parts.transcribe }),
+    ...defined({ transcribe: parts.transcribe }),
     busy,
     speaking: speakingOn,
-    ...(parts.saidAt === undefined ? {} : { saidAt: parts.saidAt }),
-    ...(parts.stopSpeaking === undefined ? {} : { stopSpeaking: parts.stopSpeaking }),
-    ...(parts.saying === undefined ? {} : { saying: parts.saying }),
+    ...defined({ saidAt: parts.saidAt, stopSpeaking: parts.stopSpeaking, saying: parts.saying }),
     canOpen: (deviceId) => watched.has(deviceId) && !conversations.has(deviceId),
     open,
     learn: (deviceId, utterance) => hearings.get(deviceId)?.learn(utterance),
     nameOf: parts.nameOf,
     detail,
-    ...(parts.stayedQuiet === undefined ? {} : { stayedQuiet: parts.stayedQuiet }),
-    ...(parts.trace === undefined ? {} : { trace: parts.trace }),
+    ...defined({ stayedQuiet: parts.stayedQuiet, trace: parts.trace }),
     now,
   });
 
@@ -89,7 +87,7 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
       deviceId,
       live: parts,
       hearing: hearings.get(deviceId),
-      ...(openedBy === undefined ? {} : { openedBy }),
+      ...defined({ openedBy }),
       conductor,
       maxMs,
       hardMaxMs,
@@ -150,8 +148,7 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
         parts.ears === undefined
           ? undefined
           : createHearing(parts.ears(deviceId), (utterance) => heard(deviceId, utterance), now, {
-              ...(parts.voice === undefined ? {} : { voice: parts.voice }),
-              ...(parts.trace === undefined ? {} : { trace: parts.trace }),
+              ...defined({ voice: parts.voice, trace: parts.trace }),
               ...(roomSound === undefined
                 ? {}
                 : { onMaybeUser: () => roomSound.mayTalk(deviceId, false) }),

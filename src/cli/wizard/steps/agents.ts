@@ -1,3 +1,4 @@
+import { defined } from "../../../core/defined.js";
 import type { VarysPaths } from "../../../core/paths.js";
 import { listed } from "../../../core/words.js";
 import {
@@ -98,7 +99,7 @@ async function readyOrSkipped(
     findAgents({
       userHome: deps.userHome,
       status: deps.status,
-      ...(deps.platform === undefined ? {} : { platform: deps.platform }),
+      ...defined({ platform: deps.platform }),
     });
   let found = known ?? (await find());
   for (;;) {
@@ -146,9 +147,11 @@ async function connect(
     exec: deps.exec,
     cli: deps.cli,
     say: () => {},
-    ...(deps.skillSource === undefined ? {} : { skillSource: deps.skillSource }),
-    ...(deps.packageRoot === undefined ? {} : { packageRoot: deps.packageRoot }),
-    ...(deps.platform === undefined ? {} : { platform: deps.platform }),
+    ...defined({
+      skillSource: deps.skillSource,
+      packageRoot: deps.packageRoot,
+      platform: deps.platform,
+    }),
   });
   for (const { id, label } of ready.filter((agent) => chosen.includes(agent.id))) {
     if (connected.agents[id] === true) {

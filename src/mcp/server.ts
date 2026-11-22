@@ -7,6 +7,7 @@ import { allSessionAgents, builtInAgents, findSessionAgent } from "../agents/kin
 import { type AgentInfo, agentName } from "../chats/agent-registry.js";
 import { type Harness, harnessOf } from "../chats/harness.js";
 import type { ControlClient } from "../control/control-client.js";
+import { defined } from "../core/defined.js";
 import { callTool, listed, offeredTo, type Progress, tools } from "./tools.js";
 
 // A minimal MCP server over stdio (newline-delimited JSON-RPC 2.0). Varys only needs a few
@@ -144,7 +145,7 @@ function progressReporter(
         params: {
           progressToken: token,
           progress,
-          ...(total === undefined ? {} : { total }),
+          ...defined({ total }),
           message,
         },
       });
@@ -189,10 +190,7 @@ export function createMcpHandler(options: McpServerOptions): McpHandler {
     self.name = await options.client.checkIn({
       agent: { id: self.id, name: baseName },
       folder,
-      ...(found.harnessPid === undefined ? {} : { harnessPid: found.harnessPid }),
-      ...(found.harness === undefined ? {} : { harness: found.harness }),
-      ...(chosenName === undefined ? {} : { name: chosenName }),
-      ...(role === undefined ? {} : { role }),
+      ...defined({ harnessPid: found.harnessPid, harness: found.harness, name: chosenName, role }),
     });
     checkedIn = true;
     return self.name;
@@ -318,7 +316,7 @@ export function createMcpHandler(options: McpServerOptions): McpHandler {
             ...(options.toolTimeoutSeconds === undefined
               ? {}
               : { toolTimeoutSeconds: options.toolTimeoutSeconds }),
-            ...(progress === undefined ? {} : { progress }),
+            ...defined({ progress }),
           });
           // Nobody waits for the answer to a cancelled call: MCP says to send none.
           return call.signal.aborted || stopped.signal.aborted ? undefined : reply(result);

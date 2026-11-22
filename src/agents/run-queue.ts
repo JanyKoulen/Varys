@@ -1,3 +1,4 @@
+import { defined } from "../core/defined.js";
 import type { Agent, AgentReply, AgentRequest } from "../core/providers.js";
 import { errorMessage } from "../core/unknown.js";
 
@@ -119,7 +120,7 @@ export function createRunQueue(agent: Agent, options: RunQueueOptions = {}): Que
     name: agent.name,
     available: () => agent.available(),
     // A session the user can see is theirs to drive: it isn't one of Varys's runs.
-    ...(startVisible === undefined ? {} : { startVisible }),
+    ...defined({ startVisible }),
     ...(open === undefined
       ? {}
       : {

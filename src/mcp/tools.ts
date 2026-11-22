@@ -6,6 +6,7 @@ import {
   maxLookBackMinutes,
   maxObserveSeconds,
 } from "../control/control-protocol.js";
+import { defined } from "../core/defined.js";
 import { customEventNameProblem } from "../core/events.js";
 import { soundEventNames } from "../core/sounds.js";
 import { errorMessage } from "../core/unknown.js";
@@ -241,8 +242,7 @@ const say = tool({
     const { held } = await client.say({
       text: args.text,
       ...device(args.device),
-      ...(agent === undefined ? {} : { agent }),
-      ...(args.urgency === undefined ? {} : { urgency: args.urgency }),
+      ...defined({ agent, urgency: args.urgency }),
     });
     return text(heldLine(held));
   },
@@ -315,8 +315,7 @@ const now = tool({
   async run(args, client) {
     return text(
       await client.now({
-        ...(args.place === undefined ? {} : { place: args.place }),
-        ...(args.minutes === undefined ? {} : { minutes: args.minutes }),
+        ...defined({ place: args.place, minutes: args.minutes }),
       }),
     );
   },
@@ -360,7 +359,7 @@ const watch = tool({
         {
           seconds,
           frames: args.frames,
-          ...(args.place === undefined ? {} : { place: args.place }),
+          ...defined({ place: args.place }),
         },
         caller.signal,
       )
@@ -415,7 +414,7 @@ const ask = tool({
         ...device(args.device),
         // "my-app asks…", so the user knows which session is asking.
         ...(agent !== undefined ? { from: agent.name } : from === undefined ? {} : { from }),
-        ...(agent === undefined ? {} : { agent }),
+        ...defined({ agent }),
       },
       signal,
     );
@@ -457,7 +456,7 @@ const learn = tool({
       {
         what: args.what,
         say: args.say ?? spokenLessonWords[args.what],
-        ...(args.place === undefined ? {} : { place: args.place }),
+        ...defined({ place: args.place }),
       },
       progress === undefined
         ? undefined
@@ -527,7 +526,7 @@ const emit = tool({
     await client.emit({
       name: args.event,
       ...(args.data === undefined || args.data === "" ? {} : { data: args.data }),
-      ...(source === undefined ? {} : { source }),
+      ...defined({ source }),
       ...device(args.device),
     });
     return text(`Sent ${args.event}.`);
@@ -582,11 +581,10 @@ const when = tool({
     }
     const watch = await client.when({
       event: args.event,
-      ...(args.say === undefined ? {} : { say: args.say }),
-      ...(args.place === undefined ? {} : { place: args.place }),
+      ...defined({ say: args.say, place: args.place }),
       ...(args.within_minutes === undefined ? {} : { withinMs: args.within_minutes * 60_000 }),
       ...(tellable ? { agent } : {}),
-      ...(from === undefined ? {} : { by: from }),
+      ...defined({ by: from }),
     });
     const until = new Date(watch.until).toLocaleTimeString([], {
       hour: "2-digit",

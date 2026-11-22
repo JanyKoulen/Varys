@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import { defined } from "../../core/defined.js";
 import { requireModel } from "../../core/model-store.js";
 import type { AudioChunk, TextToSpeech } from "../../core/providers.js";
 import { createAsyncQueue } from "../async-queue.js";
@@ -74,7 +75,7 @@ export const kokoroTextToSpeech: TextToSpeechProvider<KokoroTextToSpeechSettings
     createKokoroTextToSpeech({
       ...settings,
       modelsDir,
-      ...(loadKokoroEngine === undefined ? {} : { loadEngine: loadKokoroEngine }),
+      ...defined({ loadEngine: loadKokoroEngine }),
     }),
 };
 

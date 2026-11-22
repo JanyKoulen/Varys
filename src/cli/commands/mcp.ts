@@ -1,3 +1,4 @@
+import { defined } from "../../core/defined.js";
 import { serveMcp } from "../../mcp/server.js";
 import { loadAgentKinds } from "../../setup/config.js";
 import type { Command } from "../command.js";
@@ -43,7 +44,7 @@ export const command: Command = {
       // Varys's own runs keep its tools loaded: the "alwaysLoad" in the config Varys passes is
       // not enough when the user registered the server under the same name without it.
       alwaysLoad: env.VARYS_RUN !== undefined,
-      ...(toolTimeoutSeconds === undefined ? {} : { toolTimeoutSeconds }),
+      ...defined({ toolTimeoutSeconds }),
     });
     return 0;
   },

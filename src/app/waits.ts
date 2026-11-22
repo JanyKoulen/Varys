@@ -1,6 +1,7 @@
 import type { InboxResult } from "../agents/session-inbox.js";
 import type { AgentRegistry } from "../chats/agent-registry.js";
 import type { ControlHandlers } from "../control/control-server.js";
+import { defined } from "../core/defined.js";
 import { placeOf, reservedEventNames, type VarysEvent } from "../core/events.js";
 import { nearObjectEvents, objectEventWords } from "../core/objects.js";
 import { stoppedSound } from "../core/sounds.js";
@@ -97,11 +98,9 @@ export function createWaits(parts: WaitsParts): Waits {
       const near = lookout === undefined ? namesNear(request.event) : [];
       const watch = watches.add({
         event: request.event,
-        ...(lookout === undefined ? {} : { lookout }),
+        ...defined({ lookout }),
         ...(near.length === 0 ? {} : { near }),
-        ...(request.place === undefined ? {} : { place: request.place }),
-        ...(request.say === undefined ? {} : { say: request.say }),
-        ...(request.agent === undefined ? {} : { agent: request.agent }),
+        ...defined({ place: request.place, say: request.say, agent: request.agent }),
         by,
         withinMs: request.withinMs ?? defaultWatchMs,
       });

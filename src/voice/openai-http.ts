@@ -1,3 +1,4 @@
+import { defined } from "../core/defined.js";
 import type { FetchLike } from "../core/http.js";
 import { isRecord } from "../core/unknown.js";
 import type { ProviderKey } from "./provider.js";
@@ -49,7 +50,7 @@ export async function postOpenAI(request: OpenAIPost): Promise<Response> {
     method: "POST",
     headers,
     body: request.body,
-    ...(request.signal === undefined ? {} : { signal: request.signal }),
+    ...defined({ signal: request.signal }),
   });
   if (!response.ok) throw await requestError(response);
   return response;

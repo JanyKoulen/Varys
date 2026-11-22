@@ -1,3 +1,4 @@
+import { defined } from "../core/defined.js";
 import { readEditedFile } from "../core/files.js";
 import { jsonMistakeWords } from "../core/json-mistake.js";
 import { varysPaths } from "../core/paths.js";
@@ -123,7 +124,7 @@ export function parseVoiceConfig(
     ...(language === undefined ? {} : { language: language.tag }),
   };
   const settings: VoiceSettings = {
-    ...(language === undefined ? {} : { language }),
+    ...defined({ language }),
     textToSpeech: parseChoice(
       voice.textToSpeech,
       "voice.textToSpeech",
@@ -150,7 +151,7 @@ export function parseVoiceConfig(
     settings,
     keys,
     modelsDir: options.modelsDir,
-    ...(openaiApiKey === undefined ? {} : { openaiApiKey }),
+    ...defined({ openaiApiKey }),
   };
 }
 
@@ -314,8 +315,7 @@ export function pickedProviders(raw: unknown): {
     name("speechToText", speechToTextProviders[0]?.name ?? "openai"),
   );
   return {
-    ...(textToSpeech === undefined ? {} : { textToSpeech }),
-    ...(speechToText === undefined ? {} : { speechToText }),
+    ...defined({ textToSpeech, speechToText }),
   };
 }
 

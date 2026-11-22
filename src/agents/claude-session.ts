@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { extname } from "node:path";
+import { defined } from "../core/defined.js";
 import type {
   AgentReply,
   AgentSession,
@@ -212,8 +213,7 @@ export function openClaudeCodeSession(
         ? {}
         : { resumeSessionId: session.resumeSessionId }),
       ...(session.forkSession === true ? { forkSession: true } : {}),
-      ...(session.model === undefined ? {} : { model: session.model }),
-      ...(session.maxTurns === undefined ? {} : { maxTurns: session.maxTurns }),
+      ...defined({ model: session.model, maxTurns: session.maxTurns }),
       // Streams events, which a long-lived session needs anyway, with the answer as it is
       // written for turns that want it.
       onProgress: () => {},
@@ -364,7 +364,7 @@ export function openClaudeCodeSession(
     const done = new Promise<void>((resolve) => {
       end = resolve;
     });
-    unprompted = { done, end, ...(typed === undefined ? {} : { typed }) };
+    unprompted = { done, end, ...defined({ typed }) };
   };
 
   /**
@@ -530,7 +530,7 @@ export function openClaudeCodeSession(
         name: wanted.name,
         // Kept in the list after this process ends, so the next one rejoins it.
         keep_session_on_exit: true,
-        ...(rejoin === undefined ? {} : { reattach_session_id: rejoin }),
+        ...defined({ reattach_session_id: rejoin }),
       },
       (answer) => {
         if (!answer.ok) {

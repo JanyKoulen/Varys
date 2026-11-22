@@ -1,5 +1,6 @@
 import { access, readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { defined } from "../../core/defined.js";
 import { writePrivateFile } from "../../core/files.js";
 import { requireModel } from "../../core/model-store.js";
 import type { SpeechToText } from "../../core/providers.js";
@@ -57,7 +58,7 @@ export const parakeetSpeechToText: SpeechToTextProvider<ParakeetSpeechToTextSett
     createParakeetSpeechToText({
       ...settings,
       modelsDir,
-      ...(loadParakeetEngine === undefined ? {} : { loadEngine: loadParakeetEngine }),
+      ...defined({ loadEngine: loadParakeetEngine }),
     }),
 };
 

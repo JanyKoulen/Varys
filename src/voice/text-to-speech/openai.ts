@@ -1,3 +1,4 @@
+import { defined } from "../../core/defined.js";
 import { type FetchLike, requestControl } from "../../core/http.js";
 import type { TextToSpeech } from "../../core/providers.js";
 import { optionalString } from "../config-values.js";
@@ -47,9 +48,9 @@ export function createOpenAITextToSpeech(options: OpenAITextToSpeechOptions): Te
             voice: voice ?? options.voice,
             input: text,
             response_format: "pcm",
-            ...(options.instructions === undefined ? {} : { instructions: options.instructions }),
+            ...defined({ instructions: options.instructions }),
           }),
-          ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
+          ...defined({ fetch: options.fetch }),
           signal: download.signal,
         });
       } finally {
@@ -63,7 +64,7 @@ export function createOpenAITextToSpeech(options: OpenAITextToSpeechOptions): Te
         text,
         label: "OpenAI",
         download,
-        ...(signal === undefined ? {} : { signal }),
+        ...defined({ signal }),
       });
     },
   };
@@ -93,7 +94,7 @@ export const openaiTextToSpeech: TextToSpeechProvider<OpenAITextToSpeechSettings
     return createOpenAITextToSpeech({
       ...settings,
       apiKey: key,
-      ...(fetch === undefined ? {} : { fetch }),
+      ...defined({ fetch }),
     });
   },
   sameVoice: (settings) =>

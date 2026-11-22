@@ -1,5 +1,6 @@
 import { StringDecoder } from "node:string_decoder";
 import { z } from "zod";
+import { defined } from "../core/defined.js";
 import { retryFileName } from "../core/paths.js";
 import type { Agent } from "../core/providers.js";
 import { type ClaudeCodeOptions, claudeCodeArgs, claudeCodePrompt } from "./claude-args.js";
@@ -25,7 +26,7 @@ export function createClaudeCodeAgent(options: ClaudeCodeOptions): Agent {
   const baseEnv = options.env ?? process.env;
   const commandOptions = {
     cwd: options.cwd,
-    ...(options.killGraceMs === undefined ? {} : { killGraceMs: options.killGraceMs }),
+    ...defined({ killGraceMs: options.killGraceMs }),
   };
 
   return {
@@ -40,10 +41,12 @@ export function createClaudeCodeAgent(options: ClaudeCodeOptions): Agent {
         command,
         commandArgs: prefix,
         env: baseEnv,
-        ...(options.model === undefined ? {} : { model: options.model }),
-        ...(options.approveCommand === undefined ? {} : { approveCommand: options.approveCommand }),
-        ...(options.allowedCommand === undefined ? {} : { allowedCommand: options.allowedCommand }),
-        ...(options.remoteControl === undefined ? {} : { remoteControl: options.remoteControl }),
+        ...defined({
+          model: options.model,
+          approveCommand: options.approveCommand,
+          allowedCommand: options.allowedCommand,
+          remoteControl: options.remoteControl,
+        }),
       }),
 
     async available() {
@@ -75,7 +78,7 @@ export function createClaudeCodeAgent(options: ClaudeCodeOptions): Agent {
         }),
         input: claudeCodePrompt(request),
         timeoutMs: request.timeoutMs,
-        ...(signal === undefined ? {} : { signal }),
+        ...defined({ signal }),
         ...(watch === undefined ? {} : { onSpawn: () => watch({ type: "started" }) }),
         ...(watch === undefined && answer === undefined
           ? {}
@@ -150,13 +153,11 @@ export const claudeCodeKind: AgentKind = {
     const { model, maxBudgetUsd, remoteControl } = claudeCodeSettings.parse(settings);
     return createClaudeCodeAgent({
       cwd,
-      ...(remoteControl === undefined ? {} : { remoteControl }),
-      ...(language === undefined ? {} : { language }),
+      ...defined({ remoteControl, language }),
       approveCommand: claudeApproveCommand(cli),
       allowedCommand: claudeAllowedCommand(cli),
       varysMcp: [...cli, "mcp"],
-      ...(model === undefined ? {} : { model }),
-      ...(maxBudgetUsd === undefined ? {} : { maxBudgetUsd }),
+      ...defined({ model, maxBudgetUsd }),
     });
   },
   resumeCommand: (sessionId) =>

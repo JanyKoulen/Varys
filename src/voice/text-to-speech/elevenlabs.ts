@@ -1,3 +1,4 @@
+import { defined } from "../../core/defined.js";
 import { type FetchLike, requestControl } from "../../core/http.js";
 import type { TextToSpeech } from "../../core/providers.js";
 import { isRecord } from "../../core/unknown.js";
@@ -103,7 +104,7 @@ function createElevenLabsTextToSpeech(options: ElevenLabsTextToSpeechOptions): T
         text,
         label: "ElevenLabs",
         download,
-        ...(signal === undefined ? {} : { signal }),
+        ...defined({ signal }),
       });
     },
   };
@@ -156,7 +157,7 @@ export const elevenlabsTextToSpeech: TextToSpeechProvider<ElevenLabsTextToSpeech
       // ElevenLabs' own "Talia", warm and soft-spoken. Any voice ID of the user's works.
       voice: optionalString(section.voice, `${path}.voice`) ?? "OZ0L6eISlOejga3XjDFt",
       model: optionalString(section.model, `${path}.model`) ?? "eleven_flash_v2_5",
-      ...(speed === undefined ? {} : { speed }),
+      ...defined({ speed }),
       ...(own === undefined ? {} : { language: baseLanguage(own) }),
     };
   },
@@ -165,7 +166,7 @@ export const elevenlabsTextToSpeech: TextToSpeechProvider<ElevenLabsTextToSpeech
     return createElevenLabsTextToSpeech({
       ...settings,
       apiKey: key,
-      ...(fetch === undefined ? {} : { fetch }),
+      ...defined({ fetch }),
     });
   },
   sameVoice: (settings) =>

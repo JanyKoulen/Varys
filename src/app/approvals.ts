@@ -3,6 +3,7 @@ import { type AgentRegistry, agentName } from "../chats/agent-registry.js";
 import { approveAnswerMs, askApproval, describeToolUse } from "../chats/approve.js";
 import { createStoppedSteps, retryWindowMs } from "../chats/stopped-steps.js";
 import type { ControlHandlers } from "../control/control-server.js";
+import { defined } from "../core/defined.js";
 import { errorMessage } from "../core/unknown.js";
 import type { Shelf, TaskSession } from "../memory/shelf.js";
 
@@ -73,8 +74,7 @@ export function createApprovals(parts: ApprovalsParts): Approvals {
   return {
     async approve({ toolName, toolInput, sessionId, folder, run, stopped }, signal) {
       const agent = agents.whose({
-        ...(sessionId === undefined ? {} : { sessionId }),
-        ...(folder === undefined ? {} : { folder }),
+        ...defined({ sessionId, folder }),
       });
       // "backend", without the words of its first task.
       const who =
@@ -123,7 +123,7 @@ export function createApprovals(parts: ApprovalsParts): Approvals {
               // The user must hear exactly what they are allowing.
               exact: true,
               signal: asking.signal,
-              ...(agent === undefined ? {} : { agent }),
+              ...defined({ agent }),
             }),
           who,
           action,

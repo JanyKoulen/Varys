@@ -1,6 +1,7 @@
 import { mkdir, readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { z } from "zod";
+import { defined } from "../core/defined.js";
 import { writePrivateFile } from "../core/files.js";
 import type { VarysPaths } from "../core/paths.js";
 import { errorMessage } from "../core/unknown.js";
@@ -198,8 +199,7 @@ export function createShelf(options: ShelfOptions): Shelf {
         id: session.sessionId ?? session.id,
         at: session.lastActive,
         title: session.name,
-        ...(session.state === undefined ? {} : { state: session.state }),
-        ...(session.folder === undefined ? {} : { folder: session.folder }),
+        ...defined({ state: session.state, folder: session.folder }),
         ...(session.note === undefined ? {} : { note: short(session.note) }),
         session,
       });
@@ -212,7 +212,7 @@ export function createShelf(options: ShelfOptions): Shelf {
         at: now(),
         title,
         state,
-        ...(folder === undefined ? {} : { folder }),
+        ...defined({ folder }),
         ...(session?.sessionId === undefined ? {} : { sessionId: session.sessionId }),
         ...(session?.harness === undefined ? {} : { harness: session.harness }),
         ...(session?.userChat === true ? { userChat: true } : {}),

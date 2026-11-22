@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { StringDecoder } from "node:string_decoder";
 import { z } from "zod";
+import { defined } from "../core/defined.js";
 import type { Agent } from "../core/providers.js";
 import { errorCode } from "../core/unknown.js";
 import { type CodexFiles, type CodexOptions, codexArgs, codexPrompt } from "./codex-args.js";
@@ -34,7 +35,7 @@ export function createCodexAgent(options: CodexOptions): Agent {
   const baseEnv = options.env ?? process.env;
   const commandOptions = {
     cwd: options.cwd,
-    ...(options.killGraceMs === undefined ? {} : { killGraceMs: options.killGraceMs }),
+    ...defined({ killGraceMs: options.killGraceMs }),
   };
 
   return {
@@ -73,7 +74,7 @@ export function createCodexAgent(options: CodexOptions): Agent {
           env: agentEnvironment(baseEnv, request.runId),
           input: codexPrompt(request, options.language),
           timeoutMs: request.timeoutMs,
-          ...(signal === undefined ? {} : { signal }),
+          ...defined({ signal }),
           ...(watch === undefined
             ? {}
             : {
@@ -107,8 +108,7 @@ export const codexKind: AgentKind = {
     const { model } = codexSettings.parse(settings);
     return createCodexAgent({
       cwd,
-      ...(model === undefined ? {} : { model }),
-      ...(language === undefined ? {} : { language }),
+      ...defined({ model, language }),
     });
   },
   resumeCommand: (sessionId) =>

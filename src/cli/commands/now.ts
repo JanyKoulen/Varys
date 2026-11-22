@@ -1,5 +1,6 @@
 import { parseArgs } from "node:util";
 import { maxLookBackMinutes } from "../../control/control-protocol.js";
+import { defined } from "../../core/defined.js";
 import { type Command, fail } from "../command.js";
 
 /** Prints what Varys senses right now, as the `now` tool returns it. */
@@ -29,8 +30,7 @@ export const command: Command = {
     try {
       output.out(
         await client.now({
-          ...(values.place === undefined ? {} : { place: values.place }),
-          ...(minutes === undefined ? {} : { minutes }),
+          ...defined({ place: values.place, minutes }),
         }),
       );
       return 0;

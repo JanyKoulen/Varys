@@ -3,6 +3,7 @@ import { rename } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import type { ControlClient } from "../../control/control-client.js";
+import { defined } from "../../core/defined.js";
 import { exists } from "../../core/files.js";
 import type { Output } from "../../core/output.js";
 import type { VarysPaths } from "../../core/paths.js";
@@ -107,9 +108,11 @@ function agentsDependencies(deps: WizardDependencies): AgentsStepDependencies {
     cli: deps.cliCommand ?? defaultCliCommand(),
     status: deps.agentStatus ?? defaultAgentStatus(paths),
     exec: deps.exec ?? defaultExec,
-    ...(deps.skillSource === undefined ? {} : { skillSource: deps.skillSource }),
-    ...(deps.packageRoot === undefined ? {} : { packageRoot: deps.packageRoot }),
-    ...(deps.platform === undefined ? {} : { platform: deps.platform }),
+    ...defined({
+      skillSource: deps.skillSource,
+      packageRoot: deps.packageRoot,
+      platform: deps.platform,
+    }),
   };
 }
 
@@ -151,7 +154,7 @@ export async function runSetupPart(deps: WizardDependencies, part: SetupPart): P
       case "routines":
         await routinesStep(p, {
           folder: paths.routines,
-          ...(deps.chat === undefined ? {} : { client: deps.chat }),
+          ...defined({ client: deps.chat }),
         });
         break;
       case "sound": {
@@ -167,8 +170,7 @@ export async function runSetupPart(deps: WizardDependencies, part: SetupPart): P
         await permissionsStep(p, {
           env,
           configPath: paths.config,
-          ...(deps.platform === undefined ? {} : { platform: deps.platform }),
-          ...(deps.macSwitches === undefined ? {} : { switches: deps.macSwitches }),
+          ...defined({ platform: deps.platform, switches: deps.macSwitches }),
         });
         break;
     }
@@ -259,7 +261,7 @@ async function runSteps(deps: WizardDependencies, signal: AbortSignal): Promise<
   const macAudio = prepareMacAudio(paths, config, {
     log: quiet,
     platform: deps.platform ?? process.platform,
-    ...(deps.buildMacAudio === undefined ? {} : { build: deps.buildMacAudio }),
+    ...defined({ build: deps.buildMacAudio }),
   }).finally(() => {
     macAudioBuilt = true;
   });
@@ -267,7 +269,7 @@ async function runSteps(deps: WizardDependencies, signal: AbortSignal): Promise<
   const agents = await findAgents({
     userHome,
     status,
-    ...(deps.platform === undefined ? {} : { platform: deps.platform }),
+    ...defined({ platform: deps.platform }),
   });
   showFound(p, agents, findKeys(config, env));
   await addStarterRoutines(paths, quiet);
@@ -315,7 +317,7 @@ async function runSteps(deps: WizardDependencies, signal: AbortSignal): Promise<
         configPath: paths.config,
         platform: "darwin",
         ...(helper?.ok === true ? { helper: helper.path } : {}),
-        ...(deps.macSwitches === undefined ? {} : { switches: deps.macSwitches }),
+        ...defined({ switches: deps.macSwitches }),
       },
       { step: step("permissions") },
     );
@@ -351,7 +353,7 @@ async function runSteps(deps: WizardDependencies, signal: AbortSignal): Promise<
     );
     await getToKnowYouStep(
       p,
-      { profileFile: join(paths.memory, profileFileName), ...(name === undefined ? {} : { name }) },
+      { profileFile: join(paths.memory, profileFileName), ...defined({ name }) },
       { step: step("know-you"), ask: pace !== "keep" },
     );
     await finish(routines);
@@ -372,7 +374,7 @@ async function runSteps(deps: WizardDependencies, signal: AbortSignal): Promise<
   };
   try {
     const varys = await tryIt(p, trying, {
-      ...(name === undefined ? {} : { name }),
+      ...defined({ name }),
       steps: { start: step("start"), sound: step("sound"), camera: step("camera") },
       hears,
       quick: pace !== "custom",
@@ -390,7 +392,7 @@ async function runSteps(deps: WizardDependencies, signal: AbortSignal): Promise<
       p,
       {
         profileFile: join(paths.memory, profileFileName),
-        ...(name === undefined ? {} : { name }),
+        ...defined({ name }),
         ...(varys === undefined || deps.chat === undefined ? {} : { client: deps.chat }),
       },
       { step: step("know-you"), ask: pace !== "keep" },
@@ -402,7 +404,7 @@ async function runSteps(deps: WizardDependencies, signal: AbortSignal): Promise<
       await p.enter("Press Enter for the live view. Varys keeps running there.");
       p.outro("Opening the live view.", tone);
     }
-    return { code, ...(varys === undefined ? {} : { varys }) };
+    return { code, ...defined({ varys }) };
   } catch (error) {
     if (started !== undefined && started.exitCode === null) {
       await stopStartedVarys(started, given.client);

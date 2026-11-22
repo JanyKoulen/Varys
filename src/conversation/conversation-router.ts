@@ -1,6 +1,7 @@
 import { basename } from "node:path";
 import type { AgentStatus } from "../chats/agent-registry.js";
 import { type Switchboard, statusLine } from "../chats/switchboard.js";
+import { defined } from "../core/defined.js";
 import type { ShelfEntry } from "../memory/shelf.js";
 import {
   leadIns,
@@ -407,7 +408,7 @@ export function createRouter(parts: RouterParts): Router {
   /** The general chat takes the user's words, joining its run when one is going. */
   const toGeneralChat = (words: string): Routed => ({
     answer: inGeneral(parts.task(words, { fresh: false, title: taskName(withoutLeadIn(words)) })),
-    ...(parts.steer === undefined ? {} : { steer: parts.steer }),
+    ...defined({ steer: parts.steer }),
   });
 
   const startTask = async (words: string, folder: string): Promise<Routed> => {
@@ -573,7 +574,7 @@ export function createRouter(parts: RouterParts): Router {
             fresh: false,
             title: taskName(words),
           }),
-          ...(parts.steer === undefined ? {} : { steer: parts.steer }),
+          ...defined({ steer: parts.steer }),
         };
       }
       // The general chat: the user talks about something else now, so "send it" no longer

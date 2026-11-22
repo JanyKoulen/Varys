@@ -55,6 +55,7 @@ Outside `src/`: `plugin/` is the Claude Code plugin (the `varys` skill, `bin/var
 - To add a voice, a transcription, an agent or a kind of device: one file of its own, listed once in the `providers.ts`, `kinds.ts` or `device-kinds.ts` beside it. Nothing else changes.
 - Pages (`src/*/page`) run in a browser: `tsconfig.pages.json` gives them no Node types, so they import only other pages and browser-safe files such as the `protocol.ts` they speak.
 - Errors: `errorMessage` and `errorCode` (`core/unknown.ts`) read a caught error; `isRecord` checks unknown JSON.
+- Values that may be missing are passed on with `...defined({ folder, note })` (`core/defined.ts`): under `exactOptionalPropertyTypes` an optional property is left out, never set to undefined.
 - Everything Varys says, and every message a user reads, is short, plain and conversational.
 
 ## Words agents read

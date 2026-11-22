@@ -1,3 +1,4 @@
+import { defined } from "../core/defined.js";
 import { installModel, isModelInstalled, type ModelSpec } from "../core/model-store.js";
 import type { VarysPaths } from "../core/paths.js";
 import { isRecord } from "../core/unknown.js";
@@ -94,7 +95,7 @@ export async function modelInstallers(
         installModel(spec, {
           modelsDir: paths.models,
           onProgress,
-          ...(signal === undefined ? {} : { signal }),
+          ...defined({ signal }),
         }),
       ),
     installed: () => isModelInstalled(paths.models, spec),
@@ -111,7 +112,7 @@ export async function modelInstallers(
         ensureModel(detector, {
           home: paths.home,
           onProgress,
-          ...(signal === undefined ? {} : { signal }),
+          ...defined({ signal }),
         }),
       ),
     installed: () => isVisionModelInstalled(detector, paths.home),
@@ -127,7 +128,7 @@ export async function modelInstallers(
             ensureModel(spec, {
               home: paths.home,
               onProgress,
-              ...(signal === undefined ? {} : { signal }),
+              ...defined({ signal }),
             }),
           ),
         installed: () => isVisionModelInstalled(spec, paths.home),
