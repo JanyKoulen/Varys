@@ -1,3 +1,4 @@
+import type { ChildProcess } from "node:child_process";
 import { createInterface } from "node:readline";
 import type { Readable } from "node:stream";
 import { isRecord } from "../core/unknown.js";
@@ -8,6 +9,22 @@ import { cleanDeviceName } from "./protocol.js";
 // Mac's Swift helper, PulseAudio's and ALSA's tools, the Windows helper and ffmpeg. They write
 // lines to say how they are doing and raw audio to say what they hear, and they stop now and
 // then, when a device comes or goes.
+
+/** A program asked to stop gets this long before it is stopped for good. */
+const KILL_MS = 2000;
+
+/**
+ * Stops a program, for good if it doesn't stop by itself soon after being asked: ffmpeg
+ * waiting on a camera that went quiet, or a program that ignores being asked, would otherwise
+ * keep running beside the one started in its place.
+ */
+export function stopProcess(child: ChildProcess): void {
+  if (child.exitCode !== null || child.signalCode !== null) return;
+  child.kill();
+  setTimeout(() => {
+    if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
+  }, KILL_MS).unref();
+}
 
 /**
  * Hands each line a program writes to `handle`, trimmed, skipping empty ones. A last line

@@ -2,7 +2,7 @@ import { type ChildProcess, spawn as spawnProcess } from "node:child_process";
 import { errorCode, errorMessage } from "../core/unknown.js";
 import { type AudioPeer, CALL_SAMPLE_RATE, type CallAudio } from "./call-audio.js";
 import type { DeviceTools } from "./device-kind.js";
-import { createPcm16Reader, eachLine } from "./helper-process.js";
+import { createPcm16Reader, eachLine, stopProcess } from "./helper-process.js";
 import { createResampler, floatToPcm16, pcm16ToMono } from "./pcm.js";
 import { redact } from "./redact.js";
 
@@ -66,18 +66,6 @@ export function failureOf(
 const RETRY_MS = 2000;
 const MAX_RETRY_MS = 60_000;
 const STALL_MS = 20_000;
-/** A program asked to stop gets this long before it is stopped for good. */
-const KILL_MS = 2000;
-
-/** Stops a program, for good if it doesn't stop by itself soon after being asked. */
-export function stop(child: ChildProcess): void {
-  if (child.exitCode !== null || child.signalCode !== null) return;
-  child.kill();
-  setTimeout(() => {
-    if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
-  }, KILL_MS).unref();
-}
-
 export interface Runner {
   /** What it is, for the log: "microphone". */
   what: string;
@@ -124,7 +112,7 @@ export function keepRunning(name: string, runner: Runner, tools: DeviceTools): (
       clearTimeout(watchdog);
       watchdog = setTimeout(() => {
         stalled = true;
-        if (child !== undefined) stop(child);
+        if (child !== undefined) stopProcess(child);
       }, stallMs);
     };
     const ended = (error?: unknown) => {
@@ -190,7 +178,7 @@ export function keepRunning(name: string, runner: Runner, tools: DeviceTools): (
   return () => {
     closed = true;
     clearTimeout(retry);
-    if (child !== undefined) stop(child);
+    if (child !== undefined) stopProcess(child);
   };
 }
 

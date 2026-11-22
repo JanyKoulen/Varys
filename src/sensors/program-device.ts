@@ -2,7 +2,7 @@ import { spawn as spawnProcess } from "node:child_process";
 import { z } from "zod";
 import type { AudioStream } from "../core/providers.js";
 import { type DeviceKind, type DeviceTools, deviceIdFrom, deviceName } from "./device-kind.js";
-import { eachLine, pcm16Bytes } from "./helper-process.js";
+import { eachLine, pcm16Bytes, stopProcess } from "./helper-process.js";
 import type { SpeechPlayer } from "./hub.js";
 import { createJpegSplitter } from "./jpeg-stream.js";
 import { createResampler, floatToPcm16, pcm16ToMono } from "./pcm.js";
@@ -12,7 +12,6 @@ import {
   failureOf,
   keepRunning,
   splitCommand,
-  stop,
 } from "./program-runner.js";
 
 // Any program as a microphone, a speaker or a camera: whatever can record, play or film from
@@ -106,7 +105,7 @@ function createProgramPlayer(
       const stopped = new Promise<"stopped">((resolve) => {
         signal?.addEventListener("abort", () => resolve("stopped"), { once: true });
       });
-      void stopped.then(() => stop(child));
+      void stopped.then(() => stopProcess(child));
       const resamplers = new Map<number, (input: Float32Array) => Float32Array>();
       const chunks = audio[Symbol.asyncIterator]();
       try {

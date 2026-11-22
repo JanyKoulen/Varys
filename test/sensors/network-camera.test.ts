@@ -484,8 +484,11 @@ describe("startNetworkCamera over http", () => {
   });
 });
 
-/** A stand-in for ffmpeg: writes the pictures it is given, then stays running or exits. */
-function fakeFfmpeg(script: (child: FakeChild) => void) {
+/**
+ * A stand-in for ffmpeg: writes the pictures it is given, then stays running or exits. A
+ * stubborn one ignores being asked to stop, as ffmpeg waiting on a quiet camera can.
+ */
+function fakeFfmpeg(script: (child: FakeChild) => void, options: { stubborn?: boolean } = {}) {
   const calls: { command: string; args: string[] }[] = [];
   const spawn = ((command: string, args: string[]) => {
     calls.push({ command, args });
@@ -493,8 +496,14 @@ function fakeFfmpeg(script: (child: FakeChild) => void) {
       stdout: new PassThrough(),
       stderr: new PassThrough(),
       killed: false,
-      kill() {
+      signals: [] as string[],
+      exitCode: null,
+      signalCode: null as string | null,
+      kill(signal = "SIGTERM") {
+        child.signals.push(signal);
+        if (options.stubborn === true && signal !== "SIGKILL") return true;
         child.killed = true;
+        child.signalCode = signal;
         setImmediate(() => child.emit("close", null));
         return true;
       },
@@ -505,7 +514,12 @@ function fakeFfmpeg(script: (child: FakeChild) => void) {
   return { spawn, calls };
 }
 
-type FakeChild = EventEmitter & { stdout: PassThrough; stderr: PassThrough; killed: boolean };
+type FakeChild = EventEmitter & {
+  stdout: PassThrough;
+  stderr: PassThrough;
+  killed: boolean;
+  signals: string[];
+};
 
 describe("startNetworkCamera with ffmpeg", () => {
   it("reads an rtsp camera through ffmpeg", async () => {
@@ -567,6 +581,28 @@ describe("startNetworkCamera with ffmpeg", () => {
     await vi.waitFor(() => expect(seen.pictures).toHaveLength(1));
     cameras.pop()?.close();
     expect(running?.killed).toBe(true);
+  });
+
+  it("stops for good an ffmpeg that won't stop when asked", async () => {
+    let running: FakeChild | undefined;
+    const { spawn } = fakeFfmpeg(
+      (child) => {
+        running = child;
+        child.stdout.write(picture(3));
+      },
+      { stubborn: true },
+    );
+    const seen = watch("rtsp://cam/stream", 5, { spawn });
+    await vi.waitFor(() => expect(seen.pictures).toHaveLength(1));
+    vi.useFakeTimers();
+    try {
+      cameras.pop()?.close();
+      expect(running?.signals).toEqual(["SIGTERM"]);
+      vi.advanceTimersByTime(2000);
+      expect(running?.signals).toEqual(["SIGTERM", "SIGKILL"]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
