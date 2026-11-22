@@ -187,6 +187,8 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
   let port = options.port ?? DEFAULT_PORT;
   const sensorUrls = () =>
     addresses.map((address) => `https://${formatHost(address)}:${port}/sensor/`);
+  /** Told when the addresses change, so an open console shows the new one. */
+  const addressListeners = new Set<() => void>();
 
   const devices = await openDeviceStore(join(home, "devices.json")).catch(giveUp);
   const pairing = createPairingTokens();
@@ -367,6 +369,7 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
     channels: {
       "/ws/console": createConsoleChannel({
         sensorUrls,
+        onSensorUrlsChange: (listener) => addressListeners.add(listener),
         devices,
         pairing,
         sensors,
@@ -414,8 +417,11 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
     if (following || (!moved && certificateCovers(credentials.cert, certificateFor(next)))) return;
     following = true;
     try {
-      if (moved) log(`network address is now ${next.join(" or ") || "none"}`);
       addresses = next;
+      if (moved) {
+        log(`network address is now ${next.join(" or ") || "none"}`);
+        for (const listener of addressListeners) listener();
+      }
       const renewed = await loadOrCreateCertificate(join(home, "certs"), certificateFor(next));
       if (renewed.cert !== credentials.cert) {
         credentials = renewed;

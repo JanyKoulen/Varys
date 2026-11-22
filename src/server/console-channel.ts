@@ -19,6 +19,8 @@ import type { UsageLog } from "./usage.js";
 
 export interface ConsoleChannelOptions {
   sensorUrls: () => string[];
+  /** Calls `listener` when the sensor URLs change, e.g. the computer joined another network. */
+  onSensorUrlsChange?: (listener: () => void) => void;
   devices: DeviceStore;
   pairing: PairingTokens;
   sensors: ConnectedSensors;
@@ -84,6 +86,10 @@ export function createConsoleChannel(options: ConsoleChannelOptions): SocketChan
 
   const usage = (): ConsoleServerMessage => ({ type: "usage", days: options.usage.days() });
   options.usage.onChange(() => broadcast(usage()));
+  // An open console shows where phones connect now, not where they did when it opened.
+  options.onSensorUrlsChange?.(() =>
+    broadcast({ type: "status", sensorUrls: options.sensorUrls() }),
+  );
 
   // The live panel: sent only while a console is open, and only when it changed.
   let lastLive = "";
