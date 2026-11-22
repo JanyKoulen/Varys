@@ -61,6 +61,7 @@ describe("the computer's network changes while Varys runs", () => {
       port: 0,
       host: "127.0.0.1",
       log: () => {},
+      findSpeakers: false,
       addressCheckMs: 10,
     });
     const { port } = server;

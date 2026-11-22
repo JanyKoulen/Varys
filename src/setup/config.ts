@@ -255,6 +255,11 @@ const fileSchema = z
           speakers.length,
         { message: "each speaker needs a name of its own" },
       ),
+    /**
+     * Whether Varys looks on the network for Cast speakers config.json doesn't list, so the
+     * user can pick one; one only found speaks only once it is picked.
+     */
+    findSpeakers: z.boolean().default(true),
     sounds: soundsConfigSchema.prefault({}),
   })
   .loose();
@@ -283,6 +288,7 @@ export interface AppConfig {
   computerAudio: ComputerAudioSettings | undefined;
   cameras: NetworkCameraSettings[];
   castSpeakers: CastSpeakerSettings[];
+  findSpeakers: boolean;
   sounds: SoundsConfig;
 }
 
@@ -367,6 +373,7 @@ export function parseAppConfig(raw: unknown): AppConfig {
           : result.data.computerAudio,
     cameras: result.data.cameras,
     castSpeakers: result.data.castSpeakers,
+    findSpeakers: result.data.findSpeakers,
     sounds: result.data.sounds,
   };
 }

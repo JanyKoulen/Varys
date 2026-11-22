@@ -29,6 +29,8 @@ export async function startTestServer(options: StartOptions = {}): Promise<TestS
     host: "127.0.0.1",
     addresses: [],
     log: () => {},
+    // No test asks the real network for speakers.
+    findCastDevices: async () => [],
     ...options,
   });
   const ca = await readFile(join(home, "certs", "server.crt"), "utf8");

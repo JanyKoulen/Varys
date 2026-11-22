@@ -77,6 +77,7 @@ describe.skipIf(process.platform === "win32")("varys start with a voice", () => 
         conversation: { attention: false },
         // Not the Mac's own speakers and microphone, whatever computer runs the tests.
         macAudio: false,
+        findSpeakers: false,
       })}\n`,
     );
   });

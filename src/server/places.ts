@@ -89,6 +89,11 @@ export interface PlacesOptions {
   status: (deviceId: string) => SensorStatus | undefined;
   /** Whether a device's audio call is up; a speaker without one isn't heard. */
   calling?: (deviceId: string) => boolean;
+  /**
+   * Whether a device is used only when the user picks it, never by Varys's own choice, e.g. a
+   * speaker found on the network that config.json doesn't list.
+   */
+  pickedOnly?: (deviceId: string) => boolean;
   /** The device a role uses whenever it can, unless one is picked for it. */
   preferred?: (role: Role) => string | undefined;
   /**
@@ -303,13 +308,14 @@ export function createPlaces(options: PlacesOptions): Places {
    */
   const pick = (place: string, role: Role, hears?: PoolDevice): PoolDevice | undefined => {
     const own = members(place);
-    const ready =
+    const allReady =
       role === "speaker" ? speakers(own) : own.filter((device) => capable(device, role));
     const chosen = settings.get(place)?.[role];
     if (chosen !== undefined) {
-      const wanted = matchDevice(chosen, own, role).find((device) => ready.includes(device));
+      const wanted = matchDevice(chosen, own, role).find((device) => allReady.includes(device));
       if (wanted !== undefined) return wanted;
     }
+    const ready = allReady.filter((device) => options.pickedOnly?.(device.id) !== true);
     const preferred = options.preferred?.(role);
     const first = ready.find((device) => device.id === preferred);
     if (first !== undefined) return first;

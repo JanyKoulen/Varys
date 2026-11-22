@@ -135,7 +135,11 @@ When a camera stops sending pictures, Varys says so once in its log, keeps tryin
 
 ## Cast speakers
 
-A Google Home, a Nest speaker, or a speaker or TV with Chromecast built in can be Varys's speaker. Varys casts what it says to it over the home Wi-Fi, the same way a phone casts music. List it under `castSpeakers` in `~/.varys/config.json`, with the name it has in the Google Home app, and start Varys again:
+A Google Home, a Nest speaker, or a speaker or TV with Chromecast built in can be Varys's speaker. Varys casts what it says to it over the home Wi-Fi, the same way a phone casts music.
+
+Varys looks for these speakers on the network by itself, every minute, and offers each one it finds by the name it has in the Google Home app: in the live view's device picker (`d`), in the console, in `varys use`, and by voice ("use the kitchen speaker"). Varys speaks through a speaker it only found once you pick it, never by its own choice, so a new Google Home in the bedroom doesn't start talking. A pick is kept for the next start. `"findSpeakers": false` in `~/.varys/config.json` turns the looking off.
+
+A speaker listed under `castSpeakers` in `config.json` is one Varys may also speak through by itself, as any other speaker, and the list is where a speaker that can't be found by name gets its address:
 
 ```json
 "castSpeakers": [

@@ -10,7 +10,9 @@ at the end. It changes nothing, and each `!` line it prints comes with the fix.
    and takes out the `claude` alias older versions added. Tell the user to restart open Claude
    Code sessions (quit and reopen the desktop app) so they load the hooks.
 2. **Devices.** A phone is added from the console (Add a phone, then scan the QR code on the
-   same Wi-Fi). `varys use` lists which microphone, camera and speaker Varys uses;
+   same Wi-Fi). Cast speakers (a Google Home, a Nest speaker) on the network are found by
+   themselves and offered by their Google Home name, but used only once picked.
+   `varys use` lists which microphone, camera and speaker Varys uses, and what else is on;
    `varys use <mic|camera|speaker> <device> [--place <place>]` picks one by its name, and `auto` lets
    Varys pick one that is on. On macOS, the user should choose Allow when asked whether node may
    accept incoming network connections, or phones get no audio. A device without a browser (a

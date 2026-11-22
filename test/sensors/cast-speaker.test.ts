@@ -325,6 +325,55 @@ describe("cast speakers from config.json", () => {
     expect(logged.join("\n")).not.toContain("can't be reached");
   });
 
+  it("with everyFound, makes each other speaker on the network a device too", async () => {
+    const attached = new Map<string, SpeechPlayer>();
+    const logged: string[] = [];
+    let searches = 0;
+    const speakers = startCastSpeakers([{ name: "TV speaker" }], {
+      attach: (id, player) => {
+        attached.set(id, player);
+        return { detach: () => attached.delete(id) };
+      },
+      find: async () => {
+        searches += 1;
+        return [
+          { name: "TV speaker", address: "127.0.0.1", port: 9 },
+          { name: "Kitchen speaker", address: "127.0.0.1", port: 9 },
+        ];
+      },
+      log: (line) => logged.push(line),
+      searchMs: 20,
+      everyFound: true,
+    });
+    cleanup.push(() => speakers.close());
+    while (searches < 3) await new Promise((resolve) => setTimeout(resolve, 5));
+    expect([...attached.keys()]).toEqual(["cast-tv-speaker", "cast-kitchen-speaker"]);
+    expect(speakers.list()).toEqual([
+      { id: "cast-tv-speaker", name: "TV speaker", listed: true },
+      { id: "cast-kitchen-speaker", name: "Kitchen speaker", listed: false },
+    ]);
+    expect(logged.filter((line) => line.startsWith("found the Cast speaker"))).toEqual([
+      "found the Cast speaker Kitchen speaker; Varys speaks there once it's picked",
+    ]);
+  });
+
+  it("looks for speakers on the network with none in config.json only with everyFound", async () => {
+    let searches = 0;
+    const speakers = startCastSpeakers([], {
+      attach: () => ({ detach() {} }),
+      find: async () => {
+        searches += 1;
+        return [];
+      },
+      log: () => {},
+      searchMs: 5,
+    });
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    speakers.close();
+    expect(searches).toBe(0);
+    expect(speakers.list()).toEqual([]);
+  });
+
   it("uses the address config.json gives once something answers there", async () => {
     const attached: string[] = [];
     const asked: string[] = [];

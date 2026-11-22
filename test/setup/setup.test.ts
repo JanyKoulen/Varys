@@ -63,6 +63,7 @@ describe("config", () => {
       computerAudio: {},
       cameras: [],
       castSpeakers: [],
+      findSpeakers: true,
       sounds: { enabled: true },
     });
   });

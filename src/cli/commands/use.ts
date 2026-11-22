@@ -4,6 +4,7 @@ import { type ControlClient, NotRunningError } from "../../control/control-clien
 import type { Output } from "../../core/output.js";
 import type { VarysPaths } from "../../core/paths.js";
 import { errorMessage } from "../../core/unknown.js";
+import { castSpeakerDeviceId } from "../../sensors/cast-speaker.js";
 import { COMPUTER_AUDIO_DEVICE_ID, COMPUTER_AUDIO_NAME } from "../../sensors/computer-audio.js";
 import { MAC_AUDIO_DEVICE_ID, MAC_AUDIO_NAME } from "../../sensors/mac-audio.js";
 import { cameraDeviceId } from "../../sensors/network-camera.js";
@@ -47,7 +48,12 @@ async function printPlaces({ output, paths, client }: UseContext): Promise<numbe
             : picked
               ? chosen
               : `${chosen}, not on (${now})`;
-        output.out(`${places.length > 1 ? "  " : ""}${roleNames[role]}: ${line}`);
+        // What else could take the role now, so the user sees what there is to pick.
+        const others = place.options[role]
+          .filter((device) => device.id !== using?.id)
+          .map((device) => device.name);
+        const also = others.length === 0 ? "" : ` · also on: ${others.join(", ")}`;
+        output.out(`${places.length > 1 ? "  " : ""}${roleNames[role]}: ${line}${also}`);
       }
     }
     return 0;
@@ -121,6 +127,7 @@ async function use(
       { id: COMPUTER_DEVICE_ID, name: "This computer" },
       ...store.list().map(({ id, name }) => ({ id, name })),
       ...config.cameras.map(({ name }) => ({ id: cameraDeviceId(name), name })),
+      ...config.castSpeakers.map(({ name }) => ({ id: castSpeakerDeviceId(name), name })),
     ];
     const picked = findChoice(new Map(Object.entries(config.places)), devices, ref, place, parsed);
     await savePlaceChoice(paths.config, picked.place, parsed, picked.stored);

@@ -22,7 +22,7 @@ describe("a Cast speaker", () => {
   });
 
   it("is a device with only a speaker, and the place's speaker", async () => {
-    expect(t.server.castSpeakers).toEqual([
+    expect(t.server.castSpeakers()).toEqual([
       { id: "cast-living-room-speaker", name: "Living Room speaker" },
     ]);
     await expect
@@ -42,5 +42,44 @@ describe("a Cast speaker", () => {
     );
     expect(speaker.fetched).toHaveLength(1);
     expect(speaker.fetched[0]?.status).toBe(200);
+  });
+});
+
+/** A Google Home on the network that config.json doesn't list. */
+describe("a Cast speaker only found on the network", () => {
+  let t: TestServer;
+  let speaker: Awaited<ReturnType<typeof fakeSpeaker>>;
+
+  beforeAll(async () => {
+    speaker = await fakeSpeaker();
+    const where = await speaker.where();
+    t = await startTestServer({
+      findCastDevices: async () => [{ name: "Kitchen speaker", ...where }],
+    });
+  });
+  afterAll(async () => {
+    await t.cleanup();
+    speaker.server.close();
+  });
+
+  it("is offered as a speaker, but Varys doesn't speak there by itself", async () => {
+    await expect
+      .poll(() => t.server.places.list()[0]?.options.speaker.map((device) => device.name))
+      .toEqual(["Kitchen speaker"]);
+    expect(t.server.castSpeakers()).toEqual([
+      { id: "cast-kitchen-speaker", name: "Kitchen speaker" },
+    ]);
+    expect(t.server.places.device("home", "speaker")).toBeUndefined();
+  });
+
+  it("speaks there once it is picked", async () => {
+    const choice = await t.server.places.choose("speaker", "kitchen");
+    expect(choice).toMatchObject({ device: { name: "Kitchen speaker" }, ready: true });
+    expect(t.server.places.device("home", "speaker")?.name).toBe("Kitchen speaker");
+    await t.server.speakers.play(
+      "home",
+      audioStreamOf([{ sampleRate: 24_000, channels: 1, samples: new Int16Array(480) }]),
+    );
+    expect(speaker.fetched).toHaveLength(1);
   });
 });

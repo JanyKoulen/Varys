@@ -575,14 +575,23 @@ export function answers(address: string, port: number, timeoutMs = 3000): Promis
   });
 }
 
+/** A Cast speaker that is a device now. */
+export interface FoundCastSpeaker {
+  id: string;
+  name: string;
+  /** Whether config.json lists it; one only found on the network is used only when picked. */
+  listed: boolean;
+}
+
 /**
  * Makes each Cast speaker in config.json a device that speaks while it can be reached: found
  * on the network by its name, or at the address config.json gives. One that stops answering,
  * e.g. because the computer moved to another network, stops being a device, so places speak
- * elsewhere, and is looked for again every minute.
+ * elsewhere, and is looked for again every minute. With `everyFound`, every other Cast device
+ * on the network becomes a device too, so the user can pick it without editing config.json.
  */
 export function startCastSpeakers(
-  speakers: readonly CastSpeakerSettings[],
+  listed: readonly CastSpeakerSettings[],
   options: {
     /** Makes the speaker a device, with `player` as its speaker, until `detach`. */
     attach: (id: string, player: SpeechPlayer) => { detach(): void };
@@ -593,9 +602,15 @@ export function startCastSpeakers(
     searchMs?: number;
     /** What to do when a speaker can't fetch Varys's lines; this computer's firewall advice by default. */
     advice?: string;
+    /** Also makes every other Cast device found on the network a device. */
+    everyFound?: boolean;
   },
-): { close(): void } {
-  if (speakers.length === 0) return { close() {} };
+): { list(): FoundCastSpeaker[]; close(): void } {
+  const everyFound = options.everyFound === true;
+  if (listed.length === 0 && !everyFound) return { list: () => [], close() {} };
+  /** The speakers config.json lists, then those found on the network, as they turn up. */
+  const speakers: CastSpeakerSettings[] = [...listed];
+  const isListed = new Set(listed.map((speaker) => speaker.name));
   const lines = createLineServer();
   const reachable = options.reachable ?? ((address, port) => answers(address, port));
   /** Where each speaker was found, by name. */
@@ -613,9 +628,12 @@ export function startCastSpeakers(
 
   /** Speakers already told to be let through the firewall, so it is said once. */
   const advised = new Set<string>();
+  /** Speakers that stopped being a device at some point. */
+  const wasLost = new Set<string>();
   const lose = (speaker: CastSpeakerSettings, error?: unknown) => {
     const device = attached.get(speaker.name);
     if (device === undefined) return;
+    wasLost.add(speaker.name);
     attached.delete(speaker.name);
     found.delete(speaker.name);
     device.detach();
@@ -657,13 +675,27 @@ export function startCastSpeakers(
         quieter: (on) => playing.quieter(on),
       }),
     );
-    options.log(`${speaker.name} is ready to speak`);
+    // One only found was named as it was found; it is ready again after it was lost.
+    if (isListed.has(speaker.name) || wasLost.has(speaker.name)) {
+      options.log(`${speaker.name} is ready to speak`);
+    }
   };
 
   const look = async () => {
     const missing = speakers.filter((speaker) => !attached.has(speaker.name));
-    if (missing.some((speaker) => speaker.address === undefined)) {
+    if (everyFound || missing.some((speaker) => speaker.address === undefined)) {
       const devices = await options.find().catch(() => []);
+      for (const device of devices) {
+        const known = speakers.some(
+          (speaker) => speaker.name.toLowerCase() === device.name.toLowerCase(),
+        );
+        if (everyFound && !known && !closed) {
+          const speaker = { name: device.name };
+          speakers.push(speaker);
+          missing.push(speaker);
+          options.log(`found the Cast speaker ${device.name}; Varys speaks there once it's picked`);
+        }
+      }
       for (const speaker of missing) {
         if (speaker.address !== undefined) continue;
         const name = speaker.name.toLowerCase();
@@ -686,7 +718,7 @@ export function startCastSpeakers(
   };
 
   void search().then(() => {
-    for (const speaker of speakers) {
+    for (const speaker of listed) {
       if (!attached.has(speaker.name)) {
         options.log(
           `can't find the Cast speaker called ${speaker.name} on the network yet; Varys keeps looking`,
@@ -697,6 +729,14 @@ export function startCastSpeakers(
   const again = setInterval(() => void search(), options.searchMs ?? SEARCH_MS);
   again.unref();
   return {
+    list: () =>
+      speakers
+        .filter((speaker) => attached.has(speaker.name))
+        .map((speaker) => ({
+          id: castSpeakerDeviceId(speaker.name),
+          name: speaker.name,
+          listed: isListed.has(speaker.name),
+        })),
     close() {
       closed = true;
       clearInterval(again);

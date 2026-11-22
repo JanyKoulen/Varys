@@ -138,29 +138,58 @@ export function parseCastAnswer(packet: Buffer): CastDevice[] {
   return devices;
 }
 
-/** Asks the network for Cast devices and collects the answers for `waitMs`. Never throws. */
-export function findCastDevices({ waitMs = 2000 } = {}): Promise<CastDevice[]> {
+/** How long after the first question the second is asked, in case one got lost. */
+const AGAIN_MS = 500;
+
+/**
+ * Asks the network for Cast devices and collects the answers for `waitMs`. Never throws.
+ *
+ * It listens on the multicast DNS port with the group joined, as the computer's own resolver
+ * does, because some devices (a TV with Chromecast built in, often) answer only to the group
+ * and never straight back. Where that port can't be shared, it asks from a port of its own and
+ * hears only the answers sent straight back.
+ */
+export async function findCastDevices({ waitMs = 2000 } = {}): Promise<CastDevice[]> {
+  return (await ask(MDNS_PORT, waitMs)) ?? (await ask(0, waitMs)) ?? [];
+}
+
+/** The devices found asking from `port`; undefined when that port can't be used. */
+function ask(port: number, waitMs: number): Promise<CastDevice[] | undefined> {
   return new Promise((resolve) => {
     const found = new Map<string, CastDevice>();
     const socket = createSocket({ type: "udp4", reuseAddr: true });
     let done = false;
-    const finish = () => {
+    let timer: NodeJS.Timeout | undefined;
+    let again: NodeJS.Timeout | undefined;
+    const finish = (devices: CastDevice[] | undefined) => {
       if (done) return;
       done = true;
       clearTimeout(timer);
+      clearTimeout(again);
       socket.close();
-      resolve([...found.values()]);
+      resolve(devices);
     };
-    const timer = setTimeout(finish, waitMs);
-    socket.on("error", finish);
+    socket.on("error", () => finish(found.size > 0 ? [...found.values()] : undefined));
     socket.on("message", (packet) => {
       for (const device of parseCastAnswer(packet)) found.set(device.name, device);
     });
-    socket.bind(0, () => {
+    socket.bind(port, () => {
+      if (port === MDNS_PORT) {
+        try {
+          socket.addMembership(MDNS_ADDRESS);
+        } catch {
+          finish(undefined);
+          return;
+        }
+      }
       const query = castQuery();
-      socket.send(query, MDNS_PORT, MDNS_ADDRESS, (error) => {
-        if (error !== null) finish();
-      });
+      const send = () =>
+        socket.send(query, MDNS_PORT, MDNS_ADDRESS, (error) => {
+          if (error !== null) finish(found.size > 0 ? [...found.values()] : undefined);
+        });
+      send();
+      again = setTimeout(send, AGAIN_MS);
+      timer = setTimeout(() => finish([...found.values()]), waitMs);
     });
   });
 }
