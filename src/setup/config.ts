@@ -267,7 +267,9 @@ export interface AppConfig {
   sounds: SoundsConfig;
 }
 
-export class ConfigError extends Error {}
+export class ConfigError extends Error {
+  override name = "ConfigError";
+}
 
 /**
  * The devices config.json adds, each kind in its own list, e.g. `cameras`. Each device has an
@@ -391,11 +393,21 @@ async function writeConfigFile(path: string, config: unknown): Promise<void> {
 const configSaves = new Map<string, Promise<unknown>>();
 
 /**
- * Changes config.json once the change before it is saved: two at once, e.g. an agent picking a
- * camera and a microphone together, would each write over the other's.
+ * The one way config.json is changed: `change` gets the file as it is now and returns the whole
+ * file as it should be, or undefined to leave it alone; it throws to stop without writing.
+ * Changes wait for the one before, so two at once, e.g. an agent picking a camera and a
+ * microphone together, never write over each other.
  */
-function oneAtATime<T>(path: string, change: () => Promise<T>): Promise<T> {
-  const saved = (configSaves.get(path) ?? Promise.resolve()).catch(() => {}).then(change);
+function changeConfig(
+  path: string,
+  change: (root: Record<string, unknown>) => Record<string, unknown> | undefined,
+): Promise<void> {
+  const saved = (configSaves.get(path) ?? Promise.resolve())
+    .catch(() => {})
+    .then(async () => {
+      const next = change(await readConfigFile(path));
+      if (next !== undefined) await writeConfigFile(path, next);
+    });
   configSaves.set(path, saved);
   return saved;
 }
@@ -405,31 +417,38 @@ function sameName(left: unknown, right: string): boolean {
   return typeof left === "string" && deviceIdFrom("", left) === deviceIdFrom("", right);
 }
 
+/** The list a kind of device keeps in config.json, e.g. `cameras`; empty when there is none. */
+function addedList(root: Record<string, unknown>, kind: DeviceKind): unknown[] {
+  const list = root[kind.key];
+  return Array.isArray(list) ? [...list] : [];
+}
+
 /**
  * Adds a device to its kind's list in config.json, or changes the one there of the same name,
  * keeping everything else in the file. Throws a ConfigError saying what is wrong, and writes
  * nothing, when the entry or the file it would make doesn't hold.
  */
-export function saveAddedDevice(
+export async function saveAddedDevice(
   path: string,
   kind: DeviceKind,
   entry: unknown,
 ): Promise<{ entry: DeviceEntry; changed: boolean }> {
-  return oneAtATime(path, async () => {
-    const parsed = kind.entry.safeParse(entry);
-    if (!parsed.success) {
-      throw new ConfigError(`That ${kind.noun} has problems:\n${z.prettifyError(parsed.error)}`);
-    }
-    const root = await readConfigFile(path);
-    const list = Array.isArray(root[kind.key]) ? [...(root[kind.key] as unknown[])] : [];
+  const parsed = kind.entry.safeParse(entry);
+  if (!parsed.success) {
+    throw new ConfigError(`That ${kind.noun} has problems:\n${z.prettifyError(parsed.error)}`);
+  }
+  let changed = false;
+  await changeConfig(path, (root) => {
+    const list = addedList(root, kind);
     const at = list.findIndex((other) => isRecord(other) && sameName(other.name, parsed.data.name));
-    if (at >= 0) list[at] = parsed.data;
+    changed = at >= 0;
+    if (changed) list[at] = parsed.data;
     else list.push(parsed.data);
     const next = { ...root, [kind.key]: list };
     parseAppConfig(next);
-    await writeConfigFile(path, next);
-    return { entry: parsed.data, changed: at >= 0 };
+    return next;
   });
+  return { entry: parsed.data, changed };
 }
 
 /**
@@ -437,31 +456,27 @@ export function saveAddedDevice(
  * in the file. Resolves with its name and kind as the file had them, or undefined when the file
  * adds no device of that name.
  */
-export function removeAddedDevice(
+export async function removeAddedDevice(
   path: string,
   name: string,
 ): Promise<{ name: string; kind: DeviceKind } | undefined> {
-  return oneAtATime(path, async () => {
-    const root = await readConfigFile(path);
+  let removed: { name: string; kind: DeviceKind } | undefined;
+  await changeConfig(path, (root) => {
     for (const kind of deviceKinds) {
-      const list = Array.isArray(root[kind.key]) ? (root[kind.key] as unknown[]) : [];
+      const list = addedList(root, kind);
       const found = list.find((entry) => isRecord(entry) && sameName(entry.name, name));
       if (!isRecord(found) || typeof found.name !== "string") continue;
-      await writeConfigFile(path, {
-        ...root,
-        [kind.key]: list.filter((entry) => entry !== found),
-      });
-      return { name: found.name, kind };
+      removed = { name: found.name, kind };
+      return { ...root, [kind.key]: list.filter((entry) => entry !== found) };
     }
     return undefined;
   });
+  return removed;
 }
 
 /**
  * Keeps the device picked for a role in a place, or removes the pick for automatic. Writes an
- * old `devices` section as places first, so nothing else in the file changes. Picks are saved one
- * at a time: two at once, e.g. an agent picking a camera and a microphone together, would each
- * write over the other's.
+ * old `devices` section as places first, so nothing else in the file changes.
  */
 export function savePlaceChoice(
   path: string,
@@ -469,27 +484,19 @@ export function savePlaceChoice(
   role: Role,
   device: string | undefined,
 ): Promise<void> {
-  return oneAtATime(path, () => writePlaceChoice(path, place, role, device));
-}
-
-async function writePlaceChoice(
-  path: string,
-  place: string,
-  role: Role,
-  device: string | undefined,
-): Promise<void> {
-  const raw = withPlaces(await readConfigFile(path));
-  const root = recordOrEmpty(raw);
-  const places = placesConfigSchema.parse(root.places);
-  const current: Record<string, unknown> = {
-    ...(places[place] ?? { devices: "all", folders: "all" }),
-  };
-  if (device === undefined) delete current[role];
-  else current[role] = device;
-  const ordered = Object.fromEntries(
-    Object.entries(current).sort(([left], [right]) => order(left) - order(right)),
-  );
-  await writeConfigFile(path, { ...root, places: { ...places, [place]: ordered } });
+  return changeConfig(path, (file) => {
+    const root = recordOrEmpty(withPlaces(file));
+    const places = placesConfigSchema.parse(root.places);
+    const current: Record<string, unknown> = {
+      ...(places[place] ?? { devices: "all", folders: "all" }),
+    };
+    if (device === undefined) delete current[role];
+    else current[role] = device;
+    const ordered = Object.fromEntries(
+      Object.entries(current).sort(([left], [right]) => order(left) - order(right)),
+    );
+    return { ...root, places: { ...places, [place]: ordered } };
+  });
 }
 
 /** How Varys hears and speaks, by provider name, as `voice.speechToText` and `voice.textToSpeech` say. */
@@ -502,43 +509,47 @@ export interface VoicePick {
  * Saves how Varys hears and speaks, and any keys given by service (`{ elevenlabs: "…" }` becomes
  * `elevenlabs.apiKey`), keeping every other setting, the providers' own settings too.
  */
-export async function saveVoicePick(
+export function saveVoicePick(
   path: string,
   pick: VoicePick,
   keys: Readonly<Record<string, string>> = {},
 ): Promise<void> {
-  const root = recordOrEmpty(await readConfigFile(path));
-  const voice = recordOrEmpty(root.voice);
-  const part = (key: string) => recordOrEmpty(voice[key]);
-  const next: Record<string, unknown> = {
-    ...root,
-    voice: {
-      ...voice,
-      textToSpeech: { ...part("textToSpeech"), provider: pick.textToSpeech },
-      speechToText: { ...part("speechToText"), provider: pick.speechToText },
-    },
-  };
-  for (const [service, apiKey] of Object.entries(keys)) {
-    next[service] = { ...recordOrEmpty(root[service]), apiKey };
-  }
-  await writeConfigFile(path, next);
+  return changeConfig(path, (root) => {
+    const voice = recordOrEmpty(root.voice);
+    const part = (key: string) => recordOrEmpty(voice[key]);
+    const next: Record<string, unknown> = {
+      ...root,
+      voice: {
+        ...voice,
+        textToSpeech: { ...part("textToSpeech"), provider: pick.textToSpeech },
+        speechToText: { ...part("speechToText"), provider: pick.speechToText },
+      },
+    };
+    for (const [service, apiKey] of Object.entries(keys)) {
+      next[service] = { ...recordOrEmpty(root[service]), apiKey };
+    }
+    return next;
+  });
 }
 
 /** Keeps the agent Varys starts itself, by its id ("none" for none), and the rest of the file. */
-export async function saveDefaultAgent(path: string, agent: string): Promise<void> {
-  const root = recordOrEmpty(await readConfigFile(path));
-  await writeConfigFile(path, { ...root, agent: { ...recordOrEmpty(root.agent), default: agent } });
+export function saveDefaultAgent(path: string, agent: string): Promise<void> {
+  return changeConfig(path, (root) => ({
+    ...root,
+    agent: { ...recordOrEmpty(root.agent), default: agent },
+  }));
 }
 
 /** Keeps one setting of the conversation section, and everything else in the file. */
-async function saveConversationSetting(
+function saveConversationSetting(
   path: string,
   key: keyof ConversationConfig,
   value: unknown,
 ): Promise<void> {
-  const root = recordOrEmpty(await readConfigFile(path));
-  const conversation = recordOrEmpty(root.conversation);
-  await writeConfigFile(path, { ...root, conversation: { ...conversation, [key]: value } });
+  return changeConfig(path, (root) => ({
+    ...root,
+    conversation: { ...recordOrEmpty(root.conversation), [key]: value },
+  }));
 }
 
 /** Keeps what the live voice calls the user. */
@@ -561,15 +572,13 @@ export async function leftOutAgents(path: string): Promise<ConnectableAgent[]> {
 }
 
 /** Keeps which of the user's agents don't get Varys; none takes the setting out. */
-export async function saveLeftOutAgents(
+export function saveLeftOutAgents(
   path: string,
   leftOut: readonly ConnectableAgent[],
 ): Promise<void> {
-  const root = recordOrEmpty(await readConfigFile(path));
-  const { leftOut: _old, ...agent } = recordOrEmpty(root.agent);
-  await writeConfigFile(path, {
-    ...root,
-    agent: leftOut.length === 0 ? agent : { ...agent, leftOut: [...leftOut] },
+  return changeConfig(path, (root) => {
+    const { leftOut: _old, ...agent } = recordOrEmpty(root.agent);
+    return { ...root, agent: leftOut.length === 0 ? agent : { ...agent, leftOut: [...leftOut] } };
   });
 }
 

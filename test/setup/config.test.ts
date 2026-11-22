@@ -6,9 +6,11 @@ import {
   ConfigError,
   parseAppConfig,
   readConfigFile,
+  saveDefaultAgent,
   saveLeftOutAgents,
   savePlaceChoice,
   saveSpokenApprovals,
+  saveUserName,
   saveVoicePick,
   usesOpenAI,
 } from "../../src/setup/config.js";
@@ -196,6 +198,23 @@ describe("spoken approvals in config.json", () => {
     const before = join(dir, "never-set-up", "config.json");
     await saveSpokenApprovals(before, false);
     expect(await readConfigFile(before)).toEqual({ conversation: { spokenApprovals: false } });
+  });
+
+  it("keeps every setting when several are saved at once", async () => {
+    await writeFile(file, "{}\n");
+    await Promise.all([
+      saveUserName(file, "Sam"),
+      saveSpokenApprovals(file, false),
+      saveDefaultAgent(file, "codex"),
+      saveVoicePick(file, { textToSpeech: "kokoro", speechToText: "parakeet" }),
+      savePlaceChoice(file, "home", "camera", "laptop"),
+    ]);
+    expect(await readConfigFile(file)).toEqual({
+      conversation: { userName: "Sam", spokenApprovals: false },
+      agent: { default: "codex" },
+      voice: { textToSpeech: { provider: "kokoro" }, speechToText: { provider: "parakeet" } },
+      places: { home: { devices: "all", folders: "all", camera: "laptop" } },
+    });
   });
 });
 
