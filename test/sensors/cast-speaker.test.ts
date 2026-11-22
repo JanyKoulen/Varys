@@ -146,6 +146,53 @@ describe("cast speaker", () => {
     await new Promise((resolve) => setTimeout(resolve, 60));
     expect(speaker.seen.at(-1)).toMatchObject({ namespace: castNamespaces.receiver, type: "STOP" });
   });
+
+  it("keeps a connection the speaker answers pings on", async () => {
+    const speaker = await fakeSpeaker();
+    const lines = createLineServer();
+    const player = createCastSpeaker({
+      name: "Kitchen",
+      where: speaker.where,
+      lines,
+      heartbeatMs: 50,
+    });
+    cleanup.push(
+      () => player.close(),
+      () => lines.close(),
+      () => speaker.server.close(),
+    );
+    await player.play(line());
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    await player.play(line());
+    expect(speaker.launches()).toBe(1);
+  });
+
+  it("gives up on a speaker that stops answering, so the next line connects again", async () => {
+    const speaker = await fakeSpeaker();
+    const lines = createLineServer();
+    const log = vi.fn();
+    const player = createCastSpeaker({
+      name: "Kitchen",
+      where: speaker.where,
+      lines,
+      log,
+      heartbeatMs: 50,
+      connectMs: 2000,
+    });
+    cleanup.push(
+      () => player.close(),
+      () => lines.close(),
+      () => speaker.server.close(),
+    );
+    await player.play(line());
+    speaker.hang();
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    const started = Date.now();
+    await player.play(line());
+    expect(Date.now() - started).toBeLessThan(1000);
+    expect(speaker.launches()).toBe(2);
+    expect(log).toHaveBeenCalledWith("Kitchen: stopped answering");
+  });
 });
 
 describe("cast speakers from config.json", () => {

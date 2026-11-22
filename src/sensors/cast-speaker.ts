@@ -157,6 +157,12 @@ interface Link {
 const SENDER = "sender-varys";
 const RECEIVER = "receiver-0";
 const HEARTBEAT_MS = 5000;
+/**
+ * A speaker that has answered none of this many pings in a row, nor sent anything else, is gone,
+ * e.g. unplugged or off the network without closing the connection; Google's own apps give up
+ * on it the same way.
+ */
+const SILENT_PINGS = 3;
 /** How long after losing the speaker Varys starts watching what it plays again. */
 const REWATCH_MS = 30_000;
 /** How long Google's player stays open after a line, so the next one starts without a chime. */
@@ -213,9 +219,12 @@ export function createCastSpeaker(options: {
   maxQuieterMs?: number;
   /** How long after losing the speaker watching starts again. */
   rewatchMs?: number;
+  /** How often Varys pings the speaker on an open connection. */
+  heartbeatMs?: number;
 }): CastPlayer {
   const log = options.log ?? (() => {});
   const connectMs = options.connectMs ?? 10_000;
+  const heartbeatMs = options.heartbeatMs ?? HEARTBEAT_MS;
   let link: Link | undefined;
   let idle: ReturnType<typeof setTimeout> | undefined;
   let requestId = 0;
@@ -241,6 +250,10 @@ export function createCastSpeaker(options: {
       take(data: Json): void;
     }>();
     const failures = new Set<(error: Error) => void>();
+    let heartbeat: ReturnType<typeof setInterval> | undefined;
+    /** Pings sent since the speaker last sent anything, and when it last did. */
+    let unanswered = 0;
+    let heard = Date.now();
     const current: Link = {
       socket,
       player: "",
@@ -321,6 +334,8 @@ export function createCastSpeaker(options: {
       }
     });
     socket.on("data", (chunk: Buffer) => {
+      unanswered = 0;
+      heard = Date.now();
       try {
         read(chunk);
       } catch (error) {
@@ -334,14 +349,22 @@ export function createCastSpeaker(options: {
     });
     socket.on("timeout", () => current.close());
     socket.on("close", () => current.close());
-    const heartbeat = setInterval(
-      () => current.send(castNamespaces.heartbeat, { type: "PING" }),
-      HEARTBEAT_MS,
-    );
-    heartbeat.unref();
     await new Promise<void>((resolve, reject) => {
       socket.once("secureConnect", () => {
         socket.setTimeout(0);
+        heard = Date.now();
+        heartbeat = setInterval(() => {
+          // Gone without a word: the next line opens a new connection, not wait on this one.
+          // Both, so a computer that was busy for a moment doesn't count as the speaker's silence.
+          if (unanswered >= SILENT_PINGS && Date.now() - heard > heartbeatMs * SILENT_PINGS) {
+            log(`${options.name}: stopped answering`);
+            current.close();
+            return;
+          }
+          current.send(castNamespaces.heartbeat, { type: "PING" });
+          unanswered += 1;
+        }, heartbeatMs);
+        heartbeat.unref();
         resolve();
       });
       // Its own words are in the log; the user hears what it means.

@@ -41,6 +41,8 @@ export async function fakeSpeaker(
   const senders = new Set<TLSSocket>();
   const fetched: { status: number; body: Buffer }[] = [];
   let launches = 0;
+  /** Connections the speaker stopped answering on, as when it drops off the network. */
+  const hung = new Set<TLSSocket>();
   const server: Server = createServer(credentials, (socket: TLSSocket) => {
     senders.add(socket);
     socket.on("close", () => senders.delete(socket));
@@ -62,7 +64,12 @@ export async function fakeSpeaker(
     socket.on(
       "data",
       createCastReader(async (message: CastMessage) => {
+        if (hung.has(socket)) return;
         const data = JSON.parse(message.data) as Record<string, unknown>;
+        if (data.type === "PING") {
+          send(message.destinationId, castNamespaces.heartbeat, { type: "PONG" });
+          return;
+        }
         seen.push({ namespace: message.namespace, type: data.type, to: message.destinationId });
         if (data.type === "GET_STATUS" || data.type === "SET_VOLUME") {
           if (data.type === "SET_VOLUME") {
@@ -130,6 +137,10 @@ export async function fakeSpeaker(
     seen,
     fetched,
     launches: () => launches,
+    /** Stops answering on every open connection, without closing them. */
+    hang() {
+      for (const socket of senders) hung.add(socket);
+    },
     volume,
     play(app: string | undefined) {
       playing = app;
