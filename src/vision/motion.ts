@@ -3,10 +3,12 @@ import type { RgbImage } from "./image.js";
 // Whether anything in view moved between two frames, cheaply, so the person check can skip a
 // still, empty room. Frigate does the same: motion decides when its object detector runs at all
 // (https://docs.frigate.video/configuration/motion_detection), and an object that stays put is
-// only checked again now and then (its `detect.stationary.interval`).
+// only checked again now and then (its `detect.stationary.interval`). Unlike key-frames.ts's
+// thumbnails, which measure how much a view changes over a watch and ignore the light, these
+// are finer, and a light switched on counts: the detector should look again then.
 
 /** A frame shrunk to a small grey picture, each cell the mean brightness of its block. */
-export interface Thumbnail {
+export interface GreyCells {
   width: number;
   height: number;
   cells: Uint8Array;
@@ -23,7 +25,7 @@ const cellChange = 15;
 /** This many changed cells is something moving, rather than noise or a JPEG artefact. */
 const changedCells = 3;
 
-export function thumbnail(image: RgbImage): Thumbnail {
+export function greyCells(image: RgbImage): GreyCells {
   const block = Math.max(1, Math.floor(image.height / rows));
   const width = Math.max(1, Math.floor(image.width / block));
   const height = Math.max(1, Math.floor(image.height / block));
@@ -47,7 +49,7 @@ export function thumbnail(image: RgbImage): Thumbnail {
 }
 
 /** Whether enough of the picture changed between the two to be something moving. */
-export function moved(before: Thumbnail, after: Thumbnail): boolean {
+export function moved(before: GreyCells, after: GreyCells): boolean {
   if (before.width !== after.width || before.height !== after.height) return true;
   let changed = 0;
   for (let i = 0; i < after.cells.length; i++) {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { decodeJpeg, encodeJpeg, type RgbImage } from "../../src/vision/image.js";
-import { moved, thumbnail } from "../../src/vision/motion.js";
+import { greyCells, moved } from "../../src/vision/motion.js";
 import { gradientImage } from "./fixtures.js";
 
 /** A seeded room with a camera's noise on every pixel, as a phone sends it. */
@@ -33,34 +33,34 @@ function withFigure(image: RgbImage, x: number, y: number, width: number, height
 describe("moved", () => {
   it("sees no movement in a camera's noise, even a dim room's", () => {
     for (const noise of [3, 10]) {
-      const before = thumbnail(asSent(noisyRoom(1, noise)));
+      const before = greyCells(asSent(noisyRoom(1, noise)));
       for (let seed = 2; seed < 12; seed++) {
-        expect(moved(before, thumbnail(asSent(noisyRoom(seed, noise))))).toBe(false);
+        expect(moved(before, greyCells(asSent(noisyRoom(seed, noise))))).toBe(false);
       }
     }
   });
 
   it("sees someone come into view, even small and far away", () => {
     const room = noisyRoom(1, 5);
-    const before = thumbnail(asSent(room));
+    const before = greyCells(asSent(room));
     // A person about a tenth of the picture high.
-    const after = thumbnail(asSent(withFigure(noisyRoom(2, 5), 300, 200, 14, 36)));
+    const after = greyCells(asSent(withFigure(noisyRoom(2, 5), 300, 200, 14, 36)));
     expect(moved(before, after)).toBe(true);
   });
 
   it("sees the light change, and a picture of another size", () => {
     const room = noisyRoom(1, 3);
     const darker = { ...room, data: room.data.map((value) => Math.max(0, value - 30)) };
-    expect(moved(thumbnail(room), thumbnail(darker))).toBe(true);
-    expect(moved(thumbnail(room), thumbnail(noisyRoom(1, 3, 640, 480)))).toBe(true);
+    expect(moved(greyCells(room), greyCells(darker))).toBe(true);
+    expect(moved(greyCells(room), greyCells(noisyRoom(1, 3, 640, 480)))).toBe(true);
   });
 });
 
-describe("thumbnail", () => {
+describe("greyCells", () => {
   it("shrinks a frame to about 45 cells high, each its block's mean grey", () => {
-    const picture = thumbnail(gradientImage(640, 360));
+    const picture = greyCells(gradientImage(640, 360));
     expect([picture.width, picture.height]).toEqual([80, 45]);
-    const tiny = thumbnail({
+    const tiny = greyCells({
       width: 2,
       height: 1,
       data: Uint8Array.from([255, 255, 255, 0, 0, 0]),

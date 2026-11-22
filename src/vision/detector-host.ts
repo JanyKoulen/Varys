@@ -4,7 +4,7 @@ import { errorMessage } from "../core/unknown.js";
 import { type FaceModels, seeFaces } from "./faces.js";
 import { decodeJpeg } from "./image.js";
 import { brightness } from "./lights.js";
-import { moved, type Thumbnail, thumbnail } from "./motion.js";
+import { type GreyCells, greyCells, moved } from "./motion.js";
 import type { ModelRunner } from "./onnx.js";
 import { objectReportScore, personScore, seenObjects, toModelInput } from "./rf-detr.js";
 
@@ -59,7 +59,7 @@ const maxCameras = 32;
 
 /** A camera's last check by the model, and the picture it was made on. */
 interface LastCheck {
-  picture: Thumbnail;
+  picture: GreyCells;
   at: number;
   score: number;
   objects: SeenObject[];
@@ -78,7 +78,7 @@ export function serveDetector(
 ): void {
   const lastChecks = new Map<string, LastCheck>();
   /** The camera's last answer, when nobody was in view then and nothing has moved since. */
-  const stillAnswer = (camera: string | undefined, picture: Thumbnail): LastCheck | undefined => {
+  const stillAnswer = (camera: string | undefined, picture: GreyCells): LastCheck | undefined => {
     const last = camera === undefined ? undefined : lastChecks.get(camera);
     if (last === undefined || last.score >= stillBelowScore) return undefined;
     if (now() - last.at >= stillRecheckMs || moved(last.picture, picture)) return undefined;
@@ -123,7 +123,7 @@ export function serveDetector(
     }
     try {
       const image = decodeJpeg(request.frame);
-      const picture = thumbnail(image);
+      const picture = greyCells(image);
       const still = stillAnswer(request.camera, picture);
       if (still !== undefined) {
         port.postMessage({
