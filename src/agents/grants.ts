@@ -9,8 +9,14 @@ export function checkName(kind: string, name: string): string | undefined {
   return namePattern.test(name) ? undefined : `invalid ${kind} name: ${JSON.stringify(name)}`;
 }
 
-/** Edit globs must stay inside the agent's working folder. */
+/**
+ * Edit globs must stay inside the agent's working folder, and be one path each: Claude Code
+ * reads `--allowedTools` as a list split at commas, so "x),Bash(curl *" would allow a command.
+ */
 export function checkEditPath(path: string): string | undefined {
+  if (/[(),]/.test(path)) {
+    return `edit path must not contain "(", ")" or ",": ${path}`;
+  }
   const invalid =
     path === "" ||
     isAbsolute(path) ||

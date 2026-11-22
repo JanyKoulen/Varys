@@ -123,6 +123,7 @@ describe("codexArgs", () => {
     ["shell grants", [{ kind: "shell", prefix: ["gh", "pr", "list"] }]],
     ["browser grants", [{ kind: "browser" }]],
     ["edit paths outside the folder", [{ kind: "edit", paths: ["../x/**"] }]],
+    ["edit paths that hold another rule", [{ kind: "edit", paths: ["notes/**,../x"] }]],
     ["malformed MCP tool names", [{ kind: "mcp", server: "varys", tools: ["say;rm"] }]],
   ])("refuses %s", (_label, tools) => {
     expect(codexArgs(request({ tools }), { cwd }, files).ok).toBe(false);

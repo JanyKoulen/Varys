@@ -360,6 +360,7 @@ describe("claudeCodeArgs", () => {
     ["an edit path outside the folder", [{ kind: "edit", paths: ["../secrets/**"] }], {}],
     ["an absolute edit path", [{ kind: "edit", paths: ["/etc/**"] }], {}],
     ["a home edit path", [{ kind: "edit", paths: ["~/.ssh/**"] }], {}],
+    ["an edit path that holds another rule", [{ kind: "edit", paths: ["x),Bash(curl *"] }], {}],
     ["a shell prefix with operators", [{ kind: "shell", prefix: ["gh", "&&", "rm"] }], {}],
     ["a shell prefix with a glob", [{ kind: "shell", prefix: ["gh", "*"] }], {}],
     ["an empty shell prefix", [{ kind: "shell", prefix: [] }], {}],
