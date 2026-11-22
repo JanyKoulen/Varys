@@ -45,7 +45,10 @@ describe("pairing a phone over the sensor socket", () => {
       log: () => {},
     });
     const socket = phoneSocket();
-    const request = { socket: { remoteAddress: "192.168.1.30" }, headers: {} };
+    const request = {
+      socket: Object.assign(new EventEmitter(), { remoteAddress: "192.168.1.30" }),
+      headers: {},
+    };
     channel.accept(socket as unknown as WebSocket, request as IncomingMessage);
 
     const { token } = pairing.create();

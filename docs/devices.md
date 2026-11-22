@@ -48,6 +48,8 @@ Keep `deviceToken` secret; it is the device's only key. Every later connection s
 
 and Varys answers `{ "type": "welcome", "deviceId": "…", "name": "Kitchen" }`.
 
+Wait for that answer before sending anything else. Until then Varys ignores other messages, and it drops a connection that sends more than 64 KB, so nobody on the network can make it hold large messages without a key.
+
 When Varys says no, it sends `{ "type": "rejected", "reason": "…" }` and closes with code 4003. The reasons are `invalid-pairing-code` (wrong, used or expired code) and `unknown-device` (the device was removed, so pair it again).
 
 ## 4. Say what it has

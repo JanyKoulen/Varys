@@ -44,7 +44,16 @@ export interface SensorChannelOptions {
   calls: CallAnswerer;
   log: (line: string) => void;
   authTimeoutMs?: number;
+  /** What a socket may send before it paired or said hello; see {@link UNAUTHENTICATED_BYTES}. */
+  unauthenticatedBytes?: number;
 }
+
+/**
+ * What a socket may send before it paired or said hello. A pair message is a few hundred bytes,
+ * while the socket takes a whole photo once a device is in: without this, anyone on the network
+ * could open sockets that each make Varys hold megabytes it never asked for.
+ */
+export const UNAUTHENTICATED_BYTES = 64 * 1024;
 
 export function createSensorChannel(
   options: SensorChannelOptions,
@@ -231,6 +240,20 @@ export function createSensorChannel(
       }, options.authTimeoutMs ?? 10_000);
       socket.once("close", () => clearTimeout(timer));
 
+      // Counted as the bytes arrive, so a message too large is cut off before it is all held.
+      const limit = options.unauthenticatedBytes ?? UNAUTHENTICATED_BYTES;
+      let received = 0;
+      const count = (chunk: Buffer) => {
+        received += chunk.length;
+        if (received <= limit) return;
+        stopCounting();
+        options.log("a device sent too much before pairing or saying hello; dropped it");
+        socket.terminate();
+      };
+      const stopCounting = () => request.socket.off("data", count);
+      request.socket.on("data", count);
+      socket.once("close", stopCounting);
+
       let sensor: Connected | undefined;
 
       socket.on("message", (data, isBinary) => {
@@ -253,6 +276,7 @@ export function createSensorChannel(
             clearTimeout(timer);
             if (device === undefined || socket.readyState !== socket.OPEN) return;
             state = "ready";
+            stopCounting();
             sensor = { attached: register(socket, device), device };
           },
           (error: unknown) => {

@@ -129,6 +129,21 @@ describe("phone pairing", () => {
     expect((await done).code).toBe(4003);
   });
 
+  it("cuts off a socket that sends a large message before pairing", async () => {
+    const stranger = await openSensor();
+    const done = closed(stranger);
+    stranger.send(Buffer.alloc(1_000_000), { binary: true });
+    // Dropped on the spot, without the "expected pair or hello" Varys sends once it read one.
+    expect((await done).code).toBe(1006);
+
+    const pairingToken = await createPairingToken();
+    const phone = await openSensor();
+    const phoneMessages = messageQueue(phone);
+    phone.send(JSON.stringify({ type: "pair", pairingToken, name: "Hall phone" }));
+    await phoneMessages.next(ofType("paired"));
+    phone.close();
+  });
+
   it("replaces an older connection from the same device", async () => {
     const pairingToken = await createPairingToken();
     const first = await openSensor();
