@@ -348,6 +348,33 @@ describe("startNetworkCamera over http", () => {
     expect(Buffer.from(stream.pictures[0] as Uint8Array).equals(picture(61))).toBe(true);
   });
 
+  it("keeps reading over http when a camera that sent pictures answers a page once", async () => {
+    // While it starts up, it answers its page to the next picture and to the next try.
+    let pages = 0;
+    const { server, url } = await serve((_request, response) => {
+      if (pages > 0) {
+        pages -= 1;
+        response.writeHead(200, { "content-type": "text/html" });
+        response.end("<html>Starting…</html>");
+        return;
+      }
+      response.writeHead(200, { "content-type": "image/jpeg" });
+      response.end(picture(40));
+    });
+    servers.push(server);
+    const { spawn, calls } = fakeFfmpeg(() => {});
+    const seen = watch(`${url}/snap`, 20, { spawn });
+    await vi.waitFor(() => expect(seen.live).toEqual([true]));
+    pages = 2;
+    await vi.waitFor(() => expect(seen.live).toEqual([true, false, true]));
+    expect(seen.lines).toEqual([
+      "Front door: camera on",
+      "Front door: lost the picture (its picture isn't a JPEG); trying again",
+      "Front door: the picture is back",
+    ]);
+    expect(calls).toEqual([]);
+  });
+
   it("starts a stream over when it stalls", async () => {
     let requests = 0;
     const { server, url } = await serve((_request, response) => {

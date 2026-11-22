@@ -452,8 +452,10 @@ export function startNetworkCamera(
         clearTimeout(watchdog);
       }
       if (closing.signal.aborted) return;
-      if (failure instanceof NotPictures) {
-        // Something ffmpeg may understand, such as an HLS or MP4 stream.
+      if (failure instanceof NotPictures && !everLive) {
+        // Something ffmpeg may understand, such as an HLS or MP4 stream. A camera that has sent
+        // pictures over HTTP and then answers a page, while it starts up or after its login
+        // expires, is only failing for now, so it is tried again over HTTP like any failure.
         viaFfmpeg = true;
         continue;
       }
