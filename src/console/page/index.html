@@ -3,249 +3,206 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#05060c" />
     <title>Varys console</title>
     <style>
+      /* The terminal view's neon colours: cyan ready, magenta live or speaking, amber working,
+         green good, red wrong. */
       :root {
-        color-scheme: light dark;
-        font-family: system-ui, sans-serif;
+        color-scheme: dark;
+        --ground: #05060c;
+        --panel: #090b16;
+        --field: #0b0e1c;
+        --frame: #28305e;
+        --line: #1a1f3d;
+        --ink: #d8e1ff;
+        --quiet: #6b7394;
+        --cyan: #00e5ff;
+        --magenta: #ff2bd6;
+        --amber: #ffb000;
+        --green: #39ff88;
+        --red: #ff3860;
+        --violet: #b48cff;
+        --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+        font-family: var(--mono);
+        font-size: 15px;
         line-height: 1.5;
+        background: var(--ground);
+        color: var(--ink);
+      }
+      * {
+        box-sizing: border-box;
       }
       body {
         margin: 0;
+        min-height: 100dvh;
+        background:
+          radial-gradient(ellipse at 50% -20%, #00e5ff12, transparent 55%),
+          repeating-linear-gradient(0deg, #ffffff04 0 1px, transparent 1px 3px), var(--ground);
       }
       main {
-        max-width: 48rem;
+        max-width: 60rem;
         margin: 0 auto;
-        padding: 1.5rem;
+        padding: 1.25rem 1rem 3rem;
       }
-      section {
-        border: 1px solid color-mix(in srgb, currentColor 20%, transparent);
-        border-radius: 0.75rem;
-        padding: 1rem 1.25rem;
-        margin-top: 1rem;
-      }
-      h2 {
-        margin-top: 0;
-        font-size: 1.15rem;
-      }
-      button {
-        font: inherit;
-        padding: 0.35rem 0.9rem;
-        border-radius: 0.5rem;
-        border: 1px solid color-mix(in srgb, currentColor 35%, transparent);
-        background: transparent;
-        color: inherit;
-        cursor: pointer;
-      }
-      .hint {
-        opacity: 0.75;
-        font-size: 0.9rem;
-      }
-      #error {
-        background: #b3261e;
-        color: #fff;
-        padding: 0.5rem 1rem;
-        border-radius: 0.5rem;
-      }
-      #device-list {
-        list-style: none;
-        padding: 0;
-        margin: 0 0 1rem;
-      }
-      .device {
-        display: flex;
-        align-items: center;
-        gap: 0.75rem;
-        padding: 0.5rem 0;
-        border-bottom: 1px solid color-mix(in srgb, currentColor 12%, transparent);
-      }
-      .device-name {
-        font-weight: 600;
-        flex: 1;
-        overflow-wrap: anywhere;
-      }
-      .device-state {
-        opacity: 0.75;
-      }
-      .device.connected .device-state {
-        color: #1e8e3e;
-        opacity: 1;
-      }
-      .empty {
-        opacity: 0.75;
-      }
-      .preview {
-        display: block;
-        width: 100%;
-        max-width: 24rem;
-        background: #000;
-        border-radius: 0.5rem;
-        margin-bottom: 1rem;
-      }
-      .preview[hidden] {
+      [hidden] {
         display: none;
       }
-      .mirrored {
-        transform: scaleX(-1);
-      }
-      .pickers {
-        display: grid;
-        gap: 0.75rem;
-        grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
-        margin-bottom: 1rem;
-      }
-      .pickers label {
+      header {
         display: flex;
-        flex-direction: column;
-        gap: 0.25rem;
-        font-weight: 600;
+        align-items: center;
+        justify-content: space-between;
+        gap: 1rem;
+        padding-bottom: 0.9rem;
+        border-bottom: 1px solid var(--frame);
       }
+      .brand {
+        margin: 0;
+        font-size: 1.2rem;
+        font-weight: 800;
+        letter-spacing: 0.32em;
+        color: var(--cyan);
+        text-shadow: 0 0 12px #00e5ff66;
+      }
+      .brand span {
+        color: var(--quiet);
+        font-weight: 400;
+        letter-spacing: 0.08em;
+        text-shadow: none;
+      }
+      /* Whether the page reaches Varys; main.ts sets data-link on <body>. */
+      #status {
+        margin: 0;
+        display: inline-flex;
+        align-items: center;
+        gap: 0.45rem;
+        font-size: 0.75rem;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        color: var(--amber);
+      }
+      #status::before {
+        content: "";
+        flex: none;
+        width: 0.55rem;
+        height: 0.55rem;
+        border-radius: 50%;
+        background: currentColor;
+        box-shadow: 0 0 8px currentColor;
+      }
+      body[data-link="ready"] #status {
+        color: var(--green);
+      }
+      body[data-link="offline"] #status {
+        color: var(--red);
+      }
+      section {
+        margin-top: 1.25rem;
+        padding: 1.1rem 1.25rem;
+        background: #090b16cc;
+        border: 1px solid var(--line);
+      }
+      h2 {
+        margin: 0 0 0.75rem;
+        font-size: 0.8rem;
+        font-weight: 700;
+        letter-spacing: 0.18em;
+        text-transform: uppercase;
+        color: var(--cyan);
+      }
+      h2::before {
+        content: "// ";
+        color: var(--frame);
+      }
+      .hint {
+        margin: 0.5rem 0;
+        font-size: 0.85rem;
+        color: var(--quiet);
+      }
+      button,
       select {
         font: inherit;
-        font-weight: normal;
-        padding: 0.35rem;
-        border-radius: 0.5rem;
+        font-size: 0.9rem;
+        color: var(--ink);
+        background: var(--field);
+        border: 1px solid var(--frame);
+        border-radius: 0;
+        padding: 0.5rem 0.8rem;
       }
-      .place h3 {
-        margin: 0.5rem 0;
-        font-size: 1rem;
-      }
-      .actions {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 0.5rem;
-      }
-      .indicator:not([hidden]) {
-        display: flex;
-        align-items: center;
-        gap: 0.6rem;
-        background: #b3261e;
-        color: #fff;
+      button {
+        cursor: pointer;
         font-weight: 700;
-        padding: 0.6rem 1rem;
-        border-radius: 0.5rem;
+        letter-spacing: 0.1em;
+        text-transform: uppercase;
+        font-size: 0.8rem;
       }
-      .indicator::before {
-        content: "";
-        width: 0.75rem;
-        height: 0.75rem;
-        border-radius: 50%;
-        background: #fff;
-        animation: pulse 1.6s ease-in-out infinite;
+      button:hover {
+        border-color: var(--cyan);
+        color: var(--cyan);
       }
-      @keyframes pulse {
-        50% {
-          opacity: 0.3;
-        }
+      button:focus-visible,
+      select:focus-visible {
+        outline: 2px solid var(--cyan);
+        outline-offset: 2px;
       }
-      @media (prefers-reduced-motion: reduce) {
-        .indicator::before {
-          animation: none;
-        }
+      select {
+        width: 100%;
+        min-width: 0;
+      }
+      .primary {
+        background: var(--cyan);
+        border-color: var(--cyan);
+        color: var(--ground);
+        box-shadow: 0 0 22px #00e5ff40;
+        padding: 0.8rem 1.2rem;
+      }
+      .primary:hover {
+        color: var(--ground);
+        box-shadow: 0 0 30px #00e5ff80;
+      }
+      .stop {
+        border-color: var(--red);
+        color: var(--red);
+        background: transparent;
+        padding: 0.8rem 1.2rem;
+      }
+      .stop:hover {
+        color: var(--red);
+        border-color: var(--red);
+        background: #ff386014;
+      }
+      #error {
+        margin: 1rem 0 0;
+        padding: 0.6rem 0.8rem;
+        border: 1px solid #ff386066;
+        border-left-width: 3px;
+        background: #ff38600f;
+        color: var(--red);
+      }
+      #error::before,
+      #computer-message::before {
+        content: "! ";
+        font-weight: 800;
       }
       .setup-note {
-        border: 2px solid #1a73e8;
-        border-radius: 0.75rem;
-        padding: 0.75rem 1rem;
+        margin: 1.25rem 0 0;
+        padding: 0.8rem 1rem;
+        border: 1px solid var(--cyan);
+        border-left-width: 3px;
+        background: #00e5ff0d;
+        box-shadow: 0 0 22px #00e5ff1f;
       }
-      #computer-message {
-        color: #b3261e;
+      .setup-note strong {
+        color: var(--cyan);
       }
-      #pairing {
-        margin-top: 1rem;
-      }
-      #activity-list {
-        list-style: none;
-        padding: 0;
-        margin: 0;
-        max-height: 24rem;
-        overflow-y: auto;
-      }
-      .activity {
-        display: flex;
-        gap: 0.75rem;
-        padding: 0.25rem 0;
-      }
-      .activity time {
-        opacity: 0.6;
-        font-variant-numeric: tabular-nums;
-        flex: none;
-      }
-      .activity .kind {
-        flex: none;
-        width: 3rem;
-        font-size: 0.8rem;
-        font-weight: 600;
-        padding-top: 0.15rem;
-        opacity: 0.75;
-      }
-      .activity.heard .kind {
-        color: #1a73e8;
-        opacity: 1;
-      }
-      .activity.seen .kind {
-        color: #9334e6;
-        opacity: 1;
-      }
-      .activity.done .kind {
-        color: #1e8e3e;
-        opacity: 1;
-      }
-      .activity.said .kind {
-        color: #e37400;
-        opacity: 1;
-      }
-      .activity-body {
-        min-width: 0;
-        overflow-wrap: anywhere;
-      }
-      .resume {
-        display: flex;
-        align-items: center;
-        gap: 0.5rem;
-        margin-top: 0.15rem;
-      }
-      .resume code {
-        font-size: 0.8rem;
-        padding: 0.1rem 0.35rem;
-        border-radius: 0.3rem;
-        background: color-mix(in srgb, currentColor 8%, transparent);
-        overflow-wrap: anywhere;
-      }
-      .copy {
-        font-size: 0.8rem;
-        padding: 0.1rem 0.5rem;
-        flex: none;
-      }
-      #usage {
-        width: 100%;
-        border-collapse: collapse;
-        font-variant-numeric: tabular-nums;
-      }
-      #usage th,
-      #usage td {
-        text-align: right;
-        padding: 0.25rem 0.5rem;
-      }
-      #usage th:nth-child(-n + 2),
-      #usage td:nth-child(-n + 2) {
-        text-align: left;
-      }
-      #usage thead {
-        font-size: 0.85rem;
-        opacity: 0.75;
-      }
-      #usage td.empty {
-        text-align: left;
-      }
+
+      /* The live panel: the voice's ring and the agents it works with. */
       #live:not([hidden]) {
         display: flex;
         flex-wrap: wrap;
         align-items: center;
         gap: 1.25rem;
-        background: #090b16;
-        color: #d8e1ff;
-        border-color: #28305e;
+        border-color: var(--frame);
       }
       #live-orb {
         width: 7.5rem;
@@ -265,18 +222,195 @@
         margin: 0;
         font-size: 1.25rem;
         font-weight: 700;
-        letter-spacing: 0.02em;
-        color: var(--live, #00e5ff);
+        letter-spacing: 0.12em;
+        text-transform: uppercase;
+        color: var(--live, var(--cyan));
+        text-shadow: 0 0 14px color-mix(in srgb, var(--live, var(--cyan)) 50%, transparent);
       }
       #live-hint {
         margin: 0.25rem 0 0;
-        opacity: 0.75;
+        color: var(--quiet);
         overflow-wrap: anywhere;
       }
+
+      /* This computer: its camera in a bracketed frame, and what it uses. */
+      .computer {
+        display: grid;
+        gap: 1.25rem;
+        grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+        align-items: start;
+      }
+      @media (max-width: 44rem) {
+        .computer {
+          grid-template-columns: minmax(0, 1fr);
+        }
+      }
+      .viewport {
+        position: relative;
+        border: 1px solid var(--frame);
+        background: #000;
+        min-height: 13rem;
+        display: grid;
+        place-items: center;
+        overflow: hidden;
+      }
+      .viewport::before {
+        content: "";
+        position: absolute;
+        inset: 0.5rem;
+        pointer-events: none;
+        z-index: 2;
+        border: 2px solid var(--cyan);
+        opacity: 0.85;
+        -webkit-mask:
+          linear-gradient(#000 0 0) top left / 1.4rem 1.4rem no-repeat,
+          linear-gradient(#000 0 0) top right / 1.4rem 1.4rem no-repeat,
+          linear-gradient(#000 0 0) bottom left / 1.4rem 1.4rem no-repeat,
+          linear-gradient(#000 0 0) bottom right / 1.4rem 1.4rem no-repeat;
+        mask:
+          linear-gradient(#000 0 0) top left / 1.4rem 1.4rem no-repeat,
+          linear-gradient(#000 0 0) top right / 1.4rem 1.4rem no-repeat,
+          linear-gradient(#000 0 0) bottom left / 1.4rem 1.4rem no-repeat,
+          linear-gradient(#000 0 0) bottom right / 1.4rem 1.4rem no-repeat;
+      }
+      .viewport:has(.indicator:not([hidden]))::before {
+        border-color: var(--magenta);
+      }
+      .preview:not([hidden]) {
+        display: block;
+        width: 100%;
+        max-height: 26rem;
+        object-fit: contain;
+        background: #000;
+      }
+      .mirrored {
+        transform: scaleX(-1);
+      }
+      .idle {
+        display: grid;
+        justify-items: center;
+        gap: 0.75rem;
+        padding: 2.5rem 1rem;
+        color: var(--quiet);
+        text-align: center;
+        font-size: 0.8rem;
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
+      }
+      .viewport:has(.preview:not([hidden])) .idle {
+        display: none;
+      }
+      .eye {
+        width: 4.5rem;
+        height: 4.5rem;
+        border-radius: 50%;
+        border: 2px solid var(--frame);
+        display: grid;
+        place-items: center;
+      }
+      .eye::after {
+        content: "";
+        width: 1.4rem;
+        height: 1.4rem;
+        border-radius: 50%;
+        background: var(--cyan);
+        opacity: 0.35;
+        box-shadow: 0 0 18px var(--cyan);
+        animation: breathe 3.2s ease-in-out infinite;
+      }
+      @keyframes breathe {
+        50% {
+          opacity: 0.75;
+          transform: scale(1.15);
+        }
+      }
+      .indicator:not([hidden]) {
+        position: absolute;
+        top: 1.15rem;
+        left: 1.6rem;
+        right: 1.6rem;
+        z-index: 3;
+        justify-self: start;
+        display: inline-flex;
+        align-items: center;
+        gap: 0.5rem;
+        margin: 0;
+        width: fit-content;
+        padding: 0.3rem 0.65rem;
+        background: #05060ccc;
+        border: 1px solid var(--magenta);
+        color: var(--magenta);
+        font-size: 0.72rem;
+        font-weight: 700;
+        letter-spacing: 0.1em;
+        text-transform: uppercase;
+      }
+      .indicator::before {
+        content: "";
+        flex: none;
+        width: 0.55rem;
+        height: 0.55rem;
+        border-radius: 50%;
+        background: currentColor;
+        box-shadow: 0 0 8px currentColor;
+        animation: pulse 1.6s ease-in-out infinite;
+      }
+      @keyframes pulse {
+        50% {
+          opacity: 0.3;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .indicator::before,
+        .eye::after {
+          animation: none;
+        }
+      }
+      .controls {
+        display: grid;
+        gap: 0.9rem;
+      }
+      .controls .primary,
+      .controls .stop {
+        width: 100%;
+        min-height: 3.2rem;
+      }
+      .pickers {
+        display: grid;
+        gap: 0.75rem;
+        grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+      }
+      .controls .pickers {
+        grid-template-columns: minmax(0, 1fr);
+      }
+      .pickers label {
+        display: grid;
+        gap: 0.3rem;
+        font-size: 0.7rem;
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
+        color: var(--quiet);
+      }
+      .actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.5rem;
+      }
+      #computer-message {
+        margin: 0;
+        color: var(--red);
+      }
+      .place h3 {
+        margin: 0.75rem 0 0.5rem;
+        font-size: 0.85rem;
+        color: var(--violet);
+      }
+
+      /* What Varys sees. */
       #eye-head {
         display: flex;
         flex-wrap: wrap;
-        align-items: baseline;
+        align-items: center;
         justify-content: space-between;
         gap: 0.5rem;
       }
@@ -286,31 +420,167 @@
       #eye-stage {
         margin-top: 0.75rem;
       }
-      #eye-canvas {
+      #eye-canvas:not([hidden]) {
         display: block;
         width: 100%;
-        max-width: 30rem;
-        border-radius: 0.5rem;
-        background: #05060c;
+        max-width: 34rem;
+        border: 1px solid var(--frame);
+        background: var(--ground);
       }
-      #eye-canvas[hidden] {
-        display: none;
+
+      /* Phones. */
+      #device-list {
+        list-style: none;
+        padding: 0;
+        margin: 0 0 1rem;
+      }
+      .device {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 0.75rem;
+        padding: 0.6rem 0;
+        border-bottom: 1px solid var(--line);
+      }
+      .device-name {
+        font-weight: 700;
+        flex: 1;
+        overflow-wrap: anywhere;
+      }
+      .device-state {
+        color: var(--quiet);
+        font-size: 0.85rem;
+      }
+      .device.connected .device-state {
+        color: var(--green);
+      }
+      .empty {
+        color: var(--quiet);
+      }
+      #pairing {
+        margin-top: 1rem;
       }
       #pairing-qr:not([hidden]) {
         display: block;
         width: 256px;
         height: 256px;
         image-rendering: pixelated;
-        border-radius: 0.5rem;
+        border: 8px solid #fff;
+        box-shadow: 0 0 28px #00e5ff40;
+      }
+      #pairing-address {
+        width: auto;
+        margin-top: 0.75rem;
+      }
+
+      /* Timeline. */
+      #activity-list {
+        list-style: none;
+        padding: 0;
+        margin: 0;
+        max-height: 24rem;
+        overflow-y: auto;
+      }
+      .activity {
+        display: flex;
+        gap: 0.75rem;
+        padding: 0.3rem 0;
+        border-bottom: 1px solid #1a1f3d80;
+        font-size: 0.85rem;
+      }
+      .activity time {
+        color: var(--quiet);
+        font-variant-numeric: tabular-nums;
+        flex: none;
+      }
+      .activity .kind {
+        flex: none;
+        width: 3.2rem;
+        font-size: 0.7rem;
+        font-weight: 700;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        padding-top: 0.15rem;
+        color: var(--quiet);
+      }
+      .activity.heard .kind {
+        color: var(--cyan);
+      }
+      .activity.seen .kind {
+        color: var(--violet);
+      }
+      .activity.done .kind {
+        color: var(--green);
+      }
+      .activity.said .kind {
+        color: var(--magenta);
+      }
+      .activity-body {
+        min-width: 0;
+        overflow-wrap: anywhere;
+      }
+      .resume {
+        display: flex;
+        align-items: center;
+        gap: 0.5rem;
+        margin-top: 0.15rem;
+      }
+      .resume code {
+        font-size: 0.8rem;
+        padding: 0.1rem 0.35rem;
+        background: var(--field);
+        border: 1px solid var(--line);
+        overflow-wrap: anywhere;
+      }
+      .copy {
+        font-size: 0.7rem;
+        padding: 0.15rem 0.5rem;
+        flex: none;
+      }
+
+      /* Token use. */
+      #usage {
+        width: 100%;
+        border-collapse: collapse;
+        font-variant-numeric: tabular-nums;
+        font-size: 0.85rem;
+      }
+      #usage th,
+      #usage td {
+        text-align: right;
+        padding: 0.3rem 0.5rem;
+        border-bottom: 1px solid #1a1f3d80;
+      }
+      #usage th:nth-child(-n + 2),
+      #usage td:nth-child(-n + 2) {
+        text-align: left;
+      }
+      #usage thead {
+        font-size: 0.7rem;
+        letter-spacing: 0.1em;
+        text-transform: uppercase;
+        color: var(--quiet);
+      }
+      #usage td.empty {
+        text-align: left;
+      }
+      .table {
+        overflow-x: auto;
       }
     </style>
     <script type="module" src="./main.js"></script>
   </head>
-  <body>
+  <body data-link="connecting">
     <main>
-      <h1>Varys console</h1>
-      <p id="status" role="status">Connecting…</p>
+      <header>
+        <h1 class="brand">VARYS <span>console</span></h1>
+        <p id="status" role="status">Connecting…</p>
+      </header>
       <p id="error" role="alert" hidden></p>
+      <p id="setup-note" class="setup-note" hidden>
+        Click <strong>Start camera and microphone</strong> below and allow the camera. Then go
+        back to the terminal: setup carries on there. Keep this tab open.
+      </p>
       <section id="live" aria-live="polite" hidden>
         <canvas id="live-orb" aria-hidden="true"></canvas>
         <div id="live-text">
@@ -318,6 +588,51 @@
           <p id="live-hint"></p>
         </div>
         <canvas id="live-board" aria-label="Agents Varys is working with" hidden></canvas>
+      </section>
+      <section>
+        <h2>This computer</h2>
+        <div class="computer">
+          <div class="viewport">
+            <p id="computer-indicator" class="indicator" role="status" hidden></p>
+            <video id="computer-preview" class="preview" muted playsinline hidden></video>
+            <div class="idle" aria-hidden="true">
+              <span class="eye"></span>
+              <span>Camera off</span>
+            </div>
+          </div>
+          <div class="controls">
+            <button id="computer-start" class="primary" type="button">
+              Start camera and microphone
+            </button>
+            <button id="computer-stop" class="stop" type="button" hidden>Stop</button>
+            <p id="computer-message" role="alert" hidden></p>
+            <div class="pickers">
+              <label>Camera <select id="camera-select"></select></label>
+              <label>Microphone <select id="microphone-select"></select></label>
+              <label>Speaker <select id="speaker-select"></select></label>
+            </div>
+            <p id="speaker-note" class="hint" hidden>
+              This browser always plays through the system's default speaker.
+            </p>
+            <div class="actions">
+              <button id="speaker-test" type="button">Test speaker</button>
+            </div>
+          </div>
+        </div>
+        <p class="hint">
+          Keep this tab open while Varys should see and hear you through it. The camera and
+          microphone go to Varys on this computer; what you say in a conversation also goes to
+          your voice provider (OpenAI, unless you use the local voices).
+        </p>
+      </section>
+      <section>
+        <h2>Microphone, camera and speaker</h2>
+        <p class="hint">
+          Varys hears through one microphone, looks through one camera and speaks through one
+          speaker, from any connected device: this computer, a phone or a webcam. Automatic
+          picks one that is on.
+        </p>
+        <div id="place-list"></div>
       </section>
       <section id="eye">
         <div id="eye-head">
@@ -330,47 +645,6 @@
           <canvas id="eye-canvas" aria-label="What the camera sees, with the faces Varys found" hidden></canvas>
           <p id="eye-note" class="hint"></p>
         </div>
-      </section>
-      <p id="setup-note" class="setup-note" hidden>
-        Click <strong>Start camera and microphone</strong> below and allow the camera. Then go
-        back to the terminal: setup carries on there. Keep this tab open.
-      </p>
-      <section>
-        <h2>Microphone, camera and speaker</h2>
-        <p class="hint">
-          Varys hears through one microphone, looks through one camera and speaks through one
-          speaker, from any connected device: this computer, a phone or a webcam. Automatic
-          picks one that is on.
-        </p>
-        <div id="place-list"></div>
-      </section>
-      <section>
-        <h2>This computer</h2>
-        <p class="hint">
-          Which of this computer's own cameras, microphones and speakers this tab uses, when
-          Varys uses this computer.
-        </p>
-        <p id="computer-indicator" class="indicator" role="status" hidden></p>
-        <video id="computer-preview" class="preview" muted playsinline hidden></video>
-        <div class="pickers">
-          <label>Camera <select id="camera-select"></select></label>
-          <label>Microphone <select id="microphone-select"></select></label>
-          <label>Speaker <select id="speaker-select"></select></label>
-        </div>
-        <p id="speaker-note" class="hint" hidden>
-          This browser always plays through the system's default speaker.
-        </p>
-        <p id="computer-message" role="alert" hidden></p>
-        <div class="actions">
-          <button id="computer-start" type="button">Start camera and microphone</button>
-          <button id="computer-stop" type="button" hidden>Stop</button>
-          <button id="speaker-test" type="button">Test speaker</button>
-        </div>
-        <p class="hint">
-          Keep this tab open while Varys should see and hear you. The camera and microphone go to
-          Varys on this computer; what you say in a conversation also goes to your voice provider
-          (OpenAI, unless you use the local voices).
-        </p>
       </section>
       <section>
         <h2>Phones</h2>
@@ -401,19 +675,21 @@
       </section>
       <section>
         <h2>Token use</h2>
-        <table id="usage">
-          <thead>
-            <tr>
-              <th>Day</th>
-              <th>Agent</th>
-              <th>Runs</th>
-              <th>Input</th>
-              <th>Cached</th>
-              <th>Output</th>
-            </tr>
-          </thead>
-          <tbody id="usage-rows"></tbody>
-        </table>
+        <div class="table">
+          <table id="usage">
+            <thead>
+              <tr>
+                <th>Day</th>
+                <th>Agent</th>
+                <th>Runs</th>
+                <th>Input</th>
+                <th>Cached</th>
+                <th>Output</th>
+              </tr>
+            </thead>
+            <tbody id="usage-rows"></tbody>
+          </table>
+        </div>
         <p class="hint">
           Runs Varys started for voice requests and routines. Sessions you open yourself count
           in your own Claude Code or Codex usage.

@@ -19,7 +19,8 @@ const placeList = element("place-list", HTMLElement);
 const connection = connectConsole({
   onMessage: render,
   onState(connected) {
-    status.textContent = connected ? "Connected to Varys." : "Reconnecting…";
+    status.textContent = connected ? "Connected" : "Reconnecting…";
+    document.body.dataset.link = connected ? "ready" : "offline";
     if (connected) eye.reconnected();
   },
 });
