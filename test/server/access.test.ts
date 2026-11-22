@@ -134,6 +134,27 @@ describe("lanAddresses", () => {
     });
     expect(addresses).toEqual(["192.168.1.50", "203.0.113.9"]);
   });
+
+  it("puts Docker, WSL and VPN networks after the real one, but keeps them", () => {
+    const v4 = (address: string): NetworkInterfaceInfo => ({
+      address,
+      family: "IPv4",
+      internal: false,
+      netmask: "255.255.0.0",
+      mac: "00:00:00:00:00:00",
+      cidr: null,
+    });
+    // Windows lists Hyper-V's switches before Wi-Fi; a campus network gives a public address.
+    expect(
+      lanAddresses({
+        "vEthernet (WSL)": [v4("172.25.80.1")],
+        docker0: [v4("172.17.0.1")],
+        tailscale0: [v4("100.101.102.103")],
+        eth0: [v4("203.0.113.15")],
+      }),
+    ).toEqual(["203.0.113.15", "172.25.80.1", "172.17.0.1", "100.101.102.103"]);
+    expect(lanAddresses({ utun4: [v4("10.8.0.2")] })).toEqual(["10.8.0.2"]);
+  });
 });
 
 describe("resolveInside", () => {

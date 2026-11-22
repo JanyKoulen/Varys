@@ -3,17 +3,39 @@ import { type NetworkInterfaceInfo, networkInterfaces } from "node:os";
 
 type Interfaces = NodeJS.Dict<NetworkInterfaceInfo[]>;
 
-/** Non-internal IPv4 addresses a phone on the same network can reach. */
+/**
+ * Networks the computer makes for itself rather than joins: Docker and VM bridges, Hyper-V's
+ * switches (WSL), VPN tunnels. A phone on the Wi-Fi can't reach Varys on these.
+ */
+const VIRTUAL_INTERFACE =
+  /^(docker|br-|veth|virbr|lxcbr|lxdbr|podman|cni|vmnet|vboxnet|vethernet|virtualbox|vmware|bridge|utun|tun|tap|wg|tailscale|zt|zerotier|nordlynx)/i;
+
+function isVirtualInterface(name: string): boolean {
+  return VIRTUAL_INTERFACE.test(name);
+}
+
+/**
+ * Non-internal IPv4 addresses a phone on the same network can reach. Those on real networks
+ * (Wi-Fi, Ethernet) come first, as the first one is where phones are sent; then private ones.
+ * Virtual ones are kept last, for a computer that has only a VPN.
+ */
 export function lanAddresses(interfaces: Interfaces = networkInterfaces()): string[] {
-  const addresses: string[] = [];
-  for (const entries of Object.values(interfaces)) {
+  const virtual = new Map<string, boolean>();
+  for (const [name, entries] of Object.entries(interfaces)) {
     for (const entry of entries ?? []) {
       if (entry.family === "IPv4" && !entry.internal && !entry.address.startsWith("169.254.")) {
-        addresses.push(entry.address);
+        // An address on a real network counts as real, wherever else it shows up.
+        virtual.set(
+          entry.address,
+          (virtual.get(entry.address) ?? true) && isVirtualInterface(name),
+        );
       }
     }
   }
-  return [...new Set(addresses)].sort(comparePrivateFirst);
+  return [...virtual.keys()].sort(
+    (left, right) =>
+      Number(virtual.get(left)) - Number(virtual.get(right)) || comparePrivateFirst(left, right),
+  );
 }
 
 function isPrivateIPv4(address: string): boolean {
