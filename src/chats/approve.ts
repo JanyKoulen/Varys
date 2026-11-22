@@ -74,9 +74,22 @@ const hardToUndo = new Set([
   "kill",
   "pkill",
   "killall",
+  // They send what they are given to another computer, or fetch what runs next.
+  "curl",
+  "wget",
+  "ssh",
+  "scp",
+  "sftp",
+  "rsync",
+  "nc",
+  "ncat",
 ]);
 /** What git does that is hard to undo. */
 const hardToUndoInGit = new Set(["push", "reset", "clean", "rebase"]);
+/** A shell reading a script from a pipe, as in `curl … | sh`: whatever came down the pipe runs. */
+const pipedToShell = /\|\s*(?:sudo\s+)?(?:\S*\/)?(sh|bash|zsh|dash)(?=\s|$|[;&|)])/;
+/** Package managers whose `publish` puts code out for other people. */
+const publishers = new Set(["npm", "pnpm", "yarn", "cargo"]);
 
 /**
  * The hard-to-undo programs a command runs, e.g. ["rm", "git push"], at most three. They are said
@@ -96,6 +109,7 @@ export function hardToUndoPrograms(command: string): string[] {
     const name = word.split("/").pop() ?? word;
     if (hardToUndo.has(name)) add(name);
     else if (word === "-delete") add("find -delete");
+    else if (publishers.has(name) && words[index + 1] === "publish") add(`${name} publish`);
     else if (name === "git") {
       // Past git's own options, e.g. "git -C repo push".
       let at = index + 1;
@@ -104,6 +118,8 @@ export function hardToUndoPrograms(command: string): string[] {
       if (command !== undefined && hardToUndoInGit.has(command)) add(`git ${command}`);
     }
   });
+  const shell = pipedToShell.exec(command)?.[1];
+  if (shell !== undefined) add(shell);
   return found.slice(0, 3);
 }
 
@@ -156,7 +172,7 @@ export function describeToolUse(
       // branch" already says git push.
       const unsaid = (programs ?? hardToUndoPrograms(command)).filter((program) => {
         const word = program.split(" ").pop() ?? program;
-        return !new RegExp(`(^|\\s)${word}`, "i").test(said);
+        return !new RegExp(`(^|\\s)${word}(?![a-z])`, "i").test(said);
       });
       return unsaid.length === 0 ? said : `${said}, which runs ${listed(unsaid)}`;
     }
