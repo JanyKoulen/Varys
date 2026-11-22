@@ -70,6 +70,12 @@ export interface AudioBackend {
   start(): { recorder: ChildProcess; player: ChildProcess };
   /** Undoes what setting it up changed, such as loading an echo canceller. */
   close?(): Promise<void>;
+  /**
+   * Before starting again after a stop: sets up again what the sound system lost, such as an
+   * echo canceller it dropped when it restarted. Fails when it can't, so nothing starts on
+   * devices that aren't the ones Varys means.
+   */
+  recover?(): Promise<void>;
   /** The computer's microphones and speakers, when the sound system can say. */
   devices?(): Promise<LocalAudioDevice[]>;
   /** Records and plays these devices from the next `start`, by the sound system's names. */
@@ -78,6 +84,9 @@ export interface AudioBackend {
 
 /** How often the computer's microphones and speakers are looked at again. */
 const DEVICES_MS = 10_000;
+
+/** How often audio that keeps stopping is tried again, once quick tries didn't help. */
+const SLOW_RESTART_MS = 60_000;
 
 /** A peer that says whether its microphone hears its own speaker; see `AudioPeer`. */
 export type ComputerAudioPeer = AudioPeer & { readonly echoCancelling: boolean };
@@ -97,7 +106,8 @@ const routine = /^(ready|underrun!!!|overrun!!!)/;
  * The computer's microphone and speaker as one audio connection, like a phone's call. Varys's
  * speech is sent in real time while there is any, and what the microphone hears comes back as
  * it is recorded. Recording or playing that stops is started again; audio that keeps stopping
- * closes the connection for good.
+ * is tried again once a minute, as a sound system that restarted or a microphone plugged back
+ * in can bring it back.
  */
 export function createComputerAudioPeer(options: ComputerAudioOptions): ComputerAudioPeer {
   const { backend, log } = options;
@@ -111,6 +121,12 @@ export function createComputerAudioPeer(options: ComputerAudioOptions): Computer
   let startedAt = 0;
   let stopPacer: (() => void) | undefined;
   let restart: ReturnType<typeof setTimeout> | undefined;
+  /** A start again waiting for the backend to recover, until a reroute or closing calls it off. */
+  let recovering: object | undefined;
+  /** Whether it said it keeps stopping, until it is heard again. */
+  let slow = false;
+  /** Why it last couldn't recover, said once until it changes or audio is heard again. */
+  let unrecovered: string | undefined;
   /** The computer's microphones and speakers, as the sound system last said. */
   let devices: LocalAudioDevice[] = [];
   const deviceListeners = new Set<() => void>();
@@ -127,10 +143,15 @@ export function createComputerAudioPeer(options: ComputerAudioOptions): Computer
     if (current?.player !== current?.recorder) current?.player.kill();
   };
 
+  const cancelRestart = () => {
+    clearTimeout(restart);
+    recovering = undefined;
+  };
+
   const close = () => {
     if (closed) return;
     closed = true;
-    clearTimeout(restart);
+    cancelRestart();
     clearInterval(lookAgain);
     stopProcesses();
     void backend.close?.().catch(() => {});
@@ -159,6 +180,10 @@ export function createComputerAudioPeer(options: ComputerAudioOptions): Computer
     recorder.stdout?.on("data", (chunk: Buffer) => {
       if (running?.recorder !== recorder) return;
       if (!heard && restarted) log("Computer audio is back");
+      if (!heard) {
+        slow = false;
+        unrecovered = undefined;
+      }
       heard = true;
       const [samples] = read(chunk) ?? [];
       if (samples !== undefined) call.heard(samples);
@@ -194,13 +219,7 @@ export function createComputerAudioPeer(options: ComputerAudioOptions): Computer
         close();
         return;
       }
-      if (!restarts.tryAgain(startedAt)) {
-        log("Computer audio keeps stopping; using the console page in the browser instead");
-        close();
-        return;
-      }
-      restart = setTimeout(launch, RESTART_MS);
-      restart.unref?.();
+      again(startedAt);
     };
     for (const child of new Set([recorder, player])) {
       child.on("exit", (code) => exited(code));
@@ -209,6 +228,43 @@ export function createComputerAudioPeer(options: ComputerAudioOptions): Computer
         exited(null);
       });
     }
+  };
+
+  /** After a run that started at `startedAt` stopped: starts again soon, or in a minute. */
+  const again = (startedAt: number) => {
+    let delay = RESTART_MS;
+    if (!restarts.tryAgain(startedAt)) {
+      if (!slow) log("Computer audio keeps stopping; trying again every minute");
+      slow = true;
+      delay = SLOW_RESTART_MS;
+    }
+    restart = setTimeout(relaunch, delay);
+    restart.unref?.();
+  };
+
+  const relaunch = () => {
+    if (backend.recover === undefined) {
+      launch();
+      return;
+    }
+    const mine = {};
+    recovering = mine;
+    const startedAt = now();
+    backend.recover().then(
+      () => {
+        if (recovering !== mine) return;
+        recovering = undefined;
+        launch();
+      },
+      (error: unknown) => {
+        if (recovering !== mine || closed) return;
+        recovering = undefined;
+        const why = errorMessage(error);
+        if (why !== unrecovered) log(`Computer audio: ${why}`);
+        unrecovered = why;
+        again(startedAt);
+      },
+    );
   };
 
   const lookAtDevices = async () => {
@@ -243,7 +299,7 @@ export function createComputerAudioPeer(options: ComputerAudioOptions): Computer
               );
               const wasRunning = running !== undefined;
               stopProcesses();
-              clearTimeout(restart);
+              cancelRestart();
               await backend.reroute?.(wanted).catch((error: unknown) => {
                 log(`Computer audio couldn't switch devices: ${errorMessage(error)}`);
               });
@@ -334,7 +390,16 @@ export async function pulseBackend(
 
   let microphone = settings.microphone;
   let speaker = settings.speaker;
+  /** The devices the echo canceller is loaded on, or the default ones. */
+  let masters: LocalAudioRoute = {};
   let module: string | undefined;
+  /** Loading and unloading the echo canceller, one change at a time. */
+  let changing = Promise.resolve();
+  const inTurn = (change: () => Promise<void>): Promise<void> => {
+    const next = changing.then(change);
+    changing = next.catch(() => {});
+    return next;
+  };
   /** Calls off unloading the echo canceller as Varys exits, once closing did it. */
   let keepAtExit = () => {};
   /** Loads the echo canceller on these devices, or the default ones; whether it loaded. */
@@ -379,14 +444,15 @@ export async function pulseBackend(
     await command("pactl", ["unload-module", loadedModule]).catch(() => {});
   };
   /** Records and plays these devices, through the echo canceller when it loads. */
-  const useDevices = async (masters: LocalAudioRoute) => {
-    if (settings.noEcho !== true && (await loadEchoCanceller(masters))) {
+  const useDevices = async (wanted: LocalAudioRoute) => {
+    masters = wanted;
+    if (settings.noEcho !== true && (await loadEchoCanceller(wanted))) {
       microphone = ECHO_SOURCE;
       speaker = ECHO_SINK;
       return;
     }
-    microphone = masters.microphone;
-    speaker = masters.speaker;
+    microphone = wanted.microphone;
+    speaker = wanted.speaker;
   };
   await useDevices({ microphone: settings.microphone, speaker: settings.speaker });
   const cancelsEcho = module !== undefined;
@@ -417,19 +483,39 @@ export async function pulseBackend(
         ...sinks.map((device) => ({ ...device, input: false, output: true })),
       ];
     },
-    async reroute(route) {
-      if (unloaded) return;
-      await unloadEchoCanceller();
-      // A device picked in Varys, else the one config.json names, else the default.
-      await useDevices({
-        microphone: route.microphone ?? settings.microphone,
-        speaker: route.speaker ?? settings.speaker,
-      });
-    },
+    reroute: (route) =>
+      inTurn(async () => {
+        if (unloaded) return;
+        await unloadEchoCanceller();
+        // A device picked in Varys, else the one config.json names, else the default.
+        await useDevices({
+          microphone: route.microphone ?? settings.microphone,
+          speaker: route.speaker ?? settings.speaker,
+        });
+      }),
+    // A sound system that restarts forgets the echo canceller, and with it the devices Varys
+    // records and plays: it is loaded again before starting again.
+    recover: () =>
+      inTurn(async () => {
+        if (unloaded || microphone !== ECHO_SOURCE) return;
+        const sources = await command("pactl", ["list", "short", "sources"]).catch(() => {
+          throw new Error("the sound system isn't answering; trying again");
+        });
+        const names = sources.stdout.split("\n").map((line) => line.trim().split(/\s+/)[1]);
+        if (names.includes(ECHO_SOURCE)) return;
+        // Its number is gone with it, and may name another module later.
+        keepAtExit();
+        keepAtExit = () => {};
+        module = undefined;
+        // Without it the microphone would hear Varys, so nothing starts until it loads.
+        if (!(await loadEchoCanceller(masters))) {
+          throw new Error("the echo canceller couldn't be loaded again; trying again");
+        }
+      }),
     async close() {
       if (unloaded) return;
       unloaded = true;
-      await unloadEchoCanceller();
+      await inTurn(unloadEchoCanceller);
     },
   };
 }

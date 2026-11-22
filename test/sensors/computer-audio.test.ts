@@ -181,7 +181,7 @@ describe("the computer's own audio", () => {
     t.peer.close();
   });
 
-  it("stops trying after it keeps failing, and closes at once without a microphone", async () => {
+  it("tries once a minute after it keeps failing, and closes at once without a microphone", async () => {
     vi.useFakeTimers();
     const t = setup();
     for (let attempt = 0; attempt < 6; attempt++) {
@@ -189,11 +189,20 @@ describe("the computer's own audio", () => {
       await vi.advanceTimersByTimeAsync(2000);
     }
     expect(t.runs).toHaveLength(6);
-    expect(t.closed()).toBe(true);
+    expect(t.lines).toContain("Computer audio keeps stopping; trying again every minute");
+    await vi.advanceTimersByTimeAsync(58_000);
+    expect(t.runs).toHaveLength(7);
+    t.runs.at(-1)?.recorder.exit(1);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(t.runs).toHaveLength(8);
+    // Said once, and back when the microphone is heard again.
+    expect(t.lines.filter((line) => line.includes("keeps stopping"))).toHaveLength(1);
+    t.runs.at(-1)?.recorder.stdout.write(Buffer.from([0, 0]));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(t.lines.at(-1)).toBe("Computer audio is back");
+    expect(t.closed()).toBe(false);
+    t.peer.close();
     expect(t.closes()).toBe(1);
-    expect(t.lines).toContain(
-      "Computer audio keeps stopping; using the console page in the browser instead",
-    );
 
     const windows = setup(() => 0, { shared: true });
     windows.runs[0]?.recorder.exit(2);
@@ -203,6 +212,25 @@ describe("the computer's own audio", () => {
     expect(windows.lines).toContain(
       "Computer audio is off: the microphone or speaker could not be opened",
     );
+  });
+
+  it("starts again only once the backend set up again what it lost", async () => {
+    vi.useFakeTimers();
+    const t = setup();
+    let lost = true;
+    t.backend.recover = async () => {
+      if (lost) throw new Error("the echo canceller couldn't be loaded again; trying again");
+    };
+    t.runs[0]?.recorder.exit(1);
+    await vi.advanceTimersByTimeAsync(4000);
+    expect(t.runs).toHaveLength(1);
+    expect(t.lines).toEqual([
+      "Computer audio: the echo canceller couldn't be loaded again; trying again",
+    ]);
+    lost = false;
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(t.runs).toHaveLength(2);
+    t.peer.close();
   });
 
   it("logs what the tools say, but not the breaks between sentences", async () => {
@@ -399,6 +427,32 @@ describe("PulseAudio and PipeWire", () => {
     ]);
     // Only the one loaded last is left to unload at exit.
     expect(system.exits).toHaveLength(1);
+  });
+
+  it("loads the echo canceller again when the sound system restarted without it", async () => {
+    const answers: Record<string, string | Error> = {
+      "pactl load-module": "27\n",
+      "pactl list short sources": `0\talsa_input.usb\tmodule-alsa-card.c\n1\t${ECHO_SOURCE}\tmodule-echo-cancel.c\n`,
+    };
+    const system = fakeSystem(answers);
+    const backend = await pulseBackend({ microphone: "alsa_input.usb" }, system.deps);
+    await backend?.recover?.();
+    expect(system.commands.filter((line) => line.startsWith("pactl load-module"))).toHaveLength(1);
+    // A restart forgot it: it is loaded again on the same microphone.
+    answers["pactl list short sources"] = "0\talsa_input.usb\tmodule-alsa-card.c\n";
+    answers["pactl load-module"] = "31\n";
+    await backend?.recover?.();
+    expect(system.commands.at(-1)).toContain("source_master=alsa_input.usb");
+    // Only the new one is unloaded at exit, as the old number may name another module now.
+    expect(system.exits).toHaveLength(1);
+    answers["pactl load-module"] = new Error("failed");
+    await expect(backend?.recover?.()).rejects.toThrow("couldn't be loaded again");
+    expect(system.exits).toHaveLength(0);
+    answers["pactl load-module"] = "32\n";
+    await backend?.recover?.();
+    await backend?.close?.();
+    expect(system.commands.at(-1)).toBe("pactl unload-module 32");
+    expect(system.exits).toHaveLength(0);
   });
 
   it("records and plays a picked device itself when the echo canceller won't load", async () => {

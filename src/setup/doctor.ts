@@ -882,14 +882,21 @@ async function checkAudio(deps: DoctorDependencies, { pass, note, problem }: Rep
         "Varys hears; headphones keep them out.",
     );
   }
-  const computerAudioOff = sinceStart.find(
-    (line) =>
-      line.includes("Computer audio is off") || line.includes("Computer audio keeps stopping"),
-  );
+  const computerAudioOff = sinceStart.find((line) => line.includes("Computer audio is off"));
   if (computerAudioOff !== undefined) {
     note(
       `${computerAudioOff.trim().slice(0, 240)}. Varys hears and speaks through the console ` +
         "page or another device, which needs its browser tab kept open.",
+    );
+  }
+  const computerAudioStopping = sinceStart.findLast(
+    (line) =>
+      line.includes("Computer audio keeps stopping") || line.includes("Computer audio is back"),
+  );
+  if (computerAudioStopping?.includes("keeps stopping") === true) {
+    note(
+      `${computerAudioStopping.trim().slice(0, 240)}. Check that the microphone and speaker are ` +
+        "plugged in and the sound system is running.",
     );
   }
   const failed = lines.filter((line) => line.includes("could not set up the audio call"));

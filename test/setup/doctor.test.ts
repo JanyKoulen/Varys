@@ -596,6 +596,24 @@ describe("doctor", () => {
     expect(lines.join("\n")).toContain("install pulseaudio-utils or alsa-utils");
   });
 
+  it("notes the computer's own audio that keeps stopping, until it is back", async () => {
+    await healthy();
+    const { logs } = paths();
+    await mkdir(logs, { recursive: true });
+    const stopping = "  Computer audio keeps stopping; trying again every minute";
+    const log = join(logs, "varys-2026-10-23.log");
+    await writeFile(log, ["==== Varys started Fri", stopping].join("\n"));
+    await doctor(deps());
+    expect(lines.join("\n")).toContain("the sound system is running");
+    lines.length = 0;
+    await writeFile(
+      log,
+      ["==== Varys started Fri", stopping, "  Computer audio is back"].join("\n"),
+    );
+    await doctor(deps());
+    expect(lines.join("\n")).not.toContain("keeps stopping");
+  });
+
   it("notes a network camera that sends no picture, until it is back", async () => {
     await healthy();
     const { logs } = paths();
