@@ -32,17 +32,37 @@ describe("trace file", () => {
     expect((await readdir(dir)).sort()).toEqual(["varys-2026-10-23.log", "varys-2026-10-29.log"]);
   });
 
-  it("reports once when it can't write, then stops", async () => {
+  it("makes the folder again when the user cleared the logs", async () => {
+    const trace = createTraceFile({ dir });
+    trace.write("before");
+    await rm(dir, { recursive: true });
+    trace.write("after");
+    expect(await readFile(trace.path, "utf8")).toBe("after\n");
+  });
+
+  it("reports once when it can't write, and tries again a minute later", async () => {
     const problems: string[] = [];
-    // A file where the folder should be.
-    await writeFile(join(dir, "..", "not-a-folder"), "a file");
-    const trace = createTraceFile({
-      dir: join(dir, "..", "not-a-folder", "logs"),
-      onError: (problem) => problems.push(problem),
-    });
-    trace.write("one");
-    trace.write("two");
+    let now = new Date(2026, 9, 22, 9, 0);
+    const trace = createTraceFile({ dir, now: () => now, onError: (p) => problems.push(p) });
+    trace.write("before");
+    // The user clears the logs folder to make room: a file is in its way for a while.
+    await rm(dir, { recursive: true });
+    await writeFile(dir, "in the way");
+    trace.write("lost");
+    now = new Date(2026, 9, 22, 9, 0, 30);
+    trace.write("lost too");
     expect(problems).toHaveLength(1);
+
+    await rm(dir);
+    now = new Date(2026, 9, 22, 9, 1, 30);
+    trace.write("after");
+    expect(await readFile(join(dir, "varys-2026-10-22.log"), "utf8")).toBe("after\n");
+
+    // A new failure, after it worked again, is told again.
+    await rm(dir, { recursive: true });
+    await writeFile(dir, "in the way");
+    trace.write("lost again");
+    expect(problems).toHaveLength(2);
   });
 
   it("finds the last conversation", () => {

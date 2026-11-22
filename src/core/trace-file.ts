@@ -1,7 +1,7 @@
 import { appendFileSync, mkdirSync, readdirSync, rmSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { errorMessage } from "./unknown.js";
+import { errorCode, errorMessage } from "./unknown.js";
 
 /**
  * A day's trace: everything `varys start` printed, plus what it leaves out of the terminal
@@ -18,12 +18,17 @@ export interface TraceFileOptions {
   dir: string;
   now?: () => Date;
   keepDays?: number;
-  /** Told once if the file can't be written; tracing then stops quietly. */
+  /**
+   * Told once when the file can't be written, e.g. on a full disk. Tracing tries again a minute
+   * later, and is told again only once it worked in between.
+   */
   onError?: (message: string) => void;
 }
 
 const prefix = "varys-";
 const suffix = ".log";
+/** How long tracing waits after a failed write before it tries again. */
+const retryMs = 60_000;
 /** What `varys start` logs when a live conversation opens; a conversation's trace starts here. */
 const conversationStartMarker = "heard Hey Varys on ";
 
@@ -40,7 +45,8 @@ export function createTraceFile(options: TraceFileOptions): TraceFile {
   const now = options.now ?? (() => new Date());
   const keepDays = options.keepDays ?? 7;
   let today = "";
-  let broken = false;
+  /** When writing last failed, while it hasn't worked since. */
+  let failedAt: number | undefined;
 
   /** Deletes trace files older than `keepDays`. */
   const prune = (date: Date) => {
@@ -59,18 +65,29 @@ export function createTraceFile(options: TraceFileOptions): TraceFile {
       return traceFilePath(options.dir, now());
     },
     write(text) {
-      if (broken) return;
       const date = now();
+      if (failedAt !== undefined && Math.abs(date.getTime() - failedAt) < retryMs) return;
       try {
         if (day(date) !== today) {
           mkdirSync(options.dir, { recursive: true, mode: 0o700 });
           today = day(date);
           prune(date);
         }
-        appendFileSync(traceFilePath(options.dir, date), `${text}\n`, { mode: 0o600 });
+        const append = () =>
+          appendFileSync(traceFilePath(options.dir, date), `${text}\n`, { mode: 0o600 });
+        try {
+          append();
+        } catch (error) {
+          // The folder went away, e.g. the user cleared the logs to make room.
+          if (errorCode(error) !== "ENOENT") throw error;
+          mkdirSync(options.dir, { recursive: true, mode: 0o700 });
+          append();
+        }
+        failedAt = undefined;
       } catch (error) {
-        broken = true;
-        options.onError?.(errorMessage(error));
+        today = "";
+        if (failedAt === undefined) options.onError?.(errorMessage(error));
+        failedAt = date.getTime();
       }
     },
   };
