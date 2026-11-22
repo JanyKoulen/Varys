@@ -112,15 +112,25 @@ export function createWatches(options: { now?: () => number; newId?: () => strin
       if (request.say === undefined && request.agent === undefined) {
         throw new Error("Nothing would happen: give a line to say, or ask from a session.");
       }
+      const until = now() + Math.min(Math.max(request.withinMs, 60_000), maxWatchMs);
+      // Asked again, e.g. the user wasn't sure it took or an agent tried the call twice: one wait,
+      // kept until the later time, so it isn't said or told twice when it happens.
+      const same = watches.find(
+        (watch) =>
+          watch.event === request.event &&
+          watch.place === request.place &&
+          watch.say === request.say &&
+          watch.agent?.id === request.agent?.id,
+      );
+      if (same !== undefined) {
+        same.until = Math.max(same.until, until);
+        return same;
+      }
       if (watches.length >= maxWatches) {
         throw new Error(`Varys already waits for ${maxWatches} things; that's the most it keeps.`);
       }
-      const { withinMs, ...rest } = request;
-      const watch: Watch = {
-        ...rest,
-        id: newId(),
-        until: now() + Math.min(Math.max(withinMs, 60_000), maxWatchMs),
-      };
+      const { withinMs: _, ...rest } = request;
+      const watch: Watch = { ...rest, id: newId(), until };
       watches.push(watch);
       return watch;
     },

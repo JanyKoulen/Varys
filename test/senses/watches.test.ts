@@ -98,11 +98,25 @@ describe("watches", () => {
     );
     expect(() => watches.add({ event: "Door", say: "a", by: "x", withinMs: 60_000 })).toThrow();
     for (let i = 0; i < maxWatches; i += 1) {
-      watches.add({ event: "doorbell", say: "a", by: "x", withinMs: 60_000 });
+      watches.add({ event: "doorbell", say: `line ${i}`, by: "x", withinMs: 60_000 });
     }
     expect(() => watches.add({ event: "knock", say: "a", by: "x", withinMs: 60_000 })).toThrow(
       `${maxWatches}`,
     );
+  });
+
+  it("keeps one wait when the same one is asked for twice, until the later time", () => {
+    const { watches, advance } = harness();
+    const first = watches.add({ event: "doorbell", say: "Door.", by: "x", withinMs: 60_000 });
+    advance(30_000);
+    const again = watches.add({ event: "doorbell", say: "Door.", by: "y", withinMs: 60_000 });
+    watches.add({ event: "doorbell", say: "Someone's here.", by: "x", withinMs: 60_000 });
+    expect(again.id).toBe(first.id);
+    expect(again.until).toBe(90_000);
+    expect(watches.fire(doorbell()).map((watch) => watch.say)).toEqual([
+      "Door.",
+      "Someone's here.",
+    ]);
   });
 
   it("can be cancelled", () => {
