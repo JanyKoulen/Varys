@@ -3,12 +3,8 @@ import { EventEmitter } from "node:events";
 import { PassThrough } from "node:stream";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { FRAME_SAMPLES } from "../../src/sensors/call-audio.js";
-import {
-  askMicrophone,
-  createMacAudioPeer,
-  parseMacDevices,
-  routeArgs,
-} from "../../src/sensors/mac-audio.js";
+import { parseDevicesLine } from "../../src/sensors/helper-process.js";
+import { askMicrophone, createMacAudioPeer, routeArgs } from "../../src/sensors/mac-audio.js";
 
 interface FakeHelper {
   process: ChildProcess;
@@ -113,19 +109,19 @@ afterEach(() => {
 describe("Mac audio", () => {
   it("reads the Mac's microphones and speakers from the helper, and leaves out what it can't", () => {
     expect(
-      parseMacDevices(
+      parseDevicesLine(
         'devices [{"uid":"BuiltInSpeakerDevice","name":"MacBook Air Speakers","input":false,"output":true},{"name":"no uid"},{"uid":"x","name":" "}]',
       ),
     ).toEqual([
       { uid: "BuiltInSpeakerDevice", name: "MacBook Air Speakers", input: false, output: true },
     ]);
     expect(
-      parseMacDevices(
+      parseDevicesLine(
         'devices [{"uid":"a","name":"Air\\u001bPods\\u0007","input":true,"output":true}]',
       ),
     ).toEqual([{ uid: "a", name: "AirPods", input: true, output: true }]);
-    expect(parseMacDevices("devices {")).toBeUndefined();
-    expect(parseMacDevices("ready")).toBeUndefined();
+    expect(parseDevicesLine("devices {")).toBeUndefined();
+    expect(parseDevicesLine("ready")).toBeUndefined();
     expect(routeArgs({})).toEqual([]);
     expect(routeArgs({ microphone: "m", speaker: "s" })).toEqual([
       "--microphone",

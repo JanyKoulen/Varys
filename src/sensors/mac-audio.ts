@@ -19,11 +19,11 @@ import {
   createPcm16Reader,
   createRestarts,
   eachLine,
+  parseDevicesLine,
   pcm16Bytes,
   RESTART_MS,
 } from "./helper-process.js";
 import { createMacSoundRemover } from "./mac-sound.js";
-import { cleanDeviceName } from "./protocol.js";
 import { createTurnDown, type DeviceVolume } from "./turn-down.js";
 
 // The Mac's own microphone and speaker for Varys, through a small Swift program that uses the
@@ -206,26 +206,6 @@ export function askMicrophone(
   });
 }
 
-/** The Mac's microphones and speakers in a "devices <json>" line of the helper; else undefined. */
-export function parseMacDevices(line: string): LocalAudioDevice[] | undefined {
-  if (!line.startsWith("devices ")) return undefined;
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(line.slice("devices ".length));
-  } catch {
-    return undefined;
-  }
-  if (!Array.isArray(parsed)) return undefined;
-  return parsed.flatMap((entry): LocalAudioDevice[] => {
-    if (!isRecord(entry) || typeof entry.uid !== "string" || typeof entry.name !== "string") {
-      return [];
-    }
-    const name = cleanDeviceName(entry.name);
-    if (name === undefined) return [];
-    return [{ uid: entry.uid, name, input: entry.input === true, output: entry.output === true }];
-  });
-}
-
 /** The helper's arguments for a route: none follows the Mac's default devices. */
 export function routeArgs(route: LocalAudioRoute): string[] {
   return [
@@ -374,7 +354,7 @@ export function createMacAudioPeer(options: MacAudioOptions): AudioPeer {
       if (match[2] !== undefined) shortfalls = Number(match[2]);
     });
     eachLine(helper.stderr, (line) => {
-      const listed = parseMacDevices(line);
+      const listed = parseDevicesLine(line);
       if (listed !== undefined) {
         const before = JSON.stringify(devices);
         devices = listed;

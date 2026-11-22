@@ -18,6 +18,7 @@ import {
   createPcm16Reader,
   createRestarts,
   eachLine,
+  parseDevicesLine,
   pcm16Bytes,
   RESTART_MS,
 } from "./helper-process.js";
@@ -579,16 +580,34 @@ export async function windowsBackend(
   const built = await buildWindowsAudio(binDir, log);
   if (!built.ok) return { reason: built.reason };
   const start = deps.spawn ?? defaultSpawn;
-  const args = [
-    ...(settings.microphone === undefined ? [] : ["--microphone", settings.microphone]),
-    ...(settings.speaker === undefined ? [] : ["--speaker", settings.speaker]),
-  ];
+  const command = deps.run ?? defaultRun;
+  // A device picked in Varys, else the one config.json names, else Windows' default.
+  let route: LocalAudioRoute = {};
+  const args = () => {
+    const microphone = route.microphone ?? settings.microphone;
+    const speaker = route.speaker ?? settings.speaker;
+    return [
+      ...(microphone === undefined ? [] : ["--microphone", microphone]),
+      ...(speaker === undefined ? [] : ["--speaker", speaker]),
+    ];
+  };
   return {
     label: "Windows audio",
     echoCancelling: settings.noEcho === true,
     start() {
-      const helper = start(built.path, args);
+      const helper = start(built.path, args());
       return { recorder: helper, player: helper };
+    },
+    async devices() {
+      const listed = await command(built.path, ["--list"]).catch(() => ({ stdout: "" }));
+      for (const line of listed.stdout.split("\n")) {
+        const devices = parseDevicesLine(line.trim());
+        if (devices !== undefined) return devices;
+      }
+      return [];
+    },
+    async reroute(next) {
+      route = { ...next };
     },
   };
 }
