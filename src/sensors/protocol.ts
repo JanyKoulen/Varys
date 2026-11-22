@@ -9,6 +9,20 @@ export const deviceName = z.string().check(
   z.refine((name) => !/\p{Cc}/u.test(name), "Device names cannot contain control characters"),
 );
 
+/**
+ * A name a device gives itself on the network or the computer gives a device, made fit to
+ * show and say: without control characters or runs of spaces, and no longer than a paired
+ * device's name may be. Undefined when nothing is left.
+ */
+export function cleanDeviceName(name: string): string | undefined {
+  const clean = name
+    .replace(/[\p{Cc}\p{Cf}]/gu, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  const short = [...clean].slice(0, 40).join("").trim();
+  return short === "" ? undefined : short;
+}
+
 /** JSON messages a sensor page sends to the server. */
 export const sensorClientMessage = z.discriminatedUnion("type", [
   z.object({ type: z.literal("pair"), pairingToken: token, name: deviceName }),

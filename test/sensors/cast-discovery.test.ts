@@ -43,6 +43,14 @@ describe("cast discovery", () => {
     ]);
   });
 
+  it("cleans the name a device on the network gives itself, as it is shown and said", () => {
+    expect(parseCastAnswer(answer("Kitchen\u001b[2J  speaker\u0007"))).toEqual([
+      { name: "Kitchen[2J speaker", address: "192.168.1.42", port: 8009 },
+    ]);
+    expect(parseCastAnswer(answer("\u0000\u0001"))).toEqual([]);
+    expect(parseCastAnswer(answer("x".repeat(100)))[0]?.name).toHaveLength(40);
+  });
+
   it("finds nothing in an answer it can't read", () => {
     expect(parseCastAnswer(Buffer.from([1, 2, 3]))).toEqual([]);
     expect(parseCastAnswer(answer("Kitchen").subarray(0, 60))).toEqual([]);

@@ -1,4 +1,5 @@
 import { createSocket } from "node:dgram";
+import { cleanDeviceName } from "./protocol.js";
 
 // Finds Cast speakers and screens on the home network (Google Home, Nest, Chromecast and
 // speakers with Chromecast built in) the way phones do: one multicast DNS question for
@@ -132,7 +133,11 @@ export function parseCastAnswer(packet: Buffer): CastDevice[] {
     const service = services.get(instance);
     const address = service === undefined ? undefined : hosts.get(service.host);
     if (service === undefined || address === undefined) continue;
-    const name = texts.get(instance)?.get("fn") ?? instance.split(".")[0] ?? instance;
+    // Any device on the network can answer, with any name: it is shown and said, so cleaned.
+    const name = cleanDeviceName(
+      texts.get(instance)?.get("fn") ?? instance.split(".")[0] ?? instance,
+    );
+    if (name === undefined) continue;
     devices.push({ name, address, port: service.port });
   }
   return devices;

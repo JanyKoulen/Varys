@@ -119,6 +119,11 @@ describe("Mac audio", () => {
     ).toEqual([
       { uid: "BuiltInSpeakerDevice", name: "MacBook Air Speakers", input: false, output: true },
     ]);
+    expect(
+      parseMacDevices(
+        'devices [{"uid":"a","name":"Air\\u001bPods\\u0007","input":true,"output":true}]',
+      ),
+    ).toEqual([{ uid: "a", name: "AirPods", input: true, output: true }]);
     expect(parseMacDevices("devices {")).toBeUndefined();
     expect(parseMacDevices("ready")).toBeUndefined();
     expect(routeArgs({})).toEqual([]);

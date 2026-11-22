@@ -23,6 +23,7 @@ import {
   RESTART_MS,
 } from "./helper-process.js";
 import { createMacSoundRemover } from "./mac-sound.js";
+import { cleanDeviceName } from "./protocol.js";
 import { createTurnDown, type DeviceVolume } from "./turn-down.js";
 
 // The Mac's own microphone and speaker for Varys, through a small Swift program that uses the
@@ -215,21 +216,14 @@ export function parseMacDevices(line: string): LocalAudioDevice[] | undefined {
     return undefined;
   }
   if (!Array.isArray(parsed)) return undefined;
-  return parsed.flatMap((entry): LocalAudioDevice[] =>
-    isRecord(entry) &&
-    typeof entry.uid === "string" &&
-    typeof entry.name === "string" &&
-    entry.name.trim() !== ""
-      ? [
-          {
-            uid: entry.uid,
-            name: entry.name,
-            input: entry.input === true,
-            output: entry.output === true,
-          },
-        ]
-      : [],
-  );
+  return parsed.flatMap((entry): LocalAudioDevice[] => {
+    if (!isRecord(entry) || typeof entry.uid !== "string" || typeof entry.name !== "string") {
+      return [];
+    }
+    const name = cleanDeviceName(entry.name);
+    if (name === undefined) return [];
+    return [{ uid: entry.uid, name, input: entry.input === true, output: entry.output === true }];
+  });
 }
 
 /** The helper's arguments for a route: none follows the Mac's default devices. */
