@@ -38,7 +38,7 @@ import { parseVisionConfig } from "../vision/config.js";
 import { faceFileName, faceProgress } from "../vision/your-face.js";
 import { parseVoiceConfig, pickedKeys } from "../voice/config.js";
 import { voiceFileName, voiceProgress } from "../voice/your-voice.js";
-import type { ConnectableAgent } from "./agents.js";
+import type { AgentCheck, ConnectableAgent } from "./agents.js";
 import { parseAppConfig, readConfigFile, usesOpenAI } from "./config.js";
 import { hookLocations, hookStatus, varysEntryIn } from "./hooks.js";
 import { checkOpenAIKey, type KeyCheck } from "./key-check.js";
@@ -71,7 +71,7 @@ export interface DoctorDependencies {
   userHome?: string;
   /** Runs an agent CLI command and resolves with its exit code and output. */
   run?: (command: string, args: string[]) => Promise<{ code: number | null; stdout: string }>;
-  agentStatus?: (name: string) => Promise<{ ok: boolean; reason?: string }>;
+  agentStatus?: AgentCheck;
   /** How agents should run this CLI: the node binary and the entry point. */
   cliCommand?: string[];
   checkKey?: (key: string) => Promise<KeyCheck>;

@@ -2,7 +2,7 @@ import { defined } from "../../../core/defined.js";
 import type { VarysPaths } from "../../../core/paths.js";
 import { listed } from "../../../core/words.js";
 import {
-  type AgentStatus,
+  type AgentCheck,
   type ConnectableAgent,
   connectAgents,
   disconnectAgents,
@@ -19,7 +19,7 @@ export interface AgentsStepDependencies {
   userHome: string;
   /** How agents run this copy of Varys: the node binary and the entry point. */
   cli: string[];
-  status: AgentStatus;
+  status: AgentCheck;
   exec: Exec;
   skillSource?: string;
   packageRoot?: string;

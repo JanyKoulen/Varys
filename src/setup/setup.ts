@@ -12,7 +12,7 @@ import { errorMessage, recordOrEmpty } from "../core/unknown.js";
 import { ensureAgentWorkspace, moveToGeneralFolder } from "../memory/workspace.js";
 import { buildMacAudio } from "../sensors/mac-audio.js";
 import { pickedKeys } from "../voice/config.js";
-import { type ConnectableAgent, connectAgents, findAgents } from "./agents.js";
+import { type AgentCheck, type ConnectableAgent, connectAgents, findAgents } from "./agents.js";
 import {
   ConfigError,
   defaultConfig,
@@ -24,6 +24,7 @@ import {
 } from "./config.js";
 import { defaultAgentStatus, defaultCliCommand, doctor } from "./doctor.js";
 import { type ModelInstaller, modelInstallers } from "./models.js";
+import type { Exec } from "./plugin.js";
 import { hasKeySlot } from "./service-key.js";
 import { applyStarters, starterRoutines } from "./starter-routines.js";
 
@@ -44,8 +45,8 @@ export interface SetupDependencies {
   userHome?: string;
   installers?: (config: unknown, paths: VarysPaths) => Promise<ModelInstaller[]>;
   /** Runs an agent CLI command for registration; resolves with the exit code. */
-  exec?: (command: string, args: string[]) => Promise<number | null>;
-  agentStatus?: (name: string) => Promise<{ ok: boolean; reason?: string }>;
+  exec?: Exec;
+  agentStatus?: AgentCheck;
   skillSource?: string;
   /** How agents should run this CLI: the node binary and the entry point. */
   cliCommand?: string[];

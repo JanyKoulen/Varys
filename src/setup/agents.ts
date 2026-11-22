@@ -57,11 +57,11 @@ export interface FoundAgent {
 }
 
 /** Whether an agent Varys starts is installed and signed in, and if not, why. */
-export type AgentStatus = (name: string) => Promise<{ ok: boolean; reason?: string }>;
+export type AgentCheck = (name: string) => Promise<{ ok: boolean; reason?: string }>;
 
 export interface FindOptions {
   userHome: string;
-  status: AgentStatus;
+  status: AgentCheck;
   platform?: NodeJS.Platform;
 }
 

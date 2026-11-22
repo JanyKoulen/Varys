@@ -8,11 +8,12 @@ import { exists } from "../../core/files.js";
 import type { Output } from "../../core/output.js";
 import type { VarysPaths } from "../../core/paths.js";
 import { profileFileName } from "../../memory/profile.js";
-import { findAgents } from "../../setup/agents.js";
+import { type AgentCheck, findAgents } from "../../setup/agents.js";
 import { parseAppConfig, readConfigFile } from "../../setup/config.js";
 import { defaultAgentStatus, defaultCliCommand, doctor } from "../../setup/doctor.js";
 import { checkServiceKey, type KeyCheck } from "../../setup/key-check.js";
 import { hearingModels, type ModelInstaller, modelInstallers } from "../../setup/models.js";
+import type { Exec } from "../../setup/plugin.js";
 import {
   addStarterRoutines,
   type BuildMacAudio,
@@ -52,8 +53,8 @@ export interface WizardDependencies {
   buildMacAudio?: BuildMacAudio;
   /** Reads and asks for the Mac's permission switches; macOS's own by default. */
   macSwitches?: MacSwitches;
-  agentStatus?: (name: string) => Promise<{ ok: boolean; reason?: string }>;
-  exec?: (command: string, args: string[]) => Promise<number | null>;
+  agentStatus?: AgentCheck;
+  exec?: Exec;
   installers?: (config: unknown, paths: VarysPaths) => Promise<ModelInstaller[]>;
   /** Checks a service's key, e.g. OpenAI's, as soon as it is pasted. */
   checkKey?: (service: ProviderKey, key: string) => Promise<KeyCheck>;
