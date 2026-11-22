@@ -1,12 +1,10 @@
 import { type ChildProcess, execFile, spawn } from "node:child_process";
-import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
-import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Readable } from "node:stream";
-import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import { errorMessage, isRecord } from "../core/unknown.js";
+import { errorMessage } from "../core/unknown.js";
 import {
   type AudioPeer,
   CALL_SAMPLE_RATE,
@@ -24,6 +22,7 @@ import {
   RESTART_MS,
 } from "./helper-process.js";
 import { createMacSoundRemover } from "./mac-sound.js";
+import { compileSwift, swiftCompilerMissing, swiftHelperPath } from "./swift-helper.js";
 import { createTurnDown, type DeviceVolume } from "./turn-down.js";
 
 // The Mac's own microphone and speaker for Varys, through a small Swift program that uses the
@@ -83,15 +82,9 @@ const infoPlist = `<?xml version="1.0" encoding="UTF-8"?>
 </dict></plist>
 `;
 
-function sourcePath(): string {
-  return fileURLToPath(new URL("../../native/mac-audio.swift", import.meta.url));
-}
-
 /** Where the helper for this source goes, named by the source's hash so a change builds anew. */
 async function helperFiles(binDir: string) {
-  const source = await readFile(sourcePath());
-  const hash = createHash("sha256").update(source).digest("hex").slice(0, 12);
-  const path = join(binDir, `varys-audio-${hash}`);
+  const path = await swiftHelperPath(binDir, "mac-audio.swift", "varys-audio");
   return { path, plainPath: `${path}-plain`, failedNote: `${path}.failed` };
 }
 
@@ -116,61 +109,19 @@ export async function buildMacAudio(
   const { path, plainPath, failedNote } = await helperFiles(binDir);
   const built = await builtMacAudio(binDir);
   if (built !== undefined) return { ok: true, path: built };
-  try {
-    await run("xcrun", ["--find", "swiftc"]);
-  } catch {
-    return {
-      ok: false,
-      reason: "the Swift compiler is missing; install it with `xcode-select --install`",
-    };
-  }
+  const missing = await swiftCompilerMissing();
+  if (missing !== undefined) return { ok: false, reason: missing };
   log("building the Mac audio helper (once, about half a minute)…");
   await mkdir(binDir, { recursive: true });
   const plist = join(binDir, "varys-audio.plist");
   await writeFile(plist, infoPlist);
-  const full = await compile(plist, path, ["-D", "VARYS_MAC_SOUND"]);
+  const full = await compileSwift("mac-audio.swift", plist, path, ["-D", "VARYS_MAC_SOUND"]);
   if (full === undefined) return { ok: true, path };
   log(`Mac audio: hearing what the Mac plays didn't build here (${full}); building without it…`);
   await writeFile(failedNote, `${full}\n`);
-  const plain = await compile(plist, plainPath, []);
+  const plain = await compileSwift("mac-audio.swift", plist, plainPath);
   if (plain === undefined) return { ok: true, path: plainPath };
   return { ok: false, reason: `building it failed: ${plain}` };
-}
-
-/** Compiles the helper to `path`, and returns why it failed, if it did. */
-async function compile(plist: string, path: string, flags: string[]): Promise<string | undefined> {
-  // Its own name, so a setup and a start building at once don't write into one file.
-  const building = `${path}.${process.pid}.building`;
-  try {
-    await run(
-      "xcrun",
-      [
-        "swiftc",
-        "-O",
-        ...flags,
-        sourcePath(),
-        "-o",
-        building,
-        // A command line program needs this to be allowed the microphone.
-        "-Xlinker",
-        "-sectcreate",
-        "-Xlinker",
-        "__TEXT",
-        "-Xlinker",
-        "__info_plist",
-        "-Xlinker",
-        plist,
-      ],
-      { timeout: 300_000 },
-    );
-    await rename(building, path);
-    return undefined;
-  } catch (error) {
-    await rm(building, { force: true });
-    const stderr = isRecord(error) && typeof error.stderr === "string" ? error.stderr.trim() : "";
-    const detail = stderr || errorMessage(error);
-    return detail.split("\n").slice(0, 5).join(" ");
-  }
 }
 
 /**

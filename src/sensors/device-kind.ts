@@ -49,6 +49,10 @@ export interface DeviceTools {
   retryMs?: number;
   /** A device that sends nothing for this long is started over. */
   stallMs?: number;
+  /** Where Varys keeps the small programs it builds for this computer, e.g. ~/.varys/bin. */
+  binDir?: string;
+  /** The system Varys runs on; tests pretend another. */
+  platform?: NodeJS.Platform;
 }
 
 export interface DeviceKind<Entry extends DeviceEntry = DeviceEntry> {

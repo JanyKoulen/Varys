@@ -450,6 +450,7 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
 
   // Each added device is a device from the start, with what it has on as it comes and goes.
   const added = startAddedDevices(options.addedDevices ?? {}, hub, {
+    binDir: join(home, "bin"),
     ...options.deviceTools,
     log,
   });
