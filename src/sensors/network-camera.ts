@@ -8,6 +8,7 @@ import { jpegSize, MAX_DECODE_MEGAPIXELS } from "./jpeg-size.js";
 import { createJpegSplitter, isJpeg, MAX_PICTURE_BYTES } from "./jpeg-stream.js";
 import { createMicrophonePeer, keepRunning } from "./program-runner.js";
 import { decoded, redact } from "./redact.js";
+import { createRetries, quietFor, STALL_MS } from "./retries.js";
 
 // A camera that Varys reads by its address instead of one that connects to it: a camera on the
 // network, a camera system's stream (Home Assistant, Frigate, go2rtc), or one plugged into a box
@@ -387,10 +388,6 @@ export interface NetworkCamera {
   close(): void;
 }
 
-const RETRY_MS = 2000;
-const MAX_RETRY_MS = 60_000;
-const STALL_MS = 20_000;
-
 /**
  * Reads a camera by its address until closed. When it stops sending pictures, Varys says so once
  * and keeps trying again, less often the longer it is gone, and says when it is back.
@@ -402,15 +399,23 @@ export function startNetworkCamera(
   const { name, url } = settings;
   const framesPerSecond = settings.framesPerSecond ?? DEFAULT_FRAMES_PER_SECOND;
   const interval = 1000 / framesPerSecond;
-  const retryMs = options.retryMs ?? RETRY_MS;
-  const maxRetryMs = options.maxRetryMs ?? MAX_RETRY_MS;
   const stallMs = options.stallMs ?? STALL_MS;
+  const retries = createRetries({
+    name,
+    words: {
+      on: "camera on",
+      back: "the picture is back",
+      lost: "lost the picture",
+      never: "no picture",
+    },
+    log: options.log,
+    retryMs: options.retryMs,
+    maxRetryMs: options.maxRetryMs,
+  });
   const headers = settings.headers ?? {};
   const closing = new AbortController();
   let viaFfmpeg = !isHttp(url);
   let live = false;
-  let everLive = false;
-  let reported = false;
   let toldTooLarge = false;
   /** A camera's pictures above what Varys decodes are said once, with what helps. */
   const checkSize = (jpeg: Uint8Array) => {
@@ -432,7 +437,6 @@ export function startNetworkCamera(
   };
 
   const run = async () => {
-    let delay = retryMs;
     while (!closing.signal.aborted) {
       const attempt = new AbortController();
       const signal = AbortSignal.any([closing.signal, attempt.signal]);
@@ -448,11 +452,7 @@ export function startNetworkCamera(
       const onPicture = (jpeg: Uint8Array) => {
         if (signal.aborted) return;
         watch();
-        delay = retryMs;
-        if (!everLive) options.log(`${name}: camera on`);
-        else if (reported) options.log(`${name}: the picture is back`);
-        everLive = true;
-        reported = false;
+        retries.working();
         setLive(true);
         checkSize(jpeg);
         options.onPicture(jpeg);
@@ -486,7 +486,7 @@ export function startNetworkCamera(
         clearTimeout(watchdog);
       }
       if (closing.signal.aborted) return;
-      if (failure instanceof NotPictures && !everLive) {
+      if (failure instanceof NotPictures && !retries.everWorked) {
         // Something ffmpeg may understand, such as an HLS or MP4 stream. A camera that has sent
         // pictures over HTTP and then answers a page, while it starts up or after its login
         // expires, is only failing for now, so it is tried again over HTTP like any failure.
@@ -500,17 +500,8 @@ export function startNetworkCamera(
         );
         return;
       }
-      if (!reported) {
-        const reason = stalled
-          ? `nothing for ${Math.round(stallMs / 1000)} seconds`
-          : reasonOf(failure);
-        options.log(
-          `${name}: ${everLive ? "lost the picture" : "no picture"} (${hideSecrets(reason, settings)}); trying again`,
-        );
-        reported = true;
-      }
-      await wait(delay, closing.signal);
-      delay = Math.min(delay * 2, maxRetryMs);
+      const reason = stalled ? quietFor(stallMs) : hideSecrets(reasonOf(failure), settings);
+      await wait(retries.failed(reason), closing.signal);
     }
   };
   void run();

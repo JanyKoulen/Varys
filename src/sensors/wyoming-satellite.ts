@@ -6,6 +6,7 @@ import { type DeviceKind, type DeviceTools, deviceIdFrom, deviceName } from "./d
 import type { SpeechPlayer } from "./hub.js";
 import { createResampler, floatToPcm16, pcm16ToMono } from "./pcm.js";
 import { createMicrophonePeer } from "./program-runner.js";
+import { createRetries, quietFor, STALL_MS } from "./retries.js";
 import {
   audioFormatSchema,
   createEventReader,
@@ -49,9 +50,6 @@ export const satelliteEntry = z
 
 export type SatelliteSettings = z.infer<typeof satelliteEntry>;
 
-const RETRY_MS = 2000;
-const MAX_RETRY_MS = 60_000;
-const STALL_MS = 20_000;
 /** How a line plays when the satellite doesn't say: wyoming-satellite's own default. */
 const DEFAULT_SPEAKER_FORMAT = { rate: 22_050, width: 2, channels: 1 };
 /** After the last of a line is sent, it has played by the time its length has passed, and this. */
@@ -93,8 +91,18 @@ export const satelliteKind: DeviceKind<SatelliteSettings> = {
     const { name } = entry;
     const where = parseAddress(entry.address) ?? { host: entry.address, port: DEFAULT_PORT };
     const speaks = entry.speaker !== false;
-    const retryMs = tools.retryMs ?? RETRY_MS;
     const stallMs = tools.stallMs ?? STALL_MS;
+    const retries = createRetries({
+      name,
+      words: {
+        on: "satellite on",
+        back: "the satellite is back",
+        lost: "lost the satellite",
+        never: "can't reach the satellite",
+      },
+      log: tools.log,
+      retryMs: tools.retryMs,
+    });
     const mic = createMicrophonePeer(16_000, entry.echoCancelling ?? !speaks);
     link.call(mic.peer);
     let connection: Connection | undefined;
@@ -102,9 +110,6 @@ export const satelliteKind: DeviceKind<SatelliteSettings> = {
     let microphone = false;
     let closed = false;
     let retry: ReturnType<typeof setTimeout> | undefined;
-    let delay = retryMs;
-    let everLive = false;
-    let reported = false;
     const say = () =>
       link.status({ camera: false, microphone, speaker: speaks && connection !== undefined });
 
@@ -168,14 +173,7 @@ export const satelliteKind: DeviceKind<SatelliteSettings> = {
       microphone = false;
       say();
       if (closed) return;
-      if (!reported) {
-        tools.log(
-          `${name}: ${everLive ? "lost the satellite" : "can't reach the satellite"} (${reason}); trying again`,
-        );
-        reported = true;
-      }
-      retry = setTimeout(open, delay);
-      delay = Math.min(delay * 2, MAX_RETRY_MS);
+      retry = setTimeout(open, retries.failed(reason));
     };
 
     const open = () => {
@@ -196,7 +194,7 @@ export const satelliteKind: DeviceKind<SatelliteSettings> = {
       const watch = () => {
         clearTimeout(watchdog);
         watchdog = setTimeout(() => {
-          ended = `nothing for ${Math.round(stallMs / 1000)} seconds`;
+          ended = quietFor(stallMs);
           next.destroy();
         }, stallMs);
       };
@@ -233,11 +231,7 @@ export const satelliteKind: DeviceKind<SatelliteSettings> = {
             mic.heard(samples, format.data.channels, format.data.rate);
             if (!microphone) {
               microphone = true;
-              delay = retryMs;
-              if (!everLive) tools.log(`${name}: satellite on`);
-              else if (reported) tools.log(`${name}: the satellite is back`);
-              everLive = true;
-              reported = false;
+              retries.working();
               say();
             }
           } else if (event.type === "ping") {

@@ -5,6 +5,7 @@ import type { DeviceTools } from "./device-kind.js";
 import { createPcm16Reader, eachLine, stopProcess } from "./helper-process.js";
 import { createResampler, floatToPcm16, pcm16ToMono } from "./pcm.js";
 import { redact } from "./redact.js";
+import { createRetries, quietFor, STALL_MS } from "./retries.js";
 
 // Running the programs that record for a device: a program device's microphone or camera, or
 // ffmpeg reading a network camera's microphone. Each is kept running, started again when it
@@ -63,9 +64,6 @@ export function failureOf(
   return command.reduce((text, argument) => redact(text, argument), said);
 }
 
-const RETRY_MS = 2000;
-const MAX_RETRY_MS = 60_000;
-const STALL_MS = 20_000;
 export interface Runner {
   /** What it is, for the log: "microphone". */
   what: string;
@@ -87,15 +85,22 @@ export interface Runner {
  */
 export function keepRunning(name: string, runner: Runner, tools: DeviceTools): () => void {
   const spawn = tools.spawn ?? spawnProcess;
-  const retryMs = tools.retryMs ?? RETRY_MS;
   const stallMs = tools.stallMs ?? STALL_MS;
+  const retries = createRetries({
+    name,
+    words: {
+      on: `${runner.what} on`,
+      back: `the ${runner.what} is back`,
+      lost: `lost its ${runner.what}`,
+      never: `no ${runner.what}`,
+    },
+    log: tools.log,
+    retryMs: tools.retryMs,
+  });
   const [program, ...args] = runner.command;
   let closed = false;
   let child: ChildProcess | undefined;
   let retry: ReturnType<typeof setTimeout> | undefined;
-  let delay = retryMs;
-  let everLive = false;
-  let reported = false;
   let live = false;
   const setLive = (now: boolean) => {
     if (live === now) return;
@@ -126,17 +131,10 @@ export function keepRunning(name: string, runner: Runner, tools: DeviceTools): (
         );
         return;
       }
-      if (!reported) {
-        const reason = stalled
-          ? `nothing for ${Math.round(stallMs / 1000)} seconds`
-          : (runner.hide ?? ((text: string) => text))(failureOf(runner.command, error, lastSaid));
-        tools.log(
-          `${name}: ${everLive ? `lost its ${runner.what}` : `no ${runner.what}`} (${reason}); trying again`,
-        );
-        reported = true;
-      }
-      retry = setTimeout(start, delay);
-      delay = Math.min(delay * 2, MAX_RETRY_MS);
+      const reason = stalled
+        ? quietFor(stallMs)
+        : (runner.hide ?? ((text: string) => text))(failureOf(runner.command, error, lastSaid));
+      retry = setTimeout(start, retries.failed(reason));
     };
     runner.onStart();
     let started: ChildProcess;
@@ -154,11 +152,7 @@ export function keepRunning(name: string, runner: Runner, tools: DeviceTools): (
       if (closed || child !== started) return;
       watch();
       if (!live) {
-        delay = retryMs;
-        if (!everLive) tools.log(`${name}: ${runner.what} on`);
-        else if (reported) tools.log(`${name}: the ${runner.what} is back`);
-        everLive = true;
-        reported = false;
+        retries.working();
         setLive(true);
       }
       runner.onOutput(chunk);
