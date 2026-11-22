@@ -138,7 +138,7 @@ export async function createThreadDetector(options: {
   await connect();
 
   return {
-    async detect(frame) {
+    async detect(frame, camera) {
       if (closing) throw new Error("The person check is closed");
       if (ready === undefined && lostAt !== undefined && now() - lostAt < RESTART_MS) {
         throw new Error("The person check stopped; it starts again shortly");
@@ -149,7 +149,7 @@ export async function createThreadDetector(options: {
       const id = nextId++;
       return new Promise<PersonDetection>((resolve, reject) => {
         pending.set(id, { resolve, reject });
-        current.postMessage({ id, frame });
+        current.postMessage({ id, frame, ...defined({ camera }) });
         watch(false);
       });
     },

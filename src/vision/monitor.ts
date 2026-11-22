@@ -67,7 +67,7 @@ export function createPresenceMonitor(options: PresenceMonitorOptions): Presence
     if (lastDigest.get(deviceId) === digest) return;
     lastDigest.set(deviceId, digest);
     options.onFrame?.(deviceId, frame);
-    const detection = await options.detector.detect(frame);
+    const detection = await options.detector.detect(frame, deviceId);
     if (!active()) return;
     options.onDetection?.(deviceId, detection);
     const event = tracker.observe(deviceId, detection.person, now());

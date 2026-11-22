@@ -16,7 +16,7 @@ import type { FaceModels } from "../../src/vision/faces.js";
 import { encodeJpeg } from "../../src/vision/image.js";
 import { models } from "../../src/vision/models.js";
 import type { FloatTensor, ModelRunner } from "../../src/vision/onnx.js";
-import { gradientImage } from "./fixtures.js";
+import { gradientImage, solidImage } from "./fixtures.js";
 
 function fakeRunner(personLogit: number, catLogit = -10) {
   const inputs: FloatTensor[] = [];
@@ -71,6 +71,7 @@ async function until(done: () => boolean) {
 function channelThread(
   runner: ModelRunner | (() => Promise<ModelRunner>),
   loadFaces?: () => Promise<FaceModels>,
+  now?: () => number,
 ) {
   const { port1, port2 } = new MessageChannel();
   const events = new EventEmitter();
@@ -78,6 +79,7 @@ function channelThread(
     port2 as unknown as DetectorPort,
     typeof runner === "function" ? runner : async () => runner,
     loadFaces,
+    now,
   );
   const thread: DetectorThread = {
     postMessage: (message) => port1.postMessage(message),
@@ -268,6 +270,77 @@ describe("createThreadDetector", () => {
     const result = await detector.detect(frame);
     expect(result.person).toBe(true);
     expect(result.faces).toBeUndefined();
+    await detector.close();
+  });
+});
+
+describe("a still, empty room", () => {
+  const room = encodeJpeg(gradientImage(320, 180), 80);
+  // Someone dark walking into the left of the view.
+  const entered = (() => {
+    const image = gradientImage(320, 180);
+    for (let y = 40; y < 180; y++) image.data.fill(20, (y * 320 + 20) * 3, (y * 320 + 70) * 3);
+    return encodeJpeg(image, 80);
+  })();
+
+  it("isn't checked again by the model while nothing moves, until a while has passed", async () => {
+    let time = 0;
+    const fake = fakeRunner(-5, 2);
+    const { thread } = channelThread(fake.runner, undefined, () => time);
+    const detector = await createThreadDetector({ start: () => thread, threshold: 0.5 });
+    const first = await detector.detect(room, "kitchen");
+    time += 1000;
+    const again = await detector.detect(room, "kitchen");
+    expect(fake.inputs).toHaveLength(1);
+    // The same answer, things in view and all, with the brightness measured afresh.
+    expect(again).toEqual(first);
+    time += 10_000;
+    await detector.detect(room, "kitchen");
+    expect(fake.inputs).toHaveLength(2);
+    await detector.close();
+  });
+
+  it("is checked as soon as something moves, and every frame while someone is in view", async () => {
+    let personLogit = -5;
+    let checks = 0;
+    const runner: ModelRunner = {
+      async run(input) {
+        checks += 1;
+        const outputs = await fakeRunner(personLogit).runner.run(input);
+        return outputs;
+      },
+      close: async () => {},
+    };
+    const { thread } = channelThread(runner);
+    const detector = await createThreadDetector({ start: () => thread, threshold: 0.5 });
+    await detector.detect(room, "kitchen");
+    personLogit = 3;
+    expect((await detector.detect(entered, "kitchen")).person).toBe(true);
+    expect((await detector.detect(entered, "kitchen")).person).toBe(true);
+    expect(checks).toBe(3);
+    await detector.close();
+  });
+
+  it("is told apart from another camera's view, and from frames that don't say whose", async () => {
+    const fake = fakeRunner(-5);
+    const { thread } = channelThread(fake.runner);
+    const detector = await createThreadDetector({ start: () => thread, threshold: 0.5 });
+    await detector.detect(room, "kitchen");
+    await detector.detect(entered, "hall");
+    await detector.detect(room, "kitchen");
+    await detector.detect(room);
+    await detector.detect(room);
+    expect(fake.inputs).toHaveLength(4);
+    await detector.close();
+  });
+
+  it("is checked again when the light changes", async () => {
+    const fake = fakeRunner(-5);
+    const { thread } = channelThread(fake.runner);
+    const detector = await createThreadDetector({ start: () => thread, threshold: 0.5 });
+    await detector.detect(encodeJpeg(solidImage(320, 180, [30, 30, 30]), 80), "kitchen");
+    await detector.detect(encodeJpeg(solidImage(320, 180, [90, 90, 90]), 80), "kitchen");
+    expect(fake.inputs).toHaveLength(2);
     await detector.close();
   });
 });

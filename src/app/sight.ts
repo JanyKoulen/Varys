@@ -121,7 +121,7 @@ export async function startSight(parts: SightParts): Promise<Sight> {
     let detectorClosed = false;
     // The monitor keeps this one; behind it, a detector that also knows faces can take over.
     const detector: ClosablePersonDetector = {
-      detect: (frame) => current.detect(frame),
+      detect: (frame, camera) => current.detect(frame, camera),
       close: () => {
         detectorClosed = true;
         return current.close();

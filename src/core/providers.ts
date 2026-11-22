@@ -105,7 +105,11 @@ export interface FaceBox {
 }
 
 export interface PersonDetector {
-  detect(frame: JpegBytes): Promise<PersonDetection>;
+  /**
+   * Checks one frame. `camera` says which camera's it is, so a detector may skip a frame of a
+   * camera whose view hasn't changed.
+   */
+  detect(frame: JpegBytes, camera?: string): Promise<PersonDetection>;
 }
 
 /** One full-quality still a camera took when asked, and a smaller copy of it to look at. */
