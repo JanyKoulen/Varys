@@ -191,6 +191,12 @@ describe("spoken approvals in config.json", () => {
     });
     expect(parseAppConfig(saved).conversation.spokenApprovals).toBe(false);
   });
+
+  it("are saved before setup made Varys's folder, making it", async () => {
+    const before = join(dir, "never-set-up", "config.json");
+    await saveSpokenApprovals(before, false);
+    expect(await readConfigFile(before)).toEqual({ conversation: { spokenApprovals: false } });
+  });
 });
 
 describe("cameras in config.json", () => {

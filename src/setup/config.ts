@@ -1,4 +1,6 @@
+import { mkdir } from "node:fs/promises";
 import { isIP } from "node:net";
+import { dirname } from "node:path";
 import { z } from "zod";
 import { type CommandAgentSpec, commandAgentSchema } from "../agents/command.js";
 import type { AgentKind, AgentSettings } from "../agents/kind.js";
@@ -378,6 +380,8 @@ export function parseAppConfig(raw: unknown): AppConfig {
 }
 
 async function writeConfigFile(path: string, config: unknown): Promise<void> {
+  // A setting can be saved before setup ever made Varys's folder, e.g. `varys use mic auto`.
+  await mkdir(dirname(path), { recursive: true, mode: 0o700 });
   await writePrivateFile(path, `${JSON.stringify(config, null, 2)}\n`);
 }
 
