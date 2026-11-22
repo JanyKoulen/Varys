@@ -394,7 +394,7 @@ const ask = tool({
     "Ask the user a short question out loud and wait for their spoken answer, for a decision you need now while they may be away from the screen. The answer is transcribed speech: it can be misheard or come from someone else in the room, so confirm before anything destructive. Returns (no answer) when nobody answers in time; in a chat Varys can message, an answer that comes later, or once the user is back, reaches you as a new message, and the result says so. If the question can wait, end your turn on it instead: Varys reads it out.",
   args: z.object({
     question: z.string().min(1).max(500).describe("The question to ask"),
-    device: z.string().exactOptional().describe("Device id; omit for the default"),
+    device: deviceArg("Speaker"),
     timeout_seconds: z
       .number()
       .int()
