@@ -214,6 +214,35 @@ describe("routine runner", () => {
     expect(agent.requests[0]?.prompt).toContain("none was available");
   });
 
+  it("doesn't hold one routine back while another for the same event runs", async () => {
+    let release: (reply: AgentReply) => void = () => {};
+    const agent = fakeAgent(async (request) =>
+      request.prompt.includes("check mail")
+        ? new Promise<AgentReply>((resolve) => {
+            release = resolve;
+          })
+        : { ok: true, spoken: "Welcome back." },
+    );
+    const runs: RoutineRun[] = [];
+    const runner = createRoutineRunner({
+      routines: () => [
+        routine("a-mail", { on: "person_entered" }, { instructions: "check mail" }),
+        routine("greet", { on: "person_entered" }, { instructions: "greet" }),
+      ],
+      agentFor: () => agent,
+      recent: createRecentEvents(),
+      framesDir: folder,
+      onRun: (run) => runs.push(run),
+    });
+
+    const handling = runner.handle(entered);
+    await vi.waitFor(() => expect(runs.map((run) => run.routine.name)).toEqual(["greet"]));
+    release({ ok: true, spoken: "Two new emails." });
+
+    // Still told in the order they matched.
+    expect((await handling).map((run) => run.spoken)).toEqual(["Two new emails.", "Welcome back."]);
+  });
+
   it("fires the greeting hook before the agent and passes the model", async () => {
     const order: string[] = [];
     const agent = fakeAgent(async (request: AgentRequest) => {

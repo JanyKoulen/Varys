@@ -116,7 +116,8 @@ Durations are a number and a unit (`s`, `m`, `h`, `d`), and can be combined: `1h
 
 A routine runs once at a time. If its event happens again while it is still running, that
 start is skipped, and `memory/recent.md` says so once per run. Several routines for the same
-event run one after another, in file-name order.
+event run at the same time, so a slow one doesn't hold back the rest; what each says is spoken
+in turn, as each finishes.
 
 ## Instructions
 

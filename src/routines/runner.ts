@@ -69,7 +69,7 @@ export type FrameAttacher = (
 ) => Promise<{ path: string; release: () => Promise<void> }>;
 
 export interface RoutineRunner {
-  /** Runs every routine the event matches, one after another. */
+  /** Runs every routine the event matches, all at once. */
   handle(event: VarysEvent): Promise<RoutineRun[]>;
   /** Handles every event published on the bus. */
   attach(bus: EventBus): Unsubscribe;
@@ -280,11 +280,34 @@ export function createRoutineRunner(options: RoutineRunnerOptions): RoutineRunne
     }
   }
 
+  /** Runs one routine for an event, once it was let start. */
+  async function runOne(routine: Routine, event: VarysEvent): Promise<RoutineRun> {
+    try {
+      options.onFire?.(routine, event);
+      // So "why did you say that?" or "why didn't you greet me?" can be answered, and the
+      // user can be pointed at the file to change.
+      options.recent.recordNote(
+        `the routine "${routine.name}" ran, as it does ${runsWhen(routine.trigger)} (routines/${routine.name}.md)`,
+      );
+      const run = await runRoutine(routine, event).catch((error: unknown) =>
+        crashed(routine, event, error),
+      );
+      const outcome = runOutcome(run);
+      if (outcome !== undefined) {
+        options.recent.recordNote(`the routine "${routine.name}" ${outcome}`);
+      }
+      options.onRun?.(run);
+      return run;
+    } finally {
+      running.delete(routine.name);
+    }
+  }
+
   async function runAll(event: VarysEvent): Promise<RoutineRun[]> {
     if (event.type !== "schedule_tick") {
       options.recent.recordEvent(event);
     }
-    const runs: RoutineRun[] = [];
+    const starting: Promise<RoutineRun>[] = [];
     for (const routine of matchRoutines(event, options.routines())) {
       if (closing.signal.aborted) break;
       const busy = running.get(routine.name);
@@ -302,27 +325,11 @@ export function createRoutineRunner(options: RoutineRunnerOptions): RoutineRunne
         continue;
       }
       running.set(routine.name, { since: clock(), turnedAway: false });
-      try {
-        options.onFire?.(routine, event);
-        // So "why did you say that?" or "why didn't you greet me?" can be answered, and the
-        // user can be pointed at the file to change.
-        options.recent.recordNote(
-          `the routine "${routine.name}" ran, as it does ${runsWhen(routine.trigger)} (routines/${routine.name}.md)`,
-        );
-        const run = await runRoutine(routine, event).catch((error: unknown) =>
-          crashed(routine, event, error),
-        );
-        const outcome = runOutcome(run);
-        if (outcome !== undefined) {
-          options.recent.recordNote(`the routine "${routine.name}" ${outcome}`);
-        }
-        runs.push(run);
-        options.onRun?.(run);
-      } finally {
-        running.delete(routine.name);
-      }
+      // All at once: a slow routine, such as a mail check, doesn't hold back a greeting for the
+      // same event. What they say is spoken in turn, as each finishes.
+      starting.push(runOne(routine, event));
     }
-    return runs;
+    return Promise.all(starting);
   }
 
   return {
