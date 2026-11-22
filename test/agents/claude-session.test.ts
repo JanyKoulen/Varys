@@ -307,6 +307,20 @@ onUser = (message) => {
     });
   });
 
+  it("reads a session killed mid-line with nothing on stderr as a crash", async () => {
+    const live = await openFake(`
+onUser = () => {
+  send({ type: "system", subtype: "init" });
+  // Killed while writing out work that mentions a limit and a login it never hit.
+  process.stdout.write('{"type":"assistant","text":"Retry on 429: usage limit reached, not logged', () =>
+    process.kill(process.pid, "SIGKILL"));
+};`);
+    expect(await live.send({ prompt: "go", timeoutMs: 5000 })).toMatchObject({
+      ok: false,
+      error: "crash",
+    });
+  });
+
   describe("when a process Claude started outlives it, holding its output", () => {
     let pidFile: string;
     beforeEach(() => {

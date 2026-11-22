@@ -508,6 +508,25 @@ ${source}
     expect(reply).toMatchObject({ ok: false, error: "crash" });
   });
 
+  it("reads a run killed with nothing on stderr as a crash, whatever its work said", async () => {
+    // E.g. the user's own rate limiter, or a page asking to log in: not why the run stopped.
+    const claude = await agentOn(`
+  const work = "export const rateLimit = { max: 429 }; // usage limit reached, not logged in";
+  process.stdout.write(JSON.stringify({ type: "assistant", text: work }) + "\\n", () =>
+    process.kill(process.pid, "SIGKILL"));`);
+    const reply = await claude.run(request({ onProgress: () => {} }));
+    expect(reply).toMatchObject({ ok: false, error: "crash" });
+  });
+
+  it("reads why a streamed run stopped from an error event, when stderr is empty", async () => {
+    const claude = await agentOn(`
+  const error = { type: "rate_limit_error", message: "Rate limit exceeded" };
+  process.stdout.write(JSON.stringify({ type: "error", error }) + "\\n");
+  process.exitCode = 1;`);
+    const reply = await claude.run(request({ onProgress: () => {} }));
+    expect(reply).toMatchObject({ ok: false, error: "rate_limit" });
+  });
+
   it("times out a run that hangs", async () => {
     const reply = await agent("hang").run(request({ timeoutMs: 300 }));
     expect(reply).toEqual({ ok: false, spoken: "", error: "timeout" });

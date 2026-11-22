@@ -6,7 +6,6 @@ import {
   clampSpoken,
   classifyFailure,
   createSpokenFieldReader,
-  errorText,
   outputTail,
   parseStructuredReply,
 } from "./reply.js";
@@ -201,6 +200,40 @@ function findResult(stdout: string): ClaudeResult | undefined {
   return result;
 }
 
+/** What an error event says: Claude Code's own, or one from the API it streams through. */
+function errorOf(event: Record<string, unknown> | undefined): string | undefined {
+  if (event?.type !== "error") return undefined;
+  const error = event.error;
+  if (typeof error === "string") return error;
+  const message = asRecord(error)?.message ?? event.message;
+  return typeof message === "string" ? message : "error";
+}
+
+/**
+ * The errors in Claude's output, for a run that stopped before its result: error events, and
+ * plain lines, which Claude prints only to say why it can't run. Every other event is the run's
+ * own work, which can mention a limit or a login without being stopped by one.
+ */
+function errorEvents(stdout: string): string {
+  const errors: string[] = [];
+  for (const line of stdout.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (trimmed === "") continue;
+    if (!trimmed.startsWith("{")) {
+      errors.push(trimmed);
+      continue;
+    }
+    try {
+      const event = asRecord(JSON.parse(trimmed));
+      const error = errorOf(event) ?? errorOf(asRecord(event?.event));
+      if (error !== undefined) errors.push(error);
+    } catch {
+      // Cut short, e.g. by a kill: not an error event.
+    }
+  }
+  return outputTail(errors.join("\n"));
+}
+
 export function claudeCodeReply(result: CommandResult): AgentReply {
   if (result.spawnError !== undefined) {
     const missing = result.spawnError.code === "ENOENT";
@@ -224,8 +257,9 @@ export function claudeCodeReply(result: CommandResult): AgentReply {
     return {
       ok: false,
       spoken: "",
-      // In stream-json, stdout is the whole run, which can mention anything: read the error.
-      error: classifyFailure(errorText(result.stderr, result.stdout)),
+      // In stream-json, stdout is the whole run, which can mention anything: read only the
+      // error. With nothing on stderr and no error event, Claude was killed or crashed.
+      error: classifyFailure(outputTail(result.stderr) || errorEvents(result.stdout)),
       detail: `claude exited with ${result.exitCode ?? result.signal}: ${outputTail(output)}`,
     };
   }
