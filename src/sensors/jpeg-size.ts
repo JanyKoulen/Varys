@@ -1,3 +1,9 @@
+/**
+ * The largest picture Varys decodes, in megapixels: a bigger one costs too much memory and time
+ * on every frame. Pictures from a paired phone or a camera above it can't be looked at.
+ */
+export const MAX_DECODE_MEGAPIXELS = 12;
+
 /** Width and height from a JPEG's start-of-frame marker, without decoding the image. */
 export function jpegSize(bytes: Uint8Array): { width: number; height: number } | undefined {
   if (bytes[0] !== 0xff || bytes[1] !== 0xd8) return undefined;

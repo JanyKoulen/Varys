@@ -233,6 +233,38 @@ describe("startNetworkCamera over http", () => {
     );
   });
 
+  it("says once when its pictures are larger than Varys can look at", async () => {
+    // Only the frame header matters here: 7680 × 2160, a panoramic outdoor camera's snapshot.
+    const big = new Uint8Array([
+      0xff,
+      0xd8,
+      0xff,
+      0xc0,
+      0x00,
+      0x11,
+      0x08,
+      0x08,
+      0x70,
+      0x1e,
+      0x00,
+      0x03,
+      ...new Array(9).fill(0),
+      0xff,
+      0xd9,
+    ]);
+    const { server, url } = await serve((_request, response) => {
+      response.writeHead(200, { "content-type": "image/jpeg" });
+      response.end(big);
+    });
+    servers.push(server);
+    const seen = watch(url, 20);
+    await vi.waitFor(() => expect(seen.pictures.length).toBeGreaterThan(2));
+    const told = seen.lines.filter((line) => line.includes("megapixels"));
+    expect(told).toEqual([
+      "Front door: its pictures are 7680 × 2160 (16.6 megapixels), more than the 12 Varys can look at; set the camera to send smaller ones, or give Varys its RTSP stream, which ffmpeg makes smaller",
+    ]);
+  });
+
   it("says once when the picture is lost, and when it is back", async () => {
     let up = true;
     const { server, url } = await serve((_request, response) => {

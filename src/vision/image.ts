@@ -1,5 +1,6 @@
 import jpeg from "jpeg-js";
 import type { JpegBytes } from "../core/providers.js";
+import { MAX_DECODE_MEGAPIXELS } from "../sensors/jpeg-size.js";
 
 /** Packed 8-bit RGB pixels, row by row. */
 export interface RgbImage {
@@ -14,7 +15,10 @@ export interface DecodeLimits {
 }
 
 // Frames can come from a paired phone, so cap what a single frame may cost to decode.
-const defaultLimits = { maxMegapixels: 12, maxMemoryMb: 256 } satisfies Required<DecodeLimits>;
+const defaultLimits = {
+  maxMegapixels: MAX_DECODE_MEGAPIXELS,
+  maxMemoryMb: 256,
+} satisfies Required<DecodeLimits>;
 
 export function decodeJpeg(bytes: JpegBytes, limits: DecodeLimits = {}): RgbImage {
   const { width, height, data } = jpeg.decode(bytes, {

@@ -3,6 +3,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { z } from "zod";
 import { type DeviceKind, deviceIdFrom, deviceName } from "./device-kind.js";
 import { eachLine } from "./helper-process.js";
+import { jpegSize, MAX_DECODE_MEGAPIXELS } from "./jpeg-size.js";
 import { createJpegSplitter, isJpeg } from "./jpeg-stream.js";
 import { createMicrophonePeer, keepRunning } from "./program-runner.js";
 import { decoded, redact } from "./redact.js";
@@ -391,6 +392,19 @@ export function startNetworkCamera(
   let live = false;
   let everLive = false;
   let reported = false;
+  let toldTooLarge = false;
+  /** A camera's pictures above what Varys decodes are said once, with what helps. */
+  const checkSize = (jpeg: Uint8Array) => {
+    if (toldTooLarge) return;
+    const size = jpegSize(jpeg);
+    if (size === undefined) return;
+    const megapixels = (size.width * size.height) / 1_000_000;
+    if (megapixels <= MAX_DECODE_MEGAPIXELS) return;
+    toldTooLarge = true;
+    options.log(
+      `${name}: its pictures are ${size.width} × ${size.height} (${megapixels.toFixed(1)} megapixels), more than the ${MAX_DECODE_MEGAPIXELS} Varys can look at; set the camera to send smaller ones, or give Varys its RTSP stream, which ffmpeg makes smaller`,
+    );
+  };
 
   const setLive = (now: boolean) => {
     if (live === now) return;
@@ -421,6 +435,7 @@ export function startNetworkCamera(
         everLive = true;
         reported = false;
         setLive(true);
+        checkSize(jpeg);
         options.onPicture(jpeg);
       };
       watch();
