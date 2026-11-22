@@ -1504,6 +1504,39 @@ describe("live voice", () => {
     ]);
   });
 
+  it("still says Claude's answer when the live voice's connection drops while it works", async () => {
+    let finish: (text: string) => void = () => {};
+    let aborted = false;
+    const t = setup({
+      route: async () => ({
+        answer: (onText, signal) =>
+          new Promise<string>((resolve) => {
+            finish = (text) => {
+              onText(text);
+              resolve(text);
+            };
+            signal.addEventListener("abort", () => {
+              aborted = true;
+              resolve("");
+            });
+          }),
+      }),
+    });
+    t.live.watch("computer");
+    t.wake("computer");
+    await flush();
+    const session = t.conversation.sessions[0];
+    await handOn(session, "Find the cheapest flight to Lisbon next Friday.");
+    await flush();
+    // The live voice's socket drops, e.g. a Wi-Fi blip, while Claude still searches.
+    session?.end("connection_lost");
+    await flush();
+    finish("The cheapest is TAP at 89 euros.");
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(aborted).toBe(false);
+    expect(t.spoken).toEqual(["The cheapest is TAP at 89 euros."]);
+  });
+
   it("says why it can't hear the user when the live voice can't connect", async () => {
     const reasons: string[] = [];
     const t = setup({

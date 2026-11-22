@@ -344,7 +344,9 @@ export function createConversation(parts: ConversationParts): Conversation {
     over = true;
     stayingOpen.stop();
     stopTranscripts();
-    stopAnswers();
+    // Varys closing it stops Claude's work. The live voice going away by itself, e.g. its
+    // connection dropping, doesn't: Claude's answer is still said, in Varys's own voice.
+    if (closedBecause !== undefined) stopAnswers();
     userMayBeDone();
     turns.close();
     fillers.close();
