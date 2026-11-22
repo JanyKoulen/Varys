@@ -620,6 +620,30 @@ describe("doctor", () => {
     expect(said).not.toContain("Garden");
   });
 
+  it("notes a program that gives a device no microphone or camera, until it is back", async () => {
+    await healthy();
+    const { logs } = paths();
+    await mkdir(logs, { recursive: true });
+    await writeFile(
+      join(logs, "varys-2026-10-23.log"),
+      [
+        "==== Varys started Fri",
+        "  server: Kitchen: no microphone (arecord: main:850: audio open error: Device or resource busy); trying again",
+        "  server: Porch: rpicam-vid isn't installed, or isn't on the PATH; install it and start Varys again",
+        "  server: Desk: microphone on",
+        "  server: Desk: lost its microphone (nothing for 20 seconds); trying again",
+        "  server: Desk: the microphone is back",
+        "Varys is running.",
+      ].join("\n"),
+    );
+    await doctor(deps());
+    const said = lines.join("\n");
+    expect(said).toContain("Kitchen: no microphone (arecord: main:850");
+    expect(said).toContain("Porch: rpicam-vid isn't installed");
+    expect(said).toContain("`programs` in config.json");
+    expect(said).not.toContain("Desk");
+  });
+
   it("checks each open session's inbox without writing to it", async () => {
     await healthy();
     const probed: string[] = [];

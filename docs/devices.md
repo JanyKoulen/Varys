@@ -1,6 +1,6 @@
 # How a device talks to Varys
 
-Anything that can open a secure WebSocket can be Varys's microphone, camera or speaker: a phone's browser (the console's QR code does this for you), a Raspberry Pi with a USB speakerphone, or a small board with a microphone. This page is the whole protocol. A camera on the network, or a USB camera on a computer without a screen, needs none of it: Varys reads it by its address (see [Cameras by address](#cameras-by-address)). [examples/plain-device.py](examples/plain-device.py) is a working microphone and speaker for a Linux board in about a hundred lines.
+Anything that can open a secure WebSocket can be Varys's microphone, camera or speaker: a phone's browser (the console's QR code does this for you), a Raspberry Pi with a USB speakerphone, or a small board with a microphone. This page is the whole protocol. A camera on the network, or a USB camera on a computer without a screen, needs none of it: Varys reads it by its address (see [Cameras by address](#cameras-by-address)). Nor does anything a program on this computer can record or play (see [Any program as a microphone, speaker or camera](#any-program-as-a-microphone-speaker-or-camera)). [examples/plain-device.py](examples/plain-device.py) is a working microphone and speaker for a Linux board in about a hundred lines.
 
 ## 1. Get a pairing code
 
@@ -134,6 +134,41 @@ A camera that can't connect to Varys is read by Varys instead. List it under `ca
 - `name` is how Varys names the camera, as a paired device's name. Each camera is a device with only a camera, so `varys use camera "Front door"` picks it, and a place lists it in its `devices`.
 
 When a camera stops sending pictures, Varys says so once in its log, keeps trying (less often the longer it is gone) and says when the picture is back. `varys doctor` mentions a camera that has no picture. The password stays in `config.json`, which only your user can read; Varys never writes it to its log.
+
+## Any program as a microphone, speaker or camera
+
+Anything that can record, play or film from the command line can be a device: a USB or Bluetooth microphone, a Bluetooth speaker such as an Amazon Echo paired with the computer, a Snapcast pipe that plays in every room, a Raspberry Pi's camera, or the microphone of a camera on the network. List it under `programs` in `~/.varys/config.json` and start Varys again:
+
+```json
+"programs": [
+  { "name": "Kitchen mic", "microphone": "arecord -q -D plughw:1,0 -r 16000 -c 1 -f S16_LE -t raw" },
+  { "name": "Echo", "speaker": "paplay --raw --rate=16000 --channels=1 --format=s16le --device=bluez_output.F0_27_2D_00_00_00.1" },
+  { "name": "Porch camera", "camera": "rpicam-vid -t 0 -n --codec mjpeg --width 1280 --height 720 --framerate 2 -o -" }
+]
+```
+
+- `microphone` is a program that writes what it hears to its output, as raw 16-bit signed little-endian samples, one channel, at `sampleRate`.
+- `speaker` is a program that plays what it reads from its input, in the same form. Varys starts it for each line it says and the line has played when the program ends, so the speaker is free in between. A program that exits with an error fails the line, and Varys says why in its log.
+- `camera` is a program that writes JPEG pictures to its output, one after the other, as an MJPEG stream or `ffmpeg -f image2pipe -c:v mjpeg -` does. One or two a second is plenty.
+- `sampleRate` is from 8000 to 48000 samples a second, the same both ways; 16000 by default.
+- `echoCancelling: true` when the device's microphone doesn't hear its own speaker (headphones, or a speakerphone that cancels echo). Otherwise Varys doesn't listen to that microphone while it talks through that speaker.
+
+One entry can have any of the three. Each program is a command, split at spaces, with quotes around an argument that holds spaces (`--device="USB Audio"`), or a list of arguments (`["arecord", "-r", "16000"]`). It runs as it is, never through a shell, so a pipe needs `sh -c "…"`. A microphone or camera program that stops is started again, less often the longer it keeps stopping; Varys says so once in its log, and `varys doctor` mentions it. A password in a program's arguments, such as a camera's address, stays out of the log.
+
+Some programs that work:
+
+| Device | Program |
+|---|---|
+| A microphone on Linux | `arecord -q -D plughw:1,0 -r 16000 -c 1 -f S16_LE -t raw` (`arecord -l` lists them), or `parec --raw --rate=16000 --channels=1 --format=s16le --device=<source>` (`pactl list short sources`) |
+| A speaker on Linux, Bluetooth too | `paplay --raw --rate=16000 --channels=1 --format=s16le --device=<sink>` (`pactl list short sinks`), or `aplay -q -r 16000 -c 1 -f S16_LE -t raw` |
+| A microphone or speaker on a Mac or Windows | [SoX](https://sourceforge.net/projects/sox/): `rec -q -t raw -r 16000 -e signed -b 16 -c 1 -` and `play -q -t raw -r 16000 -e signed -b 16 -c 1 -` |
+| A camera's own microphone | `ffmpeg -loglevel error -rtsp_transport tcp -i rtsp://user:password@192.168.1.20:554/stream2 -vn -ac 1 -ar 16000 -f s16le -` |
+| Every room through Snapcast | `ffmpeg -loglevel error -f s16le -ar 16000 -ac 1 -i - -ar 48000 -ac 2 -f s16le -y /tmp/snapfifo` (the snapserver's pipe) |
+| A Raspberry Pi camera | `rpicam-vid -t 0 -n --codec mjpeg --width 1280 --height 720 --framerate 2 -o -` |
+
+An Amazon Echo or a Google Nest speaker keeps its microphone to itself, so it can be Varys's speaker but not its microphone. Pair an Echo with the computer over Bluetooth ("Alexa, pair Bluetooth") and use it as above, or pick it as the computer's own speaker; a Google speaker is easier still (see [Cast speakers](#cast-speakers)).
+
+Each program device is a device like any other: `varys use microphone "Kitchen mic"` picks it, and a place lists it in its `devices`.
 
 ## Cast speakers
 

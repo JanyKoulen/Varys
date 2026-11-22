@@ -201,7 +201,7 @@ describe("spoken approvals in config.json", () => {
 
 describe("cameras in config.json", () => {
   it("has none by default", () => {
-    expect(parseAppConfig({}).addedDevices).toEqual({ cameras: [] });
+    expect(parseAppConfig({}).addedDevices).toEqual({ cameras: [], programs: [] });
   });
 
   it("takes cameras by address, network or USB", () => {
@@ -236,7 +236,7 @@ describe("cameras in config.json", () => {
           { name: "front-door", url: "rtsp://cam/2" },
         ],
       }),
-    ).toThrow(/each camera needs a name of its own[\s\S]*cameras\[1\]\.name/);
+    ).toThrow(/each camera needs a name no other device has[\s\S]*cameras\[1\]\.name/);
     expect(() => parseAppConfig({ cameras: [{ name: "Garage", url: "192.168.1.20" }] })).toThrow(
       /rtsp:\/\/…[\s\S]*cameras\[0\]\.url/,
     );
@@ -246,6 +246,28 @@ describe("cameras in config.json", () => {
     expect(() =>
       parseAppConfig({ cameras: [{ name: "", url: "rtsp://cam/1" }], findSpeakers: "yes" }),
     ).toThrow(/findSpeakers[\s\S]*cameras\[0\]\.name/);
+  });
+});
+
+describe("programs in config.json", () => {
+  it("takes a program as a microphone, speaker or camera", () => {
+    const programs = [
+      { name: "Kitchen mic", microphone: "arecord -q -r 16000 -c 1 -f S16_LE -t raw" },
+      { name: "Echo", speaker: ["paplay", "--raw"], sampleRate: 24_000, echoCancelling: true },
+    ];
+    expect(parseAppConfig({ programs }).addedDevices.programs).toEqual(programs);
+  });
+
+  it("wants a program for something, and a name no camera has", () => {
+    expect(() => parseAppConfig({ programs: [{ name: "Mic" }] })).toThrow(
+      /microphone, speaker or camera/,
+    );
+    expect(() =>
+      parseAppConfig({
+        cameras: [{ name: "Porch", url: "rtsp://cam/1" }],
+        programs: [{ name: "porch", microphone: "parec" }],
+      }),
+    ).toThrow(/each program needs a name no other device has[\s\S]*programs\[0\]\.name/);
   });
 });
 

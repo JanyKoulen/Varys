@@ -26,7 +26,7 @@ From the bottom up:
 | Layer | Folder | What it does |
 |---|---|---|
 | 1 | `core` | The words every part shares: events (`events.ts`), the interfaces Varys plugs parts in through (`providers.ts`: microphones, cameras, speech, agents), the event bus, paths, private files, the trace file, model downloads, small helpers. Imports nothing else. |
-| 2 | `sensors` | Devices: the hub for paired phones and boards, the Mac's and other computers' own audio, Cast speakers, and the devices config.json adds, one kind per file (`network-camera.ts`; listed in `device-kinds.ts`, the contract in `device-kind.ts`). `sensors/page` is the phone's browser page. |
+| 2 | `sensors` | Devices: the hub for paired phones and boards, the Mac's and other computers' own audio, Cast speakers, and the devices config.json adds, one kind per file (`network-camera.ts`, `program-device.ts` for any program; listed in `device-kinds.ts`, the contract in `device-kind.ts`). `sensors/page` is the phone's browser page. |
 | 2 | `memory` | Varys's own files: the user's profile, recent events, the shelf of sessions and tasks, the day's session. |
 | 3 | `voice` | Between sound and words: wake word, hearing, speech-to-text, text-to-speech, the live voice. `src/voice/README.md` maps its files. |
 | 3 | `vision` | Between frames and meaning: person, face and object detection, presence, key frames. |

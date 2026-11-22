@@ -11,6 +11,7 @@ import { soundEventNames } from "../core/sounds.js";
 import { errorCode, errorMessage, isRecord, recordOrEmpty } from "../core/unknown.js";
 import { type CastSpeakerSettings, castSpeakerDeviceId } from "../sensors/cast-speaker.js";
 import type { ComputerAudioSettings } from "../sensors/computer-audio.js";
+import { deviceIdFrom } from "../sensors/device-kind.js";
 import { type AddedDevices, deviceKinds } from "../sensors/device-kinds.js";
 import { type PlaceSettings, type Role, roles } from "../server/places.js";
 import { pickedKeys } from "../voice/config.js";
@@ -277,16 +278,17 @@ const addedDevicesSchema = z
     Object.fromEntries(deviceKinds.map((kind) => [kind.key, z.array(kind.entry).default([])])),
   )
   .superRefine((lists, context) => {
+    // By name, not only by id: `varys use` and the user's voice pick a device by its name.
     const seen = new Set<string>();
     for (const kind of deviceKinds) {
       (lists[kind.key] ?? []).forEach((entry, index) => {
-        const id = kind.deviceId(entry);
-        if (!seen.has(id)) seen.add(id);
+        const name = deviceIdFrom("device", entry.name);
+        if (!seen.has(name)) seen.add(name);
         else {
           context.addIssue({
             code: "custom",
             path: [kind.key, index, "name"],
-            message: `each ${kind.noun} needs a name of its own`,
+            message: `each ${kind.noun} needs a name no other device has`,
           });
         }
       });

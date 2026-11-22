@@ -912,7 +912,10 @@ async function checkAudio(deps: DoctorDependencies, { pass, note, problem }: Rep
   if (failed.length === 0 && gaps.length === 0) pass("Audio: no failed calls or dropouts today");
 }
 
-/** Cameras Varys reads by address say when they send no picture, and when it is back. */
+/**
+ * Cameras Varys reads by address, and programs that are a device's microphone or camera, say
+ * when they send nothing, and when they are back.
+ */
 async function checkCameras(deps: DoctorDependencies, { note }: Report) {
   const today = traceFilePath(deps.paths.logs, (deps.now ?? (() => new Date()))());
   const lines = (await readFile(today, "utf8").catch(() => "")).split("\n");
@@ -924,8 +927,27 @@ async function checkCameras(deps: DoctorDependencies, { note }: Report) {
         line,
       );
     if (said?.[1] !== undefined) last.set(said[1], line.slice(line.indexOf(said[1])).trim());
+    const program =
+      /server: (.+?): (?:no (microphone|camera) \(|lost its (microphone|camera) |(microphone|camera) on$|the (microphone|camera) is back|.+ isn't installed, or isn't on the PATH)/.exec(
+        line,
+      );
+    if (program?.[1] !== undefined) {
+      const what = program[2] ?? program[3] ?? program[4] ?? program[5] ?? "program";
+      last.set(`${program[1]} ${what}`, line.slice(line.indexOf(program[1])).trim());
+    }
   }
   for (const line of last.values()) {
+    if (
+      /: (no (microphone|camera) \(|lost its (microphone|camera) |\S+ isn't installed, or isn't on the PATH)/.test(
+        line,
+      )
+    ) {
+      note(
+        `${line.slice(0, 240)}. Check its program under \`programs\` in config.json: run it in a ` +
+          "terminal to see what it says.",
+      );
+      continue;
+    }
     if (line.includes("with ffmpeg")) {
       note(
         `${line.slice(0, 240)} (\`sudo apt install ffmpeg\` on Debian, Ubuntu or Raspberry Pi OS).`,

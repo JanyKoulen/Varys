@@ -1,7 +1,7 @@
 import { type ChildProcess, spawn as spawnProcess } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { z } from "zod";
-import { type DeviceKind, deviceName } from "./device-kind.js";
+import { type DeviceKind, deviceIdFrom, deviceName } from "./device-kind.js";
 import { eachLine } from "./helper-process.js";
 
 // A camera that Varys reads by its address instead of one that connects to it: a camera on the
@@ -31,12 +31,7 @@ export const DEFAULT_FRAMES_PER_SECOND = 2;
 
 /** A camera's device id, from its name: "Front door" is "camera-front-door". */
 export function cameraDeviceId(name: string): string {
-  const slug = name
-    .normalize("NFKD")
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "");
-  return `camera-${slug === "" ? createHash("sha256").update(name).digest("hex").slice(0, 8) : slug}`;
+  return deviceIdFrom("camera", name);
 }
 
 /** Whether ffmpeg, rather than Varys itself, reads the camera. */

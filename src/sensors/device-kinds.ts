@@ -1,9 +1,10 @@
 import type { DeviceEntry, DeviceKind, DeviceTools } from "./device-kind.js";
 import type { SensorHub } from "./hub.js";
 import { networkCameraKind } from "./network-camera.js";
+import { programDeviceKind } from "./program-device.js";
 
 /** The kinds of device the user can add to config.json, each under its own key. */
-export const deviceKinds: readonly DeviceKind[] = [networkCameraKind];
+export const deviceKinds: readonly DeviceKind[] = [networkCameraKind, programDeviceKind];
 
 /**
  * The devices config.json adds, by their kind's key, e.g. `{ cameras: [...] }`, each entry as

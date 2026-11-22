@@ -1,4 +1,5 @@
 import type { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import { z } from "zod";
 import type { AttachedSensor } from "./hub.js";
 
@@ -18,6 +19,19 @@ export interface DeviceEntry {
 
 /** A device's name in its entry: short enough to say and to show in a list. */
 export const deviceName = z.string().trim().min(1).max(40);
+
+/**
+ * A device's id from its kind's prefix and its name: "Front door" is "camera-front-door". A name
+ * with no letters or digits to spell it with, such as "車庫", gets a short hash of itself.
+ */
+export function deviceIdFrom(prefix: string, name: string): string {
+  const slug = name
+    .normalize("NFKD")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  return `${prefix}-${slug === "" ? createHash("sha256").update(name).digest("hex").slice(0, 8) : slug}`;
+}
 
 /**
  * What a kind does with one of its devices: say what it has as that comes and goes, hand on its

@@ -414,14 +414,16 @@ export function createSensorHub(options: SensorHubOptions = {}): SensorHub {
             for (const handler of audioHandlers.get(deviceId) ?? []) handler(samples);
           });
           // A device that hears its own speaker would hand Varys's voice back as the user's,
-          // so while Varys talks there it hears silence instead.
+          // so while Varys talks there, through the call or a player of its own, it hears
+          // silence instead.
           let deafUntil = 0;
           const heard =
             peer.echoCancelling !== false
               ? hear
               : (samples: Int16Array) => {
                   const at = now();
-                  if (session.mixer.speaking()) deafUntil = at + ECHO_TAIL_MS;
+                  const playing = session.player !== undefined && activePlayback.has(deviceId);
+                  if (session.mixer.speaking() || playing) deafUntil = at + ECHO_TAIL_MS;
                   hear(at < deafUntil ? new Int16Array(samples.length) : samples);
                 };
           peer.onClose(() => {
