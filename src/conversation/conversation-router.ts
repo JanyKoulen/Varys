@@ -1,6 +1,7 @@
 import { basename } from "node:path";
 import type { AgentStatus } from "../chats/agent-registry.js";
-import { type Switchboard, statusLine } from "../chats/switchboard.js";
+import type { Switchboard } from "../chats/switchboard.js";
+import { statusLine } from "../chats/switchboard-words.js";
 import { defined } from "../core/defined.js";
 import type { ShelfEntry } from "../memory/shelf.js";
 import {

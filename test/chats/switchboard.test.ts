@@ -2,16 +2,15 @@ import { describe, expect, it, vi } from "vitest";
 import type { InboxResult } from "../../src/agents/session-inbox.js";
 import { createAgentRegistry } from "../../src/chats/agent-registry.js";
 import type { JudgedLine } from "../../src/chats/moment-judge.js";
+import { createSwitchboard, type SwitchboardParts } from "../../src/chats/switchboard.js";
 import {
   bundle,
-  createSwitchboard,
   doneLine,
   headline,
   pick,
-  type SwitchboardParts,
   spokenName,
   statusLine,
-} from "../../src/chats/switchboard.js";
+} from "../../src/chats/switchboard-words.js";
 
 /** What the live voice hands on: the user's words, as heard. */
 const task = (said: string) => said;
