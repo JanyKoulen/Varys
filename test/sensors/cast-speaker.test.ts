@@ -293,6 +293,40 @@ describe("cast speakers from config.json", () => {
     while (!attached.has("cast-tv-speaker")) await new Promise((resolve) => setTimeout(resolve, 5));
   });
 
+  it("follows a speaker to the new address the network gives it", async () => {
+    const before = await fakeSpeaker();
+    const after = await fakeSpeaker();
+    let where = await before.where();
+    const attached = new Map<string, SpeechPlayer>();
+    const logged: string[] = [];
+    const speakers = startCastSpeakers([{ name: "Kitchen speaker" }], {
+      attach: (id, player) => {
+        attached.set(id, player);
+        return { detach: () => attached.delete(id) };
+      },
+      find: async () => [{ name: "Kitchen speaker", ...where }],
+      log: (line) => logged.push(line),
+      searchMs: 20,
+    });
+    cleanup.push(
+      () => speakers.close(),
+      () => before.server.close(),
+      () => after.server.close(),
+    );
+    while (!attached.has("cast-kitchen-speaker")) {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+    await attached.get("cast-kitchen-speaker")?.play(line());
+    where = await after.where();
+    while (!logged.includes("Kitchen speaker is at a new address on the network now")) {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+    // The connection to the old address is closed, so the next line goes to the new one.
+    await attached.get("cast-kitchen-speaker")?.play(line());
+    expect(before.fetched).toHaveLength(1);
+    expect(after.fetched).toHaveLength(1);
+  });
+
   it("says once what to do when the speaker answers but can't get Varys's voice", async () => {
     const speaker = await fakeSpeaker({ breaks: true });
     const attached = new Map<string, SpeechPlayer>();

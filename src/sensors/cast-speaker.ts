@@ -196,6 +196,8 @@ export interface CastPlayer extends SpeechPlayer {
    * there, such as music cast from a phone, and false once it is free again. Until `close`.
    */
   watch(onBusy: (busy: boolean) => void): void;
+  /** The speaker is at another address now: its connections close, so the next go there. */
+  moved(): void;
   close(): void;
 }
 
@@ -578,6 +580,16 @@ export function createCastSpeaker(options: {
       watching = onBusy;
       void startWatching();
     },
+    moved() {
+      // Nothing answers at the old address, so there is no player there to stop.
+      link?.close();
+      link = undefined;
+      mine = false;
+      control?.close();
+      control = undefined;
+      // Watching starts again, at the new address.
+      watcher?.close();
+    },
     async play(audio, signal) {
       const wav = await wavOf(audio, signal);
       if (wav === undefined || signal?.aborted === true) return;
@@ -777,7 +789,9 @@ export function startCastSpeakers(
 
   const look = async () => {
     const missing = speakers.filter((speaker) => !attached.has(speaker.name));
-    if (everyFound || missing.some((speaker) => speaker.address === undefined)) {
+    // Speakers found by name are looked for even while they are devices, as the router may
+    // give one a new address, e.g. after a power cut.
+    if (everyFound || speakers.some((speaker) => speaker.address === undefined)) {
       const devices = await options.find().catch(() => []);
       for (const device of devices) {
         const known = speakers.some(
@@ -790,13 +804,24 @@ export function startCastSpeakers(
           options.log(`found the Cast speaker ${device.name}; Varys speaks there once it's picked`);
         }
       }
-      for (const speaker of missing) {
-        if (speaker.address !== undefined) continue;
+      for (const speaker of speakers) {
+        if (speaker.address !== undefined || closed) continue;
         const name = speaker.name.toLowerCase();
-        const device = devices.find((each) => each.name.toLowerCase() === name);
+        const named = devices.filter((each) => each.name.toLowerCase() === name);
+        const device = named[0];
         if (device === undefined) continue;
+        if (!attached.has(speaker.name)) {
+          found.set(speaker.name, { address: device.address, port: device.port });
+          attachSpeaker(speaker);
+          continue;
+        }
+        const was = found.get(speaker.name);
+        if (named.some((each) => each.address === was?.address && each.port === was?.port)) {
+          continue;
+        }
         found.set(speaker.name, { address: device.address, port: device.port });
-        attachSpeaker(speaker);
+        players.get(speaker.name)?.moved();
+        options.log(`${speaker.name} is at a new address on the network now`);
       }
     }
     for (const speaker of missing) {
