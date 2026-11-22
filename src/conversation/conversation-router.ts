@@ -364,8 +364,11 @@ export function createRouter(parts: RouterParts): Router {
   const remember = (folder: string, words: string) => {
     recent = { folder, words, at: now() };
   };
-  /** Words for a task waiting for the user to say which of several folders they meant. */
-  let choice: { words: string; folders: string[]; at: number } | undefined;
+  /**
+   * Words waiting for the user to say which of several folders they meant. `named`: the folders
+   * are projects the words named, and the answer sends them on as words naming that one would.
+   */
+  let choice: { words: string; folders: string[]; named: boolean; at: number } | undefined;
   /** When the user's words last reached the router. */
   let heardAt = Number.NEGATIVE_INFINITY;
   /** When the general chat's last answer came in, and whether it asked the user something. */
@@ -470,7 +473,7 @@ export function createRouter(parts: RouterParts): Router {
       if (task === "") return { say: "What should the task be?" };
       // Never guess between folders: the user says which.
       if (found.length > 1) {
-        choice = { words: task, folders: found, at: now() };
+        choice = { words: task, folders: found, named: false, at: now() };
         return {
           say: `There are ${found.length}: ${found.map(describeFolder).join(", or ")}. Which one?`,
         };
@@ -506,7 +509,18 @@ export function createRouter(parts: RouterParts): Router {
       const open = choice;
       choice = undefined;
       if (open !== undefined && now() - open.at <= 2 * 60_000) {
-        const folder = pickFolder(words, open.folders);
+        // Varys asked by the projects' names, so the answer may be a name or a word for one.
+        const byName = open.named
+          ? (parts.projects?.(words) ?? []).filter((project) =>
+              open.folders.includes(project.folder),
+            )
+          : [];
+        const folder = byName.length === 1 ? byName[0]?.folder : pickFolder(words, open.folders);
+        // A request naming projects goes on as one naming the picked project would: into the
+        // chat open there. "Start a task in the game" starts a new one.
+        if (folder !== undefined && open.named) {
+          return inProject(open.words, withoutLeadIn(open.words), folder);
+        }
         if (folder !== undefined) return startTask(open.words, folder);
         parts.log?.("the user didn't pick one of the folders; dropped the task");
       }
@@ -533,7 +547,12 @@ export function createRouter(parts: RouterParts): Router {
       const named = sameChat.test(words) ? [] : (parts.projects?.(words) ?? []);
       if (named.length > 1) {
         // Never guess between projects: the user says which.
-        choice = { words: said.trim(), folders: named.map((project) => project.folder), at: now() };
+        choice = {
+          words: said.trim(),
+          folders: named.map((project) => project.folder),
+          named: true,
+          at: now(),
+        };
         const names = named.map((project) => project.name);
         return { say: `Your ${names.slice(0, -1).join(", ")} or ${names.at(-1)}?` };
       }

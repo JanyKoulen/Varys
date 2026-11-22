@@ -328,6 +328,17 @@ describe("folderMatches", () => {
       ]);
     });
 
+    it("takes the project's name as the answer, though its folder is called something else", async () => {
+      const t = setup({ projects });
+      expect(says(await t.route("copy the website's prices to the shop"))).toBe(
+        "Your personal-website or shop?",
+      );
+      await t.route("the personal website");
+      expect(t.started).toEqual([
+        { words: "copy the website's prices to the shop", folder: site.folder, fresh: true },
+      ]);
+    });
+
     it("leaves 'my chat in the website' to Claude, which knows the user's chats", async () => {
       const t = setup({ projects });
       await t.route("send that to my chat in the website");
@@ -382,6 +393,23 @@ describe("folderMatches", () => {
             words: "add a pause menu",
             fresh: true,
             title: "add a pause menu",
+          },
+        ]);
+      });
+
+      it("puts a request naming two projects into the picked one's open chat, not a new one", async () => {
+        const c = chats();
+        const t = setup({ projects, toProject: c.toProject });
+        expect(says(await t.route("copy the website's prices to the shop"))).toBe(
+          "Your personal-website or shop?",
+        );
+        await t.route("the shop");
+        expect(c.sent).toEqual([
+          {
+            folder: shop.folder,
+            words: "copy the website's prices to the shop",
+            fresh: false,
+            title: "copy the website's prices to the shop",
           },
         ]);
       });
