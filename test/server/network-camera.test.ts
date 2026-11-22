@@ -29,10 +29,12 @@ describe("a network camera", () => {
     await new Promise<void>((resolve) => camera.listen(0, "127.0.0.1", resolve));
     const port = (camera.address() as AddressInfo).port;
     t = await startTestServer({
-      cameras: [
-        { name: "Front door", url: `http://127.0.0.1:${port}/snap.jpg`, framesPerSecond: 5 },
-      ],
-      cameraOptions: { retryMs: 20 },
+      addedDevices: {
+        cameras: [
+          { name: "Front door", url: `http://127.0.0.1:${port}/snap.jpg`, framesPerSecond: 5 },
+        ],
+      },
+      deviceTools: { retryMs: 20 },
       log: (line) => lines.push(line),
     });
   });
@@ -43,7 +45,9 @@ describe("a network camera", () => {
   });
 
   it("is a device of its own, and the place's camera", async () => {
-    expect(t.server.cameras).toEqual([{ id: "camera-front-door", name: "Front door" }]);
+    expect(t.server.addedDevices).toEqual([
+      { id: "camera-front-door", name: "Front door", kind: "camera" },
+    ]);
     await expect.poll(() => t.server.places.device("home", "camera")?.name).toBe("Front door");
     expect(t.server.sensorStatus("camera-front-door")).toEqual({
       camera: true,

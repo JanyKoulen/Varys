@@ -1,5 +1,7 @@
 import { type ChildProcess, spawn as spawnProcess } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
+import { z } from "zod";
+import { type DeviceKind, deviceName } from "./device-kind.js";
 import { eachLine } from "./helper-process.js";
 
 // A camera that Varys reads by its address instead of one that connects to it: a camera on the
@@ -9,14 +11,21 @@ import { eachLine } from "./helper-process.js";
 // nothing else. See docs/devices.md.
 
 /** One entry of `cameras` in config.json. */
-export interface NetworkCameraSettings {
-  /** How Varys names it, like a paired device: "Front door". */
-  name: string;
-  /** Where its picture comes from; a user name and password can be in the address. */
-  url: string;
-  /** Pictures a second Varys takes; two by default. */
-  framesPerSecond?: number | undefined;
-}
+export const networkCameraEntry = z
+  .object({
+    name: deviceName,
+    /** Where its picture comes from; a user name and password can be in the address. */
+    url: z
+      .string()
+      .refine((url) => /^[a-z][a-z0-9+.-]*:\/\/\S+$/i.test(url) || url.startsWith("/dev/"), {
+        message: "must be an address such as rtsp://… or http://…, or a /dev/video device",
+      }),
+    /** Pictures a second Varys takes; two by default. */
+    framesPerSecond: z.number().min(0.2).max(10).exactOptional(),
+  })
+  .strict();
+
+export type NetworkCameraSettings = z.infer<typeof networkCameraEntry>;
 
 export const DEFAULT_FRAMES_PER_SECOND = 2;
 
@@ -595,3 +604,18 @@ export function startNetworkCamera(
     },
   };
 }
+
+/** Cameras Varys reads by their address: `cameras` in config.json. */
+export const networkCameraKind: DeviceKind<NetworkCameraSettings> = {
+  key: "cameras",
+  noun: "camera",
+  entry: networkCameraEntry,
+  deviceId: (entry) => cameraDeviceId(entry.name),
+  // A camera and nothing else, on while pictures come in.
+  start: (entry, link, tools) =>
+    startNetworkCamera(entry, {
+      ...tools,
+      onPicture: (jpeg) => link.frame(jpeg),
+      onLive: (live) => link.status({ camera: live, microphone: false, speaker: false }),
+    }),
+};

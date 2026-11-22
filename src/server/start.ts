@@ -14,6 +14,13 @@ import {
   startCastSpeakers,
 } from "../sensors/cast-speaker.js";
 import { COMPUTER_AUDIO_DEVICE_ID, COMPUTER_AUDIO_NAME } from "../sensors/computer-audio.js";
+import type { DeviceTools } from "../sensors/device-kind.js";
+import {
+  type AddedDevice,
+  type AddedDevices,
+  listAddedDevices,
+  startAddedDevices,
+} from "../sensors/device-kinds.js";
 import {
   createSensorHub,
   type FrameStats,
@@ -21,12 +28,6 @@ import {
   type SpeakingSignal,
 } from "../sensors/hub.js";
 import { MAC_AUDIO_DEVICE_ID, MAC_AUDIO_NAME } from "../sensors/mac-audio.js";
-import {
-  cameraDeviceId,
-  type NetworkCameraOptions,
-  type NetworkCameraSettings,
-  startNetworkCamera,
-} from "../sensors/network-camera.js";
 import { COMPUTER_DEVICE_ID } from "../sensors/protocol.js";
 import { type ActivityLog, createActivityLog } from "./activity.js";
 import { certificateCovers, loadOrCreateCertificate } from "./certificate.js";
@@ -69,8 +70,8 @@ export interface StartOptions {
    * they become a device that places use for hearing and speaking unless another is picked.
    */
   computerAudio?: Promise<AudioPeer | undefined>;
-  /** Cameras Varys reads by address, each a device of its own with only a camera. */
-  cameras?: NetworkCameraSettings[];
+  /** The devices config.json adds, such as cameras by address, by their kind's key. */
+  addedDevices?: AddedDevices;
   /** Cast speakers such as a Google Home, each a device of its own with only a speaker. */
   castSpeakers?: CastSpeakerSettings[];
   /**
@@ -84,8 +85,8 @@ export interface StartOptions {
   heartbeatMs?: number;
   /** How often the computer's addresses and the certificate are looked at again; for tests. */
   addressCheckMs?: number;
-  /** How cameras are read; for tests. */
-  cameraOptions?: Pick<NetworkCameraOptions, "fetch" | "spawn" | "retryMs" | "stallMs">;
+  /** How added devices are reached; for tests. */
+  deviceTools?: Omit<DeviceTools, "log">;
 }
 
 export interface RunningServer {
@@ -104,8 +105,8 @@ export interface RunningServer {
   speaking: SpeakingSignal;
   /** Frame rate, repeats and size per camera over the last few seconds; for diagnostics. */
   frameStats(deviceId: string): FrameStats | undefined;
-  /** The cameras Varys reads by address, by device id and name. */
-  cameras: { id: string; name: string }[];
+  /** The devices config.json adds, such as cameras by address. */
+  addedDevices: readonly AddedDevice[];
   /** The Cast speakers in config.json, found or not, then the others found on the network. */
   castSpeakers(): { id: string; name: string }[];
   /** Whether a device is sending camera and microphone; undefined while it isn't connected. */
@@ -187,11 +188,7 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
 
   const devices = await openDeviceStore(join(home, "devices.json")).catch(giveUp);
   const pairing = createPairingTokens();
-  const cameraList = (options.cameras ?? []).map((settings) => ({
-    id: cameraDeviceId(settings.name),
-    name: settings.name,
-    settings,
-  }));
+  const addedList = listAddedDevices(options.addedDevices ?? {});
   /** This computer's own microphones and speakers that are ready, by device id. */
   const localAudio = new Map<LocalAudioId, AudioPeer>();
   /**
@@ -212,7 +209,7 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
     localAudioNames.get(deviceId) ??
     ownDevice(deviceId)?.name ??
     devices.list().find((device) => device.id === deviceId)?.name ??
-    cameraList.find((camera) => camera.id === deviceId)?.name ??
+    addedList.find((device) => device.id === deviceId)?.name ??
     castSpeakerList().find((speaker) => speaker.id === deviceId)?.name ??
     COMPUTER_NAME;
   const hub = createSensorHub({ log: (deviceId, line) => log(`${nameOf(deviceId)} ${line}`) });
@@ -268,7 +265,7 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
       ...ownDevices().map(({ id, name }) => ({ id, name })),
       { id: COMPUTER_DEVICE_ID, name: COMPUTER_NAME },
       ...devices.list().map(({ id, name }) => ({ id, name })),
-      ...cameraList.map(({ id, name }) => ({ id, name })),
+      ...addedList.map(({ id, name }) => ({ id, name })),
       ...castSpeakerList(),
     ],
     // Casting a line stops what plays there, so Varys speaks elsewhere while it can.
@@ -419,16 +416,10 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
   const networkCheck = setInterval(() => void followNetwork(), options.addressCheckMs ?? 30_000);
   networkCheck.unref();
 
-  // Each camera is a device from the start, with its camera on while pictures come in.
-  const cameras = cameraList.map(({ id, settings }) => {
-    const off = { camera: false, microphone: false, speaker: false };
-    const sensor = hub.attach(id, { sendJson: () => {} }, off);
-    return startNetworkCamera(settings, {
-      ...options.cameraOptions,
-      onPicture: (jpeg) => sensor.frame(jpeg),
-      onLive: (live) => sensor.status({ ...off, camera: live }),
-      log,
-    });
+  // Each added device is a device from the start, with what it has on as it comes and goes.
+  const added = startAddedDevices(options.addedDevices ?? {}, hub, {
+    ...options.deviceTools,
+    log,
   });
 
   return {
@@ -443,7 +434,7 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
     microphones: places.microphones,
     speaking: places.speaking,
     frameStats: (id) => places.frameStats(id),
-    cameras: cameraList.map(({ id, name }) => ({ id, name })),
+    addedDevices: added.list,
     castSpeakers: castSpeakerList,
     sensorStatus: (deviceId) => hub.status(deviceId),
     pairingLinks() {
@@ -497,7 +488,7 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
       places.close();
       // Their recorders and players would keep running, and an echo canceller stay loaded.
       for (const peer of [...localAudio.values()]) peer.close();
-      for (const camera of cameras) camera.close();
+      added.close();
       castSpeakers.close();
       // Closing sensor sockets records "last seen"; let those writes land before returning.
       await new Promise((resolve) => setImmediate(resolve));

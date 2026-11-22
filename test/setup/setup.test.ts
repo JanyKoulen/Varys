@@ -61,7 +61,7 @@ describe("config", () => {
       },
       macAudio: true,
       computerAudio: {},
-      cameras: [],
+      addedDevices: { cameras: [] },
       castSpeakers: [],
       findSpeakers: true,
       sounds: { enabled: true },

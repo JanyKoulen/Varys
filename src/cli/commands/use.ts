@@ -6,8 +6,8 @@ import type { VarysPaths } from "../../core/paths.js";
 import { errorMessage } from "../../core/unknown.js";
 import { castSpeakerDeviceId } from "../../sensors/cast-speaker.js";
 import { COMPUTER_AUDIO_DEVICE_ID, COMPUTER_AUDIO_NAME } from "../../sensors/computer-audio.js";
+import { listAddedDevices } from "../../sensors/device-kinds.js";
 import { MAC_AUDIO_DEVICE_ID, MAC_AUDIO_NAME } from "../../sensors/mac-audio.js";
-import { cameraDeviceId } from "../../sensors/network-camera.js";
 import { COMPUTER_DEVICE_ID } from "../../sensors/protocol.js";
 import { openDeviceStore } from "../../server/devices.js";
 import { findChoice, parseRole, type Role, roles } from "../../server/places.js";
@@ -126,7 +126,7 @@ async function use(
         : []),
       { id: COMPUTER_DEVICE_ID, name: "This computer" },
       ...store.list().map(({ id, name }) => ({ id, name })),
-      ...config.cameras.map(({ name }) => ({ id: cameraDeviceId(name), name })),
+      ...listAddedDevices(config.addedDevices).map(({ id, name }) => ({ id, name })),
       ...config.castSpeakers.map(({ name }) => ({ id: castSpeakerDeviceId(name), name })),
     ];
     const picked = findChoice(new Map(Object.entries(config.places)), devices, ref, place, parsed);

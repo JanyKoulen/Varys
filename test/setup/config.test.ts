@@ -195,7 +195,7 @@ describe("spoken approvals in config.json", () => {
 
 describe("cameras in config.json", () => {
   it("has none by default", () => {
-    expect(parseAppConfig({}).cameras).toEqual([]);
+    expect(parseAppConfig({}).addedDevices).toEqual({ cameras: [] });
   });
 
   it("takes cameras by address, network or USB", () => {
@@ -204,7 +204,7 @@ describe("cameras in config.json", () => {
       { name: "Desk", url: "/dev/video0", framesPerSecond: 1 },
       { name: "Garage", url: "http://192.168.1.21/snapshot.jpg" },
     ];
-    expect(parseAppConfig({ cameras }).cameras).toEqual(cameras);
+    expect(parseAppConfig({ cameras }).addedDevices.cameras).toEqual(cameras);
   });
 
   it("wants an address, a sensible rate and a name of its own for each", () => {
@@ -220,6 +220,26 @@ describe("cameras in config.json", () => {
     ]) {
       expect(() => parseAppConfig({ cameras })).toThrow(ConfigError);
     }
+  });
+
+  it("says which camera is wrong, and why", () => {
+    expect(() =>
+      parseAppConfig({
+        cameras: [
+          { name: "Front door", url: "rtsp://cam/1" },
+          { name: "front-door", url: "rtsp://cam/2" },
+        ],
+      }),
+    ).toThrow(/each camera needs a name of its own[\s\S]*cameras\[1\]\.name/);
+    expect(() => parseAppConfig({ cameras: [{ name: "Garage", url: "192.168.1.20" }] })).toThrow(
+      /rtsp:\/\/…[\s\S]*cameras\[0\]\.url/,
+    );
+  });
+
+  it("says what else is wrong in the file too", () => {
+    expect(() =>
+      parseAppConfig({ cameras: [{ name: "", url: "rtsp://cam/1" }], findSpeakers: "yes" }),
+    ).toThrow(/findSpeakers[\s\S]*cameras\[0\]\.name/);
   });
 });
 

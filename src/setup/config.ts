@@ -9,7 +9,7 @@ import { soundEventNames } from "../core/sounds.js";
 import { errorCode, errorMessage, isRecord, recordOrEmpty } from "../core/unknown.js";
 import { type CastSpeakerSettings, castSpeakerDeviceId } from "../sensors/cast-speaker.js";
 import type { ComputerAudioSettings } from "../sensors/computer-audio.js";
-import { cameraDeviceId, type NetworkCameraSettings } from "../sensors/network-camera.js";
+import { type AddedDevices, deviceKinds } from "../sensors/device-kinds.js";
 import { type PlaceSettings, type Role, roles } from "../server/places.js";
 import { pickedKeys } from "../voice/config.js";
 import { type ConnectableAgent, connectableAgents } from "./agents.js";
@@ -201,35 +201,6 @@ const fileSchema = z
       ])
       .default(true),
     /**
-     * Cameras Varys reads by address: on the network, or plugged into a box without a screen.
-     * A picture's or an MJPEG stream's http address is read directly; an rtsp:// stream or
-     * /dev/video0 needs ffmpeg. Each is a device named by `name`, with a camera only.
-     */
-    cameras: z
-      .array(
-        z
-          .object({
-            name: z.string().trim().min(1).max(40),
-            url: z
-              .string()
-              .refine(
-                (url) => /^[a-z][a-z0-9+.-]*:\/\/\S+$/i.test(url) || url.startsWith("/dev/"),
-                {
-                  message:
-                    "must be an address such as rtsp://… or http://…, or a /dev/video device",
-                },
-              ),
-            framesPerSecond: z.number().min(0.2).max(10).exactOptional(),
-          })
-          .strict(),
-      )
-      .default([])
-      .refine(
-        (cameras) =>
-          new Set(cameras.map((camera) => cameraDeviceId(camera.name))).size === cameras.length,
-        { message: "each camera needs a name of its own" },
-      ),
-    /**
      * Cast speakers (Google Home, Nest, speakers with Chromecast built in) Varys speaks
      * through, each a device with a speaker only: found on the network by the name it has in
      * the Google Home app, or reached at `address`.
@@ -286,13 +257,39 @@ export interface AppConfig {
   macAudio: boolean;
   /** Undefined when it is turned off. */
   computerAudio: ComputerAudioSettings | undefined;
-  cameras: NetworkCameraSettings[];
+  /** The devices config.json adds, such as cameras, by their kind's key. */
+  addedDevices: AddedDevices;
   castSpeakers: CastSpeakerSettings[];
   findSpeakers: boolean;
   sounds: SoundsConfig;
 }
 
 export class ConfigError extends Error {}
+
+/**
+ * The devices config.json adds, each kind in its own list, e.g. `cameras`. Each device has an
+ * id from its name, so each needs a name of its own.
+ */
+const addedDevicesSchema = z
+  .object(
+    Object.fromEntries(deviceKinds.map((kind) => [kind.key, z.array(kind.entry).default([])])),
+  )
+  .superRefine((lists, context) => {
+    const seen = new Set<string>();
+    for (const kind of deviceKinds) {
+      (lists[kind.key] ?? []).forEach((entry, index) => {
+        const id = kind.deviceId(entry);
+        if (!seen.has(id)) seen.add(id);
+        else {
+          context.addIssue({
+            code: "custom",
+            path: [kind.key, index, "name"],
+            message: `each ${kind.noun} needs a name of its own`,
+          });
+        }
+      });
+    }
+  });
 
 /**
  * `conversation.mode` picked one of three ways to talk ("agent", "command", "live"); there is
@@ -335,8 +332,10 @@ function withPlaces(raw: unknown): unknown {
 
 export function parseAppConfig(raw: unknown): AppConfig {
   const result = fileSchema.safeParse(withPlaces(withoutDailyCap(withoutMode(raw ?? {}))));
-  if (!result.success) {
-    throw new ConfigError(`config.json has problems:\n${z.prettifyError(result.error)}`);
+  const added = addedDevicesSchema.safeParse(recordOrEmpty(raw));
+  const issues = [...(result.error?.issues ?? []), ...(added.error?.issues ?? [])];
+  if (!result.success || !added.success) {
+    throw new ConfigError(`config.json has problems:\n${z.prettifyError(new z.ZodError(issues))}`);
   }
   const {
     default: agent,
@@ -371,7 +370,7 @@ export function parseAppConfig(raw: unknown): AppConfig {
         : result.data.computerAudio === true
           ? {}
           : result.data.computerAudio,
-    cameras: result.data.cameras,
+    addedDevices: added.data,
     castSpeakers: result.data.castSpeakers,
     findSpeakers: result.data.findSpeakers,
     sounds: result.data.sounds,

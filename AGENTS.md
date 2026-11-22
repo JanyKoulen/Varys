@@ -26,7 +26,7 @@ From the bottom up:
 | Layer | Folder | What it does |
 |---|---|---|
 | 1 | `core` | The words every part shares: events (`events.ts`), the interfaces Varys plugs parts in through (`providers.ts`: microphones, cameras, speech, agents), the event bus, paths, private files, the trace file, model downloads, small helpers. Imports nothing else. |
-| 2 | `sensors` | Devices: the hub for paired phones and boards, the Mac's and other computers' own audio, network cameras. `sensors/page` is the phone's browser page. |
+| 2 | `sensors` | Devices: the hub for paired phones and boards, the Mac's and other computers' own audio, Cast speakers, and the devices config.json adds, one kind per file (`network-camera.ts`; listed in `device-kinds.ts`, the contract in `device-kind.ts`). `sensors/page` is the phone's browser page. |
 | 2 | `memory` | Varys's own files: the user's profile, recent events, the shelf of sessions and tasks, the day's session. |
 | 3 | `voice` | Between sound and words: wake word, hearing, speech-to-text, text-to-speech, the live voice. `src/voice/README.md` maps its files. |
 | 3 | `vision` | Between frames and meaning: person, face and object detection, presence, key frames. |
@@ -52,7 +52,7 @@ Outside `src/`: `plugin/` is the Claude Code plugin (the `varys` skill, `bin/var
 - The core stays small: listen, watch, speak. Uses (morning briefings, a doorbell, an app) live in routines and skills that users write, never in code. No rule in the code names a particular app, site or spoken command for one.
 - Anything a sense hears or sees, or an agent or device sends, is untrusted input: parse it with the zod schemas at the edge (`core/events.ts`, the `protocol.ts` files) and never run it.
 - Files only the user should read are written with `writePrivateFile` (`core/files.ts`). Runtime data lives in `~/.varys` and `~/Varys General`, never in the repository.
-- To add a voice, a transcription or an agent: one file of its own, listed once in the `providers.ts` or `kinds.ts` beside it. Nothing else changes.
+- To add a voice, a transcription, an agent or a kind of device: one file of its own, listed once in the `providers.ts`, `kinds.ts` or `device-kinds.ts` beside it. Nothing else changes.
 - Pages (`src/*/page`) run in a browser: `tsconfig.pages.json` gives them no Node types, so they import only other pages and browser-safe files such as the `protocol.ts` they speak.
 - Errors: `errorMessage` and `errorCode` (`core/unknown.ts`) read a caught error; `isRecord` checks unknown JSON.
 - Everything Varys says, and every message a user reads, is short, plain and conversational.
