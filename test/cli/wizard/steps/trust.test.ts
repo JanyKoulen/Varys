@@ -47,11 +47,19 @@ describe("setup's question about trusting Varys's certificate", () => {
     expect(shown).toContain("! The Mac didn't trust it; nothing changed.");
   });
 
+  it("asks on Linux too, where Chrome keeps its own certificates", async () => {
+    const { prompter } = scripted([true]);
+    const d = deps("not trusted", "linux");
+    await trustStep(prompter, d.value);
+    expect(d.trusted()).toBe(1);
+  });
+
   it("says nothing when the computer trusts it already, or can't be asked", async () => {
     for (const [state, platform] of [
       ["trusted", "darwin"],
       ["unknown", "darwin"],
-      ["not trusted", "linux"],
+      ["unknown", "linux"],
+      ["not trusted", "freebsd"],
     ] as const) {
       const { prompter, shown } = scripted([]);
       const d = deps(state, platform);
