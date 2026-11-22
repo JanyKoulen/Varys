@@ -1,5 +1,6 @@
 import { parse as parseYaml } from "yaml";
 import { z } from "zod";
+import { checkEditPath, checkName, checkShellPrefix } from "../agents/grants.js";
 import { customEventNamePattern, reservedEventNames } from "../core/events.js";
 import type { ToolGrant } from "../core/providers.js";
 import { closestName } from "../core/spelling.js";
@@ -258,6 +259,33 @@ function toGrants(entries: Frontmatter["tools"]): ToolGrant[] {
   return grants;
 }
 
+/**
+ * What is wrong with a grant, by the same checks the agents make before they start, so a routine
+ * that could never run says so when it is loaded: an edit path outside the agent folder, or one
+ * that holds another rule (Claude Code splits its allowed tools at commas), a shell prefix with
+ * more than plain words, and server and tool names Claude Code can't tell apart.
+ */
+function grantProblems(grant: ToolGrant): string[] {
+  const problems = (() => {
+    switch (grant.kind) {
+      case "edit":
+        return grant.paths.map(checkEditPath);
+      case "shell":
+        return [checkShellPrefix(grant.prefix)];
+      case "mcp":
+        return [
+          checkName("MCP server", grant.server),
+          ...(grant.tools ?? []).map((tool) => checkName("MCP tool", tool)),
+        ];
+      case "browser":
+        return (grant.tools ?? []).map((tool) => checkName("browser tool", tool));
+      default:
+        return [];
+    }
+  })();
+  return problems.filter((problem) => problem !== undefined).map((problem) => `tools: ${problem}`);
+}
+
 function toTrigger(data: Frontmatter, errors: string[]): Trigger | undefined {
   const misplaced = (key: keyof Frontmatter, allowed: string) => {
     if (data[key] !== undefined) {
@@ -354,16 +382,7 @@ export function parseRoutine(name: string, text: string): RoutineResult {
   }
 
   const tools = toGrants(data.tools);
-  for (const grant of tools) {
-    if (grant.kind !== "edit") {
-      continue;
-    }
-    for (const path of grant.paths) {
-      if (/^[/\\~]|^[A-Za-z]:/.test(path) || path.split(/[/\\]/).includes("..")) {
-        errors.push(`edit paths must stay inside the agent folder: ${path}`);
-      }
-    }
-  }
+  errors.push(...tools.flatMap(grantProblems));
 
   const trigger = toTrigger(data, errors);
   if (errors.length > 0 || trigger === undefined) {
