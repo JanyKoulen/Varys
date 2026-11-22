@@ -3,7 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import type { IncomingMessage } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { WebSocket } from "ws";
 import { createSensorHub } from "../../src/sensors/hub.js";
 import { CLOSE_TIMED_OUT } from "../../src/sensors/protocol.js";
@@ -13,11 +13,13 @@ import { createSensorChannel } from "../../src/server/sensor-channel.js";
 
 /** Just enough of a phone's socket: it takes messages and can hang up. */
 function phoneSocket() {
+  const sent: Record<string, unknown>[] = [];
   const socket = Object.assign(new EventEmitter(), {
     OPEN: 1,
     readyState: 1,
     closeCode: undefined as number | undefined,
-    send: () => {},
+    sent,
+    send: (data: string) => sent.push(JSON.parse(data) as Record<string, unknown>),
     close(code?: number) {
       if (socket.readyState === 3) return;
       socket.readyState = 3;
@@ -87,5 +89,48 @@ describe("pairing a phone over the sensor socket", () => {
 
     // The phone's page gives up for good on a rejection, and tries again on this one.
     expect(socket.closeCode).toBe(CLOSE_TIMED_OUT);
+  });
+
+  it("keeps a phone's name and place when it pairs again at this computer's new address", async () => {
+    const devices = await openDeviceStore(join(dir, "devices.json"));
+    const pairing = createPairingTokens();
+    const lines: string[] = [];
+    const channel = createSensorChannel({
+      devices,
+      pairing,
+      hub: createSensorHub(),
+      calls: { answer: () => Promise.reject(new Error("no calls here")) },
+      log: (line) => lines.push(line),
+    });
+    /** The phone pairs, reaching Varys at `host`, and returns what Varys sent it. */
+    const pairAt = async (host: string) => {
+      const socket = phoneSocket();
+      const request = {
+        socket: Object.assign(new EventEmitter(), { remoteAddress: "192.168.1.30" }),
+        headers: { host: `${host}:8443` },
+      };
+      channel.accept(socket as unknown as WebSocket, request as IncomingMessage);
+      const pair = { type: "pair", pairingToken: pairing.create().token, name: "iPhone" };
+      socket.emit("message", Buffer.from(JSON.stringify(pair)), false);
+      await vi.waitFor(() => expect(socket.sent.at(-1)?.type).toBe("paired"));
+      await devices.flush();
+      return { socket, paired: socket.sent.at(-1) as { deviceId: string; deviceToken: string } };
+    };
+
+    const first = await pairAt("192.168.1.20");
+    first.socket.close();
+    await devices.flush();
+    // The laptop got another address; the phone's page there has no token, so it pairs again.
+    const again = await pairAt("192.168.1.42");
+
+    expect(again.paired.deviceId).toBe(first.paired.deviceId);
+    expect(devices.list().map((device) => device.name)).toEqual(["iPhone"]);
+    expect(devices.authenticate(first.paired.deviceToken)).toBeUndefined();
+    expect(lines).toContain("iPhone paired again at this computer's new address");
+
+    // A second phone of the same name at the same address is another phone.
+    const other = await pairAt("192.168.1.42");
+    expect(other.paired.deviceId).not.toBe(first.paired.deviceId);
+    expect(devices.list().map((device) => device.name)).toEqual(["iPhone", "iPhone 2"]);
   });
 });

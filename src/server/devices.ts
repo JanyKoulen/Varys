@@ -12,6 +12,8 @@ const storedDevice = z.object({
   tokenHash: z.string().check(z.regex(/^[0-9a-f]{64}$/)),
   pairedAt: z.string(),
   lastSeenAt: z.exactOptional(z.string()),
+  /** The address it last reached Varys at, e.g. 192.168.1.20. */
+  host: z.exactOptional(z.string()),
 });
 type StoredDevice = z.infer<typeof storedDevice>;
 
@@ -22,6 +24,8 @@ export interface DeviceInfo {
   name: string;
   pairedAt: string;
   lastSeenAt?: string;
+  /** The address it last reached Varys at, e.g. 192.168.1.20. */
+  host?: string;
 }
 
 export interface DeviceStore {
@@ -29,9 +33,22 @@ export interface DeviceStore {
   get(id: string): DeviceInfo | undefined;
   /** Registers a device and returns its token; only the token's hash is stored. */
   add(name: string): Promise<{ device: DeviceInfo; token: string }>;
+  /**
+   * The device that is pairing again after this computer's address changed, if it is one: the
+   * phone's browser kept its token for the old address and can't take it to the new one. It is
+   * the one device of that name that is away and last reached Varys at another address.
+   */
+  returning(
+    name: string,
+    host: string | undefined,
+    connected: (id: string) => boolean,
+  ): DeviceInfo | undefined;
+  /** A new token for a device pairing again at `host`; it keeps its id, name and place. */
+  renew(id: string, host: string): Promise<{ device: DeviceInfo; token: string }>;
   authenticate(token: string): DeviceInfo | undefined;
   revoke(id: string): Promise<boolean>;
-  touch(id: string): Promise<void>;
+  /** It was seen now, at `host` when given. */
+  touch(id: string, host?: string): Promise<void>;
   /** Resolves once every write started so far has finished. */
   flush(): Promise<void>;
 }
@@ -72,6 +89,11 @@ export function unusedName(name: string, taken: readonly string[]): string {
     const next = `${name} ${count}`;
     if (!used.has(next.toLowerCase())) return next;
   }
+}
+
+/** "iPhone" for "iPhone 2": the name a device had before {@link unusedName} numbered it. */
+function baseName(name: string): string {
+  return name.trim().replace(/ \d+$/, "").toLowerCase();
 }
 
 /** Paired devices, persisted as JSON readable by the owner only. */
@@ -120,6 +142,32 @@ export async function openDeviceStore(
       }
       return { device: publicInfo(device), token };
     },
+    returning(name, host, connected) {
+      if (host === undefined) return undefined;
+      const away = devices.filter(
+        (entry) =>
+          baseName(entry.name) === baseName(name) &&
+          !connected(entry.id) &&
+          entry.host !== undefined &&
+          entry.host !== host,
+      );
+      return away.length === 1 && away[0] !== undefined ? publicInfo(away[0]) : undefined;
+    },
+    async renew(id, host) {
+      const device = devices.find((entry) => entry.id === id);
+      if (device === undefined) throw new Error("that device was removed");
+      const token = newToken();
+      const renewed = { ...device, tokenHash: hashToken(token), host };
+      const earlier = devices;
+      devices = devices.map((entry) => (entry.id === id ? renewed : entry));
+      try {
+        await save();
+      } catch (error) {
+        devices = earlier;
+        throw error;
+      }
+      return { device: publicInfo(renewed), token };
+    },
     authenticate(token) {
       const hash = hashToken(token);
       // Check every entry so timing does not reveal which position matched.
@@ -142,9 +190,13 @@ export async function openDeviceStore(
         () => undefined,
         () => undefined,
       ),
-    async touch(id) {
+    async touch(id, host) {
       const lastSeenAt = now().toISOString();
-      devices = devices.map((device) => (device.id === id ? { ...device, lastSeenAt } : device));
+      devices = devices.map((device) =>
+        device.id === id
+          ? { ...device, lastSeenAt, ...(host === undefined ? {} : { host }) }
+          : device,
+      );
       await save();
     },
   };

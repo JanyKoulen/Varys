@@ -14,7 +14,7 @@ import {
   sensorUpdateMessage,
 } from "../sensors/protocol.js";
 import { createSocketAudioPeer, type SocketAudioPeer } from "../sensors/socket-audio.js";
-import { isLocalRequest, originOf } from "./access.js";
+import { hostnameOf, isLocalRequest, originOf } from "./access.js";
 import type { DeviceInfo, DeviceStore } from "./devices.js";
 import type { SocketChannel } from "./https-server.js";
 import type { PairingTokens } from "./pairing.js";
@@ -65,14 +65,18 @@ export function createSensorChannel(
     for (const listener of listeners) listener();
   };
 
-  const touch = (deviceId: string) => {
+  const touch = (deviceId: string, host: string | undefined) => {
     if (deviceId === COMPUTER_DEVICE_ID) return;
-    options.devices.touch(deviceId).catch((error: unknown) => {
+    options.devices.touch(deviceId, host).catch((error: unknown) => {
       options.log(`could not save device state: ${errorMessage(error)}`);
     });
   };
 
-  const register = (socket: WebSocket, device: DeviceInfo): AttachedSensor => {
+  const register = (
+    socket: WebSocket,
+    device: DeviceInfo,
+    host: string | undefined,
+  ): AttachedSensor => {
     const previous = sockets.get(device.id);
     sockets.set(device.id, socket);
     previous?.close(CLOSE_REPLACED, "Replaced by a newer connection");
@@ -83,10 +87,10 @@ export function createSensorChannel(
       sensor.detach();
       if (sockets.get(device.id) !== socket) return;
       sockets.delete(device.id);
-      touch(device.id);
+      touch(device.id, host);
       changed();
     });
-    touch(device.id);
+    touch(device.id, host);
     changed();
     return sensor;
   };
@@ -188,6 +192,7 @@ export function createSensorChannel(
     send: (message: SensorServerMessage) => void,
     message: SensorClientMessage,
     local: boolean,
+    host: string | undefined,
   ): Promise<DeviceInfo | undefined> => {
     if (message.type === "hello-local") {
       if (!local) {
@@ -203,6 +208,16 @@ export function createSensorChannel(
         send({ type: "rejected", reason: "invalid-pairing-code" });
         socket.close(CLOSE_REJECTED, "Invalid pairing code");
         return undefined;
+      }
+      // This computer's address changed, so the phone's page lost its token: it is the same
+      // phone, with its name and place, not a new one.
+      const returning = options.devices.returning(message.name, host, (id) => sockets.has(id));
+      if (returning !== undefined && host !== undefined) {
+        const { device, token } = await options.devices.renew(returning.id, host);
+        if (socket.readyState !== socket.OPEN) return undefined;
+        options.log(`${device.name} paired again at this computer's new address`);
+        send({ type: "paired", deviceId: device.id, name: device.name, deviceToken: token });
+        return device;
       }
       const { device, token } = await options.devices.add(message.name);
       if (socket.readyState !== socket.OPEN) {
@@ -232,7 +247,9 @@ export function createSensorChannel(
     maxPayload: MAX_PHOTO_BYTES + 1024,
     accept(socket, request) {
       const send = (message: SensorServerMessage) => sendJson(socket, message);
-      const local = isLocalRequest(originOf(request));
+      const origin = originOf(request);
+      const local = isLocalRequest(origin);
+      const host = hostnameOf(origin.host);
       const invalid = createInvalidMessageLimiter(socket);
       let state: "waiting" | "authenticating" | "ready" = "waiting";
 
@@ -273,13 +290,13 @@ export function createSensorChannel(
           return;
         }
         state = "authenticating";
-        authenticate(socket, send, message, local).then(
+        authenticate(socket, send, message, local, host).then(
           (device) => {
             clearTimeout(timer);
             if (device === undefined || socket.readyState !== socket.OPEN) return;
             state = "ready";
             stopCounting();
-            sensor = { attached: register(socket, device), device };
+            sensor = { attached: register(socket, device, host), device };
           },
           (error: unknown) => {
             options.log(`pairing failed: ${errorMessage(error)}`);

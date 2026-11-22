@@ -40,7 +40,7 @@ Varys answers:
 { "type": "paired", "deviceId": "…", "name": "Kitchen", "deviceToken": "<token>" }
 ```
 
-Keep `deviceToken` secret; it is the device's only key. Every later connection starts with it instead:
+Keep `deviceToken` secret; it is the device's only key. A device that pairs again with the same name after the computer's address changed, such as a phone whose browser kept its token for the old address, gets its old `deviceId` and name back with a new token, as long as only one device of that name is away. Every later connection starts with the token instead:
 
 ```json
 { "type": "hello", "deviceToken": "<token>" }

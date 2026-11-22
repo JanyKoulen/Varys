@@ -95,4 +95,26 @@ describe("device store", () => {
     await store.add("Phone");
     expect((await stat(path)).mode & 0o777).toBe(0o600);
   });
+
+  it("knows a device pairing again only when exactly one of that name is away at another address", async () => {
+    const store = await openDeviceStore(path);
+    const away = () => false;
+    const { device: phone } = await store.add("iPhone");
+    // Never seen at an address: nothing to go by.
+    expect(store.returning("iPhone", "10.0.0.7", away)).toBeUndefined();
+    await store.touch(phone.id, "192.168.1.20");
+    expect(store.returning("iPhone", "192.168.1.20", away)).toBeUndefined();
+    expect(store.returning("iPhone", "10.0.0.7", () => true)).toBeUndefined();
+    expect(store.returning("Pixel", "10.0.0.7", away)).toBeUndefined();
+    expect(store.returning("iPhone", "10.0.0.7", away)?.id).toBe(phone.id);
+
+    const { token } = await store.renew(phone.id, "10.0.0.7");
+    expect(store.authenticate(token)?.host).toBe("10.0.0.7");
+    expect((await openDeviceStore(path)).get(phone.id)?.host).toBe("10.0.0.7");
+
+    // Two of that name away: which one it is can't be told.
+    const { device: second } = await store.add("iPhone");
+    await store.touch(second.id, "192.168.1.20");
+    expect(store.returning("iPhone", "172.16.0.9", away)).toBeUndefined();
+  });
 });
