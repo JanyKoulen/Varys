@@ -107,6 +107,21 @@ describe("OpenAI text-to-speech", () => {
     }
   });
 
+  it("gives up on a voice that answers but never sends audio, as on one that never answers", async () => {
+    vi.useFakeTimers();
+    try {
+      const silent = new Response(new ReadableStream<Uint8Array>({ start() {} }));
+      const tts = createTextToSpeech(openaiConfig(), { fetch: fakeFetch(silent) });
+      const failed = collect(await tts.synthesize("Hi")).catch((error: unknown) => error);
+      await vi.advanceTimersByTimeAsync(10_000);
+      const error = await failed;
+      expect(error).toBeInstanceOf(RequestTimeout);
+      expect(errorMessage(error)).toBe("OpenAI sent no audio within 10 s");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("lets a sentence that started in time stream for longer than the time limit", async () => {
     vi.useFakeTimers();
     try {

@@ -1,3 +1,4 @@
+import { RequestTimeout } from "../../core/http.js";
 import type { AudioStream } from "../../core/providers.js";
 import { endWhenIdle, pcm16Chunks, SpeechStalled } from "../audio.js";
 
@@ -27,9 +28,10 @@ export function endedQuietly(stream: AudioStream): boolean {
 
 /**
  * A cloud voice's sentence, downloaded as raw mono PCM16 and played as it arrives. A download
- * that goes quiet is ended through `download`. If less audio came than the text needs, it
- * stopped partway and fails with SpeechStalled, so a backup voice can say the sentence;
- * otherwise the connection only stayed open after the end.
+ * that goes quiet is ended through `download`. If no audio came at all, the voice is not
+ * working and it fails with RequestTimeout, like a voice that never answered. If less audio
+ * came than the text needs, it stopped partway and fails with SpeechStalled, so a backup voice
+ * can say the sentence; otherwise the connection only stayed open after the end.
  */
 export function streamedSpeech(
   body: AsyncIterable<Uint8Array>,
@@ -61,6 +63,9 @@ export function streamedSpeech(
     }
     if (!stalled || options.signal?.aborted === true) return;
     endedQuiet.add(stream);
+    if (samples === 0) {
+      throw new RequestTimeout(`${options.label} sent no audio within ${firstAudioMs / 1000} s`);
+    }
     const seconds = samples / options.sampleRate;
     if (seconds < options.text.length / fastestCharsPerSecond) {
       throw new SpeechStalled(
