@@ -242,6 +242,8 @@ export function findChoice(
   ref: string | undefined,
   place?: string,
   role?: Role,
+  /** Whether a device could take the role at all: a name a microphone and a speaker share. */
+  takes?: (device: PoolDevice) => boolean,
 ): { place: string; device?: PoolDevice; stored?: string } {
   if (place !== undefined && !places.has(place)) {
     throw new Error(`There is no place called ${place}. Places: ${[...places.keys()].join(", ")}.`);
@@ -253,15 +255,22 @@ export function findChoice(
     return config === undefined ? [] : devices.filter((device) => belongs(config, device, devices));
   };
   for (const target of searched) {
-    const found = matchDevice(ref, own(target), role);
+    let found = matchDevice(ref, own(target), role);
+    if (found.length > 1 && takes !== undefined) {
+      const able = found.filter(takes);
+      if (able.length > 0) found = able;
+    }
     const [device] = found;
     if (device === undefined) continue;
     if (found.length > 1) {
       const names = found.map((match) => match.name).join(" or ");
       throw new Error(`"${ref}" could be ${names}; say which one.`);
     }
-    // A name reads better in config.json; two devices with one name need the id.
-    const sameName = devices.filter((other) => normalize(other.name) === normalize(device.name));
+    // A name reads better in config.json; two devices with one name for the role need the id.
+    const sameName = devices.filter(
+      (other) =>
+        normalize(other.name) === normalize(device.name) && (takes === undefined || takes(other)),
+    );
     return { place: target, device, stored: sameName.length > 1 ? device.id : device.name };
   }
   const known = (place === undefined ? devices : own(place)).map((device) => device.name);
@@ -424,7 +433,11 @@ export function createPlaces(options: PlacesOptions): Places {
     );
 
   const choose = async (role: Role, ref: string | undefined, place?: string): Promise<Choice> => {
-    const picked = findChoice(settings, options.devices(), ref, place, role);
+    // Connected or not: a device that can take the role at all, as far as Varys knows now.
+    const picked = findChoice(settings, options.devices(), ref, place, role, (device) => {
+      const status = options.status(device.id);
+      return status === undefined || capable(device, role);
+    });
     const config = settings.get(picked.place);
     if (config !== undefined) {
       if (picked.stored === undefined) delete config[role];

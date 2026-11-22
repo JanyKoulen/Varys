@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { castQuery, parseCastAnswer } from "../../src/sensors/cast-discovery.js";
+import { namedApart } from "../../src/sensors/protocol.js";
 
 function name(text: string): number[] {
   return [...text.split(".").flatMap((label) => [label.length, ...Buffer.from(label)]), 0];
@@ -39,16 +40,31 @@ describe("cast discovery", () => {
 
   it("reads a speaker's name, address and port from its answer", () => {
     expect(parseCastAnswer(answer("Living Room speaker"))).toEqual([
-      { name: "Living Room speaker", address: "192.168.1.42", port: 8009 },
+      { name: "Living Room speaker", address: "192.168.1.42", port: 8009, id: "0f1e2d" },
     ]);
   });
 
   it("cleans the name a device on the network gives itself, as it is shown and said", () => {
     expect(parseCastAnswer(answer("Kitchen\u001b[2J  speaker\u0007"))).toEqual([
-      { name: "Kitchen[2J speaker", address: "192.168.1.42", port: 8009 },
+      { name: "Kitchen[2J speaker", address: "192.168.1.42", port: 8009, id: "0f1e2d" },
     ]);
     expect(parseCastAnswer(answer("\u0000\u0001"))).toEqual([]);
     expect(parseCastAnswer(answer("x".repeat(100)))[0]?.name).toHaveLength(40);
+  });
+
+  it("names two speakers with the same name apart, the same way each time", () => {
+    const kitchen = (id: string) => ({ name: "Kitchen speaker", address: id, port: 8009, id });
+    const named = namedApart([
+      kitchen("b"),
+      { ...kitchen("x"), name: "Kitchen speaker 2" },
+      kitchen("a"),
+    ]);
+    expect(named.map(({ name, id }) => `${id} ${name}`)).toEqual([
+      "b Kitchen speaker 3",
+      "x Kitchen speaker 2",
+      "a Kitchen speaker",
+    ]);
+    expect(namedApart([kitchen("a")])).toEqual([kitchen("a")]);
   });
 
   it("finds nothing in an answer it can't read", () => {

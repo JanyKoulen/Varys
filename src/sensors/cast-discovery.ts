@@ -1,5 +1,5 @@
 import { createSocket } from "node:dgram";
-import { cleanDeviceName } from "./protocol.js";
+import { cleanDeviceName, namedApart } from "./protocol.js";
 
 // Finds Cast speakers and screens on the home network (Google Home, Nest, Chromecast and
 // speakers with Chromecast built in) the way phones do: one multicast DNS question for
@@ -12,6 +12,8 @@ export interface CastDevice {
   name: string;
   address: string;
   port: number;
+  /** What tells it apart from another with the same name: its Cast id, else its instance. */
+  id?: string;
 }
 
 const SERVICE = "_googlecast._tcp.local";
@@ -138,7 +140,12 @@ export function parseCastAnswer(packet: Buffer): CastDevice[] {
       texts.get(instance)?.get("fn") ?? instance.split(".")[0] ?? instance,
     );
     if (name === undefined) continue;
-    devices.push({ name, address, port: service.port });
+    devices.push({
+      name,
+      address,
+      port: service.port,
+      id: texts.get(instance)?.get("id") ?? instance,
+    });
   }
   return devices;
 }
@@ -155,7 +162,7 @@ const AGAIN_MS = 500;
  * hears only the answers sent straight back.
  */
 export async function findCastDevices({ waitMs = 2000 } = {}): Promise<CastDevice[]> {
-  return (await ask(MDNS_PORT, waitMs)) ?? (await ask(0, waitMs)) ?? [];
+  return namedApart((await ask(MDNS_PORT, waitMs)) ?? (await ask(0, waitMs)) ?? []);
 }
 
 /** The devices found asking from `port`; undefined when that port can't be used. */
@@ -176,7 +183,7 @@ function ask(port: number, waitMs: number): Promise<CastDevice[] | undefined> {
     };
     socket.on("error", () => finish(found.size > 0 ? [...found.values()] : undefined));
     socket.on("message", (packet) => {
-      for (const device of parseCastAnswer(packet)) found.set(device.name, device);
+      for (const device of parseCastAnswer(packet)) found.set(device.id ?? device.name, device);
     });
     socket.bind(port, () => {
       if (port === MDNS_PORT) {

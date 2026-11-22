@@ -23,6 +23,35 @@ export function cleanDeviceName(name: string): string | undefined {
   return short === "" ? undefined : short;
 }
 
+/**
+ * The devices with a name each: a second device called "Kitchen speaker" becomes "Kitchen
+ * speaker 2", and so on, in the order of their ids, so the same one keeps the same name.
+ */
+export function namedApart<T extends { name: string; id?: string }>(devices: readonly T[]): T[] {
+  const byName = new Map<string, T[]>();
+  for (const device of devices) {
+    const key = device.name.toLowerCase();
+    byName.set(key, [...(byName.get(key) ?? []), device]);
+  }
+  const taken = new Set(devices.map((device) => device.name.toLowerCase()));
+  const named = new Map<T, string>();
+  for (const same of byName.values()) {
+    const ordered = [...same].sort((a, b) => (a.id ?? "").localeCompare(b.id ?? ""));
+    ordered.forEach((device, index) => {
+      if (index === 0) {
+        named.set(device, device.name);
+        return;
+      }
+      let number = index + 1;
+      while (taken.has(`${device.name} ${number}`.toLowerCase())) number += 1;
+      const name = `${device.name} ${number}`;
+      taken.add(name.toLowerCase());
+      named.set(device, name);
+    });
+  }
+  return devices.map((device) => ({ ...device, name: named.get(device) ?? device.name }));
+}
+
 /** JSON messages a sensor page sends to the server. */
 export const sensorClientMessage = z.discriminatedUnion("type", [
   z.object({ type: z.literal("pair"), pairingToken: token, name: deviceName }),

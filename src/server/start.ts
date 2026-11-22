@@ -6,7 +6,7 @@ import type { EyeState, LiveState } from "../console/protocol.js";
 import { varysHome } from "../core/paths.js";
 import type { AudioSink, AudioSource, FrameSource } from "../core/providers.js";
 import { errorMessage } from "../core/unknown.js";
-import type { AudioPeer, LocalAudioRoute } from "../sensors/call-audio.js";
+import type { AudioPeer, LocalAudioDevice, LocalAudioRoute } from "../sensors/call-audio.js";
 import { type CastDevice, findCastDevices } from "../sensors/cast-discovery.js";
 import {
   type CastSpeakerSettings,
@@ -28,7 +28,7 @@ import {
   type SpeakingSignal,
 } from "../sensors/hub.js";
 import { MAC_AUDIO_DEVICE_ID, MAC_AUDIO_NAME } from "../sensors/mac-audio.js";
-import { COMPUTER_DEVICE_ID } from "../sensors/protocol.js";
+import { COMPUTER_DEVICE_ID, namedApart } from "../sensors/protocol.js";
 import { type ActivityLog, createActivityLog } from "./activity.js";
 import { certificateCovers, loadOrCreateCertificate } from "./certificate.js";
 import { createConsoleChannel } from "./console-channel.js";
@@ -196,14 +196,26 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
    * Bluetooth speaker), a device of its own whose audio that one carries.
    */
   const ownDevices = () =>
-    [...localAudio.entries()].flatMap(([carrier, peer]) =>
-      (peer.routes?.devices() ?? []).map((device) => ({
+    [...localAudio.entries()].flatMap(([carrier, peer]) => {
+      const all = peer.routes?.devices() ?? [];
+      // Two of a kind with one name, such as two USB headsets, get a name each; a microphone
+      // and a speaker may share one, as a role tells them apart.
+      const kind = (device: LocalAudioDevice) => `${device.input} ${device.output}`;
+      const apart = new Map<LocalAudioDevice, string>();
+      for (const each of new Set(all.map(kind))) {
+        const same = all.filter((device) => kind(device) === each);
+        const named = namedApart(same.map((device) => ({ name: device.name, id: device.uid })));
+        same.forEach((device, index) => {
+          apart.set(device, named[index]?.name ?? device.name);
+        });
+      }
+      return all.map((device) => ({
         id: ownAudioDeviceId(carrier, device.uid),
-        name: device.name,
+        name: apart.get(device) ?? device.name,
         carrier,
         device,
-      })),
-    );
+      }));
+    });
   const ownDevice = (deviceId: string) => ownDevices().find((own) => own.id === deviceId);
   const nameOf = (deviceId: string) =>
     localAudioNames.get(deviceId) ??

@@ -100,6 +100,41 @@ describe("this computer's own audio", () => {
     }
   });
 
+  it("tells apart devices with one name: two headsets by number, a microphone and speaker by role", async () => {
+    const devices = [
+      { uid: "out-1", name: "Built-in Audio", input: false, output: true },
+      { uid: "in-1", name: "Built-in Audio", input: true, output: false },
+      { uid: "usb-b", name: "USB Headset", input: false, output: true },
+      { uid: "usb-a", name: "USB Headset", input: false, output: true },
+    ];
+    const routes: unknown[] = [];
+    const computer = Object.assign(createFakePeer(), {
+      routes: {
+        devices: () => devices,
+        onDevices: () => () => {},
+        use: (r: unknown) => routes.push(r),
+      },
+    });
+    const t = await startTestServer({ computerAudio: Promise.resolve(computer) });
+    try {
+      await tick();
+      const [place] = t.server.places.list();
+      expect(place?.options.speaker.map((device) => device.name)).toEqual([
+        "Computer speakers and mic",
+        "Built-in Audio",
+        "USB Headset 2",
+        "USB Headset",
+      ]);
+      // "Built-in Audio" is a microphone and a speaker: the role says which.
+      await t.server.places.choose("microphone", "built-in audio");
+      expect(routes.at(-1)).toEqual({ microphone: "in-1" });
+      await t.server.places.choose("speaker", "USB Headset 2");
+      expect(routes.at(-1)).toEqual({ microphone: "in-1", speaker: "usb-b" });
+    } finally {
+      await t.cleanup();
+    }
+  });
+
   it("closes both when the server closes", async () => {
     const mac = createFakePeer();
     const computer = createFakePeer();
