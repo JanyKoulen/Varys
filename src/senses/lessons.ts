@@ -1,8 +1,9 @@
 import type { Conductor } from "../conversation/conductor.js";
+import type { LessonProgress } from "../core/embeddings.js";
 import type { SeenFace } from "../core/providers.js";
 import { learnMaxTurn, learnMinSize } from "../vision/your-face.js";
 import type { Utterance } from "../voice/hearing.js";
-import type { LessonProgress, YourVoice } from "../voice/your-voice.js";
+import type { YourVoice } from "../voice/your-voice.js";
 import type { FacesInView } from "./faces-in-view.js";
 import type { LessonKind } from "./lesson-words.js";
 

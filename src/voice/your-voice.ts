@@ -1,7 +1,13 @@
-import { mkdir, readFile } from "node:fs/promises";
-import { dirname } from "node:path";
 import { z } from "zod";
-import { writePrivateFile } from "../core/files.js";
+import {
+  dot,
+  type LessonProgress,
+  loadSamples,
+  meanDirection,
+  samplesText,
+  saveSamplesFile,
+  unitLength,
+} from "../core/embeddings.js";
 import { installModel, isModelInstalled, modelPath } from "../core/model-store.js";
 import type { Pcm16Mono16k } from "../core/providers.js";
 import { errorMessage } from "../core/unknown.js";
@@ -41,13 +47,7 @@ interface Sample {
   at?: string;
 }
 
-interface Stored {
-  model: string;
-  samples: Sample[];
-}
-
-/** A file of samples as read back: a sample that doesn't fit is left out, not the whole file. */
-const storedFile = z.object({ model: z.string(), samples: z.array(z.unknown()) });
+/** A sample as read back from the file. */
 const storedSample = z.looseObject({
   embedding: z.array(z.number()),
   ms: z.number(),
@@ -75,29 +75,6 @@ const lessonPieceMs = 2500;
 const maxSamples = 20;
 const sampleRate = 16_000;
 
-function unit(vector: ArrayLike<number>): number[] {
-  let sum = 0;
-  for (const value of Array.from(vector)) sum += value ** 2;
-  const norm = Math.sqrt(sum) || 1;
-  return Array.from(vector, (value) => value / norm);
-}
-
-function dot(a: ArrayLike<number>, b: ArrayLike<number>): number {
-  let sum = 0;
-  for (let i = 0; i < a.length; i++) sum += (a[i] ?? 0) * (b[i] ?? 0);
-  return sum;
-}
-
-function mean(samples: Sample[]): number[] {
-  const first = samples[0];
-  if (first === undefined) return [];
-  const sum = new Array<number>(first.embedding.length).fill(0);
-  for (const sample of samples) {
-    for (let i = 0; i < sum.length; i++) sum[i] = (sum[i] ?? 0) + (sample.embedding[i] ?? 0);
-  }
-  return unit(sum);
-}
-
 /**
  * Without the sample least like the others, if it isn't alike enough to them: likely someone
  * else. Needs three samples or more to tell which one is odd.
@@ -107,7 +84,10 @@ function withoutOddOne(samples: Sample[]): Sample[] {
   let worst = -1;
   let worstScore = Number.POSITIVE_INFINITY;
   samples.forEach((sample, index) => {
-    const score = dot(mean(samples.filter((_, other) => other !== index)), sample.embedding);
+    const score = dot(
+      meanDirection(samples.filter((_, other) => other !== index)),
+      sample.embedding,
+    );
     if (score < worstScore) {
       worst = index;
       worstScore = score;
@@ -148,15 +128,6 @@ export interface YourVoiceOptions {
   trace?: (line: string) => void;
 }
 
-/** How far a lesson got. */
-export interface LessonProgress {
-  /** Samples learned in it so far, all alike. */
-  samples: number;
-  /** Samples it needs. */
-  needed: number;
-  done: boolean;
-}
-
 /**
  * Learning the user's voice on purpose, from speech they say when asked, e.g. in setup. What
  * Varys learned before stays until the lesson is kept, which replaces it: what it learned by
@@ -186,17 +157,16 @@ export function createYourVoice(options: YourVoiceOptions): YourVoice {
   let embedder = options.embedder;
   /** Bits too short to learn from on their own, e.g. "Hey Varys" alone, until there is more. */
   let pending: Pcm16Mono16k[] = [];
-  let profile = mean(samples);
+  let profile = meanDirection(samples);
   const now = options.now ?? (() => new Date());
-  const save = options.save ?? saveFile;
+  const save = options.save ?? saveSamplesFile;
 
   const ready = () => embedder !== undefined && enough(samples);
 
   /** Saves one after another, so an older save never lands over a newer one. */
   let saving = Promise.resolve();
   const persist = () => {
-    const stored: Stored = { model: speakerModel.id, samples };
-    const text = `${JSON.stringify(stored)}\n`;
+    const text = samplesText(speakerModel.id, samples);
     saving = saving
       .then(() => save(options.file, text))
       .catch((error: unknown) =>
@@ -214,7 +184,7 @@ export function createYourVoice(options: YourVoiceOptions): YourVoice {
     samples: () => samples.length,
     score(speech) {
       if (embedder === undefined || profile.length === 0) return 0;
-      return dot(profile, unit(embedder.embed(floats(speech))));
+      return dot(profile, unitLength(embedder.embed(floats(speech))));
     },
     learn(speech) {
       if (embedder === undefined) return "didn't learn your voice: its model isn't loaded";
@@ -225,7 +195,7 @@ export function createYourVoice(options: YourVoiceOptions): YourVoice {
         return "kept that bit of your voice, to learn from once there is more";
       }
       pending = [];
-      const embedding = unit(embedder.embed(floats(heard)));
+      const embedding = unitLength(embedder.embed(floats(heard)));
       const wasReady = ready();
       if (wasReady) {
         const score = dot(profile, embedding);
@@ -236,7 +206,7 @@ export function createYourVoice(options: YourVoiceOptions): YourVoice {
       samples.push({ embedding, ms: Math.round(ms), at: now().toISOString() });
       if (samples.length > maxSamples) samples = samples.slice(-maxSamples);
       samples = withoutOddOne(samples);
-      profile = mean(samples);
+      profile = meanDirection(samples);
       persist();
       if (!wasReady && ready()) {
         return "learned your voice: from now on, other voices, like a TV, don't get Varys's attention";
@@ -265,7 +235,7 @@ export function createYourVoice(options: YourVoiceOptions): YourVoice {
           }
           short = [];
           for (const piece of pieces(heard, lessonPieceMs)) {
-            const embedding = unit(embedder.embed(floats(piece)));
+            const embedding = unitLength(embedder.embed(floats(piece)));
             const ms = Math.round(milliseconds(piece));
             learned.push({ embedding, ms, at: now().toISOString() });
           }
@@ -283,7 +253,7 @@ export function createYourVoice(options: YourVoiceOptions): YourVoice {
         keep() {
           if (!progress().done) return false;
           samples = learned.slice(-maxSamples);
-          profile = mean(samples);
+          profile = meanDirection(samples);
           persist();
           return true;
         },
@@ -300,23 +270,9 @@ export async function voiceProgress(
   return { samples: samples.length, needed: readySamples, ready: enough(samples) };
 }
 
-async function saveFile(file: string, text: string): Promise<void> {
-  await mkdir(dirname(file), { recursive: true });
-  await writePrivateFile(file, text);
-}
-
 /** Samples kept from before; none if the file is missing, unreadable or from another model. */
-export async function loadVoiceSamples(file: string): Promise<Sample[]> {
-  try {
-    const stored = storedFile.safeParse(JSON.parse(await readFile(file, "utf8")));
-    if (!stored.success || stored.data.model !== speakerModel.id) return [];
-    return stored.data.samples.flatMap((sample) => {
-      const parsed = storedSample.safeParse(sample);
-      return parsed.success ? [parsed.data] : [];
-    });
-  } catch {
-    return [];
-  }
+export function loadVoiceSamples(file: string): Promise<Sample[]> {
+  return loadSamples(file, speakerModel.id, storedSample);
 }
 
 /** The speaker model as an embedder. Throws if it isn't installed or can't be loaded. */

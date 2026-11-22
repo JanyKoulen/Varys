@@ -1,7 +1,13 @@
-import { mkdir, readFile } from "node:fs/promises";
-import { dirname } from "node:path";
 import { z } from "zod";
-import { writePrivateFile } from "../core/files.js";
+import {
+  dot,
+  type LessonProgress,
+  loadSamples,
+  meanDirection,
+  samplesText,
+  saveSamplesFile,
+  unitLength,
+} from "../core/embeddings.js";
 import { errorMessage } from "../core/unknown.js";
 
 // Varys learns the user's face from the times it hears the user's own voice while exactly one
@@ -40,26 +46,11 @@ interface Sample {
   at: string;
 }
 
-interface Stored {
-  model: string;
-  samples: Sample[];
-}
-
-/** A file of samples as read back: a sample that doesn't fit is left out, not the whole file. */
-const storedFile = z.object({ model: z.string(), samples: z.array(z.unknown()) });
+/** A sample as read back from the file. */
 const storedSample = z.looseObject({ embedding: z.array(z.number()).length(128), at: z.string() });
 
 /** The face model's id: samples from another model can't be compared. */
 const model = "face-embedder-sface";
-
-/** How far a lesson got. */
-export interface LessonProgress {
-  /** Samples learned in it so far, all alike. */
-  samples: number;
-  /** Samples it needs. */
-  needed: number;
-  done: boolean;
-}
 
 /**
  * Learning the user's face on purpose, from frames while they look at the camera when asked.
@@ -101,17 +92,6 @@ export interface YourFaceOptions {
   trace?: (line: string) => void;
 }
 
-function dot(a: readonly number[], b: readonly number[]): number {
-  let sum = 0;
-  for (let i = 0; i < a.length; i++) sum += (a[i] ?? 0) * (b[i] ?? 0);
-  return sum;
-}
-
-function unit(vector: readonly number[]): number[] {
-  const norm = Math.sqrt(dot(vector, vector)) || 1;
-  return vector.map((value) => value / norm);
-}
-
 /**
  * With three or more samples, without the ones least like the others when unlike them: the one
  * face in view while the user spoke wasn't theirs. Until there are three, two samples that
@@ -123,7 +103,7 @@ function withoutOddOnes(samples: Sample[]): Sample[] {
     let worst = -1;
     let worstScore = Number.POSITIVE_INFINITY;
     kept.forEach((sample, index) => {
-      const others = mean(kept.filter((_, other) => other !== index));
+      const others = meanDirection(kept.filter((_, other) => other !== index));
       const score = dot(others, sample.embedding);
       if (score < worstScore) {
         worst = index;
@@ -138,23 +118,13 @@ function withoutOddOnes(samples: Sample[]): Sample[] {
 
 /** Unit length, rounded to keep the file small. */
 const rounded = (embedding: readonly number[]) =>
-  unit(embedding).map((value) => Math.round(value * 10_000) / 10_000);
-
-function mean(samples: readonly Sample[]): number[] {
-  const first = samples[0];
-  if (first === undefined) return [];
-  const sum = new Array<number>(first.embedding.length).fill(0);
-  for (const sample of samples) {
-    for (let i = 0; i < sum.length; i++) sum[i] = (sum[i] ?? 0) + (sample.embedding[i] ?? 0);
-  }
-  return unit(sum);
-}
+  unitLength(embedding).map((value) => Math.round(value * 10_000) / 10_000);
 
 export function createYourFace(options: YourFaceOptions): YourFace {
   let samples = [...(options.samples ?? [])];
-  let profile = mean(samples);
+  let profile = meanDirection(samples);
   const now = options.now ?? (() => new Date());
-  const save = options.save ?? saveFile;
+  const save = options.save ?? saveSamplesFile;
 
   /** All samples agree with the rest; see `dropOddOne`. */
   const ready = () => samples.length >= readySamples;
@@ -162,8 +132,7 @@ export function createYourFace(options: YourFaceOptions): YourFace {
   /** Saves one after another, so an older save never lands over a newer one. */
   let saving = Promise.resolve();
   const persist = () => {
-    const stored: Stored = { model, samples };
-    const text = `${JSON.stringify(stored)}\n`;
+    const text = samplesText(model, samples);
     saving = saving
       .then(() => save(options.file, text))
       .catch((error: unknown) =>
@@ -172,7 +141,7 @@ export function createYourFace(options: YourFaceOptions): YourFace {
   };
 
   const score = (embedding: readonly number[]) =>
-    profile.length === 0 ? 0 : dot(profile, unit(embedding));
+    profile.length === 0 ? 0 : dot(profile, unitLength(embedding));
 
   return {
     ready,
@@ -192,7 +161,7 @@ export function createYourFace(options: YourFaceOptions): YourFace {
       samples.push({ embedding: rounded(embedding), at: now().toISOString() });
       if (samples.length > maxSamples) samples = samples.slice(-maxSamples);
       samples = withoutOddOnes(samples);
-      profile = mean(samples);
+      profile = meanDirection(samples);
       persist();
       if (!wasReady && ready()) {
         return {
@@ -232,7 +201,7 @@ export function createYourFace(options: YourFaceOptions): YourFace {
         keep() {
           if (!progress().done) return false;
           samples = learned.slice(-maxSamples);
-          profile = mean(samples);
+          profile = meanDirection(samples);
           persist();
           return true;
         },
@@ -249,21 +218,7 @@ export async function faceProgress(
   return { samples: samples.length, needed: readySamples, ready: samples.length >= readySamples };
 }
 
-async function saveFile(file: string, text: string): Promise<void> {
-  await mkdir(dirname(file), { recursive: true });
-  await writePrivateFile(file, text);
-}
-
 /** Samples kept from before; none if the file is missing, unreadable or from another model. */
-export async function loadFaceSamples(file: string): Promise<Sample[]> {
-  try {
-    const stored = storedFile.safeParse(JSON.parse(await readFile(file, "utf8")));
-    if (!stored.success || stored.data.model !== model) return [];
-    return stored.data.samples.flatMap((sample) => {
-      const parsed = storedSample.safeParse(sample);
-      return parsed.success ? [parsed.data] : [];
-    });
-  } catch {
-    return [];
-  }
+export function loadFaceSamples(file: string): Promise<Sample[]> {
+  return loadSamples(file, model, storedSample);
 }
