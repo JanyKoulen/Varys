@@ -214,27 +214,73 @@ export function canonical(value: unknown): string {
   return JSON.stringify(value);
 }
 
-function compact(value: unknown): unknown {
+/** How large a tool input sent to Varys may be, as JSON: well inside its endpoint's limit. */
+const maxInputBytes = 8 * 1024;
+/** Room kept in a list or an object for the note that stands in for what was left out. */
+const leftOutRoom = 128;
+
+function jsonBytes(value: unknown): number {
+  return Buffer.byteLength(canonical(value));
+}
+
+/** Stands in for the items or fields left out: how many, and a digest of them all. */
+function leftOut(count: number, rest: unknown): string {
+  const digest = createHash("sha256").update(canonical(rest)).digest("hex");
+  return `… (${count} more, sha256 ${digest})`;
+}
+
+/** `value` with long strings shortened, and lists and objects cut to about `budget` bytes. */
+function compact(value: unknown, budget: number): unknown {
   if (typeof value === "string") {
     if (value.length <= longString) return value;
     const digest = createHash("sha256").update(value).digest("hex");
     return `${value.slice(0, keptStart)}… (${value.length} characters, sha256 ${digest})`;
   }
-  if (Array.isArray(value)) return value.map(compact);
+  if (Array.isArray(value)) {
+    const kept: unknown[] = [];
+    let room = budget - leftOutRoom;
+    for (const [index, item] of value.entries()) {
+      const small = compact(item, room);
+      const bytes = jsonBytes(small) + 1;
+      if (bytes > room) return [...kept, leftOut(value.length - index, value.slice(index))];
+      kept.push(small);
+      room -= bytes;
+    }
+    return kept;
+  }
   if (typeof value === "object" && value !== null) {
-    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, compact(item)]));
+    // Small fields first, so a long list can't push out the ones said out loud, like a path.
+    const entries = Object.entries(value)
+      .map(([key, item]) => ({ key, item, bytes: jsonBytes(item) }))
+      .sort((a, b) => a.bytes - b.bytes || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+    const kept: [string, unknown][] = [];
+    let room = budget - leftOutRoom;
+    for (const [index, { key, item }] of entries.entries()) {
+      const keyBytes = Buffer.byteLength(JSON.stringify(key)) + 2;
+      const small = compact(item, room - keyBytes);
+      const bytes = jsonBytes(small) + keyBytes;
+      if (bytes > room) {
+        const rest = entries.slice(index).map((entry) => [entry.key, entry.item]);
+        kept.push(["…", leftOut(rest.length, Object.fromEntries(rest))]);
+        break;
+      }
+      kept.push([key, small]);
+      room -= bytes;
+    }
+    return Object.fromEntries(kept);
   }
   return value;
 }
 
 /**
  * A tool input as the hooks send it to Varys, small enough for its control endpoint even for a
- * Write of a whole file. Varys says only the start of a field out loud, and matches a stopped
- * step's retry by the whole input: a digest stands in for the rest of each long string, so two
- * inputs that differ anywhere still differ.
+ * Write of a whole file or a thousand rows for a sheet. Varys says only the start of a field
+ * out loud, and matches a stopped step's retry by the whole input: a digest stands in for the
+ * rest of each long string and for what is left out of a long list or object, so two inputs
+ * that differ anywhere still differ.
  */
 export function compactToolInput(input: Record<string, unknown>): Record<string, unknown> {
-  return compact(input) as Record<string, unknown>;
+  return compact(input, maxInputBytes) as Record<string, unknown>;
 }
 
 /** The content blocks of one transcript line, e.g. a tool call; none for anything else. */

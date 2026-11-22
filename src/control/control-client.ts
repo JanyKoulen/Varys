@@ -83,7 +83,15 @@ const sayPerCharacterMs = 100;
 const tellMs = 30_000;
 /** `claude --bg` gets 30 s, once more on a refusal, and passing words on 15 s. */
 const handOffMs = 90_000;
-export class ControlError extends Error {}
+export class ControlError extends Error {
+  /** The HTTP status Varys turned the request away with, if it did. */
+  readonly status: number | undefined;
+
+  constructor(message: string, status?: number) {
+    super(message);
+    this.status = status;
+  }
+}
 /** Varys isn't running, as opposed to running and refusing the request. */
 export class NotRunningError extends ControlError {
   constructor() {
@@ -262,6 +270,7 @@ export function createControlClient(paths: Pick<VarysPaths, "home">): ControlCli
       const parsed = errorResponseSchema.safeParse(await response.json().catch(() => ({})));
       throw new ControlError(
         parsed.success ? parsed.data.error : `Varys returned ${response.status}`,
+        response.status,
       );
     }
     return response;

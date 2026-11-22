@@ -148,6 +148,20 @@ describe("approvals", () => {
     expect(JSON.stringify(edits).length).toBeLessThan(1000);
   });
 
+  it("sends an input of many short values small, still matching only the same one", () => {
+    // E.g. a thousand rows for a sheet, about 40 KB: each value is short, the whole isn't.
+    const rows = Array.from({ length: 1000 }, (_, row) => [`Invoice ${row}`, "Paid", row * 13]);
+    const input = { values: rows, title: "Invoices", sheets: { ...rows.map(String) } };
+    const sent = compactToolInput(input);
+    expect(Buffer.byteLength(JSON.stringify(sent))).toBeLessThanOrEqual(8 * 1024);
+    expect(sent.title).toBe("Invoices");
+    // Key order doesn't matter; a change in a row that was left out still does.
+    const { title, ...rest } = input;
+    expect(canonical(compactToolInput({ ...rest, title }))).toBe(canonical(sent));
+    const changed = rows.map((row, index) => (index === 999 ? [...row, "x"] : row));
+    expect(canonical(compactToolInput({ ...input, values: changed }))).not.toBe(canonical(sent));
+  });
+
   it("says a long command's start, not the digest that stands in for the rest", () => {
     // Long paths are said short, so the kept start says less than the full 80 characters.
     const command = `cat ${"/Users/sam/projects/app/src/components/deep/file.ts ".repeat(10)}`;

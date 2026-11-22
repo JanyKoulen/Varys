@@ -1195,13 +1195,16 @@ describe("varys commands", () => {
     });
 
     it("leaves the prompt on screen, and says why, when Varys turns the request away", async () => {
-      const { client } = fakeClient({ failWith: new ControlError("request body is too large") });
+      const { client } = fakeClient({ failWith: new ControlError("toolName is required", 400) });
       const result = await exec(["approve"], { client, stdin: request, answered: notYet });
-      expect(result).toEqual({
-        code: 0,
-        out: "{}",
-        err: "varys approve: request body is too large",
-      });
+      expect(result).toEqual({ code: 0, out: "{}", err: "varys approve: toolName is required" });
+    });
+
+    it("leaves the prompt on screen quietly when the request is too large to ask about", async () => {
+      const tooLarge = new ControlError("request body is too large", 413);
+      const { client } = fakeClient({ failWith: tooLarge });
+      const result = await exec(["approve"], { client, stdin: request, answered: notYet });
+      expect(result).toEqual({ code: 0, out: "{}", err: "" });
     });
 
     it("asks about a change to a big file with its start and a digest, not the whole file", async () => {
@@ -1342,13 +1345,18 @@ describe("varys commands", () => {
     });
 
     it("says why when Varys turns the request away", async () => {
-      const { client } = fakeClient({ failWith: new ControlError("request body is too large") });
+      const { client } = fakeClient({ failWith: new ControlError("toolName is required", 400) });
       const result = await exec(["allowed"], { client, stdin: call });
-      expect(result).toEqual({
-        code: 0,
-        out: "{}",
-        err: "varys allowed: request body is too large",
+      expect(result).toEqual({ code: 0, out: "{}", err: "varys allowed: toolName is required" });
+    });
+
+    it("lets the session decide quietly when the call is too large to have been asked about", async () => {
+      const tooLarge = new ControlError("request body is too large", 413);
+      const result = await exec(["allowed"], {
+        client: fakeClient({ failWith: tooLarge }).client,
+        stdin: call,
       });
+      expect(result).toEqual({ code: 0, out: "{}", err: "" });
     });
 
     it("clears the file a stopped Varys left behind", async () => {

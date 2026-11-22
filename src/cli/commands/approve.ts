@@ -7,7 +7,7 @@ import {
   retryOutput,
 } from "../../chats/approve.js";
 import { autoAllowed, tempRoots } from "../../chats/auto-allow.js";
-import { NotRunningError } from "../../control/control-client.js";
+import { ControlError, NotRunningError } from "../../control/control-client.js";
 import { defined } from "../../core/defined.js";
 import { errorMessage } from "../../core/unknown.js";
 import type { Command } from "../command.js";
@@ -78,10 +78,11 @@ export const command: Command = {
         result = hookOutput(decision, answer, { run: env.VARYS_RUN !== undefined });
       }
     } catch (error) {
-      // Varys not running, the user answering on screen and a payload that isn't a request are
-      // ordinary; anything else, such as Varys turning the request away, is worth a line.
+      // Varys not running, the user answering on screen, a payload that isn't a request and one
+      // too large to ask about are ordinary; anything else, such as a bad request, is worth a line.
       const expected =
         error instanceof NotRunningError ||
+        (error instanceof ControlError && error.status === 413) ||
         error instanceof SyntaxError ||
         onScreen.signal.aborted ||
         (error instanceof Error && error.name === "AbortError");

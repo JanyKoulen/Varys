@@ -1,6 +1,6 @@
 import { rm } from "node:fs/promises";
 import { allowedOutput, compactToolInput, toolCallSchema } from "../../chats/approve.js";
-import { NotRunningError } from "../../control/control-client.js";
+import { ControlError, NotRunningError } from "../../control/control-client.js";
 import { retryFilePath } from "../../control/control-protocol.js";
 import { errorMessage } from "../../core/unknown.js";
 import type { Command } from "../command.js";
@@ -33,8 +33,14 @@ export const command: Command = {
     } catch (error) {
       // Left behind by a Varys that stopped: without it the launcher answers without Node again.
       if (error instanceof NotRunningError) await rm(retryFilePath(paths), { force: true });
-      // A payload that isn't a tool call is ordinary; Varys turning the request away is not.
-      else if (!(error instanceof SyntaxError)) output.err(`varys allowed: ${errorMessage(error)}`);
+      // A payload that isn't a tool call, or one too large to have been asked about, is
+      // ordinary; Varys turning the request away otherwise is not.
+      else if (
+        !(error instanceof SyntaxError) &&
+        !(error instanceof ControlError && error.status === 413)
+      ) {
+        output.err(`varys allowed: ${errorMessage(error)}`);
+      }
     } finally {
       output.out(result);
     }
