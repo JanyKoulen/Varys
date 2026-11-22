@@ -9,6 +9,8 @@ import { errorMessage } from "../core/unknown.js";
 const SHARE = 0.25;
 /** It goes back up by itself after this long, whatever happens, so it is never left quiet. */
 const MAX_MS = 120_000;
+/** A volume that couldn't go back up is tried again after this, then less often. */
+const RETRY_MS = 5000;
 
 /** A device's volume, from 0 to 1. */
 export interface DeviceVolume {
@@ -28,33 +30,61 @@ export interface TurnDown {
 
 export function createTurnDown(
   volume: DeviceVolume,
-  options: { log?: (line: string) => void; maxMs?: number } = {},
+  options: { log?: (line: string) => void; maxMs?: number; retryMs?: number } = {},
 ): TurnDown {
+  const maxMs = options.maxMs ?? MAX_MS;
   /** The volume the device had, and the one Varys turned it down to. */
   let turned: { from: number; to: number } | undefined;
   let backUp: ReturnType<typeof setTimeout> | undefined;
+  /** How long until it is tried again, while turning it back up fails. */
+  let retry: number | undefined;
   let work = Promise.resolve();
+  const upIn = (ms: number) => {
+    clearTimeout(backUp);
+    backUp = setTimeout(() => void turnDown(false), ms);
+    backUp.unref?.();
+  };
 
   const turnDown = ((on: boolean): Promise<void> => {
     work = work
       .then(async () => {
         if (on) {
-          if (turned !== undefined || !(await volume.playing())) return;
+          if (turned !== undefined) {
+            // Still down from before, as wanted now: it stops trying to go back up for now.
+            if (retry !== undefined) {
+              retry = undefined;
+              upIn(maxMs);
+            }
+            return;
+          }
+          if (!(await volume.playing())) return;
           const level = await volume.read();
           if (level === undefined || level <= 0) return;
           const to = Math.round(level * SHARE * 100) / 100;
           await volume.write(to);
           turned = { from: level, to };
-          backUp = setTimeout(() => void turnDown(false), options.maxMs ?? MAX_MS);
-          backUp.unref?.();
+          upIn(maxMs);
           return;
         }
         clearTimeout(backUp);
         const was = turned;
-        turned = undefined;
         if (was === undefined) return;
-        const level = await volume.read();
-        if (level !== undefined && Math.abs(level - was.to) < 0.02) await volume.write(was.from);
+        try {
+          const level = await volume.read();
+          if (level !== undefined && Math.abs(level - was.to) < 0.02) {
+            await volume.write(was.from);
+          }
+        } catch (error) {
+          // Still down: tried again soon, then less often, so the music isn't left quiet.
+          const first = retry === undefined;
+          retry = retry === undefined ? (options.retryMs ?? RETRY_MS) : Math.min(retry * 2, maxMs);
+          upIn(retry);
+          if (first) throw error;
+          return;
+        }
+        // Back up, or someone set the volume meanwhile and theirs stays.
+        turned = undefined;
+        retry = undefined;
       })
       .catch((error: unknown) => {
         options.log?.(`couldn't change the volume: ${errorMessage(error)}`);
