@@ -35,14 +35,15 @@ function placeWith(on: { id: string; name: string; roles: string[] }[]) {
 }
 
 /** Runs `varys devices …`, with Varys running when `places` is given. */
-async function devices(args: string[], places?: () => PlacesResponse["places"]) {
+async function devices(args: string[], places?: (sinceMs: number) => PlacesResponse["places"]) {
   const out: string[] = [];
   const err: string[] = [];
-  let time = new Date(2026, 10, 22, 18, 0).getTime();
+  const start = new Date(2026, 10, 22, 18, 0).getTime();
+  let time = start;
   const client = {
     async places() {
       if (places === undefined) throw new NotRunningError();
-      return places();
+      return places(time - start);
     },
   } as unknown as ControlClient;
   const context: CommandContext = {
@@ -131,6 +132,27 @@ describe("varys devices", () => {
     );
     expect(result.out).toContain("Kitchen mic is on, as a microphone.");
     expect(result.out).toContain('varys use mic "Kitchen mic"');
+  });
+
+  it("doesn't take a changed device's old settings, still on, for the new ones", async () => {
+    await writeFile(
+      config(),
+      JSON.stringify({ cameras: [{ name: "Front door", url: "rtsp://192.168.1.20/stream" }] }),
+    );
+    // The old address is on until the running Varys reads config.json again, a couple of
+    // seconds on; the new one, mistyped, never comes on.
+    const result = await devices(
+      ["add", "camera", "Front door", "--url", "rtsp://192.168.1.200/stream"],
+      (sinceMs) => [
+        placeWith(
+          sinceMs < 6000
+            ? [{ id: "camera-front-door", name: "Front door", roles: ["camera"] }]
+            : [],
+        ),
+      ],
+    );
+    expect(result.out).toContain("Changed the camera Front door.");
+    expect(result.out).not.toContain("Front door is on");
   });
 
   it("says what Varys last said about a device that doesn't come on", async () => {

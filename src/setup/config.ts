@@ -432,32 +432,39 @@ function addedList(root: Record<string, unknown>, kind: DeviceKind): unknown[] {
   return Array.isArray(list) ? [...list] : [];
 }
 
+/** How often a running Varys looks at config.json for the devices it adds (app/added-devices.ts). */
+export const ADDED_DEVICES_CHECK_MS = 2000;
+
 /**
  * Adds a device to its kind's list in config.json, or changes the one there of the same name,
  * keeping everything else in the file. Throws a ConfigError saying what is wrong, and writes
- * nothing, when the entry or the file it would make doesn't hold.
+ * nothing, when the entry or the file it would make doesn't hold. `restarts`: the one there
+ * had other settings, so a running Varys starts it over once it reads the file; until then the
+ * old one may still be on.
  */
 export async function saveAddedDevice(
   path: string,
   kind: DeviceKind,
   entry: unknown,
-): Promise<{ entry: DeviceEntry; changed: boolean }> {
+): Promise<{ entry: DeviceEntry; changed: boolean; restarts: boolean }> {
   const parsed = kind.entry.safeParse(entry);
   if (!parsed.success) {
     throw new ConfigError(`That ${kind.noun} has problems:\n${z.prettifyError(parsed.error)}`);
   }
   let changed = false;
+  let restarts = false;
   await changeConfig(path, (root) => {
     const list = addedList(root, kind);
     const at = list.findIndex((other) => isRecord(other) && sameName(other.name, parsed.data.name));
     changed = at >= 0;
+    restarts = changed && JSON.stringify(list[at]) !== JSON.stringify(parsed.data);
     if (changed) list[at] = parsed.data;
     else list.push(parsed.data);
     const next = { ...root, [kind.key]: list };
     parseAppConfig(next);
     return next;
   });
-  return { entry: parsed.data, changed };
+  return { entry: parsed.data, changed, restarts };
 }
 
 /**

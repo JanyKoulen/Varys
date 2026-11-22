@@ -86,6 +86,26 @@ describe("this computer's camera, from the terminal", () => {
     expect((await saved()).webcams).toEqual([{ name: "Desk", camera: "/dev/video2" }]);
   });
 
+  it("doesn't take the camera on before for the one just named", async () => {
+    await writeFile(
+      config(),
+      JSON.stringify({ webcams: [{ name: "Desk", camera: "/dev/video0" }] }),
+    );
+    // The running Varys has /dev/video0 on until it reads config.json again; then it starts the
+    // entry over with /dev/video4, which never comes on.
+    const readAt = Date.now() + 100;
+    const { context, used } = switchFor(
+      () => (Date.now() < readAt ? [{ id: "webcam-desk", name: "Desk" }] : []),
+      { waitMs: 600, followMs: 200 },
+    );
+    expect(await turnComputerCameraOn(context, "/dev/video4")).toEqual({
+      ok: true,
+      name: "Desk",
+      state: "not on",
+    });
+    expect(used).toEqual([]);
+  });
+
   it("says why when the Mac doesn't allow the camera, and adds nothing", async () => {
     await writeFile(config(), "{}");
     const { context } = switchFor(undefined, {

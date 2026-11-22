@@ -1,14 +1,11 @@
 import { stat } from "node:fs/promises";
 import { errorMessage } from "../core/unknown.js";
 import { type AddedDevices, deviceKinds, listAddedDevices } from "../sensors/device-kinds.js";
-import { parseAppConfig, readConfigFile } from "../setup/config.js";
+import { ADDED_DEVICES_CHECK_MS, parseAppConfig, readConfigFile } from "../setup/config.js";
 
 // The devices config.json adds, such as cameras and programs, follow the file while Varys runs:
 // one added with `varys devices add`, by an agent or by hand is used within seconds, and one
 // taken out is let go, without a restart.
-
-/** How often config.json is looked at. */
-const CHECK_MS = 2000;
 
 export interface FollowOptions {
   path: string;
@@ -86,7 +83,7 @@ export function followAddedDevices(options: FollowOptions): () => void {
     }
   };
   void check();
-  const timer = setInterval(() => void check(), options.everyMs ?? CHECK_MS);
+  const timer = setInterval(() => void check(), options.everyMs ?? ADDED_DEVICES_CHECK_MS);
   timer.unref();
   return () => clearInterval(timer);
 }

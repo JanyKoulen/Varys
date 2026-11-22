@@ -6,6 +6,7 @@ import { errorMessage } from "../../core/unknown.js";
 import type { DeviceKind } from "../../sensors/device-kind.js";
 import { deviceKinds, listAddedDevices } from "../../sensors/device-kinds.js";
 import {
+  ADDED_DEVICES_CHECK_MS,
   ConfigError,
   parseAppConfig,
   readConfigFile,
@@ -100,11 +101,21 @@ export async function lastSaid(context: CommandContext, name: string): Promise<s
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-/** Waits for a running Varys to have the device on, then says how it is. */
-async function report(context: CommandContext, id: string, name: string): Promise<void> {
+/**
+ * Waits for a running Varys to have the device on, then says how it is. One whose settings
+ * changed (`restarts`) is the old one until Varys reads config.json again, so it counts only
+ * after that.
+ */
+async function report(
+  context: CommandContext,
+  id: string,
+  name: string,
+  restarts: boolean,
+): Promise<void> {
   const { output, client } = context;
   const now = () => (context.now ?? (() => new Date()))().getTime();
   const deadline = now() + COME_ON_MS;
+  const notBefore = restarts ? now() + ADDED_DEVICES_CHECK_MS + 500 : 0;
   for (;;) {
     let places: PlacesResponse["places"];
     try {
@@ -117,7 +128,7 @@ async function report(context: CommandContext, id: string, name: string): Promis
       throw error;
     }
     const roles = onAs(places, id);
-    if (roles.length > 0) {
+    if (roles.length > 0 && now() >= notBefore) {
       output.out(`${name} is on, as a ${roles.join(" and ")}.`);
       output.out(
         `To have Varys use it rather than another: varys use ${roles[0] === "microphone" ? "mic" : roles[0]} "${name}"`,
@@ -168,9 +179,12 @@ async function add(args: string[], context: CommandContext): Promise<number> {
     return 2;
   }
   try {
-    const { entry, changed } = await saveAddedDevice(paths.config, kind, { name, ...settings });
+    const { entry, changed, restarts } = await saveAddedDevice(paths.config, kind, {
+      name,
+      ...settings,
+    });
     output.out(`${changed ? "Changed" : "Added"} the ${kind.noun} ${entry.name}.`);
-    await report(context, kind.deviceId(entry), entry.name);
+    await report(context, kind.deviceId(entry), entry.name, restarts);
     return 0;
   } catch (error) {
     // A wrong setting is a wrong call, and says what is wrong; anything else went wrong.

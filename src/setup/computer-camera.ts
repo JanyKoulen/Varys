@@ -10,6 +10,7 @@ import {
   webcamName,
 } from "../sensors/webcam.js";
 import {
+  ADDED_DEVICES_CHECK_MS,
   parseAppConfig,
   readConfigFile,
   removeAddedDevice,
@@ -32,6 +33,8 @@ export interface CameraSwitch {
   askMac?: (binDir: string, log: (line: string) => void) => Promise<string | undefined>;
   /** How long to wait for a running Varys to have the camera on; for tests. */
   waitMs?: number;
+  /** How long a running Varys takes to read config.json again; for tests. */
+  followMs?: number;
 }
 
 /** Why the Mac's camera can't be used, or undefined once macOS allows it. */
@@ -72,13 +75,20 @@ export async function turnComputerCameraOn(
   }
   const [before] = await computerCameras(context.paths.config);
   const which = camera ?? before?.camera;
-  const { entry } = await saveAddedDevice(context.paths.config, webcamKind, {
+  const { entry, restarts } = await saveAddedDevice(context.paths.config, webcamKind, {
     ...before,
     name: before?.name ?? webcamName(platform),
     ...(which === undefined ? {} : { camera: which }),
   });
-  return { ok: true, name: entry.name, state: await pickWhenOn(context, entry.name) };
+  // Another camera than before: the one on is the old one until Varys reads the file again.
+  const notBefore = restarts ? Date.now() + (context.followMs ?? followMs) : 0;
+  return { ok: true, name: entry.name, state: await pickWhenOn(context, entry.name, notBefore) };
 }
+
+/** A running Varys reads config.json again within this, and starts a changed entry over. */
+const followMs = ADDED_DEVICES_CHECK_MS + 500;
+
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** How long a running Varys gets to have the camera on before it is said not to be. */
 const COME_ON_MS = 15_000;
@@ -86,11 +96,12 @@ const CHECK_MS = 500;
 
 /**
  * Waits for a running Varys to have the camera on, which it does within seconds of config.json
- * changing, then picks it as the camera wherever it is.
+ * changing, then picks it as the camera wherever it is. On before `notBefore` doesn't count.
  */
 async function pickWhenOn(
   context: CameraSwitch,
   name: string,
+  notBefore: number,
 ): Promise<"on" | "not running" | "not on"> {
   const id = webcamKind.deviceId({ name });
   const deadline = Date.now() + (context.waitMs ?? COME_ON_MS);
@@ -103,12 +114,12 @@ async function pickWhenOn(
       throw error;
     }
     const place = places.find((each) => each.options.camera.some((device) => device.id === id));
-    if (place !== undefined) {
+    if (place !== undefined && Date.now() >= notBefore) {
       await context.client.use({ role: "camera", device: id, place: place.id });
       return "on";
     }
     if (Date.now() >= deadline) return "not on";
-    await new Promise((resolve) => setTimeout(resolve, CHECK_MS));
+    await wait(CHECK_MS);
   }
 }
 
