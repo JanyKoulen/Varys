@@ -27,20 +27,23 @@ export function fetch(url: string): Promise<{ status: number; body: Buffer }> {
  * A stand-in for a Google Home: starts its player when asked, fetches the line it is given,
  * then says it finished, or stops when told to; it says the load failed when it can't fetch the
  * line, and with `breaks`, that the line broke off after it started. It tells its volume and the apps playing on it
- * (`playing`, such as music from a phone), and sets its volume when told to.
+ * (`playing`, such as music from a phone), and sets its volume when told to. `play` starts or
+ * stops another app later, and tells every sender, as a real speaker does.
  */
 export async function fakeSpeaker(
   options: { finishes?: boolean; playing?: string; breaks?: boolean } = {},
 ) {
   const seen: { namespace: string; type: unknown; to: string }[] = [];
   const volume = { level: 0.8 };
+  let playing = options.playing;
   const apps = () =>
-    options.playing === undefined
-      ? []
-      : [{ appId: options.playing, sessionId: "music-1", isIdleScreen: false }];
+    playing === undefined ? [] : [{ appId: playing, sessionId: "music-1", isIdleScreen: false }];
+  const senders = new Set<TLSSocket>();
   const fetched: { status: number; body: Buffer }[] = [];
   let launches = 0;
   const server: Server = createServer(credentials, (socket: TLSSocket) => {
+    senders.add(socket);
+    socket.on("close", () => senders.delete(socket));
     const send = (from: string, namespace: string, data: object) =>
       socket.write(
         encodeCastMessage({
@@ -72,6 +75,27 @@ export async function fakeSpeaker(
           });
         } else if (data.type === "LAUNCH") {
           launches += 1;
+          // Every other sender hears that Google's player started, as on a real speaker.
+          for (const other of senders) {
+            if (other === socket) continue;
+            other.write(
+              encodeCastMessage({
+                sourceId: "receiver-0",
+                destinationId: "*",
+                namespace: castNamespaces.receiver,
+                data: JSON.stringify({
+                  type: "RECEIVER_STATUS",
+                  requestId: 0,
+                  status: {
+                    applications: [
+                      { appId: "CC1AD845", sessionId: "s-1", isIdleScreen: false },
+                      ...apps(),
+                    ],
+                  },
+                }),
+              }),
+            );
+          }
           send("receiver-0", castNamespaces.receiver, {
             type: "RECEIVER_STATUS",
             requestId: data.requestId,
@@ -107,6 +131,23 @@ export async function fakeSpeaker(
     fetched,
     launches: () => launches,
     volume,
+    play(app: string | undefined) {
+      playing = app;
+      for (const socket of senders) {
+        socket.write(
+          encodeCastMessage({
+            sourceId: "receiver-0",
+            destinationId: "*",
+            namespace: castNamespaces.receiver,
+            data: JSON.stringify({
+              type: "RECEIVER_STATUS",
+              requestId: 0,
+              status: { applications: apps(), volume: { level: volume.level, muted: false } },
+            }),
+          }),
+        );
+      }
+    },
     where: async () => ({ address: "127.0.0.1", port: (server.address() as AddressInfo).port }),
   };
 }

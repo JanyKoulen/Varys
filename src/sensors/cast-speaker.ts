@@ -149,12 +149,16 @@ interface Link {
   /** Its Cast session, to close it. */
   session: string;
   closed: boolean;
+  /** Called with each status the speaker sends of itself, asked for or not. */
+  onStatus?: (status: Json) => void;
   close(): void;
 }
 
 const SENDER = "sender-varys";
 const RECEIVER = "receiver-0";
 const HEARTBEAT_MS = 5000;
+/** How long after losing the speaker Varys starts watching what it plays again. */
+const REWATCH_MS = 30_000;
 /** How long Google's player stays open after a line, so the next one starts without a chime. */
 const KEEP_OPEN_MS = 60_000;
 
@@ -187,6 +191,11 @@ export interface CastPlayer extends SpeechPlayer {
    * user may be talking to Varys, or back to the volume it had. Nothing playing, nothing to do.
    */
   quieter(on: boolean): Promise<void>;
+  /**
+   * Keeps an eye on what the speaker plays and calls `onBusy` with true while another app plays
+   * there, such as music cast from a phone, and false once it is free again. Until `close`.
+   */
+  watch(onBusy: (busy: boolean) => void): void;
   close(): void;
 }
 
@@ -200,6 +209,8 @@ export function createCastSpeaker(options: {
   connectMs?: number;
   keepOpenMs?: number;
   maxQuieterMs?: number;
+  /** How long after losing the speaker watching starts again. */
+  rewatchMs?: number;
 }): CastPlayer {
   const log = options.log ?? (() => {});
   const connectMs = options.connectMs ?? 10_000;
@@ -299,6 +310,10 @@ export function createCastSpeaker(options: {
         current.close();
         return;
       }
+      if (message.namespace === castNamespaces.receiver && data.type === "RECEIVER_STATUS") {
+        const status = data.status;
+        if (typeof status === "object" && status !== null) current.onStatus?.(status as Json);
+      }
       for (const waiter of waiting) {
         if (waiter.namespace === message.namespace && waiter.fits(data)) waiter.take(data);
       }
@@ -370,6 +385,7 @@ export function createCastSpeaker(options: {
   const release = () => {
     const done = link;
     link = undefined;
+    mine = false;
     if (done === undefined || done.closed) return;
     done.send(castNamespaces.receiver, {
       type: "STOP",
@@ -473,19 +489,72 @@ export function createCastSpeaker(options: {
     await answer;
   };
 
+  /** Varys's own player runs on the speaker, or is starting: from a line until it is released. */
+  let mine = false;
+  /** Whether a status shows another app on the speaker: not its idle screen, not Varys. */
+  const othersIn = (status: Json): boolean => {
+    const apps = Array.isArray(status.applications) ? (status.applications as Json[]) : [];
+    return apps.some(
+      (app) =>
+        app.isIdleScreen !== true &&
+        app.sessionId !== link?.session &&
+        // Google's player starting for Varys's line, before its session is known.
+        !(mine && app.appId === DEFAULT_MEDIA_RECEIVER),
+    );
+  };
+
   /** A connection for the volume alone, open while the speaker is turned down. */
   let control: Link | undefined;
   const controlLink = async () => {
+    if (watcher !== undefined && !watcher.closed) return watcher;
     control = control === undefined || control.closed ? await connectTo() : control;
     return control;
+  };
+
+  /** The connection that hears what the speaker plays, while something watches it. */
+  let watcher: Link | undefined;
+  let watching: ((busy: boolean) => void) | undefined;
+  let busy = false;
+  let rewatch: ReturnType<typeof setTimeout> | undefined;
+  let ended = false;
+  const tell = (now: boolean) => {
+    if (now === busy) return;
+    busy = now;
+    watching?.(now);
+  };
+  const startWatching = async () => {
+    if (ended || watching === undefined) return;
+    try {
+      const current = await connectTo();
+      if (ended) {
+        current.close();
+        return;
+      }
+      watcher = current;
+      current.onStatus = (status) => {
+        if (!mine || othersIn(status)) tell(othersIn(status));
+      };
+      current.socket.once("close", () => {
+        if (watcher === current) watcher = undefined;
+        // Can't tell what it plays now: not busy, as before it was watched.
+        tell(false);
+        if (!ended) {
+          rewatch = setTimeout(() => void startWatching(), options.rewatchMs ?? REWATCH_MS);
+          rewatch.unref();
+        }
+      });
+      tell(othersIn(await receiverStatus(current)));
+    } catch {
+      if (ended) return;
+      rewatch = setTimeout(() => void startWatching(), options.rewatchMs ?? REWATCH_MS);
+      rewatch.unref();
+    }
   };
   const turnDown = createTurnDown(
     {
       async playing() {
-        const status = await receiverStatus(await controlLink());
-        const apps = Array.isArray(status.applications) ? (status.applications as Json[]) : [];
         // Varys's own player doesn't count: its lines aren't someone else's sound.
-        return apps.some((app) => app.isIdleScreen !== true && app.sessionId !== link?.session);
+        return othersIn(await receiverStatus(await controlLink()));
       },
       read: async () => levelOf(await receiverStatus(await controlLink())),
       write: async (level) => setLevel(await controlLink(), level),
@@ -505,12 +574,17 @@ export function createCastSpeaker(options: {
 
   return {
     quieter,
+    watch(onBusy) {
+      watching = onBusy;
+      void startWatching();
+    },
     async play(audio, signal) {
       const wav = await wavOf(audio, signal);
       if (wav === undefined || signal?.aborted === true) return;
       // Varys's own line plays at the speaker's own volume.
       if (turnDown.down) await quieter(false);
       clearTimeout(idle);
+      mine = true;
       const path = options.lines.offer(wav);
       try {
         if (link === undefined || link.closed) link = await open();
@@ -532,9 +606,11 @@ export function createCastSpeaker(options: {
       }
     },
     close() {
+      ended = true;
       clearTimeout(idle);
+      clearTimeout(rewatch);
       release();
-      void quieter(false);
+      void quieter(false).finally(() => watcher?.close());
     },
   };
 }
@@ -593,8 +669,11 @@ export interface FoundCastSpeaker {
 export function startCastSpeakers(
   listed: readonly CastSpeakerSettings[],
   options: {
-    /** Makes the speaker a device, with `player` as its speaker, until `detach`. */
-    attach: (id: string, player: SpeechPlayer) => { detach(): void };
+    /**
+     * Makes the speaker a device, with `player` as its speaker, until `detach`. `busy` hears
+     * whether another app plays there now, such as music from a phone.
+     */
+    attach: (id: string, player: SpeechPlayer) => { detach(): void; busy?(on: boolean): void };
     find: () => Promise<{ name: string; address: string; port: number }[]>;
     /** Whether a speaker answers at an address config.json gives. */
     reachable?: (address: string, port: number) => Promise<boolean>;
@@ -617,7 +696,9 @@ export function startCastSpeakers(
   const found = new Map<string, CastAddress>();
   const players = new Map<string, CastPlayer>();
   /** The speakers that are devices now, by name. */
-  const attached = new Map<string, { detach(): void }>();
+  const attached = new Map<string, { detach(): void; busy?(on: boolean): void }>();
+  /** The speakers another app plays on now, by name. */
+  const busy = new Set<string>();
   let closed = false;
   let searching: Promise<void> | undefined;
 
@@ -659,6 +740,18 @@ export function startCastSpeakers(
         log: options.log,
       });
       players.set(speaker.name, player);
+      player.watch((on) => {
+        if (on) busy.add(speaker.name);
+        else busy.delete(speaker.name);
+        const device = attached.get(speaker.name);
+        if (device === undefined) return;
+        device.busy?.(on);
+        options.log(
+          on
+            ? `${speaker.name} is playing something else; Varys speaks elsewhere so it isn't cut off`
+            : `${speaker.name} is free again`,
+        );
+      });
     }
     const playing = player;
     attached.set(
@@ -675,6 +768,7 @@ export function startCastSpeakers(
         quieter: (on) => playing.quieter(on),
       }),
     );
+    if (busy.has(speaker.name)) attached.get(speaker.name)?.busy?.(true);
     // One only found was named as it was found; it is ready again after it was lost.
     if (isListed.has(speaker.name) || wasLost.has(speaker.name)) {
       options.log(`${speaker.name} is ready to speak`);

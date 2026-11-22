@@ -203,13 +203,25 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
     log,
   });
   let stopped = false;
+  /** Cast speakers another app plays on now, such as music from a phone, by device id. */
+  const busySpeakers = new Set<string>();
   // Each Cast speaker is a device once it is found, with only a speaker.
   const castSpeakers = startCastSpeakers(options.castSpeakers ?? [], {
     attach: (id, player) => {
       if (stopped) return { detach() {} };
       const sensor = hub.attach(id, { sendJson: () => {} }, { camera: false, microphone: false });
       sensor.player(player);
-      return sensor;
+      return {
+        detach() {
+          busySpeakers.delete(id);
+          sensor.detach();
+        },
+        busy(on) {
+          if (on) busySpeakers.add(id);
+          else busySpeakers.delete(id);
+          places.refresh();
+        },
+      };
     },
     find: options.findCastDevices ?? (() => findCastDevices()),
     everyFound: options.findSpeakers ?? true,
@@ -237,6 +249,8 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
       ...cameraList.map(({ id, name }) => ({ id, name })),
       ...castSpeakerList(),
     ],
+    // Casting a line stops what plays there, so Varys speaks elsewhere while it can.
+    busy: (deviceId) => busySpeakers.has(deviceId),
     // A speaker only found on the network, not in config.json, speaks only once it is picked.
     pickedOnly: (deviceId) =>
       castSpeakers.list().some((speaker) => speaker.id === deviceId && !speaker.listed),

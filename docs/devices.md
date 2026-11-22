@@ -159,7 +159,7 @@ Some limits to know:
 
 - A line starts a second or two later than on a phone, because the speaker fetches it first. That suits things like "your agent is done", not a fast back-and-forth.
 - The speaker plays its "connected" sound before the first line. After that it stays connected for a minute, so lines close together come without it.
-- Casting takes the speaker over: music playing on it stops.
+- Casting takes the speaker over, so music playing on it would stop. While another app plays there, such as music cast from a phone, Varys speaks through the place's other speaker instead (the Mac's, a phone's), and turns the music down while you talk to it as before. Only when no other speaker is on does it speak there anyway.
 - Google keeps the speaker's microphone to itself, so a room that talks to Varys needs another microphone, such as a phone.
 - The speaker fetches each line from this computer over plain http, at a one-time address that only works while the line plays.
 

@@ -94,6 +94,11 @@ export interface PlacesOptions {
    * speaker found on the network that config.json doesn't list.
    */
   pickedOnly?: (deviceId: string) => boolean;
+  /**
+   * Whether a speaker plays something for someone else now that Varys's voice would stop, e.g.
+   * music cast to a Google Home. The place speaks elsewhere while it is, if it can.
+   */
+  busy?: (deviceId: string) => boolean;
   /** The device a role uses whenever it can, unless one is picked for it. */
   preferred?: (role: Role) => string | undefined;
   /**
@@ -308,14 +313,18 @@ export function createPlaces(options: PlacesOptions): Places {
    */
   const pick = (place: string, role: Role, hears?: PoolDevice): PoolDevice | undefined => {
     const own = members(place);
-    const allReady =
-      role === "speaker" ? speakers(own) : own.filter((device) => capable(device, role));
+    const able = role === "speaker" ? speakers(own) : own.filter((device) => capable(device, role));
+    const busy = (device: PoolDevice) => role === "speaker" && options.busy?.(device.id) === true;
+    const allReady = able.filter((device) => !busy(device));
     const chosen = settings.get(place)?.[role];
-    if (chosen !== undefined) {
-      const wanted = matchDevice(chosen, own, role).find((device) => allReady.includes(device));
-      if (wanted !== undefined) return wanted;
-    }
+    const wanted =
+      chosen === undefined
+        ? undefined
+        : matchDevice(chosen, own, role).find((device) => able.includes(device));
+    if (wanted !== undefined && !busy(wanted)) return wanted;
     const ready = allReady.filter((device) => options.pickedOnly?.(device.id) !== true);
+    // Every speaker is busy: better heard over the music than not at all.
+    if (ready.length === 0 && wanted !== undefined) return wanted;
     const preferred = options.preferred?.(role);
     const first = ready.find((device) => device.id === preferred);
     if (first !== undefined) return first;
@@ -324,7 +333,23 @@ export function createPlaces(options: PlacesOptions): Places {
       if (near !== undefined) return near;
     }
     const current = using.get(place)?.[role];
-    return ready.find((device) => device.id === current?.id) ?? ready[0];
+    return (
+      ready.find((device) => device.id === current?.id) ??
+      ready[0] ??
+      able.find((device) => options.pickedOnly?.(device.id) !== true)
+    );
+  };
+
+  /** The place's chosen speaker, when it is busy and the place speaks elsewhere meanwhile. */
+  const busyChosen = (place: string): string | undefined => {
+    const chosen = settings.get(place)?.speaker;
+    if (chosen === undefined) return undefined;
+    const device = matchDevice(chosen, members(place), "speaker").find(
+      (each) => options.busy?.(each.id) === true,
+    );
+    return device === undefined || device.id === using.get(place)?.speaker?.id
+      ? undefined
+      : device.id;
   };
 
   const feedMicrophone = (place: string) => {
@@ -470,6 +495,9 @@ export function createPlaces(options: PlacesOptions): Places {
       quieter(id, on) {
         const speaker = roleDevice(id, "speaker");
         if (speaker !== undefined) options.speaking.quieter(speaker, on);
+        // The music on the place's own speaker, while Varys speaks elsewhere, goes down too.
+        const playing = settings.has(id) ? busyChosen(id) : undefined;
+        if (playing !== undefined) options.speaking.quieter(playing, on);
       },
       onSpeaking(handler) {
         return options.speaking.onSpeaking((deviceId, speaking) => {

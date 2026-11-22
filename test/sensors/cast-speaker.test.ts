@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { castNamespaces } from "../../src/sensors/cast-protocol.js";
 import {
   CastFetchError,
@@ -323,6 +323,54 @@ describe("cast speakers from config.json", () => {
       "TV speaker answers, but can't get Varys's voice from this computer; Varys speaks elsewhere until it can",
     ]);
     expect(logged.join("\n")).not.toContain("can't be reached");
+  });
+
+  it("says while another app plays there, and once it stops", async () => {
+    const speaker = await fakeSpeaker({ playing: "music-app" });
+    const where = await speaker.where();
+    const busy: boolean[] = [];
+    const logged: string[] = [];
+    const speakers = startCastSpeakers([{ name: "TV speaker" }], {
+      attach: () => ({ detach() {}, busy: (on) => busy.push(on) }),
+      find: async () => [{ name: "TV speaker", ...where }],
+      log: (line) => logged.push(line),
+      searchMs: 1000,
+    });
+    cleanup.push(
+      () => speakers.close(),
+      () => speaker.server.close(),
+    );
+    await vi.waitFor(() => expect(busy).toEqual([true]));
+    speaker.play(undefined);
+    await vi.waitFor(() => expect(busy).toEqual([true, false]));
+    expect(logged).toContain(
+      "TV speaker is playing something else; Varys speaks elsewhere so it isn't cut off",
+    );
+    expect(logged).toContain("TV speaker is free again");
+  });
+
+  it("doesn't take its own line for another app", async () => {
+    const speaker = await fakeSpeaker();
+    const where = await speaker.where();
+    const busy: boolean[] = [];
+    const attached = new Map<string, SpeechPlayer>();
+    const speakers = startCastSpeakers([{ name: "TV speaker" }], {
+      attach: (id, player) => {
+        attached.set(id, player);
+        return { detach() {}, busy: (on) => busy.push(on) };
+      },
+      find: async () => [{ name: "TV speaker", ...where }],
+      log: () => {},
+      searchMs: 1000,
+    });
+    cleanup.push(
+      () => speakers.close(),
+      () => speaker.server.close(),
+    );
+    await vi.waitFor(() => expect(attached.has("cast-tv-speaker")).toBe(true));
+    await attached.get("cast-tv-speaker")?.play(line());
+    expect(speaker.fetched).toHaveLength(1);
+    expect(busy).toEqual([]);
   });
 
   it("with everyFound, makes each other speaker on the network a device too", async () => {
