@@ -4,7 +4,8 @@ import { describe, expect, it } from "vitest";
 import { createSpeaking } from "../../src/app/speaking.js";
 import { createConductor } from "../../src/conversation/conductor.js";
 import type { AudioChunk, AudioSink } from "../../src/core/providers.js";
-import { createCastSpeaker, createLineServer } from "../../src/sensors/cast-speaker.js";
+import { createLineServer } from "../../src/sensors/cast-lines.js";
+import { createCastSpeaker } from "../../src/sensors/cast-speaker.js";
 
 /** A port nothing listens on any more: the Cast speaker went off the network. */
 async function deadPort(): Promise<number> {
