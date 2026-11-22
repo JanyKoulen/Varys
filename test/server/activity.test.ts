@@ -54,6 +54,7 @@ describe("console activity", () => {
     const socket = await openSocket(`wss://localhost:${t.server.port}/ws/console`, {
       ca: t.ca,
       origin: t.origin,
+      headers: { cookie: t.cookie },
     });
     const messages = messageQueue(socket);
     const first = await messages.next<{ entries: { text: string }[] }>(ofType("activity"));
@@ -74,6 +75,7 @@ describe("console activity", () => {
     const socket = await openSocket(`wss://localhost:${t.server.port}/ws/console`, {
       ca: t.ca,
       origin: t.origin,
+      headers: { cookie: t.cookie },
     });
     const messages = messageQueue(socket);
     type Usage = { days: { agents: { agent: string; runs: number }[] }[] };
@@ -109,6 +111,7 @@ describe("console live panel", () => {
     const socket = await openSocket(`wss://localhost:${t.server.port}/ws/console`, {
       ca: t.ca,
       origin: t.origin,
+      headers: { cookie: t.cookie },
     });
     const messages = messageQueue(socket);
     type Live = { live: { voice: string; levels: number[] } };
@@ -131,6 +134,7 @@ describe("console live panel, quiet room", () => {
         const socket = await openSocket(`wss://localhost:${t.server.port}/ws/console`, {
           ca: t.ca,
           origin: t.origin,
+          headers: { cookie: t.cookie },
         });
         const messages = messageQueue(socket);
         type Live = { live: { voice: string } };
@@ -166,6 +170,7 @@ describe("console picture of what Varys sees", () => {
       const socket = await openSocket(`wss://localhost:${t.server.port}/ws/console`, {
         ca: t.ca,
         origin: t.origin,
+        headers: { cookie: t.cookie },
       });
       const messages = messageQueue(socket);
       await messages.next(ofType("usage"));

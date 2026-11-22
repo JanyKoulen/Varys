@@ -26,6 +26,7 @@ describe("computer sensor", () => {
     const socket = await openSocket(`wss://localhost:${t.server.port}/ws/sensor`, {
       ca: t.ca,
       origin: t.origin,
+      headers: { cookie: t.cookie },
     });
     const messages = messageQueue(socket);
     socket.send(JSON.stringify({ type: "hello-local" }));
@@ -50,7 +51,7 @@ describe("computer sensor", () => {
     const socket = await openSocket(`wss://localhost:${t.server.port}/ws/sensor`, {
       ca: t.ca,
       origin: `https://${host}`,
-      headers: { Host: host },
+      headers: { cookie: t.cookie, Host: host },
     });
     const messages = messageQueue(socket);
     const done = closed(socket);
@@ -62,11 +63,27 @@ describe("computer sensor", () => {
     expect((await done).code).toBe(4003);
   });
 
+  it("refuses hello-local from this computer without the console's key", async () => {
+    for (const cookie of [undefined, "varys-console=guessed"]) {
+      const socket = await openSocket(`wss://localhost:${t.server.port}/ws/sensor`, {
+        ca: t.ca,
+        origin: t.origin,
+        ...(cookie === undefined ? {} : { headers: { cookie } }),
+      });
+      const messages = messageQueue(socket);
+      socket.send(JSON.stringify({ type: "hello-local" }));
+      expect(await messages.next(ofType("rejected"))).toEqual({
+        type: "rejected",
+        reason: "not-local",
+      });
+    }
+  });
+
   it("refuses hello-local that a proxy on this computer passed on", async () => {
     const socket = await openSocket(`wss://localhost:${t.server.port}/ws/sensor`, {
       ca: t.ca,
       origin: t.origin,
-      headers: { "X-Forwarded-For": "203.0.113.7" },
+      headers: { cookie: t.cookie, "X-Forwarded-For": "203.0.113.7" },
     });
     const messages = messageQueue(socket);
     socket.send(JSON.stringify({ type: "hello-local" }));

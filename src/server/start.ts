@@ -33,6 +33,7 @@ import { COMPUTER_DEVICE_ID, namedApart } from "../sensors/protocol.js";
 import { type ActivityLog, createActivityLog } from "./activity.js";
 import { credentialsCover, loadOrCreateCertificate } from "./certificate.js";
 import { createConsoleChannel } from "./console-channel.js";
+import { CONSOLE_KEY_PARAM, loadOrCreateConsoleKey } from "./console-key.js";
 import { type DeviceInfo, openDeviceStore } from "./devices.js";
 import { createHttpsServer } from "./https-server.js";
 import { lanNetwork } from "./network.js";
@@ -99,6 +100,7 @@ export interface StartOptions {
 
 export interface RunningServer {
   port: number;
+  /** The console's link, with the key that lets a browser on this computer in. */
   consoleUrl: string;
   sensorUrls: string[];
   /** Which device is each place's microphone, camera and speaker. */
@@ -196,6 +198,7 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
     network.addresses,
   ).catch(giveUp);
   if (credentials.generated) log("created a new certificate");
+  const consoleKey = await loadOrCreateConsoleKey(join(home, "console-key")).catch(giveUp);
 
   let port = options.port ?? DEFAULT_PORT;
   const sensorUrls = () =>
@@ -379,6 +382,7 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
     ...defined({ localName: options.localName }),
     pagesDir: options.pagesDir ?? defaultPagesDir(),
     log,
+    consoleKey,
     ...(options.heartbeatMs === undefined ? {} : { heartbeatMs: options.heartbeatMs }),
     channels: {
       "/ws/console": createConsoleChannel({
@@ -468,7 +472,8 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
     port,
     // Plain HTTP on this computer: browsers allow the camera and microphone there without a
     // certificate. Once the computer trusts Varys's certificate, HTTPS, with no warning at all.
-    consoleUrl: `${options.secureConsole === true ? "https" : "http"}://localhost:${port}/console/`,
+    // The key lets the browser in; it opens the console on this computer only.
+    consoleUrl: `${options.secureConsole === true ? "https" : "http"}://localhost:${port}/console/?${CONSOLE_KEY_PARAM}=${consoleKey}`,
     sensorUrls: sensorUrls(),
     places,
     frames: places.frames,

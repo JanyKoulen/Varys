@@ -112,6 +112,7 @@ describe("the computer's network changes while Varys runs", () => {
     const { port } = server;
     const console = await openSocket(`wss://localhost:${port}/ws/console`, {
       origin: `https://localhost:${port}`,
+      headers: { cookie: `varys-console=${new URL(server.consoleUrl).searchParams.get("key")}` },
     });
     const messages = messageQueue(console);
     const first = await messages.next<{ sensorUrls: string[] }>(ofType("status"));

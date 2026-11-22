@@ -23,11 +23,13 @@ function phone(
   url: string,
   origin: string,
   ca: string,
+  cookie: string,
   answering = false,
 ): Promise<{ socket: WebSocket; leave: () => void }> {
   let answers = answering;
   return new Promise((resolve, reject) => {
-    const socket = new WebSocket(url, { origin, ca, autoPong: false });
+    // With the console's cookie, as the console page has it.
+    const socket = new WebSocket(url, { origin, ca, autoPong: false, headers: { cookie } });
     socket.on("ping", (data) => {
       if (answers) socket.pong(data);
     });
@@ -57,6 +59,7 @@ describe("heartbeat", () => {
     const socket = await openSocket(`wss://localhost:${t.server.port}/ws/console`, {
       ca: t.ca,
       origin: t.origin,
+      headers: { cookie: t.cookie },
     });
     await rounds(3);
     expect(socket.readyState).toBe(WebSocket.OPEN);
@@ -64,7 +67,12 @@ describe("heartbeat", () => {
   });
 
   it("drops a socket that stops answering within two rounds", async () => {
-    const { socket } = await phone(`wss://localhost:${t.server.port}/ws/console`, t.origin, t.ca);
+    const { socket } = await phone(
+      `wss://localhost:${t.server.port}/ws/console`,
+      t.origin,
+      t.ca,
+      t.cookie,
+    );
     const started = Date.now();
     await closed(socket);
     expect(Date.now() - started).toBeLessThan(heartbeatMs * 4);
@@ -77,6 +85,7 @@ describe("heartbeat", () => {
       `wss://localhost:${t.server.port}/ws/sensor`,
       t.origin,
       t.ca,
+      t.cookie,
       true,
     );
     const messages = messageQueue(socket);

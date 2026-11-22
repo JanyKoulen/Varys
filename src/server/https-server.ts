@@ -17,10 +17,11 @@ import {
   isLocalAddress,
   type TlsCredentials,
 } from "./certificate.js";
+import { CONSOLE_KEY_PARAM, consoleCookie, hasConsoleCookie, isConsoleKey } from "./console-key.js";
 import { contentSecurityPolicy, SECURITY_HEADERS, sendText, serveFile } from "./static-files.js";
 
 export interface SocketChannel {
-  /** Only accept upgrades from a browser on this computer. */
+  /** Only accept upgrades from the console page on this computer, which has its key. */
   localOnly: boolean;
   /**
    * Also accept devices that aren't browsers, such as a small board, which may send no Origin.
@@ -28,7 +29,8 @@ export interface SocketChannel {
    */
   devices?: boolean;
   maxPayload: number;
-  accept(socket: WebSocket, request: IncomingMessage): void;
+  /** `fromConsole`: the socket comes from the console page on this computer, with its key. */
+  accept(socket: WebSocket, request: IncomingMessage, fromConsole: boolean): void;
 }
 
 /** The server's certificate and key, and the authority that signed it, which devices trust. */
@@ -52,6 +54,8 @@ export interface HttpsServerOptions {
   /** Folder with one built page per subfolder (`console/`, `sensors/`). */
   pagesDir: string;
   channels: Record<string, SocketChannel>;
+  /** The key in the console's link; the console and its sockets need it (console-key.ts). */
+  consoleKey: string;
   log: (line: string) => void;
   /**
    * This computer's name on the local network, e.g. "anns-mac.local": the phone page moves there
@@ -67,12 +71,16 @@ export interface HttpsServerOptions {
 
 const HEARTBEAT_MS = 20_000;
 
-function requestPath(request: IncomingMessage): string | undefined {
+function requestUrl(request: IncomingMessage): URL | undefined {
   try {
-    return new URL(request.url ?? "/", "https://varys.invalid").pathname;
+    return new URL(request.url ?? "/", "https://varys.invalid");
   } catch {
     return undefined;
   }
+}
+
+function requestPath(request: IncomingMessage): string | undefined {
+  return requestUrl(request)?.pathname;
 }
 
 function redirect(response: ServerResponse, location: string): void {
@@ -89,6 +97,13 @@ function rejectUpgrade(socket: Duplex, status: number, reason: string): void {
 
 function isLocal(request: IncomingMessage): boolean {
   return isLocalRequest(originOf(request));
+}
+
+/** Where the console's link goes once its key is in a cookie: the same page, without the key. */
+function withoutKey(url: URL): string {
+  const rest = new URL(url);
+  rest.searchParams.delete(CONSOLE_KEY_PARAM);
+  return `${rest.pathname === "/console" ? "/console/" : rest.pathname}${rest.search}`;
 }
 
 /** The first byte of a TLS handshake; anything else on the port is plain HTTP. */
@@ -130,8 +145,9 @@ async function handleRequest(
     sendText(response, 405, "Method not allowed");
     return;
   }
-  const path = requestPath(request);
-  if (path === undefined) {
+  const url = requestUrl(request);
+  const path = url?.pathname;
+  if (url === undefined || path === undefined) {
     sendText(response, 400, "Bad request");
     return;
   }
@@ -161,6 +177,15 @@ async function handleRequest(
     // Not found rather than forbidden, so the network does not learn the console exists.
     if (!local) {
       sendText(response, 404, "Not found");
+      return;
+    }
+    if (isConsoleKey(url.searchParams.get(CONSOLE_KEY_PARAM), options.consoleKey)) {
+      response.setHeader("Set-Cookie", consoleCookie(options.consoleKey, secure));
+      redirect(response, withoutKey(url));
+      return;
+    }
+    if (!hasConsoleCookie(request, options.consoleKey)) {
+      sendText(response, 403, "Open the console with the link Varys shows when it starts.");
       return;
     }
     if (path === "/console") {
@@ -265,8 +290,9 @@ export function createHttpsServer(options: HttpsServerOptions): HttpsServer {
       rejectUpgrade(socket, 403, "Forbidden");
       return;
     }
+    const fromConsole = isLocal(request) && hasConsoleCookie(request, options.consoleKey);
     // Plain HTTP carries nothing but this computer's own pages.
-    if ((upgrader.channel.localOnly || !secure) && !isLocal(request)) {
+    if ((upgrader.channel.localOnly && !fromConsole) || (!secure && !isLocal(request))) {
       rejectUpgrade(socket, 403, "Forbidden");
       return;
     }
@@ -277,7 +303,7 @@ export function createHttpsServer(options: HttpsServerOptions): HttpsServer {
       ws.on("error", (error) => options.log(`${path} socket closed: ${error.message}`));
       answered.add(ws);
       ws.on("pong", () => answered.add(ws));
-      upgrader.channel.accept(ws, request);
+      upgrader.channel.accept(ws, request, fromConsole);
     });
   };
   tls.on("upgrade", upgrade(true));

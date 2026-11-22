@@ -48,6 +48,7 @@ describe("phone pairing", () => {
     consoleSocket = await openSocket(`wss://localhost:${t.server.port}/ws/console`, {
       ca: t.ca,
       origin: t.origin,
+      headers: { cookie: t.cookie },
     });
     consoleMessages = messageQueue(consoleSocket);
     expect((await consoleMessages.next<DevicesMessage>(ofType("devices"))).devices).toEqual([]);

@@ -54,7 +54,7 @@ describe("pairing a phone over the sensor socket", () => {
       socket: Object.assign(new EventEmitter(), { remoteAddress: "192.168.1.30" }),
       headers: {},
     };
-    channel.accept(socket as unknown as WebSocket, request as IncomingMessage);
+    channel.accept(socket as unknown as WebSocket, request as IncomingMessage, false);
 
     const { token } = pairing.create();
     const pair = { type: "pair", pairingToken: token, name: "Sam's phone" };
@@ -84,7 +84,7 @@ describe("pairing a phone over the sensor socket", () => {
       headers: {},
     };
     // The phone locked right after its socket opened; its page sends hello when it wakes.
-    channel.accept(socket as unknown as WebSocket, request as IncomingMessage);
+    channel.accept(socket as unknown as WebSocket, request as IncomingMessage, false);
     await new Promise((resolve) => setTimeout(resolve, 30));
 
     // The phone's page gives up for good on a rejection, and tries again on this one.
@@ -109,7 +109,7 @@ describe("pairing a phone over the sensor socket", () => {
         socket: Object.assign(new EventEmitter(), { remoteAddress: "192.168.1.30" }),
         headers: { host: `${host}:8443` },
       };
-      channel.accept(socket as unknown as WebSocket, request as IncomingMessage);
+      channel.accept(socket as unknown as WebSocket, request as IncomingMessage, false);
       const pair = { type: "pair", pairingToken: pairing.create().token, name: "iPhone" };
       socket.emit("message", Buffer.from(JSON.stringify(pair)), false);
       await vi.waitFor(() => expect(socket.sent.at(-1)?.type).toBe("paired"));

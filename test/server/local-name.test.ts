@@ -33,7 +33,9 @@ describe("the server with a local name", () => {
     try {
       const cert = new X509Certificate(await readFile(join(t.home, "certs", "server.crt")));
       expect(cert.checkHost("test-mac.local")).toBe("test-mac.local");
-      expect(t.server.consoleUrl).toBe(`https://localhost:${t.server.port}/console/`);
+      expect(t.server.consoleUrl).toMatch(
+        new RegExp(`^https://localhost:${t.server.port}/console/\\?key=[\\w-]{22}$`),
+      );
 
       // The phone page learns the name, and may check it reaches the computer there.
       const where = await httpsGet(`${t.origin}/where`, { ca: t.ca });
@@ -53,7 +55,9 @@ describe("the server with a local name", () => {
   it("serves the console over plain HTTP until then", async () => {
     const t = await startTestServer();
     try {
-      expect(t.server.consoleUrl).toBe(`http://localhost:${t.server.port}/console/`);
+      expect(t.server.consoleUrl).toMatch(
+        new RegExp(`^http://localhost:${t.server.port}/console/\\?key=[\\w-]{22}$`),
+      );
       expect(JSON.parse((await httpsGet(`${t.origin}/where`, { ca: t.ca })).body)).toEqual({
         authority: new X509Certificate(t.ca).subject.slice(3),
       });

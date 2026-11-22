@@ -14,7 +14,7 @@ import {
   sensorUpdateMessage,
 } from "../sensors/protocol.js";
 import { createSocketAudioPeer, type SocketAudioPeer } from "../sensors/socket-audio.js";
-import { hostnameOf, isLocalRequest, originOf } from "./access.js";
+import { hostnameOf, originOf } from "./access.js";
 import type { DeviceInfo, DeviceStore } from "./devices.js";
 import type { SocketChannel } from "./https-server.js";
 import type { PairingTokens } from "./pairing.js";
@@ -191,11 +191,11 @@ export function createSensorChannel(
     socket: WebSocket,
     send: (message: SensorServerMessage) => void,
     message: SensorClientMessage,
-    local: boolean,
+    fromConsole: boolean,
     host: string | undefined,
   ): Promise<DeviceInfo | undefined> => {
     if (message.type === "hello-local") {
-      if (!local) {
+      if (!fromConsole) {
         send({ type: "rejected", reason: "not-local" });
         socket.close(CLOSE_REJECTED, "Only the console on this computer can say hello-local");
         return undefined;
@@ -245,10 +245,9 @@ export function createSensorChannel(
     devices: true,
     // A photo is the largest message a device sends.
     maxPayload: MAX_PHOTO_BYTES + 1024,
-    accept(socket, request) {
+    accept(socket, request, fromConsole) {
       const send = (message: SensorServerMessage) => sendJson(socket, message);
       const origin = originOf(request);
-      const local = isLocalRequest(origin);
       const host = hostnameOf(origin.host);
       const invalid = createInvalidMessageLimiter(socket);
       let state: "waiting" | "authenticating" | "ready" = "waiting";
@@ -290,7 +289,7 @@ export function createSensorChannel(
           return;
         }
         state = "authenticating";
-        authenticate(socket, send, message, local, host).then(
+        authenticate(socket, send, message, fromConsole, host).then(
           (device) => {
             clearTimeout(timer);
             if (device === undefined || socket.readyState !== socket.OPEN) return;

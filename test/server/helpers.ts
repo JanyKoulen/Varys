@@ -17,6 +17,8 @@ export interface TestServer {
    */
   outside: string | undefined;
   origin: string;
+  /** The Cookie header of a browser that opened the console's link, so it has the key. */
+  cookie: string;
   cleanup(): Promise<void>;
 }
 
@@ -46,6 +48,7 @@ export async function startTestServer(options: StartOptions = {}): Promise<TestS
     ca,
     outside,
     origin: `https://localhost:${server.port}`,
+    cookie: `varys-console=${new URL(server.consoleUrl).searchParams.get("key")}`,
     async cleanup() {
       await server.close();
       // A write the server started before closing can land while the folder is being removed.
