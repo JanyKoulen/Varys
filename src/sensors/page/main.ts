@@ -7,6 +7,7 @@ import {
   storedDeviceToken,
   takePairingToken,
 } from "./link";
+import { stableOrigin } from "./stable-name";
 import { type CaptureStatus, type Streaming, startStreaming } from "./streaming";
 
 function element<T extends HTMLElement>(id: string, type: new () => T): T {
@@ -172,7 +173,8 @@ stopButton.addEventListener("click", stopStreaming);
 const pairingToken = takePairingToken();
 const deviceToken = storedDeviceToken();
 
-if (pairingToken !== undefined) {
+/** Shows the form that names this phone, then pairs it. */
+function showPairForm(pairingToken: string): void {
   nameInput.value = defaultName();
   pairForm.hidden = false;
   status.textContent = "Give this phone a name so you can recognize it in the console.";
@@ -182,6 +184,16 @@ if (pairingToken !== undefined) {
     if (name === "") return;
     pairForm.hidden = true;
     connect({ pairingToken, name });
+  });
+}
+
+if (pairingToken !== undefined) {
+  // A phone that trusts Varys's certificate pairs on the computer's name instead of its
+  // address, so a new address later doesn't unpair it. The one-time code goes along unused.
+  status.textContent = "Looking for your computer…";
+  void stableOrigin({ location, fetch: (input, init) => fetch(input, init) }).then((origin) => {
+    if (origin === undefined) showPairForm(pairingToken);
+    else location.replace(`${origin}/sensor/#pair=${pairingToken}`);
   });
 } else if (deviceToken !== undefined) {
   connect({ deviceToken });

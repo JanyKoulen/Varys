@@ -8,10 +8,11 @@ import { createServer as createNetServer, type Server, type Socket } from "node:
 import { join } from "node:path";
 import type { Duplex } from "node:stream";
 import { type WebSocket, WebSocketServer } from "ws";
+import { defined } from "../core/defined.js";
 import { errorMessage } from "../core/unknown.js";
 import { hostnameOf, isLocalRequest, isSameOrigin, originOf } from "./access.js";
 import { certificateDer, isLocalAddress, type TlsCredentials } from "./certificate.js";
-import { SECURITY_HEADERS, sendText, serveFile } from "./static-files.js";
+import { contentSecurityPolicy, SECURITY_HEADERS, sendText, serveFile } from "./static-files.js";
 
 export interface SocketChannel {
   /** Only accept upgrades from a browser on this computer. */
@@ -38,12 +39,20 @@ export interface ServerCredentials extends TlsCredentials {
  */
 export const AUTHORITY_PATH = "/varys.crt";
 
+/** Where the phone page asks for this computer's name on the local network (stable-name.ts). */
+export const WHERE_PATH = "/where";
+
 export interface HttpsServerOptions {
   credentials: ServerCredentials;
   /** Folder with one built page per subfolder (`console/`, `sensors/`). */
   pagesDir: string;
   channels: Record<string, SocketChannel>;
   log: (line: string) => void;
+  /**
+   * This computer's name on the local network, e.g. "anns-mac.local": the phone page moves there
+   * when the phone reaches it by name with a certificate it trusts.
+   */
+  localName?: string;
   /**
    * How often every socket is pinged. One that hasn't answered the last ping by the next is
    * dropped, so a phone that left the network stops holding its roles within two rounds.
@@ -127,6 +136,11 @@ async function handleRequest(
     redirect(response, local ? "/console/" : "/sensor/");
     return;
   }
+  if (path === WHERE_PATH) {
+    response.writeHead(200, { ...SECURITY_HEADERS, "Content-Type": "application/json" });
+    response.end(headOnly ? undefined : JSON.stringify(defined({ name: options.localName })));
+    return;
+  }
   const { authority } = credentials();
   if (path === AUTHORITY_PATH && authority !== undefined) {
     sendAuthority(response, authority, headOnly);
@@ -150,7 +164,12 @@ async function handleRequest(
     return;
   }
   if (path.startsWith("/sensor/")) {
-    await serveFile(response, join(options.pagesDir, "sensors"), path.slice(7), headOnly);
+    // The phone page may check that it reaches this computer by name too, on any port.
+    const byName =
+      options.localName === undefined
+        ? {}
+        : { "Content-Security-Policy": contentSecurityPolicy(`https://${options.localName}:*`) };
+    await serveFile(response, join(options.pagesDir, "sensors"), path.slice(7), headOnly, byName);
     return;
   }
   sendText(response, 404, "Not found");

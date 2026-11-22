@@ -13,11 +13,17 @@ const CONTENT_TYPES: Record<string, string> = {
   ".ico": "image/x-icon",
 };
 
-export const SECURITY_HEADERS: Record<string, string> = {
-  "Content-Security-Policy":
+/** The pages' content security policy; `connectTo` adds another origin they may fetch from. */
+export function contentSecurityPolicy(connectTo?: string): string {
+  return (
     "default-src 'self'; script-src 'self' blob:; style-src 'self' 'unsafe-inline'; " +
-    "img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'; " +
-    "frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+    `img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self'${connectTo === undefined ? "" : ` ${connectTo}`}; ` +
+    "frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+  );
+}
+
+export const SECURITY_HEADERS: Record<string, string> = {
+  "Content-Security-Policy": contentSecurityPolicy(),
   "X-Content-Type-Options": "nosniff",
   "Referrer-Policy": "no-referrer",
   "Cross-Origin-Opener-Policy": "same-origin",
@@ -51,6 +57,8 @@ export async function serveFile(
   root: string,
   urlPath: string,
   headOnly: boolean,
+  /** Headers that replace the usual ones, such as a wider content security policy. */
+  headers: Record<string, string> = {},
 ): Promise<void> {
   const path = resolveInside(root, urlPath);
   const contentType = path === undefined ? undefined : CONTENT_TYPES[extname(path)];
@@ -71,6 +79,7 @@ export async function serveFile(
   }
   response.writeHead(200, {
     ...SECURITY_HEADERS,
+    ...headers,
     "Content-Type": contentType,
     "Content-Length": body.length,
   });

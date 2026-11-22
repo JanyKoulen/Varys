@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { localName } from "../../src/server/network.js";
-import { startTestServer } from "./helpers.js";
+import { httpsGet, startTestServer } from "./helpers.js";
 
 describe("this computer's name on the local network", () => {
   it("is the Mac's Bonjour name, the one in Sharing settings", async () => {
@@ -34,6 +34,14 @@ describe("the server with a local name", () => {
       const cert = new X509Certificate(await readFile(join(t.home, "certs", "server.crt")));
       expect(cert.checkHost("test-mac.local")).toBe("test-mac.local");
       expect(t.server.consoleUrl).toBe(`https://localhost:${t.server.port}/console/`);
+
+      // The phone page learns the name, and may check it reaches the computer there.
+      const where = await httpsGet(`${t.origin}/where`, { ca: t.ca });
+      expect(JSON.parse(where.body)).toEqual({ name: "test-mac.local" });
+      const page = await httpsGet(`${t.origin}/sensor/`, { ca: t.ca });
+      expect(page.headers["content-security-policy"]).toContain(
+        "connect-src 'self' https://test-mac.local:*;",
+      );
     } finally {
       await t.cleanup();
     }
@@ -43,6 +51,9 @@ describe("the server with a local name", () => {
     const t = await startTestServer();
     try {
       expect(t.server.consoleUrl).toBe(`http://localhost:${t.server.port}/console/`);
+      expect(JSON.parse((await httpsGet(`${t.origin}/where`, { ca: t.ca })).body)).toEqual({});
+      const page = await httpsGet(`${t.origin}/sensor/`, { ca: t.ca });
+      expect(page.headers["content-security-policy"]).toContain("connect-src 'self';");
     } finally {
       await t.cleanup();
     }

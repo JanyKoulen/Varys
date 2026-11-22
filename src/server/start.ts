@@ -3,6 +3,7 @@ import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { EyeState, LiveState } from "../console/protocol.js";
+import { defined } from "../core/defined.js";
 import { varysHome } from "../core/paths.js";
 import type { AudioSink, AudioSource, FrameSource } from "../core/providers.js";
 import { errorMessage } from "../core/unknown.js";
@@ -375,6 +376,7 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
 
   const { server, closeSockets, closeAllConnections, setCredentials } = createHttpsServer({
     credentials,
+    ...defined({ localName: options.localName }),
     pagesDir: options.pagesDir ?? defaultPagesDir(),
     log,
     ...(options.heartbeatMs === undefined ? {} : { heartbeatMs: options.heartbeatMs }),
