@@ -15,7 +15,26 @@ const MAX_PICTURE_BYTES = 8_000_000;
 export function createJpegSplitter(
   onPicture: (jpeg: Uint8Array) => void,
 ): (chunk: Uint8Array) => void {
-  let buffer = new Uint8Array(0);
+  // What came and isn't read yet, at the start of `store`, which grows to fit and is reused, so a
+  // large picture coming in many chunks isn't copied whole again for each of them.
+  let store = new Uint8Array(64 * 1024);
+  let buffer = store.subarray(0, 0);
+  /** Keeps `buffer` from `from` on, moved to the start of the store. */
+  const keepFrom = (from: number) => {
+    const length = buffer.length - from;
+    store.copyWithin(0, from, buffer.length);
+    buffer = store.subarray(0, length);
+  };
+  const append = (chunk: Uint8Array) => {
+    const length = buffer.length + chunk.length;
+    if (length > store.length) {
+      const bigger = new Uint8Array(Math.max(length, store.length * 2));
+      bigger.set(buffer);
+      store = bigger;
+    }
+    store.set(chunk, buffer.length);
+    buffer = store.subarray(0, length);
+  };
   // Where the picture being read starts in `buffer`, and how far it has been read.
   let start = -1;
   let at = 0;
@@ -29,23 +48,20 @@ export function createJpegSplitter(
   };
 
   const drop = (upTo: number) => {
-    buffer = buffer.slice(upTo);
+    keepFrom(upTo);
     start = -1;
     at = 0;
     inScan = false;
   };
 
   return (chunk) => {
-    const joined = new Uint8Array(buffer.length + chunk.length);
-    joined.set(buffer);
-    joined.set(chunk, buffer.length);
-    buffer = joined;
+    append(chunk);
     for (;;) {
       if (start < 0) {
         start = findStart(0);
         if (start < 0) {
           // Keep a last 0xff: it may be the first half of the next picture's start.
-          buffer = buffer.slice(Math.max(0, buffer.length - 1));
+          keepFrom(Math.max(0, buffer.length - 1));
           return;
         }
         at = start + 2;

@@ -105,6 +105,27 @@ describe("createJpegSplitter", () => {
     }
   });
 
+  it("cuts large pictures that come in many small chunks, and keeps each whole", () => {
+    // A 4K camera's pictures, a few megabytes each, in the network's small pieces.
+    const big = (shade: number) => {
+      const width = 1600;
+      const height = 1200;
+      const data = Buffer.alloc(width * height * 4);
+      for (let index = 0; index < data.length; index++) data[index] = (index * 7 + shade) % 251;
+      return new Uint8Array(jpeg.encode({ data, width, height }, 95).data);
+    };
+    const pictures = [big(1), big(2), big(3)];
+    const stream = join(...pictures);
+    const found: Uint8Array[] = [];
+    const split = createJpegSplitter((jpeg) => found.push(jpeg));
+    for (let offset = 0; offset < stream.length; offset += 1460) {
+      split(stream.subarray(offset, offset + 1460));
+    }
+    expect(found.map((jpeg) => createHash("sha256").update(jpeg).digest("hex"))).toEqual(
+      pictures.map((jpeg) => createHash("sha256").update(jpeg).digest("hex")),
+    );
+  });
+
   it("skips a broken picture and finds the next one", () => {
     const found: Uint8Array[] = [];
     const split = createJpegSplitter((jpeg) => found.push(jpeg));
