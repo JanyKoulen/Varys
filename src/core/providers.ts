@@ -250,6 +250,8 @@ export interface TokenUsage {
 export interface AgentAvailability {
   ok: boolean;
   reason?: string;
+  /** Not ok, but its program is on this computer: it isn't signed in, say, or didn't answer. */
+  installed?: true;
 }
 
 export interface Agent {

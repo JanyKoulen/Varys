@@ -25,8 +25,12 @@ export function findKeys(config: unknown, env: NodeJS.ProcessEnv): FoundKey[] {
  */
 export function showFound(p: Prompter, agents: readonly FoundAgent[], keys: readonly FoundKey[]) {
   const ready = agents.filter((agent) => agent.ready).map((agent) => agent.label);
-  const missing = agents.filter((agent) => !agent.ready).map((agent) => agent.label);
+  const missing = agents.filter((agent) => !agent.installed).map((agent) => agent.label);
   if (ready.length > 0) p.done(`Coding agents: ${listed(ready)}`);
+  // There, but not signed in: saying it isn't set up here would send the user to install it.
+  for (const agent of agents) {
+    if (agent.installed && !agent.ready) p.note(agent.reason ?? `${agent.label} isn't ready`);
+  }
   if (missing.length > 0) p.note(`Not set up here: ${listed(missing)}`);
   for (const { key, source } of keys) {
     p.done(

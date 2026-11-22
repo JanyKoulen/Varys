@@ -156,9 +156,9 @@ export function codexAvailability(result: CommandResult): AgentAvailability {
     };
   }
   if (result.timedOut) {
-    return { ok: false, reason: "codex login status did not answer in time" };
+    return { ok: false, installed: true, reason: "codex login status did not answer in time" };
   }
   return result.exitCode === 0
     ? { ok: true }
-    : { ok: false, reason: "Codex is not logged in; run `codex login`" };
+    : { ok: false, installed: true, reason: "Codex is not logged in; run `codex login`" };
 }

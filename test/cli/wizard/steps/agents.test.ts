@@ -18,7 +18,10 @@ function picking(pick: unknown) {
     heading: (text: string, step?: string) => shown.push(`# ${text} (${step})`),
     say: (text: string) => shown.push(text),
     done: (text: string) => shown.push(`✓ ${text}`),
-    problem: (text: string) => shown.push(`! ${text}`),
+    problem: (text: string, fix?: string) => {
+      shown.push(`! ${text}`);
+      if (fix !== undefined) shown.push(`  ${fix}`);
+    },
     note: (text: string) => shown.push(`- ${text}`),
     enter: async () => false,
     multiSelect: async (_question: string, choices: Choice<unknown>[], ticked: unknown[] = []) => {
@@ -131,7 +134,29 @@ describe("the agents step", () => {
     expect(offered).toEqual([]);
     expect(shown).toContain("! No coding agent is ready for Varys. Claude Code: not installed.");
     expect(shown).toContain(
+      "  Install Claude Code from https://code.claude.com, then run `claude` once and sign in.",
+    );
+    expect(shown).toContain(
       "- Varys still hears, sees and speaks. Run `varys setup` again to add an agent.",
     );
+  });
+
+  it("asks only for a sign-in when Claude Code is there but signed out", async () => {
+    await rm(join(root, "user", ".gemini"), { recursive: true });
+    const { prompter, shown } = picking(skipped);
+    const signedOut: AgentsStepDependencies = {
+      ...deps([]),
+      status: async () => ({
+        ok: false,
+        installed: true,
+        reason: "Claude Code is not logged in; run `claude` and log in",
+      }),
+    };
+    await agentsStep(prompter, signedOut, { step: "step 2 of 5" });
+    expect(shown).toContain(
+      "! No coding agent is ready for Varys. Claude Code: not logged in; run `claude` and log in.",
+    );
+    expect(shown).toContain("  Sign in to Claude Code in another terminal, then come back here.");
+    expect(shown.join("\n")).not.toContain("Install Claude Code");
   });
 });

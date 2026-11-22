@@ -142,7 +142,9 @@ async function readyOrSkipped(
     const claude = found.find((agent) => agent.id === "claude-code");
     p.problem(
       `No coding agent is ready for Varys. Claude Code: ${reasonWords(claude)}.`,
-      "Install Claude Code from https://code.claude.com, then run `claude` once and sign in.",
+      claude?.installed === true
+        ? "Sign in to Claude Code in another terminal, then come back here."
+        : "Install Claude Code from https://code.claude.com, then run `claude` once and sign in.",
     );
     if (!(await p.enter("Press Enter to check again, or Esc to go on without one."))) {
       p.note("Varys still hears, sees and speaks. Run `varys setup` again to add an agent.");

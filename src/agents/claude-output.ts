@@ -286,19 +286,27 @@ export function claudeCodeAvailability(result: CommandResult): AgentAvailability
     };
   }
   if (result.timedOut) {
-    return { ok: false, reason: "claude auth status did not answer in time" };
+    return { ok: false, installed: true, reason: "claude auth status did not answer in time" };
   }
   try {
     const status: unknown = JSON.parse(result.stdout);
     if (typeof status === "object" && status !== null && "loggedIn" in status) {
       return status.loggedIn === true
         ? { ok: true }
-        : { ok: false, reason: "Claude Code is not logged in; run `claude` and log in" };
+        : {
+            ok: false,
+            installed: true,
+            reason: "Claude Code is not logged in; run `claude` and log in",
+          };
     }
   } catch {
     // Fall back to the exit code below.
   }
   return result.exitCode === 0
     ? { ok: true }
-    : { ok: false, reason: "Claude Code is not logged in; run `claude` and log in" };
+    : {
+        ok: false,
+        installed: true,
+        reason: "Claude Code is not logged in; run `claude` and log in",
+      };
 }

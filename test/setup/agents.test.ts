@@ -26,25 +26,43 @@ describe("the agents setup connects", () => {
   const status = async (name: string) =>
     name === "claude-code"
       ? { ok: true }
-      : { ok: false, reason: "Codex is not logged in; run `codex login`" };
+      : {
+          ok: false,
+          installed: true as const,
+          reason: "Codex is not logged in; run `codex login`",
+        };
 
   it("finds each one, ready or not, and what it gets", async () => {
     await mkdir(join(home, ".local", "share", "opencode"), { recursive: true });
     const found = await findAgents({ userHome: home, status, platform: "darwin" });
     expect(found).toEqual([
-      { id: "claude-code", label: "Claude Code", ready: true, gets: ["tools", "hooks", "skill"] },
+      {
+        id: "claude-code",
+        label: "Claude Code",
+        ready: true,
+        installed: true,
+        gets: ["tools", "hooks", "skill"],
+      },
       {
         id: "codex",
         label: "Codex",
         ready: false,
+        installed: true,
         reason: "Codex is not logged in; run `codex login`",
         gets: ["tools", "hooks", "skill"],
       },
-      { id: "opencode", label: "OpenCode", ready: true, gets: ["tools", "hooks", "skill"] },
+      {
+        id: "opencode",
+        label: "OpenCode",
+        ready: true,
+        installed: true,
+        gets: ["tools", "hooks", "skill"],
+      },
       {
         id: "gemini-cli",
         label: "Gemini CLI",
         ready: false,
+        installed: false,
         reason: "not installed",
         gets: ["tools", "hooks", "skill"],
       },
@@ -52,6 +70,7 @@ describe("the agents setup connects", () => {
         id: "cursor",
         label: "Cursor",
         ready: false,
+        installed: false,
         reason: "not installed",
         gets: ["tools", "hooks", "skill"],
       },

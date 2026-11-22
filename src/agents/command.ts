@@ -202,11 +202,14 @@ function commandAvailability(result: CommandResult, spec: CommandAgentSpec): Age
           : result.spawnError.message,
     };
   }
-  if (result.timedOut) return { ok: false, reason: `${label} did not answer in time` };
+  if (result.timedOut) {
+    return { ok: false, installed: true, reason: `${label} did not answer in time` };
+  }
   if (result.exitCode === 0) return { ok: true };
   const check = [spec.command, ...spec.checkArgs].join(" ");
   return {
     ok: false,
+    installed: true,
     reason: `\`${check}\` failed: ${outputTail(`${result.stderr}\n${result.stdout}`, 2)}`,
   };
 }

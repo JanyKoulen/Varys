@@ -51,13 +51,17 @@ export interface FoundAgent {
   label: string;
   /** Installed, and signed in if Varys also starts it: setup can connect it. */
   ready: boolean;
+  /** On this computer, ready or not: one that isn't ready may only need signing in. */
+  installed: boolean;
   /** Why it isn't ready, e.g. "Codex is not logged in; run `codex login`". */
   reason?: string;
   gets: readonly AgentPart[];
 }
 
 /** Whether an agent Varys starts is installed and signed in, and if not, why. */
-export type AgentCheck = (name: string) => Promise<{ ok: boolean; reason?: string }>;
+export type AgentCheck = (
+  name: string,
+) => Promise<{ ok: boolean; reason?: string; installed?: true }>;
 
 export interface FindOptions {
   userHome: string;
@@ -72,7 +76,7 @@ export interface FindOptions {
 export async function findAgents(options: FindOptions): Promise<FoundAgent[]> {
   return Promise.all(
     connectableAgents.map(async (id): Promise<FoundAgent> => {
-      const found = isStartable(id)
+      const found: { ok: boolean; reason?: string; installed?: true } = isStartable(id)
         ? await options.status(id)
         : (await moreAgentInstalled(options.userHome, id))
           ? { ok: true }
@@ -81,6 +85,7 @@ export async function findAgents(options: FindOptions): Promise<FoundAgent[]> {
         id,
         label: agentLabel(id),
         ready: found.ok,
+        installed: found.ok || found.installed === true,
         ...(found.ok || found.reason === undefined ? {} : { reason: found.reason }),
         gets: agentParts(id, options.platform ?? process.platform),
       };
