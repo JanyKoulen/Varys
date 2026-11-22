@@ -9,7 +9,7 @@ import { join } from "node:path";
 import type { Duplex } from "node:stream";
 import { type WebSocket, WebSocketServer } from "ws";
 import { errorMessage } from "../core/unknown.js";
-import { hostnameOf, isLocalRequest, isSameOrigin } from "./access.js";
+import { hostnameOf, isLocalRequest, isSameOrigin, originOf } from "./access.js";
 import type { TlsCredentials } from "./certificate.js";
 import { SECURITY_HEADERS, sendText, serveFile } from "./static-files.js";
 
@@ -61,10 +61,7 @@ function rejectUpgrade(socket: Duplex, status: number, reason: string): void {
 }
 
 function isLocal(request: IncomingMessage): boolean {
-  return isLocalRequest({
-    remoteAddress: request.socket.remoteAddress,
-    host: request.headers.host,
-  });
+  return isLocalRequest(originOf(request));
 }
 
 /** The first byte of a TLS handshake; anything else on the port is plain HTTP. */

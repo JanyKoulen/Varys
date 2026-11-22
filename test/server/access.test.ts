@@ -1,6 +1,7 @@
+import type { IncomingMessage } from "node:http";
 import type { NetworkInterfaceInfo } from "node:os";
 import { describe, expect, it } from "vitest";
-import { hostnameOf, isLocalRequest, isSameOrigin } from "../../src/server/access.js";
+import { hostnameOf, isLocalRequest, isSameOrigin, originOf } from "../../src/server/access.js";
 import { isLoopbackAddress, lanAddresses } from "../../src/server/network.js";
 import { resolveInside } from "../../src/server/static-files.js";
 
@@ -52,6 +53,41 @@ describe("isLocalRequest", () => {
     expect(isLocalRequest({ remoteAddress: "127.0.0.1", host: "evil.example:8443" })).toBe(false);
     expect(isLocalRequest({ remoteAddress: "127.0.0.1", host: "192.168.1.50:8443" })).toBe(false);
     expect(isLocalRequest({ remoteAddress: "127.0.0.1", host: undefined })).toBe(false);
+  });
+
+  it("rejects requests a proxy on this computer passed on, even for localhost", () => {
+    expect(
+      isLocalRequest({ remoteAddress: "127.0.0.1", host: "localhost:8443", proxied: true }),
+    ).toBe(false);
+  });
+});
+
+describe("originOf", () => {
+  const request = (headers: Record<string, string>) =>
+    ({
+      socket: { remoteAddress: "127.0.0.1" },
+      headers: { host: "localhost:8443", ...headers },
+    }) as unknown as IncomingMessage;
+
+  it("reads the address and Host header of a request straight from a browser", () => {
+    expect(originOf(request({}))).toEqual({
+      remoteAddress: "127.0.0.1",
+      host: "localhost:8443",
+      proxied: false,
+    });
+  });
+
+  it.each([
+    "forwarded",
+    "via",
+    "x-forwarded-for",
+    "x-forwarded-host",
+    "x-real-ip",
+    "cf-connecting-ip",
+    "true-client-ip",
+    "tailscale-funnel-request",
+  ])("marks a request with %s as proxied", (header) => {
+    expect(originOf(request({ [header]: "203.0.113.7" })).proxied).toBe(true);
   });
 });
 

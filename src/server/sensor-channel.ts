@@ -13,7 +13,7 @@ import {
   sensorUpdateMessage,
 } from "../sensors/protocol.js";
 import { createSocketAudioPeer, type SocketAudioPeer } from "../sensors/socket-audio.js";
-import { isLocalRequest } from "./access.js";
+import { isLocalRequest, originOf } from "./access.js";
 import type { DeviceInfo, DeviceStore } from "./devices.js";
 import type { SocketChannel } from "./https-server.js";
 import type { PairingTokens } from "./pairing.js";
@@ -222,10 +222,7 @@ export function createSensorChannel(
     maxPayload: MAX_PHOTO_BYTES + 1024,
     accept(socket, request) {
       const send = (message: SensorServerMessage) => sendJson(socket, message);
-      const local = isLocalRequest({
-        remoteAddress: request.socket.remoteAddress,
-        host: request.headers.host,
-      });
+      const local = isLocalRequest(originOf(request));
       const invalid = createInvalidMessageLimiter(socket);
       let state: "waiting" | "authenticating" | "ready" = "waiting";
 

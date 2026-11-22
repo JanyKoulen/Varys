@@ -48,6 +48,20 @@ describe("https server", () => {
     expect(res.status).toBe(404);
   });
 
+  it("hides the console from requests a proxy on this computer passed on", async () => {
+    const proxied = { "X-Forwarded-For": "203.0.113.7" };
+    expect((await httpsGet(`${t.origin}/console/`, { ca: t.ca, headers: proxied })).status).toBe(
+      404,
+    );
+    await expect(
+      openSocket(`wss://localhost:${t.server.port}/ws/console`, {
+        ca: t.ca,
+        origin: t.origin,
+        headers: proxied,
+      }),
+    ).rejects.toThrow("403");
+  });
+
   it("serves the sensor page to anyone", async () => {
     const res = await httpsGet(`${t.origin}/sensor/`, {
       ca: t.ca,

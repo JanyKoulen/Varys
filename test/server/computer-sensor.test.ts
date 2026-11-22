@@ -61,6 +61,20 @@ describe("computer sensor", () => {
     });
     expect((await done).code).toBe(4003);
   });
+
+  it("refuses hello-local that a proxy on this computer passed on", async () => {
+    const socket = await openSocket(`wss://localhost:${t.server.port}/ws/sensor`, {
+      ca: t.ca,
+      origin: t.origin,
+      headers: { "X-Forwarded-For": "203.0.113.7" },
+    });
+    const messages = messageQueue(socket);
+    socket.send(JSON.stringify({ type: "hello-local" }));
+    expect(await messages.next(ofType("rejected"))).toEqual({
+      type: "rejected",
+      reason: "not-local",
+    });
+  });
 });
 
 const [lanAddress] = lanAddresses();
