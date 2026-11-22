@@ -181,9 +181,26 @@ An Amazon Echo or a Google Nest speaker keeps its microphone to itself, so it ca
 
 Each program device is a device like any other: `varys use microphone "Kitchen mic"` picks it, and a place lists it in its `devices`.
 
+## Voice satellites
+
+A voice satellite of the kind Home Assistant uses can be Varys's microphone and speaker in its room. It might be a Raspberry Pi running [wyoming-satellite](https://github.com/rhasspy/wyoming-satellite), or another device that speaks the [Wyoming protocol](https://github.com/OHF-Voice/wyoming) as a satellite. Varys connects to it the way Home Assistant does. It has the satellite stream what its microphone hears, and sends it what to say. Add it with `varys devices add satellite "Kitchen" --address 192.168.1.40`, or list it under `satellites` in `~/.varys/config.json` yourself:
+
+```json
+"satellites": [
+  { "name": "Kitchen", "address": "192.168.1.40" },
+  { "name": "Porch", "address": "porch-pi.local:10701", "speaker": false }
+]
+```
+
+- `address` is where the satellite waits for a server, with `:port` when it isn't 10700. Use `[fe80::1]:10700` for an IPv6 address with a port.
+- `speaker: false` is for a satellite that has no speaker.
+- `echoCancelling: true` is for a satellite whose microphone doesn't hear its speaker. Otherwise Varys doesn't listen to it while it talks through it.
+
+Varys hears "Hey Varys" itself, so run the satellite without a wake word of its own (leave out `--wake-uri`). A satellite talks to one server at a time. One that Home Assistant uses has to be taken out of Home Assistant first: delete it under Settings, Devices & services, Wyoming Protocol. Until then Varys says in its log that the satellite closed the connection. When a satellite goes away, Varys says so once, keeps trying and says when it is back.
+
 ## Adding, changing and taking out devices
 
-`varys devices add <camera|program> "<name>" --<setting> <value> …` writes a device into `config.json`, keeping everything else in it, and says what is wrong with a setting before writing anything. Settings are the entry's fields, `--frames-per-second 1` for `framesPerSecond`. The same name again changes that device. `varys devices` lists them, with which are on, and `varys devices remove "<name>"` takes one out.
+`varys devices add <camera|program|satellite> "<name>" --<setting> <value> …` writes a device into `config.json`, keeping everything else in it, and says what is wrong with a setting before writing anything. Settings are the entry's fields, `--frames-per-second 1` for `framesPerSecond`. The same name again changes that device. `varys devices` lists them, with which are on, and `varys devices remove "<name>"` takes one out.
 
 A running Varys follows `config.json`: a device added, changed or taken out, with `varys devices` or by hand, is used or let go within a few seconds, without a restart. While the file has a mistake, Varys says so once and keeps its devices as they were. After adding one, `varys devices add` waits a few seconds and says whether it came on, or what Varys last said about it.
 

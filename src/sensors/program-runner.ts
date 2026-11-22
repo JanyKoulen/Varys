@@ -197,7 +197,8 @@ export function keepRunning(name: string, runner: Runner, tools: DeviceTools): (
 /** A microphone that is only heard: what its program records goes to Varys as a call's audio. */
 export function createMicrophonePeer(sampleRate: number, echoCancelling: boolean) {
   const closeHandlers = new Set<() => void>();
-  const toCall = createResampler(sampleRate, CALL_SAMPLE_RATE);
+  /** One resampler for each rate audio comes at, so pieces at one rate join smoothly. */
+  const toCall = new Map<number, (input: Float32Array) => Float32Array>();
   let read = createPcm16Reader(1);
   let call: CallAudio | undefined;
   let closed = false;
@@ -215,16 +216,27 @@ export function createMicrophonePeer(sampleRate: number, echoCancelling: boolean
       for (const handler of closeHandlers) handler();
     },
   };
+  /** Samples the microphone heard, interleaved when there are several channels. */
+  const heard = (samples: Int16Array, channels: number, rate: number) => {
+    if (closed || call === undefined) return;
+    let resample = toCall.get(rate);
+    if (resample === undefined) {
+      resample = createResampler(rate, CALL_SAMPLE_RATE);
+      toCall.set(rate, resample);
+    }
+    call.heard(floatToPcm16(resample(pcm16ToMono(samples, channels))));
+  };
   return {
     peer,
     /** A new recording starts: half a sample left from the last one would garble it. */
     restart() {
       read = createPcm16Reader(1);
     },
+    /** Raw PCM16 little-endian bytes, one channel at `sampleRate`, as a program writes them. */
     hear(chunk: Buffer) {
       const [samples] = read(chunk) ?? [];
-      if (closed || call === undefined || samples === undefined) return;
-      call.heard(floatToPcm16(toCall(pcm16ToMono(samples, 1))));
+      if (samples !== undefined) heard(samples, 1, sampleRate);
     },
+    heard,
   };
 }

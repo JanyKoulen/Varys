@@ -2,7 +2,7 @@
 
 Contents: how to walk the user through it; which way each kind of device joins (phones, Google
 and Amazon speakers, other speakers, headphones and microphones, cameras of every make, camera
-systems such as Frigate, a microphone in another room, Snapcast); changing what Varys does with
+systems such as Frigate, a microphone in another room, voice satellites, Snapcast); changing what Varys does with
 it afterwards.
 
 When the user wants Varys to use a device of theirs ("use my Alexa", "add the camera outside",
@@ -72,6 +72,13 @@ matters is how the device lets others in.
   code from `varys pair`, and docs/examples/plain-device.py in the Varys folder is a working
   one. On the computer Varys runs on, a Pi camera is
   `varys devices add program "Porch" --camera "rpicam-vid -t 0 -n --codec mjpeg --framerate 2 -o -"`.
+- **A voice satellite** (a Raspberry Pi running wyoming-satellite, or another Home Assistant
+  voice satellite that speaks Wyoming): microphone and speaker in its room.
+  `varys devices add satellite "Kitchen" --address <its IP>` (add `:port` if it isn't 10700).
+  It talks to one server at a time, so if Home Assistant uses it, the user deletes it in Home
+  Assistant first (Settings, Devices & services, Wyoming Protocol). It should run without a wake
+  word of its own, because Varys hears "Hey Varys" itself. If the reply says it closed the
+  connection, Home Assistant still has it.
 - **Every room at once through Snapcast:**
   `varys devices add program "Whole house" --speaker "ffmpeg -loglevel error -f s16le -ar 16000 -ac 1 -i - -ar 48000 -ac 2 -f s16le -y /tmp/snapfifo"`.
 

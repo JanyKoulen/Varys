@@ -201,7 +201,7 @@ describe("spoken approvals in config.json", () => {
 
 describe("cameras in config.json", () => {
   it("has none by default", () => {
-    expect(parseAppConfig({}).addedDevices).toEqual({ cameras: [], programs: [] });
+    expect(parseAppConfig({}).addedDevices).toEqual({ cameras: [], programs: [], satellites: [] });
   });
 
   it("takes cameras by address, network or USB", () => {
