@@ -44,6 +44,62 @@ describe("this computer's own audio", () => {
     }
   });
 
+  it("offers the Mac's own microphones and speakers, and switches the Mac's audio to a picked one", async () => {
+    const devices = [
+      { uid: "BuiltInSpeakerDevice", name: "MacBook Air Speakers", input: false, output: true },
+      {
+        uid: "BuiltInMicrophoneDevice",
+        name: "MacBook Air Microphone",
+        input: true,
+        output: false,
+      },
+      { uid: "airpods", name: "AirPods", input: true, output: true },
+    ];
+    const listeners = new Set<() => void>();
+    const routes: unknown[] = [];
+    const mac = Object.assign(createFakePeer(), {
+      routes: {
+        devices: () => devices,
+        onDevices(listener: () => void) {
+          listeners.add(listener);
+          return () => listeners.delete(listener);
+        },
+        use: (route: unknown) => routes.push(route),
+      },
+    });
+    const t = await startTestServer({ macAudio: Promise.resolve(mac) });
+    try {
+      await tick();
+      const [place] = t.server.places.list();
+      expect(place?.options.speaker.map((device) => device.name)).toEqual([
+        MAC_AUDIO_NAME,
+        "MacBook Air Speakers",
+        "AirPods",
+      ]);
+      expect(place?.options.microphone.map((device) => device.name)).toEqual([
+        MAC_AUDIO_NAME,
+        "MacBook Air Microphone",
+        "AirPods",
+      ]);
+      // Varys follows the Mac's own choice until one is picked.
+      expect(t.server.places.device("home", "speaker")?.name).toBe(MAC_AUDIO_NAME);
+
+      await t.server.places.choose("speaker", "airpods");
+      expect(t.server.places.device("home", "speaker")?.name).toBe("AirPods");
+      expect(routes.at(-1)).toEqual({ speaker: "airpods" });
+      // What the place says still goes out through the Mac's audio.
+      expect(t.server.places.speaking.isSpeaking("home")).toBe(false);
+
+      // The AirPods go away: back to the Mac's default speaker.
+      devices.pop();
+      for (const listener of listeners) listener();
+      expect(t.server.places.device("home", "speaker")?.name).toBe(MAC_AUDIO_NAME);
+      expect(routes.at(-1)).toEqual({});
+    } finally {
+      await t.cleanup();
+    }
+  });
+
   it("closes both when the server closes", async () => {
     const mac = createFakePeer();
     const computer = createFakePeer();

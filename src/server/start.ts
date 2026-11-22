@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -5,7 +6,7 @@ import type { EyeState, LiveState } from "../console/protocol.js";
 import { varysHome } from "../core/paths.js";
 import type { AudioSink, AudioSource, FrameSource } from "../core/providers.js";
 import { errorMessage } from "../core/unknown.js";
-import type { AudioPeer } from "../sensors/call-audio.js";
+import type { AudioPeer, LocalAudioRoute } from "../sensors/call-audio.js";
 import { type CastDevice, findCastDevices } from "../sensors/cast-discovery.js";
 import {
   type CastSpeakerSettings,
@@ -139,6 +140,11 @@ const localAudioNames = new Map<string, string>([
   [COMPUTER_AUDIO_DEVICE_ID, COMPUTER_AUDIO_NAME],
 ]);
 
+/** The device id of one of this computer's own microphones or speakers, e.g. its AirPods. */
+export function ownAudioDeviceId(carrier: string, uid: string): string {
+  return `${carrier}-${createHash("sha256").update(uid).digest("hex").slice(0, 10)}`;
+}
+
 function defaultPagesDir(): string {
   return fileURLToPath(new URL("../pages/", import.meta.url));
 }
@@ -188,8 +194,23 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
   }));
   /** This computer's own microphones and speakers that are ready, by device id. */
   const localAudio = new Map<LocalAudioId, AudioPeer>();
+  /**
+   * Each microphone and speaker the computer's own audio can switch to (its EarPods, a
+   * Bluetooth speaker), a device of its own whose audio that one carries.
+   */
+  const ownDevices = () =>
+    [...localAudio.entries()].flatMap(([carrier, peer]) =>
+      (peer.routes?.devices() ?? []).map((device) => ({
+        id: ownAudioDeviceId(carrier, device.uid),
+        name: device.name,
+        carrier,
+        device,
+      })),
+    );
+  const ownDevice = (deviceId: string) => ownDevices().find((own) => own.id === deviceId);
   const nameOf = (deviceId: string) =>
     localAudioNames.get(deviceId) ??
+    ownDevice(deviceId)?.name ??
     devices.list().find((device) => device.id === deviceId)?.name ??
     cameraList.find((camera) => camera.id === deviceId)?.name ??
     castSpeakerList().find((speaker) => speaker.id === deviceId)?.name ??
@@ -244,6 +265,7 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
     // The console on this computer streams as its own device, which is never in the paired list.
     devices: () => [
       ...localAudioIds.filter((id) => localAudio.has(id)).map((id) => ({ id, name: nameOf(id) })),
+      ...ownDevices().map(({ id, name }) => ({ id, name })),
       { id: COMPUTER_DEVICE_ID, name: COMPUTER_NAME },
       ...devices.list().map(({ id, name }) => ({ id, name })),
       ...cameraList.map(({ id, name }) => ({ id, name })),
@@ -251,14 +273,22 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
     ],
     // Casting a line stops what plays there, so Varys speaks elsewhere while it can.
     busy: (deviceId) => busySpeakers.has(deviceId),
-    // A speaker only found on the network, not in config.json, speaks only once it is picked.
+    // A speaker only found on the network, not in config.json, speaks only once it is picked,
+    // and so does one of the computer's own, which otherwise follows the computer's default.
     pickedOnly: (deviceId) =>
+      ownDevice(deviceId) !== undefined ||
       castSpeakers.list().some((speaker) => speaker.id === deviceId && !speaker.listed),
+    via: (deviceId) => ownDevice(deviceId)?.carrier,
     // The Mac's or the computer's own audio hears and speaks unless another device is picked.
     preferred: (role) =>
       role === "camera" ? undefined : localAudioIds.find((id) => localAudio.has(id)),
-    status: (deviceId) => hub.status(deviceId),
-    calling: (deviceId) => hub.calling(deviceId),
+    status: (deviceId) => {
+      const own = ownDevice(deviceId);
+      if (own === undefined) return hub.status(deviceId);
+      if (hub.status(own.carrier) === undefined) return undefined;
+      return { camera: false, microphone: own.device.input, speaker: own.device.output };
+    },
+    calling: (deviceId) => hub.calling(ownDevice(deviceId)?.carrier ?? deviceId),
     // A speaker Varys casts to has no echo canceller that a microphone near it knows of.
     roomSpeaker: (deviceId) => hub.playsLines(deviceId),
     frames: hub.frameSource,
@@ -271,6 +301,22 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
   });
   // Before anyone else hears of a change, so they see the roles as they now are.
   hub.onChange(() => places.refresh());
+  // The computer's own audio uses the microphone and speaker its places picked, by the first
+  // place that picked one; the computer's default ones otherwise.
+  places.onChange(() => {
+    for (const [carrier, peer] of localAudio) {
+      if (peer.routes === undefined) continue;
+      const route: LocalAudioRoute = {};
+      for (const place of places.ids()) {
+        for (const role of ["microphone", "speaker"] as const) {
+          const using = places.device(place, role);
+          const own = using === undefined ? undefined : ownDevice(using.id);
+          if (own?.carrier === carrier) route[role] ??= own.device.uid;
+        }
+      }
+      peer.routes.use(route);
+    }
+  });
   /** Makes this computer's own audio a device once it is ready: it hears, and it speaks. */
   const attachLocalAudio = (
     id: LocalAudioId,
@@ -284,8 +330,10 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
         return;
       }
       localAudio.set(id, peer);
+      const stopDevices = peer.routes?.onDevices(() => places.refresh());
       const sensor = hub.attach(id, { sendJson: () => {} });
       peer.onClose(() => {
+        stopDevices?.();
         localAudio.delete(id);
         sensor.detach();
       });

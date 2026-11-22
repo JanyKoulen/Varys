@@ -3,7 +3,12 @@ import { EventEmitter } from "node:events";
 import { PassThrough } from "node:stream";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { FRAME_SAMPLES } from "../../src/sensors/call-audio.js";
-import { askMicrophone, createMacAudioPeer } from "../../src/sensors/mac-audio.js";
+import {
+  askMicrophone,
+  createMacAudioPeer,
+  parseMacDevices,
+  routeArgs,
+} from "../../src/sensors/mac-audio.js";
 
 interface FakeHelper {
   process: ChildProcess;
@@ -12,7 +17,7 @@ interface FakeHelper {
   stderr: PassThrough;
   levels: PassThrough;
   written(): number;
-  exit(code: number): void;
+  exit(code: number | null): void;
   /** What Node does when the helper can't be started: an error, and no exit. */
   fail(error: Error): void;
 }
@@ -48,6 +53,7 @@ function fakeHelper(): FakeHelper {
 
 function setup() {
   const helpers: FakeHelper[] = [];
+  const spawned: string[][] = [];
   const lines: string[] = [];
   const heard: Int16Array[] = [];
   let pulled = 0;
@@ -61,9 +67,10 @@ function setup() {
         volume.level = level;
       },
     },
-    spawn: () => {
+    spawn: (_path, args) => {
       const helper = fakeHelper();
       helpers.push(helper);
+      spawned.push(args);
       return helper.process;
     },
   });
@@ -78,7 +85,16 @@ function setup() {
     },
     heard: (samples) => heard.push(samples),
   });
-  return { peer, helpers, lines, heard, volume, pulled: () => pulled, closed: () => closed };
+  return {
+    peer,
+    helpers,
+    spawned,
+    lines,
+    heard,
+    volume,
+    pulled: () => pulled,
+    closed: () => closed,
+  };
 }
 
 /** The newest helper is up and running a while, then the Mac's audio devices change. */
@@ -95,6 +111,57 @@ afterEach(() => {
 });
 
 describe("Mac audio", () => {
+  it("reads the Mac's microphones and speakers from the helper, and leaves out what it can't", () => {
+    expect(
+      parseMacDevices(
+        'devices [{"uid":"BuiltInSpeakerDevice","name":"MacBook Air Speakers","input":false,"output":true},{"name":"no uid"},{"uid":"x","name":" "}]',
+      ),
+    ).toEqual([
+      { uid: "BuiltInSpeakerDevice", name: "MacBook Air Speakers", input: false, output: true },
+    ]);
+    expect(parseMacDevices("devices {")).toBeUndefined();
+    expect(parseMacDevices("ready")).toBeUndefined();
+    expect(routeArgs({})).toEqual([]);
+    expect(routeArgs({ microphone: "m", speaker: "s" })).toEqual([
+      "--microphone",
+      "m",
+      "--speaker",
+      "s",
+    ]);
+  });
+
+  it("lists the Mac's devices as they change, and starts the helper again for a picked one", async () => {
+    vi.useFakeTimers();
+    const t = setup();
+    const routes = t.peer.routes;
+    let changes = 0;
+    routes?.onDevices(() => {
+      changes += 1;
+    });
+    const airpods = { uid: "airpods", name: "AirPods", input: true, output: true };
+    t.helpers[0]?.stderr.write(`devices ${JSON.stringify([airpods])}\n`);
+    t.helpers[0]?.stderr.write("ready\n");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(routes?.devices()).toEqual([airpods]);
+    expect(changes).toBe(1);
+    expect(t.lines.join("\n")).not.toContain("devices");
+
+    routes?.use({ speaker: "airpods" });
+    expect(t.lines.at(-1)).toBe("Mac audio now uses the Mac's default microphone and AirPods");
+    t.helpers[0]?.exit(null);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(t.spawned).toEqual([[], ["--speaker", "airpods"]]);
+    expect(t.closed()).toBe(false);
+    // The same devices again: nothing to start again.
+    routes?.use({ speaker: "airpods" });
+    expect(t.spawned).toHaveLength(2);
+    // Voice processing won't run with them: the Mac's default ones, rather than none.
+    t.helpers[1]?.exit(1);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(t.spawned.at(-1)).toEqual([]);
+    expect(t.closed()).toBe(false);
+  });
+
   it("turns music on the Mac down while the user may talk to Varys, and back up", async () => {
     const t = setup();
     // Nothing playing: nothing to turn down.
