@@ -10,6 +10,7 @@ import {
 } from "node:crypto";
 import { mkdir, readFile } from "node:fs/promises";
 import { isIPv4, isIPv6 } from "node:net";
+import { hostname } from "node:os";
 import { join } from "node:path";
 import { writePrivateFile } from "../core/files.js";
 import { errorCode } from "../core/unknown.js";
@@ -32,6 +33,10 @@ const VALIDITY_DAYS = 397;
 const RENEW_BEFORE_DAYS = 30;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const COMMON_NAME = "Varys local server";
+/** Like mkcert's, Varys's own authority lasts ten years; its server certificates far less. */
+const AUTHORITY_VALIDITY_DAYS = 3650;
+/** An authority this close to its end is replaced, with a new one to trust. */
+const AUTHORITY_RENEW_BEFORE_DAYS = 90;
 
 const OID = {
   commonName: "2.5.4.3",
@@ -41,6 +46,9 @@ const OID = {
   keyUsage: "2.5.29.15",
   extKeyUsage: "2.5.29.37",
   subjectAltName: "2.5.29.17",
+  nameConstraints: "2.5.29.30",
+  subjectKeyIdentifier: "2.5.29.14",
+  authorityKeyIdentifier: "2.5.29.35",
   serverAuth: "1.3.6.1.5.5.7.3.1",
 } as const;
 
@@ -84,50 +92,210 @@ function subjectAltName(hostnames: readonly string[], addresses: readonly string
 }
 
 /**
- * A certificate for Varys's names and addresses. With `privateKey`, the new certificate keeps
- * that key, so a device that trusts the key keeps trusting Varys.
+ * What Varys's own authority may vouch for: this computer and the local network, never a site
+ * on the internet. Should its key ever leak, a phone that trusts it can't be fooled about any
+ * other site. The ranges are the private, shared (CGNAT, Tailscale), loopback and link-local
+ * ones; the names are localhost and Bonjour's .local.
  */
-export function createSelfSignedCertificate(
-  options: CertificateOptions,
-  privateKey: KeyObject = generateKeyPairSync("ec", { namedCurve: "prime256v1" }).privateKey,
-): TlsCredentials {
-  const now = options.now ?? new Date();
-  const spki = createPublicKey(privateKey).export({ type: "spki", format: "der" });
+const PERMITTED_RANGES: ReadonlyArray<readonly [string, number]> = [
+  ["10.0.0.0", 8],
+  ["172.16.0.0", 12],
+  ["192.168.0.0", 16],
+  ["100.64.0.0", 10],
+  ["127.0.0.0", 8],
+  ["169.254.0.0", 16],
+  ["::1", 128],
+  ["fc00::", 7],
+  ["fe80::", 10],
+];
+const PERMITTED_DOMAINS = ["localhost", "local"] as const;
 
+function prefixMask(bits: number, length: number): Buffer {
+  const mask = Buffer.alloc(length);
+  for (let bit = 0; bit < bits; bit++) mask[bit >> 3] = (mask[bit >> 3] ?? 0) | (0x80 >> (bit & 7));
+  return mask;
+}
+
+/** Whether Varys's authority may vouch for this address. */
+export function isLocalAddress(address: string): boolean {
+  let bytes: Buffer;
+  try {
+    bytes = ipBytes(address);
+  } catch {
+    return false;
+  }
+  return PERMITTED_RANGES.some(([base, bits]) => {
+    const network = ipBytes(base);
+    if (network.length !== bytes.length) return false;
+    const mask = prefixMask(bits, network.length);
+    return bytes.every((byte, index) => (byte & (mask[index] ?? 0)) === network[index]);
+  });
+}
+
+/** Whether Varys's authority may vouch for this name: localhost, or one ending in .local. */
+export function isLocalName(name: string): boolean {
+  const lower = name.toLowerCase();
+  return PERMITTED_DOMAINS.some((domain) => lower === domain || lower.endsWith(`.${domain}`));
+}
+
+function nameConstraints(): Buffer {
+  const subtrees = [
+    ...PERMITTED_DOMAINS.map((domain) => contextTag(2, Buffer.from(domain, "ascii"), false)),
+    ...PERMITTED_RANGES.map(([base, bits]) => {
+      const network = ipBytes(base);
+      return contextTag(7, Buffer.concat([network, prefixMask(bits, network.length)]), false);
+    }),
+  ].map((name) => sequence(name));
+  return sequence(contextTag(0, Buffer.concat(subtrees), true));
+}
+
+function keyIdentifier(key: KeyObject): Buffer {
+  const spki = createPublicKey(key).export({ type: "spki", format: "der" });
+  return createHash("sha256").update(spki).digest().subarray(0, 20);
+}
+
+function distinguishedName(commonName: string): Buffer {
+  return sequence(set(sequence(objectIdentifier(OID.commonName), utf8String(commonName))));
+}
+
+function toPem(der: Buffer): string {
+  const base64 = der.toString("base64").replace(/.{1,64}/g, "$&\n");
+  return `-----BEGIN CERTIFICATE-----\n${base64}-----END CERTIFICATE-----\n`;
+}
+
+interface Signed {
+  subject: string;
+  subjectKey: KeyObject;
+  issuer: string;
+  issuerKey: KeyObject;
+  notBefore: Date;
+  notAfter: Date;
+  extensions: Buffer[];
+}
+
+function signCertificate(parts: Signed): string {
   const serial = randomBytes(16);
   serial[0] = ((serial[0] ?? 0) & 0x7f) | 0x01;
-
-  const name = sequence(set(sequence(objectIdentifier(OID.commonName), utf8String(COMMON_NAME))));
   const signatureAlgorithm = sequence(objectIdentifier(OID.ecdsaWithSha256));
-  const notBefore = new Date(now.getTime() - DAY_MS);
-  const notAfter = new Date(now.getTime() + VALIDITY_DAYS * DAY_MS);
-
-  const extensions = sequence(
-    extension(OID.basicConstraints, sequence(), true),
-    extension(OID.keyUsage, bitString(Buffer.from([0x80]), 7), true),
-    extension(OID.extKeyUsage, sequence(objectIdentifier(OID.serverAuth)), false),
-    extension(OID.subjectAltName, subjectAltName(options.hostnames, options.addresses), false),
-  );
-
   const tbsCertificate = sequence(
     contextTag(0, smallInteger(2), true),
     integer(serial),
     signatureAlgorithm,
-    name,
-    sequence(time(notBefore), time(notAfter)),
-    name,
-    spki,
-    contextTag(3, extensions, true),
+    distinguishedName(parts.issuer),
+    sequence(time(parts.notBefore), time(parts.notAfter)),
+    distinguishedName(parts.subject),
+    createPublicKey(parts.subjectKey).export({ type: "spki", format: "der" }),
+    contextTag(3, sequence(...parts.extensions), true),
   );
+  const signature = sign("sha256", tbsCertificate, parts.issuerKey);
+  return toPem(sequence(tbsCertificate, signatureAlgorithm, bitString(signature)));
+}
 
-  const signature = sign("sha256", tbsCertificate, privateKey);
-  const certificate = sequence(tbsCertificate, signatureAlgorithm, bitString(signature));
+function newKey(): KeyObject {
+  return generateKeyPairSync("ec", { namedCurve: "prime256v1" }).privateKey;
+}
 
-  const base64 = certificate.toString("base64").replace(/.{1,64}/g, "$&\n");
-  return {
-    cert: `-----BEGIN CERTIFICATE-----\n${base64}-----END CERTIFICATE-----\n`,
-    key: privateKey.export({ type: "pkcs8", format: "pem" }).toString(),
-  };
+function exportKey(key: KeyObject): string {
+  return key.export({ type: "pkcs8", format: "pem" }).toString();
+}
+
+function serverExtensions(options: CertificateOptions): Buffer[] {
+  return [
+    extension(OID.basicConstraints, sequence(), true),
+    extension(OID.keyUsage, bitString(Buffer.from([0x80]), 7), true),
+    extension(OID.extKeyUsage, sequence(objectIdentifier(OID.serverAuth)), false),
+    extension(OID.subjectAltName, subjectAltName(options.hostnames, options.addresses), false),
+  ];
+}
+
+/**
+ * A certificate for Varys's names and addresses that vouches for itself. With `privateKey`, the
+ * new certificate keeps that key, so a device that trusts the key keeps trusting Varys.
+ */
+export function createSelfSignedCertificate(
+  options: CertificateOptions,
+  privateKey: KeyObject = newKey(),
+): TlsCredentials {
+  const now = options.now ?? new Date();
+  const cert = signCertificate({
+    subject: COMMON_NAME,
+    subjectKey: privateKey,
+    issuer: COMMON_NAME,
+    issuerKey: privateKey,
+    notBefore: new Date(now.getTime() - DAY_MS),
+    notAfter: new Date(now.getTime() + VALIDITY_DAYS * DAY_MS),
+    extensions: serverExtensions(options),
+  });
+  return { cert, key: exportKey(privateKey) };
+}
+
+/**
+ * Varys's own certificate authority, as mkcert and Caddy make one: a device that trusts it once
+ * trusts every certificate Varys makes later, for a new address too, with no warning. It may
+ * vouch only for this computer and the local network (see {@link isLocalAddress}), and only for
+ * servers, never for another authority.
+ */
+export function createAuthority(
+  name: string,
+  now: Date = new Date(),
+  privateKey: KeyObject = newKey(),
+): TlsCredentials {
+  const cert = signCertificate({
+    subject: name,
+    subjectKey: privateKey,
+    issuer: name,
+    issuerKey: privateKey,
+    notBefore: new Date(now.getTime() - DAY_MS),
+    notAfter: new Date(now.getTime() + AUTHORITY_VALIDITY_DAYS * DAY_MS),
+    extensions: [
+      // A certificate authority that may sign server certificates but no other authority.
+      extension(OID.basicConstraints, sequence(boolean(true), smallInteger(0)), true),
+      // keyCertSign and cRLSign.
+      extension(OID.keyUsage, bitString(Buffer.from([0x06]), 1), true),
+      extension(OID.subjectKeyIdentifier, octetString(keyIdentifier(privateKey)), false),
+      extension(OID.nameConstraints, nameConstraints(), true),
+    ],
+  });
+  return { cert, key: exportKey(privateKey) };
+}
+
+/**
+ * A server certificate for Varys's names and addresses, signed by its authority. Browsers refuse
+ * one with a name or address the authority may not vouch for. With `privateKey`, the new
+ * certificate keeps that key, so a device that pinned the key keeps trusting Varys.
+ */
+export function createServerCertificate(
+  options: CertificateOptions,
+  authority: TlsCredentials,
+  privateKey: KeyObject = newKey(),
+): TlsCredentials {
+  const now = options.now ?? new Date();
+  const issuer = new X509Certificate(authority.cert);
+  const issuerKey = createPrivateKey(authority.key);
+  const notAfter = Math.min(now.getTime() + VALIDITY_DAYS * DAY_MS, Date.parse(issuer.validTo));
+  const cert = signCertificate({
+    subject: COMMON_NAME,
+    subjectKey: privateKey,
+    issuer: commonNameOf(issuer),
+    issuerKey,
+    notBefore: new Date(now.getTime() - DAY_MS),
+    notAfter: new Date(notAfter),
+    extensions: [
+      ...serverExtensions(options),
+      extension(
+        OID.authorityKeyIdentifier,
+        sequence(contextTag(0, keyIdentifier(issuerKey), false)),
+        false,
+      ),
+    ],
+  });
+  return { cert, key: exportKey(privateKey) };
+}
+
+function commonNameOf(cert: X509Certificate): string {
+  const line = cert.subject.split("\n").find((part) => part.startsWith("CN="));
+  if (line === undefined) throw new Error("the authority has no name");
+  return line.slice(3);
 }
 
 /** True when the certificate is still valid for a while and covers every name we serve. */
@@ -141,10 +309,51 @@ export function certificateCovers(cert: string, options: CertificateOptions): bo
   }
   if (new Date(parsed.validFrom).getTime() > now.getTime()) return false;
   if (new Date(parsed.validTo).getTime() < now.getTime() + RENEW_BEFORE_DAYS * DAY_MS) return false;
+  // Names Varys's authority may not vouch for are never covered; asking for them again would
+  // only make a new certificate each time.
   return (
-    options.hostnames.every((name) => parsed.checkHost(name) !== undefined) &&
-    options.addresses.every((address) => parsed.checkIP(address) !== undefined)
+    options.hostnames.filter(isLocalName).every((name) => parsed.checkHost(name) !== undefined) &&
+    options.addresses
+      .filter(isLocalAddress)
+      .every((address) => parsed.checkIP(address) !== undefined)
   );
+}
+
+/** Whether `authority` signed `cert`. */
+export function issuedBy(cert: string, authority: string): boolean {
+  try {
+    const parsed = new X509Certificate(cert);
+    const issuer = new X509Certificate(authority);
+    return parsed.checkIssued(issuer) && parsed.verify(issuer.publicKey);
+  } catch {
+    return false;
+  }
+}
+
+/** Whether `cert` is an authority Varys can keep signing with for a good while. */
+function authorityUsable(cert: string, key: string, now: Date): boolean {
+  try {
+    const parsed = new X509Certificate(cert);
+    return (
+      parsed.ca &&
+      usableKey(key) !== undefined &&
+      parsed.checkPrivateKey(createPrivateKey(key)) &&
+      Date.parse(parsed.validFrom) <= now.getTime() &&
+      Date.parse(parsed.validTo) > now.getTime() + AUTHORITY_RENEW_BEFORE_DAYS * DAY_MS
+    );
+  } catch {
+    return false;
+  }
+}
+
+/** The SHA-256 fingerprint of a whole certificate, as AA:BB:…, as phones show it. */
+export function certificateFingerprint(cert: string): string {
+  return new X509Certificate(cert).fingerprint256;
+}
+
+/** A certificate in DER, the form phones install. */
+export function certificateDer(cert: string): Buffer {
+  return new X509Certificate(cert).raw;
 }
 
 /**
@@ -190,7 +399,39 @@ async function readIfExists(path: string): Promise<string | undefined> {
 }
 
 export interface LoadedCredentials extends TlsCredentials {
+  /** Varys's own authority, which signed `cert`: the certificate a device trusts once. */
+  authority: string;
   generated: boolean;
+}
+
+/** The name devices list Varys's authority under, with the computer's, e.g. "Varys on Ann's Mac". */
+export function authorityName(computer: string = hostname()): string {
+  const plain = computer
+    .replace(/\.local$/i, "")
+    .replace(/[^A-Za-z0-9 ._-]/g, "")
+    .trim()
+    .slice(0, 40);
+  return plain === "" ? "Varys local authority" : `Varys on ${plain}`;
+}
+
+/**
+ * Varys's authority in `certsDir`, made the first time and again only when it nears its end
+ * after ten years or its files are broken.
+ */
+export async function loadOrCreateAuthority(
+  certsDir: string,
+  now: Date = new Date(),
+): Promise<TlsCredentials & { generated: boolean }> {
+  const certPath = join(certsDir, "authority.crt");
+  const keyPath = join(certsDir, "authority.key");
+  const [cert, key] = await Promise.all([readIfExists(certPath), readIfExists(keyPath)]);
+  if (cert !== undefined && key !== undefined && authorityUsable(cert, key, now))
+    return { cert, key, generated: false };
+  await mkdir(certsDir, { recursive: true, mode: 0o700 });
+  const created = createAuthority(authorityName(), now);
+  await writePrivateFile(keyPath, created.key);
+  await writePrivateFile(certPath, created.cert);
+  return { ...created, generated: true };
 }
 
 /** Earlier addresses a new certificate keeps covering, besides the ones Varys has now. */
@@ -215,8 +456,8 @@ function coveredAddresses(cert: string | undefined): string[] {
 }
 
 /**
- * Reuses the certificate in `certsDir` when it still fits, otherwise makes a new one with the
- * same key, so devices that pinned the key keep trusting Varys after its address changes. The
+ * Reuses the certificate in `certsDir` when it still fits and Varys's authority signed it,
+ * otherwise has the authority sign a new one with the same key, so devices that pinned the key keep trusting Varys after its address changes. The
  * new one also covers the last few addresses the old one did: a laptop that goes back and forth
  * between home Wi-Fi and a phone's hotspot keeps one certificate, and a phone that accepted it
  * isn't asked again each time.
@@ -232,25 +473,31 @@ export async function loadOrCreateCertificate(
 ): Promise<LoadedCredentials> {
   const certPath = join(certsDir, "server.crt");
   const keyPath = join(certsDir, "server.key");
+  const authority = await loadOrCreateAuthority(certsDir, options.now);
   const [cert, key] = await Promise.all([readIfExists(certPath), readIfExists(keyPath)]);
   if (
     cert !== undefined &&
     key !== undefined &&
     certificateCovers(cert, options) &&
-    keyMatches(cert, key)
+    keyMatches(cert, key) &&
+    issuedBy(cert, authority.cert)
   )
-    return { cert, key, generated: false };
-  await mkdir(certsDir, { recursive: true, mode: 0o700 });
+    return { cert, key, authority: authority.cert, generated: false };
   const wanted = [...new Set([...options.addresses, ...alsoCover])];
   const now = wanted.map((address) => ipBytes(address).toString("hex"));
   const earlier = coveredAddresses(cert)
-    .filter((address) => !now.includes(ipBytes(address).toString("hex")))
+    .filter((address) => isLocalAddress(address) && !now.includes(ipBytes(address).toString("hex")))
     .slice(0, keptAddresses);
-  const created = createSelfSignedCertificate(
-    { ...options, addresses: [...wanted, ...earlier] },
+  const created = createServerCertificate(
+    {
+      ...options,
+      hostnames: options.hostnames.filter(isLocalName),
+      addresses: [...wanted, ...earlier].filter(isLocalAddress),
+    },
+    authority,
     usableKey(key),
   );
   await writePrivateFile(keyPath, created.key);
   await writePrivateFile(certPath, created.cert);
-  return { ...created, generated: true };
+  return { ...created, authority: authority.cert, generated: true };
 }

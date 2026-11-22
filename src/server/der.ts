@@ -1,4 +1,4 @@
-// Minimal DER encoder covering exactly what a self-signed X.509 server certificate needs.
+// Minimal DER encoder covering exactly what Varys's X.509 certificates need.
 
 function encodeLength(length: number): Buffer {
   if (length < 0x80) return Buffer.from([length]);

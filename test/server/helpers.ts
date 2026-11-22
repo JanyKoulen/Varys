@@ -33,7 +33,7 @@ export async function startTestServer(options: StartOptions = {}): Promise<TestS
     findCastDevices: async () => [],
     ...options,
   });
-  const ca = await readFile(join(home, "certs", "server.crt"), "utf8");
+  const ca = await readFile(join(home, "certs", "authority.crt"), "utf8");
   return {
     server,
     home,

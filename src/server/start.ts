@@ -187,7 +187,7 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
     certificateFor(network.certified),
     network.addresses,
   ).catch(giveUp);
-  if (credentials.generated) log("created a new self-signed certificate");
+  if (credentials.generated) log("created a new certificate");
 
   let port = options.port ?? DEFAULT_PORT;
   const sensorUrls = () =>
@@ -438,7 +438,7 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
         credentials = renewed;
         setCredentials(renewed);
       }
-      if (renewed.generated) log("renewed the self-signed certificate");
+      if (renewed.generated) log("renewed the certificate");
     } catch (error) {
       log(`could not renew the certificate: ${errorMessage(error)}`);
     } finally {

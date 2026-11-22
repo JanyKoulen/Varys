@@ -10,7 +10,7 @@ import type { Duplex } from "node:stream";
 import { type WebSocket, WebSocketServer } from "ws";
 import { errorMessage } from "../core/unknown.js";
 import { hostnameOf, isLocalRequest, isSameOrigin, originOf } from "./access.js";
-import type { TlsCredentials } from "./certificate.js";
+import { certificateDer, type TlsCredentials } from "./certificate.js";
 import { SECURITY_HEADERS, sendText, serveFile } from "./static-files.js";
 
 export interface SocketChannel {
@@ -25,8 +25,19 @@ export interface SocketChannel {
   accept(socket: WebSocket, request: IncomingMessage): void;
 }
 
+/** The server's certificate and key, and the authority that signed it, which devices trust. */
+export interface ServerCredentials extends TlsCredentials {
+  authority?: string;
+}
+
+/**
+ * Where a phone or computer downloads Varys's authority to trust it once. It is only a
+ * certificate, nothing secret: a phone that installs it stops warning about Varys's pages.
+ */
+export const AUTHORITY_PATH = "/varys.crt";
+
 export interface HttpsServerOptions {
-  credentials: TlsCredentials;
+  credentials: ServerCredentials;
   /** Folder with one built page per subfolder (`console/`, `sensors/`). */
   pagesDir: string;
   channels: Record<string, SocketChannel>;
@@ -67,8 +78,21 @@ function isLocal(request: IncomingMessage): boolean {
 /** The first byte of a TLS handshake; anything else on the port is plain HTTP. */
 const TLS_HANDSHAKE = 0x16;
 
+function sendAuthority(response: ServerResponse, authority: string, headOnly: boolean): void {
+  const der = certificateDer(authority);
+  response.writeHead(200, {
+    ...SECURITY_HEADERS,
+    // The type iOS and Android install a certificate authority from.
+    "Content-Type": "application/x-x509-ca-cert",
+    "Content-Disposition": 'attachment; filename="Varys.crt"',
+    "Content-Length": der.length,
+  });
+  response.end(headOnly ? undefined : der);
+}
+
 async function handleRequest(
   options: HttpsServerOptions,
+  credentials: () => ServerCredentials,
   request: IncomingMessage,
   response: ServerResponse,
   secure: boolean,
@@ -99,6 +123,11 @@ async function handleRequest(
 
   if (path === "/") {
     redirect(response, local ? "/console/" : "/sensor/");
+    return;
+  }
+  const { authority } = credentials();
+  if (path === AUTHORITY_PATH && authority !== undefined) {
+    sendAuthority(response, authority, headOnly);
     return;
   }
   if (path === "/console" || path.startsWith("/console/")) {
@@ -136,11 +165,12 @@ export interface HttpsServer {
   /** Drops every open HTTP and HTTPS connection, keep-alive ones too. */
   closeAllConnections(): void;
   /** Serves a new certificate from the next connection on; open ones keep theirs. */
-  setCredentials(credentials: TlsCredentials): void;
+  setCredentials(credentials: ServerCredentials): void;
 }
 
 export function createHttpsServer(options: HttpsServerOptions): HttpsServer {
   const tls = createTlsServer({ cert: options.credentials.cert, key: options.credentials.key });
+  let credentials = options.credentials;
   const plain = createHttpServer();
 
   for (const [web, secure] of [
@@ -148,11 +178,13 @@ export function createHttpsServer(options: HttpsServerOptions): HttpsServer {
     [plain, false],
   ] as const) {
     web.on("request", (request, response) => {
-      handleRequest(options, request, response, secure).catch((error: unknown) => {
-        options.log(`request failed: ${errorMessage(error)}`);
-        if (!response.headersSent) sendText(response, 500, "Internal error");
-        else response.destroy();
-      });
+      handleRequest(options, () => credentials, request, response, secure).catch(
+        (error: unknown) => {
+          options.log(`request failed: ${errorMessage(error)}`);
+          if (!response.headersSent) sendText(response, 500, "Internal error");
+          else response.destroy();
+        },
+      );
     });
   }
 
@@ -245,8 +277,9 @@ export function createHttpsServer(options: HttpsServerOptions): HttpsServer {
       plain.closeAllConnections();
       for (const socket of connections) socket.destroy();
     },
-    setCredentials({ cert, key }) {
-      tls.setSecureContext({ cert, key });
+    setCredentials(next) {
+      credentials = next;
+      tls.setSecureContext({ cert: next.cert, key: next.key });
     },
   };
 }

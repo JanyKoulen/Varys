@@ -20,7 +20,7 @@ A code works once, for one device, for ten minutes.
 
 Open a WebSocket to `wss://<Varys computer>:8443/ws/sensor` (8443 unless Varys was started with `--port`).
 
-- **Certificate.** Varys makes its own certificate for its computer; no certificate authority vouches for it. Instead of checking it the usual way, check its key: the SHA-256 of the certificate's public key (its SubjectPublicKeyInfo, as for HPKP pinning) must be the one `varys pair` printed, or the one you saw when pairing; refuse any other. Varys makes a new certificate when the computer moves to an address it doesn't cover yet, but keeps its key, so the key's fingerprint stays the same. The new certificate still covers the last few addresses, so going back to an earlier network keeps it.
+- **Certificate.** Varys makes its own certificate for its computer, signed by its own certificate authority (`https://<address>:<port>/varys.crt`), which only the user's devices trust. Instead of checking it the usual way, check its key: the SHA-256 of the certificate's public key (its SubjectPublicKeyInfo, as for HPKP pinning) must be the one `varys pair` printed, or the one you saw when pairing; refuse any other. Varys makes a new certificate when the computer moves to an address it doesn't cover yet, but keeps its key, so the key's fingerprint stays the same. The new certificate still covers the last few addresses, so going back to an earlier network keeps it.
 - **Origin.** A device that isn't a browser can leave the `Origin` header out. If it sends one, it must be `https://` followed by the host and port it connected to.
 - Send the first message within ten seconds, or Varys closes the connection.
 

@@ -1,3 +1,4 @@
+import { X509Certificate } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { lanAddresses } from "../../src/server/network.js";
 import {
@@ -69,6 +70,18 @@ describe("https server", () => {
     });
     expect(res.status).toBe(200);
     expect(res.body).toContain("<title>sensors</title>");
+  });
+
+  it("gives anyone Varys's authority to trust, and nothing secret", async () => {
+    const res = await httpsGet(`${t.origin}/varys.crt`, {
+      ca: t.ca,
+      headers: { Host: `192.168.1.50:${t.server.port}` },
+    });
+    expect(res.status).toBe(200);
+    expect(res.headers["content-type"]).toBe("application/x-x509-ca-cert");
+    expect(res.body).not.toContain("PRIVATE KEY");
+    expect(Number(res.headers["content-length"])).toBe(new X509Certificate(t.ca).raw.length);
+    expect(new X509Certificate(t.ca).ca).toBe(true);
   });
 
   it("rejects other methods and paths outside the pages", async () => {
