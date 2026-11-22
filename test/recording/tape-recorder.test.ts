@@ -200,18 +200,56 @@ describe("createTapeRecorder", () => {
     ]);
   });
 
-  it("says once when it can't write, then records nothing more", async () => {
-    const problems: string[] = [];
-    const broken = createTapeRecorder({
-      dir: join(dir, "file", "below"),
+  it("starts a new tape each day of a long run, so only a week is kept", async () => {
+    let today = new Date(2026, 10, 1, 9, 0, 0);
+    const long = createTapeRecorder({
+      dir,
       start: () => ({}),
+      now: () => today.getTime() - new Date(2026, 10, 1, 9, 0, 0).getTime(),
+      date: () => new Date(today),
+    });
+    long.wake("mac");
+    today = new Date(2026, 10, 1, 23, 0, 0);
+    long.wake("mac");
+    today = new Date(2026, 10, 9, 10, 30, 0);
+    long.wake("mac");
+    long.close();
+
+    // The first day's tape is more than a week old by the ninth, and goes.
+    expect(await readdir(dir)).toEqual(["tape-2026-11-09-103000.jsonl"]);
+    const tape = parseTape(await readFile(join(dir, "tape-2026-11-09-103000.jsonl"), "utf8"));
+    // Times still count from when recording began, as the header says.
+    expect(tape.start.at).toBe(new Date(2026, 10, 1, 9, 0, 0).toISOString());
+    expect(tape.entries.map((entry) => entry.t)).toEqual([8 * 86_400_000 + 5_400_000]);
+  });
+
+  it("says once when it can't write, and tries again a minute later", async () => {
+    const problems: string[] = [];
+    let time = 0;
+    const flaky = createTapeRecorder({
+      dir: join(dir, "tapes"),
+      start: () => ({}),
+      now: () => time,
       onError: (problem) => problems.push(problem),
     });
-    await writeFile(join(dir, "file"), "");
-    broken.wake("mac");
-    broken.wake("mac");
-
+    await writeFile(join(dir, "tapes"), "in the way");
+    flaky.wake("mac");
+    time = 30_000;
+    flaky.wake("mac");
     expect(problems).toHaveLength(1);
+
+    await rm(join(dir, "tapes"));
+    time = 90_000;
+    flaky.wake("mac");
+    expect(await readdir(join(dir, "tapes"))).toHaveLength(1);
+    expect(problems).toHaveLength(1);
+  });
+
+  it("starts a new tape when the user cleared the tapes folder", async () => {
+    recorder.wake("mac");
+    await rm(dir, { recursive: true });
+    recorder.wake("mac");
+    expect(await readdir(dir)).toHaveLength(1);
   });
 
   it("checks voices as before, and records how alike each was", async () => {

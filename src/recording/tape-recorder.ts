@@ -4,7 +4,7 @@ import type { Routed, RouteState, TaskRun } from "../conversation/conversation-r
 import { defined } from "../core/defined.js";
 import { removeFilesBefore } from "../core/files.js";
 import type { Pcm16Mono16k } from "../core/providers.js";
-import { errorMessage, isRecord } from "../core/unknown.js";
+import { errorCode, errorMessage, isRecord } from "../core/unknown.js";
 import type { Ears } from "../voice/hearing.js";
 import type { ConnectLiveSocket, LiveSocket } from "../voice/live-conversation/openai.js";
 import type { VoiceCheck } from "../voice/your-voice.js";
@@ -22,7 +22,10 @@ export interface TapeRecorderOptions {
   keepDays?: number;
   now?: () => number;
   date?: () => Date;
-  /** Told once if the tape can't be written; recording then stops quietly. */
+  /**
+   * Told once when the tape can't be written, e.g. on a full disk. Recording tries again a
+   * minute later, and is told again only once it worked in between.
+   */
   onError?: (message: string) => void;
 }
 
@@ -35,7 +38,7 @@ type HandOff = (
 ) => Promise<string>;
 
 export interface TapeRecorder {
-  /** The tape's file, once something has been recorded. */
+  /** Today's tape file, once something has been recorded. */
   readonly path: string | undefined;
   /** Records every event to and from the live voice, with its audio left out. */
   live(connect: ConnectLiveSocket): ConnectLiveSocket;
@@ -67,6 +70,8 @@ const audioGapMs = 500;
 /** ...up to this long, so a long run isn't held back. */
 const maxAudioRunMs = 5000;
 const sampleRate = 16_000;
+/** How long recording waits after a failed write before it tries again. */
+const retryMs = 60_000;
 
 function stamp(date: Date): string {
   const two = (value: number) => String(value).padStart(2, "0");
@@ -101,32 +106,51 @@ export function createTapeRecorder(options: TapeRecorderOptions): TapeRecorder {
   const keepDays = options.keepDays ?? 7;
   const startedAt = now();
   let path: string | undefined;
-  let broken = false;
+  /** The local day `path` is for: a new tape starts each day, so old ones can go. */
+  let pathDay = "";
+  /** When writing last failed, while it hasn't worked since. */
+  let failedAt: number | undefined;
   let sessions = 0;
   /** What is still open, written when it ends or the tape closes. */
   const open = new Set<() => void>();
 
+  /** Starts a tape file, which says first when recording began: times on it count from then. */
+  const begin = () => {
+    mkdirSync(options.dir, { recursive: true, mode: 0o700 });
+    prune();
+    const begun = date();
+    const file = join(options.dir, `${prefix}${stamp(begun)}${suffix}`);
+    const start: TapeStart = {
+      ...options.start(),
+      t: 0,
+      kind: "tape",
+      v: tapeVersion,
+      at: new Date(begun.getTime() - (now() - startedAt)).toISOString(),
+    };
+    appendFileSync(file, `${tapeLine(start)}\n`, { mode: 0o600 });
+    path = file;
+    pathDay = stamp(begun).slice(0, 10);
+  };
+
   const write = (entry: TapeEntry) => {
-    if (broken) return;
+    const time = now();
+    if (failedAt !== undefined && Math.abs(time - failedAt) < retryMs) return;
     try {
-      if (path === undefined) {
-        mkdirSync(options.dir, { recursive: true, mode: 0o700 });
-        prune();
-        const begun = date();
-        path = join(options.dir, `${prefix}${stamp(begun)}${suffix}`);
-        const start: TapeStart = {
-          ...options.start(),
-          t: 0,
-          kind: "tape",
-          v: tapeVersion,
-          at: new Date(begun.getTime() - (now() - startedAt)).toISOString(),
-        };
-        appendFileSync(path, `${tapeLine(start)}\n`, { mode: 0o600 });
+      // Varys runs for weeks: each day gets its own tape, so a week's are kept, not all.
+      if (path === undefined || stamp(date()).slice(0, 10) !== pathDay) begin();
+      try {
+        appendFileSync(path ?? "", `${tapeLine(entry)}\n`);
+      } catch (error) {
+        // The folder went away, e.g. the user cleared the tapes: a new tape starts.
+        if (errorCode(error) !== "ENOENT") throw error;
+        begin();
+        appendFileSync(path ?? "", `${tapeLine(entry)}\n`);
       }
-      appendFileSync(path, `${tapeLine(entry)}\n`);
+      failedAt = undefined;
     } catch (error) {
-      broken = true;
-      options.onError?.(errorMessage(error));
+      path = undefined;
+      if (failedAt === undefined) options.onError?.(errorMessage(error));
+      failedAt = time;
     }
   };
   const at = () => now() - startedAt;
