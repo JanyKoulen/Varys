@@ -6,6 +6,7 @@ import {
   CLOSE_REJECTED,
   CLOSE_REPLACED,
   CLOSE_REVOKED,
+  CLOSE_TIMED_OUT,
   COMPUTER_DEVICE_ID,
   type SensorClientMessage,
   type SensorServerMessage,
@@ -236,7 +237,8 @@ export function createSensorChannel(
       let state: "waiting" | "authenticating" | "ready" = "waiting";
 
       const timer = setTimeout(() => {
-        if (state === "waiting") socket.close(CLOSE_REJECTED, "Authentication timed out");
+        // Not a rejection: the phone's page tries again, rather than giving up for good.
+        if (state === "waiting") socket.close(CLOSE_TIMED_OUT, "Authentication timed out");
       }, options.authTimeoutMs ?? 10_000);
       socket.once("close", () => clearTimeout(timer));
 

@@ -145,3 +145,8 @@ export const CLOSE_REVOKED = 4001;
 export const CLOSE_REPLACED = 4002;
 /** Close code sent when a sensor fails to authenticate. */
 export const CLOSE_REJECTED = 4003;
+/**
+ * Close code sent when a sensor didn't pair or say hello in time, such as a phone that locked
+ * as it connected. Nothing is wrong with it, so it connects again.
+ */
+export const CLOSE_TIMED_OUT = 4004;
