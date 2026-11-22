@@ -2,13 +2,15 @@ import { describe, expect, it, vi } from "vitest";
 import { createAsking } from "../../src/app/asking.js";
 import { createConductor } from "../../src/conversation/conductor.js";
 import { createConversationLog } from "../../src/conversation/conversation-log.js";
+import type { DeviceListener } from "../../src/core/providers.js";
 import { createRecentEvents } from "../../src/memory/recent-events.js";
 
 describe("asking", () => {
-  function asking() {
+  function asking(listeners: Pick<DeviceListener, "ask" | "yourVoice">[] = []) {
     const said: string[] = [];
+    const logged: string[] = [];
     const asks = createAsking({
-      listeners: [],
+      listeners,
       conductor: createConductor(),
       agents: { spoke: () => {} },
       conversation: createConversationLog(() => Date.now()),
@@ -19,9 +21,9 @@ describe("asking", () => {
       speakerFor: (deviceId) => deviceId,
       showTranscripts: false,
       nameOf: (deviceId) => deviceId,
-      log: () => {},
+      log: (line) => logged.push(line),
     });
-    return { asks, said };
+    return { asks, said, logged };
   }
 
   const heard = (deviceId: string, transcript: string) =>
@@ -48,5 +50,43 @@ describe("asking", () => {
     asks.stop();
     await expect(answer).resolves.toBe("");
     await expect(asks.ask("Again?", { deviceId: "kitchen", timeoutMs: 60_000 })).resolves.toBe("");
+  });
+
+  describe("an answer that must be in the user's voice", () => {
+    const voice = (you: boolean | undefined) => ({
+      yourVoice: () =>
+        you === undefined
+          ? undefined
+          : { you, why: you ? "it was in your voice" : "it wasn't your voice, like a TV" },
+    });
+
+    it("is no answer in another voice, and says why", async () => {
+      const { asks, said, logged } = asking([voice(false)]);
+      const answer = asks.ask("Allow?", { deviceId: "den", yours: true, timeoutMs: 60_000 });
+      await vi.waitFor(() => expect(said).toHaveLength(1));
+      asks.answer(heard("den", "yes"));
+      await expect(answer).resolves.toBe("");
+      expect(logged).toContain(
+        `heard "yes" on den, but it wasn't your voice, like a TV, so it doesn't count`,
+      );
+    });
+
+    it("counts in the user's voice, or where Varys can't tell", async () => {
+      for (const you of [true, undefined]) {
+        const { asks, said } = asking([voice(you)]);
+        const answer = asks.ask("Allow?", { deviceId: "den", yours: true, timeoutMs: 60_000 });
+        await vi.waitFor(() => expect(said).toHaveLength(1));
+        asks.answer(heard("den", "yes"));
+        await expect(answer).resolves.toBe("yes");
+      }
+    });
+
+    it("isn't asked of other questions", async () => {
+      const { asks, said } = asking([voice(false)]);
+      const answer = asks.ask("Which one?", { deviceId: "den", timeoutMs: 60_000 });
+      await vi.waitFor(() => expect(said).toHaveLength(1));
+      asks.answer(heard("den", "the red one"));
+      await expect(answer).resolves.toBe("the red one");
+    });
   });
 });

@@ -13,7 +13,7 @@ import type { Speaking } from "./speaking.js";
 // and the next thing said there is the answer, not a new request.
 
 export interface AskingParts {
-  listeners: readonly Pick<DeviceListener, "ask">[];
+  listeners: readonly Pick<DeviceListener, "ask" | "yourVoice">[];
   conductor: Pick<Conductor, "turn" | "enter">;
   agents: Pick<AgentRegistry, "spoke">;
   conversation: Pick<ConversationLog, "add">;
@@ -29,6 +29,7 @@ export interface AskingParts {
   showTranscripts: boolean;
   nameOf: (deviceId: string) => string;
   log: (line: string, detail?: ActivityDetail) => void;
+  now?: () => number;
 }
 
 export interface Asking {
@@ -51,15 +52,33 @@ const answerGraceMs = 10_000;
 
 export function createAsking(parts: AskingParts): Asking {
   const { log } = parts;
+  const now = parts.now ?? Date.now;
+
+  /**
+   * The answer, or "" when it had to be in the user's voice and wasn't, e.g. a TV saying "yes".
+   * Left as it is where Varys can't tell: it doesn't know the voice yet, or doesn't hear there.
+   */
+  const fromYou = (text: string, target: string | undefined, since: number): string => {
+    if (text === "" || target === undefined) return text;
+    const voice = parts.listeners.reduce<ReturnType<NonNullable<DeviceListener["yourVoice"]>>>(
+      (sofar, listener) => sofar ?? listener.yourVoice?.(target, since),
+      undefined,
+    );
+    if (voice === undefined || voice.you) return text;
+    log(`heard "${text}" on ${parts.nameOf(target)}, but ${voice.why}, so it doesn't count`);
+    return "";
+  };
   const pendingAsks: PendingAsk[] = [];
   const stopAsking = new AbortController();
 
   async function askNow(
     question: string,
-    { deviceId, from, exact, timeoutMs, signal }: Parameters<ControlHandlers["ask"]>[1],
+    { deviceId, from, exact, yours, timeoutMs, signal }: Parameters<ControlHandlers["ask"]>[1],
     target: string | undefined,
   ): Promise<string> {
     if (signal?.aborted === true || stopAsking.signal.aborted) return "";
+    /** What is said from here on may be the answer. */
+    let since = now();
     const listening = new AbortController();
     let settle: (answer: string) => void = () => {};
     const answer = new Promise<string>((resolve) => {
@@ -68,7 +87,8 @@ export function createAsking(parts: AskingParts): Asking {
     const ask: PendingAsk = { deviceId, target, resolve: (text) => finish(text) };
     let leave = (_lingerMs?: number) => {};
     const stop = () => finish("");
-    const finish = (text: string) => {
+    const finish = (heard: string) => {
+      const text = yours === true ? fromYou(heard, target, since) : heard;
       const index = pendingAsks.indexOf(ask);
       if (index !== -1) {
         pendingAsks.splice(index, 1);
@@ -110,6 +130,7 @@ export function createAsking(parts: AskingParts): Asking {
     // From the question on, what is said there is the answer, not for the conversation.
     if (target !== undefined) leave = parts.conductor.enter(target, "asking", { mic: "answer" });
     await parts.sayNow(spoken, target, { exact: exact === true });
+    since = now();
     // The answer window starts once the question has been heard.
     const hearing = parts.listenForAnswer !== undefined && target !== undefined;
     const timer = setTimeout(() => finish(""), timeoutMs + (hearing ? answerGraceMs : 0));

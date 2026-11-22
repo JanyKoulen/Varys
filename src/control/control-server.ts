@@ -75,6 +75,11 @@ export interface ControlHandlers {
       deviceId?: string;
       from?: string;
       exact?: boolean;
+      /**
+       * Only an answer in the user's voice counts, once Varys knows it: one in another voice, or
+       * too far away to tell, is no answer.
+       */
+      yours?: boolean;
       timeoutMs: number;
       /** Aborted when the asker hangs up, e.g. its run ended. */
       signal?: AbortSignal;

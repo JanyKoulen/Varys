@@ -122,6 +122,8 @@ export function createApprovals(parts: ApprovalsParts): Approvals {
               timeoutMs: approveAnswerMs,
               // The user must hear exactly what they are allowing.
               exact: true,
+              // And only they can allow it: not a TV or a guest, once Varys knows their voice.
+              yours: true,
               signal: asking.signal,
               ...defined({ agent }),
             }),

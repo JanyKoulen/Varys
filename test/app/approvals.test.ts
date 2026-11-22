@@ -54,6 +54,27 @@ describe("approvals", () => {
     await expect(stat(retryFile)).rejects.toThrow();
   });
 
+  it("asks for an answer in the user's own voice, read out word for word", async () => {
+    let asked: { exact?: boolean; yours?: boolean } = {};
+    const asks = createApprovals({
+      agents: { whose: () => undefined },
+      shelf: { task: () => {} },
+      running,
+      home: dir,
+      retryFile,
+      ask: async (_question, options) => {
+        asked = options;
+        return "yes";
+      },
+      spokenApprovals: true,
+      log: () => {},
+      now: () => Date.now(),
+    });
+    await asks.approve(step, new AbortController().signal);
+    expect(asked).toMatchObject({ exact: true, yours: true });
+    await asks.close();
+  });
+
   it("leaves the question on screen without asking when spoken approvals are off", async () => {
     let asked = 0;
     const asks = approvals(async () => {

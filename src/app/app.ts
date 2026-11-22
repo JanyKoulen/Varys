@@ -624,6 +624,7 @@ export function createApp(parts: AppParts): App {
     showTranscripts: parts.showTranscripts === true,
     nameOf,
     log,
+    now: () => now().getTime(),
   });
 
   const sessions = createSessionHooks({ agents, shelf, switchboard, approvals, conversation, log });

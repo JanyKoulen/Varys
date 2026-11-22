@@ -263,6 +263,34 @@ describe("live voice", () => {
     done();
   });
 
+  it("tells whether what was said was in the user's voice, once it knows it", async () => {
+    const voiceOf = (score: number, ready = true) => ({
+      ready: () => ready,
+      score: () => score,
+      threshold: 0.4,
+      learn: () => "",
+    });
+    const said = async (score: number, ready = true) => {
+      const t = setup({
+        voice: voiceOf(score, ready),
+        ears: () => () => ({ speech: true, levelDb: -10 }),
+      });
+      t.live.watch("computer");
+      const since = Date.now();
+      // Two seconds of speech, long enough to tell a voice by, then a pause.
+      for (let i = 0; i < 20; i++) {
+        t.microphones.emit("computer", new Int16Array(1600));
+        await vi.advanceTimersByTimeAsync(100);
+      }
+      return t.live.yourVoice?.("computer", since);
+    };
+    expect(await said(0.9)).toMatchObject({ you: true });
+    expect(await said(0)).toMatchObject({ you: false });
+    // Before Varys knows the voice, it can't tell.
+    expect(await said(0, false)).toBeUndefined();
+    expect(setup().live.yourVoice?.("computer", Date.now())).toBeUndefined();
+  });
+
   it("leaves an agent's message to Varys's one voice, and keeps the live voice quiet after it", async () => {
     const t = setup();
     t.live.watch("computer");

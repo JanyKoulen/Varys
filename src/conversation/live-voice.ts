@@ -142,6 +142,12 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
     left(deviceId) {
       conversations.get(deviceId)?.left();
     },
+    yourVoice(deviceId, since) {
+      const hearing = hearings.get(deviceId);
+      if (hearing === undefined || parts.voice?.ready() !== true) return undefined;
+      const { heard, why } = hearing.userSince(since);
+      return { you: heard, why };
+    },
     watch(deviceId): Unsubscribe {
       watched.add(deviceId);
       const hearing =

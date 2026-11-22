@@ -407,5 +407,11 @@ export interface DeviceListener {
   reset?(): void;
   /** The camera saw the user leave the place. */
   left?(deviceId: string): void;
+  /**
+   * Whether what was said on the device since `since` was in the user's voice: `you` false when
+   * it was someone else's, a TV, or too far away to tell. Undefined while Varys doesn't know the
+   * user's voice or doesn't hear the device.
+   */
+  yourVoice?(deviceId: string, since: number): { you: boolean; why: string } | undefined;
   close(): void;
 }
