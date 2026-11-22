@@ -125,20 +125,23 @@ export function createSentenceSplitter(): SentenceSplitter {
 /** Where the first complete sentence in `text` ends, or undefined if none has ended yet. */
 function nextBoundary(text: string): number | undefined {
   let lineStart = 0;
+  /** Whether anything but space came before `i`: kept as it goes, so the scan stays linear. */
+  let words = false;
   for (let i = 0; i < text.length; i++) {
     if (text.startsWith(fence, i)) {
       // A code block is never spoken; it ends the sentence before it, and itself once closed.
-      if (text.slice(0, i).trim() !== "") return i;
+      if (words) return i;
       const close = text.indexOf(fence, i + fence.length);
       if (close === -1) return undefined;
       return close + fence.length;
     }
     const char = text[i] ?? "";
     if (char === "\n") {
-      if (text.slice(0, i).trim() !== "") return i + 1;
+      if (words) return i + 1;
       lineStart = i + 1;
       continue;
     }
+    if (char.trim() !== "") words = true;
     if (!enders.includes(char)) continue;
     let end = i + 1;
     while (end < text.length && enders.includes(text[end] ?? "")) end++;

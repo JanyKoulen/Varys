@@ -63,6 +63,15 @@ describe("createSentenceSplitter", () => {
     for (const size of [1, 3, text.length]) expect(split(text, size)).toEqual(expected);
   });
 
+  it("passes over blank lines written one at a time before a sentence", () => {
+    const splitter = createSentenceSplitter();
+    const said: string[] = [];
+    for (let i = 0; i < 500; i++) said.push(...splitter.push("\n"));
+    said.push(...splitter.push("Done. Next"));
+    expect(said).toEqual(["Done."]);
+    expect(splitter.flush()).toEqual(["Next"]);
+  });
+
   it("gives a sentence as soon as the next one starts", () => {
     const splitter = createSentenceSplitter();
     expect(splitter.push("The build is green.")).toEqual([]);
