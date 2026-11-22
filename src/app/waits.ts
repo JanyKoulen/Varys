@@ -125,10 +125,18 @@ export function createWaits(parts: WaitsParts): Waits {
 
   return {
     async when(request) {
-      const known = parts.places?.list().map((place) => place.id);
-      if (request.place !== undefined && known !== undefined && !known.includes(request.place)) {
-        throw new Error(`There is no place called ${request.place}; there is ${known.join(", ")}.`);
+      // By its id or its name, as `now` shows places and the other senses take them.
+      const known = parts.places?.list();
+      const wanted = request.place?.toLowerCase();
+      const found = known?.find(
+        (place) => place.id === request.place || place.name.toLowerCase() === wanted,
+      );
+      if (request.place !== undefined && known !== undefined && found === undefined) {
+        throw new Error(
+          `There is no place called ${request.place}; there is ${known.map((place) => place.id).join(", ")}.`,
+        );
       }
+      const place = found?.id ?? request.place;
       const by = request.agent?.name ?? request.by ?? "a script";
       const lookout = lookoutFor(request.event);
       const near = lookout === undefined ? namesNear(request.event) : [];
@@ -136,14 +144,14 @@ export function createWaits(parts: WaitsParts): Waits {
         event: request.event,
         ...defined({ lookout }),
         ...(near.length === 0 ? {} : { near }),
-        ...defined({ place: request.place, say: request.say, agent: request.agent }),
+        ...defined({ place, say: request.say, agent: request.agent }),
         by,
         withinMs: request.withinMs ?? defaultWatchMs,
       });
       const hours = Math.round(((watch.until - parts.now()) / 3_600_000) * 10) / 10;
-      const place = watch.place === undefined ? "" : ` in ${parts.nameOf(watch.place)}`;
+      const where = watch.place === undefined ? "" : ` in ${parts.nameOf(watch.place)}`;
       const senses = lookout === undefined ? "" : ` (${lookout})`;
-      log(`waiting for ${watch.event}${senses}${place} for ${by}, up to ${hours} h`);
+      log(`waiting for ${watch.event}${senses}${where} for ${by}, up to ${hours} h`);
       return watch;
     },
 

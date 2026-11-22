@@ -62,6 +62,33 @@ describe("waits", () => {
     expect(waitsFor().events()).toEqual([]);
   });
 
+  it("waits in a place given by its name, as now shows it, or by its id", async () => {
+    const waits = createWaits({
+      ...{
+        agents: { get: () => undefined },
+        deliverTo: async () => ({ sent: true }),
+        speak: async () => {},
+        describe: () => "heard a doorbell",
+        nameOf: (id: string) => id,
+        clock: () => "18:00:00",
+        log: () => {},
+        now: () => clock,
+        file,
+      },
+      places: { list: () => [{ id: "living-room", name: "Living room" }] as never },
+    });
+    expect(
+      (await waits.when({ event: "doorbell", place: "Living room", say: "Door." })).place,
+    ).toBe("living-room");
+    expect(
+      (await waits.when({ event: "doorbell", place: "living-room", say: "Door." })).place,
+    ).toBe("living-room");
+    await expect(waits.when({ event: "doorbell", place: "Garage", say: "Door." })).rejects.toThrow(
+      "There is no place called Garage; there is living-room.",
+    );
+    await waits.saved();
+  });
+
   it("drops waits whose time ran out while Varys was stopped", async () => {
     const before = waitsFor();
     await before.when({ event: "doorbell", say: "Door.", by: "Claude", withinMs: 60_000 });
