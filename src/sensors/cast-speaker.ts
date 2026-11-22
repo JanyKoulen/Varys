@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { createServer, type Server } from "node:http";
 import { type AddressInfo, createConnection } from "node:net";
 import { connect, type TLSSocket } from "node:tls";
+import { defined } from "../core/defined.js";
 import type { AudioStream } from "../core/providers.js";
 import { errorMessage } from "../core/unknown.js";
 import {
@@ -595,7 +596,7 @@ export function createCastSpeaker(options: {
     },
     {
       log: (line) => log(`${options.name}: ${line}`),
-      ...(options.maxQuieterMs === undefined ? {} : { maxMs: options.maxQuieterMs }),
+      ...defined({ maxMs: options.maxQuieterMs }),
     },
   );
   const quieter = async (on: boolean) => {

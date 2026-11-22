@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdir, readFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import * as z from "zod/mini";
+import { defined } from "../core/defined.js";
 import { writePrivateFile } from "../core/files.js";
 import { errorCode } from "../core/unknown.js";
 import { digestsEqual, hashToken, newToken } from "./tokens.js";
@@ -197,9 +198,7 @@ export async function openDeviceStore(
     async touch(id, host) {
       const lastSeenAt = now().toISOString();
       devices = devices.map((device) =>
-        device.id === id
-          ? { ...device, lastSeenAt, ...(host === undefined ? {} : { host }) }
-          : device,
+        device.id === id ? { ...device, lastSeenAt, ...defined({ host }) } : device,
       );
       await save();
     },

@@ -5,6 +5,7 @@ import { mkdir, readFile, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
+import { defined } from "../core/defined.js";
 import { errorMessage, isRecord } from "../core/unknown.js";
 import {
   type AudioPeer,
@@ -310,7 +311,7 @@ export function createComputerAudioPeer(options: ComputerAudioOptions): Computer
 
   return {
     echoCancelling: backend.echoCancelling,
-    ...(routes === undefined ? {} : { routes }),
+    ...defined({ routes }),
     start(callAudio) {
       audio = callAudio;
       launch();

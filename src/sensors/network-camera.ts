@@ -1,6 +1,7 @@
 import { type ChildProcess, spawn as spawnProcess } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { z } from "zod";
+import { defined } from "../core/defined.js";
 import { type DeviceKind, deviceIdFrom, deviceName } from "./device-kind.js";
 import { eachLine } from "./helper-process.js";
 import { jpegSize, MAX_DECODE_MEGAPIXELS } from "./jpeg-size.js";
@@ -188,7 +189,7 @@ async function readHttp(options: SourceOptions & { fetch: Fetch }): Promise<void
     for (let attempt = 0; ; attempt++) {
       const authorization = auth.header("GET", uri);
       const response = await options.fetch(address, {
-        headers: { ...options.headers, ...(authorization === undefined ? {} : { authorization }) },
+        headers: { ...options.headers, ...defined({ authorization }) },
         signal: timeout
           ? AbortSignal.any([signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS)])
           : signal,

@@ -65,9 +65,16 @@ function comparePrivateFirst(left: string, right: string): number {
   return Number(isPrivateIPv4(right)) - Number(isPrivateIPv4(left));
 }
 
+/** An IPv4 address as it is, also when a dual-stack socket gives it as `::ffff:192.168.1.20`. */
+export function unmappedAddress(address: string): string {
+  return address.toLowerCase().startsWith("::ffff:") && isIPv4(address.slice(7))
+    ? address.slice(7)
+    : address;
+}
+
 export function isLoopbackAddress(address: string | undefined): boolean {
   if (address === undefined) return false;
-  const unmapped = address.toLowerCase().startsWith("::ffff:") ? address.slice(7) : address;
+  const unmapped = unmappedAddress(address);
   if (isIPv4(unmapped)) return unmapped.startsWith("127.");
   if (isIPv6(unmapped)) return unmapped === "::1";
   return false;

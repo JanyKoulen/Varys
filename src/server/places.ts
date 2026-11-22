@@ -121,11 +121,6 @@ export interface PlacesOptions {
   log?: (line: string) => void;
 }
 
-const roleWords: Record<Role, string> = {
-  microphone: "microphone",
-  camera: "camera",
-  speaker: "speaker",
-};
 const computerWords = new Set(["this computer", "computer", "mac", "laptop", "desktop", "pc"]);
 
 function normalize(text: string): string {
@@ -214,7 +209,7 @@ export async function useByVoice(
 ): Promise<string | undefined> {
   const request = parseUseRequest(text);
   if (request === undefined) return undefined;
-  const role = roleWords[request.role];
+  const role = request.role;
   try {
     const choice = await places.choose(request.role, request.device);
     const name = choice.device?.name ?? request.device;
@@ -413,8 +408,8 @@ export function createPlaces(options: PlacesOptions): Places {
         const device = after[role];
         log(
           device === undefined
-            ? `${where}no ${roleWords[role]} connected`
-            : `${where}using the ${roleWords[role]} of ${device.name}`,
+            ? `${where}no ${role} connected`
+            : `${where}using the ${role} of ${device.name}`,
         );
       }
       feedMicrophone(place);
@@ -428,9 +423,7 @@ export function createPlaces(options: PlacesOptions): Places {
   };
 
   const missing = (id: string, role: Role) =>
-    new Error(
-      settings.size > 1 ? `No ${roleWords[role]} is on in ${id}.` : `No ${roleWords[role]} is on.`,
-    );
+    new Error(settings.size > 1 ? `No ${role} is on in ${id}.` : `No ${role} is on.`);
 
   const choose = async (role: Role, ref: string | undefined, place?: string): Promise<Choice> => {
     // Connected or not: a device that can take the role at all, as far as Varys knows now.

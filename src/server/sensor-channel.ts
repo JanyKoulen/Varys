@@ -1,4 +1,5 @@
 import type { RawData, WebSocket } from "ws";
+import { defined } from "../core/defined.js";
 import { errorMessage } from "../core/unknown.js";
 import { encodeAudio, MAX_PHOTO_BYTES, sensorBinaryMessage } from "../sensors/binary.js";
 import type { AttachedSensor, SensorHub } from "../sensors/hub.js";
@@ -8,6 +9,7 @@ import {
   CLOSE_REVOKED,
   CLOSE_TIMED_OUT,
   COMPUTER_DEVICE_ID,
+  COMPUTER_DEVICE_NAME,
   type SensorClientMessage,
   type SensorServerMessage,
   sensorClientMessage,
@@ -20,8 +22,6 @@ import type { SocketChannel } from "./https-server.js";
 import type { PairingTokens } from "./pairing.js";
 import { createInvalidMessageLimiter, parseJsonMessage, sendJson, toBuffer } from "./socket.js";
 import type { CallAnswerer } from "./webrtc.js";
-
-const COMPUTER_NAME = "This computer";
 
 export interface ConnectedSensors {
   isConnected(deviceId: string): boolean;
@@ -181,8 +181,7 @@ export function createSensorChannel(
         sensor.status({
           camera: message.camera,
           microphone: message.microphone,
-          ...(message.speaker === undefined ? {} : { speaker: message.speaker }),
-          ...(message.photos === undefined ? {} : { photos: message.photos }),
+          ...defined({ speaker: message.speaker, photos: message.photos }),
         });
         break;
       case "photo-failed":
@@ -219,8 +218,8 @@ export function createSensorChannel(
         socket.close(CLOSE_REJECTED, "Only the console on this computer can say hello-local");
         return undefined;
       }
-      send({ type: "welcome", deviceId: COMPUTER_DEVICE_ID, name: COMPUTER_NAME });
-      return { id: COMPUTER_DEVICE_ID, name: COMPUTER_NAME, pairedAt: "" };
+      send({ type: "welcome", deviceId: COMPUTER_DEVICE_ID, name: COMPUTER_DEVICE_NAME });
+      return { id: COMPUTER_DEVICE_ID, name: COMPUTER_DEVICE_NAME, pairedAt: "" };
     }
     if (message.type === "pair") {
       if (!options.pairing.consume(message.pairingToken)) {

@@ -29,7 +29,7 @@ import {
   type SpeakingSignal,
 } from "../sensors/hub.js";
 import { MAC_AUDIO_DEVICE_ID, MAC_AUDIO_NAME } from "../sensors/mac-audio.js";
-import { COMPUTER_DEVICE_ID, namedApart } from "../sensors/protocol.js";
+import { COMPUTER_DEVICE_ID, COMPUTER_DEVICE_NAME, namedApart } from "../sensors/protocol.js";
 import { type ActivityLog, createActivityLog } from "./activity.js";
 import { credentialsCover, loadOrCreateCertificate } from "./certificate.js";
 import { createConsoleChannel } from "./console-channel.js";
@@ -143,8 +143,6 @@ export interface RunningServer {
   close(): Promise<void>;
 }
 
-const COMPUTER_NAME = "This computer";
-
 /** This computer's own audio devices, the Mac's first: places prefer them for hearing and speaking. */
 const localAudioIds = [MAC_AUDIO_DEVICE_ID, COMPUTER_AUDIO_DEVICE_ID] as const;
 type LocalAudioId = (typeof localAudioIds)[number];
@@ -244,7 +242,7 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
     devices.list().find((device) => device.id === deviceId)?.name ??
     addedList.find((device) => device.id === deviceId)?.name ??
     castSpeakerList().find((speaker) => speaker.id === deviceId)?.name ??
-    COMPUTER_NAME;
+    COMPUTER_DEVICE_NAME;
   const hub = createSensorHub({ log: (deviceId, line) => log(`${nameOf(deviceId)} ${line}`) });
   const sensors = createSensorChannel({
     devices,
@@ -301,7 +299,7 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
     devices: () => [
       ...localAudioIds.filter((id) => localAudio.has(id)).map((id) => ({ id, name: nameOf(id) })),
       ...ownDevices().map(({ id, name }) => ({ id, name })),
-      { id: COMPUTER_DEVICE_ID, name: COMPUTER_NAME },
+      { id: COMPUTER_DEVICE_ID, name: COMPUTER_DEVICE_NAME },
       ...devices.list().map(({ id, name }) => ({ id, name })),
       ...addedList.map(({ id, name }) => ({ id, name })),
       ...castSpeakerList(),
@@ -331,7 +329,7 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
     microphones: hub.audioSource,
     speaking: hub.speaking,
     frameStats: (deviceId) => hub.frameStats(deviceId),
-    ...(options.savePlace === undefined ? {} : { save: options.savePlace }),
+    ...defined({ save: options.savePlace }),
     log,
   });
   // Before anyone else hears of a change, so they see the roles as they now are.
@@ -388,7 +386,7 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
     pagesDir: options.pagesDir ?? defaultPagesDir(),
     log,
     consoleKey,
-    ...(options.heartbeatMs === undefined ? {} : { heartbeatMs: options.heartbeatMs }),
+    ...defined({ heartbeatMs: options.heartbeatMs }),
     channels: {
       "/ws/console": createConsoleChannel({
         sensorUrls,

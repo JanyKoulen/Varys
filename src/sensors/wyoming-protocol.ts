@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { defined } from "../core/defined.js";
 
 // The Wyoming protocol, which Home Assistant's voice satellites speak over TCP: each event is a
 // JSON header on one line, then as many bytes of more JSON data and of payload (raw audio) as
@@ -39,7 +40,7 @@ export function encodeEvent(event: WyomingEvent): Buffer {
   const header = {
     type: event.type,
     ...(Object.keys(event.data).length > 0 ? { data: event.data } : {}),
-    ...(event.payload === undefined ? {} : { payload_length: event.payload.length }),
+    ...defined({ payload_length: event.payload?.length }),
   };
   const line = Buffer.from(`${JSON.stringify(header)}\n`, "utf8");
   return event.payload === undefined ? line : Buffer.concat([line, event.payload]);
@@ -102,7 +103,7 @@ export function createEventReader(): (chunk: Buffer) => WyomingEvent[] {
           : undefined;
       buffer = buffer.subarray(dataLength + payloadLength);
       pending = undefined;
-      events.push({ type: header.type, data, ...(payload === undefined ? {} : { payload }) });
+      events.push({ type: header.type, data, ...defined({ payload }) });
     }
   };
 }

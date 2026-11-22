@@ -115,8 +115,10 @@ export type SensorUpdateMessage = z.infer<typeof sensorUpdateMessage>;
 const rejectionReason = z.enum(["invalid-pairing-code", "unknown-device", "not-local"]);
 export type RejectionReason = z.infer<typeof rejectionReason>;
 
-/** Device id of the computer's own camera, microphone and speaker. */
+/** Device id of the computer's own camera, microphone and speaker: the console page. */
 export const COMPUTER_DEVICE_ID = "computer";
+/** How Varys names that device. */
+export const COMPUTER_DEVICE_NAME = "This computer";
 
 /** JSON messages the server sends to a sensor page. */
 export const sensorServerMessage = z.discriminatedUnion("type", [

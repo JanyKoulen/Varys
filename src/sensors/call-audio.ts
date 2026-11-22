@@ -40,7 +40,6 @@ export interface CallAudio {
   heard(samples: Int16Array): void;
 }
 
-/** One device's audio connection, e.g. WebRTC to its browser. */
 /** A microphone or speaker of the computer itself, such as Bluetooth headphones. */
 export interface LocalAudioDevice {
   /** How the computer tells it apart, across restarts. */
@@ -66,6 +65,7 @@ export interface LocalAudioRoutes {
   use(route: LocalAudioRoute): void;
 }
 
+/** One device's audio connection, e.g. WebRTC to its browser. */
 export interface AudioPeer {
   /** Starts exchanging audio. The peer takes one frame every 20 ms, in real time. */
   start(audio: CallAudio): void;

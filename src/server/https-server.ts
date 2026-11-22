@@ -18,6 +18,7 @@ import {
   type TlsCredentials,
 } from "./certificate.js";
 import { CONSOLE_KEY_PARAM, consoleCookie, hasConsoleCookie, isConsoleKey } from "./console-key.js";
+import { unmappedAddress } from "./network.js";
 import { contentSecurityPolicy, SECURITY_HEADERS, sendText, serveFile } from "./static-files.js";
 
 export interface SocketChannel {
@@ -314,9 +315,8 @@ export function createHttpsServer(options: HttpsServerOptions): HttpsServer {
   tls.on("tlsClientError", () => {});
   outsideTls.on("tlsClientError", () => {});
   const secureServerFor = (socket: Socket) => {
-    const address = socket.localAddress ?? "";
-    const unmapped = address.toLowerCase().startsWith("::ffff:") ? address.slice(7) : address;
-    return credentials.outside !== undefined && !isLocalAddress(unmapped) ? outsideTls : tls;
+    const address = unmappedAddress(socket.localAddress ?? "");
+    return credentials.outside !== undefined && !isLocalAddress(address) ? outsideTls : tls;
   };
 
   const connections = new Set<Socket>();
