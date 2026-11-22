@@ -137,32 +137,37 @@ function hasVarys(groups: unknown, isOurs: (command: unknown) => boolean = isCla
   );
 }
 
-async function updateClaude(path: string, cli: readonly string[] | undefined): Promise<boolean> {
-  const settings = await readJsonObject(path);
-  const hooks: Json = { ...recordOrEmpty(settings.hooks) };
-  const wanted = new Map(cli === undefined ? [] : claudeHooks(cli));
-  for (const event of allClaudeEvents) {
-    const kept = withoutVarys(hooks[event]);
+/**
+ * Puts the `wanted` hooks, by event, in an agent's hooks file, in place of any of Varys's it held
+ * for those events; with none wanted, takes them out. The user's own hooks stay. Resolves with
+ * whether the file changed.
+ */
+async function updateHookFile(
+  path: string,
+  events: readonly string[],
+  wanted: ReadonlyMap<string, Json>,
+  isOurs: (command: unknown) => boolean,
+): Promise<boolean> {
+  const file = await readJsonObject(path);
+  const hooks: Json = { ...recordOrEmpty(file.hooks) };
+  for (const event of events) {
+    const kept = withoutVarys(hooks[event], isOurs);
     const hook = wanted.get(event);
-    if (hook !== undefined) {
-      kept.push({ hooks: [hook] });
-    }
-    if (kept.length === 0) {
-      delete hooks[event];
-    } else {
-      hooks[event] = kept;
-    }
+    if (hook !== undefined) kept.push({ hooks: [hook] });
+    if (kept.length === 0) delete hooks[event];
+    else hooks[event] = kept;
   }
-  const next: Json = { ...settings, hooks };
-  if (Object.keys(hooks).length === 0) {
-    delete next.hooks;
-  }
-  const before = JSON.stringify(settings);
-  if (JSON.stringify(next) === before) {
-    return false;
-  }
+  const next: Json = { ...file, hooks };
+  if (Object.keys(hooks).length === 0) delete next.hooks;
+  if (JSON.stringify(next) === JSON.stringify(file)) return false;
   await writePrivateFile(path, `${JSON.stringify(next, null, 2)}\n`);
   return true;
+}
+
+/** Puts Varys's hooks in Claude Code's settings.json, or takes them out without `cli`. */
+function updateClaude(path: string, cli: readonly string[] | undefined): Promise<boolean> {
+  const wanted = new Map(cli === undefined ? [] : claudeHooks(cli));
+  return updateHookFile(path, allClaudeEvents, wanted, isClaudeHook);
 }
 
 /** Codex's `notify` program gets the payload as its last argument after each finished turn. */
@@ -245,26 +250,13 @@ function codexHooks(cli: readonly string[], turnEnds: boolean): [string, Json][]
 }
 
 /** Puts Varys's hooks in Codex's hooks.json, or takes them out without `cli`. */
-async function updateCodexHooks(
+function updateCodexHooks(
   path: string,
   cli: readonly string[] | undefined,
   turnEnds: boolean,
 ): Promise<boolean> {
-  const file = await readJsonObject(path);
-  const hooks: Json = { ...recordOrEmpty(file.hooks) };
   const wanted = new Map(cli === undefined ? [] : codexHooks(cli, turnEnds));
-  for (const event of allCodexEvents) {
-    const kept = withoutVarys(hooks[event], isCodexHook);
-    const hook = wanted.get(event);
-    if (hook !== undefined) kept.push({ hooks: [hook] });
-    if (kept.length === 0) delete hooks[event];
-    else hooks[event] = kept;
-  }
-  const next: Json = { ...file, hooks };
-  if (Object.keys(hooks).length === 0) delete next.hooks;
-  if (JSON.stringify(next) === JSON.stringify(file)) return false;
-  await writePrivateFile(path, `${JSON.stringify(next, null, 2)}\n`);
-  return true;
+  return updateHookFile(path, allCodexEvents, wanted, isCodexHook);
 }
 
 export interface HookOptions {
