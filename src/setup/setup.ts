@@ -19,6 +19,8 @@ import {
   parseAppConfig,
   readConfigFile,
   type SpeechMode,
+  saveDefaultAgent,
+  saveVoicePick,
 } from "./config.js";
 import { defaultAgentStatus, defaultCliCommand, doctor } from "./doctor.js";
 import { type ModelInstaller, modelInstallers } from "./models.js";
@@ -26,9 +28,10 @@ import { hasKeySlot } from "./service-key.js";
 import { applyStarters, starterRoutines } from "./starter-routines.js";
 
 export interface SetupOptions {
-  mode: SpeechMode;
-  /** The agent Varys starts, by its id. */
-  agent: string;
+  /** How Varys hears and speaks, when typed (--local); a new config.json uses OpenAI's voices. */
+  mode?: SpeechMode;
+  /** The agent Varys starts, by its id, when typed (--agent). */
+  agent?: string;
   installModels: boolean;
   register: boolean;
 }
@@ -59,20 +62,26 @@ export function parseSetupArgs(args: string[]): SetupOptions {
   const { values } = parseArgs({
     args,
     options: {
-      local: { type: "boolean", default: false },
-      agent: { type: "string", default: defaultAgentId },
+      local: { type: "boolean" },
+      agent: { type: "string" },
       "skip-models": { type: "boolean", default: false },
       "skip-register": { type: "boolean", default: false },
     },
   });
   // "none": Varys starts no agent of its own, and the user's sessions use its tools.
-  if (values.agent !== noAgentId && findAgentKind(values.agent) === undefined) {
+  if (
+    values.agent !== undefined &&
+    values.agent !== noAgentId &&
+    findAgentKind(values.agent) === undefined
+  ) {
     const ids = [...builtInAgents.map((kind) => kind.id), noAgentId].map((id) => `"${id}"`);
     throw new UsageError(`--agent must be one of ${ids.join(", ")}`);
   }
   return {
-    mode: values.local ? "local" : "openai",
-    agent: values.agent,
+    ...defined({
+      mode: values.local === true ? ("local" as const) : undefined,
+      agent: values.agent,
+    }),
     installModels: !values["skip-models"],
     register: !values["skip-register"],
   };
@@ -98,7 +107,7 @@ export async function setup(options: SetupOptions, deps: SetupDependencies): Pro
   const say = output.out;
   let problems = 0;
 
-  const config = await prepareHome(paths, options.mode, options.agent, say);
+  const config = await prepareHome(paths, options, say);
   // Built while the models download, so the first start doesn't wait for it.
   const macAudio = prepareMacAudio(paths, config, {
     log: (line) => say(`  ${line}`),
@@ -251,15 +260,16 @@ function macAudioLine(result: MacAudioResult): string {
 
 /**
  * Makes ~/.varys and the general folder, and writes config.json if there is none, with an empty
- * key slot for OpenAI's voices. Resolves with the config as it now is.
+ * key slot for OpenAI's voices. In a config.json that is there, it changes only what was picked:
+ * `varys setup --local` switches the voices, `--agent` Varys's own agent. Resolves with the
+ * config as it now is.
  *
  * A config.json that can't be read stops it before it changes anything: adding to a file it
  * doesn't understand could lose the user's settings.
  */
 export async function prepareHome(
   paths: VarysPaths,
-  mode: SpeechMode,
-  agent: SetupOptions["agent"],
+  picks: Pick<SetupOptions, "mode" | "agent">,
   say: (line: string) => void,
 ): Promise<Record<string, unknown>> {
   await checkExistingConfig(paths.config);
@@ -273,8 +283,17 @@ export async function prepareHome(
 
   if (await exists(paths.config)) {
     say("Kept the existing config.json.");
+    if (picks.mode === "local") {
+      await saveVoicePick(paths.config, { textToSpeech: "kokoro", speechToText: "parakeet" });
+      say("Switched to local voices, which run on this computer.");
+    }
+    if (picks.agent !== undefined) {
+      await saveDefaultAgent(paths.config, picks.agent);
+      say(`Varys's own agent is now ${picks.agent}.`);
+    }
   } else {
-    await writeConfig(paths.config, defaultConfig(mode, agent));
+    const mode = picks.mode ?? "openai";
+    await writeConfig(paths.config, defaultConfig(mode, picks.agent ?? defaultAgentId));
     say(`Wrote config.json (${mode === "local" ? "local voices" : "OpenAI voices"}).`);
   }
   let config = await readConfigFile(paths.config);

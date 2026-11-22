@@ -461,6 +461,12 @@ export async function saveVoicePick(
   await writeConfigFile(path, next);
 }
 
+/** Keeps the agent Varys starts itself, by its id ("none" for none), and the rest of the file. */
+export async function saveDefaultAgent(path: string, agent: string): Promise<void> {
+  const root = recordOrEmpty(await readConfigFile(path));
+  await writeConfigFile(path, { ...root, agent: { ...recordOrEmpty(root.agent), default: agent } });
+}
+
 /** Keeps one setting of the conversation section, and everything else in the file. */
 async function saveConversationSetting(
   path: string,

@@ -8,10 +8,8 @@ import { parseSetupArgs, type SetupDependencies, setup } from "../../src/setup/s
 import { starterRoutine } from "../../src/setup/starter-routines.js";
 
 describe("setup arguments", () => {
-  it("defaults to OpenAI voices, Claude Code, models and registration", () => {
+  it("picks no voices or agent unless typed, and does models and registration", () => {
     expect(parseSetupArgs([])).toEqual({
-      mode: "openai",
-      agent: "claude-code",
       installModels: true,
       register: true,
     });
@@ -403,7 +401,7 @@ describe("setup", () => {
     const paths = varysPaths({ VARYS_HOME: join(root, "varys") });
     await mkdir(paths.home, { recursive: true });
     await writeFile(paths.config, JSON.stringify({ agent: { default: "codex" } }));
-    await setup({ ...options, installModels: false, register: false }, deps());
+    await setup({ installModels: false, register: false }, deps());
     expect(JSON.parse(await readFile(paths.config, "utf8"))).toEqual({
       agent: { default: "codex" },
       openai: { apiKey: "" },
@@ -416,14 +414,14 @@ describe("setup", () => {
       voice: { textToSpeech: { provider: "kokoro" }, speechToText: { provider: "parakeet" } },
     };
     await writeFile(paths.config, JSON.stringify(local));
-    expect(await setup({ ...options, installModels: false, register: false }, deps())).toBe(0);
+    expect(await setup({ installModels: false, register: false }, deps())).toBe(0);
     expect(JSON.parse(await readFile(paths.config, "utf8"))).toEqual(local);
 
     const elevenlabs = {
       voice: { textToSpeech: { provider: "elevenlabs" }, speechToText: { provider: "parakeet" } },
     };
     await writeFile(paths.config, JSON.stringify(elevenlabs));
-    await setup({ ...options, installModels: false, register: false }, deps());
+    await setup({ installModels: false, register: false }, deps());
     expect(JSON.parse(await readFile(paths.config, "utf8"))).toEqual({
       ...elevenlabs,
       elevenlabs: { apiKey: "" },
@@ -439,12 +437,30 @@ describe("setup", () => {
     await writeFile(paths.config, '{"voice":{"textToSpeech":{"provider":"kokoro"}}}');
     await writeFile(join(paths.routines, "mine.md"), "---\non: person_left\n---\nBye.\n");
 
-    await setup({ ...options, installModels: false, register: false }, deps());
+    await setup({ installModels: false, register: false }, deps());
 
     expect(await readFile(paths.config, "utf8")).toContain("kokoro");
     await expect(stat(join(paths.routines, "walk-in.md"))).rejects.toThrow();
     expect(lines).toContain("Kept the existing config.json.");
     expect(execs).toEqual([]);
+  });
+
+  it("switches an existing config to local voices and another agent when typed", async () => {
+    const paths = varysPaths({ VARYS_HOME: join(root, "varys") });
+    const quiet = { installModels: false, register: false };
+    await setup({ ...quiet, mode: "openai", agent: "claude-code" }, deps());
+    await setup({ ...quiet, mode: "local", agent: "none" }, deps());
+
+    const config = JSON.parse(await readFile(paths.config, "utf8"));
+    expect(config.voice.textToSpeech.provider).toBe("kokoro");
+    expect(config.voice.speechToText.provider).toBe("parakeet");
+    expect(config.agent.default).toBe("none");
+    expect(config.vision.detector.provider).toBe("rf-detr-nano");
+    expect(lines).toContain("Switched to local voices, which run on this computer.");
+
+    // Run again without them, it keeps what was picked.
+    await setup(quiet, deps());
+    expect(JSON.parse(await readFile(paths.config, "utf8"))).toEqual(config);
   });
 
   it.each([

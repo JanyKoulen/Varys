@@ -127,7 +127,7 @@ export async function runSetupPart(deps: WizardDependencies, part: SetupPart): P
   const installers = deps.installers ?? modelInstallers;
   const stopping = new AbortController();
   try {
-    await prepareHome(paths, "openai", "claude-code", () => {});
+    await prepareHome(paths, {}, () => {});
     p.intro(setupParts[part]);
     let missing = 0;
     switch (part) {
@@ -234,7 +234,7 @@ async function runSteps(deps: WizardDependencies, signal: AbortSignal): Promise<
 
   // Nothing hidden: before it connects or downloads anything, setup says what it asks and does.
   const before = await exists(paths.config);
-  let config = await prepareHome(paths, "openai", "claude-code", quiet);
+  let config = await prepareHome(paths, {}, quiet);
   const needed = async () =>
     (await installers(config, paths)).filter((installer) => !installer.background);
   let first = await needed();
@@ -246,7 +246,7 @@ async function runSteps(deps: WizardDependencies, signal: AbortSignal): Promise<
       // Set aside, not deleted: the user can take a setting back from it.
       const aside = join(dirname(paths.config), "config-before-start-over.json");
       await rename(paths.config, aside);
-      config = await prepareHome(paths, "openai", "claude-code", quiet);
+      config = await prepareHome(paths, {}, quiet);
       first = await needed();
       return shortPath(aside, userHome);
     },
