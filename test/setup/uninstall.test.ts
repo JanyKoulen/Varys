@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -48,6 +48,8 @@ describe("removing what install.sh made", () => {
       join(home, ".zshrc"),
       'x=1\n\nexport PATH="$HOME/.local/bin:$PATH" # Added by the Varys installer\n',
     );
+    await chmod(join(home, ".zshrc"), 0o644);
+    const zshMode = 0o644;
     const said: string[] = [];
     const problems = await removeInstallerFiles({
       folders,
@@ -61,6 +63,10 @@ describe("removing what install.sh made", () => {
     expect(existsSync(folders.node)).toBe(false);
     expect(existsSync(folders.launcher)).toBe(false);
     expect(await readFile(join(home, ".zshrc"), "utf8")).toBe("x=1\n");
+    // Written whole, beside it then renamed, with the mode it had.
+    if (process.platform !== "win32")
+      expect((await stat(join(home, ".zshrc"))).mode & 0o777).toBe(zshMode);
+    expect((await readdir(home)).filter((name) => name.endsWith(".tmp"))).toEqual([]);
     expect(existsSync(join(varysHome, "config.json"))).toBe(true);
     expect(existsSync(join(varysHome, "models"))).toBe(true);
     expect(said.join("\n")).toContain("Removed Varys itself");

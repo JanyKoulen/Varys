@@ -1,5 +1,6 @@
-import { readFile, rm, writeFile } from "node:fs/promises";
+import { readFile, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
+import { writePrivateFile } from "../core/files.js";
 import { errorMessage } from "../core/unknown.js";
 import { hookLocations, updateHooks } from "./hooks.js";
 import { type InstallerFolders, installerMarker } from "./installation.js";
@@ -115,7 +116,9 @@ export async function removeInstallerFiles({
     const text = await readFile(profile, "utf8").catch(() => undefined);
     if (text === undefined || !text.includes(installerMarker)) continue;
     try {
-      await writeFile(profile, withoutInstallerLines(text));
+      // Whole or not at all: a full disk must not leave the user's shell profile cut short.
+      const { mode } = await stat(profile);
+      await writePrivateFile(profile, withoutInstallerLines(text), mode & 0o777);
       say(`Took Varys's PATH line out of ${profile}.`);
     } catch (error) {
       problems += 1;

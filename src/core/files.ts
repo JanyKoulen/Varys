@@ -24,11 +24,16 @@ function realTarget(path: string): string {
 }
 
 /** Replaces `path` with `contents` in one step, readable and writable by the user only. */
-export async function writePrivateFile(path: string, contents: string | Uint8Array): Promise<void> {
+export async function writePrivateFile(
+  path: string,
+  contents: string | Uint8Array,
+  /** Who may read it: the user only, unless it is the user's own file with a mode of its own. */
+  mode = 0o600,
+): Promise<void> {
   const target = await realpath(path).catch(() => path);
   const temporary = temporaryFor(target);
   try {
-    await writeFile(temporary, contents, { mode: 0o600 });
+    await writeFile(temporary, contents, { mode });
     await rename(temporary, target);
   } catch (error) {
     await rm(temporary, { force: true });
