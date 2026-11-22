@@ -4,6 +4,7 @@ import { createWriteStream } from "node:fs";
 import { access, mkdir, readdir, rename, rm, rmdir, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { pipeline } from "node:stream/promises";
+import { downloadFetch } from "./download.js";
 import type { FetchLike } from "./http.js";
 
 export interface ModelSpec {
@@ -186,7 +187,7 @@ async function downloadVerified(
 
   waitForData();
   try {
-    const response = await (options.fetch ?? fetch)(spec.url, { signal });
+    const response = await (options.fetch ?? downloadFetch)(spec.url, { signal });
     if (!response.ok || response.body === null) {
       throw new ModelInstallError(
         `Downloading the ${spec.id} model failed: HTTP ${response.status}`,

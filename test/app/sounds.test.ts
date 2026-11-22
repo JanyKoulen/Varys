@@ -10,7 +10,6 @@ beforeEach(async () => {
   modelsDir = await mkdtemp(join(tmpdir(), "varys-sounds-"));
 });
 afterEach(async () => {
-  vi.unstubAllGlobals();
   await rm(modelsDir, { recursive: true, force: true });
 });
 
@@ -19,12 +18,12 @@ it("says what went wrong and what tries again when the sound detector can't down
   const offline = Object.assign(new Error("getaddrinfo ENOTFOUND github.com"), {
     code: "ENOTFOUND",
   });
-  vi.stubGlobal("fetch", async () => {
-    throw new TypeError("fetch failed", { cause: offline });
-  });
   const warned: string[] = [];
   await startSounds({
     modelsDir,
+    fetch: async () => {
+      throw offline;
+    },
     bus: { publish: () => {} },
     microphones: { onAudio: () => () => {} },
     speaking: { isSpeaking: () => false },

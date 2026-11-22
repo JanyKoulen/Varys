@@ -1,5 +1,6 @@
 import { defined } from "../core/defined.js";
 import type { EventBus } from "../core/event-bus.js";
+import type { FetchLike } from "../core/http.js";
 import { installModel, isModelInstalled } from "../core/model-store.js";
 import type { AudioSource, DeviceListener } from "../core/providers.js";
 import { soundKind, soundKinds } from "../core/sounds.js";
@@ -22,6 +23,8 @@ export interface SoundsParts {
   /** The event names to listen for, from `sounds.listen`; every sound Varys knows when unset. */
   listen?: string[];
   modelsDir: string;
+  /** What the sound detector downloads with; a stand-in in tests. */
+  fetch?: FetchLike;
   bus: Pick<EventBus, "publish">;
   microphones: AudioSource;
   /** Whether Varys is speaking on a device, so its own voice isn't taken for a sound. */
@@ -89,7 +92,10 @@ export async function startSounds(parts: SoundsParts): Promise<Sounds> {
     print(
       `  Downloading the sound detector (${Math.round(soundTaggerModel.size / 1e6)} MB) in the background…`,
     );
-    void installModel(soundTaggerModel, { modelsDir: parts.modelsDir })
+    void installModel(soundTaggerModel, {
+      modelsDir: parts.modelsDir,
+      ...defined({ fetch: parts.fetch }),
+    })
       .then(() => loadSoundTagger(parts.modelsDir))
       .then((loaded) => {
         tagger = loaded;
