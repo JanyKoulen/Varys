@@ -374,6 +374,8 @@ export function createRouter(parts: RouterParts): Router {
    * are projects the words named, and the answer sends them on as words naming that one would.
    */
   let choice: { words: string; folders: string[]; named: boolean; at: number } | undefined;
+  /** The project folders a task was asked for without saying what: the answer is the task. */
+  let taskFor: { folders: string[]; at: number } | undefined;
   /** When the user's words last reached the router. */
   let heardAt = Number.NEGATIVE_INFINITY;
   /** When the general chat's last answer came in, and whether it asked the user something. */
@@ -499,10 +501,18 @@ export function createRouter(parts: RouterParts): Router {
       .replace(/^[,:;-]\s*/, "")
       .replace(/^(?:to|and)(?:\s+|$)/i, "")
       .trim();
-    if (task === "") return { say: "What should the task be?" };
+    if (task === "") {
+      taskFor = { folders: found, at: now() };
+      return { say: "What should the task be?" };
+    }
     // Never guess between folders: the user says which.
+    return taskIn(task, found);
+  };
+
+  /** Starts the task in the one folder, or asks which one when there are several. */
+  const taskIn = (task: string, found: readonly string[]): Promise<Routed> | Routed => {
     if (found.length > 1) {
-      choice = { words: task, folders: found, named: false, at: now() };
+      choice = { words: task, folders: [...found], named: false, at: now() };
       return {
         say: `There are ${found.length}: ${found.map(describeFolder).join(", or ")}. Which one?`,
       };
@@ -549,6 +559,13 @@ export function createRouter(parts: RouterParts): Router {
         }
         if (folder !== undefined) return startTask(open.words, folder);
         parts.log?.("the user didn't pick one of the folders; dropped the task");
+      }
+
+      // "Start a task in the game." "What should the task be?" "Add a pause menu."
+      const pending = taskFor;
+      taskFor = undefined;
+      if (pending !== undefined && now() - pending.at <= 2 * 60_000 && !saysStop(words)) {
+        return taskIn(words, pending.folders);
       }
 
       // Only "stop" is Varys's to answer itself: anything else, the time or what's running
@@ -642,6 +659,7 @@ export function createRouter(parts: RouterParts): Router {
     conversationEnded() {
       current = undefined;
       choice = undefined;
+      taskFor = undefined;
       general = undefined;
     },
 

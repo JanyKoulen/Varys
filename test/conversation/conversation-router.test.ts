@@ -107,15 +107,41 @@ describe("conversation router", () => {
   });
 
   it("asks for the task when the user names only the project", async () => {
-    const t = setup();
     for (const said of [
       "start a new session in the game",
       "open a new chat in my-game",
       "start a task in the game and",
     ]) {
+      const t = setup();
       expect(says(await t.route(said))).toBe("What should the task be?");
+      expect(t.started).toEqual([]);
     }
-    expect(t.started).toEqual([]);
+  });
+
+  it("starts the task the user names when asked for it", async () => {
+    const t = setup();
+    expect(says(await t.route("start a new session in the game"))).toBe("What should the task be?");
+    expect("answer" in (await t.route("add a pause menu"))).toBe(true);
+    expect(t.started).toEqual([
+      { words: "add a pause menu", folder: "/Users/a/code/my-game", fresh: true },
+    ]);
+    // "Never mind" doesn't become a task.
+    const other = setup();
+    await other.route("start a task in the game");
+    await other.route("never mind");
+    expect(other.started.some((task) => task.folder !== undefined)).toBe(false);
+  });
+
+  it("asks which folder once the task is said, when two fit", async () => {
+    const t = setup({ folders: () => ["/Users/a/code/game", "/Users/a/old/game"] });
+    expect(says(await t.route("start a task in the game"))).toBe("What should the task be?");
+    expect(says(await t.route("fix the jump"))).toBe(
+      "There are 2: game in code, or game in old. Which one?",
+    );
+    await t.route("the one in old");
+    expect(t.started).toEqual([
+      { words: "fix the jump", folder: "/Users/a/old/game", fresh: true },
+    ]);
   });
 
   it("says so when no project has that name", async () => {
