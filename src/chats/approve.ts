@@ -45,10 +45,16 @@ function clip(text: string, max = 80): string {
   return line.length > max ? `${line.slice(0, max - 1)}…` : line;
 }
 
-/** Paths said out loud: "~" for the home folder, and only the last two parts of a long one. */
+/**
+ * Paths said out loud: "~" for the home folder, and only the last two parts of a long one. A
+ * Windows path, "C:\Users\sam\notes.md", is said with slashes, as "~/notes.md".
+ */
 function spokenPaths(text: string): string {
-  return text.replace(/(?:~|\/)[^\s"'`]*/g, (path) => {
-    const home = path.replace(/^\/(?:Users|home)\/[^/]+(?=\/|$)/, "~");
+  return text.replace(/(?:~|\b[A-Za-z]:[\\/]|\/)[^\s"'`]*/g, (path) => {
+    const windows = /^[A-Za-z]:[\\/]/.test(path);
+    const home = windows
+      ? path.replace(/^[A-Za-z]:[\\/]Users[\\/][^\\/]+(?=[\\/]|$)/i, "~").replaceAll("\\", "/")
+      : path.replace(/^\/(?:Users|home)\/[^/]+(?=\/|$)/, "~");
     const parts = home.split("/").filter(Boolean);
     return parts.length > 3 ? parts.slice(-2).join("/") : home;
   });

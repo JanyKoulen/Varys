@@ -196,11 +196,14 @@ function isAbbreviation(before: string): boolean {
   return abbreviations.has(word.toLowerCase());
 }
 
-/** A path from the root or the home folder: "/Users/me/.claude/tmp/msg.txt", "~/Pictures". */
-const fullPath = /(^|[\s("'`[])((?:~|\.{1,2})?\/[^\s"'`()[\]<>]+)/g;
-/** A path within a folder that ends in a file: "src/cli/switchboard.ts". */
+/**
+ * A path from the root, a drive or the home folder: "/Users/me/.claude/tmp/msg.txt",
+ * "C:\Users\me\notes.md", "~/Pictures".
+ */
+const fullPath = /(^|[\s("'`[])((?:(?:~|\.{1,2})?\/|[A-Za-z]:[\\/])[^\s"'`()[\]<>]+)/g;
+/** A path within a folder that ends in a file: "src/cli/switchboard.ts", "src\cli\view.ts". */
 const filePath =
-  /(^|[\s("'`[])((?:[\w@+-][\w.@+-]*\/)+[\w@+-][\w.@+-]*\.[A-Za-z]\w{0,7})(?=$|[\s"'`)\],;:!?]|\.(?:\s|$))/g;
+  /(^|[\s("'`[])((?:[\w@+-][\w.@+-]*[\\/])+[\w@+-][\w.@+-]*\.[A-Za-z]\w{0,7})(?=$|[\s"'`)\],;:!?]|\.(?:\s|$))/g;
 
 /**
  * A path as it is said: its last part, "msg.txt" or "Pictures", since the folders on the way
@@ -210,7 +213,7 @@ function lastPart(lead: string, path: string): string {
   const end = /[.,;:!?]+$/.exec(path)?.[0] ?? "";
   const parts = path
     .slice(0, path.length - end.length)
-    .split("/")
+    .split(/[\\/]/)
     .filter((part) => part !== "" && part !== "~" && part !== "." && part !== "..");
   const last = parts.at(-1);
   if (last === undefined || (parts.length < 2 && path.startsWith("/"))) return `${lead}${path}`;

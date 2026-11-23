@@ -129,6 +129,16 @@ describe("approvals", () => {
         command: 'cp "/Users/sam/.claude/projects/x/frames/photo.jpg" /Users/sam/Pictures',
       }),
     ).toBe('run cp "frames/photo.jpg" ~/Pictures');
+    // A Windows path is said as a Mac one is: from the home folder, or its last two parts.
+    expect(describeToolUse("Read", { file_path: "C:\\Users\\Sam\\notes.md" })).toBe(
+      "read ~/notes.md",
+    );
+    expect(describeToolUse("Edit", { file_path: "C:\\Users\\Sam\\code\\app\\src\\big.ts" })).toBe(
+      "change src/big.ts",
+    );
+    expect(describeToolUse("Write", { file_path: "D:/Projects/app/notes.md" })).toBe(
+      "change app/notes.md",
+    );
     expect(describeToolUse("Task", {})).toBe("use Task");
   });
 

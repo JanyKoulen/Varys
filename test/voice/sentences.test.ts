@@ -170,6 +170,16 @@ describe("speakable", () => {
       "I changed switchboard.ts and build.mjs (fast).",
     );
     expect(speakable("The folder /Users/me/Varys/ is clean.")).toBe("The folder Varys is clean.");
+    // Windows paths, with either slash.
+    expect(speakable("I wrote it to C:\\Users\\me\\AppData\\Local\\Temp\\msg.txt.")).toBe(
+      "I wrote it to msg.txt.",
+    );
+    expect(speakable("Saved to D:/Photos/Varys/photo-1.jpg, want it?")).toBe(
+      "Saved to photo-1.jpg, want it?",
+    );
+    expect(speakable("I changed src\\cli\\switchboard.ts (fast).")).toBe(
+      "I changed switchboard.ts (fast).",
+    );
     expect(speakable("Run /help, and/or 24/7 at 11/12/2026, 5 km/h, in /tmp.")).toBe(
       "Run /help, and/or 24/7 at 11/12/2026, 5 km/h, in /tmp.",
     );
