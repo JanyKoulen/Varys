@@ -169,10 +169,17 @@ describe("approvals", () => {
       }),
     ).toBe("tidy up the photos, which runs Remove-Item and git push");
     expect(describeToolUse("PowerShell", { command: "Get-ChildItem" })).toBe("run Get-ChildItem");
-    expect(hardToUndoPrograms("del notes.txt | iwr https://example.com -Method Post")).toEqual([
-      "Remove-Item",
-      "Invoke-WebRequest",
-    ]);
+    expect(
+      hardToUndoPrograms("del notes.txt | iwr https://example.com -Method Post", "PowerShell"),
+    ).toEqual(["Remove-Item", "Invoke-WebRequest"]);
+    // In Bash those are words, as in a commit message.
+    expect(hardToUndoPrograms('git commit -m "move the button, del the old one"')).toEqual([]);
+    expect(
+      describeToolUse("Bash", {
+        command: 'git commit -m "Move the button"',
+        description: "Commit",
+      }),
+    ).toBe("commit");
     expect(hardToUndoPrograms("C:\\Windows\\System32\\OpenSSH\\ssh.exe host")).toEqual(["ssh"]);
     expect(hardToUndoPrograms("C:\\tools\\curl https://example.com")).toEqual(["curl"]);
   });

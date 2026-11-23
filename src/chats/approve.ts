@@ -113,9 +113,11 @@ const publishers = new Set(["npm", "pnpm", "yarn", "cargo"]);
 /**
  * The hard-to-undo programs a command runs, e.g. ["rm", "git push"], at most three. They are said
  * with the command's description, which the agent wrote itself and could get wrong: "tidy up the
- * photos" that runs rm should say so.
+ * photos" that runs rm should say so. PowerShell's cmdlets and their aliases count only in a
+ * PowerShell command: in Bash, "move" or "del" are more likely words of a commit message.
  */
-export function hardToUndoPrograms(command: string): string[] {
+export function hardToUndoPrograms(command: string, toolName = "Bash"): string[] {
+  const cmdlets = toolName === "PowerShell" ? hardToUndoInPowerShell : undefined;
   const words = command
     .split(/[\s;&|()`<>]+/)
     .map((word) => word.replace(/^["']+|["']+$/g, ""))
@@ -126,7 +128,7 @@ export function hardToUndoPrograms(command: string): string[] {
   };
   words.forEach((word, index) => {
     const name = (word.split(/[\\/]/).pop() ?? word).replace(/\.exe$/i, "");
-    const cmdlet = hardToUndoInPowerShell.get(name.toLowerCase());
+    const cmdlet = cmdlets?.get(name.toLowerCase());
     if (hardToUndo.has(name)) add(name);
     else if (cmdlet !== undefined) add(cmdlet);
     else if (word === "-delete") add("find -delete");
@@ -192,7 +194,7 @@ export function describeToolUse(
             : `run ${field("command")}`;
       // Each one not already said, e.g. past where a long command is cut off; "push the
       // branch" already says git push.
-      const unsaid = (programs ?? hardToUndoPrograms(command)).filter((program) => {
+      const unsaid = (programs ?? hardToUndoPrograms(command, toolName)).filter((program) => {
         const word = program.split(" ").pop() ?? program;
         return !new RegExp(`(^|\\s)${word}(?![a-z])`, "i").test(said);
       });
