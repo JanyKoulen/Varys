@@ -3,7 +3,13 @@ import { defined } from "../core/defined.js";
 import type { PersonDetection, PersonDetector } from "../core/providers.js";
 import type { DetectorConfig } from "./config.js";
 import type { DetectorMessage, DetectorRequest } from "./detector-host.js";
-import { faceModels, isModelInstalled, type ModelSpec, modelPath, models } from "./models.js";
+import {
+  faceModels,
+  isVisionModelInstalled,
+  models,
+  type VisionModelSpec,
+  visionModelPath,
+} from "./models.js";
 
 // The person detector Varys's cameras are checked with: RF-DETR (rf-detr.ts) run by ONNX Runtime,
 // and optionally the face models (faces.ts), all inside a worker thread (detector-worker.ts,
@@ -180,7 +186,7 @@ export async function createThreadDetector(options: {
   };
 }
 
-export function detectorModel(config: DetectorConfig): ModelSpec {
+export function detectorModel(config: DetectorConfig): VisionModelSpec {
   switch (config.provider) {
     case "rf-detr-nano":
       return config.model === "fp32" ? models["rf-detr-nano"] : models["rf-detr-nano-int8"];
@@ -198,25 +204,25 @@ export async function loadPersonDetector(
   switch (config.provider) {
     case "rf-detr-nano": {
       const spec = detectorModel(config);
-      if (!(await isModelInstalled(spec, options.home))) {
+      if (!(await isVisionModelInstalled(spec, options.home))) {
         throw new Error(`The ${spec.id} model is not installed. Run setup to download it.`);
       }
       let faces: { detector: string; embedder: string } | undefined;
       if (options.faces === true) {
         const installed = await Promise.all(
-          faceModels.map((model) => isModelInstalled(model, options.home)),
+          faceModels.map((model) => isVisionModelInstalled(model, options.home)),
         );
         if (installed.every(Boolean)) {
           faces = {
-            detector: modelPath(models["face-detector-yunet"], options.home),
-            embedder: modelPath(models["face-embedder-sface"], options.home),
+            detector: visionModelPath(models["face-detector-yunet"], options.home),
+            embedder: visionModelPath(models["face-embedder-sface"], options.home),
           };
         } else {
           options.onFacesOff?.("the face models are not installed; run setup to download them");
         }
       }
       const workerData = {
-        model: modelPath(spec, options.home),
+        model: visionModelPath(spec, options.home),
         threads: config.threads,
         ...defined({ faces }),
       };

@@ -5,14 +5,14 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   ensureModel,
-  isModelInstalled,
-  type ModelSpec,
-  modelPath,
+  isVisionModelInstalled,
+  type VisionModelSpec,
+  visionModelPath,
 } from "../../src/vision/models.js";
 
 const payload = new TextEncoder().encode("not really a model, just test bytes");
 
-const spec: ModelSpec = {
+const spec: VisionModelSpec = {
   id: "test-model",
   file: "test-model.onnx",
   url: "https://models.example.test/test-model.onnx",
@@ -53,7 +53,7 @@ describe("ensureModel", () => {
     expect(new Uint8Array(await readFile(path))).toEqual(payload);
     expect(calls).toEqual([spec.url]);
     expect(progress.at(-1)).toBe(payload.length);
-    expect(await isModelInstalled(spec, home)).toBe(true);
+    expect(await isVisionModelInstalled(spec, home)).toBe(true);
   });
 
   it("skips the download when the model is already installed", async () => {
@@ -108,9 +108,9 @@ describe("ensureModel", () => {
 
   it("replaces a file of the wrong size", async () => {
     await ensureModel(spec, { home, fetch: fakeFetch(payload).fetch });
-    await writeFile(modelPath(spec, home), "partial");
-    expect(await isModelInstalled(spec, home)).toBe(false);
+    await writeFile(visionModelPath(spec, home), "partial");
+    expect(await isVisionModelInstalled(spec, home)).toBe(false);
     await ensureModel(spec, { home, fetch: fakeFetch(payload).fetch });
-    expect(new Uint8Array(await readFile(modelPath(spec, home)))).toEqual(payload);
+    expect(new Uint8Array(await readFile(visionModelPath(spec, home)))).toEqual(payload);
   });
 });

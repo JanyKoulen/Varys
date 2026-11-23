@@ -9,11 +9,7 @@ import { explainNetworkError } from "../setup/network-error.js";
 import type { VisionConfig } from "../vision/config.js";
 import { type ClosablePersonDetector, loadPersonDetector } from "../vision/detector.js";
 import { createLightWatcher } from "../vision/lights.js";
-import {
-  ensureModel,
-  faceModels,
-  isModelInstalled as isVisionModelInstalled,
-} from "../vision/models.js";
+import { ensureModel, faceModels, isVisionModelInstalled } from "../vision/models.js";
 import { createPresenceMonitor, presenceSettings } from "../vision/monitor.js";
 import {
   createObjectTracker,

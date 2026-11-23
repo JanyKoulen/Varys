@@ -6,7 +6,7 @@ import { installModel } from "../core/model-store.js";
 import { varysPaths } from "../core/paths.js";
 import { errorCode } from "../core/unknown.js";
 
-export interface ModelSpec {
+export interface VisionModelSpec {
   id: string;
   /** File name under ~/.varys/models. Includes the upstream revision so updates never clash. */
   file: string;
@@ -58,10 +58,10 @@ export const models = {
     bytes: 38_696_353,
     license: "Apache-2.0",
   },
-} as const satisfies Record<string, ModelSpec>;
+} as const satisfies Record<string, VisionModelSpec>;
 
 /** The models that tell who is in view. */
-export const faceModels: readonly ModelSpec[] = [
+export const faceModels: readonly VisionModelSpec[] = [
   models["face-detector-yunet"],
   models["face-embedder-sface"],
 ];
@@ -71,14 +71,17 @@ function modelsDir(home?: string): string {
   return varysPaths(home === undefined ? process.env : { VARYS_HOME: home }).models;
 }
 
-export function modelPath(spec: ModelSpec, home?: string): string {
+export function visionModelPath(spec: VisionModelSpec, home?: string): string {
   return join(modelsDir(home), spec.file);
 }
 
 /** True when the model file is present with the expected size. The hash is checked at download. */
-export async function isModelInstalled(spec: ModelSpec, home?: string): Promise<boolean> {
+export async function isVisionModelInstalled(
+  spec: VisionModelSpec,
+  home?: string,
+): Promise<boolean> {
   try {
-    const info = await stat(modelPath(spec, home));
+    const info = await stat(visionModelPath(spec, home));
     return info.isFile() && info.size === spec.bytes;
   } catch (error) {
     if (errorCode(error) === "ENOENT") return false;
@@ -99,10 +102,13 @@ export interface DownloadOptions {
  * its final name after its size and SHA-256 match, a download that stalls fails instead of
  * waiting for ever, and one left by a Varys stopped partway is cleaned up.
  */
-export async function ensureModel(spec: ModelSpec, options: DownloadOptions = {}): Promise<string> {
-  if (await isModelInstalled(spec, options.home)) return modelPath(spec, options.home);
+export async function ensureModel(
+  spec: VisionModelSpec,
+  options: DownloadOptions = {},
+): Promise<string> {
+  if (await isVisionModelInstalled(spec, options.home)) return visionModelPath(spec, options.home);
   // A file of another size is no good: it goes, and the model is downloaded again.
-  await rm(modelPath(spec, options.home), { force: true });
+  await rm(visionModelPath(spec, options.home), { force: true });
   return installModel(
     {
       id: spec.id,

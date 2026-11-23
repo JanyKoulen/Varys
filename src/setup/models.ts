@@ -4,11 +4,7 @@ import type { VarysPaths } from "../core/paths.js";
 import { isRecord } from "../core/unknown.js";
 import { parseVisionConfig } from "../vision/config.js";
 import { detectorModel } from "../vision/detector.js";
-import {
-  ensureModel,
-  faceModels,
-  isModelInstalled as isVisionModelInstalled,
-} from "../vision/models.js";
+import { ensureModel, faceModels, isVisionModelInstalled } from "../vision/models.js";
 import { pickedProviders } from "../voice/config.js";
 import {
   keywordSpotterModel,
