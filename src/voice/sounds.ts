@@ -18,6 +18,12 @@ import { pcm16ToFloat } from "./audio.js";
 import { soundTaggerModel } from "./model-catalog.js";
 import { loadSherpa } from "./sherpa.js";
 
+// Everyday sounds on this computer: a small audio tagger (CED, trained on AudioSet) listens to the
+// microphones for the sounds core/sounds.ts lists, such as a doorbell or a smoke alarm, and
+// publishes each one it hears as a custom event routines can run on. While music plays, a short
+// sound needs to be clearer, so a knock in a song isn't a knock at the door. No audio leaves the
+// computer or is kept.
+
 export interface TaggedSound {
   name: string;
   prob: number;

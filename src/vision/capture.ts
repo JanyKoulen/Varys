@@ -6,6 +6,10 @@ import { errorCode } from "../core/unknown.js";
 import type { LookConfig } from "./config.js";
 import { decodeJpeg, encodeJpeg, fitWithin, resizeRgb } from "./image.js";
 
+// Pictures handed to agents. A routine run gets the latest camera frame as a file in its working
+// folder, removed when the run ends; `varys look` and `varys watch` leave pictures for an agent to
+// read, which are cleaned up after a while because they show the home.
+
 /** Folder inside the agent working folder that holds frames for the current run. */
 export const framesFolder = "varys-frames";
 

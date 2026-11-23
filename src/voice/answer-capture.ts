@@ -6,6 +6,10 @@ import { endsLikeSentence } from "./phrases.js";
 import { loadSpeechDetectors, type SpeechDetector, type SpeechSegment } from "./speech-detector.js";
 import { withoutName } from "./wake-phrase.js";
 
+// Hears the answer to a question an agent asked out loud (`varys ask`). The question was just
+// spoken, so the next thing said on that device is the answer and no wake word is needed. It waits
+// for the room to stop echoing the question, and for a user who stops mid-thought to finish.
+
 const sampleRate = 16_000;
 /** The room still echoes the question for a moment after playback ends. */
 const playbackTailMs = 750;

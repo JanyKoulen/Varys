@@ -27,6 +27,11 @@ import { findSpeechToTextProvider, speechToTextProviders } from "./speech-to-tex
 import type { TextToSpeechProvider } from "./text-to-speech/provider.js";
 import { findTextToSpeechProvider, textToSpeechProviders } from "./text-to-speech/providers.js";
 
+// The "voice" section of config.json: which voice speaks, which transcription hears, the wake word,
+// the live voice and how a spoken command is captured. Providers are looked up by name in the
+// providers.ts lists, so this file never names one; it reads their settings and finds the API keys
+// they need.
+
 /** Which voice Varys speaks with, from text-to-speech/providers.ts, and their settings. */
 export type TextToSpeechSettings = ProviderChoice;
 

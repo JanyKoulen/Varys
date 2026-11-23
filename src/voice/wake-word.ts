@@ -8,6 +8,10 @@ import type { VoiceConfig, WakeWordSettings } from "./config.js";
 import { keywordSpotterModel } from "./model-catalog.js";
 import { loadSherpa, type SherpaKeywordSpotter, type SherpaOnlineStream } from "./sherpa.js";
 
+// "Hey Varys" on this computer: a small keyword spotter (sherpa-onnx) listens to every microphone
+// and nothing it hears leaves the computer. It also reports near misses, so the trace shows when
+// Varys almost woke. The spellings below are how the spotter's tokens write the name.
+
 /**
  * Wake phrases in the spotter's BPE tokens, from the model's bpe.model. The second spelling of
  * each phrase catches the common "VAR-iss" pronunciation, and the last one "VAIR-eez", which

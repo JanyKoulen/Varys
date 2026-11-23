@@ -5,6 +5,11 @@ import type { DetectorConfig } from "./config.js";
 import type { DetectorMessage, DetectorRequest } from "./detector-host.js";
 import { faceModels, isModelInstalled, type ModelSpec, modelPath, models } from "./models.js";
 
+// The person detector Varys's cameras are checked with: RF-DETR (rf-detr.ts) run by ONNX Runtime,
+// and optionally the face models (faces.ts), all inside a worker thread (detector-worker.ts,
+// detector-host.ts). This file is the main thread's side: it sends frames to the thread, matches
+// answers to requests, and starts a thread that died or got stuck again.
+
 export interface ClosablePersonDetector extends PersonDetector {
   close(): Promise<void>;
 }

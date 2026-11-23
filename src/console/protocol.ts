@@ -1,5 +1,9 @@
 import * as z from "zod/mini";
 
+// The messages between the console page (src/console/page) and Varys, as zod schemas, and how the
+// page proves it is the console: a key in the console's link, carried as a WebSocket subprotocol.
+// It is browser-safe, so both the page and the server import it.
+
 /** The query parameter of the console's link that carries its key (server/console-key.ts). */
 export const CONSOLE_KEY_PARAM = "key";
 

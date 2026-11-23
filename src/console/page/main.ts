@@ -9,6 +9,11 @@ import { createPairingView } from "./pairing-view";
 import { placeItems } from "./places-view";
 import { timelineItems, usageRows } from "./timeline-view";
 
+// The console: the page on this computer whose link `varys start` shows. It shows Varys's voice
+// state, the devices and places, what Varys sees, a timeline and token use, pairs phones with a QR
+// code, and can stream this computer's own camera and microphone. It runs in the browser and only
+// reaches Varys over its WebSocket with the console's key.
+
 const status = element("status", HTMLElement);
 const errorBanner = element("error", HTMLElement);
 const deviceList = element("device-list", HTMLUListElement);

@@ -3,6 +3,10 @@ import type { FrameSource, JpegBytes, PersonDetection, PersonDetector } from "..
 import type { PresenceConfig } from "./config.js";
 import { createPresenceTracker, type PresenceEvent, type PresenceOptions } from "./presence.js";
 
+// Checks each camera for people on a timer and turns what the detector sees into `person_entered`
+// and `person_left` events (presence.ts decides when someone really came or went). A frame that is
+// the same as the last one is skipped, and someone who stays in view is checked less often.
+
 /**
  * Someone already in view is checked once a second: they count as gone only after the room
  * has looked empty for seconds (`leaveAfterSeconds`), and the first check that misses them

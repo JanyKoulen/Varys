@@ -1,5 +1,10 @@
 import type { PersonEntered, PersonLeft } from "../core/events.js";
 
+// Decides from one camera's detections when someone came in and when they left. A single frame is
+// never enough: someone counts as here after a few frames in a row with a person, and as gone only
+// after the room has looked empty for a while, so a person who turns away or walks behind a chair
+// doesn't leave and come back.
+
 export type PresenceEvent = PersonEntered | PersonLeft;
 
 export interface PresenceOptions {

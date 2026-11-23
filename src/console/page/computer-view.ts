@@ -5,9 +5,9 @@ import { element } from "./dom";
 
 /**
  * Streams this computer's camera and microphone from the console tab, the same way a phone
- * streams from the sensor page, and plays Varys's voice on the chosen speaker.
+ * streams from the sensor page, and plays Varys's voice on the chosen speaker. `protocols` is
+ * what its socket asks for, with the console's key (console/protocol.ts).
  */
-/** `protocols`: what its socket asks for, with the console's key (console/protocol.ts). */
 export function createComputerView(protocols: string[]): void {
   const startButton = element("computer-start", HTMLButtonElement);
   const stopButton = element("computer-stop", HTMLButtonElement);

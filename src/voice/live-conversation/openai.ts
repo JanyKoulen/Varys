@@ -9,6 +9,10 @@ import type { Secret } from "../secret.js";
 import { liveContextMessage, liveInstructions } from "./instructions.js";
 import { onlyListens, promisesWork } from "./promises.js";
 
+// The live voice over OpenAI's GPT-Live WebSocket: during a conversation it hears the microphone,
+// writes down what the user says and decides when a request is ready to hand on. Varys says
+// everything in its own voice, so the live voice's audio is dropped and only its words are used.
+
 const liveUrl = "wss://api.openai.com/v1/live/sessions";
 /** The session runs at the microphone pipeline's rate, so input needs no resampling. */
 const sampleRate = 16_000;
