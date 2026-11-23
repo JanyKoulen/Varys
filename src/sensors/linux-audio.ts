@@ -182,15 +182,21 @@ export async function pulseBackend(
   };
 }
 
-/** The sound system's own names for Varys's echo cancelled devices and for what a sink plays. */
-function ownOrMonitor(name: string): boolean {
-  return name === ECHO_SOURCE || name === ECHO_SINK || name.endsWith(".monitor");
+/**
+ * The sound system's own names for Varys's echo cancelled devices, for what a sink plays, and
+ * for the stand-in it shows when it has no real speaker ("Dummy Output"), which plays nowhere.
+ */
+function notADevice(name: string): boolean {
+  return (
+    name === ECHO_SOURCE || name === ECHO_SINK || name === "auto_null" || name.endsWith(".monitor")
+  );
 }
 
 /**
  * The microphones or speakers PulseAudio or PipeWire has, by name and description, from
  * `pactl -f json list` or else its plain English listing. What a speaker plays, which it also
- * lists as a source, and Varys's own echo cancelled devices are left out.
+ * lists as a source, the stand-in for no speaker, and Varys's own echo cancelled devices are
+ * left out.
  */
 export async function pulseDevices(
   command: Run,
@@ -198,7 +204,7 @@ export async function pulseDevices(
 ): Promise<{ uid: string; name: string }[]> {
   const found: { uid: string; name: string }[] = [];
   const add = (uid: unknown, description: unknown) => {
-    if (typeof uid !== "string" || uid === "" || ownOrMonitor(uid)) return;
+    if (typeof uid !== "string" || uid === "" || notADevice(uid)) return;
     const name = cleanDeviceName(typeof description === "string" ? description : uid);
     if (name !== undefined && !found.some((device) => device.uid === uid)) {
       found.push({ uid, name });

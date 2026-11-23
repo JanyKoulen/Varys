@@ -57,7 +57,7 @@ describe("PulseAudio and PipeWire", () => {
     ]);
   });
 
-  it("lists the microphones and speakers, without what speakers play or Varys's own", async () => {
+  it("lists the microphones and speakers, without what speakers play, stand-ins or Varys's own", async () => {
     const system = fakeSystem({
       "pactl -f json list sources": JSON.stringify([
         { name: "alsa_input.usb-Speakerphone", description: "USB Speakerphone" },
@@ -66,6 +66,7 @@ describe("PulseAudio and PipeWire", () => {
       ]),
       "pactl -f json list sinks": JSON.stringify([
         { name: "bluez_output.A0_B1", description: "JBL Flip 5\u001b[2J" },
+        { name: "auto_null", description: "Dummy Output" },
       ]),
     });
     expect(await pulseDevices(system.deps.run, "sources")).toEqual([

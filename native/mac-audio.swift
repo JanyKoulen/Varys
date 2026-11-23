@@ -34,8 +34,8 @@ func say(_ line: String) {
 }
 
 /// The Mac's audio devices as one JSON array: each with its uid, name, and whether it has a
-/// microphone (input) or a speaker (output). Hidden devices, such as the ones voice
-/// processing makes for itself, are left out.
+/// microphone (input) or a speaker (output). Hidden devices and the private ones a program
+/// makes for itself are left out.
 func audioDevices() -> [[String: Any]] {
   var address = AudioObjectPropertyAddress(
     mSelector: kAudioHardwarePropertyDevices,
@@ -47,15 +47,37 @@ func audioDevices() -> [[String: Any]] {
   var ids = [AudioObjectID](repeating: 0, count: Int(size) / MemoryLayout<AudioObjectID>.size)
   guard AudioObjectGetPropertyData(system, &address, 0, nil, &size, &ids) == noErr else { return [] }
   return ids.compactMap { id -> [String: Any]? in
-    if numberProperty(id, kAudioDevicePropertyIsHidden) == 1 { return nil }
+    if numberProperty(id, kAudioDevicePropertyIsHidden) == 1 || isPrivateAggregate(id) {
+      return nil
+    }
     guard let uid = stringProperty(id, kAudioDevicePropertyDeviceUID),
       let name = stringProperty(id, kAudioObjectPropertyName)
     else { return nil }
+    // Voice processing's own, should its private mark ever be unreadable.
+    if name.hasPrefix("VPAUAggregateAudioDevice") { return nil }
     let input = channels(id, kAudioObjectPropertyScopeInput) > 0
     let output = channels(id, kAudioObjectPropertyScopeOutput) > 0
     if !input && !output { return nil }
     return ["uid": uid, "name": name, "input": input, "output": output]
   }
+}
+
+/// Whether this is an aggregate device a program made for itself and only it can see, such as
+/// the one voice processing makes while Varys listens (VPAUAggregateAudioDevice) or Varys's
+/// own for hearing the Mac. Aggregate and multi-output devices made in Audio MIDI Setup aren't
+/// private, so they stay.
+func isPrivateAggregate(_ id: AudioObjectID) -> Bool {
+  var address = AudioObjectPropertyAddress(
+    mSelector: kAudioAggregateDevicePropertyComposition,
+    mScope: kAudioObjectPropertyScopeGlobal,
+    mElement: kAudioObjectPropertyElementMain)
+  guard AudioObjectHasProperty(id, &address) else { return false }
+  var value: Unmanaged<CFDictionary>?
+  var size = UInt32(MemoryLayout<Unmanaged<CFDictionary>?>.size)
+  guard AudioObjectGetPropertyData(id, &address, 0, nil, &size, &value) == noErr,
+    let composition = value?.takeRetainedValue() as? [String: Any]
+  else { return false }
+  return (composition[kAudioAggregateDeviceIsPrivateKey] as? NSNumber)?.boolValue == true
 }
 
 func stringProperty(_ id: AudioObjectID, _ selector: AudioObjectPropertySelector) -> String? {
