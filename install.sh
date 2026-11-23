@@ -3,6 +3,8 @@
 #
 #   curl -fsSL <where this file is served>/install.sh | sh
 #
+# Run as ./install.sh in a clone of Varys's repository, it builds and installs that clone instead.
+#
 # Varys goes in ~/.varys/app and the `varys` command in ~/.local/bin. It runs on the Node.js
 # already here when that is version 22 or newer; otherwise Node 24 is downloaded, checked against
 # nodejs.org's published checksums, and kept for Varys alone in ~/.varys/node. Running this again
@@ -14,10 +16,11 @@ set -eu
 usage() {
   cat <<'USAGE'
 Installs Varys for you alone, with no admin password, then starts its setup.
+Run in a clone of Varys's repository, it installs that clone.
 
 Options:
-  --from <package>   install this instead of the newest Varys on npm: a .tgz from
-                     `npm pack`, a folder, or any other name npm installs
+  --from <package>   install this instead: a clone of Varys, a .tgz from `npm pack`,
+                     or any other name npm installs
   --no-setup         stop once installed, without starting `varys setup`
   --no-modify-path   don't add ~/.local/bin to the PATH in your shell's startup file
   -h, --help         show this
@@ -91,7 +94,9 @@ while [ $# -gt 0 ]; do
 done
 
 # A file named by a relative path: npm runs elsewhere, so it gets the full path.
-if [ -n "$from" ] && [ -e "$from" ]; then
+if [ -d "$from" ]; then
+  from=$(cd "$from" && pwd -P)
+elif [ -n "$from" ] && [ -e "$from" ]; then
   from="$(cd "$(dirname "$from")" && pwd -P)/$(basename "$from")"
 fi
 
@@ -184,8 +189,38 @@ check_published() {
   where=$(npm view varys repository.url 2>/dev/null || true)
   case $where in
     *"$repository"*) ;;
-    *) fail "Varys isn't on npm yet. Install it from a copy instead: run \`npm pack\` in one, then this script with --from ./varys-<version>.tgz" ;;
+    *) fail "Varys isn't on npm yet. Install it from a clone instead: \`git clone https://$repository.git\`, then run ./install.sh in the Varys folder it makes" ;;
   esac
+}
+
+# Whether the folder $1 is a clone of Varys's repository: its source, not a built package.
+is_source() {
+  [ -f "$1/src/cli/main.ts" ] && [ -f "$1/package-lock.json" ] &&
+    grep -qs '"name": "varys"' "$1/package.json"
+}
+
+# The clone this script was run from, as `./install.sh` in it; nothing when it came from curl,
+# or from an installed copy of Varys, which has no source.
+own_clone() {
+  [ -f "$0" ] || return 0
+  folder=$(CDPATH= cd -- "$(dirname "$0")" && pwd -P) || return 0
+  if is_source "$folder"; then printf '%s\n' "$folder"; fi
+}
+
+# Builds the clone $from with its own locked dependencies, then packs it as npm would publish
+# it, so what is installed is a copy of its own and the clone can change without breaking it.
+pack_clone() {
+  say "  Building Varys in $(short "$from")..."
+  packed=$(mktemp -d)
+  trap 'rm -rf "$packed"' EXIT
+  (cd "$from" &&
+    ONNXRUNTIME_NODE_INSTALL=skip npm ci --no-fund --no-audit --no-update-notifier \
+      --loglevel=error >/dev/null &&
+    npm pack --ignore-scripts --no-update-notifier --pack-destination "$packed" \
+      --loglevel=error >/dev/null) ||
+    fail "couldn't build Varys in $(short "$from"); what npm printed above says why"
+  for file in "$packed"/*.tgz; do from=$file; done
+  [ -f "$from" ] || fail "npm made no package of Varys in $(short "$from")"
 }
 
 # Varys's native parts ship for every system; only this computer's are kept, which saves about
@@ -207,11 +242,17 @@ install_varys() {
   # npm and the packages' install scripts run on the chosen Node.
   PATH="$(dirname "$node"):$PATH"
   export PATH
+  [ -n "$from" ] || from=$(own_clone)
   if [ -z "$from" ]; then
     check_published
     from=varys
   fi
-  say "  Installing Varys from $(short "$from")..."
+  shown=$(short "$from")
+  if [ -d "$from" ] && is_source "$from"; then
+    pack_clone
+  else
+    say "  Installing Varys from $shown..."
+  fi
   # Varys keeps keys, logs and what it heard in there: only the user may look inside.
   mkdir -p "$varys_home"
   chmod 700 "$varys_home"
@@ -220,7 +261,11 @@ install_varys() {
   ONNXRUNTIME_NODE_INSTALL=skip npm install --global --prefix "$app" --no-fund --no-audit \
     --no-update-notifier --loglevel=error "$from" >/dev/null ||
     fail "npm couldn't install Varys; what it printed above says why"
-  [ -f "$package/dist/cli/main.js" ] || fail "$from doesn't hold a built Varys"
+  [ -f "$package/dist/cli/main.js" ] || fail "$shown doesn't hold a built Varys"
+  if [ -n "${packed:-}" ]; then
+    rm -rf "$packed"
+    trap - EXIT
+  fi
   keep_own_binaries
   version=$("$node" -p 'require(process.argv[1]).version' "$package/package.json")
   ticked "Varys $version in $(short "$app")"

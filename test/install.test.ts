@@ -52,6 +52,9 @@ const tools = [
   "perl",
 ];
 
+/** The stand-in's command: it prints the Node it ran on and its arguments. */
+const ranCommand = 'console.log(["ran", process.execPath, ...process.argv.slice(2)].join(" "));\n';
+
 let dir: string;
 let systemBin: string;
 let tarball: string;
@@ -64,10 +67,7 @@ async function makeStandIn(): Promise<string> {
     join(source, "package.json"),
     JSON.stringify({ name: "varys", version: "9.8.7", type: "module" }),
   );
-  await writeFile(
-    join(source, "dist", "cli", "main.js"),
-    'console.log(["ran", process.execPath, ...process.argv.slice(2)].join(" "));\n',
-  );
+  await writeFile(join(source, "dist", "cli", "main.js"), ranCommand);
   await copyFile("plugin/bin/varys", join(source, "plugin", "bin", "varys"));
   execFileSync(realNpm, ["pack", "--pack-destination", dir], {
     cwd: source,
@@ -75,6 +75,45 @@ async function makeStandIn(): Promise<string> {
     env: { ...process.env, PATH: `${dirname(realNode)}:${process.env.PATH ?? ""}` },
   });
   return join(dir, "varys-9.8.7.tgz");
+}
+
+/**
+ * A stand-in for a clone of Varys's repository: its source, a lockfile and this install.sh, and
+ * a build that makes the command, as `npm run build` does.
+ */
+async function makeClone(): Promise<string> {
+  const clone = await mkdtemp(join(dir, "clone-"));
+  await mkdir(join(clone, "src", "cli"), { recursive: true });
+  await mkdir(join(clone, "plugin", "bin"), { recursive: true });
+  const manifest = {
+    name: "varys",
+    version: "9.8.8",
+    type: "module",
+    files: ["dist", "plugin"],
+    scripts: { prepare: "node build.mjs" },
+  };
+  await writeFile(join(clone, "package.json"), JSON.stringify(manifest, null, 2));
+  await writeFile(
+    join(clone, "package-lock.json"),
+    JSON.stringify({
+      name: "varys",
+      version: "9.8.8",
+      lockfileVersion: 3,
+      requires: true,
+      packages: { "": { name: "varys", version: "9.8.8" } },
+    }),
+  );
+  await writeFile(join(clone, "src", "cli", "main.ts"), "");
+  await writeFile(
+    join(clone, "build.mjs"),
+    `import { mkdirSync, writeFileSync } from "node:fs";
+mkdirSync("dist/cli", { recursive: true });
+writeFileSync("dist/cli/main.js", ${JSON.stringify(ranCommand)});
+`,
+  );
+  await copyFile("plugin/bin/varys", join(clone, "plugin", "bin", "varys"));
+  await copyFile(script, join(clone, "install.sh"));
+  return clone;
 }
 
 /** A Node download, as nodejs.org lays it out, of this computer's own Node. */
@@ -111,7 +150,13 @@ interface Run {
 
 async function install(
   args: string[],
-  options: { node?: boolean; npmView?: string; env?: Record<string, string> } = {},
+  options: {
+    node?: boolean;
+    npmView?: string;
+    env?: Record<string, string>;
+    /** The install.sh to run: by default this repository's own. */
+    script?: string;
+  } = {},
 ): Promise<Run> {
   const home = await mkdtemp(join(dir, "home-"));
   const bin = join(home, "system-bin");
@@ -123,7 +168,7 @@ async function install(
   } else if (options.node !== false) {
     await symlink(realNpm, join(bin, "npm"));
   }
-  const result = spawnSync("sh", [script, "--no-setup", ...args], {
+  const result = spawnSync("sh", [options.script ?? script, "--no-setup", ...args], {
     cwd: dir,
     encoding: "utf8",
     env: {
@@ -268,11 +313,30 @@ describe.skipIf(process.platform === "win32")("install.sh", () => {
   }, 60_000);
 
   it("installs nothing from npm while the package called varys isn't this project's", async () => {
-    const run = await install([], { npmView: "git+https://github.com/someone-else/varys.git" });
+    // Downloaded on its own, as with curl, rather than run in a clone.
+    const downloaded = join(dir, "downloaded-install.sh");
+    await copyFile(script, downloaded);
+    const run = await install([], {
+      npmView: "git+https://github.com/someone-else/varys.git",
+      script: downloaded,
+    });
     expect(run.code).toBe(1);
     expect(run.out).toContain("Varys isn't on npm yet");
     expect(existsSync(join(run.home, ".varys", "app"))).toBe(false);
   });
+
+  it("builds and installs the clone it is run from, as ./install.sh there", async () => {
+    const clone = await makeClone();
+    const run = await install([], { script: join(clone, "install.sh") });
+    expect(run.out).toContain("Building Varys in");
+    expect(run.out).toContain("Varys 9.8.8 in ~/.varys/app");
+    expect(run.code).toBe(0);
+    expect(varys(run.home, "status")).toBe(`ran ${realNode} status\n`);
+    // A copy of its own: the clone can change, or go, without breaking the installed Varys.
+    expect(existsSync(join(run.home, ".varys", "app", "lib", "node_modules", "varys", "src"))).toBe(
+      false,
+    );
+  }, 60_000);
 
   it("leaves a varys command it didn't make where it is", async () => {
     const home = await mkdtemp(join(dir, "home-"));
