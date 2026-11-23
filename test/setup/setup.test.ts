@@ -448,6 +448,13 @@ describe("setup", () => {
     expect(execs).toEqual([]);
   });
 
+  it("adds no starter routine when Varys runs no agent of its own, which would run it", async () => {
+    const paths = varysPaths({ VARYS_HOME: join(root, "varys") });
+    await setup({ installModels: false, register: false, agent: "none" }, deps());
+    expect(await readdir(paths.routines)).toEqual([]);
+    expect(lines.join("\n")).not.toContain("Added the routine");
+  });
+
   it("switches an existing config to local voices and another agent when typed", async () => {
     const paths = varysPaths({ VARYS_HOME: join(root, "varys") });
     const quiet = { installModels: false, register: false };

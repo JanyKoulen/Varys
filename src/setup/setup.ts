@@ -147,7 +147,8 @@ export async function setup(options: SetupOptions, deps: SetupDependencies): Pro
     }
   }
 
-  await addStarterRoutines(paths, say);
+  // A routine runs on Varys's own agent: with none, the starters would never run.
+  if (parseAppConfig(config).agent.default !== noAgentId) await addStarterRoutines(paths, say);
 
   const userHome = deps.userHome ?? homedir();
   const status = deps.agentStatus ?? defaultAgentStatus(paths);
