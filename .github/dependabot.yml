@@ -1,0 +1,19 @@
+# Keeps the npm packages and the commit-pinned GitHub Actions up to date, a month at a time.
+# Minor and patch updates come in one pull request per ecosystem; a major one comes on its own.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      npm:
+        patterns: ["*"]
+        update-types: [minor, patch]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ["*"]
