@@ -172,6 +172,12 @@ export function parseRole(word: string): Role | undefined {
 
 /** Words after a request that don't name the device: "speak from the TV instead". */
 const trailing = /(?: (?:please|instead|now|from now on|for now|again))+$/;
+/**
+ * Words that point back at something said before, not at a device: "talk through it" asks the
+ * agent to explain. Part of a device's name would match them otherwise ("it" in "Kitchen").
+ */
+const pointsBack =
+  /^(?:it|it all|all of it|that|this|that one|this one|these|those|them|there|here|me|us|you|him|her|everything|something|anything)$/;
 
 /**
  * A request such as "use the phone camera", "switch to the kitchen speaker", "use the
@@ -195,7 +201,7 @@ export function parseUseRequest(
     [listen, "microphone"],
   ] as const) {
     const device = match?.[1]?.replace(trailing, "").trim();
-    if (device === undefined || device === "") continue;
+    if (device === undefined || device === "" || pointsBack.test(device)) continue;
     // "Speak through the kitchen speaker": the device's own word for its role names it.
     const said = new RegExp(` (?:${role === "speaker" ? "speakers?" : "mics?|microphones?"})$`);
     if (said.test(` ${device}`) && device.split(" ").length > 1) {

@@ -301,6 +301,15 @@ describe("useByVoice", () => {
     expect(await useByVoice(places, "speak from the TV")).toBe("Using the speaker of TV speaker.");
     expect(places.device("home", "speaker")).toEqual(tv);
     expect(await useByVoice(places, "talk on the subject of tides")).toBeUndefined();
+    // "It" is part of a name ("Kitchen speaker"), but here it means what was said before.
+    const kitchen = { id: "cast-kitchen", name: "Kitchen speaker" };
+    const more = pool([kitchen]);
+    more.hub.attach("cast-kitchen", { sendJson() {} }, { camera: false, microphone: false });
+    const other = more.open();
+    expect(await useByVoice(other, "talk through it")).toBeUndefined();
+    expect(await useByVoice(other, "talk over it again")).toBeUndefined();
+    expect(other.device("home", "speaker")).toEqual(kitchen);
+    expect(more.saved).toEqual([]);
     expect(await useByVoice(places, "use the toaster speaker")).toContain(
       'No device called "toaster"',
     );
