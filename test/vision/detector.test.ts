@@ -152,6 +152,8 @@ describe("createThreadDetector", () => {
   });
 
   it("fails a check waiting for a thread that is starting again when it is closed", async () => {
+    // The close wait's clock is faked and never moves: a thread that ended needs no wait.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     let time = 0;
     const threads = [
       channelThread(fakeRunner(3).runner),

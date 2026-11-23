@@ -68,6 +68,8 @@ export async function createThreadDetector(options: {
     { resolve: (result: PersonDetection) => void; reject: (error: Error) => void }
   >();
   let closed: (() => void) | undefined;
+  /** The thread `close` waits for. */
+  let closingThread: DetectorThread | undefined;
 
   const failAll = (error: Error) => {
     clearTimeout(watchdog);
@@ -138,7 +140,10 @@ export async function createThreadDetector(options: {
       });
       started.on("error", (error) => lost(error));
       started.on("exit", (code) => {
-        if (!closing) lost(new Error(`The person check stopped (exit code ${code})`));
+        // The thread being closed ended: it has nothing left to release.
+        if (closing) {
+          if (started === closingThread) closed?.();
+        } else lost(new Error(`The person check stopped (exit code ${code})`));
       });
     });
     // Callers see the failure through their own check.
@@ -168,6 +173,7 @@ export async function createThreadDetector(options: {
       if (closing) return;
       closing = true;
       const current = thread;
+      closingThread = current;
       // As if it were lost, so a check still waiting for it to start fails too.
       loseThread?.(new Error("The person check is closed"));
       thread = undefined;
