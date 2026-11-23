@@ -3,6 +3,7 @@ import {
   compactToolInput,
   hardToUndoPrograms,
   hookOutput,
+  isShellTool,
   judged,
   permissionRequestSchema,
   retryOutput,
@@ -41,7 +42,7 @@ export const command: Command = {
       if (!parsed.success) return 0;
       const request = parsed.data;
       // Found in the whole command: Varys gets a long one cut short.
-      const command = request.tool_name === "Bash" ? request.tool_input.command : undefined;
+      const command = isShellTool(request.tool_name) ? request.tool_input.command : undefined;
       const programs = typeof command === "string" ? hardToUndoPrograms(command) : [];
       const named = programs.length === 0 ? {} : { programs };
       if (request.hook_event_name === "PermissionDenied") {

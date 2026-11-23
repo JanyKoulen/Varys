@@ -45,14 +45,17 @@ export const askFirstRules = [
   "mcp__*__reply*",
   "mcp__*__forward*",
   "mcp__*__post*",
-  // Deleting
+  // Deleting. On Windows without Git, Claude Code runs commands in PowerShell, whose rules also
+  // match a command's aliases: Remove-Item covers rm, del, rmdir and rd.
   "Bash(rm *)",
   "Bash(rmdir *)",
+  "PowerShell(Remove-Item *)",
   "mcp__*__delete*",
   "mcp__*__trash*",
   "mcp__*__remove*",
   // Pushing
   "Bash(git push *)",
+  "PowerShell(git push *)",
   "mcp__*__push*",
   "mcp__*__merge*",
   // Paying

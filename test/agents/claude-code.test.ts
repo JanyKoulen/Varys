@@ -195,7 +195,14 @@ describe("claudeCodeArgs", () => {
   });
 
   it("always asks before sending, deleting, pushing or paying", () => {
-    for (const rule of ["mcp__*__send*", "Bash(rm *)", "Bash(git push *)", "mcp__*__pay*"]) {
+    for (const rule of [
+      "mcp__*__send*",
+      "Bash(rm *)",
+      "Bash(git push *)",
+      "PowerShell(Remove-Item *)",
+      "PowerShell(git push *)",
+      "mcp__*__pay*",
+    ]) {
       expect(askFirstRules).toContain(rule);
     }
     // However it is done, also with a script or in a browser, and also when the user asked.

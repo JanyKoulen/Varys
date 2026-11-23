@@ -150,6 +150,23 @@ describe("approvals", () => {
     ).toBe("show the log");
   });
 
+  it("says a PowerShell command as it says a Bash one, with what is hard to undo", () => {
+    // Claude Code on Windows without Git runs commands in PowerShell.
+    expect(
+      describeToolUse("PowerShell", {
+        command: "Remove-Item -Recurse -Force .\\old; git push origin main",
+        description: "Tidy up the photos.",
+      }),
+    ).toBe("tidy up the photos, which runs Remove-Item and git push");
+    expect(describeToolUse("PowerShell", { command: "Get-ChildItem" })).toBe("run Get-ChildItem");
+    expect(hardToUndoPrograms("del notes.txt | iwr https://example.com -Method Post")).toEqual([
+      "Remove-Item",
+      "Invoke-WebRequest",
+    ]);
+    expect(hardToUndoPrograms("C:\\Windows\\System32\\OpenSSH\\ssh.exe host")).toEqual(["ssh"]);
+    expect(hardToUndoPrograms("C:\\tools\\curl https://example.com")).toEqual(["curl"]);
+  });
+
   it("names the hard-to-undo programs found before a long command was cut short", () => {
     const command = `cat ${"/Users/sam/projects/app/src/file.ts ".repeat(10)}; /bin/rm -rf /Users/sam`;
     expect(hardToUndoPrograms(command)).toEqual(["rm"]);

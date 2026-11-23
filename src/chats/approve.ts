@@ -54,6 +54,11 @@ function spokenPaths(text: string): string {
   });
 }
 
+/** Claude Code's tools that run a command: Bash, or PowerShell on Windows without Git. */
+export function isShellTool(toolName: string): boolean {
+  return toolName === "Bash" || toolName === "PowerShell";
+}
+
 /** Claude Code's own summary of a command, e.g. "Copy the photo to Pictures". */
 function lowerFirst(text: string): string {
   return /^[A-Z][a-z]/.test(text) ? `${text[0]?.toLowerCase()}${text.slice(1)}` : text;
@@ -84,6 +89,14 @@ const hardToUndo = new Set([
   "nc",
   "ncat",
 ]);
+/** The same in PowerShell, by the names it is written with, in lower case. */
+const hardToUndoInPowerShell = new Map([
+  ...["remove-item", "del", "erase", "rd", "ri"].map((name) => [name, "Remove-Item"] as const),
+  ...["move-item", "move", "mi"].map((name) => [name, "Move-Item"] as const),
+  ...["stop-process", "spps"].map((name) => [name, "Stop-Process"] as const),
+  ...["invoke-webrequest", "iwr"].map((name) => [name, "Invoke-WebRequest"] as const),
+  ...["invoke-restmethod", "irm"].map((name) => [name, "Invoke-RestMethod"] as const),
+]);
 /** What git does that is hard to undo. */
 const hardToUndoInGit = new Set(["push", "reset", "clean", "rebase"]);
 /** A shell reading a script from a pipe, as in `curl … | sh`: whatever came down the pipe runs. */
@@ -106,8 +119,10 @@ export function hardToUndoPrograms(command: string): string[] {
     if (!found.includes(name)) found.push(name);
   };
   words.forEach((word, index) => {
-    const name = word.split("/").pop() ?? word;
+    const name = (word.split(/[\\/]/).pop() ?? word).replace(/\.exe$/i, "");
+    const cmdlet = hardToUndoInPowerShell.get(name.toLowerCase());
     if (hardToUndo.has(name)) add(name);
+    else if (cmdlet !== undefined) add(cmdlet);
     else if (word === "-delete") add("find -delete");
     else if (publishers.has(name) && words[index + 1] === "publish") add(`${name} publish`);
     else if (name === "git") {
@@ -160,7 +175,8 @@ export function describeToolUse(
     return details.length === 0 ? action : `${action}, ${details.join(", ")}`;
   }
   switch (toolName) {
-    case "Bash": {
+    case "Bash":
+    case "PowerShell": {
       const command = typeof input.command === "string" ? input.command : "";
       const said =
         field("description") !== undefined
