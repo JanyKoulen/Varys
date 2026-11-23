@@ -4,7 +4,7 @@ import {
   createDownsampler,
   createResampler,
   floatToPcm16,
-  pcm16ToFloat,
+  pcm16ToChannels,
   pcm16ToMono,
 } from "./pcm.js";
 
@@ -326,7 +326,7 @@ export function createMicrophoneInput(deliver: (samples: Int16Array) => void) {
   let pending: Int16Array[] = [];
   let pendingLength = 0;
   return (samples: Int16Array) => {
-    const piece = downsample(pcm16ToFloat(samples, 1)[0] ?? new Float32Array(0));
+    const piece = downsample(pcm16ToChannels(samples, 1)[0] ?? new Float32Array(0));
     pending.push(piece);
     pendingLength += piece.length;
     if (pendingLength < MIC_PIECE_SAMPLES) return;

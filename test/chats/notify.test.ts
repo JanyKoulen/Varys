@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { agentKinds } from "../../src/agents/kinds.js";
 import {
-  hookStatus,
   inClaudeCodeTerms,
   notificationMessage,
+  parseHookStatus,
   spokenReply,
 } from "../../src/chats/notify.js";
 
@@ -80,7 +80,7 @@ describe("hook status", () => {
 
   it("keeps where the session's transcript is, for its title", () => {
     expect(
-      hookStatus({
+      parseHookStatus({
         ...origin,
         transcript_path: "/Users/me/.claude/projects/app/s1.jsonl",
         hook_event_name: "SessionStart",
@@ -96,7 +96,9 @@ describe("hook status", () => {
   });
 
   it("turns hook events into what the session is doing", () => {
-    expect(hookStatus({ ...origin, hook_event_name: "SessionStart", source: "startup" })).toEqual({
+    expect(
+      parseHookStatus({ ...origin, hook_event_name: "SessionStart", source: "startup" }),
+    ).toEqual({
       end: false,
       event: "SessionStart",
       sessionId: "s1",
@@ -104,7 +106,7 @@ describe("hook status", () => {
       state: "idle",
     });
     expect(
-      hookStatus({
+      parseHookStatus({
         ...origin,
         hook_event_name: "UserPromptSubmit",
         prompt: "Fix the zap. Then test.",
@@ -119,7 +121,7 @@ describe("hook status", () => {
       task: "Fix the zap. Then test.",
     });
     expect(
-      hookStatus({ hook_event_name: "Stop", last_assistant_message: "**Done.** Pushed." }),
+      parseHookStatus({ hook_event_name: "Stop", last_assistant_message: "**Done.** Pushed." }),
     ).toEqual({
       end: false,
       event: "Stop",
@@ -127,7 +129,7 @@ describe("hook status", () => {
       note: "Done.",
       reply: "Done. Pushed.",
     });
-    expect(hookStatus({ "thread-id": "t1", type: "agent-turn-complete" })).toEqual({
+    expect(parseHookStatus({ "thread-id": "t1", type: "agent-turn-complete" })).toEqual({
       end: false,
       event: "agent-turn-complete",
       sessionId: "t1",
@@ -149,39 +151,39 @@ describe("hook status", () => {
 
   it("tells a permission prompt and a long wait apart from other notifications", () => {
     expect(
-      hookStatus({ hook_event_name: "Notification", notification_type: "idle_prompt" }),
+      parseHookStatus({ hook_event_name: "Notification", notification_type: "idle_prompt" }),
     ).toMatchObject({ state: "idle" });
     expect(
-      hookStatus({
+      parseHookStatus({
         hook_event_name: "Notification",
         notification_type: "permission_prompt",
         message: "Claude needs your permission to use Bash",
       }),
     ).toMatchObject({ state: "approval", note: "Claude needs your permission to use Bash" });
     expect(
-      hookStatus({ hook_event_name: "Notification", message: "Pick a database." }),
+      parseHookStatus({ hook_event_name: "Notification", message: "Pick a database." }),
     ).toMatchObject({ state: "waiting", note: "Pick a database." });
-    expect(hookStatus({ hook_event_name: "PermissionRequest" })).toMatchObject({
+    expect(parseHookStatus({ hook_event_name: "PermissionRequest" })).toMatchObject({
       state: "approval",
     });
   });
 
   it("ends a session on exit, but not on /clear", () => {
-    expect(hookStatus({ ...origin, hook_event_name: "SessionEnd" })).toEqual({
+    expect(parseHookStatus({ ...origin, hook_event_name: "SessionEnd" })).toEqual({
       end: true,
       event: "SessionEnd",
       sessionId: "s1",
       folder: "/work/app",
     });
-    expect(hookStatus({ hook_event_name: "SessionEnd", reason: "clear" })).toBeUndefined();
-    expect(hookStatus({ hook_event_name: "PreToolUse" })).toBeUndefined();
-    expect(hookStatus({ cwd: "/work/app" })).toBeUndefined();
-    expect(hookStatus(null)).toBeUndefined();
+    expect(parseHookStatus({ hook_event_name: "SessionEnd", reason: "clear" })).toBeUndefined();
+    expect(parseHookStatus({ hook_event_name: "PreToolUse" })).toBeUndefined();
+    expect(parseHookStatus({ cwd: "/work/app" })).toBeUndefined();
+    expect(parseHookStatus(null)).toBeUndefined();
   });
 });
 
 describe("hooks of other agents", () => {
-  const status = (payload: unknown) => hookStatus(inClaudeCodeTerms(payload));
+  const status = (payload: unknown) => parseHookStatus(inClaudeCodeTerms(payload));
 
   it("reads Gemini CLI's turns: BeforeAgent starts one, AfterAgent ends it with its reply", () => {
     const common = { session_id: "g-1", cwd: "/home/sam/my-app", transcript_path: "/tmp/g-1.json" };
@@ -224,7 +226,7 @@ describe("hooks of other agents", () => {
       cwd: "/home/sam/my-app",
     });
     expect(notificationMessage("gemini", payload)).toBe("gemini needs your input in my-app.");
-    expect(hookStatus(payload)).toMatchObject({ state: "approval" });
+    expect(parseHookStatus(payload)).toMatchObject({ state: "approval" });
   });
 
   it("reads Cursor's chat id, folder and reply", () => {

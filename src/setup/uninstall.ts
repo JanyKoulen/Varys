@@ -11,7 +11,7 @@ import { claudePluginId, type Exec, isCopiedSkill } from "./plugin.js";
 // install.sh made. The user's own things stay: their settings, routines and profile, and any
 // line in a file that Varys didn't add.
 
-export interface DisconnectOptions {
+export interface DisconnectAllOptions {
   env: NodeJS.ProcessEnv;
   userHome: string;
   exec: Exec;
@@ -23,12 +23,12 @@ export interface DisconnectOptions {
  * the MCP servers, the hooks, the copied skills, and Gemini CLI, Cursor and OpenCode. Agents that
  * aren't installed are skipped. Resolves with the number of problems.
  */
-export async function disconnectAgents({
+export async function disconnectAllAgents({
   env,
   userHome,
   exec,
   say,
-}: DisconnectOptions): Promise<number> {
+}: DisconnectAllOptions): Promise<number> {
   if ((await exec("claude", ["plugin", "uninstall", claudePluginId, "--scope", "user"])) === 0) {
     say("Took the Varys plugin out of Claude Code.");
   }

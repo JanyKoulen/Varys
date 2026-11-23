@@ -1,5 +1,5 @@
 import { parseApproval } from "../chats/approve.js";
-import type { HeardUser, Utterance, Voice } from "../voice/hearing.js";
+import type { HeardUser, Utterance, WhoseVoice } from "../voice/hearing.js";
 import { onlyListens, promisesWork } from "../voice/live-conversation/promises.js";
 import {
   acknowledges,
@@ -459,7 +459,7 @@ export function bargesIn(situation: {
   /** The microphone hears close speech now. */
   talkingNow: boolean;
   voiceKnown: boolean;
-  voiceNow: () => Voice;
+  voiceNow: () => WhoseVoice;
 }): boolean {
   if (situation.closeSpeechMs < bargeInMs || !situation.talkingNow) return false;
   return situation.voiceKnown ? situation.voiceNow() === "user" : true;

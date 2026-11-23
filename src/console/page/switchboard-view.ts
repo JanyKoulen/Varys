@@ -25,7 +25,7 @@ function agentColor(name: string): string {
  * The switchboard beside the ring: a line from Varys to each agent it works with, and a light
  * that runs along it when a message goes out or an answer comes back.
  */
-export function createSwitchboard(canvas: HTMLCanvasElement) {
+export function createSwitchboardView(canvas: HTMLCanvasElement) {
   const context = canvas.getContext("2d");
   let agents: NonNullable<LiveState["agents"]> = [];
   /** When this page first saw each move, so a light runs once, whatever the server's clock. */

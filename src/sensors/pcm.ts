@@ -62,7 +62,11 @@ export function createResampler(inputRate: number, outputRate: number) {
   };
 }
 
-export function pcm16ToFloat(samples: Int16Array, channels: number): Float32Array<ArrayBuffer>[] {
+/** Interleaved PCM16 to one float array per channel, each in -1..1. */
+export function pcm16ToChannels(
+  samples: Int16Array,
+  channels: number,
+): Float32Array<ArrayBuffer>[] {
   const frames = Math.floor(samples.length / channels);
   const output = Array.from({ length: channels }, () => new Float32Array(frames));
   for (let frame = 0; frame < frames; frame++) {
@@ -87,7 +91,7 @@ export function floatToPcm16(samples: Float32Array): Int16Array {
 
 /** Interleaved PCM16 to one float channel, averaging the channels. */
 export function pcm16ToMono(samples: Int16Array, channels: number): Float32Array<ArrayBuffer> {
-  const split = pcm16ToFloat(samples, channels);
+  const split = pcm16ToChannels(samples, channels);
   const [first] = split;
   if (first === undefined || split.length === 1) return first ?? new Float32Array(0);
   const mono = new Float32Array(first.length);

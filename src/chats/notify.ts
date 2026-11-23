@@ -195,7 +195,7 @@ export type HookStatus =
 export const quietEvents = new Set(["SessionStart", "UserPromptSubmit", "Stop", "SessionEnd"]);
 
 /** Turns a hook payload into a status update for its session; undefined for other events. */
-export function hookStatus(payload: unknown): HookStatus | undefined {
+export function parseHookStatus(payload: unknown): HookStatus | undefined {
   if (!isRecord(payload)) return undefined;
   const data = payload;
   const sessionId = field(data, "session_id", "thread-id");

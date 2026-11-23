@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { ownRunTools } from "../../src/agents/claude-args.js";
 import type { ControlClient } from "../../src/control/control-client.js";
-import { type Caller, callTool, listed, offeredTo, tools } from "../../src/mcp/tools.js";
+import { type Caller, callTool, offeredTo, toolListing, tools } from "../../src/mcp/tools.js";
 
 const userSession: Caller = {
   from: "Claude",
@@ -13,7 +13,7 @@ const userSession: Caller = {
 
 describe("Varys's MCP tools", () => {
   it("describes each tool's arguments from the same schema that checks them", () => {
-    const say = listed(tools.find((tool) => tool.name === "say") as (typeof tools)[number]);
+    const say = toolListing(tools.find((tool) => tool.name === "say") as (typeof tools)[number]);
     expect(say.inputSchema).toEqual({
       type: "object",
       properties: {
@@ -31,7 +31,9 @@ describe("Varys's MCP tools", () => {
   });
 
   it("lists an argument with a default as optional, with its default", () => {
-    const watch = listed(tools.find((tool) => tool.name === "watch") as (typeof tools)[number]);
+    const watch = toolListing(
+      tools.find((tool) => tool.name === "watch") as (typeof tools)[number],
+    );
     expect(watch.inputSchema.required).toEqual(["seconds"]);
     expect(watch.inputSchema.properties).toMatchObject({
       frames: { type: "integer", minimum: 0, default: 4 },
@@ -40,7 +42,7 @@ describe("Varys's MCP tools", () => {
 
   it("gives every tool a plain object schema an agent can fill in", () => {
     for (const tool of tools) {
-      const { inputSchema } = listed(tool);
+      const { inputSchema } = toolListing(tool);
       expect(inputSchema.type, tool.name).toBe("object");
       expect(inputSchema.additionalProperties, tool.name).toBe(false);
       expect(inputSchema).not.toHaveProperty("$schema");
@@ -113,13 +115,13 @@ describe("Varys's MCP tools", () => {
 
   it("tells agents which tools only look and listen, so they can run them without asking", () => {
     const readOnly = tools
-      .filter((tool) => listed(tool).annotations.readOnlyHint)
+      .filter((tool) => toolListing(tool).annotations.readOnlyHint)
       .map((tool) => tool.name);
     expect(readOnly).toEqual(["now", "watch"]);
-    for (const tool of tools) expect(listed(tool).annotations.title, tool.name).not.toBe("");
+    for (const tool of tools) expect(toolListing(tool).annotations.title, tool.name).not.toBe("");
     // Learning replaces what Varys knew of the user's voice or face.
     const learn = tools.find((tool) => tool.name === "learn") as (typeof tools)[number];
-    expect(listed(learn).annotations.destructiveHint).toBe(true);
+    expect(toolListing(learn).annotations.destructiveHint).toBe(true);
   });
 
   it("names the argument that doesn't fit, so the agent can fix it", async () => {

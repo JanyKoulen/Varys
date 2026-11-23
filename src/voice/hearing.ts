@@ -27,7 +27,7 @@ export type Ears = (audio: Pcm16Mono16k) => Heard;
  * Whose voice a stretch of speech is in: the user's, someone else's (a TV, a guest), or
  * "unknown" when Varys hasn't learned the user's voice yet or there was too little to tell.
  */
-export type Voice = "user" | "other" | "unknown";
+export type WhoseVoice = "user" | "other" | "unknown";
 
 /** A stretch of speech, ended by a pause. */
 export interface Utterance {
@@ -36,7 +36,7 @@ export interface Utterance {
   /** Clear and close to the device: words, loud, and well above the room's quiet. */
   close: boolean;
   /** Whose voice it was in. */
-  voice: Voice;
+  voice: WhoseVoice;
   /** How alike it was to the user's voice at best, when that was checked. */
   voiceScore?: number;
   /** The user said it, as far as Varys can tell: in their voice, or close if it can't tell. */
@@ -79,7 +79,7 @@ export interface Hearing {
    */
   userSince(since: number): HeardUser;
   /** Whose voice the utterance going on now is in, so far. */
-  voiceNow(): Voice;
+  voiceNow(): WhoseVoice;
   /**
    * The utterance going on now, or one that just ended, was the user's, e.g. "Hey Varys":
    * Varys learns their voice from it, unless a TV or music was on.
@@ -150,7 +150,7 @@ const farWhy = "it sounded far away, like a TV, music or someone else";
  * Whose voice speech is in, from how alike it is to the user's and how long it is: a short bit
  * is only taken as someone else's if it is clearly unlike the user.
  */
-function judgeVoice(score: number, ms: number, threshold: number): Voice {
+function judgeVoice(score: number, ms: number, threshold: number): WhoseVoice {
   if (ms < voiceMinMs) return "unknown";
   if (score >= threshold) return "user";
   return ms >= voiceSureMs || score < threshold / 2 ? "other" : "unknown";
@@ -188,7 +188,7 @@ interface Going {
   speechMs: number;
   /** How much of its speech had been heard when its voice was last checked. */
   checkedMs: number;
-  voice: Voice;
+  voice: WhoseVoice;
   score: number | undefined;
   vouched: boolean;
 }

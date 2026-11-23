@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { VoiceState } from "../../src/conversation/conductor.js";
+import type { DeviceState } from "../../src/conversation/conductor.js";
 import { createEventBus } from "../../src/core/event-bus.js";
 import { ago, createMoment, type MomentParts } from "../../src/senses/moment.js";
 
@@ -13,7 +13,7 @@ function setup(overrides: Partial<MomentParts> = {}) {
     },
   });
   let time = start;
-  const states = new Map<string, VoiceState>();
+  const states = new Map<string, DeviceState>();
   const mics = new Map<string, "wake word" | "conversation" | "answer">();
   const moment = createMoment({
     bus,

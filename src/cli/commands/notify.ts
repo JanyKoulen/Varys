@@ -3,9 +3,9 @@ import { allSessionAgents, findSessionAgent } from "../../agents/kinds.js";
 import { readChatTitle } from "../../chats/chat-title.js";
 import { harnessOf } from "../../chats/harness.js";
 import {
-  hookStatus,
   inClaudeCodeTerms,
   notificationMessage,
+  parseHookStatus,
   quietEvents,
 } from "../../chats/notify.js";
 import { ControlError } from "../../control/control-client.js";
@@ -90,7 +90,7 @@ export const command: Command = {
       if (message !== undefined) {
         tasks.push(client.notify({ source, message }));
       }
-      const status = hookStatus(payload);
+      const status = parseHookStatus(payload);
       if (status !== undefined) {
         const starting = event === "SessionStart" && !status.end;
         tasks.push(

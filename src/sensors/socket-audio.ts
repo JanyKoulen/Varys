@@ -1,6 +1,6 @@
 import { defined } from "../core/defined.js";
 import { type AudioPeer, CALL_SAMPLE_RATE, type CallAudio } from "./call-audio.js";
-import { createResampler, floatToPcm16, pcm16ToFloat } from "./pcm.js";
+import { createResampler, floatToPcm16, pcm16ToChannels } from "./pcm.js";
 import { startSpeechPacer } from "./speech-pacer.js";
 
 // Audio for a device that can't make a WebRTC call, such as a small board with a microphone and
@@ -37,7 +37,7 @@ export type SocketAudioPeer = AudioPeer & {
 const MAX_BACKLOG_SECONDS = 0.5;
 
 function mono(samples: Int16Array): Float32Array {
-  return pcm16ToFloat(samples, 1)[0] ?? new Float32Array(0);
+  return pcm16ToChannels(samples, 1)[0] ?? new Float32Array(0);
 }
 
 export function createSocketAudioPeer(options: SocketAudioOptions): SocketAudioPeer {

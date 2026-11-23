@@ -1,6 +1,6 @@
 import type { LiveState, LiveVoice } from "../protocol";
 import { element } from "./dom";
-import { createSwitchboard } from "./switchboard-view";
+import { createSwitchboardView } from "./switchboard-view";
 
 /** The look of each voice state: its colour, its word, and a line on what to do. */
 const looks: Record<LiveVoice, { color: string; word: string; hint: string }> = {
@@ -30,7 +30,7 @@ export function createLiveView(): { update(live: LiveState): void } {
   const hint = element("live-hint", HTMLElement);
   const context = canvas.getContext("2d");
   const still = matchMedia("(prefers-reduced-motion: reduce)");
-  const board = createSwitchboard(element("live-board", HTMLCanvasElement));
+  const board = createSwitchboardView(element("live-board", HTMLCanvasElement));
 
   let state: LiveState | undefined;
   /** The microphone level drawn, eased towards the latest so the ring doesn't jitter. */

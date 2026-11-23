@@ -7,13 +7,13 @@
  * - asking: an agent waits for an answer; what is said goes to that agent alone.
  * - speaking: one queued message plays; nothing else starts until it is done.
  */
-export type VoiceState = "idle" | "talking" | "working" | "asking" | "speaking";
+export type DeviceState = "idle" | "talking" | "working" | "asking" | "speaking";
 
 /** Where a device's microphone goes right now. */
 export type MicRoute = "wake word" | "conversation" | "answer";
 
 export interface Conductor {
-  state(deviceId: string): VoiceState;
+  state(deviceId: string): DeviceState;
   mic(deviceId: string): MicRoute;
   /**
    * Runs `turn` once everything queued before it on the device is done, so routines, agents
@@ -31,7 +31,7 @@ export interface Conductor {
     options?: { mic?: "answer" },
   ): (lingerMs?: number) => void;
   /** Called with each change of state, e.g. to show it in the log. */
-  onChange(listener: (deviceId: string, state: VoiceState) => void): () => void;
+  onChange(listener: (deviceId: string, state: DeviceState) => void): () => void;
   /** Resolves once every queued turn has finished. */
   settled(): Promise<void>;
 }
@@ -50,8 +50,8 @@ const nowhere = "";
 export function createConductor(): Conductor {
   const holds = new Map<string, Holds>();
   const queues = new Map<string, Promise<void>>();
-  const listeners = new Set<(deviceId: string, state: VoiceState) => void>();
-  const last = new Map<string, VoiceState>();
+  const listeners = new Set<(deviceId: string, state: DeviceState) => void>();
+  const last = new Map<string, DeviceState>();
 
   const holdsOf = (deviceId: string) => {
     let held = holds.get(deviceId);
@@ -62,7 +62,7 @@ export function createConductor(): Conductor {
     return held;
   };
 
-  const state = (deviceId: string): VoiceState => {
+  const state = (deviceId: string): DeviceState => {
     const held = holds.get(deviceId);
     if (held === undefined) return "idle";
     if (held.asking > 0) return "asking";

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createDownsampler, createResampler, pcm16ToFloat } from "../../src/sensors/pcm.js";
+import { createDownsampler, createResampler, pcm16ToChannels } from "../../src/sensors/pcm.js";
 
 describe("createDownsampler", () => {
   it("produces a third of the samples from 48 kHz, across chunk boundaries", () => {
@@ -30,9 +30,9 @@ describe("createDownsampler", () => {
   });
 });
 
-describe("pcm16ToFloat", () => {
+describe("pcm16ToChannels", () => {
   it("splits interleaved stereo into channels", () => {
-    const [left, right] = pcm16ToFloat(Int16Array.from([32767, -32768, 0, 16384]), 2);
+    const [left, right] = pcm16ToChannels(Int16Array.from([32767, -32768, 0, 16384]), 2);
     expect([...(left ?? [])]).toEqual([1, 0]);
     expect(right?.[0]).toBe(-1);
     expect(right?.[1]).toBeCloseTo(0.5, 3);

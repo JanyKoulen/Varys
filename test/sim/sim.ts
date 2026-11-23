@@ -6,7 +6,7 @@ import { type App, createApp } from "../../src/app/app.js";
 import { createViewSource } from "../../src/app/view-source.js";
 import type { AgentStatus } from "../../src/chats/agent-registry.js";
 import { hookOutput } from "../../src/chats/approve.js";
-import { hookStatus } from "../../src/chats/notify.js";
+import { parseHookStatus } from "../../src/chats/notify.js";
 import type { ScreenSignals } from "../../src/chats/on-screen.js";
 import type { Urgency } from "../../src/chats/switchboard.js";
 import { createConductor } from "../../src/conversation/conductor.js";
@@ -672,7 +672,7 @@ export async function createSim(options: SimOptions) {
       const inbox: string[] = [];
       if (socket !== undefined) inboxes.set(socket, inbox);
       const report = async (payload: Record<string, unknown>) => {
-        const status = hookStatus({ session_id: sessionId, cwd: folder, ...payload });
+        const status = parseHookStatus({ session_id: sessionId, cwd: folder, ...payload });
         if (status === undefined) return;
         const pid = harnessPid === undefined ? {} : { harnessPid };
         if (status.end) {

@@ -1,6 +1,6 @@
 import type { EyeState, LiveState } from "../console/protocol.js";
 import type { ViewState, VoiceState } from "../control/control-protocol.js";
-import type { Conductor, VoiceState as DeviceState } from "../conversation/conductor.js";
+import type { Conductor, DeviceState } from "../conversation/conductor.js";
 import { speakerName } from "../conversation/conversation-log.js";
 import { defined } from "../core/defined.js";
 import type { Unsubscribe } from "../core/event-bus.js";

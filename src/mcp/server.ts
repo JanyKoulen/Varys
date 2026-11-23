@@ -8,7 +8,7 @@ import { type AgentInfo, agentName } from "../chats/agent-registry.js";
 import { type Harness, harnessOf } from "../chats/harness.js";
 import type { ControlClient } from "../control/control-client.js";
 import { defined } from "../core/defined.js";
-import { callTool, listed, offeredTo, type Progress, tools } from "./tools.js";
+import { callTool, offeredTo, type Progress, toolListing, tools } from "./tools.js";
 
 // A minimal MCP server over stdio (newline-delimited JSON-RPC 2.0). Varys only needs a few
 // tools, which doesn't justify the official SDK and its HTTP server dependencies.
@@ -287,8 +287,8 @@ export function createMcpHandler(options: McpServerOptions): McpHandler {
         return reply({
           tools: offered.map((tool) =>
             options.alwaysLoad === true || tool.upfront === true
-              ? { ...listed(tool), _meta: { "anthropic/alwaysLoad": true } }
-              : listed(tool),
+              ? { ...toolListing(tool), _meta: { "anthropic/alwaysLoad": true } }
+              : toolListing(tool),
           ),
         });
       }

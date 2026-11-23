@@ -710,7 +710,7 @@ export function offeredTo(tool: Tool, userSession: boolean): boolean {
 }
 
 /** A tool as `tools/list` describes it. */
-export function listed(tool: Tool): {
+export function toolListing(tool: Tool): {
   name: string;
   description: string;
   inputSchema: Record<string, unknown>;

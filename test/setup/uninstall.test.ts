@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { installerFolders } from "../../src/setup/installation.js";
 import {
-  disconnectAgents,
+  disconnectAllAgents,
   removeInstallerFiles,
   withoutInstallerLines,
 } from "../../src/setup/uninstall.js";
@@ -97,7 +97,7 @@ describe("taking Varys out of the agents", () => {
     await writeFile(join(own, "SKILL.md"), "my own notes\n");
     const ran: string[] = [];
     const said: string[] = [];
-    const problems = await disconnectAgents({
+    const problems = await disconnectAllAgents({
       env: {},
       userHome: home,
       exec: async (command, args) => {

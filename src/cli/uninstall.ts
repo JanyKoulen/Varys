@@ -12,7 +12,7 @@ import {
   runVisibly,
 } from "../setup/installation.js";
 import type { Exec } from "../setup/plugin.js";
-import { disconnectAgents, removeInstallerFiles } from "../setup/uninstall.js";
+import { disconnectAllAgents, removeInstallerFiles } from "../setup/uninstall.js";
 import { askYesNo } from "./ask-yes-no.js";
 import type { CommandContext } from "./command.js";
 import { stopRunningVarys } from "./stop-varys.js";
@@ -70,7 +70,7 @@ export async function uninstallVarys(context: CommandContext, options: Uninstall
     return 1;
   }
 
-  let problems = await disconnectAgents({
+  let problems = await disconnectAllAgents({
     env,
     userHome,
     exec: options.exec ?? (await import("../setup/setup.js")).defaultExec,
