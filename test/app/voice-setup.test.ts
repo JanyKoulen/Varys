@@ -71,6 +71,8 @@ describe("chooseVoice", () => {
     expect(choice.transcription).toBe("openai, parakeet as backup");
     // Conversations can go on with Parakeet when OpenAI can't be reached.
     expect(choice.localTranscription).toBe(true);
+    // OpenAI transcribes, so nearby speech is heard on this computer first.
+    expect(choice.transcribesHere).toBeUndefined();
     expect(d.created.sort()).toEqual(["stt:openai", "stt:parakeet", "tts:kokoro", "tts:openai"]);
   });
 
@@ -122,6 +124,7 @@ describe("chooseVoice", () => {
     expect(choice.openaiUsable).toBe(false);
     expect(choice.status).toEqual(["kokoro voice (instead of OpenAI)"]);
     expect(choice.transcription).toBe("parakeet, instead of OpenAI");
+    expect(choice.transcribesHere).toBe(true);
     expect(d.created).not.toContain("tts:openai");
   });
 
@@ -178,6 +181,7 @@ describe("chooseVoice", () => {
     expect(d.checked).toEqual([]);
     expect(choice.status).toEqual(["kokoro voice"]);
     expect(choice.transcription).toBe("parakeet");
+    expect(choice.transcribesHere).toBe(true);
   });
 
   it("speaks with another cloud voice by name, backed up locally, without asking OpenAI", async () => {

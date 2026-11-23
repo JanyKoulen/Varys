@@ -3,6 +3,7 @@ import {
   asksVarys,
   correctsVarys,
   forVarys,
+  mayBeForVarys,
   saysGoodbye,
   speaksToVarys,
 } from "../../src/conversation/attention.js";
@@ -94,6 +95,48 @@ describe("forVarys", () => {
       reason: "a TV or music was on, and it didn't name Varys",
     });
     expect(forVarys("  ", quietRoom).reason).toBe("nothing in it came through as words");
+  });
+});
+
+describe("mayBeForVarys", () => {
+  const quiet = { busyRoom: false, recentlyTalked: false };
+
+  it("lets on what forVarys would answer or ask about", () => {
+    expect(mayBeForVarys("Varys, what's the weather?", quiet)).toBe(true);
+    expect(mayBeForVarys("Could you turn the music up?", quiet)).toBe(true);
+    expect(mayBeForVarys("what compensation?", { ...quiet, justSpoke: true })).toBe(true);
+  });
+
+  it("takes words a small model makes of the name as the name", () => {
+    for (const heard of [
+      "Berries, play some jazz",
+      "Barry's what's the weather tomorrow",
+      "Okay fairies turn off the lights",
+      "Thanks Veres",
+      "OK very turn off the light",
+      "Thanks very",
+    ]) {
+      expect(mayBeForVarys(heard, quiet), heard).toBe(true);
+    }
+  });
+
+  it("takes a request after a word or two the name was misheard as", () => {
+    expect(mayBeForVarys("There is could you check my email", quiet)).toBe(true);
+    expect(mayBeForVarys("There is could you check my email", { ...quiet, busyRoom: true })).toBe(
+      false,
+    );
+  });
+
+  it("keeps everyday talk on the computer", () => {
+    for (const heard of [
+      "I think we should get pizza tonight.",
+      "That show was very good.",
+      "My brother is coming over on Saturday.",
+      "The doctor said everything looks fine.",
+      "Mom called while you were out.",
+    ]) {
+      expect(mayBeForVarys(heard, quiet), heard).toBe(false);
+    }
   });
 });
 

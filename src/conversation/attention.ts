@@ -114,6 +114,13 @@ function asksQuestion(text: string): boolean {
   return /[?？]["'”’)\]]*$/.test(text);
 }
 
+export interface AttentionContext {
+  busyRoom: boolean;
+  recentlyTalked: boolean;
+  justSpoke?: boolean;
+  yourVoice?: boolean;
+}
+
 /**
  * `busyRoom`: a TV or music was on, so only Varys's name counts. `recentlyTalked`: a
  * conversation with Varys ended moments ago, so a request is likely more of it. `justSpoke`:
@@ -123,15 +130,7 @@ function asksQuestion(text: string): boolean {
  * after Varys spoke may as well be someone else's, or the user's to someone else, so Varys asks
  * "Was that for me?" instead of answering.
  */
-export function forVarys(
-  words: string,
-  context: {
-    busyRoom: boolean;
-    recentlyTalked: boolean;
-    justSpoke?: boolean;
-    yourVoice?: boolean;
-  },
-): ForVarys {
+export function forVarys(words: string, context: AttentionContext): ForVarys {
   const text = words.trim();
   if (text === "") return { verdict: "no", reason: "nothing in it came through as words" };
   if (named.test(text)) return { verdict: "yes", reason: "it was said to Varys by name" };
@@ -157,6 +156,50 @@ export function forVarys(
     return { verdict: "yes", reason: "it sounded like a request, just after a conversation" };
   }
   return { verdict: "unsure", reason: "it sounded like a question or a request" };
+}
+
+/**
+ * What is left of a word without its vowels, with f, b and v as one sound: "varies", "berries",
+ * "Barry's", "fairies" and "Veres" all come out "vrs", as Varys does.
+ */
+function sounds(word: string): string {
+  return word
+    .toLowerCase()
+    .replace(/[^a-z]/g, "")
+    .replace(/[fbv]/g, "v")
+    .replace(/z/g, "s")
+    .replace(/[aeiouyh]/g, "")
+    .replace(/(.)\1+/g, "$1");
+}
+
+const leadIn = new RegExp(`^${oneOf(leadIns)}$`, "i");
+/**
+ * Openers of a request that seldom come second or third in a sentence by chance, unlike "is",
+ * or "show" and "play", which are things too.
+ */
+const firmOpeners = [
+  ...["(?:can|could|would|will) you", "please", "tell", "remind", "turn", "pause", "skip"],
+  ...["what", "what's", "whats", "how", "where", "when", "who", "why"],
+];
+/** A request after a word or two the name was misheard as: "There is, play some jazz." */
+const askAfterName = new RegExp(String.raw`^(?:\S+\s+){1,2}${oneOf(firmOpeners)}\b`, "i");
+
+/**
+ * Whether words a small model on this computer heard may be meant for Varys, so they are worth
+ * sending to the user's transcription to find out. It mishears the name, so anything that
+ * sounds like it counts: "Berries, play some jazz", "Okay very, turn off the lights". Whether
+ * the speech was meant for Varys is then decided on the transcription's words, by `forVarys`.
+ */
+export function mayBeForVarys(words: string, context: AttentionContext): boolean {
+  const text = words.trim();
+  if (forVarys(text, context).verdict !== "no") return true;
+  const all = text.split(/[\s,.!?…-]+/).filter(Boolean);
+  if (all.some((word) => sounds(word) === "vrs")) return true;
+  // "Very" and "vary" are common words, so only first, after a greeting, or last.
+  const first = all.find((word) => !leadIn.test(word));
+  if ([first, all.at(-1)].some((word) => word !== undefined && sounds(word) === "vr")) return true;
+  if (context.busyRoom) return false;
+  return askAfterName.test(text.replace(/[,.!?…]/g, ""));
 }
 
 const goodbyeSet = new Set(goodbyes);

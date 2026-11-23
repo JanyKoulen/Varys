@@ -22,7 +22,11 @@ describe("modelInstallers", () => {
       "face recognition (face-detector-yunet) later",
       "face recognition (face-embedder-sface) later",
     ];
-    expect(await list("openai")).toEqual([...shared, ...after]);
+    expect(await list("openai")).toEqual([
+      ...shared,
+      "nearby speech check (nearby-speech)",
+      ...after,
+    ]);
     expect(await list("local")).toEqual([
       ...shared,
       "Kokoro voice (kokoro)",
@@ -37,6 +41,22 @@ describe("modelInstallers", () => {
     ).map((installer) => installer.label);
     expect(labels).toContain("Parakeet speech recognition (parakeet)");
     expect(labels).not.toContain("Kokoro voice (kokoro)");
+  });
+
+  it("fetches the nearby speech check only when speech would otherwise go to the cloud", async () => {
+    const labels = async (config: unknown) =>
+      (await modelInstallers(config, paths)).map((installer) => installer.label);
+    const check = "nearby speech check (nearby-speech)";
+    expect(await labels({ voice: { speechToText: { provider: "openai" } } })).toContain(check);
+    expect(await labels({ voice: { speechToText: { provider: "parakeet" } } })).not.toContain(
+      check,
+    );
+    expect(
+      await labels({
+        voice: { speechToText: { provider: "openai" } },
+        conversation: { attention: false },
+      }),
+    ).not.toContain(check);
   });
 
   it("follows the detector chosen in the config", async () => {

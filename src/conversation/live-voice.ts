@@ -43,7 +43,7 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
   const roomSound = quieter === undefined ? undefined : createRoomSound({ quieter, now });
 
   const noticing = createNoticing({
-    ...defined({ transcribe: parts.transcribe }),
+    ...defined({ transcribe: parts.transcribe, hearHere: parts.hearHere }),
     busy,
     speaking: speakingOn,
     ...defined({ saidAt: parts.saidAt, stopSpeaking: parts.stopSpeaking, saying: parts.saying }),

@@ -3,7 +3,7 @@ import { errorMessage } from "../core/unknown.js";
 import { joinPcm16 } from "../voice/audio.js";
 import type { Utterance } from "../voice/hearing.js";
 import { saysHold } from "../voice/phrases.js";
-import { forVarys, namesVarys } from "./attention.js";
+import { type AttentionContext, forVarys, mayBeForVarys, namesVarys } from "./attention.js";
 import { echoes, mayCommand } from "./turn-rules.js";
 
 /** Speech heard this soon after a conversation closed is likely more of it. */
@@ -14,6 +14,8 @@ const afterConversationMs = 120_000;
  * it. Longer, it catches more of what the user says to others in the room.
  */
 const afterSpeakingMs = 20_000;
+/** "Stop" while Varys talks is for it, so nothing else about the room matters. */
+const quietRoom: AttentionContext = { busyRoom: false, recentlyTalked: false };
 /** Far sound outside a conversation is traced at most this often per device, in one line. */
 const farTraceMs = 60_000;
 
@@ -28,6 +30,12 @@ export interface Noticed {
 export interface NoticeParts {
   /** Turns speech into words; without it, Varys can't tell what was said. */
   transcribe?: (audio: Pcm16Mono16k) => Promise<string>;
+  /**
+   * Hears speech on this computer first, so only speech that may be for Varys, or "stop" while
+   * it talks, goes on to `transcribe`, which may be in the cloud. Left out when `transcribe`
+   * runs on this computer itself.
+   */
+  hearHere?: (audio: Pcm16Mono16k) => Promise<string>;
   /** Varys is talking or listening for an answer on the device, so speech there isn't for it. */
   busy: (deviceId: string) => boolean;
   /** Varys is saying something on the device: "stop" or "wait" there stops it. */
@@ -92,9 +100,16 @@ export function createNoticing(parts: NoticeParts): Noticing {
     if (parts.speaking?.(deviceId) !== true || checking.has(deviceId)) return false;
     if (!utterance.mine && !mayCommand(utterance)) return false;
     checking.add(deviceId);
+    const audio = joinPcm16(utterance.audio);
     let words: string;
     try {
-      words = (await transcribe(joinPcm16(utterance.audio))).trim();
+      const here = parts.hearHere === undefined ? undefined : (await parts.hearHere(audio)).trim();
+      // "Stop" heard on this computer stops at once. A word or two, which it often mishears
+      // ("Stob"), or the name in front ("Very stop"), are made sure of with the transcription.
+      const unsure =
+        here === undefined ||
+        (!saysHold(here) && (mayBeForVarys(here, quietRoom) || here.split(/\s+/).length <= 2));
+      words = unsure ? (await transcribe(audio)).trim() : here;
     } catch {
       return false;
     } finally {
@@ -131,10 +146,35 @@ export function createNoticing(parts: NoticeParts): Noticing {
       stayQuiet("Varys was still checking what was said just before");
       return;
     }
+    const ended = closedAt.get(deviceId);
+    const said = parts.saidAt?.(deviceId);
+    const context: AttentionContext = {
+      // In the user's own voice, it isn't the TV that was on.
+      busyRoom: utterance.busyRoom && utterance.voice !== "user",
+      recentlyTalked: ended !== undefined && now() - ended < afterConversationMs,
+      justSpoke: said !== undefined && now() - said < afterSpeakingMs,
+      yourVoice: utterance.voice === "user",
+    };
     checking.add(deviceId);
+    const audio = joinPcm16(utterance.audio);
     let words: string;
     try {
-      words = (await parts.transcribe(joinPcm16(utterance.audio))).trim();
+      if (parts.hearHere !== undefined) {
+        let heard: string;
+        try {
+          heard = (await parts.hearHere(audio)).trim();
+        } catch (error) {
+          stayQuiet(`it could not be heard on this computer: ${errorMessage(error)}`);
+          return;
+        }
+        // Speech that can't be for Varys never leaves this computer.
+        if (!mayBeForVarys(heard, context)) {
+          stayQuiet("it didn't sound meant for Varys, heard on this computer", heard);
+          parts.stayedQuiet?.(deviceId, "it didn't sound meant for Varys");
+          return;
+        }
+      }
+      words = (await parts.transcribe(audio)).trim();
     } catch (error) {
       stayQuiet(`it could not be turned into words: ${errorMessage(error)}`);
       return;
@@ -143,15 +183,7 @@ export function createNoticing(parts: NoticeParts): Noticing {
     }
     // "Hey Varys" opened one meanwhile, or the device went away.
     if (!parts.canOpen(deviceId)) return;
-    const ended = closedAt.get(deviceId);
-    const said = parts.saidAt?.(deviceId);
-    const decided = forVarys(words, {
-      // In the user's own voice, it isn't the TV that was on.
-      busyRoom: utterance.busyRoom && utterance.voice !== "user",
-      recentlyTalked: ended !== undefined && now() - ended < afterConversationMs,
-      justSpoke: said !== undefined && now() - said < afterSpeakingMs,
-      yourVoice: utterance.voice === "user",
-    });
+    const decided = forVarys(words, context);
     // Called by name, it was the user: Varys learns their voice from it.
     if (namesVarys(words)) parts.learn(deviceId, utterance);
     if (decided.verdict === "no") {

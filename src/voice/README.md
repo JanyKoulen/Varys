@@ -11,6 +11,7 @@ Varys's ears and voice: everything between the microphone and words, and between
 | `your-voice.ts` | learns the user's voice (TitaNet speaker embeddings) |
 | `speech-detector.ts` | where speech starts and ends (Silero VAD) |
 | `answer-capture.ts` | hears the answer to a question an agent asked out loud |
+| `nearby-words.ts` | hears speech outside a conversation on this computer first, so only what may be for Varys reaches a cloud transcription |
 | `speech-to-text/` | transcriptions, one file per provider, listed in `providers.ts` |
 | `live-conversation/` | the live voice that listens in a conversation (OpenAI GPT-Live) |
 | `sounds.ts` | everyday sounds such as a doorbell (CED audio tagger); `sound-eval.ts` measures it on recordings |

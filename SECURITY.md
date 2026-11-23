@@ -45,7 +45,7 @@ Varys is not the agent. It starts the coding agent you already use, and that age
 Varys has no server of its own and sends no telemetry.
 
 - **Your voice provider** (OpenAI or ElevenLabs, if you chose one) gets the audio of a conversation and the text Varys speaks. Local voices keep it all on your computer.
-- **Nearby speech.** Outside a conversation, clear speech close to a device is turned into text to decide whether it was meant for Varys. With OpenAI transcription, that text is made by OpenAI. `"conversation": { "attention": false }` in `config.json` turns this off, so only the wake word opens a conversation.
+- **Nearby speech.** Outside a conversation, clear speech close to a device is first turned into text on your computer, by a small local model, to decide whether it may be meant for Varys: its name, a request or a question. Only that speech goes on to OpenAI transcription, if you chose it, to be sure. Everything else stays on your computer. `"conversation": { "attention": false }` in `config.json` turns this off, so only the wake word opens a conversation.
 - **Your agent's model** gets a camera frame when a run looks at a camera.
 - **Models** download from fixed addresses at pinned versions, and each file is checked against its SHA-256 before use.
 

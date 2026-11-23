@@ -36,6 +36,7 @@ import { createWakeWord } from "../voice/wake-word.js";
 import { openYourVoice, voiceFileName, type YourVoice } from "../voice/your-voice.js";
 import type { App } from "./app.js";
 import { withLiveVoiceFallback } from "./live-voice-fallback.js";
+import { startNearbyWords } from "./nearby.js";
 import type { Sight } from "./sight.js";
 import { createVoiceDown } from "./voice-down.js";
 import { chooseVoice } from "./voice-setup.js";
@@ -265,6 +266,19 @@ export async function startVoice(parts: VoiceParts): Promise<Voice> {
         );
       }
       const speechToText = voice.speechToText;
+      // Speech without the wake word is heard on this computer first, so only what may be for
+      // Varys reaches a transcription in the cloud.
+      const nearby =
+        ears === undefined || speechToText === undefined || voice.transcribesHere === true
+          ? undefined
+          : await startNearbyWords({
+              modelsDir: voiceConfig.modelsDir,
+              print,
+              log: say,
+            });
+      if (nearby !== undefined) {
+        hears.push("nearby speech stays on this computer until it may be for Varys");
+      }
       if (conversation === undefined) {
         warn("Conversations are off: they need an OpenAI key or local speech-to-text.");
       } else {
@@ -330,6 +344,7 @@ export async function startVoice(parts: VoiceParts): Promise<Voice> {
                     ? (audio) => speechToText.transcribe(audio)
                     : tape.transcribe((audio) => speechToText.transcribe(audio)),
               }),
+          ...(nearby === undefined ? {} : { hearHere: (audio) => nearby.hear(audio) }),
           chime: wakeChime(),
           closingTone: closingTone(),
           ...(parts.conversation.statusSounds

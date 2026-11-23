@@ -23,6 +23,20 @@ export const parakeetModel: ModelSpec = {
 };
 
 /**
+ * NVIDIA Parakeet TDT-CTC 110M, int8, English (CC-BY-4.0): hears speech near a device on this
+ * computer, so only speech that may be for Varys goes on to a transcription in the cloud.
+ */
+export const nearbySpeechModel: ModelSpec = {
+  id: "nearby-speech",
+  url: `${sherpaReleases}/asr-models/sherpa-onnx-nemo-parakeet_tdt_ctc_110m-en-36000-int8.tar.bz2`,
+  sha256: "17f945007b52ccd8b7200ffc7c5652e9e8e961dfdf479cefcabd06cf5703630b",
+  size: 104_337_827,
+  kind: "archive",
+  target: "sherpa-onnx-nemo-parakeet_tdt_ctc_110m-en-36000-int8",
+  files: { "model.int8.onnx": 131_652_171, "tokens.txt": 9953 },
+};
+
+/**
  * A 3.3M-parameter streaming keyword spotter trained on GigaSpeech (Apache-2.0). The release
  * publishes no digest, so the checksum was recorded from the downloaded archive.
  */

@@ -40,6 +40,8 @@ export interface VoiceChoice {
    * go on when OpenAI can't be reached.
    */
   localTranscription?: boolean;
+  /** Whether the transcription used runs on this computer, so nothing heard leaves it. */
+  transcribesHere?: boolean;
   status: string[];
 }
 
@@ -246,6 +248,7 @@ export async function chooseVoice(
       choice.speechToText = deps.createSpeechToText(config);
       choice.transcription = ears.name;
       choice.localTranscription = true;
+      choice.transcribesHere = true;
     } catch (error) {
       warn(`Spoken commands are off: ${errorMessage(error)}`);
     }
@@ -269,6 +272,7 @@ export async function chooseVoice(
         choice.speechToText = backup.stt;
         choice.transcription = `${backup.provider.name}, instead of ${ears.title}`;
         choice.localTranscription = true;
+        choice.transcribesHere = true;
       }
     } else {
       const primary = deps.createSpeechToText(config);

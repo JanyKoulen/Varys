@@ -114,6 +114,11 @@ export interface LiveVoiceParts {
   onHeard?: (deviceId: string, utterance: Utterance) => void;
   /** Turns speech heard outside a conversation into words, to tell whether it was for Varys. */
   transcribe?: (audio: Pcm16Mono16k) => Promise<string>;
+  /**
+   * Hears speech outside a conversation on this computer first, so only speech that may be for
+   * Varys goes on to `transcribe`. Left out when `transcribe` runs on this computer.
+   */
+  hearHere?: (audio: Pcm16Mono16k) => Promise<string>;
   /** Told when speech heard outside a conversation wasn't for Varys, with why; not the words. */
   stayedQuiet?: (deviceId: string, why: string) => void;
   /** Decides where each device's microphone goes; shared with the app's speech queue. */

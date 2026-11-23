@@ -208,6 +208,96 @@ describe("noticing speech outside a conversation", () => {
     expect(quiet.traces).toEqual(["stayed quiet about sound on the Mac: far"]);
   });
 
+  describe("heard on this computer first", () => {
+    it("keeps talk that isn't for Varys on this computer", async () => {
+      const transcribe = vi.fn(async () => "I'm going to make some tea");
+      const quiet: string[] = [];
+      const { noticing, opened, details } = setup({
+        transcribe,
+        hearHere: async () => " I'm going to make some tea ",
+        stayedQuiet: (_deviceId, why) => quiet.push(why),
+      });
+      await noticing.notice("mac", utterance());
+      expect(transcribe).not.toHaveBeenCalled();
+      expect(opened).toEqual([]);
+      expect(details).toEqual([
+        `stayed quiet about "I'm going to make some tea" on the Mac: it didn't sound meant for Varys, heard on this computer`,
+      ]);
+      expect(quiet).toEqual(["it didn't sound meant for Varys"]);
+    });
+
+    it("sends what may be for Varys on, and goes by the transcription's words", async () => {
+      const transcribe = vi.fn(async () => "Varys, play some jazz.");
+      const { noticing, opened } = setup({
+        transcribe,
+        hearHere: async () => "Berries play some jazz",
+      });
+      await noticing.notice("mac", utterance());
+      expect(transcribe).toHaveBeenCalledTimes(1);
+      expect(opened.map((noticed) => [noticed.words, noticed.confirm])).toEqual([
+        ["Varys, play some jazz.", false],
+      ]);
+    });
+
+    it("sends a question on just after Varys spoke", async () => {
+      const transcribe = vi.fn(async () => "What compensation?");
+      const { noticing, opened } = setup({
+        transcribe,
+        hearHere: async () => "what compensation?",
+        saidAt: () => 1_000_000 - 5_000,
+      });
+      await noticing.notice("mac", utterance());
+      expect(transcribe).toHaveBeenCalledTimes(1);
+      expect(opened).toHaveLength(1);
+    });
+
+    it("stays quiet when it can't hear on this computer, rather than ask the cloud", async () => {
+      const transcribe = vi.fn(async () => "Varys, play some jazz.");
+      const { noticing, opened, details } = setup({
+        transcribe,
+        hearHere: async () => {
+          throw new Error("the nearby speech check is still downloading");
+        },
+      });
+      await noticing.notice("mac", utterance());
+      expect(transcribe).not.toHaveBeenCalled();
+      expect(opened).toEqual([]);
+      expect(details).toEqual([
+        "stayed quiet about speech on the Mac: it could not be heard on this computer: the nearby speech check is still downloading",
+      ]);
+    });
+
+    it("hears 'stop' on this computer alone", async () => {
+      const transcribe = vi.fn(async () => "Stop.");
+      const stopped: string[] = [];
+      const { noticing } = setup({
+        transcribe,
+        hearHere: async () => "Stop.",
+        speaking: () => true,
+        stopSpeaking: (deviceId) => stopped.push(deviceId),
+        saying: () => "Your sister wrote back",
+      });
+      await noticing.notice("mac", utterance({ mine: false, close: false }));
+      expect(stopped).toEqual(["mac"]);
+      expect(transcribe).not.toHaveBeenCalled();
+    });
+
+    it("makes sure of 'Varys, stop' with the transcription, as the name is misheard here", async () => {
+      const transcribe = vi.fn(async () => "Varys, stop.");
+      const stopped: string[] = [];
+      const { noticing } = setup({
+        transcribe,
+        hearHere: async () => "Very stop",
+        speaking: () => true,
+        stopSpeaking: (deviceId) => stopped.push(deviceId),
+        saying: () => "Your sister wrote back",
+      });
+      await noticing.notice("mac", utterance({ mine: false, close: false }));
+      expect(stopped).toEqual(["mac"]);
+      expect(transcribe).toHaveBeenCalledTimes(1);
+    });
+  });
+
   it("traces far sound in one line a minute, with how often it came", async () => {
     const transcribe = vi.fn(async () => "");
     const { noticing, traces, tick } = setup({ transcribe });

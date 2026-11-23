@@ -12,10 +12,12 @@ import {
 import { pickedProviders } from "../voice/config.js";
 import {
   keywordSpotterModel,
+  nearbySpeechModel,
   soundTaggerModel,
   speakerModel,
   speechDetectorModel,
 } from "../voice/model-catalog.js";
+import { isLocal } from "../voice/provider.js";
 import { explainNetworkError } from "./network-error.js";
 
 export interface ModelInstaller {
@@ -69,7 +71,8 @@ function section(config: unknown, ...keys: string[]): unknown {
 /**
  * The local models this config needs, each installed by the module that uses it. A local voice
  * or transcription's models (620 MB for Kokoro and Parakeet) are only fetched when it is picked,
- * so a user of a cloud voice never downloads them.
+ * so a user of a cloud voice never downloads them. With a cloud transcription, a small one
+ * (104 MB) hears speech near a device first, so only what may be for Varys leaves the computer.
  */
 export async function modelInstallers(
   config: unknown,
@@ -84,6 +87,12 @@ export async function modelInstallers(
     [speakerModel, "voice recognition", false],
     ...local(voice?.models, `${voice?.title} voice`),
     ...local(ears?.models, `${ears?.title} speech recognition`),
+    // Speech near a device is heard here first, so only what may be for Varys reaches the cloud.
+    ...(ears !== undefined &&
+    !isLocal(ears) &&
+    section(config, "conversation", "attention") !== false
+      ? local([nearbySpeechModel], "nearby speech check")
+      : []),
     [soundTaggerModel, "sound detector", true],
   ];
   const installers: ModelInstaller[] = voiceModels.map(([spec, label, background]) => ({
