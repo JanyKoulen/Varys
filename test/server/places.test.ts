@@ -242,33 +242,6 @@ describe("places", () => {
     expect(played.at(-1)).toBe("computer");
   });
 
-  it("plays and hears through the device that carries a picked one", async () => {
-    const mac = { id: "mac-audio", name: "Mac speakers and mic" };
-    const airpods = { id: "mac-audio-airpods", name: "AirPods" };
-    const { connect, open, played } = pool([mac, airpods]);
-    connect("mac-audio", { camera: false, microphone: true });
-    const places = open(
-      { home: { devices: "all", folders: "all", speaker: "AirPods" } },
-      undefined,
-      {
-        status: (id) =>
-          id === "mac-audio-airpods"
-            ? { camera: false, microphone: true }
-            : id === "mac-audio"
-              ? { camera: false, microphone: true }
-              : undefined,
-        calling: () => true,
-        via: (id) => (id === "mac-audio-airpods" ? "mac-audio" : undefined),
-      },
-    );
-    expect(places.device("home", "speaker")).toEqual(airpods);
-    const speaking: string[] = [];
-    places.speaking.onSpeaking((id, on) => speaking.push(`${id} ${on}`));
-    await places.speakers.play("home", speech());
-    expect([...new Set(played)]).toEqual(["mac-audio"]);
-    expect(speaking).toEqual(["mac-audio true", "home true", "mac-audio false", "home false"]);
-  });
-
   it("keeps two places to their own devices", () => {
     const { connect, open } = pool();
     const desk = connect("computer");

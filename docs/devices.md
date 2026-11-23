@@ -177,7 +177,7 @@ Some programs that work:
 | Every room through Snapcast | `ffmpeg -loglevel error -f s16le -ar 16000 -ac 1 -i - -ar 48000 -ac 2 -f s16le -y /tmp/snapfifo` (the snapserver's pipe) |
 | A Raspberry Pi camera | `rpicam-vid -t 0 -n --codec mjpeg --width 1280 --height 720 --framerate 2 -o -` |
 
-An Amazon Echo or a Google Nest speaker keeps its microphone to itself, so it can be Varys's speaker but not its microphone. Pair an Echo with the computer over Bluetooth ("Alexa, pair Bluetooth") and use it as above, or pick it as the computer's own speaker; a Google speaker is easier still (see [Cast speakers](#cast-speakers)).
+An Amazon Echo or a Google Nest speaker keeps its microphone to itself, so it can be Varys's speaker but not its microphone. Pair an Echo with the computer over Bluetooth ("Alexa, pair Bluetooth") and use it as above, or make it the computer's sound output; a Google speaker is easier still (see [Cast speakers](#cast-speakers)).
 
 Each program device is a device like any other: `varys use microphone "Kitchen mic"` picks it, and a place lists it in its `devices`.
 

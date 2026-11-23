@@ -13,9 +13,10 @@ at the end. It changes nothing, and each `!` line it prints comes with the fix.
    same Wi-Fi). Cast speakers (a Google Home, a Nest speaker) on the network are found by
    themselves and offered by their Google Home name, but used only once picked; while one
    plays music for someone else, Varys speaks elsewhere so the music isn't cut off. The
-   computer's own microphones and speakers (built-in, USB, Bluetooth, AirPods) are offered
-   by name the same way; "Mac speakers and mic" or "Computer speakers and mic" follows the
-   computer's own sound settings. Two that share a name are numbered ("Kitchen speaker 2").
+   computer is one microphone and speaker, "Mac speakers and mic" or "Computer speakers and
+   mic": whatever the computer's sound settings use, so headphones, AirPods or a Bluetooth
+   speaker are picked there, not in Varys. Two that share a name are numbered ("Kitchen
+   speaker 2").
    `varys use` lists which microphone, camera and speaker Varys uses, and what else is on;
    `varys use <mic|camera|speaker> <device> [--place <place>]` picks one by its name, and `auto` lets
    Varys pick one that is on. On macOS, the user should choose Allow when asked whether node may

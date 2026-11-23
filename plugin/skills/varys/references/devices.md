@@ -36,17 +36,18 @@ matters is how the device lets others in.
 - **Google Home, Nest speakers, a TV or speaker with Chromecast.** Varys finds them by itself;
   `varys use speaker "<its name in the Google Home app>"`. Speaker only.
 - **Amazon Echo (Alexa).** Speaker only, over Bluetooth. The user says "Alexa, pair Bluetooth"
-  and pairs it in the computer's Bluetooth settings. On a Mac it is then offered like the Mac's
-  own speakers: `varys use speaker "<its name>"`. On Linux, find its sink with
-  `pactl list short sinks` and add
+  and pairs it in the computer's Bluetooth settings. Made the computer's sound output, Varys
+  speaks through it with everything else the computer plays. For Varys alone, on Linux, find
+  its sink with `pactl list short sinks` and add
   `varys devices add program "Echo" --speaker "paplay --raw --rate=16000 --channels=1 --format=s16le --device=<sink>"`.
   It must stay in Bluetooth range of the computer.
 - **Other speakers** (a HomePod, Sonos, a soundbar). If the computer can play to it, by
-  Bluetooth, AirPlay from a Mac or a cable, pick it as the computer's speaker. Otherwise there
+  Bluetooth, AirPlay from a Mac or a cable, make it the computer's sound output. Otherwise there
   is no open way in yet; say so.
-- **Headphones, speakerphones, USB or Bluetooth microphones on the computer.** Offered by name
-  with the computer's own: `varys use mic "<name>"`. On Linux a specific one can also be a
-  program: `varys devices add program "Desk mic" --microphone "parec --raw --rate=16000 --channels=1 --format=s16le --device=<source>"`
+- **Headphones, speakerphones, USB or Bluetooth microphones on the computer.** Varys hears and
+  speaks through whatever the computer's sound settings use, and follows them as they change,
+  so the user picks one there. On Linux one can also be Varys's alone, as a program:
+  `varys devices add program "Desk mic" --microphone "parec --raw --rate=16000 --channels=1 --format=s16le --device=<source>"`
   (`pactl list short sources`). Headphones keep Varys from hearing itself.
 - **A camera on the network** (Reolink, Hikvision, Dahua, Amcrest, Tapo, UniFi and most others).
   `varys devices add camera "Front door" --url "<address>"`. Ask for its IP address (the

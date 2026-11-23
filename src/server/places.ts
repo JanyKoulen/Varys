@@ -99,11 +99,6 @@ export interface PlacesOptions {
    * music cast to a Google Home. The place speaks elsewhere while it is, if it can.
    */
   busy?: (deviceId: string) => boolean;
-  /**
-   * The device that carries a device's audio, when it is part of another: the Mac's own
-   * EarPods are heard and played through the Mac's audio, which switches to them.
-   */
-  via?: (deviceId: string) => string | undefined;
   /** The device a role uses whenever it can, unless one is picked for it. */
   preferred?: (role: Role) => string | undefined;
   /**
@@ -280,8 +275,6 @@ export function createPlaces(options: PlacesOptions): Places {
   );
   if (settings.size === 0) settings.set("home", { devices: "all", folders: "all" });
   const using = new Map<string, Partial<Record<Role, PoolDevice>>>();
-  /** The device whose audio, frames and speaking a device's are. */
-  const carried = (id: string): string => options.via?.(id) ?? id;
   const listeners = new Set<() => void>();
   const micHandlers = new Map<string, Set<(audio: Pcm16Mono16k) => void>>();
   const micFeeds = new Map<string, { deviceId: string; stop: () => void }>();
@@ -366,7 +359,7 @@ export function createPlaces(options: PlacesOptions): Places {
   const feedMicrophone = (place: string) => {
     const handlers = micHandlers.get(place);
     const heard = using.get(place)?.microphone?.id;
-    const wanted = handlers === undefined || heard === undefined ? undefined : carried(heard);
+    const wanted = handlers === undefined ? undefined : heard;
     const feed = micFeeds.get(place);
     if (feed?.deviceId === wanted) return;
     feed?.stop();
@@ -375,8 +368,7 @@ export function createPlaces(options: PlacesOptions): Places {
     // While a speaker in the room talks, the microphone hears silence instead of Varys.
     let deafUntil = 0;
     const stop = options.microphones.onAudio(wanted, (audio) => {
-      const speaking = using.get(place)?.speaker?.id;
-      const speaker = speaking === undefined ? undefined : carried(speaking);
+      const speaker = using.get(place)?.speaker?.id;
       if (speaker !== undefined && speaker !== wanted && options.roomSpeaker?.(speaker) === true) {
         const at = Date.now();
         if (options.speaking.isSpeaking(speaker)) deafUntil = at + ECHO_TAIL_MS;
@@ -417,10 +409,8 @@ export function createPlaces(options: PlacesOptions): Places {
     if (changed) for (const listener of listeners) listener();
   };
 
-  const roleDevice = (id: string, role: Role): string | undefined => {
-    const device = settings.has(id) ? using.get(id)?.[role]?.id : id;
-    return device === undefined ? undefined : carried(device);
-  };
+  const roleDevice = (id: string, role: Role): string | undefined =>
+    settings.has(id) ? using.get(id)?.[role]?.id : id;
 
   const missing = (id: string, role: Role) =>
     new Error(settings.size > 1 ? `No ${role} is on in ${id}.` : `No ${role} is on.`);
@@ -525,7 +515,7 @@ export function createPlaces(options: PlacesOptions): Places {
           handler(deviceId, speaking);
           for (const [place, roleDevices] of using) {
             const speaker = roleDevices.speaker?.id;
-            if (speaker !== undefined && carried(speaker) === deviceId) handler(place, speaking);
+            if (speaker !== undefined && speaker === deviceId) handler(place, speaking);
           }
         });
       },

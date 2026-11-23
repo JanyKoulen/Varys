@@ -44,26 +44,17 @@ describe("this computer's own audio", () => {
     }
   });
 
-  it("offers the Mac's own microphones and speakers, and switches the Mac's audio to a picked one", async () => {
+  it("is one speaker and one microphone, the ones the computer's sound settings use", async () => {
+    // What the Mac has plugged in or paired is the Mac's to pick, not a device of Varys's.
     const devices = [
       { uid: "BuiltInSpeakerDevice", name: "MacBook Air Speakers", input: false, output: true },
-      {
-        uid: "BuiltInMicrophoneDevice",
-        name: "MacBook Air Microphone",
-        input: true,
-        output: false,
-      },
       { uid: "airpods", name: "AirPods", input: true, output: true },
     ];
-    const listeners = new Set<() => void>();
     const routes: unknown[] = [];
     const mac = Object.assign(createFakePeer(), {
       routes: {
         devices: () => devices,
-        onDevices(listener: () => void) {
-          listeners.add(listener);
-          return () => listeners.delete(listener);
-        },
+        onDevices: () => () => {},
         use: (route: unknown) => routes.push(route),
       },
     });
@@ -71,65 +62,12 @@ describe("this computer's own audio", () => {
     try {
       await tick();
       const [place] = t.server.places.list();
-      expect(place?.options.speaker.map((device) => device.name)).toEqual([
-        MAC_AUDIO_NAME,
-        "MacBook Air Speakers",
-        "AirPods",
-      ]);
-      expect(place?.options.microphone.map((device) => device.name)).toEqual([
-        MAC_AUDIO_NAME,
-        "MacBook Air Microphone",
-        "AirPods",
-      ]);
-      // Varys follows the Mac's own choice until one is picked.
-      expect(t.server.places.device("home", "speaker")?.name).toBe(MAC_AUDIO_NAME);
-
-      await t.server.places.choose("speaker", "airpods");
-      expect(t.server.places.device("home", "speaker")?.name).toBe("AirPods");
-      expect(routes.at(-1)).toEqual({ speaker: "airpods" });
-      // What the place says still goes out through the Mac's audio.
-      expect(t.server.places.speaking.isSpeaking("home")).toBe(false);
-
-      // The AirPods go away: back to the Mac's default speaker.
-      devices.pop();
-      for (const listener of listeners) listener();
-      expect(t.server.places.device("home", "speaker")?.name).toBe(MAC_AUDIO_NAME);
-      expect(routes.at(-1)).toEqual({});
-    } finally {
-      await t.cleanup();
-    }
-  });
-
-  it("tells apart devices with one name: two headsets by number, a microphone and speaker by role", async () => {
-    const devices = [
-      { uid: "out-1", name: "Built-in Audio", input: false, output: true },
-      { uid: "in-1", name: "Built-in Audio", input: true, output: false },
-      { uid: "usb-b", name: "USB Headset", input: false, output: true },
-      { uid: "usb-a", name: "USB Headset", input: false, output: true },
-    ];
-    const routes: unknown[] = [];
-    const computer = Object.assign(createFakePeer(), {
-      routes: {
-        devices: () => devices,
-        onDevices: () => () => {},
-        use: (r: unknown) => routes.push(r),
-      },
-    });
-    const t = await startTestServer({ computerAudio: Promise.resolve(computer) });
-    try {
-      await tick();
-      const [place] = t.server.places.list();
-      expect(place?.options.speaker.map((device) => device.name)).toEqual([
-        "Computer speakers and mic",
-        "Built-in Audio",
-        "USB Headset 2",
-        "USB Headset",
-      ]);
-      // "Built-in Audio" is a microphone and a speaker: the role says which.
-      await t.server.places.choose("microphone", "built-in audio");
-      expect(routes.at(-1)).toEqual({ microphone: "in-1" });
-      await t.server.places.choose("speaker", "USB Headset 2");
-      expect(routes.at(-1)).toEqual({ microphone: "in-1", speaker: "usb-b" });
+      expect(place?.options.speaker.map((device) => device.name)).toEqual([MAC_AUDIO_NAME]);
+      expect(place?.options.microphone.map((device) => device.name)).toEqual([MAC_AUDIO_NAME]);
+      await expect(t.server.places.choose("speaker", "AirPods")).rejects.toThrow(
+        'No device called "AirPods"',
+      );
+      expect(routes).toEqual([]);
     } finally {
       await t.cleanup();
     }
