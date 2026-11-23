@@ -91,7 +91,23 @@ describe("varys cli", () => {
         `\`varys ${args[0]} --help\` shows how to use it.`,
       );
     }
-    expect((await capture(["look", "--bogus"])).err).toContain("Unknown option '--bogus'");
+    expect((await capture(["look", "--bogus"])).err).toContain(
+      "`varys look` has no --bogus option.",
+    );
+  });
+
+  it("says in plain words what was wrong with an option, and the one most likely meant", async () => {
+    expect((await capture(["say", "--devce", "hi"])).err).toContain(
+      "`varys say` has no --devce option. Did you mean --device?",
+    );
+    expect((await capture(["look", "--phot"])).err).toContain("Did you mean --photo?");
+    expect((await capture(["say", "--device"])).err).toContain("--device needs a value after it.");
+    expect((await capture(["start", "--verbose=yes"])).err).toContain(
+      "--verbose is on or off: it takes no value after it.",
+    );
+    const nothingClose = (await capture(["say", "--zzzzzz", "hi"])).err;
+    expect(nothingClose).toContain("`varys say` has no --zzzzzz option.");
+    expect(nothingClose).not.toContain("Did you mean");
   });
 
   it("says so when varys help names no command", async () => {

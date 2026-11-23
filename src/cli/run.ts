@@ -1,8 +1,9 @@
 import { createControlClient } from "../control/control-client.js";
 import { type Output, UsageError } from "../core/output.js";
 import { varysPaths } from "../core/paths.js";
-import { errorMessage, isRecord } from "../core/unknown.js";
-import type { CommandContext } from "./command.js";
+import { closestName } from "../core/spelling.js";
+import { errorCode, errorMessage, isRecord } from "../core/unknown.js";
+import type { Command, CommandContext } from "./command.js";
 import { loadCommand } from "./commands/index.js";
 import { closestCommand, helpFor, usage } from "./help.js";
 import { readVersion } from "./version.js";
@@ -114,7 +115,7 @@ async function runCommand(name: string, args: string[], context: CommandContext)
   try {
     return await command.run(args, context);
   } catch (error) {
-    context.output.err(errorMessage(error));
+    context.output.err(optionMistake(error, name, command) ?? errorMessage(error));
     if (!calledWrongly(error)) return 1;
     context.output.err(`\`varys ${name} --help\` shows how to use it.`);
     return 2;
@@ -129,4 +130,49 @@ function calledWrongly(error: unknown): boolean {
   return (
     isRecord(error) && typeof error.code === "string" && error.code.startsWith("ERR_PARSE_ARGS_")
   );
+}
+
+/** The options a command's help names, such as `--device` from "--device <id>". */
+function optionsOf(command: Command): string[] {
+  const named = command.help.flatMap((entry) => [
+    entry.args ?? "",
+    ...(entry.options ?? []).map(([flag]) => flag),
+  ]);
+  return [...new Set(named.join(" ").match(/--[a-z][\w-]*/gi) ?? [])];
+}
+
+/**
+ * Node's parseArgs errors in plain words, with the option the user most likely meant, as git
+ * and cargo answer a mistyped flag with "did you mean". Node's own words speak of positional
+ * arguments and `<value>`, and point to a fix (quoting the option after `--`) that is rarely
+ * the one wanted. Undefined for any other error.
+ */
+export function optionMistake(error: unknown, name: string, command: Command): string | undefined {
+  const message = errorMessage(error);
+  const option = /'(-[^' ]+)/.exec(message)?.[1];
+  switch (errorCode(error)) {
+    case "ERR_PARSE_ARGS_UNKNOWN_OPTION": {
+      if (option === undefined) return undefined;
+      const known = optionsOf(command);
+      const meant = closestName(
+        option.replace(/^-+/, ""),
+        known.map((flag) => flag.slice(2)),
+      );
+      return [
+        `\`varys ${name}\` has no ${option} option.`,
+        ...(meant === undefined ? [] : [`Did you mean --${meant}?`]),
+      ].join(" ");
+    }
+    case "ERR_PARSE_ARGS_INVALID_OPTION_VALUE":
+      if (option === undefined) return undefined;
+      return message.includes("does not take an argument")
+        ? `${option} is on or off: it takes no value after it.`
+        : `${option} needs a value after it.`;
+    case "ERR_PARSE_ARGS_UNEXPECTED_POSITIONAL": {
+      const word = /'([^']*)'/.exec(message)?.[1] ?? "";
+      return `\`varys ${name}\` takes no words after it, only options, but got "${word}".`;
+    }
+    default:
+      return undefined;
+  }
 }
