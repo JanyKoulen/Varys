@@ -9,6 +9,7 @@ import {
   ModelInstallError,
   type ModelSpec,
   requireModel,
+  tarProgram,
 } from "../../src/core/model-store.js";
 import { fakeFetch, streamResponse } from "../voice/helpers.js";
 
@@ -194,5 +195,22 @@ describe("model store", () => {
       installModel(spec(), { modelsDir, fetch, extract: async () => {} }),
     ).rejects.toThrow("did not contain test-model-v1");
     expect(await leftovers()).toEqual([]);
+  });
+});
+
+describe("tarProgram", () => {
+  it("unpacks with Windows' own tar there, not one Git Bash puts first on the PATH", async () => {
+    const windows = await mkdtemp(join(tmpdir(), "varys-windows-"));
+    try {
+      expect(tarProgram("win32", { SystemRoot: windows })).toBe("tar");
+      await mkdir(join(windows, "System32"));
+      await writeFile(join(windows, "System32", "tar.exe"), "");
+      expect(tarProgram("win32", { SystemRoot: windows })).toBe(
+        join(windows, "System32", "tar.exe"),
+      );
+      expect(tarProgram("linux", { SystemRoot: windows })).toBe("tar");
+    } finally {
+      await rm(windows, { recursive: true, force: true });
+    }
   });
 });

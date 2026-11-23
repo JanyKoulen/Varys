@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { createWriteStream } from "node:fs";
+import { createWriteStream, existsSync } from "node:fs";
 import { access, mkdir, readdir, rename, rm, rmdir, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { pipeline } from "node:stream/promises";
@@ -244,10 +244,28 @@ async function lastWritten(dir: string): Promise<number> {
   }
 }
 
+/**
+ * The tar that unpacks models. On Windows it is Windows' own (bsdtar, in System32): the GNU tar
+ * that comes first on the PATH in Git Bash reads an archive at "C:\…" as a file on a computer
+ * called C, and fails.
+ */
+export function tarProgram(
+  platform: NodeJS.Platform = process.platform,
+  env: NodeJS.ProcessEnv = process.env,
+): string {
+  if (platform !== "win32") return "tar";
+  const windows = env.SystemRoot ?? env.windir ?? env.WINDIR ?? "C:\\Windows";
+  const own = join(windows, "System32", "tar.exe");
+  return existsSync(own) ? own : "tar";
+}
+
 /** Uses the system tar (GNU tar, or bsdtar on macOS and Windows), which detects compression. */
 function extractWithTar(archive: string, into: string): Promise<void> {
   return new Promise((resolve, reject) => {
-    const child = spawn("tar", ["-xf", archive, "-C", into], { stdio: "ignore" });
+    const child = spawn(tarProgram(), ["-xf", archive, "-C", into], {
+      stdio: "ignore",
+      windowsHide: true,
+    });
     child.once("error", (error) =>
       reject(new ModelInstallError(`Could not run tar to unpack the model: ${error.message}`)),
     );
