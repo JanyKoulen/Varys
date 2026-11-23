@@ -7,6 +7,7 @@ import {
   type PlacesOptions,
   type PoolDevice,
   parseUseRequest,
+  useByVoice,
 } from "../../src/server/places.js";
 import { createFakePeer } from "../sensors/fake-peer.js";
 
@@ -291,22 +292,56 @@ describe("matchDevice", () => {
   });
 });
 
+describe("useByVoice", () => {
+  it("picks a device by voice, and leaves words that name none to the agent", async () => {
+    const tv = { id: "cast-tv", name: "TV speaker" };
+    const { hub, open } = pool([tv]);
+    hub.attach("cast-tv", { sendJson() {} }, { camera: false, microphone: false });
+    const places = open();
+    expect(await useByVoice(places, "speak from the TV")).toBe("Using the speaker of TV speaker.");
+    expect(places.device("home", "speaker")).toEqual(tv);
+    expect(await useByVoice(places, "talk on the subject of tides")).toBeUndefined();
+    expect(await useByVoice(places, "use the toaster speaker")).toContain(
+      'No device called "toaster"',
+    );
+  });
+
+  it("speaks from the computer's own audio when asked for the computer", async () => {
+    const mac = { id: "mac-audio", name: "Mac speakers and mic" };
+    expect(matchDevice("computer", [mac, computer], "speaker")).toEqual([mac]);
+    expect(matchDevice("laptop", [mac, computer], "microphone")).toEqual([mac]);
+    // A place that lists the computer gets both.
+    expect(matchDevice("mac", [mac, computer])).toEqual([mac, computer]);
+  });
+});
+
 describe("parseUseRequest", () => {
   it.each([
-    ["use the phone camera", { role: "camera", device: "phone" }],
-    ["Switch to the kitchen speaker.", { role: "speaker", device: "kitchen" }],
-    ["use the microphone on my Mac", { role: "microphone", device: "mac" }],
-    ["Hey Varys, use my iPhone mic please", { role: "microphone", device: "iphone" }],
+    ["use the phone camera", { role: "camera", device: "phone", named: true }],
+    ["Switch to the kitchen speaker.", { role: "speaker", device: "kitchen", named: true }],
+    ["use the microphone on my Mac", { role: "microphone", device: "mac", named: true }],
+    ["Hey Varys, use my iPhone mic please", { role: "microphone", device: "iphone", named: true }],
+    ["Speak from the TV.", { role: "speaker", device: "tv", named: false }],
+    ["talk to me through the kitchen speaker", { role: "speaker", device: "kitchen", named: true }],
+    ["Varys, answer on my phone from now on", { role: "speaker", device: "phone", named: false }],
+    ["speak from the computer again", { role: "speaker", device: "computer", named: false }],
+    [
+      "listen through the garage phone",
+      { role: "microphone", device: "garage phone", named: false },
+    ],
   ])("understands %j", (text, request) => {
     expect(parseUseRequest(text)).toEqual(request);
   });
 
-  it.each(["use the phone", "play some music on the speaker", "what's the camera showing"])(
-    "leaves %j to the agent",
-    (text) => {
-      expect(parseUseRequest(text)).toBeUndefined();
-    },
-  );
+  it.each([
+    "use the phone",
+    "play some music on the speaker",
+    "what's the camera showing",
+    "talk about the weather",
+    "listen to the radio",
+  ])("leaves %j to the agent", (text) => {
+    expect(parseUseRequest(text)).toBeUndefined();
+  });
 });
 
 describe("the speaker", () => {

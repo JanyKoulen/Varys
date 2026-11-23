@@ -125,6 +125,9 @@ function normalize(text: string): string {
     .trim();
 }
 
+/** No device has the name or id asked for. */
+export class UnknownDeviceError extends Error {}
+
 /**
  * The devices a name or id could mean: the exact id, else the exact name, else names that
  * contain it ("phone" finds "Sam's iPhone"). "computer" and "mac" mean this computer.
@@ -135,14 +138,12 @@ export function matchDevice(
   role?: Role,
 ): PoolDevice[] {
   const wanted = normalize(ref);
-  // On Linux and Windows, "the computer" hears and speaks through its own microphone and
-  // speaker when Varys uses them, and still sees through the console page's camera.
-  const native = devices.filter((device) => device.id === COMPUTER_AUDIO_DEVICE_ID);
-  if (
-    native.length > 0 &&
-    computerWords.has(wanted) &&
-    !["mac", "this computer"].includes(wanted)
-  ) {
+  // "The computer" hears and speaks through its own microphone and speaker when Varys uses
+  // them, the Mac's or another computer's, and still sees through the console page's camera.
+  const native = devices
+    .filter((device) => device.id === MAC_AUDIO_DEVICE_ID || device.id === COMPUTER_AUDIO_DEVICE_ID)
+    .slice(0, 1);
+  if (native.length > 0 && computerWords.has(wanted) && wanted !== "this computer") {
     if (role === "microphone" || role === "speaker") return native;
     if (role === undefined) {
       return [...native, ...devices.filter((device) => device.id === COMPUTER_DEVICE_ID)];
@@ -154,9 +155,6 @@ export function matchDevice(
   const byName = devices.filter((device) => normalize(device.name) === wanted);
   if (byName.length > 0) return byName;
   if (computerWords.has(wanted)) {
-    // "The Mac" is its own speakers and microphone when Varys uses them.
-    const own = devices.filter((device) => device.id === MAC_AUDIO_DEVICE_ID);
-    if (wanted === "mac" && role !== "camera" && own.length > 0) return own;
     const computer = devices.filter((device) => device.id === COMPUTER_DEVICE_ID);
     if (computer.length > 0) return computer;
   }
@@ -172,12 +170,39 @@ export function parseRole(word: string): Role | undefined {
   return undefined;
 }
 
+/** Words after a request that don't name the device: "speak from the TV instead". */
+const trailing = /(?: (?:please|instead|now|from now on|for now|again))+$/;
+
 /**
- * A request such as "use the phone camera", "switch to the kitchen speaker" or "use the
- * microphone on my Mac". Undefined when the words aren't one.
+ * A request such as "use the phone camera", "switch to the kitchen speaker", "use the
+ * microphone on my Mac", "speak from the TV" or "listen through my phone". Undefined when the
+ * words aren't one. `named` is false when only the verb says it is a speaker or microphone,
+ * so the words may mean something else when no device has that name.
  */
-export function parseUseRequest(text: string): { role: Role; device: string } | undefined {
+export function parseUseRequest(
+  text: string,
+): { role: Role; device: string; named: boolean } | undefined {
   const words = normalize(text).replace(/^(please |varys |hey varys )+/, "");
+  const speak =
+    /^(?:speak|talk|answer|reply)(?: to me)? (?:from|through|on|over|via|using) (?:the |my )?(.+)$/.exec(
+      words,
+    );
+  const listen = /^(?:listen|hear me) (?:from|through|on|via|using|with) (?:the |my )?(.+)$/.exec(
+    words,
+  );
+  for (const [match, role] of [
+    [speak, "speaker"],
+    [listen, "microphone"],
+  ] as const) {
+    const device = match?.[1]?.replace(trailing, "").trim();
+    if (device === undefined || device === "") continue;
+    // "Speak through the kitchen speaker": the device's own word for its role names it.
+    const said = new RegExp(` (?:${role === "speaker" ? "speakers?" : "mics?|microphones?"})$`);
+    if (said.test(` ${device}`) && device.split(" ").length > 1) {
+      return { role, device: device.replace(said, ""), named: true };
+    }
+    return { role, device, named: false };
+  }
   const match =
     /^(?:use|switch to|change to|listen (?:with|on|through)|talk (?:through|on)) (?:the |my )?(.+?) (mic|microphone|cam|camera|webcam|speaker)(?: please)?$/.exec(
       words,
@@ -191,7 +216,7 @@ export function parseUseRequest(text: string): { role: Role; device: string } | 
   const role = firstRole ?? parseRole(second);
   const device = firstRole === undefined ? first : second;
   if (role === undefined || device === "") return undefined;
-  return { role, device };
+  return { role, device, named: true };
 }
 
 /**
@@ -212,6 +237,8 @@ export async function useByVoice(
       ? `Using the ${role} of ${name}.`
       : `I'll use the ${role} of ${name} once it's on.`;
   } catch (error) {
+    // "Talk on the subject of…" names no device: the words are the agent's.
+    if (!request.named && error instanceof UnknownDeviceError) return undefined;
     return errorMessage(error);
   }
 }
@@ -264,7 +291,7 @@ export function findChoice(
     return { place: target, device, stored: sameName.length > 1 ? device.id : device.name };
   }
   const known = (place === undefined ? devices : own(place)).map((device) => device.name);
-  throw new Error(
+  throw new UnknownDeviceError(
     `No device called "${ref}".${known.length > 0 ? ` Devices: ${known.join(", ")}.` : ""}`,
   );
 }

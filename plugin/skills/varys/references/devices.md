@@ -93,7 +93,9 @@ Once it's on, say what Varys now does ("I'll speak through the Echo from now on"
 the change the user may want:
 
 - **Which device, when there are several:** `varys use`, or `auto` to let Varys pick one that
-  is on. A routine can run `varys use` too, e.g. the TV room speaker in the evening.
+  is on. The user can also say it: "speak from the TV", "listen through the garage phone",
+  "back to the computer" as "speak from the computer". A routine can run `varys use` too,
+  e.g. the TV room speaker when someone walks in there in the evening.
 - **A camera outside, or a room of its own:** give it its own place (see
   [setup.md](setup.md), Places), e.g. `"outside": { "devices": ["Front door"] }`, so someone
   walking past outside isn't taken for the user being home, and routines with `place: outside`
