@@ -368,6 +368,11 @@ export const yesWords = [
   "alright",
   "all right",
   "please do",
+  "go for it",
+  "absolutely",
+  "of course",
+  "definitely",
+  "certainly",
 ];
 /** A no. Any of these in the answer makes it one: "yeah, no", "okay, don't", "wait". */
 export const noWords = [
