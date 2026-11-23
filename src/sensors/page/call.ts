@@ -1,4 +1,5 @@
 import type { SensorLink } from "./link";
+import { voiceBlocked } from "./media-problem";
 
 /**
  * Host candidates on a home network gather almost at once; the browser can take seconds
@@ -21,6 +22,7 @@ export interface CallOptions {
   output: HTMLAudioElement;
   /** The connection broke while the socket to Varys may still be up. */
   onFailed(): void;
+  /** Shows what went wrong; an empty message takes it away again. */
   onError(message: string): void;
 }
 
@@ -63,8 +65,23 @@ export function startCall(link: SensorLink, options: CallOptions): Call {
   connection.addEventListener("track", (event) => {
     options.output.srcObject = new MediaStream([event.track]);
     options.output.play().catch((error: unknown) => {
-      options.onError(
-        `Varys's voice is blocked: ${error instanceof Error ? error.message : error}`,
+      if (!(error instanceof DOMException && error.name === "NotAllowedError")) {
+        options.onError(
+          `Varys's voice couldn't play: ${error instanceof Error ? error.message : error}`,
+        );
+        return;
+      }
+      // Browsers let a page play sound once the user has touched it.
+      options.onError(voiceBlocked);
+      document.addEventListener(
+        "pointerdown",
+        () => {
+          options.output.play().then(
+            () => options.onError(""),
+            () => undefined,
+          );
+        },
+        { once: true },
       );
     });
   });

@@ -8,6 +8,7 @@ import {
   storedDeviceToken,
   takePairingToken,
 } from "./link";
+import { mediaProblem } from "./media-problem";
 import { type PageFetch, whereToPair } from "./stable-name";
 import { type CaptureStatus, type Streaming, startStreaming } from "./streaming";
 import { authorityName, guideSteps, phoneKind } from "./trust-guide";
@@ -74,7 +75,7 @@ function defaultName(): string {
 
 function showError(message: string | undefined): void {
   errorLine.textContent = message ?? "";
-  errorLine.hidden = message === undefined;
+  errorLine.hidden = message === undefined || message === "";
 }
 
 function showCapture({ camera, microphone }: CaptureStatus): void {
@@ -162,11 +163,7 @@ function begin(): void {
     (error: unknown) => {
       startButton.disabled = false;
       if (mine !== attempt) return;
-      showError(
-        error instanceof DOMException && error.name === "NotAllowedError"
-          ? "Camera and microphone access was denied. Allow it in the browser settings and try again."
-          : `Could not start the camera or microphone: ${error instanceof Error ? error.message : error}`,
-      );
+      showError(mediaProblem(error, window.isSecureContext));
     },
   );
 }

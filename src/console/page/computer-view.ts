@@ -1,5 +1,6 @@
 import { createDevicePicker, useSpeaker } from "../../sensors/page/device-picker";
 import { openSensorLink, type SensorLink } from "../../sensors/page/link";
+import { mediaProblem } from "../../sensors/page/media-problem";
 import { type CaptureStatus, type Streaming, startStreaming } from "../../sensors/page/streaming";
 import { element } from "./dom";
 
@@ -103,11 +104,7 @@ export function createComputerView(protocols: string[]): void {
         refreshDevices();
       },
       (error: unknown) => {
-        showMessage(
-          error instanceof DOMException && error.name === "NotAllowedError"
-            ? "Camera and microphone access was denied. Allow it for this page and try again."
-            : `Could not start the camera or microphone: ${error instanceof Error ? error.message : error}`,
-        );
+        showMessage(mediaProblem(error, window.isSecureContext));
         stop();
       },
     );
