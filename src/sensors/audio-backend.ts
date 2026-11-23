@@ -1,6 +1,5 @@
 import { type ChildProcess, execFile, spawn } from "node:child_process";
 import { promisify } from "node:util";
-import type { LocalAudioDevice, LocalAudioRoute } from "./call-audio.js";
 
 // What the ways the computer records and plays on Linux (linux-audio.ts) and Windows
 // (windows-audio.ts) share, and what computer-audio.ts runs them through.
@@ -39,10 +38,6 @@ export interface AudioBackend {
    * devices that aren't the ones Varys means.
    */
   recover?(): Promise<void>;
-  /** The computer's microphones and speakers, when the sound system can say. */
-  devices?(): Promise<LocalAudioDevice[]>;
-  /** Records and plays these devices from the next `start`, by the sound system's names. */
-  reroute?(route: LocalAudioRoute): Promise<void>;
 }
 
 export type Run = (command: string, args: string[]) => Promise<{ stdout: string }>;

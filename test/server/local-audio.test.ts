@@ -45,19 +45,7 @@ describe("this computer's own audio", () => {
   });
 
   it("is one speaker and one microphone, the ones the computer's sound settings use", async () => {
-    // What the Mac has plugged in or paired is the Mac's to pick, not a device of Varys's.
-    const devices = [
-      { uid: "BuiltInSpeakerDevice", name: "MacBook Air Speakers", input: false, output: true },
-      { uid: "airpods", name: "AirPods", input: true, output: true },
-    ];
-    const routes: unknown[] = [];
-    const mac = Object.assign(createFakePeer(), {
-      routes: {
-        devices: () => devices,
-        onDevices: () => () => {},
-        use: (route: unknown) => routes.push(route),
-      },
-    });
+    const mac = createFakePeer();
     const t = await startTestServer({ macAudio: Promise.resolve(mac) });
     try {
       await tick();
@@ -67,7 +55,6 @@ describe("this computer's own audio", () => {
       await expect(t.server.places.choose("speaker", "AirPods")).rejects.toThrow(
         'No device called "AirPods"',
       );
-      expect(routes).toEqual([]);
     } finally {
       await t.cleanup();
     }

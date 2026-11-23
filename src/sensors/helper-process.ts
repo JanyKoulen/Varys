@@ -1,9 +1,6 @@
 import type { ChildProcess } from "node:child_process";
 import { createInterface } from "node:readline";
 import type { Readable } from "node:stream";
-import { isRecord } from "../core/unknown.js";
-import type { LocalAudioDevice } from "./call-audio.js";
-import { cleanDeviceName } from "./protocol.js";
 
 // What the programs Varys runs for the computer's audio and for cameras have in common: the
 // Mac's Swift helper, PulseAudio's and ALSA's tools, the Windows helper and ffmpeg. They write
@@ -104,27 +101,4 @@ export function createRestarts(now: () => number): Restarts {
       return failures <= MAX_RESTARTS;
     },
   };
-}
-
-/**
- * The computer's microphones and speakers in a helper's "devices <json>" line, the Mac's or
- * Windows'; undefined for another line. Entries it can't read are left out, names cleaned.
- */
-export function parseDevicesLine(line: string): LocalAudioDevice[] | undefined {
-  if (!line.startsWith("devices ")) return undefined;
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(line.slice("devices ".length));
-  } catch {
-    return undefined;
-  }
-  if (!Array.isArray(parsed)) return undefined;
-  return parsed.flatMap((entry): LocalAudioDevice[] => {
-    if (!isRecord(entry) || typeof entry.uid !== "string" || typeof entry.name !== "string") {
-      return [];
-    }
-    const name = cleanDeviceName(entry.name);
-    if (name === undefined) return [];
-    return [{ uid: entry.uid, name, input: entry.input === true, output: entry.output === true }];
-  });
 }

@@ -16,12 +16,11 @@
 // later), which asks once for System Audio Recording. Built without VARYS_MAC_SOUND, or when
 // the tap can't run or isn't allowed, the Mac's half of each pair is silence.
 //
-// `--microphone <uid>` and `--speaker <uid>` use those devices instead of the Mac's default
-// ones. stderr says "devices <json>" with the Mac's microphones and speakers at the start and
-// whenever they change; `--list` says it once and exits, without asking for the microphone.
+// It uses the Mac's default microphone and speaker, the ones its Sound settings pick.
 //
 // Exits when stdin closes, with code 1 when voice processing can't run here, 2 without
-// microphone access, and 3 when the devices it uses change, so Varys starts it again.
+// microphone access, and 3 when the Mac's default microphone or speaker changes, so Varys
+// starts it again on the new ones.
 
 import AVFoundation
 import AudioToolbox
@@ -31,129 +30,6 @@ import os
 
 func say(_ line: String) {
   FileHandle.standardError.write("\(line)\n".data(using: .utf8)!)
-}
-
-/// The Mac's audio devices as one JSON array: each with its uid, name, and whether it has a
-/// microphone (input) or a speaker (output). Hidden devices and the private ones a program
-/// makes for itself are left out.
-func audioDevices() -> [[String: Any]] {
-  var address = AudioObjectPropertyAddress(
-    mSelector: kAudioHardwarePropertyDevices,
-    mScope: kAudioObjectPropertyScopeGlobal,
-    mElement: kAudioObjectPropertyElementMain)
-  var size: UInt32 = 0
-  let system = AudioObjectID(kAudioObjectSystemObject)
-  guard AudioObjectGetPropertyDataSize(system, &address, 0, nil, &size) == noErr else { return [] }
-  var ids = [AudioObjectID](repeating: 0, count: Int(size) / MemoryLayout<AudioObjectID>.size)
-  guard AudioObjectGetPropertyData(system, &address, 0, nil, &size, &ids) == noErr else { return [] }
-  return ids.compactMap { id -> [String: Any]? in
-    if numberProperty(id, kAudioDevicePropertyIsHidden) == 1 || isPrivateAggregate(id) {
-      return nil
-    }
-    guard let uid = stringProperty(id, kAudioDevicePropertyDeviceUID),
-      let name = stringProperty(id, kAudioObjectPropertyName)
-    else { return nil }
-    // Voice processing's own, should its private mark ever be unreadable.
-    if name.hasPrefix("VPAUAggregateAudioDevice") { return nil }
-    let input = channels(id, kAudioObjectPropertyScopeInput) > 0
-    let output = channels(id, kAudioObjectPropertyScopeOutput) > 0
-    if !input && !output { return nil }
-    return ["uid": uid, "name": name, "input": input, "output": output]
-  }
-}
-
-/// Whether this is an aggregate device a program made for itself and only it can see, such as
-/// the one voice processing makes while Varys listens (VPAUAggregateAudioDevice) or Varys's
-/// own for hearing the Mac. Aggregate and multi-output devices made in Audio MIDI Setup aren't
-/// private, so they stay.
-func isPrivateAggregate(_ id: AudioObjectID) -> Bool {
-  var address = AudioObjectPropertyAddress(
-    mSelector: kAudioAggregateDevicePropertyComposition,
-    mScope: kAudioObjectPropertyScopeGlobal,
-    mElement: kAudioObjectPropertyElementMain)
-  guard AudioObjectHasProperty(id, &address) else { return false }
-  var value: Unmanaged<CFDictionary>?
-  var size = UInt32(MemoryLayout<Unmanaged<CFDictionary>?>.size)
-  guard AudioObjectGetPropertyData(id, &address, 0, nil, &size, &value) == noErr,
-    let composition = value?.takeRetainedValue() as? [String: Any]
-  else { return false }
-  return (composition[kAudioAggregateDeviceIsPrivateKey] as? NSNumber)?.boolValue == true
-}
-
-func stringProperty(_ id: AudioObjectID, _ selector: AudioObjectPropertySelector) -> String? {
-  var address = AudioObjectPropertyAddress(
-    mSelector: selector,
-    mScope: kAudioObjectPropertyScopeGlobal,
-    mElement: kAudioObjectPropertyElementMain)
-  var value: Unmanaged<CFString>?
-  var size = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
-  guard AudioObjectGetPropertyData(id, &address, 0, nil, &size, &value) == noErr,
-    let text = value?.takeRetainedValue()
-  else { return nil }
-  return text as String
-}
-
-func numberProperty(_ id: AudioObjectID, _ selector: AudioObjectPropertySelector) -> UInt32? {
-  var address = AudioObjectPropertyAddress(
-    mSelector: selector,
-    mScope: kAudioObjectPropertyScopeGlobal,
-    mElement: kAudioObjectPropertyElementMain)
-  var value: UInt32 = 0
-  var size = UInt32(MemoryLayout<UInt32>.size)
-  guard AudioObjectGetPropertyData(id, &address, 0, nil, &size, &value) == noErr else { return nil }
-  return value
-}
-
-func channels(_ id: AudioObjectID, _ scope: AudioObjectPropertyScope) -> Int {
-  var address = AudioObjectPropertyAddress(
-    mSelector: kAudioDevicePropertyStreamConfiguration,
-    mScope: scope,
-    mElement: kAudioObjectPropertyElementMain)
-  var size: UInt32 = 0
-  guard AudioObjectGetPropertyDataSize(id, &address, 0, nil, &size) == noErr, size > 0 else {
-    return 0
-  }
-  let list = UnsafeMutableRawPointer.allocate(
-    byteCount: Int(size), alignment: MemoryLayout<AudioBufferList>.alignment)
-  defer { list.deallocate() }
-  guard AudioObjectGetPropertyData(id, &address, 0, nil, &size, list) == noErr else { return 0 }
-  let buffers = UnsafeMutableAudioBufferListPointer(list.assumingMemoryBound(to: AudioBufferList.self))
-  return buffers.reduce(0) { $0 + Int($1.mNumberChannels) }
-}
-
-func sayDevices() {
-  let json = (try? JSONSerialization.data(withJSONObject: audioDevices(), options: [.sortedKeys]))
-    .flatMap { String(data: $0, encoding: .utf8) } ?? "[]"
-  say("devices \(json)")
-}
-
-/// The value after `flag` on the command line, if there is one.
-func argument(_ flag: String) -> String? {
-  let args = CommandLine.arguments
-  guard let at = args.firstIndex(of: flag), at + 1 < args.count else { return nil }
-  return args[at + 1]
-}
-
-/// The device with this uid, if the Mac has it now.
-func deviceWith(uid: String) -> AudioObjectID? {
-  var address = AudioObjectPropertyAddress(
-    mSelector: kAudioHardwarePropertyTranslateUIDToDevice,
-    mScope: kAudioObjectPropertyScopeGlobal,
-    mElement: kAudioObjectPropertyElementMain)
-  var cfUid = uid as CFString
-  var id = AudioObjectID(kAudioObjectUnknown)
-  var size = UInt32(MemoryLayout<AudioObjectID>.size)
-  let status = withUnsafeMutablePointer(to: &cfUid) { pointer in
-    AudioObjectGetPropertyData(
-      AudioObjectID(kAudioObjectSystemObject), &address,
-      UInt32(MemoryLayout<CFString>.size), pointer, &size, &id)
-  }
-  return status == noErr && id != kAudioObjectUnknown ? id : nil
-}
-
-if CommandLine.arguments.contains("--list") {
-  sayDevices()
-  exit(0)
 }
 
 func check(_ status: OSStatus, _ what: String) {
@@ -469,34 +345,13 @@ if #available(macOS 14.0, *) {
   if status != noErr { say("could not keep other audio at its volume (\(status))") }
 }
 
-// The microphone and speaker picked in Varys, if any; the Mac's default ones otherwise.
-let pickedMicrophone = argument("--microphone")
-let pickedSpeaker = argument("--speaker")
-for (uid, element, what) in [
-  (pickedMicrophone, microphone, "microphone"), (pickedSpeaker, speaker, "speaker"),
-] {
-  guard let uid = uid else { continue }
-  guard var device = deviceWith(uid: uid) else {
-    say("the \(what) \(uid) isn't connected; using the Mac's default \(what)")
-    continue
-  }
-  let status = AudioUnitSetProperty(
-    unit, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, element, &device,
-    UInt32(MemoryLayout<AudioObjectID>.size))
-  if status != noErr {
-    say("could not use the \(what) \(uid) (\(status)); using the Mac's default \(what)")
-  }
-}
-
 check(AudioUnitInitialize(unit), "starting voice processing")
 check(AudioOutputUnitStart(unit), "starting the microphone and speaker")
 
-// A different default microphone or speaker, as when headphones come in, for the side that
-// follows the Mac's default.
-var followed: [AudioObjectPropertySelector] = []
-if pickedMicrophone == nil { followed.append(kAudioHardwarePropertyDefaultInputDevice) }
-if pickedSpeaker == nil { followed.append(kAudioHardwarePropertyDefaultOutputDevice) }
-for selector in followed {
+// A different default microphone or speaker, as when headphones come in.
+for selector in [
+  kAudioHardwarePropertyDefaultInputDevice, kAudioHardwarePropertyDefaultOutputDevice,
+] {
   var address = AudioObjectPropertyAddress(
     mSelector: selector,
     mScope: kAudioObjectPropertyScopeGlobal,
@@ -507,23 +362,6 @@ for selector in followed {
     exit(3)
   }
 }
-// Devices that come and go, as Bluetooth headphones do: Varys hears of them, and a picked one
-// that comes or goes means starting again, so it is used, or the default is.
-var devicesAddress = AudioObjectPropertyAddress(
-  mSelector: kAudioHardwarePropertyDevices,
-  mScope: kAudioObjectPropertyScopeGlobal,
-  mElement: kAudioObjectPropertyElementMain)
-let pickedPresent = { [pickedMicrophone, pickedSpeaker].compactMap { $0 }.map { deviceWith(uid: $0) != nil } }
-let pickedAtStart = pickedPresent()
-AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &devicesAddress, nil) {
-  _, _ in
-  sayDevices()
-  if pickedPresent() != pickedAtStart {
-    say("the Mac's audio devices changed")
-    exit(3)
-  }
-}
-sayDevices()
 say("ready")
 
 #if VARYS_MAC_SOUND

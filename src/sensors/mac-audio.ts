@@ -5,19 +5,11 @@ import { join } from "node:path";
 import type { Readable } from "node:stream";
 import { promisify } from "node:util";
 import { errorMessage } from "../core/unknown.js";
-import {
-  type AudioPeer,
-  CALL_SAMPLE_RATE,
-  type CallAudio,
-  FRAME_SAMPLES,
-  type LocalAudioDevice,
-  type LocalAudioRoute,
-} from "./call-audio.js";
+import { type AudioPeer, CALL_SAMPLE_RATE, type CallAudio, FRAME_SAMPLES } from "./call-audio.js";
 import {
   createPcm16Reader,
   createRestarts,
   eachLine,
-  parseDevicesLine,
   pcm16Bytes,
   RESTART_MS,
 } from "./helper-process.js";
@@ -157,14 +149,6 @@ export function askMicrophone(
   });
 }
 
-/** The helper's arguments for a route: none follows the Mac's default devices. */
-export function routeArgs(route: LocalAudioRoute): string[] {
-  return [
-    ...(route.microphone === undefined ? [] : ["--microphone", route.microphone]),
-    ...(route.speaker === undefined ? [] : ["--speaker", route.speaker]),
-  ];
-}
-
 export interface MacAudioOptions {
   helper: string;
   log: (line: string) => void;
@@ -185,13 +169,6 @@ export function createMacAudioPeer(options: MacAudioOptions): AudioPeer {
     options.spawn ??
     ((path, args) => spawn(path, args, { stdio: ["pipe", "pipe", "pipe", "pipe"] }));
   const closeHandlers = new Set<() => void>();
-  /** The Mac's microphones and speakers, as the helper last said. */
-  let devices: LocalAudioDevice[] = [];
-  const deviceListeners = new Set<() => void>();
-  /** The devices picked in Varys; none follows the Mac's default ones. */
-  let route: LocalAudioRoute = {};
-  /** The helper is being started again for another route, not because it failed. */
-  let rerouting = false;
   let audio: CallAudio | undefined;
   let child: ChildProcess | undefined;
   let closed = false;
@@ -233,7 +210,7 @@ export function createMacAudioPeer(options: MacAudioOptions): AudioPeer {
   const launch = () => {
     if (closed || audio === undefined) return;
     const call = audio;
-    const helper = start(options.helper, routeArgs(route));
+    const helper = start(options.helper, []);
     child = helper;
     startedAt = now();
     // What the helper has waiting, as last reported, when, and what was sent since.
@@ -305,13 +282,6 @@ export function createMacAudioPeer(options: MacAudioOptions): AudioPeer {
       if (match[2] !== undefined) shortfalls = Number(match[2]);
     });
     eachLine(helper.stderr, (line) => {
-      const listed = parseDevicesLine(line);
-      if (listed !== undefined) {
-        const before = JSON.stringify(devices);
-        devices = listed;
-        if (JSON.stringify(listed) !== before) for (const listener of deviceListeners) listener();
-        return;
-      }
       if (line === "ready") {
         ready = true;
         if (restarts.afterStop) options.log("Mac audio is back");
@@ -359,20 +329,6 @@ export function createMacAudioPeer(options: MacAudioOptions): AudioPeer {
       clearInterval(pacer);
       logShortfalls(true);
       if (closed) return;
-      // Stopped by Varys to use other devices: on again at once.
-      if (rerouting) {
-        rerouting = false;
-        launch();
-        return;
-      }
-      // Code 1 with picked devices: voice processing won't run with them, but may with the
-      // Mac's default ones.
-      if (code === 1 && (route.microphone !== undefined || route.speaker !== undefined)) {
-        options.log("Mac audio couldn't use the picked devices; using the Mac's default ones");
-        route = {};
-        launch();
-        return;
-      }
       // Code 1: no echo cancelling here; code 2: no microphone access. Trying again won't help.
       if (code === 1 || code === 2) {
         options.log("Mac audio is off; using the console page in Chrome instead");
@@ -407,27 +363,6 @@ export function createMacAudioPeer(options: MacAudioOptions): AudioPeer {
       closeHandlers.add(handler);
     },
     quieter: (on) => turnDown(on),
-    routes: {
-      devices: () => devices,
-      onDevices(listener) {
-        deviceListeners.add(listener);
-        return () => deviceListeners.delete(listener);
-      },
-      use(next) {
-        if (next.microphone === route.microphone && next.speaker === route.speaker) return;
-        route = { ...next };
-        const name = (uid: string | undefined, role: string) =>
-          uid === undefined
-            ? `the Mac's default ${role}`
-            : (devices.find((device) => device.uid === uid)?.name ?? uid);
-        options.log(
-          `Mac audio now uses ${name(route.microphone, "microphone")} and ${name(route.speaker, "speaker")}`,
-        );
-        if (child === undefined || closed) return;
-        rerouting = true;
-        child.kill();
-      },
-    },
     close() {
       void turnDown(false);
       close();

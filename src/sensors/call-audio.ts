@@ -40,31 +40,6 @@ export interface CallAudio {
   heard(samples: Int16Array): void;
 }
 
-/** A microphone or speaker of the computer itself, such as Bluetooth headphones. */
-export interface LocalAudioDevice {
-  /** How the computer tells it apart, across restarts. */
-  uid: string;
-  /** Its name, e.g. "AirPods" or "MacBook Air Speakers". */
-  name: string;
-  input: boolean;
-  output: boolean;
-}
-
-/** Which of the computer's own devices its audio uses; unset follows the computer's default. */
-export interface LocalAudioRoute {
-  microphone?: string | undefined;
-  speaker?: string | undefined;
-}
-
-/** The computer's own microphones and speakers, and a way to use one of them. */
-export interface LocalAudioRoutes {
-  devices(): LocalAudioDevice[];
-  /** Called when devices come or go. */
-  onDevices(listener: () => void): () => void;
-  /** Uses these devices from now on, by uid; starting again only if that changes anything. */
-  use(route: LocalAudioRoute): void;
-}
-
 /** One device's audio connection, e.g. WebRTC to its browser. */
 export interface AudioPeer {
   /** Starts exchanging audio. The peer takes one frame every 20 ms, in real time. */
@@ -83,8 +58,6 @@ export interface AudioPeer {
    * Varys, or back up. A device that can't leaves this out.
    */
   quieter?(on: boolean): Promise<void>;
-  /** The computer's own microphones and speakers it can switch between, if it can. */
-  readonly routes?: LocalAudioRoutes;
 }
 
 export interface MixerStream {

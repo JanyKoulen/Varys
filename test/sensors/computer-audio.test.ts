@@ -202,45 +202,6 @@ describe("the computer's own audio", () => {
   });
 });
 
-describe("the computer's own devices", () => {
-  it("lists them as they change, and starts recording and playing again on a picked one", async () => {
-    const fake = fakeBackend();
-    const listed = [{ uid: "bluez_output.A0", name: "JBL Flip 5", input: false, output: true }];
-    const reroutes: unknown[] = [];
-    fake.backend.devices = async () => listed;
-    fake.backend.reroute = async (route) => {
-      reroutes.push(route);
-    };
-    const lines: string[] = [];
-    const peer = createComputerAudioPeer({
-      backend: fake.backend,
-      log: (line) => lines.push(line),
-      devicesMs: 5,
-    });
-    let changes = 0;
-    peer.routes?.onDevices(() => {
-      changes += 1;
-    });
-    peer.start({ nextFrame: () => new Int16Array(960), heard: () => {} });
-    await vi.waitFor(() => expect(peer.routes?.devices()).toEqual(listed));
-    expect(changes).toBe(1);
-    peer.routes?.use({ speaker: "bluez_output.A0" });
-    await vi.waitFor(() => expect(fake.runs).toHaveLength(2));
-    expect(reroutes).toEqual([{ speaker: "bluez_output.A0" }]);
-    expect(lines).toContain("Computer audio now uses the default microphone and JBL Flip 5");
-    // The first recorder was stopped for it: its exit starts nothing more.
-    fake.runs[0]?.recorder.exit(0);
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    expect(fake.runs).toHaveLength(2);
-    peer.close();
-  });
-
-  it("has none to pick from a sound system that can't list them", () => {
-    const peer = createComputerAudioPeer({ backend: fakeBackend().backend, log: () => {} });
-    expect(peer.routes).toBeUndefined();
-  });
-});
-
 describe("starting the computer's audio", () => {
   it("says why it is off when Windows has no compiler", async () => {
     const lines: string[] = [];

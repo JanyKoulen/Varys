@@ -5,8 +5,8 @@
 // stderr: "ready" once audio runs, then anything worth logging.
 //
 // Arguments: --microphone NAME and --speaker NAME pick the devices whose names contain NAME;
-// otherwise it uses the ones Windows has as default. --list says "devices <json>" on stdout
-// with the microphones and speakers Windows has, each with its name, and exits.
+// otherwise it uses the ones Windows has as default, and Windows moves it along when those
+// change.
 //
 // It uses the waveIn and waveOut functions every Windows has, so it needs nothing installed:
 // Varys builds it once with the C# compiler that comes with Windows (.NET Framework 4). It is
@@ -117,45 +117,7 @@ static class VarysAudio {
     }
   }
 
-  /** A string as JSON writes it, in quotes. */
-  static string Json(string text) {
-    var json = new System.Text.StringBuilder("\"");
-    foreach (char c in text) {
-      if (c == '"' || c == '\\') json.Append('\\').Append(c);
-      else if (c < ' ') json.AppendFormat("\\u{0:x4}", (int)c);
-      else json.Append(c);
-    }
-    return json.Append('"').ToString();
-  }
-
-  /** Says the microphones and speakers Windows has, as one "devices" line. */
-  static void List() {
-    // Device names in any language, as Varys reads them.
-    Console.OutputEncoding = new System.Text.UTF8Encoding(false);
-    var entries = new System.Collections.Generic.List<string>();
-    uint inputs = waveInGetNumDevs();
-    for (uint i = 0; i < inputs; i++) {
-      WaveInCaps caps = new WaveInCaps();
-      if (waveInGetDevCaps(new UIntPtr(i), ref caps, (uint)Marshal.SizeOf(typeof(WaveInCaps))) != 0) continue;
-      if (caps.Name == null) continue;
-      entries.Add("{\"uid\":" + Json(caps.Name) + ",\"name\":" + Json(caps.Name) + ",\"input\":true,\"output\":false}");
-    }
-    uint outputs = waveOutGetNumDevs();
-    for (uint i = 0; i < outputs; i++) {
-      WaveOutCaps caps = new WaveOutCaps();
-      if (waveOutGetDevCaps(new UIntPtr(i), ref caps, (uint)Marshal.SizeOf(typeof(WaveOutCaps))) != 0) continue;
-      if (caps.Name == null) continue;
-      entries.Add("{\"uid\":" + Json(caps.Name) + ",\"name\":" + Json(caps.Name) + ",\"input\":false,\"output\":true}");
-    }
-    Console.Out.WriteLine("devices [" + string.Join(",", entries.ToArray()) + "]");
-    Console.Out.Flush();
-  }
-
   static int Main(string[] args) {
-    if (Array.IndexOf(args, "--list") >= 0) {
-      List();
-      return 0;
-    }
     string microphone = null;
     string speaker = null;
     for (int i = 0; i + 1 < args.Length; i += 2) {

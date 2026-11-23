@@ -1,14 +1,7 @@
 import type { ChildProcess } from "node:child_process";
-import { defined } from "../core/defined.js";
 import { errorMessage } from "../core/unknown.js";
 import type { AudioBackend, ComputerAudioSettings } from "./audio-backend.js";
-import type {
-  AudioPeer,
-  CallAudio,
-  LocalAudioDevice,
-  LocalAudioRoute,
-  LocalAudioRoutes,
-} from "./call-audio.js";
+import type { AudioPeer, CallAudio } from "./call-audio.js";
 import {
   createPcm16Reader,
   createRestarts,
@@ -31,9 +24,6 @@ export const COMPUTER_AUDIO_NAME = "Computer speakers and mic";
 /** The Windows helper's exit code when it can't open the microphone or speaker. */
 const EXIT_NO_DEVICE = 2;
 
-/** How often the computer's microphones and speakers are looked at again. */
-const DEVICES_MS = 10_000;
-
 /** How often audio that keeps stopping is tried again, once quick tries didn't help. */
 const SLOW_RESTART_MS = 60_000;
 
@@ -44,8 +34,6 @@ export interface ComputerAudioOptions {
   backend: AudioBackend;
   log: (line: string) => void;
   now?: () => number;
-  /** How often the devices are looked at again; for tests. */
-  devicesMs?: number;
 }
 
 /** Lines the sound tools print that say nothing new: Varys pausing between sentences. */
@@ -70,19 +58,12 @@ export function createComputerAudioPeer(options: ComputerAudioOptions): Computer
   let startedAt = 0;
   let stopPacer: (() => void) | undefined;
   let restart: ReturnType<typeof setTimeout> | undefined;
-  /** A start again waiting for the backend to recover, until a reroute or closing calls it off. */
+  /** A start again waiting for the backend to recover, until closing calls it off. */
   let recovering: object | undefined;
   /** Whether it said it keeps stopping, until it is heard again. */
   let slow = false;
   /** Why it last couldn't recover, said once until it changes or audio is heard again. */
   let unrecovered: string | undefined;
-  /** The computer's microphones and speakers, as the sound system last said. */
-  let devices: LocalAudioDevice[] = [];
-  const deviceListeners = new Set<() => void>();
-  let lookAgain: ReturnType<typeof setInterval> | undefined;
-  let route: LocalAudioRoute = {};
-  /** Moving to other devices: one at a time, the latest wins. */
-  let moving = Promise.resolve();
 
   const stopProcesses = () => {
     const current = running;
@@ -101,7 +82,6 @@ export function createComputerAudioPeer(options: ComputerAudioOptions): Computer
     if (closed) return;
     closed = true;
     cancelRestart();
-    clearInterval(lookAgain);
     stopProcesses();
     void backend.close?.().catch(() => {});
     for (const handler of closeHandlers) handler();
@@ -216,58 +196,11 @@ export function createComputerAudioPeer(options: ComputerAudioOptions): Computer
     );
   };
 
-  const lookAtDevices = async () => {
-    const listed = await backend.devices?.().catch(() => undefined);
-    if (listed === undefined || closed) return;
-    const before = JSON.stringify(devices);
-    devices = listed;
-    if (JSON.stringify(listed) !== before) for (const listener of deviceListeners) listener();
-  };
-
-  const routes: LocalAudioRoutes | undefined =
-    backend.devices === undefined || backend.reroute === undefined
-      ? undefined
-      : {
-          devices: () => devices,
-          onDevices(listener) {
-            deviceListeners.add(listener);
-            return () => deviceListeners.delete(listener);
-          },
-          use(next) {
-            if (next.microphone === route.microphone && next.speaker === route.speaker) return;
-            route = { ...next };
-            const wanted = route;
-            moving = moving.then(async () => {
-              if (closed || wanted !== route) return;
-              const name = (id: string | undefined, role: string) =>
-                id === undefined
-                  ? `the default ${role}`
-                  : (devices.find((device) => device.uid === id)?.name ?? id);
-              log(
-                `Computer audio now uses ${name(wanted.microphone, "microphone")} and ${name(wanted.speaker, "speaker")}`,
-              );
-              const wasRunning = running !== undefined;
-              stopProcesses();
-              cancelRestart();
-              await backend.reroute?.(wanted).catch((error: unknown) => {
-                log(`Computer audio couldn't switch devices: ${errorMessage(error)}`);
-              });
-              if (wasRunning || audio !== undefined) launch();
-            });
-          },
-        };
-
   return {
     echoCancelling: backend.echoCancelling,
-    ...defined({ routes }),
     start(callAudio) {
       audio = callAudio;
       launch();
-      if (routes !== undefined) {
-        void lookAtDevices();
-        lookAgain = setInterval(() => void lookAtDevices(), options.devicesMs ?? DEVICES_MS);
-        lookAgain.unref?.();
-      }
     },
     onClose(handler) {
       closeHandlers.add(handler);
