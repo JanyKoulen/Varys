@@ -23,6 +23,10 @@ import {
 import { findSystemVoice } from "../voice/text-to-speech/system.js";
 import { withSpeechFallback, withTranscriptionFallback } from "./voice-fallback.js";
 
+// Picks how Varys speaks and hears at start: the voice and transcription config.json names, a local
+// one behind each cloud one when its models are installed, and a plain warning, not silence, when a
+// key is missing or turned down.
+
 export interface VoiceChoice {
   textToSpeech?: TextToSpeech;
   speechToText?: SpeechToText;

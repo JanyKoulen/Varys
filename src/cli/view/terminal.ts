@@ -25,6 +25,11 @@ import { nextDevice } from "./overlays.js";
 import { renderBoot, renderView } from "./render.js";
 import { colorLevel, type Theme, themes, withoutControls } from "./text.js";
 
+// The terminal view `varys` opens: it reads the running Varys's state over the control endpoint
+// (app/view-source.ts gathers it), draws a frame with render.ts several times a second, and turns
+// keys into actions such as pairing a phone, picking a device or opening a session. The panels are
+// drawn in agents.ts, flow.ts, panels.ts and overlays.ts.
+
 /** A key as Node's readline reports it. */
 export interface Key {
   name?: string;

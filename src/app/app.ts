@@ -69,6 +69,12 @@ import { createSessionHooks } from "./session-hooks.js";
 import { createSpeaking } from "./speaking.js";
 import { createWaits } from "./waits.js";
 
+// The running Varys: the one object every part of `varys start` reaches the others through. It
+// loads the routines and sends every event to them and to the recent-events log; everything Varys
+// says goes through speaking.ts; agents' requests from the control endpoint (say, ask, approve,
+// when, look, tell) are answered here with the help of asking.ts, approvals.ts, waits.ts and
+// session-hooks.ts. start.ts builds it; nothing below this folder knows it exists.
+
 /** Told to a routine that runs while the user is already talking with Varys. */
 const alreadyTalking =
   "The user is already talking with Varys right now and has been greeted. Don't greet or " +

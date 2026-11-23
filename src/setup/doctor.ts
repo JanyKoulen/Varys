@@ -61,6 +61,11 @@ import {
   readServiceKey,
 } from "./service-key.js";
 
+// `varys doctor`: checks every piece Varys needs (config.json, the agents and their hooks, keys,
+// models, routines, the profile, what Varys has learned of the user's voice and face, a running
+// Varys and its devices, and on a Mac the microphone and the permissions Varys's chats use) and
+// prints a plain fix for each one that's wrong. It changes nothing.
+
 export type AgentName = "claude-code" | "codex";
 
 /** How far Varys got learning the user's voice or face. */

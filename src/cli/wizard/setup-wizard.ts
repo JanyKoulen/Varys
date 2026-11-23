@@ -42,6 +42,10 @@ import { type SoundCheckDependencies, soundCheckAlone } from "./steps/sound-chec
 import { welcomeStep } from "./steps/welcome.js";
 import { type TryItDependencies, tryIt } from "./try-it.js";
 
+// The first-run setup in the terminal, step by step: each question is a file in steps/, drawn with
+// prompts.ts, and parts.ts lets `varys setup <part>` run one of them alone. The work itself
+// (folders, config.json, models, hooks) is done by src/setup; this file only asks and shows.
+
 export interface WizardDependencies {
   paths: VarysPaths;
   env: NodeJS.ProcessEnv;

@@ -4,6 +4,9 @@ import type {
   LiveVoiceSession,
 } from "../conversation/live-voice-parts.js";
 
+// Keeps conversations going when the live voice can't connect: they go on with speech-to-text on
+// this computer, and the live voice is tried again a few minutes later.
+
 type ConversationVoice = LiveVoiceParts["conversation"];
 
 export interface LiveVoiceFallbackOptions {

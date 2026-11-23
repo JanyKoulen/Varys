@@ -66,6 +66,10 @@ import {
   whenResponseSchema,
 } from "./control-protocol.js";
 
+// How the command line and the MCP server reach a running Varys: reads `control.json` for its port
+// and token, sends one request, checks the answer against control-protocol.ts, and says plainly
+// when Varys isn't running.
+
 /** Time allowed for Varys to wait for a reply in progress and say the question. */
 const askSpeakingMs = 120_000;
 /** Today's chat answering typed words: as long as a spoken request may take, and a question. */

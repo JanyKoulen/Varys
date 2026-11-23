@@ -1,3 +1,7 @@
+// Text for the terminal view: its colours and themes, how wide a line really is on screen (wide and
+// combining characters, emoji), and cutting or wrapping lines to fit without breaking the terminal
+// with stray control characters.
+
 /** How many colours the terminal shows: none, the basic 16, 256, or any (24-bit). */
 export type ColorLevel = "none" | "basic" | "256" | "true";
 

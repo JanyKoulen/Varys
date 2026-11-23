@@ -56,6 +56,12 @@ import {
   whenRequestSchema,
 } from "./control-protocol.js";
 
+// The control endpoint: a small HTTP server on 127.0.0.1 inside the running Varys, which the
+// command line (`varys say`, `varys ask`, ...) and the MCP server reach it through. It writes its
+// port and a random token to `~/.varys/control.json`; every request needs that token and must come
+// from this computer. Each request is checked against control-protocol.ts and answered by the app's
+// `ControlHandlers`.
+
 export interface ControlHandlers {
   /** Resolves once said, or with why an agent's line waits, when it does. */
   say(

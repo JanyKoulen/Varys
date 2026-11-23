@@ -2,6 +2,9 @@ import type { AudioChunk, AudioStream, SpeechToText, TextToSpeech } from "../cor
 import { errorMessage } from "../core/unknown.js";
 import { SpeechStalled } from "../voice/audio.js";
 
+// Keeps Varys speaking and hearing when a cloud voice or transcription fails: the local one takes
+// over at once, and the cloud one is tried again after a while.
+
 export interface FallbackOptions {
   /** e.g. "OpenAI voice" and "local Kokoro voice", used in the log line. */
   primaryLabel: string;

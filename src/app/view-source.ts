@@ -13,6 +13,10 @@ import type { Places, Role } from "../server/places.js";
 import { decodeJpeg, encodeJpeg, fitWithin, resizeRgb } from "../vision/image.js";
 import type { App } from "./app.js";
 
+// What the terminal view of `varys start` shows, read from the running app: the voice state, places
+// and their devices, microphone levels, the user's sessions and tasks, what was said lately and the
+// routines with when they run next. cli/view draws it; this only gathers it.
+
 export interface ViewSourceParts {
   /** Undefined until the app has started. */
   app: () => App | undefined;

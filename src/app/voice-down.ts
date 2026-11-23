@@ -1,5 +1,8 @@
 import type { KeyCheck } from "../setup/key-check.js";
 
+// The one line Varys says and shows when the live voice drops a conversation by itself: what went
+// wrong (a key OpenAI turned down, no credit, no network) and the one thing to do about it.
+
 export interface VoiceDownOptions {
   /** Asks OpenAI whether the key works, to tell a key it turns down from a network that is down. */
   checkKey: () => Promise<KeyCheck>;

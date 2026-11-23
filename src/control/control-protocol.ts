@@ -3,6 +3,10 @@ import { z } from "zod";
 import { retryFileName, type VarysPaths } from "../core/paths.js";
 import { maxLookBackMinutes } from "../senses/moment.js";
 
+// The contract between the running Varys and the programs that reach it: every request and response
+// of the control endpoint, as zod schemas. The command line, the MCP server and the endpoint all
+// import it, so a change here is a change to all three.
+
 /**
  * The running Varys process listens on 127.0.0.1 for the `varys` CLI and MCP server. It writes
  * its port and a random token to this file (mode 600), so other users, other machines and web

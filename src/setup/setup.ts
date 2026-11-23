@@ -28,6 +28,10 @@ import type { Exec } from "./plugin.js";
 import { hasKeySlot } from "./service-key.js";
 import { applyStarters, starterRoutines } from "./starter-routines.js";
 
+// `varys setup`: makes the folders and config.json, downloads the local models, offers starter
+// routines and connects the user's agents (MCP server, skill, hooks), then runs the doctor. It is
+// safe to run again: it keeps what is there and repairs what is stale.
+
 export interface SetupOptions {
   /** How Varys hears and speaks, when typed (--local); a new config.json uses OpenAI's voices. */
   mode?: SpeechMode;
