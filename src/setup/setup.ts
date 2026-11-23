@@ -164,7 +164,9 @@ export async function setup(options: SetupOptions, deps: SetupDependencies): Pro
       ready.push(agent.id);
     } else if (agent.id === "claude-code" || agent.id === "codex") {
       // The others are optional, and most people have none of them.
-      say(`${agent.label}: ${agent.reason ?? "not available"}; skipped.`);
+      const why = agent.reason ?? "not available";
+      // "Codex is not installed …", not "Codex: Codex is not installed …".
+      say(`${why.startsWith(agent.label) ? why : `${agent.label}: ${why}`}; skipped.`);
     }
   }
 

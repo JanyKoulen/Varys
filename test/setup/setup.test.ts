@@ -237,7 +237,7 @@ describe("setup", () => {
     expect(lines).toContain(
       `Installed the Varys plugin in Claude Code: its tools, hooks and skill, from ${join("/opt/varys", "plugin")}.`,
     );
-    expect(lines).toContain("Codex: Codex is not installed; skipped.");
+    expect(lines).toContain("Codex is not installed; skipped.");
     expect(errors).toEqual([]);
     expect(verified).toBe(1);
     expect(lines).toContain("Setup finished.");

@@ -32,6 +32,7 @@ import type { Output } from "../core/output.js";
 import type { VarysPaths } from "../core/paths.js";
 import { traceFilePath } from "../core/trace-file.js";
 import { errorMessage, recordOrEmpty } from "../core/unknown.js";
+import { listed } from "../core/words.js";
 import { profileFileName, profileMaxChars } from "../memory/profile.js";
 import { loadRoutines } from "../routines/load.js";
 import { parseVisionConfig } from "../vision/config.js";
@@ -440,9 +441,10 @@ async function checkHooks(
   }
   if (ready.has("codex") && (await exists(dirname(locations.codexConfig)))) {
     if (hooks.codexTaken !== undefined) {
+      // Codex allows one notify program; the user's stays, and a Stop hook tells Varys instead.
       note(
-        `Codex already runs its own notify program (${hooks.codexTaken}) and allows only one, ` +
-          "so Varys left it as it is and hears when a Codex turn ends from a hook instead.",
+        `Codex keeps your own notify program (${hooks.codexTaken}); Varys hears when a Codex ` +
+          "turn ends from its hook instead.",
       );
     } else if (!hooks.codex) {
       problem("Codex's notification isn't installed.", hookFix);
@@ -606,40 +608,49 @@ async function checkRoutines(
   { pass, note, problem }: Report,
 ): Promise<void> {
   const routines = await loadRoutines(paths.routines);
+  const enabled = routines.routines.filter((routine) => routine.enabled);
   if (routines.problems.length > 0) {
     const count = routines.problems.length;
     problem(`${count} routine${count === 1 ? " has" : "s have"} problems.`, "run `varys check`.");
   } else {
-    pass(`${routines.routines.length} routine${routines.routines.length === 1 ? "" : "s"} OK`);
+    const count = routines.routines.length;
+    const names = enabled.length === 0 ? "" : `: ${listed(enabled.map((each) => each.name))}`;
+    pass(`${count} routine${count === 1 ? "" : "s"} OK${names}`);
   }
-  for (const routine of routines.routines) {
-    if (!routine.enabled) continue;
+  // Which agent and model each runs on, one line for the routines that share them; then what
+  // keeps a routine from running, or from being heard at once.
+  const runsOn = new Map<string, string[]>();
+  const notes: string[] = [];
+  for (const routine of enabled) {
     const agent = routine.agent ?? defaultAgent;
-    const model = routine.model ?? models[agent as AgentName] ?? "its default model";
-    const label = agentLabel(agent);
+    const file = join(paths.routines, `${routine.name}.md`);
     if (agent === noAgentId) {
-      note(
+      notes.push(
         `Routine ${routine.name} never runs: it names no agent, and Varys starts none. Give it an ` +
           "`agent:` line, or set agent.default in config.json.",
       );
       continue;
     }
-    const greets =
-      routine.greeting === undefined ? "" : `, greets at once with "${routine.greeting}"`;
-    note(`Routine ${routine.name}: ${label} on ${model}${greets}`);
+    const model = routine.model ?? models[agent as AgentName] ?? "its default model";
+    const on = `${agentLabel(agent)} on ${model}`;
+    runsOn.set(on, [...(runsOn.get(on) ?? []), routine.name]);
     if (routine.trigger.on === "user_said" && routine.trigger.phrases === undefined) {
-      note(
-        `  ${routine.name} never runs: conversations answer what you say now. Delete ` +
-          `${join(paths.routines, `${routine.name}.md`)}, or give it \`phrases\` to run on.`,
+      notes.push(
+        `Routine ${routine.name} never runs: conversations answer what you say now. Delete ` +
+          `${file}, or give it \`phrases\` to run on.`,
       );
     }
     if (routine.trigger.on === "person_entered" && routine.greeting === undefined) {
-      note(
-        `  You hear nothing from ${routine.name} until the agent finishes. Add a line like ` +
-          '`greeting: "Welcome back"` to its front matter to be greeted the moment you\'re seen.',
+      notes.push(
+        `Tip: ${routine.name} says nothing until its agent finishes. To be greeted the moment ` +
+          `you walk in, add \`greeting: "Welcome back"\` to the top of ${file}.`,
       );
     }
   }
+  for (const [on, names] of runsOn) {
+    note(`${listed(names)} run${names.length === 1 ? "s" : ""} with ${on}`);
+  }
+  for (const line of notes) note(line);
 }
 
 /** The profile fits in what reaches the agent. */
@@ -722,7 +733,7 @@ async function checkMacSwitches(deps: DoctorDependencies, { pass, note }: Report
     if (on === true) pass(`Mac ${permission.title}: on, so Varys's chats can ${permission.gives}`);
     else if (on === false) {
       note(
-        `Mac ${permission.title}: off, so Varys's chats can't ${permission.gives}; \`varys permissions\` turns it on`,
+        `Mac ${permission.title}: off, so Varys's chats can't ${permission.gives}; \`varys permissions\` turns it on.`,
       );
     }
   }
@@ -845,7 +856,9 @@ async function checkPlaces(deps: DoctorDependencies, { pass, note, problem }: Re
       pass(`${place.name}: ${parts.join(", ")}`);
     }
     if (place.using.camera === undefined) {
-      note(`${place.name} has no camera, so walk-in and leave routines don't fire there.`);
+      note(
+        `${place.name} has no camera, so routines that watch for people coming and going don't fire there.`,
+      );
     }
   }
 }
@@ -971,8 +984,8 @@ async function checkInboxes(deps: DoctorDependencies, { pass, note }: Report) {
   );
   if (open.length === 0) {
     note(
-      "No Claude Code session is open, so no inbox was checked. Open one, send it a prompt " +
-        "and run `varys doctor` again.",
+      "No Claude Code session is open to check. To check that sessions take your words, open " +
+        "one, send it a prompt and run `varys doctor` again.",
     );
     return;
   }
@@ -987,7 +1000,7 @@ async function checkInboxes(deps: DoctorDependencies, { pass, note }: Report) {
     } else if (await probe(agent.socket)) {
       reachable.push(agent.name);
     } else {
-      note(`${agent.name}'s inbox doesn't answer; the session may have closed.`);
+      note(`${agent.name} doesn't answer; the session may have closed.`);
     }
   }
   if (reachable.length > 0) pass(`Sessions that take your words: ${reachable.join(", ")}`);

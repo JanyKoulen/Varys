@@ -218,7 +218,42 @@ describe("agent hooks", () => {
     await writeFile(join(home, ".codex", "config.toml"), config);
     await install();
     expect(await readFile(join(home, ".codex", "config.toml"), "utf8")).toBe(config);
-    expect(lines.join("\n")).toContain("already has a notify program");
+    expect(lines.join("\n")).toContain("Codex keeps your own notify program");
+  });
+
+  it("reads a notify program written over several lines", async () => {
+    await mkdir(join(home, ".codex"));
+    const config =
+      'notify = [\n  "terminal-notifier", # Codex\n  \'-title\',\n  "Codex",\n]\nmodel = "gpt-6"\n';
+    await writeFile(join(home, ".codex", "config.toml"), config);
+    await install();
+    expect(await readFile(join(home, ".codex", "config.toml"), "utf8")).toBe(config);
+    expect(await hookStatus(locations(), cli)).toMatchObject({
+      codex: false,
+      codexTaken: "terminal-notifier -title Codex",
+    });
+  });
+
+  it("knows its own notify program when Codex wrote it over several lines", async () => {
+    await mkdir(join(home, ".codex"));
+    const old = ["node", "/old/varys/dist/cli/main.js", "notify", "--source", "codex"];
+    const lines = old.map((part) => `  ${JSON.stringify(part)},\n`).join("");
+    await writeFile(
+      join(home, ".codex", "config.toml"),
+      `notify = [\n${lines}]\nmodel = "gpt-6"\n`,
+    );
+    expect(await hookStatus(locations(), cli)).toMatchObject({
+      codex: true,
+      codexCurrent: false,
+      codexRuns: "/old/varys/dist/cli/main.js",
+    });
+    await install();
+    expect(await readFile(join(home, ".codex", "config.toml"), "utf8")).toBe(
+      `${codexNotifyLine(cli)}\nmodel = "gpt-6"\n`,
+    );
+    expect(await hookStatus(locations(), cli)).toMatchObject({ codex: true, codexCurrent: true });
+    await remove();
+    expect(await readFile(join(home, ".codex", "config.toml"), "utf8")).toBe('model = "gpt-6"\n');
   });
 
   it("follows CLAUDE_CONFIG_DIR and CODEX_HOME", () => {

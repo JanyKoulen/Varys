@@ -162,8 +162,8 @@ describe("doctor", () => {
       "✓ Claude Code hooks installed",
       "✓ Local voices: no OpenAI key needed",
       "✓ Local models installed (1)",
-      "✓ 1 routine OK",
-      '- Routine walk-in: Claude Code on haiku, greets at once with "Welcome back"',
+      "✓ 1 routine OK: walk-in",
+      "- walk-in runs with Claude Code on haiku",
       "✓ Profile: 10 of 2000 characters",
       "✓ Knows your voice (4 samples)",
       "✓ Knows your face (5 samples)",
@@ -406,12 +406,13 @@ describe("doctor", () => {
       "---\non: person_entered\nagent: codex\n---\nSay hello.\n",
     );
     expect(await doctor(deps())).toBe(0);
-    expect(lines).toContain(
-      '- Routine walk-in: Claude Code on haiku, greets at once with "Welcome back"',
+    expect(lines).toContain("✓ 2 routines OK: hello and walk-in");
+    expect(lines).toContain("- walk-in runs with Claude Code on haiku");
+    expect(lines).toContain("- hello runs with Codex on its default model");
+    expect(lines.join("\n")).toContain(
+      `- Tip: hello says nothing until its agent finishes. To be greeted the moment you walk in, add \`greeting: "Welcome back"\` to the top of ${join(routines, "hello.md")}.`,
     );
-    expect(lines).toContain("- Routine hello: Codex on its default model");
-    expect(lines.join("\n")).toContain("You hear nothing from hello until the agent finishes");
-    expect(lines.join("\n")).not.toContain("You hear nothing from walk-in");
+    expect(lines.join("\n")).not.toContain("Tip: walk-in");
   });
 
   it("finds pieces that point at another copy of Varys and other problems", async () => {
@@ -529,7 +530,7 @@ describe("doctor", () => {
       "  Fix: open the console and pick one under Microphone, camera and speaker, or run `varys use <mic|camera|speaker> <device>`.",
     ]);
     expect(lines).toContain(
-      "- Garage has no camera, so walk-in and leave routines don't fire there.",
+      "- Garage has no camera, so routines that watch for people coming and going don't fire there.",
     );
   });
 
@@ -700,7 +701,7 @@ describe("doctor", () => {
     expect(probed).toEqual(["/s/a", "/s/b"]);
     const text = lines.join("\n");
     expect(text).toContain("✓ Sessions that take your words: api");
-    expect(text).toContain("- web's inbox doesn't answer; the session may have closed.");
+    expect(text).toContain("- web doesn't answer; the session may have closed.");
     expect(text).toContain("- old can't take messages. Restart it after `varys hooks install`");
     expect(text).not.toContain("gone");
     expect(text).not.toContain("cx");
@@ -709,7 +710,7 @@ describe("doctor", () => {
   it("says when no session is open to check", async () => {
     await healthy();
     expect(await doctor(deps({ agents: async () => [] }))).toBe(0);
-    expect(lines.join("\n")).toContain("No Claude Code session is open, so no inbox was checked.");
+    expect(lines.join("\n")).toContain("No Claude Code session is open to check.");
   });
 
   it("reports a missing MCP server, missing hooks, a missing agent and dark sensors", async () => {
@@ -788,8 +789,8 @@ describe("doctor", () => {
     await writeFile(codexConfig, 'notify = ["terminal-notifier"]\n');
     expect(await doctor(codex)).toBe(2);
     expect(lines.join("\n")).toContain(
-      'Codex already runs its own notify program (notify = ["terminal-notifier"]) and allows only one, ' +
-        "so Varys left it as it is and hears when a Codex turn ends from a hook instead.",
+      "Codex keeps your own notify program (terminal-notifier); Varys hears when a Codex turn " +
+        "ends from its hook instead.",
     );
   });
 

@@ -61,7 +61,7 @@ describe("doctor scenes", () => {
     );
     expect(lines).toContain("✓ Sessions that take your words: game");
     const text = lines.join("\n");
-    expect(text).toContain("- api's inbox doesn't answer; the session may have closed.");
+    expect(text).toContain("- api doesn't answer; the session may have closed.");
     expect(text).toContain("- old can't take messages.");
     // Checking sent nothing.
     expect(game.inbox).toEqual([]);

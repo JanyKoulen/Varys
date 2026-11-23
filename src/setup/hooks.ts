@@ -176,8 +176,85 @@ export function codexNotifyLine(cli: readonly string[]): string {
   return `notify = [${parts.join(", ")}]`;
 }
 
-const notifyLine = /^[ \t]*notify[ \t]*=.*$/m;
-const varysNotifyLine = /^[ \t]*notify[ \t]*=.*"--source",\s*"codex".*\n?/m;
+/** Codex's `notify` key among the root keys: its text, where it starts, and the program it runs. */
+interface NotifyKey {
+  /** The whole key, up to and with its line's end; an array may span several lines. */
+  text: string;
+  index: number;
+  /** The program and its arguments, or undefined when the value isn't an array of strings. */
+  program: string[] | undefined;
+}
+
+const notifyStart = /^[ \t]*notify[ \t]*=[ \t]*/m;
+/** What may sit between an array's strings: spaces, line ends, commas and comments. */
+const arrayFiller = /^(?:\s|,|#[^\n]*)*/;
+/** A TOML string: basic, with JSON's escapes, or literal, in single quotes. */
+const tomlString = /^(?:"((?:[^"\\\n]|\\.)*)"|'([^'\n]*)')/;
+
+/**
+ * Finds `notify` in Codex's root keys. Varys writes it on one line, but Codex and other tools
+ * may write the array over several, one string a line.
+ */
+function findNotify(root: string): NotifyKey | undefined {
+  const start = notifyStart.exec(root);
+  if (start === null) return undefined;
+  const valueAt = start.index + start[0].length;
+  const program = root.startsWith("[", valueAt) ? readArray(root, valueAt + 1) : undefined;
+  const valueEnd = program?.end ?? valueAt;
+  const lineEnd = root.indexOf("\n", valueEnd);
+  const end = lineEnd === -1 ? root.length : lineEnd + 1;
+  return { text: root.slice(start.index, end), index: start.index, program: program?.strings };
+}
+
+/** The strings of a TOML array from just after its `[`, and where it ends; undefined if it isn't one. */
+function readArray(text: string, from: number): { strings: string[]; end: number } | undefined {
+  const strings: string[] = [];
+  let at = from;
+  for (;;) {
+    at += arrayFiller.exec(text.slice(at))?.[0].length ?? 0;
+    if (text.startsWith("]", at)) return { strings, end: at + 1 };
+    const found = tomlString.exec(text.slice(at));
+    if (found === null) return undefined;
+    if (found[2] !== undefined) strings.push(found[2]);
+    else {
+      try {
+        strings.push(JSON.parse(`"${found[1] ?? ""}"`) as string);
+      } catch {
+        return undefined;
+      }
+    }
+    at += found[0].length;
+  }
+}
+
+/** Varys's own notify program: any copy of Varys, run with `notify --source codex`. */
+function isVarysNotify(key: NotifyKey | undefined): key is NotifyKey {
+  const program = key?.program ?? [];
+  return program.some(
+    (part, index) => part === "--source" && program[index + 1] === "codex" && index > 0,
+  );
+}
+
+/** Varys's notify program, run by this copy of Varys. */
+function runsThisCopy(key: NotifyKey | undefined, cli: readonly string[]): boolean {
+  const wanted = [...cli, "notify", "--source", "codex"];
+  const program = key?.program;
+  return program?.length === wanted.length && program.every((part, i) => part === wanted[i]);
+}
+
+/** The program a notify key runs, as a person would type it, e.g. `terminal-notifier -title Codex`. */
+function notifyProgram(key: NotifyKey): string {
+  if (key.program === undefined) return key.text.trim();
+  return key.program
+    .map((part) => (/^[\w./:@%+=-]+$/.test(part) ? part : JSON.stringify(part)))
+    .join(" ");
+}
+
+/** The root keys with the notify key replaced by `line`, or taken out when it is empty. */
+function replaceNotify(root: string, key: NotifyKey, line: string): string {
+  return root.slice(0, key.index) + line + root.slice(key.index + key.text.length);
+}
+
 /** A TOML table header, e.g. `[mcp_servers.varys]` or `[[hooks.Stop]]`. */
 const tableHeader = /^[ \t]*\[\[?[\w."' -]+\]\]?[ \t]*(?:#.*)?$/m;
 
@@ -197,20 +274,21 @@ type CodexResult = "added" | "removed" | "unchanged" | "taken";
 async function updateCodex(path: string, cli: readonly string[] | undefined): Promise<CodexResult> {
   const { bom, root, tables } = tomlParts((await exists(path)) ? await readFile(path, "utf8") : "");
   const save = (newRoot: string) => writePrivateFile(path, `${bom}${newRoot}${tables}`);
-  const ours = varysNotifyLine.test(root);
+  const key = findNotify(root);
+  const ours = isVarysNotify(key);
   if (cli === undefined) {
     if (!ours) return "unchanged";
-    await save(root.replace(varysNotifyLine, ""));
+    await save(replaceNotify(root, key, ""));
     return "removed";
   }
   const line = codexNotifyLine(cli);
   if (ours) {
-    if (root.includes(line)) return "unchanged";
-    await save(root.replace(varysNotifyLine, `${line}\n`));
+    if (runsThisCopy(key, cli)) return "unchanged";
+    await save(replaceNotify(root, key, `${line}\n`));
     return "added";
   }
   // The user already has a notify program, and Codex only allows one.
-  if (notifyLine.test(root)) return "taken";
+  if (key !== undefined) return "taken";
   // Root keys come before the first [table] in TOML.
   await save(`${line}\n${root}`);
   return "added";
@@ -302,7 +380,7 @@ export async function updateHooks({
       taken = result === "taken";
       if (taken) {
         say(
-          `Codex already has a notify program in ${locations.codexConfig}; left it as it is, and Varys hears when a turn ends from a hook instead.`,
+          `Codex keeps your own notify program in ${locations.codexConfig}; Varys hears when a Codex turn ends from its hook instead.`,
         );
       } else if (result === "unchanged") {
         say(`Codex notifications: ${cli === undefined ? "none to remove" : "already installed"}.`);
@@ -364,7 +442,7 @@ export interface HookState {
   codexRuns?: string;
   /** Hook events this copy of Varys installs that have no Varys hook yet, e.g. from an older setup. */
   claudeMissing?: string[];
-  /** Codex has someone else's notify program (this line), and it only allows one. */
+  /** Codex runs someone else's notify program (this one), and it only allows one. */
   codexTaken?: string;
   /** Codex's hooks.json has Varys's hooks. */
   codexHooks: boolean;
@@ -396,14 +474,16 @@ export async function hookStatus(
   const claude = await readSettings(locations.claudeSettings);
   const installed = recordOrEmpty(claude.json.hooks);
   // Only root keys: a `notify` inside a table is another setting.
-  const codexText = tomlParts(
-    (await exists(locations.codexConfig)) ? await readFile(locations.codexConfig, "utf8") : "",
-  ).root;
+  const notify = findNotify(
+    tomlParts(
+      (await exists(locations.codexConfig)) ? await readFile(locations.codexConfig, "utf8") : "",
+    ).root,
+  );
   const codexFile = await readSettings(locations.codexHooks);
   const codexInstalled = recordOrEmpty(codexFile.json.hooks);
   const state: HookState = {
     claude: allClaudeEvents.some((event) => hasVarys(installed[event])),
-    codex: varysNotifyLine.test(codexText),
+    codex: isVarysNotify(notify),
     codexHooks: allCodexEvents.some((event) => hasVarys(codexInstalled[event], isCodexHook)),
   };
   if (claude.error !== undefined) state.claudeUnreadable = claude.error;
@@ -412,7 +492,7 @@ export async function hookStatus(
     state.claudeCurrent = claudeHooks(cli).every(([event, hook]) =>
       JSON.stringify(installed[event] ?? []).includes(JSON.stringify(hook.command)),
     );
-    state.codexCurrent = codexText.includes(codexNotifyLine(cli));
+    state.codexCurrent = runsThisCopy(notify, cli);
     const missing = allClaudeEvents.filter((event) => !hasVarys(installed[event]));
     if (state.claude && missing.length > 0) state.claudeMissing = missing;
     if (state.claude && !state.claudeCurrent) {
@@ -423,10 +503,10 @@ export async function hookStatus(
       if (runs !== undefined) state.claudeRuns = runs;
     }
     if (state.codex && !state.codexCurrent) {
-      const runs = varysEntryIn(varysNotifyLine.exec(codexText)?.[0] ?? "");
+      const runs = varysEntryIn(notify?.text ?? "");
       if (runs !== undefined) state.codexRuns = runs;
     }
-    const taken = state.codex ? undefined : notifyLine.exec(codexText)?.[0].trim();
+    const taken = state.codex ? undefined : notify && notifyProgram(notify);
     if (taken !== undefined) state.codexTaken = taken;
     state.codexHooksCurrent = codexHooks(cli, taken !== undefined).every(([event, hook]) =>
       JSON.stringify(codexInstalled[event] ?? []).includes(JSON.stringify(hook.command)),
