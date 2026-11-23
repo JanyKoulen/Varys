@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -6,6 +6,7 @@ import {
   type Capture,
   findInstallation,
   installerFolders,
+  missingVarysCommand,
   newestPublished,
   versionAt,
 } from "../../src/setup/installation.js";
@@ -64,6 +65,31 @@ describe("how this copy of Varys was installed", () => {
     const linked = join(home, "app", "lib", "node_modules", "varys");
     await symlink(checkout, linked);
     expect((await findInstallation(home, { root: checkout, env })).kind).toBe("checkout");
+  });
+
+  it("says why the terminal has no varys command: a clone run with npx, or a PATH to reload", async () => {
+    const bin = join(dir, "bin");
+    await mkdir(bin);
+    const clone = { kind: "checkout", root: join(dir, "Varys") } as const;
+    expect(await missingVarysCommand(clone, { PATH: bin }, "linux")).toBe("clone");
+    // npx's own folder, which has a varys for that run alone, isn't the terminal's.
+    const npx = join(dir, ".npm", "_npx", "a45d", "node_modules", ".bin");
+    await mkdir(npx, { recursive: true });
+    await writeFile(join(npx, "varys"), "#!/bin/sh\n");
+    await chmod(join(npx, "varys"), 0o755);
+    expect(await missingVarysCommand(clone, { PATH: `${npx}:${bin}` }, "linux")).toBe("clone");
+    const home = join(dir, ".varys");
+    const folders = installerFolders(home, { HOME: dir });
+    const installed = { kind: "installer", root: folders.package, folders } as const;
+    // Nothing to reload until install.sh made the command.
+    expect(await missingVarysCommand(installed, { PATH: bin }, "linux")).toBeUndefined();
+    await mkdir(join(dir, ".local", "bin"), { recursive: true });
+    await writeFile(folders.launcher, "#!/bin/sh\n");
+    expect(await missingVarysCommand(installed, { PATH: bin }, "linux")).toBe("new terminal");
+    // Once a terminal finds a varys command, there is nothing to say.
+    await writeFile(join(bin, "varys"), "#!/bin/sh\n");
+    await chmod(join(bin, "varys"), 0o755);
+    expect(await missingVarysCommand(clone, { PATH: bin }, "linux")).toBeUndefined();
   });
 
   it("knows npm's global packages, Homebrew's and npx's", async () => {

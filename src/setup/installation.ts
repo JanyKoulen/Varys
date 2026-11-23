@@ -1,7 +1,8 @@
 import { spawn } from "node:child_process";
-import { readFile, realpath } from "node:fs/promises";
+import { access, constants, readFile, realpath } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, delimiter, dirname, join, sep } from "node:path";
+import { pathKey } from "../agents/environment.js";
 import { programToStart, runCommand } from "../agents/process.js";
 import { exists } from "../core/files.js";
 import { isRecord } from "../core/unknown.js";
@@ -77,6 +78,49 @@ export async function findInstallation(
     if (process.platform === "win32") return { kind: "npm", root, prefix: lib };
   }
   return { kind: "elsewhere", root };
+}
+
+/** Whether a terminal with this `env` finds a `varys` command on its PATH. */
+export async function varysOnPath(
+  env: NodeJS.ProcessEnv,
+  platform: NodeJS.Platform = process.platform,
+): Promise<boolean> {
+  const names =
+    platform === "win32" ? ["varys.cmd", "varys.exe", "varys.bat", "varys.ps1"] : ["varys"];
+  // `npx varys` runs with npm's own folders first on the PATH, one of which has a `varys` it
+  // made for that run alone; the terminal it was typed in has none of them.
+  const folders = (env[pathKey(env)] ?? "")
+    .split(delimiter)
+    .filter((folder) => folder !== "" && !/[\\/]node_modules[\\/]\.bin[\\/]?$/.test(folder));
+  const runs = (file: string) =>
+    access(file, constants.X_OK).then(
+      () => true,
+      () => false,
+    );
+  for (const folder of folders) {
+    for (const name of names) if (await runs(join(folder, name))) return true;
+  }
+  return false;
+}
+
+/** Why the user's terminal has no `varys` command. */
+export type MissingCommand = "clone" | "new terminal";
+
+/**
+ * Why the user's terminal has no `varys` command, when it has none: a clone run with `npx varys`
+ * never made one, and install.sh's is on the PATH only in a terminal opened after it added it.
+ */
+export async function missingVarysCommand(
+  installation: Installation,
+  env: NodeJS.ProcessEnv,
+  platform: NodeJS.Platform = process.platform,
+): Promise<MissingCommand | undefined> {
+  if (await varysOnPath(env, platform)) return undefined;
+  if (installation.kind === "checkout") return "clone";
+  if (installation.kind === "installer" && (await exists(installation.folders.launcher))) {
+    return "new terminal";
+  }
+  return undefined;
 }
 
 /** The version in the package.json at `root`, read afresh, as after an update. */

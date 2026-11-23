@@ -11,9 +11,14 @@ import { profileFileName } from "../../memory/profile.js";
 import { type AgentCheck, findAgents } from "../../setup/agents.js";
 import { parseAppConfig, readConfigFile } from "../../setup/config.js";
 import { defaultAgentStatus, defaultCliCommand, doctor } from "../../setup/doctor.js";
+import {
+  findInstallation,
+  type MissingCommand,
+  missingVarysCommand,
+} from "../../setup/installation.js";
 import { checkServiceKey, type KeyCheck } from "../../setup/key-check.js";
 import { hearingModels, type ModelInstaller, modelInstallers } from "../../setup/models.js";
-import type { Exec } from "../../setup/plugin.js";
+import { type Exec, packageRoot } from "../../setup/plugin.js";
 import {
   addStarterRoutines,
   type BuildMacAudio,
@@ -76,6 +81,22 @@ export interface WizardDependencies {
   tryIt?: TryItDependencies;
   /** The running Varys, for `varys setup sound`. */
   sound?: SoundCheckDependencies;
+  /** Why the user's terminal has no `varys` command, if it has none; found out by default. */
+  varysCommand?: () => Promise<MissingCommand | undefined>;
+}
+
+/** What the last screen says when the user's terminal has no `varys` command to type. */
+function commandNote(
+  missing: MissingCommand | undefined,
+  root: string,
+  platform: NodeJS.Platform,
+): string | undefined {
+  if (missing === "new terminal") {
+    return "Open a new terminal for the `varys` command: this one started before it was on the PATH.";
+  }
+  if (missing !== "clone") return undefined;
+  const add = platform === "win32" ? "" : ", or run ./install.sh there to add the command";
+  return `This terminal has no \`varys\` command: type \`npx varys\` in ${root} wherever this says \`varys\`${add}.`;
 }
 
 export interface WizardResult {
@@ -356,6 +377,14 @@ async function runSteps(deps: WizardDependencies, signal: AbortSignal): Promise<
   )(check);
 
   const code = problems === 0 ? 0 : 1;
+  const platform = deps.platform ?? process.platform;
+  const root = deps.packageRoot ?? packageRoot();
+  const missing = await (
+    deps.varysCommand ??
+    (async () =>
+      missingVarysCommand(await findInstallation(paths.home, { root, env }), env, platform))
+  )();
+  const command = commandNote(missing, shortPath(root, userHome), platform);
   // The last screen: what is on and off now, and how to change each.
   const finish = async (routines: readonly string[]) =>
     doneStep(
@@ -366,7 +395,7 @@ async function runSteps(deps: WizardDependencies, signal: AbortSignal): Promise<
         routines,
         ...(mac ? { switches: deps.macSwitches ?? realSwitches } : {}),
       }),
-      { problems, findings, parts: partNames() },
+      { problems, findings, parts: partNames(), ...defined({ command }) },
     );
   const tone = problems === 0 ? "good" : "work";
   if (deps.tryIt === undefined) {

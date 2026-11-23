@@ -64,7 +64,13 @@ export async function readSetUp(sources: SetUpSources): Promise<SetUp> {
 export function doneStep(
   p: Prompter,
   setUp: SetUp,
-  options: { problems: number; findings: readonly string[]; parts: string },
+  options: {
+    problems: number;
+    findings: readonly string[];
+    parts: string;
+    /** How to run `varys` when the user's terminal has no such command yet. */
+    command?: string;
+  },
 ): void {
   const you = setUp.name === undefined ? "" : `, ${setUp.name}`;
   const { problems } = options;
@@ -73,6 +79,8 @@ export function doneStep(
       ? `Varys is ready${you}`
       : `Varys is set up${you}, but ${problems === 1 ? "one thing still needs" : `${problems} things still need`} fixing`,
   );
+  // First, as every line below names `varys`.
+  if (options.command !== undefined) p.note(options.command);
   if (problems > 0) {
     for (const line of options.findings) {
       if (line.startsWith("! ")) p.problem(line.slice(2));

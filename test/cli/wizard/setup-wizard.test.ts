@@ -123,6 +123,7 @@ describe("setup wizard", () => {
       },
       checkKey: async () => overrides.check ?? { ok: true },
       verify: async () => 0,
+      varysCommand: async () => undefined,
       platform: "linux",
       macSwitches: {
         check: async () => true,
@@ -174,6 +175,26 @@ describe("setup wizard", () => {
     );
     expect(shown).toContain("✓ Varys runs what you ask it out loud on Codex");
     expect((await config()).agent?.default).toBe("codex");
+  });
+
+  it("says how to run varys at the end when this terminal has no varys command", async () => {
+    const { prompter, shown } = scripted(["Quick", "Kokoro (local)", "Parakeet (local)", "Sam"]);
+    await runSetupWizard(
+      deps(prompter, {
+        packageRoot: join(root, "user", "Varys"),
+        varysCommand: async () => "clone",
+      }),
+    );
+    const end = shown.slice(shown.indexOf("# Varys is ready, Sam"));
+    expect(end[1]).toBe(
+      "- This terminal has no `varys` command: type `npx varys` in ~/Varys wherever this says `varys`, or run ./install.sh there to add the command.",
+    );
+  });
+
+  it("says nothing of it when the terminal has the varys command", async () => {
+    const { prompter, shown } = scripted(["Quick", "Kokoro (local)", "Parakeet (local)", "Sam"]);
+    await runSetupWizard(deps(prompter, { varysCommand: async () => undefined }));
+    expect(shown.join("\n")).not.toContain("npx varys");
   });
 
   it("keeps Claude Code as Varys's own agent when it is there", async () => {
