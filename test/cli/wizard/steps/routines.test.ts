@@ -73,6 +73,22 @@ describe("the routines step", () => {
     expect((await readdir(folder)).sort()).toEqual(["agent-done.md", "walk-in.md"]);
   });
 
+  it("says what is on when the ticked ones were already there, as on a first setup", async () => {
+    await writeFile(join(folder, "agent-done.md"), starterRoutine("agent-done").text);
+    const { p, shown } = prompter(["agent-done"]);
+    expect(await routinesStep(p, { folder }, step)).toEqual([
+      "Tell me when an agent finishes or needs me",
+    ]);
+    expect(shown).toContain("✓ On: Tell me when an agent finishes or needs me");
+    expect(shown.join("\n")).not.toContain("as they were");
+  });
+
+  it("says when no routine is on", async () => {
+    const { p, shown } = prompter([]);
+    expect(await routinesStep(p, { folder }, step)).toEqual([]);
+    expect(shown).toContain("- No routines for now. `varys setup routines` offers these again.");
+  });
+
   it("turns off what the user unticks, pausing a routine they changed", async () => {
     await writeFile(join(folder, "agent-done.md"), starterRoutine("agent-done").text);
     await writeFile(join(folder, "email.md"), `${starterRoutine("email").text}\nOnly from Sam.\n`);

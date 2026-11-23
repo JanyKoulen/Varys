@@ -61,12 +61,15 @@ export async function routinesStep(
     if (change === "removed" || change === "paused") p.note(line);
     else p.done(line);
   }
-  if (picked === skipped) p.note("Kept your routines as they were.");
-  else if (changes.size === 0 && !picked.includes(own)) p.note("Your routines stay as they were.");
-
   const on = starterRoutines
     .filter(({ name }) => starters.includes(name))
     .map(({ label }) => label);
+  if (picked === skipped) p.note("Kept your routines as they were.");
+  else if (changes.size === 0 && !picked.includes(own)) {
+    // Nothing changed, as when the one ticked already was there from setup: say what is on.
+    for (const label of on) p.done(`On: ${label}`);
+    if (on.length === 0) p.note("No routines for now. `varys setup routines` offers these again.");
+  }
   if (picked === skipped || !picked.includes(own)) return on;
   const yours = await ownRoutine(p, deps);
   return yours === undefined ? on : [...on, yours];
