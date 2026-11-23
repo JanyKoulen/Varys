@@ -202,6 +202,37 @@ describe("the computer's own audio", () => {
   });
 });
 
+describe("new default devices", () => {
+  it("records and plays again when the sound system's defaults move", async () => {
+    vi.useFakeTimers();
+    const fake = fakeBackend();
+    let moved = false;
+    fake.backend.followDefaults = async () => moved;
+    const lines: string[] = [];
+    const peer = createComputerAudioPeer({
+      backend: fake.backend,
+      log: (line) => lines.push(line),
+      defaultsMs: 100,
+    });
+    peer.start({ nextFrame: () => new Int16Array(FRAME_SAMPLES), heard: () => {} });
+    await vi.advanceTimersByTimeAsync(300);
+    expect(fake.runs).toHaveLength(1);
+    moved = true;
+    await vi.advanceTimersByTimeAsync(100);
+    moved = false;
+    expect(fake.runs).toHaveLength(2);
+    expect(fake.runs[0]?.recorder.killed).toBe(true);
+    expect(lines).toContain(
+      "Computer audio moves to the computer's new default microphone or speaker",
+    );
+    // The first recorder was stopped for it: its exit starts nothing more.
+    fake.runs[0]?.recorder.exit(0);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(fake.runs).toHaveLength(2);
+    peer.close();
+  });
+});
+
 describe("starting the computer's audio", () => {
   it("says why it is off when Windows has no compiler", async () => {
     const lines: string[] = [];

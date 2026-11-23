@@ -5,6 +5,7 @@ import {
   ECHO_SOURCE,
   leftoverEchoCancellers,
   pulseBackend,
+  pulseDefaults,
 } from "../../src/sensors/linux-audio.js";
 import { fakeSystem } from "./fake-audio-process.js";
 
@@ -54,6 +55,60 @@ describe("PulseAudio and PipeWire", () => {
       "--device=alsa_input.usb",
       "--device=alsa_output.usb",
     ]);
+  });
+
+  it("reads the sound system's default microphone and speaker, leaving out Varys's own", async () => {
+    const info = (sink: string) =>
+      `Server Name: PulseAudio (on PipeWire 1.0.5)\nDefault Sink: ${sink}\nDefault Source: alsa_input.pci.analog-stereo\n`;
+    const system = fakeSystem({ "env LC_ALL=C pactl info": info("bluez_output.A0_B1.1") });
+    expect(await pulseDefaults(system.deps.run)).toEqual({
+      microphone: "alsa_input.pci.analog-stereo",
+      speaker: "bluez_output.A0_B1.1",
+    });
+    const own = fakeSystem({ "env LC_ALL=C pactl info": info(ECHO_SINK) });
+    expect((await pulseDefaults(own.deps.run)).speaker).toBeUndefined();
+  });
+
+  it("moves its echo canceller to new default devices, as when headphones are plugged in", async () => {
+    const answers: Record<string, string | Error> = {
+      "pactl load-module": "27\n",
+      "env LC_ALL=C pactl info": "Default Sink: alsa_output.pci\nDefault Source: alsa_input.pci\n",
+    };
+    const system = fakeSystem(answers);
+    const backend = await pulseBackend({}, system.deps);
+    expect(await backend?.followDefaults?.()).toBe(false);
+    expect(system.commands.filter((line) => line.startsWith("pactl load-module"))).toHaveLength(1);
+
+    answers["env LC_ALL=C pactl info"] =
+      "Default Sink: bluez_output.A0\nDefault Source: alsa_input.pci\n";
+    answers["pactl load-module"] = "28\n";
+    expect(await backend?.followDefaults?.()).toBe(true);
+    const load = system.commands.at(-1) ?? "";
+    expect(system.commands.at(-2)).toBe("pactl unload-module 27");
+    // Loaded without naming devices, so it takes the defaults as they are now.
+    expect(load).toContain("pactl load-module module-echo-cancel");
+    expect(load).not.toContain("master=");
+    // Varys's own speaker made the default isn't a move.
+    answers["env LC_ALL=C pactl info"] =
+      `Default Sink: ${ECHO_SINK}\nDefault Source: alsa_input.pci\n`;
+    expect(await backend?.followDefaults?.()).toBe(false);
+    await backend?.close?.();
+    expect(system.commands.at(-1)).toBe("pactl unload-module 28");
+  });
+
+  it("stays on the devices config.json names", async () => {
+    const answers: Record<string, string | Error> = {
+      "pactl load-module": "27\n",
+      "env LC_ALL=C pactl info": "Default Sink: alsa_output.pci\nDefault Source: alsa_input.pci\n",
+    };
+    const system = fakeSystem(answers);
+    const backend = await pulseBackend(
+      { microphone: "alsa_input.usb", speaker: "alsa_output.usb" },
+      system.deps,
+    );
+    answers["env LC_ALL=C pactl info"] = "Default Sink: bluez_output.A0\nDefault Source: x\n";
+    expect(await backend?.followDefaults?.()).toBe(false);
+    expect(system.commands.filter((line) => line.startsWith("pactl unload-module"))).toEqual([]);
   });
 
   it("loads the echo canceller again when the sound system restarted without it", async () => {

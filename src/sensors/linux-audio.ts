@@ -6,6 +6,7 @@ import {
   defaultAtExit,
   defaultRun,
   defaultSpawn,
+  type Run,
   works,
 } from "./audio-backend.js";
 import { CALL_SAMPLE_RATE } from "./call-audio.js";
@@ -33,6 +34,19 @@ interface Masters {
 }
 
 /**
+ * The sound system's default microphone and speaker, from `pactl info`. Varys's own echo
+ * cancelled ones are left out, should the sound system make them the default.
+ */
+export async function pulseDefaults(command: Run): Promise<Masters> {
+  const info = await command("env", ["LC_ALL=C", "pactl", "info"]);
+  const named = (label: string) => {
+    const name = new RegExp(`^${label}: (.+)$`, "m").exec(info.stdout)?.[1]?.trim();
+    return name === undefined || name === ECHO_SOURCE || name === ECHO_SINK ? undefined : name;
+  };
+  return { microphone: named("Default Source"), speaker: named("Default Sink") };
+}
+
+/**
  * PulseAudio, or PipeWire through its PulseAudio service: most Linux desktops, and boxes set up
  * like them. Varys loads the sound system's echo canceller (the same WebRTC one browsers use)
  * and records and plays through it, so it doesn't hear itself. Without it, Varys records and
@@ -55,6 +69,9 @@ export async function pulseBackend(
 
   let microphone = settings.microphone;
   let speaker = settings.speaker;
+  /** The defaults when Varys last set up for them, for the sides config.json doesn't name. */
+  let defaults: Masters = {};
+  const readDefaults = () => pulseDefaults(command).catch(() => undefined);
   /** The devices the echo canceller is loaded on, or the default ones. */
   let masters: Masters = {};
   let module: string | undefined;
@@ -119,6 +136,7 @@ export async function pulseBackend(
     microphone = wanted.microphone;
     speaker = wanted.speaker;
   };
+  defaults = (await readDefaults()) ?? {};
   await useDevices({ microphone: settings.microphone, speaker: settings.speaker });
   const cancelsEcho = module !== undefined;
 
@@ -157,6 +175,32 @@ export async function pulseBackend(
           throw new Error("the echo canceller couldn't be loaded again; trying again");
         }
       }),
+    // The echo canceller stays on the devices that were the default when it loaded, and
+    // what parec and pacat record and play may too: both move to new defaults.
+    followDefaults: async () => {
+      if (settings.microphone !== undefined && settings.speaker !== undefined) return false;
+      const now = await readDefaults();
+      if (now === undefined || unloaded) return false;
+      const moved =
+        (settings.microphone === undefined &&
+          now.microphone !== undefined &&
+          now.microphone !== defaults.microphone) ||
+        (settings.speaker === undefined &&
+          now.speaker !== undefined &&
+          now.speaker !== defaults.speaker);
+      if (!moved) return false;
+      defaults = now;
+      if (module !== undefined) {
+        await inTurn(async () => {
+          if (unloaded) return;
+          await unloadEchoCanceller();
+          // Should it not load again, nothing records until it does, as after a restart of
+          // the sound system: without it the microphone would hear Varys.
+          await loadEchoCanceller(masters);
+        });
+      }
+      return true;
+    },
     async close() {
       if (unloaded) return;
       unloaded = true;

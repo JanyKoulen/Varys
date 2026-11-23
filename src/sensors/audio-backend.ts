@@ -38,6 +38,13 @@ export interface AudioBackend {
    * devices that aren't the ones Varys means.
    */
   recover?(): Promise<void>;
+  /**
+   * Looks at the sound system's default microphone and speaker, the ones its settings pick, and
+   * sets up again for them when they changed since, as when headphones are plugged in. Whether
+   * they did: recording and playing then start again. A sound system whose recording and playing
+   * follow its defaults by themselves leaves this out.
+   */
+  followDefaults?(): Promise<boolean>;
 }
 
 export type Run = (command: string, args: string[]) => Promise<{ stdout: string }>;

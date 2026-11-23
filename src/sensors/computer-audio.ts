@@ -21,6 +21,9 @@ import { windowsBackend } from "./windows-audio.js";
 export const COMPUTER_AUDIO_DEVICE_ID = "computer-audio";
 export const COMPUTER_AUDIO_NAME = "Computer speakers and mic";
 
+/** How often the sound system's default microphone and speaker are looked at again. */
+const DEFAULTS_MS = 2000;
+
 /** The Windows helper's exit code when it can't open the microphone or speaker. */
 const EXIT_NO_DEVICE = 2;
 
@@ -34,6 +37,8 @@ export interface ComputerAudioOptions {
   backend: AudioBackend;
   log: (line: string) => void;
   now?: () => number;
+  /** How often the sound system's defaults are looked at again; for tests. */
+  defaultsMs?: number;
 }
 
 /** Lines the sound tools print that say nothing new: Varys pausing between sentences. */
@@ -64,6 +69,9 @@ export function createComputerAudioPeer(options: ComputerAudioOptions): Computer
   let slow = false;
   /** Why it last couldn't recover, said once until it changes or audio is heard again. */
   let unrecovered: string | undefined;
+  let lookAgain: ReturnType<typeof setInterval> | undefined;
+  /** Looking at the sound system's defaults, one look at a time. */
+  let looking = false;
 
   const stopProcesses = () => {
     const current = running;
@@ -82,6 +90,7 @@ export function createComputerAudioPeer(options: ComputerAudioOptions): Computer
     if (closed) return;
     closed = true;
     cancelRestart();
+    clearInterval(lookAgain);
     stopProcesses();
     void backend.close?.().catch(() => {});
     for (const handler of closeHandlers) handler();
@@ -196,11 +205,31 @@ export function createComputerAudioPeer(options: ComputerAudioOptions): Computer
     );
   };
 
+  /** New default devices, as when headphones are plugged in: recording and playing move there. */
+  const followDefaults = async () => {
+    if (looking || closed || backend.followDefaults === undefined) return;
+    looking = true;
+    try {
+      const moved = await backend.followDefaults().catch(() => false);
+      if (!moved || closed) return;
+      log("Computer audio moves to the computer's new default microphone or speaker");
+      stopProcesses();
+      cancelRestart();
+      relaunch();
+    } finally {
+      looking = false;
+    }
+  };
+
   return {
     echoCancelling: backend.echoCancelling,
     start(callAudio) {
       audio = callAudio;
       launch();
+      if (backend.followDefaults !== undefined) {
+        lookAgain = setInterval(() => void followDefaults(), options.defaultsMs ?? DEFAULTS_MS);
+        lookAgain.unref?.();
+      }
     },
     onClose(handler) {
       closeHandlers.add(handler);
