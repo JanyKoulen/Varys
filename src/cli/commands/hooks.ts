@@ -5,8 +5,9 @@ export const command: Command = {
     {
       name: "hooks",
       args: "[install|remove|status]",
-      summary:
-        "Manage the Claude Code, Codex, Gemini CLI and Cursor hooks that call `varys notify` and `varys approve`",
+      summary: "Install, remove or check the hooks that tell Varys what your agents do",
+      details:
+        "For Claude Code (unless its Varys plugin brings them), Codex, Gemini CLI, Cursor and OpenCode. Setup installs them.",
       examples: ["varys hooks status"],
     },
   ],

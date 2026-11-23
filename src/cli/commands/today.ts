@@ -12,8 +12,10 @@ export const command: Command = {
     {
       name: "today",
       args: "[--print]",
-      summary:
-        "Open today's conversation with Varys: the chat itself in the Claude app, or else a copy in Claude Code to read and ask about; --print shows the link or command instead",
+      summary: "Open today's conversation with Varys",
+      details:
+        "It opens in the Claude app where that is installed, or else as a copy in Claude Code, to read and ask about.",
+      options: [["--print", "Print the link or command instead of opening it"]],
       examples: ["varys today"],
     },
   ],

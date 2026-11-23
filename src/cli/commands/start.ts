@@ -26,8 +26,13 @@ export const command: Command = {
   help: [
     {
       name: "start",
-      summary:
-        'Run Varys: console, phones, cameras, "Hey Varys" and routines (--port 8443, --verbose to also show the trace in the terminal)',
+      args: "[--port <port>] [--verbose]",
+      summary: 'Run Varys: the console, phones, cameras, "Hey Varys" and routines',
+      details: "Press Ctrl+C, or run `varys stop` in another terminal, to stop it.",
+      options: [
+        ["--port <port>", "The port the console and phones connect to (8443)"],
+        ["--verbose", "Also print the trace in the terminal"],
+      ],
     },
   ],
   run: async (args, { output, paths, env }) => {

@@ -83,7 +83,7 @@ export const command: Command = {
       name: "camera",
       args: "[on [<name>] | off]",
       summary:
-        "Turn this computer's own camera on or off as Varys's eyes, without a browser tab; alone, lists its cameras",
+        "Turn this computer's own camera on or off as Varys's eyes, without a browser tab; alone, list its cameras",
       examples: ["varys camera", "varys camera on", "varys camera on iPhone", "varys camera off"],
     },
   ],

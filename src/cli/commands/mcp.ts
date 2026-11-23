@@ -27,8 +27,9 @@ export const command: Command = {
     {
       name: "mcp",
       args: "[--tool-timeout <seconds>]",
-      summary:
-        "Serve say, look, now, watch, ask, when, learn, checkin and emit as an MCP server on stdio, for any agent (see docs/agents.md); --tool-timeout says how long the agent waits for a tool",
+      summary: "Serve Varys's tools to any agent, as an MCP server on stdio",
+      details: "docs/agents.md says how to connect an agent.",
+      options: [["--tool-timeout <seconds>", "How long the agent waits for a tool"]],
     },
   ],
   run: async (args, { client, env, paths }) => {

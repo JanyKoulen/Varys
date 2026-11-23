@@ -11,7 +11,7 @@ export const command: Command = {
       options: [
         [
           "--from <package>",
-          "install this instead of the newest Varys on npm, e.g. a .tgz from `npm pack`",
+          "Install this instead of the newest Varys on npm, e.g. a .tgz from `npm pack`",
         ],
       ],
       examples: ["varys update"],

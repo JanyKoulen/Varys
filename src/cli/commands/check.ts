@@ -7,7 +7,8 @@ export const command: Command = {
     {
       name: "check",
       args: "[folder]",
-      summary: "Check routine files for problems",
+      summary: "Check routine files for problems, and list the events they run on",
+      details: "Without a folder, it checks your routines.",
       examples: ["varys check"],
     },
   ],

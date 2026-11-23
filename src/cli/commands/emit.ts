@@ -10,7 +10,8 @@ export const command: Command = {
     {
       name: "emit",
       args: "<event> [data]",
-      summary: "Send a custom event to routines with a matching on: <event>",
+      summary: "Send an event to the routines that run on it",
+      details: "A routine runs on an event with `on: <event>` at its top.",
       options: [
         ["--device <id>", "The device it comes from, which sets its place"],
         ["--source <name>", "Who sent it"],

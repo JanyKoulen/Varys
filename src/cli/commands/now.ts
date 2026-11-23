@@ -10,7 +10,11 @@ export const command: Command = {
       name: "now",
       args: "[--place <place>] [--minutes <1-60>]",
       summary:
-        "What Varys senses right now: who is in view, what the microphone hears, the last minute (or more) and whether a conversation is open",
+        "What Varys senses right now: who is in view, what the microphone hears, the last minute and whether a conversation is open",
+      options: [
+        ["--place <place>", "Ask about this place"],
+        ["--minutes <1-60>", "How far back to tell, in minutes (1)"],
+      ],
       examples: ["varys now", "varys now --minutes 30"],
     },
   ],

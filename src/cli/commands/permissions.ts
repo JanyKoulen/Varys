@@ -7,8 +7,9 @@ export const command: Command = {
   help: [
     {
       name: "permissions",
-      summary:
-        "See and change what Varys may use: on a Mac, the microphone and what its chats may do in your apps; anywhere, whether it asks out loud before risky steps",
+      summary: "See and change what Varys may use",
+      details:
+        "On a Mac: the microphone, and what its chats may do in your apps. Anywhere: whether it asks out loud before a chat does something risky.",
     },
   ],
   run: async (_args, { output, env, paths }) => {

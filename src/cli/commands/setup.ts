@@ -7,8 +7,20 @@ export const command: Command = {
   help: [
     {
       name: "setup",
-      summary:
-        "Guided setup in a terminal: connect your agents, pick how Varys hears and speaks, add any keys; `varys setup agents`, `voice`, `name`, `permissions`, `routines` or `sound` changes one part; with options or without a terminal, create ~/.varys, download local models, connect your agents and check it all (--local for on-device voices, --agent codex, --agent none for no agent of Varys's own, --skip-models)",
+      args: "[<part>] [options]",
+      summary: "Set Varys up, step by step: your agents, how Varys hears and speaks, and any keys",
+      details:
+        "Run it again any time: it keeps your settings. With options, or without a terminal, it asks nothing: it makes ~/.varys, downloads the local models, connects your agents and checks it all.",
+      options: [
+        ["<part>", `Change one part only: ${partNames()}`],
+        ["--local", "Voices that run on this computer, with no API key"],
+        [
+          "--agent <id>",
+          'The agent Varys runs: claude-code, codex, or "none" to run none of its own',
+        ],
+        ["--skip-models", "Don't download the local models now"],
+      ],
+      examples: ["varys setup", "varys setup voice", "varys setup --local"],
     },
   ],
   run: async (args, { output, paths, env, client, interactive }) => {

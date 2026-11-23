@@ -26,7 +26,8 @@ export const command: Command = {
     {
       name: "status",
       summary:
-        "Whether Varys is running, and what hears, sees and speaks in each place, what each open agent is doing and what Varys waits for",
+        "Whether Varys is running, what hears, sees and speaks in each place, and what each open agent is doing",
+      details: "It also lists what Varys waits for, and says when a newer Varys is out.",
     },
   ],
   run: async (_args, { output, client, env, version: askVersion }) => {

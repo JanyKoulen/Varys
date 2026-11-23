@@ -31,14 +31,21 @@ export const command: Command = {
       name: "trace",
       args: "[--all] [--private]",
       summary:
-        "Print the last conversation from today's trace: what was heard, what the agent was asked, each tool it used and what it answered; your profile and the words Varys ignored are left out, so it can be shared, unless you add --private",
+        "Print the last conversation from today's trace: what was heard, what the agent was asked, the tools it used and what it answered",
+      details:
+        "Your profile and the words Varys ignored are left out, so you can share it, for example in a bug report.",
+      options: [
+        ["--all", "Print the whole day, not only the last conversation"],
+        ["--private", "Keep your profile and the ignored words in"],
+      ],
       examples: ["varys trace", "varys trace --all"],
     },
     {
       name: "trace",
-      args: "--timing",
+      args: "--timing [--since-start]",
       summary:
-        "How fast Varys answered over the last week: each step of a reply, from when you stopped talking; add --since-start for only since Varys last started, e.g. after an update",
+        "How fast Varys answered over the last week, step by step from when you stopped talking",
+      options: [["--since-start", "Only since Varys last started, e.g. after an update"]],
       examples: ["varys trace --timing --since-start"],
     },
   ],

@@ -11,7 +11,8 @@ export const command: Command = {
   help: [
     {
       name: "stop",
-      summary: "Stop the running Varys, wherever it was started, as Ctrl+C where it runs does",
+      summary: "Stop the running Varys, from any terminal",
+      details: "It does what Ctrl+C does where Varys runs.",
     },
   ],
   run: async (_args, { output, client }) => {

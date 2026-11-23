@@ -14,9 +14,11 @@ export const command: Command = {
   help: [
     {
       name: "learn",
-      args: "[voice|face]",
+      args: "[voice|face] [--place <place>]",
       summary:
-        "Learn your voice from a few sentences, or your face from a few seconds at the camera, in place of what Varys learned before; alone, both (--place <place>). Varys must be running",
+        "Learn your voice from a few sentences, or your face from a few seconds at the camera; alone, both",
+      details: "It replaces what Varys learned before. Varys must be running.",
+      options: [["--place <place>", "Use this place's microphone and camera"]],
       examples: ["varys learn", "varys learn voice"],
     },
   ],

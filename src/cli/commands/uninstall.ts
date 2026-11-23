@@ -7,11 +7,11 @@ export const command: Command = {
     {
       name: "uninstall",
       args: "[--all] [--yes]",
-      summary:
-        "Take Varys out of your agents and off this computer; your settings stay unless --all",
+      summary: "Take Varys out of your agents and off this computer",
+      details: "Your settings in ~/.varys stay, unless you add --all.",
       options: [
-        ["--all", "also delete ~/.varys: settings, keys, downloaded models and logs"],
-        ["--yes", "don't ask first"],
+        ["--all", "Also delete ~/.varys: settings, keys, downloaded models and logs"],
+        ["--yes", "Don't ask first"],
       ],
     },
   ],

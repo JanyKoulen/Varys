@@ -14,7 +14,9 @@ export const command: Command = {
   help: [
     {
       name: "doctor",
-      summary: "Check each piece of the setup and print a fix for anything wrong",
+      summary: "Check every part of the setup and print a fix for anything wrong",
+      details:
+        "It changes nothing, so it is safe to run any time. Run it while Varys runs to check devices, audio and your sessions too.",
     },
   ],
   run: async (_args, { output, paths, env, client }) => {

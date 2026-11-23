@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { commandNames } from "../src/cli/commands/index.js";
+import { commandNames, loadCommand } from "../src/cli/commands/index.js";
 import { listedCommands } from "../src/cli/help.js";
 import { run } from "../src/cli/run.js";
 
@@ -67,6 +67,25 @@ describe("varys cli", () => {
       expect(result.out).toContain("Usage: varys look [--photo]");
       expect(result.out).toContain("varys look --photo");
       expect(result.out).not.toContain("Usage: varys [<command>]");
+    }
+  });
+
+  it("names in each command's help only options the command takes", async () => {
+    // Where a command reads its options, when it isn't the command's own file.
+    const parsedIn: Partial<Record<string, string>> = {
+      setup: "src/setup/setup.ts",
+      start: "src/app/start.ts",
+    };
+    for (const name of commandNames) {
+      const command = await loadCommand(name);
+      const source = readFileSync(parsedIn[name] ?? `src/cli/commands/${name}.ts`, "utf8");
+      for (const entry of command?.help ?? []) {
+        const words = [entry.args ?? "", ...(entry.options ?? []).map(([flag]) => flag)];
+        for (const [, flag] of words.join(" ").matchAll(/--([a-z][a-z-]*)/g)) {
+          const parsed = new RegExp(`(?:\\b|")${flag}"?: \\{ type:|"--${flag}"`);
+          expect(source, `varys ${name} --${flag}`).toMatch(parsed);
+        }
+      }
     }
   });
 

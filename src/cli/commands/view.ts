@@ -4,7 +4,15 @@ import type { Command } from "../command.js";
 
 /** The live view in the terminal; it can start Varys itself, with `start`'s options. */
 export const command: Command = {
-  help: [{ name: "view", summary: "Open the live view (what `varys` alone does in a terminal)" }],
+  help: [
+    {
+      name: "view",
+      args: "[--port <port>] [--verbose]",
+      summary: "Open the live view, as `varys` alone does in a terminal",
+      details:
+        "It shows your agents and sessions, routines, devices by place, what the camera sees, and step by step what Varys sends to agents and what comes back. It starts Varys if it isn't running, with the options `varys start` takes. Press ? in it for its keys.",
+    },
+  ],
   run: async (args, { output, client, env, paths }) => {
     const { values } = parseArgs({
       args,

@@ -27,8 +27,10 @@ export interface CommandHelp {
   name: string;
   /** What follows the name, e.g. `[--photo]`. */
   args?: string;
-  /** What it does, in plain words. */
+  /** What it does, in plain words: what `varys --help` lists. */
   summary: string;
+  /** More about it, in sentences, which only `varys <name> --help` prints after the summary. */
+  details?: string;
   /** Options `varys <name> --help` lists, beyond what the summary says. */
   options?: readonly (readonly [flag: string, what: string])[];
   /** Ways to run it, shown by `varys <name> --help`. */

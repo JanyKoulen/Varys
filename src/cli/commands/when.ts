@@ -13,9 +13,16 @@ export const command: Command = {
   help: [
     {
       name: "when",
-      args: "[<event> --say <line>] [--place <place>] [--within 2h] [--cancel]",
+      args: "[<event> --say <line>] [--place <place>] [--within <time>] [--cancel]",
       summary:
-        "Wait once for an event, such as doorbell or person_entered, and say the line when it happens; alone, list what Varys waits for; --cancel stops waiting for it",
+        "Wait once for an event, such as doorbell or person_entered, and say a line when it happens",
+      details: "Alone, it lists what Varys waits for.",
+      options: [
+        ["--say <line>", "What Varys says when it happens"],
+        ["--place <place>", "Only there"],
+        ["--within <time>", "How long to wait, e.g. 30m or 2h, at most 24h"],
+        ["--cancel", "Stop waiting for that event"],
+      ],
       examples: [
         'varys when doorbell --say "Someone is at the door."',
         'varys when person_entered --say "Welcome back." --within 2h',

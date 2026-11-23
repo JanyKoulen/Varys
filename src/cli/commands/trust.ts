@@ -102,8 +102,8 @@ export const command: Command = {
       summary:
         "Trust Varys's certificate on this computer and your phones, so its pages open without a 'not secure' warning",
       options: [
-        ["--yes", "don't ask first; the computer may still ask for your password"],
-        ["--remove", "stop trusting it on this computer"],
+        ["--yes", "Don't ask first; the computer may still ask for your password"],
+        ["--remove", "Stop trusting it on this computer"],
       ],
     },
   ],

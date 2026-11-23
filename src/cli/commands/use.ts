@@ -147,9 +147,11 @@ export const command: Command = {
   help: [
     {
       name: "use",
-      args: "[<role> <device>]",
+      args: "[<mic|camera|speaker> <device|auto>] [--place <place>]",
       summary:
-        "Pick the microphone, camera or speaker from any device, e.g. `varys use camera phone`; `auto` lets Varys pick (--place <place>)",
+        "Pick the microphone, camera or speaker Varys uses, from any device; alone, show what each uses",
+      details: "auto lets Varys pick. A pick is kept for the next start.",
+      options: [["--place <place>", "Pick for this place"]],
       examples: ["varys use", "varys use camera phone", "varys use mic auto"],
     },
   ],

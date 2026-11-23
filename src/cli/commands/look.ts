@@ -9,11 +9,11 @@ export const command: Command = {
     {
       name: "look",
       args: "[--photo]",
-      summary:
-        "Save the current camera frame and print its path; --photo takes a full-quality photo into ~/Pictures/Varys",
+      summary: "Save what the camera sees now and print where the picture is",
       options: [
+        ["--photo", "Take a full-quality photo into ~/Pictures/Varys"],
         ["--device <id>", "Use this camera, or a place's"],
-        ["--out <file>", "Save the frame here instead"],
+        ["--out <file>", "Save the picture here instead"],
       ],
       examples: ["varys look", "varys look --photo"],
     },

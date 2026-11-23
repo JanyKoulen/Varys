@@ -218,9 +218,10 @@ export const command: Command = {
   help: [
     {
       name: "devices",
-      args: "[add <kind> <name> --setting <value> … | remove <name>]",
+      args: "[add <kind> <name> --<setting> <value> … | remove <name>]",
       summary:
-        "The devices config.json adds, such as cameras by address and programs that record or play; add, change or take one out, used at once",
+        "List, add, change or remove the devices you add by hand, such as cameras by address and programs that record or play",
+      details: "They are kept in config.json, and a running Varys uses a change at once.",
       examples: [
         "varys devices",
         ...deviceKinds.map((kind) => kind.example),

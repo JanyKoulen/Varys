@@ -12,7 +12,8 @@ export const command: Command = {
     {
       name: "pair",
       summary:
-        "A one-time code to pair a device without a browser, such as a small board, with where it connects (see docs/devices.md)",
+        "Show a one-time code to pair a device that has no browser, such as a small board, and where it connects",
+      details: "docs/devices.md describes what the device sends.",
     },
   ],
   run: async (_args, { output, client, paths, now }) => {

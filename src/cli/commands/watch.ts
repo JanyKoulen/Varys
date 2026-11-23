@@ -12,10 +12,15 @@ export const command: Command = {
   help: [
     {
       name: "watch",
-      args: "<duration> [--frames 4] [--place <place>]",
+      args: "<duration> [--frames <n>] [--place <place>]",
       summary:
-        "Watch for a while, e.g. 3m, then print what happened and save the frames that differ most, printing their paths",
-      options: [["--out <folder>", "Save the frames here instead"]],
+        "Watch for a while, e.g. 3m, then print what happened and save the frames that differ most",
+      details: "The duration is from 5s to 10m. It prints where each frame is saved.",
+      options: [
+        ["--frames <n>", "How many frames to save (4)"],
+        ["--place <place>", "Watch this place"],
+        ["--out <folder>", "Save the frames here instead"],
+      ],
       examples: ["varys watch 3m", "varys watch 30s --frames 2"],
     },
   ],

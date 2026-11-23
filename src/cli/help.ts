@@ -84,7 +84,7 @@ const nameColumn = 22;
 function wrap(text: string, room: number): string[] {
   const lines: string[] = [];
   let line = "";
-  for (const word of text.match(/\S*`[^`]*`\S*|\S+/g) ?? []) {
+  for (const word of text.match(/[^\s`]*`[^`]*`\S*|\S+/g) ?? []) {
     if (line !== "" && line.length + 1 + word.length > room) {
       lines.push(line);
       line = word;
@@ -147,7 +147,11 @@ export async function helpFor(name: string): Promise<string | undefined> {
   for (const entry of entries) {
     if (lines.length > 0) lines.push("");
     lines.push(`Usage: varys ${entry.name}${entry.args === undefined ? "" : ` ${entry.args}`}`);
-    lines.push("", ...wrap(entry.summary, width));
+    const about = /[.!?]$/.test(entry.summary) ? entry.summary : `${entry.summary}.`;
+    lines.push(
+      "",
+      ...wrap(entry.details === undefined ? about : `${about} ${entry.details}`, width),
+    );
     if (entry.options !== undefined) {
       lines.push("", "Options:");
       for (const [flag, what] of entry.options) {
