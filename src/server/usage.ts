@@ -6,6 +6,8 @@ import { writePrivateFile } from "../core/files.js";
 import type { TokenUsage } from "../core/providers.js";
 import { errorCode, errorMessage } from "../core/unknown.js";
 
+// How many tokens each agent used per day, kept for the console's token table.
+
 const storeFile = z.object({
   version: z.literal(1),
   days: z.array(

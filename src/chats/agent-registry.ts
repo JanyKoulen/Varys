@@ -4,6 +4,11 @@ import type { AgentKind } from "../agents/kind.js";
 import { agentShortLabel as shortLabelOf } from "../agents/kinds.js";
 import { defined } from "../core/defined.js";
 
+// Every agent session Varys knows of: the user's own chats, which check in through the hooks `varys
+// setup` installs, and the sessions Varys started. For each it keeps a spoken name, the folder, and
+// what it is doing now (working, waiting for the user, asking for approval, idle or ended), so
+// Varys can answer "what are my agents doing?" and pass words to the right one.
+
 /** An agent session Varys knows of, e.g. Claude Code in a project. */
 export interface AgentInfo {
   id: string;

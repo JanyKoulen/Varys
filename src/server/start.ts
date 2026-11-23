@@ -42,6 +42,12 @@ import { createSensorChannel } from "./sensor-channel.js";
 import { localDate, openUsageLog, type UsageLog } from "./usage.js";
 import { type CallAnswerer, createWebRtcCalls } from "./webrtc.js";
 
+// Starts the server phones and the console connect to, and everything that hangs off it: the HTTPS
+// server and its certificate, the paired devices, the sensor and console WebSockets, audio calls,
+// this computer's own audio, Cast speakers, the devices config.json adds, and the places that
+// decide which device hears, sees and speaks where. `startServer` wires them together and returns
+// what the rest of Varys uses.
+
 export const DEFAULT_PORT = 8443;
 
 export interface StartOptions {

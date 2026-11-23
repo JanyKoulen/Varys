@@ -3,6 +3,10 @@ import { readFileSync, statSync } from "node:fs";
 import { basename, delimiter, dirname, extname, isAbsolute, join } from "node:path";
 import { pathKey } from "./environment.js";
 
+// Starting and stopping the programs agents are: finding the program to run (also an npm script or
+// a Windows .cmd shim), running it with a time limit, reading its output line by line as it comes,
+// and stopping it gently first (SIGINT, then SIGTERM, then SIGKILL) so it can end cleanly.
+
 export interface CommandOptions {
   cwd: string;
   env: NodeJS.ProcessEnv;

@@ -8,6 +8,10 @@ import {
 } from "./turn-rules.js";
 import type { Turn } from "./turn-taker.js";
 
+// What the live voice may say on its own: a short acknowledgement such as "On it." while Claude
+// works on the answer, said in Varys's own voice once the user has stopped talking. Anything longer
+// it says is dropped, because Claude gives every answer.
+
 /**
  * The live voice's words come as it says them. Once they stop this long, what it said is
  * complete even without a full stop, e.g. "On it": no transcript event says the reply is done.

@@ -31,6 +31,11 @@ import {
   unreachable,
 } from "./switchboard-words.js";
 
+// The switchboard between the user and their own agent sessions (the Claude Code or Codex chats
+// they opened, which Varys knows from their hooks). It passes what the user says to the right
+// session, says out loud what a session answers or asks when the user isn't looking at it, and
+// decides how soon: an answer to the user now, progress at the next pause, the rest when they ask.
+
 /**
  * How soon an agent's words reach the user:
  *

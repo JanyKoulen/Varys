@@ -17,6 +17,11 @@ import type { RecentEvents } from "../memory/recent-events.js";
 import { conversationPrompt } from "./conversation-prompt.js";
 import { spokenFailure } from "./spoken-failure.js";
 
+// What happens to a spoken request once the conversation hands it on: it goes to the user's agent
+// word for word, in an agent session that the day's requests share, and the answer comes back to be
+// spoken. `createVoiceDelegate` at the bottom says how requests that overlap are joined, queued or
+// started fresh.
+
 export interface VoiceDelegateOptions {
   agent: Agent;
   /** What the agent may use for spoken requests. Keep this small: speech is easy to fake. */

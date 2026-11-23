@@ -14,6 +14,11 @@ import {
 } from "../voice/phrases.js";
 import { callsVarys } from "./attention.js";
 
+// Where a request goes, once the user has said it: to Varys itself (devices, stopping), to one of
+// the user's open agent sessions through the switchboard, to a new task in a project folder, or to
+// the conversation's own task in the general folder. It also writes the short notes on sessions and
+// projects that the conversation's agent is given as background.
+
 /**
  * Claude's work on one request: streams its answer to `onText` and resolves with all of it.
  * `onTool` is told each tool it uses, with a short note of the input.

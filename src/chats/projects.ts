@@ -3,6 +3,11 @@ import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { writePrivateFile } from "../core/files.js";
 
+// The user's projects: the folders they work on with Claude Code and the words they use for them,
+// so "add a test in the website" goes to the right folder. They are kept in projects.md in the
+// general folder, which the user may edit; folders found in Claude Code's history are added below
+// what is there, and a folder the user took out stays out.
+
 /** A folder the user works on with Claude Code, and the words they use for it. */
 export interface Project {
   name: string;

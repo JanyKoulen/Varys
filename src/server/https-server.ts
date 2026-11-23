@@ -22,6 +22,10 @@ import { carriesConsoleKey, oldCookieRemoval } from "./console-key.js";
 import { unmappedAddress } from "./network.js";
 import { contentSecurityPolicy, SECURITY_HEADERS, sendText, serveFile } from "./static-files.js";
 
+// The HTTPS server itself: serves the phone and console pages and Varys's certificate authority,
+// answers `/where` so a page can find the computer by name, and lets the sensor and console
+// WebSockets in only from the origins and with the keys they need.
+
 export interface SocketChannel {
   /** Only accept upgrades from the console page on this computer, which has its key. */
   localOnly: boolean;

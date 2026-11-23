@@ -6,6 +6,12 @@ import type { ToolGrant } from "../core/providers.js";
 import { closestName } from "../core/spelling.js";
 import { parseDuration } from "./duration.js";
 
+// Reads a routine file: Markdown with a small front matter that says what it runs on (an event, a
+// phrase, a schedule), which agent runs it, what tools it may use and whether it gets a camera
+// frame, followed by the instructions for the agent. Users learn the format from
+// plugin/skills/varys/references/routine-format.md. A routine is the user's own text, so everything
+// in it is checked before Varys runs it.
+
 export const weekdays = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"] as const;
 export type Weekday = (typeof weekdays)[number];
 

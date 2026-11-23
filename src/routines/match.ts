@@ -1,6 +1,9 @@
 import { happenedIn, type VarysEvent } from "../core/events.js";
 import type { Routine } from "./routine.js";
 
+// Which routines an event runs: by its `on:` line, for speech by the phrases heard, and never again
+// sooner than a routine's cooldown allows.
+
 function normalize(text: string): string {
   return text
     .toLowerCase()

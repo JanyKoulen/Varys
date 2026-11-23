@@ -35,6 +35,12 @@ import {
 } from "./turn-rules.js";
 import { createTurnTaker, type Turn } from "./turn-taker.js";
 
+// One conversation on one device, from "Hey Varys" until it closes: the heart of how Varys talks.
+// The live voice (or local-voice.ts without one) hears the words; turn-taker.ts gathers them into
+// turns; conversation-router.ts decides where each turn goes; spoken-answer.ts says the answer as
+// it is written; fillers.ts lets the live voice say "On it." meanwhile. This file holds them
+// together and decides when the conversation closes. `createConversation` below says how.
+
 /** How long Varys waits for what it is about to say to start playing. */
 const startWaitMs = 5000;
 /** How long Varys waits, at most, for what it is saying to finish. */

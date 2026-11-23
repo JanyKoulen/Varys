@@ -7,6 +7,9 @@ import { writePrivateFile } from "../core/files.js";
 import { errorCode } from "../core/unknown.js";
 import { digestsEqual, hashToken, newToken } from "./tokens.js";
 
+// The paired devices, in `~/.varys` and readable only by the user: each one's name and a hash of
+// its token, never the token itself, with when and from where it was last seen.
+
 const storedDevice = z.object({
   id: z.string().check(z.minLength(1)),
   name: z.string(),

@@ -20,6 +20,11 @@ import {
 import { agentEnvironment } from "./environment.js";
 import { consumeLines, endProgram, programToStart, spawnProgram, stopProgram } from "./process.js";
 
+// A Claude Code session that stays open between turns: one `claude -p` process with stream-json on
+// stdin and stdout, so a follow-up skips Claude Code's start-up. claude-args.ts builds its command
+// line and claude-output.ts reads what it writes; this file holds the turns, interrupts and the
+// session the user can see and type in.
+
 interface Turn {
   resolve: (reply: AgentReply) => void;
   onProgress: AgentTurn["onProgress"];

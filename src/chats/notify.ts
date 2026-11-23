@@ -5,6 +5,11 @@ import { defined } from "../core/defined.js";
 import { isRecord } from "../core/unknown.js";
 import type { AgentState } from "./agent-registry.js";
 
+// Reads the hook payloads agents send `varys notify` (Claude Code's and Codex's as they come,
+// Gemini CLI's and Cursor's translated into the same terms): what a session is doing now, for the
+// list of sessions, and the short sentence to say when it needs the user. Fixed templates, never a
+// model, so a hook stays fast and free.
+
 const maxSentence = 200;
 
 function field(payload: Record<string, unknown>, ...keys: string[]): string | undefined {

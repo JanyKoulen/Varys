@@ -22,6 +22,11 @@ import type { Routine, Trigger } from "./routine.js";
 import { runsWhen } from "./runs-when.js";
 import { createWarmAgents, type WarmAgent } from "./warm-agents.js";
 
+// Runs the user's routines: every event on the bus is matched against the loaded routines
+// (match.ts), and each one that matches runs its agent with the routine's prompt (prompt.ts), a
+// camera frame when it asks for one, and only the tools it was granted. What the agent replies is
+// said out loud, or nothing when it says there is nothing worth saying.
+
 export interface RoutineRun {
   routine: Routine;
   event: VarysEvent;

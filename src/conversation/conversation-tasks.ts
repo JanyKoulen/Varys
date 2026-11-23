@@ -28,6 +28,12 @@ import {
 import type { LiveVoiceParts } from "./live-voice-parts.js";
 import { connectorName } from "./progress-talk.js";
 
+// The agent tasks a conversation hands requests to: the day's task in the general folder, where
+// follow-ups keep their context, and a task per project folder. They are started ahead of the first
+// words so the first answer comes sooner, and each turn is given what changed since the last (open
+// sessions, what happened, the projects). It sees the running Varys only through `TaskHost`, never
+// the app itself.
+
 /**
  * What the tasks use of the running Varys, as its `App` in src/app has them: the conversation
  * code sees only these parts, never the app itself.

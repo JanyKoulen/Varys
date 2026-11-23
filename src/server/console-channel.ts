@@ -17,6 +17,11 @@ import type { ConnectedSensors } from "./sensor-channel.js";
 import { createInvalidMessageLimiter, parseJsonMessage, sendJson } from "./socket.js";
 import type { UsageLog } from "./usage.js";
 
+// The console page's WebSocket, open only to a browser on this computer with the console's key. It
+// sends the page what it shows (devices, places, the live voice, the timeline, token use, what
+// Varys sees) and carries out what the user does there, such as pairing a phone or picking a device
+// for a place.
+
 export interface ConsoleChannelOptions {
   sensorUrls: () => string[];
   /** Calls `listener` when the sensor URLs change, e.g. the computer joined another network. */

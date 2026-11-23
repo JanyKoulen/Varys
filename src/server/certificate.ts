@@ -29,6 +29,12 @@ import {
   utf8String,
 } from "./der.js";
 
+// The certificates that let phones reach Varys over HTTPS on the home network. Each installation
+// makes its own certificate authority on first run, which the user trusts once on each phone
+// (`varys trust`); it then signs server certificates for this computer's names and addresses and
+// renews them before they run out. The authority may only vouch for local names and addresses, so
+// trusting it can't be used against any other site.
+
 // iOS rejects user-trusted server certificates valid for more than 825 days; stay well below.
 const VALIDITY_DAYS = 397;
 const RENEW_BEFORE_DAYS = 30;

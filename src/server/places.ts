@@ -10,6 +10,12 @@ import {
 import { MAC_AUDIO_DEVICE_ID } from "../sensors/mac-audio.js";
 import { COMPUTER_DEVICE_ID } from "../sensors/protocol.js";
 
+// Places: which device hears, sees and speaks where. Every device belongs to a place ("home" unless
+// config.json says more), and each place has one microphone, one camera and one speaker in use. A
+// role the user hasn't picked is filled automatically from what is connected; the speaker follows
+// the microphone that heard the user, so Varys answers where it was spoken to. The user picks a
+// device by voice, with `varys use` or in the console.
+
 /** What a device does for a place: hears (microphone), sees (camera) or speaks (speaker). */
 export const roles = ["microphone", "camera", "speaker"] as const;
 export type Role = (typeof roles)[number];

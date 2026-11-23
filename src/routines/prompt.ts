@@ -11,6 +11,10 @@ import { profileSection } from "../memory/profile.js";
 import { describeEvent, recentSection } from "../memory/recent-events.js";
 import type { Routine } from "./routine.js";
 
+// The prompt a routine's agent run gets: why it is running, what is going on right now, the user's
+// profile, recent events and the routine's own instructions. What the user said and what came with
+// an event are fenced off as untrusted text, since a microphone or another program wrote them.
+
 /** Whether the routine may call this tool of Varys's own, e.g. `say`. */
 function grantsVarysTool(routine: Routine, tool: string): boolean {
   return routine.tools.some(

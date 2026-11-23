@@ -23,6 +23,12 @@ import type { PairingTokens } from "./pairing.js";
 import { createInvalidMessageLimiter, parseJsonMessage, sendJson, toBuffer } from "./socket.js";
 import type { CallAnswerer } from "./webrtc.js";
 
+// The WebSocket a paired device streams over. A new device pairs with a one-time code and gets a
+// token of its own; after that it says hello with the token. Its frames, audio and photos go to the
+// sensor hub, and every message is checked against sensors/protocol.ts. Sockets that haven't paired
+// or said hello are limited in number and in what they may send, since anyone on the network can
+// open one.
+
 export interface ConnectedSensors {
   isConnected(deviceId: string): boolean;
   /** Tells a connected device it was removed and closes its socket. */
