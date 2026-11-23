@@ -585,7 +585,7 @@ describe("MCP handler", () => {
       call(1, "tools/call", { name: "when", arguments: { event: "doorbell", cancel: true } }),
     )) as { result: { content: { text: string }[] } };
     expect(stopped.result.content[0]?.text).toBe(
-      `Stopped waiting for doorbell; Varys won't say "Someone's at the door.".`,
+      `Stopped waiting for doorbell; Varys won't say "Someone's at the door."`,
     );
     const none = (await handle(
       call(2, "tools/call", { name: "when", arguments: { event: "knock", cancel: true } }),

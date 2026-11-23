@@ -164,7 +164,10 @@ async function stopWaiting(client: ControlClient, event: string): Promise<string
   const stopped = await client.cancelWhen(event);
   if (stopped.length > 0) {
     const say = stopped.flatMap((watch) => (watch.say === undefined ? [] : [watch.say]));
-    return `Stopped waiting for ${event}${say.length === 0 ? "" : `; Varys won't say "${say.join('" or "')}"`}.`;
+    if (say.length === 0) return `Stopped waiting for ${event}.`;
+    const lines = `Varys won't say "${say.join('" or "')}"`;
+    // A line that ends a sentence itself ends this one: no second full stop after its quote.
+    return `Stopped waiting for ${event}; ${lines}${/[.!?]$/.test(say.at(-1) ?? "") ? "" : "."}`;
   }
   const left = [...new Set((await client.watches()).map((watch) => watch.event))];
   return left.length === 0

@@ -139,6 +139,9 @@ describe("Varys's MCP tools", () => {
     expect(await cancel(answers([{ say: "Door" }, { say: "Someone's here" }], []))).toBe(
       `Stopped waiting for doorbell; Varys won't say "Door" or "Someone's here".`,
     );
+    expect(await cancel(answers([{ say: "Someone's at the door." }], []))).toBe(
+      `Stopped waiting for doorbell; Varys won't say "Someone's at the door."`,
+    );
     expect(await cancel(answers([], []))).toBe(
       "Varys wasn't waiting for doorbell, or for anything else.",
     );
