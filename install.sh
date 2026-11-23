@@ -214,10 +214,8 @@ pack_clone() {
   packed=$(mktemp -d)
   trap 'rm -rf "$packed"' EXIT
   (cd "$from" &&
-    ONNXRUNTIME_NODE_INSTALL=skip npm ci --no-fund --no-audit --no-update-notifier \
-      --loglevel=error >/dev/null &&
-    npm pack --ignore-scripts --no-update-notifier --pack-destination "$packed" \
-      --loglevel=error >/dev/null) ||
+    ONNXRUNTIME_NODE_INSTALL=skip npm ci --no-fund --no-audit --loglevel=error >/dev/null &&
+    npm pack --ignore-scripts --pack-destination "$packed" --loglevel=error >/dev/null) ||
     fail "couldn't build Varys in $(short "$from"); what npm printed above says why"
   for file in "$packed"/*.tgz; do from=$file; done
   [ -f "$from" ] || fail "npm made no package of Varys in $(short "$from")"
@@ -242,6 +240,9 @@ install_varys() {
   # npm and the packages' install scripts run on the chosen Node.
   PATH="$(dirname "$node"):$PATH"
   export PATH
+  # Neither npm nor an npm the build starts stops to say that a newer npm is out.
+  npm_config_update_notifier=false
+  export npm_config_update_notifier
   [ -n "$from" ] || from=$(own_clone)
   if [ -z "$from" ]; then
     check_published
@@ -259,7 +260,7 @@ install_varys() {
   mkdir -p "$app"
   # onnxruntime-node would download 236 MB of NVIDIA GPU libraries on Linux that Varys never uses.
   ONNXRUNTIME_NODE_INSTALL=skip npm install --global --prefix "$app" --no-fund --no-audit \
-    --no-update-notifier --loglevel=error "$from" >/dev/null ||
+    --loglevel=error "$from" >/dev/null ||
     fail "npm couldn't install Varys; what it printed above says why"
   [ -f "$package/dist/cli/main.js" ] || fail "$shown doesn't hold a built Varys"
   if [ -n "${packed:-}" ]; then
