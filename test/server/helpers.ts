@@ -5,6 +5,7 @@ import { isIP } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import WebSocket from "ws";
+import { consoleProtocols } from "../../src/console/protocol.js";
 import { type RunningServer, type StartOptions, startServer } from "../../src/server/start.js";
 
 export interface TestServer {
@@ -17,8 +18,8 @@ export interface TestServer {
    */
   outside: string | undefined;
   origin: string;
-  /** The Cookie header of a browser that opened the console's link, so it has the key. */
-  cookie: string;
+  /** The protocols the console page's sockets ask for, with the key from the console's link. */
+  protocols: string[];
   cleanup(): Promise<void>;
 }
 
@@ -48,7 +49,7 @@ export async function startTestServer(options: StartOptions = {}): Promise<TestS
     ca,
     outside,
     origin: `https://localhost:${server.port}`,
-    cookie: `varys-console=${new URL(server.consoleUrl).searchParams.get("key")}`,
+    protocols: consoleProtocols(new URL(server.consoleUrl).searchParams.get("key") ?? ""),
     async cleanup() {
       await server.close();
       // A write the server started before closing can land while the folder is being removed.
@@ -117,10 +118,15 @@ export function httpGet(
 /** Opens a WebSocket, resolving with it or rejecting with the HTTP status of a refused upgrade. */
 export function openSocket(
   url: string,
-  options: { ca?: string; origin?: string; headers?: Record<string, string> } = {},
+  options: {
+    ca?: string;
+    origin?: string;
+    headers?: Record<string, string>;
+    protocols?: string[];
+  } = {},
 ): Promise<WebSocket> {
   return new Promise((resolve, reject) => {
-    const socket = new WebSocket(url, {
+    const socket = new WebSocket(url, options.protocols ?? [], {
       ...(options.origin === undefined ? {} : { origin: options.origin }),
       headers: options.headers,
       ...(options.ca === undefined ? { rejectUnauthorized: false } : { ca: options.ca }),

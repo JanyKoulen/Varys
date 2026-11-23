@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { EyeState, LiveState } from "../console/protocol.js";
+import { CONSOLE_KEY_PARAM, type EyeState, type LiveState } from "../console/protocol.js";
 import { defined } from "../core/defined.js";
 import { varysHome } from "../core/paths.js";
 import type { AudioSink, AudioSource, FrameSource } from "../core/providers.js";
@@ -33,7 +33,7 @@ import { COMPUTER_DEVICE_ID, COMPUTER_DEVICE_NAME, namedApart } from "../sensors
 import { type ActivityLog, createActivityLog } from "./activity.js";
 import { credentialsCover, loadOrCreateCertificate } from "./certificate.js";
 import { createConsoleChannel } from "./console-channel.js";
-import { CONSOLE_KEY_PARAM, loadOrCreateConsoleKey } from "./console-key.js";
+import { loadOrCreateConsoleKey } from "./console-key.js";
 import { type DeviceInfo, openDeviceStore } from "./devices.js";
 import { createHttpsServer } from "./https-server.js";
 import { lanNetwork } from "./network.js";

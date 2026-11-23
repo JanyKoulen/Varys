@@ -1,8 +1,9 @@
-import type { ConsoleDevice, ConsoleServerMessage } from "../protocol";
+import { type ConsoleDevice, type ConsoleServerMessage, consoleProtocols } from "../protocol";
 import { createComputerView } from "./computer-view";
-import { connectConsole } from "./connection";
+import { type ConsoleConnection, connectConsole } from "./connection";
 import { create, element, relativeTime } from "./dom";
 import { createEyeView } from "./eye-view";
+import { takeConsoleKey } from "./key";
 import { createLiveView } from "./live-view";
 import { createPairingView } from "./pairing-view";
 import { placeItems } from "./places-view";
@@ -16,19 +17,30 @@ const activityList = element("activity-list", HTMLOListElement);
 const usageBody = element("usage-rows", HTMLTableSectionElement);
 const placeList = element("place-list", HTMLElement);
 
-const connection = connectConsole({
-  onMessage: render,
-  onState(connected) {
-    status.textContent = connected ? "Connected" : "Reconnecting…";
-    document.body.dataset.link = connected ? "ready" : "offline";
-    if (connected) eye.reconnected();
-  },
-});
+const key = takeConsoleKey();
+const protocols = key === undefined ? [] : consoleProtocols(key);
+const connection: ConsoleConnection =
+  key === undefined
+    ? { send() {} }
+    : connectConsole(protocols, {
+        onMessage: render,
+        onState(connected) {
+          status.textContent = connected ? "Connected" : "Reconnecting…";
+          document.body.dataset.link = connected ? "ready" : "offline";
+          if (connected) eye.reconnected();
+        },
+      });
+if (key === undefined) {
+  status.textContent = "Not connected";
+  document.body.dataset.link = "offline";
+  errorBanner.textContent = "Open the console with the link Varys shows when it starts.";
+  errorBanner.hidden = false;
+}
 const pairing = createPairingView(() => connection.send({ type: "create-pairing" }));
 const live = createLiveView();
 const eye = createEyeView((message) => connection.send(message));
 let knownDevices: Set<string> | undefined;
-createComputerView();
+createComputerView(protocols);
 
 // Opened from `varys setup`: point at the one button the terminal is waiting for.
 if (location.hash === "#setup") {

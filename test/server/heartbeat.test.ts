@@ -23,13 +23,13 @@ function phone(
   url: string,
   origin: string,
   ca: string,
-  cookie: string,
+  protocols: string[],
   answering = false,
 ): Promise<{ socket: WebSocket; leave: () => void }> {
   let answers = answering;
   return new Promise((resolve, reject) => {
-    // With the console's cookie, as the console page has it.
-    const socket = new WebSocket(url, { origin, ca, autoPong: false, headers: { cookie } });
+    // With the console's key, as the console page has it.
+    const socket = new WebSocket(url, protocols, { origin, ca, autoPong: false });
     socket.on("ping", (data) => {
       if (answers) socket.pong(data);
     });
@@ -59,7 +59,7 @@ describe("heartbeat", () => {
     const socket = await openSocket(`wss://localhost:${t.server.port}/ws/console`, {
       ca: t.ca,
       origin: t.origin,
-      headers: { cookie: t.cookie },
+      protocols: t.protocols,
     });
     await rounds(3);
     expect(socket.readyState).toBe(WebSocket.OPEN);
@@ -71,7 +71,7 @@ describe("heartbeat", () => {
       `wss://localhost:${t.server.port}/ws/console`,
       t.origin,
       t.ca,
-      t.cookie,
+      t.protocols,
     );
     const started = Date.now();
     await closed(socket);
@@ -85,7 +85,7 @@ describe("heartbeat", () => {
       `wss://localhost:${t.server.port}/ws/sensor`,
       t.origin,
       t.ca,
-      t.cookie,
+      t.protocols,
       true,
     );
     const messages = messageQueue(socket);

@@ -20,7 +20,7 @@ describe("sensor streaming", () => {
     const consoleSocket = await openSocket(`wss://localhost:${t.server.port}/ws/console`, {
       ca: t.ca,
       origin: t.origin,
-      headers: { cookie: t.cookie },
+      protocols: t.protocols,
     });
     consoleMessages = messageQueue(consoleSocket);
     consoleSocket.send(JSON.stringify({ type: "create-pairing" }));

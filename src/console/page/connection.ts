@@ -15,13 +15,20 @@ export interface ConsoleConnectionHandlers {
   onState(connected: boolean): void;
 }
 
-/** Keeps a WebSocket to the server open, reconnecting with backoff, at once when back online. */
-export function connectConsole(handlers: ConsoleConnectionHandlers): ConsoleConnection {
+/**
+ * Keeps a WebSocket to the server open, reconnecting with backoff, at once when back online.
+ * `protocols` carry the console's key (console/protocol.ts).
+ */
+export function connectConsole(
+  protocols: string[],
+  handlers: ConsoleConnectionHandlers,
+): ConsoleConnection {
   let socket: WebSocket | undefined;
 
   const open = () => {
     const next = new WebSocket(
       `${location.protocol === "http:" ? "ws" : "wss"}://${location.host}/ws/console`,
+      protocols,
     );
     socket = next;
     next.addEventListener("open", () => {

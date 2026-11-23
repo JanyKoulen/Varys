@@ -8,6 +8,7 @@ import { createServer as createNetServer, type Server, type Socket } from "node:
 import { join } from "node:path";
 import type { Duplex } from "node:stream";
 import { type WebSocket, WebSocketServer } from "ws";
+import { CONSOLE_PROTOCOL } from "../console/protocol.js";
 import { defined } from "../core/defined.js";
 import { errorMessage } from "../core/unknown.js";
 import { hostnameOf, isLocalRequest, isSameOrigin, originOf } from "./access.js";
@@ -17,7 +18,7 @@ import {
   isLocalAddress,
   type TlsCredentials,
 } from "./certificate.js";
-import { CONSOLE_KEY_PARAM, consoleCookie, hasConsoleCookie, isConsoleKey } from "./console-key.js";
+import { carriesConsoleKey, oldCookieRemoval } from "./console-key.js";
 import { unmappedAddress } from "./network.js";
 import { contentSecurityPolicy, SECURITY_HEADERS, sendText, serveFile } from "./static-files.js";
 
@@ -100,13 +101,6 @@ function isLocal(request: IncomingMessage): boolean {
   return isLocalRequest(originOf(request));
 }
 
-/** Where the console's link goes once its key is in a cookie: the same page, without the key. */
-function withoutKey(url: URL): string {
-  const rest = new URL(url);
-  rest.searchParams.delete(CONSOLE_KEY_PARAM);
-  return `${rest.pathname === "/console" ? "/console/" : rest.pathname}${rest.search}`;
-}
-
 /** The first byte of a TLS handshake; anything else on the port is plain HTTP. */
 const TLS_HANDSHAKE = 0x16;
 
@@ -180,17 +174,12 @@ async function handleRequest(
       sendText(response, 404, "Not found");
       return;
     }
-    if (isConsoleKey(url.searchParams.get(CONSOLE_KEY_PARAM), options.consoleKey)) {
-      response.setHeader("Set-Cookie", consoleCookie(options.consoleKey, secure));
-      redirect(response, withoutKey(url));
-      return;
-    }
-    if (!hasConsoleCookie(request, options.consoleKey)) {
-      sendText(response, 403, "Open the console with the link Varys shows when it starts.");
-      return;
-    }
+    // The page is the same for everyone and holds nothing secret: it takes the key from its
+    // link, and its sockets carry it (console-key.ts).
+    const removal = oldCookieRemoval(request);
+    if (removal !== undefined) response.setHeader("Set-Cookie", removal);
     if (path === "/console") {
-      redirect(response, "/console/");
+      redirect(response, `/console/${url.search}`);
       return;
     }
     await serveFile(response, join(options.pagesDir, "console"), path.slice(8), headOnly);
@@ -257,7 +246,14 @@ export function createHttpsServer(options: HttpsServerOptions): HttpsServer {
   for (const [path, channel] of Object.entries(options.channels)) {
     upgraders.set(path, {
       channel,
-      wss: new WebSocketServer({ noServer: true, maxPayload: channel.maxPayload }),
+      wss: new WebSocketServer({
+        noServer: true,
+        maxPayload: channel.maxPayload,
+        // The console's sockets also list their key as a protocol; only Varys's own is answered,
+        // so the key is never sent back.
+        handleProtocols: (protocols) =>
+          protocols.has(CONSOLE_PROTOCOL) ? CONSOLE_PROTOCOL : false,
+      }),
     });
   }
 
@@ -291,7 +287,7 @@ export function createHttpsServer(options: HttpsServerOptions): HttpsServer {
       rejectUpgrade(socket, 403, "Forbidden");
       return;
     }
-    const fromConsole = isLocal(request) && hasConsoleCookie(request, options.consoleKey);
+    const fromConsole = isLocal(request) && carriesConsoleKey(request, options.consoleKey);
     // Plain HTTP carries nothing but this computer's own pages.
     if ((upgrader.channel.localOnly && !fromConsole) || (!secure && !isLocal(request))) {
       rejectUpgrade(socket, 403, "Forbidden");

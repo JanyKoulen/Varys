@@ -1,26 +1,19 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import type { IncomingMessage } from "node:http";
+import { CONSOLE_KEY_PATTERN, keyInProtocols } from "../console/protocol.js";
 import { writePrivateFile } from "../core/files.js";
 
 /**
  * The console shows the camera, pairs phones and speaks as Varys, so being on this computer is
  * not enough: another account on it, or any program it runs, could open localhost too. The link
- * Varys prints carries a key, as Jupyter's and Syncthing's do; the first visit trades it for a
- * cookie, and the page and its sockets need that cookie from then on.
+ * Varys prints carries a key, as Jupyter's and Syncthing's do. The page keeps it in its own
+ * storage, which browsers keep apart for each port, and its sockets carry it; a cookie would go
+ * to every server on localhost the browser visits.
  */
 
-/** The link's query parameter that carries the key. */
-export const CONSOLE_KEY_PARAM = "key";
-
-/** The cookie that holds the key once the link was opened, so the address bar can drop it. */
-const CONSOLE_COOKIE = "varys-console";
-
-/** 128 random bits, short enough for the link to fit on one line of the terminal view. */
-const KEY_PATTERN = /^[A-Za-z0-9_-]{22,64}$/;
-
-/** A year: the key stays the same across starts, so a console tab keeps working after one. */
-const COOKIE_SECONDS = 365 * 24 * 60 * 60;
+/** The cookie earlier versions kept the key in, now only taken out of browsers that have it. */
+const OLD_CONSOLE_COOKIE = "varys-console";
 
 /** The console's key, kept in `file` (readable by the user only) so it survives a restart. */
 export async function loadOrCreateConsoleKey(file: string): Promise<string> {
@@ -28,7 +21,8 @@ export async function loadOrCreateConsoleKey(file: string): Promise<string> {
     (text) => text.trim(),
     () => "",
   );
-  if (KEY_PATTERN.test(saved)) return saved;
+  if (CONSOLE_KEY_PATTERN.test(saved)) return saved;
+  // 128 random bits, short enough for the link to fit on one line of the terminal view.
   const key = randomBytes(16).toString("base64url");
   await writePrivateFile(file, `${key}\n`);
   return key;
@@ -41,27 +35,18 @@ export function isConsoleKey(given: string | null | undefined, key: string): boo
   return timingSafeEqual(digest(given), digest(key));
 }
 
-function cookieValue(request: IncomingMessage): string | undefined {
-  for (const part of (request.headers.cookie ?? "").split(";")) {
-    const equals = part.indexOf("=");
-    if (equals !== -1 && part.slice(0, equals).trim() === CONSOLE_COOKIE) {
-      return part.slice(equals + 1).trim();
-    }
-  }
-  return undefined;
-}
-
-/** Whether the request carries the console's cookie with the right key. */
-export function hasConsoleCookie(request: IncomingMessage, key: string): boolean {
-  return isConsoleKey(cookieValue(request), key);
+/** Whether a WebSocket upgrade carries the key among its subprotocols, as the console's do. */
+export function carriesConsoleKey(request: IncomingMessage, key: string): boolean {
+  return isConsoleKey(keyInProtocols(request.headers["sec-websocket-protocol"]), key);
 }
 
 /**
- * The Set-Cookie value that lets this browser in. Only Varys's own pages may read or send it:
- * not page scripts, and not requests another site starts.
+ * The Set-Cookie value that takes the old cookie out of a browser that still sends it, so it
+ * stops reaching other servers on localhost; undefined when the request has none.
  */
-export function consoleCookie(key: string, secure: boolean): string {
-  const flags = ["Path=/", "HttpOnly", "SameSite=Strict", `Max-Age=${COOKIE_SECONDS}`];
-  if (secure) flags.push("Secure");
-  return [`${CONSOLE_COOKIE}=${key}`, ...flags].join("; ");
+export function oldCookieRemoval(request: IncomingMessage): string | undefined {
+  const names = (request.headers.cookie ?? "").split(";").map((part) => part.split("=")[0]?.trim());
+  return names.includes(OLD_CONSOLE_COOKIE)
+    ? `${OLD_CONSOLE_COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict`
+    : undefined;
 }

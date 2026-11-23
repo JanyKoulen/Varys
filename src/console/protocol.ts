@@ -1,5 +1,35 @@
 import * as z from "zod/mini";
 
+/** The query parameter of the console's link that carries its key (server/console-key.ts). */
+export const CONSOLE_KEY_PARAM = "key";
+
+/** What a console key looks like: 128 random bits, base64url, or a longer one of the same kind. */
+export const CONSOLE_KEY_PATTERN = /^[A-Za-z0-9_-]{22,64}$/;
+
+/** The WebSocket subprotocol the console page asks for and Varys picks. */
+export const CONSOLE_PROTOCOL = "varys";
+
+const KEY_PROTOCOL_PREFIX = "varys-key.";
+
+/**
+ * The subprotocols the console page's sockets ask for: Varys's own, and the key as a second one.
+ * A browser can't put any other header on a WebSocket, and a cookie would also reach every other
+ * server on localhost, whatever its port; the page keeps the key in its own storage instead,
+ * which only pages from Varys's own port can read.
+ */
+export function consoleProtocols(key: string): string[] {
+  return [CONSOLE_PROTOCOL, `${KEY_PROTOCOL_PREFIX}${key}`];
+}
+
+/** The key in a socket's `Sec-WebSocket-Protocol` header, if it carries one. */
+export function keyInProtocols(header: string | undefined): string | undefined {
+  for (const protocol of (header ?? "").split(",")) {
+    const trimmed = protocol.trim();
+    if (trimmed.startsWith(KEY_PROTOCOL_PREFIX)) return trimmed.slice(KEY_PROTOCOL_PREFIX.length);
+  }
+  return undefined;
+}
+
 /** Messages the console page sends to the server. */
 export const consoleClientMessage = z.discriminatedUnion("type", [
   z.object({ type: z.literal("refresh") }),

@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { connect } from "node:tls";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { consoleProtocols } from "../../src/console/protocol.js";
 import { type RunningServer, startServer } from "../../src/server/start.js";
 import { messageQueue, ofType, openSocket } from "./helpers.js";
 
@@ -112,7 +113,7 @@ describe("the computer's network changes while Varys runs", () => {
     const { port } = server;
     const console = await openSocket(`wss://localhost:${port}/ws/console`, {
       origin: `https://localhost:${port}`,
-      headers: { cookie: `varys-console=${new URL(server.consoleUrl).searchParams.get("key")}` },
+      protocols: consoleProtocols(new URL(server.consoleUrl).searchParams.get("key") ?? ""),
     });
     const messages = messageQueue(console);
     const first = await messages.next<{ sensorUrls: string[] }>(ofType("status"));

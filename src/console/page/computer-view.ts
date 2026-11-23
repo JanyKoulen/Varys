@@ -7,7 +7,8 @@ import { element } from "./dom";
  * Streams this computer's camera and microphone from the console tab, the same way a phone
  * streams from the sensor page, and plays Varys's voice on the chosen speaker.
  */
-export function createComputerView(): void {
+/** `protocols`: what its socket asks for, with the console's key (console/protocol.ts). */
+export function createComputerView(protocols: string[]): void {
   const startButton = element("computer-start", HTMLButtonElement);
   const stopButton = element("computer-stop", HTMLButtonElement);
   const testButton = element("speaker-test", HTMLButtonElement);
@@ -119,7 +120,7 @@ export function createComputerView(): void {
     voice.srcObject = new MediaStream();
     voice.play().catch(() => undefined);
     const activeLink = openSensorLink(
-      { local: true },
+      { local: true, protocols },
       {
         onState(state) {
           if (state.kind === "ready") {

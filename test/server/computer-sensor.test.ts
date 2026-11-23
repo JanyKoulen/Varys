@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { consoleProtocols } from "../../src/console/protocol.js";
 import { encodeFrame } from "../../src/sensors/binary.js";
 import { lanAddresses } from "../../src/server/network.js";
 import { fakeJpeg } from "../sensors/fixtures.js";
@@ -26,7 +27,7 @@ describe("computer sensor", () => {
     const socket = await openSocket(`wss://localhost:${t.server.port}/ws/sensor`, {
       ca: t.ca,
       origin: t.origin,
-      headers: { cookie: t.cookie },
+      protocols: t.protocols,
     });
     const messages = messageQueue(socket);
     socket.send(JSON.stringify({ type: "hello-local" }));
@@ -51,7 +52,8 @@ describe("computer sensor", () => {
     const socket = await openSocket(`wss://localhost:${t.server.port}/ws/sensor`, {
       ca: t.ca,
       origin: `https://${host}`,
-      headers: { cookie: t.cookie, Host: host },
+      protocols: t.protocols,
+      headers: { Host: host },
     });
     const messages = messageQueue(socket);
     const done = closed(socket);
@@ -64,11 +66,11 @@ describe("computer sensor", () => {
   });
 
   it("refuses hello-local from this computer without the console's key", async () => {
-    for (const cookie of [undefined, "varys-console=guessed"]) {
+    for (const protocols of [[], ["varys"], consoleProtocols("guessedguessedguessed00")]) {
       const socket = await openSocket(`wss://localhost:${t.server.port}/ws/sensor`, {
         ca: t.ca,
         origin: t.origin,
-        ...(cookie === undefined ? {} : { headers: { cookie } }),
+        protocols,
       });
       const messages = messageQueue(socket);
       socket.send(JSON.stringify({ type: "hello-local" }));
@@ -83,7 +85,8 @@ describe("computer sensor", () => {
     const socket = await openSocket(`wss://localhost:${t.server.port}/ws/sensor`, {
       ca: t.ca,
       origin: t.origin,
-      headers: { cookie: t.cookie, "X-Forwarded-For": "203.0.113.7" },
+      protocols: t.protocols,
+      headers: { "X-Forwarded-For": "203.0.113.7" },
     });
     const messages = messageQueue(socket);
     socket.send(JSON.stringify({ type: "hello-local" }));

@@ -113,7 +113,8 @@ const rejectionText: Record<RejectionReason, string> = {
 export type LinkAuth =
   | { pairingToken: string; name: string }
   | { deviceToken: string }
-  | { local: true };
+  /** The console on the computer itself; `protocols` carry its key (console/protocol.ts). */
+  | { local: true; protocols: string[] };
 
 /** Connects to the computer, pairing first if needed, and reconnects when the network drops. */
 export function openSensorLink(initialAuth: LinkAuth, handlers: LinkHandlers): SensorLink {
@@ -132,6 +133,7 @@ export function openSensorLink(initialAuth: LinkAuth, handlers: LinkHandlers): S
     handlers.onState({ kind: "connecting" });
     const next = new WebSocket(
       `${location.protocol === "http:" ? "ws" : "wss"}://${location.host}/ws/sensor`,
+      "local" in auth ? auth.protocols : undefined,
     );
     next.binaryType = "arraybuffer";
     socket = next;

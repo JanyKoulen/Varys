@@ -3,11 +3,12 @@ import type { IncomingMessage } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { consoleProtocols, keyInProtocols } from "../../src/console/protocol.js";
 import {
-  consoleCookie,
-  hasConsoleCookie,
+  carriesConsoleKey,
   isConsoleKey,
   loadOrCreateConsoleKey,
+  oldCookieRemoval,
 } from "../../src/server/console-key.js";
 
 describe("the console's key", () => {
@@ -32,21 +33,26 @@ describe("the console's key", () => {
     expect((await readFile(file, "utf8")).trim()).toBe(next);
   });
 
-  it("matches only the very same key, from the query or the cookie", () => {
+  it("matches only the very same key, carried among a socket's protocols", () => {
     const key = "abcdefghijklmnopqrstuv";
     expect(isConsoleKey(key, key)).toBe(true);
     expect(isConsoleKey(`${key}x`, key)).toBe(false);
     expect(isConsoleKey(null, key)).toBe(false);
     expect(isConsoleKey("", key)).toBe(false);
-    const request = (cookie?: string) =>
-      ({ headers: cookie === undefined ? {} : { cookie } }) as IncomingMessage;
-    expect(hasConsoleCookie(request(`a=1; varys-console=${key}; b=2`), key)).toBe(true);
-    expect(hasConsoleCookie(request(`varys-console-old=${key}`), key)).toBe(false);
-    expect(hasConsoleCookie(request("varys-console=other"), key)).toBe(false);
-    expect(hasConsoleCookie(request(), key)).toBe(false);
-    expect(consoleCookie(key, false)).toBe(
-      `varys-console=${key}; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000`,
+    const request = (headers: IncomingMessage["headers"]) => ({ headers }) as IncomingMessage;
+    const header = consoleProtocols(key).join(", ");
+    expect(header).toBe(`varys, varys-key.${key}`);
+    expect(keyInProtocols(header)).toBe(key);
+    expect(carriesConsoleKey(request({ "sec-websocket-protocol": header }), key)).toBe(true);
+    expect(carriesConsoleKey(request({ "sec-websocket-protocol": "varys" }), key)).toBe(false);
+    expect(
+      carriesConsoleKey(request({ "sec-websocket-protocol": "varys, varys-key.other" }), key),
+    ).toBe(false);
+    expect(carriesConsoleKey(request({ cookie: `varys-console=${key}` }), key)).toBe(false);
+    expect(oldCookieRemoval(request({ cookie: `a=1; varys-console=${key}` }))).toMatch(
+      /^varys-console=; Path=\/; Max-Age=0;/,
     );
-    expect(consoleCookie(key, true)).toMatch(/; Secure$/);
+    expect(oldCookieRemoval(request({ cookie: "varys-console-old=1" }))).toBeUndefined();
+    expect(oldCookieRemoval(request({}))).toBeUndefined();
   });
 });
