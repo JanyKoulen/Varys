@@ -82,7 +82,7 @@ describe("the Varys plugin for Claude Code", () => {
             ? `${cli.join(" ")} approve`
             : event === "PreToolUse"
               ? `${cli.join(" ")} allowed`
-              : claudeHookCommand(cli);
+              : claudeHookCommand(cli).command;
         expect([...cli, ...args].join(" ")).toBe(command);
       }
     } finally {

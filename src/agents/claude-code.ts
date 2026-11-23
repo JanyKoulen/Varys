@@ -3,7 +3,12 @@ import { z } from "zod";
 import { defined } from "../core/defined.js";
 import { retryFileName } from "../core/paths.js";
 import type { Agent } from "../core/providers.js";
-import { type ClaudeCodeOptions, claudeCodeArgs, claudeCodePrompt } from "./claude-args.js";
+import {
+  type ClaudeCodeOptions,
+  claudeCodeArgs,
+  claudeCodePrompt,
+  type HookRun,
+} from "./claude-args.js";
 import { startClaudeBackground } from "./claude-background.js";
 import {
   claudeCodeAvailability,
@@ -98,7 +103,7 @@ export function createClaudeCodeAgent(options: ClaudeCodeOptions): Agent {
 }
 
 /**
- * Quotes one word of a hook command, which Claude Code runs through a shell. Outside Windows in
+ * Quotes one word of a hook command, which the agent runs through a shell. Outside Windows in
  * single quotes, where the shell expands nothing: in double quotes a `$` or backtick in a folder
  * name would run or change the command.
  */
@@ -110,11 +115,29 @@ export function hookQuote(part: string, platform: NodeJS.Platform = process.plat
 }
 
 /**
+ * A Claude Code hook that runs Varys with these words. Outside Windows a line for the shell. On
+ * Windows Claude Code starts the program itself (its hooks' `args`, Claude Code 2.1.139 and
+ * later): its shell there is Git Bash, or PowerShell where Git isn't installed, and PowerShell
+ * reads a quoted program such as "C:\Program Files\nodejs\node.exe" as text, not as a command.
+ */
+export function claudeVarysHook(
+  cli: readonly string[],
+  words: readonly string[],
+  platform: NodeJS.Platform = process.platform,
+): HookRun {
+  if (platform === "win32") {
+    const [command = "", ...args] = cli;
+    return { command, args: [...args, ...words] };
+  }
+  return { command: [...cli, ...words].map((part) => hookQuote(part, platform)).join(" ") };
+}
+
+/**
  * The PermissionRequest hook, which answers "Allow?" with what the user says, and the
  * PermissionDenied hook, which asks about a step auto mode stopped.
  */
-export function claudeApproveCommand(cli: readonly string[]): string {
-  return [...cli, "approve"].map((part) => hookQuote(part)).join(" ");
+export function claudeApproveCommand(cli: readonly string[], platform = process.platform): HookRun {
+  return claudeVarysHook(cli, ["approve"], platform);
 }
 
 /**
@@ -122,11 +145,11 @@ export function claudeApproveCommand(cli: readonly string[]): string {
  * runs before every tool call, so outside Windows the shell answers by itself while no yes waits,
  * as the plugin's launcher does, instead of starting Node for every call.
  */
-export function claudeAllowedCommand(cli: readonly string[], platform = process.platform): string {
-  const command = [...cli, "allowed"].map((part) => hookQuote(part, platform)).join(" ");
-  if (platform === "win32") return command;
+export function claudeAllowedCommand(cli: readonly string[], platform = process.platform): HookRun {
+  const hook = claudeVarysHook(cli, ["allowed"], platform);
+  if (platform === "win32") return hook;
   const file = `"\${VARYS_HOME:-$HOME/.varys}/${retryFileName}"`;
-  return `if [ -e ${file} ]; then ${command}; else echo '{}'; fi`;
+  return { command: `if [ -e ${file} ]; then ${hook.command}; else echo '{}'; fi` };
 }
 
 const claudeCodeSettings = z

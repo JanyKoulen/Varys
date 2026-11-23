@@ -1,9 +1,11 @@
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
+import type { HookRun } from "../agents/claude-args.js";
 import {
   claudeAllowedCommand,
   claudeApproveCommand,
+  claudeVarysHook,
   hookQuote as quote,
 } from "../agents/claude-code.js";
 import { claudeSettingsPath } from "../agents/claude-plugin.js";
@@ -56,9 +58,9 @@ export function hookLocations(
   };
 }
 
-/** Claude Code runs hook commands through a shell. */
-export function claudeHookCommand(cli: readonly string[]): string {
-  return [...cli, "notify", "--source", "claude-code"].map((part) => quote(part)).join(" ");
+/** The hook that tells Varys what a Claude Code session does. */
+export function claudeHookCommand(cli: readonly string[], platform = process.platform): HookRun {
+  return claudeVarysHook(cli, ["notify", "--source", "claude-code"], platform);
 }
 
 /**
@@ -71,8 +73,8 @@ const stopHookTimeout = 10;
 const backgroundEvents = new Set<string>(["UserPromptSubmit"]);
 
 /** Every Claude Code hook Varys installs, by event. */
-function claudeHooks(cli: readonly string[]): [string, Json][] {
-  const notify = { type: "command", command: claudeHookCommand(cli), timeout: hookTimeout };
+function claudeHooks(cli: readonly string[], platform: NodeJS.Platform): [string, Json][] {
+  const notify = { type: "command", ...claudeHookCommand(cli, platform), timeout: hookTimeout };
   return [
     ...claudeEvents.map((event): [string, Json] => [
       event,
@@ -84,16 +86,27 @@ function claudeHooks(cli: readonly string[]): [string, Json][] {
     ]),
     ...(["PermissionRequest", "PermissionDenied"] as const).map((event): [string, Json] => [
       event,
-      { type: "command", command: claudeApproveCommand(cli), timeout: approveTimeoutSeconds },
+      { type: "command", ...claudeApproveCommand(cli, platform), timeout: approveTimeoutSeconds },
     ]),
     [
       "PreToolUse",
-      { type: "command", command: claudeAllowedCommand(cli), timeout: allowedTimeoutSeconds },
+      { type: "command", ...claudeAllowedCommand(cli, platform), timeout: allowedTimeoutSeconds },
     ],
   ];
 }
 
 const allClaudeEvents = [...claudeEvents, "PermissionRequest", "PermissionDenied", "PreToolUse"];
+
+/**
+ * What a hook runs, as one line: its command, or a program and its arguments (as Varys's hooks
+ * on Windows have them) with each one quoted where it needs to be.
+ */
+export function hookLine(hook: unknown): string | undefined {
+  if (!isRecord(hook) || typeof hook.command !== "string") return undefined;
+  if (!Array.isArray(hook.args)) return hook.command;
+  const words = [hook.command, ...hook.args.filter((arg) => typeof arg === "string")];
+  return words.map((word) => quote(word, "win32")).join(" ");
+}
 
 const isClaudeHook = (command: unknown) =>
   typeof command === "string" &&
@@ -125,7 +138,7 @@ export function withoutVarys(
     if (!isRecord(group) || !Array.isArray(group.hooks)) {
       return [group];
     }
-    const hooks = group.hooks.filter((hook) => !(isRecord(hook) && isOurs(hook.command)));
+    const hooks = group.hooks.filter((hook) => !(isRecord(hook) && isOurs(hookLine(hook))));
     return hooks.length === 0 ? [] : [{ ...group, hooks }];
   });
 }
@@ -165,8 +178,12 @@ async function updateHookFile(
 }
 
 /** Puts Varys's hooks in Claude Code's settings.json, or takes them out without `cli`. */
-function updateClaude(path: string, cli: readonly string[] | undefined): Promise<boolean> {
-  const wanted = new Map(cli === undefined ? [] : claudeHooks(cli));
+function updateClaude(
+  path: string,
+  cli: readonly string[] | undefined,
+  platform: NodeJS.Platform,
+): Promise<boolean> {
+  const wanted = new Map(cli === undefined ? [] : claudeHooks(cli, platform));
   return updateHookFile(path, allClaudeEvents, wanted, isClaudeHook);
 }
 
@@ -347,6 +364,7 @@ export interface HookOptions {
    * By default both, where they are installed.
    */
   agents?: readonly ("claude-code" | "codex")[];
+  platform?: NodeJS.Platform;
 }
 
 /** Adds (or with no `cli`, removes) Varys's hooks for each of the agents that is installed. */
@@ -355,13 +373,14 @@ export async function updateHooks({
   cli,
   say,
   agents = ["claude-code", "codex"],
+  platform = process.platform,
 }: HookOptions): Promise<number> {
   let problems = 0;
   const verb = cli === undefined ? "Removed" : "Installed";
 
   if (agents.includes("claude-code") && (await exists(dirname(locations.claudeSettings)))) {
     try {
-      const changed = await updateClaude(locations.claudeSettings, cli);
+      const changed = await updateClaude(locations.claudeSettings, cli, platform);
       say(
         changed
           ? `${verb} the Claude Code hooks in ${locations.claudeSettings}.`
@@ -419,14 +438,15 @@ export function varysEntryIn(text: string): string | undefined {
   return found === null ? undefined : (found[1] ?? found[2] ?? found[0]);
 }
 
-/** The commands in an event's hook groups. */
+/** The commands in an event's hook groups, each as one line. */
 function commandsIn(groups: unknown): string[] {
   if (!Array.isArray(groups)) return [];
   return groups.flatMap((group) =>
     isRecord(group) && Array.isArray(group.hooks)
-      ? group.hooks.flatMap((hook) =>
-          isRecord(hook) && typeof hook.command === "string" ? [hook.command] : [],
-        )
+      ? group.hooks.flatMap((hook) => {
+          const line = hookLine(hook);
+          return line === undefined ? [] : [line];
+        })
       : [],
   );
 }
@@ -470,6 +490,7 @@ async function readSettings(path: string): Promise<{ json: Json; error?: string 
 export async function hookStatus(
   locations: HookLocations,
   cli?: readonly string[],
+  platform: NodeJS.Platform = process.platform,
 ): Promise<HookState> {
   const claude = await readSettings(locations.claudeSettings);
   const installed = recordOrEmpty(claude.json.hooks);
@@ -489,8 +510,8 @@ export async function hookStatus(
   if (claude.error !== undefined) state.claudeUnreadable = claude.error;
   if (codexFile.error !== undefined) state.codexHooksUnreadable = codexFile.error;
   if (cli !== undefined) {
-    state.claudeCurrent = claudeHooks(cli).every(([event, hook]) =>
-      JSON.stringify(installed[event] ?? []).includes(JSON.stringify(hook.command)),
+    state.claudeCurrent = claudeHooks(cli, platform).every(([event, hook]) =>
+      commandsIn(installed[event]).includes(hookLine(hook) ?? ""),
     );
     state.codexCurrent = runsThisCopy(notify, cli);
     const missing = allClaudeEvents.filter((event) => !hasVarys(installed[event]));

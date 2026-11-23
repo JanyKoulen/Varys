@@ -74,12 +74,12 @@ export interface ClaudeCodeOptions {
    * which asks the user out loud. Without it, ask-first tools are denied in runs with the user's
    * own settings.
    */
-  approveCommand?: string;
+  approveCommand?: HookRun;
   /**
    * The command for Claude Code's PreToolUse hook (`varys allowed`), which lets a step auto mode
    * stopped run when the user then allowed it out loud.
    */
-  allowedCommand?: string;
+  allowedCommand?: HookRun;
   /**
    * The command that runs Varys's MCP server, e.g. `node main.js mcp`. Varys's runs get it with
    * its tools always loaded, so using `say` or `look` doesn't first cost a ToolSearch step.
@@ -118,11 +118,20 @@ export const askFirstChecks = [
   "Payments: completing a purchase, order, payment or money transfer, through any tool, script or browser. Each one needs the user's OK at the permission check, even when the user asked for it in the conversation. Adding to a cart or filling in a form without submitting it is not covered.",
 ];
 
+/**
+ * What a Claude Code hook runs: a line for its shell, or with `args` a program that Claude Code
+ * starts itself, with no shell.
+ */
+export interface HookRun {
+  command: string;
+  args?: string[];
+}
+
 export interface AskFirstHooks {
   /** `varys approve`, for PermissionRequest and PermissionDenied. */
-  approve: string;
+  approve: HookRun;
   /** `varys allowed`, for PreToolUse. */
-  allowed?: string;
+  allowed?: HookRun;
 }
 
 /**
@@ -135,8 +144,8 @@ export function askFirstSettings(hooks: AskFirstHooks | undefined): string {
 }
 
 function askFirst(hooks: AskFirstHooks | undefined): Record<string, unknown> {
-  const command = (line: string, timeout: number) => [
-    { hooks: [{ type: "command", command: line, timeout }] },
+  const command = (run: HookRun, timeout: number) => [
+    { hooks: [{ type: "command", ...run, timeout }] },
   ];
   return {
     permissions: { ask: askFirstRules },

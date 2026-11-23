@@ -40,27 +40,42 @@ describe("agent hooks", () => {
     JSON.parse(await readFile(join(home, ".claude", "settings.json"), "utf8"));
 
   it("builds hook commands that survive spaces in paths", () => {
-    expect(claudeHookCommand(["/Applications/My Tools/node", "/srv/varys/main.js"])).toBe(
-      "'/Applications/My Tools/node' /srv/varys/main.js notify --source claude-code",
-    );
-    expect(claudeApproveCommand(["/Applications/My Tools/node", "/srv/varys/main.js"])).toBe(
-      "'/Applications/My Tools/node' /srv/varys/main.js approve",
-    );
+    expect(claudeHookCommand(["/Applications/My Tools/node", "/srv/varys/main.js"])).toEqual({
+      command: "'/Applications/My Tools/node' /srv/varys/main.js notify --source claude-code",
+    });
+    expect(claudeApproveCommand(["/Applications/My Tools/node", "/srv/varys/main.js"])).toEqual({
+      command: "'/Applications/My Tools/node' /srv/varys/main.js approve",
+    });
     // It runs before every tool call: the shell answers alone while no spoken yes waits.
     expect(
       claudeAllowedCommand(["/Applications/My Tools/node", "/srv/varys/main.js"], "darwin"),
-    ).toBe(
-      `if [ -e "\${VARYS_HOME:-$HOME/.varys}/retry-allowed" ]; then '/Applications/My Tools/node' /srv/varys/main.js allowed; else echo '{}'; fi`,
-    );
-    expect(claudeAllowedCommand(["node", "main.js"], "win32")).toBe("node main.js allowed");
+    ).toEqual({
+      command: `if [ -e "\${VARYS_HOME:-$HOME/.varys}/retry-allowed" ]; then '/Applications/My Tools/node' /srv/varys/main.js allowed; else echo '{}'; fi`,
+    });
     expect(codexNotifyLine(["C:\\Program Files\\node.exe", "main.js"])).toBe(
       'notify = ["C:\\\\Program Files\\\\node.exe", "main.js", "notify", "--source", "codex"]',
     );
   });
 
+  it("has Claude Code on Windows start Varys itself, with no shell to read the paths", () => {
+    const windows = ["C:\\Program Files\\nodejs\\node.exe", "C:\\Users\\Ann Lee\\varys\\main.js"];
+    expect(claudeHookCommand(windows, "win32")).toEqual({
+      command: "C:\\Program Files\\nodejs\\node.exe",
+      args: ["C:\\Users\\Ann Lee\\varys\\main.js", "notify", "--source", "claude-code"],
+    });
+    expect(claudeApproveCommand(windows, "win32")).toEqual({
+      command: "C:\\Program Files\\nodejs\\node.exe",
+      args: ["C:\\Users\\Ann Lee\\varys\\main.js", "approve"],
+    });
+    expect(claudeAllowedCommand(windows, "win32")).toEqual({
+      command: "C:\\Program Files\\nodejs\\node.exe",
+      args: ["C:\\Users\\Ann Lee\\varys\\main.js", "allowed"],
+    });
+  });
+
   it("keeps a folder name with $ or a backtick as it is when the shell runs the hook", () => {
     const folder = "/Users/me/My $tuff/`echo hi`/it's";
-    const command = claudeHookCommand(["/bin/echo", `${folder}/main.js`]);
+    const { command } = claudeHookCommand(["/bin/echo", `${folder}/main.js`]);
     const ran = execFileSync("/bin/sh", ["-c", command], { encoding: "utf8" });
     expect(ran.trim()).toBe(`${folder}/main.js notify --source claude-code`);
     // Windows keeps double quotes, which its shell reads.
@@ -121,7 +136,7 @@ describe("agent hooks", () => {
         hooks: [
           {
             type: "command",
-            command: claudeAllowedCommand(cli),
+            ...claudeAllowedCommand(cli),
             timeout: 10,
           },
         ],
@@ -134,6 +149,64 @@ describe("agent hooks", () => {
       codexHooks: false,
     });
     expect(await hookStatus(locations(), cli)).toMatchObject({ claudeCurrent: true });
+  });
+
+  it("on Windows, installs Claude Code hooks as a program and its arguments, and knows them", async () => {
+    const windows = ["C:\\Program Files\\nodejs\\node.exe", "C:\\Users\\Ann Lee\\varys\\main.js"];
+    await mkdir(join(home, ".claude"));
+    // What an earlier setup put there: a line for the shell, which PowerShell can't run.
+    const old = `"${windows[0]}" "${windows[1]}" notify --source claude-code`;
+    const own = { type: "command", command: "say done" };
+    await writeFile(
+      join(home, ".claude", "settings.json"),
+      JSON.stringify({
+        hooks: { Notification: [{ hooks: [own] }, { hooks: [{ type: "command", command: old }] }] },
+      }),
+    );
+    const say = (line: string) => lines.push(line);
+    const update = () =>
+      updateHooks({ locations: locations(), cli: windows, say, platform: "win32" });
+    expect(await hookStatus(locations(), windows, "win32")).toMatchObject({
+      claude: true,
+      claudeCurrent: false,
+    });
+
+    await update();
+    await update();
+
+    const settings = await claudeSettings();
+    expect(settings.hooks.Notification).toEqual([
+      { hooks: [own] },
+      {
+        hooks: [
+          {
+            type: "command",
+            command: windows[0],
+            args: [windows[1], "notify", "--source", "claude-code"],
+            timeout: 5,
+          },
+        ],
+      },
+    ]);
+    expect(settings.hooks.PreToolUse[0].hooks[0]).toEqual({
+      type: "command",
+      command: windows[0],
+      args: [windows[1], "allowed"],
+      timeout: 10,
+    });
+    expect(lines.at(-1)).toBe("Claude Code hooks: already installed.");
+    const state = await hookStatus(locations(), windows, "win32");
+    expect(state).toMatchObject({ claude: true, claudeCurrent: true });
+    expect(state).not.toHaveProperty("claudeMissing");
+    // Another copy of Varys is named by its own entry point, spaces and all.
+    const elsewhere = ["C:\\Program Files\\nodejs\\node.exe", "C:\\Other Copy\\main.js"];
+    expect(await hookStatus(locations(), elsewhere, "win32")).toMatchObject({
+      claudeCurrent: false,
+      claudeRuns: windows[1],
+    });
+
+    await updateHooks({ locations: locations(), say, platform: "win32" });
+    expect((await claudeSettings()).hooks).toEqual({ Notification: [{ hooks: [own] }] });
   });
 
   it("removes only its own Claude Code hooks", async () => {

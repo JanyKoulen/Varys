@@ -1,6 +1,11 @@
 import { defined } from "../core/defined.js";
 import type { VisibleSession, VisibleStart } from "../core/providers.js";
-import { type AskFirstHooks, askFirstSettings, type ClaudeArgs } from "./claude-args.js";
+import {
+  type AskFirstHooks,
+  askFirstSettings,
+  type ClaudeArgs,
+  type HookRun,
+} from "./claude-args.js";
 import { varysPluginOn } from "./claude-plugin.js";
 import { userSessionEnvironment } from "./environment.js";
 import { runCommand } from "./process.js";
@@ -24,9 +29,9 @@ export interface BackgroundOptions {
   commandArgs?: string[];
   model?: string;
   /** The PermissionRequest and PermissionDenied hook that asks the user out loud. */
-  approveCommand?: string;
+  approveCommand?: HookRun;
   /** The PreToolUse hook that lets a stopped step through once the user allowed it out loud. */
-  allowedCommand?: string;
+  allowedCommand?: HookRun;
   env?: NodeJS.ProcessEnv;
   /** How long `claude --bg` may take. */
   timeoutMs?: number;

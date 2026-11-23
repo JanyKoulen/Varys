@@ -159,8 +159,8 @@ describe("claudeCodeArgs", () => {
   it("asks out loud through the permission hooks when it has them", () => {
     const built = claudeCodeArgs(request({ tools: [{ kind: "user" }] }), {
       cwd,
-      approveCommand: "/usr/bin/node /srv/varys/main.js approve",
-      allowedCommand: "/usr/bin/node /srv/varys/main.js allowed",
+      approveCommand: { command: "/usr/bin/node /srv/varys/main.js approve" },
+      allowedCommand: { command: "/usr/bin/node /srv/varys/main.js allowed" },
     });
     if (!built.ok) throw new Error(built.reason);
     const approve = [

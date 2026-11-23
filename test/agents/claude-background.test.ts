@@ -22,7 +22,7 @@ describe("backgroundArgs", () => {
       {
         model: "opus",
         remoteControl: true,
-        hooks: { approve: "varys approve", allowed: "varys allowed" },
+        hooks: { approve: { command: "varys approve" }, allowed: { command: "varys allowed" } },
       },
     );
     expect(built).toEqual({
@@ -36,7 +36,10 @@ describe("backgroundArgs", () => {
         "--permission-mode",
         "auto",
         "--settings",
-        askFirstSettings({ approve: "varys approve", allowed: "varys allowed" }),
+        askFirstSettings({
+          approve: { command: "varys approve" },
+          allowed: { command: "varys allowed" },
+        }),
         "--chrome",
         "--model",
         "opus",
@@ -177,8 +180,8 @@ describe("startClaudeBackground", () => {
         commandArgs: [fake],
         // No Claude Code settings there, so no Varys plugin.
         env: { ...process.env, FAKE_RECORD: record, CLAUDE_CONFIG_DIR: dir },
-        approveCommand: "varys approve",
-        allowedCommand: "varys allowed",
+        approveCommand: { command: "varys approve" },
+        allowedCommand: { command: "varys allowed" },
       }),
       { maxUnaskedRunsPerHour: 1 },
     );
@@ -186,7 +189,10 @@ describe("startClaudeBackground", () => {
     expect(started?.ok).toBe(true);
     const [start] = await calls();
     expect(start?.args).toContain(
-      askFirstSettings({ approve: "varys approve", allowed: "varys allowed" }),
+      askFirstSettings({
+        approve: { command: "varys approve" },
+        allowed: { command: "varys allowed" },
+      }),
     );
   });
 
@@ -202,8 +208,8 @@ describe("startClaudeBackground", () => {
         command: process.execPath,
         commandArgs: [fake],
         env: { ...process.env, FAKE_RECORD: record, CLAUDE_CONFIG_DIR: dir },
-        approveCommand: "varys approve",
-        allowedCommand: "varys allowed",
+        approveCommand: { command: "varys approve" },
+        allowedCommand: { command: "varys allowed" },
       },
     );
     expect(started.ok).toBe(true);
