@@ -1,0 +1,26 @@
+name: Idea
+description: Something Varys could do, or do better.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Varys's core stays small: listen, watch, speak. Many ideas fit as a routine or a skill rather than as code, and those are welcome too.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What you'd like to do
+      description: The situation and what gets in the way today. Say it as you'd say it to a friend.
+      placeholder: When I'm away from my desk, I'd like to hear when a long build fails, but only if I'm in the room.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: How it could work
+      description: What you'd say or do, and what Varys would do. A rough idea is fine.
+  - type: textarea
+    id: tried
+    attributes:
+      label: What you tried
+      description: A routine, a skill, a setting, or another tool you looked at.

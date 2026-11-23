@@ -1,0 +1,90 @@
+name: Bug report
+description: Something in Varys doesn't work as it should.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time. A security problem goes to [SECURITY.md](https://github.com/JanyKoulen/Varys/security/policy) instead, not here.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you did or said, what Varys did, and what you expected instead.
+      placeholder: I said "Hey Varys, what's running?" and it answered about a session that had already ended.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How to make it happen again
+      description: The steps, if you know them. "It happened once" is fine too.
+      placeholder: |
+        1. Start Varys with `varys start`
+        2. Open two Claude Code sessions in the same folder
+        3. Say "Hey Varys, tell it to …"
+  - type: textarea
+    id: doctor
+    attributes:
+      label: Output of `varys doctor`
+      description: Run it while Varys is running if you can, then paste everything it prints. It shows no keys.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: trace
+    attributes:
+      label: Output of `varys trace` (for a conversation that went wrong)
+      description: It prints the last conversation without your profile or what Varys heard and ignored. Read it over before you paste it.
+      render: text
+  - type: input
+    id: version
+    attributes:
+      label: Varys version
+      description: "`varys --version`, or the commit if you run it from a clone (`git rev-parse --short HEAD`)."
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options:
+        - macOS
+        - Linux
+        - Windows
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: os-version
+    attributes:
+      label: Operating system version
+      placeholder: macOS 26.1, Ubuntu 24.04, Windows 11 24H2
+  - type: dropdown
+    id: agent
+    attributes:
+      label: Agents you use with Varys
+      multiple: true
+      options:
+        - Claude Code
+        - Codex
+        - OpenCode
+        - Another agent or command
+        - None
+    validations:
+      required: true
+  - type: input
+    id: agent-version
+    attributes:
+      label: Agent version
+      description: "`claude --version`, `codex --version` or the like."
+  - type: textarea
+    id: devices
+    attributes:
+      label: Devices involved
+      description: The microphone, camera or speaker it happened on, if any (this computer, a phone, a Cast speaker, a network camera…).
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else
+      description: Logs (`~/.varys/logs/`), screenshots, or what you already tried.
