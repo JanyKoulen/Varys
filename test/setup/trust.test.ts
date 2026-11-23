@@ -151,6 +151,78 @@ describe("trusting Varys's certificate on this computer", () => {
     expect(await consoleOverHttps(home, { platform: "linux", exec, userHome })).toBe(false);
   });
 
+  it("doesn't know when the computer's own tool can't run", async () => {
+    await withCertificate();
+    for (const platform of ["darwin", "win32"] as const) {
+      expect(await trustState(home, { platform, exec: fakeExec(null).exec, userHome })).toBe(
+        "unknown",
+      );
+    }
+    // Linux without Chrome's store: nothing to ask.
+    const { exec, runs } = fakeExec();
+    expect(await trustState(home, { platform: "linux", exec, userHome })).toBe("unknown");
+    expect(runs).toEqual([]);
+  });
+
+  it("on Linux, asks Chrome's store for the authority by its name", async () => {
+    const authority = await withCertificate();
+    await mkdir(join(userHome, ".pki", "nssdb"), { recursive: true });
+    const { exec, runs } = fakeExec(0, 255);
+    expect(await trustState(home, { platform: "linux", exec, userHome })).toBe("trusted");
+    expect(runs[0]).toEqual([
+      "certutil",
+      "-d",
+      `sql:${join(userHome, ".pki", "nssdb")}`,
+      "-L",
+      "-n",
+      authority.subject.slice(3),
+    ]);
+    expect(await trustState(home, { platform: "linux", exec, userHome })).toBe("not trusted");
+  });
+
+  it("on Windows, takes it out of the user's store, and says when Windows kept it", async () => {
+    const authority = await withCertificate();
+    const { exec, runs } = fakeExec(0, 1);
+    expect(await untrustHere(home, { platform: "win32", exec, userHome })).toEqual({
+      ok: true,
+      message: "This computer no longer trusts Varys's certificate.",
+    });
+    expect(runs[0]).toEqual(["certutil", "-user", "-delstore", "Root", authority.serialNumber]);
+    expect(await untrustHere(home, { platform: "win32", exec, userHome })).toEqual({
+      ok: false,
+      message: "Windows kept trusting it; nothing changed.",
+    });
+  });
+
+  it("on Linux, takes it out of Chrome's store, or says where to remove it", async () => {
+    const authority = await withCertificate();
+    const { exec, runs } = fakeExec();
+    expect((await untrustHere(home, { platform: "linux", exec, userHome })).ok).toBe(false);
+    expect(runs).toEqual([]);
+    await mkdir(join(userHome, ".pki", "nssdb"), { recursive: true });
+    expect(await untrustHere(home, { platform: "linux", exec, userHome })).toEqual({
+      ok: true,
+      message: "Chrome on this computer no longer trusts it.",
+    });
+    expect(runs[0]).toEqual([
+      "certutil",
+      "-d",
+      `sql:${join(userHome, ".pki", "nssdb")}`,
+      "-D",
+      "-n",
+      authority.subject.slice(3),
+    ]);
+  });
+
+  it("has nothing to take out before Varys made its certificate", async () => {
+    const { exec, runs } = fakeExec();
+    expect(await untrustHere(home, { platform: "darwin", exec, userHome })).toEqual({
+      ok: true,
+      message: "Varys has no certificate yet.",
+    });
+    expect(runs).toEqual([]);
+  });
+
   it("tells a phone where to get it, what to tap, and how to check it is Varys's", async () => {
     const authority = await withCertificate();
     const steps = phoneSteps("https://192.168.1.50:8443/varys.crt", authority).join("\n");

@@ -111,6 +111,47 @@ describe("Varys's MCP tools", () => {
     expect(await said("away")).toContain("your reply");
     expect(await said("asked")).toContain("checks in");
     expect(await said("busy")).toContain("as soon as");
+    // Not the moment for it: kept for when the user next walks in, and the agent knows.
+    expect(await said("back")).toContain("next walk in");
+    expect(await said("back")).toContain("your reply");
+  });
+
+  it("says what calling off a wait stopped, or what Varys still waits for", async () => {
+    const answers = (stopped: { say?: string }[], left: string[]) =>
+      ({
+        async cancelWhen() {
+          return stopped;
+        },
+        async watches() {
+          return left.map((event) => ({ event }));
+        },
+      }) as unknown as ControlClient;
+    const cancel = async (client: ControlClient) => {
+      const result = await callTool(
+        client,
+        "when",
+        { event: "doorbell", cancel: true },
+        userSession,
+      );
+      return result.content[0]?.type === "text" ? result.content[0].text : "";
+    };
+    expect(await cancel(answers([{}], []))).toBe("Stopped waiting for doorbell.");
+    expect(await cancel(answers([{ say: "Door" }, { say: "Someone's here" }], []))).toBe(
+      `Stopped waiting for doorbell; Varys won't say "Door" or "Someone's here".`,
+    );
+    expect(await cancel(answers([], []))).toBe(
+      "Varys wasn't waiting for doorbell, or for anything else.",
+    );
+    // Each event once, however many waits there are for it.
+    expect(await cancel(answers([], ["knock", "knock", "lights_on"]))).toBe(
+      "Varys wasn't waiting for doorbell. It waits for: knock, lights_on.",
+    );
+  });
+
+  it("asks for a spoken line when nothing could follow a wait otherwise", async () => {
+    const result = await callTool({} as ControlClient, "when", { event: "doorbell" }, userSession);
+    expect(result.isError).toBe(true);
+    expect(result.content[0]).toMatchObject({ text: expect.stringContaining("Give `say`") });
   });
 
   it("tells agents which tools only look and listen, so they can run them without asking", () => {

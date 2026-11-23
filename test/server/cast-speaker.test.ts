@@ -83,3 +83,47 @@ describe("a Cast speaker only found on the network", () => {
     expect(speaker.fetched).toHaveLength(1);
   });
 });
+
+/** Two Google Homes in config.json; the one picked plays music from a phone as Varys starts. */
+describe("a Cast speaker another app plays on", () => {
+  let t: TestServer;
+  let living: Awaited<ReturnType<typeof fakeSpeaker>>;
+  let kitchen: Awaited<ReturnType<typeof fakeSpeaker>>;
+
+  beforeAll(async () => {
+    living = await fakeSpeaker({ playing: "music-app" });
+    kitchen = await fakeSpeaker();
+    const [livingAt, kitchenAt] = await Promise.all([living.where(), kitchen.where()]);
+    t = await startTestServer({
+      castSpeakers: [{ name: "Living Room speaker" }, { name: "Kitchen speaker" }],
+      findCastDevices: async () => [
+        { name: "Living Room speaker", ...livingAt },
+        { name: "Kitchen speaker", ...kitchenAt },
+      ],
+      places: { home: { devices: "all", folders: "all", speaker: "Living Room speaker" } },
+    });
+  });
+  afterAll(async () => {
+    await t.cleanup();
+    living.server.close();
+    kitchen.server.close();
+  });
+
+  it("is left alone while it plays, and is the place's speaker again once it stops", async () => {
+    // The picked speaker would speak, but the music there isn't cut off.
+    await expect
+      .poll(() => t.server.places.device("home", "speaker")?.name)
+      .toBe("Kitchen speaker");
+    await t.server.speakers.play(
+      "home",
+      audioStreamOf([{ sampleRate: 24_000, channels: 1, samples: new Int16Array(480) }]),
+    );
+    expect(kitchen.fetched).toHaveLength(1);
+    expect(living.fetched).toHaveLength(0);
+
+    living.play(undefined);
+    await expect
+      .poll(() => t.server.places.device("home", "speaker")?.name)
+      .toBe("Living Room speaker");
+  });
+});
