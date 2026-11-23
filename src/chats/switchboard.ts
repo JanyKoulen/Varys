@@ -545,10 +545,6 @@ export function createSwitchboard(parts: SwitchboardParts): Switchboard {
   };
 
   /**
-   * Asks the questions kept while nobody was here, one at a time, after what was said meanwhile;
-   * each answer goes to the chat that asked, as a new message that wakes it.
-   */
-  /**
    * The chat that asked, while its question still waits for the user: not when it ended, or when
    * it was given something to do since, as when the user answered in the chat itself, on another
    * screen or by Remote Control.
@@ -560,6 +556,10 @@ export function createSwitchboard(parts: SwitchboardParts): Switchboard {
     return agent;
   };
 
+  /**
+   * Asks the questions kept while nobody was here, one at a time, after what was said meanwhile;
+   * each answer goes to the chat that asked, as a new message that wakes it.
+   */
   const askKept = async () => {
     await whenFree(undefined);
     for (const question of questions.splice(0)) {

@@ -18,6 +18,13 @@ import {
 import { jpegSize } from "./jpeg-size.js";
 import type { SensorServerMessage } from "./protocol.js";
 
+// Where every connected device meets the rest of Varys. This computer's own audio, a paired phone
+// or board, a Cast speaker or a device config.json adds attaches here, and the hub turns them into
+// the plain seams of core/providers.ts: one `FrameSource` for every camera, one `AudioSource` for
+// every microphone and one `AudioSink` for every speaker, by device id. It also knows whether Varys
+// is speaking on a device, so listeners can ignore the microphone meanwhile, and keeps speech and
+// photo requests waiting while a device sets up its call.
+
 /** Frames older than this are not handed out; the camera has probably stalled. */
 export const FRAME_MAX_AGE_MS = 10_000;
 /** Frames arriving faster than this are dropped. */

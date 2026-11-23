@@ -1,5 +1,12 @@
 import { z } from "zod";
 
+// The events that move through Varys: someone came or went, the user said something, an agent sent
+// a notification, a schedule fired, or a custom event: a sound such as `doorbell`, a light going
+// on, a thing coming into view, or one an agent sends with `varys emit`. Routines run on them
+// (`on:` in a routine file) and agents read them back as recent events. Each one is checked
+// against these schemas as it is published, because much of what fills them comes from a
+// microphone, a camera or another program.
+
 const timestamp = z.iso.datetime({ offset: true });
 const deviceId = z.string().min(1).max(128);
 

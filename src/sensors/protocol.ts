@@ -1,5 +1,10 @@
 import * as z from "zod/mini";
 
+// The JSON messages a paired device and Varys send each other over the sensor WebSocket, as zod
+// schemas: Varys parses everything a device sends with them before using it. docs/devices.md
+// describes the protocol for people who build their own device; binary.ts holds the binary messages
+// (frames, audio, photos).
+
 const token = z.string().check(z.regex(/^[A-Za-z0-9_-]{43}$/));
 
 const deviceName = z.string().check(

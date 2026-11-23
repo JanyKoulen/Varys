@@ -4,6 +4,10 @@ import { captureFrames, takeStill } from "./camera";
 import type { SensorLink } from "./link";
 import { keepScreenAwake } from "./wake-lock";
 
+// What a paired page sends while it is on: camera frames over the WebSocket (skipped when the
+// network falls behind), photos Varys asks for, and the audio call that carries the microphone to
+// Varys and Varys's voice back.
+
 /** Frames are skipped while this much data is still waiting to go out. */
 const FRAME_BACKLOG_BYTES = 256 * 1024;
 

@@ -265,12 +265,10 @@ export function createPrompter(input: WizardInput, output: WizardOutput, level: 
   };
 
   /**
-   * A choice's row, cut to the terminal so that it stays one line and redraws cleanly. `pointer`
-   * marks the row the arrows are on, in a list where the mark itself says ticked or not.
-   */
-  /**
    * A choice: its mark, its label and its detail beside it, or, when `stacked`, the detail on a
-   * line of its own under the label, for lists whose details don't fit beside their labels.
+   * line of its own under the label, for lists whose details don't fit beside their labels. Each
+   * row is cut to the terminal so that it stays one line and redraws cleanly. `pointer` marks the
+   * row the arrows are on, in a list where the mark itself says ticked or not.
    */
   const choiceRows = (
     choice: Choice<unknown>,

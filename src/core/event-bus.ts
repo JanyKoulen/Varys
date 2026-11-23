@@ -1,6 +1,10 @@
 import { type EventOf, type EventType, eventSchema, type VarysEvent } from "./events.js";
 import { errorMessage } from "./unknown.js";
 
+// The one place events are published and heard. Cameras, sounds, schedules and devices publish;
+// routines, the recent-events log and the senses agents ask about listen. A handler that fails is
+// logged and the others still run, so one broken routine can't stop the rest.
+
 export type EventHandler<E extends VarysEvent = VarysEvent> = (event: E) => void | Promise<void>;
 export type Unsubscribe = () => void;
 

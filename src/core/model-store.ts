@@ -7,6 +7,10 @@ import { pipeline } from "node:stream/promises";
 import { downloadFetch } from "./download.js";
 import type { FetchLike } from "./http.js";
 
+// Downloads the local models (wake word, transcription, voices, vision) into `~/.varys/models`,
+// checks each against its SHA-256, and finds a copy that was cut short before anything loads it. A
+// download that stalls is started again; one left half done by a stopped Varys is cleaned up.
+
 export interface ModelSpec {
   /** Short name used in messages, such as "kokoro". */
   id: string;

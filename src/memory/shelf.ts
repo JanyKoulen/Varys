@@ -6,6 +6,10 @@ import { writePrivateFile } from "../core/files.js";
 import type { VarysPaths } from "../core/paths.js";
 import { errorMessage } from "../core/unknown.js";
 
+// The shelf: what happened with sessions and tasks over the last day, kept per place in
+// `~/.varys/places/<place>/shelf.json`. It lets Varys answer "what are my agents doing?" with what
+// finished or started recently, and list the user's agent sessions again after a restart.
+
 /** The place everything belongs to until places can be set up. */
 const defaultPlace = "home";
 

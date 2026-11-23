@@ -8,6 +8,11 @@ import {
   pcm16ToMono,
 } from "./pcm.js";
 
+// The audio of a device's call, both ways, in real time. Going out, a mixer turns what Varys says
+// into a steady run of 20 ms frames at 48 kHz, buffering a little so a slow voice doesn't stutter
+// and turning Varys down while the user talks over it. Coming in, the call's microphone is brought
+// down to the 16 kHz the wake word and transcription listen at.
+
 /** Calls carry 48 kHz mono audio in 20 ms frames, as Opus does. */
 export const CALL_SAMPLE_RATE = 48_000;
 export const FRAME_SAMPLES = CALL_SAMPLE_RATE / 50;

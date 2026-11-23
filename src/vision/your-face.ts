@@ -126,7 +126,7 @@ export function createYourFace(options: YourFaceOptions): YourFace {
   const now = options.now ?? (() => new Date());
   const save = options.save ?? saveSamplesFile;
 
-  /** All samples agree with the rest; see `dropOddOne`. */
+  /** Enough samples to know the user's face; `withoutOddOnes` keeps only ones that agree. */
   const ready = () => samples.length >= readySamples;
 
   /** Saves one after another, so an older save never lands over a newer one. */

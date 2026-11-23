@@ -11,6 +11,10 @@ import {
 import { createRetry } from "./retry";
 import { pageWakeups } from "./wakeups";
 
+// The page's WebSocket to the computer: pairs with a one-time code and then signs in with the
+// device token it was given, which is kept in the browser. It reconnects whenever the network comes
+// back, and stops for good when the computer forgets the device.
+
 const TOKEN_KEY = "varys.deviceToken";
 
 export type LinkState =

@@ -12,6 +12,12 @@ import { type PageFetch, whereToPair } from "./stable-name";
 import { type CaptureStatus, type Streaming, startStreaming } from "./streaming";
 import { authorityName, guideSteps, phoneKind } from "./trust-guide";
 
+// The page a phone opens to become one of Varys's cameras, microphones and speakers. It pairs with
+// the code from the QR code, helps the phone trust the computer's certificate, then streams its
+// camera and holds an audio call with Varys until the user stops it. It runs in the phone's
+// browser: like every page, it imports only other page files and browser-safe ones such as
+// ../protocol.
+
 function element<T extends HTMLElement>(id: string, type: new () => T): T {
   const found = document.getElementById(id);
   if (!(found instanceof type)) throw new Error(`missing #${id}`);

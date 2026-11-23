@@ -5,6 +5,10 @@ import { objectEventText } from "../core/objects.js";
 import { soundKind, soundStoppedAfter, soundSureness, stoppedSound } from "../core/sounds.js";
 import { errorMessage } from "../core/unknown.js";
 
+// What happened lately and what Varys said, kept in memory and in `memory/recent.md` in the general
+// folder: who came and went, what the user said, which routines ran. Agents and the live voice get
+// a short digest of it, so a run knows what just happened without being told.
+
 export interface RecentEntry {
   at: Date;
   text: string;

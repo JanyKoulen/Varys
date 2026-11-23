@@ -277,7 +277,7 @@ export function sessionsNote(sessions: readonly AgentStatus[]): string {
 
 /**
  * "Game is working: fix the jump. The task "email Sam" is done.": what Varys knows of the last
- * five hours, for Claude's background. The user hears `spokenStatus` instead.
+ * five hours, for Claude's background.
  */
 export function statusReport(
   sessions: readonly AgentStatus[],

@@ -1,5 +1,11 @@
 import type { Unsubscribe } from "./event-bus.js";
 
+// The seams Varys plugs its parts in through: microphones and speakers (`AudioSource`,
+// `AudioSink`), cameras (`FrameSource`), wake word, speech-to-text, text-to-speech, the live voice,
+// person detection and coding agents (`Agent`, `AgentSession`). Each is an interface here and one
+// file per provider elsewhere, so a new voice, camera or agent is added without changing the parts
+// that use it. The tests' stand-ins (`test/fakes.ts`) implement the same interfaces.
+
 /** Raw PCM, signed 16-bit little-endian samples, mono, 16 kHz. */
 export type Pcm16Mono16k = Int16Array;
 
@@ -168,7 +174,6 @@ export type ToolGrant =
   /** Drive the user's web browser, optionally limited to some of its tools. */
   | { kind: "browser"; tools?: string[] };
 
-/** Progress of one agent process, for timing a routine run. */
 /** A run's progress: its process started, or it called a tool, with a short summary of the input. */
 export type AgentProgress = { type: "started" } | { type: "tool"; name: string; input?: string };
 

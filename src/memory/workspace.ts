@@ -4,6 +4,10 @@ import type { VarysPaths } from "../core/paths.js";
 import { errorCode } from "../core/unknown.js";
 import { profileFileName } from "./profile.js";
 
+// The general folder (`~/Varys General`) Varys's own agent runs work in: its AGENTS.md and
+// CLAUDE.md, the memory folder with the user's profile, and the folder for pictures. It is made
+// once and then left to the user and the agent, who may both edit it.
+
 export const recentFileName = "recent.md";
 
 const defaultInstructions = `# Varys
