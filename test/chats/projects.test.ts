@@ -5,8 +5,11 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   aboutFromFolder,
   createProjects,
+  notAProject,
   parseProjects,
   savedSessions,
+  tilde,
+  untilde,
 } from "../../src/chats/projects.js";
 
 describe("parseProjects", () => {
@@ -219,5 +222,30 @@ describe("aboutFromFolder", () => {
     } finally {
       await rm(folder, { recursive: true, force: true });
     }
+  });
+});
+
+describe("Windows folders", () => {
+  const home = "C:\\Users\\Ann Lee";
+  const general = "C:\\Users\\Ann Lee\\Varys General";
+
+  it("writes and reads a folder in the home folder from ~", () => {
+    expect(tilde("C:\\Users\\Ann Lee\\code\\site", home)).toBe("~\\code\\site");
+    // A terminal may give the drive in lower case.
+    expect(tilde("c:\\Users\\Ann Lee\\code", home)).toBe("~\\code");
+    expect(tilde("D:\\work\\site", home)).toBe("D:\\work\\site");
+    expect(untilde("~\\code\\site", home)).toBe("C:\\Users\\Ann Lee\\code\\site");
+  });
+
+  it("offers project folders, not hidden, temporary or Varys's own ones", () => {
+    const offered = (folder: string) => !notAProject(folder, home, [general]);
+    expect(offered("C:\\Users\\Ann Lee\\code\\site")).toBe(true);
+    expect(offered("D:\\work\\site")).toBe(true);
+    expect(offered(home)).toBe(false);
+    expect(offered("c:\\users\\ann lee")).toBe(false);
+    expect(offered("C:\\")).toBe(false);
+    expect(offered("C:\\Users\\Ann Lee\\.config\\tool")).toBe(false);
+    expect(offered("C:\\Users\\Ann Lee\\AppData\\Local\\Temp\\run-1")).toBe(false);
+    expect(offered("C:\\Users\\Ann Lee\\Varys General\\notes")).toBe(false);
   });
 });

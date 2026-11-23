@@ -1,6 +1,6 @@
 import { open, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import { basename, dirname, join, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { writePrivateFile } from "../core/files.js";
 
 // The user's projects: the folders they work on with Claude Code and the words they use for them,
@@ -63,16 +63,47 @@ function normalize(text: string): string {
     .trim();
 }
 
-function tilde(folder: string, home: string): string {
-  return folder === home || folder.startsWith(`${home}/`)
-    ? `~${folder.slice(home.length)}`
-    : folder;
+/** A path as it is compared: a Windows one ("C:\…") in any case, as Windows reads it. */
+const comparable = (path: string) => (/^[A-Za-z]:/.test(path) ? path.toLowerCase() : path);
+
+/** Whether two paths name the same folder. */
+const same = (a: string, b: string) => comparable(a) === comparable(b);
+
+/** Whether `folder` is inside `parent`, with either slash: Windows paths have backslashes. */
+function inside(folder: string, parent: string): boolean {
+  const [path, start] = [comparable(folder), comparable(parent)];
+  return path.startsWith(`${start}/`) || path.startsWith(`${start}\\`);
 }
 
-function untilde(folder: string, home: string): string {
+/** A folder as projects.md shows it: from "~" when it is in the home folder. */
+export function tilde(folder: string, home: string): string {
+  return same(folder, home) || inside(folder, home) ? `~${folder.slice(home.length)}` : folder;
+}
+
+/** A folder from projects.md as it is on the computer. */
+export function untilde(folder: string, home: string): string {
   // Not join or resolve: they would drop a space at the end of the name.
-  if (folder === "~" || folder.startsWith("~/")) return `${home}${folder.slice(1)}`;
-  return folder.startsWith("/") ? folder : resolve(folder);
+  if (folder === "~" || inside(folder, "~")) return `${home}${folder.slice(1)}`;
+  return isAbsolute(folder) ? folder : resolve(folder);
+}
+
+/**
+ * Whether a folder from Claude Code's history isn't a project to offer: the home folder, the
+ * root, Varys's own folders, a hidden folder (".config", or Windows' "AppData" in the home
+ * folder) and the temporary folders.
+ */
+export function notAProject(folder: string, home: string, exclude: readonly string[]): boolean {
+  const inHome = inside(folder, home);
+  const parts = (inHome ? folder.slice(home.length) : folder).split(/[\\/]/);
+  return (
+    same(folder, home) ||
+    folder === "/" ||
+    /^[A-Za-z]:[\\/]?$/.test(folder) ||
+    exclude.some((other) => same(folder, other) || inside(folder, other)) ||
+    parts.some((part) => part.startsWith(".") && part.length > 1) ||
+    (inHome && parts[1]?.toLowerCase() === "appdata") ||
+    (!inHome && /^\/(tmp|private|var)\b/.test(folder))
+  );
 }
 
 /** The same folder, whatever spaces its name was written with at the end. */
@@ -249,18 +280,7 @@ export async function aboutFromFolder(folder: string): Promise<string | undefine
 export function createProjects(options: ProjectsOptions): Projects {
   const home = options.home ?? homedir();
   const history = options.claudeProjects ?? join(home, ".claude", "projects");
-  const excluded = (folder: string) => {
-    const inHome = folder.startsWith(`${home}/`);
-    return (
-      folder === home ||
-      folder === "/" ||
-      options.exclude.some((other) => folder === other || folder.startsWith(`${other}/`)) ||
-      (inHome ? folder.slice(home.length) : folder)
-        .split("/")
-        .some((part) => part.startsWith(".") && part.length > 1) ||
-      (!inHome && /^\/(tmp|private|var)\b/.test(folder))
-    );
-  };
+  const excluded = (folder: string) => notAProject(folder, home, options.exclude);
   let projects: Project[] = [];
   /** What each folder's README says it is, read once. */
   const abouts = new Map<string, string | undefined>();
