@@ -1,5 +1,4 @@
 import { join } from "node:path";
-import { NotRunningError } from "../../control/control-client.js";
 import { errorMessage } from "../../core/unknown.js";
 import { listComputerCameras } from "../../sensors/webcam.js";
 import {
@@ -7,7 +6,7 @@ import {
   turnComputerCameraOff,
   turnComputerCameraOn,
 } from "../../setup/computer-camera.js";
-import type { Command, CommandContext } from "../command.js";
+import { type Command, type CommandContext, fail } from "../command.js";
 import { lastSaid } from "./devices.js";
 
 // This computer's own camera as Varys's eyes, from the terminal: no browser tab to keep open.
@@ -94,12 +93,7 @@ export const command: Command = {
       if (action === "on") return await on(rest, context);
       if (action === "off" && rest.length === 0) return await off(context);
     } catch (error) {
-      if (error instanceof NotRunningError) {
-        context.output.err("Varys isn't running.");
-        return 1;
-      }
-      context.output.err(errorMessage(error));
-      return 1;
+      return fail(context.output, error);
     }
     context.output.err(usage);
     return 2;

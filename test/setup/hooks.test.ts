@@ -252,6 +252,10 @@ describe("agent hooks", () => {
     expect(await install()).toBe(1);
     expect(await readFile(join(home, ".claude", "settings.json"), "utf8")).toBe("{ not json");
     expect((await hookStatus(locations())).claudeUnreadable).toBe("not plain JSON");
+    const said = lines.join("\n");
+    expect(said).toContain("Could not change the Claude Code hooks.");
+    expect(said).toContain("is not valid JSON, on line 1");
+    expect(said).toContain("Once that is fixed, run `varys hooks install` again.");
   });
 
   it("tells hooks of this copy in a folder with a space from another copy's", async () => {

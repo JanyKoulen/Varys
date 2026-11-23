@@ -668,7 +668,10 @@ async function runVarys(
       },
       typed: async (text, signal) => {
         const today = tasks.delegate();
-        if (today === undefined) throw new Error("Varys has no agent of its own to answer in.");
+        if (today === undefined)
+          throw new Error(
+            "Varys has no agent of its own to answer in. `varys setup --agent claude-code` (or codex) gives it one.",
+          );
         app?.log(`you typed to Varys: "${text}"`);
         return today(text, undefined, signal);
       },

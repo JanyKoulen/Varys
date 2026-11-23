@@ -76,11 +76,15 @@ async function readStore(path: string): Promise<StoredDevice[]> {
   try {
     json = JSON.parse(text);
   } catch {
-    throw new Error(`${path} is not valid JSON. Delete it to forget all paired devices.`);
+    throw new Error(
+      `${path} is not valid JSON. Delete it to forget all paired devices, then pair them again with \`varys pair\`.`,
+    );
   }
   const parsed = storeFile.safeParse(json);
   if (!parsed.success) {
-    throw new Error(`${path} has an unexpected format. Delete it to forget all paired devices.`);
+    throw new Error(
+      `${path} has an unexpected format. Delete it to forget all paired devices, then pair them again with \`varys pair\`.`,
+    );
   }
   return parsed.data.devices;
 }

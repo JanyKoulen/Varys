@@ -253,7 +253,7 @@ async function checkConfig(
       ),
     };
   } catch (error) {
-    problem(errorMessage(error), `correct ${path}, or move it away and run setup.`);
+    problem(errorMessage(error), `correct ${path}, or move it away and run \`varys setup\`.`);
     return {
       config: {},
       defaultAgent: defaultAgentId,

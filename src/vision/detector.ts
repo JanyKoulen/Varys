@@ -205,7 +205,9 @@ export async function loadPersonDetector(
     case "rf-detr-nano": {
       const spec = detectorModel(config);
       if (!(await isVisionModelInstalled(spec, options.home))) {
-        throw new Error(`The ${spec.id} model is not installed. Run setup to download it.`);
+        throw new Error(
+          `The ${spec.id} model is not installed. Run \`varys setup\` to download it.`,
+        );
       }
       let faces: { detector: string; embedder: string } | undefined;
       if (options.faces === true) {
@@ -218,7 +220,9 @@ export async function loadPersonDetector(
             embedder: visionModelPath(models["face-embedder-sface"], options.home),
           };
         } else {
-          options.onFacesOff?.("the face models are not installed; run setup to download them");
+          options.onFacesOff?.(
+            "the face models are not installed; run `varys setup` to download them",
+          );
         }
       }
       const workerData = {

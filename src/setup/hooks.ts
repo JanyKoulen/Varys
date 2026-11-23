@@ -10,6 +10,7 @@ import {
 } from "../agents/claude-code.js";
 import { claudeSettingsPath } from "../agents/claude-plugin.js";
 import { exists, readEditedFile, writePrivateFile } from "../core/files.js";
+import { jsonMistakeWords } from "../core/json-mistake.js";
 import { errorMessage, isRecord, recordOrEmpty } from "../core/unknown.js";
 
 // Agent hooks that call `varys notify`, so Varys knows every session the user has (its folder,
@@ -116,13 +117,36 @@ const isClaudeHook = (command: unknown) =>
 
 type Json = Record<string, unknown>;
 
+/**
+ * Why a file of an agent's couldn't be changed, and what to run once it is fixed: the file's
+ * name is said once, as a JSON mistake already names it.
+ */
+function couldNotChange(
+  what: string,
+  path: string,
+  error: unknown,
+  cli: readonly string[] | undefined,
+): string {
+  const message = errorMessage(error);
+  const why = message.includes(path) ? message : `${path}: ${message}`;
+  const again = cli === undefined ? "`varys hooks remove`" : "`varys hooks install`";
+  return `Could not change the ${what}. ${why}\nOnce that is fixed, run ${again} again.`;
+}
+
 /** A JSON settings file as an object; an empty one when it doesn't exist. */
 export async function readJsonObject(path: string): Promise<Json> {
   if (!(await exists(path))) {
     return {};
   }
-  const parsed: unknown = JSON.parse(await readEditedFile(path));
-  if (!isRecord(parsed)) throw new Error(`${path} is not a JSON object`);
+  const text = await readEditedFile(path);
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch (error) {
+    // JSON.parse's own words give a character count; these give the line, with a mark under it.
+    throw new SyntaxError(jsonMistakeWords(path, text, errorMessage(error)), { cause: error });
+  }
+  if (!isRecord(parsed)) throw new Error(`${path} must hold one JSON object, { … }.`);
   return parsed;
 }
 
@@ -388,7 +412,7 @@ export async function updateHooks({
       );
     } catch (error) {
       problems += 1;
-      say(`Could not update ${locations.claudeSettings}: ${errorMessage(error)}`);
+      say(couldNotChange("Claude Code hooks", locations.claudeSettings, error, cli));
     }
   }
 
@@ -408,7 +432,7 @@ export async function updateHooks({
       }
     } catch (error) {
       problems += 1;
-      say(`Could not update ${locations.codexConfig}: ${errorMessage(error)}`);
+      say(couldNotChange("Codex notification", locations.codexConfig, error, cli));
     }
     try {
       const changed = await updateCodexHooks(locations.codexHooks, cli, taken);
@@ -423,7 +447,7 @@ export async function updateHooks({
       }
     } catch (error) {
       problems += 1;
-      say(`Could not update ${locations.codexHooks}: ${errorMessage(error)}`);
+      say(couldNotChange("Codex hooks", locations.codexHooks, error, cli));
     }
   }
   return problems;
