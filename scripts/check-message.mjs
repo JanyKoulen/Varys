@@ -51,15 +51,24 @@ function git(args) {
   return result.stdout;
 }
 
+/**
+ * Dependabot writes its own text, quoting the release notes of what it updates, which may say
+ * anything; only what people write is checked.
+ */
+const bot = "dependabot[bot]";
+
 /** Each message to check, with a name for it. */
 function messages(args) {
   if (args[0] === "--range") {
     const ids = git(["rev-list", "--no-merges", args[1]]).split("\n").filter(Boolean);
-    return ids.map((id) => [`commit ${id.slice(0, 7)}`, git(["log", "-1", "--format=%B", id])]);
+    return ids
+      .filter((id) => git(["log", "-1", "--format=%an", id]).trim() !== bot)
+      .map((id) => [`commit ${id.slice(0, 7)}`, git(["log", "-1", "--format=%B", id])]);
   }
   if (args[0] === "--pr") {
     const event = JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH ?? "", "utf8"));
     const pr = event.pull_request ?? {};
+    if (pr.user?.login === bot) return [];
     return [
       ["pull request title", pr.title ?? ""],
       ["pull request description", pr.body ?? ""],

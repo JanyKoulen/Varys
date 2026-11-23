@@ -73,4 +73,47 @@ describe("check-message", () => {
     expect(footer.status).toBe(1);
     expect(footer.stderr).toContain("pull request description: line 4 has a Claude Code footer");
   });
+
+  it("leaves Dependabot's pull requests and commits alone", async () => {
+    // Its text quotes the release notes of what it updates, which may say anything.
+    const notes = "Bumps vitest.\n\nRelease notes: the coordinator now runs in another thread.";
+    const event = join(dir, "event.json");
+    await writeFile(
+      event,
+      JSON.stringify({
+        pull_request: { title: "Bump vitest", body: notes, user: { login: "dependabot[bot]" } },
+      }),
+    );
+    const pr = spawnSync(process.execPath, [script, "--pr"], {
+      encoding: "utf8",
+      env: { ...process.env, GITHUB_EVENT_PATH: event },
+    });
+    expect(pr.status).toBe(0);
+
+    const repo = join(dir, "repo");
+    spawnSync("git", ["init", "-q", repo]);
+    const commit = (name: string, message: string) => {
+      const env = {
+        ...process.env,
+        GIT_AUTHOR_NAME: name,
+        GIT_AUTHOR_EMAIL: "someone@example.com",
+        GIT_COMMITTER_NAME: name,
+        GIT_COMMITTER_EMAIL: "someone@example.com",
+      };
+      const args = ["-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "--no-verify"];
+      spawnSync("git", [...args, "-m", message], {
+        cwd: repo,
+        env,
+      });
+    };
+    const checkRange = (range: string) =>
+      spawnSync(process.execPath, [script, "--range", range], { cwd: repo, encoding: "utf8" });
+    commit("Someone", "Start");
+    commit("dependabot[bot]", notes);
+    expect(checkRange("HEAD~1..HEAD").status).toBe(0);
+    commit("Someone", notes);
+    const person = checkRange("HEAD~2..HEAD");
+    expect(person.status).toBe(1);
+    expect(person.stderr).toContain("a note about how the work was run");
+  });
 });
