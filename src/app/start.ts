@@ -712,39 +712,45 @@ async function runVarys(
     warn(behind);
     traceFile.write(`! ${behind}`);
   }
-  print("");
-  for (const line of startBanner({
-    senses: status,
-    ...(version === undefined ? {} : { version: versionWords(version) }),
-    consoleUrl: server.consoleUrl,
-    phoneUrls: server.sensorUrls,
-    ...(accessible === false
-      ? {
-          mac: `Varys's chats can't read or press anything in your apps: ${accessibilityAdvice(appRunningVarys(env))}, or run \`varys permissions\``,
-        }
-      : {}),
-    folder: paths.agent,
-    projects: projects.list().length,
-    trace: traceFile.path,
-    talks,
-    problems,
-  })) {
-    print(line);
-  }
-  print("");
-
-  await app.start();
-
-  await Promise.race([
-    asked,
+  // Listened for before Varys says it runs, so a stop from then on is a clean one: without a
+  // listener, Ctrl+C or closing the window ends the process before Varys stops what it started.
+  // SIGHUP: its terminal window closed, which Node answers by ending the process on the spot.
+  const signals = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
+  let stopSignal = () => {};
+  const stopping =
     context.stop ??
-      new Promise<void>((resolve) => {
-        process.once("SIGINT", resolve);
-        process.once("SIGTERM", resolve);
-        // Its terminal window closed, which Node answers by ending the process on the spot.
-        process.once("SIGHUP", resolve);
-      }),
-  ]);
+    new Promise<void>((resolve) => {
+      stopSignal = () => resolve();
+      for (const signal of signals) process.on(signal, stopSignal);
+    });
+  try {
+    print("");
+    for (const line of startBanner({
+      senses: status,
+      ...(version === undefined ? {} : { version: versionWords(version) }),
+      consoleUrl: server.consoleUrl,
+      phoneUrls: server.sensorUrls,
+      ...(accessible === false
+        ? {
+            mac: `Varys's chats can't read or press anything in your apps: ${accessibilityAdvice(appRunningVarys(env))}, or run \`varys permissions\``,
+          }
+        : {}),
+      folder: paths.agent,
+      projects: projects.list().length,
+      trace: traceFile.path,
+      talks,
+      problems,
+    })) {
+      print(line);
+    }
+    print("");
+
+    await app.start();
+    await Promise.race([asked, stopping]);
+  } finally {
+    // Once stopping, a second Ctrl+C is Node's again: it ends a stop that hangs.
+    for (const signal of signals) process.off(signal, stopSignal);
+  }
   print("Stopping Varys…");
   return 0;
 }

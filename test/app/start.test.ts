@@ -162,32 +162,26 @@ describe("varys start", () => {
     expect(await running).toBe(0);
   });
 
-  it("stops cleanly when its terminal window closes", async () => {
+  it("stops cleanly when its terminal window closes, even as it says it runs", async () => {
+    const listening = () =>
+      ["SIGINT", "SIGTERM", "SIGHUP"].map((signal) => process.listenerCount(signal));
+    const before = listening();
     // Stopped by signals, as `varys start` is in a terminal.
+    const out = (line: string) => {
+      lines.push(line);
+      // Closing the window hangs up the terminal: Node's own answer to that ends the process at
+      // once, before Varys stops what it started. The window may close the moment Varys says it
+      // runs, while it still starts its last parts.
+      if (line === "Varys is running.") process.emit("SIGHUP");
+    };
     running = start(
       { port: 0, verbose: false },
-      {
-        paths: varysPaths(env),
-        env,
-        output: { out: (line) => lines.push(line), err: (line) => lines.push(line) },
-      },
+      { paths: varysPaths(env), env, output: { out, err: out } },
     );
-    try {
-      await vi.waitFor(() => expect(lines).toContain("Varys is running."), { timeout: 10_000 });
-      // Closing the window hangs up the terminal: Node's own answer to that ends the process at
-      // once, before Varys stops what it started.
-      process.emit("SIGHUP");
-      const stopped = await Promise.race([
-        running,
-        new Promise((resolve) => setTimeout(() => resolve("still running"), 3000)),
-      ]);
-      expect(stopped).toBe(0);
-      expect(lines.at(-1)).toBe("Stopping Varys…");
-    } finally {
-      // The other stop signals' listeners, which the signal that stopped it leaves behind.
-      process.emit("SIGINT");
-      process.emit("SIGTERM");
-    }
+    expect(await running).toBe(0);
+    expect(lines.at(-1)).toBe("Stopping Varys…");
+    // Nothing is left listening for the next Ctrl+C.
+    expect(listening()).toEqual(before);
   });
 
   /**
