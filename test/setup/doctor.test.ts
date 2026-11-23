@@ -189,7 +189,7 @@ describe("doctor", () => {
       ),
     ).toBe(0);
     expect(lines).toContain(
-      "- Doesn't know your voice yet (2 of 3), so a TV or a guest can get its attention. While Varys runs, `varys learn voice` learns it from three sentences.",
+      "- Doesn't know your voice yet (2 of 3), so a TV or a guest can get its attention, and anyone nearby can answer its questions. While Varys runs, `varys learn voice` learns it from three sentences.",
     );
     expect(lines).toContain(
       "- Doesn't know your face yet (0 of 3), so it can't tell you from others on camera. While Varys runs, `varys learn face` learns it from a few seconds at the camera.",

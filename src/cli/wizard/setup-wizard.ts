@@ -21,7 +21,9 @@ import {
   prepareHome,
   prepareMacAudio,
 } from "../../setup/setup.js";
+import { faceFileName, faceProgress } from "../../vision/your-face.js";
 import type { ProviderKey } from "../../voice/provider.js";
+import { voiceFileName, voiceProgress } from "../../voice/your-voice.js";
 import { stopStartedVarys } from "../stop-varys.js";
 import { markSetupFinished, markSetupUnfinished, setUpBefore } from "./first-run.js";
 import { learnYou } from "./learn-you.js";
@@ -397,7 +399,15 @@ async function runSteps(deps: WizardDependencies, signal: AbortSignal): Promise<
       hears,
       quick: pace !== "custom",
     });
-    await learnYou(p, trying.client, { step: step("learn") });
+    // Keep changes nothing: a voice or face Varys knows stays as it is.
+    const known =
+      pace === "keep"
+        ? {
+            voice: (await voiceProgress(join(paths.home, voiceFileName))).ready,
+            face: (await faceProgress(join(paths.home, faceFileName))).ready,
+          }
+        : {};
+    await learnYou(p, trying.client, { step: step("learn"), known });
     const routines = await routinesStep(
       p,
       {

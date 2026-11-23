@@ -811,7 +811,7 @@ async function checkLearned(deps: DoctorDependencies, config: unknown, { pass, n
     pass(`Knows your voice (${voice.samples} samples)`);
   } else {
     note(
-      `Doesn't know your voice yet (${voice.samples} of ${voice.needed}), so a TV or a guest can get its attention. ` +
+      `Doesn't know your voice yet (${voice.samples} of ${voice.needed}), so a TV or a guest can get its attention, and anyone nearby can answer its questions. ` +
         "While Varys runs, `varys learn voice` learns it from three sentences.",
     );
   }
