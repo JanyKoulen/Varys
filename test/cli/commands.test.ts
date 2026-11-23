@@ -688,7 +688,10 @@ describe("varys commands", () => {
   it("stops after the first lesson when Varys isn't running", async () => {
     const { client, calls } = fakeClient({ failWith: new NotRunningError() });
     const result = await exec(["learn"], { client });
-    expect(result).toMatchObject({ code: 1, err: "! Varys isn't running." });
+    expect(result).toMatchObject({
+      code: 1,
+      err: "! Varys isn't running. Start it with `varys start`, then try again.",
+    });
     expect(calls).toHaveLength(1);
   });
 

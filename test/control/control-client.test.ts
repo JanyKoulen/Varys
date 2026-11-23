@@ -35,12 +35,12 @@ describe("control client, when Varys answers badly", () => {
     return createControlClient({ home });
   }
 
-  it("says the control file is invalid when it is cut short or has the wrong fields", async () => {
+  it("says the control file is damaged, and how to get a new one, when it is cut short or has the wrong fields", async () => {
     const client = createControlClient({ home });
     await writeFile(controlFilePath({ home }), '{"port": 4');
-    await expect(client.say({ text: "hi" })).rejects.toThrow("control file is invalid");
+    await expect(client.say({ text: "hi" })).rejects.toThrow("control file (");
     await writeFile(controlFilePath({ home }), '{"port": "soon"}');
-    await expect(client.say({ text: "hi" })).rejects.toThrow("control file is invalid");
+    await expect(client.say({ text: "hi" })).rejects.toThrow("control file (");
   });
 
   it("says Varys sent an invalid answer when it isn't the JSON asked for", async () => {
@@ -48,7 +48,9 @@ describe("control client, when Varys answers badly", () => {
       response.writeHead(200, { "content-type": "application/json" });
       response.end("not json");
     });
-    await expect(client.pair()).rejects.toThrow("Varys sent an invalid answer.");
+    await expect(client.pair()).rejects.toThrow(
+      "is another version. Restart it: `varys stop`, then `varys start`.",
+    );
   });
 
   it("passes on Varys's own error, or its status when it gave none", async () => {
@@ -59,7 +61,7 @@ describe("control client, when Varys answers badly", () => {
     });
     await expect(client.say({ text: "hi" })).rejects.toThrow("No camera is connected.");
     body = "<html>oops</html>";
-    await expect(client.say({ text: "hi" })).rejects.toThrow("Varys returned 500");
+    await expect(client.say({ text: "hi" })).rejects.toThrow("answered HTTP 500 without a reason");
   });
 
   it("waits as long as Varys's own work can take, so a slow start isn't reported as failed", async () => {
@@ -93,7 +95,9 @@ describe("control client, when Varys answers badly", () => {
       response.writeHead(404, { "content-type": "application/json" });
       response.end(JSON.stringify({ error: "unknown endpoint" }));
     });
-    await expect(client.learn({ what: "voice" })).rejects.toThrow("restart it to update");
+    await expect(client.learn({ what: "voice" })).rejects.toThrow(
+      "The running Varys is older than this command. Restart it",
+    );
   });
 
   it("says Varys stopped when a lesson ends without its result", async () => {

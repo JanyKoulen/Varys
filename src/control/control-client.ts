@@ -95,9 +95,19 @@ export class ControlError extends Error {
 /** Varys isn't running, as opposed to running and refusing the request. */
 export class NotRunningError extends ControlError {
   constructor() {
-    super("Varys isn't running.");
+    super("Varys isn't running. Start it with `varys start`, then try again.");
   }
 }
+
+// What went wrong, then the one thing to do about it, naming a real command: as the Rust
+// compiler ends an error with a "help:" line and gh says "run gh auth login".
+
+/** Restarting the running Varys brings it to the version this command is. */
+const restart = "Restart it: `varys stop`, then `varys start`.";
+
+/** Varys didn't answer before the request's time ran out. */
+const noAnswerInTime =
+  "Varys didn't answer in time. If that keeps happening, restart it: Ctrl+C where it runs (or `varys stop`), then `varys start`.";
 
 export interface ControlClient {
   /** Resolves once said, or with why an agent's line waits for later. */
@@ -200,7 +210,9 @@ async function readControlInfo(paths: Pick<VarysPaths, "home">): Promise<Control
   }
   const parsed = controlInfoSchema.safeParse(json);
   if (!parsed.success) {
-    throw new ControlError("Varys's control file is invalid; restart Varys.");
+    throw new ControlError(
+      `Varys's control file (${controlFilePath(paths)}) is damaged. Start Varys again with \`varys start\`: it writes a new one.`,
+    );
   }
   return parsed.data;
 }
@@ -211,7 +223,10 @@ async function answer<T extends z.ZodType>(
   schema: T,
 ): Promise<z.output<T>> {
   const parsed = schema.safeParse(await (await response).json().catch(() => undefined));
-  if (!parsed.success) throw new ControlError("Varys sent an invalid answer.");
+  if (!parsed.success)
+    throw new ControlError(
+      `Varys sent an answer this command can't read, as happens when the running Varys is another version. ${restart}`,
+    );
   return parsed.data;
 }
 
@@ -262,14 +277,18 @@ export function createControlClient(paths: Pick<VarysPaths, "home">): ControlCli
       });
     } catch (error) {
       if (error instanceof Error && error.name === "TimeoutError") {
-        throw new ControlError("Varys didn't answer in time.");
+        throw new ControlError(noAnswerInTime);
       }
       throw new NotRunningError();
     }
     if (!response.ok) {
       const parsed = errorResponseSchema.safeParse(await response.json().catch(() => ({})));
+      const said = parsed.success ? parsed.data.error : undefined;
       throw new ControlError(
-        parsed.success ? parsed.data.error : `Varys returned ${response.status}`,
+        said === "unknown endpoint"
+          ? `The running Varys is older than this command. ${restart}`
+          : (said ??
+              `Varys's control port answered HTTP ${response.status} without a reason, as another program would. If Varys stopped without cleaning up, \`varys start\` starts it again.`),
         response.status,
       );
     }
@@ -379,15 +398,7 @@ export function createControlClient(paths: Pick<VarysPaths, "home">): ControlCli
       return reply.answer;
     },
     async learn(request, onUpdate = () => {}, signal) {
-      let response: Response;
-      try {
-        response = await post("/learn", request, lessonMs, signal);
-      } catch (error) {
-        if (error instanceof ControlError && error.message === "unknown endpoint") {
-          throw new ControlError("This Varys can't learn on purpose yet; restart it to update.");
-        }
-        throw error;
-      }
+      const response = await post("/learn", request, lessonMs, signal);
       if (response.body === null) throw new ControlError("Varys sent no answer.");
       try {
         for await (const value of jsonLines(response.body)) {
