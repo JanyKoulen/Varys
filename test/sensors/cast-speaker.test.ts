@@ -79,8 +79,9 @@ describe("cast speaker", () => {
     await new Promise((resolve) => setTimeout(resolve, 20));
     stop.abort();
     await playing;
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    expect(speaker.seen.at(-1)).toMatchObject({ namespace: castNamespaces.media, type: "STOP" });
+    await vi.waitFor(() =>
+      expect(speaker.seen.at(-1)).toMatchObject({ namespace: castNamespaces.media, type: "STOP" }),
+    );
   });
 
   it("fails plainly when the speaker can't be found", async () => {
@@ -137,8 +138,12 @@ describe("cast speaker", () => {
       () => speaker.server.close(),
     );
     await player.play(line());
-    await new Promise((resolve) => setTimeout(resolve, 60));
-    expect(speaker.seen.at(-1)).toMatchObject({ namespace: castNamespaces.receiver, type: "STOP" });
+    await vi.waitFor(() =>
+      expect(speaker.seen.at(-1)).toMatchObject({
+        namespace: castNamespaces.receiver,
+        type: "STOP",
+      }),
+    );
   });
 
   it("keeps a connection the speaker answers pings on", async () => {

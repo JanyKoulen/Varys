@@ -1,7 +1,7 @@
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { speakerModel } from "../../src/voice/model-catalog.js";
 import {
   createYourVoice,
@@ -98,8 +98,8 @@ describe("your voice", () => {
   it("keeps what it learned in a file, and reads it back next time", async () => {
     const voice = createYourVoice({ file, embedder });
     for (let i = 0; i < 3; i++) voice.learn(said(100, 2000));
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    const stored = JSON.parse(await readFile(file, "utf8"));
+    // Written in the background: wait for the file, however busy the computer is.
+    const stored = await vi.waitFor(async () => JSON.parse(await readFile(file, "utf8")));
     expect(stored.model).toBe("voice-recognition");
     expect(JSON.stringify(stored)).not.toContain("audio");
 
@@ -170,8 +170,9 @@ describe("your voice", () => {
       const lesson = voice.lesson();
       for (let i = 0; i < 3; i++) lesson.hear(said(100, 2000));
       lesson.keep();
-      await new Promise((resolve) => setTimeout(resolve, 50));
-      expect(await voiceProgress(file)).toEqual({ samples: 3, needed: 3, ready: true });
+      await vi.waitFor(async () =>
+        expect(await voiceProgress(file)).toEqual({ samples: 3, needed: 3, ready: true }),
+      );
     });
   });
 
