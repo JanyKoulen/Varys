@@ -46,7 +46,7 @@ import { COMPUTER_DEVICE_ID } from "../sensors/protocol.js";
 import { createScreen } from "../sensors/screen.js";
 import { localName } from "../server/network.js";
 import { startServer } from "../server/start.js";
-import { parseAppConfig, readConfigFile, savePlaceChoice } from "../setup/config.js";
+import { ConfigError, parseAppConfig, readConfigFile, savePlaceChoice } from "../setup/config.js";
 import { defaultCliCommand } from "../setup/doctor.js";
 import { hookLocations, hookStatus } from "../setup/hooks.js";
 import { consoleOverHttps } from "../setup/trust.js";
@@ -284,7 +284,7 @@ async function runVarys(
   const conductor = createConductor();
   conductor.onChange((deviceId, state) => app?.trace(`${app.nameOf(deviceId)} is ${state}`));
 
-  const vision = parseVisionConfig((raw as { vision?: unknown }).vision ?? {});
+  const vision = asConfigError(() => parseVisionConfig((raw as { vision?: unknown }).vision ?? {}));
   /** Lessons that learn the user's voice and face on purpose; made once the app is. */
   let lessons: Lessons | undefined;
   const sight = await startSight({
@@ -739,4 +739,13 @@ async function runVarys(
   ]);
   print("Stopping Varys…");
   return 0;
+}
+
+/** A problem in config.json's vision section, as a {@link ConfigError}, so it says how to fix it. */
+function asConfigError<T>(read: () => T): T {
+  try {
+    return read();
+  } catch (error) {
+    throw new ConfigError(errorMessage(error), { cause: error });
+  }
 }

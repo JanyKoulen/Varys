@@ -278,6 +278,17 @@ describe("varys commands", () => {
     expect(calls).toEqual([["say", { text: "Dinner is ready.", deviceId: "kitchen" }]]);
   });
 
+  it("says where config.json is and what to run once it has a problem fixed", async () => {
+    await writeFile(join(home, "config.json"), JSON.stringify({ agent: { default: "hermes" } }));
+    const { client } = fakeClient({ failWith: new NotRunningError() });
+    const result = await exec(["use"], { client });
+    expect(result.code).toBe(1);
+    expect(result.err).toContain("config.json has problems");
+    expect(result.err).toContain(
+      `Fix that in ${join(home, "config.json")}, then run \`varys use\` again. \`varys doctor\` checks the whole file.`,
+    );
+  });
+
   it("picks a device for a role in the running Varys", async () => {
     const { client, calls } = fakeClient();
     const result = await exec(["use", "cam", "phone"], { client });

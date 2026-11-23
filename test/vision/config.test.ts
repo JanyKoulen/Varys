@@ -34,7 +34,7 @@ describe("parseVisionConfig", () => {
 
   it("rejects unknown providers, bad values and typos", () => {
     expect(() => parseVisionConfig({ detector: { provider: "yolo" } })).toThrow(
-      /Invalid vision config/,
+      /config.json.s "vision" has problems/,
     );
     expect(() =>
       parseVisionConfig({ detector: { provider: "rf-detr-nano", threshold: 2 } }),
@@ -48,7 +48,7 @@ describe("parseVisionConfig", () => {
     );
     expect(() => parseVisionConfig({ objects: { threshold: 0.1 } })).toThrow(/threshold/);
     expect(() => parseVisionConfig({ look: { provider: "gemini-live" } })).toThrow(
-      /Invalid vision config/,
+      /config.json.s "vision" has problems/,
     );
     expect(() => parseVisionConfig({ look: { provider: "agent", quality: 100 } })).toThrow(
       /quality/,

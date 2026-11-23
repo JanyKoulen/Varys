@@ -3,6 +3,7 @@ import { type Output, UsageError } from "../core/output.js";
 import { varysPaths } from "../core/paths.js";
 import { closestName } from "../core/spelling.js";
 import { errorCode, errorMessage, isRecord } from "../core/unknown.js";
+import { ConfigError } from "../setup/config.js";
 import type { Command, CommandContext } from "./command.js";
 import { loadCommand } from "./commands/index.js";
 import { closestCommand, helpFor, usage } from "./help.js";
@@ -116,6 +117,12 @@ async function runCommand(name: string, args: string[], context: CommandContext)
     return await command.run(args, context);
   } catch (error) {
     context.output.err(optionMistake(error, name, command) ?? errorMessage(error));
+    if (error instanceof ConfigError) {
+      // The file's problems alone don't say where it is or what to do once it is fixed.
+      context.output.err(
+        `Fix that in ${context.paths.config}, then run \`varys ${name}\` again. \`varys doctor\` checks the whole file.`,
+      );
+    }
     if (!calledWrongly(error)) return 1;
     context.output.err(`\`varys ${name} --help\` shows how to use it.`);
     return 2;

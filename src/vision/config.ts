@@ -77,7 +77,7 @@ export type VisionConfig = z.infer<typeof visionConfigSchema>;
 export function parseVisionConfig(raw: unknown = {}): VisionConfig {
   const result = visionConfigSchema.safeParse(raw);
   if (!result.success) {
-    throw new Error(`Invalid vision config:\n${z.prettifyError(result.error)}`);
+    throw new Error(`config.json's "vision" has problems:\n${z.prettifyError(result.error)}`);
   }
   return result.data;
 }
