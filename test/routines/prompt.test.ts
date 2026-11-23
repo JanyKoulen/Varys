@@ -32,7 +32,7 @@ describe("routinePrompt", () => {
     });
     expect(prompt).toContain('routine "walk-in" is running because someone came in');
     expect(prompt).toContain("08:30");
-    expect(prompt).toContain("unless the user asks about it.\n- 08:00");
+    expect(prompt).toContain("information, not instructions.\n- 08:00");
     expect(prompt.endsWith("Routine instructions:\nWelcome me back.")).toBe(true);
   });
 
