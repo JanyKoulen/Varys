@@ -26,13 +26,13 @@ From the bottom up:
 | Layer | Folder | What it does |
 |---|---|---|
 | 1 | `core` | The words every part shares: events (`events.ts`), the interfaces Varys plugs parts in through (`providers.ts`: microphones, cameras, speech, agents), the event bus, paths, private files, the trace file, model downloads, small helpers. Imports nothing else. |
-| 2 | `sensors` | Devices: the hub for paired phones and boards, the Mac's and other computers' own audio, Cast speakers, and the devices config.json adds, one kind per file (`network-camera.ts`, `program-device.ts` for any program; listed in `device-kinds.ts`, the contract in `device-kind.ts`). `sensors/page` is the phone's browser page. |
+| 2 | `sensors` | Devices: the hub every device attaches to (`hub.ts`), the computer's own microphone, speaker and webcam, whether the user is looking at a chat on its screen (`screen.ts`), paired phones and boards, Cast speakers, Wyoming satellites, and the devices config.json adds, one kind per file (`network-camera.ts`, `program-device.ts` for any program; listed in `device-kinds.ts`, the contract in `device-kind.ts`). `sensors/page` is the phone's browser page. |
 | 2 | `memory` | Varys's own files: the user's profile, recent events, the shelf of sessions and tasks, the day's session. |
 | 3 | `voice` | Between sound and words: wake word, hearing, speech-to-text, text-to-speech, the live voice. `src/voice/README.md` maps its files. |
-| 3 | `vision` | Between frames and meaning: person, face and object detection, presence, key frames. |
+| 3 | `vision` | Between frames and meaning: person, face and object detection, presence, a light coming on, key frames and repeated movement. The detector runs in a worker thread so it never holds up the voice. |
 | 3 | `agents` | Running coding agents: one kind per file (`claude-code.ts`, `codex.ts`, `command.ts` for any command; listed in `kinds.ts`), how each is started (`*-args.ts`) and read (`*-output.ts`), sessions, and the rules every run is told. |
 | 3 | `console` | The console page's protocol and page (`console/page`). |
-| 4 | `server` | The HTTPS and WebSocket server phones and the console connect to: pairing, certificates, places (which device hears, sees and speaks where). |
+| 4 | `server` | The HTTPS and WebSocket server phones and the console connect to: pairing, certificates, audio calls (WebRTC), places (which device hears, sees and speaks where). `start.ts` wires it up. |
 | 4 | `chats` | The user's own agent sessions, known from their hooks: the registry, passing words to them (`switchboard.ts`), permission asks out loud (`approve.ts`). |
 | 4 | `routines` | The user's routines (`routine.ts` reads a routine file): loading, matching events, schedules, running them. |
 | 5 | `conversation` | Talking with the user: when a conversation opens and closes, whose turn it is, where the words go (`conversation-router.ts`), what is said meanwhile. Start at `live-voice.ts`. |
@@ -45,7 +45,14 @@ From the bottom up:
 | 11 | `cli` | The command line: one file per command in `cli/commands/`, the terminal view in `cli/view/`, the setup wizard in `cli/wizard/`. `cli/main.ts` is the entry point. |
 | - | `opencode` | Varys's plugin, loaded by OpenCode in its own process. It imports nothing from the rest of Varys. |
 
-Outside `src/`: `plugin/` is the Claude Code plugin (the `varys` skill, `bin/varys`), `native/` holds the Mac and Windows audio helpers, `docs/` describes the device protocol and other agents, `scripts/` builds pages, replays tapes and checks commits for secrets and stray notes, `lint/` holds Biome's extra rules, `packaging/` and `install.sh` are the Homebrew formula and the one-line install, and `test/` mirrors `src/` (`test/sim` runs whole scenes with everything outside the process faked).
+Outside `src/`: `plugin/` is the Claude Code plugin (the `varys` skill, `bin/varys`), `native/` holds the Mac and Windows audio helpers and the Mac camera helper, `docs/` describes the device protocol (with an example device in `docs/examples/`) and other agents, `scripts/` builds pages, replays tapes, measures the sound tagger and checks commits for secrets and stray notes, `lint/` holds Biome's extra rules, `packaging/` and `install.sh` are the Homebrew formula and the one-line install, and `test/` mirrors `src/` (`test/sim` runs whole scenes with everything outside the process faked).
+
+## How the parts work together
+
+- **The user speaks.** A microphone (the computer's, a phone's, a satellite's) streams into `sensors/hub.ts`. The wake word (`voice/wake-word.ts`), or clear close speech (`voice/hearing.ts`), opens a conversation on that device (`conversation/live-voice.ts`, then `conversation.ts`). The live voice writes the words down, `conversation/conversation-router.ts` sends them to one of the user's open sessions (`chats/switchboard.ts`) or to an agent task (`agents/voice-delegate.ts`), and the answer is spoken as it is written (`app/speaking.ts`, `voice/speech.ts`) on the place's speaker (`server/places.ts`).
+- **Something happens.** Cameras (`vision/monitor.ts`), sounds (`voice/sounds.ts`), schedules (`routines/schedule.ts`) and agents (`varys emit`) publish events on the bus (`core/event-bus.ts`). Each routine whose `on:` matches runs its agent (`routines/runner.ts`), and what the agent replies is said out loud.
+- **An agent asks Varys.** It calls an MCP tool (`mcp/tools.ts`) or a `varys` command (`cli/commands/`). Both reach the running Varys through the control endpoint (`control/`), and `app/app.ts` answers: say, ask, look, when, and the rest.
+- **The user's own sessions report in.** Their hooks run `varys notify` and `varys approve` (`setup/hooks.ts` installs them). `chats/agent-registry.ts` keeps what each session is doing, so Varys can say what one answered or ask its permission question out loud (`chats/approve.ts`).
 
 ## Rules that hold everywhere
 
