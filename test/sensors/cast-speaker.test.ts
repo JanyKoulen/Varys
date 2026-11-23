@@ -338,26 +338,31 @@ describe("cast speakers from config.json", () => {
     const attached = new Map<string, SpeechPlayer>();
     const logged: string[] = [];
     let home = true;
-    const speakers = startCastSpeakers([{ name: "TV speaker" }], {
+    const speakers = startCastSpeakers([{ name: "Living room speaker" }], {
       attach: (id, player) => {
         attached.set(id, player);
         return { detach: () => attached.delete(id) };
       },
       // On another network the speaker's old address answers nothing.
-      find: async () => (home ? [{ name: "TV speaker", address: "127.0.0.1", port: 9 }] : []),
+      find: async () =>
+        home ? [{ name: "Living room speaker", address: "127.0.0.1", port: 9 }] : [],
       log: (line) => logged.push(line),
       searchMs: 20,
     });
     cleanup.push(() => speakers.close());
-    while (!attached.has("cast-tv-speaker")) await new Promise((resolve) => setTimeout(resolve, 5));
+    while (!attached.has("cast-living-room-speaker"))
+      await new Promise((resolve) => setTimeout(resolve, 5));
     home = false;
-    await expect(attached.get("cast-tv-speaker")?.play(line())).rejects.toThrow(
-      "TV speaker can't be reached on this network",
+    await expect(attached.get("cast-living-room-speaker")?.play(line())).rejects.toThrow(
+      "Living room speaker can't be reached on this network",
     );
-    expect(attached.has("cast-tv-speaker")).toBe(false);
-    expect(logged).toContain("TV speaker can't be reached; Varys speaks elsewhere until it's back");
+    expect(attached.has("cast-living-room-speaker")).toBe(false);
+    expect(logged).toContain(
+      "Living room speaker can't be reached; Varys speaks elsewhere until it's back",
+    );
     home = true;
-    while (!attached.has("cast-tv-speaker")) await new Promise((resolve) => setTimeout(resolve, 5));
+    while (!attached.has("cast-living-room-speaker"))
+      await new Promise((resolve) => setTimeout(resolve, 5));
   });
 
   it("follows a speaker to the new address the network gives it", async () => {
@@ -399,12 +404,12 @@ describe("cast speakers from config.json", () => {
     const attached = new Map<string, SpeechPlayer>();
     const logged: string[] = [];
     const { address, port } = await speaker.where();
-    const speakers = startCastSpeakers([{ name: "TV speaker" }], {
+    const speakers = startCastSpeakers([{ name: "Living room speaker" }], {
       attach: (id, player) => {
         attached.set(id, player);
         return { detach: () => attached.delete(id) };
       },
-      find: async () => [{ name: "TV speaker", address, port }],
+      find: async () => [{ name: "Living room speaker", address, port }],
       log: (text) => logged.push(text),
       searchMs: 20,
       advice: "let it through the firewall",
@@ -414,14 +419,16 @@ describe("cast speakers from config.json", () => {
       () => speaker.server.close(),
     );
     for (let time = 0; time < 2; time++) {
-      while (!attached.has("cast-tv-speaker")) {
+      while (!attached.has("cast-living-room-speaker")) {
         await new Promise((resolve) => setTimeout(resolve, 5));
       }
-      await expect(attached.get("cast-tv-speaker")?.play(line())).rejects.toThrow(CastFetchError);
+      await expect(attached.get("cast-living-room-speaker")?.play(line())).rejects.toThrow(
+        CastFetchError,
+      );
     }
-    expect(logged.filter((text) => text.startsWith("TV speaker answers"))).toEqual([
-      "TV speaker answers, but can't get Varys's voice from this computer (let it through the firewall); Varys speaks elsewhere until it can",
-      "TV speaker answers, but can't get Varys's voice from this computer; Varys speaks elsewhere until it can",
+    expect(logged.filter((text) => text.startsWith("Living room speaker answers"))).toEqual([
+      "Living room speaker answers, but can't get Varys's voice from this computer (let it through the firewall); Varys speaks elsewhere until it can",
+      "Living room speaker answers, but can't get Varys's voice from this computer; Varys speaks elsewhere until it can",
     ]);
     expect(logged.join("\n")).not.toContain("can't be reached");
   });
@@ -431,9 +438,9 @@ describe("cast speakers from config.json", () => {
     const where = await speaker.where();
     const busy: boolean[] = [];
     const logged: string[] = [];
-    const speakers = startCastSpeakers([{ name: "TV speaker" }], {
+    const speakers = startCastSpeakers([{ name: "Living room speaker" }], {
       attach: () => ({ detach() {}, busy: (on) => busy.push(on) }),
-      find: async () => [{ name: "TV speaker", ...where }],
+      find: async () => [{ name: "Living room speaker", ...where }],
       log: (line) => logged.push(line),
       searchMs: 1000,
     });
@@ -445,9 +452,9 @@ describe("cast speakers from config.json", () => {
     speaker.play(undefined);
     await vi.waitFor(() => expect(busy).toEqual([true, false]));
     expect(logged).toContain(
-      "TV speaker is playing something else; Varys speaks elsewhere so it isn't cut off",
+      "Living room speaker is playing something else; Varys speaks elsewhere so it isn't cut off",
     );
-    expect(logged).toContain("TV speaker is free again");
+    expect(logged).toContain("Living room speaker is free again");
   });
 
   it("doesn't take its own line for another app", async () => {
@@ -455,12 +462,12 @@ describe("cast speakers from config.json", () => {
     const where = await speaker.where();
     const busy: boolean[] = [];
     const attached = new Map<string, SpeechPlayer>();
-    const speakers = startCastSpeakers([{ name: "TV speaker" }], {
+    const speakers = startCastSpeakers([{ name: "Living room speaker" }], {
       attach: (id, player) => {
         attached.set(id, player);
         return { detach() {}, busy: (on) => busy.push(on) };
       },
-      find: async () => [{ name: "TV speaker", ...where }],
+      find: async () => [{ name: "Living room speaker", ...where }],
       log: () => {},
       searchMs: 1000,
     });
@@ -468,8 +475,8 @@ describe("cast speakers from config.json", () => {
       () => speakers.close(),
       () => speaker.server.close(),
     );
-    await vi.waitFor(() => expect(attached.has("cast-tv-speaker")).toBe(true));
-    await attached.get("cast-tv-speaker")?.play(line());
+    await vi.waitFor(() => expect(attached.has("cast-living-room-speaker")).toBe(true));
+    await attached.get("cast-living-room-speaker")?.play(line());
     expect(speaker.fetched).toHaveLength(1);
     expect(busy).toEqual([]);
   });
@@ -478,7 +485,7 @@ describe("cast speakers from config.json", () => {
     const attached = new Map<string, SpeechPlayer>();
     const logged: string[] = [];
     let searches = 0;
-    const speakers = startCastSpeakers([{ name: "TV speaker" }], {
+    const speakers = startCastSpeakers([{ name: "Living room speaker" }], {
       attach: (id, player) => {
         attached.set(id, player);
         return { detach: () => attached.delete(id) };
@@ -486,7 +493,7 @@ describe("cast speakers from config.json", () => {
       find: async () => {
         searches += 1;
         return [
-          { name: "TV speaker", address: "127.0.0.1", port: 9 },
+          { name: "Living room speaker", address: "127.0.0.1", port: 9 },
           { name: "Kitchen speaker", address: "127.0.0.1", port: 9 },
         ];
       },
@@ -496,9 +503,9 @@ describe("cast speakers from config.json", () => {
     });
     cleanup.push(() => speakers.close());
     while (searches < 3) await new Promise((resolve) => setTimeout(resolve, 5));
-    expect([...attached.keys()]).toEqual(["cast-tv-speaker", "cast-kitchen-speaker"]);
+    expect([...attached.keys()]).toEqual(["cast-living-room-speaker", "cast-kitchen-speaker"]);
     expect(speakers.list()).toEqual([
-      { id: "cast-tv-speaker", name: "TV speaker", listed: true },
+      { id: "cast-living-room-speaker", name: "Living room speaker", listed: true },
       { id: "cast-kitchen-speaker", name: "Kitchen speaker", listed: false },
     ]);
     expect(logged.filter((line) => line.startsWith("found the Cast speaker"))).toEqual([

@@ -4,8 +4,8 @@ import { findJsonMistake, jsonMistakeWords } from "../../src/core/json-mistake.j
 describe("a mistake in hand-edited JSON", () => {
   it.each([
     [
-      '{\n  "castSpeakers": [\n    { "name": "TV speaker" },\n  ]\n}',
-      { line: 3, column: 29, problem: expect.stringMatching(/^a comma before "\]"/) },
+      '{\n  "castSpeakers": [\n    { "name": "Living room speaker" },\n  ]\n}',
+      { line: 3, column: 38, problem: expect.stringMatching(/^a comma before "\]"/) },
     ],
     ['{ "a": 1, }', { line: 1, column: 9, problem: expect.stringMatching(/^a comma before "\}"/) }],
     [
@@ -33,7 +33,7 @@ describe("a mistake in hand-edited JSON", () => {
     const values: unknown[] = [
       {},
       [],
-      { castSpeakers: [{ name: "TV speaker", address: "192.168.1.20" }], macAudio: false },
+      { castSpeakers: [{ name: "Living room speaker", address: "192.168.1.20" }], macAudio: false },
       { a: [1, -2.5, 3e10, 0, true, false, null, 'é   \\ " / \t'], b: { c: { d: [] } } },
       "text",
       42,
@@ -50,7 +50,7 @@ describe("a mistake in hand-edited JSON", () => {
   it("agrees with JSON.parse on thousands of slightly broken files", () => {
     const base = JSON.stringify(
       {
-        castSpeakers: [{ name: "TV speaker" }, { name: "Kitchen", address: "10.0.0.2" }],
+        castSpeakers: [{ name: "Living room speaker" }, { name: "Kitchen", address: "10.0.0.2" }],
         agent: { maxUnaskedRunsPerHour: 60, custom: [] },
         sounds: { enabled: true, listen: ["doorbell", "smoke alarm"] },
         n: -1.5e-3,
@@ -85,12 +85,12 @@ describe("a mistake in hand-edited JSON", () => {
   });
 
   it("says where, what, and shows the line with a mark under the spot", () => {
-    const text = '{\n  "castSpeakers": [\n    { "name": "TV speaker" },\n  ]\n}\n';
+    const text = '{\n  "castSpeakers": [\n    { "name": "Living room speaker" },\n  ]\n}\n';
     expect(jsonMistakeWords("/home/me/.varys/config.json", text, "Unexpected token ']'")).toBe(
       [
-        '/home/me/.varys/config.json is not valid JSON, on line 3, column 29: a comma before "]"; JSON has no comma after the last item, so take it out.',
-        '      { "name": "TV speaker" },',
-        "                              ^",
+        '/home/me/.varys/config.json is not valid JSON, on line 3, column 38: a comma before "]"; JSON has no comma after the last item, so take it out.',
+        '      { "name": "Living room speaker" },',
+        "                                       ^",
       ].join("\n"),
     );
   });

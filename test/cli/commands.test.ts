@@ -182,7 +182,7 @@ function fakeClient(
           options: {
             microphone: [{ id: "computer", name: "This computer" }],
             camera: [],
-            speaker: [{ id: "cast-tv-speaker", name: "TV speaker" }],
+            speaker: [{ id: "cast-living-room-speaker", name: "Living room speaker" }],
           },
         },
       ];
@@ -294,7 +294,7 @@ describe("varys commands", () => {
     expect(result.out.split("\n")).toEqual([
       "Microphone: automatic (using This computer)",
       "Camera: Sam's iPhone, not on (none on)",
-      "Speaker: automatic (none on) · also on: TV speaker",
+      "Speaker: automatic (none on) · also on: Living room speaker",
     ]);
   });
 

@@ -72,16 +72,16 @@ async function* speech() {
 describe("places", () => {
   it("speaks elsewhere while the chosen speaker plays something else, and turns that down too", () => {
     const mac = { id: "mac-audio", name: "Mac speakers and mic" };
-    const tv = { id: "cast-tv-speaker", name: "TV speaker" };
-    const { connect, hub, open } = pool([mac, tv]);
+    const livingRoom = { id: "cast-living-room-speaker", name: "Living room speaker" };
+    const { connect, hub, open } = pool([mac, livingRoom]);
     connect("mac-audio", { camera: false, microphone: true });
     hub
-      .attach("cast-tv-speaker", { sendJson() {} }, { camera: false, microphone: false })
+      .attach("cast-living-room-speaker", { sendJson() {} }, { camera: false, microphone: false })
       .player({ play: async () => {} });
-    const busy = new Set(["cast-tv-speaker"]);
+    const busy = new Set(["cast-living-room-speaker"]);
     const quieter: string[] = [];
     const places = open(
-      { home: { devices: "all", folders: "all", speaker: "TV speaker" } },
+      { home: { devices: "all", folders: "all", speaker: "Living room speaker" } },
       (role) => (role === "camera" ? undefined : "mac-audio"),
       {
         busy: (id) => busy.has(id),
@@ -90,18 +90,18 @@ describe("places", () => {
     );
     expect(places.device("home", "speaker")).toEqual(mac);
     places.speaking.quieter("home", true);
-    expect(quieter).toEqual(["mac-audio true", "cast-tv-speaker true"]);
+    expect(quieter).toEqual(["mac-audio true", "cast-living-room-speaker true"]);
     busy.clear();
     places.refresh();
-    expect(places.device("home", "speaker")).toEqual(tv);
+    expect(places.device("home", "speaker")).toEqual(livingRoom);
   });
 
   it("speaks on a busy speaker when no other can", () => {
-    const tv = { id: "cast-tv-speaker", name: "TV speaker" };
-    const { hub, open } = pool([tv]);
-    hub.attach("cast-tv-speaker", { sendJson() {} }, { camera: false, microphone: false });
+    const livingRoom = { id: "cast-living-room-speaker", name: "Living room speaker" };
+    const { hub, open } = pool([livingRoom]);
+    hub.attach("cast-living-room-speaker", { sendJson() {} }, { camera: false, microphone: false });
     const places = open({}, undefined, { busy: () => true });
-    expect(places.device("home", "speaker")).toEqual(tv);
+    expect(places.device("home", "speaker")).toEqual(livingRoom);
   });
 
   it("hears and speaks through the Mac's own audio once it is there, and keeps the page's camera", () => {

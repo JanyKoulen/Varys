@@ -9,7 +9,7 @@ import { type FakeVarys, fakeVarys, scripted } from "./fake-varys.js";
 
 const mac = { id: "mac-audio", name: "Mac speakers and mic" };
 const phone = { id: "phone", name: "Pixel" };
-const tv = { id: "cast-tv", name: "TV speaker" };
+const livingRoom = { id: "cast-living-room", name: "Living room speaker" };
 
 /** A home with the Mac's own sound, a paired phone, and a Cast speaker. */
 const devices = () => ({
@@ -17,7 +17,7 @@ const devices = () => ({
   name: "Home",
   chosen: {},
   using: { microphone: mac, speaker: mac },
-  options: { microphone: [mac, phone], speaker: [mac, phone, tv], camera: [] },
+  options: { microphone: [mac, phone], speaker: [mac, phone, livingRoom], camera: [] },
 });
 
 const options: SoundCheckOptions = {
@@ -104,13 +104,13 @@ describe("the sound check in setup", () => {
   it("offers another speaker when the user heard nothing", async () => {
     const varys = fakeVarys({ running: true, answers: ["", "Yes."], place: devices() });
     const { prompter, shown } = scripted(
-      ["speaker", { role: "speaker", id: "cast-tv" }],
+      ["speaker", { role: "speaker", id: "cast-living-room" }],
       asksAtOnce(varys),
     );
     await soundCheckStep(prompter, { client: varys.client }, options);
     expect(shown).toContain("! No sound came from Mac speakers and mic.");
-    expect(shown).toContain("  Speak through TV speaker");
-    expect(varys.used).toEqual([{ role: "speaker", device: "cast-tv" }]);
+    expect(shown).toContain("  Speak through Living room speaker");
+    expect(varys.used).toEqual([{ role: "speaker", device: "cast-living-room" }]);
     expect(shown).toContain('✓ Varys heard you: "Yes."');
   });
 
@@ -151,19 +151,19 @@ describe("the sound check in setup", () => {
   });
 
   it("names both devices when Varys listens with one and speaks through another", async () => {
-    const place = { ...devices(), using: { microphone: mac, speaker: tv } };
+    const place = { ...devices(), using: { microphone: mac, speaker: livingRoom } };
     const varys = fakeVarys({ running: true, answers: ["Yes."], place });
     const { prompter, shown } = scripted([], asksAtOnce(varys));
     await soundCheckStep(prompter, { client: varys.client }, options);
     expect(shown).toContain(
-      "Varys listens with Mac speakers and mic and speaks through TV speaker.",
+      "Varys listens with Mac speakers and mic and speaks through Living room speaker.",
     );
   });
 
   it("offers the other devices first in Custom setup, until the user keeps them", async () => {
     const varys = fakeVarys({ running: true, answers: ["Yes."], place: devices() });
     const { prompter, shown } = scripted(
-      [{ role: "speaker", id: "cast-tv" }, undefined],
+      [{ role: "speaker", id: "cast-living-room" }, undefined],
       asksAtOnce(varys),
     );
     await soundCheckStep(prompter, { client: varys.client }, { ...options, quick: false });
@@ -172,12 +172,12 @@ describe("the sound check in setup", () => {
       "  Use these",
       "  Listen with Pixel",
       "  Speak through Pixel",
-      "  Speak through TV speaker",
-      "✓ Varys uses TV speaker now",
-      "Varys listens with Mac speakers and mic and speaks through TV speaker.",
+      "  Speak through Living room speaker",
+      "✓ Varys uses Living room speaker now",
+      "Varys listens with Mac speakers and mic and speaks through Living room speaker.",
       "  Use these",
     ]);
-    expect(varys.used).toEqual([{ role: "speaker", device: "cast-tv" }]);
+    expect(varys.used).toEqual([{ role: "speaker", device: "cast-living-room" }]);
     expect(varys.asked).toEqual(["Can you hear me, User One?"]);
   });
 
