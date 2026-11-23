@@ -69,8 +69,8 @@ const UNAUTHENTICATED_BYTES = 64 * 1024;
  * needs one; without a cap, one computer on the network could open thousands, each holding its
  * share of {@link UNAUTHENTICATED_BYTES} and a TLS connection, until Varys runs out of memory.
  */
-export const WAITING_PER_ADDRESS = 8;
-export const WAITING_IN_ALL = 64;
+const WAITING_PER_ADDRESS = 8;
+const WAITING_IN_ALL = 64;
 
 export function createSensorChannel(
   options: SensorChannelOptions,

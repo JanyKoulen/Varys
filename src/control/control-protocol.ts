@@ -462,7 +462,6 @@ export type AllowedRequest = z.input<typeof allowedRequestSchema>;
 export type TellRequest = z.infer<typeof tellRequestSchema>;
 export type EmitRequest = z.infer<typeof emitRequestSchema>;
 export type WhenRequest = z.infer<typeof whenRequestSchema>;
-export type CancelWhenRequest = z.infer<typeof cancelWhenRequestSchema>;
 export type NowRequest = z.infer<typeof nowRequestSchema>;
 export type ObserveRequest = z.input<typeof observeRequestSchema>;
 export type ObserveResponse = z.infer<typeof observeResponseSchema>;

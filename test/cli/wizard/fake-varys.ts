@@ -13,7 +13,7 @@ export const sound = {
 
 const mac = { id: "mac-audio", name: "Mac speakers and mic" };
 
-export function view(overrides: Partial<ViewState> = {}): ViewState {
+function view(overrides: Partial<ViewState> = {}): ViewState {
   return {
     place: { id: "home", name: "Home" },
     places: [{ id: "home", name: "Home", devices: sound }],

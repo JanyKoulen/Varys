@@ -3,9 +3,9 @@
 // Between tries Varys waits longer each time it fails, up to a minute.
 
 /** The first wait after a failure, doubled each time it fails again. */
-export const RETRY_MS = 2000;
+const RETRY_MS = 2000;
 /** The longest wait between tries. */
-export const MAX_RETRY_MS = 60_000;
+const MAX_RETRY_MS = 60_000;
 /** A device that sends nothing for this long counts as stopped. */
 export const STALL_MS = 20_000;
 

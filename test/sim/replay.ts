@@ -230,7 +230,7 @@ export type ReplayHandOff = (project: string, request: string, sameChat: boolean
  * after as long as it took then, handing on to projects as it did then. A project gets what
  * the hand-off says it answered. Anything else gets `fallback`.
  */
-export function replayAgent(
+function replayAgent(
   tape: Tape,
   options: {
     fallback?: { ms: number; spoken: string };
@@ -474,7 +474,7 @@ const wasThatForMe = /\bwas that for me\b/i;
 const stopped = /\bI stopped\b/i;
 const stopWords = /\b(stop|cancel|never ?mind)\b/i;
 
-export function reportOn(sim: Sim, sounds: ReplaySound[], live: ReplayLive): ReplayReport {
+function reportOn(sim: Sim, sounds: ReplaySound[], live: ReplayLive): ReplayReport {
   const user = sounds.filter((sound) => sound.who === "user" && sound.text !== "");
   const voice = sim.tasks.filter((task) => task.kind === "voice");
   const sceneStart = Date.now() - sim.now();

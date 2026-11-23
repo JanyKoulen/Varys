@@ -40,7 +40,7 @@ export interface VarysCertificates {
   server: string;
 }
 
-export function certificatePaths(home: string): VarysCertificates {
+function certificatePaths(home: string): VarysCertificates {
   const certs = join(home, "certs");
   return { authority: join(certs, "authority.crt"), server: join(certs, "server.crt") };
 }
@@ -56,7 +56,7 @@ export async function readAuthority(home: string): Promise<X509Certificate | und
 }
 
 /** The authority's name, as the computer and phones list it, e.g. "Varys on Anns-Mac". */
-export function authorityLabel(authority: X509Certificate): string {
+function authorityLabel(authority: X509Certificate): string {
   return (
     authority.subject
       .split("\n")

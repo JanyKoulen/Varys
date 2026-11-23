@@ -48,12 +48,12 @@ const faceCheckScore = 0.3;
  * while nothing in view moves: the model would only say the same. Someone coming in moves.
  * Half the lowest person bar a setting can choose leaves room for a score that wavers.
  */
-export const stillBelowScore = 0.25;
+const stillBelowScore = 0.25;
 /**
  * Even with nothing moving, a camera is checked again this often, as Frigate checks an object
  * that stays put every 50 frames, 10 s at its 5 frames a second.
  */
-export const stillRecheckMs = 10_000;
+const stillRecheckMs = 10_000;
 /** Cameras remembered at once; more than any home has. */
 const maxCameras = 32;
 
