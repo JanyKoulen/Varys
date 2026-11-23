@@ -1,7 +1,7 @@
 import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type App, type AppParts, createApp, type Device } from "../../src/app/app.js";
 import { retryFileName } from "../../src/control/control-protocol.js";
 import { createEventBus } from "../../src/core/event-bus.js";
@@ -22,9 +22,13 @@ import {
 
 const at = new Date(2026, 9, 18, 8, 30).toISOString();
 
+/** A short wait, for a check that nothing more happens. */
 async function settle(ms = 30): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve, ms));
 }
+
+/** Waits until what Varys does in the background has happened, however busy the computer is. */
+const eventually = (check: () => unknown) => vi.waitFor(check, { timeout: 4_000, interval: 5 });
 
 describe("app", () => {
   let home: string;
@@ -97,21 +101,21 @@ describe("app", () => {
     const { bus, agent, speakers, tts, lines } = await setup({ routines: { "walk-in": walkIn } });
 
     bus.publish({ type: "person_entered", deviceId: "phone", at });
-    await settle();
-
-    expect(agent.requests).toHaveLength(1);
-    expect(tts.spoken).toEqual([{ text: "Welcome back." }]);
-    expect(speakers.played.map((play) => play.deviceId)).toEqual(["phone"]);
-    expect(lines).toEqual(
-      expect.arrayContaining([
-        "routines: walk-in",
-        "watching Kitchen phone",
-        "someone came in (seen by Kitchen phone)",
-        "running walk-in with Claude Code…",
-        "walk-in finished",
-        'Varys: "Welcome back."',
-      ]),
-    );
+    await eventually(() => {
+      expect(agent.requests).toHaveLength(1);
+      expect(tts.spoken).toEqual([{ text: "Welcome back." }]);
+      expect(speakers.played.map((play) => play.deviceId)).toEqual(["phone"]);
+      expect(lines).toEqual(
+        expect.arrayContaining([
+          "routines: walk-in",
+          "watching Kitchen phone",
+          "someone came in (seen by Kitchen phone)",
+          "running walk-in with Claude Code…",
+          "walk-in finished",
+          'Varys: "Welcome back."',
+        ]),
+      );
+    });
   });
 
   it("drops a short reply that would only be heard long after it was ready", async () => {
@@ -145,7 +149,8 @@ describe("app", () => {
     late.end("Okay, checking.");
     const story = app.startSpeech("phone", { lateAfterMs: 3000 });
     story.end("A longer reply that is still worth hearing even when it comes late, so it is said.");
-    await settle();
+    // The first answer is playing and the others wait for it.
+    await eventually(() => expect(played).toHaveLength(1));
     clock = 5000;
     release();
     await Promise.all([answer.done, late.done, story.done]);
@@ -183,8 +188,9 @@ describe("app", () => {
     });
 
     bus.publish({ type: "person_entered", deviceId: "phone", at });
-    await settle();
-    expect(order).toEqual(["tts:Welcome back", "agent", "tts:Three new emails."]);
+    await eventually(() =>
+      expect(order).toEqual(["tts:Welcome back", "agent", "tts:Three new emails."]),
+    );
   });
 
   it("logs routine timing when asked", async () => {
@@ -210,7 +216,7 @@ describe("app", () => {
     });
 
     bus.publish({ type: "person_entered", deviceId: "phone", at });
-    await settle();
+    await eventually(() => expect(lines).toContain("walk-in +0.0s finished"));
     expect(lines.filter((line) => line.startsWith("walk-in +"))).toEqual([
       "walk-in +0.0s fired",
       'walk-in +0.0s said "Welcome back"',
@@ -230,7 +236,7 @@ describe("app", () => {
       overrides: { traceFile: (text) => traced.push(text) },
     });
     bus.publish({ type: "person_entered", deviceId: "phone", at });
-    await settle();
+    await eventually(() => expect(traced.join("\n")).toContain("answered after"));
     expect(lines.some((line) => line.includes("walk-in +"))).toBe(false);
     const trace = traced.map((text) => text.slice(10)).join("\n");
     expect(trace).toContain("walk-in +0.0s fired");
@@ -259,7 +265,7 @@ describe("app", () => {
     });
 
     bus.publish({ type: "person_entered", deviceId: "phone", at });
-    await settle();
+    await eventually(() => expect(stopped).toBeDefined());
     expect(stopped?.aborted).toBe(false);
     await app?.stop();
     expect(stopped?.aborted).toBe(true);
@@ -267,11 +273,12 @@ describe("app", () => {
   });
 
   it("stays quiet when the agent has nothing to say", async () => {
-    const { bus, tts } = await setup({
+    const { bus, agent, tts } = await setup({
       routines: { "walk-in": walkIn },
       reply: { ok: false, spoken: "" },
     });
     bus.publish({ type: "person_entered", deviceId: "phone", at });
+    await eventually(() => expect(agent.requests).toHaveLength(1));
     await settle();
     expect(tts.spoken).toEqual([]);
   });
@@ -279,22 +286,21 @@ describe("app", () => {
   it("hides transcripts in the log unless asked", async () => {
     const quiet = await setup();
     quiet.bus.publish({ type: "user_said", deviceId: "phone", at, transcript: "secret plans" });
-    await settle();
+    await eventually(() => expect(quiet.lines).toContain("heard a request (Kitchen phone)"));
     expect(quiet.lines.join("\n")).not.toContain("secret plans");
-    expect(quiet.lines).toContain("heard a request (Kitchen phone)");
     await app?.stop();
 
     const traced: string[] = [];
     const tracing = await setup({ overrides: { traceFile: (text) => traced.push(text) } });
     tracing.bus.publish({ type: "user_said", deviceId: "phone", at, transcript: "secret plans" });
-    await settle();
-    expect(traced.join("\n")).toContain('heard on Kitchen phone: "secret plans"');
+    await eventually(() =>
+      expect(traced.join("\n")).toContain('heard on Kitchen phone: "secret plans"'),
+    );
     await app?.stop();
 
     const verbose = await setup({ overrides: { showTranscripts: true } });
     verbose.bus.publish({ type: "user_said", deviceId: "phone", at, transcript: "secret plans" });
-    await settle();
-    expect(verbose.lines.join("\n")).toContain('"secret plans"');
+    await eventually(() => expect(verbose.lines.join("\n")).toContain('"secret plans"'));
   });
 
   it("follows devices as they are paired and removed", async () => {
@@ -303,19 +309,19 @@ describe("app", () => {
       { id: "phone", name: "Kitchen phone" },
       { id: "laptop", name: "Laptop" },
     ];
-    await settle(60);
+    await eventually(() => expect(watched).toEqual(["+phone", "+laptop"]));
     devices.list = [{ id: "laptop", name: "Laptop" }];
-    await settle(60);
-    expect(watched).toEqual(["+phone", "+laptop", "-phone"]);
+    await eventually(() => expect(watched).toEqual(["+phone", "+laptop", "-phone"]));
   });
 
   it("picks up routine changes and reports broken ones", async () => {
     const { paths, lines } = await setup();
     await writeFile(join(paths.routines, "broken.md"), "---\non: no way\n---\nx\n");
     await writeFile(join(paths.routines, "walk-in.md"), walkIn);
-    await settle(60);
-    expect(app?.routines().map((routine) => routine.name)).toEqual(["walk-in"]);
-    expect(lines.some((line) => line.startsWith("routine skipped, broken.md"))).toBe(true);
+    await eventually(() => {
+      expect(app?.routines().map((routine) => routine.name)).toEqual(["walk-in"]);
+      expect(lines.some((line) => line.startsWith("routine skipped, broken.md"))).toBe(true);
+    });
   });
 
   it("skips routines that name no agent when Varys starts none of its own", async () => {
@@ -329,8 +335,7 @@ describe("app", () => {
       'routine skipped, walk-in: names no agent, and Varys starts none (agent.default is "none" in config.json); give it an `agent:` line to run it',
     );
     bus.publish({ type: "person_entered", deviceId: "phone", at });
-    await settle();
-    expect(agent.requests).toHaveLength(1);
+    await eventually(() => expect(agent.requests).toHaveLength(1));
   });
 
   it("says text through the control endpoint, in the place Varys follows", async () => {
@@ -351,7 +356,7 @@ describe("app", () => {
     });
 
     const answer = app?.control.ask("Which playlist?", { deviceId: "phone", timeoutMs: 1000 });
-    await settle();
+    await eventually(() => expect(app?.conductor.state("phone")).toBe("asking"));
     bus.publish({ type: "user_said", deviceId: "phone", at, transcript: "the morning one" });
 
     expect(await answer).toBe("the morning one");
@@ -445,9 +450,8 @@ describe("app", () => {
     expect(lines).toContain(
       "auto mode stopped site from doing this ([Real-World Transactions]): send the photo to Contact One: allowed, so it may try again",
     );
-    await settle();
     // The PreToolUse hook starts Node only while this file is there.
-    await expect(stat(retryFile)).resolves.toBeDefined();
+    await eventually(() => expect(stat(retryFile)).resolves.toBeDefined());
     const retry = { sessionId: "s1", toolName: "Bash" };
     // Claude's own words about the command may change; the command may not.
     expect(
@@ -457,8 +461,7 @@ describe("app", () => {
       true,
     );
     expect(await app?.control.allowed({ ...retry, toolInput: send })).toBe(false);
-    await settle();
-    await expect(stat(retryFile)).rejects.toMatchObject({ code: "ENOENT" });
+    await eventually(() => expect(stat(retryFile)).rejects.toMatchObject({ code: "ENOENT" }));
   });
 
   it("doesn't ask about a session's next stopped step after a no, until the user talks to it", async () => {
@@ -500,7 +503,7 @@ describe("app", () => {
   });
 
   it("marks a task Varys started as needing the user while it asks permission", async () => {
-    let answer: (said: string) => void = () => {};
+    let answer: ((said: string) => void) | undefined;
     await setup({
       overrides: {
         listenForAnswer: () =>
@@ -528,15 +531,17 @@ describe("app", () => {
       },
       new AbortController().signal,
     );
-    await settle();
     const task = () => app?.shelf.entries().find((entry) => entry.title === "check the PR");
-    expect(task()).toMatchObject({
-      state: "approval",
-      note: "asks to run gh pr view",
-      folder: "/home/alex/site",
-      sessionId: "s-site",
-    });
-    answer("yes");
+    await eventually(() =>
+      expect(task()).toMatchObject({
+        state: "approval",
+        note: "asks to run gh pr view",
+        folder: "/home/alex/site",
+        sessionId: "s-site",
+      }),
+    );
+    await eventually(() => expect(answer).toBeDefined());
+    answer?.("yes");
     await asking;
     expect(task()?.state).toBe("working");
     finish("Green.");
@@ -583,7 +588,7 @@ describe("app", () => {
       { toolName: "Bash", toolInput: { command: "ls" }, sessionId: "s1", folder: "/w/app" },
       new AbortController().signal,
     );
-    await settle();
+    await eventually(() => expect(heard).toBeDefined());
     // The prompt itself reports "waiting"; that doesn't count.
     await app?.control.status({ sessionId: "s1", state: "approval", event: "Notification" });
     await settle();
@@ -649,7 +654,7 @@ describe("app", () => {
   });
 
   it("gives the microphone to the question from its turn until it is answered", async () => {
-    let answer = (_text: string) => {};
+    let answer: ((text: string) => void) | undefined;
     await setup({
       overrides: {
         listenForAnswer: () =>
@@ -663,8 +668,8 @@ describe("app", () => {
     expect(app?.conductor.state("phone")).toBe("asking");
     expect(app?.conductor.mic("phone")).toBe("answer");
     expect(app?.conductor.state("laptop")).toBe("idle");
-    await settle();
-    answer("yes");
+    await eventually(() => expect(answer).toBeDefined());
+    answer?.("yes");
     await asked;
     expect(app?.conductor.state("phone")).toBe("idle");
     expect(app?.conductor.mic("phone")).toBe("wake word");
@@ -682,11 +687,11 @@ describe("app", () => {
     });
     const first = app?.control.ask("First?", { deviceId: "phone", timeoutMs: 1000 });
     const second = app?.control.ask("Second?", { deviceId: "phone", timeoutMs: 1000 });
-    await settle();
+    await eventually(() => expect(answers).toHaveLength(1));
     expect(tts.spoken).toEqual([{ text: "First?" }]);
     answers[0]?.("one");
     expect(await first).toBe("one");
-    await settle();
+    await eventually(() => expect(answers).toHaveLength(2));
     expect(tts.spoken).toEqual([{ text: "First?" }, { text: "Second?" }]);
     answers[1]?.("two");
     expect(await second).toBe("two");
@@ -697,7 +702,7 @@ describe("app", () => {
       timeoutMs: 1000,
       signal: hangUp.signal,
     });
-    await settle();
+    await eventually(() => expect(answers).toHaveLength(3));
     hangUp.abort();
     expect(await dropped).toBe("");
     expect(app?.conductor.state("phone")).toBe("idle");
@@ -738,8 +743,7 @@ describe("app", () => {
     expect(said).toEqual(["You have one new email."]);
     finishNews();
     await news;
-    await settle();
-    expect(said).toEqual(["You have one new email.", "Allow?"]);
+    await eventually(() => expect(said).toEqual(["You have one new email.", "Allow?"]));
     // A routine's reply waits until the question is answered.
     const later = app?.control.say("Dinner is ready.", "phone");
     await settle();
@@ -771,10 +775,9 @@ describe("app", () => {
     });
     await settle();
     const answer = app?.control.ask("Which playlist?", { timeoutMs: 1000 });
-    await settle();
+    await eventually(() => expect(app?.conductor.state("phone")).toBe("asking"));
     bus.publish({ type: "user_said", deviceId: "laptop", at, transcript: "what time is it" });
-    await settle();
-    expect(agent.requests).toHaveLength(1);
+    await eventually(() => expect(agent.requests).toHaveLength(1));
     bus.publish({ type: "user_said", deviceId: "phone", at, transcript: "the morning one" });
     expect(await answer).toBe("the morning one");
     await settle();
@@ -827,8 +830,9 @@ describe("app", () => {
       routines: { done: "---\non: agent_notification\n---\nAnnounce it.\n" },
     });
     await app?.control.notify("codex", "Codex finished.");
-    await settle();
-    expect(agent.requests[0]?.prompt).toContain('codex reported "Codex finished."');
+    await eventually(() =>
+      expect(agent.requests[0]?.prompt).toContain('codex reported "Codex finished."'),
+    );
   });
 
   it("speaks a place's routine in that place when its event came from nowhere", async () => {
@@ -840,8 +844,9 @@ describe("app", () => {
       ],
     });
     await app?.control.notify("codex", "Codex finished.");
-    await settle(60);
-    expect(speakers.played.map((play) => play.deviceId)).toEqual(["garage"]);
+    await eventually(() =>
+      expect(speakers.played.map((play) => play.deviceId)).toEqual(["garage"]),
+    );
   });
 
   it("passes device picks to the places", async () => {
@@ -866,8 +871,9 @@ describe("app", () => {
     const { bus } = await setup();
     await expect(app?.control.look("phone")).resolves.toEqual(new TextEncoder().encode("jpeg"));
     bus.publish({ type: "person_left", deviceId: "phone", at });
-    await settle();
-    await expect(app?.control.look()).resolves.toEqual(new TextEncoder().encode("jpeg"));
+    await eventually(() =>
+      expect(app?.control.look()).resolves.toEqual(new TextEncoder().encode("jpeg")),
+    );
   });
 
   it("saves a photo in the photos folder, from the given or last active camera", async () => {
@@ -885,8 +891,7 @@ describe("app", () => {
     expect(await readFile(photo?.path ?? "", "utf8")).toBe("jpeg");
     expect(lines.at(-1)).toMatch(/^saved a photo: /);
     bus.publish({ type: "person_left", deviceId: "phone", at });
-    await settle();
-    await expect(app?.control.photo?.()).resolves.toMatchObject({ width: 0 });
+    await eventually(() => expect(app?.control.photo?.()).resolves.toMatchObject({ width: 0 }));
   });
 
   it("mirrors the log to the console and re-reads devices when told they changed", async () => {
@@ -904,8 +909,7 @@ describe("app", () => {
     });
     devices.list = [...devices.list, { id: "laptop", name: "Laptop" }];
     notify();
-    await settle();
-    expect(watched).toEqual(["+phone", "+laptop"]);
+    await eventually(() => expect(watched).toEqual(["+phone", "+laptop"]));
     expect(activity).toContain("watching Laptop");
   });
 
@@ -923,18 +927,18 @@ describe("app", () => {
     });
 
     bus.publish({ type: "person_entered", deviceId: "phone", at });
-    await settle();
-
-    expect(timeline).toEqual(
-      expect.arrayContaining([
-        { text: "someone came in (seen by Kitchen phone)", kind: "seen" },
-        {
-          text: "walk-in finished",
-          kind: "done",
-          resume: `cd '${paths.agent}' && claude --resume s-42`,
-        },
-        { text: 'Varys: "Welcome back."', kind: "said" },
-      ]),
+    await eventually(() =>
+      expect(timeline).toEqual(
+        expect.arrayContaining([
+          { text: "someone came in (seen by Kitchen phone)", kind: "seen" },
+          {
+            text: "walk-in finished",
+            kind: "done",
+            resume: `cd '${paths.agent}' && claude --resume s-42`,
+          },
+          { text: 'Varys: "Welcome back."', kind: "said" },
+        ]),
+      ),
     );
     expect(counted).toEqual([["claude-code", usage]]);
   });
@@ -1021,18 +1025,19 @@ describe("app", () => {
       data: "80% sure",
       at,
     });
-    await settle();
-    expect(tts.spoken.map((spoken) => spoken.text)).toContain("Someone's at the door.");
+    await eventually(() => {
+      expect(tts.spoken.map((spoken) => spoken.text)).toContain("Someone's at the door.");
+      expect(lines).toEqual(
+        expect.arrayContaining([
+          "waiting for doorbell for Claude in app, up to 12 h",
+          "doorbell happened, which Claude in app was waiting for",
+          "told Claude in app that doorbell happened",
+        ]),
+      );
+    });
     expect(sent).toHaveLength(1);
     expect(sent[0]?.[0]).toBe("/tmp/s1.sock");
     expect(sent[0]?.[1]).toContain("heard a doorbell (doorbell on Kitchen phone, 80% sure)");
-    expect(lines).toEqual(
-      expect.arrayContaining([
-        "waiting for doorbell for Claude in app, up to 12 h",
-        "doorbell happened, which Claude in app was waiting for",
-        "told Claude in app that doorbell happened",
-      ]),
-    );
     expect(await app?.control.watches()).toEqual([]);
   });
 

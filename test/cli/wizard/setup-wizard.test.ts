@@ -402,14 +402,14 @@ describe("setup wizard", () => {
       const varys = fakeVarys();
       const { prompter, shown } = fakeTerminal([]);
       const code = await runSetupPart(
-        { ...deps(prompter), sound: { client: varys.client } },
+        { ...deps(prompter), sound: { client: varys.client, runningWaitMs: 100 } },
         "sound",
       );
       expect(code).toBe(1);
       expect(shown.at(-1)).toBe(
         "└ Varys isn't running. Start it with `varys start`, then try again.",
       );
-    }, 10_000);
+    });
 
     it("says when a download didn't finish, and how to try again", async () => {
       const { prompter, shown } = scripted(["Kokoro (local)", "Parakeet (local)", false]);

@@ -108,14 +108,21 @@ describe("createJpegSplitter", () => {
 
   it("cuts large pictures that come in many small chunks, and keeps each whole", () => {
     // A 4K camera's pictures, a few megabytes each, in the network's small pieces.
-    const big = (shade: number) => {
-      const width = 1600;
-      const height = 1200;
-      const data = Buffer.alloc(width * height * 4);
-      for (let index = 0; index < data.length; index++) data[index] = (index * 7 + shade) % 251;
-      return new Uint8Array(jpeg.encode({ data, width, height }, 95).data);
+    const width = 1600;
+    const height = 1200;
+    const data = Buffer.alloc(width * height * 4);
+    for (let index = 0; index < data.length; index++) data[index] = (index * 7 + 1) % 251;
+    const big = new Uint8Array(jpeg.encode({ data, width, height }, 95).data);
+    // Encoding is slow, so the others are the first with a byte of its picture data changed.
+    const changed = (shade: number) => {
+      const copy = Uint8Array.from(big);
+      let at = Math.floor(copy.length / 2);
+      // Not a marker's byte, and not one that becomes 0xff.
+      while ((copy[at] ?? 0) >= 0xfc || copy[at - 1] === 0xff) at++;
+      copy[at] = (copy[at] ?? 0) ^ shade;
+      return copy;
     };
-    const pictures = [big(1), big(2), big(3)];
+    const pictures = [big, changed(1), changed(2)];
     const stream = join(...pictures);
     const found: Uint8Array[] = [];
     const split = createJpegSplitter((jpeg) => found.push(jpeg));

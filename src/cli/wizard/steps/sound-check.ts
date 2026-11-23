@@ -16,6 +16,8 @@ export interface SoundCheckDependencies {
   answerMs?: number;
   /** How long the answer's timing may take to reach the trace once it is said. */
   timingWaitMs?: number;
+  /** How long `varys setup sound` waits for a Varys that may still be starting. */
+  runningWaitMs?: number;
 }
 
 export interface SoundCheckOptions {
@@ -97,9 +99,11 @@ export async function soundCheckAlone(
   deps: SoundCheckDependencies,
   name: string | undefined,
 ): Promise<boolean> {
-  const state = await waitForState(deps.client, () => true, AbortSignal.timeout(3_000)).catch(
-    () => undefined,
-  );
+  const state = await waitForState(
+    deps.client,
+    () => true,
+    AbortSignal.timeout(deps.runningWaitMs ?? 3_000),
+  ).catch(() => undefined);
   if (state === undefined) return false;
   await soundCheckStep(p, deps, {
     ...defined({ name }),
