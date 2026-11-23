@@ -108,7 +108,7 @@ describe("this computer's own audio", () => {
           macAudio: Promise.resolve(mac),
           computerAudio: computerReady.promise,
         }),
-      ).rejects.toThrow(/EADDRINUSE/);
+      ).rejects.toThrow(/already uses port/);
       expect(mac.closed).toBe(true);
 
       // The computer's audio takes a moment longer: it is closed as soon as it is ready.
