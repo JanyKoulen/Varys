@@ -4,7 +4,7 @@ import { varysPaths } from "../core/paths.js";
 import { closestName } from "../core/spelling.js";
 import { errorCode, errorMessage, isRecord } from "../core/unknown.js";
 import { ConfigError } from "../setup/config.js";
-import type { Command, CommandContext } from "./command.js";
+import { type Command, type CommandContext, failureLines } from "./command.js";
 import { loadCommand } from "./commands/index.js";
 import { closestCommand, helpFor, usage } from "./help.js";
 import { readVersion } from "./version.js";
@@ -116,7 +116,10 @@ async function runCommand(name: string, args: string[], context: CommandContext)
   try {
     return await command.run(args, context);
   } catch (error) {
-    context.output.err(optionMistake(error, name, command) ?? errorMessage(error));
+    const mistake = optionMistake(error, name, command);
+    for (const line of mistake === undefined ? failureLines(error) : [mistake]) {
+      context.output.err(line);
+    }
     if (error instanceof ConfigError) {
       // The file's problems alone don't say where it is or what to do once it is fixed.
       context.output.err(

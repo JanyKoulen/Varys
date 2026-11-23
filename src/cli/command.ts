@@ -3,8 +3,10 @@ import type { Harness } from "../chats/harness.js";
 import type { ControlClient } from "../control/control-client.js";
 import type { Output } from "../core/output.js";
 import type { VarysPaths } from "../core/paths.js";
-import { errorMessage } from "../core/unknown.js";
+import { errorCode, errorMessage } from "../core/unknown.js";
+import { explainNetworkError } from "../setup/network-error.js";
 import type { CheckoutVersion } from "../setup/version.js";
+import { readBugsUrl } from "./version.js";
 
 /**
  * One `varys <name>` command: what its help says and what it does. Each lives in its own file
@@ -61,6 +63,48 @@ export interface CommandContext {
 
 /** Prints what went wrong and resolves with the exit code for it. */
 export function fail(output: Output, error: unknown): number {
-  output.err(errorMessage(error));
+  for (const line of failureLines(error)) output.err(line);
   return 1;
+}
+
+/**
+ * What a command prints for an error: its message; for a network failure, which Node's fetch
+ * calls only "fetch failed", the reason in words; for a bug, where it happened and where to
+ * report it.
+ */
+export function failureLines(error: unknown): string[] {
+  if (isBug(error)) return bugReport(error);
+  return [
+    errorMessage(error) === "fetch failed" ? explainNetworkError(error) : errorMessage(error),
+  ];
+}
+
+/**
+ * A mistake in Varys's own code, such as reading a property of undefined, rather than something
+ * the user can fix. Those come from JavaScript itself, without the `code` Node gives its own
+ * errors (such as ERR_INVALID_URL for an address the user typed); and Node's fetch fails with
+ * a TypeError for a network problem.
+ */
+function isBug(error: unknown): error is Error {
+  const engine =
+    error instanceof TypeError || error instanceof ReferenceError || error instanceof RangeError;
+  return engine && errorCode(error) === undefined && error.message !== "fetch failed";
+}
+
+/**
+ * That it is a bug, where in the code it happened and where to report it, as the Rust compiler
+ * answers its own crash with "this is a bug" and where to file it, and clig.dev asks for a
+ * traceback and how to submit a bug for errors nobody expected. The request to report it comes
+ * last, where the eye lands.
+ */
+function bugReport(error: Error): string[] {
+  const where = (error.stack ?? "")
+    .split("\n")
+    .filter((line) => line.trimStart().startsWith("at "));
+  const url = readBugsUrl();
+  return [
+    `A bug in Varys stopped this: ${error.message}`,
+    ...where,
+    `This isn't something you did. Please report it${url === undefined ? "" : ` at ${url}`}, with the lines above and what \`varys --version\` prints.`,
+  ];
 }

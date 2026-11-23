@@ -278,6 +278,37 @@ describe("varys commands", () => {
     expect(calls).toEqual([["say", { text: "Dinner is ready.", deviceId: "kitchen" }]]);
   });
 
+  it("calls a mistake in Varys's own code a bug, shows where it happened and where to report it", async () => {
+    const { client } = fakeClient({
+      failWith: new TypeError("Cannot read properties of undefined (reading 'text')"),
+    });
+    const result = await exec(["say", "hi"], { client });
+    expect(result.code).toBe(1);
+    const lines = result.err.split("\n");
+    expect(lines[0]).toBe(
+      "A bug in Varys stopped this: Cannot read properties of undefined (reading 'text')",
+    );
+    expect(lines[1]).toMatch(/^\s+at /);
+    expect(lines.at(-1)).toMatch(/^This isn't something you did\. Please report it at https:\/\//);
+  });
+
+  it("explains a network failure instead of calling it a bug", async () => {
+    const failed = new TypeError("fetch failed", {
+      cause: Object.assign(new Error("getaddrinfo ENOTFOUND"), { code: "ENOTFOUND" }),
+    });
+    const result = await exec(["say", "hi"], { client: fakeClient({ failWith: failed }).client });
+    expect(result).toMatchObject({
+      code: 1,
+      err: "couldn't find the server: is this computer online?",
+    });
+  });
+
+  it("leaves Node's own errors about what the user gave as they are, not as bugs", async () => {
+    const invalid = Object.assign(new TypeError("Invalid URL"), { code: "ERR_INVALID_URL" });
+    const result = await exec(["say", "hi"], { client: fakeClient({ failWith: invalid }).client });
+    expect(result).toMatchObject({ code: 1, err: "Invalid URL" });
+  });
+
   it("says where config.json is and what to run once it has a problem fixed", async () => {
     await writeFile(join(home, "config.json"), JSON.stringify({ agent: { default: "hermes" } }));
     const { client } = fakeClient({ failWith: new NotRunningError() });
