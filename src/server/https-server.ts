@@ -157,7 +157,14 @@ async function handleRequest(
     return;
   }
   if (path === WHERE_PATH) {
-    response.writeHead(200, { ...SECURITY_HEADERS, "Content-Type": "application/json" });
+    // The page on the computer's address checks this on the computer's name, another origin:
+    // a same-origin resource policy would block that check, so no phone could move to the name.
+    // Nothing here is secret, and that check reads nothing back.
+    response.writeHead(200, {
+      ...SECURITY_HEADERS,
+      "Content-Type": "application/json",
+      "Cross-Origin-Resource-Policy": "cross-origin",
+    });
     // The name the phone's Settings show for Varys's certificate, to turn it on by.
     const authority = credentials().authority;
     const where = defined({

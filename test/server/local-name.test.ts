@@ -43,6 +43,9 @@ describe("the server with a local name", () => {
         name: "test-mac.local",
         authority: new X509Certificate(t.ca).subject.slice(3),
       });
+      // The page on the address fetches it on the name, another origin, so it may be fetched
+      // from there: a same-origin policy makes the browser fail that check every time.
+      expect(where.headers["cross-origin-resource-policy"]).toBe("cross-origin");
       const page = await httpsGet(`${t.origin}/sensor/`, { ca: t.ca });
       expect(page.headers["content-security-policy"]).toContain(
         "connect-src 'self' https://test-mac.local:*;",
