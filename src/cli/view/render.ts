@@ -211,7 +211,7 @@ export function renderView(frame: Frame, options: RenderOptions): string[] {
     let top: string[];
     if (wide) {
       // Right: the camera picture, then the devices, while they fit.
-      const deviceRows = devicesBody(state, rightWidth - 4);
+      const deviceRows = devicesBody(state);
       const eyeRows = eyeBody(state, options);
       const eyeTitle: Seg[] = [
         { text: "EYE", tone: "brand", bold: true },

@@ -19,6 +19,7 @@ const helpKeys: readonly [key: string, does: string][] = [
   ["d", "pick the microphone, camera and speaker"],
   ["c", "switch to the next camera"],
   ["w", "turn this computer's own camera on or off"],
+  ["o", "open the console in the browser, to turn a camera or microphone on there"],
   ["p", "pair a phone: shows a code to scan"],
   ["tab", "switch between the flow and Varys's log"],
   ["t", "change the colours"],

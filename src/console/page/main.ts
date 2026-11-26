@@ -38,7 +38,7 @@ const connection: ConsoleConnection =
 if (key === undefined) {
   status.textContent = "Not connected";
   document.body.dataset.link = "offline";
-  errorBanner.textContent = "Open the console with the link Varys shows when it starts.";
+  errorBanner.textContent = "Run varys console in a terminal: it opens the console with its key.";
   errorBanner.hidden = false;
 }
 const pairing = createPairingView(() => connection.send({ type: "create-pairing" }));

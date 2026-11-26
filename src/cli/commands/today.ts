@@ -76,7 +76,7 @@ export const command: Command = {
       output.out(`Today's chat is in the Claude app, as "${name}": ${url}`);
       if (values.print === true || interactive !== true) return 0;
       try {
-        await (openLink ?? (await import("../wizard/terminal.js")).openUrl)(url);
+        await (openLink ?? (await import("../open-url.js")).openUrl)(url);
       } catch (error) {
         output.err(`Could not open it: ${errorMessage(error)}`);
         return 1;

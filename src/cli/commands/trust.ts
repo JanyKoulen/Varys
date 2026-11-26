@@ -11,23 +11,12 @@ import {
 } from "../../setup/trust.js";
 import { askYesNo } from "../ask-yes-no.js";
 import { type Command, type CommandContext, fail } from "../command.js";
+import { consoleLink } from "./console.js";
 
 /** The port the running Varys serves on, from its console's address; the usual one otherwise. */
 async function servedPort(client: Pick<ControlClient, "watch">): Promise<number> {
-  const stop = new AbortController();
-  const timer = setTimeout(() => stop.abort(), 2_000);
-  let port: number | undefined;
-  try {
-    await client.watch((state) => {
-      if (state.consoleUrl !== undefined)
-        port = Number(new URL(state.consoleUrl).port) || undefined;
-      stop.abort();
-    }, stop.signal);
-  } catch {
-    // Not running: the usual port.
-  } finally {
-    clearTimeout(timer);
-  }
+  const link = await consoleLink(client);
+  const port = link === undefined ? undefined : Number(new URL(link).port) || undefined;
   return port ?? (await import("../../server/start.js")).DEFAULT_PORT;
 }
 

@@ -33,6 +33,7 @@ const loaders = {
   trust: () => import("./trust.js"),
   devices: () => import("./devices.js"),
   camera: () => import("./camera.js"),
+  console: () => import("./console.js"),
   check: () => import("./check.js"),
   emit: () => import("./emit.js"),
   hooks: () => import("./hooks.js"),

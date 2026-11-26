@@ -18,6 +18,7 @@ import {
   turnComputerCameraOff,
   turnComputerCameraOn,
 } from "../../setup/computer-camera.js";
+import { openUrl } from "../open-url.js";
 import { stopStartedVarys } from "../stop-varys.js";
 import { openables } from "./agents.js";
 import { type Connection, type Frame, type Openable, panelRoles } from "./frame.js";
@@ -45,6 +46,7 @@ export type KeyAction =
   | { type: "behaviour" }
   | { type: "camera" }
   | { type: "webcam" }
+  | { type: "console" }
   | { type: "devices" }
   | { type: "closeDevices" }
   | { type: "deviceRole"; by: number }
@@ -125,6 +127,8 @@ export function keyAction(
       return { type: "camera" };
     case "w":
       return { type: "webcam" };
+    case "o":
+      return { type: "console" };
     case "d":
       return { type: "devices" };
     case "p":
@@ -567,6 +571,21 @@ export async function runView(options: ViewOptions): Promise<number> {
     }
   };
 
+  /** Opens the console in the browser, its link carrying the key, to turn a camera on there. */
+  const openConsole = async () => {
+    const url = frame.state?.consoleUrl;
+    if (url === undefined) {
+      notice("Varys has no console yet");
+      return;
+    }
+    try {
+      await openUrl(url);
+      notice("opened the console in your browser: click Start camera and microphone");
+    } catch (error) {
+      failed(error);
+    }
+  };
+
   /** Asks Varys for the place's devices again, for the devices panel. */
   const loadDevices = async () => {
     try {
@@ -699,6 +718,9 @@ export async function runView(options: ViewOptions): Promise<number> {
           return;
         case "webcam":
           void toggleWebcam();
+          return;
+        case "console":
+          void openConsole();
           return;
         case "pair":
           void pair();

@@ -8,28 +8,11 @@ import { readTrace } from "../../core/trace-file.js";
 import { createDayBook, dayBookFile } from "../../memory/day-session.js";
 import { parseAppConfig, readConfigFile } from "../../setup/config.js";
 import { trustHere, trustState } from "../../setup/trust.js";
+import { openUrl } from "../open-url.js";
 import { colorLevel } from "../view/text.js";
 import type { SetupPart } from "./parts.js";
 import { createPrompter, WizardCancelled } from "./prompts.js";
 import { runSetupPart, runSetupWizard } from "./setup-wizard.js";
-
-/** Opens a page in the default browser. */
-export function openUrl(url: string, platform: NodeJS.Platform = process.platform): Promise<void> {
-  const [command, args] =
-    platform === "darwin"
-      ? ["open", [url]]
-      : platform === "win32"
-        ? ["cmd", ["/c", "start", "", url]]
-        : ["xdg-open", [url]];
-  return new Promise((resolve, reject) => {
-    const child = spawn(command, args as string[], { stdio: "ignore", detached: true });
-    child.once("error", reject);
-    child.once("spawn", () => {
-      child.unref();
-      resolve();
-    });
-  });
-}
 
 /**
  * Runs the setup wizard on this process's terminal, then opens the live view on the Varys it

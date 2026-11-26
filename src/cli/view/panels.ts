@@ -41,7 +41,7 @@ export function routinesBody(state: ViewState, now: number): Seg[][] {
 
 export const roleWords = { microphone: "mic", camera: "cam", speaker: "out" } as const;
 
-export function devicesBody(state: ViewState, inner: number): Seg[][] {
+export function devicesBody(state: ViewState): Seg[][] {
   const rows: Seg[][] = [];
   const places = state.places.length > 0 ? state.places : [];
   for (const place of places) {
@@ -71,12 +71,11 @@ export function devicesBody(state: ViewState, inner: number): Seg[][] {
   if (places.length === 0) rows.push([{ text: "No devices yet.", tone: "quiet" }]);
   const here = places.find((place) => place.id === state.place.id);
   if (here !== undefined && here.devices.camera?.on !== true && state.consoleUrl !== undefined) {
-    rows.push([{ text: "Turn a camera on in the console:", tone: "work" }]);
-    // Whole, over as many lines as it takes: the link carries the console's key.
-    const width = Math.max(1, inner);
-    for (let start = 0; start < state.consoleUrl.length; start += width) {
-      rows.push([{ text: state.consoleUrl.slice(start, start + width), tone: "listen" }]);
-    }
+    // Not the link itself: copied over the box's lines, it would carry them along.
+    rows.push([
+      { text: "o", tone: "brand", bold: true },
+      { text: " open the console for a camera", tone: "work" },
+    ]);
   }
   rows.push([
     { text: "d", tone: "brand", bold: true },

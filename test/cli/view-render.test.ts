@@ -291,6 +291,23 @@ describe("terminal view", () => {
     );
   });
 
+  it("points to o for the console when no camera is on here, never the link itself", () => {
+    const [desk, ...others] = viewState.places;
+    if (desk === undefined) throw new Error("the fixture has a desk");
+    const state: ViewState = {
+      ...viewState,
+      places: [
+        { ...desk, devices: { ...desk.devices, camera: { name: "iPhone", on: false } } },
+        ...others,
+      ],
+    };
+    const text = render(120, 40, { state }).join("\n");
+    expect(text).toContain("o open the console for a camera");
+    // Copied over the box's lines, a link would carry them along.
+    expect(text).not.toContain("192.168.1.20:8443");
+    expect(render(80, 24, { help: true }).join("\n")).toContain("open the console in the browser");
+  });
+
   it("says quitting stops Varys when this view started it", () => {
     expect(render(120, 24, { ownsVarys: true }).join("\n")).toContain("esc stop Varys and quit");
   });
@@ -378,6 +395,7 @@ describe("terminal view keys", () => {
     expect(keyAction({ name: "e" }, "connected", false)).toEqual({ type: "behaviour" });
     expect(keyAction({ name: "c" }, "connected", false)).toEqual({ type: "camera" });
     expect(keyAction({ name: "w" }, "connected", false)).toEqual({ type: "webcam" });
+    expect(keyAction({ name: "o" }, "connected", false)).toEqual({ type: "console" });
     expect(keyAction({ name: "p" }, "connected", false)).toEqual({ type: "pair" });
     expect(keyAction({ name: "t" }, "connected", false)).toEqual({ type: "theme" });
     expect(keyAction({ name: "tab" }, "connected", false)).toEqual({ type: "toggle" });
