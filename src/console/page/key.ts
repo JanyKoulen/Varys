@@ -1,4 +1,4 @@
-import { CONSOLE_KEY_PARAM, CONSOLE_KEY_PATTERN } from "../protocol";
+import { keyInQuery } from "../protocol";
 
 /** Where the page keeps the key: storage of its own, which browsers keep apart for each port. */
 const STORAGE_KEY = "varys-console-key";
@@ -16,16 +16,14 @@ function stored(): string | undefined {
  * from an earlier visit. Undefined when the page was opened without the link.
  */
 export function takeConsoleKey(): string | undefined {
-  const url = new URL(location.href);
-  const given = url.searchParams.get(CONSOLE_KEY_PARAM);
-  if (given === null) return stored();
-  url.searchParams.delete(CONSOLE_KEY_PARAM);
-  history.replaceState(history.state, "", `${url.pathname}${url.search}${url.hash}`);
-  if (!CONSOLE_KEY_PATTERN.test(given)) return stored();
+  const found = keyInQuery(location.search);
+  if (found === undefined) return stored();
+  history.replaceState(history.state, "", `${location.pathname}${found.rest}${location.hash}`);
+  if (found.key === undefined) return stored();
   try {
-    localStorage.setItem(STORAGE_KEY, given);
+    localStorage.setItem(STORAGE_KEY, found.key);
   } catch {
     // Kept for this tab only; the link opens it again.
   }
-  return given;
+  return found.key;
 }

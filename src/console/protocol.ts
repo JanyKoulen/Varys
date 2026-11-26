@@ -10,6 +10,33 @@ export const CONSOLE_KEY_PARAM = "key";
 /** What a console key looks like: 128 random bits, base64url, or a longer one of the same kind. */
 export const CONSOLE_KEY_PATTERN = /^[A-Za-z0-9_-]{22,64}$/;
 
+/**
+ * What a link picks up when it is copied out of a terminal over more than one line: spaces and
+ * the lines of the box around it. A key never holds any of them.
+ */
+const STRAY = /[\s|─-╿]/gu;
+
+/**
+ * The key in a console link's query, even when copying the link brought spaces or a box's lines
+ * along with it, and the query without it. Undefined when the query has no key; `key` is undefined
+ * when it has one that isn't a console key.
+ */
+export function keyInQuery(search: string): { key: string | undefined; rest: string } | undefined {
+  const params = new URLSearchParams(search);
+  let found: string | undefined;
+  for (const [name, value] of [...params]) {
+    if (name.replace(STRAY, "") !== CONSOLE_KEY_PARAM) continue;
+    found ??= value.replace(STRAY, "");
+    params.delete(name);
+  }
+  if (found === undefined) return undefined;
+  const rest = params.toString();
+  return {
+    key: CONSOLE_KEY_PATTERN.test(found) ? found : undefined,
+    rest: rest === "" ? "" : `?${rest}`,
+  };
+}
+
 /** The WebSocket subprotocol the console page asks for and Varys picks. */
 export const CONSOLE_PROTOCOL = "varys";
 
