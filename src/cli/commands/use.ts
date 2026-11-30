@@ -11,8 +11,13 @@ import { listAddedDevices } from "../../sensors/device-kinds.js";
 import { MAC_AUDIO_DEVICE_ID, MAC_AUDIO_NAME } from "../../sensors/mac-audio.js";
 import { COMPUTER_DEVICE_ID } from "../../sensors/protocol.js";
 import { openDeviceStore } from "../../server/devices.js";
-import { findChoice, parseRole, type Role, roles } from "../../server/places.js";
-import { parseAppConfig, readConfigFile, savePlaceChoice } from "../../setup/config.js";
+import { findChoice, type PoolDevice, parseRole, type Role, roles } from "../../server/places.js";
+import {
+  type AppConfig,
+  parseAppConfig,
+  readConfigFile,
+  savePlaceChoice,
+} from "../../setup/config.js";
 
 import type { Command } from "../command.js";
 
@@ -62,16 +67,44 @@ async function printPlaces({ output, paths, client }: UseContext): Promise<numbe
     if (!(error instanceof NotRunningError)) throw error;
   }
   // Not running: what config.json picks, without what is connected.
-  const { places } = parseAppConfig(await readConfigFile(paths.config));
-  const several = Object.keys(places).length > 1;
-  for (const [id, place] of Object.entries(places)) {
+  const config = parseAppConfig(await readConfigFile(paths.config));
+  const known = await configDevices(config, paths);
+  // A pick kept by its id, such as a Cast speaker's, is shown by its name.
+  const shown = (ref: string) => known.find((device) => device.id === ref)?.name ?? ref;
+  const several = Object.keys(config.places).length > 1;
+  for (const [id, place] of Object.entries(config.places)) {
     if (several) output.out(`${id}:`);
     for (const role of roles) {
-      output.out(`${several ? "  " : ""}${roleNames[role]}: ${place[role] ?? "automatic"}`);
+      const ref = place[role];
+      output.out(
+        `${several ? "  " : ""}${roleNames[role]}: ${ref === undefined ? "automatic" : shown(ref)}`,
+      );
     }
   }
   output.out("(Varys isn't running, so this shows only what config.json picks.)");
   return 0;
+}
+
+/** The devices Varys knows without running: paired, added and listed in config.json. */
+async function configDevices(config: AppConfig, paths: VarysPaths): Promise<PoolDevice[]> {
+  const store = await openDeviceStore(join(paths.home, "devices.json"));
+  return [
+    ...(config.macAudio && process.platform === "darwin"
+      ? [{ id: MAC_AUDIO_DEVICE_ID, name: MAC_AUDIO_NAME }]
+      : []),
+    ...(config.computerAudio !== undefined &&
+    (process.platform === "linux" || process.platform === "win32")
+      ? [{ id: COMPUTER_AUDIO_DEVICE_ID, name: COMPUTER_AUDIO_NAME }]
+      : []),
+    { id: COMPUTER_DEVICE_ID, name: "This computer" },
+    ...store.list().map(({ id, name }) => ({ id, name })),
+    ...listAddedDevices(config.addedDevices).map(({ id, name }) => ({ id, name })),
+    ...config.castSpeakers.map((speaker) => ({
+      id: castSpeakerDeviceId(speaker),
+      name: speaker.name,
+      namedByDevice: speaker.id !== undefined,
+    })),
+  ];
 }
 
 /** Picks the microphone, camera or speaker for a place, live when Varys runs. */
@@ -115,24 +148,7 @@ async function use(
   // Varys isn't running: check the name against the paired devices and keep the pick.
   try {
     const config = parseAppConfig(await readConfigFile(paths.config));
-    const store = await openDeviceStore(join(paths.home, "devices.json"));
-    const devices = [
-      ...(config.macAudio && process.platform === "darwin"
-        ? [{ id: MAC_AUDIO_DEVICE_ID, name: MAC_AUDIO_NAME }]
-        : []),
-      ...(config.computerAudio !== undefined &&
-      (process.platform === "linux" || process.platform === "win32")
-        ? [{ id: COMPUTER_AUDIO_DEVICE_ID, name: COMPUTER_AUDIO_NAME }]
-        : []),
-      { id: COMPUTER_DEVICE_ID, name: "This computer" },
-      ...store.list().map(({ id, name }) => ({ id, name })),
-      ...listAddedDevices(config.addedDevices).map(({ id, name }) => ({ id, name })),
-      ...config.castSpeakers.map((speaker) => ({
-        id: castSpeakerDeviceId(speaker),
-        name: speaker.name,
-        namedByDevice: speaker.id !== undefined,
-      })),
-    ];
+    const devices = await configDevices(config, paths);
     const picked = findChoice(new Map(Object.entries(config.places)), devices, ref, place, parsed);
     await savePlaceChoice(paths.config, picked.place, parsed, picked.stored);
     output.out(
