@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { CastSpeakerNews } from "../../src/sensors/cast-speakers.js";
 import { audioStreamOf } from "../fakes.js";
 import { fakeSpeaker } from "../sensors/fake-cast-speaker.js";
 import { startTestServer, type TestServer } from "./helpers.js";
@@ -125,5 +126,53 @@ describe("a Cast speaker another app plays on", () => {
     await expect
       .poll(() => t.server.places.device("home", "speaker")?.name)
       .toBe("Living Room speaker");
+  });
+});
+
+/** A Google Home renamed in the Google Home app since config.json last named it. */
+describe("a Cast speaker renamed since config.json named it", () => {
+  let t: TestServer;
+  let speaker: Awaited<ReturnType<typeof fakeSpeaker>>;
+  const kept: CastSpeakerNews[] = [];
+
+  beforeAll(async () => {
+    speaker = await fakeSpeaker();
+    const where = await speaker.where();
+    t = await startTestServer({
+      castSpeakers: [{ name: "TV speaker", id: "0f1e2d" }],
+      places: { home: { devices: "all", folders: "all", speaker: "TV speaker" } },
+      findCastDevices: async () => [{ name: "Den speaker", ...where, id: "0f1e2d" }],
+      keepCastSpeaker: async (news) => {
+        kept.push(news);
+      },
+    });
+  });
+  afterAll(async () => {
+    await t.cleanup();
+    speaker.server.close();
+  });
+
+  it("is still the place's speaker, under its new name", async () => {
+    await expect.poll(() => t.server.places.device("home", "speaker")?.name).toBe("Den speaker");
+    expect(t.server.places.list()[0]?.chosen.speaker).toBe("Den speaker");
+    expect(t.server.castSpeakers()).toEqual([
+      { id: "cast-0f1e2d", name: "Den speaker", namedByDevice: true },
+    ]);
+    expect(kept).toEqual([
+      {
+        id: "0f1e2d",
+        name: "Den speaker",
+        deviceId: "cast-0f1e2d",
+        listed: true,
+        before: { name: "TV speaker", deviceId: "cast-0f1e2d" },
+      },
+    ]);
+  });
+
+  it("keeps a new pick by its id", async () => {
+    await t.server.places.choose("speaker", undefined);
+    const choice = await t.server.places.choose("speaker", "den");
+    expect(choice.device?.id).toBe("cast-0f1e2d");
+    expect(t.server.places.list()[0]?.chosen.speaker).toBe("Den speaker");
   });
 });

@@ -2,7 +2,11 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createLineServer, wavOf } from "../../src/sensors/cast-lines.js";
 import { castNamespaces } from "../../src/sensors/cast-protocol.js";
 import { CastFetchError, createCastSpeaker, hostOf } from "../../src/sensors/cast-speaker.js";
-import { castSpeakerDeviceId, startCastSpeakers } from "../../src/sensors/cast-speakers.js";
+import {
+  type CastSpeakerNews,
+  castSpeakerDeviceId,
+  startCastSpeakers,
+} from "../../src/sensors/cast-speakers.js";
 import type { SpeechPlayer } from "../../src/sensors/hub.js";
 import { audioStreamOf } from "../fakes.js";
 import { fakeSpeaker, fetch } from "./fake-cast-speaker.js";
@@ -301,11 +305,101 @@ describe("cast speakers from config.json", () => {
     expect(speaker.volume.level).toBe(0.8);
   });
 
-  it("names a speaker's device after it", () => {
-    expect(castSpeakerDeviceId("Living Room speaker")).toBe("cast-living-room-speaker");
-    expect(castSpeakerDeviceId("Wohnzimmer Lautsprecher Küche")).toBe(
+  it("names a speaker's device after its Cast id, else its name", () => {
+    expect(castSpeakerDeviceId({ name: "Living Room speaker" })).toBe("cast-living-room-speaker");
+    expect(castSpeakerDeviceId({ name: "Wohnzimmer Lautsprecher Küche" })).toBe(
       "cast-wohnzimmer-lautsprecher-kuche",
     );
+    expect(castSpeakerDeviceId({ name: "Living Room speaker", id: "0f1e2d" })).toBe("cast-0f1e2d");
+  });
+
+  it("learns a speaker's Cast id when found by name, and keeps it when it is renamed", async () => {
+    const attached = new Map<string, SpeechPlayer>();
+    const logged: string[] = [];
+    const news: CastSpeakerNews[] = [];
+    let name = "TV speaker";
+    let searches = 0;
+    const speakers = startCastSpeakers([{ name: "TV speaker" }], {
+      attach: (id, player) => {
+        attached.set(id, player);
+        return { detach: () => attached.delete(id) };
+      },
+      find: async () => {
+        searches += 1;
+        return [{ name, address: "127.0.0.1", port: 9, id: "0f1e2d" }];
+      },
+      learned: (each) => news.push(each),
+      log: (line) => logged.push(line),
+      searchMs: 10,
+    });
+    cleanup.push(() => speakers.close());
+    await vi.waitFor(() => expect([...attached.keys()]).toEqual(["cast-0f1e2d"]));
+    expect(news).toEqual([
+      {
+        id: "0f1e2d",
+        name: "TV speaker",
+        deviceId: "cast-0f1e2d",
+        listed: true,
+        before: { name: "TV speaker", deviceId: "cast-tv-speaker" },
+      },
+    ]);
+    // Renamed in the Google Home app: the same device, under its new name.
+    name = "Den speaker";
+    await vi.waitFor(() => expect(speakers.list()[0]?.name).toBe("Den speaker"));
+    expect(speakers.list()).toEqual([
+      { id: "cast-0f1e2d", name: "Den speaker", listed: true, namedByDevice: true },
+    ]);
+    expect(logged).toContain("TV speaker is called Den speaker now");
+    expect(news.at(-1)).toEqual({
+      id: "0f1e2d",
+      name: "Den speaker",
+      deviceId: "cast-0f1e2d",
+      listed: true,
+      before: { name: "TV speaker", deviceId: "cast-0f1e2d" },
+    });
+    const told = news.length;
+    const seen = searches;
+    await vi.waitFor(() => expect(searches).toBeGreaterThan(seen + 2));
+    expect(news).toHaveLength(told);
+    expect([...attached.keys()]).toEqual(["cast-0f1e2d"]);
+  });
+
+  it("names the speakers found instead of one it can't find by name", async () => {
+    const logged: string[] = [];
+    const speakers = startCastSpeakers([{ name: "TV speaker" }], {
+      attach: () => ({ detach() {} }),
+      find: async () => [{ name: "Mini Two", address: "127.0.0.1", port: 9, id: "0f1e2d" }],
+      log: (line) => logged.push(line),
+      everyFound: true,
+    });
+    cleanup.push(() => speakers.close());
+    await vi.waitFor(() =>
+      expect(logged).toContain(
+        "can't find the Cast speaker called TV speaker on the network yet; Varys keeps looking (found Mini Two: if it was renamed, pick it with varys use speaker)",
+      ),
+    );
+  });
+
+  it("finds a speaker config.json knows the Cast id of, whatever it is called now", async () => {
+    const attached: string[] = [];
+    const logged: string[] = [];
+    const speakers = startCastSpeakers([{ name: "TV speaker", id: "0f1e2d" }], {
+      attach: (id) => {
+        attached.push(id);
+        return { detach() {} };
+      },
+      find: async () => [
+        { name: "TV speaker 2", address: "127.0.0.1", port: 9, id: "aaaa" },
+        { name: "Kitchen", address: "127.0.0.1", port: 9, id: "0f1e2d" },
+      ],
+      log: (line) => logged.push(line),
+    });
+    cleanup.push(() => speakers.close());
+    await vi.waitFor(() => expect(attached).toEqual(["cast-0f1e2d"]));
+    expect(speakers.listed()).toEqual([
+      { id: "cast-0f1e2d", name: "Kitchen", listed: true, namedByDevice: true },
+    ]);
+    expect(logged).toContain("TV speaker is called Kitchen now");
   });
 
   it("makes a speaker a device once it is found by name, and keeps looking for the rest", async () => {
@@ -510,8 +604,13 @@ describe("cast speakers from config.json", () => {
     while (searches < 3) await new Promise((resolve) => setTimeout(resolve, 5));
     expect([...attached.keys()]).toEqual(["cast-living-room-speaker", "cast-kitchen-speaker"]);
     expect(speakers.list()).toEqual([
-      { id: "cast-living-room-speaker", name: "Living room speaker", listed: true },
-      { id: "cast-kitchen-speaker", name: "Kitchen speaker", listed: false },
+      {
+        id: "cast-living-room-speaker",
+        name: "Living room speaker",
+        listed: true,
+        namedByDevice: false,
+      },
+      { id: "cast-kitchen-speaker", name: "Kitchen speaker", listed: false, namedByDevice: false },
     ]);
     expect(logged.filter((line) => line.startsWith("found the Cast speaker"))).toEqual([
       "found the Cast speaker Kitchen speaker; Varys speaks there once it's picked",

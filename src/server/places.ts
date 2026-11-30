@@ -35,13 +35,21 @@ export interface PlaceSettings {
 export interface PoolDevice {
   id: string;
   name: string;
+  /**
+   * Whether the device names itself and its name may change, e.g. a Cast speaker renamed in the
+   * Google Home app: a pick keeps its id then, which stays.
+   */
+  namedByDevice?: boolean;
 }
 
 export interface PlaceState {
   id: string;
   /** How logs and the console name it. */
   name: string;
-  /** The device picked for each role, as config.json names it; unset means automatic. */
+  /**
+   * The device picked for each role, by its name when config.json keeps its id and Varys knows
+   * it; unset means automatic.
+   */
   chosen: Partial<Record<Role, string>>;
   /** The device each role uses right now. */
   using: Partial<Record<Role, PoolDevice>>;
@@ -75,6 +83,11 @@ export interface Places {
   choose(role: Role, ref: string | undefined, place?: string): Promise<Choice>;
   /** The place a device or place id belongs to, if any. */
   placeOf(id: string): string | undefined;
+  /**
+   * Names the device by its id wherever a place named it by one of `refs`, e.g. its old name
+   * after it was renamed, so the place keeps it.
+   */
+  keepById(deviceId: string, refs: readonly string[]): void;
   readonly frames: FrameSource;
   readonly speakers: AudioSink;
   readonly microphones: AudioSource;
@@ -255,6 +268,14 @@ export async function useByVoice(
   }
 }
 
+/** How a pick is shown: a device's name for its id, when no other device has that name. */
+function shownRef(ref: string, devices: readonly PoolDevice[]): string {
+  const device = devices.find((each) => each.id === ref);
+  if (device === undefined) return ref;
+  const same = devices.filter((each) => normalize(each.name) === normalize(device.name));
+  return same.length === 1 ? device.name : ref;
+}
+
 function belongs(settings: PlaceSettings, device: PoolDevice, all: PoolDevice[]): boolean {
   if (settings.devices === "all") return true;
   return settings.devices.some((ref) => matchDevice(ref, all).some(({ id }) => id === device.id));
@@ -295,12 +316,14 @@ export function findChoice(
       const names = found.map((match) => match.name).join(" or ");
       throw new Error(`"${ref}" could be ${names}; say which one.`);
     }
-    // A name reads better in config.json; two devices with one name for the role need the id.
+    // A name reads better in config.json; two devices with one name for the role need the id,
+    // and so does one whose name may change.
     const sameName = devices.filter(
       (other) =>
         normalize(other.name) === normalize(device.name) && (takes === undefined || takes(other)),
     );
-    return { place: target, device, stored: sameName.length > 1 ? device.id : device.name };
+    const byId = sameName.length > 1 || device.namedByDevice === true;
+    return { place: target, device, stored: byId ? device.id : device.name };
   }
   const known = (place === undefined ? devices : own(place)).map((device) => device.name);
   throw new UnknownDeviceError(
@@ -476,20 +499,36 @@ export function createPlaces(options: PlacesOptions): Places {
 
   return {
     ids: () => [...settings.keys()],
-    list: () =>
-      [...settings.entries()].map(([id, config]) => {
+    list: () => {
+      const all = options.devices();
+      return [...settings.entries()].map(([id, config]) => {
         const own = members(id);
         const chosen: Partial<Record<Role, string>> = {};
-        const options = {} as Record<Role, PoolDevice[]>;
+        const able = {} as Record<Role, PoolDevice[]>;
         for (const role of roles) {
           const ref = config[role];
-          if (ref !== undefined) chosen[role] = ref;
-          options[role] = own.filter((device) => capable(device, role));
+          if (ref !== undefined) chosen[role] = shownRef(ref, all);
+          able[role] = own.filter((device) => capable(device, role));
         }
-        return { id, name: nameOf(id), chosen, using: { ...using.get(id) }, options };
-      }),
+        return { id, name: nameOf(id), chosen, using: { ...using.get(id) }, options: able };
+      });
+    },
     device: (place, role) => using.get(place)?.[role],
     choose,
+    keepById(deviceId, refs) {
+      const wanted = new Set(refs.map(normalize));
+      const named = (ref: string) => ref !== deviceId && wanted.has(normalize(ref));
+      for (const config of settings.values()) {
+        for (const role of roles) {
+          const ref = config[role];
+          if (ref !== undefined && named(ref)) config[role] = deviceId;
+        }
+        if (config.devices !== "all") {
+          config.devices = config.devices.map((ref) => (named(ref) ? deviceId : ref));
+        }
+      }
+      refresh();
+    },
     placeOf(id) {
       if (settings.has(id)) return id;
       return [...settings.keys()].find((place) =>

@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { defined } from "../../src/core/defined.js";
 import {
   ConfigError,
+  keepCastSpeaker,
   parseAppConfig,
   readConfigFile,
   saveDefaultAgent,
@@ -80,6 +81,86 @@ describe("places in config.json", () => {
     await savePlaceChoice(file, "home", "speaker", undefined);
     expect(JSON.parse(await readFile(file, "utf8")).places).toEqual({
       home: { devices: "all", folders: "all", camera: "Sam's iPhone" },
+    });
+  });
+
+  it("keeps a Cast speaker by its Cast id, in its entry and in the places that named it", async () => {
+    await writeFile(
+      file,
+      JSON.stringify({
+        castSpeakers: [{ name: "TV speaker" }, { name: "Den", address: "192.168.1.30" }],
+        places: {
+          home: { devices: "all", folders: "all", speaker: "tv speaker" },
+          garage: {
+            devices: ["TV speaker", "Garage phone"],
+            folders: "all",
+            camera: "Garage phone",
+          },
+        },
+      }),
+    );
+    const news = {
+      id: "0f1e2d",
+      name: "TV speaker",
+      deviceId: "cast-0f1e2d",
+      listed: true,
+      before: { name: "TV speaker", deviceId: "cast-tv-speaker" },
+    };
+    await keepCastSpeaker(file, news);
+    const kept = JSON.parse(await readFile(file, "utf8"));
+    expect(kept).toEqual({
+      castSpeakers: [
+        { name: "TV speaker", id: "0f1e2d" },
+        { name: "Den", address: "192.168.1.30" },
+      ],
+      places: {
+        home: { devices: "all", folders: "all", speaker: "cast-0f1e2d" },
+        garage: {
+          devices: ["cast-0f1e2d", "Garage phone"],
+          folders: "all",
+          camera: "Garage phone",
+        },
+      },
+    });
+    // Renamed in the Google Home app: its entry follows, and nothing else changes.
+    await keepCastSpeaker(file, {
+      ...news,
+      name: "Mini Two",
+      before: { name: "TV speaker", deviceId: "cast-0f1e2d" },
+    });
+    const renamed = JSON.parse(await readFile(file, "utf8"));
+    expect(renamed.castSpeakers[0]).toEqual({ name: "Mini Two", id: "0f1e2d" });
+    expect(renamed.places).toEqual(kept.places);
+    expect(parseAppConfig(renamed).castSpeakers[0]).toEqual({ name: "Mini Two", id: "0f1e2d" });
+  });
+
+  it("leaves config.json alone when it already keeps the speaker by its id", async () => {
+    const text = `${JSON.stringify({ castSpeakers: [{ name: "Mini", id: "0f1e2d" }] }, null, 4)}\n`;
+    await writeFile(file, text);
+    await keepCastSpeaker(file, {
+      id: "0f1e2d",
+      name: "Mini",
+      deviceId: "cast-0f1e2d",
+      listed: true,
+      before: { name: "Mini", deviceId: "cast-0f1e2d" },
+    });
+    expect(await readFile(file, "utf8")).toBe(text);
+  });
+
+  it("keeps the id of a speaker only found where a place picked it by name", async () => {
+    await writeFile(
+      file,
+      JSON.stringify({ places: { home: { devices: "all", folders: "all", speaker: "Kitchen" } } }),
+    );
+    await keepCastSpeaker(file, {
+      id: "aa11",
+      name: "Kitchen",
+      deviceId: "cast-aa11",
+      listed: false,
+      before: { name: "Kitchen", deviceId: "cast-aa11" },
+    });
+    expect(JSON.parse(await readFile(file, "utf8"))).toEqual({
+      places: { home: { devices: "all", folders: "all", speaker: "cast-aa11" } },
     });
   });
 

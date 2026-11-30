@@ -222,7 +222,10 @@ A speaker listed under `castSpeakers` in `config.json` is one Varys may also spe
 ```
 
 - `name` is the speaker's name in the Google Home app. Varys finds the speaker on the network by that name, and keeps looking every minute until it shows up.
+- `id` is the speaker's Cast id, which Varys writes in by itself the first time it finds the speaker. From then on Varys knows the speaker by it, so renaming the speaker in the Google Home app, or the router giving it a new address, doesn't lose it: Varys says the new name, and writes it into `name`.
 - `address` is for a speaker that can't be found by name, for example on another part of the network.
+
+A place keeps the speaker picked for it by the speaker's device id (`cast-` and its Cast id), not its name, for the same reason. A pick or a place's `devices` that named the speaker by name is changed to its id the first time Varys finds it.
 
 When a speaker stops answering, for example because the computer moved to a phone's hotspot, it stops being a device: the place speaks through its other speaker until Varys finds it again, which it checks every minute.
 

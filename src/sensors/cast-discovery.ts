@@ -12,7 +12,10 @@ export interface CastDevice {
   name: string;
   address: string;
   port: number;
-  /** What tells it apart from another with the same name: its Cast id, else its instance. */
+  /**
+   * Its Cast id, which stays the same when it is renamed in the Google Home app or moves to
+   * another address, else its instance name. Lowercase, without dashes.
+   */
   id?: string;
 }
 
@@ -144,7 +147,7 @@ export function parseCastAnswer(packet: Buffer): CastDevice[] {
       name,
       address,
       port: service.port,
-      id: texts.get(instance)?.get("id") ?? instance,
+      id: (texts.get(instance)?.get("id") ?? instance).toLowerCase().replaceAll("-", ""),
     });
   }
   return devices;

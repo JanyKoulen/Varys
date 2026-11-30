@@ -107,7 +107,8 @@ export interface CastPlayer extends SpeechPlayer {
 
 /** A player that speaks Varys's lines on the Cast speaker at `where`. */
 export function createCastSpeaker(options: {
-  name: string;
+  /** What the speaker is called, read each time it is said, as it may be renamed. */
+  readonly name: string;
   /** Where the speaker is now; it may move to another address. */
   where: () => Promise<CastAddress | undefined>;
   lines: LineServer;

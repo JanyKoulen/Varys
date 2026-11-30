@@ -46,7 +46,13 @@ import { COMPUTER_DEVICE_ID } from "../sensors/protocol.js";
 import { createScreen } from "../sensors/screen.js";
 import { localName } from "../server/network.js";
 import { startServer } from "../server/start.js";
-import { ConfigError, parseAppConfig, readConfigFile, savePlaceChoice } from "../setup/config.js";
+import {
+  ConfigError,
+  keepCastSpeaker,
+  parseAppConfig,
+  readConfigFile,
+  savePlaceChoice,
+} from "../setup/config.js";
 import { defaultCliCommand } from "../setup/doctor.js";
 import { hookLocations, hookStatus } from "../setup/hooks.js";
 import { consoleOverHttps } from "../setup/trust.js";
@@ -251,6 +257,7 @@ async function runVarys(
     addedDevices: config.addedDevices,
     castSpeakers: config.castSpeakers,
     findSpeakers: config.findSpeakers,
+    keepCastSpeaker: (news) => keepCastSpeaker(paths.config, news),
     ...(config.macAudio && process.platform === "darwin"
       ? { macAudio: startMacAudio(join(paths.home, "bin"), (line) => print(`  ${line}`)) }
       : {}),

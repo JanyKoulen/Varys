@@ -9,6 +9,7 @@ import { errorCode, errorMessage } from "../core/unknown.js";
 import type { AudioPeer } from "../sensors/call-audio.js";
 import { type CastDevice, findCastDevices } from "../sensors/cast-discovery.js";
 import {
+  type CastSpeakerNews,
   type CastSpeakerSettings,
   castSpeakerDeviceId,
   startCastSpeakers,
@@ -88,6 +89,8 @@ export interface StartOptions {
   findSpeakers?: boolean;
   /** How Cast speakers are found on the network; for tests. */
   findCastDevices?: () => Promise<CastDevice[]>;
+  /** Keeps what Varys learned about a Cast speaker, its Cast id and new name, e.g. in config.json. */
+  keepCastSpeaker?: (news: CastSpeakerNews) => Promise<void>;
   /** How often sockets are pinged, and dropped when they stop answering; for tests. */
   heartbeatMs?: number;
   /** How often the computer's addresses and the certificate are looked at again; for tests. */
@@ -125,7 +128,7 @@ export interface RunningServer {
   /** Follows a change to the devices config.json adds, without a restart. */
   setAddedDevices(added: AddedDevices): void;
   /** The Cast speakers in config.json, found or not, then the others found on the network. */
-  castSpeakers(): { id: string; name: string }[];
+  castSpeakers(): { id: string; name: string; namedByDevice?: boolean }[];
   /** Whether a device is sending camera and microphone; undefined while it isn't connected. */
   sensorStatus(deviceId: string): SensorStatus | undefined;
   /** One-time links a phone opens to pair, one per address, as the console's QR code has. */
@@ -252,20 +255,26 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
     },
     find: options.findCastDevices ?? (() => findCastDevices()),
     everyFound: options.findSpeakers ?? true,
+    // Places keep a speaker by its device id from now on, so a rename doesn't lose it.
+    learned: (news) => {
+      const before = news.before;
+      places.keepById(news.deviceId, [
+        before.name,
+        before.deviceId,
+        castSpeakerDeviceId({ name: before.name }),
+        news.name,
+      ]);
+      options.keepCastSpeaker?.(news).catch((error: unknown) => {
+        log(`couldn't keep ${news.name} in config.json: ${errorMessage(error)}`);
+      });
+    },
     log,
   });
   /** The Cast speakers in config.json, found or not, then the others found on the network. */
-  const castSpeakerList = () => {
-    const listed = (options.castSpeakers ?? []).map(({ name }) => ({
-      id: castSpeakerDeviceId(name),
-      name,
-    }));
-    const found = castSpeakers
-      .list()
-      .filter((speaker) => !speaker.listed)
-      .map(({ id, name }) => ({ id, name }));
-    return [...listed, ...found];
-  };
+  const castSpeakerList = () =>
+    [...castSpeakers.listed(), ...castSpeakers.list().filter((speaker) => !speaker.listed)].map(
+      ({ id, name, namedByDevice }) => ({ id, name, ...(namedByDevice ? { namedByDevice } : {}) }),
+    );
   const places = createPlaces({
     places: options.places ?? {},
     // The console on this computer streams as its own device, which is never in the paired list.

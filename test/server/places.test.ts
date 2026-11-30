@@ -71,6 +71,23 @@ async function* speech() {
 }
 
 describe("places", () => {
+  it("keeps a device that names itself by its id, and follows it when it is renamed", async () => {
+    const mini = { id: "cast-0f1e2d", name: "TV speaker", namedByDevice: true };
+    const devices: PoolDevice[] = [computer, mini];
+    const { connect, open, saved } = pool(devices);
+    connect("cast-0f1e2d", { camera: false, microphone: false });
+    const places = open({ home: { devices: "all", folders: "all", speaker: "TV speaker" } });
+    expect(places.device("home", "speaker")?.id).toBe("cast-0f1e2d");
+    // Varys learns the speaker's id, then the speaker is renamed in its own app.
+    places.keepById("cast-0f1e2d", ["TV speaker", "cast-tv-speaker"]);
+    mini.name = "Mini Two";
+    places.refresh();
+    expect(places.device("home", "speaker")?.name).toBe("Mini Two");
+    expect(places.list()[0]?.chosen.speaker).toBe("Mini Two");
+    await places.choose("speaker", "mini two");
+    expect(saved).toEqual([["home", "speaker", "cast-0f1e2d"]]);
+  });
+
   it("speaks elsewhere while the chosen speaker plays something else, and turns that down too", () => {
     const mac = { id: "mac-audio", name: "Mac speakers and mic" };
     const livingRoom = { id: "cast-living-room-speaker", name: "Living room speaker" };

@@ -127,7 +127,11 @@ async function use(
       { id: COMPUTER_DEVICE_ID, name: "This computer" },
       ...store.list().map(({ id, name }) => ({ id, name })),
       ...listAddedDevices(config.addedDevices).map(({ id, name }) => ({ id, name })),
-      ...config.castSpeakers.map(({ name }) => ({ id: castSpeakerDeviceId(name), name })),
+      ...config.castSpeakers.map((speaker) => ({
+        id: castSpeakerDeviceId(speaker),
+        name: speaker.name,
+        namedByDevice: speaker.id !== undefined,
+      })),
     ];
     const picked = findChoice(new Map(Object.entries(config.places)), devices, ref, place, parsed);
     await savePlaceChoice(paths.config, picked.place, parsed, picked.stored);

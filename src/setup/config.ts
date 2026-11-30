@@ -11,7 +11,11 @@ import { jsonMistakeWords } from "../core/json-mistake.js";
 import { soundEventNames } from "../core/sounds.js";
 import { errorCode, errorMessage, isRecord, recordOrEmpty } from "../core/unknown.js";
 import type { ComputerAudioSettings } from "../sensors/audio-backend.js";
-import { type CastSpeakerSettings, castSpeakerDeviceId } from "../sensors/cast-speakers.js";
+import {
+  type CastSpeakerNews,
+  type CastSpeakerSettings,
+  castSpeakerDeviceId,
+} from "../sensors/cast-speakers.js";
 import { type DeviceEntry, type DeviceKind, deviceIdFrom } from "../sensors/device-kind.js";
 import { type AddedDevices, deviceKinds } from "../sensors/device-kinds.js";
 import { type PlaceSettings, type Role, roles } from "../server/places.js";
@@ -214,14 +218,19 @@ const fileSchema = z
       .default(true),
     /**
      * Cast speakers (Google Home, Nest, speakers with Chromecast built in) Varys speaks
-     * through, each a device with a speaker only: found on the network by the name it has in
-     * the Google Home app, or reached at `address`.
+     * through, each a device with a speaker only: found on the network by its Cast id, which
+     * Varys writes in once it has found the speaker by the name it has in the Google Home app,
+     * or reached at `address`.
      */
     castSpeakers: z
       .array(
         z
           .object({
             name: z.string().trim().min(1).max(60),
+            id: z
+              .string()
+              .regex(/^[a-z0-9._]{1,100}$/, "must be the id Varys found, e.g. 0f1e2d3c…")
+              .exactOptional(),
             address: z
               .string()
               .refine((address) => isIP(address) !== 0, {
@@ -234,9 +243,8 @@ const fileSchema = z
       .default([])
       .refine(
         (speakers) =>
-          new Set(speakers.map((speaker) => castSpeakerDeviceId(speaker.name))).size ===
-          speakers.length,
-        { message: "each speaker needs a name of its own" },
+          new Set(speakers.map((speaker) => castSpeakerDeviceId(speaker))).size === speakers.length,
+        { message: "each speaker needs a name or id of its own" },
       ),
     /**
      * Whether Varys looks on the network for Cast speakers config.json doesn't list, so the
@@ -512,6 +520,66 @@ export function savePlaceChoice(
       Object.entries(current).sort(([left], [right]) => order(left) - order(right)),
     );
     return { ...root, places: { ...places, [place]: ordered } };
+  });
+}
+
+/**
+ * Keeps what Varys learned about a Cast speaker: its Cast id and its name now in its
+ * `castSpeakers` entry, and its device id wherever a place named it by its old name or old
+ * device id, so a speaker renamed in the Google Home app stays the place's. Leaves the file
+ * alone when there is nothing to change, or when the change wouldn't make a valid file.
+ */
+export function keepCastSpeaker(path: string, news: CastSpeakerNews): Promise<void> {
+  const before = [news.before.name, news.name];
+  const named = (ref: unknown) =>
+    typeof ref === "string" &&
+    ref !== news.deviceId &&
+    (ref === news.before.deviceId ||
+      ref === castSpeakerDeviceId({ name: news.before.name }) ||
+      before.some((name) => sameName(ref, name)));
+  return changeConfig(path, (file) => {
+    let changed = false;
+    const root = { ...file };
+    if (news.listed && Array.isArray(root.castSpeakers)) {
+      root.castSpeakers = root.castSpeakers.map((entry: unknown) => {
+        if (!isRecord(entry)) return entry;
+        const same =
+          entry.id === news.id ||
+          (entry.id === undefined && entry.address === undefined && named(entry.name));
+        if (!same || (entry.id === news.id && entry.name === news.name)) return entry;
+        changed = true;
+        return { ...entry, name: news.name, id: news.id };
+      });
+    }
+    if (isRecord(root.places)) {
+      root.places = Object.fromEntries(
+        Object.entries(root.places).map(([id, place]) => {
+          if (!isRecord(place)) return [id, place];
+          const next: Record<string, unknown> = { ...place };
+          for (const role of roles) {
+            if (named(next[role])) {
+              next[role] = news.deviceId;
+              changed = true;
+            }
+          }
+          if (Array.isArray(next.devices)) {
+            next.devices = next.devices.map((ref: unknown) => {
+              if (!named(ref)) return ref;
+              changed = true;
+              return news.deviceId;
+            });
+          }
+          return [id, next];
+        }),
+      );
+    }
+    if (!changed) return undefined;
+    try {
+      parseAppConfig(root);
+    } catch {
+      return undefined;
+    }
+    return root;
   });
 }
 

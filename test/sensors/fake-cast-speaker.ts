@@ -52,6 +52,8 @@ export async function fakeSpeaker(
   const server: Server = createServer(credentials, (socket: TLSSocket) => {
     senders.add(socket);
     socket.on("close", () => senders.delete(socket));
+    // A sender may drop the connection mid-handshake, as Varys does when it closes.
+    socket.on("error", () => {});
     const send = (from: string, namespace: string, data: object) =>
       socket.write(
         encodeCastMessage({
