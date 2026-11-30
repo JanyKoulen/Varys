@@ -32,7 +32,11 @@ Every setting is in [routine-format.md](routine-format.md), and there are comple
 3. Give the routine only the tools it needs. Never add tools, especially `shell`, `edit` or
    `browser`, unless the request needs them, and say which ones you added.
 4. Write the instructions as you would brief a colleague: what to check, what to say, and
-   when to stay quiet. Remind the routine that its reply is spoken.
+   when to stay quiet. Remind the routine that its reply is spoken. Say where by place, not
+   by a device's name: `say` and the reply speak on the place's speaker, whichever device that
+   is, and a speaker can be renamed in its own app. A script that needs the device itself
+   reads the place's pick from `config.json` (`places.<place>.speaker`, a device id that stays
+   when the device is renamed); `varys use` says what it is called now.
 5. Run `varys check` and fix every problem it reports: Varys skips invalid routines.
 6. Tell the user in one or two spoken sentences what will happen and when, as they will
    notice it ("From now on, when someone comes in, I'll say welcome back and tell you your

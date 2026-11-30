@@ -34,7 +34,8 @@ matters is how the device lets others in.
 - **A phone or tablet, any make.** The console's Add a phone, then scan the QR code on the same
   Wi-Fi. It hears, sees and speaks. A spare old phone is the easiest microphone for another room.
 - **Google Home, Nest speakers, a TV or speaker with Chromecast.** Varys finds them by itself;
-  `varys use speaker "<its name in the Google Home app>"`. Speaker only.
+  `varys use speaker "<its name in the Google Home app>"`. Speaker only. Varys keeps it by its
+  Cast id, so renaming it in the Google Home app doesn't lose it.
 - **Amazon Echo (Alexa).** Speaker only, over Bluetooth. The user says "Alexa, pair Bluetooth"
   and pairs it in the computer's Bluetooth settings. Made the computer's sound output, Varys
   speaks through it with everything else the computer plays. For Varys alone, on Linux, find
