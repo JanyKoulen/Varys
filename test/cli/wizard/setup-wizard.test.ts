@@ -124,6 +124,7 @@ describe("setup wizard", () => {
       checkKey: async () => overrides.check ?? { ok: true },
       verify: async () => 0,
       varysCommand: async () => undefined,
+      findSpeakers: async () => [],
       platform: "linux",
       macSwitches: {
         check: async () => true,

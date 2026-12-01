@@ -65,7 +65,7 @@ import { takePhoto } from "../vision/photos.js";
 import type { Speech, SpeechStart } from "../voice/speech.js";
 import { createApprovals, type RunningTask } from "./approvals.js";
 import { createAsking } from "./asking.js";
-import { createNewDevices } from "./new-devices.js";
+import { createNewDevices, KNOWN_DEVICES_FILE } from "./new-devices.js";
 import { createSessionHooks } from "./session-hooks.js";
 import { createSpeaking } from "./speaking.js";
 import { createWaits } from "./waits.js";
@@ -645,7 +645,7 @@ export function createApp(parts: AppParts): App {
           ask: (question, deviceId, timeoutMs) =>
             asking.ask(question, { deviceId, timeoutMs, yours: true }),
           say: (text, deviceId) => speak(text, deviceId),
-          file: join(parts.paths.home, "known-devices.json"),
+          file: join(parts.paths.home, KNOWN_DEVICES_FILE),
           log,
           now: () => now().getTime(),
         });

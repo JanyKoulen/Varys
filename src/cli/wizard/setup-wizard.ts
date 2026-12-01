@@ -2,12 +2,14 @@ import type { ChildProcess } from "node:child_process";
 import { rename } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
+import { KNOWN_DEVICES_FILE } from "../../app/new-devices.js";
 import type { ControlClient } from "../../control/control-client.js";
 import { defined } from "../../core/defined.js";
 import { exists } from "../../core/files.js";
 import type { Output } from "../../core/output.js";
 import type { VarysPaths } from "../../core/paths.js";
 import { profileFileName } from "../../memory/profile.js";
+import { type CastDevice, findCastDevices } from "../../sensors/cast-discovery.js";
 import { type AgentCheck, findAgents } from "../../setup/agents.js";
 import { parseAppConfig, readConfigFile } from "../../setup/config.js";
 import { defaultAgentStatus, defaultCliCommand, doctor } from "../../setup/doctor.js";
@@ -44,6 +46,7 @@ import { nameStep } from "./steps/name.js";
 import { type MacSwitches, permissionsStep, realSwitches } from "./steps/permissions.js";
 import { routinesStep } from "./steps/routines.js";
 import { type SoundCheckDependencies, soundCheckAlone } from "./steps/sound-check.js";
+import { speakersStep } from "./steps/speakers.js";
 import { welcomeStep } from "./steps/welcome.js";
 import { type TryItDependencies, tryIt } from "./try-it.js";
 
@@ -63,6 +66,8 @@ export interface WizardDependencies {
   platform?: NodeJS.Platform;
   /** Builds the Mac's audio helper; by default, with the Mac's Swift compiler. */
   buildMacAudio?: BuildMacAudio;
+  /** Finds the speakers and TVs on the network; tests pass their own. */
+  findSpeakers?: () => Promise<CastDevice[]>;
   /** Reads and asks for the Mac's permission switches; macOS's own by default. */
   macSwitches?: MacSwitches;
   agentStatus?: AgentCheck;
@@ -311,6 +316,8 @@ async function runSteps(deps: WizardDependencies, signal: AbortSignal): Promise<
     macAudioBuilt = true;
   });
 
+  // The speakers and TVs on the Wi-Fi are looked for meanwhile.
+  const speakers = (deps.findSpeakers ?? (() => findCastDevices()))().catch(() => []);
   const agents = await findAgents({
     userHome,
     status,
@@ -335,6 +342,17 @@ async function runSteps(deps: WizardDependencies, signal: AbortSignal): Promise<
   );
   config = await readConfigFile(paths.config);
   download.add((await installers(config, paths)).filter((installer) => !installer.background));
+
+  // Which of the speakers and TVs on the Wi-Fi Varys talks through, part of how it speaks.
+  await speakersStep(
+    p,
+    {
+      configPath: paths.config,
+      knownFile: join(paths.home, KNOWN_DEVICES_FILE),
+      find: () => speakers,
+    },
+    { ask: pace !== "keep" },
+  );
 
   // 4. The user's name.
   const name = await nameStep(p, paths.config, { step: step("name"), ask: pace !== "keep" });

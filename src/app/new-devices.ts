@@ -58,6 +58,34 @@ export interface NewDevicesParts {
   pauseMs?: number;
 }
 
+/** The file in Varys's folder that keeps the devices it knows. */
+export const KNOWN_DEVICES_FILE = "known-devices.json";
+
+async function readKnown(file: string): Promise<Known> {
+  const text = await readFile(file, "utf8").catch(() => undefined);
+  const parsed = text === undefined ? undefined : knownFile.safeParse(safeJson(text));
+  return parsed?.success === true ? parsed.data : { learningMs: LEARNING_MS, devices: {} };
+}
+
+/**
+ * Takes these devices as the home's, never to be offered: setup shows them and the user picks
+ * what to use there. One the user already said yes or no to keeps the answer.
+ */
+export async function knownAtHome(
+  file: string,
+  devices: readonly { id: string; name: string }[],
+  now = Date.now(),
+): Promise<void> {
+  const known = await readKnown(file);
+  for (const device of devices) {
+    const entry = known.devices[device.id];
+    if (entry === undefined)
+      known.devices[device.id] = { name: device.name, seen: now, home: true };
+    else if (entry.answer === undefined) entry.home = true;
+  }
+  await writePrivateFile(file, `${JSON.stringify(known, null, 2)}\n`);
+}
+
 export interface NewDevices {
   /** Notes the devices found now; call it every minute or so. */
   look(): Promise<void>;
@@ -86,10 +114,7 @@ export function createNewDevices(parts: NewDevicesParts): NewDevices {
   let offering = false;
 
   const load = async (): Promise<Known> => {
-    if (known !== undefined) return known;
-    const text = await readFile(parts.file, "utf8").catch(() => undefined);
-    const parsed = text === undefined ? undefined : knownFile.safeParse(safeJson(text));
-    known = parsed?.success === true ? parsed.data : { learningMs: LEARNING_MS, devices: {} };
+    known ??= await readKnown(parts.file);
     return known;
   };
   const save = async () => {
