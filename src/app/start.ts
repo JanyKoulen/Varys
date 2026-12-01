@@ -49,6 +49,7 @@ import { localName } from "../server/network.js";
 import { startServer } from "../server/start.js";
 import {
   ConfigError,
+  keepCameraNews,
   keepCastSpeaker,
   parseAppConfig,
   readConfigFile,
@@ -282,6 +283,7 @@ async function runVarys(
     findSpeakers: config.findSpeakers,
     findCameras: config.findCameras,
     keepCastSpeaker: (news) => keepCastSpeaker(paths.config, news),
+    keepCameras: (news) => keepCameraNews(paths.config, news),
     ...(config.macAudio && process.platform === "darwin"
       ? { macAudio: startMacAudio(join(paths.home, "bin"), (line) => print(`  ${line}`)) }
       : {}),

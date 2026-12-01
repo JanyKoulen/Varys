@@ -31,9 +31,11 @@ import {
   type SpeakingSignal,
 } from "../sensors/hub.js";
 import { MAC_AUDIO_DEVICE_ID, MAC_AUDIO_NAME } from "../sensors/mac-audio.js";
+import { cameraDeviceId } from "../sensors/network-camera.js";
 import { type FoundCamera, findOnvifCameras } from "../sensors/onvif-discovery.js";
 import { COMPUTER_DEVICE_ID, COMPUTER_DEVICE_NAME } from "../sensors/protocol.js";
 import { type ActivityLog, createActivityLog } from "./activity.js";
+import { type AddedCamera, type CameraNews, cameraNews } from "./camera-addresses.js";
 import { credentialsCover, loadOrCreateCertificate } from "./certificate.js";
 import { createConsoleChannel } from "./console-channel.js";
 import { loadOrCreateConsoleKey } from "./console-key.js";
@@ -104,6 +106,13 @@ export interface StartOptions {
   findCameras?: boolean;
   /** How cameras are found on the network; for tests. */
   findOnvifCameras?: () => Promise<FoundCamera[]>;
+  /**
+   * Keeps what Varys learned about cameras config.json adds: each one's ONVIF id, and the new
+   * address of one that moved, e.g. in config.json.
+   */
+  keepCameras?: (news: CameraNews[]) => Promise<void>;
+  /** How often Varys checks whether to look for cameras again; for tests. */
+  cameraCheckMs?: number;
   /** Keeps what Varys learned about a Cast speaker, its Cast id and new name, e.g. in config.json. */
   keepCastSpeaker?: (news: CastSpeakerNews) => Promise<void>;
   /** How often sockets are pinged, and dropped when they stop answering; for tests. */
@@ -198,6 +207,8 @@ export interface NearbyDevice {
 
 /** How often Varys looks for cameras on the network. */
 const CAMERA_SEARCH_MS = 5 * 60_000;
+/** How often it looks while a camera config.json adds by its ONVIF id isn't working. */
+const CAMERA_LOST_SEARCH_MS = 60_000;
 
 /** The host a camera entry in config.json reaches, from its address; undefined for a program. */
 function hostOfEntry(entry: DeviceEntry): string | undefined {
@@ -215,8 +226,12 @@ export function notAdded(found: readonly FoundCamera[], added: AddedDevices): Ne
   const hosts = new Set(
     Object.values(added).flatMap((entries) => (entries ?? []).map(hostOfEntry)),
   );
+  // One config.json knows by its ONVIF id is added, wherever it is now.
+  const ids = new Set(
+    (added.cameras ?? []).flatMap((entry) => (typeof entry.id === "string" ? [entry.id] : [])),
+  );
   return found
-    .filter((camera) => !hosts.has(camera.address.toLowerCase()))
+    .filter((camera) => !hosts.has(camera.address.toLowerCase()) && !ids.has(camera.id))
     .map((camera) => ({
       id: `onvif-${camera.id}`,
       kind: "camera" as const,
@@ -271,18 +286,57 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
   /** The devices config.json adds, as they are now. */
   let addedList: readonly AddedDevice[] = listAddedDevices(options.addedDevices ?? {});
   let addedEntries: AddedDevices = options.addedDevices ?? {};
-  // Cameras on the network are looked for now and then, to offer those not added yet.
+  // Cameras on the network are looked for now and then, to offer those not added yet, and to
+  // follow one config.json adds to its new address.
   let foundCameras: FoundCamera[] = [];
+  let camerasSearchedAt = Number.NEGATIVE_INFINITY;
+  /** The cameras config.json adds by an address. */
+  const addedCameras = (): AddedCamera[] =>
+    (addedEntries.cameras ?? []).flatMap((entry) =>
+      typeof entry.name === "string" && typeof entry.url === "string"
+        ? [
+            {
+              name: entry.name,
+              url: entry.url,
+              ...(typeof entry.id === "string" ? { id: entry.id } : {}),
+            },
+          ]
+        : [],
+    );
+  const cameraWorks = (name: string) => hub.status(cameraDeviceId(name))?.camera === true;
   const lookForCameras = async () => {
+    camerasSearchedAt = Date.now();
     const find = options.findOnvifCameras ?? (() => findOnvifCameras());
     foundCameras = await find().catch(() => foundCameras);
+    const news = cameraNews(foundCameras, addedCameras(), cameraWorks);
+    if (news.length === 0 || options.keepCameras === undefined) return;
+    for (const each of news) {
+      if (each.moved !== undefined) {
+        log(
+          `${each.name} is at ${each.moved.to} now, not ${each.moved.from}; Varys follows it there`,
+        );
+      }
+    }
+    await options
+      .keepCameras(news)
+      .catch((error: unknown) =>
+        log(`couldn't keep what Varys learned about the cameras: ${errorMessage(error)}`),
+      );
   };
   const cameraSearch =
     options.findCameras === false
       ? undefined
-      : setInterval(() => void lookForCameras(), CAMERA_SEARCH_MS);
+      : setInterval(() => {
+          const since = Date.now() - camerasSearchedAt;
+          const lost = addedCameras().some(
+            (camera) => camera.id !== undefined && !cameraWorks(camera.name),
+          );
+          const again = options.cameraCheckMs ?? CAMERA_LOST_SEARCH_MS;
+          if (since >= CAMERA_SEARCH_MS || (lost && since >= again)) {
+            void lookForCameras();
+          }
+        }, options.cameraCheckMs ?? CAMERA_LOST_SEARCH_MS);
   cameraSearch?.unref();
-  if (cameraSearch !== undefined) void lookForCameras();
   /** This computer's own microphones and speakers that are ready, by device id. */
   const localAudio = new Map<LocalAudioId, AudioPeer>();
   const nameOf = (deviceId: string) =>
@@ -293,6 +347,8 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
     dlnaSpeakerList().find((speaker) => speaker.id === deviceId)?.name ??
     COMPUTER_DEVICE_NAME;
   const hub = createSensorHub({ log: (deviceId, line) => log(`${nameOf(deviceId)} ${line}`) });
+  // The first look, once the hub can say which cameras work.
+  if (cameraSearch !== undefined) void lookForCameras();
   const sensors = createSensorChannel({
     devices,
     pairing,

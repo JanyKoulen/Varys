@@ -133,6 +133,7 @@ A camera that can't connect to Varys is read by Varys instead. Add it with `vary
 - `framesPerSecond` is how many pictures a second Varys takes, from 0.2 to 10; 2 by default.
 - `headers` are sent with each request to an `http://` address, for a camera system that wants a token rather than a password in the address.
 - `microphone: true` has Varys hear through the camera's own microphone too, read with ffmpeg. A camera outside hears the street, so give it a place of its own rather than letting it be the home's microphone.
+- `id` is written by Varys, not by you: a camera that answers ONVIF discovery gives an id that stays when the router gives it another address. Varys writes it in once it finds the camera at its `url`, and when the camera stops answering there and turns up at another address, Varys changes the host in `url` to the new one by itself.
 - `name` is how Varys names the camera, as a paired device's name. Each camera is a device with a camera, and its microphone when asked for, so `varys use camera "Front door"` picks it, and a place lists it in its `devices`.
 
 Camera systems give an address too:

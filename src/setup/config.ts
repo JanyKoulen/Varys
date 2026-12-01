@@ -528,6 +528,42 @@ export function savePlaceChoice(
 }
 
 /**
+ * Keeps what Varys learned about cameras config.json adds: each one's ONVIF id, and the new
+ * address of one that moved, in its `cameras` entry. Leaves the file alone when there is
+ * nothing to change, or when the change wouldn't make a valid file.
+ */
+export function keepCameraNews(
+  path: string,
+  news: readonly { name: string; id?: string; url?: string }[],
+): Promise<void> {
+  return changeConfig(path, (root) => {
+    const list = Array.isArray(root.cameras) ? [...root.cameras] : [];
+    let changed = false;
+    for (const each of news) {
+      const at = list.findIndex((entry) => isRecord(entry) && sameName(entry.name, each.name));
+      const entry = list[at];
+      if (!isRecord(entry)) continue;
+      const next = {
+        ...entry,
+        ...(each.url === undefined ? {} : { url: each.url }),
+        ...(each.id === undefined ? {} : { id: each.id }),
+      };
+      if (JSON.stringify(next) === JSON.stringify(entry)) continue;
+      list[at] = next;
+      changed = true;
+    }
+    if (!changed) return undefined;
+    const next = { ...root, cameras: list };
+    try {
+      parseAppConfig(next);
+    } catch {
+      return undefined;
+    }
+    return next;
+  });
+}
+
+/**
  * Keeps what Varys learned about a Cast speaker: its Cast id and its name now in its
  * `castSpeakers` entry, and its device id wherever a place named it by its old name or old
  * device id, so a speaker renamed in the Google Home app stays the place's. Leaves the file

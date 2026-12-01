@@ -46,6 +46,15 @@ const networkCameraEntry = z
       .exactOptional(),
     /** Varys also hears through the camera's own microphone, read with ffmpeg. */
     microphone: z.boolean().exactOptional(),
+    /**
+     * Its ONVIF id, which stays when its address changes. Varys writes it in once it finds the
+     * camera at its address, and follows the camera to a new address by it.
+     */
+    id: z
+      .string()
+      .regex(/^[\w.:]+$/)
+      .max(100)
+      .exactOptional(),
   })
   .strict();
 
