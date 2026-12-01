@@ -7,6 +7,7 @@ import { stopRunningVarys } from "../../src/cli/stop-varys.js";
 import { createControlClient, NotRunningError } from "../../src/control/control-client.js";
 import { controlFilePath } from "../../src/control/control-protocol.js";
 import { varysPaths } from "../../src/core/paths.js";
+import type { ModelInstaller } from "../../src/setup/models.js";
 import type { CheckoutVersion } from "../../src/setup/version.js";
 
 // No voice built into the computer, such as macOS's `say`: with one, speech is never off.
@@ -20,6 +21,19 @@ vi.mock("../../src/voice/text-to-speech/system.js", async (importOriginal) => ({
  * come up, say what is off, answer its tools, and stop cleanly. Nothing here reaches the network:
  * sounds are off so their model isn't fetched, and the other models are only reported missing.
  */
+/** A model that isn't installed and can't be downloaded, as on a computer without internet. */
+const offline = async (): Promise<ModelInstaller[]> => [
+  {
+    label: "wake word (test-kws)",
+    background: false,
+    bytes: 3_000_000,
+    installed: async () => false,
+    install: async () => {
+      throw new Error("no internet connection");
+    },
+  },
+];
+
 describe("varys start", () => {
   let home: string;
   let env: NodeJS.ProcessEnv;
@@ -50,7 +64,7 @@ describe("varys start", () => {
   });
 
   /** Starts Varys and resolves once it says it is running. */
-  async function startVarys(version?: CheckoutVersion) {
+  async function startVarys(version?: CheckoutVersion, models = offline) {
     const stopped = new Promise<void>((resolve) => {
       stop = resolve;
     });
@@ -62,6 +76,7 @@ describe("varys start", () => {
         output: { out: (line) => lines.push(line), err: (line) => lines.push(line) },
         stop: stopped,
         version: async () => version,
+        models,
       },
     );
     await vi.waitFor(() => expect(lines).toContain("Varys is running."), { timeout: 10_000 });
@@ -77,6 +92,49 @@ describe("varys start", () => {
     expect(lines).toContainEqual(expect.stringMatching(/^ {2}Sees: +off$/));
     expect(lines).toContainEqual(expect.stringMatching(/^ {2}Speaks: +off$/));
     expect(lines).toContainEqual(expect.stringMatching(/things are off: see the ! lines above/));
+  });
+
+  it("fetches a model that is missing or cut short before the rest starts", async () => {
+    let installed = false;
+    await startVarys(undefined, async () => [
+      {
+        label: "wake word (test-kws)",
+        background: false,
+        bytes: 3_000_000,
+        installed: async () => installed,
+        install: async (progress) => {
+          progress(1_000_000, 3_000_000);
+          progress(3_000_000, 3_000_000);
+          installed = true;
+        },
+      },
+      {
+        label: "sound detector (test-sounds)",
+        background: true,
+        bytes: 1,
+        installed: async () => false,
+        install: async () => {
+          throw new Error("a background model is fetched by the part that uses it");
+        },
+      },
+    ]);
+    expect(installed).toBe(true);
+    const getting = lines.indexOf(
+      "  Getting the wake word model again (3 MB): it's missing or was cut short.",
+    );
+    expect(getting).toBeGreaterThan(0);
+    expect(lines.slice(getting + 1, getting + 3)).toEqual([
+      "  wake word: 1 MB of 3 MB",
+      "  The wake word model is ready.",
+    ]);
+    expect(lines.indexOf("Varys is running.")).toBeGreaterThan(getting);
+  });
+
+  it("starts anyway when a missing model can't be downloaded, and says so", async () => {
+    await startVarys();
+    expect(lines).toContain(
+      "  ! Couldn't download the wake word (test-kws) model (no internet connection); Varys tries again next time it starts.",
+    );
   });
 
   it("says which commit runs, and loudly how to update when it is behind", async () => {
@@ -122,6 +180,7 @@ describe("varys start", () => {
           output: { out: (line) => second.push(line), err: (line) => second.push(line) },
           stop: new Promise<void>(() => {}),
           version: async () => undefined,
+          models: offline,
         },
       ),
     ).rejects.toThrow(/already running/);
@@ -176,7 +235,7 @@ describe("varys start", () => {
     };
     running = start(
       { port: 0, verbose: false },
-      { paths: varysPaths(env), env, output: { out, err: out } },
+      { paths: varysPaths(env), env, output: { out, err: out }, models: offline },
     );
     expect(await running).toBe(0);
     expect(lines.at(-1)).toBe("Stopping Varys…");
@@ -214,6 +273,7 @@ describe("varys start", () => {
           output: { out: (line) => lines.push(line), err: (line) => lines.push(line) },
           stop: new Promise<void>(() => {}),
           version: async () => undefined,
+          models: offline,
         },
       ),
     ).rejects.toThrow();

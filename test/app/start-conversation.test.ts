@@ -98,6 +98,7 @@ describe.skipIf(process.platform === "win32")("varys start with a voice", () => 
         env,
         output: { out: (line) => lines.push(line), err: (line) => lines.push(line) },
         version: async () => undefined,
+        models: async () => [],
         stop: new Promise<void>((resolve) => {
           stop = resolve;
         }),

@@ -55,6 +55,7 @@ import {
 } from "../setup/config.js";
 import { defaultCliCommand } from "../setup/doctor.js";
 import { hookLocations, hookStatus } from "../setup/hooks.js";
+import { type ModelInstaller, modelInstallers } from "../setup/models.js";
 import { consoleOverHttps } from "../setup/trust.js";
 import {
   behindWarning,
@@ -70,6 +71,7 @@ import { spokenLanguage } from "../voice/config.js";
 import { followAddedDevices } from "./added-devices.js";
 import { type App, createApp, type Device } from "./app.js";
 import { agentsNeedingLogin, recordLogin } from "./login-state.js";
+import { repairModels } from "./repair-models.js";
 import { startSight } from "./sight.js";
 import { startSounds } from "./sounds.js";
 import { noSenses, startBanner } from "./start-banner.js";
@@ -94,6 +96,8 @@ export interface StartContext {
   stop?: Promise<void>;
   /** Which commit runs and how far behind the newest; asks git unless given, for tests. */
   version?: () => Promise<CheckoutVersion | undefined>;
+  /** The models this config needs, fetched again when missing; the real ones unless given. */
+  models?: (config: unknown, paths: VarysPaths) => Promise<ModelInstaller[]>;
 }
 
 export function parseStartArgs(args: string[]): StartOptions {
@@ -246,6 +250,8 @@ async function runVarys(
 
   traceFile.write(`\n==== Varys started ${new Date().toString()}`);
   print("Starting Varys…");
+  // A model missing or cut short, e.g. by a setup stopped partway, is fetched again first.
+  await repairModels(await (context.models ?? modelInstallers)(raw, paths), print, warn);
   const server = await startServer({
     home: paths.home,
     ...defined({ localName: await localName() }),
