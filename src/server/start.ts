@@ -16,7 +16,7 @@ import {
   startCastSpeakers,
 } from "../sensors/cast-speakers.js";
 import { COMPUTER_AUDIO_DEVICE_ID, COMPUTER_AUDIO_NAME } from "../sensors/computer-audio.js";
-import type { DeviceEntry, DeviceTools } from "../sensors/device-kind.js";
+import { type DeviceEntry, type DeviceTools, deviceIdFrom } from "../sensors/device-kind.js";
 import {
   type AddedDevice,
   type AddedDevices,
@@ -35,6 +35,7 @@ import { MAC_AUDIO_DEVICE_ID, MAC_AUDIO_NAME } from "../sensors/mac-audio.js";
 import { cameraDeviceId } from "../sensors/network-camera.js";
 import { type FoundCamera, findOnvifCameras } from "../sensors/onvif-discovery.js";
 import { COMPUTER_DEVICE_ID, COMPUTER_DEVICE_NAME } from "../sensors/protocol.js";
+import { type FoundSatellite, findWyomingSatellites } from "../sensors/wyoming-discovery.js";
 import { type ActivityLog, createActivityLog } from "./activity.js";
 import { type AddedCamera, type CameraNews, cameraNews } from "./camera-addresses.js";
 import { credentialsCover, loadOrCreateCertificate } from "./certificate.js";
@@ -51,6 +52,7 @@ import {
   type PoolDevice,
   type Role,
 } from "./places.js";
+import { type AddedSatellite, type SatelliteNews, satelliteNews } from "./satellite-addresses.js";
 import { createSensorChannel } from "./sensor-channel.js";
 import { localDate, openUsageLog, type UsageLog } from "./usage.js";
 import { type CallAnswerer, createWebRtcCalls } from "./webrtc.js";
@@ -112,6 +114,13 @@ export interface StartOptions {
    * address of one that moved, e.g. in config.json.
    */
   keepCameras?: (news: CameraNews[]) => Promise<void>;
+  /** How voice satellites are found on the network; for tests. */
+  findWyomingSatellites?: () => Promise<FoundSatellite[]>;
+  /**
+   * Keeps what Varys learned about satellites config.json adds: the name each announces, and
+   * the new address of one that moved, e.g. in config.json.
+   */
+  keepSatellites?: (news: SatelliteNews[]) => Promise<void>;
   /** Tells when the computer wakes from sleep; a timer that notices the time it slept unless given. */
   watchForWake?: (onWake: (sleptMs: number) => void) => () => void;
   /** How often Varys checks whether to look for cameras again; for tests. */
@@ -340,6 +349,52 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
         log(`couldn't keep what Varys learned about the cameras: ${errorMessage(error)}`),
       );
   };
+  // Satellites config.json adds are looked for on the network too, to follow one that moved.
+  let satellitesSearchedAt = Number.NEGATIVE_INFINITY;
+  const addedSatellites = (): AddedSatellite[] =>
+    (addedEntries.satellites ?? []).flatMap((entry) =>
+      typeof entry.name === "string" && typeof entry.address === "string"
+        ? [
+            {
+              name: entry.name,
+              address: entry.address,
+              ...(typeof entry.id === "string" ? { id: entry.id } : {}),
+            },
+          ]
+        : [],
+    );
+  const satelliteWorks = (name: string) =>
+    hub.status(deviceIdFrom("satellite", name))?.microphone === true;
+  const lookForSatellites = async () => {
+    const satellites = addedSatellites();
+    if (satellites.length === 0 || options.keepSatellites === undefined) return;
+    satellitesSearchedAt = Date.now();
+    const find = options.findWyomingSatellites ?? (() => findWyomingSatellites());
+    const found = await find().catch((): FoundSatellite[] => []);
+    const news = satelliteNews(found, satellites, satelliteWorks);
+    if (news.length === 0) return;
+    for (const each of news) {
+      if (each.moved !== undefined) {
+        log(
+          `${each.name} is at ${each.moved.to} now, not ${each.moved.from}; Varys follows it there`,
+        );
+      }
+    }
+    await options
+      .keepSatellites(news)
+      .catch((error: unknown) =>
+        log(`couldn't keep what Varys learned about the satellites: ${errorMessage(error)}`),
+      );
+  };
+  const satelliteSearch = setInterval(() => {
+    const since = Date.now() - satellitesSearchedAt;
+    const lost = addedSatellites().some(
+      (satellite) => satellite.id !== undefined && !satelliteWorks(satellite.name),
+    );
+    const again = options.cameraCheckMs ?? CAMERA_LOST_SEARCH_MS;
+    if (since >= CAMERA_SEARCH_MS || (lost && since >= again)) void lookForSatellites();
+  }, options.cameraCheckMs ?? CAMERA_LOST_SEARCH_MS);
+  satelliteSearch.unref();
   const cameraSearch =
     options.findCameras === false
       ? undefined
@@ -364,8 +419,9 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
     dlnaSpeakerList().find((speaker) => speaker.id === deviceId)?.name ??
     COMPUTER_DEVICE_NAME;
   const hub = createSensorHub({ log: (deviceId, line) => log(`${nameOf(deviceId)} ${line}`) });
-  // The first look, once the hub can say which cameras work.
+  // The first look, once the hub can say which cameras and satellites work.
   if (cameraSearch !== undefined) void lookForCameras();
+  void lookForSatellites();
   const sensors = createSensorChannel({
     devices,
     pairing,
@@ -646,6 +702,7 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
     castSpeakers.search();
     dlnaSpeakers?.search();
     if (cameraSearch !== undefined) void lookForCameras();
+    void lookForSatellites();
   };
   let afterWake: NodeJS.Timeout | undefined;
   const stopWatchingWake = (options.watchForWake ?? watchForWake)((sleptMs) => {
@@ -734,6 +791,7 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
       stopped = true;
       clearInterval(cameraSearch);
       clearInterval(networkCheck);
+      clearInterval(satelliteSearch);
       stopWatchingWake();
       clearTimeout(afterWake);
       await new Promise<void>((resolve, reject) => {

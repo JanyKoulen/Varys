@@ -528,32 +528,32 @@ export function savePlaceChoice(
 }
 
 /**
- * Keeps what Varys learned about cameras config.json adds: each one's ONVIF id, and the new
- * address of one that moved, in its `cameras` entry. Leaves the file alone when there is
- * nothing to change, or when the change wouldn't make a valid file.
+ * Keeps what Varys learned about devices config.json adds under `key`, e.g. a camera's ONVIF id
+ * and the new address of one that moved, in each one's entry. Leaves the file alone when there
+ * is nothing to change, or when the change wouldn't make a valid file.
  */
-export function keepCameraNews(
+function keepAddedNews(
   path: string,
-  news: readonly { name: string; id?: string; url?: string }[],
+  key: "cameras" | "satellites",
+  news: readonly { name: string; changes: Record<string, string | undefined> }[],
 ): Promise<void> {
   return changeConfig(path, (root) => {
-    const list = Array.isArray(root.cameras) ? [...root.cameras] : [];
+    const list = Array.isArray(root[key]) ? [...(root[key] as unknown[])] : [];
     let changed = false;
     for (const each of news) {
       const at = list.findIndex((entry) => isRecord(entry) && sameName(entry.name, each.name));
       const entry = list[at];
       if (!isRecord(entry)) continue;
-      const next = {
-        ...entry,
-        ...(each.url === undefined ? {} : { url: each.url }),
-        ...(each.id === undefined ? {} : { id: each.id }),
-      };
+      const next = { ...entry };
+      for (const [field, value] of Object.entries(each.changes)) {
+        if (value !== undefined) next[field] = value;
+      }
       if (JSON.stringify(next) === JSON.stringify(entry)) continue;
       list[at] = next;
       changed = true;
     }
     if (!changed) return undefined;
-    const next = { ...root, cameras: list };
+    const next = { ...root, [key]: list };
     try {
       parseAppConfig(next);
     } catch {
@@ -561,6 +561,30 @@ export function keepCameraNews(
     }
     return next;
   });
+}
+
+/** Keeps the ONVIF id and the new address Varys learned for cameras config.json adds. */
+export function keepCameraNews(
+  path: string,
+  news: readonly { name: string; id?: string; url?: string }[],
+): Promise<void> {
+  return keepAddedNews(
+    path,
+    "cameras",
+    news.map(({ name, id, url }) => ({ name, changes: { url, id } })),
+  );
+}
+
+/** Keeps the announced name and the new address Varys learned for satellites config.json adds. */
+export function keepSatelliteNews(
+  path: string,
+  news: readonly { name: string; id?: string; address?: string }[],
+): Promise<void> {
+  return keepAddedNews(
+    path,
+    "satellites",
+    news.map(({ name, id, address }) => ({ name, changes: { address, id } })),
+  );
 }
 
 /**

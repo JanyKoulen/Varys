@@ -51,6 +51,7 @@ import {
   ConfigError,
   keepCameraNews,
   keepCastSpeaker,
+  keepSatelliteNews,
   loadConfig,
   type parseAppConfig,
   savePlaceChoice,
@@ -291,6 +292,7 @@ async function runVarys(
     findCameras: config.findCameras,
     keepCastSpeaker: (news) => keepCastSpeaker(paths.config, news),
     keepCameras: (news) => keepCameraNews(paths.config, news),
+    keepSatellites: (news) => keepSatelliteNews(paths.config, news),
     ...(config.macAudio && process.platform === "darwin"
       ? { macAudio: startMacAudio(join(paths.home, "bin"), (line) => print(`  ${line}`)) }
       : {}),

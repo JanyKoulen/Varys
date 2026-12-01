@@ -24,7 +24,7 @@ import {
 const DEFAULT_PORT = 10_700;
 
 /** `host` or `host:port`, `[v6]:port` for an IPv6 address with a port. */
-function parseAddress(address: string): { host: string; port: number } | undefined {
+export function parseAddress(address: string): { host: string; port: number } | undefined {
   const bracketed = /^\[([0-9a-f:.]+)\](?::(\d{1,5}))?$/i.exec(address);
   const plain = /^([a-z0-9.-]+)(?::(\d{1,5}))?$/i.exec(address);
   const match = bracketed ?? (isIP(address) === 6 ? [address, address] : plain);
@@ -45,6 +45,11 @@ export const satelliteEntry = z
     speaker: z.boolean().exactOptional(),
     /** Whether its microphone doesn't hear its speaker; otherwise Varys doesn't listen meanwhile. */
     echoCancelling: z.boolean().exactOptional(),
+    /**
+     * The name it announces itself by on the network, which stays when its address changes.
+     * Varys writes it in once it finds the satellite at its address, and follows it by it.
+     */
+    id: z.string().min(1).max(100).exactOptional(),
   })
   .strict();
 

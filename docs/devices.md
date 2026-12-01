@@ -196,6 +196,7 @@ A voice satellite of the kind Home Assistant uses can be Varys's microphone and 
 - `address` is where the satellite waits for a server, with `:port` when it isn't 10700. Use `[fe80::1]:10700` for an IPv6 address with a port.
 - `speaker: false` is for a satellite that has no speaker.
 - `echoCancelling: true` is for a satellite whose microphone doesn't hear its speaker. Otherwise Varys doesn't listen to it while it talks through it.
+- `id` is written by Varys, not by you: the name the satellite announces on the network (wyoming-satellite's is its MAC address unless given `--zeroconf-name`), which stays when the router gives it another address. Varys writes it in once it finds the satellite at its `address`, and when the satellite stops answering there and turns up at another, Varys changes `address` by itself.
 
 Varys hears "Hey Varys" itself, so run the satellite without a wake word of its own (leave out `--wake-uri`). A satellite talks to one server at a time. One that Home Assistant uses has to be taken out of Home Assistant first: delete it under Settings, Devices & services, Wyoming Protocol. Until then Varys says in its log that the satellite closed the connection. When a satellite goes away, Varys says so once, keeps trying and says when it is back.
 

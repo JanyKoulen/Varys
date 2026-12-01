@@ -41,6 +41,7 @@ export async function startTestServer(options: StartOptions = {}): Promise<TestS
     findCastDevices: async () => [],
     findOnvifCameras: async () => [],
     findDlnaDevices: async () => [],
+    findWyomingSatellites: async () => [],
     ...options,
   });
   const ca = await readFile(join(home, "certs", "authority.crt"), "utf8");

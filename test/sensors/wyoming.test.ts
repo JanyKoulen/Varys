@@ -1,4 +1,3 @@
-import { createServer, type Server, type Socket } from "node:net";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { startAddedDevices } from "../../src/sensors/device-kinds.js";
 import { createSensorHub } from "../../src/sensors/hub.js";
@@ -9,6 +8,7 @@ import {
 } from "../../src/sensors/wyoming-protocol.js";
 import { satelliteEntry, satelliteKind } from "../../src/sensors/wyoming-satellite.js";
 import { audioStreamOf } from "../fakes.js";
+import { fakeSatellite } from "./fake-satellite.js";
 
 describe("the Wyoming protocol", () => {
   it("reads events however their bytes are cut", () => {
@@ -60,66 +60,6 @@ describe("a satellite's entry", () => {
     }
   });
 });
-
-/** A satellite as wyoming-satellite runs one: it streams its microphone once asked to. */
-function fakeSatellite(options: { refuse?: boolean; garbage?: boolean } = {}) {
-  const received: WyomingEvent[] = [];
-  const sockets = new Set<Socket>();
-  const server: Server = createServer((socket) => {
-    sockets.add(socket);
-    if (options.refuse === true) {
-      socket.destroy();
-      return;
-    }
-    const read = createEventReader();
-    let streaming: ReturnType<typeof setInterval> | undefined;
-    socket.on("data", (chunk) => {
-      for (const event of read(chunk)) {
-        received.push(event);
-        if (event.type === "run-satellite") {
-          if (options.garbage === true) {
-            socket.write("this is not json\n");
-            continue;
-          }
-          socket.write(
-            encodeEvent({
-              type: "run-pipeline",
-              data: { start_stage: "wake", snd_format: { rate: 16000, width: 2, channels: 1 } },
-            }),
-          );
-          const payload = Buffer.alloc(640);
-          for (let i = 0; i < 320; i++) payload.writeInt16LE(1500, i * 2);
-          streaming = setInterval(() => {
-            socket.write(
-              encodeEvent({
-                type: "audio-chunk",
-                data: { rate: 16000, width: 2, channels: 1 },
-                payload,
-              }),
-            );
-          }, 20);
-        }
-        if (event.type === "audio-stop") socket.write(encodeEvent({ type: "played", data: {} }));
-      }
-    });
-    socket.on("close", () => {
-      clearInterval(streaming);
-      sockets.delete(socket);
-    });
-  });
-  return {
-    received,
-    async listen(): Promise<string> {
-      await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-      const address = server.address();
-      return `127.0.0.1:${typeof address === "object" && address !== null ? address.port : 0}`;
-    },
-    async close() {
-      for (const socket of sockets) socket.destroy();
-      await new Promise((resolve) => server.close(resolve));
-    },
-  };
-}
 
 const cleanups: (() => unknown)[] = [];
 afterEach(async () => {
