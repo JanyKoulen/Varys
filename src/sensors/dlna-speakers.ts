@@ -33,7 +33,7 @@ export function startDlnaSpeakers(options: {
   /** For tests. */
   fetcher?: typeof fetch;
   localAddress?: (host: string) => Promise<string>;
-}): { list(): FoundDlnaSpeaker[]; close(): void } {
+}): { list(): FoundDlnaSpeaker[]; search(): void; close(): void } {
   const lines = createLineServer();
   const speakers = new Map<
     string,
@@ -99,6 +99,8 @@ export function startDlnaSpeakers(options: {
   again.unref();
 
   return {
+    /** Looks on the network now, e.g. once the computer wakes from sleep. */
+    search: () => void search(),
     list: () =>
       [...speakers.values()].map(({ device }) => ({
         id: deviceIdFrom("dlna", device.id),

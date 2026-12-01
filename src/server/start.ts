@@ -6,6 +6,7 @@ import { defined } from "../core/defined.js";
 import { varysHome } from "../core/paths.js";
 import type { AudioSink, AudioSource, FrameSource } from "../core/providers.js";
 import { errorCode, errorMessage } from "../core/unknown.js";
+import { watchForWake } from "../core/wake.js";
 import type { AudioPeer } from "../sensors/call-audio.js";
 import { type CastDevice, findCastDevices } from "../sensors/cast-discovery.js";
 import {
@@ -111,6 +112,8 @@ export interface StartOptions {
    * address of one that moved, e.g. in config.json.
    */
   keepCameras?: (news: CameraNews[]) => Promise<void>;
+  /** Tells when the computer wakes from sleep; a timer that notices the time it slept unless given. */
+  watchForWake?: (onWake: (sleptMs: number) => void) => () => void;
   /** How often Varys checks whether to look for cameras again; for tests. */
   cameraCheckMs?: number;
   /** Keeps what Varys learned about a Cast speaker, its Cast id and new name, e.g. in config.json. */
@@ -205,6 +208,8 @@ export interface NearbyDevice {
   address: string;
 }
 
+/** How long after a wake Varys looks again, once the Wi-Fi is back. */
+const AFTER_WAKE_MS = 15_000;
 /** How often Varys looks for cameras on the network. */
 const CAMERA_SEARCH_MS = 5 * 60_000;
 /** How often it looks while a camera config.json adds by its ONVIF id isn't working. */
@@ -606,6 +611,25 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
   };
   const networkCheck = setInterval(() => void followNetwork(), options.addressCheckMs ?? 30_000);
   networkCheck.unref();
+  // A laptop that slept may wake on another network, and its speakers' connections are gone:
+  // Varys looks again at once, and once more when the Wi-Fi has had time to come back.
+  const lookAgain = () => {
+    if (stopped) return;
+    void followNetwork();
+    castSpeakers.search();
+    dlnaSpeakers?.search();
+    if (cameraSearch !== undefined) void lookForCameras();
+  };
+  let afterWake: NodeJS.Timeout | undefined;
+  const stopWatchingWake = (options.watchForWake ?? watchForWake)((sleptMs) => {
+    log(
+      `the computer woke up after ${Math.round(sleptMs / 60_000)} minutes; looking for the network and devices again`,
+    );
+    lookAgain();
+    clearTimeout(afterWake);
+    afterWake = setTimeout(lookAgain, AFTER_WAKE_MS);
+    afterWake.unref();
+  });
 
   // Each added device is a device from the start, with what it has on as it comes and goes.
   const added = startAddedDevices(options.addedDevices ?? {}, hub, {
@@ -683,6 +707,8 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
       stopped = true;
       clearInterval(cameraSearch);
       clearInterval(networkCheck);
+      stopWatchingWake();
+      clearTimeout(afterWake);
       await new Promise<void>((resolve, reject) => {
         server.close((error) => (error ? reject(error) : resolve()));
         closeSockets();

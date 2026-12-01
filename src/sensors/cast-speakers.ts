@@ -135,9 +135,16 @@ export function startCastSpeakers(
     /** Also makes every other Cast device found on the network a device. */
     everyFound?: boolean;
   },
-): { list(): FoundCastSpeaker[]; listed(): FoundCastSpeaker[]; close(): void } {
+): {
+  list(): FoundCastSpeaker[];
+  listed(): FoundCastSpeaker[];
+  search(): void;
+  close(): void;
+} {
   const everyFound = options.everyFound === true;
-  if (listed.length === 0 && !everyFound) return { list: () => [], listed: () => [], close() {} };
+  if (listed.length === 0 && !everyFound) {
+    return { list: () => [], listed: () => [], search() {}, close() {} };
+  }
   /** The speakers config.json lists, then those found on the network, as they turn up. */
   const speakers: Speaker[] = listed.map((speaker) => ({ ...speaker, listed: true }));
   const lines = createLineServer();
@@ -372,6 +379,8 @@ export function startCastSpeakers(
     ...defined({ model: speaker.model }),
   });
   return {
+    /** Looks on the network now, e.g. once the computer wakes from sleep. */
+    search: () => void search(),
     list: () => speakers.filter((speaker) => attached.has(speaker)).map(shown),
     listed: () => speakers.filter((speaker) => speaker.listed).map(shown),
     close() {
