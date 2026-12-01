@@ -181,6 +181,16 @@ async function list(context: CommandContext): Promise<number> {
       );
     }
   }
+  const nearby = places === undefined ? [] : await client.nearby().catch(() => []);
+  if (nearby.length > 0) {
+    output.out("Cameras on the network, not added yet (each needs its password):");
+    for (const camera of nearby) {
+      const model = camera.model === undefined ? "" : ` (${camera.model})`;
+      output.out(
+        `  ${camera.name}${model} at ${camera.address}: varys devices add camera ${quoted(camera.name)} --url "rtsp://user:password@${camera.address}:554/…"`,
+      );
+    }
+  }
   output.out(
     "Phones, Cast speakers and the computer's own: `varys use`. Add a device: `varys devices add`.",
   );

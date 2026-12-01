@@ -33,6 +33,7 @@ import {
   type LearnRequest,
   learnRequestSchema,
   lookRequestSchema,
+  type NearbyDevice,
   type NowRequest,
   notifyRequestSchema,
   nowRequestSchema,
@@ -139,6 +140,8 @@ export interface ControlHandlers {
   use(role: Role, device?: string, place?: string): Promise<Choice>;
   /** Each place with the device picked and used for each role. */
   places(): Promise<PlaceState[]>;
+  /** Devices found on the network that the user hasn't added yet, such as cameras. */
+  nearby?(): Promise<NearbyDevice[]>;
   /** Ends open conversations and forgets the agent's conversation so far. */
   reset(): Promise<void>;
   /**
@@ -331,6 +334,7 @@ function routes(handlers: ControlHandlers, views: Set<ServerResponse>): Record<s
       theirs(() => handlers.use(role, device, place)),
     ),
     "/places": async () => ({ places: await handlers.places() }),
+    "/nearby": async () => ({ devices: (await handlers.nearby?.()) ?? [] }),
     "/view": async ({ response }) => {
       const view = present(handlers.view);
       // One JSON line per change, until the viewer hangs up.

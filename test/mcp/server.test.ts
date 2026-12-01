@@ -89,6 +89,9 @@ function fakeClient(fail = false) {
     async places() {
       return [];
     },
+    async nearby() {
+      return [];
+    },
     async tell(request) {
       calls.push(["tell", request]);
       return "Told app.";

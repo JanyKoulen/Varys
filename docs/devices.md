@@ -210,7 +210,7 @@ To have an agent do it, say what you want ("add the camera outside", "use my Ech
 
 A Google Home, a Nest speaker, or a speaker or TV with Chromecast built in can be Varys's speaker. Varys casts what it says to it over the home Wi-Fi, the same way a phone casts music.
 
-Varys looks for these speakers on the network by itself, every minute, and offers each one it finds by the name it has in the Google Home app: in the live view's device picker (`d`), in the console, in `varys use`, and by voice ("use the kitchen speaker"). Varys speaks through a speaker it only found once you pick it, never by its own choice, so a new Google Home in the bedroom doesn't start talking. A pick is kept for the next start. `"findSpeakers": false` in `~/.varys/config.json` turns the looking off.
+Varys looks for these speakers on the network by itself, every minute, and offers each one it finds by the name it has in the Google Home app: in the live view's device picker (`d`), in the console, in `varys use`, and by voice ("use the kitchen speaker"). Varys speaks through a speaker it only found once you pick it, never by its own choice, so a new Google Home in the bedroom doesn't start talking. A pick is kept for the next start. `"findSpeakers": false` in `~/.varys/config.json` turns the looking off. Varys also looks for network cameras that answer ONVIF discovery, every five minutes, and `varys devices` lists those no camera in config.json reaches yet, with their model and address; adding one still takes its password. `"findCameras": false` turns that looking off.
 
 A speaker listed under `castSpeakers` in `config.json` is one Varys may also speak through by itself, as any other speaker, and the list is where a speaker that can't be found by name gets its address:
 

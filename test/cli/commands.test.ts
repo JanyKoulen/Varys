@@ -171,6 +171,10 @@ function fakeClient(
         ? { place: "home", ready: true }
         : { place: "home", device: { id: "p1", name: "Sam's iPhone" }, ready: true };
     },
+    async nearby() {
+      check();
+      return [];
+    },
     async places() {
       check();
       return [

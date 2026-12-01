@@ -60,6 +60,7 @@ import { createScheduler } from "../routines/schedule.js";
 import { createScheduleBook, scheduleBookFile } from "../routines/schedule-book.js";
 import type { ActivityDetail } from "../server/activity.js";
 import type { Places } from "../server/places.js";
+import type { NearbyDevice } from "../server/start.js";
 import type { AppConfig } from "../setup/config.js";
 import { takePhoto } from "../vision/photos.js";
 import type { Speech, SpeechStart } from "../voice/speech.js";
@@ -113,6 +114,8 @@ export interface AppParts {
   listDevices: () => Promise<Device[]>;
   /** Picks which device hears, sees and speaks in each place. */
   places?: Pick<Places, "choose" | "list">;
+  /** Devices found on the network that the user hasn't added yet, such as cameras. */
+  nearby?: () => NearbyDevice[];
   /**
    * What Varys can tell about the screen as a chat's turn ends: whether its app is in front,
    * whether the user faces the computer's camera, how long the keyboard has been still. Its
@@ -715,6 +718,7 @@ export function createApp(parts: AppParts): App {
       return parts.places.choose(role, device, place);
     },
     places: async () => parts.places?.list() ?? [],
+    nearby: async () => parts.nearby?.() ?? [],
     letGo: async () => (await parts.onLetGo?.()) ?? true,
     reset: async () => {
       for (const listener of parts.listeners) listener.reset?.();

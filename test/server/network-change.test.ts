@@ -76,6 +76,7 @@ describe("the computer's network changes while Varys runs", () => {
       host: "127.0.0.1",
       log: () => {},
       findSpeakers: false,
+      findCameras: false,
       addressCheckMs: 10,
     });
     const { port } = server;
@@ -108,6 +109,7 @@ describe("the computer's network changes while Varys runs", () => {
       host: "127.0.0.1",
       log: () => {},
       findSpeakers: false,
+      findCameras: false,
       addressCheckMs: 10,
     });
     const { port } = server;
@@ -139,6 +141,7 @@ describe("the computer's network changes while Varys runs", () => {
       host: "127.0.0.1",
       log: (line) => lines.push(line),
       findSpeakers: false,
+      findCameras: false,
       addressCheckMs: 10,
     });
     const { port } = server;
@@ -165,6 +168,7 @@ describe("the computer's network changes while Varys runs", () => {
       host: "127.0.0.1",
       log: () => {},
       findSpeakers: false,
+      findCameras: false,
       addressCheckMs: 10,
     });
     expect(await servedCertificateCovers(server.port, "100.101.102.103")).toBe(true);

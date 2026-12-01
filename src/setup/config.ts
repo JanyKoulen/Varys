@@ -251,6 +251,8 @@ const fileSchema = z
      * user can pick one; one only found speaks only once it is picked.
      */
     findSpeakers: z.boolean().default(true),
+    /** Whether Varys looks for cameras on the network, to offer them. */
+    findCameras: z.boolean().default(true),
     sounds: soundsConfigSchema.prefault({}),
   })
   .loose();
@@ -281,6 +283,7 @@ export interface AppConfig {
   addedDevices: AddedDevices;
   castSpeakers: CastSpeakerSettings[];
   findSpeakers: boolean;
+  findCameras: boolean;
   sounds: SoundsConfig;
 }
 
@@ -396,6 +399,7 @@ export function parseAppConfig(raw: unknown): AppConfig {
     addedDevices: added.data,
     castSpeakers: result.data.castSpeakers,
     findSpeakers: result.data.findSpeakers,
+    findCameras: result.data.findCameras,
     sounds: result.data.sounds,
   };
 }

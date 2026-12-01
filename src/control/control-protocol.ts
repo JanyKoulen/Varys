@@ -285,6 +285,19 @@ export const useResponseSchema = z.object({
 });
 const perRole = <T extends z.ZodType>(schema: T) =>
   z.object({ microphone: schema, camera: schema, speaker: schema }).partial();
+/**
+ * A device Varys found on the network that it can't use until the user adds it, such as a camera
+ * that needs its password.
+ */
+export const nearbyDeviceSchema = z.object({
+  id: z.string(),
+  kind: z.enum(["camera"]),
+  name: z.string(),
+  model: z.string().max(80).exactOptional(),
+  /** Its address on the network, e.g. 192.168.1.40. */
+  address: z.string(),
+});
+export const nearbyResponseSchema = z.object({ devices: z.array(nearbyDeviceSchema) });
 export const placesResponseSchema = z.object({
   places: z.array(
     z.object({
@@ -487,6 +500,7 @@ export type SensorsResponse = z.infer<typeof sensorsResponseSchema>;
 export type UseRequest = z.infer<typeof useRequestSchema>;
 export type UseResponse = z.infer<typeof useResponseSchema>;
 export type PlacesResponse = z.infer<typeof placesResponseSchema>;
+export type NearbyDevice = z.infer<typeof nearbyDeviceSchema>;
 export type ViewState = z.infer<typeof viewStateSchema>;
 export type PairResponse = z.infer<typeof pairResponseSchema>;
 export type HandOffRequest = z.infer<typeof handOffRequestSchema>;

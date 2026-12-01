@@ -257,6 +257,7 @@ async function runVarys(
     addedDevices: config.addedDevices,
     castSpeakers: config.castSpeakers,
     findSpeakers: config.findSpeakers,
+    findCameras: config.findCameras,
     keepCastSpeaker: (news) => keepCastSpeaker(paths.config, news),
     ...(config.macAudio && process.platform === "darwin"
       ? { macAudio: startMacAudio(join(paths.home, "bin"), (line) => print(`  ${line}`)) }
@@ -493,6 +494,7 @@ async function runVarys(
     sensors: { frames: server.frames, speakers: server.speakers, microphones: server.microphones },
     listDevices: listPlaces,
     places: server.places,
+    nearby: () => server.nearby(),
     screenSignals: async (agent) => {
       // The computer's own camera faces its user; a phone's elsewhere in the room doesn't.
       const atScreen = server.places

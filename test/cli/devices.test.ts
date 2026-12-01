@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { CommandContext } from "../../src/cli/command.js";
 import { command, settingsOf } from "../../src/cli/commands/devices.js";
 import { type ControlClient, NotRunningError } from "../../src/control/control-client.js";
-import type { PlacesResponse } from "../../src/control/control-protocol.js";
+import type { NearbyDevice, PlacesResponse } from "../../src/control/control-protocol.js";
 import { varysPaths } from "../../src/core/paths.js";
 import { traceFilePath } from "../../src/core/trace-file.js";
 
@@ -35,7 +35,11 @@ function placeWith(on: { id: string; name: string; roles: string[] }[]) {
 }
 
 /** Runs `varys devices …`, with Varys running when `places` is given. */
-async function devices(args: string[], places?: (sinceMs: number) => PlacesResponse["places"]) {
+async function devices(
+  args: string[],
+  places?: (sinceMs: number) => PlacesResponse["places"],
+  nearby: NearbyDevice[] = [],
+) {
   const out: string[] = [];
   const err: string[] = [];
   const start = new Date(2026, 10, 22, 18, 0).getTime();
@@ -44,6 +48,9 @@ async function devices(args: string[], places?: (sinceMs: number) => PlacesRespo
     async places() {
       if (places === undefined) throw new NotRunningError();
       return places(time - start);
+    },
+    async nearby() {
+      return nearby;
     },
   } as unknown as ControlClient;
   const context: CommandContext = {
@@ -201,6 +208,24 @@ describe("varys devices", () => {
       { ...home, chosen: {}, using: {}, options: { ...home.options, speaker: [] } },
     ]);
     expect(none.out).not.toContain("Found on the network");
+  });
+
+  it("lists the cameras found on the network that aren't added yet, and how to add each", async () => {
+    const result = await devices([], () => [placeWith([])], [
+      {
+        id: "onvif-2419",
+        kind: "camera",
+        name: "Front door",
+        model: "E1 Pro",
+        address: "192.168.1.40",
+      },
+    ]);
+    expect(result.out).toContain(
+      "Cameras on the network, not added yet (each needs its password):",
+    );
+    expect(result.out).toContain(
+      'Front door (E1 Pro) at 192.168.1.40: varys devices add camera "Front door" --url "rtsp://user:password@192.168.1.40:554/…"',
+    );
   });
 
   it("takes a device out by its name", async () => {

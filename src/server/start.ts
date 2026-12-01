@@ -15,7 +15,7 @@ import {
   startCastSpeakers,
 } from "../sensors/cast-speakers.js";
 import { COMPUTER_AUDIO_DEVICE_ID, COMPUTER_AUDIO_NAME } from "../sensors/computer-audio.js";
-import type { DeviceTools } from "../sensors/device-kind.js";
+import type { DeviceEntry, DeviceTools } from "../sensors/device-kind.js";
 import {
   type AddedDevice,
   type AddedDevices,
@@ -29,6 +29,7 @@ import {
   type SpeakingSignal,
 } from "../sensors/hub.js";
 import { MAC_AUDIO_DEVICE_ID, MAC_AUDIO_NAME } from "../sensors/mac-audio.js";
+import { type FoundCamera, findOnvifCameras } from "../sensors/onvif-discovery.js";
 import { COMPUTER_DEVICE_ID, COMPUTER_DEVICE_NAME } from "../sensors/protocol.js";
 import { type ActivityLog, createActivityLog } from "./activity.js";
 import { credentialsCover, loadOrCreateCertificate } from "./certificate.js";
@@ -95,6 +96,10 @@ export interface StartOptions {
   findSpeakers?: boolean;
   /** How Cast speakers are found on the network; for tests. */
   findCastDevices?: () => Promise<CastDevice[]>;
+  /** Whether cameras on the network are looked for, so Varys can offer them. */
+  findCameras?: boolean;
+  /** How cameras are found on the network; for tests. */
+  findOnvifCameras?: () => Promise<FoundCamera[]>;
   /** Keeps what Varys learned about a Cast speaker, its Cast id and new name, e.g. in config.json. */
   keepCastSpeaker?: (news: CastSpeakerNews) => Promise<void>;
   /** How often sockets are pinged, and dropped when they stop answering; for tests. */
@@ -135,6 +140,8 @@ export interface RunningServer {
   setAddedDevices(added: AddedDevices): void;
   /** The Cast speakers in config.json, found or not, then the others found on the network. */
   castSpeakers(): PoolDevice[];
+  /** Cameras found on the network that config.json doesn't add yet. */
+  nearby(): NearbyDevice[];
   /** Whether a device is sending camera and microphone; undefined while it isn't connected. */
   sensorStatus(deviceId: string): SensorStatus | undefined;
   /** One-time links a phone opens to pair, one per address, as the console's QR code has. */
@@ -171,6 +178,46 @@ function defaultPagesDir(): string {
 
 function formatHost(address: string): string {
   return address.includes(":") ? `[${address}]` : address;
+}
+
+/** A device found on the network that Varys can't use until the user adds it. */
+export interface NearbyDevice {
+  /** E.g. "onvif-1a2b3c4d…", from its own id, so it stays when its address changes. */
+  id: string;
+  kind: "camera";
+  name: string;
+  model?: string;
+  address: string;
+}
+
+/** How often Varys looks for cameras on the network. */
+const CAMERA_SEARCH_MS = 5 * 60_000;
+
+/** The host a camera entry in config.json reaches, from its address; undefined for a program. */
+function hostOfEntry(entry: DeviceEntry): string | undefined {
+  const url = typeof entry.url === "string" ? entry.url : undefined;
+  if (url === undefined) return undefined;
+  try {
+    return new URL(url).hostname.toLowerCase();
+  } catch {
+    return undefined;
+  }
+}
+
+/** The cameras found that no camera in config.json reaches yet, to offer. */
+export function notAdded(found: readonly FoundCamera[], added: AddedDevices): NearbyDevice[] {
+  const hosts = new Set(
+    Object.values(added).flatMap((entries) => (entries ?? []).map(hostOfEntry)),
+  );
+  return found
+    .filter((camera) => !hosts.has(camera.address.toLowerCase()))
+    .map((camera) => ({
+      id: `onvif-${camera.id}`,
+      kind: "camera" as const,
+      name: camera.name,
+      address: camera.address,
+      ...defined({ model: camera.model }),
+    }));
 }
 
 export async function startServer(options: StartOptions = {}): Promise<RunningServer> {
@@ -217,6 +264,19 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
   const pairing = createPairingTokens();
   /** The devices config.json adds, as they are now. */
   let addedList: readonly AddedDevice[] = listAddedDevices(options.addedDevices ?? {});
+  let addedEntries: AddedDevices = options.addedDevices ?? {};
+  // Cameras on the network are looked for now and then, to offer those not added yet.
+  let foundCameras: FoundCamera[] = [];
+  const lookForCameras = async () => {
+    const find = options.findOnvifCameras ?? (() => findOnvifCameras());
+    foundCameras = await find().catch(() => foundCameras);
+  };
+  const cameraSearch =
+    options.findCameras === false
+      ? undefined
+      : setInterval(() => void lookForCameras(), CAMERA_SEARCH_MS);
+  cameraSearch?.unref();
+  if (cameraSearch !== undefined) void lookForCameras();
   /** This computer's own microphones and speakers that are ready, by device id. */
   const localAudio = new Map<LocalAudioId, AudioPeer>();
   const nameOf = (deviceId: string) =>
@@ -459,9 +519,11 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
       if (stopped) return;
       added.update(next);
       addedList = added.list();
+      addedEntries = next;
       places.refresh();
     },
     castSpeakers: castSpeakerList,
+    nearby: () => notAdded(foundCameras, addedEntries),
     sensorStatus: (deviceId) => hub.status(deviceId),
     pairingLinks() {
       const { token, expiresAt } = pairing.create();
@@ -505,6 +567,7 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
     },
     async close() {
       stopped = true;
+      clearInterval(cameraSearch);
       clearInterval(networkCheck);
       await new Promise<void>((resolve, reject) => {
         server.close((error) => (error ? reject(error) : resolve()));

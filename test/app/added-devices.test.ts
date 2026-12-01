@@ -40,7 +40,11 @@ describe("following the devices config.json adds", () => {
     expect(applied[0]?.cameras).toEqual([{ name: "Porch", url: "rtsp://cam/1" }]);
     expect(lines).toEqual(["config.json added Porch"]);
     // A change elsewhere in the file leaves the devices alone.
-    await write(path, { cameras: [{ name: "Porch", url: "rtsp://cam/1" }], findSpeakers: false });
+    await write(path, {
+      cameras: [{ name: "Porch", url: "rtsp://cam/1" }],
+      findSpeakers: false,
+      findCameras: false,
+    });
     await new Promise((resolve) => setTimeout(resolve, 80));
     expect(applied).toHaveLength(1);
     await write(path, {});

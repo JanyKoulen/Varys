@@ -29,8 +29,10 @@ import {
   type LearnRequest,
   type LookRequest,
   learnLineSchema,
+  type NearbyDevice,
   type NotifyRequest,
   type NowRequest,
+  nearbyResponseSchema,
   nowResponseSchema,
   type ObserveRequest,
   type ObserveResponse,
@@ -167,6 +169,8 @@ export interface ControlClient {
   /** Picks the device for a role; without a device, Varys picks one that is on. */
   use(request: UseRequest): Promise<UseResponse>;
   places(): Promise<PlacesResponse["places"]>;
+  /** Devices found on the network that the user hasn't added yet, such as cameras. */
+  nearby(): Promise<NearbyDevice[]>;
   /** Each device with whether it is connected and its camera and microphone are on. */
   sensors(): Promise<SensorsResponse["devices"]>;
   /** One-time links a phone opens to pair, as the console's QR code has. */
@@ -371,6 +375,10 @@ export function createControlClient(paths: Pick<VarysPaths, "home">): ControlCli
     async places() {
       const reply = await answerOrNothing(post("/places", {}, 5000), placesResponseSchema);
       return reply?.places ?? [];
+    },
+    async nearby() {
+      const reply = await answerOrNothing(post("/nearby", {}, 5000), nearbyResponseSchema);
+      return reply?.devices ?? [];
     },
     async reset() {
       await post("/reset", {}, 15_000);

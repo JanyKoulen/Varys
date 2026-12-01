@@ -61,6 +61,7 @@ describe("config", () => {
       computerAudio: {},
       addedDevices: { cameras: [], programs: [], satellites: [], webcams: [] },
       castSpeakers: [],
+      findCameras: true,
       findSpeakers: true,
       sounds: { enabled: true },
     });

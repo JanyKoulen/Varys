@@ -54,8 +54,10 @@ matters is how the device lets others in.
   `varys devices add program "Desk mic" --microphone "parec --raw --rate=16000 --channels=1 --format=s16le --device=<source>"`
   (`pactl list short sources`). Headphones keep Varys from hearing itself.
 - **A camera on the network** (Reolink, Hikvision, Dahua, Amcrest, Tapo, UniFi and most others).
-  `varys devices add camera "Front door" --url "<address>"`. Ask for its IP address (the
-  router's or the camera app's device list) and its user name and password. The smaller second
+  `varys devices add camera "Front door" --url "<address>"`. `varys devices` lists the cameras
+  Varys found on the network that aren't added yet, with their model and IP address; otherwise
+  ask for its IP address (the router's or the camera app's device list). Ask for its user name
+  and password. The smaller second
   stream is plenty:
   - Reolink: `rtsp://user:password@IP:554/h264Preview_01_sub`
   - Hikvision: `rtsp://user:password@IP:554/Streaming/Channels/102`
