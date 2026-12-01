@@ -57,7 +57,9 @@ export interface CastSpeakerNews {
   deviceId: string;
   /** Whether config.json lists it. */
   listed: boolean;
-  before: { name: string; deviceId: string };
+  /** The address config.json gives it, when it gives one: where it is now. */
+  address?: string;
+  before: { name: string; deviceId: string; address?: string };
 }
 
 /** Looks for the speakers again this often while any is missing. */
@@ -226,11 +228,23 @@ export function startCastSpeakers(
     if (speaker.listed || wasLost.has(speaker)) options.log(`${speaker.name} is ready to speak`);
   };
 
-  /** The speaker a device found on the network is: by its Cast id, else by its name. */
-  const speakerFor = (device: { name: string; id?: string }): Speaker | undefined => {
+  /**
+   * The speaker a device found on the network is: by its Cast id, else at the address
+   * config.json gives, else by its name.
+   */
+  const speakerFor = (device: {
+    name: string;
+    address: string;
+    id?: string;
+  }): Speaker | undefined => {
     const byId =
       device.id === undefined ? undefined : speakers.find((speaker) => speaker.id === device.id);
     if (byId !== undefined) return byId;
+    const byAddress = speakers.find(
+      (speaker) =>
+        speaker.address === device.address && (speaker.id === undefined || device.id === undefined),
+    );
+    if (byAddress !== undefined) return byAddress;
     const name = device.name.toLowerCase();
     // A speaker Varys knows the Cast id of is that speaker, whatever another is called.
     return speakers.find(
@@ -241,9 +255,13 @@ export function startCastSpeakers(
     );
   };
 
-  /** Takes in the Cast id and name a speaker has on the network now. */
-  const learn = (speaker: Speaker, device: { name: string; id?: string }) => {
-    const before = { name: speaker.name, deviceId: castSpeakerDeviceId(speaker) };
+  /** Takes in the Cast id, name and address a speaker has on the network now. */
+  const learn = (speaker: Speaker, device: { name: string; address: string; id?: string }) => {
+    const before = {
+      name: speaker.name,
+      deviceId: castSpeakerDeviceId(speaker),
+      ...defined({ address: speaker.address }),
+    };
     // A speaker that is a device keeps its device id until it is found again after it is lost.
     if (speaker.id === undefined && device.id !== undefined && !attached.has(speaker)) {
       speaker.id = device.id;
@@ -254,9 +272,25 @@ export function startCastSpeakers(
       }
       speaker.name = device.name;
     }
+    // One config.json gives by address that can't be reached there, found by its Cast id at
+    // another address, has moved: the router gave it a new one.
+    if (
+      speaker.address !== undefined &&
+      speaker.id !== undefined &&
+      speaker.id === device.id &&
+      speaker.address !== device.address &&
+      !attached.has(speaker)
+    ) {
+      options.log(
+        `${speaker.name} is at ${device.address} now, not ${speaker.address}; Varys follows it there`,
+      );
+      speaker.address = device.address;
+    }
     if (speaker.id === undefined) return;
     const renamed =
-      speaker.name !== before.name || castSpeakerDeviceId(speaker) !== before.deviceId;
+      speaker.name !== before.name ||
+      castSpeakerDeviceId(speaker) !== before.deviceId ||
+      speaker.address !== before.address;
     if (told.has(speaker) && !renamed) return;
     told.add(speaker);
     options.learned?.({
@@ -264,6 +298,7 @@ export function startCastSpeakers(
       name: speaker.name,
       deviceId: castSpeakerDeviceId(speaker),
       listed: speaker.listed,
+      ...defined({ address: speaker.address }),
       before,
     });
   };

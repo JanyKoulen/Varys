@@ -585,10 +585,19 @@ export function keepCastSpeaker(path: string, news: CastSpeakerNews): Promise<vo
         if (!isRecord(entry)) return entry;
         const same =
           entry.id === news.id ||
-          (entry.id === undefined && entry.address === undefined && named(entry.name));
-        if (!same || (entry.id === news.id && entry.name === news.name)) return entry;
+          (entry.id === undefined &&
+            (entry.address === undefined
+              ? named(entry.name)
+              : entry.address === news.before.address));
+        // A speaker given by address keeps one: the address it is at now.
+        const address =
+          entry.address === undefined || news.address === undefined
+            ? {}
+            : { address: news.address };
+        const next = { ...entry, name: news.name, id: news.id, ...address };
+        if (!same || JSON.stringify(next) === JSON.stringify(entry)) return entry;
         changed = true;
-        return { ...entry, name: news.name, id: news.id };
+        return next;
       });
     }
     if (isRecord(root.places)) {

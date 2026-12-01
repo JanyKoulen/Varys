@@ -656,4 +656,52 @@ describe("cast speakers from config.json", () => {
     expect(attached).toEqual(["cast-den"]);
     expect(asked).toEqual(["192.168.1.30:8009"]);
   });
+  it("follows a speaker config.json gives by address to its new one, by its Cast id", async () => {
+    const attached: string[] = [];
+    const learned: CastSpeakerNews[] = [];
+    const logged: string[] = [];
+    // The router gave the Den speaker another address; nothing answers at the old one.
+    const speakers = startCastSpeakers([{ name: "Den", address: "192.168.1.30", id: "abc" }], {
+      attach: (id) => {
+        attached.push(id);
+        return { detach() {} };
+      },
+      find: async () => [{ name: "Den", address: "192.168.1.31", port: 8009, id: "abc" }],
+      reachable: async (address) => address === "192.168.1.31",
+      learned: (news) => learned.push(news),
+      log: (line) => logged.push(line),
+      everyFound: true,
+    });
+    cleanup.push(() => speakers.close());
+    while (attached.length === 0) await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(attached).toEqual(["cast-abc"]);
+    expect(logged).toContain(
+      "Den is at 192.168.1.31 now, not 192.168.1.30; Varys follows it there",
+    );
+    expect(learned).toEqual([
+      {
+        id: "abc",
+        name: "Den",
+        deviceId: "cast-abc",
+        listed: true,
+        address: "192.168.1.31",
+        before: { name: "Den", deviceId: "cast-abc", address: "192.168.1.30" },
+      },
+    ]);
+  });
+
+  it("learns the Cast id of a speaker config.json gives by address, where it answers", async () => {
+    const learned: CastSpeakerNews[] = [];
+    const speakers = startCastSpeakers([{ name: "Den", address: "192.168.1.30" }], {
+      attach: () => ({ detach() {} }),
+      find: async () => [{ name: "Den", address: "192.168.1.30", port: 8009, id: "abc" }],
+      reachable: async () => true,
+      learned: (news) => learned.push(news),
+      log: () => {},
+      everyFound: true,
+    });
+    cleanup.push(() => speakers.close());
+    while (learned.length === 0) await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(learned[0]).toMatchObject({ id: "abc", address: "192.168.1.30", listed: true });
+  });
 });

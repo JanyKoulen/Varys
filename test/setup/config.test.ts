@@ -134,6 +134,34 @@ describe("places in config.json", () => {
     expect(parseAppConfig(renamed).castSpeakers[0]).toEqual({ name: "Mini Two", id: "0f1e2d" });
   });
 
+  it("keeps the id, and then the new address, of a speaker config.json gives by address", async () => {
+    await writeFile(
+      file,
+      JSON.stringify({
+        castSpeakers: [{ name: "Den", address: "192.168.1.30" }],
+        places: { home: { devices: "all", folders: "all", speaker: "Den" } },
+      }),
+    );
+    const news = {
+      id: "abc",
+      name: "Den",
+      deviceId: "cast-abc",
+      listed: true,
+      address: "192.168.1.30",
+      before: { name: "Den", deviceId: "cast-den", address: "192.168.1.30" },
+    };
+    await keepCastSpeaker(file, news);
+    await keepCastSpeaker(file, {
+      ...news,
+      address: "192.168.1.31",
+      before: { name: "Den", deviceId: "cast-abc", address: "192.168.1.30" },
+    });
+    expect(JSON.parse(await readFile(file, "utf8"))).toEqual({
+      castSpeakers: [{ name: "Den", address: "192.168.1.31", id: "abc" }],
+      places: { home: { devices: "all", folders: "all", speaker: "cast-abc" } },
+    });
+  });
+
   it("leaves config.json alone when it already keeps the speaker by its id", async () => {
     const text = `${JSON.stringify({ castSpeakers: [{ name: "Mini", id: "0f1e2d" }] }, null, 4)}\n`;
     await writeFile(file, text);
