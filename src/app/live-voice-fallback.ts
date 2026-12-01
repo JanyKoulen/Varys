@@ -25,8 +25,20 @@ export interface LiveVoiceFallbackOptions {
 
 /** Endings that say the live voice can't be used right now, rather than that a talk is over. */
 const downReasons = new Set(["could_not_connect", "key_rejected", "out_of_credit"]);
-const switchLine =
-  "My live voice isn't working, so I'm listening on this computer for now. Go ahead.";
+/**
+ * What Varys says as it switches: why, when it is something the user can do something about,
+ * since a key OpenAI turned down or an account out of credit won't come right by itself.
+ */
+function switchLine(reason: string): string {
+  const why =
+    reason === "key_rejected"
+      ? "OpenAI turned down my key"
+      : reason === "out_of_credit"
+        ? "the OpenAI account is out of credit"
+        : "my live voice isn't working";
+  const first = why.charAt(0).toUpperCase() + why.slice(1);
+  return `${first}, so I'm listening on this computer for now. Go ahead.`;
+}
 
 /**
  * Conversations that go on when the live voice can't: when it can't connect or OpenAI turns it
@@ -68,7 +80,7 @@ export function withLiveVoiceFallback(
         current = fallback.start(profile, handOff, deviceId);
         current.onTranscript(emit);
         void current.ended.then(resolveEnded);
-        options.tell(deviceId, switchLine);
+        options.tell(deviceId, switchLine(reason));
       };
 
       first.onTranscript(emit);

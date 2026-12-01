@@ -87,6 +87,21 @@ function setup() {
 }
 
 describe("hearing on this computer while the live voice is down", () => {
+  it("says why it listens on this computer when it is something to fix", async () => {
+    for (const [reason, said] of [
+      ["key_rejected", "OpenAI turned down my key"],
+      ["out_of_credit", "The OpenAI account is out of credit"],
+    ] as const) {
+      const t = setup();
+      t.voice.start(profile, handOff, "computer");
+      t.live.sessions[0]?.end(reason);
+      await settle();
+      expect(t.told).toEqual([
+        `computer: ${said}, so I'm listening on this computer for now. Go ahead.`,
+      ]);
+    }
+  });
+
   it("hears the user on this computer when the live voice can't connect, and says so", async () => {
     const t = setup();
     const session = t.voice.start(profile, handOff, "computer");
