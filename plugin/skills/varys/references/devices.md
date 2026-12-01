@@ -57,7 +57,8 @@ matters is how the device lets others in.
   `varys devices add camera "Front door" --url "<address>"`. `varys devices` lists the cameras
   Varys found on the network that aren't added yet, with their model and IP address; otherwise
   ask for its IP address (the router's or the camera app's device list). Ask for its user name
-  and password. The smaller second
+  and password. A camera new to the home Varys offers out loud after a conversation; on a yes,
+  Varys's own agent is asked to do these steps. The smaller second
   stream is plenty:
   - Reolink: `rtsp://user:password@IP:554/h264Preview_01_sub`
   - Hikvision: `rtsp://user:password@IP:554/Streaming/Channels/102`

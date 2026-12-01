@@ -117,6 +117,11 @@ export interface AppParts {
   /** Devices found on the network that the user hasn't added yet, such as cameras. */
   nearby?: () => NearbyDevice[];
   /**
+   * Hands a request to Varys's own agent and says its answer on the device, e.g. to set up a
+   * camera the user said yes to, asking them for its password.
+   */
+  setUpDevice?: (request: string, deviceId: string) => Promise<void>;
+  /**
    * What Varys can tell about the screen as a chat's turn ends: whether its app is in front,
    * whether the user faces the computer's camera, how long the keyboard has been still. Its
    * answer is said when the user doesn't see it there.
@@ -645,6 +650,7 @@ export function createApp(parts: AppParts): App {
       ? undefined
       : createNewDevices({
           places: parts.places,
+          ...defined({ nearby: parts.nearby, setUp: parts.setUpDevice }),
           ask: (question, deviceId, timeoutMs) =>
             asking.ask(question, { deviceId, timeoutMs, yours: true }),
           say: (text, deviceId) => speak(text, deviceId),

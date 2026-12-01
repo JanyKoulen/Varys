@@ -495,6 +495,20 @@ async function runVarys(
     listDevices: listPlaces,
     places: server.places,
     nearby: () => server.nearby(),
+    // A camera the user said yes to is set up by Varys's own agent, which asks for its password.
+    setUpDevice: async (request, deviceId) => {
+      const today = tasks.delegate();
+      if (today === undefined) {
+        await app?.speak(
+          "Okay. It needs its password, and I have no agent of my own to set it up.",
+          deviceId,
+        );
+        return;
+      }
+      app?.log("Varys's agent is setting up a camera found on the network");
+      const answer = await today(request);
+      if (answer.trim() !== "") await app?.speak(answer, deviceId);
+    },
     screenSignals: async (agent) => {
       // The computer's own camera faces its user; a phone's elsewhere in the room doesn't.
       const atScreen = server.places

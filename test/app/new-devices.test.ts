@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createNewDevices } from "../../src/app/new-devices.js";
 import type { PlaceState, PoolDevice } from "../../src/server/places.js";
+import type { NearbyDevice } from "../../src/server/start.js";
 
 let folder: string;
 beforeEach(async () => {
@@ -53,12 +54,21 @@ function home(speakers: PoolDevice[]) {
 }
 
 /** Varys with a clock, answering each question with the next of `answers`. */
-function varys(places: ReturnType<typeof home>["places"], answers: string[] = []) {
+function varys(
+  places: ReturnType<typeof home>["places"],
+  answers: string[] = [],
+  nearby: () => NearbyDevice[] = () => [],
+) {
   let time = Date.UTC(2026, 11, 1, 12);
   const asked: string[] = [];
   const said: string[] = [];
+  const setUp: string[] = [];
   const devices = createNewDevices({
     places,
+    nearby,
+    setUp: async (request) => {
+      setUp.push(request);
+    },
     ask: async (question) => {
       asked.push(question);
       return answers.shift() ?? "";
@@ -75,6 +85,7 @@ function varys(places: ReturnType<typeof home>["places"], answers: string[] = []
     devices,
     asked,
     said,
+    setUp,
     pass(ms: number) {
       time += ms;
     },
@@ -168,6 +179,40 @@ describe("devices new to the home", () => {
     await writeFile(join(folder, "known-devices.json"), "{not json");
     const house = home([mini, tv]);
     const v = varys(house.places);
+    await v.devices.look();
+    v.pass(minutes(11));
+    await v.devices.afterConversation("mac");
+    expect(v.asked).toEqual([]);
+  });
+
+  it("offers a new camera, and hands its setting up to Varys's agent on a yes", async () => {
+    const house = home([mini]);
+    let cameras: NearbyDevice[] = [];
+    const v = varys(house.places, ["yes"], () => cameras);
+    await v.devices.look();
+    v.pass(minutes(11));
+    cameras = [
+      { id: "onvif-2419", kind: "camera", name: "Porch", model: "E1 Pro", address: "192.168.1.40" },
+    ];
+    await v.devices.afterConversation("mac");
+    expect(v.asked).toEqual([
+      "By the way, I see a new E1 Pro camera on the Wi-Fi, called Porch. Want me to watch through it?",
+    ]);
+    expect(house.chosen).toEqual([]);
+    expect(v.setUp).toHaveLength(1);
+    expect(v.setUp[0]).toContain("192.168.1.40");
+    expect(v.setUp[0]).toContain("Never say or show the password back");
+  });
+
+  it("never offers a camera that was there while it learned the home", async () => {
+    const house = home([mini]);
+    const camera: NearbyDevice = {
+      id: "onvif-2419",
+      kind: "camera",
+      name: "Porch",
+      address: "192.168.1.40",
+    };
+    const v = varys(house.places, ["yes"], () => [camera]);
     await v.devices.look();
     v.pass(minutes(11));
     await v.devices.afterConversation("mac");
