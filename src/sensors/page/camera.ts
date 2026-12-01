@@ -1,3 +1,17 @@
+/**
+ * How many stills are being taken. A camera switched to another size shows black, then a
+ * picture that brightens over a second or so as it sets its exposure again: frames aren't sent
+ * meanwhile, so Varys doesn't take it for the light going off and on.
+ */
+let framesPaused = 0;
+
+function pauseFrames<T>(work: Promise<T>): Promise<T> {
+  framesPaused += 1;
+  return work.finally(() => {
+    framesPaused -= 1;
+  });
+}
+
 export interface FrameCaptureOptions {
   intervalMs?: number;
   maxWidth?: number;
@@ -31,7 +45,14 @@ export function captureFrames(
   let busy = false;
 
   const timer = setInterval(() => {
-    if (busy || context === null || video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) return;
+    if (
+      busy ||
+      framesPaused > 0 ||
+      context === null ||
+      video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA
+    ) {
+      return;
+    }
     const scale = Math.min(1, maxWidth / video.videoWidth);
     canvas.width = Math.round(video.videoWidth * scale);
     canvas.height = Math.round(video.videoHeight * scale);
@@ -81,6 +102,16 @@ const MAX_PHOTO_SIDE = 4096;
 const MAX_PHOTO_PIXELS = 16_000_000;
 /** How long the camera gets for each step: its own photo, or switching the video to full size. */
 const STEP_MS = 4000;
+/**
+ * After switching size, how long the camera gets to set its exposure again. A Mac's camera
+ * shows black at first and takes about a second and a half to come back to full brightness.
+ */
+const SETTLE_MS = 3000;
+/** It is never taken as settled sooner than this after the switch. */
+const MIN_SETTLE_MS = 800;
+const SETTLE_CHECK_MS = 100;
+/** How many checks in a row the brightness must hold still for. */
+const STEADY_CHECKS = 3;
 
 /** Something a picture can be drawn from, at its own size. */
 interface Picture {
@@ -177,6 +208,41 @@ async function cameraPhoto(
   }
 }
 
+/** The video's mean brightness, 0 to 255, from a small copy of its picture. */
+function brightness(video: HTMLVideoElement, canvas: HTMLCanvasElement): number | undefined {
+  const context = canvas.getContext("2d", { willReadFrequently: true });
+  if (context === null || video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) return undefined;
+  context.drawImage(video, 0, 0, canvas.width, canvas.height);
+  const { data } = context.getImageData(0, 0, canvas.width, canvas.height);
+  let sum = 0;
+  for (let i = 0; i < data.length; i += 4) {
+    sum += 0.299 * (data[i] ?? 0) + 0.587 * (data[i + 1] ?? 0) + 0.114 * (data[i + 2] ?? 0);
+  }
+  return sum / (data.length / 4);
+}
+
+/**
+ * Resolves once the picture's brightness has held still for a few checks, as the camera has set
+ * its exposure again after switching size, or after `ms`.
+ */
+export async function settled(video: HTMLVideoElement, ms = SETTLE_MS): Promise<void> {
+  const start = Date.now();
+  const canvas = document.createElement("canvas");
+  canvas.width = 32;
+  canvas.height = 18;
+  let last: number | undefined;
+  let steady = 0;
+  while (Date.now() - start < ms) {
+    await pause(SETTLE_CHECK_MS);
+    const now = brightness(video, canvas);
+    const still =
+      now !== undefined && last !== undefined && Math.abs(now - last) <= Math.max(1, now * 0.02);
+    steady = still ? steady + 1 : 0;
+    last = now;
+    if (steady >= STEADY_CHECKS && Date.now() - start >= MIN_SETTLE_MS) return;
+  }
+}
+
 /**
  * Resolves once the video shows as many pixels as its track now gives, or after `ms`. Compared
  * by area: a phone held upright shows the camera's picture turned.
@@ -210,6 +276,8 @@ async function videoPicture(
       const now = track.getSettings();
       const pixels = (now.width ?? 0) * (now.height ?? 0);
       if (pixels > area(video)) await resized(video, pixels, STEP_MS);
+      // Drawn straight after the switch, the picture is black or far too dark.
+      await settled(video);
     }
   } catch {
     // The picture at the size it streams is still a picture.
@@ -222,9 +290,15 @@ async function videoPicture(
   canvas.height = video.videoHeight;
   drawOn(canvas, video);
   if (switched && track !== undefined && before !== undefined) {
-    track.applyConstraints(before).catch(() => {
-      // Streaming at the larger size works too; frames are made smaller before they are sent.
-    });
+    // Switching back darkens the picture again for a moment; frames wait until it is bright.
+    void pauseFrames(
+      track
+        .applyConstraints(before)
+        .then(() => settled(video))
+        .catch(() => {
+          // Streaming at the larger size works too; frames are made smaller before they are sent.
+        }),
+    );
   }
   return {
     image: canvas,
@@ -286,9 +360,11 @@ export async function takeStill(
   track: MediaStreamTrack | undefined,
   maxBytes: number,
 ): Promise<Still> {
-  const picture =
-    (track === undefined ? undefined : await cameraPhoto(video, track)) ??
-    (await videoPicture(video, track));
+  const picture = await pauseFrames(
+    (async () =>
+      (track === undefined ? undefined : await cameraPhoto(video, track)) ??
+      (await videoPicture(video, track)))(),
+  );
   try {
     video.animate?.([{ opacity: 0.2 }, { opacity: 1 }], { duration: 300 });
     const small = sizeWithin(picture.width, picture.height, PREVIEW_SIZE);
