@@ -1,3 +1,4 @@
+import { defined } from "../core/defined.js";
 import type { AudioSink, AudioSource, FrameSource, Pcm16Mono16k } from "../core/providers.js";
 import { errorMessage } from "../core/unknown.js";
 import { COMPUTER_AUDIO_DEVICE_ID } from "../sensors/computer-audio.js";
@@ -59,6 +60,58 @@ export interface PlaceState {
   using: Partial<Record<Role, PoolDevice>>;
   /** Connected devices of this place that could take each role now. */
   options: Record<Role, PoolDevice[]>;
+}
+
+/** A device Varys found on the network by itself that no place uses or has picked. */
+export interface FoundDevice {
+  id: string;
+  name: string;
+  model?: string;
+  /** The first place it could serve. */
+  place: string;
+  /** The roles it could take there, a speaker first. */
+  roles: Role[];
+}
+
+/** The places as `list` gives them, or as the control endpoint passes them on. */
+interface ListedPlace {
+  id: string;
+  chosen: Partial<Record<Role, string | undefined>>;
+  using: Partial<Record<Role, { id: string; name: string } | undefined>>;
+  options: Record<Role, readonly { id: string; name: string; found?: boolean; model?: string }[]>;
+}
+
+/**
+ * The devices Varys found on the network by itself that no place uses or has picked, each with
+ * the roles it could take: the ones to offer.
+ */
+export function foundNotInUse(places: readonly ListedPlace[]): FoundDevice[] {
+  const inUse = new Set(
+    places.flatMap((place) => [
+      ...Object.values(place.chosen).filter((ref) => ref !== undefined),
+      ...Object.values(place.using).flatMap((device) =>
+        device === undefined ? [] : [device.id, device.name],
+      ),
+    ]),
+  );
+  const found = new Map<string, FoundDevice>();
+  for (const place of places) {
+    for (const role of ["speaker", "camera", "microphone"] as const) {
+      for (const device of place.options[role]) {
+        if (device.found !== true || inUse.has(device.id) || inUse.has(device.name)) continue;
+        const entry = found.get(device.id) ?? {
+          id: device.id,
+          name: device.name,
+          ...defined({ model: device.model }),
+          place: place.id,
+          roles: [],
+        };
+        if (!entry.roles.includes(role)) entry.roles.push(role);
+        found.set(device.id, entry);
+      }
+    }
+  }
+  return [...found.values()];
 }
 
 export interface Choice {

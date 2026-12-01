@@ -65,6 +65,7 @@ import { takePhoto } from "../vision/photos.js";
 import type { Speech, SpeechStart } from "../voice/speech.js";
 import { createApprovals, type RunningTask } from "./approvals.js";
 import { createAsking } from "./asking.js";
+import { createNewDevices } from "./new-devices.js";
 import { createSessionHooks } from "./session-hooks.js";
 import { createSpeaking } from "./speaking.js";
 import { createWaits } from "./waits.js";
@@ -192,6 +193,8 @@ export interface App {
    * microphones listen for any of them that is a sound.
    */
   waitingFor(): string[];
+  /** A conversation on the device ended: Varys may offer a device new to the home there. */
+  afterConversation(deviceId: string): void;
   /** Writes a timestamped line to the terminal and the console's timeline. */
   log(line: string, detail?: ActivityDetail): void;
   /** Detail such as what was heard: logged with --verbose, otherwise only in the trace file. */
@@ -633,6 +636,20 @@ export function createApp(parts: AppParts): App {
     now: () => now().getTime(),
   });
 
+  // A device new to the home is offered once, right after a conversation.
+  const newDevices =
+    parts.places === undefined
+      ? undefined
+      : createNewDevices({
+          places: parts.places,
+          ask: (question, deviceId, timeoutMs) =>
+            asking.ask(question, { deviceId, timeoutMs, yours: true }),
+          say: (text, deviceId) => speak(text, deviceId),
+          file: join(parts.paths.home, "known-devices.json"),
+          log,
+          now: () => now().getTime(),
+        });
+
   const sessions = createSessionHooks({ agents, shelf, switchboard, approvals, conversation, log });
 
   const control: ControlHandlers = {
@@ -708,6 +725,7 @@ export function createApp(parts: AppParts): App {
 
   return {
     control,
+    afterConversation: (deviceId) => void newDevices?.afterConversation(deviceId),
     speak,
     startSpeech: (deviceId, options) => startSpeech(deviceId, options),
     stopSpeaking,
@@ -792,6 +810,9 @@ export function createApp(parts: AppParts): App {
       }
       every(parts.routinePollMs ?? 5000, refreshRoutines, "loading routines");
       every(parts.devicePollMs ?? 3000, refreshDevices, "listing devices");
+      if (newDevices !== undefined) {
+        every(60_000, () => newDevices.look(), "noting the devices found");
+      }
     },
 
     async stop() {

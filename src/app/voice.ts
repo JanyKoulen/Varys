@@ -312,8 +312,10 @@ export async function startVoice(parts: VoiceParts): Promise<Voice> {
           // Starts Claude while the user is still talking, so the first answer is quick.
           onOpen: () => parts.tasks.warm(),
           onUnsaid: (answer) => parts.tasks.unsaid(answer),
-          onClose: () => {
+          onClose: (deviceId) => {
             parts.app()?.switchboard.conversationEnded();
+            // After a chat, Varys may offer a device new to the home.
+            parts.app()?.afterConversation(deviceId);
             parts.tasks.ended();
             // What the conversation taught Claude goes into the profile, quietly.
             void parts.tasks.delegate()?.remember();
