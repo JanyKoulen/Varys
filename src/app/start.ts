@@ -1,4 +1,5 @@
 import { mkdir } from "node:fs/promises";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { varysPluginOn } from "../agents/claude-plugin.js";
@@ -56,6 +57,11 @@ import {
 import { defaultCliCommand } from "../setup/doctor.js";
 import { hookLocations, hookStatus } from "../setup/hooks.js";
 import { type ModelInstaller, modelInstallers } from "../setup/models.js";
+import {
+  agentSettingsFiles,
+  repairAgentSettings,
+  repairRecordedNode,
+} from "../setup/repair-paths.js";
 import { consoleOverHttps } from "../setup/trust.js";
 import {
   behindWarning,
@@ -250,6 +256,17 @@ async function runVarys(
 
   traceFile.write(`\n==== Varys started ${new Date().toString()}`);
   print("Starting Varys…");
+  // A Node or Varys update may have taken away the paths agents' hooks run Varys with.
+  const [node, main] = defaultCliCommand();
+  if (node !== undefined && main !== undefined) {
+    await repairAgentSettings({
+      files: agentSettingsFiles(env, env.HOME || homedir()),
+      node,
+      main,
+      log: (line) => print(`  ${line}`),
+    });
+    await repairRecordedNode(join(paths.home, "node-path"), node);
+  }
   // A model missing or cut short, e.g. by a setup stopped partway, is fetched again first.
   await repairModels(await (context.models ?? modelInstallers)(raw, paths), print, warn);
   const server = await startServer({

@@ -54,6 +54,7 @@ import {
   pluginFolder,
   sameFolder,
 } from "./plugin.js";
+import { lastingPath } from "./repair-paths.js";
 import {
   describeServiceKeySource,
   isPlaceholderKey,
@@ -122,8 +123,15 @@ function atLeast(version: string, minimum: readonly number[]): boolean {
   return true;
 }
 
+/**
+ * The command that runs this copy of Varys, as setup writes it into agents' settings: by the
+ * paths Homebrew keeps across updates where it can, so updating Node or Varys doesn't break it.
+ */
 export function defaultCliCommand(): string[] {
-  return [process.execPath, fileURLToPath(new URL("../cli/main.js", import.meta.url))];
+  return [
+    lastingPath(process.execPath),
+    lastingPath(fileURLToPath(new URL("../cli/main.js", import.meta.url))),
+  ];
 }
 
 export function defaultAgentStatus(
