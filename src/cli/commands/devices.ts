@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { NotRunningError } from "../../control/control-client.js";
 import type { PlacesResponse } from "../../control/control-protocol.js";
+import { defined } from "../../core/defined.js";
 import { traceFilePath } from "../../core/trace-file.js";
 import { errorMessage } from "../../core/unknown.js";
 import type { DeviceKind } from "../../sensors/device-kind.js";
@@ -159,7 +160,7 @@ function quoted(name: string): string {
  */
 export function foundNotInUse(
   places: PlacesResponse["places"],
-): { name: string; roles: ("microphone" | "camera" | "speaker")[] }[] {
+): { name: string; model?: string; roles: ("microphone" | "camera" | "speaker")[] }[] {
   const inUse = new Set(
     places.flatMap((place) => [
       ...Object.values(place.chosen),
@@ -168,12 +169,19 @@ export function foundNotInUse(
       ),
     ]),
   );
-  const found = new Map<string, { name: string; roles: ("microphone" | "camera" | "speaker")[] }>();
+  const found = new Map<
+    string,
+    { name: string; model?: string; roles: ("microphone" | "camera" | "speaker")[] }
+  >();
   for (const place of places) {
     for (const role of ["microphone", "camera", "speaker"] as const) {
       for (const device of place.options[role]) {
         if (device.found !== true || inUse.has(device.id) || inUse.has(device.name)) continue;
-        const entry = found.get(device.id) ?? { name: device.name, roles: [] };
+        const entry = found.get(device.id) ?? {
+          name: device.name,
+          ...defined({ model: device.model }),
+          roles: [],
+        };
         if (!entry.roles.includes(role)) entry.roles.push(role);
         found.set(device.id, entry);
       }
@@ -205,7 +213,7 @@ async function list(context: CommandContext): Promise<number> {
     for (const device of found) {
       const role = device.roles[0] === "microphone" ? "mic" : device.roles[0];
       output.out(
-        `  ${device.name} (${device.roles.join(" and ")}): varys use ${role} ${quoted(device.name)}`,
+        `  ${device.name} (${[device.model, device.roles.join(" and ")].filter(Boolean).join(", ")}): varys use ${role} ${quoted(device.name)}`,
       );
     }
   }

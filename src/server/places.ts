@@ -42,6 +42,8 @@ export interface PoolDevice {
   namedByDevice?: boolean;
   /** Whether Varys found it on the network by itself, rather than the user adding or pairing it. */
   found?: boolean;
+  /** What it is, when it says: "TV", "Google Home Mini". */
+  model?: string;
 }
 
 export interface PlaceState {

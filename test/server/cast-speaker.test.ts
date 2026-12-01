@@ -55,7 +55,9 @@ describe("a Cast speaker only found on the network", () => {
     speaker = await fakeSpeaker();
     const where = await speaker.where();
     t = await startTestServer({
-      findCastDevices: async () => [{ name: "Kitchen speaker", ...where }],
+      findCastDevices: async () => [
+        { name: "Kitchen speaker", model: "Google Home Mini", ...where },
+      ],
     });
   });
   afterAll(async () => {
@@ -68,7 +70,12 @@ describe("a Cast speaker only found on the network", () => {
       .poll(() => t.server.places.list()[0]?.options.speaker.map((device) => device.name))
       .toEqual(["Kitchen speaker"]);
     expect(t.server.castSpeakers()).toEqual([
-      { id: "cast-kitchen-speaker", name: "Kitchen speaker", found: true },
+      {
+        id: "cast-kitchen-speaker",
+        name: "Kitchen speaker",
+        found: true,
+        model: "Google Home Mini",
+      },
     ]);
     expect(t.server.places.list()[0]?.options.speaker[0]?.found).toBe(true);
     expect(t.server.places.device("home", "speaker")).toBeUndefined();

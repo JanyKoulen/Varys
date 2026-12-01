@@ -275,6 +275,8 @@ const roleDevice = z.object({
   name: z.string(),
   /** Varys found it on the network by itself, rather than the user adding or pairing it. */
   found: z.boolean().exactOptional(),
+  /** What it is, when it says: "TV", "Google Home Mini". */
+  model: z.string().max(80).exactOptional(),
 });
 export const useResponseSchema = z.object({
   place: z.string(),

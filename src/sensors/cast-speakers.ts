@@ -86,6 +86,8 @@ export interface FoundCastSpeaker {
   listed: boolean;
   /** Whether Varys knows its Cast id, so its device id stays when it is renamed. */
   namedByDevice: boolean;
+  /** What it is, as it says: "TV", "Google Home Mini". */
+  model?: string;
 }
 
 /** A speaker as Varys knows it now; its name and Cast id change as it learns them. */
@@ -94,6 +96,7 @@ interface Speaker {
   id?: string | undefined;
   address?: string | undefined;
   listed: boolean;
+  model?: string | undefined;
 }
 
 /**
@@ -113,7 +116,9 @@ export function startCastSpeakers(
      * whether another app plays there now, such as music from a phone.
      */
     attach: (id: string, player: SpeechPlayer) => { detach(): void; busy?(on: boolean): void };
-    find: () => Promise<{ name: string; address: string; port: number; id?: string }[]>;
+    find: () => Promise<
+      { name: string; address: string; port: number; id?: string; model?: string }[]
+    >;
     /** Whether a speaker answers at an address config.json gives. */
     reachable?: (address: string, port: number) => Promise<boolean>;
     /**
@@ -280,6 +285,7 @@ export function startCastSpeakers(
           options.log(`found the Cast speaker ${device.name}; Varys speaks there once it's picked`);
         }
         learn(speaker, device);
+        if (device.model !== undefined) speaker.model = device.model;
         if (speaker.address !== undefined) continue;
         const at = { address: device.address, port: device.port };
         if (!attached.has(speaker)) {
@@ -328,6 +334,7 @@ export function startCastSpeakers(
     name: speaker.name,
     listed: speaker.listed,
     namedByDevice: speaker.id !== undefined,
+    ...defined({ model: speaker.model }),
   });
   return {
     list: () => speakers.filter((speaker) => attached.has(speaker)).map(shown),

@@ -1,4 +1,5 @@
 import { createSocket } from "node:dgram";
+import { defined } from "../core/defined.js";
 import { cleanDeviceName, namedApart } from "./protocol.js";
 
 // Finds Cast speakers and screens on the home network (Google Home, Nest, Chromecast and
@@ -17,6 +18,22 @@ export interface CastDevice {
    * another address, else its instance name. Lowercase, without dashes.
    */
   id?: string;
+  /**
+   * What it is, to name it by when it is new: "TV" for one with a screen, else its model as it
+   * says, e.g. "Google Home Mini". Left out when it doesn't say.
+   */
+  model?: string;
+}
+
+/** The Cast capability bit of a device that shows video, a TV or a Chromecast on one. */
+const VIDEO_OUT = 1;
+
+/** What a Cast device is, from its TXT record: "TV" for a screen, else its model. */
+function castModel(txt: Map<string, string> | undefined): string | undefined {
+  const capabilities = Number(txt?.get("ca"));
+  if (Number.isInteger(capabilities) && (capabilities & VIDEO_OUT) !== 0) return "TV";
+  const model = txt?.get("md");
+  return model === undefined ? undefined : cleanDeviceName(model);
 }
 
 const SERVICE = "_googlecast._tcp.local";
@@ -148,6 +165,7 @@ export function parseCastAnswer(packet: Buffer): CastDevice[] {
       address,
       port: service.port,
       id: (texts.get(instance)?.get("id") ?? instance).toLowerCase().replaceAll("-", ""),
+      ...defined({ model: castModel(texts.get(instance)) }),
     });
   }
   return devices;

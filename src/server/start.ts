@@ -38,7 +38,13 @@ import { type DeviceInfo, openDeviceStore } from "./devices.js";
 import { createHttpsServer } from "./https-server.js";
 import { lanNetwork } from "./network.js";
 import { createPairingTokens, pairingLink } from "./pairing.js";
-import { createPlaces, type PlaceSettings, type Places, type Role } from "./places.js";
+import {
+  createPlaces,
+  type PlaceSettings,
+  type Places,
+  type PoolDevice,
+  type Role,
+} from "./places.js";
 import { createSensorChannel } from "./sensor-channel.js";
 import { localDate, openUsageLog, type UsageLog } from "./usage.js";
 import { type CallAnswerer, createWebRtcCalls } from "./webrtc.js";
@@ -128,7 +134,7 @@ export interface RunningServer {
   /** Follows a change to the devices config.json adds, without a restart. */
   setAddedDevices(added: AddedDevices): void;
   /** The Cast speakers in config.json, found or not, then the others found on the network. */
-  castSpeakers(): { id: string; name: string; namedByDevice?: boolean; found?: boolean }[];
+  castSpeakers(): PoolDevice[];
   /** Whether a device is sending camera and microphone; undefined while it isn't connected. */
   sensorStatus(deviceId: string): SensorStatus | undefined;
   /** One-time links a phone opens to pair, one per address, as the console's QR code has. */
@@ -273,12 +279,13 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
   /** The Cast speakers in config.json, found or not, then the others found on the network. */
   const castSpeakerList = () =>
     [...castSpeakers.listed(), ...castSpeakers.list().filter((speaker) => !speaker.listed)].map(
-      ({ id, name, namedByDevice, listed }) => ({
+      ({ id, name, namedByDevice, listed, model }): PoolDevice => ({
         id,
         name,
         ...(namedByDevice ? { namedByDevice } : {}),
         // Not in config.json: Varys found it by itself, and offers it.
         ...(listed ? {} : { found: true }),
+        ...defined({ model }),
       }),
     );
   const places = createPlaces({

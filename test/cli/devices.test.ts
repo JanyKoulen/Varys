@@ -185,7 +185,7 @@ describe("varys devices", () => {
   });
 
   it("offers the devices Varys found on the network that nothing uses yet", async () => {
-    const tv = { id: "cast-bb22", name: 'Living room 55" screen', found: true };
+    const tv = { id: "cast-bb22", name: 'Living room 55" screen', found: true, model: "TV" };
     const mini = { id: "cast-aa11", name: "Hall speaker", found: true };
     const home = {
       ...placeWith([]),
@@ -195,7 +195,7 @@ describe("varys devices", () => {
     };
     const result = await devices([], () => [home]);
     expect(result.out).toContain("Found on the network, not in use yet:");
-    expect(result.out).toContain(`Living room 55" screen (speaker): varys use speaker 'Living room 55" screen'`);
+    expect(result.out).toContain(`Living room 55" screen (TV, speaker): varys use speaker 'Living room 55" screen'`);
     expect(result.out).not.toContain("Hall speaker (speaker)");
     const none = await devices([], () => [
       { ...home, chosen: {}, using: {}, options: { ...home.options, speaker: [] } },
