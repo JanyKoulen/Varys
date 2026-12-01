@@ -95,6 +95,8 @@ export interface SimOptions {
   visibleChats?: boolean;
   /** Records a tape of the scene in this folder, wired as `varys start` wires it. */
   tapeDir?: string;
+  /** What is wrong with config.json, as when Varys starts on the last copy that worked. */
+  configMistake?: string;
 }
 
 const phoneId = "phone";
@@ -473,6 +475,7 @@ export async function createSim(options: SimOptions) {
     showTranscripts: true,
     textToSpeech,
     listenForAnswer,
+    ...(options.configMistake === undefined ? {} : { configMistake: options.configMistake }),
     // Routines and devices are read once at the start; scenes don't change them.
     routinePollMs: 3_600_000,
     devicePollMs: 3_600_000,

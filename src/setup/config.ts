@@ -1,6 +1,6 @@
-import { mkdir } from "node:fs/promises";
+import { mkdir, readFile } from "node:fs/promises";
 import { isIP } from "node:net";
-import { dirname } from "node:path";
+import { dirname, join } from "node:path";
 import { z } from "zod";
 import { type CommandAgentSpec, commandAgentSchema } from "../agents/command.js";
 import { checkName } from "../agents/grants.js";
@@ -785,4 +785,47 @@ export function defaultConfig(mode: SpeechMode, agent: string): Record<string, u
     },
     vision: { detector: { provider: "rf-detr-nano" } },
   };
+}
+
+/** Where the last config.json that worked is kept, beside it. */
+export function lastGoodConfigPath(path: string): string {
+  return join(dirname(path), "config.last-good.json");
+}
+
+/** config.json as Varys runs on it, and the mistake that made it fall back, if one did. */
+export interface LoadedConfig {
+  raw: Record<string, unknown>;
+  config: AppConfig;
+  /** What is wrong with config.json, when Varys runs on the last copy that worked instead. */
+  mistake?: string;
+}
+
+/**
+ * Reads config.json, keeping a copy of it once it works. When it has a mistake, e.g. an edit by
+ * hand or by an agent that left a comma out, Varys runs on the last copy that worked instead of
+ * not running at all, and says what is wrong. Home Assistant does the like: a configuration
+ * that doesn't check out is refused, and the one that worked goes on running. Throws only when
+ * there is no copy that worked to fall back on.
+ */
+export async function loadConfig(path: string): Promise<LoadedConfig> {
+  const keep = lastGoodConfigPath(path);
+  try {
+    const raw = await readConfigFile(path);
+    const config = parseAppConfig(raw);
+    const text = `${JSON.stringify(raw, null, 2)}\n`;
+    const kept = await readFile(keep, "utf8").catch(() => undefined);
+    if (kept !== text) await writePrivateFile(keep, text).catch(() => {});
+    return { raw, config };
+  } catch (error) {
+    if (!(error instanceof ConfigError)) throw error;
+    const raw = await readConfigFile(keep).catch(() => undefined);
+    if (raw === undefined || Object.keys(raw).length === 0) throw error;
+    let config: AppConfig;
+    try {
+      config = parseAppConfig(raw);
+    } catch {
+      throw error;
+    }
+    return { raw, config, mistake: error.message };
+  }
 }

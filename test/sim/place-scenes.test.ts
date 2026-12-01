@@ -65,6 +65,23 @@ describe("device and place scenes", () => {
     expect(s.heard().filter((line) => line.includes("By the way"))).toHaveLength(1);
   });
 
+  it("a mistake in config.json: Varys says so after the conversation, and keeps a no", async () => {
+    const s = await start({ configMistake: "config.json isn't valid JSON: a comma is missing." });
+    await s.user.says("Hey Varys");
+    await s.wait(500);
+    await s.user.says("what's the weather");
+    await s.wait(45_000);
+    await s.user.says("no thanks");
+    await s.wait(10_000);
+
+    expect(s.heard()).toEqual([
+      "chime:",
+      "tts: Twelve degrees and dry.",
+      "tone: closing",
+      "tts: By the way, my settings file has a mistake, so I'm using the settings that worked before. Your coding agent can fix it.",
+    ]);
+  });
+
   it("talking near a device that isn't the microphone doesn't reach Varys", async () => {
     const s = await start({ devices: [{ id: "kitchen", name: "Kitchen speaker" }] });
     await s.user.says("Hey Varys", "kitchen");

@@ -61,11 +61,12 @@ import { createScheduleBook, scheduleBookFile } from "../routines/schedule-book.
 import type { ActivityDetail } from "../server/activity.js";
 import type { Places } from "../server/places.js";
 import type { NearbyDevice } from "../server/start.js";
-import type { AppConfig } from "../setup/config.js";
+import { type AppConfig, lastGoodConfigPath } from "../setup/config.js";
 import { takePhoto } from "../vision/photos.js";
 import type { Speech, SpeechStart } from "../voice/speech.js";
 import { createApprovals, type RunningTask } from "./approvals.js";
 import { createAsking } from "./asking.js";
+import { createConfigNotice } from "./config-notice.js";
 import { createMissingDevices } from "./missing-devices.js";
 import { createNewDevices, KNOWN_DEVICES_FILE } from "./new-devices.js";
 import { createSessionHooks } from "./session-hooks.js";
@@ -125,6 +126,13 @@ export interface AppParts {
    * camera the user said yes to, asking them for its password.
    */
   setUpDevice?: (request: string, deviceId: string) => Promise<void>;
+  /**
+   * Hands a request to Varys's own agent and says its answer on the device; resolves false
+   * when Varys has no agent of its own. How a mistake in config.json is fixed.
+   */
+  handToAgent?: (request: string, deviceId: string) => Promise<boolean>;
+  /** What is wrong with config.json, when Varys started on the last copy that worked. */
+  configMistake?: string;
   /**
    * What Varys can tell about the screen as a chat's turn ends: whether its app is in front,
    * whether the user faces the computer's camera, how long the keyboard has been still. Its
@@ -212,6 +220,8 @@ export interface App {
    * reached, or offer a device new to the home.
    */
   afterConversation(deviceId: string): void;
+  /** What is wrong with config.json now, said after a conversation; undefined once it is right. */
+  configProblem(mistake: string | undefined): void;
   /** Writes a timestamped line to the terminal and the console's timeline. */
   log(line: string, detail?: ActivityDetail): void;
   /** Detail such as what was heard: logged with --verbose, otherwise only in the trace file. */
@@ -679,7 +689,21 @@ export function createApp(parts: AppParts): App {
           log,
           now: () => now().getTime(),
         });
-  /** After a conversation: a picked device gone is said first, else a new device offered. */
+  // A mistake in config.json is said after a conversation, with an offer to fix it.
+  const configNotice = createConfigNotice({
+    ask: (question, deviceId, timeoutMs) =>
+      asking.ask(question, { deviceId, timeoutMs, yours: true }),
+    say: (text, deviceId) => speak(text, deviceId),
+    ...defined({ handToAgent: parts.handToAgent }),
+    file: parts.paths.config,
+    lastGood: lastGoodConfigPath(parts.paths.config),
+    log,
+  });
+  configNotice.problem(parts.configMistake);
+  /**
+   * After a conversation: a mistake in config.json is said first, then a picked device that is
+   * gone, else a new device is offered.
+   */
   /** What Varys says after the last conversation, which stopping waits for. */
   let afterLast: Promise<void> = Promise.resolve();
   let stopping = false;
@@ -688,6 +712,8 @@ export function createApp(parts: AppParts): App {
       // So it isn't said over the conversation's last words.
       setTimeout(resolve, parts.afterConversationMs ?? AFTER_CONVERSATION_MS).unref?.();
     });
+    if (stopping) return;
+    if (await configNotice.afterConversation(deviceId)) return;
     if (stopping) return;
     try {
       if (await missingDevices?.afterConversation(deviceId)) return;
@@ -774,6 +800,7 @@ export function createApp(parts: AppParts): App {
 
   return {
     control,
+    configProblem: (mistake) => configNotice.problem(mistake),
     afterConversation: (deviceId) => {
       afterLast = afterLast.then(() => afterConversation(deviceId)).catch(() => {});
     },

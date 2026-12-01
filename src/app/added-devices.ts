@@ -14,6 +14,8 @@ export interface FollowOptions {
   /** Uses the devices the file adds now. */
   apply(added: AddedDevices): void;
   log(line: string): void;
+  /** Hears what is wrong with the file each time it changes, undefined once it is right. */
+  problem?(mistake: string | undefined): void;
   everyMs?: number;
 }
 
@@ -61,6 +63,7 @@ export function followAddedDevices(options: FollowOptions): () => void {
         next = parseAppConfig(await readConfigFile(options.path)).addedDevices;
       } catch (error) {
         const problem = errorMessage(error);
+        options.problem?.(problem);
         if (problem !== said) {
           options.log(
             `config.json has a mistake, so its devices stay as they were until it's fixed: ${problem.split("\n").slice(0, 3).join(" ")}`,
@@ -70,6 +73,7 @@ export function followAddedDevices(options: FollowOptions): () => void {
         return;
       }
       said = undefined;
+      options.problem?.(undefined);
       const now = text(next);
       if (now === current) return;
       options.log(`config.json ${changes(devices, next)}`);

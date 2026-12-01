@@ -130,6 +130,21 @@ describe("varys start", () => {
     expect(lines.indexOf("Varys is running.")).toBeGreaterThan(getting);
   });
 
+  it("runs on the last settings that worked when config.json has a mistake", async () => {
+    await startVarys();
+    stop();
+    await running;
+    // An edit leaves config.json broken.
+    await writeFile(join(home, ".varys", "config.json"), '{ "sounds": { "enabled": false ');
+    lines = [];
+    await startVarys();
+    expect(lines).toContainEqual(
+      expect.stringMatching(
+        /^ {2}! config\.json has a mistake, so Varys runs on the last settings that worked until it's fixed: /,
+      ),
+    );
+  });
+
   it("starts anyway when a missing model can't be downloaded, and says so", async () => {
     await startVarys();
     expect(lines).toContain(

@@ -51,8 +51,8 @@ import {
   ConfigError,
   keepCameraNews,
   keepCastSpeaker,
-  parseAppConfig,
-  readConfigFile,
+  loadConfig,
+  type parseAppConfig,
   savePlaceChoice,
 } from "../setup/config.js";
 import { defaultCliCommand } from "../setup/doctor.js";
@@ -243,8 +243,13 @@ async function runVarys(
     }),
   );
 
-  const raw = await readConfigFile(paths.config);
-  const config = parseAppConfig(raw);
+  // A mistake in config.json doesn't stop Varys: it runs on the last copy that worked.
+  const { raw, config, mistake } = await loadConfig(paths.config);
+  if (mistake !== undefined) {
+    warn(
+      `config.json has a mistake, so Varys runs on the last settings that worked until it's fixed: ${mistake.split("\n").slice(0, 3).join(" ")}`,
+    );
+  }
   const moved = await moveToGeneralFolder(paths);
   if (moved.length > 0)
     print(`Moved ${moved.join(", ")} into ${paths.agent}, where you can see them.`);
@@ -305,6 +310,7 @@ async function runVarys(
     current: config.addedDevices,
     apply: (added) => server.setAddedDevices(added),
     log: (line) => print(`  ${line}`),
+    problem: (now) => app?.configProblem(now),
   });
   defer("following config.json's devices", stopFollowing);
   const bus = createEventBus({
@@ -535,6 +541,14 @@ async function runVarys(
       const answer = await today(request);
       if (answer.trim() !== "") await app?.speak(answer, deviceId);
     },
+    handToAgent: async (request, deviceId) => {
+      const today = tasks.delegate();
+      if (today === undefined) return false;
+      const answer = await today(request);
+      if (answer.trim() !== "") await app?.speak(answer, deviceId);
+      return true;
+    },
+    ...defined({ configMistake: mistake }),
     screenSignals: async (agent) => {
       // The computer's own camera faces its user; a phone's elsewhere in the room doesn't.
       const atScreen = server.places
