@@ -45,9 +45,13 @@ matters is how the device lets others in.
   its sink with `pactl list short sinks` and add
   `varys devices add program "Echo" --speaker "paplay --raw --rate=16000 --channels=1 --format=s16le --device=<sink>"`.
   It must stay in Bluetooth range of the computer.
-- **Other speakers** (a HomePod, Sonos, a soundbar). If the computer can play to it, by
-  Bluetooth, AirPlay from a Mac or a cable, make it the computer's sound output. Otherwise there
-  is no open way in yet; say so.
+- **Speakers and TVs that play over DLNA** (Sonos, many soundbars and TVs without Chromecast).
+  Varys finds them by itself like Cast speakers (`varys devices`, offered when new);
+  `varys use speaker "<its name>"`. Speaker only. A TV that is a Cast device too stays a Cast
+  device.
+- **Other speakers** (a HomePod). If the computer can play to it, by Bluetooth, AirPlay from a
+  Mac or a cable, make it the computer's sound output. Otherwise there is no open way in yet;
+  say so.
 - **Headphones, speakerphones, USB or Bluetooth microphones on the computer.** Varys hears and
   speaks through whatever the computer's sound settings use, and follows them as they change,
   so the user picks one there. On Linux one can also be Varys's alone, as a program:

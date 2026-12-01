@@ -458,6 +458,7 @@ async function runVarys(
     ...server.devices.list().map(({ id, name }) => ({ id, name })),
     ...server.addedDevices().map(({ id, name }) => ({ id, name })),
     ...server.castSpeakers(),
+    ...server.dlnaSpeakers(),
   ];
   // Listeners follow places: each hears its microphone, looks through its camera and speaks
   // through its speaker, whichever devices those are right now.

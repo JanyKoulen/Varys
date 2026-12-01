@@ -22,6 +22,8 @@ import {
   listAddedDevices,
   startAddedDevices,
 } from "../sensors/device-kinds.js";
+import { type DlnaDevice, findDlnaDevices } from "../sensors/dlna-discovery.js";
+import { startDlnaSpeakers } from "../sensors/dlna-speakers.js";
 import {
   createSensorHub,
   type FrameStats,
@@ -96,6 +98,8 @@ export interface StartOptions {
   findSpeakers?: boolean;
   /** How Cast speakers are found on the network; for tests. */
   findCastDevices?: () => Promise<CastDevice[]>;
+  /** How DLNA speakers and TVs are found on the network; for tests. */
+  findDlnaDevices?: () => Promise<DlnaDevice[]>;
   /** Whether cameras on the network are looked for, so Varys can offer them. */
   findCameras?: boolean;
   /** How cameras are found on the network; for tests. */
@@ -140,6 +144,8 @@ export interface RunningServer {
   setAddedDevices(added: AddedDevices): void;
   /** The Cast speakers in config.json, found or not, then the others found on the network. */
   castSpeakers(): PoolDevice[];
+  /** The speakers and TVs found on the network that play over DLNA and aren't Cast devices. */
+  dlnaSpeakers(): PoolDevice[];
   /** Cameras found on the network that config.json doesn't add yet. */
   nearby(): NearbyDevice[];
   /** Whether a device is sending camera and microphone; undefined while it isn't connected. */
@@ -284,6 +290,7 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
     devices.list().find((device) => device.id === deviceId)?.name ??
     addedList.find((device) => device.id === deviceId)?.name ??
     castSpeakerList().find((speaker) => speaker.id === deviceId)?.name ??
+    dlnaSpeakerList().find((speaker) => speaker.id === deviceId)?.name ??
     COMPUTER_DEVICE_NAME;
   const hub = createSensorHub({ log: (deviceId, line) => log(`${nameOf(deviceId)} ${line}`) });
   const sensors = createSensorChannel({
@@ -301,6 +308,14 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
   let stopped = false;
   /** Cast speakers another app plays on now, such as music from a phone, by device id. */
   const busySpeakers = new Set<string>();
+  /** Where the Cast devices found last are: a DLNA renderer there is left to Cast. */
+  let castAddresses = new Set<string>();
+  let castSearched = () => {};
+  /** The first search for Cast devices is done, or has taken too long to wait for. */
+  const firstCastSearch = new Promise<void>((resolve) => {
+    castSearched = resolve;
+    setTimeout(resolve, 15_000).unref();
+  });
   // Each Cast speaker is a device once it is found, with only a speaker.
   const castSpeakers = startCastSpeakers(options.castSpeakers ?? [], {
     attach: (id, player) => {
@@ -319,7 +334,15 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
         },
       };
     },
-    find: options.findCastDevices ?? (() => findCastDevices()),
+    find: async () => {
+      try {
+        const found = await (options.findCastDevices ?? (() => findCastDevices()))();
+        castAddresses = new Set(found.map((device) => device.address));
+        return found;
+      } finally {
+        castSearched();
+      }
+    },
     everyFound: options.findSpeakers ?? true,
     // Places keep a speaker by its device id from now on, so a rename doesn't lose it.
     learned: (news) => {
@@ -336,6 +359,37 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
     },
     log,
   });
+  // Each speaker or TV that plays over DLNA, and isn't a Cast device too, is a device once found.
+  const dlnaSpeakers =
+    options.findSpeakers === false
+      ? undefined
+      : startDlnaSpeakers({
+          attach: (id, player) => {
+            if (stopped) return { detach() {} };
+            const sensor = hub.attach(
+              id,
+              { sendJson: () => {} },
+              { camera: false, microphone: false },
+            );
+            sensor.player(player);
+            return { detach: () => sensor.detach() };
+          },
+          // After the Cast devices are known, so a TV that is both stays a Cast device.
+          find: async () => {
+            await firstCastSearch;
+            return (options.findDlnaDevices ?? (() => findDlnaDevices()))();
+          },
+          skip: (device) => castAddresses.has(device.address),
+          log,
+        });
+  const dlnaSpeakerList = (): PoolDevice[] =>
+    (dlnaSpeakers?.list() ?? []).map(({ id, name, model }) => ({
+      id,
+      name,
+      namedByDevice: true,
+      found: true,
+      ...defined({ model }),
+    }));
   /** The Cast speakers in config.json, found or not, then the others found on the network. */
   const castSpeakerList = () =>
     [...castSpeakers.listed(), ...castSpeakers.list().filter((speaker) => !speaker.listed)].map(
@@ -359,12 +413,14 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
       ...devices.list().map(({ id, name }) => ({ id, name })),
       ...addedList.map(({ id, name }) => ({ id, name })),
       ...castSpeakerList(),
+      ...dlnaSpeakerList(),
     ],
     // Casting a line stops what plays there, so Varys speaks elsewhere while it can.
     busy: (deviceId) => busySpeakers.has(deviceId),
     // A speaker only found on the network, not in config.json, speaks only once it is picked.
     pickedOnly: (deviceId) =>
-      castSpeakers.list().some((speaker) => speaker.id === deviceId && !speaker.listed),
+      castSpeakers.list().some((speaker) => speaker.id === deviceId && !speaker.listed) ||
+      dlnaSpeakerList().some((speaker) => speaker.id === deviceId),
     // The Mac's or the computer's own audio hears and speaks unless another device is picked.
     preferred: (role) =>
       role === "camera" ? undefined : localAudioIds.find((id) => localAudio.has(id)),
@@ -452,6 +508,7 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
     stopped = true;
     closeSockets();
     castSpeakers.close();
+    dlnaSpeakers?.close();
     places.close();
     for (const peer of [...localAudio.values()]) peer.close();
     throw portProblem(error, port) ?? error;
@@ -523,6 +580,7 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
       places.refresh();
     },
     castSpeakers: castSpeakerList,
+    dlnaSpeakers: dlnaSpeakerList,
     nearby: () => notAdded(foundCameras, addedEntries),
     sensorStatus: (deviceId) => hub.status(deviceId),
     pairingLinks() {
@@ -579,6 +637,7 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
       for (const peer of [...localAudio.values()]) peer.close();
       added.close();
       castSpeakers.close();
+      dlnaSpeakers?.close();
       // Closing sensor sockets records "last seen"; let those writes land before returning.
       await new Promise((resolve) => setImmediate(resolve));
       await devices.flush();

@@ -40,6 +40,7 @@ export async function startTestServer(options: StartOptions = {}): Promise<TestS
     // No test asks the real network for speakers.
     findCastDevices: async () => [],
     findOnvifCameras: async () => [],
+    findDlnaDevices: async () => [],
     ...options,
   });
   const ca = await readFile(join(home, "certs", "authority.crt"), "utf8");

@@ -1,0 +1,56 @@
+import { describe, expect, it } from "vitest";
+import { createLineServer } from "../../src/sensors/cast-lines.js";
+import { createDlnaSpeaker, lineMetadata, soapBody } from "../../src/sensors/dlna-speaker.js";
+
+/** A short line of audio. */
+async function* line() {
+  yield { sampleRate: 24_000, channels: 1, samples: new Int16Array(240) };
+}
+
+describe("a DLNA speaker", () => {
+  it("is told to play each line from an address nobody can guess, then to stop", async () => {
+    const lines = createLineServer();
+    const requests: { action: string; body: string }[] = [];
+    const fetcher = (async (_url: string, init?: RequestInit) => {
+      requests.push({
+        action: (init?.headers as Record<string, string> | undefined)?.SOAPACTION ?? "",
+        body: String(init?.body),
+      });
+      return new Response("<ok/>");
+    }) as typeof fetch;
+    const speaker = createDlnaSpeaker({
+      control: () => "http://192.168.1.22:9197/upnp/control/AVTransport1",
+      lines,
+      fetcher,
+      localAddress: async () => "192.168.1.31",
+    });
+    try {
+      await speaker.play(line());
+    } finally {
+      lines.close();
+    }
+    expect(requests.map((request) => request.action.split("#")[1])).toEqual([
+      'SetAVTransportURI"',
+      'Play"',
+      'Stop"',
+    ]);
+    expect(requests[0]?.body).toMatch(/http:\/\/192\.168\.0\.31:\d+\/cast\/[0-9a-f]{32}\.wav/);
+  });
+
+  it("says why when the renderer says no", async () => {
+    const lines = createLineServer();
+    const speaker = createDlnaSpeaker({
+      control: () => "http://192.168.1.22:9197/upnp/control/AVTransport1",
+      lines,
+      fetcher: (async () => new Response("", { status: 500 })) as typeof fetch,
+      localAddress: async () => "192.168.1.31",
+    });
+    await expect(speaker.play(line())).rejects.toThrow("said no to SetAVTransportURI (HTTP 500)");
+    lines.close();
+  });
+
+  it("escapes what it sends", () => {
+    expect(soapBody("Play", { Speed: "<1>" })).toContain("<Speed>&lt;1&gt;</Speed>");
+    expect(lineMetadata("http://a/b?c=1&d=2")).toContain("http://a/b?c=1&amp;d=2");
+  });
+});
