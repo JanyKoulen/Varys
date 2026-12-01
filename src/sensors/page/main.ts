@@ -5,10 +5,12 @@ import {
   type LinkState,
   openSensorLink,
   type SensorLink,
+  storeDeviceToken,
   storedDeviceToken,
   takePairingToken,
 } from "./link";
 import { mediaProblem } from "./media-problem";
+import { anotherWay, keptOrigins, movedAddress, takeHandedToken } from "./other-ways";
 import { type PageFetch, whereToPair } from "./stable-name";
 import { type CaptureStatus, type Streaming, startStreaming } from "./streaming";
 import { authorityName, guideSteps, phoneKind } from "./trust-guide";
@@ -129,11 +131,58 @@ function stopStreaming(): void {
   streaming = undefined;
 }
 
+/** Tries in a row after which the page looks for another way to the computer. */
+const LOST_AFTER = 3;
+let lookingElsewhere = false;
+
+/**
+ * The page's way to the computer stopped working, e.g. the computer was renamed or got another
+ * address: moves to another way it answers on, keeping this phone's pairing.
+ */
+async function lookElsewhere(failures: number): Promise<void> {
+  const token = storedDeviceToken();
+  if (failures < LOST_AFTER || lookingElsewhere || token === undefined) return;
+  lookingElsewhere = true;
+  try {
+    const origin = await anotherWay({
+      origins: keptOrigins(localStorage),
+      here: location.origin,
+      fetch: (input, init) => fetch(input, init),
+    });
+    if (origin === undefined) return;
+    link?.close();
+    location.replace(movedAddress(origin, token));
+  } finally {
+    lookingElsewhere = false;
+  }
+}
+
+/**
+ * A page on an address moves to the computer's name once this phone reaches it there with a
+ * trusted certificate, so a later address change doesn't lose it.
+ */
+async function moveToNameWhenReady(): Promise<void> {
+  const token = storedDeviceToken();
+  if (token === undefined || location.hostname.endsWith(".local")) return;
+  const place = await whereToPair({ location, fetch: pageFetch });
+  if (place.at !== "name") return;
+  link?.close();
+  location.replace(movedAddress(place.origin, token));
+}
+
 function connect(auth: LinkAuth): void {
+  let movedOn = false;
   link = openSensorLink(auth, {
-    onState: showState,
+    onState: (state) => {
+      showState(state);
+      if (state.kind === "ready" && !movedOn && streaming === undefined) {
+        movedOn = true;
+        void moveToNameWhenReady();
+      }
+    },
     onCallAnswer: (callId, sdp) => streaming?.answered(callId, sdp),
     onTakePhoto: (photoId) => streaming?.takePhoto(photoId),
+    onLost: (failures) => void lookElsewhere(failures),
   });
 }
 
@@ -179,6 +228,9 @@ startButton.addEventListener("click", () => {
 
 stopButton.addEventListener("click", stopStreaming);
 
+// A page that moved here from another way to the computer brought this phone's pairing along.
+const handed = takeHandedToken(location, history);
+if (handed !== undefined) storeDeviceToken(handed);
 const pairingToken = takePairingToken();
 const deviceToken = storedDeviceToken();
 

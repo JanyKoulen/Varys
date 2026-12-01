@@ -82,10 +82,12 @@ describe("phone pairing", () => {
     const again = await openSensor();
     const againMessages = messageQueue(again);
     again.send(JSON.stringify({ type: "hello", deviceToken: paired.deviceToken }));
+    // The phone hears every way to reach this computer, to try another when one stops working.
     expect(await againMessages.next(ofType("welcome"))).toEqual({
       type: "welcome",
       deviceId: paired.deviceId,
       name: "Kitchen phone",
+      origins: [`https://192.168.1.50:${t.server.port}`],
     });
     await latestDevices((m) => m.devices.some((d) => d.connected));
 

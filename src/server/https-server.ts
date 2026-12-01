@@ -67,7 +67,12 @@ export interface HttpsServerOptions {
    * This computer's name on the local network, e.g. "anns-mac.local": the phone page moves there
    * when the phone reaches it by name with a certificate it trusts.
    */
-  localName?: string;
+  localName?: () => string | undefined;
+  /**
+   * The other ways to reach this computer, e.g. `https://anns-mac.local:*`: the phone page may
+   * check them, to move there when its own way stops working.
+   */
+  pageOrigins?: () => readonly string[];
   /**
    * How often every socket is pinged. One that hasn't answered the last ping by the next is
    * dropped, so a phone that left the network stops holding its roles within two rounds.
@@ -168,7 +173,7 @@ async function handleRequest(
     // The name the phone's Settings show for Varys's certificate, to turn it on by.
     const authority = credentials().authority;
     const where = defined({
-      name: options.localName,
+      name: options.localName?.(),
       authority: authority === undefined ? undefined : authorityCommonName(authority),
     });
     response.end(headOnly ? undefined : JSON.stringify(where));
@@ -201,11 +206,12 @@ async function handleRequest(
     return;
   }
   if (path.startsWith("/sensor/")) {
-    // The phone page may check that it reaches this computer by name too, on any port.
+    // The phone page may check that it reaches this computer by name or another address too.
+    const others = options.pageOrigins?.() ?? [];
     const byName =
-      options.localName === undefined
+      others.length === 0
         ? {}
-        : { "Content-Security-Policy": contentSecurityPolicy(`https://${options.localName}:*`) };
+        : { "Content-Security-Policy": contentSecurityPolicy(others.join(" ")) };
     await serveFile(response, join(options.pagesDir, "sensors"), path.slice(7), headOnly, byName);
     return;
   }

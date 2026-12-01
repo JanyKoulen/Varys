@@ -70,4 +70,35 @@ describe("the server with a local name", () => {
       await t.cleanup();
     }
   });
+  it("follows the computer when it is renamed: certificate, name and the phone page's ways", async () => {
+    let name = "old-mac.local";
+    const lines: string[] = [];
+    const t = await startTestServer({
+      localName: name,
+      findLocalName: async () => name,
+      addresses: ["192.168.1.50"],
+      addressCheckMs: 20,
+      log: (line) => lines.push(line),
+    });
+    try {
+      name = "new-mac.local";
+      await expect
+        .poll(async () =>
+          new X509Certificate(await readFile(join(t.home, "certs", "server.crt"))).checkHost(
+            "new-mac.local",
+          ),
+        )
+        .toBe("new-mac.local");
+      expect(lines).toContain("this computer is called new-mac.local on the network now");
+      const where = await httpsGet(`${t.origin}/where`, { ca: t.ca });
+      expect(JSON.parse(where.body).name).toBe("new-mac.local");
+      // The phone page may try the new name and each address, should its own way stop working.
+      const page = await httpsGet(`${t.origin}/sensor/`, { ca: t.ca });
+      expect(page.headers["content-security-policy"]).toContain(
+        "connect-src 'self' https://new-mac.local:* https://192.168.1.50:*;",
+      );
+    } finally {
+      await t.cleanup();
+    }
+  });
 });

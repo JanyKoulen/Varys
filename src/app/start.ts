@@ -278,6 +278,8 @@ async function runVarys(
   const server = await startServer({
     home: paths.home,
     ...defined({ localName: await localName() }),
+    // A computer renamed while Varys runs keeps its phones and its certificate.
+    findLocalName: () => localName(),
     secureConsole: await consoleOverHttps(paths.home),
     ...defined({ port: options.port }),
     places: config.places,

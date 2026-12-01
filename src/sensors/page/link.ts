@@ -8,6 +8,7 @@ import {
   type SensorUpdateMessage,
   sensorServerMessage,
 } from "../protocol";
+import { keepOrigins } from "./other-ways";
 import { createRetry } from "./retry";
 import { pageWakeups } from "./wakeups";
 
@@ -29,6 +30,11 @@ export interface LinkHandlers {
   onCallAnswer?(callId: number, sdp: string): void;
   /** Varys asks for one full-quality photo, to be sent back with this id. */
   onTakePhoto?(photoId: number): void;
+  /**
+   * A paired page has failed to reach the computer this many times in a row since it last
+   * did: the way it is on may have stopped working.
+   */
+  onLost?(failures: number): void;
 }
 
 export interface SensorLink {
@@ -42,6 +48,11 @@ export interface SensorLink {
 
 export function storedDeviceToken(): string | undefined {
   return localStorage.getItem(TOKEN_KEY) ?? undefined;
+}
+
+/** Keeps a device token the page was handed when it moved here from another way. */
+export function storeDeviceToken(token: string): void {
+  localStorage.setItem(TOKEN_KEY, token);
 }
 
 const PAIRING_KEY = "varys-pairing";
@@ -126,6 +137,8 @@ export function openSensorLink(initialAuth: LinkAuth, handlers: LinkHandlers): S
   let socket: WebSocket | undefined;
   let stopped = false;
   let ready = false;
+  /** Tries in a row that didn't reach the computer. */
+  let failures = 0;
 
   const stop = (state: LinkState) => {
     stopped = true;
@@ -163,11 +176,15 @@ export function openSensorLink(initialAuth: LinkAuth, handlers: LinkHandlers): S
         case "paired":
           localStorage.setItem(TOKEN_KEY, message.deviceToken);
           auth = { deviceToken: message.deviceToken };
+          if (message.origins !== undefined) keepOrigins(localStorage, message.origins);
+          failures = 0;
           retry.succeeded();
           ready = true;
           handlers.onState({ kind: "ready", deviceId: message.deviceId, name: message.name });
           break;
         case "welcome":
+          if (message.origins !== undefined) keepOrigins(localStorage, message.origins);
+          failures = 0;
           retry.succeeded();
           ready = true;
           handlers.onState({ kind: "ready", deviceId: message.deviceId, name: message.name });
@@ -202,6 +219,10 @@ export function openSensorLink(initialAuth: LinkAuth, handlers: LinkHandlers): S
         return;
       }
       handlers.onState({ kind: "offline" });
+      if ("deviceToken" in auth) {
+        failures += 1;
+        handlers.onLost?.(failures);
+      }
       retry.schedule();
     });
   };

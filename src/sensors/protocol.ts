@@ -125,6 +125,17 @@ export const COMPUTER_DEVICE_ID = "computer";
 /** How Varys names that device. */
 export const COMPUTER_DEVICE_NAME = "This computer";
 
+/**
+ * The other ways a page can reach this computer, e.g. https://anns-mac.local:8443 and
+ * https://192.168.1.20:8443: a phone whose way stops working (the computer was renamed, or got
+ * another address) tries the others.
+ */
+const origins = z.exactOptional(
+  z
+    .array(z.string().check(z.regex(/^https:\/\/[A-Za-z0-9.:[\]-]+$/), z.maxLength(100)))
+    .check(z.maxLength(16)),
+);
+
 /** JSON messages the server sends to a sensor page. */
 export const sensorServerMessage = z.discriminatedUnion("type", [
   z.object({
@@ -132,8 +143,9 @@ export const sensorServerMessage = z.discriminatedUnion("type", [
     deviceId: z.string(),
     name: z.string(),
     deviceToken: token,
+    origins,
   }),
-  z.object({ type: z.literal("welcome"), deviceId: z.string(), name: z.string() }),
+  z.object({ type: z.literal("welcome"), deviceId: z.string(), name: z.string(), origins }),
   z.object({ type: z.literal("rejected"), reason: rejectionReason }),
   z.object({ type: z.literal("revoked") }),
   /** Varys's side of the call, answering the offer with the same id. */

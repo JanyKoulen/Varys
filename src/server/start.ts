@@ -127,6 +127,11 @@ export interface StartOptions {
    * covers too: it stays the same when the address changes.
    */
   localName?: string;
+  /**
+   * Looks the computer's name up again, e.g. after the user renamed it in System Settings, so
+   * the certificate and the phones follow; the name never changes while Varys runs unless given.
+   */
+  findLocalName?: () => Promise<string | undefined>;
   /** This computer trusts Varys's certificate, so its console can be HTTPS too. */
   secureConsole?: boolean;
   /** How added devices are reached; for tests. */
@@ -255,8 +260,10 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
       : lanNetwork();
   const network = currentNetwork();
   let addresses = network.addresses;
+  /** This computer's name on the local network, as it is now. */
+  let currentName = options.localName;
   const certificateFor = (list: readonly string[]) => ({
-    hostnames: ["localhost", ...(options.localName === undefined ? [] : [options.localName])],
+    hostnames: ["localhost", ...(currentName === undefined ? [] : [currentName])],
     addresses: ["127.0.0.1", "::1", ...list],
   });
 
@@ -283,6 +290,11 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
   let port = options.port ?? DEFAULT_PORT;
   const sensorUrls = () =>
     addresses.map((address) => `https://${formatHost(address)}:${port}/sensor/`);
+  /** Every way a phone can reach this computer now: by its name, then by each address. */
+  const origins = () =>
+    [...(currentName === undefined ? [] : [currentName]), ...addresses].map(
+      (host) => `https://${formatHost(host)}:${port}`,
+    );
   /** Told when the addresses change, so an open console shows the new one. */
   const addressListeners = new Set<() => void>();
 
@@ -361,9 +373,10 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
     calls: options.calls ?? createWebRtcCalls(),
     ownHosts: () => [
       "localhost",
-      ...(options.localName === undefined ? [] : [options.localName.toLowerCase()]),
+      ...(currentName === undefined ? [] : [currentName.toLowerCase()]),
       ...addresses,
     ],
+    origins,
     log,
   });
   let stopped = false;
@@ -529,7 +542,12 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
 
   const { server, closeSockets, closeAllConnections, setCredentials } = createHttpsServer({
     credentials,
-    ...defined({ localName: options.localName }),
+    localName: () => currentName,
+    // The phone page may check the other ways to reach this computer, on any port.
+    pageOrigins: () =>
+      [...(currentName === undefined ? [] : [currentName]), ...addresses].map(
+        (host) => `https://${formatHost(host)}:*`,
+      ),
     pagesDir: options.pagesDir ?? defaultPagesDir(),
     log,
     consoleKey,
@@ -582,6 +600,15 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
   // comes up beside the Wi-Fi keeps the certificate: phones there accepted that one.
   let following = false;
   const followNetwork = async () => {
+    // The computer renamed in its settings: its new name, which the certificate must cover.
+    const name =
+      options.findLocalName === undefined
+        ? currentName
+        : await options.findLocalName().catch(() => currentName);
+    if (name !== currentName && name !== undefined) {
+      log(`this computer is called ${name} on the network now`);
+      currentName = name;
+    }
     const next = currentNetwork();
     const moved = next.addresses.join() !== addresses.join();
     const covered = credentialsCover(credentials, certificateFor(next.certified));

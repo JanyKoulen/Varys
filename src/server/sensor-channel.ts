@@ -55,6 +55,8 @@ export interface SensorChannelOptions {
    * one of them still has its token there.
    */
   ownHosts?: () => readonly string[];
+  /** The ways a phone can reach this computer now, told to it so it can switch when one stops. */
+  origins?: () => readonly string[];
   authTimeoutMs?: number;
   /** What a socket may send before it paired or said hello; see {@link UNAUTHENTICATED_BYTES}. */
   unauthenticatedBytes?: number;
@@ -211,6 +213,12 @@ export function createSensorChannel(
     return true;
   };
 
+  /** The ways to reach this computer, for a page to keep. */
+  const ways = (): { origins?: string[] } => {
+    const list = options.origins?.() ?? [];
+    return list.length === 0 ? {} : { origins: list.slice(0, 16) };
+  };
+
   const authenticate = async (
     socket: WebSocket,
     send: (message: SensorServerMessage) => void,
@@ -245,7 +253,13 @@ export function createSensorChannel(
         const { device, token } = await options.devices.renew(returning.id, host);
         if (socket.readyState !== socket.OPEN) return undefined;
         options.log(`${device.name} paired again at this computer's new address`);
-        send({ type: "paired", deviceId: device.id, name: device.name, deviceToken: token });
+        send({
+          type: "paired",
+          deviceId: device.id,
+          name: device.name,
+          deviceToken: token,
+          ...ways(),
+        });
         return device;
       }
       const { device, token } = await options.devices.add(message.name);
@@ -255,7 +269,13 @@ export function createSensorChannel(
         return undefined;
       }
       options.log(`paired a new device: ${device.name}`);
-      send({ type: "paired", deviceId: device.id, name: device.name, deviceToken: token });
+      send({
+        type: "paired",
+        deviceId: device.id,
+        name: device.name,
+        deviceToken: token,
+        ...ways(),
+      });
       return device;
     }
     const device = options.devices.authenticate(message.deviceToken);
@@ -264,7 +284,7 @@ export function createSensorChannel(
       socket.close(CLOSE_REJECTED, "Unknown device");
       return undefined;
     }
-    send({ type: "welcome", deviceId: device.id, name: device.name });
+    send({ type: "welcome", deviceId: device.id, name: device.name, ...ways() });
     return device;
   };
 
