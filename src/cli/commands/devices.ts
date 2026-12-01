@@ -146,6 +146,42 @@ async function report(
   );
 }
 
+/** A device's name as one word on a command line: "Kitchen" in double quotes, Living room 55" screen in single. */
+function quoted(name: string): string {
+  return name.includes('"') && !name.includes("'")
+    ? `'${name}'`
+    : `"${name.replaceAll('"', '\\"')}"`;
+}
+
+/**
+ * The devices Varys found on the network by itself that no place uses or has picked, each with
+ * the roles it could take: the ones to offer.
+ */
+export function foundNotInUse(
+  places: PlacesResponse["places"],
+): { name: string; roles: ("microphone" | "camera" | "speaker")[] }[] {
+  const inUse = new Set(
+    places.flatMap((place) => [
+      ...Object.values(place.chosen),
+      ...Object.values(place.using).flatMap((device) =>
+        device === undefined ? [] : [device.id, device.name],
+      ),
+    ]),
+  );
+  const found = new Map<string, { name: string; roles: ("microphone" | "camera" | "speaker")[] }>();
+  for (const place of places) {
+    for (const role of ["microphone", "camera", "speaker"] as const) {
+      for (const device of place.options[role]) {
+        if (device.found !== true || inUse.has(device.id) || inUse.has(device.name)) continue;
+        const entry = found.get(device.id) ?? { name: device.name, roles: [] };
+        if (!entry.roles.includes(role)) entry.roles.push(role);
+        found.set(device.id, entry);
+      }
+    }
+  }
+  return [...found.values()];
+}
+
 async function list(context: CommandContext): Promise<number> {
   const { output, client, paths } = context;
   const added = listAddedDevices(parseAppConfig(await readConfigFile(paths.config)).addedDevices);
@@ -161,6 +197,16 @@ async function list(context: CommandContext): Promise<number> {
       const state =
         roles === undefined ? "" : roles.length > 0 ? `: on as ${roles.join(" and ")}` : ": not on";
       output.out(`  ${device.name} (${device.kind})${state}`);
+    }
+  }
+  const found = places === undefined ? [] : foundNotInUse(places);
+  if (found.length > 0) {
+    output.out("Found on the network, not in use yet:");
+    for (const device of found) {
+      const role = device.roles[0] === "microphone" ? "mic" : device.roles[0];
+      output.out(
+        `  ${device.name} (${device.roles.join(" and ")}): varys use ${role} ${quoted(device.name)}`,
+      );
     }
   }
   output.out(

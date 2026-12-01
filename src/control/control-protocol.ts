@@ -270,7 +270,12 @@ export const useRequestSchema = z.object({
   device: z.string().min(1).max(128).exactOptional(),
   place: z.string().min(1).max(64).exactOptional(),
 });
-const roleDevice = z.object({ id: z.string(), name: z.string() });
+const roleDevice = z.object({
+  id: z.string(),
+  name: z.string(),
+  /** Varys found it on the network by itself, rather than the user adding or pairing it. */
+  found: z.boolean().exactOptional(),
+});
 export const useResponseSchema = z.object({
   place: z.string(),
   device: roleDevice.exactOptional(),

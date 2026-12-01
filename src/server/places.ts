@@ -40,6 +40,8 @@ export interface PoolDevice {
    * Google Home app: a pick keeps its id then, which stays.
    */
   namedByDevice?: boolean;
+  /** Whether Varys found it on the network by itself, rather than the user adding or pairing it. */
+  found?: boolean;
 }
 
 export interface PlaceState {

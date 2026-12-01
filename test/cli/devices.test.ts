@@ -184,6 +184,25 @@ describe("varys devices", () => {
     expect(result.out).toContain("Echo (program): not on");
   });
 
+  it("offers the devices Varys found on the network that nothing uses yet", async () => {
+    const tv = { id: "cast-bb22", name: 'Living room 55" screen', found: true };
+    const mini = { id: "cast-aa11", name: "Hall speaker", found: true };
+    const home = {
+      ...placeWith([]),
+      chosen: { speaker: "Hall speaker" },
+      using: { speaker: mini },
+      options: { microphone: [], camera: [], speaker: [mini, tv] },
+    };
+    const result = await devices([], () => [home]);
+    expect(result.out).toContain("Found on the network, not in use yet:");
+    expect(result.out).toContain(`Living room 55" screen (speaker): varys use speaker 'Living room 55" screen'`);
+    expect(result.out).not.toContain("Hall speaker (speaker)");
+    const none = await devices([], () => [
+      { ...home, chosen: {}, using: {}, options: { ...home.options, speaker: [] } },
+    ]);
+    expect(none.out).not.toContain("Found on the network");
+  });
+
   it("takes a device out by its name", async () => {
     await devices(["add", "camera", "Front door", "--url", "rtsp://cam/1"]);
     const result = await devices(["remove", "front", "door"]);

@@ -128,7 +128,7 @@ export interface RunningServer {
   /** Follows a change to the devices config.json adds, without a restart. */
   setAddedDevices(added: AddedDevices): void;
   /** The Cast speakers in config.json, found or not, then the others found on the network. */
-  castSpeakers(): { id: string; name: string; namedByDevice?: boolean }[];
+  castSpeakers(): { id: string; name: string; namedByDevice?: boolean; found?: boolean }[];
   /** Whether a device is sending camera and microphone; undefined while it isn't connected. */
   sensorStatus(deviceId: string): SensorStatus | undefined;
   /** One-time links a phone opens to pair, one per address, as the console's QR code has. */
@@ -273,7 +273,13 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
   /** The Cast speakers in config.json, found or not, then the others found on the network. */
   const castSpeakerList = () =>
     [...castSpeakers.listed(), ...castSpeakers.list().filter((speaker) => !speaker.listed)].map(
-      ({ id, name, namedByDevice }) => ({ id, name, ...(namedByDevice ? { namedByDevice } : {}) }),
+      ({ id, name, namedByDevice, listed }) => ({
+        id,
+        name,
+        ...(namedByDevice ? { namedByDevice } : {}),
+        // Not in config.json: Varys found it by itself, and offers it.
+        ...(listed ? {} : { found: true }),
+      }),
     );
   const places = createPlaces({
     places: options.places ?? {},
