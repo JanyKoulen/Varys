@@ -389,8 +389,9 @@ export async function createSim(options: SimOptions) {
     watching,
     onOpen: () => conversationTasks.delegate()?.warm(),
     onUnsaid: (answer) => conversationTasks.unsaid(answer),
-    onClose: () => {
+    onClose: (deviceId) => {
       app?.switchboard.conversationEnded();
+      app?.afterConversation(deviceId);
       conversationTasks.ended();
       // What the conversation taught Claude goes into the profile, quietly.
       void conversationTasks.delegate()?.remember();
@@ -530,6 +531,8 @@ export async function createSim(options: SimOptions) {
     /** Picks a device for a role, as the console, `varys use` or "use the ... speaker" do. */
     use: (role: Role, device: string | undefined, place?: string) =>
       places.choose(role, device, place),
+    /** A device goes away, e.g. a speaker unplugged or off the Wi-Fi. */
+    unplug: (deviceId: string) => phoneOf(deviceId).unplug(),
     wait,
     /**
      * Waits `ms` of scene time in half-second steps. While `reading()` holds, each step first

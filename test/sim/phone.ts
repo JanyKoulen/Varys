@@ -123,6 +123,11 @@ export function createPhone(
     hangUp(): void {
       clearInterval(call);
     },
+    /** The device goes away, e.g. unplugged or off the Wi-Fi. */
+    unplug(): void {
+      clearInterval(call);
+      sensor.detach();
+    },
   };
 }
 

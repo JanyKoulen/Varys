@@ -66,6 +66,7 @@ import { takePhoto } from "../vision/photos.js";
 import type { Speech, SpeechStart } from "../voice/speech.js";
 import { createApprovals, type RunningTask } from "./approvals.js";
 import { createAsking } from "./asking.js";
+import { createMissingDevices } from "./missing-devices.js";
 import { createNewDevices, KNOWN_DEVICES_FILE } from "./new-devices.js";
 import { createSessionHooks } from "./session-hooks.js";
 import { createSpeaking } from "./speaking.js";
@@ -82,6 +83,9 @@ const alreadyTalking =
   "The user is already talking with Varys right now and has been greeted. Don't greet or " +
   "welcome them again: say only what is new and worth hearing, briefly, or set ok to false " +
   "if nothing is.";
+
+/** A pause after a conversation ends, so what Varys says next isn't said over its last words. */
+const AFTER_CONVERSATION_MS = 1500;
 
 export interface Device {
   id: string;
@@ -172,6 +176,8 @@ export interface AppParts {
   traceFile?: (text: string) => void;
   devicePollMs?: number;
   routinePollMs?: number;
+  /** The pause after a conversation before Varys says more there; tests take none. */
+  afterConversationMs?: number;
   now?: () => Date;
 }
 
@@ -201,7 +207,10 @@ export interface App {
    * microphones listen for any of them that is a sound.
    */
   waitingFor(): string[];
-  /** A conversation on the device ended: Varys may offer a device new to the home there. */
+  /**
+   * A conversation on the device ended: Varys may say there that a picked device can't be
+   * reached, or offer a device new to the home.
+   */
   afterConversation(deviceId: string): void;
   /** Writes a timestamped line to the terminal and the console's timeline. */
   log(line: string, detail?: ActivityDetail): void;
@@ -657,7 +666,37 @@ export function createApp(parts: AppParts): App {
           file: join(parts.paths.home, KNOWN_DEVICES_FILE),
           log,
           now: () => now().getTime(),
+          // The pause after a conversation is taken once, below, for both.
+          pauseMs: 0,
         });
+  // A device picked for a place that can't be reached is said, once, after a conversation.
+  const missingDevices =
+    parts.places === undefined
+      ? undefined
+      : createMissingDevices({
+          places: parts.places,
+          say: (text, deviceId) => speak(text, deviceId),
+          log,
+          now: () => now().getTime(),
+        });
+  /** After a conversation: a picked device gone is said first, else a new device offered. */
+  /** What Varys says after the last conversation, which stopping waits for. */
+  let afterLast: Promise<void> = Promise.resolve();
+  let stopping = false;
+  const afterConversation = async (deviceId: string) => {
+    await new Promise((resolve) => {
+      // So it isn't said over the conversation's last words.
+      setTimeout(resolve, parts.afterConversationMs ?? AFTER_CONVERSATION_MS).unref?.();
+    });
+    if (stopping) return;
+    try {
+      if (await missingDevices?.afterConversation(deviceId)) return;
+    } catch (error) {
+      log(`telling of a missing device failed: ${errorMessage(error)}`);
+    }
+    if (stopping) return;
+    await newDevices?.afterConversation(deviceId);
+  };
 
   const sessions = createSessionHooks({ agents, shelf, switchboard, approvals, conversation, log });
 
@@ -735,7 +774,9 @@ export function createApp(parts: AppParts): App {
 
   return {
     control,
-    afterConversation: (deviceId) => void newDevices?.afterConversation(deviceId),
+    afterConversation: (deviceId) => {
+      afterLast = afterLast.then(() => afterConversation(deviceId)).catch(() => {});
+    },
     speak,
     startSpeech: (deviceId, options) => startSpeech(deviceId, options),
     stopSpeaking,
@@ -823,6 +864,9 @@ export function createApp(parts: AppParts): App {
       if (newDevices !== undefined) {
         every(60_000, () => newDevices.look(), "noting the devices found");
       }
+      if (missingDevices !== undefined) {
+        every(30_000, async () => missingDevices.look(), "noting the devices gone");
+      }
     },
 
     async stop() {
@@ -844,7 +888,9 @@ export function createApp(parts: AppParts): App {
       for (const listener of parts.listeners) {
         listener.close();
       }
+      stopping = true;
       asking.stop();
+      await afterLast;
       await runner.close();
       await conductor.settled();
       await recent.flush();

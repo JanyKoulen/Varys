@@ -41,6 +41,30 @@ describe("device and place scenes", () => {
     expect(new Set(s.played.map((entry) => entry.device))).toEqual(new Set(["kitchen"]));
   });
 
+  it("the picked speaker unplugged: Varys answers on the phone, then says why once", async () => {
+    const s = await start({ devices: [{ id: "kitchen", name: "Kitchen speaker" }] });
+    await s.use("speaker", "kitchen");
+    s.unplug("kitchen");
+    await s.wait(3 * 60_000);
+    await s.user.says("Hey Varys");
+    await s.wait(500);
+    await s.user.says("what's the weather");
+    await s.wait(60_000);
+
+    expect(s.heard()).toEqual([
+      "chime:",
+      "tts: Twelve degrees and dry.",
+      "tone: closing",
+      "tts: By the way, I can't reach Kitchen speaker, so I'm talking from here for now. Is it switched on?",
+    ]);
+    // The next conversation goes on without it.
+    await s.user.says("Hey Varys");
+    await s.wait(500);
+    await s.user.says("what's the weather");
+    await s.wait(60_000);
+    expect(s.heard().filter((line) => line.includes("By the way"))).toHaveLength(1);
+  });
+
   it("talking near a device that isn't the microphone doesn't reach Varys", async () => {
     const s = await start({ devices: [{ id: "kitchen", name: "Kitchen speaker" }] });
     await s.user.says("Hey Varys", "kitchen");
