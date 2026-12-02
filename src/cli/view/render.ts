@@ -284,7 +284,7 @@ export function renderView(frame: Frame, options: RenderOptions): string[] {
     // The day's tape, while the flow still has room under it.
     const marks = state.today ?? [];
     if (marks.length > 0 && rows - lines.length - 1 - tapeRows >= tapeFlowMin) {
-      lines.push(...box(tapeTitle(), tapeBody(marks, columns - 4, now), columns, paint));
+      lines.push(...box(tapeTitle(marks, now), tapeBody(marks, columns - 4, now), columns, paint));
     }
 
     // The flow fills what is left, its latest steps at the bottom.

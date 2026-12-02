@@ -3,7 +3,7 @@ import type { ViewState } from "../../control/control-protocol.js";
 import { fixed, type Seg } from "./draw.js";
 import type { RenderOptions } from "./frame.js";
 import { pixelPair, type Tone } from "./text.js";
-import { dayClock } from "./words.js";
+import { clock, dayClock } from "./words.js";
 
 export function routinesBody(state: ViewState, now: number): Seg[][] {
   const rows: Seg[][] = state.routines.map((routine) => {
@@ -119,8 +119,39 @@ const markLooks: Record<Mark["kind"], { tone: Tone; rank: number; word: string }
   done: { tone: "agent0", rank: 3, word: "agent done" },
 };
 
-/** The tape covers at least this much of the day, so a quiet morning still reads as a day. */
-const tapeMinMs = 3 * 3_600_000;
+const minute = 60_000;
+
+/** The tape covers at least this long, so a minute of talk doesn't fill the whole line. */
+const tapeMinMs = 5 * minute;
+
+/** Round steps for the time labels, in minutes: they fall on times like 20:45 or 18:00. */
+const labelSteps = [1, 2, 5, 10, 15, 30, 60, 120, 180, 240, 360];
+
+/** Columns from one time label to the next: "20:45" and room to breathe. */
+const labelGap = 12;
+
+/** `at` rounded down to a whole step of the local clock: 20:51 by 15 minutes is 20:45. */
+function roundDown(at: number, stepMinutes: number): number {
+  const date = new Date(at);
+  const minutes = date.getHours() * 60 + date.getMinutes();
+  date.setHours(0, Math.floor(minutes / stepMinutes) * stepMinutes, 0, 0);
+  return date.getTime();
+}
+
+/**
+ * Where the tape starts and how far apart its labels are: from a round time just before the
+ * first thing today, with the smallest round step whose labels still fit the width.
+ */
+function tapeScale(first: number, now: number, columns: number): { from: number; step: number } {
+  const earliest = Math.min(first, now - tapeMinMs);
+  for (const stepMinutes of labelSteps) {
+    const from = roundDown(earliest, stepMinutes);
+    const labels = (now - from) / (stepMinutes * minute);
+    if (labels * labelGap <= columns) return { from, step: stepMinutes * minute };
+  }
+  const widest = labelSteps.at(-1) ?? 60;
+  return { from: roundDown(earliest, widest), step: widest * minute };
+}
 
 export const tapeRows = 4;
 
@@ -128,17 +159,15 @@ export const tapeRows = 4;
 export const tapeFlowMin = 10;
 
 /**
- * TODAY: one line for the day so far, from the hour of the first thing that happened to now.
- * Each column is a stretch of time with a dot for what happened in it; the most telling
- * kind wins: an agent done, then someone seen, then Varys speaking, then something heard.
+ * TODAY: a line from just before the first thing that happened today to now, so the day so far
+ * fills the width whether it is ten minutes or twelve hours long. Each column is a stretch of
+ * time with a dot for what happened in it; the most telling kind wins: an agent done, then
+ * someone seen, then Varys speaking, then something heard. Clock times sit under it.
  */
 export function tapeBody(marks: readonly Mark[], inner: number, now: number): Seg[][] {
-  const first = Math.min(marks[0]?.at ?? now, now - tapeMinMs);
-  const start = new Date(first);
-  start.setMinutes(0, 0, 0);
-  const from = start.getTime();
-  const span = Math.max(1, now - from);
   const columns = Math.max(1, inner);
+  const { from, step } = tapeScale(marks[0]?.at ?? now, now, columns);
+  const span = Math.max(1, now - from);
   const best: (Mark["kind"] | undefined)[] = Array.from({ length: columns }, () => undefined);
   for (const mark of marks) {
     if (mark.at < from || mark.at > now) continue;
@@ -151,17 +180,13 @@ export function tapeBody(marks: readonly Mark[], inner: number, now: number): Se
   const tape: Seg[] = best.map((kind) =>
     kind === undefined ? { text: "─", tone: "faint" } : { text: "●", tone: markLooks[kind].tone },
   );
-  // Hour labels under the tape, where they fit.
+  // Clock times under the tape, on the round steps, where they fit before "now".
   const axis = Array.from({ length: columns }, () => " ");
-  const hours = Math.ceil(span / 3_600_000);
-  const step = Math.max(1, Math.ceil(hours / Math.max(1, Math.floor(columns / 6))));
   let lastEnd = -1;
-  for (let hour = 0; hour <= hours; hour += step) {
-    const at = from + hour * 3_600_000;
-    if (at > now) break;
+  for (let at = from; at < now; at += step) {
     const column = Math.floor(((at - from) / span) * columns);
-    const text = String(new Date(at).getHours()).padStart(2, "0");
-    if (column <= lastEnd || column + text.length > columns - 4) continue;
+    const text = clock(at);
+    if (column <= lastEnd || column + text.length > columns - 5) continue;
     for (let index = 0; index < text.length; index += 1) axis[column + index] = text[index] ?? " ";
     lastEnd = column + text.length;
   }
@@ -169,10 +194,20 @@ export function tapeBody(marks: readonly Mark[], inner: number, now: number): Se
   return [tape, [{ text: axis.join(""), tone: "quiet" }]];
 }
 
-export function tapeTitle(): Seg[] {
-  const legend: Seg[] = (["heard", "said", "seen", "done"] as const).flatMap((kind) => [
-    { text: "  ● ", tone: markLooks[kind].tone },
-    { text: markLooks[kind].word, tone: "faint" as Tone },
-  ]);
-  return [{ text: "TODAY", tone: "brand", bold: true }, ...legend];
+/** "TODAY · since 20:46" and how many of each kind, so the dots read without counting them. */
+export function tapeTitle(marks: readonly Mark[], now: number): Seg[] {
+  const first = marks.find((mark) => mark.at <= now)?.at ?? now;
+  const legend: Seg[] = (["heard", "said", "seen", "done"] as const).flatMap((kind) => {
+    const count = marks.filter((mark) => mark.kind === kind && mark.at <= now).length;
+    return [
+      { text: "  ● ", tone: markLooks[kind].tone },
+      { text: `${markLooks[kind].word} `, tone: "faint" as Tone },
+      { text: String(count), tone: (count === 0 ? "faint" : "ink") as Tone, bold: count > 0 },
+    ];
+  });
+  return [
+    { text: "TODAY", tone: "brand", bold: true },
+    { text: ` · since ${clock(first)}`, tone: "faint" },
+    ...legend,
+  ];
 }

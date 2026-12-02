@@ -665,10 +665,28 @@ describe("the day's tape", () => {
     const lines = render(120, 44, { state: { ...viewState, today } });
     const title = lines.findIndex((line) => line.includes("TODAY"));
     expect(title).toBeGreaterThan(0);
-    expect(lines[title]).toContain("agent done");
+    expect(row(lines, "TODAY")).toContain(
+      "TODAY · since 09:30 ● heard 1 ● said 1 ● seen 1 ● agent done 1",
+    );
     expect((lines[title + 1]?.match(/●/g) ?? []).length).toBe(3);
-    expect(lines[title + 2]).toMatch(/09 .* now/);
+    expect(lines[title + 2]).toMatch(/09:00 .*11:00 .* now/);
     expect(lines.some((line) => line.includes("FLOW"))).toBe(true);
+  });
+
+  it("spreads a few minutes over the whole line, with minute labels", () => {
+    const minute = 60_000;
+    const lately = [
+      { at: viewNow - 5 * minute + 15_000, kind: "done" as const },
+      { at: viewNow - 3 * minute, kind: "heard" as const },
+      { at: viewNow - minute, kind: "said" as const },
+    ];
+    const lines = render(120, 44, { state: { ...viewState, today: lately } });
+    const title = lines.findIndex((line) => line.includes("TODAY"));
+    expect(lines[title]).toContain("since 18:25");
+    const tape = lines[title + 1] ?? "";
+    // Not bunched at the end: the first dot sits in the first tenth of the line.
+    expect(tape.indexOf("●")).toBeLessThan(tape.length / 10);
+    expect(lines[title + 2]).toMatch(/18:25 .*18:27 .* now/);
   });
 
   it("stays out of a short terminal, and of a day with nothing yet", () => {
