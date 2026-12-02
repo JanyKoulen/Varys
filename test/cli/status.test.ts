@@ -44,6 +44,17 @@ async function status(client: Running, version?: CheckoutVersion) {
 }
 
 describe("varys status", () => {
+  it("says why Varys speaks elsewhere while the speaker picked for a place plays something", async () => {
+    const playing = {
+      ...home,
+      chosen: { speaker: "Kitchen speaker" },
+      playing: { id: "cast-kitchen", name: "Kitchen speaker" },
+    };
+    expect((await status(running({ places: async () => [playing] }))).out).toContain(
+      "speaks through Mac speakers while Kitchen speaker plays something else",
+    );
+  });
+
   it("says Varys runs, what hears, sees and speaks in each place, and that no agents are open", async () => {
     expect(await status(running())).toEqual({
       code: 0,

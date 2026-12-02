@@ -20,7 +20,15 @@ function roleSelect(
   );
   const chosen = place.chosen[role];
   const ready = place.options[role];
-  for (const device of ready) select.append(new Option(device.name, device.id));
+  // The chosen speaker plays something, such as music: Varys speaks from another meanwhile.
+  const playing = role === "speaker" ? place.playing : undefined;
+  for (const device of ready) {
+    const label =
+      device.id === playing?.id && using !== undefined
+        ? `${device.name} (playing, so using ${using.name})`
+        : device.name;
+    select.append(new Option(label, device.id));
+  }
   if (chosen !== undefined) {
     const match = ready.find((device) => device.id === chosen || device.name === chosen);
     if (match === undefined) {

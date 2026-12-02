@@ -12,11 +12,15 @@ import { stateWords } from "./agents.js";
 type Place = PlacesResponse["places"][number];
 
 /** What hears, sees and speaks in a place, e.g. "hears with Mac microphone, sees nothing". */
-function senses({ using }: Place): string {
+function senses({ using, playing }: Place): string {
+  // Why it isn't the speaker the user picked: that one plays something, such as music.
+  const meanwhile = playing === undefined ? "" : ` while ${playing.name} plays something else`;
   return [
     using.microphone === undefined ? "hears nothing" : `hears with ${using.microphone.name}`,
     using.camera === undefined ? "sees nothing" : `sees with ${using.camera.name}`,
-    using.speaker === undefined ? "says nothing" : `speaks through ${using.speaker.name}`,
+    using.speaker === undefined
+      ? "says nothing"
+      : `speaks through ${using.speaker.name}${meanwhile}`,
   ].join(", ");
 }
 

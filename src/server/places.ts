@@ -60,6 +60,11 @@ export interface PlaceState {
   using: Partial<Record<Role, PoolDevice>>;
   /** Connected devices of this place that could take each role now. */
   options: Record<Role, PoolDevice[]>;
+  /**
+   * The place's chosen speaker while it plays something else, such as music, and Varys speaks
+   * from another one meanwhile so it isn't cut off.
+   */
+  playing?: PoolDevice;
 }
 
 /** A device Varys found on the network by itself that no place uses or has picked. */
@@ -464,15 +469,13 @@ export function createPlaces(options: PlacesOptions): Places {
   };
 
   /** The place's chosen speaker, when it is busy and the place speaks elsewhere meanwhile. */
-  const busyChosen = (place: string): string | undefined => {
+  const busyChosen = (place: string): PoolDevice | undefined => {
     const chosen = settings.get(place)?.speaker;
     if (chosen === undefined) return undefined;
     const device = matchDevice(chosen, members(place), "speaker").find(
       (each) => options.busy?.(each.id) === true,
     );
-    return device === undefined || device.id === using.get(place)?.speaker?.id
-      ? undefined
-      : device.id;
+    return device === undefined || device.id === using.get(place)?.speaker?.id ? undefined : device;
   };
 
   const feedMicrophone = (place: string) => {
@@ -567,7 +570,15 @@ export function createPlaces(options: PlacesOptions): Places {
           if (ref !== undefined) chosen[role] = shownRef(ref, all);
           able[role] = own.filter((device) => capable(device, role));
         }
-        return { id, name: nameOf(id), chosen, using: { ...using.get(id) }, options: able };
+        const playing = busyChosen(id);
+        return {
+          id,
+          name: nameOf(id),
+          chosen,
+          using: { ...using.get(id) },
+          options: able,
+          ...defined({ playing }),
+        };
       });
     },
     device: (place, role) => using.get(place)?.[role],
@@ -643,7 +654,7 @@ export function createPlaces(options: PlacesOptions): Places {
         if (speaker !== undefined) options.speaking.quieter(speaker, on);
         // The music on the place's own speaker, while Varys speaks elsewhere, goes down too.
         const playing = settings.has(id) ? busyChosen(id) : undefined;
-        if (playing !== undefined) options.speaking.quieter(playing, on);
+        if (playing !== undefined) options.speaking.quieter(playing.id, on);
       },
       onSpeaking(handler) {
         return options.speaking.onSpeaking((deviceId, speaking) => {

@@ -440,7 +440,12 @@ export function createViewSource(parts: ViewSourceParts): ViewSource {
           const using = each.using[role];
           if (using !== undefined) devices[role] = device(using.id, using.name, role);
         }
-        return { id: each.id, name: each.name, devices };
+        return {
+          id: each.id,
+          name: each.name,
+          devices,
+          ...defined({ playing: each.playing?.name }),
+        };
       });
       const tokensToday = parts.tokensToday?.();
       const midnight = new Date(at);

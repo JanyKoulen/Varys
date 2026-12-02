@@ -126,8 +126,10 @@ export function devicesOverlay(panel: DevicePanel, options: RenderOptions, paint
       const picked = index === panel.role;
       const using = place.using[role];
       const chosen = place.chosen[role];
+      // The chosen speaker plays something else, such as music: Varys speaks elsewhere meanwhile.
+      const playing = role === "speaker" && place.playing !== undefined && chosen !== undefined;
       // A device the user chose that isn't there now: Varys uses another until it is.
-      const off = chosen !== undefined && !means(chosen, using);
+      const off = chosen !== undefined && !playing && !means(chosen, using);
       const shown =
         chosen === undefined
           ? "auto"
@@ -145,9 +147,11 @@ export function devicesOverlay(panel: DevicePanel, options: RenderOptions, paint
         { text: picked ? " ▸" : "  ", tone: "listen" },
         ...(off
           ? [{ text: `  off, using ${using?.name ?? "nothing"}`, tone: "bad" as Tone }]
-          : chosen === undefined
-            ? [{ text: `  ${using?.name ?? "none on"}`, tone: "quiet" as Tone }]
-            : []),
+          : playing
+            ? [{ text: `  playing, using ${using?.name ?? "nothing"}`, tone: "quiet" as Tone }]
+            : chosen === undefined
+              ? [{ text: `  ${using?.name ?? "none on"}`, tone: "quiet" as Tone }]
+              : []),
         ...(choices === 0 ? [] : [{ text: `  · ${choices} on`, tone: "faint" as Tone }]),
       ]);
     });

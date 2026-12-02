@@ -108,6 +108,8 @@ const consolePlace = z.object({
   using: perRole(z.exactOptional(roleDevice)),
   /** Connected devices that could take each role. */
   options: perRole(z.array(roleDevice)),
+  /** The chosen speaker while it plays something else and Varys speaks from another. */
+  playing: z.exactOptional(roleDevice),
 });
 export type ConsolePlace = z.infer<typeof consolePlace>;
 

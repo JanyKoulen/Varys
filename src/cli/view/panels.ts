@@ -66,6 +66,10 @@ export function devicesBody(state: ViewState): Seg[][] {
               },
             ]),
       ]);
+      // Why Varys doesn't speak from the speaker picked for the place: it plays something.
+      if (role === "speaker" && place.playing !== undefined) {
+        rows.push([{ text: `       ${place.playing} is playing`, tone: "quiet" }]);
+      }
     }
   }
   if (places.length === 0) rows.push([{ text: "No devices yet.", tone: "quiet" }]);

@@ -107,11 +107,14 @@ describe("places", () => {
       },
     );
     expect(places.device("home", "speaker")).toEqual(mac);
+    // So the view, `varys status` and the console can say why it isn't the one picked.
+    expect(places.list()[0]?.playing).toMatchObject(livingRoom);
     places.speaking.quieter("home", true);
     expect(quieter).toEqual(["mac-audio true", "cast-living-room-speaker true"]);
     busy.clear();
     places.refresh();
     expect(places.device("home", "speaker")).toEqual(livingRoom);
+    expect(places.list()[0]?.playing).toBeUndefined();
   });
 
   it("speaks on a busy speaker when no other can", () => {

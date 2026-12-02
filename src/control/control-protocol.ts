@@ -310,6 +310,8 @@ export const placesResponseSchema = z.object({
         camera: z.array(roleDevice),
         speaker: z.array(roleDevice),
       }),
+      /** The chosen speaker while it plays something else and Varys speaks from another. */
+      playing: roleDevice.exactOptional(),
     }),
   ),
 });
@@ -394,6 +396,8 @@ const viewPlaceSchema = z.object({
   id: z.string(),
   name: z.string(),
   devices: perRole(viewDeviceSchema),
+  /** The name of the chosen speaker while it plays something else and Varys speaks elsewhere. */
+  playing: z.string().exactOptional(),
 });
 /** A small grey picture of what the place's camera sees, row by row, each 0 to 255. */
 const viewEyeSchema = z.object({

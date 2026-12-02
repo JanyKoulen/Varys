@@ -75,6 +75,9 @@ export function createConsoleChannel(options: ConsoleChannelOptions): SocketChan
       chosen: place.chosen,
       using: place.using,
       options: place.options,
+      ...(place.playing === undefined
+        ? {}
+        : { playing: { id: place.playing.id, name: place.playing.name } }),
     })),
   });
   const broadcastPlaces = () => broadcast(placeList());

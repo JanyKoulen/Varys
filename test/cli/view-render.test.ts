@@ -291,6 +291,18 @@ describe("terminal view", () => {
     );
   });
 
+  it("says the place speaks elsewhere while its own speaker plays something", () => {
+    const [desk, ...others] = viewState.places;
+    if (desk === undefined) throw new Error("the fixture has a desk");
+    const state: ViewState = {
+      ...viewState,
+      places: [{ ...desk, playing: "Hall speaker" }, ...others],
+    };
+    expect(render(120, 40, { state }).join("\n")).toMatch(
+      /out +● MacBook *│\n.*│ +Hall speaker is playing/,
+    );
+  });
+
   it("points to o for the console when no camera is on here, never the link itself", () => {
     const [desk, ...others] = viewState.places;
     if (desk === undefined) throw new Error("the fixture has a desk");
@@ -576,6 +588,20 @@ describe("devices panel", () => {
     expect(text).toMatch(/▸ camera +◂ Mac ▸/);
     expect(text).toMatch(/speaker +iPad +off, using Mac/);
     expect(text).toContain("←→ device");
+  });
+
+  it("shows a chosen speaker that plays something as playing, not off", () => {
+    const playing = {
+      ...place,
+      options: {
+        ...place.options,
+        speaker: [...place.options.speaker, { id: "ipad", name: "iPad" }],
+      },
+      playing: { id: "ipad", name: "iPad" },
+    };
+    const text = render(100, 30, { devices: { role: 1, place: playing } }).join("\n");
+    expect(text).toMatch(/speaker +iPad +playing, using Mac/);
+    expect(text).not.toContain("off, using");
   });
 
   it("moves through auto and each device that is on", () => {
