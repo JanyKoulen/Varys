@@ -308,6 +308,8 @@ async function runVarys(
       : {}),
   });
   defer("the server", () => server.close());
+  /** The running app, once it is made; parts started before it reach it through this. */
+  let app: App | undefined;
   // A device added to config.json, by `varys devices add`, an agent or by hand, is used at once.
   const stopFollowing = followAddedDevices({
     path: paths.config,
@@ -352,7 +354,6 @@ async function runVarys(
   if (sight.listener !== undefined) listeners.push(sight.listener);
   status.sees.push(...sight.sees);
 
-  let app: App | undefined;
   /** Watches for the `watch` tool, once they can be made; a conversation can end them early. */
   let watcher: Observer | undefined;
   sight.downloadFaces();

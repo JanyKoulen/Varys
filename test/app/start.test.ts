@@ -92,6 +92,8 @@ describe("varys start", () => {
     expect(lines).toContainEqual(expect.stringMatching(/^ {2}Sees: +off$/));
     expect(lines).toContainEqual(expect.stringMatching(/^ {2}Speaks: +off$/));
     expect(lines).toContainEqual(expect.stringMatching(/things are off: see the ! lines above/));
+    // Every part started before the app reaches it safely, e.g. the look at config.json's devices.
+    expect(lines.join("\n")).not.toMatch(/couldn't read config\.json's devices/);
   });
 
   it("fetches a model that is missing or cut short before the rest starts", async () => {
