@@ -176,3 +176,51 @@ describe("Varys's MCP tools", () => {
     });
   });
 });
+
+describe("the use tool", () => {
+  const using = (reply: Awaited<ReturnType<ControlClient["use"]>>) => {
+    const asked: Parameters<ControlClient["use"]>[0][] = [];
+    const client = {
+      use: async (request: Parameters<ControlClient["use"]>[0]) => {
+        asked.push(request);
+        return reply;
+      },
+    } as unknown as ControlClient;
+    return { client, asked };
+  };
+
+  it("switches the speaker in one call, by a word of the device's name", async () => {
+    const { client, asked } = using({
+      place: "home",
+      device: { id: "cast:2", name: 'Living room 55" screen' },
+      ready: true,
+    });
+    const result = await callTool(client, "use", { role: "speaker", device: "TV" }, userSession);
+    expect(asked).toEqual([{ role: "speaker", device: "TV" }]);
+    expect(result).toEqual({
+      content: [{ type: "text", text: 'Using the speaker of Living room 55" screen now.' }],
+    });
+  });
+
+  it("hands the pick back to Varys for auto, and says when a device isn't on yet", async () => {
+    const auto = using({ place: "home", ready: true });
+    await callTool(auto.client, "use", { role: "camera", device: "auto" }, userSession);
+    expect(auto.asked).toEqual([{ role: "camera" }]);
+    const later = using({
+      place: "home",
+      device: { id: "p", name: "Kitchen phone" },
+      ready: false,
+    });
+    const result = await callTool(
+      later.client,
+      "use",
+      { role: "microphone", device: "phone", place: "home" },
+      userSession,
+    );
+    expect(later.asked).toEqual([{ role: "microphone", device: "phone", place: "home" }]);
+    expect(result.content[0]).toEqual({
+      type: "text",
+      text: "Picked the microphone of Kitchen phone. It isn't on, so Varys uses it once it is.",
+    });
+  });
+});

@@ -144,6 +144,11 @@ export interface AppParts {
    * the moment. Without it, lines are said as the chat marked them.
    */
   judgeMoment?: (line: JudgedLine) => Promise<Moment | undefined>;
+  /**
+   * The live picture of every place, as the `now` tool gives it, for each routine run: which
+   * devices are on and in use, who is in view and what is heard.
+   */
+  room?: () => string;
   /** Tells the app to look at the device list again, e.g. after pairing. */
   onDevicesChange?: (listener: () => void) => Unsubscribe;
   /** Told whether an agent's login worked, so a needed login can be remembered across restarts. */
@@ -529,7 +534,11 @@ export function createApp(parts: AppParts): App {
       }
     },
     onStart: (routine, agent) => log(`running ${routine.name} with ${agentLabel(agent, kinds)}…`),
-    situation: () => (talkingNow() ? alreadyTalking : undefined),
+    situation: () => {
+      const room = parts.room?.() ?? "";
+      const now = room === "" ? "" : `Right now, from Varys's senses:\n${room}`;
+      return [talkingNow() ? alreadyTalking : "", now].filter((each) => each !== "").join("\n\n");
+    },
     onProgress: followProgress,
     record,
     explainFailure: (reply, agent) => failureMessage(reply, agent, kinds),

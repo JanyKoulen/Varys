@@ -299,7 +299,7 @@ const now = tool({
   name: "now",
   annotations: { title: "What Varys senses now", readOnlyHint: true, openWorldHint: false },
   description:
-    'What Varys senses right now, in a few lines and no picture: who is in view and whether it\'s the user, everyday things in view such as a cat or a cup, what the microphone hears, sounds and light in the last minute, what Varys is waiting for, and whether a conversation is open. The cheap first check: before speaking up when the user may be away, and for "is anyone here?", "who\'s there?" or "what was that sound?". For what happened earlier ("did anyone come by while I was out?", "did the doorbell ring?"), set minutes: it then lists comings and goings, sounds and things seen with their clock times. Use look to see the picture.',
+    'What Varys senses right now, in a few lines and no picture: the speaker, microphone and camera in use and which others are on, who is in view and whether it\'s the user, everyday things in view such as a cat or a cup, what the microphone hears, sounds and light in the last minute, what Varys is waiting for, and whether a conversation is open. The cheap first check: before speaking up when the user may be away, and for "is anyone here?", "who\'s there?" or "what was that sound?". For what happened earlier ("did anyone come by while I was out?", "did the doorbell ring?"), set minutes: it then lists comings and goings, sounds and things seen with their clock times. Use look to see the picture.',
   args: z.object({
     place: z
       .string()
@@ -322,6 +322,50 @@ const now = tool({
       await client.now({
         ...defined({ place: args.place, minutes: args.minutes }),
       }),
+    );
+  },
+});
+
+const use = tool({
+  name: "use",
+  annotations: {
+    title: "Pick a speaker, microphone or camera",
+    readOnlyHint: false,
+    destructiveHint: false,
+    openWorldHint: false,
+  },
+  description:
+    'Pick the speaker, microphone or camera Varys uses, from the devices now lists, e.g. "talk to me through the TV" is role speaker, device "TV". Takes effect at once and is kept until changed. device "auto" lets Varys pick one that is on.',
+  args: z.object({
+    role: z.enum(["speaker", "microphone", "camera"]).describe("Which kind of device to pick"),
+    device: z
+      .string()
+      .min(1)
+      .max(128)
+      .describe(
+        'The device\'s name as now lists it, or a word of it such as "TV"; "auto" to let Varys pick',
+      ),
+    place: z
+      .string()
+      .min(1)
+      .max(64)
+      .exactOptional()
+      .describe("Only this place; omit for the first"),
+  }),
+  audience: "everyone",
+  async run(args, client) {
+    const auto = /^(auto|automatic)$/i.test(args.device);
+    const choice = await client.use({
+      role: args.role,
+      ...defined({ device: auto ? undefined : args.device, place: args.place }),
+    });
+    if (choice.device === undefined) {
+      return text(`The ${args.role} is automatic now: Varys uses one that is on.`);
+    }
+    return text(
+      choice.ready
+        ? `Using the ${args.role} of ${choice.device.name} now.`
+        : `Picked the ${args.role} of ${choice.device.name}. It isn't on, so Varys uses it once it is.`,
     );
   },
 });
@@ -689,6 +733,7 @@ export const tools: readonly Tool[] = [
   say,
   look,
   now,
+  use,
   watch,
   ask,
   learn,

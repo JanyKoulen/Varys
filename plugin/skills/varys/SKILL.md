@@ -20,7 +20,8 @@ isn't available. If a tool says Varys isn't running, tell the user in your norma
 |---|---|---|
 | Speak a short line | `say` | `varys say "The build is green."` |
 | Ask out loud, get the spoken answer | `ask` | `varys ask "Which branch?"` |
-| Who is here, what was heard, what Varys waits for | `now` | `varys now` |
+| Who is here, what was heard, which devices are on, what Varys waits for | `now` | `varys now` |
+| Switch the speaker, microphone or camera ("talk through the TV") | `use` | `varys use speaker TV` |
 | See the room, or take a photo to keep | `look` (`photo: true`) | `varys look [--photo]` prints a JPEG's path |
 | Watch for up to ten minutes, then a summary | `watch` | `varys watch 3m` |
 | Wait once for something, with no tokens used | `when` (`cancel: true` stops it) | `varys when doorbell --say "Someone's at the door."` |
@@ -29,7 +30,7 @@ isn't available. If a tool says Varys isn't running, tell the user in your norma
 
 `say`, `ask`, `look` and `emit` take a device id, and `now`, `watch`, `when` and `learn` a
 place, for one place's speaker, camera or microphone. Without one, Varys picks.
-`varys use <mic|camera|speaker> <device>` changes which device that is (`auto` lets Varys pick).
+`use` changes which device that is (`auto` lets Varys pick).
 `varys camera on` has Varys look through the computer's own camera, no browser tab (`off` stops it).
 `varys devices add` adds a camera or any other device, used at once.
 

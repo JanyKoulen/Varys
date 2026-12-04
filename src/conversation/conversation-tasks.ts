@@ -87,6 +87,11 @@ export interface ConversationTasksParts {
   /** Varys's profile of the user, which every new task gets. */
   profile: () => Promise<string>;
   places: Pick<Places, "choose">;
+  /**
+   * The live picture of every place, as the `now` tool gives it: the devices on and in use, who
+   * is in view and what is heard. Each turn gets it, so the agent doesn't have to look it up.
+   */
+  room?: () => string;
   /** Project folders the user's places name, where a task may start too. */
   placeFolders: () => string[];
   /** The user's projects, so requests about one run in its folder. */
@@ -425,49 +430,60 @@ export function createConversationTasks(parts: ConversationTasksParts): Conversa
       return `This conversation is listed in the user's Claude app as "${todayChat.name}", where they can read it and type in it. To show it to them, open ${todayChat.url}`;
     };
     const home = folder === parts.home;
+    /**
+     * What each turn is told about the user's chats and Varys's own work: all of it on a first
+     * turn, then only what changed.
+     */
+    const chatsBackground = (followUp: boolean): string => {
+      const sessions = sessionsNote(app.agents.list());
+      const today = home ? todayNote() : "";
+      // What happened elsewhere since the last turn: where words went, and what failed, and
+      // what chats said that is kept for when the user checks in.
+      const lately = home
+        ? [untold(), app.switchboard.heldNote()].filter((each) => each !== "").join("\n\n")
+        : "";
+      if (followUp) {
+        // Earlier turns already have the rest. A session the user opened, or one that finished,
+        // since then is news: without it Claude can't pass words to it or say what it answered.
+        if (sessions === toldSessions) return [today, lately].filter(Boolean).join("\n\n");
+        toldSessions = sessions;
+        const how = home
+          ? " To pass something on to one of them, use the varys tell tool, or handoff with same_chat for a project's chat."
+          : "";
+        const open =
+          sessions === ""
+            ? "The user has no open agent sessions now."
+            : `The user's open agent sessions now: ${sessions}${how}`;
+        return [[today, open].join("\n").trim(), lately].filter(Boolean).join("\n\n");
+      }
+      toldSessions = sessions;
+      const status = statusReport(app.agents.list(), app.shelf.entries(), now());
+      // Only the general task hands requests on; a project's task stays in its folder.
+      if (!home) return status;
+      const projects = parts.projects?.list() ?? [];
+      const notes = [status, projectsNote(projects)];
+      const recent = router?.recentProject();
+      if (recent !== undefined) {
+        const name =
+          projects.find((project) => project.folder === recent.folder)?.name ??
+          basename(recent.folder);
+        notes.push(recentProjectNote(name, recent.words, (now() - recent.at) / 60_000));
+      }
+      return [today, ...notes, lately].filter((each) => each !== "").join("\n\n");
+    };
+    /** The live picture of every place, on every turn: it changes between turns. */
+    const roomNote = (): string => {
+      const room = parts.room?.() ?? "";
+      return room === "" ? "" : `Right now, from Varys's senses:\n${room}`;
+    };
     const delegate = createVoiceDelegate({
       agent,
       tools: parts.tools,
       // Varys says the answer as it is written, and records it then.
       recent: { ...app.recent, recordSpoken: () => {} },
       profile: parts.profile,
-      background: (followUp) => {
-        const sessions = sessionsNote(app.agents.list());
-        const today = home ? todayNote() : "";
-        // What happened elsewhere since the last turn: where words went, and what failed, and
-        // what chats said that is kept for when the user checks in.
-        const lately = home
-          ? [untold(), app.switchboard.heldNote()].filter((each) => each !== "").join("\n\n")
-          : "";
-        if (followUp) {
-          // Earlier turns already have the rest. A session the user opened, or one that finished,
-          // since then is news: without it Claude can't pass words to it or say what it answered.
-          if (sessions === toldSessions) return [today, lately].filter(Boolean).join("\n\n");
-          toldSessions = sessions;
-          const how = home
-            ? " To pass something on to one of them, use the varys tell tool, or handoff with same_chat for a project's chat."
-            : "";
-          const open =
-            sessions === ""
-              ? "The user has no open agent sessions now."
-              : `The user's open agent sessions now: ${sessions}${how}`;
-          return [[today, open].join("\n").trim(), lately].filter(Boolean).join("\n\n");
-        }
-        toldSessions = sessions;
-        const status = statusReport(app.agents.list(), app.shelf.entries(), now());
-        // Only the general task hands requests on; a project's task stays in its folder.
-        if (!home) return status;
-        const projects = parts.projects?.list() ?? [];
-        const notes = [status, projectsNote(projects)];
-        const recent = router?.recentProject();
-        if (recent !== undefined) {
-          const name =
-            projects.find((project) => project.folder === recent.folder)?.name ??
-            basename(recent.folder);
-          notes.push(recentProjectNote(name, recent.words, (now() - recent.at) / 60_000));
-        }
-        return [today, ...notes, lately].filter((each) => each !== "").join("\n\n");
-      },
+      background: (followUp) =>
+        [roomNote(), chatsBackground(followUp)].filter((each) => each !== "").join("\n\n"),
       trace: (line) => app.trace(line),
       record: (text) => app.record(text),
       ...(home && parts.day !== undefined

@@ -20,6 +20,7 @@ export const ownRunTools = [
   "ask",
   "look",
   "now",
+  "use",
   "watch",
   "when",
   "learn",

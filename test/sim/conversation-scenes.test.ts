@@ -96,7 +96,7 @@ describe("conversation scenes", () => {
       ["write an email to my sister", undefined],
     ]);
     // The new task gets what is going on in the place as background.
-    expect(s.tasks[0]?.prompt).toContain("What is going on in this place");
+    expect(s.tasks[0]?.prompt).toContain("What is going on, from Varys");
     expect(s.heard()).toEqual([
       "chime:",
       "tts: On it.",
@@ -148,7 +148,7 @@ describe("conversation scenes", () => {
       ["make it shorter", "session"],
     ]);
     // A follow-up continues the session: the profile and background aren't sent again.
-    expect(s.tasks[1]?.prompt).not.toContain("What is going on in this place");
+    expect(s.tasks[1]?.prompt).not.toContain("What is going on, from Varys");
     expect(s.heard()).toContain("tts: Done, it's two lines now.");
     // The live voice isn't told what Claude said, so it never says it again.
     expect(s.live[0]?.notes).toEqual([]);

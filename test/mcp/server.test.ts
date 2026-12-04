@@ -680,7 +680,7 @@ describe("MCP handler", () => {
     expect(calls).toEqual([]);
   });
 
-  it("lists say, look, now, watch, ask, learn, checkin, emit and when", async () => {
+  it("lists say, look, now, use, watch, ask, learn, checkin, emit and when", async () => {
     const handle = createMcpHandler({ client: fakeClient().client, version: "0" });
     const response = (await handle(call(1, "tools/list"))) as {
       result: { tools: { name: string }[] };
@@ -689,6 +689,7 @@ describe("MCP handler", () => {
       "say",
       "look",
       "now",
+      "use",
       "watch",
       "ask",
       "learn",

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { DeviceState } from "../../src/conversation/conductor.js";
 import { createEventBus } from "../../src/core/event-bus.js";
-import { ago, createMoment, type MomentParts } from "../../src/senses/moment.js";
+import { ago, createMoment, devicesLine, type MomentParts } from "../../src/senses/moment.js";
 
 const start = new Date(2026, 10, 11, 21, 30, 0).getTime();
 const iso = (at: number) => new Date(at).toISOString();
@@ -25,6 +25,11 @@ function setup(overrides: Partial<MomentParts> = {}) {
           using: {
             camera: { id: "desk-cam", name: "Desk camera" },
             microphone: { id: "mac", name: "MacBook microphone" },
+          },
+          options: {
+            speaker: [],
+            microphone: [{ id: "mac", name: "MacBook microphone" }],
+            camera: [{ id: "desk-cam", name: "Desk camera" }],
           },
         },
       ],
@@ -63,6 +68,7 @@ describe("the live picture of the moment", () => {
     expect(moment.describe()).toBe(
       [
         "At 21:30 in home:",
+        "- Speaker: none on. Microphone: MacBook microphone. Camera: Desk camera.",
         "- In view (Desk camera): nobody, since Varys started at 21:30.",
         "- Hears (MacBook microphone): speech, music.",
         "- Last minute: no sound recognized.",
@@ -91,6 +97,7 @@ describe("the live picture of the moment", () => {
     expect(moment.describe()).toBe(
       [
         "At 21:41 in home:",
+        "- Speaker: none on. Microphone: MacBook microphone. Camera: Desk camera.",
         "- In view (Desk camera): someone, since 21:40. Varys recognizes the user's face, facing the camera.",
         "- Hears (MacBook microphone): speech, music.",
         "- Last minute: heard a doorbell (92% sure) 20 s ago; the light came on 15 s ago.",
@@ -161,10 +168,10 @@ describe("the live picture of the moment", () => {
       at: iso(advance(5_000)),
     });
     const lines = moment.describe("home").split("\n");
-    expect(lines[1]).toBe(
+    expect(lines[2]).toBe(
       "- In view (Desk camera): nobody, since Varys started at 21:30. Also in view: a cat, 2 cups.",
     );
-    expect(lines[3]).toBe(
+    expect(lines[4]).toBe(
       "- Last minute: saw a cat come into view (1 in view, 82% sure) 5 s ago; saw the last car leave the view 0 s ago.",
     );
     // A camera that is off shows nothing it saw before.
@@ -204,10 +211,22 @@ describe("the live picture of the moment", () => {
     expect(quiet.moment.describe()).toContain(
       "Hears (MacBook microphone): nothing that stands out.",
     );
-    const bare = setup({ places: { list: () => [{ id: "garage", name: "garage", using: {} }] } });
+    const bare = setup({
+      places: {
+        list: () => [
+          {
+            id: "garage",
+            name: "garage",
+            using: {},
+            options: { speaker: [], microphone: [], camera: [] },
+          },
+        ],
+      },
+    });
     expect(bare.moment.describe()).toBe(
       [
         "At 21:30 in garage:",
+        "- Speaker: none on. Microphone: none on. Camera: none on.",
         "- No camera, so Varys can't see who is there.",
         "- No microphone.",
         "- Last minute: no sound recognized.",
@@ -301,7 +320,7 @@ describe("looking back further than the last minute", () => {
       bus.publish({ type: "person_entered", deviceId: "home", at: iso(advance(30_000)) });
       bus.publish({ type: "person_left", deviceId: "home", at: iso(advance(30_000)) });
     }
-    const line = moment.describe(undefined, { minutes: 60 }).split("\n")[3] ?? "";
+    const line = moment.describe(undefined, { minutes: 60 }).split("\n")[4] ?? "";
     expect(line).toMatch(
       /^- Last 60 minutes \(Varys started at 21:30\), the latest 20 of 50: someone came into view at /,
     );
@@ -315,5 +334,44 @@ describe("moment wording", () => {
     expect(ago(400)).toBe("0 s ago");
     expect(ago(89_000)).toBe("89 s ago");
     expect(ago(150_000)).toBe("3 min ago");
+  });
+});
+
+describe("the devices line", () => {
+  const mac = { id: "mac", name: "Mac speakers and mic" };
+  const mini = { id: "cast:1", name: "Hall speaker", model: "Google Home Mini", found: true };
+  const tv = { id: "cast:2", name: 'Living room 55" screen', model: "TV", found: true };
+
+  it("says what each role uses and what else is on, with what a device is", () => {
+    expect(
+      devicesLine({
+        using: { speaker: mac, microphone: mac },
+        options: { speaker: [mac, mini, tv], microphone: [mac], camera: [] },
+      }),
+    ).toBe(
+      'Speaker: Mac speakers and mic; also on: Hall speaker [Google Home Mini], Living room 55" screen [TV]. Microphone: Mac speakers and mic. Camera: none on.',
+    );
+  });
+
+  it("says when the picked speaker plays something else", () => {
+    expect(
+      devicesLine({
+        using: { speaker: mac },
+        options: { speaker: [mac, mini, tv], microphone: [], camera: [] },
+        playing: mini,
+      }),
+    ).toContain(
+      'Speaker: Mac speakers and mic, while Hall speaker [Google Home Mini] plays something else; also on: Living room 55" screen [TV].',
+    );
+  });
+
+  it("leaves out a model the name already says", () => {
+    const named = { id: "cast:3", name: "Kitchen TV", model: "TV" };
+    expect(
+      devicesLine({
+        using: { speaker: named },
+        options: { speaker: [named], microphone: [], camera: [] },
+      }),
+    ).toMatch(/^Speaker: Kitchen TV\./);
   });
 });

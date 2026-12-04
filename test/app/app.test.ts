@@ -118,6 +118,18 @@ describe("app", () => {
     });
   });
 
+  it("tells a routine run which devices are on and who is here", async () => {
+    const { bus, agent } = await setup({
+      routines: { "walk-in": walkIn },
+      overrides: { room: () => "At 08:30 in home:\n- Speaker: Hall speaker [Google Home Mini]." },
+    });
+    bus.publish({ type: "person_entered", deviceId: "phone", at });
+    await eventually(() => expect(agent.requests).toHaveLength(1));
+    expect(agent.requests[0]?.prompt).toContain(
+      "Right now, from Varys's senses:\nAt 08:30 in home:\n- Speaker: Hall speaker [Google Home Mini].",
+    );
+  });
+
   it("drops a short reply that would only be heard long after it was ready", async () => {
     let clock = 0;
     let release = () => {};

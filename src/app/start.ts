@@ -398,6 +398,8 @@ async function runVarys(
   projectRefresh.unref();
   defer("listing projects", () => clearInterval(projectRefresh));
   // Claude's side of conversations: Varys's own folder, and projects where a task starts.
+  /** The live picture of the room, once the senses are up. */
+  let room = () => "";
   const tasks = createConversationTasks({
     projects,
     savedSessions: (folder) => savedSessions(folder),
@@ -421,6 +423,7 @@ async function runVarys(
     tools: config.agent.conversationTools,
     profile: () => readProfile(join(paths.memory, profileFileName)),
     places: server.places,
+    room: () => room(),
     placeFolders: () =>
       Object.values(config.places).flatMap((place) =>
         place.folders === "all" ? [] : place.folders,
@@ -506,9 +509,8 @@ async function runVarys(
   // so it never waits behind a conversation or a routine.
   const judgeAgent =
     ownAgent === undefined ? undefined : agents(config, kinds, paths.agent, language)[ownAgent];
-  /** The live picture of the room, once the senses are up. */
-  let room = () => "";
   app = createApp({
+    room: () => room(),
     ...(judgeAgent === undefined
       ? {}
       : {

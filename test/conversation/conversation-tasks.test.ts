@@ -47,6 +47,8 @@ function setup(
     visible?: boolean;
     startVisible?: Agent["startVisible"];
     day?: DayBook;
+    /** The live picture of the places, as the `now` tool gives it. */
+    room?: () => string;
   } = {},
 ) {
   const runs: { folder: string; request: AgentRequest }[] = [];
@@ -160,6 +162,7 @@ function setup(
       ? {}
       : { visibleChats: async () => options.visible ?? false }),
     ...(options.day === undefined ? {} : { day: options.day }),
+    ...(options.room === undefined ? {} : { room: options.room }),
   });
   return { tasks, runs, told, spoken, chats, warmed, traced, visibleStarts, expected, titled };
 }
@@ -230,6 +233,39 @@ describe("today's chat in the Claude app", () => {
     expect(prompts[0]).toContain(`To show it to them, open ${url}`);
     expect(prompts[0]).toContain(`listed in the user's Claude app as "Varys, `);
     expect(prompts[1]).not.toContain(url);
+  });
+});
+
+describe("the live picture on every turn", () => {
+  it("tells each turn which devices are on and who is here, as it is then", async () => {
+    const prompts: string[] = [];
+    const agent: Agent = {
+      name: "claude-code",
+      available: async () => ({ ok: true }),
+      run: async () => ({ ok: true, spoken: "Cold." }),
+      openSession: () => ({
+        alive: true,
+        send: async (turn) => {
+          prompts.push(turn.prompt);
+          return { ok: true, spoken: "Done.", sessionId: "day-1" };
+        },
+        close: async () => {},
+      }),
+    };
+    let speaker = 'Mac speakers; also on: Living room 55" screen [TV]';
+    const t = setup({
+      agent: () => agent,
+      room: () => `At 20:56 in home:\n- Speaker: ${speaker}.`,
+    });
+    const delegate = t.tasks.delegate();
+    await delegate?.("speak from the TV");
+    speaker = 'Living room 55" screen [TV]; also on: Mac speakers';
+    await delegate?.("is it on the TV now?");
+    expect(prompts[0]).toContain(
+      "Right now, from Varys's senses:\nAt 20:56 in home:\n- Speaker: Mac speakers; also on: Living room 55\" screen [TV].",
+    );
+    // A follow-up gets the picture again, as it is now, though nothing else changed.
+    expect(prompts[1]).toContain('- Speaker: Living room 55" screen [TV]; also on: Mac speakers.');
   });
 });
 

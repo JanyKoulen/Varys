@@ -4,7 +4,7 @@ import type { EventBus, Unsubscribe } from "../core/event-bus.js";
 import { placeOf, type VarysEvent } from "../core/events.js";
 import { objectEventText, objectWords } from "../core/objects.js";
 import { soundKind, soundStoppedAfter, soundSureness, stoppedSound } from "../core/sounds.js";
-import type { PlaceState } from "../server/places.js";
+import type { PlaceState, PoolDevice, Role } from "../server/places.js";
 import type { FacesInView } from "./faces-in-view.js";
 
 // The live picture of the moment, fused from what each sense already knows: who is in view
@@ -14,7 +14,7 @@ import type { FacesInView } from "./faces-in-view.js";
 
 export interface MomentParts {
   bus: Pick<EventBus, "subscribeAll">;
-  places: { list(): Pick<PlaceState, "id" | "name" | "using">[] };
+  places: { list(): Pick<PlaceState, "id" | "name" | "using" | "options" | "playing">[] };
   /** Whether a device is connected, and its camera and microphone are on. */
   sensorStatus?: (deviceId: string) => { camera: boolean; microphone: boolean } | undefined;
   conductor: Pick<Conductor, "state" | "mic">;
@@ -74,6 +74,43 @@ const maxLookBackEntries = 20;
 export function ago(ms: number): string {
   const seconds = Math.max(0, Math.round(ms / 1000));
   return seconds < 90 ? `${seconds} s ago` : `${Math.round(seconds / 60)} min ago`;
+}
+
+/** The roles as the live picture names them, the speaker first: it is what users switch most. */
+const deviceRoles: readonly [Role, string][] = [
+  ["speaker", "Speaker"],
+  ["microphone", "Microphone"],
+  ["camera", "Camera"],
+];
+
+/** "Living room 55\" screen [TV]": a device's name, and what it is when the name doesn't say. */
+function deviceWords(device: PoolDevice): string {
+  const model = device.model;
+  if (model === undefined || device.name.toLowerCase().includes(model.toLowerCase())) {
+    return device.name;
+  }
+  return `${device.name} [${model}]`;
+}
+
+/**
+ * What each role uses in a place and what else could take it now, in one line, so an agent asked
+ * to "talk through the TV" knows the devices without looking them up.
+ */
+export function devicesLine(place: Pick<PlaceState, "using" | "options" | "playing">): string {
+  return deviceRoles
+    .map(([role, label]) => {
+      const using = place.using[role];
+      const playing = role === "speaker" ? place.playing : undefined;
+      const others = place.options[role]
+        .filter((device) => device.id !== using?.id && device.id !== playing?.id)
+        .map(deviceWords);
+      const now = using === undefined ? "none on" : deviceWords(using);
+      const busy =
+        playing === undefined ? "" : `, while ${deviceWords(playing)} plays something else`;
+      const also = others.length === 0 ? "" : `; also on: ${others.join(", ")}`;
+      return `${label}: ${now}${busy}${also}.`;
+    })
+    .join(" ");
 }
 
 /** "a doorbell", or the label for any other sound, e.g. "microwave oven". */
@@ -265,6 +302,7 @@ export function createMoment(parts: MomentParts): Moment {
         .map((place) =>
           [
             `At ${clockTime(at)} in ${place.name}:`,
+            `- ${devicesLine(place)}`,
             `- ${inView(place, at)}`,
             `- ${hears(place)}`,
             `- ${lookBack(place.id, at, minutes)}`,
