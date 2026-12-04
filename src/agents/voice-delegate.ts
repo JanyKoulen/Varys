@@ -12,7 +12,7 @@ import type {
 } from "../core/providers.js";
 import { answerBlock, traceBlock } from "../core/trace.js";
 import { type DayBook, dayChatName, type SavedDay } from "../memory/day-session.js";
-import { profileFileName, profileRules } from "../memory/profile.js";
+import { profileFileName, profileRules, waysRules } from "../memory/profile.js";
 import type { RecentEvents } from "../memory/recent-events.js";
 import { conversationPrompt } from "./conversation-prompt.js";
 import { spokenFailure } from "./spoken-failure.js";
@@ -141,6 +141,7 @@ export const rememberPrompt = [
   "such as something they asked you to come back to, can be one short dated line there: that",
   "is all of today that the next day's conversation starts with.",
   profileRules,
+  waysRules,
   "Either way, finish with ok set to false and nothing to say: the user won't hear this turn.",
 ].join("\n");
 

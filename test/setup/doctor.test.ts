@@ -164,7 +164,7 @@ describe("doctor", () => {
       "✓ Local models installed (1)",
       "✓ 1 routine OK: walk-in",
       "- walk-in runs with Claude Code on haiku",
-      "✓ Profile: 10 of 2000 characters",
+      "✓ Profile: 10 of 3500 characters",
       "✓ Knows your voice (4 samples)",
       "✓ Knows your face (5 samples)",
       "✓ Camera on: This computer, Kitchen phone",
@@ -423,7 +423,7 @@ describe("doctor", () => {
       cli: ["node", "/old/varys/main.js"],
       say: () => {},
     });
-    await writeFile(join(memory, "profile.md"), "x".repeat(2500));
+    await writeFile(join(memory, "profile.md"), "x".repeat(4000));
     await writeFile(join(routines, "broken.md"), "---\non: schedule\n---\nHi\n");
 
     const problems = await doctor(
@@ -453,7 +453,7 @@ describe("doctor", () => {
       "  Fix: run `varys hooks install`.",
       "! 1 routine has problems.",
       "  Fix: run `varys check`.",
-      "! The profile is 2500 characters; only the first 2000 reach the agent.",
+      "! The profile is 4000 characters; only the first 3500 reach the agent.",
       `  Fix: shorten ${join(memory, "profile.md")}.`,
     ]);
     expect(lines.join("\n")).toContain("Varys isn't running.");
