@@ -153,7 +153,7 @@ describe("routinePrompt", () => {
     expect(withAsk).toContain("ask the user out loud with the varys ask tool");
   });
 
-  it("has a routine try a step that failed for a moment again before it gives up", () => {
+  it("has a routine try a step that failed for a moment again, and another way when waiting won't help", () => {
     const withTools = (tools: ToolGrant[]) =>
       routinePrompt({
         routine: routine("walk-in", { on: "person_entered" }, { tools }),
@@ -161,18 +161,19 @@ describe("routinePrompt", () => {
         digest: "",
       });
     const prompt = withTools([{ kind: "shell", prefix: ["scripts/play.sh"] }]);
-    expect(prompt).toContain("try the same step\nagain after 5 seconds");
-    expect(prompt).toContain("four tries in all");
+    expect(prompt).toContain("When a step fails, read why");
     expect(prompt).toContain("`sleep 5` (then 10, then 20)");
+    // What waiting won't fix isn't repeated: the run finds another way to the same goal.
+    expect(prompt).toContain("don't run the same step again: reach the same goal another way");
     // Never what was refused, or what would happen twice.
     expect(prompt).toContain("Don't try again what was refused");
     // Before the routine's own words, which may say what to do once it failed.
-    expect(prompt.indexOf("four tries in all")).toBeLessThan(
+    expect(prompt.indexOf("When a step fails")).toBeLessThan(
       prompt.indexOf("Routine instructions:"),
     );
-    expect(withTools([{ kind: "user" }])).toContain("four tries in all");
+    expect(withTools([{ kind: "user" }])).toContain("When a step fails");
     // Without tools there is no step to try again.
-    expect(withTools([])).not.toContain("four tries in all");
+    expect(withTools([])).not.toContain("When a step fails");
   });
 
   it("mentions a missing frame", () => {

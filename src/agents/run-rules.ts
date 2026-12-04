@@ -40,18 +40,25 @@ export const toolOrder = [
   .join("\n");
 
 /**
- * For runs nobody watches, such as routines: a step that fails for a moment (a device that
- * isn't ready yet, a busy app, a timeout) gets a few more tries with a growing wait before the
- * run gives up, the way workflow tools retry (n8n's Retry On Fail, Step Functions' Retry with
- * backoff). Only what may pass on its own, and never what would do something twice.
+ * For runs nobody watches, such as routines: nobody is there to say "try again" or "try it
+ * another way". A step that may pass on its own (a device that isn't ready yet, a busy app, a
+ * timeout) gets a few more tries with a growing wait, the way workflow tools retry (n8n's Retry
+ * On Fail, Step Functions' Retry with backoff). One that waiting won't fix (something missing,
+ * a device that isn't the one expected) isn't repeated: the run works out why and reaches the
+ * same goal another way, as a person would. Never what would do something twice.
  */
 export const tryAgainRule = [
-  "When a step fails in a way that may pass on its own, such as a device or app that isn't",
-  "ready, can't be found yet or is busy, a timeout or a dropped connection, try the same step",
-  "again after 5 seconds, then after 10, then after 20: four tries in all. To wait, run",
-  "`sleep 5` (then 10, then 20) as a command of its own, when you can run commands; a longer",
-  "sleep is refused. Only then say it didn't work. Don't try again what was refused or blocked,",
-  "or what would do something twice, such as sending a message.",
+  "When a step fails, read why before doing anything else.",
+  "If it may pass on its own, such as a device or app that isn't ready yet or is busy, a",
+  "timeout or a dropped connection, try it again after 5 seconds, then after 10, then after 20.",
+  "To wait, run `sleep 5` (then 10, then 20) as a command of its own, when you can run commands;",
+  "a longer sleep is refused.",
+  "If waiting won't fix it, such as something missing, set up differently than you expected or",
+  "the wrong device, don't run the same step again: reach the same goal another way, such as",
+  "starting the app first or using another device that can do the job.",
+  "Only when nothing works, say in a sentence what went wrong.",
+  "Don't try again what was refused or blocked, or what would do something twice, such as",
+  "sending a message.",
 ].join("\n");
 
 /**
