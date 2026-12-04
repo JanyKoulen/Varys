@@ -123,6 +123,17 @@
             "timeout": 10
           }
         ]
+      },
+      {
+        "matcher": "^mcp__(plugin_varys_)?varys__",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/bin/sh",
+            "args": ["${CLAUDE_PLUGIN_ROOT}/bin/varys", "allowed", "--varys-tools"],
+            "timeout": 5
+          }
+        ]
       }
     ]
   }

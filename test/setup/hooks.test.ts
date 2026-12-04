@@ -131,6 +131,7 @@ describe("agent hooks", () => {
     ]);
     // So are steps auto mode stopped, and a yes lets the retry through.
     expect(settings.hooks.PermissionDenied).toEqual(settings.hooks.PermissionRequest);
+    // Varys's own tools never need asking: a second hook, only for them, lets each run.
     expect(settings.hooks.PreToolUse).toEqual([
       {
         hooks: [
@@ -138,6 +139,16 @@ describe("agent hooks", () => {
             type: "command",
             ...claudeAllowedCommand(cli),
             timeout: 10,
+          },
+        ],
+      },
+      {
+        matcher: "^mcp__(plugin_varys_)?varys__",
+        hooks: [
+          {
+            type: "command",
+            command: "/usr/bin/node /home/user/Varys/dist/cli/main.js allowed --varys-tools",
+            timeout: 5,
           },
         ],
       },

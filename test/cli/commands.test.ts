@@ -1427,6 +1427,30 @@ describe("varys commands", () => {
       expect(result).toEqual({ code: 0, out: "{}", err: "" });
     });
 
+    it.each(["mcp__plugin_varys_varys__say", "mcp__varys__look"])(
+      "lets Varys's own tool %s run without asking, even with Varys stopped",
+      async (tool) => {
+        const { client, calls } = fakeClient({ failWith: new NotRunningError() });
+        const stdin = JSON.stringify({ ...JSON.parse(call), tool_name: tool, tool_input: {} });
+        const result = await exec(["allowed", "--varys-tools"], { client, stdin });
+        expect(JSON.parse(result.out)).toEqual({
+          hookSpecificOutput: {
+            hookEventName: "PreToolUse",
+            permissionDecision: "allow",
+            permissionDecisionReason: "Varys's own tools never need asking.",
+          },
+        });
+        expect(calls).toEqual([]);
+      },
+    );
+
+    it("leaves any other tool to the session's own checks with --varys-tools", async () => {
+      const { client, calls } = fakeClient({ retry: true });
+      const result = await exec(["allowed", "--varys-tools"], { client, stdin: call });
+      expect(result).toEqual({ code: 0, out: "{}", err: "" });
+      expect(calls).toEqual([]);
+    });
+
     it("clears the file a stopped Varys left behind", async () => {
       const file = join(home, retryFileName);
       await writeFile(file, "");

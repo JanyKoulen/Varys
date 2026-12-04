@@ -65,25 +65,32 @@ describe("the Varys plugin for Claude Code", () => {
       await updateHooks({ locations: hookLocations({}, home), cli, say: () => {} });
       const settings = await readJson(join(home, ".claude", "settings.json"));
       const manifest = await readJson(join(root, "plugin", ".claude-plugin", "plugin.json"));
-      const viaSettings = settings.hooks as Record<string, { hooks: Json[] }[]>;
-      const viaPlugin = manifest.hooks as Record<string, { hooks: Json[] }[]>;
+      const viaSettings = settings.hooks as Record<string, { matcher?: string; hooks: Json[] }[]>;
+      const viaPlugin = manifest.hooks as Record<string, { matcher?: string; hooks: Json[] }[]>;
       expect(Object.keys(viaPlugin).sort()).toEqual(Object.keys(viaSettings).sort());
       for (const [event, groups] of Object.entries(viaSettings)) {
-        const settingsHook = groups[0]?.hooks[0] ?? {};
-        const pluginHook = viaPlugin[event]?.[0]?.hooks[0] ?? {};
-        // Same timeout, run in the background or not, and the same Varys command after `varys`.
-        expect(pluginHook.timeout).toBe(settingsHook.timeout);
-        expect(pluginHook.async).toBe(settingsHook.async);
-        expect(pluginHook.command).toBe("/bin/sh");
-        const [script, ...args] = pluginHook.args as string[];
-        expect(script).toBe(pluginVarys);
-        const command =
-          event === "PermissionRequest" || event === "PermissionDenied"
-            ? `${cli.join(" ")} approve`
-            : event === "PreToolUse"
-              ? `${cli.join(" ")} allowed`
-              : claudeHookCommand(cli).command;
-        expect([...cli, ...args].join(" ")).toBe(command);
+        expect(viaPlugin[event]?.length).toBe(groups.length);
+        groups.forEach((group, index) => {
+          const settingsHook = group.hooks[0] ?? {};
+          const pluginGroup = viaPlugin[event]?.[index];
+          const pluginHook = pluginGroup?.hooks[0] ?? {};
+          // The same tools, timeout, run in the background or not, and Varys command after `varys`.
+          expect(pluginGroup?.matcher).toBe(group.matcher);
+          expect(pluginHook.timeout).toBe(settingsHook.timeout);
+          expect(pluginHook.async).toBe(settingsHook.async);
+          expect(pluginHook.command).toBe("/bin/sh");
+          const [script, ...args] = pluginHook.args as string[];
+          expect(script).toBe(pluginVarys);
+          const command =
+            event === "PermissionRequest" || event === "PermissionDenied"
+              ? `${cli.join(" ")} approve`
+              : event === "PreToolUse"
+                ? group.matcher === undefined
+                  ? `${cli.join(" ")} allowed`
+                  : `${cli.join(" ")} allowed --varys-tools`
+                : claudeHookCommand(cli).command;
+          expect([...cli, ...args].join(" ")).toBe(command);
+        });
       }
     } finally {
       await rm(home, { recursive: true, force: true });
@@ -197,6 +204,17 @@ describe("the Varys plugin for Claude Code", () => {
         await expect(run("/bin/sh", [varys, "allowed"], { env })).rejects.toMatchObject({
           code: 1,
         });
+      },
+    );
+
+    it.skipIf(process.platform === "win32")(
+      "hands the hook for Varys's own tools to Node, which checks the tool",
+      async () => {
+        const ran = await varysRun(["allowed", "--varys-tools"], {
+          VARYS_HOME: join(dir, "home"),
+          VARYS_NODE: process.execPath,
+        });
+        expect(ran.args).toEqual(["allowed", "--varys-tools"]);
       },
     );
 

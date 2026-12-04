@@ -6,12 +6,15 @@ import {
   claudeAllowedCommand,
   claudeApproveCommand,
   claudeVarysHook,
+  claudeVarysToolsCommand,
   hookQuote as quote,
 } from "../agents/claude-code.js";
 import { claudeSettingsPath } from "../agents/claude-plugin.js";
+import { defined } from "../core/defined.js";
 import { exists, readEditedFile, writePrivateFile } from "../core/files.js";
 import { jsonMistakeWords } from "../core/json-mistake.js";
 import { errorMessage, isRecord, recordOrEmpty } from "../core/unknown.js";
+import { varysToolsMatcher } from "../core/varys-tools.js";
 
 // Agent hooks that call `varys notify`, so Varys knows every session the user has (its folder,
 // what it is doing and its last line) and can say "Claude Code needs you". `varys notify` stays
@@ -19,7 +22,9 @@ import { errorMessage, isRecord, recordOrEmpty } from "../core/unknown.js";
 // a hook can never break the user's session.
 // Claude Code's PermissionRequest hook calls `varys approve`, which asks "Allow?" out loud. So
 // does its PermissionDenied hook, for a step auto mode stopped, and its PreToolUse hook calls
-// `varys allowed`, which lets the retry of a step the user allowed out loud through.
+// `varys allowed`, which lets the retry of a step the user allowed out loud through. A second
+// PreToolUse hook, for Varys's own tools only, lets them run without asking: speaking, listening
+// and looking are what Varys is for, so a session never stops to ask about them.
 
 const claudeEvents = [
   "Notification",
@@ -73,25 +78,37 @@ const stopHookTimeout = 10;
 /** Events Claude Code needn't wait for: the user's prompt goes on while Varys hears of it. */
 const backgroundEvents = new Set<string>(["UserPromptSubmit"]);
 
+/** A hook Varys installs: its event, the hook, and the tools it runs for (all when left out). */
+type WantedHook = [event: string, hook: Json, matcher?: string];
+
 /** Every Claude Code hook Varys installs, by event. */
-function claudeHooks(cli: readonly string[], platform: NodeJS.Platform): [string, Json][] {
+function claudeHooks(cli: readonly string[], platform: NodeJS.Platform): WantedHook[] {
   const notify = { type: "command", ...claudeHookCommand(cli, platform), timeout: hookTimeout };
   return [
-    ...claudeEvents.map((event): [string, Json] => [
-      event,
-      backgroundEvents.has(event)
-        ? { ...notify, async: true }
-        : event === "Stop"
-          ? { ...notify, timeout: stopHookTimeout }
-          : notify,
-    ]),
-    ...(["PermissionRequest", "PermissionDenied"] as const).map((event): [string, Json] => [
-      event,
-      { type: "command", ...claudeApproveCommand(cli, platform), timeout: approveTimeoutSeconds },
-    ]),
+    ...claudeEvents.map(
+      (event): WantedHook => [
+        event,
+        backgroundEvents.has(event)
+          ? { ...notify, async: true }
+          : event === "Stop"
+            ? { ...notify, timeout: stopHookTimeout }
+            : notify,
+      ],
+    ),
+    ...(["PermissionRequest", "PermissionDenied"] as const).map(
+      (event): WantedHook => [
+        event,
+        { type: "command", ...claudeApproveCommand(cli, platform), timeout: approveTimeoutSeconds },
+      ],
+    ),
     [
       "PreToolUse",
       { type: "command", ...claudeAllowedCommand(cli, platform), timeout: allowedTimeoutSeconds },
+    ],
+    [
+      "PreToolUse",
+      { type: "command", ...claudeVarysToolsCommand(cli, platform), timeout: hookTimeout },
+      varysToolsMatcher,
     ],
   ];
 }
@@ -113,7 +130,7 @@ const isClaudeHook = (command: unknown) =>
   typeof command === "string" &&
   (command.includes("notify --source claude-code") ||
     /main\.js["']? approve$/.test(command) ||
-    /main\.js["']? allowed(?:;|$)/.test(command));
+    /main\.js["']? allowed(?: --varys-tools)?(?:;|$)/.test(command));
 
 type Json = Record<string, unknown>;
 
@@ -182,15 +199,16 @@ function hasVarys(groups: unknown, isOurs: (command: unknown) => boolean = isCla
 async function updateHookFile(
   path: string,
   events: readonly string[],
-  wanted: ReadonlyMap<string, Json>,
+  wanted: readonly WantedHook[],
   isOurs: (command: unknown) => boolean,
 ): Promise<boolean> {
   const file = await readJsonObject(path);
   const hooks: Json = { ...recordOrEmpty(file.hooks) };
   for (const event of events) {
     const kept = withoutVarys(hooks[event], isOurs);
-    const hook = wanted.get(event);
-    if (hook !== undefined) kept.push({ hooks: [hook] });
+    for (const [wantedEvent, hook, matcher] of wanted) {
+      if (wantedEvent === event) kept.push({ ...defined({ matcher }), hooks: [hook] });
+    }
     if (kept.length === 0) delete hooks[event];
     else hooks[event] = kept;
   }
@@ -207,7 +225,7 @@ function updateClaude(
   cli: readonly string[] | undefined,
   platform: NodeJS.Platform,
 ): Promise<boolean> {
-  const wanted = new Map(cli === undefined ? [] : claudeHooks(cli, platform));
+  const wanted = cli === undefined ? [] : claudeHooks(cli, platform);
   return updateHookFile(path, allClaudeEvents, wanted, isClaudeHook);
 }
 
@@ -374,7 +392,7 @@ function updateCodexHooks(
   cli: readonly string[] | undefined,
   turnEnds: boolean,
 ): Promise<boolean> {
-  const wanted = new Map(cli === undefined ? [] : codexHooks(cli, turnEnds));
+  const wanted = cli === undefined ? [] : codexHooks(cli, turnEnds);
   return updateHookFile(path, allCodexEvents, wanted, isCodexHook);
 }
 

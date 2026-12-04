@@ -152,6 +152,14 @@ export function claudeAllowedCommand(cli: readonly string[], platform = process.
   return { command: `if [ -e ${file} ]; then ${hook.command}; else echo '{}'; fi` };
 }
 
+/** The PreToolUse hook for Varys's own tools only, which lets each run without asking. */
+export function claudeVarysToolsCommand(
+  cli: readonly string[],
+  platform = process.platform,
+): HookRun {
+  return claudeVarysHook(cli, ["allowed", "--varys-tools"], platform);
+}
+
 const claudeCodeSettings = z
   .object({
     model: z.string().min(1).exactOptional(),

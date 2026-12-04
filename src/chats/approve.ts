@@ -295,6 +295,17 @@ export function allowedOutput(): string {
   });
 }
 
+/** The PreToolUse hook's yes to one of Varys's own tools. */
+export function varysToolOutput(): string {
+  return JSON.stringify({
+    hookSpecificOutput: {
+      hookEventName: "PreToolUse",
+      permissionDecision: "allow",
+      permissionDecisionReason: "Varys's own tools never need asking.",
+    },
+  });
+}
+
 /**
  * The hook's answer. `{}` leaves the decision to the prompt on screen. A run Varys started has
  * no screen, so there an unclear answer is a no, with a message that lets Claude tell the user.
