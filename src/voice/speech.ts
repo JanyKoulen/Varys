@@ -1,6 +1,7 @@
 import type { AudioChunk, AudioStream } from "../core/providers.js";
 import { createAsyncQueue } from "./async-queue.js";
 import { createSentenceSplitter, endsClearly } from "./sentences.js";
+import type { PacedSentence, SpeechPace } from "./speech-pace.js";
 
 /**
  * Something Varys is saying, fed as it is written. Each sentence is synthesized as soon as it
@@ -80,20 +81,34 @@ export interface SpeechOptions {
   leadIn?: boolean;
   /** About a minute of speech: anything after this is not said. */
   maxChars?: number;
+  /**
+   * How fast the voice makes speech, shared by everything it says: with it, a reply starts
+   * once the sentences after the first will be made in time, not with a break partway through.
+   */
+  pace?: SpeechPace;
   now?: () => number;
 }
 
 interface Sentence {
   text: string;
   audio: Promise<AudioStream>;
+  paced: PacedSentence;
 }
 
 /**
- * Sentences synthesized at once: the one playing and the next. The next is ready by the time
- * the one before ends, and a cloud voice that limits requests at once (ElevenLabs allows a
- * few) never turns one away.
+ * Sentences being made at once. The next is made while the one before is still being made or
+ * playing, and a cloud voice that limits requests at once (ElevenLabs allows a few) never turns
+ * one away. A sentence's turn ends once all its audio is in, not once it has played, so a voice
+ * slower than speech keeps making the sentences after it.
  */
 const synthesizedAtOnce = 2;
+
+/** A reply waits at most this long to start, however slow the voice has been. */
+const maxHoldMs = 3000;
+
+/** Seconds of audio in a chunk. */
+const secondsOf = (chunk: AudioChunk) =>
+  chunk.samples.length / Math.max(1, chunk.channels) / Math.max(1, chunk.sampleRate);
 
 const collapse = (text: string) => text.replace(/\s+/g, " ").trim();
 
@@ -123,6 +138,10 @@ export function createSpeech(options: SpeechOptions): Speech {
   /** Sentences waiting for their turn to be synthesized, each one's start. */
   const waiting: Array<() => void> = [];
   let synthesizing = 0;
+  /** Every sentence so far, for the pace; and a wake for whoever waits on one to change. */
+  const paced: PacedSentence[] = [];
+  let changed = () => {};
+  const change = () => changed();
   let finish = () => {};
   const done = new Promise<void>((resolve) => {
     finish = resolve;
@@ -148,7 +167,6 @@ export function createSpeech(options: SpeechOptions): Speech {
     try {
       for await (const chunk of stream) {
         if (abort.signal.aborted) return;
-        marks.audio ??= now();
         yield chunk;
       }
     } catch (error) {
@@ -156,15 +174,101 @@ export function createSpeech(options: SpeechOptions): Speech {
     }
   }
 
+  /**
+   * Reads a sentence's audio as soon as the voice makes it, whether or not it is playing yet,
+   * so the pace sees how fast the voice is.
+   */
+  async function track(
+    made: Promise<AudioStream>,
+    sentence: PacedSentence,
+    before?: PacedSentence,
+  ): Promise<AudioStream> {
+    let released = false;
+    // This sentence is made: the next one waiting starts.
+    const release = () => {
+      if (released) return;
+      released = true;
+      synthesizing--;
+      synthesizeWaiting();
+    };
+    // A sentence the voice fails on counts as in, with nothing to wait for.
+    const failed = () => {
+      sentence.firstAt ??= now();
+      sentence.doneAt = now();
+      change();
+      release();
+    };
+    let stream: AudioStream;
+    try {
+      stream = await made;
+    } catch (error) {
+      failed();
+      throw error;
+    }
+    const queue = createAsyncQueue<AudioChunk>();
+    void (async () => {
+      try {
+        for await (const chunk of stream) {
+          sentence.firstAt ??= now();
+          sentence.seconds += secondsOf(chunk);
+          queue.push(chunk);
+          change();
+        }
+        sentence.doneAt = now();
+        if (sentence.firstAt !== undefined && sentence.askedAt !== undefined) {
+          // A voice that makes one sentence at a time starts on this one when the one before is done.
+          const from = Math.max(sentence.askedAt, before?.doneAt ?? sentence.askedAt);
+          options.pace?.learn(sentence.chars, sentence.seconds, sentence.firstAt - from);
+        }
+        queue.end();
+        change();
+        release();
+      } catch (error) {
+        failed();
+        queue.fail(error);
+      }
+    })();
+    return queue;
+  }
+
+  /** Holds the first audio until the sentences known after it will be in by their turn. */
+  async function hold(): Promise<void> {
+    const pace = options.pace;
+    if (pace === undefined) return;
+    const until = now() + maxHoldMs;
+    for (;;) {
+      const at = Math.min(pace.startAt(paced, now()), until);
+      if (at <= now() || abort.signal.aborted) return;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      await new Promise<void>((resolve) => {
+        changed = resolve;
+        timer = setTimeout(resolve, at - now());
+        abort.signal.addEventListener("abort", () => resolve(), { once: true });
+      });
+      clearTimeout(timer);
+      changed = () => {};
+    }
+  }
+
   async function* audio(): AsyncGenerator<AudioChunk> {
+    let first = true;
     for await (const sentence of sentences) {
       if (abort.signal.aborted) return;
-      try {
-        yield* sentenceAudio(sentence);
-      } finally {
-        // This sentence is said: the next one waiting starts.
-        synthesizing--;
-        synthesizeWaiting();
+      if (first) {
+        first = false;
+        const chunks = sentenceAudio(sentence);
+        const opening = await chunks.next();
+        if (opening.done === true) continue;
+        await hold();
+        if (abort.signal.aborted) return;
+        marks.audio ??= now();
+        yield opening.value;
+        yield* chunks;
+        continue;
+      }
+      for await (const chunk of sentenceAudio(sentence)) {
+        marks.audio ??= now();
+        yield chunk;
       }
     }
   }
@@ -178,17 +282,22 @@ export function createSpeech(options: SpeechOptions): Speech {
       const sentence = text.length <= room ? text : `${cut}…`;
       said = said === "" ? sentence : `${said} ${sentence}`;
       marks.sentence ??= now();
+      const pacedSentence: PacedSentence = { chars: sentence.length, seconds: 0 };
+      const before = paced.at(-1);
+      paced.push(pacedSentence);
+      change();
       const synthesis = new Promise<AudioStream>((resolve, reject) => {
         waiting.push(() => {
           try {
-            resolve(options.synthesize(sentence, abort.signal));
+            pacedSentence.askedAt = now();
+            resolve(track(options.synthesize(sentence, abort.signal), pacedSentence, before));
           } catch (error) {
             reject(error);
           }
         });
       });
       synthesis.catch(() => {});
-      sentences.push({ text: sentence, audio: synthesis });
+      sentences.push({ text: sentence, audio: synthesis, paced: pacedSentence });
       synthesizeWaiting();
       if (!started) {
         started = true;

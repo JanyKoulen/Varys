@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AudioChunk, AudioStream } from "../../src/core/providers.js";
 import { createSpeech, remainder } from "../../src/voice/speech.js";
+import { createSpeechPace, type SpeechPace } from "../../src/voice/speech-pace.js";
 
 afterEach(() => {
   vi.useRealTimers();
@@ -218,5 +219,71 @@ describe("remainder", () => {
     expect(remainder("", "All of it.")).toBe("All of it.");
     expect(remainder("Hello\nthere.", "Hello there. More.")).toBe(" More.");
     expect(remainder("Something else.", "Hello there.")).toBe("");
+  });
+});
+
+describe("createSpeech with a slow voice", () => {
+  /**
+   * A voice that makes each sentence whole, one at a time, at 0.6 s a second of audio (65 ms
+   * a character), and a speaker that plays in real time. Returns the breaks heard mid-reply.
+   */
+  async function sayWith(text: string, pace: SpeechPace | undefined) {
+    let engine = Promise.resolve();
+    const breaks: number[] = [];
+    let firstSoundAt: number | undefined;
+    const speech = createSpeech({
+      now: () => Date.now(),
+      ...(pace === undefined ? {} : { pace }),
+      synthesize: async (sentence) => {
+        const seconds = sentence.length * 0.065;
+        const made = engine.then(
+          () => new Promise<void>((done) => setTimeout(done, 600 * seconds)),
+        );
+        engine = made;
+        return (async function* (): AudioStream {
+          await made;
+          yield {
+            sampleRate: 1000,
+            channels: 1,
+            samples: new Int16Array(Math.round(seconds * 1000)),
+          };
+        })();
+      },
+      play: async (audio: AsyncIterable<AudioChunk>) => {
+        let endsAt: number | undefined;
+        for await (const chunk of audio) {
+          const at = Date.now();
+          firstSoundAt ??= at;
+          if (endsAt !== undefined && at - endsAt > 250) breaks.push(at - endsAt);
+          const ms = (chunk.samples.length / chunk.sampleRate) * 1000;
+          await new Promise((done) => setTimeout(done, ms));
+          endsAt = Date.now();
+        }
+      },
+    });
+    const started = Date.now();
+    speech.end(text);
+    const done = speech.done;
+    await vi.runAllTimersAsync();
+    await done;
+    return { breaks, firstSoundMs: (firstSoundAt ?? started) - started };
+  }
+
+  const reply =
+    "Sorry. You got cut off. Talk to you through what, the TV or the computer's speakers?";
+
+  it("breaks mid-reply when it starts as soon as the first sentence is made", async () => {
+    vi.useFakeTimers();
+    const { breaks } = await sayWith(reply, undefined);
+    expect(breaks.length).toBeGreaterThan(0);
+  });
+
+  it("starts a moment later instead, once it has heard how slow the voice is", async () => {
+    vi.useFakeTimers();
+    const pace = createSpeechPace();
+    await sayWith("Welcome back. This is the first thing said today.", pace);
+    const { breaks, firstSoundMs } = await sayWith(reply, pace);
+    expect(breaks).toEqual([]);
+    expect(firstSoundMs).toBeLessThan(2000);
   });
 });

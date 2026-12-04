@@ -22,6 +22,7 @@ Varys's ears and voice: everything between the microphone and words, and between
 | File | What it does |
 |---|---|
 | `speech.ts` | says text as it is written, sentence by sentence (`sentences.ts`) |
+| `speech-pace.ts` | how fast the voice makes speech, so a reply starts once it won't break partway |
 | `text-to-speech/` | voices, one file per provider, listed in `providers.ts`; `cache.ts` keeps short sentences said often |
 | `chime.ts` | the tones Varys plays instead of words |
 

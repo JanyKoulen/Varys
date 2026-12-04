@@ -11,6 +11,7 @@ import { errorMessage } from "../core/unknown.js";
 import type { RecentEvents } from "../memory/recent-events.js";
 import type { ActivityDetail } from "../server/activity.js";
 import { createSpeech, type Speech, type SpeechStart } from "../voice/speech.js";
+import { createSpeechPace } from "../voice/speech-pace.js";
 
 // Everything Varys says, in its one voice and in turn on each device: through an open live
 // conversation when there is one, otherwise with text-to-speech. Keeps what is being said on
@@ -62,6 +63,8 @@ export function createSpeaking(parts: SpeakingParts): Speaking {
   const speeches = new Set<{ target: string | undefined; speech: Speech }>();
   /** When Varys last finished saying something on each speaker, heard by the user. */
   const lastSaid = new Map<string | undefined, number>();
+  /** How fast the voice makes speech, learned across everything it says. */
+  const pace = createSpeechPace();
 
   /** Says it in turn on the device, after anything already queued there. */
   function speak(
@@ -125,6 +128,7 @@ export function createSpeaking(parts: SpeakingParts): Speaking {
     let late = false;
     const speech = createSpeech({
       now: () => now(),
+      pace,
       ...defined({ idleMs: options.idleMs, leadIn: options.leadIn }),
       synthesize: (text, signal) =>
         voice === undefined
