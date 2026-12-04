@@ -890,6 +890,12 @@ export function createConversation(parts: ConversationParts): Conversation {
     /** Claude's words have come: the working sound no longer fits. */
     let wordsCame = false;
     const busy = () => speaking() || talkedWithin(lastCloseAt(), now(), fillerQuietMs);
+    // The user hears at once that Varys is on it, rather than silence until the working sound,
+    // unless something already told them. Their turn is over, so only Varys's own voice waits.
+    const acked = (fillers.ackedAt ?? Number.NEGATIVE_INFINITY) >= heardAt;
+    if (!acked && !speaking() && fillers.heardBySound()) {
+      step("played the heard sound: Claude has it");
+    }
     const spoken = startSpokenAnswer({
       run,
       startSpeech: () => live.startSpeech(deviceId),

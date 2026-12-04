@@ -86,6 +86,19 @@ describe("conversations without the live voice", () => {
     expect(s.overlaps()).toEqual([]);
   });
 
+  it("plays the heard sound as soon as the agent has the words, not seconds later", async () => {
+    const s = await start({ statusSounds: true });
+    await wake(s);
+    await s.user.says("check my LinkedIn messages please");
+    const saidAt = s.now();
+    await s.wait(18_000);
+    expect(s.heard()).toEqual(["chime:", "tone: heard", "tone: working", `tts: ${longAnswer}`]);
+    const [heard] = s.played.filter((entry) => entry.source === "tone");
+    // Well before the working sound, which waits 5 s: the user isn't left in silence.
+    expect(heard?.start).toBeLessThan(saidAt + 3000);
+    expect(s.overlaps()).toEqual([]);
+  });
+
   it("the answer is said sentence by sentence while the agent is still writing it", async () => {
     const s = await start();
     await wake(s);
