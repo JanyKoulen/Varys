@@ -82,6 +82,28 @@ describe("device and place scenes", () => {
     ]);
   });
 
+  it("a key OpenAI turned down: Varys says so once, after the first conversation", async () => {
+    const problem =
+      "By the way, OpenAI turned down my API key, so I'm using the voice on this computer.";
+    const s = await start({ voiceProblem: problem });
+    for (let i = 0; i < 2; i++) {
+      await s.user.says("Hey Varys");
+      await s.wait(500);
+      await s.user.says("what's the weather");
+      await s.wait(45_000);
+    }
+
+    expect(s.heard()).toEqual([
+      "chime:",
+      "tts: Twelve degrees and dry.",
+      "tone: closing",
+      `tts: ${problem}`,
+      "chime:",
+      "tts: Twelve degrees and dry.",
+      "tone: closing",
+    ]);
+  });
+
   it("talking near a device that isn't the microphone doesn't reach Varys", async () => {
     const s = await start({ devices: [{ id: "kitchen", name: "Kitchen speaker" }] });
     await s.user.says("Hey Varys", "kitchen");

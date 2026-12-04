@@ -101,6 +101,7 @@ describe("chooseVoice", () => {
     expect(choice.status).toContain("openai voice (macOS voice as backup)");
     expect(choice.liveVoice).toBe(true);
     expect(warnings).toEqual([]);
+    expect(choice.problem).toBeUndefined();
   });
 
   it("speaks with the computer's own voice when the key is rejected and Kokoro is missing", async () => {
@@ -126,6 +127,10 @@ describe("chooseVoice", () => {
     expect(choice.transcription).toBe("parakeet, instead of OpenAI");
     expect(choice.transcribesHere).toBe(true);
     expect(d.created).not.toContain("tts:openai");
+    // Said out loud too: the terminal's warning goes unseen from across the room.
+    expect(choice.problem).toBe(
+      "By the way, OpenAI turned down my API key, so I'm using the voice on this computer. Run varys setup in a terminal to give me a new key.",
+    );
   });
 
   it("says what's off when OpenAI can't be used and nothing local is installed", async () => {

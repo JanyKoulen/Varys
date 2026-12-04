@@ -555,7 +555,7 @@ async function runVarys(
       if (answer.trim() !== "") await app?.speak(answer, deviceId);
       return true;
     },
-    ...defined({ configMistake: mistake }),
+    ...defined({ configMistake: mistake, voiceProblem: voice.problem }),
     screenSignals: async (agent) => {
       // The computer's own camera faces its user; a phone's elsewhere in the room doesn't.
       const atScreen = server.places

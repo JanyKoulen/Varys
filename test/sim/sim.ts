@@ -97,6 +97,7 @@ export interface SimOptions {
   tapeDir?: string;
   /** What is wrong with config.json, as when Varys starts on the last copy that worked. */
   configMistake?: string;
+  voiceProblem?: string;
 }
 
 const phoneId = "phone";
@@ -476,6 +477,7 @@ export async function createSim(options: SimOptions) {
     textToSpeech,
     listenForAnswer,
     ...(options.configMistake === undefined ? {} : { configMistake: options.configMistake }),
+    ...(options.voiceProblem === undefined ? {} : { voiceProblem: options.voiceProblem }),
     // Routines and devices are read once at the start; scenes don't change them.
     routinePollMs: 3_600_000,
     devicePollMs: 3_600_000,

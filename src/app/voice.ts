@@ -90,6 +90,8 @@ export interface Voice {
   /** What Varys says and hears with, for the start banner's status lines. */
   speaks: string[];
   hears: string[];
+  /** What is wrong with the voice the user picked, to say once after a conversation. */
+  problem?: string;
 }
 
 export async function startVoice(parts: VoiceParts): Promise<Voice> {
@@ -104,6 +106,7 @@ export async function startVoice(parts: VoiceParts): Promise<Voice> {
   };
   let listener: DeviceListener | undefined;
   let textToSpeech: TextToSpeech | undefined;
+  let problem: string | undefined;
   let answers: AnswerCapture | undefined;
   // Learns the user's voice, so a TV or a guest doesn't reach the agent.
   let yourVoice: YourVoice | undefined;
@@ -143,6 +146,7 @@ export async function startVoice(parts: VoiceParts): Promise<Voice> {
       log: say,
     });
     textToSpeech = voice.textToSpeech;
+    problem = voice.problem;
     speaks.push(...voice.status);
     try {
       const wakeWord = await createWakeWord(voiceConfig, {
@@ -365,5 +369,15 @@ export async function startVoice(parts: VoiceParts): Promise<Voice> {
     warn(`Voice is off: ${errorMessage(error)}`);
   }
 
-  return { textToSpeech, answers, yourVoice, voiceOff, tape, listener, speaks, hears };
+  return {
+    textToSpeech,
+    answers,
+    yourVoice,
+    voiceOff,
+    tape,
+    listener,
+    speaks,
+    hears,
+    ...defined({ problem }),
+  };
 }

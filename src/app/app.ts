@@ -133,6 +133,8 @@ export interface AppParts {
   handToAgent?: (request: string, deviceId: string) => Promise<boolean>;
   /** What is wrong with config.json, when Varys started on the last copy that worked. */
   configMistake?: string;
+  /** What is wrong with the voice the user picked, e.g. a key OpenAI turned down. */
+  voiceProblem?: string;
   /**
    * What Varys can tell about the screen as a chat's turn ends: whether its app is in front,
    * whether the user faces the computer's camera, how long the keyboard has been still. Its
@@ -715,6 +717,8 @@ export function createApp(parts: AppParts): App {
    */
   /** What Varys says after the last conversation, which stopping waits for. */
   let afterLast: Promise<void> = Promise.resolve();
+  /** Said once, after the first conversation. */
+  let voiceProblem = parts.voiceProblem;
   let stopping = false;
   const afterConversation = async (deviceId: string) => {
     await new Promise((resolve) => {
@@ -724,6 +728,13 @@ export function createApp(parts: AppParts): App {
     if (stopping) return;
     if (await configNotice.afterConversation(deviceId)) return;
     if (stopping) return;
+    if (voiceProblem !== undefined) {
+      const line = voiceProblem;
+      voiceProblem = undefined;
+      log("telling the user what is wrong with the voice");
+      await speak(line, deviceId);
+      return;
+    }
     try {
       if (await missingDevices?.afterConversation(deviceId)) return;
     } catch (error) {

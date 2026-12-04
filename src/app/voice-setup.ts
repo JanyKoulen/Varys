@@ -47,6 +47,8 @@ export interface VoiceChoice {
   /** Whether the transcription used runs on this computer, so nothing heard leaves it. */
   transcribesHere?: boolean;
   status: string[];
+  /** What is wrong with the voice the user picked, said out loud once after a conversation. */
+  problem?: string;
 }
 
 export interface VoiceSetupDependencies {
@@ -134,10 +136,13 @@ export async function chooseVoice(
   const usesOpenAI = voice.key?.service === "openai" || ears.key?.service === "openai";
 
   let openaiUsable = config.openaiApiKey !== undefined && options.keyIsPlaceholder !== true;
+  /** OpenAI turned the key down, as it does once a key expires or is deleted. */
+  let keyRejected = false;
   if (usesOpenAI && openaiUsable && config.openaiApiKey !== undefined) {
     const check = await deps.checkKey(config.openaiApiKey.reveal());
     if (!check.ok && check.rejected) {
       openaiUsable = false;
+      keyRejected = true;
       const from = options.keySource === undefined ? "" : ` from ${options.keySource}`;
       warn(
         `OpenAI rejected the API key${from}. Fix it, or remove it and run \`varys setup --local\` ` +
@@ -161,6 +166,11 @@ export async function chooseVoice(
     );
   }
   const choice: VoiceChoice = { openaiUsable, liveVoice: usesOpenAI && openaiUsable, status: [] };
+  if (keyRejected) {
+    // The terminal's warning goes unseen when the user talks to Varys from across the room.
+    choice.problem =
+      "By the way, OpenAI turned down my API key, so I'm using the voice on this computer. Run varys setup in a terminal to give me a new key.";
+  }
 
   if (isLocal(voice)) {
     try {
