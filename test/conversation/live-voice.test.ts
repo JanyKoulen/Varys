@@ -953,16 +953,14 @@ describe("live voice", () => {
     );
   });
 
-  it("says what Claude is doing while it works, until its own words come", async () => {
+  it("says it is working when Claude works a while, until its own words come", async () => {
     let clock = 0;
     const t = setup({
       now: () => clock,
       route: async () => ({
-        answer: async (onText, _signal, onTool) => {
-          onTool?.("mcp__claude_ai_Gmail__search_threads", "is:unread");
-          await new Promise((resolve) => setTimeout(resolve, 5000));
+        answer: async (onText) => {
+          await new Promise((resolve) => setTimeout(resolve, 7000));
           onText("You have two new emails.");
-          onTool?.("WebSearch", "anything");
           return "You have two new emails.";
         },
       }),
@@ -975,20 +973,17 @@ describe("live voice", () => {
     clock = handOffSettleMs;
     await vi.advanceTimersByTimeAsync(handOffSettleMs);
     await told;
-    // Varys has said nothing since: after three quiet seconds it says what's going on.
-    clock += 2000;
-    await vi.advanceTimersByTimeAsync(2000);
+    // Without a working sound, words say that the work takes a while.
+    for (let at = 500; at <= 4500; at += 500) {
+      clock = handOffSettleMs + at;
+      await vi.advanceTimersByTimeAsync(500);
+    }
     expect(t.spoken).toEqual([]);
-    clock += 1000;
-    await vi.advanceTimersByTimeAsync(1000);
-    expect(t.spoken).toEqual(["Using Gmail."]);
-    clock += 2000;
-    await vi.advanceTimersByTimeAsync(2000);
-    // Once Claude's own words come, nothing more is said about what it is doing, and the line
-    // that hasn't started playing yet is dropped rather than holding up the answer.
-    expect(t.spoken).toEqual(["Using Gmail.", "You have two new emails."]);
-    const filler = t.speeches.find((speech) => speech.said() === "Using Gmail.");
-    expect(filler?.stopped).toBe(true);
+    for (let at = 5000; at <= 8000; at += 500) {
+      clock = handOffSettleMs + at;
+      await vi.advanceTimersByTimeAsync(500);
+    }
+    expect(t.spoken).toEqual(["Working on it.", "You have two new emails."]);
   });
 
   it("says one filler at most: nothing while Claude works once the live voice said 'On it.'", async () => {
@@ -996,9 +991,8 @@ describe("live voice", () => {
     const t = setup({
       now: () => clock,
       route: async () => ({
-        answer: async (onText, _signal, onTool) => {
-          onTool?.("mcp__claude_ai_Gmail__search_threads", "is:unread");
-          await new Promise((resolve) => setTimeout(resolve, 5000));
+        answer: async (onText) => {
+          await new Promise((resolve) => setTimeout(resolve, 7000));
           onText("You have two new emails.");
           return "You have two new emails.";
         },
@@ -1015,11 +1009,11 @@ describe("live voice", () => {
     clock = handOffSettleMs;
     await vi.advanceTimersByTimeAsync(handOffSettleMs);
     await told;
-    for (let at = 500; at <= 6000; at += 500) {
+    for (let at = 500; at <= 9000; at += 500) {
       clock = at;
       await vi.advanceTimersByTimeAsync(500);
     }
-    expect(t.spoken).not.toContain("Using Gmail.");
+    expect(t.spoken).not.toContain("Working on it.");
     expect(t.spoken).toContain("You have two new emails.");
   });
 
@@ -1111,7 +1105,7 @@ describe("live voice", () => {
 
     finishTask("You have no meetings today.");
     await flush();
-    expect(t.spoken).toEqual(["You have no meetings today."]);
+    expect(t.spoken).toEqual(["Working on it.", "You have no meetings today."]);
     await vi.advanceTimersByTimeAsync(31_000);
     expect(session?.closed).toBe(true);
   });
@@ -1197,7 +1191,7 @@ describe("live voice", () => {
 
     finish("Here's what's new on X.");
     await vi.advanceTimersByTimeAsync(10_000);
-    expect(t.spoken).toEqual(["Here's what's new on X."]);
+    expect(t.spoken).toEqual(["Working on it.", "Here's what's new on X."]);
     expect(session?.closed).toBe(false);
     await vi.advanceTimersByTimeAsync(21_000);
     expect(session?.closed).toBe(true);
@@ -1269,7 +1263,7 @@ describe("live voice", () => {
     const session = t.conversation.sessions[0];
     await handOn(session, "open X and scroll");
     await vi.advanceTimersByTimeAsync(60_000 + 5 * 60_000);
-    expect(t.spoken).toEqual(["Sorry, that took too long, so I stopped it."]);
+    expect(t.spoken).toEqual(["Working on it.", "Sorry, that took too long, so I stopped it."]);
     expect(session?.closed).toBe(true);
   });
 

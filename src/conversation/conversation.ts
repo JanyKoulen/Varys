@@ -63,6 +63,8 @@ const sawLeave = "the camera saw the user leave";
 const stillHereMs = 20_000;
 /** What Varys says as it passes on a request it heard before the conversation opened. */
 const passingOn = "On it.";
+/** What Varys says when Claude works a while and there is no working sound to say it. */
+export const workingLine = "Working on it.";
 /** How long Claude works on a request, with no words yet, before the working sound plays. */
 const workingSoundMs = 5000;
 /** How soon the working sound is tried again while Varys or the user is talking. */
@@ -899,21 +901,6 @@ export function createConversation(parts: ConversationParts): Conversation {
     const spoken = startSpokenAnswer({
       run,
       startSpeech: () => live.startSpeech(deviceId),
-      busy,
-      fill: (line) => {
-        if (over) return;
-        // The working sound says it, in place of the words.
-        if (workingTone !== undefined) {
-          step(`didn't say "${line}" while Claude works: the working sound says it`);
-          return;
-        }
-        if ((fillers.ackedAt ?? Number.NEGATIVE_INFINITY) >= heardAt) {
-          step(`didn't say "${line}" while Claude works: Varys already said it is on it`);
-          return;
-        }
-        step(`says while Claude works: "${line}"`);
-        fillers.acknowledged(tell(line));
-      },
       onWords: () => {
         wordsCame = true;
         fillers.answerReady();
@@ -926,28 +913,31 @@ export function createConversation(parts: ConversationParts): Conversation {
       },
       detail: step,
       log: live.log,
-      now,
     });
     answers.add(spoken);
     traceTiming("Claude's answer", userStoppedAt(), spoken.speech, [
       ["handed to Claude", handedAt],
     ]);
-    // Once, when Claude works a while before its words come: the work takes a while.
+    // Once, when Claude works a while before its words come: the work takes a while. Without
+    // the sound, words say it, unless Varys already said it is on it.
     let workingTimer: NodeJS.Timeout | undefined;
-    if (workingTone !== undefined) {
-      const due = () => {
-        if (over || wordsCame || !spoken.running) return;
-        if (busy()) {
-          workingTimer = setTimeout(due, workingRetryMs);
-          workingTimer.unref?.();
-          return;
-        }
+    const due = () => {
+      if (over || wordsCame || !spoken.running) return;
+      if (busy()) {
+        workingTimer = setTimeout(due, workingRetryMs);
+        workingTimer.unref?.();
+        return;
+      }
+      if (workingTone !== undefined) {
         step("plays the working sound: Claude works a while");
         playTone(workingTone);
-      };
-      workingTimer = setTimeout(due, workingSoundMs);
-      workingTimer.unref?.();
-    }
+      } else if ((fillers.ackedAt ?? Number.NEGATIVE_INFINITY) < heardAt) {
+        step(`says while Claude works: "${workingLine}"`);
+        fillers.acknowledged(tell(workingLine));
+      }
+    };
+    workingTimer = setTimeout(due, workingSoundMs);
+    workingTimer.unref?.();
     const said = await spoken.done;
     clearTimeout(workingTimer);
     answers.delete(spoken);

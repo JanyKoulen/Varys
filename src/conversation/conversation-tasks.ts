@@ -26,7 +26,6 @@ import {
   taskName,
 } from "./conversation-router.js";
 import type { LiveVoiceParts } from "./live-voice-parts.js";
-import { connectorName } from "./progress-talk.js";
 
 // The agent tasks a conversation hands requests to: the day's task in the general folder, where
 // follow-ups keep their context, and a task per project folder. They are started ahead of the first
@@ -224,6 +223,24 @@ export function happenedNote(lines: readonly Happened[]): string {
   if (lines.length === 0) return "";
   const listed = lines.map((each) => `- ${clockTime(each.at)} ${each.line}`).join("\n");
   return `What Varys did lately outside this chat, for when the user asks what happened or where their words went:\n${listed}`;
+}
+
+/**
+ * A connector's name as the user's setup calls it, for an MCP tool: "Gmail" for
+ * `mcp__claude_ai_Gmail__search_threads`, "google calendar" for
+ * `mcp__google_calendar__list_events`. Undefined when the name says nothing a person would say.
+ */
+function connectorName(tool: string): string | undefined {
+  const server = /^mcp__(.+?)__/.exec(tool)?.[1];
+  if (server === undefined) return undefined;
+  const words = server
+    // Claude Code's prefixes for claude.ai connectors and for a plugin's servers.
+    .replace(/^claude_ai_/i, "")
+    .replace(/^plugin_[^_]+_/i, "")
+    .split(/[-_\s]+/)
+    .filter((word) => word !== "" && !/^(?:mcp|server)$/i.test(word));
+  if (words.length === 0 || words.length > 4) return undefined;
+  return words.join(" ");
 }
 
 /** What a tool call says the task is doing, e.g. "using Gmail", for "how's it going?". */
@@ -558,7 +575,7 @@ export function createConversationTasks(parts: ConversationTasksParts): Conversa
   };
 
   const task: StartTask = (words, { folder, fresh, title, resume }) => {
-    return async (onText, signal, onTool) => {
+    return async (onText, signal) => {
       const app = parts.app();
       // A project's folder may have moved or been renamed since it was listed.
       const project = parts.projects?.list().find((each) => each.folder === folder);
@@ -585,11 +602,7 @@ export function createConversationTasks(parts: ConversationTasksParts): Conversa
         resume !== undefined ? "your chat" : sessionId() === undefined ? "new chat" : "same chat";
       const answer = await app.task(
         title,
-        (note) =>
-          delegate(words, onText, signal, (tool, input) => {
-            note(toolActivity(tool));
-            onTool?.(tool, input);
-          }),
+        (note) => delegate(words, onText, signal, (tool) => note(toolActivity(tool))),
         where,
         () => {
           // A fresh task has no session until the agent answers; a follow-up has its own.

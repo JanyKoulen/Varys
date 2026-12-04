@@ -1,4 +1,4 @@
-import { progressPhrases } from "../conversation/progress-talk.js";
+import { workingLine } from "../conversation/conversation.js";
 import { isModelInstalled } from "../core/model-store.js";
 import type { SpeechToText, TextToSpeech } from "../core/providers.js";
 import { errorMessage } from "../core/unknown.js";
@@ -238,7 +238,7 @@ export async function chooseVoice(
             ? {}
             : { store: createSpeechStore(options.speechCacheDir, { voice: same }) }),
         });
-        void cached.warm([...commonPhrases, ...progressPhrases]);
+        void cached.warm([...commonPhrases, workingLine]);
         primary = cached;
       }
       choice.textToSpeech =

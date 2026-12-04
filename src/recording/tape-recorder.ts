@@ -320,7 +320,7 @@ export function createTapeRecorder(options: TapeRecorderOptions): TapeRecorder {
           return routed;
         }
         write({ t, kind: "routed", words, to: "answer" });
-        const run: TaskRun = async (onText, signal, onTool) => {
+        const run: TaskRun = async (onText, signal) => {
           const begun = at();
           let firstMs: number | undefined;
           let text = "";
@@ -335,15 +335,11 @@ export function createTapeRecorder(options: TapeRecorderOptions): TapeRecorder {
               cancelled: signal.aborted,
             });
           try {
-            const answer = await routed.answer(
-              (piece) => {
-                firstMs ??= at() - begun;
-                text += piece;
-                onText(piece);
-              },
-              signal,
-              onTool,
-            );
+            const answer = await routed.answer((piece) => {
+              firstMs ??= at() - begun;
+              text += piece;
+              onText(piece);
+            }, signal);
             done(answer);
             return answer;
           } catch (error) {

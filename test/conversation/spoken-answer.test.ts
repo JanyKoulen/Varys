@@ -6,13 +6,11 @@ import { type FakeSpeech, fakeSpeech } from "./speech-fixture.js";
 /** Claude, working until the test says what it writes and when it is done. */
 function fakeClaude() {
   let onText: (text: string) => void = () => {};
-  let onTool: ((name: string, input?: string) => void) | undefined;
   let signal: AbortSignal | undefined;
   let finish: (answer: string) => void = () => {};
   let fail: (error: Error) => void = () => {};
-  const run: TaskRun = (text, abort, tool) => {
+  const run: TaskRun = (text, abort) => {
     onText = text;
-    onTool = tool;
     signal = abort;
     return new Promise<string>((resolve, reject) => {
       finish = resolve;
@@ -22,7 +20,6 @@ function fakeClaude() {
   return {
     run,
     write: (text: string) => onText(text),
-    tool: (name: string, input?: string) => onTool?.(name, input),
     finish: (answer: string) => finish(answer),
     fail: (error: Error) => fail(error),
     aborted: () => signal?.aborted === true,
@@ -32,7 +29,6 @@ function fakeClaude() {
 function setup(overrides: Partial<SpokenAnswerParts> = {}) {
   const claude = fakeClaude();
   const speeches: FakeSpeech[] = [];
-  const filled: string[] = [];
   const details: string[] = [];
   const logs: string[] = [];
   const calls = { words: 0, hush: 0, worked: 0 };
@@ -43,8 +39,6 @@ function setup(overrides: Partial<SpokenAnswerParts> = {}) {
       speeches.push(speech);
       return speech;
     },
-    busy: () => false,
-    fill: (line) => filled.push(line),
     onWords: () => {
       calls.words += 1;
     },
@@ -57,10 +51,9 @@ function setup(overrides: Partial<SpokenAnswerParts> = {}) {
     },
     detail: (line) => details.push(line),
     log: (line) => logs.push(line),
-    now: Date.now,
     ...overrides,
   });
-  return { spoken, claude, speeches, filled, details, logs, calls };
+  return { spoken, claude, speeches, details, logs, calls };
 }
 
 describe("Claude's spoken answer", () => {
@@ -82,17 +75,6 @@ describe("Claude's spoken answer", () => {
     expect(spoken.running).toBe(false);
     expect(spoken.answer).toBe("Done, the issue is created.");
     expect(calls.worked).toBe(1);
-  });
-
-  it("fills a long wait with a few words about what Claude is doing, until its own come", async () => {
-    const { claude, filled } = setup();
-    claude.tool("WebSearch", "weather lisbon");
-    await vi.advanceTimersByTimeAsync(3000);
-    expect(filled).toEqual(["Searching the web."]);
-    claude.write("It's sunny.");
-    claude.tool("WebFetch", "https://example.com");
-    await vi.advanceTimersByTimeAsync(20_000);
-    expect(filled).toEqual(["Searching the web."]);
   });
 
   it("holds Claude's words while the user is in the middle of saying something", async () => {

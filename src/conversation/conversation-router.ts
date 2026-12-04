@@ -23,11 +23,7 @@ import { callsVarys } from "./attention.js";
  * Claude's work on one request: streams its answer to `onText` and resolves with all of it.
  * `onTool` is told each tool it uses, with a short note of the input.
  */
-export type TaskRun = (
-  onText: (text: string) => void,
-  signal: AbortSignal,
-  onTool?: (name: string, input?: string) => void,
-) => Promise<string>;
+export type TaskRun = (onText: (text: string) => void, signal: AbortSignal) => Promise<string>;
 
 /** Where the user's words went. */
 export type Routed =
@@ -391,10 +387,10 @@ export function createRouter(parts: RouterParts): Router {
   /** The general chat's run, noting whether its answer ends on a question for the user. */
   const inGeneral =
     (run: TaskRun): TaskRun =>
-    async (onText, signal, onTool) => {
+    async (onText, signal) => {
       generalRuns += 1;
       const mine = generalRuns;
-      const answer = await run(onText, signal, onTool);
+      const answer = await run(onText, signal);
       if (mine === generalRuns && !signal.aborted) {
         general = { at: now(), asked: /\?["')\]]*\s*$/.test(answer) };
       }

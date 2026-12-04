@@ -1,17 +1,12 @@
 import { errorMessage } from "../core/unknown.js";
 import type { Speech } from "../voice/speech.js";
 import type { TaskRun } from "./conversation-router.js";
-import { createProgressTalk } from "./progress-talk.js";
 
 export interface SpokenAnswerParts {
   /** Runs Claude on the user's words. */
   run: TaskRun;
   /** Starts saying something on the device, in Varys's one voice, after what is said there. */
   startSpeech: () => Speech;
-  /** Varys is talking, or the user may not be done: no line about the work now. */
-  busy: () => boolean;
-  /** Says a few words about what Claude is doing, while the user waits for its own. */
-  fill: (line: string) => void;
   /** Claude's words are about to be said: fillers no longer fit before them. */
   onWords: () => void;
   /** Varys says something itself, e.g. that Claude failed: the live voice keeps quiet. */
@@ -23,7 +18,6 @@ export interface SpokenAnswerParts {
   /** In the log with transcripts shown, otherwise only in the trace, timed. */
   detail: (line: string) => void;
   log: (line: string) => void;
-  now: () => number;
 }
 
 /** Claude working on something the user asked, and saying its answer. */
@@ -60,10 +54,8 @@ function goesOn(cut: string, answer: string): boolean {
 }
 
 /**
- * Runs Claude on the user's words and says its answer as Claude writes it. Until Claude's own
- * words come, a few words about what it is doing fill the wait, unless something already let
- * the user know Varys heard them. Claude's words wait while the user is in the middle of saying
- * something, as a person would wait for them to finish.
+ * Runs Claude on the user's words and says its answer as Claude writes it. Claude's words wait
+ * while the user is in the middle of saying something, as a person would wait for them to finish.
  */
 export function startSpokenAnswer(parts: SpokenAnswerParts): SpokenAnswer {
   const { detail } = parts;
@@ -76,14 +68,6 @@ export function startSpokenAnswer(parts: SpokenAnswerParts): SpokenAnswer {
   let cut: string | undefined;
   let answer: string | undefined;
   let started = false;
-  const progress = createProgressTalk({
-    now: parts.now,
-    maxLines: 1,
-    speaking: parts.busy,
-    say: (line) => {
-      if (!started && !controller.signal.aborted) parts.fill(line);
-    },
-  });
   /** Claude's words wait here while the user is in the middle of saying something. */
   let userTalking: Promise<void> | undefined;
   /**
@@ -111,20 +95,14 @@ export function startSpokenAnswer(parts: SpokenAnswerParts): SpokenAnswer {
 
   const worked = (async () => {
     try {
-      const text = await parts.run(
-        (piece) => {
-          if (!started && piece.trim() !== "") {
-            started = true;
-            progress.stop();
-            ready("Claude's first words");
-          }
-          written += piece;
-          if (cut === undefined) say(() => speech.write(piece));
-        },
-        controller.signal,
-        (tool, input) => progress.tool(tool, input),
-      );
-      progress.stop();
+      const text = await parts.run((piece) => {
+        if (!started && piece.trim() !== "") {
+          started = true;
+          ready("Claude's first words");
+        }
+        written += piece;
+        if (cut === undefined) say(() => speech.write(piece));
+      }, controller.signal);
       answer = text.trim();
       if (controller.signal.aborted) {
         speech.stop();
@@ -135,7 +113,6 @@ export function startSpokenAnswer(parts: SpokenAnswerParts): SpokenAnswer {
       const rest = cut !== undefined && goesOn(cut, text) ? "" : text.trim();
       say(() => speech.end(rest));
     } catch (error) {
-      progress.stop();
       parts.log(`Claude failed: ${errorMessage(error)}`);
       parts.hush();
       say(() =>

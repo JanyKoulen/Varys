@@ -80,8 +80,9 @@ describe("conversations without the live voice", () => {
 
     expect(s.tasks.map((task) => task.request)).toEqual(["check my LinkedIn messages please"]);
     expect(s.live).toHaveLength(0);
-    // Nothing between the user and the agent, so nothing is reworded or shortened.
-    expect(s.heard()).toEqual(["chime:", `tts: ${longAnswer}`]);
+    // Nothing between the user and the agent, so nothing is reworded or shortened. Without the
+    // working sound, words say the work takes a while.
+    expect(s.heard()).toEqual(["chime:", "tts: Working on it.", `tts: ${longAnswer}`]);
     expect(s.heard().every((line) => line === "chime:" || line.startsWith("tts: "))).toBe(true);
     expect(s.overlaps()).toEqual([]);
   });
