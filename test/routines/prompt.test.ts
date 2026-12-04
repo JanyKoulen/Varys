@@ -162,11 +162,11 @@ describe("routinePrompt", () => {
       });
     const prompt = withTools([{ kind: "shell", prefix: ["scripts/play.sh"] }]);
     expect(prompt).toContain("When a step fails, read why");
-    expect(prompt).toContain("`sleep 5` (then 10, then 20)");
+    expect(prompt).toContain("`sleep 5`, then 10, then 20");
     // What waiting won't fix isn't repeated: the run finds another way to the same goal.
-    expect(prompt).toContain("don't run the same step again: reach the same goal another way");
+    expect(prompt).toContain("If waiting won't fix it, reach the\nsame goal another way");
     // Never what was refused, or what would happen twice.
-    expect(prompt).toContain("Don't try again what was refused");
+    expect(prompt).toContain("Never try again what was refused");
     // Before the routine's own words, which may say what to do once it failed.
     expect(prompt.indexOf("When a step fails")).toBeLessThan(
       prompt.indexOf("Routine instructions:"),
@@ -189,40 +189,24 @@ describe("routinePrompt", () => {
 
 // The same rules hold for routines and for what the user asks out loud.
 describe("run rules", () => {
-  it("gives runs that can reach further tools the order to try them in", () => {
+  it("tells runs that can reach further tools what they can't see for themselves", () => {
     const parts = { event: entered, digest: "" };
     const withTools = (tools: ToolGrant[]) =>
       routine("walk-in", { on: "person_entered" }, { tools });
-    const order = "First a connector";
-    expect(routinePrompt({ ...parts, routine: withTools([{ kind: "browser" }]) })).toContain(order);
-    expect(routinePrompt({ ...parts, routine: withTools([{ kind: "user" }]) })).toContain(order);
-    expect(routinePrompt({ ...parts, routine: withTools([{ kind: "read" }]) })).not.toContain(
-      order,
-    );
-    expect(conversationPrompt("open X", "")).toContain(order);
+    const note = "ToolSearch finds them";
+    expect(routinePrompt({ ...parts, routine: withTools([{ kind: "browser" }]) })).toContain(note);
+    expect(routinePrompt({ ...parts, routine: withTools([{ kind: "user" }]) })).toContain(note);
+    expect(routinePrompt({ ...parts, routine: withTools([{ kind: "read" }]) })).not.toContain(note);
+    expect(conversationPrompt("open X", "")).toContain(note);
 
-    // Websites go through the browser tools, never a shell command that opens a browser.
+    // Websites go through the browser tools: a page a shell command opens can't be used.
     const conversation = conversationPrompt("open the news site", "");
-    expect(conversation).toContain("use your browser tools");
-    expect(conversation).toContain("Never open a website with shell commands");
-    expect(conversation.indexOf("browser tools")).toBeLessThan(
-      conversation.indexOf("Computer use is the last resort"),
-    );
-
-    // An app's window is read through its accessibility tree, and checked again after each step.
-    expect(conversation).toContain("go through its accessibility tree");
-    expect(conversation).toContain("then read again to check it worked");
-    expect(conversation.indexOf("accessibility tree")).toBeLessThan(
-      conversation.indexOf("Computer use is the last resort"),
-    );
+    expect(conversation).toContain("Open websites with your browser tools");
+    expect(conversation).toContain("can't use computer use");
 
     // A job only computer use can do gets a new chat, never whichever chat happens to be open.
     const elsewhere = "open a new chat for it with the varys open_chat tool";
     expect(conversationPrompt("open X", "")).toContain(elsewhere);
-    expect(conversationPrompt("open X", "")).toContain("only with Varys's handoff and tell tools");
-    expect(conversationPrompt("open X", "")).not.toContain(
-      "pass the request to one of the user's open sessions",
-    );
     expect(routinePrompt({ ...parts, routine: withTools([{ kind: "user" }]) })).toContain(
       elsewhere,
     );

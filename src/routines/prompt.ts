@@ -2,7 +2,7 @@ import {
   checkedActions,
   computerUseElsewhere,
   riskyActions,
-  toolOrder,
+  toolsNote,
   tryAgainRule,
 } from "../agents/run-rules.js";
 import { clockTime } from "../core/clock.js";
@@ -95,9 +95,9 @@ export function routinePrompt({
     );
   }
   if (routine.tools.some((grant) => grant.kind === "user")) {
-    sections.push(`${toolOrder}\n${computerUseElsewhere}`);
+    sections.push(`${toolsNote}\n${computerUseElsewhere}`);
   } else if (routine.tools.some((grant) => grant.kind === "browser")) {
-    sections.push(toolOrder);
+    sections.push(toolsNote);
   }
   // Nobody is there to say "try again" when a routine's step fails for a moment.
   if (routine.tools.length > 0) sections.push(tryAgainRule);

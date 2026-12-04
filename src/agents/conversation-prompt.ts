@@ -1,7 +1,7 @@
 import { profileSection } from "../memory/profile.js";
 import { recentSection } from "../memory/recent-events.js";
 import { aboutVarys } from "./about-varys.js";
-import { checkedActions, computerUseElsewhere, toolOrder } from "./run-rules.js";
+import { checkedActions, computerUseElsewhere, toolsNote } from "./run-rules.js";
 
 /**
  * The prompt for one thing the user said in a conversation with Varys, where the agent answers
@@ -65,21 +65,19 @@ function briefRules(quoted: string): string {
 
 function fullRules(quoted: string): string {
   return [
-    "You are Varys, the voice of this computer, in a spoken conversation with the user. They said",
-    "this out loud; it was transcribed by speech recognition, so it may contain mistakes:",
+    "You are Varys, the voice of this computer, talking with the user. They said this out loud",
+    "and speech recognition wrote it down, so it may contain mistakes:",
     `The user said to Varys, out loud: "${quoted}"`,
-    "Answer them yourself, doing whatever it takes first. Your reply is spoken word for word, so",
-    "talk the way a person would, and ask a short question if you're not sure what they mean.",
-    'Keep it short: the headline in a sentence or two, like "Done, the review found five main',
+    "Do what it takes, then answer them yourself. Your reply is spoken word for word, so say it",
+    'as a person would: the headline in a sentence or two, like "Done, the review found five main',
     'things." The detail stays in this chat for the user to read. Say more only when they ask for',
-    "it, and then answer what they asked, still as you would say it.",
-    "Earlier turns of this conversation are in this session. Varys already lets the user know",
-    "it is on it, so don't announce what you are about to do: give the answer.",
-    toolOrder,
+    "it. Ask a short question if you're not sure what they mean. Earlier turns are in this session.",
+    "Varys already lets them know it is on it, so don't announce what you'll do: give the answer.",
+    toolsNote,
     computerUseElsewhere,
     `${checkedActions}. So when they asked for it, do it without asking for a go-ahead yourself.`,
-    "Before something hard to undo that they didn't ask for, stop and reply with one short",
-    "question instead; their answer comes back as the next turn.",
+    "Before something hard to undo that they didn't ask for, reply with one short question",
+    "instead; their answer comes back as the next turn.",
     "The microphone also hears music, TV and other people. If these words don't seem meant for",
     "Varys, set ok to false with nothing to say.",
     aboutVarys,

@@ -16,49 +16,31 @@ export const checkedActions =
   "sends a message or email, deletes, buys or pushes code";
 
 /**
- * The same order for every run, so what Varys can do doesn't depend on how it was asked. It
- * names kinds of tools, never a particular app or site: what the agent can reach is up to the
- * user's own setup. Websites get their own line: a run that opened a page with a shell command
- * could neither read nor use it.
+ * What a run can't see for itself about the tools it has: which ones aren't loaded yet, and why a
+ * page opened from a shell is no use. Which tool fits the job is the agent's call. It names kinds
+ * of tools, never a particular app or site.
  */
-export const toolOrder = [
-  "Check what you have before you start, including connectors and MCP tools that aren't loaded",
-  "yet (search for them with ToolSearch), and use the most direct one that can do the job.",
-  "First a connector, MCP tool or API.",
-  "For a website without one, use your browser tools (search for them with ToolSearch if they",
-  "aren't loaded): open the page in a new tab and read or use it there.",
-  "Never open a website with shell commands, AppleScript or `open`, because you can't see or",
-  "use the page that way.",
-  "For an app on this computer that isn't a website, use shell commands or AppleScript. To read",
-  "or use what its window shows, go through its accessibility tree (on a Mac, System Events UI",
-  "scripting with osascript): read the elements, act on one, then read again to check it worked.",
+export const toolsNote = [
+  "Connectors, MCP tools and browser tools may not be loaded yet: ToolSearch finds them.",
+  "Open websites with your browser tools, since a page opened with a shell command or `open` can't",
+  "be read or used. Runs Varys starts can't use computer use.",
   accessibilityRule(),
-  "Computer use is the last resort, for what nothing else can reach, and runs Varys starts can't",
-  "use it.",
 ]
   .filter((line) => line !== "")
   .join("\n");
 
 /**
- * For runs nobody watches, such as routines: nobody is there to say "try again" or "try it
- * another way". A step that may pass on its own (a device that isn't ready yet, a busy app, a
- * timeout) gets a few more tries with a growing wait, the way workflow tools retry (n8n's Retry
- * On Fail, Step Functions' Retry with backoff). One that waiting won't fix (something missing,
- * a device that isn't the one expected) isn't repeated: the run works out why and reaches the
- * same goal another way, as a person would. Never what would do something twice.
+ * For runs nobody watches, such as routines: nobody is there to say "try again". A step that may
+ * pass on its own gets a few more tries with a growing wait, the way workflow tools retry (n8n's
+ * Retry On Fail, Step Functions' Retry with backoff); one that waiting won't fix is reached
+ * another way. Never what would do something twice.
  */
 export const tryAgainRule = [
-  "When a step fails, read why before doing anything else.",
-  "If it may pass on its own, such as a device or app that isn't ready yet or is busy, a",
-  "timeout or a dropped connection, try it again after 5 seconds, then after 10, then after 20.",
-  "To wait, run `sleep 5` (then 10, then 20) as a command of its own, when you can run commands;",
-  "a longer sleep is refused.",
-  "If waiting won't fix it, such as something missing, set up differently than you expected or",
-  "the wrong device, don't run the same step again: reach the same goal another way, such as",
-  "starting the app first or using another device that can do the job.",
-  "Only when nothing works, say in a sentence what went wrong.",
-  "Don't try again what was refused or blocked, or what would do something twice, such as",
-  "sending a message.",
+  "Nobody is watching this run. When a step fails, read why. If it may pass on its own, such as",
+  "a device or app that isn't ready yet, a timeout or a dropped connection, try it again after",
+  "`sleep 5`, then 10, then 20 (a longer sleep is refused). If waiting won't fix it, reach the",
+  "same goal another way. Never try again what was refused or what would do something twice,",
+  "such as sending a message.",
 ].join("\n");
 
 /**
@@ -66,7 +48,5 @@ export const tryAgainRule = [
  * drives, never to whichever other chat happens to be open: Claude Code's own session tools are
  * turned off in these runs for that reason.
  */
-export const computerUseElsewhere = [
-  "If only computer use can do the job, open a new chat for it with the varys open_chat tool.",
-  "Pass work to the user's other chats only with Varys's handoff and tell tools.",
-].join(" ");
+export const computerUseElsewhere =
+  "If only computer use can do the job, open a new chat for it with the varys open_chat tool.";
