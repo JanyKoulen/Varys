@@ -31,9 +31,9 @@ export interface CastSpeakerSettings {
    * Its Cast id, which stays when it is renamed. Varys writes it in once it has found the
    * speaker by name, and from then on finds it by the id, whatever it is called.
    */
-  id?: string | undefined;
+  id?: string;
   /** Its address on the network, when it can't be found by name. */
-  address?: string | undefined;
+  address?: string;
 }
 
 /**
@@ -95,10 +95,10 @@ export interface FoundCastSpeaker {
 /** A speaker as Varys knows it now; its name and Cast id change as it learns them. */
 interface Speaker {
   name: string;
-  id?: string | undefined;
-  address?: string | undefined;
+  id?: string;
+  address?: string;
   listed: boolean;
-  model?: string | undefined;
+  model?: string;
 }
 
 /**

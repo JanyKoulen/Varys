@@ -1,6 +1,6 @@
-// Varys type-checks with `exactOptionalPropertyTypes`: an optional property may be left out, but
-// not set to `undefined`. Passing on values that may be missing would mean one
-// `...(value === undefined ? {} : { value })` per property; `defined` says it once.
+// Optional values are passed on as they are. Where a property must be left out rather than set
+// to `undefined` (an object spread over defaults, a process's environment), `defined` leaves out
+// the ones that are undefined, in place of one `...(value === undefined ? {} : { value })` each.
 
 /** `T` with each property that may be undefined made optional instead, and the rest as is. */
 export type Defined<T> = {

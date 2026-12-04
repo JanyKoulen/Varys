@@ -29,7 +29,7 @@ export function requestControl(options: {
   /** Names the service in the timeout's message, e.g. "OpenAI". */
   service: string;
   timeoutMs: number;
-  signal?: AbortSignal | undefined;
+  signal?: AbortSignal;
 }): RequestControl {
   const own = new AbortController();
   const signal =

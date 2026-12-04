@@ -35,8 +35,8 @@ export function createRetries(options: {
   name: string;
   words: RetryWords;
   log: (line: string) => void;
-  retryMs?: number | undefined;
-  maxRetryMs?: number | undefined;
+  retryMs?: number;
+  maxRetryMs?: number;
 }): Retries {
   const { name, words, log } = options;
   const retryMs = options.retryMs ?? RETRY_MS;

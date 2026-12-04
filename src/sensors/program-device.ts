@@ -39,18 +39,18 @@ export const programDeviceEntry = z
   .object({
     name: deviceName,
     /** Writes what the microphone hears to its output: raw PCM16 little-endian, one channel. */
-    microphone: programCommand.exactOptional(),
+    microphone: programCommand.optional(),
     /** Plays what it reads from its input, in the same form; started for each line Varys says. */
-    speaker: programCommand.exactOptional(),
+    speaker: programCommand.optional(),
     /** Writes JPEG pictures to its output, one after the other. */
-    camera: programCommand.exactOptional(),
+    camera: programCommand.optional(),
     /** Samples a second, both ways; 16000 by default, all Varys needs to hear well. */
-    sampleRate: z.number().int().min(8000).max(48_000).exactOptional(),
+    sampleRate: z.number().int().min(8000).max(48_000).optional(),
     /**
      * Whether the microphone is kept from hearing the speaker, by headphones or its own echo
      * cancelling. Otherwise Varys doesn't listen to it while it speaks through the speaker.
      */
-    echoCancelling: z.boolean().exactOptional(),
+    echoCancelling: z.boolean().optional(),
   })
   .strict()
   .refine(

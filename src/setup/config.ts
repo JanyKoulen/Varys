@@ -41,7 +41,7 @@ const toolEntry = z.discriminatedUnion("kind", [
   z.strictObject({
     kind: z.literal("mcp"),
     server: toolName("MCP server"),
-    tools: z.array(toolName("MCP tool")).exactOptional(),
+    tools: z.array(toolName("MCP tool")).optional(),
   }),
 ]);
 
@@ -118,9 +118,9 @@ const placeConfigSchema = z
   .object({
     devices: z.union([z.literal("all"), z.array(deviceRef).min(1)]).default("all"),
     folders: z.union([z.literal("all"), z.array(z.string().min(1)).min(1)]).default("all"),
-    microphone: deviceRef.exactOptional(),
-    camera: deviceRef.exactOptional(),
-    speaker: deviceRef.exactOptional(),
+    microphone: deviceRef.optional(),
+    camera: deviceRef.optional(),
+    speaker: deviceRef.optional(),
   })
   .strict();
 
@@ -133,7 +133,7 @@ const conversationConfigSchema = z
   .object({
     /** How the live voice addresses the user. */
     userName: z.string().min(1).max(60).default("the user"),
-    tone: z.string().min(1).max(500).exactOptional(),
+    tone: z.string().min(1).max(500).optional(),
     /**
      * A conversation stays open this long after Varys last answered, so a follow-up after a
      * pause needs no wake word. It closes sooner on "that's all" or when the user leaves.
@@ -184,7 +184,7 @@ const soundsConfigSchema = z
           message: `must be one of ${soundEventNames.join(", ")}`,
         }),
       )
-      .exactOptional(),
+      .optional(),
   })
   .strict();
 
@@ -209,9 +209,9 @@ const fileSchema = z
         z.boolean(),
         z
           .object({
-            microphone: z.string().min(1).exactOptional(),
-            speaker: z.string().min(1).exactOptional(),
-            noEcho: z.boolean().exactOptional(),
+            microphone: z.string().min(1).optional(),
+            speaker: z.string().min(1).optional(),
+            noEcho: z.boolean().optional(),
           })
           .strict(),
       ])
@@ -230,13 +230,13 @@ const fileSchema = z
             id: z
               .string()
               .regex(/^[a-z0-9._]{1,100}$/, "must be the id Varys found, e.g. 0f1e2d3c…")
-              .exactOptional(),
+              .optional(),
             address: z
               .string()
               .refine((address) => isIP(address) !== 0, {
                 message: "must be an IP address such as 192.168.1.20",
               })
-              .exactOptional(),
+              .optional(),
           })
           .strict(),
       )

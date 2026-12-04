@@ -22,8 +22,8 @@ export interface CaptureStatus {
 const REDIAL_MS = 2000;
 
 export interface StreamingOptions {
-  cameraId?: string | undefined;
-  microphoneId?: string | undefined;
+  cameraId?: string;
+  microphoneId?: string;
   /** Visible element that shows the camera; frames are taken from it. */
   preview: HTMLVideoElement;
   /** Plays Varys's voice. */

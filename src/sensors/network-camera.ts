@@ -33,7 +33,7 @@ const networkCameraEntry = z
         message: "must be an address such as rtsp://… or http://…, or a /dev/video device",
       }),
     /** Pictures a second Varys takes; two by default. */
-    framesPerSecond: z.number().min(0.2).max(10).exactOptional(),
+    framesPerSecond: z.number().min(0.2).max(10).optional(),
     /**
      * Sent with each request to an http address, e.g. Home Assistant's
      * `{ "Authorization": "Bearer <token>" }`. Their values stay out of the log.
@@ -43,9 +43,9 @@ const networkCameraEntry = z
         z.string().regex(/^[A-Za-z0-9!#$%&'*+.^_`|~-]+$/, { message: "must be a header's name" }),
         z.string().regex(/^[^\r\n]*$/, { message: "must be one line" }),
       )
-      .exactOptional(),
+      .optional(),
     /** Varys also hears through the camera's own microphone, read with ffmpeg. */
-    microphone: z.boolean().exactOptional(),
+    microphone: z.boolean().optional(),
     /**
      * Its ONVIF id, which stays when its address changes. Varys writes it in once it finds the
      * camera at its address, and follows the camera to a new address by it.
@@ -54,7 +54,7 @@ const networkCameraEntry = z
       .string()
       .regex(/^[\w.:]+$/)
       .max(100)
-      .exactOptional(),
+      .optional(),
   })
   .strict();
 

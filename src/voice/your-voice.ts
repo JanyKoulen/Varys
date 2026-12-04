@@ -51,7 +51,7 @@ interface Sample {
 const storedSample = z.looseObject({
   embedding: z.array(z.number()),
   ms: z.number(),
-  at: z.string().exactOptional(),
+  at: z.string().optional(),
 });
 
 /** The file in Varys's home that keeps what it learned of the user's voice. */

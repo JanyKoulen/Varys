@@ -29,8 +29,8 @@ export function leftoverEchoCancellers(modules: string): string[] {
 
 /** The devices the echo canceller records and plays, by the sound system's names; unset is the default. */
 interface Masters {
-  microphone?: string | undefined;
-  speaker?: string | undefined;
+  microphone?: string;
+  speaker?: string;
 }
 
 /**

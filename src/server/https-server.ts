@@ -208,7 +208,7 @@ async function handleRequest(
   if (path.startsWith("/sensor/")) {
     // The phone page may check that it reaches this computer by name or another address too.
     const others = options.pageOrigins?.() ?? [];
-    const byName =
+    const byName: Record<string, string> =
       others.length === 0
         ? {}
         : { "Content-Security-Policy": contentSecurityPolicy(others.join(" ")) };

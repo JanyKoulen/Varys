@@ -9,14 +9,14 @@ const run = promisify(execFile);
 /** `computerAudio` in config.json. */
 export interface ComputerAudioSettings {
   /** The sound system's name for the microphone to use; its default one when unset. */
-  microphone?: string | undefined;
+  microphone?: string;
   /** The sound system's name for the speaker to use; its default one when unset. */
-  speaker?: string | undefined;
+  speaker?: string;
   /**
    * The microphone doesn't hear the speaker: headphones, or a speakerphone that cancels echo
    * itself. Varys then keeps listening while it talks, so the user can talk over it.
    */
-  noEcho?: boolean | undefined;
+  noEcho?: boolean;
 }
 
 /** One way to record and play on this computer. */

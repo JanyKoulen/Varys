@@ -83,8 +83,8 @@ export const sensorUpdateMessage = z.discriminatedUnion("type", [
     type: z.literal("status"),
     camera: z.boolean(),
     microphone: z.boolean(),
-    speaker: z.exactOptional(z.boolean()),
-    photos: z.exactOptional(z.boolean()),
+    speaker: z.optional(z.boolean()),
+    photos: z.optional(z.boolean()),
   }),
   /**
    * Starts the device's audio call: microphone and speaker over WebRTC, with all ICE
@@ -101,7 +101,7 @@ export const sensorUpdateMessage = z.discriminatedUnion("type", [
     type: z.literal("audio"),
     sampleRate,
     speaker: z.boolean(),
-    echoCancelling: z.exactOptional(z.boolean()),
+    echoCancelling: z.optional(z.boolean()),
   }),
   /**
    * The browser filled in Varys's audio because packets arrived late or not at all, which
@@ -112,7 +112,7 @@ export const sensorUpdateMessage = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("photo-failed"),
     photoId,
-    reason: z.exactOptional(z.string().check(z.maxLength(200))),
+    reason: z.optional(z.string().check(z.maxLength(200))),
   }),
 ]);
 export type SensorUpdateMessage = z.infer<typeof sensorUpdateMessage>;
@@ -130,7 +130,7 @@ export const COMPUTER_DEVICE_NAME = "This computer";
  * https://192.168.1.20:8443: a phone whose way stops working (the computer was renamed, or got
  * another address) tries the others.
  */
-const origins = z.exactOptional(
+const origins = z.optional(
   z
     .array(z.string().check(z.regex(/^https:\/\/[A-Za-z0-9.:[\]-]+$/), z.maxLength(100)))
     .check(z.maxLength(16)),

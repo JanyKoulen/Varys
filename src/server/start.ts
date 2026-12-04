@@ -70,7 +70,7 @@ export interface StartOptions {
   home?: string;
   port?: number;
   /** Interface to listen on; defaults to all interfaces so phones can connect. */
-  host?: string | undefined;
+  host?: string;
   /** Built pages; defaults to `dist/pages` next to the compiled server. */
   pagesDir?: string;
   /** LAN addresses to put in the certificate and pairing links; detected when omitted. */

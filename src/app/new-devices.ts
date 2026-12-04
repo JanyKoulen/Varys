@@ -31,16 +31,16 @@ const knownDevice = z.object({
   /** When Varys first found it. */
   seen: z.number(),
   /** It was there before, or the user uses it: never offered. */
-  home: z.boolean().exactOptional(),
-  asked: z.number().int().exactOptional(),
-  askedAt: z.number().exactOptional(),
-  answer: z.enum(["yes", "no"]).exactOptional(),
+  home: z.boolean().optional(),
+  asked: z.number().int().optional(),
+  askedAt: z.number().optional(),
+  answer: z.enum(["yes", "no"]).optional(),
 });
 
 const knownFile = z.object({
   /** How much of the first minutes is left, in which what Varys finds is the home's. */
   learningMs: z.number(),
-  lastOfferAt: z.number().exactOptional(),
+  lastOfferAt: z.number().optional(),
   devices: z.record(z.string(), knownDevice),
 });
 
@@ -105,7 +105,7 @@ export interface NewDevices {
 interface Candidate {
   id: string;
   name: string;
-  model?: string | undefined;
+  model?: string;
   role: Role;
   /** The place it could serve, for one Varys can use at once. */
   place?: string;

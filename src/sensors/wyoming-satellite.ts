@@ -42,14 +42,14 @@ export const satelliteEntry = z
       message: "must be an address such as 192.168.1.40 or kitchen-pi.local:10700",
     }),
     /** Whether Varys speaks through it; false for a satellite without a speaker. */
-    speaker: z.boolean().exactOptional(),
+    speaker: z.boolean().optional(),
     /** Whether its microphone doesn't hear its speaker; otherwise Varys doesn't listen meanwhile. */
-    echoCancelling: z.boolean().exactOptional(),
+    echoCancelling: z.boolean().optional(),
     /**
      * The name it announces itself by on the network, which stays when its address changes.
      * Varys writes it in once it finds the satellite at its address, and follows it by it.
      */
-    id: z.string().min(1).max(100).exactOptional(),
+    id: z.string().min(1).max(100).optional(),
   })
   .strict();
 

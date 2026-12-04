@@ -17,9 +17,9 @@ const length = z.number().int().min(0);
 
 const headerSchema = z.object({
   type: z.string().min(1).max(64),
-  data: z.record(z.string(), z.unknown()).exactOptional(),
-  data_length: length.max(MAX_DATA_BYTES).exactOptional(),
-  payload_length: length.max(MAX_PAYLOAD_BYTES).exactOptional(),
+  data: z.record(z.string(), z.unknown()).optional(),
+  data_length: length.max(MAX_DATA_BYTES).optional(),
+  payload_length: length.max(MAX_PAYLOAD_BYTES).optional(),
 });
 
 /** The format of audio in `audio-start` and `audio-chunk`. */

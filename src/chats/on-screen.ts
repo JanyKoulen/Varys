@@ -5,11 +5,11 @@
 
 export interface ScreenSignals {
   /** Whether the app the chat runs in is in front; undefined when Varys can't tell. */
-  inFront?: boolean | undefined;
+  inFront?: boolean;
   /** Whether the user faces the computer's own camera; undefined without one sending frames. */
-  camera?: "facing" | "away" | undefined;
+  camera?: "facing" | "away";
   /** Milliseconds since the keyboard or mouse was last used; undefined when Varys can't tell. */
-  idleMs?: number | undefined;
+  idleMs?: number;
 }
 
 export interface OnScreen {

@@ -15,9 +15,9 @@ const storedDevice = z.object({
   name: z.string(),
   tokenHash: z.string().check(z.regex(/^[0-9a-f]{64}$/)),
   pairedAt: z.string(),
-  lastSeenAt: z.exactOptional(z.string()),
+  lastSeenAt: z.optional(z.string()),
   /** The address it last reached Varys at, e.g. 192.168.1.20. */
-  host: z.exactOptional(z.string()),
+  host: z.optional(z.string()),
 });
 type StoredDevice = z.infer<typeof storedDevice>;
 

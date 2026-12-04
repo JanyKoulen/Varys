@@ -8,7 +8,7 @@ import type { InboxResult } from "./session-inbox.js";
 
 /** The settings an agent has in config.json, e.g. `agent.claudeCode`. Every agent may set a model. */
 export interface AgentSettings {
-  model?: string | undefined;
+  model?: string;
   [setting: string]: unknown;
 }
 

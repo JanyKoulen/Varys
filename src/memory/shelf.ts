@@ -22,21 +22,21 @@ export function shelfFile(paths: Pick<VarysPaths, "home">, place = defaultPlace)
 }
 
 /** Which agent a session runs, by its id, e.g. "claude-code". */
-const harness = z.string().min(1).max(64).exactOptional();
+const harness = z.string().min(1).max(64).optional();
 
 const sessionSchema = z.object({
   id: z.string(),
   name: z.string(),
-  sessionId: z.string().exactOptional(),
-  folder: z.string().exactOptional(),
+  sessionId: z.string().optional(),
+  folder: z.string().optional(),
   harness,
-  socket: z.string().exactOptional(),
-  ownName: z.string().exactOptional(),
-  topic: z.string().exactOptional(),
-  title: z.string().exactOptional(),
-  role: z.string().exactOptional(),
-  state: z.enum(["working", "waiting", "approval", "idle", "ended"]).exactOptional(),
-  note: z.string().exactOptional(),
+  socket: z.string().optional(),
+  ownName: z.string().optional(),
+  topic: z.string().optional(),
+  title: z.string().optional(),
+  role: z.string().optional(),
+  state: z.enum(["working", "waiting", "approval", "idle", "ended"]).optional(),
+  note: z.string().optional(),
   lastActive: z.number(),
 });
 
@@ -65,16 +65,16 @@ const entrySchema = z.object({
   at: z.number(),
   /** The session's name, the task's name, or the user's words. */
   title: z.string(),
-  state: z.string().exactOptional(),
-  folder: z.string().exactOptional(),
+  state: z.string().optional(),
+  folder: z.string().optional(),
   /** One line on what it's doing or said last. */
-  note: z.string().exactOptional(),
-  session: sessionSchema.exactOptional(),
+  note: z.string().optional(),
+  session: sessionSchema.optional(),
   /** The agent session a task ran in. */
-  sessionId: z.string().exactOptional(),
+  sessionId: z.string().optional(),
   harness,
   /** The task's session is the user's own chat, which Varys added to. */
-  userChat: z.boolean().exactOptional(),
+  userChat: z.boolean().optional(),
 });
 
 export type ShelfEntry = z.infer<typeof entrySchema>;

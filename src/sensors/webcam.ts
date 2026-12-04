@@ -28,9 +28,9 @@ export const webcamEntry = z
      * Which of this computer's cameras: its name or part of it ("FaceTime", "iPhone"), or on
      * Linux its /dev/video path. The computer's default camera otherwise.
      */
-    camera: z.string().trim().min(1).max(200).exactOptional(),
+    camera: z.string().trim().min(1).max(200).optional(),
     /** Pictures a second; three, as a phone sends, unless said. */
-    framesPerSecond: z.number().min(0.2).max(15).exactOptional(),
+    framesPerSecond: z.number().min(0.2).max(15).optional(),
   })
   .strict();
 

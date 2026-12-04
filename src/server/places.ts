@@ -28,9 +28,9 @@ export interface PlaceSettings {
   /** Project folders sessions started from this place may reach. */
   folders: "all" | string[];
   /** The device picked for each role; unset means Varys picks one that is connected. */
-  microphone?: string | undefined;
-  camera?: string | undefined;
-  speaker?: string | undefined;
+  microphone?: string;
+  camera?: string;
+  speaker?: string;
 }
 
 export interface PoolDevice {

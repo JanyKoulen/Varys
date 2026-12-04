@@ -33,7 +33,7 @@ const placeholder = { prompt: "{prompt}", session: "{session}" } as const;
 export const commandAgentSchema = z
   .object({
     /** Its name, shown and said, e.g. "Aider". The id when not set. */
-    label: z.string().min(1).max(40).exactOptional(),
+    label: z.string().min(1).max(40).optional(),
     /** The program to run, e.g. "aider", found on PATH, or a full path. */
     command: z.string().min(1),
     /** Its arguments. "{prompt}" stands for the request; without it, the request goes to stdin. */
@@ -42,9 +42,9 @@ export const commandAgentSchema = z
      * Arguments for a follow-up in the same session instead of `args`, with "{session}" for its
      * id, found in the output with `sessionPattern`. Without them, every request starts afresh.
      */
-    resumeArgs: z.array(z.string()).exactOptional(),
+    resumeArgs: z.array(z.string()).optional(),
     /** A regular expression whose first group is the session id in what the agent prints. */
-    sessionPattern: z.string().min(1).exactOptional(),
+    sessionPattern: z.string().min(1).optional(),
     /** Arguments that check it is installed and signed in: it is ready when they exit with 0. */
     checkArgs: z.array(z.string()).default(["--version"]),
   })

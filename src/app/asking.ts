@@ -44,7 +44,7 @@ export interface Asking {
 interface PendingAsk {
   deviceId: string | undefined;
   /** Where the question is spoken and the answer heard. */
-  target?: string | undefined;
+  target?: string;
   resolve: (answer: string) => void;
 }
 
