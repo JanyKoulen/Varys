@@ -30,13 +30,18 @@ Every setting is in [routine-format.md](routine-format.md), and there are comple
    instructions. Change only what the user asked for, and keep their wording where you can.
 2. Pick a short kebab-case file name (`walk-in.md`, `email-check.md`).
 3. Give the routine only the tools it needs. Never add tools, especially `shell`, `edit` or
-   `browser`, unless the request needs them, and say which ones you added.
-4. Write the instructions as you would brief a colleague: what to check, what to say, and
-   when to stay quiet. Remind the routine that its reply is spoken. Say where by place, not
-   by a device's name: `say` and the reply speak on the place's speaker, whichever device that
-   is, and a speaker can be renamed in its own app. A script that needs the device itself
-   reads the place's pick from `config.json` (`places.<place>.speaker`, a device id that stays
-   when the device is renamed); `varys use` says what it is called now.
+   `browser`, unless the request needs them, and say which ones you added. A routine that
+   works with the user's apps and devices, such as playing music, takes `user`: their own
+   settings decide, and the permission check asks out loud before anything risky. A `shell`
+   grant pins it to one command, for a job that is always the same.
+4. Write the instructions as you would brief a colleague: the goal, what to say, and when to
+   stay quiet, not the steps. Say "play it on a speaker that can play music", not a device's
+   name or a script: each run is told the devices on now (which speaker Varys talks through,
+   which one plays something) and the ways that worked before (the profile's "Ways that
+   worked"), and works the steps out then. So the routine keeps working when a device is
+   renamed, moved or off, or Varys talks through another speaker. Remind the routine that its
+   reply is spoken; `say` and the reply speak on the place's speaker, whichever device that
+   is. [examples/walk-in-music.md](examples/walk-in-music.md) is one written this way.
 5. Run `varys check` and fix every problem it reports: Varys skips invalid routines.
 6. Tell the user in one or two spoken sentences what will happen and when, as they will
    notice it ("From now on, when someone comes in, I'll say welcome back and tell you your

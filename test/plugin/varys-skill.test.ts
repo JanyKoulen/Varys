@@ -53,9 +53,14 @@ describe("varys skill", () => {
     expect(walkIn?.tools).toContainEqual({ kind: "mcp", server: "varys", tools: ["say"] });
     expect(walkIn?.tools).toContainEqual({ kind: "mcp", server: "google-calendar" });
     expect(walkIn?.instructions).toContain("isn't clearly the user");
+    // Music on walking in says the goal, not a device or a script, with the user's own tools.
+    const music = routines.find((routine) => routine.name === "walk-in-music");
+    expect(music?.tools).toEqual([{ kind: "user" }]);
+    expect(music?.instructions).toContain("a speaker in this place that\ncan play music");
     expect(routines.map((routine) => routine.trigger.on).sort()).toEqual([
       "agent_notification",
       "event",
+      "person_entered",
       "person_entered",
       "person_left",
       "schedule",
