@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { describe, expect, it } from "vitest";
 import type { ControlClient } from "../../src/control/control-client.js";
 import { type Caller, callTool, offeredTo, toolListing, tools } from "../../src/mcp/tools.js";
@@ -57,6 +58,14 @@ describe("Varys's MCP tools", () => {
     expect(names(false)).not.toContain("checkin");
     expect(names(false)).toEqual(expect.arrayContaining(["handoff", "open_chat", "tell"]));
     expect(names(false)).not.toContain("emit");
+  });
+
+  it("lists in docs/agents.md exactly the tools a session the user opened gets", async () => {
+    const doc = await readFile(new URL("../../docs/agents.md", import.meta.url), "utf8");
+    const section = doc.slice(doc.indexOf("## 1."), doc.indexOf("## 2."));
+    const listed = [...section.matchAll(/^\| `([a-z_]+)` \|/gm)].map((match) => match[1]);
+    const offered = tools.filter((tool) => offeredTo(tool, true)).map((tool) => tool.name);
+    expect(listed.sort()).toEqual(offered.sort());
   });
 
   it("drops arguments it doesn't know, as agents sometimes add their own", async () => {
