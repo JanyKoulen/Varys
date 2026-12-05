@@ -1,4 +1,3 @@
-import { defined } from "../core/defined.js";
 import { type AudioPeer, CALL_SAMPLE_RATE, type CallAudio } from "./call-audio.js";
 import { createResampler, floatToPcm16, pcm16ToChannels } from "./pcm.js";
 import { startSpeechPacer } from "./speech-pacer.js";
@@ -55,7 +54,7 @@ export function createSocketAudioPeer(options: SocketAudioOptions): SocketAudioP
       call = audio;
       stopPacer = startSpeechPacer({
         call: audio,
-        ...defined({ now: options.now }),
+        now: options.now,
         send: (samples) => {
           if (!options.speaker || closed) return;
           if ((options.backlog?.() ?? 0) > MAX_BACKLOG_SECONDS) return;

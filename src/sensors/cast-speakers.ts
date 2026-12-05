@@ -1,5 +1,4 @@
 import { createConnection } from "node:net";
-import { defined } from "../core/defined.js";
 import { createLineServer } from "./cast-lines.js";
 import {
   type CastAddress,
@@ -267,7 +266,7 @@ export function startCastSpeakers(
     const before = {
       name: speaker.name,
       deviceId: castSpeakerDeviceId(speaker),
-      ...defined({ address: speaker.address }),
+      address: speaker.address,
     };
     // A speaker that is a device keeps its device id until it is found again after it is lost.
     if (speaker.id === undefined && device.id !== undefined && !attached.has(speaker)) {
@@ -305,7 +304,7 @@ export function startCastSpeakers(
       name: speaker.name,
       deviceId: castSpeakerDeviceId(speaker),
       listed: speaker.listed,
-      ...defined({ address: speaker.address }),
+      address: speaker.address,
       before,
     });
   };
@@ -321,7 +320,7 @@ export function startCastSpeakers(
         let speaker = speakerFor(device);
         if (speaker === undefined) {
           if (!everyFound) continue;
-          speaker = { name: device.name, ...defined({ id: device.id }), listed: false };
+          speaker = { name: device.name, id: device.id, listed: false };
           speakers.push(speaker);
           missing.push(speaker);
           options.log(`found the Cast speaker ${device.name}; Varys speaks there once it's picked`);
@@ -376,7 +375,7 @@ export function startCastSpeakers(
     name: speaker.name,
     listed: speaker.listed,
     namedByDevice: speaker.id !== undefined,
-    ...defined({ model: speaker.model }),
+    model: speaker.model,
   });
   return {
     /** Looks on the network now, e.g. once the computer wakes from sleep. */

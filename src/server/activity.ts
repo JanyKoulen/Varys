@@ -1,5 +1,4 @@
 import type { ActivityEntry, TimelineKind } from "../console/protocol.js";
-import { defined } from "../core/defined.js";
 
 /** What else the console shows with a line: its kind, and how to reopen its agent session. */
 export interface ActivityDetail {
@@ -30,7 +29,8 @@ export function createActivityLog(now: () => Date = () => new Date()): ActivityL
       entries.push({
         at: at.toISOString(),
         text: text.slice(0, MAX_TEXT),
-        ...defined({ kind: detail.kind, resume: detail.resume?.slice(0, MAX_TEXT) }),
+        kind: detail.kind,
+        resume: detail.resume?.slice(0, MAX_TEXT),
       });
       entries.splice(0, Math.max(0, entries.length - ACTIVITY_LIMIT));
       if (detail.kind !== undefined) {

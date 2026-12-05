@@ -1,5 +1,4 @@
 import { connect, type TLSSocket } from "node:tls";
-import { defined } from "../core/defined.js";
 import { errorMessage } from "../core/unknown.js";
 import { type LineServer, playLength, wavOf } from "./cast-lines.js";
 import {
@@ -493,7 +492,7 @@ export function createCastSpeaker(options: {
     },
     {
       log: (line) => log(`${options.name}: ${line}`),
-      ...defined({ maxMs: options.maxQuieterMs }),
+      maxMs: options.maxQuieterMs,
     },
   );
   const quieter = async (on: boolean) => {

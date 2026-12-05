@@ -1,5 +1,4 @@
 import { Worker } from "node:worker_threads";
-import { defined } from "../core/defined.js";
 import type { PersonDetection, PersonDetector } from "../core/providers.js";
 import type { DetectorConfig } from "./config.js";
 import type { DetectorMessage, DetectorRequest } from "./detector-host.js";
@@ -133,7 +132,7 @@ export async function createThreadDetector(options: {
               score: message.score,
               brightness: message.brightness,
               objects: message.objects,
-              ...defined({ faces: message.faces }),
+              faces: message.faces,
             });
           }
         }
@@ -165,7 +164,7 @@ export async function createThreadDetector(options: {
       const id = nextId++;
       return new Promise<PersonDetection>((resolve, reject) => {
         pending.set(id, { resolve, reject });
-        current.postMessage({ id, frame, ...defined({ camera }) });
+        current.postMessage({ id, frame, camera });
         watch(false);
       });
     },
@@ -234,12 +233,12 @@ export async function loadPersonDetector(
       const workerData = {
         model: visionModelPath(spec, options.home),
         threads: config.threads,
-        ...defined({ faces }),
+        faces,
       };
       return createThreadDetector({
         start: () => new Worker(new URL("./detector-worker.js", import.meta.url), { workerData }),
         threshold: config.threshold,
-        ...defined({ onFacesOff: options.onFacesOff }),
+        onFacesOff: options.onFacesOff,
       });
     }
   }

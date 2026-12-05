@@ -12,7 +12,6 @@ import { mkdir, readFile } from "node:fs/promises";
 import { isIPv4, isIPv6 } from "node:net";
 import { hostname } from "node:os";
 import { join } from "node:path";
-import { defined } from "../core/defined.js";
 import { writePrivateFile } from "../core/files.js";
 import { errorCode } from "../core/unknown.js";
 import {
@@ -572,7 +571,7 @@ export async function loadOrCreateCertificate(
         ...wanted.filter((address) => !isLocalAddress(address)),
         ...earlier(outside, false),
       ],
-      ...defined({ now: options.now }),
+      now: options.now,
     },
     createPrivateKey(server.key),
   );

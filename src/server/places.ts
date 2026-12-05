@@ -1,4 +1,3 @@
-import { defined } from "../core/defined.js";
 import type { AudioSink, AudioSource, FrameSource, Pcm16Mono16k } from "../core/providers.js";
 import { errorMessage } from "../core/unknown.js";
 import { COMPUTER_AUDIO_DEVICE_ID } from "../sensors/computer-audio.js";
@@ -107,7 +106,7 @@ export function foundNotInUse(places: readonly ListedPlace[]): FoundDevice[] {
         const entry = found.get(device.id) ?? {
           id: device.id,
           name: device.name,
-          ...defined({ model: device.model }),
+          model: device.model,
           place: place.id,
           roles: [],
         };
@@ -577,7 +576,7 @@ export function createPlaces(options: PlacesOptions): Places {
           chosen,
           using: { ...using.get(id) },
           options: able,
-          ...defined({ playing }),
+          playing,
         };
       });
     },

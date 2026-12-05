@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
 import { createSocket } from "node:dgram";
-import { defined } from "../core/defined.js";
 import { cleanDeviceName, namedApart } from "./protocol.js";
 
 // Finds the cameras on the home network that speak ONVIF, as most network cameras do (Reolink,
@@ -83,7 +82,7 @@ export function parseOnvifAnswer(packet: Buffer): FoundCamera[] {
     const scopes = (element(match, "Scopes") ?? "").split(/\s+/);
     const model = scope(scopes, "hardware");
     const name = scope(scopes, "name") ?? model ?? "Camera";
-    return [{ id, name, address, service, ...defined({ model }) }];
+    return [{ id, name, address, service, model }];
   });
 }
 

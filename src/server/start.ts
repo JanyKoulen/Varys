@@ -2,7 +2,6 @@ import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { CONSOLE_KEY_PARAM, type EyeState, type LiveState } from "../console/protocol.js";
-import { defined } from "../core/defined.js";
 import { varysHome } from "../core/paths.js";
 import type { AudioSink, AudioSource, FrameSource } from "../core/providers.js";
 import { errorCode, errorMessage } from "../core/unknown.js";
@@ -256,7 +255,7 @@ export function notAdded(found: readonly FoundCamera[], added: AddedDevices): Ne
       kind: "camera" as const,
       name: camera.name,
       address: camera.address,
-      ...defined({ model: camera.model }),
+      model: camera.model,
     }));
 }
 
@@ -518,7 +517,7 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
       name,
       namedByDevice: true,
       found: true,
-      ...defined({ model }),
+      model,
     }));
   /** The Cast speakers in config.json, found or not, then the others found on the network. */
   const castSpeakerList = () =>
@@ -529,7 +528,7 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
         ...(namedByDevice ? { namedByDevice } : {}),
         // Not in config.json: Varys found it by itself, and offers it.
         ...(listed ? {} : { found: true }),
-        ...defined({ model }),
+        model,
       }),
     );
   const places = createPlaces({
@@ -563,7 +562,7 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
     microphones: hub.audioSource,
     speaking: hub.speaking,
     frameStats: (deviceId) => hub.frameStats(deviceId),
-    ...defined({ save: options.savePlace }),
+    save: options.savePlace,
     log,
   });
   // Before anyone else hears of a change, so they see the roles as they now are.
@@ -607,7 +606,7 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
     pagesDir: options.pagesDir ?? defaultPagesDir(),
     log,
     consoleKey,
-    ...defined({ heartbeatMs: options.heartbeatMs }),
+    heartbeatMs: options.heartbeatMs,
     channels: {
       "/ws/console": createConsoleChannel({
         sensorUrls,

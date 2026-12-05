@@ -1,5 +1,4 @@
 import { createSocket } from "node:dgram";
-import { defined } from "../core/defined.js";
 import { cleanDeviceName, namedApart } from "./protocol.js";
 
 // Finds the speakers and TVs on the home network that play what they are sent over UPnP (DLNA
@@ -116,7 +115,7 @@ export function parseDescription(xml: string, at: string): DlnaDevice | undefine
   // Play requests go to the device itself, never somewhere its description points.
   const from = new URL(at).hostname;
   if (control.hostname !== from || control.protocol !== "http:") return undefined;
-  return { id, name, address: from, control: control.href, ...defined({ model: modelOf(xml) }) };
+  return { id, name, address: from, control: control.href, model: modelOf(xml) };
 }
 
 async function describe(url: string, fetcher: typeof fetch): Promise<DlnaDevice | undefined> {

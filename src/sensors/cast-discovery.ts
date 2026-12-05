@@ -1,4 +1,3 @@
-import { defined } from "../core/defined.js";
 import { findMdnsServices, type MdnsService, mdnsQuery, parseMdnsAnswer } from "./mdns.js";
 import { cleanDeviceName, namedApart } from "./protocol.js";
 
@@ -55,7 +54,7 @@ function castDevice(service: MdnsService): CastDevice | undefined {
     address: service.address,
     port: service.port,
     id: (service.txt.get("id") ?? service.instance).toLowerCase().replaceAll("-", ""),
-    ...defined({ model: castModel(service.txt) }),
+    model: castModel(service.txt),
   };
 }
 

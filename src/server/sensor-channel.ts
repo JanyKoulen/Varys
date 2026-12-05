@@ -1,5 +1,4 @@
 import type { RawData, WebSocket } from "ws";
-import { defined } from "../core/defined.js";
 import { errorMessage } from "../core/unknown.js";
 import { encodeAudio, MAX_PHOTO_BYTES, sensorBinaryMessage } from "../sensors/binary.js";
 import type { AttachedSensor, SensorHub } from "../sensors/hub.js";
@@ -189,7 +188,8 @@ export function createSensorChannel(
         sensor.status({
           camera: message.camera,
           microphone: message.microphone,
-          ...defined({ speaker: message.speaker, photos: message.photos }),
+          speaker: message.speaker,
+          photos: message.photos,
         });
         break;
       case "photo-failed":

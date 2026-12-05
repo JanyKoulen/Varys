@@ -1,4 +1,3 @@
-import { defined } from "../core/defined.js";
 import { createLineServer } from "./cast-lines.js";
 import { deviceIdFrom } from "./device-kind.js";
 import type { DlnaDevice } from "./dlna-discovery.js";
@@ -62,7 +61,8 @@ export function startDlnaSpeakers(options: {
       const player = createDlnaSpeaker({
         control: () => entry.device.control,
         lines,
-        ...defined({ fetcher: options.fetcher, localAddress: options.localAddress }),
+        fetcher: options.fetcher,
+        localAddress: options.localAddress,
       });
       entry.attached = options.attach(deviceIdFrom("dlna", device.id), {
         async play(audio, signal) {
@@ -105,7 +105,7 @@ export function startDlnaSpeakers(options: {
       [...speakers.values()].map(({ device }) => ({
         id: deviceIdFrom("dlna", device.id),
         name: device.name,
-        ...defined({ model: device.model }),
+        model: device.model,
       })),
     close() {
       closed = true;
