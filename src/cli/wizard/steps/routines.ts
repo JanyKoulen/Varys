@@ -24,7 +24,6 @@ const own = "something else";
 /** What a change to a starter's file looks like on screen. */
 const changed: Record<StarterChange, string> = {
   added: "On",
-  updated: "On",
   resumed: "On again",
   removed: "Off",
   paused: "Paused, as you had changed it",

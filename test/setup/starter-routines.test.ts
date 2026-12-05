@@ -18,7 +18,6 @@ describe("starter routines", () => {
     (name, starter) => {
       const result = parseRoutine(name, starter.text);
       expect(result.ok ? [] : result.errors).toEqual([]);
-      for (const former of starter.former ?? []) expect(parseRoutine(name, former).ok).toBe(true);
     },
   );
 
@@ -119,21 +118,6 @@ describe("applying the starters the user picked", () => {
 
     expect((await applyStarters(folder, ["email"])).get(starterRoutine("email"))).toBe("resumed");
     expect(await file("email")).toBe(changed);
-  });
-
-  it("brings the old silent walk-in up to date when picked, and removes it when not", async () => {
-    const [first = ""] = starterRoutine("walk-in").former ?? [];
-    await writeFile(join(folder, "walk-in.md"), first);
-    expect(await tickedStarters(folder)).toEqual(["walk-in"]);
-
-    expect((await applyStarters(folder, ["walk-in"])).get(starterRoutine("walk-in"))).toBe(
-      "updated",
-    );
-    expect(await file("walk-in")).toBe(starterRoutine("walk-in").text);
-
-    await writeFile(join(folder, "walk-in.md"), first);
-    expect((await applyStarters(folder, [])).get(starterRoutine("walk-in"))).toBe("removed");
-    expect(await readdir(folder)).toEqual([]);
   });
 
   it("changes nothing when the picks match what is there", async () => {

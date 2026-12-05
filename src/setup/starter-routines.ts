@@ -17,34 +17,7 @@ export interface StarterRoutine {
   /** Ticked on a first setup. */
   byDefault: boolean;
   text: string;
-  /** What setup wrote for it before: a file still holding one of these is setup's to change. */
-  former?: readonly string[];
 }
-
-/** The `walk-in.md` setup used to write without asking, which said only "Welcome back". */
-const firstWalkIn = `---
-on: person_entered
-greeting: "Welcome back"
-attach_frame: true
-model: haiku
-cooldown: 30m
-timeout: 3m
-tools:
-  - read
----
-Someone just came into the room. Varys already said "Welcome back" out loud, so don't
-greet them again. Look at the attached camera frame.
-
-If you can see a person and memory/ has notes about the people who live here (names, how they
-like to be greeted, what they were working on), use them, but only name someone if you're sure
-it's them. If there's nothing to add, say nothing.
-
-If you can't see anyone, say nothing.
-
-You can make this routine do more: for example, add "- mcp: varys/say" under tools and say a
-line as soon as something happens, "- mcp: github" and ask for the number of pull requests
-waiting for review, or "- web" and ask for the weather.
-`;
 
 export const starterRoutines: readonly StarterRoutine[] = [
   {
@@ -70,7 +43,6 @@ with ok: false and say nothing.
     label: "Greet me when I sit down",
     detail: "says welcome back, then your next meeting if one is coming up.",
     byDefault: false,
-    former: [firstWalkIn],
     text: `---
 on: person_entered
 greeting: "Welcome back"
@@ -167,8 +139,8 @@ export interface StarterState {
   /** Its file is there and not paused. */
   on: boolean;
   /**
-   * Its file still holds what setup wrote, now or before: setup may rewrite or remove it. A file
-   * the user changed is only ever paused or resumed.
+   * Its file still holds what setup wrote: setup may remove it. A file the user changed is only
+   * ever paused or resumed.
    */
   untouched: boolean;
   /** What the file holds; undefined when there is none. */
@@ -176,7 +148,7 @@ export interface StarterState {
 }
 
 /** What setup did to one starter's file. */
-export type StarterChange = "added" | "updated" | "resumed" | "paused" | "removed";
+export type StarterChange = "added" | "resumed" | "paused" | "removed";
 
 async function readText(path: string): Promise<string | undefined> {
   try {
@@ -198,7 +170,7 @@ export async function readStarters(folder: string): Promise<StarterState[]> {
         starter,
         // A file that doesn't parse is the user's to fix; it counts as on, so setup leaves it.
         on: !parsed.ok || parsed.routine.enabled,
-        untouched: text === starter.text || (starter.former ?? []).includes(text),
+        untouched: text === starter.text,
         text,
       };
     }),
@@ -234,7 +206,7 @@ export function withEnabled(text: string, on: boolean): string {
 
 /**
  * Makes the routines folder hold the `picked` starters and not the others: a picked one is
- * written, brought up to date or resumed, and one left out is removed when setup wrote it, or
+ * written or resumed, and one left out is removed when setup wrote it, or
  * paused when the user changed it. Resolves with what changed, by starter.
  */
 export async function applyStarters(
@@ -248,9 +220,6 @@ export async function applyStarters(
     if (wanted && text === undefined) {
       await writeFile(file, starter.text);
       changes.set(starter, "added");
-    } else if (wanted && untouched && text !== starter.text) {
-      await writeFile(file, starter.text);
-      changes.set(starter, "updated");
     } else if (wanted && !on && text !== undefined) {
       await writeFile(file, withEnabled(text, true));
       changes.set(starter, "resumed");
