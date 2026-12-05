@@ -225,7 +225,7 @@ function brightness(video: HTMLVideoElement, canvas: HTMLCanvasElement): number 
  * Resolves once the picture's brightness has held still for a few checks, as the camera has set
  * its exposure again after switching size, or after `ms`.
  */
-export async function settled(video: HTMLVideoElement, ms = SETTLE_MS): Promise<void> {
+async function settled(video: HTMLVideoElement, ms = SETTLE_MS): Promise<void> {
   const start = Date.now();
   const canvas = document.createElement("canvas");
   canvas.width = 32;

@@ -57,8 +57,6 @@ export interface SensorChannelOptions {
   /** The ways a phone can reach this computer now, told to it so it can switch when one stops. */
   origins?: () => readonly string[];
   authTimeoutMs?: number;
-  /** What a socket may send before it paired or said hello; see {@link UNAUTHENTICATED_BYTES}. */
-  unauthenticatedBytes?: number;
   /** Sockets waiting to pair or say hello at once; see {@link WAITING_PER_ADDRESS}. */
   waitingPerAddress?: number;
   waitingInAll?: number;
@@ -329,11 +327,10 @@ export function createSensorChannel(
       socket.once("close", () => clearTimeout(timer));
 
       // Counted as the bytes arrive, so a message too large is cut off before it is all held.
-      const limit = options.unauthenticatedBytes ?? UNAUTHENTICATED_BYTES;
       let received = 0;
       const count = (chunk: Buffer) => {
         received += chunk.length;
-        if (received <= limit) return;
+        if (received <= UNAUTHENTICATED_BYTES) return;
         stopCounting();
         options.log("a device sent too much before pairing or saying hello; dropped it");
         socket.terminate();

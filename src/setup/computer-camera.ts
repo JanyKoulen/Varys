@@ -78,7 +78,7 @@ export async function turnComputerCameraOn(
   const { entry, restarts } = await saveAddedDevice(context.paths.config, webcamKind, {
     ...before,
     name: before?.name ?? webcamName(platform),
-    ...(which === undefined ? {} : { camera: which }),
+    camera: which,
   });
   // Another camera than before: the one on is the old one until Varys reads the file again.
   const notBefore = restarts ? Date.now() + (context.followMs ?? followMs) : 0;

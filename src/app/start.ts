@@ -593,7 +593,7 @@ async function runVarys(
     traceRoutines: options.verbose,
     traceFile: (text) => traceFile.write(text),
     textToSpeech,
-    ...(answers === undefined ? {} : { listenForAnswer: answers.listen }),
+    listenForAnswer: answers?.listen,
   });
   const learner = app;
   const ending = closingTone();

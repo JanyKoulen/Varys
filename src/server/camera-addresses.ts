@@ -27,7 +27,7 @@ export interface CameraNews {
 }
 
 /** The host in an address, e.g. 192.168.1.40 in rtsp://admin:pw@192.168.1.40:554/stream1. */
-export function hostOf(url: string): string | undefined {
+function hostOf(url: string): string | undefined {
   try {
     const host = new URL(url).hostname.toLowerCase();
     return host === "" ? undefined : host;

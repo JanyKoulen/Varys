@@ -255,7 +255,7 @@ export function createRouter(parts: RouterParts): Router {
       if (parts.routine?.(words, state.deviceId) === true) return { say: "" };
       return {
         answer: parts.task(said.trim(), { fresh: false, title: taskName(words) }),
-        ...(parts.steer === undefined ? {} : { steer: parts.steer }),
+        steer: parts.steer,
       };
     },
   };

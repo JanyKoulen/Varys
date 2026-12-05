@@ -381,9 +381,9 @@ export function createViewSource(parts: ViewSourceParts): ViewSource {
       const microphone = current?.using.microphone;
       const voice = voiceNow();
       const devices = {
-        ...(microphone === undefined ? {} : { microphone: microphone.name }),
-        ...(current?.using.camera === undefined ? {} : { camera: current.using.camera.name }),
-        ...(current?.using.speaker === undefined ? {} : { speaker: current.using.speaker.name }),
+        microphone: microphone?.name,
+        camera: current?.using.camera?.name,
+        speaker: current?.using.speaker?.name,
       };
       const sessions =
         app?.agents.active(viewWindowMs).map((agent) => ({

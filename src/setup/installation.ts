@@ -81,7 +81,7 @@ export async function findInstallation(
 }
 
 /** Whether a terminal with this `env` finds a `varys` command on its PATH. */
-export async function varysOnPath(
+async function varysOnPath(
   env: NodeJS.ProcessEnv,
   platform: NodeJS.Platform = process.platform,
 ): Promise<boolean> {

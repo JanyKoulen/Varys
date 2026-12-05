@@ -295,7 +295,7 @@ export async function startVoice(parts: VoiceParts): Promise<Voice> {
           profile: () => ({
             userName: parts.conversation.userName,
             tone: parts.conversation.tone,
-            ...(parts.agent === undefined ? {} : { agentLabel: parts.agent.label }),
+            agentLabel: parts.agent?.label,
             ...(parts.agent?.shortLabel === undefined
               ? {}
               : { agentShortLabel: parts.agent.shortLabel }),

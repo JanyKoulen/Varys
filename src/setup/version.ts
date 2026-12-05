@@ -29,8 +29,6 @@ export interface VersionOptions {
   env: NodeJS.ProcessEnv;
   /** Asks GitHub for the newest Varys first; without it, compares with what was fetched last. */
   fetch: boolean;
-  /** How long the fetch may take before Varys gives up on it. */
-  fetchTimeoutMs?: number;
   /**
    * The stamp `npm run build` leaves beside the running code, dist/build.json, with the commit it
    * was built from; none when Varys runs from its sources.
@@ -89,9 +87,7 @@ export async function checkoutVersion(
         ? undefined
         : built.slice(0, commit.length);
     const fetched =
-      options.fetch &&
-      (await git(["fetch", "--quiet", "origin", "main"], options.fetchTimeoutMs ?? 5000)) !==
-        undefined;
+      options.fetch && (await git(["fetch", "--quiet", "origin", "main"], 5000)) !== undefined;
     const count = await git(["rev-list", "--count", "HEAD..origin/main"]);
     const behind = count === undefined ? Number.NaN : Number(count);
     const branch = await git(["symbolic-ref", "--quiet", "HEAD"]);

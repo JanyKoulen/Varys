@@ -118,7 +118,7 @@ const allClaudeEvents = [...claudeEvents, "PermissionRequest", "PermissionDenied
  * What a hook runs, as one line: its command, or a program and its arguments (as Varys's hooks
  * on Windows have them) with each one quoted where it needs to be.
  */
-export function hookLine(hook: unknown): string | undefined {
+function hookLine(hook: unknown): string | undefined {
   if (!isRecord(hook) || typeof hook.command !== "string") return undefined;
   if (!Array.isArray(hook.args)) return hook.command;
   const words = [hook.command, ...hook.args.filter((arg) => typeof arg === "string")];

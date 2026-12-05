@@ -157,7 +157,7 @@ function optionsOf(command: Command): string[] {
  * arguments and `<value>`, and point to a fix (quoting the option after `--`) that is rarely
  * the one wanted. Undefined for any other error.
  */
-export function optionMistake(error: unknown, name: string, command: Command): string | undefined {
+function optionMistake(error: unknown, name: string, command: Command): string | undefined {
   const message = errorMessage(error);
   const option = /'(-[^' ]+)/.exec(message)?.[1];
   switch (errorCode(error)) {

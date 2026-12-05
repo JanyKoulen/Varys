@@ -206,7 +206,7 @@ function normalize(text: string): string {
 }
 
 /** No device has the name or id asked for. */
-export class UnknownDeviceError extends Error {}
+class UnknownDeviceError extends Error {}
 
 /**
  * The devices a name or id could mean: the exact id, else the exact name, else names that

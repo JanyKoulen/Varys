@@ -46,7 +46,7 @@ const claudeInstructions = "@AGENTS.md\n";
 
 async function writeIfMissing(path: string, contents: string, mode?: number): Promise<void> {
   try {
-    await writeFile(path, contents, { flag: "wx", ...(mode === undefined ? {} : { mode }) });
+    await writeFile(path, contents, { flag: "wx", mode });
   } catch (error) {
     if (errorCode(error) !== "EEXIST") {
       throw error;

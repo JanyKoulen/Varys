@@ -615,7 +615,7 @@ export async function runView(options: ViewOptions): Promise<number> {
       await client.use({
         role,
         place: place.id,
-        ...(next === undefined ? {} : { device: next.id }),
+        device: next?.id,
       });
       await loadDevices();
     } catch (error) {

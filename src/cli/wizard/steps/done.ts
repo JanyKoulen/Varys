@@ -48,8 +48,8 @@ export async function readSetUp(sources: SetUpSources): Promise<SetUp> {
     agents: sources.agents
       .filter((agent) => agent.ready && !leftOut.has(agent.id))
       .map((agent) => agent.label),
-    ...(picked.speechToText === undefined ? {} : { hearing: picked.speechToText.title }),
-    ...(picked.textToSpeech === undefined ? {} : { speaking: picked.textToSpeech.title }),
+    hearing: picked.speechToText?.title,
+    speaking: picked.textToSpeech?.title,
     approvalsOutLoud: app.conversation.spokenApprovals,
     routines: sources.routines,
     off,

@@ -10,7 +10,7 @@ export const profileFileName = "profile.md";
 export const profileMaxChars = 3500;
 
 /** The heading of the part of the profile that keeps what worked, the way a person keeps notes. */
-export const waysHeading = "## Ways that worked";
+const waysHeading = "## Ways that worked";
 
 /** The profile's text, or "" when there is none yet. Clipped to the size limit. */
 export async function readProfile(file: string): Promise<string> {
