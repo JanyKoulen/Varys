@@ -16,7 +16,7 @@ import {
 import type { App } from "./app.js";
 
 // Everyday sounds, such as a doorbell or a smoke alarm, heard on every microphone Varys
-// follows: the sound tagger, loaded now or fetched in the background on an older setup.
+// follows: the sound tagger, loaded now or fetched in the background when setup skipped it.
 
 export interface SoundsParts {
   /** The event names to listen for, from `sounds.listen`; every sound Varys knows when unset. */
@@ -87,7 +87,7 @@ export async function startSounds(parts: SoundsParts): Promise<Sounds> {
       warn(`Sound events are off: ${errorMessage(error)}`);
     }
   } else {
-    // A Varys set up before sounds existed: fetch the small model now rather than ask for setup.
+    // Not downloaded yet, e.g. setup skipped it: fetch the small model now rather than ask for setup.
     print(
       `  Downloading the sound detector (${Math.round(soundTaggerModel.size / 1e6)} MB) in the background…`,
     );

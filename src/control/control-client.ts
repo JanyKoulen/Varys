@@ -305,8 +305,8 @@ export function createControlClient(paths: Pick<VarysPaths, "home">): ControlCli
 
   return {
     async say(request) {
-      // An older Varys answers {} or nothing to read: the line was said.
-      // Varys answers once the line has been said, so a long one takes a while.
+      // Varys answers once the line has been said, so a long one takes a while. An answer with
+      // nothing to read means the line was said.
       const timeoutMs = sayWaitMs + request.text.length * sayPerCharacterMs;
       return (await answerOrNothing(post("/say", request, timeoutMs), sayResponseSchema)) ?? {};
     },

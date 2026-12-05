@@ -428,7 +428,7 @@ async function checkHooks(
         hookFix,
       );
     } else if (!hooks.claudeCurrent && hooks.claudeRuns === undefined) {
-      // Installed by an older Varys, before some of the hooks existed.
+      // Installed by an earlier version of Varys, before some of the hooks existed.
       const missing = hooks.claudeMissing ?? [];
       const stoppedSteps = ["PermissionDenied", "PreToolUse"];
       const effects = [

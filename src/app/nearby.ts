@@ -5,8 +5,8 @@ import { nearbySpeechModel } from "../voice/model-catalog.js";
 import { createNearbyWords, type NearbyWords } from "../voice/nearby-words.js";
 
 // The small model that hears speech near a device on this computer before any of it goes to a
-// transcription in the cloud: loaded on first use, or fetched in the background on an older
-// setup. Until it is there, speech without the wake word stays on this computer.
+// transcription in the cloud: loaded on first use, or fetched in the background when setup
+// didn't download it. Until it is there, speech without the wake word stays on this computer.
 
 export interface NearbyParts {
   modelsDir: string;
