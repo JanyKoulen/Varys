@@ -2,7 +2,6 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { maxKeyFrames, maxObserveSeconds } from "../../control/control-protocol.js";
-import { defined } from "../../core/defined.js";
 import { parseDuration } from "../../routines/duration.js";
 import { removeOldPictures } from "../../vision/capture.js";
 import { type Command, fail } from "../command.js";
@@ -50,7 +49,7 @@ export const command: Command = {
       const result = await client.observe({
         seconds,
         frames,
-        ...defined({ place: values.place }),
+        place: values.place,
       });
       output.out(result.text);
       const folder = values.out ?? paths.frames;

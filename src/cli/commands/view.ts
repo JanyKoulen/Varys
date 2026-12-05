@@ -1,5 +1,4 @@
 import { parseArgs } from "node:util";
-import { defined } from "../../core/defined.js";
 import type { Command } from "../command.js";
 
 /** The live view in the terminal; it can start Varys itself, with `start`'s options. */
@@ -48,7 +47,7 @@ export const command: Command = {
       stdout: process.stdout,
       env,
       paths,
-      ...defined({ agent }),
+      agent,
       startVarys: () =>
         spawn(process.execPath, [script, ...startArgs], {
           env,

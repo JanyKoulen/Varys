@@ -1,6 +1,5 @@
 import { parseArgs } from "node:util";
 import { NotRunningError } from "../../control/control-client.js";
-import { defined } from "../../core/defined.js";
 import { errorMessage } from "../../core/unknown.js";
 import { type LessonKind, lessonLines, lessonWaiting } from "../../senses/lesson-words.js";
 import type { Command } from "../command.js";
@@ -45,15 +44,12 @@ export const command: Command = {
       for (const line of lessonLines[kind]) output.out(line);
       let shown = "";
       try {
-        const result = await client.learn(
-          { what: kind, ...defined({ place: values.place }) },
-          (update) => {
-            const line = `  ${update.note ?? (update.started ? lessonWaiting[kind] : "Getting ready…")}`;
-            if (line === shown) return;
-            shown = line;
-            output.out(line);
-          },
-        );
+        const result = await client.learn({ what: kind, place: values.place }, (update) => {
+          const line = `  ${update.note ?? (update.started ? lessonWaiting[kind] : "Getting ready…")}`;
+          if (line === shown) return;
+          shown = line;
+          output.out(line);
+        });
         if (result.learned) {
           output.out(`✓ ${result.text}`);
         } else {

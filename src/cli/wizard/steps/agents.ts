@@ -1,5 +1,4 @@
 import { builtInAgents, noAgentId } from "../../../agents/kinds.js";
-import { defined } from "../../../core/defined.js";
 import type { VarysPaths } from "../../../core/paths.js";
 import { recordOrEmpty } from "../../../core/unknown.js";
 import { listed } from "../../../core/words.js";
@@ -134,7 +133,7 @@ async function readyOrSkipped(
     findAgents({
       userHome: deps.userHome,
       status: deps.status,
-      ...defined({ platform: deps.platform }),
+      platform: deps.platform,
     });
   let found = known ?? (await find());
   for (;;) {
@@ -184,11 +183,9 @@ async function connect(
     exec: deps.exec,
     cli: deps.cli,
     say: () => {},
-    ...defined({
-      skillSource: deps.skillSource,
-      packageRoot: deps.packageRoot,
-      platform: deps.platform,
-    }),
+    skillSource: deps.skillSource,
+    packageRoot: deps.packageRoot,
+    platform: deps.platform,
   });
   for (const { id, label } of ready.filter((agent) => chosen.includes(agent.id))) {
     if (connected.agents[id] === true) {

@@ -10,7 +10,6 @@ import {
   hookQuote as quote,
 } from "../agents/claude-code.js";
 import { claudeSettingsPath } from "../agents/claude-plugin.js";
-import { defined } from "../core/defined.js";
 import { exists, readEditedFile, writePrivateFile } from "../core/files.js";
 import { jsonMistakeWords } from "../core/json-mistake.js";
 import { errorMessage, isRecord, recordOrEmpty } from "../core/unknown.js";
@@ -207,7 +206,7 @@ async function updateHookFile(
   for (const event of events) {
     const kept = withoutVarys(hooks[event], isOurs);
     for (const [wantedEvent, hook, matcher] of wanted) {
-      if (wantedEvent === event) kept.push({ ...defined({ matcher }), hooks: [hook] });
+      if (wantedEvent === event) kept.push({ matcher, hooks: [hook] });
     }
     if (kept.length === 0) delete hooks[event];
     else hooks[event] = kept;

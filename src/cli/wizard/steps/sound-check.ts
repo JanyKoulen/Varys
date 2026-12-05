@@ -1,6 +1,5 @@
 import type { ControlClient } from "../../../control/control-client.js";
 import type { PlacesResponse, ViewState } from "../../../control/control-protocol.js";
-import { defined } from "../../../core/defined.js";
 import { errorMessage } from "../../../core/unknown.js";
 import { deviceInSentence } from "../../../core/words.js";
 import { lastTiming } from "../../trace-timing.js";
@@ -106,7 +105,7 @@ export async function soundCheckAlone(
   ).catch(() => undefined);
   if (state === undefined) return false;
   await soundCheckStep(p, deps, {
-    ...defined({ name }),
+    name,
     canListen: microphoneOn(state),
     canSpeak: speakerOn(state),
   });

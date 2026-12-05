@@ -4,7 +4,6 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { builtInAgents, defaultAgentId, findAgentKind, noAgentId } from "../agents/kinds.js";
 import { runCommand } from "../agents/process.js";
-import { defined } from "../core/defined.js";
 import { exists, writePrivateFile } from "../core/files.js";
 import { type Output, UsageError } from "../core/output.js";
 import type { VarysPaths } from "../core/paths.js";
@@ -83,10 +82,8 @@ export function parseSetupArgs(args: string[]): SetupOptions {
     throw new UsageError(`--agent must be one of ${ids.join(", ")}`);
   }
   return {
-    ...defined({
-      mode: values.local === true ? ("local" as const) : undefined,
-      agent: values.agent,
-    }),
+    mode: values.local === true ? ("local" as const) : undefined,
+    agent: values.agent,
     installModels: !values["skip-models"],
     register: !values["skip-register"],
   };
@@ -117,7 +114,7 @@ export async function setup(options: SetupOptions, deps: SetupDependencies): Pro
   const macAudio = prepareMacAudio(paths, config, {
     log: (line) => say(`  ${line}`),
     platform: deps.platform ?? process.platform,
-    ...defined({ build: deps.buildMacAudio }),
+    build: deps.buildMacAudio,
   });
 
   if (options.installModels) {
@@ -157,7 +154,7 @@ export async function setup(options: SetupOptions, deps: SetupDependencies): Pro
   const found = await findAgents({
     userHome,
     status,
-    ...defined({ platform: deps.platform }),
+    platform: deps.platform,
   });
   // The agents the user left out in the wizard stay out.
   const { leftOut } = parseAppConfig(config).agent;
@@ -184,11 +181,9 @@ export async function setup(options: SetupOptions, deps: SetupDependencies): Pro
       exec,
       cli,
       say,
-      ...defined({
-        skillSource: deps.skillSource,
-        packageRoot: deps.packageRoot,
-        platform: deps.platform,
-      }),
+      skillSource: deps.skillSource,
+      packageRoot: deps.packageRoot,
+      platform: deps.platform,
     });
     problems += connected.problems;
     if (ready.includes("claude-code")) {

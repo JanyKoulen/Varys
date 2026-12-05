@@ -1,7 +1,6 @@
 import { readFile, realpath } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { runCommand, shellQuote } from "../agents/process.js";
-import { defined } from "../core/defined.js";
 import { isRecord } from "../core/unknown.js";
 import { packageRoot } from "./plugin.js";
 
@@ -103,7 +102,7 @@ export async function checkoutVersion(
       fetched,
       detached: branch === undefined,
       root,
-      ...defined({ builtFrom }),
+      builtFrom,
     };
   } catch {
     return undefined;

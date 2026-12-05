@@ -10,7 +10,6 @@ import {
 } from "../../chats/approve.js";
 import { autoAllowed, tempRoots } from "../../chats/auto-allow.js";
 import { ControlError, NotRunningError } from "../../control/control-client.js";
-import { defined } from "../../core/defined.js";
 import { errorMessage } from "../../core/unknown.js";
 import type { Command } from "../command.js";
 
@@ -54,7 +53,7 @@ export const command: Command = {
           sessionId: request.session_id,
           stopped: request.reason ?? "",
           ...named,
-          ...defined({ folder: request.cwd }),
+          folder: request.cwd,
           ...(env.VARYS_RUN === undefined ? {} : { run: true }),
         });
         result = retryOutput(decision);
@@ -77,7 +76,8 @@ export const command: Command = {
         {
           toolName: request.tool_name,
           toolInput: compactToolInput(request.tool_input),
-          ...defined({ sessionId: request.session_id, folder: request.cwd }),
+          sessionId: request.session_id,
+          folder: request.cwd,
           ...named,
           ...(env.VARYS_RUN === undefined ? {} : { run: true }),
         },

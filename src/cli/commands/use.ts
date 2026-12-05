@@ -1,7 +1,6 @@
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { type ControlClient, NotRunningError } from "../../control/control-client.js";
-import { defined } from "../../core/defined.js";
 import type { Output } from "../../core/output.js";
 import type { VarysPaths } from "../../core/paths.js";
 import { errorMessage } from "../../core/unknown.js";
@@ -126,7 +125,8 @@ async function use(
   try {
     const choice = await client.use({
       role: parsed,
-      ...defined({ device: ref, place }),
+      device: ref,
+      place,
     });
     const where = place === undefined ? "" : ` in ${choice.place}`;
     if (choice.device === undefined) {

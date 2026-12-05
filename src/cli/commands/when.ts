@@ -1,6 +1,5 @@
 import { parseArgs } from "node:util";
 import { clockTime } from "../../core/clock.js";
-import { defined } from "../../core/defined.js";
 import { parseDuration } from "../../routines/duration.js";
 import { maxWatchMs, watchEventProblem } from "../../senses/watches.js";
 import { type Command, fail } from "../command.js";
@@ -84,7 +83,7 @@ export const command: Command = {
       const watch = await client.when({
         event,
         say: values.say,
-        ...defined({ place: values.place }),
+        place: values.place,
         ...(withinMs === undefined ? {} : { withinMs: Math.max(60_000, withinMs) }),
         by: "a script",
       });
