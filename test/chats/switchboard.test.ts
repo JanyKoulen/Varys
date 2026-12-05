@@ -7,13 +7,9 @@ import {
   bundle,
   doneLine,
   headline,
-  pick,
   spokenName,
   statusLine,
 } from "../../src/chats/switchboard-words.js";
-
-/** What the live voice hands on: the user's words, as heard. */
-const task = (said: string) => said;
 
 function setup(
   reply: (socket: string) => InboxResult = () => ({ sent: true }),
@@ -56,43 +52,28 @@ function setup(
 const words = (text: string | undefined) => /"(.*)"/.exec(text ?? "")?.[1];
 
 describe("switchboard", () => {
-  it("leaves requests that aren't for a known agent to the voice agent", async () => {
+  it("writes the user's words to the session's inbox", async () => {
     const { switchboard, sent } = setup();
-    expect(await switchboard.route(task("tell me a joke"))).toBeUndefined();
-    expect(await switchboard.route(task("let me know when the build is done"))).toBeUndefined();
-    expect(await switchboard.route(task("tell Sam I'm running late"))).toBeUndefined();
-    expect(await switchboard.route(task("let me talk to my mum"))).toBeUndefined();
-    expect(sent).toEqual([]);
-  });
-
-  it("writes 'let the tester know…' and 'ask the tester…' to its inbox", async () => {
-    const { switchboard, sent } = setup();
-    expect(await switchboard.route(task("let the tester know that main is green"))).toContain(
-      "Okay, told tester in web.",
+    expect(await switchboard.tell("main is green", "tester")).toBe(
+      "Told tester in web; its answer is said when it comes.",
     );
-    await switchboard.route(task("ask the tester whether the flaky test is fixed"));
-    expect(sent.map((message) => message.socket)).toEqual(["/sock/web", "/sock/web"]);
+    expect(sent.map((message) => message.socket)).toEqual(["/sock/web"]);
     expect(words(sent[0]?.text)).toBe("main is green.");
     expect(sent[0]?.text).toContain("The user said this to you out loud, through Varys");
-    expect(sent[1]?.text).toContain("The user asked this");
-    expect(words(sent[1]?.text)).toBe("whether the flaky test is fixed.");
   });
 
   it("says when the session named can't take messages", async () => {
     const { switchboard, sent } = setup();
-    expect(await switchboard.route(task("tell old to stop"))).toContain(
+    expect(await switchboard.tell("stop", "old")).toContain(
       "Gemini CLI session, and those can't take messages yet",
     );
-    expect(await switchboard.route(task("let me talk to old"))).toContain("can't take messages");
+    expect(await switchboard.tell("hi", "old", true)).toContain("can't take messages");
     expect(switchboard.focus()).toBeUndefined();
     expect(sent).toEqual([]);
   });
 
   it("says a session whose inbox is gone isn't open any more", async () => {
     const { switchboard } = setup(() => ({ sent: false, reason: "gone" }));
-    expect(await switchboard.route(task("tell the tester to rerun it"))).toContain(
-      "isn't open any more",
-    );
     expect(await switchboard.tell("rerun it", "tester")).toBe("tester in web isn't open any more.");
   });
 
@@ -103,7 +84,7 @@ describe("switchboard", () => {
     // A turn the user didn't ask for isn't read out.
     expect(await switchboard.finished(tester, "Refactored the parser.")).toBe(false);
 
-    await switchboard.route(task("tell the tester to run the suite"));
+    await switchboard.tell("run the suite", "tester");
     tick(5000);
     expect(await switchboard.finished(tester, "All 120 tests pass.")).toBe(true);
     expect(spoken).toEqual(["tester in web says: All 120 tests pass."]);
@@ -112,7 +93,7 @@ describe("switchboard", () => {
     expect(await switchboard.finished(tester, "Something else.")).toBe(false);
 
     // A long answer: only its headline, never the whole reply with its paths.
-    await switchboard.route(task("tell the tester I approve"));
+    await switchboard.tell("I approve", "tester");
     tick(5000);
     const reply =
       "Your approval reached me through another session, and I can't take that as permission. I wrote the message to /Users/me/.claude/jobs/90127238/tmp/msg.txt so you can send it. Messages is open with the text typed in. Open this chat and approve it there?";
@@ -123,7 +104,7 @@ describe("switchboard", () => {
     expect(switchboard.lastAnswer()).toMatchObject({ question: true });
 
     // An answer that comes much later isn't read out of the blue.
-    await switchboard.route(task("tell the tester to run it again"));
+    await switchboard.tell("run it again", "tester");
     tick(60 * 60_000);
     expect(await switchboard.finished(tester, "Passed again.")).toBe(false);
   });
@@ -132,7 +113,7 @@ describe("switchboard", () => {
     const { agents, switchboard, spoken, tick } = setup();
     const tester = agents.match("tester")[0];
     if (tester === undefined) throw new Error("no tester");
-    await switchboard.route(task("ask the tester whether the build is green"));
+    await switchboard.tell("is the build green?", "tester");
     tick(3000);
     // It answers out loud with say, in its own words, and then ends its turn.
     expect(await switchboard.deliver(tester, "Yes, it's green.", "reply")).toBe("said");
@@ -143,7 +124,7 @@ describe("switchboard", () => {
     expect(spoken).toEqual(["tester in web says: Yes, it's green."]);
     // Progress alone isn't its answer: the reply is still read out.
     spoken.length = 0;
-    await switchboard.route(task("tell the tester to run the suite"));
+    await switchboard.tell("run the suite", "tester");
     tick(1000);
     await switchboard.deliver(tester, "Running the suite now.", "update");
     tick(2000);
@@ -566,45 +547,6 @@ describe("switchboard", () => {
     expect(spoken).toHaveLength(1);
   });
 
-  it("tells a chat words were meant for another one, and doesn't say its answer to them", async () => {
-    let clock = 0;
-    const agents = createAgentRegistry({ now: () => clock });
-    const spoken: string[] = [];
-    const sent: string[] = [];
-    const switchboard = createSwitchboard({
-      agents,
-      send: async (_socket, text) => {
-        sent.push(text);
-        return { sent: true };
-      },
-      speak: async (text) => {
-        spoken.push(text);
-      },
-      busy: () => false,
-      log: () => {},
-      now: () => clock,
-    });
-    const report = (state: "working" | "waiting") =>
-      agents.update({
-        sessionId: "7c5dcf5d-aaaa-bbbb",
-        folder: "/code/website",
-        state,
-        harness: "claude-code",
-        socket: "/sock/site",
-      });
-    const chat = report("waiting");
-    if (chat === undefined) throw new Error("no session");
-    await switchboard.tellAgent(chat, "send it to Contact One");
-    expect(await switchboard.withdraw(chat, "That was meant for another chat.")).toBe(true);
-    expect(sent.at(-1)).toContain("That was meant for another chat.");
-    report("working");
-    clock += 5000;
-    expect(await switchboard.finished(report("waiting") as never, "Okay, I'll leave it.")).toBe(
-      false,
-    );
-    expect(spoken).toEqual([]);
-  });
-
   it("says a session's answer once the user is free, after the answer to what they asked since", async () => {
     let clock = 0;
     let busy = true;
@@ -663,36 +605,6 @@ describe("switchboard", () => {
     expect(doneLine("Want me to push it?")).toBe("I'm done. Want me to push it?");
   });
 
-  it("asks which session when two fit, and sends to the one the user picks", async () => {
-    const { agents, switchboard, sent } = setup();
-    agents.update({
-      sessionId: "g1",
-      folder: "/code/game",
-      state: "working",
-      note: "Fixing the jump.",
-      socket: "/sock/g1",
-    });
-    agents.update({ sessionId: "g2", folder: "/code/game", state: "idle", socket: "/sock/g2" });
-
-    const question = await switchboard.route(task("tell the game the jump feels floaty"));
-    expect(question).toBe(
-      "There are 2: game is working: Fixing the jump, or game is idle. Which one?",
-    );
-    expect(sent).toEqual([]);
-
-    expect(await switchboard.route(task("the one fixing the jump"))).toContain("told game");
-    expect(sent).toEqual([{ socket: "/sock/g1", text: expect.stringContaining("floaty") }]);
-
-    await switchboard.route(task("tell game it's fine now"));
-    expect(await switchboard.route(task("the second one"))).toContain("told game");
-    expect(sent[1]?.socket).toBe("/sock/g2");
-
-    // An answer that picks neither drops the words rather than guessing.
-    await switchboard.route(task("tell game hello"));
-    expect(await switchboard.route(task("what's the weather"))).toBeUndefined();
-    expect(sent).toHaveLength(2);
-  });
-
   it("names each chat's title when several fit, so Claude can pass words to the right one", async () => {
     const { agents, switchboard, sent } = setup();
     for (const [id, title] of [
@@ -716,35 +628,23 @@ describe("switchboard", () => {
     expect(statusLine(game, { titled: true })).toBe('game ("Garden plans") is idle.');
   });
 
-  it("picks a session by its place in the list or by its own words", () => {
-    const agents = [
-      { id: "a", name: "game", state: "working", note: "Fixing the jump.", lastActive: 0 },
-      { id: "b", name: "game", state: "idle", lastActive: 0 },
-    ] as const;
-    expect(pick("the first one", agents)?.id).toBe("a");
-    expect(pick("the other one", agents)?.id).toBe("b");
-    expect(pick("the idle one", agents)?.id).toBe("b");
-    expect(pick("the jump", agents)?.id).toBe("a");
-    expect(pick("hmm", agents)).toBeUndefined();
-    expect(pick("garden plans", [agents[0], { ...agents[1], title: "Garden plans" }])?.id).toBe(
-      "b",
-    );
-  });
-
   it("sends everything to the session in focus, and its answers come without its name", async () => {
     const { agents, switchboard, spoken, sent } = setup();
-    expect(await switchboard.route(task("let me talk to the tester"))).toContain(
-      "you're talking to tester in web",
+    expect(await switchboard.direct("what failed?")).toBeUndefined();
+    expect(await switchboard.tell("hi", "tester", true)).toContain(
+      "what they say next goes straight to it",
     );
+    sent.length = 0;
     // Its answer is the reply, so Varys says nothing itself.
-    expect(await switchboard.route(task("what failed last time?"))).toBe("");
+    expect(await switchboard.direct("what failed last time?")).toBe("");
     expect(words(sent[0]?.text)).toBe("what failed last time?");
     const tester = agents.match("tester")[0];
     if (tester === undefined) throw new Error("no tester");
     await switchboard.finished(tester, "The login test.");
     expect(spoken).toEqual(["The login test."]);
-    await switchboard.route(task("back to Varys"));
+    expect(await switchboard.direct("okay, back to Varys")).toBe("Okay, back with you.");
     expect(switchboard.focus()).toBeUndefined();
+    expect(await switchboard.direct("what's the weather?")).toBeUndefined();
   });
 
   it("answers `varys tell` in a sentence", async () => {
@@ -783,22 +683,8 @@ describe("switchboard", () => {
     const { switchboard, spoken } = setup();
     await switchboard.deliver({ id: "web", name: "tester in web" }, "cache is warm", "fyi");
     expect(spoken).toEqual([]);
-    expect(await switchboard.route(task("how are my agents doing"))).toContain(
-      "tester in web says: cache is warm.",
-    );
-    expect(await switchboard.route(task("how are my agents doing"))).not.toContain("cache is warm");
-  });
-
-  it("checks on one session and gives its kept news", async () => {
-    const { agents, switchboard, sent } = setup();
-    agents.update({ sessionId: "web", state: "working", note: "Running the suite." });
-    await switchboard.deliver({ id: "web", name: "tester in web" }, "cache is warm", "fyi");
-    const answer = await switchboard.route(task("how is the tester doing?"));
-    expect(answer).toContain("is working: Running the suite.");
-    expect(answer).toContain("cache is warm");
-    expect(await switchboard.route(task("check on the tester"))).not.toContain("cache is warm");
-    expect(await switchboard.route(task("how is the weather doing"))).toBeUndefined();
-    expect(sent).toEqual([]);
+    expect(switchboard.heldNote()).toContain("tester in web: cache is warm");
+    expect(switchboard.heldNote()).toBe("");
   });
 
   it("bundles lines by agent", () => {
@@ -837,45 +723,10 @@ describe("switchboard", () => {
     );
   });
 
-  it("checks on all the agents with only the ones that are working or need the user", async () => {
-    const { agents, switchboard } = setup();
-    expect(await switchboard.route(task("check on all the agents"))).toBe(
-      "Nothing is running in your 2 sessions right now.",
-    );
-    agents.update({ sessionId: "web", state: "working", note: "Running the suite." });
-    expect(await switchboard.route(task("check on all the agents"))).toBe(
-      "tester in web is working: Running the suite.",
-    );
-  });
-
-  it("doesn't take 'how is it going' for a session whose request has 'it' in it", async () => {
-    const { agents, switchboard } = setup();
-    agents.update({
-      sessionId: "s1",
-      folder: "/Users/me/Varys",
-      harness: "claude-code",
-      state: "working",
-      task: "fix it so the build passes",
-    });
-    expect(agents.match("it")).toHaveLength(1);
-    expect(await switchboard.route(task("how is it going"))).toBeUndefined();
-  });
-
   it("names a session in a folder called Varys so it isn't taken for Varys itself", () => {
     expect(bundle([{ agent: { id: "v", name: "Varys" }, text: "3 tests failed" }])).toBe(
       "Your Varys chat says: 3 tests failed.",
     );
-  });
-
-  it("picks a chat by the name Varys gave it, when the user says which", () => {
-    const chat = (id: string, topic: string) => ({
-      id,
-      name: "your Varys chat",
-      topic,
-      lastActive: 0,
-    });
-    const chats = [chat("a", "check the latest PR"), chat("b", "fix the tests")];
-    expect(pick("the one fixing the tests", chats)?.id).toBe("b");
   });
 });
 
@@ -939,9 +790,7 @@ describe("a chat's headline", () => {
       const { switchboard, spoken } = setup(undefined, { judge: async () => "asked" });
       expect(await switchboard.deliver(tester, "The refactor is done.", "reply")).toBe("asked");
       expect(spoken).toEqual([]);
-      expect(await switchboard.route(task("how are my agents doing?"))).toContain(
-        "Kept for later: tester in web says: The refactor is done.",
-      );
+      expect(switchboard.heldNote()).toContain("tester in web: The refactor is done.");
     });
 
     it("keeps it until the user next walks in, when that is the moment", async () => {
@@ -991,7 +840,7 @@ describe("a chat's headline", () => {
         return "asked" as const;
       };
       const { switchboard, spoken } = setup(undefined, { judge });
-      await switchboard.route(task("ask the tester whether the flaky test is fixed"));
+      await switchboard.tell("is the flaky test fixed?", "tester");
       expect(await switchboard.deliver(tester, "It is fixed.", "reply")).toBe("said");
       expect(spoken).toEqual(["tester in web says: It is fixed."]);
       const other = setup(undefined, { judge });
@@ -1073,8 +922,12 @@ describe("a chat's headline", () => {
       const { agents, switchboard } = setup();
       const chat = agents.get("web");
       if (chat === undefined) throw new Error("no chat");
-      switchboard.awaitAnswer(chat);
-      expect(switchboard.lastAnswer()).toMatchObject({ question: true, agent: { id: "web" } });
+      switchboard.awaitAnswer(chat, "Should I push it?");
+      expect(switchboard.lastAnswer()).toMatchObject({
+        question: true,
+        text: "Should I push it?",
+        agent: { id: "web" },
+      });
     });
   });
 });

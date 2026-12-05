@@ -784,7 +784,7 @@ export function createApp(parts: AppParts): App {
         return answer;
       }
       // No answer in time: one that comes a little later still goes to the chat.
-      switchboard.awaitAnswer(chat);
+      switchboard.awaitAnswer(chat, question);
       return answerLater;
     },
     approve: (request, signal) => approvals.approve(request, signal),
@@ -795,7 +795,7 @@ export function createApp(parts: AppParts): App {
     emit: async (request) => {
       parts.bus.publish({ type: "custom", ...request, at: timestampNow() });
     },
-    tell: (text, to) => switchboard.tell(text, to),
+    tell: (text, to, talk) => switchboard.tell(text, to, talk),
     when: (request) => waits.when(request),
     watches: () => waits.list(),
     cancelWhen: (event) => waits.cancel(event),

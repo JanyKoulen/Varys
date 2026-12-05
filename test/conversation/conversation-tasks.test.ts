@@ -119,14 +119,10 @@ function setup(
     fireSpoken: () => false,
     shelf: { entries: () => options.shelf ?? [] },
     switchboard: {
-      route: async () => undefined,
+      direct: async () => undefined,
       tellAgent: async (agent: AgentStatus, text: string) => {
         told.push({ agent: agent.name, text });
         return { result: "sent", agent };
-      },
-      withdraw: async (agent: AgentStatus, text: string) => {
-        told.push({ agent: agent.name, text });
-        return true;
       },
       expectOutcome: (session: string) => expected.push(session),
       lastAnswer: () => undefined,
@@ -324,15 +320,19 @@ describe("project requests in chats the user can see", () => {
     lastActive: 1,
   });
 
-  it("starts a new chat in Claude Code's own list for a request naming the project", async () => {
+  it("starts a new chat in Claude Code's own list for a request of its own", async () => {
     const t = setup({ visible: true });
-    const routed = await t.tasks.route("Varys, how many commits are on my website?", {
-      working: false,
-    });
-    expect(routed).toEqual({ say: "Okay, I started a chat for it in website." });
+    expect(
+      await t.tasks.handOff(
+        "website",
+        "How many commits are on my website?",
+        false,
+        "how many commits are on my website",
+      ),
+    ).toContain("Started a new chat for it in website");
     expect(t.visibleStarts).toHaveLength(1);
     expect(t.visibleStarts[0]?.name).toBe("how many commits are on my website");
-    expect(t.visibleStarts[0]?.prompt).toMatch(/^Varys, how many commits are on my website\?\n/);
+    expect(t.visibleStarts[0]?.prompt).toMatch(/^How many commits are on my website\?\n/);
     expect(t.visibleStarts[0]?.prompt).toContain("start that message with the outcome");
     // Its outcome is said when it finishes; nothing ran as Varys's own task.
     expect(t.expected).toEqual(["7c5dcf5d"]);
@@ -343,17 +343,9 @@ describe("project requests in chats the user can see", () => {
     expect(t.runs).toEqual([]);
   });
 
-  it("puts it into the chat the user has open there, rather than a new one", async () => {
-    const t = setup({ visible: true, open: [openChat("waiting")] });
-    const routed = await t.tasks.route("check the header on my website", { working: false });
-    expect(routed).toEqual({ say: "Okay, I passed it to your chat in website." });
-    expect(t.told).toEqual([{ agent: "website", text: "check the header on my website" }]);
-    expect(t.visibleStarts).toEqual([]);
-  });
-
   it("leaves a chat busy with the user's own work alone, and starts another", async () => {
     const t = setup({ visible: true, open: [openChat("working")] });
-    await t.tasks.route("check the header on my website", { working: false });
+    await t.tasks.handOff("website", "check the header", false, "check the header");
     expect(t.told).toEqual([]);
     expect(t.visibleStarts).toHaveLength(1);
   });
@@ -361,25 +353,14 @@ describe("project requests in chats the user can see", () => {
   it("puts the next request into the chat it just started, once that reports itself", async () => {
     const open: AgentStatus[] = [];
     const t = setup({ visible: true, open });
-    await t.tasks.route("add a contact page to my website", { working: false });
+    await t.tasks.handOff("website", "add a contact page", false, "add a contact page");
     // The chat's hooks report it a moment after it starts, while it works, by its whole id.
     setTimeout(() => open.push(openChat("working", "7c5dcf5d-full")), 50);
-    const routed = await t.tasks.route("on my website, make it blue too", { working: false });
-    expect(routed).toEqual({ say: "Sent to website." });
-    expect(t.told).toEqual([{ agent: "website", text: "on my website, make it blue too" }]);
+    expect(await t.tasks.handOff("website", "make it blue too", true)).toContain(
+      "Passed to website",
+    );
+    expect(t.told).toEqual([{ agent: "website", text: "make it blue too" }]);
     expect(t.visibleStarts).toHaveLength(1);
-  });
-
-  it('takes words back from the project chat on "no, that was for you"', async () => {
-    const open: AgentStatus[] = [];
-    const t = setup({ visible: true, open });
-    await t.tasks.route("add a contact page to my website", { working: false });
-    open.push(openChat("working", "7c5dcf5d-full"));
-    await t.tasks.route("on my website, send it to Contact One", { working: false });
-    const routed = await t.tasks.route("No, that was for you.", { working: false });
-    expect("answer" in routed).toBe(true);
-    expect(t.told.at(-1)?.agent).toBe("website");
-    expect(t.told.at(-1)?.text).toMatch(/meant for another chat/);
   });
 
   it("runs it as Varys's own task when the agent can't start such a chat there", async () => {
@@ -387,17 +368,9 @@ describe("project requests in chats the user can see", () => {
       visible: true,
       startVisible: async () => ({ ok: false, reason: "claude --bg: Workspace not trusted." }),
     });
-    const routed = await t.tasks.route("check the header on my website", { working: false });
-    if (!("answer" in routed)) throw new Error("expected Varys's own task");
-    expect(await routed.answer(() => {}, new AbortController().signal)).toBe("Done.");
+    await t.tasks.handOff("website", "check the header", false, "check the header");
+    await settle();
     expect(t.runs.map((run) => run.folder)).toEqual([site.folder]);
-  });
-
-  it("keeps today's way when Varys's hooks aren't set up", async () => {
-    const t = setup({ visible: false });
-    const routed = await t.tasks.route("check the header on my website", { working: false });
-    expect("answer" in routed).toBe(true);
-    expect(t.visibleStarts).toEqual([]);
   });
 
   it("hands a request on from the general chat into a chat the user can open", async () => {
@@ -483,28 +456,26 @@ describe("the project the user was just working in", () => {
     t.tasks.warm();
     expect(t.warmed).toEqual(["/Users/a/Varys General"]);
 
-    const routed = await t.tasks.route("check the header on my website", { working: false });
-    if (!("answer" in routed)) throw new Error("expected Claude to answer");
-    expect(await routed.answer(() => {}, new AbortController().signal)).toBe("Warm.");
+    await t.tasks.route("what's new?", { working: false });
+    await t.tasks.handOff("website", "check the header", false, "check the header");
+    await settle();
     expect(t.warmed).toEqual(["/Users/a/Varys General", site.folder]);
 
     // The next conversation starts Claude there too, so a request about it skips the start-up.
-    t.tasks.ended();
     t.tasks.warm();
     expect(t.warmed).toEqual(["/Users/a/Varys General", site.folder, site.folder]);
   });
 
   it("goes on in Varys's own task there when Claude hands a request back", async () => {
     const t = setup({ saved: ["mine"] });
-    const routed = await t.tasks.route("check the header on my website", { working: false });
-    if (!("answer" in routed)) throw new Error("expected Claude to answer");
-    await routed.answer(() => {}, new AbortController().signal);
+    await t.tasks.handOff("website", "check the header", false, "check the header");
+    await settle();
     expect(await t.tasks.handOff("website", "make it blue", true)).toContain(
       "the work the user was just doing there",
     );
     await settle();
     expect(t.runs.map((run) => run.request.resumeSessionId)).toEqual([undefined, "new-chat"]);
-    expect(t.spoken).toEqual(["website says: Done."]);
+    expect(t.spoken).toEqual(["website says: Done.", "website says: Done."]);
   });
 
   it("tells the general chat about it in a line", () => {
@@ -520,15 +491,17 @@ describe("what just happened", () => {
   const home = "/Users/a/Varys General";
 
   it("tells today's chat once where words went outside it", async () => {
-    const t = setup({ visible: true });
-    await t.tasks.route("Varys, how many commits are on my website?", { working: false });
+    const t = setup({
+      visible: true,
+      startVisible: async () => ({ ok: false, reason: "claude --bg: Workspace not trusted." }),
+    });
+    await t.tasks.handOff("website", "How many commits?", false, "count the commits");
+    await settle();
     await t.tasks.delegate()?.("what just happened?");
     await t.tasks.delegate()?.("and then?");
     const prompts = t.runs.filter((run) => run.folder === home).map((run) => run.request.prompt);
     expect(prompts[0]).toContain("What Varys did lately outside this chat");
-    expect(prompts[0]).toContain(
-      '"Varys, how many commits are on my website?" went to a new chat, "how many commits are on my website", in website, which they can open with claude attach 7c5dcf5d',
-    );
+    expect(prompts[0]).toContain("couldn't start a chat in website the user can open");
     expect(prompts[1]).not.toContain("What Varys did lately");
   });
 

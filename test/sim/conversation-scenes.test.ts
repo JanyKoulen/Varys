@@ -1,10 +1,13 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { AgentScript } from "./agent.js";
 import type { LiveBrain } from "./gpt-live.js";
 import { createSim, type Sim, type SimOptions } from "./sim.js";
 
-// One conversation path: the live voice hears the user and hands their words on, Varys decides
-// where they go, and Claude answers out loud in its own words.
+// One conversation path: the live voice hears the user and hands their words on, Claude decides
+// where they go, and answers out loud in its own words.
 
 /** The live voice tries to answer small talk itself, as GPT-Live may: Varys says only fillers. */
 const brain: LiveBrain = (heard) => {
@@ -19,7 +22,12 @@ phrases: [good night]
 Wish the user good night.
 `;
 
-const agent: AgentScript = async (task, { work, write, signal }) => {
+const agent: AgentScript = async (task, { work, write, signal, varys }) => {
+  const project = /^start a task in the (\w+) (.+)$/i.exec(task.request);
+  if (project !== null) {
+    await varys.handOff(project[1] ?? "", project[2] ?? "");
+    return { ok: true, spoken: `Okay, I started it in the ${project[1]}.` };
+  }
   if (task.kind === "routine") {
     await work(1000);
     return { ok: true, spoken: "Good night, Alex." };
@@ -245,33 +253,27 @@ describe("conversation scenes", () => {
     );
   });
 
-  it("'start a task in the game' starts Claude in that project's folder", async () => {
-    const s = await start();
-    const game = s.sessionHooks("g1", "/Users/alex/code/game", 501);
-    await game.starts();
-    await s.user.says("start a task in the game add a pause menu");
-    await s.wait(8000);
+  it("'start a task in the game' has Claude hand it to that project's folder", async () => {
+    // A real folder: a project whose folder is gone isn't run.
+    const folder = await mkdtemp(join(tmpdir(), "varys-game-"));
+    try {
+      const s = await start({ projects: [{ name: "game", folder }] });
+      const game = s.sessionHooks("g1", folder, 501);
+      await game.starts();
+      await s.user.says("start a task in the game add a pause menu");
+      await s.wait(10_000);
 
-    expect(s.tasks.map((task) => [task.request, task.folder])).toEqual([
-      ["add a pause menu", "/Users/alex/code/game"],
-    ]);
-    // A new task, not words for the open session.
-    expect(game.inbox).toEqual([]);
-    expect(s.heard()).toContain("tts: I added a pause menu.");
-  });
-
-  it("asks which project when two folders fit, and starts the task in the one picked", async () => {
-    const s = await start();
-    await s.sessionHooks("g1", "/Users/alex/code/game", 501).starts();
-    await s.sessionHooks("g2", "/Users/alex/old/game", 502).starts();
-    await s.user.says("start a task in the game add a pause menu");
-    await s.wait(4000);
-    expect(s.heard()).toContain("tts: There are 2: game in code, or game in old. Which one?");
-    expect(s.tasks).toEqual([]);
-
-    await s.user.says("the one in code");
-    await s.wait(6000);
-    expect(s.tasks.map((task) => task.folder)).toEqual(["/Users/alex/code/game"]);
+      expect(s.tasks.map((task) => [task.request, task.folder])).toEqual([
+        ["start a task in the game add a pause menu", undefined],
+        ["add a pause menu", folder],
+      ]);
+      // A new task, not words for the open session.
+      expect(game.inbox).toEqual([]);
+      expect(s.heard()).toContain("tts: Okay, I started it in the game.");
+      expect(s.heard().join("\n")).toContain("I added a pause menu.");
+    } finally {
+      await rm(folder, { recursive: true, force: true });
+    }
   });
 
   it("'stop' stops Claude's task and what it is saying", async () => {

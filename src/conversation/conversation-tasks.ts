@@ -117,8 +117,6 @@ export interface ConversationTasks {
    * and in the project the user was just working in, where a request is likely to go.
    */
   warm(): void;
-  /** A conversation closed. */
-  ended(): void;
   /**
    * Claude's answer was let go before it was said, as the user went on: today's chat is told,
    * since it thinks the user heard it.
@@ -164,10 +162,6 @@ type ChatOutcome =
   /** Into a new chat, or their latest one carried on, in the agent's own list of sessions. */
   | { kind: "started"; open: string; resumed: boolean };
 
-/** What a project chat is told when the user's words to it were meant for Varys's own chat. */
-const withdrawNote =
-  "Sorry, my last message was meant for another chat, not this one. Please don't act on it, and if you already started, stop there.";
-
 /** How long a chat Varys just started has to report itself through its hooks. */
 const registerMs = 15_000;
 const registerPollMs = 250;
@@ -192,12 +186,23 @@ export function recentProjectNote(name: string, words: string, minutesAgo: numbe
   return `The user was last working in the project ${name} through Varys (${when}), asking: "${asked}". If this request carries on that work or is about ${name}, even without naming it, hand it on to ${name} with same_chat. Anything else, answer here as usual.`;
 }
 
-const dayMs = 24 * 3_600_000;
-
 /** Whether two paths name the same folder: one of them may end in stray space. */
 function sameFolder(a: string | undefined, b: string): boolean {
   return a !== undefined && a.trimEnd() === b.trimEnd();
 }
+
+/** The last request handed on to a project, and when. */
+interface RecentProject {
+  folder: string;
+  words: string;
+  at: number;
+}
+
+/** How long the last project is kept in mind for the general chat. */
+const recentMs = 30 * 60_000;
+
+/** What the user says this soon after a chat asked them something may be their answer. */
+const answerMs = 90_000;
 
 /** Something Varys did with the user's words outside today's chat, or something that failed. */
 export interface Happened {
@@ -269,6 +274,14 @@ export function createConversationTasks(parts: ConversationTasksParts): Conversa
   const now = parts.now ?? Date.now;
   const delegates = new Map<string, VoiceDelegate>();
   let router: Router | undefined;
+  /** The last request handed on to a project, for the general chat to know about. */
+  let lastProject: RecentProject | undefined;
+  const follow = (folder: string, words: string) => {
+    lastProject = { folder, words, at: now() };
+  };
+  /** The project the user last had Varys work in, for a while after. */
+  const recentProject = (): RecentProject | undefined =>
+    lastProject === undefined || now() - lastProject.at > recentMs ? undefined : lastProject;
   /** When a request handed on to a project last went into the chat the user has open there. */
   const passedToOpen = new Map<string, number>();
   /**
@@ -389,7 +402,7 @@ export function createConversationTasks(parts: ConversationTasksParts): Conversa
         if (passed.result === "sent") {
           if (chat.sessionId !== undefined)
             lastChat.set(folder, { session: chat.sessionId, at: now() });
-          router?.follow(project.folder, words);
+          follow(project.folder, words);
           app.log(`passed it to ${chat.name}, the user's chat in ${project.name}`);
           return { kind: "passed", chat, again };
         }
@@ -416,7 +429,7 @@ export function createConversationTasks(parts: ConversationTasksParts): Conversa
     // The name it has in the agent's list tells it apart, never the first words of the request.
     app.agents.title(started.id, options.name);
     lastChat.set(folder, { session: started.id, at: now() });
-    router?.follow(project.folder, words);
+    follow(project.folder, words);
     app.log(`started a chat in ${project.name} for the user: ${started.open}`);
     app.conversation.add(
       "varys",
@@ -447,6 +460,12 @@ export function createConversationTasks(parts: ConversationTasksParts): Conversa
       return `This conversation is listed in the user's Claude app as "${todayChat.name}", where they can read it and type in it. To show it to them, open ${todayChat.url}`;
     };
     const home = folder === parts.home;
+    /** A question one of the user's chats just asked them out loud: their words may answer it. */
+    const askedNote = (): string => {
+      const last = app.switchboard.lastAnswer();
+      if (last === undefined || !last.question || now() - last.at > answerMs) return "";
+      return `${spokenName(last.agent.name)} just asked the user out loud: ${quoted(last.text, 300)}. If their words answer it, pass them to that chat with the varys tell tool.`;
+    };
     /**
      * What each turn is told about the user's chats and Varys's own work: all of it on a first
      * turn, then only what changed.
@@ -457,7 +476,9 @@ export function createConversationTasks(parts: ConversationTasksParts): Conversa
       // What happened elsewhere since the last turn: where words went, and what failed, and
       // what chats said that is kept for when the user checks in.
       const lately = home
-        ? [untold(), app.switchboard.heldNote()].filter((each) => each !== "").join("\n\n")
+        ? [askedNote(), untold(), app.switchboard.heldNote()]
+            .filter((each) => each !== "")
+            .join("\n\n")
         : "";
       if (followUp) {
         // Earlier turns already have the rest. A session the user opened, or one that finished,
@@ -479,7 +500,7 @@ export function createConversationTasks(parts: ConversationTasksParts): Conversa
       if (!home) return status;
       const projects = parts.projects?.list() ?? [];
       const notes = [status, projectsNote(projects)];
-      const recent = router?.recentProject();
+      const recent = recentProject();
       if (recent !== undefined) {
         const name =
           projects.find((project) => project.folder === recent.folder)?.name ??
@@ -567,7 +588,7 @@ export function createConversationTasks(parts: ConversationTasksParts): Conversa
     const passed = await app.switchboard.tellAgent(session, words);
     if (passed.result === "sent") {
       app.log(`passed it to ${session.name}, as Varys starts no agent of its own`);
-      if (project !== undefined) router?.follow(project.folder, words);
+      if (project !== undefined) follow(project.folder, words);
     }
     const line = spokenPassed(passed);
     app.conversation.add("varys", line);
@@ -587,9 +608,13 @@ export function createConversationTasks(parts: ConversationTasksParts): Conversa
       const delegate = delegateIn(folder);
       // Varys starts no agent of its own: the words go to a session the user has open.
       if (delegate === undefined) {
+        // With no Claude to decide, words that name one project go to the user's chat there.
+        const named = parts.projects?.named(words) ?? [];
         const there =
           folder === undefined || sameFolder(folder, parts.home)
-            ? undefined
+            ? named.length === 1
+              ? named[0]
+              : undefined
             : (project ?? { name: basename(folder), folder });
         return toOpenSession(app, words, there);
       }
@@ -629,77 +654,12 @@ export function createConversationTasks(parts: ConversationTasksParts): Conversa
       router ??= createRouter({
         // "Use the phone camera" is Varys's own business, without a run of the agent.
         use: (said) => useByVoice(parts.places, said),
-        // Words for a session go straight to it, without a run of Claude.
+        // Words for the session the user talks with directly go straight to it.
         switchboard: app.switchboard,
-        folders: () => {
-          const used = app.agents.active(dayMs).flatMap((agent) => agent.folder ?? []);
-          return [...new Set([...used, ...parts.placeFolders()])].filter(
-            (folder) => folder !== parts.home,
-          );
-        },
-        task: (words, options) => {
-          // Words said to today's chat land there; elsewhere is news for it.
-          if (options.folder !== undefined && !sameFolder(options.folder, parts.home)) {
-            happen(
-              `${quoted(words)} went to Varys's own background chat in ${projectAt(options.folder).name}${options.resume === undefined ? "" : ", carrying on the user's chat there"}`,
-            );
-          }
-          return task(words, options);
-        },
-        // Words about a project go into a chat there the user can see, when the agent has one.
-        toProject: async (folder, words, { fresh, title }) => {
-          const project = projectAt(folder);
-          const done = await intoChat(project, words, { fresh, name: title });
-          if (done === undefined) return undefined;
-          const place = spokenProject(project.name);
-          if (done.kind === "started") {
-            happen(
-              `${quoted(words)} went to ${done.resumed ? "the user's latest chat" : `a new chat, "${title}",`} in ${project.name}, which they can open with ${done.open}`,
-            );
-            return `Okay, I started a chat for it in ${place}.`;
-          }
-          happen(`${quoted(words)} went to ${done.chat.name}, the user's chat in ${project.name}`);
-          return done.again ? `Sent to ${place}.` : `Okay, I passed it to your chat in ${place}.`;
-        },
-        // "No, that was for you": the chat the words went to is told to leave them.
-        withdraw: (folder) => {
-          const last = lastChat.get(folder.trimEnd());
-          const chat =
-            last === undefined
-              ? undefined
-              : app.agents
-                  .list()
-                  .find((agent) => agent.sessionId?.startsWith(last.session) === true);
-          if (chat === undefined) {
-            app.log(`couldn't find the chat in ${basename(folder)} to take the user's words back`);
-            happen(
-              `the user said their last words were meant for this chat, not ${projectAt(folder).name}, but Varys couldn't find that chat to take them back`,
-            );
-            return;
-          }
-          happen(
-            `the user said their last words were meant for this chat, not ${chat.name} in ${projectAt(folder).name}: Varys asked that chat to drop them and brought them here`,
-          );
-          void app.switchboard.withdraw(chat, withdrawNote);
-        },
-        // A project chat that just asked the user something: their next words likely answer it.
-        answered: () => {
-          const last = app.switchboard.lastAnswer();
-          const folder = last?.agent.folder;
-          if (last === undefined || folder === undefined || sameFolder(folder, parts.home)) {
-            return undefined;
-          }
-          return { folder, at: last.at, question: last.question };
-        },
-        // Words said while Claude works join its request in the folder they are about: a
-        // project's follow-up its task there, anything else the general chat's.
-        steer: (words, folder = parts.home) => delegates.get(folder)?.steer(words) === true,
+        task: (words, options) => task(words, options),
+        // Words said while Claude works join its request.
+        steer: (words) => delegates.get(parts.home)?.steer(words) === true,
         routine: (said, deviceId) => app.fireSpoken(said, deviceId),
-        ...(parts.projects === undefined
-          ? {}
-          : { projects: (said: string) => parts.projects?.named(said) ?? [] }),
-        log: (line) => app.log(line),
-        now,
       });
       app.conversation.add("you", words);
       return router.route(words, state).then((routed) => {
@@ -711,11 +671,8 @@ export function createConversationTasks(parts: ConversationTasksParts): Conversa
     delegate: () => delegateIn(),
     warm() {
       delegateIn()?.warm();
-      const recent = router?.recentProject();
+      const recent = recentProject();
       if (recent !== undefined && recent.folder !== parts.home) delegateIn(recent.folder)?.warm();
-    },
-    ended() {
-      router?.conversationEnded();
     },
     unsaid(answer) {
       happen(
@@ -742,8 +699,8 @@ export function createConversationTasks(parts: ConversationTasksParts): Conversa
         const known = projects.map((each) => each.name).join(", ");
         return `There is no project called ${name}.${known === "" ? "" : ` Projects: ${known}.`}`;
       }
-      const recent = router?.recentProject();
-      router?.follow(project.folder, request);
+      const recent = recentProject();
+      follow(project.folder, request);
       const title = chatName?.trim() || taskName(request);
 
       // A chat the user can see: the one this project's last request went into, or one they have

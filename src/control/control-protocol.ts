@@ -102,9 +102,12 @@ export const approveResponseSchema = z.object({
   answer: z.string(),
 });
 export const tellRequestSchema = z.object({
-  text: z.string().min(1).max(4000),
-  /** Which session, e.g. "my-app"; omitted means the one that spoke or was told last. */
+  /** May be empty with `talk`. */
+  text: z.string().max(4000),
+  /** Which session, e.g. "my-app". */
   to: z.string().min(1).max(80).optional(),
+  /** What the user says next goes straight to that session too, until "back to Varys". */
+  talk: z.boolean().optional(),
 });
 /** What happened, in a sentence for the user, e.g. "Told my-app." */
 export const tellResponseSchema = z.object({ result: z.string() });

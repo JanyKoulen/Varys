@@ -55,7 +55,7 @@ export interface VoiceParts {
   server: Pick<RunningServer, "microphones" | "speakers" | "speaking">;
   conductor: Conductor;
   bus: Pick<EventBus, "subscribe">;
-  tasks: Pick<ConversationTasks, "route" | "warm" | "unsaid" | "ended" | "delegate">;
+  tasks: Pick<ConversationTasks, "route" | "warm" | "unsaid" | "delegate">;
   /** The agent Varys starts, as the live voice names it; undefined when it starts none. */
   agent: { label: string; shortLabel: string | undefined } | undefined;
   /** The language the user speaks with Varys. */
@@ -320,7 +320,6 @@ export async function startVoice(parts: VoiceParts): Promise<Voice> {
             parts.app()?.switchboard.conversationEnded();
             // After a chat, Varys may offer a device new to the home.
             parts.app()?.afterConversation(deviceId);
-            parts.tasks.ended();
             // What the conversation taught Claude goes into the profile, quietly.
             void parts.tasks.delegate()?.remember();
           },

@@ -11,7 +11,6 @@ import {
   saysHold,
   saysOnlyFillers,
   saysStop,
-  saysWrongChat,
   trailsOff,
   withoutLeadIn,
 } from "../../src/voice/phrases.js";
@@ -142,34 +141,6 @@ describe("changing their mind", () => {
     "stop",
   ])("doesn't: %s", (words) => {
     expect(changesMind(words)).toBe(false);
-  });
-});
-
-describe("words that went to the wrong chat", () => {
-  it.each([
-    "No, that was for you.",
-    "no, that was for the home chat",
-    "Wrong chat.",
-    "Oops, wrong chat, Varys.",
-    "No no, I meant you.",
-    "That wasn't for the website.",
-    "No, that was meant for Varys, not the website.",
-    "Sorry, that was for my Varys chat",
-    "Varys, that was for you",
-  ])("are meant for Varys: %s", (words) => {
-    expect(saysWrongChat(words)).toBe(true);
-  });
-
-  it.each([
-    "send it to Contact One",
-    "That was great",
-    "That wasn't for long",
-    "no, that was the wrong photo",
-    "this is for you",
-    "that was for my sister",
-    "the wrong chat keeps answering me about the deploy",
-  ])("aren't: %s", (words) => {
-    expect(saysWrongChat(words)).toBe(false);
   });
 });
 

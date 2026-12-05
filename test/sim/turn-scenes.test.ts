@@ -245,7 +245,13 @@ describe("words said while a project's task runs", () => {
   let folder: string;
 
   /** The game's task takes a while, so the user says more while it runs. */
-  const projectAgent: AgentScript = async (task, { work, signal }) => {
+  const projectAgent: AgentScript = async (task, { work, signal, varys }) => {
+    // Claude, in Varys's own chat, hands the game's work on to it: what carries it on too.
+    if (task.folder === undefined && /game project|make it faster/i.test(task.request)) {
+      const request = task.request.replace(/^in the game project /i, "");
+      await varys.handOff("game", request, /faster/.test(request));
+      return { ok: true, spoken: "Okay, the game is on it." };
+    }
     if (/jump bug/i.test(task.request)) {
       for (let waited = 0; waited < 40_000 && signal?.aborted !== true; waited += 500) {
         await work(500);
@@ -277,12 +283,12 @@ describe("words said while a project's task runs", () => {
     return sim;
   }
 
-  it("a follow-up that names no project joins the project's task", async () => {
+  it("a follow-up Claude hands on to the project joins the project's task", async () => {
     const s = await startTask();
     await s.user.says("and make it faster");
     await s.wait(6000);
 
-    const game = s.tasks.find((task) => /jump bug/.test(task.request));
+    const game = s.tasks.find((task) => task.folder === folder);
     expect(game?.added).toEqual(["and make it faster"]);
   });
 
@@ -291,7 +297,7 @@ describe("words said while a project's task runs", () => {
     await s.user.says("what's the weather in Lisbon tomorrow");
     await s.wait(15_000);
 
-    const game = s.tasks.find((task) => /jump bug/.test(task.request));
+    const game = s.tasks.find((task) => task.folder === folder);
     expect(game?.added).toEqual([]);
     expect(s.heard()).toContain("tts: Twelve degrees in Lisbon.");
   });

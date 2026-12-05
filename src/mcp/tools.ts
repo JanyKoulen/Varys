@@ -704,7 +704,16 @@ const tell = tool({
       .min(1)
       .max(80)
       .describe("The session's name, as Varys listed it or as the user said it"),
-    text: z.string().min(1).max(4000).describe("What to pass on, in the user's words"),
+    text: z
+      .string()
+      .max(4000)
+      .describe("What to pass on, in the user's words; empty with talk when there is nothing yet"),
+    talk: z
+      .boolean()
+      .optional()
+      .describe(
+        'True when the user wants to talk with that session directly, e.g. "let me talk to the website chat": what they say next goes straight to it, until they say "back to Varys"',
+      ),
   }),
   audience: "own runs",
   notForCaller: "Only Varys's own runs pass messages on.",

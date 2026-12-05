@@ -34,7 +34,7 @@ import { Secret } from "../../src/voice/secret.js";
 import { unheardSpeech } from "../../src/voice/speech.js";
 import { startsWithWakePhrase, withoutWakePhrase } from "../../src/voice/wake-phrase.js";
 import type { VoiceCheck } from "../../src/voice/your-voice.js";
-import { type AgentScript, createSimAgent } from "./agent.js";
+import { type AgentScript, createSimAgent, type SimVarysTools } from "./agent.js";
 import {
   createScriptedLive,
   type LiveBrain,
@@ -332,7 +332,12 @@ export async function createSim(options: SimOptions) {
     connect: tape === undefined ? scripted.connect : tape.live(scripted.connect),
     onError: (text) => lines.push(`live conversation: ${text}`),
   });
-  const { agent, inFolder, tasks, remembered, watching } = createSimAgent(options.agent);
+  /** Varys's tools for the agent, once Varys is running. */
+  let varysTools: SimVarysTools | undefined;
+  const { agent, inFolder, tasks, remembered, watching } = createSimAgent(options.agent, () => {
+    if (varysTools === undefined) throw new Error("Varys isn't running yet");
+    return varysTools;
+  });
   /** Chats started where the user can see them, each with the short id Claude Code printed. */
   const chatsStarted: Array<VisibleStart & { folder: string; id: string }> = [];
   const projectAgent = (folder: string): Agent =>
@@ -395,7 +400,6 @@ export async function createSim(options: SimOptions) {
     onClose: (deviceId) => {
       app?.switchboard.conversationEnded();
       app?.afterConversation(deviceId);
-      conversationTasks.ended();
       // What the conversation taught Claude goes into the profile, quietly.
       void conversationTasks.delegate()?.remember();
     },
@@ -484,6 +488,13 @@ export async function createSim(options: SimOptions) {
   });
   await app.start();
   const running = app;
+  varysTools = {
+    tell: (text, to, talk) => running.control.tell(text, to, talk),
+    handOff: (project, request, sameChat) =>
+      tape === undefined
+        ? conversationTasks.handOff(project, request, sameChat)
+        : tape.handOff(conversationTasks.handOff)(project, request, sameChat),
+  };
   // As `varys start` wires the terminal view.
   const view = createViewSource({
     app: () => app,

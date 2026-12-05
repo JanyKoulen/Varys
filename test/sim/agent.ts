@@ -31,6 +31,14 @@ export interface AgentWork {
    */
   watch(ms: number): Promise<string | undefined>;
   signal: AbortSignal | undefined;
+  /** Varys's own tools, as Claude calls them through MCP. */
+  varys: SimVarysTools;
+}
+
+/** The tools Varys's own runs call to pass the user's words on. */
+export interface SimVarysTools {
+  tell(text: string, to: string, talk?: boolean): Promise<string>;
+  handOff(project: string, request: string, sameChat?: boolean): Promise<string>;
 }
 
 /** How the fake agent handles one task. */
@@ -44,7 +52,11 @@ const addedWords = /the user added, out loud: "([^\n]*)"/;
  * warm session for voice requests, taking turns one at a time like the real one, and records
  * every task it was given and whether it came to a started session or a fresh run.
  */
-export function createSimAgent(script: AgentScript, name = "claude-code") {
+export function createSimAgent(
+  script: AgentScript,
+  varys: () => SimVarysTools,
+  name = "claude-code",
+) {
   const tasks: AgentTask[] = [];
   /** The quiet last turns of conversations, which ask the agent to update the profile. */
   const remembered: string[] = [];
@@ -107,7 +119,7 @@ export function createSimAgent(script: AgentScript, name = "claude-code") {
     const write = (text: string) => {
       if (signal?.aborted !== true) onText?.(text);
     };
-    const reply = await script(task, { work, write, watch, signal });
+    const reply = await script(task, { work, write, watch, signal, varys: varys() });
     if (running.get(folder) === task) running.delete(folder);
     task.endedAt = Date.now();
     task.cancelled = signal?.aborted === true;

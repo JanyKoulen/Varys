@@ -9,10 +9,15 @@ import { createSim, type Sim } from "./sim.js";
 // already knows. There is no typing: the view is for watching, talking is how to reach Varys.
 
 const brain: LiveBrain = () => ({ say: "Sure.", handOff: true });
-const agent: AgentScript = async (task) => ({
-  ok: true,
-  spoken: task.request.includes("calendar") ? "Dentist at nine tomorrow." : "Done.",
-});
+// Claude passes "tell <chat> <words>" on with Varys's tell tool, as a real run would.
+const agent: AgentScript = async (task, { varys }) => {
+  const told = /^tell (\S+) (.+)$/i.exec(task.request);
+  if (told !== null) return { ok: true, spoken: await varys.tell(told[2] ?? "", told[1] ?? "") };
+  return {
+    ok: true,
+    spoken: task.request.includes("calendar") ? "Dentist at nine tomorrow." : "Done.",
+  };
+};
 const minute = 60_000;
 
 describe("terminal view scenes", () => {
@@ -39,7 +44,7 @@ describe("terminal view scenes", () => {
   const row = (text: string, name: string) =>
     text
       .split("\n")
-      .find((line) => line.startsWith("│") && line.includes(` ${name} `))
+      .find((line) => line.startsWith("│") && new RegExp(`^│\\s*(\\S+ )?${name} `).test(line))
       ?.split("│")[1]
       ?.replace(/\s+/g, " ")
       .trim();
@@ -113,7 +118,7 @@ describe("terminal view scenes", () => {
     await s.user.says("Hey Varys");
     await s.wait(1500);
     await s.user.says("tell my-game the jump feels floaty");
-    await s.wait(1000);
+    await s.wait(3000);
     expect(game.inbox).toEqual(["the jump feels floaty."]);
     await game.prompts("the jump feels floaty");
     await s.wait(20_000);

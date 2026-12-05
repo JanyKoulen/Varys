@@ -383,9 +383,9 @@ describe("attention scenes", () => {
     await wake(s);
     await s.user.says("read me the news");
     await s.wait(3500);
-    await s.user.says("start a task in the attic to fix the lights");
+    await s.user.says("talk to me through the phone");
     await s.wait(6000);
-    expect(s.heard()).toContain("tts: I don't know a project called attic.");
+    expect(s.heard()).toContain("tts: Using the speaker of Phone.");
     expect(s.heard()).toContain("tts: You talked over my earlier answer. Want to hear it?");
 
     await s.user.says("yes");

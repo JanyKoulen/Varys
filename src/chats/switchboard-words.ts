@@ -23,20 +23,6 @@ export type Passed =
 
 export const backToVarys =
   /\b(back to varys|talk to varys|that'?s all for now|stop talking to (it|them|the agent))\b/i;
-export const checkAll =
-  /\b(check on (all of them|all the agents|all agents|every agent|everyone|the agents|my agents)|how are (all )?(my|the) agents( doing)?|what are (my|the) agents (doing|up to)|status of (all )?(my|the) agents|anything new from (my|the) agents)\b/i;
-/** "How is the website chat doing?", "check on the tester": one session, from the status board. */
-export const checkOne =
-  /^(?:how(?:'s| is| are) (.+?)(?: doing| going| getting on| coming along)|check on (.+?)|what(?:'s| is) (.+?) (?:doing|up to|working on)|any news from (.+?)|is (.+?) (?:done|finished|ready))[\s?.!]*$/i;
-export const focusStart =
-  /^(?:let me (?:talk|speak) (?:to|with)|put me through to|connect me (?:to|with)|switch me to|i want to (?:talk|speak) (?:to|with))\s+(.+)$/i;
-export const tellStart = /^(tell|ask|let)\s+(.+)$/i;
-/** "Tell it…", "tell the same agent…": the agent that spoke last. */
-export const currentLine =
-  /^(it|them|that one|the same agent|that agent|the same one|the last one)\b[,:]?\s*/i;
-export const maxNameWords = 5;
-export const nameEnd = /^(the|a|an|to|that|and|is|it)$/i;
-
 /** "to run the tests" or "know that main is green" → what to pass on. */
 export function messageOf(text: string): string {
   return text
@@ -210,63 +196,6 @@ export function statusLine(agent: AgentStatus, { titled = false, topic = false }
     default:
       return sentence(`${name} is open${note}`);
   }
-}
-
-/**
- * A session with something to tell the user: working, or waiting for their approval. Idle ones
- * and ones that finished are left out of a status, which would only list them.
- */
-export function hasNews(agent: AgentStatus): boolean {
-  return agent.state === "working" || agent.state === "approval";
-}
-
-/** "the first", "number two", "the other one": a pick among `count` sessions. */
-function ordinal(request: string, count: number): number | undefined {
-  const text = request.toLowerCase();
-  const picks: [RegExp, number][] = [
-    [/\b(first|1st|number one)\b/, 0],
-    [/\b(second|2nd|number two)\b/, 1],
-    [/\b(third|3rd|number three)\b/, 2],
-    [/\b(fourth|4th|number four)\b/, 3],
-  ];
-  for (const [pattern, index] of picks) {
-    if (pattern.test(text) && index < count) return index;
-  }
-  if (/\b(last|latter)\b/.test(text) || (count === 2 && /\bother\b/.test(text))) {
-    return count - 1;
-  }
-  return undefined;
-}
-
-const stopWords = new Set(["the", "one", "that", "which", "is", "a", "an", "in", "on", "to"]);
-
-function wordsOf(text: string | undefined): string[] {
-  return (text ?? "")
-    .toLowerCase()
-    .split(/[^a-z0-9]+/)
-    .filter((word) => word.length > 1 && !stopWords.has(word));
-}
-
-/** The session the user picked from `agents` by its place in the list or by its own words. */
-export function pick(request: string, agents: readonly AgentStatus[]): AgentStatus | undefined {
-  const index = ordinal(request, agents.length);
-  if (index !== undefined) return agents[index];
-  const said = new Set(wordsOf(request));
-  const scores = agents.map((agent) => {
-    const own = new Set([
-      ...wordsOf(agent.note),
-      ...wordsOf(agent.ownName),
-      ...wordsOf(agent.topic),
-      ...wordsOf(agent.title),
-      ...wordsOf(agent.role),
-      ...wordsOf(agent.folder),
-      ...wordsOf(agent.state),
-    ]);
-    return [...said].filter((word) => own.has(word)).length;
-  });
-  const best = Math.max(...scores);
-  if (best === 0 || scores.filter((score) => score === best).length > 1) return undefined;
-  return agents[scores.indexOf(best)];
 }
 
 /** `game ("fix the jump") is working: ...`, to tell same-named sessions apart. */

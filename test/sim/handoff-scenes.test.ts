@@ -10,7 +10,20 @@ import { createSim, type Sim } from "./sim.js";
 // chat the user is looking at, so it shows up on their screen and its finish is said again.
 
 const brain: LiveBrain = () => ({ say: "On it.", handOff: true });
-const agent: AgentScript = async (task, { work }) => {
+/** Claude, in Varys's own chat, hands a request about the game on to it. */
+const agent: AgentScript = async (task, { work, varys }) => {
+  if (task.folder === undefined && /\bgame\b/.test(task.request)) {
+    const request = task.request
+      .replace(/^start a task in the game /i, "")
+      .replace(/ to the game$/i, "");
+    const note = await varys.handOff("game", request);
+    return {
+      ok: true,
+      spoken: note.includes("Started a new chat")
+        ? "Okay, I started a chat for it in game."
+        : "Okay, it's with the game.",
+    };
+  }
   await work(2000);
   if (/pause menu/i.test(task.request)) return { ok: true, spoken: "I added a pause menu." };
   return { ok: true, spoken: "Varys's own chat answered." };
@@ -47,7 +60,8 @@ describe("handing a follow-up on to a project", () => {
     // Earlier, Varys ran a task of its own in the project for the user.
     await s.user.says("start a task in the game add a pause menu");
     await s.wait(8000);
-    expect(s.tasks.map((task) => task.folder)).toEqual([folder]);
+    const inGame = () => s.tasks.filter((task) => task.folder === folder);
+    expect(inGame()).toHaveLength(1);
 
     // Then the user reviewed the code in their own chat there, and it finished.
     await s.wait(10 * minute);
@@ -67,7 +81,7 @@ describe("handing a follow-up on to a project", () => {
     expect(game.inbox.join("\n")).toContain("Explain more about the code quality.");
     expect(game.inbox.join("\n")).toContain("And which test fails?");
     // No hidden chat of Varys's own was started for it.
-    expect(s.tasks).toHaveLength(1);
+    expect(inGame()).toHaveLength(1);
 
     // Its answer, when that chat finishes, is said.
     await game.prompts("Explain more about the code quality.");
@@ -93,7 +107,7 @@ describe("handing a follow-up on to a project", () => {
 
     // A chat the user can open, not a hidden task of Varys's own; the user hears where it went.
     expect(s.chatsStarted.map((chat) => chat.folder)).toEqual([folder]);
-    expect(s.tasks).toEqual([]);
+    expect(s.tasks.filter((task) => task.folder === folder)).toEqual([]);
     const told = s.played.find((piece) => /started a chat for it in game/i.test(piece.text));
     expect(told?.start).toBeLessThan(asked + 5000);
 
@@ -129,6 +143,6 @@ describe("handing a follow-up on to a project", () => {
     expect(note).toMatch(/The user also has .+ open there/);
     await s.wait(8000);
     expect(game.inbox).toEqual([]);
-    expect(s.tasks.map((task) => task.folder)).toEqual([folder, folder]);
+    expect(s.tasks.filter((task) => task.folder === folder)).toHaveLength(2);
   });
 });
