@@ -40,13 +40,13 @@ describe("trying Varys out at the end of setup", () => {
         },
         platform: "darwin",
       },
-      { name: "User One", steps },
+      { name: "Alex", steps },
     );
     expect(child).toBe(varys.child);
     expect(opened).toEqual(["http://localhost:8443/console/#setup"]);
     expect(shown).toContain("✓ Varys is running");
     expect(shown).toContain("✓ Camera connected. Keep that tab open so Varys can see you.");
-    expect(varys.asked).toEqual(["Can you hear me, User One?"]);
+    expect(varys.asked).toEqual(["Can you hear me, Alex?"]);
     expect(shown).toContain("# Sound check");
     expect(shown).toContain('✓ Varys heard: "what can you help me with?"');
     expect(shown.some((line) => line.startsWith("macOS may ask"))).toBe(true);

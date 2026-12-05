@@ -80,11 +80,11 @@ describe("places", () => {
     expect(places.device("home", "speaker")?.id).toBe("cast-0f1e2d");
     // Varys learns the speaker's id, then the speaker is renamed in its own app.
     places.keepById("cast-0f1e2d", ["TV speaker", "cast-tv-speaker"]);
-    mini.name = "Mini Two";
+    mini.name = "Hall Mini";
     places.refresh();
-    expect(places.device("home", "speaker")?.name).toBe("Mini Two");
-    expect(places.list()[0]?.chosen.speaker).toBe("Mini Two");
-    await places.choose("speaker", "mini two");
+    expect(places.device("home", "speaker")?.name).toBe("Hall Mini");
+    expect(places.list()[0]?.chosen.speaker).toBe("Hall Mini");
+    await places.choose("speaker", "hall mini");
     expect(saved).toEqual([["home", "speaker", "cast-0f1e2d"]]);
   });
 

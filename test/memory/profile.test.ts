@@ -48,13 +48,13 @@ describe("startProfile", () => {
   it("writes what the user said as lines under their name, dating what goes stale", async () => {
     const file = join(folder, "profile.md");
     await writeFile(file, "");
-    const written = await startProfile(file, "User One", [
+    const written = await startProfile(file, "Alex", [
       { label: "Work", text: "i build  Varys", dated: new Date(2026, 10, 18) },
       { label: "Quiet", text: "When I'm on a call!" },
     ]);
     expect(written).toBe(true);
     expect(await readFile(file, "utf8")).toBe(
-      "Name: User One.\nWork: (Nov 2026) I build Varys.\nQuiet: When I'm on a call!\n",
+      "Name: Alex.\nWork: (Nov 2026) I build Varys.\nQuiet: When I'm on a call!\n",
     );
     if (process.platform !== "win32") expect((await stat(file)).mode & 0o777).toBe(0o600);
   });
@@ -62,9 +62,9 @@ describe("startProfile", () => {
   it("happens once: a profile with something in it is kept", async () => {
     const file = join(folder, "profile.md");
     await writeFile(file, "- Likes tea\n");
-    expect(await startProfile(file, "User One", [{ label: "Work", text: "Varys" }])).toBe(false);
+    expect(await startProfile(file, "Alex", [{ label: "Work", text: "Varys" }])).toBe(false);
     expect(await readFile(file, "utf8")).toBe("- Likes tea\n");
-    expect(await startProfile(join(folder, "new.md"), "User One", [])).toBe(false);
+    expect(await startProfile(join(folder, "new.md"), "Alex", [])).toBe(false);
   });
 });
 

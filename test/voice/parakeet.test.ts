@@ -109,15 +109,15 @@ describe("Parakeet's keywords", () => {
 
   it("favours Varys's name unless told other words", async () => {
     expect(await keywordsFor({})).toEqual(["Varys"]);
-    expect(await keywordsFor({ parakeet: { keywords: ["Varys", "User One"] } })).toEqual([
+    expect(await keywordsFor({ parakeet: { keywords: ["Varys", "Alex"] } })).toEqual([
       "Varys",
-      "User One",
+      "Alex",
     ]);
     expect(await keywordsFor({ parakeet: { keywords: [] } })).toEqual([]);
   });
 
   it("refuses keywords sherpa-onnx would read as something else", () => {
-    for (const keyword of ["Varys/User One", "Varys :3", "two\nlines"]) {
+    for (const keyword of ["Varys/Alex", "Varys :3", "two\nlines"]) {
       expect(() => config({ provider: "parakeet", parakeet: { keywords: [keyword] } })).toThrow(
         'voice.speechToText.parakeet.keywords must not contain "/", line breaks or words starting with ":"',
       );

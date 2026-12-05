@@ -79,7 +79,7 @@ describe("getting to know the user", () => {
       "my partner Sam, most evenings",
     ]);
     const { p, shown } = prompter();
-    await getToKnowYouStep(p, { profileFile, client: varys.client, name: "User One", now }, step);
+    await getToKnowYouStep(p, { profileFile, client: varys.client, name: "Alex", now }, step);
     expect(varys.asked.map(({ question }) => question)).toEqual([
       "What do you do, and what are you working on these days?",
       "When should I stay quiet, or speak only if it can't wait?",
@@ -91,7 +91,7 @@ describe("getting to know the user", () => {
     expect(shown).toContain("✓ Quiet: when I'm on a call");
     expect(await readFile(profileFile, "utf8")).toBe(
       [
-        "Name: User One.",
+        "Name: Alex.",
         "Work: (Nov 2026) I'm a developer, building Varys.",
         "Quiet: When I'm on a call.",
         "Around: My partner Sam, most evenings.",

@@ -21,7 +21,7 @@ const devices = () => ({
 });
 
 const options: SoundCheckOptions = {
-  name: "User One",
+  name: "Alex",
   step: "setup 6 of 8",
   canListen: true,
   canSpeak: true,
@@ -55,12 +55,12 @@ describe("the sound check in setup", () => {
       options,
     );
     expect(answered).toBe(true);
-    expect(varys.asked).toEqual(["Can you hear me, User One?"]);
+    expect(varys.asked).toEqual(["Can you hear me, Alex?"]);
     expect(shown).toEqual([
       "# Sound check",
       "Varys listens and speaks through Mac speakers and mic.",
       "The bar shows what Varys hears: low when you're quiet, jumping when you talk.",
-      '♪ Varys: "Can you hear me, User One?"',
+      '♪ Varys: "Can you hear me, Alex?"',
       "… Answer out loud",
       '✓ Varys heard you: "Yes, loud and clear."',
       'Now ask Varys something real. Say: "Hey Varys, what can you help me with?"',
@@ -135,7 +135,7 @@ describe("the sound check in setup", () => {
       { ...options, hears: false },
     );
     expect(answered).toBe(false);
-    expect(varys.said).toEqual(["Hi User One, I'm Varys."]);
+    expect(varys.said).toEqual(["Hi Alex, I'm Varys."]);
     expect(varys.asked).toEqual([]);
     expect(shown).toContain("! Varys can't hear \"Hey Varys\" yet: what hears it didn't download.");
   });
@@ -178,7 +178,7 @@ describe("the sound check in setup", () => {
       "  Use these",
     ]);
     expect(varys.used).toEqual([{ role: "speaker", device: "cast-living-room" }]);
-    expect(varys.asked).toEqual(["Can you hear me, User One?"]);
+    expect(varys.asked).toEqual(["Can you hear me, Alex?"]);
   });
 
   it("does nothing without a microphone or a speaker", async () => {

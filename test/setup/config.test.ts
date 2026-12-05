@@ -125,13 +125,13 @@ describe("places in config.json", () => {
     // Renamed in the Google Home app: its entry follows, and nothing else changes.
     await keepCastSpeaker(file, {
       ...news,
-      name: "Mini Two",
+      name: "Hall Mini",
       before: { name: "TV speaker", deviceId: "cast-0f1e2d" },
     });
     const renamed = JSON.parse(await readFile(file, "utf8"));
-    expect(renamed.castSpeakers[0]).toEqual({ name: "Mini Two", id: "0f1e2d" });
+    expect(renamed.castSpeakers[0]).toEqual({ name: "Hall Mini", id: "0f1e2d" });
     expect(renamed.places).toEqual(kept.places);
-    expect(parseAppConfig(renamed).castSpeakers[0]).toEqual({ name: "Mini Two", id: "0f1e2d" });
+    expect(parseAppConfig(renamed).castSpeakers[0]).toEqual({ name: "Hall Mini", id: "0f1e2d" });
   });
 
   it("keeps the id, and then the new address, of a speaker config.json gives by address", async () => {
@@ -298,11 +298,11 @@ describe("spoken approvals in config.json", () => {
 
   it("are on unless turned off, and turning them off keeps the rest of the file", async () => {
     expect(parseAppConfig({}).conversation.spokenApprovals).toBe(true);
-    await writeFile(file, JSON.stringify({ conversation: { userName: "User One" }, macAudio: false }));
+    await writeFile(file, JSON.stringify({ conversation: { userName: "Alex" }, macAudio: false }));
     await saveSpokenApprovals(file, false);
     const saved = await readConfigFile(file);
     expect(saved).toEqual({
-      conversation: { userName: "User One", spokenApprovals: false },
+      conversation: { userName: "Alex", spokenApprovals: false },
       macAudio: false,
     });
     expect(parseAppConfig(saved).conversation.spokenApprovals).toBe(false);

@@ -52,7 +52,7 @@ describe("Varys General judging when the user hears a line", () => {
     const judge = createMomentJudge({
       ...base,
       agent,
-      profile: async () => "User One.",
+      profile: async () => "Alex.",
       log: (entry) => logs.push(entry),
     });
     expect(await judge(line)).toBeUndefined();

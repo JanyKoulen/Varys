@@ -101,9 +101,9 @@ describe("prompts", () => {
 
   it("keeps the suggested text on Enter", async () => {
     const { prompter } = terminal("\r");
-    expect(await prompter.text("Name:", "User One")).toBe("User One");
+    expect(await prompter.text("Name:", "Alex")).toBe("Alex");
     const typed = terminal("Sam", "\r");
-    expect(await typed.prompter.text("Name:", "User One")).toBe("Sam");
+    expect(await typed.prompter.text("Name:", "Alex")).toBe("Sam");
   });
 
   it("stops the wizard on Ctrl+C and gives the terminal back", async () => {

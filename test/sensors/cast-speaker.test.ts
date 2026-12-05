@@ -368,14 +368,14 @@ describe("cast speakers from config.json", () => {
     const logged: string[] = [];
     const speakers = startCastSpeakers([{ name: "TV speaker" }], {
       attach: () => ({ detach() {} }),
-      find: async () => [{ name: "Mini Two", address: "127.0.0.1", port: 9, id: "0f1e2d" }],
+      find: async () => [{ name: "Hall Mini", address: "127.0.0.1", port: 9, id: "0f1e2d" }],
       log: (line) => logged.push(line),
       everyFound: true,
     });
     cleanup.push(() => speakers.close());
     await vi.waitFor(() =>
       expect(logged).toContain(
-        "can't find the Cast speaker called TV speaker on the network yet; Varys keeps looking (found Mini Two: if it was renamed, pick it with varys use speaker)",
+        "can't find the Cast speaker called TV speaker on the network yet; Varys keeps looking (found Hall Mini: if it was renamed, pick it with varys use speaker)",
       ),
     );
   });

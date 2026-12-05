@@ -144,7 +144,7 @@ describe("setup wizard", () => {
     >;
 
   it("connects Claude Code, keeps a working key from the environment and saves the name", async () => {
-    const { prompter, shown } = scripted(["Custom", skipped, "OpenAI", "OpenAI", "User One"]);
+    const { prompter, shown } = scripted(["Custom", skipped, "OpenAI", "OpenAI", "Alex"]);
     const { code } = await runSetupWizard({
       ...deps(prompter),
       env: { OPENAI_API_KEY: "sk-real-key" },
@@ -156,12 +156,12 @@ describe("setup wizard", () => {
     expect(shown).toContain(
       "✓ Your OpenAI key works (from the OPENAI_API_KEY environment variable)",
     );
-    expect(shown).toContain("✓ Varys will call you User One");
+    expect(shown).toContain("✓ Varys will call you Alex");
     expect(execs).toContainEqual(["claude", "plugin", "install", "varys@varys", "--scope", "user"]);
     // Sounds wait for Varys to start.
     expect(installed).toEqual(["wake word"]);
     const saved = await config();
-    expect(saved.conversation?.userName).toBe("User One");
+    expect(saved.conversation?.userName).toBe("Alex");
     // The key stays where it was.
     expect(saved.openai?.apiKey).toBe("");
   });

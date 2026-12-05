@@ -374,15 +374,15 @@ describe("varys commands", () => {
     await writeFile(
       join(home, "config.json"),
       JSON.stringify({
-        castSpeakers: [{ name: "Mini Two", id: "0f1e2d" }],
+        castSpeakers: [{ name: "Hall Mini", id: "0f1e2d" }],
         places: { home: { devices: "all", folders: "all", speaker: "cast-0f1e2d" } },
       }),
     );
     const { client } = fakeClient({ failWith: new NotRunningError() });
     const result = await exec(["use"], { client });
-    expect(result.out.split("\n")).toContain("Speaker: Mini Two");
-    const picked = await exec(["use", "speaker", "mini two"], { client });
-    expect(picked.out).toBe("Varys uses the speaker of Mini Two from the next start.");
+    expect(result.out.split("\n")).toContain("Speaker: Hall Mini");
+    const picked = await exec(["use", "speaker", "hall mini"], { client });
+    expect(picked.out).toBe("Varys uses the speaker of Hall Mini from the next start.");
     const kept = JSON.parse(await readFile(join(home, "config.json"), "utf8"));
     expect(kept.places.home.speaker).toBe("cast-0f1e2d");
   });
