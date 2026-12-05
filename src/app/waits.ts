@@ -4,7 +4,6 @@ import type { InboxResult } from "../agents/session-inbox.js";
 import type { AgentRegistry } from "../chats/agent-registry.js";
 import { watchSchema } from "../control/control-protocol.js";
 import type { ControlHandlers } from "../control/control-server.js";
-import { defined } from "../core/defined.js";
 import { placeOf, reservedEventNames, type VarysEvent } from "../core/events.js";
 import { writePrivateFile } from "../core/files.js";
 import { nearObjectEvents, objectEventWords } from "../core/objects.js";
@@ -142,9 +141,11 @@ export function createWaits(parts: WaitsParts): Waits {
       const near = lookout === undefined ? namesNear(request.event) : [];
       const watch = watches.add({
         event: request.event,
-        ...defined({ lookout }),
+        lookout,
         ...(near.length === 0 ? {} : { near }),
-        ...defined({ place, say: request.say, agent: request.agent }),
+        place,
+        say: request.say,
+        agent: request.agent,
         by,
         withinMs: request.withinMs ?? defaultWatchMs,
       });

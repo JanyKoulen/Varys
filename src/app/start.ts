@@ -22,7 +22,6 @@ import { startControlServer } from "../control/control-server.js";
 import { createConductor } from "../conversation/conductor.js";
 import { createConversationTasks } from "../conversation/conversation-tasks.js";
 import { clockTime } from "../core/clock.js";
-import { defined } from "../core/defined.js";
 import { createEventBus } from "../core/event-bus.js";
 import { guardProcess } from "../core/last-resort.js";
 import { type Output, UsageError } from "../core/output.js";
@@ -120,7 +119,7 @@ export function parseStartArgs(args: string[]): StartOptions {
   if (port !== undefined && (!Number.isInteger(port) || port < 1 || port > 65_535)) {
     throw new UsageError("--port must be a number between 1 and 65535");
   }
-  return { ...defined({ port }), verbose: values.verbose };
+  return { port, verbose: values.verbose };
 }
 
 /** The agents Varys runs in `cwd`, by id: its own folder, or a project's for a task started there. */
@@ -140,7 +139,7 @@ function agents(
           cwd,
           cli,
           settings: config.agent.settings[kind.id] ?? {},
-          ...defined({ language }),
+          language,
         }),
         shared,
       ),
@@ -278,11 +277,11 @@ async function runVarys(
   await repairModels(await (context.models ?? modelInstallers)(raw, paths), print, warn);
   const server = await startServer({
     home: paths.home,
-    ...defined({ localName: await localName() }),
+    localName: await localName(),
     // A computer renamed while Varys runs keeps its phones and its certificate.
     findLocalName: () => localName(),
     secureConsole: await consoleOverHttps(paths.home),
-    ...defined({ port: options.port }),
+    port: options.port,
     places: config.places,
     savePlace: (place, role, device) => savePlaceChoice(paths.config, place, role, device),
     log: (line) => print(`  server: ${line}`),
@@ -360,7 +359,7 @@ async function runVarys(
   // Everyday sounds, such as a doorbell or a smoke alarm, heard on this computer.
   const hearing = config.sounds.enabled
     ? await startSounds({
-        ...defined({ listen: config.sounds.listen }),
+        listen: config.sounds.listen,
         modelsDir: paths.models,
         bus,
         microphones: server.microphones,
@@ -555,7 +554,8 @@ async function runVarys(
       if (answer.trim() !== "") await app?.speak(answer, deviceId);
       return true;
     },
-    ...defined({ configMistake: mistake, voiceProblem: voice.problem }),
+    configMistake: mistake,
+    voiceProblem: voice.problem,
     screenSignals: async (agent) => {
       // The computer's own camera faces its user; a phone's elsewhere in the room doesn't.
       const atScreen = server.places
@@ -579,7 +579,7 @@ async function runVarys(
     },
     listeners,
     agents: agentMap,
-    ...defined({ sounds }),
+    sounds,
     attachFrame: async (deviceId) => {
       const { frame, release } = await attachFrame(vision.look, {
         frames: server.frames,
@@ -592,7 +592,7 @@ async function runVarys(
     showTranscripts: options.verbose,
     traceRoutines: options.verbose,
     traceFile: (text) => traceFile.write(text),
-    ...defined({ textToSpeech }),
+    textToSpeech,
     ...(answers === undefined ? {} : { listenForAnswer: answers.listen }),
   });
   const learner = app;
@@ -749,7 +749,8 @@ async function runVarys(
         teach.give(
           {
             what: request.what,
-            ...defined({ place: request.place, say: request.say }),
+            place: request.place,
+            say: request.say,
           },
           onUpdate,
           signal,

@@ -4,7 +4,6 @@ import type { Switchboard } from "../chats/switchboard.js";
 import type { StatusResponse } from "../control/control-protocol.js";
 import type { ControlHandlers } from "../control/control-server.js";
 import { type ConversationLog, speakerName } from "../conversation/conversation-log.js";
-import { defined } from "../core/defined.js";
 import { errorMessage } from "../core/unknown.js";
 import type { Shelf } from "../memory/shelf.js";
 import type { ActivityDetail } from "../server/activity.js";
@@ -84,7 +83,7 @@ export function createSessionHooks(parts: SessionHooksParts): SessionHooks {
           : resumeCommand(update.harness, update.sessionId, update.folder);
       log(`${agent.name} finished${update.note === undefined ? "" : `: ${update.note}`}`, {
         kind: "done",
-        ...defined({ resume }),
+        resume,
       });
       return undefined;
     },

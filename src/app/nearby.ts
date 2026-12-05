@@ -1,4 +1,3 @@
-import { defined } from "../core/defined.js";
 import type { FetchLike } from "../core/http.js";
 import { installModel, isModelInstalled } from "../core/model-store.js";
 import { explainNetworkError } from "../setup/network-error.js";
@@ -34,7 +33,7 @@ export async function startNearbyWords(parts: NearbyParts): Promise<NearbyWords>
   );
   void installModel(nearbySpeechModel, {
     modelsDir: parts.modelsDir,
-    ...defined({ fetch: parts.fetch }),
+    fetch: parts.fetch,
   })
     .then(() => {
       void warm();

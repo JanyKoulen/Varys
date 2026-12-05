@@ -1,5 +1,4 @@
 import type { Conductor } from "../conversation/conductor.js";
-import { defined } from "../core/defined.js";
 import type {
   AudioChunk,
   AudioSink,
@@ -129,7 +128,8 @@ export function createSpeaking(parts: SpeakingParts): Speaking {
     const speech = createSpeech({
       now: () => now(),
       pace,
-      ...defined({ idleMs: options.idleMs, leadIn: options.leadIn }),
+      idleMs: options.idleMs,
+      leadIn: options.leadIn,
       synthesize: (text, signal) =>
         voice === undefined
           ? Promise.resolve((async function* () {})())

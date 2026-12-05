@@ -1,4 +1,3 @@
-import { defined } from "../core/defined.js";
 import type { Unsubscribe } from "../core/event-bus.js";
 import type { DeviceListener } from "../core/providers.js";
 import type { ActivityDetail } from "../server/activity.js";
@@ -43,16 +42,20 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
   const roomSound = quieter === undefined ? undefined : createRoomSound({ quieter, now });
 
   const noticing = createNoticing({
-    ...defined({ transcribe: parts.transcribe, hearHere: parts.hearHere }),
+    transcribe: parts.transcribe,
+    hearHere: parts.hearHere,
     busy,
     speaking: speakingOn,
-    ...defined({ saidAt: parts.saidAt, stopSpeaking: parts.stopSpeaking, saying: parts.saying }),
+    saidAt: parts.saidAt,
+    stopSpeaking: parts.stopSpeaking,
+    saying: parts.saying,
     canOpen: (deviceId) => watched.has(deviceId) && !conversations.has(deviceId),
     open,
     learn: (deviceId, utterance) => hearings.get(deviceId)?.learn(utterance),
     nameOf: parts.nameOf,
     detail,
-    ...defined({ stayedQuiet: parts.stayedQuiet, trace: parts.trace }),
+    stayedQuiet: parts.stayedQuiet,
+    trace: parts.trace,
     now,
   });
 
@@ -87,7 +90,7 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
       deviceId,
       live: parts,
       hearing: hearings.get(deviceId),
-      ...defined({ openedBy }),
+      openedBy,
       conductor,
       maxMs,
       hardMaxMs,
@@ -154,7 +157,8 @@ export function createLiveVoice(parts: LiveVoiceParts): DeviceListener {
         parts.ears === undefined
           ? undefined
           : createHearing(parts.ears(deviceId), (utterance) => heard(deviceId, utterance), now, {
-              ...defined({ voice: parts.voice, trace: parts.trace }),
+              voice: parts.voice,
+              trace: parts.trace,
               ...(roomSound === undefined
                 ? {}
                 : { onMaybeUser: () => roomSound.mayTalk(deviceId, false) }),

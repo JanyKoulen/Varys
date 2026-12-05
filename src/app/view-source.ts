@@ -2,7 +2,6 @@ import type { EyeState, LiveState } from "../console/protocol.js";
 import type { ViewState, VoiceState } from "../control/control-protocol.js";
 import type { Conductor, DeviceState } from "../conversation/conductor.js";
 import { speakerName } from "../conversation/conversation-log.js";
-import { defined } from "../core/defined.js";
 import type { Unsubscribe } from "../core/event-bus.js";
 import type { AudioSource, FrameSource } from "../core/providers.js";
 import { taskIdPrefix } from "../memory/shelf.js";
@@ -257,10 +256,10 @@ export function createViewSource(parts: ViewSourceParts): ViewSource {
         : {
             lastRun: {
               at: last.at,
-              ...defined({ state: last.state }),
+              state: last.state,
             },
           }),
-      ...defined({ nextRun }),
+      nextRun,
     };
   };
 
@@ -273,7 +272,7 @@ export function createViewSource(parts: ViewSourceParts): ViewSource {
   const track = (key: string, note: string | undefined, state: string | undefined, at: number) => {
     let entry = tracks.get(key);
     if (entry === undefined) {
-      entry = { steps: [], ...defined({ state }) };
+      entry = { steps: [], state };
       tracks.set(key, entry);
       if (tracks.size > maxTracked) tracks.delete(tracks.keys().next().value ?? key);
     }
@@ -288,7 +287,7 @@ export function createViewSource(parts: ViewSourceParts): ViewSource {
     else entry.state = state;
     return {
       ...(entry.steps.length === 0 ? {} : { steps: [...entry.steps] }),
-      ...defined({ doneAt: entry.doneAt }),
+      doneAt: entry.doneAt,
     };
   };
 
@@ -334,13 +333,13 @@ export function createViewSource(parts: ViewSourceParts): ViewSource {
       return {
         voice,
         levels: voice === "no mic" ? levels.map(() => 0) : [...levels],
-        ...defined({ said }),
+        said,
         ...(shown.length === 0
           ? {}
           : {
               agents: shown.map(([name, state]) => ({
                 name,
-                ...defined({ state }),
+                state,
               })),
             }),
         ...(moves.length === 0 ? {} : { moves }),
@@ -389,15 +388,13 @@ export function createViewSource(parts: ViewSourceParts): ViewSource {
       const sessions =
         app?.agents.active(viewWindowMs).map((agent) => ({
           id: agent.id,
-          ...defined({ sessionId: agent.sessionId }),
+          sessionId: agent.sessionId,
           name: agent.name,
           lastActive: agent.lastActive,
-          ...defined({
-            folder: agent.folder,
-            state: agent.state,
-            note: agent.note,
-            harness: agent.harness,
-          }),
+          folder: agent.folder,
+          state: agent.state,
+          note: agent.note,
+          harness: agent.harness,
           ...track(`session:${agent.id}`, agent.note, agent.state, at),
         })) ?? [];
       const tasks =
@@ -420,13 +417,11 @@ export function createViewSource(parts: ViewSourceParts): ViewSource {
             title: entry.title,
             since: entry.since,
             at: entry.at,
-            ...defined({
-              folder: entry.folder,
-              sessionId: entry.sessionId,
-              harness: entry.harness,
-              state: entry.state,
-              note: entry.note,
-            }),
+            folder: entry.folder,
+            sessionId: entry.sessionId,
+            harness: entry.harness,
+            state: entry.state,
+            note: entry.note,
             ...track(
               `task:${entry.sessionId ?? `${entry.title}@${entry.since}`}`,
               entry.note,
@@ -444,7 +439,7 @@ export function createViewSource(parts: ViewSourceParts): ViewSource {
           id: each.id,
           name: each.name,
           devices,
-          ...defined({ playing: each.playing?.name }),
+          playing: each.playing?.name,
         };
       });
       const tokensToday = parts.tokensToday?.();
@@ -456,7 +451,9 @@ export function createViewSource(parts: ViewSourceParts): ViewSource {
       return {
         place: { id: current?.id ?? "", name: current?.name ?? "" },
         places,
-        ...defined({ consoleUrl: parts.consoleUrl, tokensToday, eye }),
+        consoleUrl: parts.consoleUrl,
+        tokensToday,
+        eye,
         voice,
         levels: voice === "no mic" ? levels.map(() => 0) : [...levels],
         ...(hears.length === 0 || voice === "no mic" ? {} : { hears }),

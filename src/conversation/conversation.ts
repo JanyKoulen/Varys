@@ -1,5 +1,4 @@
 import { parseApproval } from "../chats/approve.js";
-import { defined } from "../core/defined.js";
 import type { AudioChunk, HandOff, Pcm16Mono16k } from "../core/providers.js";
 import { traceBlock } from "../core/trace.js";
 import { errorMessage } from "../core/unknown.js";
@@ -1173,7 +1172,7 @@ export function createConversation(parts: ConversationParts): Conversation {
         saidByUser: (wordsAt) => hearing?.userSince(wordsAt - heardBeforeMs),
         detail,
         now,
-        ...defined({ asked }),
+        asked,
       }).finally(() => {
         // Shortly after, a hand-off is still the live voice passing on that answer.
         asking?.(answerEchoMs);

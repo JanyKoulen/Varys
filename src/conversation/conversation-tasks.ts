@@ -6,7 +6,6 @@ import type { Projects } from "../chats/projects.js";
 import type { Switchboard } from "../chats/switchboard.js";
 import { spokenName, spokenPassed } from "../chats/switchboard-words.js";
 import { clockTime } from "../core/clock.js";
-import { defined } from "../core/defined.js";
 import type { Agent, AgentReply, ShownChat, ToolGrant } from "../core/providers.js";
 import { errorMessage } from "../core/unknown.js";
 import { varysToolName } from "../core/varys-tools.js";
@@ -414,7 +413,7 @@ export function createConversationTasks(parts: ConversationTasksParts): Conversa
       prompt: visiblePrompt(words),
       name: options.name,
       tools: parts.tools,
-      ...defined({ resume: options.resume }),
+      resume: options.resume,
     });
     if (!started.ok) {
       app.log(
@@ -633,7 +632,7 @@ export function createConversationTasks(parts: ConversationTasksParts): Conversa
           // A fresh task has no session until the agent answers; a follow-up has its own.
           const id = sessionId();
           return {
-            ...defined({ sessionId: id }),
+            sessionId: id,
             ...(resume !== undefined && id === resume ? { userChat: true } : {}),
             // Which agent the task's session can be reopened with.
             harness: parts.agentName,
@@ -713,7 +712,7 @@ export function createConversationTasks(parts: ConversationTasksParts): Conversa
         const chat = await intoChat(project, request, {
           fresh: !sameChat,
           name: title,
-          ...defined({ resume: latest }),
+          resume: latest,
         });
         if (chat?.kind === "passed") {
           passedToOpen.set(project.folder.trimEnd(), now());
@@ -777,7 +776,7 @@ export function createConversationTasks(parts: ConversationTasksParts): Conversa
           // A task of its own gets a new chat; "the same chat" goes on in one.
           fresh: !sameChat,
           title,
-          ...defined({ resume }),
+          resume,
         }),
       );
       return resume === undefined

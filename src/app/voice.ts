@@ -4,7 +4,6 @@ import type { ConversationTasks } from "../conversation/conversation-tasks.js";
 import { createLiveVoice } from "../conversation/live-voice.js";
 import type { LiveVoiceParts } from "../conversation/live-voice-parts.js";
 import { createLocalVoice } from "../conversation/local-voice.js";
-import { defined } from "../core/defined.js";
 import type { EventBus } from "../core/event-bus.js";
 import type { VarysPaths } from "../core/paths.js";
 import type { DeviceListener, TextToSpeech } from "../core/providers.js";
@@ -139,7 +138,7 @@ export async function startVoice(parts: VoiceParts): Promise<Voice> {
       print(`  OpenAI key: from ${keySource}`);
     }
     const voice = await chooseVoice(voiceConfig, {
-      ...defined({ keySource }),
+      keySource,
       keyIsPlaceholder,
       speechCacheDir: join(parts.paths.home, "cache", "speech"),
       warn,
@@ -214,7 +213,7 @@ export async function startVoice(parts: VoiceParts): Promise<Voice> {
         conversation = withLiveVoiceFallback(conversation, localVoice, {
           tell: (deviceId, text) => parts.app()?.startSpeech(deviceId).end(text),
           log: say,
-          ...defined({ voiceDown }),
+          voiceDown,
         });
         hears.push("transcription on this computer takes over when the live voice can't connect");
       }
@@ -295,13 +294,13 @@ export async function startVoice(parts: VoiceParts): Promise<Voice> {
           conversation,
           profile: () => ({
             userName: parts.conversation.userName,
-            ...defined({ tone: parts.conversation.tone }),
+            tone: parts.conversation.tone,
             ...(parts.agent === undefined ? {} : { agentLabel: parts.agent.label }),
             ...(parts.agent?.shortLabel === undefined
               ? {}
               : { agentShortLabel: parts.agent.shortLabel }),
             digest: parts.app()?.recent.digest() ?? "",
-            ...defined({ language: parts.language }),
+            language: parts.language,
           }),
           route: tape === undefined ? parts.tasks.route : tape.route(parts.tasks.route),
           startSpeech: (deviceId, options) =>
@@ -329,12 +328,12 @@ export async function startVoice(parts: VoiceParts): Promise<Voice> {
             if (app === undefined) print(line);
             else app.log(line, detail);
           },
-          ...defined({ voiceDown }),
+          voiceDown,
           nameOf: (deviceId) => parts.app()?.nameOf(deviceId) ?? deviceId,
           showTranscripts: parts.verbose,
           trace: (line) => parts.app()?.record(line),
           quietMs: parts.conversation.quietSeconds * 1000,
-          ...defined({ ears }),
+          ears,
           ...(yourVoice === undefined
             ? {}
             : { voice: tape === undefined ? yourVoice : tape.voice(yourVoice) }),
@@ -377,6 +376,6 @@ export async function startVoice(parts: VoiceParts): Promise<Voice> {
     listener,
     speaks,
     hears,
-    ...defined({ problem }),
+    problem,
   };
 }

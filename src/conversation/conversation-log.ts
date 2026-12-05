@@ -1,4 +1,3 @@
-import { defined } from "../core/defined.js";
 /** Who said a line: the user, Varys, or a session or routine by name. */
 export type Speaker = "you" | "varys" | (string & {});
 
@@ -50,7 +49,9 @@ export function createConversationLog(now: () => number = Date.now): Conversatio
         who,
         text: flat.slice(0, maxText),
         ...(kind === undefined || kind === "said" ? {} : { kind }),
-        ...defined({ to, folder, chat }),
+        to,
+        folder,
+        chat,
       });
       lines.splice(0, Math.max(0, lines.length - maxLines));
     },

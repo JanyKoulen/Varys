@@ -25,7 +25,6 @@ import {
   createConversationLog,
   speakerName,
 } from "../conversation/conversation-log.js";
-import { defined } from "../core/defined.js";
 import type { EventBus, Unsubscribe } from "../core/event-bus.js";
 import { placeOf, timestampNow, type UserSaid, type VarysEvent } from "../core/events.js";
 import type { VarysPaths } from "../core/paths.js";
@@ -301,7 +300,7 @@ export function createApp(parts: AppParts): App {
       reply.sessionId === undefined
         ? undefined
         : resumeCommand(agent, reply.sessionId, folder ?? parts.paths.agent);
-    log(line, { kind: "done", ...defined({ resume }) });
+    log(line, { kind: "done", resume });
   }
   const recent = createRecentEvents({ file: join(parts.paths.memory, recentFileName) });
   const names = new Map<string, string>();
@@ -311,7 +310,7 @@ export function createApp(parts: AppParts): App {
   const agents = createAgentRegistry({
     now: () => now().getTime(),
     kinds,
-    ...defined({ alive: parts.processAlive }),
+    alive: parts.processAlive,
   });
   const shelf = createShelf({ file: shelfFile(parts.paths), now: () => now().getTime() });
   const conversation = createConversationLog(() => now().getTime());
@@ -378,7 +377,7 @@ export function createApp(parts: AppParts): App {
       }
       return sent;
     },
-    ...defined({ judge: parts.judgeMoment }),
+    judge: parts.judgeMoment,
     // Created below; only asked once someone comes back, long after the start.
     ask: (agent, question) =>
       asking.ask(question, {
@@ -486,7 +485,7 @@ export function createApp(parts: AppParts): App {
   const { speak, sayNow, startSpeech, stopSpeaking, saidOn, sayingOn } = createSpeaking({
     listeners: parts.listeners,
     conductor,
-    ...defined({ textToSpeech: parts.textToSpeech }),
+    textToSpeech: parts.textToSpeech,
     speakers: parts.sensors.speakers,
     recent,
     speakerFor,
@@ -522,7 +521,7 @@ export function createApp(parts: AppParts): App {
     profile: () => readProfile(join(parts.paths.memory, profileFileName)),
     framesDir: parts.paths.frames,
     frames: parts.sensors.frames,
-    ...defined({ attachFrame: parts.attachFrame }),
+    attachFrame: parts.attachFrame,
     onFire: (routine, event) => {
       activeRun = { name: routine.name, startedAt: now().getTime(), sawTool: false };
       const runId = `${routine.name}-${activeRun.startedAt}`;
@@ -635,7 +634,8 @@ export function createApp(parts: AppParts): App {
 
   // "Tell me when the doorbell rings": waits that cost nothing until they happen.
   const waits = createWaits({
-    ...defined({ sounds: parts.sounds, places: parts.places }),
+    sounds: parts.sounds,
+    places: parts.places,
     agents,
     deliverTo,
     speak: (text, deviceId) => speak(text, deviceId),
@@ -680,7 +680,8 @@ export function createApp(parts: AppParts): App {
       ? undefined
       : createNewDevices({
           places: parts.places,
-          ...defined({ nearby: parts.nearby, setUp: parts.setUpDevice }),
+          nearby: parts.nearby,
+          setUp: parts.setUpDevice,
           ask: (question, deviceId, timeoutMs) =>
             asking.ask(question, { deviceId, timeoutMs, yours: true }),
           say: (text, deviceId) => speak(text, deviceId),
@@ -705,7 +706,7 @@ export function createApp(parts: AppParts): App {
     ask: (question, deviceId, timeoutMs) =>
       asking.ask(question, { deviceId, timeoutMs, yours: true }),
     say: (text, deviceId) => speak(text, deviceId),
-    ...defined({ handToAgent: parts.handToAgent }),
+    handToAgent: parts.handToAgent,
     file: parts.paths.config,
     lastGood: lastGoodConfigPath(parts.paths.config),
     log,
@@ -772,7 +773,7 @@ export function createApp(parts: AppParts): App {
       return {
         ...saved,
         preview: Buffer.from(preview).toString("base64"),
-        ...defined({ instead }),
+        instead,
       };
     },
     ask: async (question, options) => {
