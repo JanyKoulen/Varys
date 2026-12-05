@@ -31,7 +31,7 @@ import { createTraceFile } from "../core/trace-file.js";
 import { errorMessage } from "../core/unknown.js";
 import { createDayBook, dayBookFile } from "../memory/day-session.js";
 import { profileFileName, readProfile } from "../memory/profile.js";
-import { ensureAgentWorkspace, moveToGeneralFolder } from "../memory/workspace.js";
+import { ensureAgentWorkspace } from "../memory/workspace.js";
 import { createLessons, type Lessons } from "../senses/lessons.js";
 import { createMoment } from "../senses/moment.js";
 import { createObserver, type Observer } from "../senses/observation.js";
@@ -250,9 +250,6 @@ async function runVarys(
       `config.json has a mistake, so Varys runs on the last settings that worked until it's fixed: ${mistake.split("\n").slice(0, 3).join(" ")}`,
     );
   }
-  const moved = await moveToGeneralFolder(paths);
-  if (moved.length > 0)
-    print(`Moved ${moved.join(", ")} into ${paths.agent}, where you can see them.`);
   await ensureAgentWorkspace(paths);
   for (const place of Object.keys(config.places)) {
     await mkdir(placeTasksFolder(paths, place), { recursive: true, mode: 0o700 });

@@ -8,7 +8,7 @@ import { exists, writePrivateFile } from "../core/files.js";
 import { type Output, UsageError } from "../core/output.js";
 import type { VarysPaths } from "../core/paths.js";
 import { errorMessage, recordOrEmpty } from "../core/unknown.js";
-import { ensureAgentWorkspace, moveToGeneralFolder } from "../memory/workspace.js";
+import { ensureAgentWorkspace } from "../memory/workspace.js";
 import { buildMacAudio } from "../sensors/mac-audio.js";
 import { pickedKeys } from "../voice/config.js";
 import { type AgentCheck, type ConnectableAgent, connectAgents, findAgents } from "./agents.js";
@@ -280,12 +280,10 @@ export async function prepareHome(
   // Keys, logs and what Varys heard live in there. A folder made before, e.g. by npm or the
   // installer, kept the usual mode, which lets other accounts on the computer look inside.
   await chmod(paths.home, 0o700);
-  const moved = await moveToGeneralFolder(paths);
   await mkdir(paths.routines, { recursive: true });
   await ensureAgentWorkspace(paths);
   say(`Varys folder: ${paths.home}`);
   say(`Your routines, profile and Varys's instructions: ${paths.agent}`);
-  if (moved.length > 0) say(`  moved there from ${paths.home}: ${moved.join(", ")}`);
 
   if (await exists(paths.config)) {
     say("Kept the existing config.json.");
