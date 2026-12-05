@@ -138,22 +138,13 @@ describe("claudeCodeArgs", () => {
     });
     // Varys's own tools never need asking.
     expect(allowedTools(args)).toEqual([
-      "mcp__varys__say",
-      "mcp__varys__ask",
-      "mcp__varys__look",
-      "mcp__varys__now",
-      "mcp__varys__use",
-      "mcp__varys__watch",
-      "mcp__varys__when",
-      "mcp__varys__learn",
-      "mcp__varys__handoff",
-      "mcp__varys__tell",
-      "mcp__varys__open_chat",
+      "mcp__varys",
       "ToolSearch",
       "Skill",
       "Read(memory/profile.md)",
       "Edit(memory/profile.md)",
       "Write(memory/profile.md)",
+      "mcp__varys__ask",
     ]);
   });
 

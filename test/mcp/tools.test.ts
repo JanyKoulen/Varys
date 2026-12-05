@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { ownRunTools } from "../../src/agents/claude-args.js";
 import type { ControlClient } from "../../src/control/control-client.js";
 import { type Caller, callTool, offeredTo, toolListing, tools } from "../../src/mcp/tools.js";
 
@@ -58,13 +57,6 @@ describe("Varys's MCP tools", () => {
     expect(names(false)).not.toContain("checkin");
     expect(names(false)).toEqual(expect.arrayContaining(["handoff", "open_chat", "tell"]));
     expect(names(false)).not.toContain("emit");
-  });
-
-  it("lets Varys's own runs use every tool they are offered without a permission check", () => {
-    // A tool left off the list waits for auto mode's check on every call, which costs a round
-    // trip and can stop it: a run told to hand a request on with handoff could then not.
-    const offered = tools.filter((tool) => offeredTo(tool, false)).map((tool) => tool.name);
-    expect([...ownRunTools].sort()).toEqual([...offered].sort());
   });
 
   it("drops arguments it doesn't know, as agents sometimes add their own", async () => {
