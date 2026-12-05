@@ -12,9 +12,6 @@ import { writePrivateFile } from "../core/files.js";
  * to every server on localhost the browser visits.
  */
 
-/** The cookie earlier versions kept the key in, now only taken out of browsers that have it. */
-const OLD_CONSOLE_COOKIE = "varys-console";
-
 /** The console's key, kept in `file` (readable by the user only) so it survives a restart. */
 export async function loadOrCreateConsoleKey(file: string): Promise<string> {
   const saved = await readFile(file, "utf8").then(
@@ -38,15 +35,4 @@ export function isConsoleKey(given: string | null | undefined, key: string): boo
 /** Whether a WebSocket upgrade carries the key among its subprotocols, as the console's do. */
 export function carriesConsoleKey(request: IncomingMessage, key: string): boolean {
   return isConsoleKey(keyInProtocols(request.headers["sec-websocket-protocol"]), key);
-}
-
-/**
- * The Set-Cookie value that takes the old cookie out of a browser that still sends it, so it
- * stops reaching other servers on localhost; undefined when the request has none.
- */
-export function oldCookieRemoval(request: IncomingMessage): string | undefined {
-  const names = (request.headers.cookie ?? "").split(";").map((part) => part.split("=")[0]?.trim());
-  return names.includes(OLD_CONSOLE_COOKIE)
-    ? `${OLD_CONSOLE_COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict`
-    : undefined;
 }

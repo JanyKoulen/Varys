@@ -211,7 +211,7 @@ describe("plain http on the same port", () => {
         openSocket(`ws://localhost:${t.server.port}/ws/console`, {
           origin,
           protocols,
-          // The cookie earlier versions kept the key in lets nothing in any more.
+          // A cookie that carries the key lets nothing in.
           headers: { cookie: `varys-console=${key}` },
         }),
       ).rejects.toThrow("403");
@@ -223,20 +223,6 @@ describe("plain http on the same port", () => {
     // Only Varys's own protocol is answered, never the key.
     expect(socket.protocol).toBe("varys");
     socket.close();
-  });
-
-  it("takes the old console cookie out of a browser that still sends it", async () => {
-    const opened = await httpGet(`http://localhost:${t.server.port}/console/`, {
-      headers: { cookie: "a=1; varys-console=abc" },
-    });
-    expect(opened.status).toBe(200);
-    expect(opened.headers["set-cookie"]).toEqual([
-      "varys-console=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict",
-    ]);
-    const other = await httpGet(`http://localhost:${t.server.port}/console/`, {
-      headers: { cookie: "varys-console-old=1" },
-    });
-    expect(other.headers["set-cookie"]).toBeUndefined();
   });
 
   it("sends requests for other host names to https", async () => {

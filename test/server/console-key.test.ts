@@ -8,7 +8,6 @@ import {
   carriesConsoleKey,
   isConsoleKey,
   loadOrCreateConsoleKey,
-  oldCookieRemoval,
 } from "../../src/server/console-key.js";
 
 describe("the console's key", () => {
@@ -49,10 +48,5 @@ describe("the console's key", () => {
       carriesConsoleKey(request({ "sec-websocket-protocol": "varys, varys-key.other" }), key),
     ).toBe(false);
     expect(carriesConsoleKey(request({ cookie: `varys-console=${key}` }), key)).toBe(false);
-    expect(oldCookieRemoval(request({ cookie: `a=1; varys-console=${key}` }))).toMatch(
-      /^varys-console=; Path=\/; Max-Age=0;/,
-    );
-    expect(oldCookieRemoval(request({ cookie: "varys-console-old=1" }))).toBeUndefined();
-    expect(oldCookieRemoval(request({}))).toBeUndefined();
   });
 });

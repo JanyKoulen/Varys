@@ -18,7 +18,7 @@ import {
   isLocalAddress,
   type TlsCredentials,
 } from "./certificate.js";
-import { carriesConsoleKey, oldCookieRemoval } from "./console-key.js";
+import { carriesConsoleKey } from "./console-key.js";
 import { unmappedAddress } from "./network.js";
 import { contentSecurityPolicy, SECURITY_HEADERS, sendText, serveFile } from "./static-files.js";
 
@@ -192,8 +192,6 @@ async function handleRequest(
     }
     // The page is the same for everyone and holds nothing secret: it takes the key from its
     // link, and its sockets carry it (console-key.ts).
-    const removal = oldCookieRemoval(request);
-    if (removal !== undefined) response.setHeader("Set-Cookie", removal);
     if (path === "/console") {
       redirect(response, `/console/${url.search}`);
       return;
