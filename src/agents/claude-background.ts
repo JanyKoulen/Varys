@@ -1,4 +1,3 @@
-import { defined } from "../core/defined.js";
 import type { VisibleSession, VisibleStart } from "../core/providers.js";
 import {
   type AskFirstHooks,
@@ -137,13 +136,14 @@ async function launch(
   // runs both: the user would be asked twice.
   const plugin = await varysPluginOn(options.env ?? process.env);
   const built = backgroundArgs(start, {
-    ...defined({ model: options.model, remoteControl }),
+    model: options.model,
+    remoteControl,
     ...(plugin || options.approveCommand === undefined
       ? {}
       : {
           hooks: {
             approve: options.approveCommand,
-            ...defined({ allowed: options.allowedCommand }),
+            allowed: options.allowedCommand,
           },
         }),
   });

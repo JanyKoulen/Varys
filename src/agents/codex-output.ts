@@ -1,4 +1,3 @@
-import { defined } from "../core/defined.js";
 import type { AgentAvailability, AgentReply, TokenUsage } from "../core/providers.js";
 import { recordOrEmpty } from "../core/unknown.js";
 import type { CommandResult } from "./process.js";
@@ -58,7 +57,7 @@ export function codexToolCall(line: string): { name: string; input?: string } | 
   const item = startedTool(line);
   if (item === undefined) return undefined;
   const input = summarizeToolInput(item.command ?? item.arguments ?? item.query);
-  return { name: itemToolName(item), ...defined({ input }) };
+  return { name: itemToolName(item), input };
 }
 
 /** The tool name in one Codex `--json` line, if that line starts a tool call. */

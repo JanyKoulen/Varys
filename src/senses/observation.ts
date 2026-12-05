@@ -1,5 +1,4 @@
 import { createHash } from "node:crypto";
-import { defined } from "../core/defined.js";
 import type { Unsubscribe } from "../core/event-bus.js";
 import type { FrameSource, JpegBytes, PersonDetection } from "../core/providers.js";
 import type { PlaceState } from "../server/places.js";
@@ -237,7 +236,7 @@ export function createObserver(parts: ObservationParts): Observer {
                 ? detection.person
                 : undefined;
             const seen = {
-              ...defined({ person: fresh }),
+              person: fresh,
               faces: boxes.length,
               you: boxes.some((box) => box.you),
             };
@@ -289,7 +288,7 @@ export function createObserver(parts: ObservationParts): Observer {
         detects: parts.detections !== undefined && checked,
         knowsFace: parts.faces?.ready() ?? false,
         sensed,
-        ...defined({ endedBecause: watch.reason }),
+        endedBecause: watch.reason,
       });
     },
   };

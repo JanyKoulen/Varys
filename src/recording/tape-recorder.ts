@@ -1,7 +1,6 @@
 import { appendFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { Routed, RouteState, TaskRun } from "../conversation/conversation-router.js";
-import { defined } from "../core/defined.js";
 import { removeFilesBefore } from "../core/files.js";
 import type { Pcm16Mono16k } from "../core/providers.js";
 import { errorCode, errorMessage, isRecord } from "../core/unknown.js";
@@ -329,7 +328,7 @@ export function createTapeRecorder(options: TapeRecorderOptions): TapeRecorder {
               t: begun,
               kind: "answer",
               words,
-              ...defined({ firstMs }),
+              firstMs,
               ms: at() - begun,
               text: answer || text,
               cancelled: signal.aborted,

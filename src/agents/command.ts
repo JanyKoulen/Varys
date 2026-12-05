@@ -1,7 +1,6 @@
 import { basename } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 import { z } from "zod";
-import { defined } from "../core/defined.js";
 import type { Agent, AgentAvailability, AgentReply, AgentRequest } from "../core/providers.js";
 import { errorMessage } from "../core/unknown.js";
 import { agentEnvironment } from "./environment.js";
@@ -231,7 +230,7 @@ export function createCommandAgent(
   const baseEnv = options.env ?? process.env;
   const commandOptions = {
     cwd: options.cwd,
-    ...defined({ killGraceMs: options.killGraceMs }),
+    killGraceMs: options.killGraceMs,
   };
   return {
     name: id,
@@ -252,9 +251,9 @@ export function createCommandAgent(
       const result = await runCommand(spec.command, built.args, {
         ...commandOptions,
         env: agentEnvironment(baseEnv, request.runId),
-        ...defined({ input: built.input }),
+        input: built.input,
         timeoutMs: request.timeoutMs,
-        ...defined({ signal }),
+        signal,
         ...(watch === undefined ? {} : { onSpawn: () => watch({ type: "started" }) }),
       });
       return commandReply(result, spec);
@@ -271,7 +270,7 @@ export function commandAgentKind(id: string, spec: CommandAgentSpec): AgentKind 
     shortLabel: label,
     can: { resume: spec.resumeArgs !== undefined, session: false, deliver: false },
     loginAdvice: `${label} needs you to log in again`,
-    create: ({ cwd, language }) => createCommandAgent(id, spec, { cwd, ...defined({ language }) }),
+    create: ({ cwd, language }) => createCommandAgent(id, spec, { cwd, language }),
     isProcess: (command) => runsProgram(command, basename(spec.command)),
   };
 }

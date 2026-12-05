@@ -1,6 +1,5 @@
 import { StringDecoder } from "node:string_decoder";
 import { z } from "zod";
-import { defined } from "../core/defined.js";
 import { retryFileName } from "../core/paths.js";
 import type { Agent } from "../core/providers.js";
 import {
@@ -31,7 +30,7 @@ export function createClaudeCodeAgent(options: ClaudeCodeOptions): Agent {
   const baseEnv = options.env ?? process.env;
   const commandOptions = {
     cwd: options.cwd,
-    ...defined({ killGraceMs: options.killGraceMs }),
+    killGraceMs: options.killGraceMs,
   };
 
   return {
@@ -46,12 +45,10 @@ export function createClaudeCodeAgent(options: ClaudeCodeOptions): Agent {
         command,
         commandArgs: prefix,
         env: baseEnv,
-        ...defined({
-          model: options.model,
-          approveCommand: options.approveCommand,
-          allowedCommand: options.allowedCommand,
-          remoteControl: options.remoteControl,
-        }),
+        model: options.model,
+        approveCommand: options.approveCommand,
+        allowedCommand: options.allowedCommand,
+        remoteControl: options.remoteControl,
       }),
 
     async available() {
@@ -83,7 +80,7 @@ export function createClaudeCodeAgent(options: ClaudeCodeOptions): Agent {
         }),
         input: claudeCodePrompt(request),
         timeoutMs: request.timeoutMs,
-        ...defined({ signal }),
+        signal,
         ...(watch === undefined ? {} : { onSpawn: () => watch({ type: "started" }) }),
         ...(watch === undefined && answer === undefined
           ? {}
@@ -184,11 +181,13 @@ export const claudeCodeKind: AgentKind = {
     const { model, maxBudgetUsd, remoteControl } = claudeCodeSettings.parse(settings);
     return createClaudeCodeAgent({
       cwd,
-      ...defined({ remoteControl, language }),
+      remoteControl,
+      language,
       approveCommand: claudeApproveCommand(cli),
       allowedCommand: claudeAllowedCommand(cli),
       varysMcp: [...cli, "mcp"],
-      ...defined({ model, maxBudgetUsd }),
+      model,
+      maxBudgetUsd,
     });
   },
   resumeCommand: (sessionId) =>

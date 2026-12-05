@@ -1,6 +1,5 @@
 import { type InboxResult, inboxMessage } from "../agents/session-inbox.js";
 import { clockTime } from "../core/clock.js";
-import { defined } from "../core/defined.js";
 import { withoutLeadIn } from "../voice/phrases.js";
 import type { AgentInfo, AgentRegistry, AgentStatus } from "./agent-registry.js";
 import type { JudgedLine, Moment } from "./moment-judge.js";
@@ -399,7 +398,7 @@ export function createSwitchboard(parts: SwitchboardParts): Switchboard {
       return {
         result: "none",
         open: parts.agents.list().filter((agent) => agent.socket !== undefined),
-        ...defined({ ended }),
+        ended,
       };
     }
     if (found.length > 1) {

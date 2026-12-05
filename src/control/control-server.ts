@@ -11,7 +11,6 @@ import type {
   StatusUpdate,
 } from "../chats/agent-registry.js";
 import type { Urgency } from "../chats/switchboard.js";
-import { defined } from "../core/defined.js";
 import { customEventNameProblem } from "../core/events.js";
 import { writePrivateFile } from "../core/files.js";
 import type { VarysPaths } from "../core/paths.js";
@@ -296,9 +295,10 @@ function routes(handlers: ControlHandlers, views: Set<ServerResponse>): Record<s
       const answer = await handlers.ask(question, {
         timeoutMs,
         signal: hungUp,
-        ...defined({ deviceId, from }),
+        deviceId,
+        from,
         ...(exact === true ? { exact } : {}),
-        ...defined({ agent }),
+        agent,
       });
       return { answer };
     }),
@@ -412,7 +412,7 @@ function routes(handlers: ControlHandlers, views: Set<ServerResponse>): Record<s
     // A caller that hangs up, e.g. its run ended, stops the watch.
     "/observe": route(observeRequestSchema, ({ place, seconds, frames }, { hungUp }) => {
       const observe = present(handlers.observe);
-      return theirs(() => observe({ seconds, frames, ...defined({ place }) }, hungUp));
+      return theirs(() => observe({ seconds, frames, place }, hungUp));
     }),
     "/now": route(nowRequestSchema, async (request) => {
       const now = handlers.now;
@@ -428,7 +428,9 @@ function routes(handlers: ControlHandlers, views: Set<ServerResponse>): Record<s
       if (problem !== undefined) throw new HttpError(400, problem);
       await handlers.emit({
         name,
-        ...defined({ data, source, deviceId }),
+        data,
+        source,
+        deviceId,
       });
       return done;
     }),

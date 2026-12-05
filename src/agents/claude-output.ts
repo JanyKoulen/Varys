@@ -1,4 +1,3 @@
-import { defined } from "../core/defined.js";
 import type { AgentAvailability, AgentReply, TokenUsage } from "../core/providers.js";
 import { isRecord } from "../core/unknown.js";
 import type { CommandResult } from "./process.js";
@@ -90,7 +89,7 @@ export function claudeToolCalls(line: string): ToolCall[] {
   if (event.type === "assistant") {
     return toolUses(event).map(({ name, input }) => ({
       name,
-      ...defined({ input: summarizeToolInput(input) }),
+      input: summarizeToolInput(input),
     }));
   }
   const name = toolEvent(event);

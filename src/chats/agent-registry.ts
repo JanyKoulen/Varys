@@ -2,7 +2,6 @@ import { randomUUID } from "node:crypto";
 import { basename } from "node:path";
 import type { AgentKind } from "../agents/kind.js";
 import { agentShortLabel as shortLabelOf } from "../agents/kinds.js";
-import { defined } from "../core/defined.js";
 
 // Every agent session Varys knows of: the user's own chats, which check in through the hooks `varys
 // setup` installs, and the sessions Varys started. For each it keeps a spoken name, the folder, and
@@ -408,20 +407,18 @@ export function createAgentRegistry(
     id: entry.id,
     name: entry.name,
     lastActive: entry.lastActive,
-    ...defined({
-      role: entry.role,
-      folder: entry.folder,
-      state: entry.state,
-      note: entry.note,
-      sessionId: entry.sessionId,
-      harness: entry.harness,
-      socket: entry.socket,
-      ownName: entry.ownName,
-      topic: entry.topic,
-      title: entry.title,
-      workingSince: entry.workingSince,
-      harnessPid: entry.harnessPid,
-    }),
+    role: entry.role,
+    folder: entry.folder,
+    state: entry.state,
+    note: entry.note,
+    sessionId: entry.sessionId,
+    harness: entry.harness,
+    socket: entry.socket,
+    ownName: entry.ownName,
+    topic: entry.topic,
+    title: entry.title,
+    workingSince: entry.workingSince,
+    harnessPid: entry.harnessPid,
   });
 
   const placeIn = (entry: Entry, folder: string, harness: string | undefined) => {

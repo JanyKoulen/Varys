@@ -3,7 +3,6 @@ import { rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { spokenFailure } from "../agents/spoken-failure.js";
 import { clockTime } from "../core/clock.js";
-import { defined } from "../core/defined.js";
 import type { EventBus, Unsubscribe } from "../core/event-bus.js";
 import { placeOf, type VarysEvent } from "../core/events.js";
 import type {
@@ -169,7 +168,8 @@ export function createRoutineRunner(options: RoutineRunnerOptions): RoutineRunne
       {
         prompt: request.prompt,
         timeoutMs: request.timeoutMs,
-        ...defined({ images: request.images, onProgress: request.onProgress }),
+        images: request.images,
+        onProgress: request.onProgress,
       },
       closing.signal,
     );
@@ -215,7 +215,8 @@ export function createRoutineRunner(options: RoutineRunnerOptions): RoutineRunne
         persist: true,
         timeoutMs: routine.timeoutMs,
         ...(frame === undefined ? {} : { images: [frame.path] }),
-        ...defined({ maxTurns: routine.maxTurns, model: routine.model }),
+        maxTurns: routine.maxTurns,
+        model: routine.model,
         ...(onProgress === undefined
           ? {}
           : { onProgress: (progress: AgentProgress) => onProgress(routine, progress) }),

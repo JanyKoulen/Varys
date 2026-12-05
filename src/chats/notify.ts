@@ -1,7 +1,6 @@
 import { basename } from "node:path";
 import type { AgentKind } from "../agents/kind.js";
 import { agentLabel, builtInAgents } from "../agents/kinds.js";
-import { defined } from "../core/defined.js";
 import { isRecord } from "../core/unknown.js";
 import type { AgentState } from "./agent-registry.js";
 
@@ -102,7 +101,9 @@ export function inClaudeCodeTerms(payload: unknown): unknown {
   const session = data.conversation_id ?? data.session_id;
   return {
     ...translated,
-    ...defined({ session_id: session, cwd: folder, transcript_path: data.transcript_path }),
+    session_id: session,
+    cwd: folder,
+    transcript_path: data.transcript_path,
   };
 }
 
@@ -209,7 +210,8 @@ export function parseHookStatus(payload: unknown): HookStatus | undefined {
   if (event === undefined) return undefined;
   const origin = {
     event,
-    ...defined({ sessionId, folder }),
+    sessionId,
+    folder,
   };
   const note = (text: string | undefined) =>
     text === undefined || firstSentence(text) === "" ? {} : { note: firstSentence(text) };
@@ -217,7 +219,7 @@ export function parseHookStatus(payload: unknown): HookStatus | undefined {
   const going = {
     end: false as const,
     ...origin,
-    ...defined({ transcript }),
+    transcript,
   };
 
   switch (event) {

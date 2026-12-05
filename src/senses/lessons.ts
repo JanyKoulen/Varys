@@ -1,5 +1,4 @@
 import type { Conductor } from "../conversation/conductor.js";
-import { defined } from "../core/defined.js";
 import type { LessonProgress } from "../core/embeddings.js";
 import type { SeenFace } from "../core/providers.js";
 import { learnMaxTurn, learnMinSize } from "../vision/your-face.js";
@@ -194,7 +193,7 @@ export function createLessons(parts: LessonsParts): Lessons {
         samples: progress.samples,
         needed: progress.needed,
         started,
-        ...defined({ note }),
+        note,
       });
     let lesson = voice.lesson();
     if (!voice.loaded()) {
@@ -341,7 +340,7 @@ export function createLessons(parts: LessonsParts): Lessons {
         samples: progress.samples,
         needed: progress.needed,
         started: true,
-        ...defined({ note }),
+        note,
       });
     };
     if (!signal.aborted && request.say !== undefined) await parts.say(request.say, place.id);

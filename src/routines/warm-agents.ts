@@ -1,4 +1,3 @@
-import { defined } from "../core/defined.js";
 import type { Agent, AgentSession } from "../core/providers.js";
 import type { Routine } from "./routine.js";
 
@@ -68,7 +67,8 @@ export function createWarmAgents(options: WarmAgentsOptions): WarmAgents {
       const session = agent.openSession({
         runId,
         tools: routine.tools,
-        ...defined({ model: routine.model, maxTurns: routine.maxTurns }),
+        model: routine.model,
+        maxTurns: routine.maxTurns,
       });
       const timer = setTimeout(() => {
         if (waiting.get(routine.name)?.session === session) {

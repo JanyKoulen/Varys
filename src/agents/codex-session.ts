@@ -1,4 +1,3 @@
-import { defined } from "../core/defined.js";
 import type {
   AgentReply,
   AgentSession,
@@ -103,7 +102,7 @@ export function codexItemTool(item: Json): { name: string; input?: string } | un
     name = type;
   }
   const summary = summarizeToolInput(input);
-  return { name, ...defined({ input: summary }) };
+  return { name, input: summary };
 }
 
 /** The reply for a finished turn, from its status and the last thing the agent wrote. */
@@ -240,8 +239,8 @@ export function openCodexSession(
       approvalPolicy: "never",
       config,
       developerInstructions: replyInstructionsIn(options.language),
-      ...defined({ sandbox: policy.sandbox }),
-      ...defined({ model: session.model ?? options.model }),
+      sandbox: policy.sandbox,
+      model: session.model ?? options.model,
     };
     const resume = session.resumeSessionId;
     let started =
