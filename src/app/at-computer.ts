@@ -13,12 +13,7 @@ export interface AtComputerParts {
   /** How long since the keyboard or mouse was last used; undefined where Varys can't tell. */
   idleMs: () => Promise<number | undefined>;
   userAt: (deviceId: string, at: number) => void;
-  /**
-   * Whether an agent of Varys's own is at work, perhaps on the keyboard and mouse itself: their
-   * use then isn't a sign of the user.
-   */
-  working: () => boolean;
-  /** Whether input at that time may have been Varys's own hands on the screen. */
+  /** Whether input at that time may have been Varys's own hands on the screen: not the user's. */
   ownUse?: (at: number) => boolean;
   now?: () => number;
   everyMs?: number;
@@ -43,7 +38,7 @@ export function watchComputerUse(parts: AtComputerParts): () => void {
     // The same use seen again says nothing new.
     if (lastUse !== undefined && Math.abs(used - lastUse) < 1000) return;
     lastUse = used;
-    if (!parts.working() && parts.ownUse?.(used) !== true) parts.userAt(COMPUTER_DEVICE_ID, used);
+    if (parts.ownUse?.(used) !== true) parts.userAt(COMPUTER_DEVICE_ID, used);
   };
   const timer = setInterval(() => void look(), parts.everyMs ?? everyMs);
   timer.unref?.();

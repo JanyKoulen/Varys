@@ -202,6 +202,64 @@ describe("createScreenControl", () => {
     expect(await control.run([{ press: 2 }])).toBe("There is no list yet: list first.");
   });
 
+  it("does runs asked for at once one after another, and keeps their lists apart", async () => {
+    const { hands, calls } = fakeHands();
+    let release: () => void = () => {};
+    const slowType = hands.type;
+    hands.type = async (text) => {
+      await new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      await slowType(text);
+    };
+    let clock = 1000;
+    const control = createScreenControl(hands, { now: () => clock });
+    const first = control.run([{ list: true }, { type: "hi" }]);
+    const second = control.run([{ press: 4 }]);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    // The second waits: nothing of it is done while the first types.
+    expect(calls).toEqual([["elements", 120]]);
+    expect(control.ownInput(1500)).toBe(true);
+    clock = 2000;
+    release();
+    await first;
+    // The first agent's numbers aren't the second's to press.
+    expect(await second).toBe("There is no list yet: list first.");
+    expect(calls.at(-1)).toEqual(["type", "hi"]);
+    expect(control.movedSince(2000)).toBe(true);
+    // Once runs no longer overlap, a list's numbers last to the next run again.
+    await control.run([{ list: true }]);
+    await control.run([{ press: 4 }]);
+    expect(calls.at(-1)).toEqual(["press", 4]);
+  });
+
+  it("tells Varys's own input from the user's", async () => {
+    const { hands } = fakeHands();
+    let clock = 10_000;
+    const control = createScreenControl(hands, { now: () => clock });
+    expect(control.ownInput(9000)).toBe(false);
+    expect(control.movedSince(0)).toBe(false);
+    await control.run([{ keys: "space" }]);
+    // A key let go just after the run ended is still its own; later input is the user's.
+    expect(control.ownInput(11_000)).toBe(true);
+    clock = 20_000;
+    expect(control.ownInput(19_000)).toBe(false);
+    expect(control.movedSince(10_000)).toBe(true);
+    expect(control.movedSince(10_001)).toBe(false);
+  });
+
+  it("goes on with the next run after one throws", async () => {
+    const { hands } = fakeHands();
+    hands.keys = async () => {
+      throw new ScreenError("untrusted", "not allowed");
+    };
+    const control = createScreenControl(hands);
+    const refused = control.run([{ keys: "a" }]);
+    const next = control.run([{ type: "a" }]);
+    await expect(refused).rejects.toThrow("not allowed");
+    expect(await next).toContain("Typed 1 characters.");
+  });
+
   it("does several moves in order in one call", async () => {
     const { hands, calls } = fakeHands();
     const said = await createScreenControl(hands).run([

@@ -36,6 +36,7 @@ export interface ScreenOptions {
   runBytes?: RunBytes;
   /** The environment, which says whether a Wayland or X display is there to take a picture of. */
   env?: Readonly<Record<string, string | undefined>>;
+  now?: () => number;
 }
 
 export interface Screen {
@@ -60,6 +61,8 @@ export interface Screen {
 }
 
 const maxDepth = 24;
+/** How long one look at when the keyboard and mouse were last used serves every asker. */
+const inputLookMs = 1000;
 /** Big enough to read text on, small enough to send to a model often. */
 const longSide = 1600;
 const quality = 60;
@@ -148,7 +151,7 @@ export function createScreen(
   platform: NodeJS.Platform = process.platform,
   options: ScreenOptions = {},
 ): Screen {
-  const { runBytes = runBytesCommand, env = process.env } = options;
+  const { runBytes = runBytesCommand, env = process.env, now = Date.now } = options;
   const mac = platform === "darwin";
   const linux = platform === "linux";
   /** Undefined where the command fails: a question Varys can't answer is "can't tell". */
@@ -162,6 +165,16 @@ export function createScreen(
       if (errorCode(error) === "ENOENT") return undefined;
       throw new Error(`${command} failed: ${errorMessage(error)}`);
     }
+  };
+  /**
+   * When the keyboard or mouse was last used, by the latest look: several parts ask every few
+   * seconds, and askers within a second of each other share one look.
+   */
+  let lastInput: { at: number; used: Promise<number | undefined> } | undefined;
+  const lookAtInput = async (): Promise<number | undefined> => {
+    const out = await tryRun("ioreg", ["-c", "IOHIDSystem", "-d", "4"]);
+    const ns = out === undefined ? undefined : parseIdleNs(out);
+    return ns === undefined ? undefined : now() - Math.round(ns / 1_000_000);
   };
   const frontAsn = async () => (await tryRun("lsappinfo", ["front"]))?.trim() || undefined;
 
@@ -240,9 +253,11 @@ export function createScreen(
     },
     async idleMs() {
       if (!mac) return undefined;
-      const out = await tryRun("ioreg", ["-c", "IOHIDSystem", "-d", "4"]);
-      const ns = out === undefined ? undefined : parseIdleNs(out);
-      return ns === undefined ? undefined : Math.round(ns / 1_000_000);
+      if (lastInput === undefined || now() - lastInput.at >= inputLookMs) {
+        lastInput = { at: now(), used: lookAtInput() };
+      }
+      const used = await lastInput.used;
+      return used === undefined ? undefined : Math.max(0, now() - used);
     },
     async focus() {
       if (linux) return focusLinux();

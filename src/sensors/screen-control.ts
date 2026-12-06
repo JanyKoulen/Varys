@@ -233,18 +233,46 @@ export function parseKeys(combo: string): { key: string; mods: string[] } {
 export interface ScreenControl {
   /**
    * Does the steps in order, stopping at the first that fails, and says what happened in a few
-   * lines, ending with what is in front now.
+   * lines, ending with what is in front now. Runs asked for at once are done one after another.
    */
   run(steps: readonly ScreenStep[]): Promise<string>;
+  /** Whether a run finished at or after `since`: the user saw something move. */
+  movedSince(since: number): boolean;
+  /** Whether keyboard or mouse input at `at` may have been Varys's own moves. */
+  ownInput(at: number): boolean;
   prepare(): Promise<void>;
   close(): void;
 }
 
+export interface ScreenControlOptions {
+  now?: () => number;
+}
+
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-export function createScreenControl(hands: ScreenHands): ScreenControl {
+/** Input this close to the end of a run may still be its own, e.g. a key let go late. */
+const ownInputMs = 2000;
+
+export function createScreenControl(
+  hands: ScreenHands,
+  options: ScreenControlOptions = {},
+): ScreenControl {
+  const now = options.now ?? Date.now;
   /** Whether the numbers an agent may name are from a list it has seen. */
   let listed = false;
+  /** The runs asked for and not yet done; each waits for the one before. */
+  let queue: Promise<unknown> = Promise.resolve();
+  let pending = 0;
+  /**
+   * A run was asked for while another was under way: two agents may be at the screen, and
+   * numbers from one's list mustn't press things in the other's.
+   */
+  let crowded = false;
+  /** When the run now moving started, if one is. */
+  let movingSince: number | undefined;
+  /** When the last run ended, and when the last one that could act did. */
+  let lastEnd = Number.NEGATIVE_INFINITY;
+  let movedAt = Number.NEGATIVE_INFINITY;
 
   const list = async (): Promise<ElementList> => {
     if (hands.elements === undefined) {
@@ -343,24 +371,51 @@ export function createScreenControl(hands: ScreenHands): ScreenControl {
     throw new ScreenError("failed", "That step does nothing.");
   };
 
-  return {
-    async run(steps) {
-      const done: string[] = [];
-      for (const [number, each] of steps.entries()) {
-        try {
-          done.push(await step(each));
-        } catch (error) {
-          if (error instanceof ScreenError && error.code !== "failed") throw error;
-          const stopped =
-            steps.length > 1 ? ` Step ${number + 1} failed, so the rest weren't done.` : "";
-          return [...done, `${errorMessage(error)}${stopped}`].join("\n");
-        }
+  const runSteps = async (steps: readonly ScreenStep[]): Promise<string> => {
+    const done: string[] = [];
+    for (const [number, each] of steps.entries()) {
+      try {
+        done.push(await step(each));
+      } catch (error) {
+        if (error instanceof ScreenError && error.code !== "failed") throw error;
+        const stopped =
+          steps.length > 1 ? ` Step ${number + 1} failed, so the rest weren't done.` : "";
+        return [...done, `${errorMessage(error)}${stopped}`].join("\n");
       }
-      // A list already says what is in front.
-      if (steps.at(-1)?.list === true) return done.join("\n");
-      const front = await hands.front().catch(() => undefined);
-      return [...done, ...(front === undefined ? [] : [`Now: ${frontLine(front)}.`])].join("\n");
+    }
+    // A list already says what is in front.
+    if (steps.at(-1)?.list === true) return done.join("\n");
+    const front = await hands.front().catch(() => undefined);
+    return [...done, ...(front === undefined ? [] : [`Now: ${frontLine(front)}.`])].join("\n");
+  };
+
+  return {
+    run(steps) {
+      if (pending > 0) crowded = true;
+      pending += 1;
+      const running = queue.then(async () => {
+        if (crowded) listed = false;
+        movingSince = now();
+        try {
+          const said = await runSteps(steps);
+          movedAt = now();
+          return said;
+        } finally {
+          movingSince = undefined;
+          lastEnd = now();
+          pending -= 1;
+          if (pending === 0 && crowded) {
+            crowded = false;
+            listed = false;
+          }
+        }
+      });
+      queue = running.catch(() => {});
+      return running;
     },
+    movedSince: (since) => movedAt >= since,
+    ownInput: (at) =>
+      (movingSince !== undefined && at >= movingSince) || Math.abs(at - lastEnd) < ownInputMs,
     prepare: async () => {
       await hands.prepare?.();
     },

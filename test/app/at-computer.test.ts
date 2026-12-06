@@ -2,17 +2,15 @@ import { describe, expect, it, vi } from "vitest";
 import { watchComputerUse } from "../../src/app/at-computer.js";
 
 describe("watchComputerUse", () => {
-  it("tells where the user is each time the keyboard or mouse was used, unless Varys is at work", async () => {
+  it("tells where the user is each time the keyboard or mouse was used", async () => {
     vi.useFakeTimers();
     try {
       let clock = 100_000;
       let idle: number | undefined = 2000;
-      let working = false;
       const seen: [string, number][] = [];
       const stop = watchComputerUse({
         idleMs: async () => idle,
         userAt: (deviceId, at) => seen.push([deviceId, at]),
-        working: () => working,
         now: () => clock,
         everyMs: 1000,
       });
@@ -23,19 +21,13 @@ describe("watchComputerUse", () => {
       idle = 3000;
       await vi.advanceTimersByTimeAsync(1000);
       expect(seen).toHaveLength(1);
-      // Varys's own agent may be the one at the keyboard.
-      working = true;
-      clock += 1000;
-      idle = 0;
-      await vi.advanceTimersByTimeAsync(1000);
-      expect(seen).toHaveLength(1);
-      working = false;
+      // The user typing while Varys's agent works on what they said is still the user.
       clock += 1000;
       idle = 0;
       await vi.advanceTimersByTimeAsync(1000);
       expect(seen).toEqual([
         ["computer", 98_000],
-        ["computer", 103_000],
+        ["computer", 102_000],
       ]);
       stop();
     } finally {
@@ -50,7 +42,6 @@ describe("watchComputerUse", () => {
       const stop = watchComputerUse({
         idleMs: async () => 0,
         userAt: (_deviceId, at) => seen.push(at),
-        working: () => false,
         ownUse: (at) => at < 2000,
         now: () => 1000,
         everyMs: 1000,
@@ -72,7 +63,6 @@ describe("watchComputerUse", () => {
       watchComputerUse({
         idleMs: async () => answers.shift(),
         userAt: (_deviceId, at) => seen.push(at),
-        working: () => false,
         now: () => clock,
         everyMs: 1000,
       });
@@ -90,7 +80,7 @@ describe("watchComputerUse", () => {
     vi.useFakeTimers();
     try {
       const idleMs = vi.fn(async () => undefined);
-      watchComputerUse({ idleMs, userAt: () => {}, working: () => false, everyMs: 1000 });
+      watchComputerUse({ idleMs, userAt: () => {}, everyMs: 1000 });
       await vi.advanceTimersByTimeAsync(5000);
       expect(idleMs).toHaveBeenCalledTimes(3);
     } finally {

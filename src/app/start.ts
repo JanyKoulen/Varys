@@ -476,12 +476,11 @@ async function runVarys(
   // The agent kept warm for conversations would outlive Varys, and keep it from exiting.
   defer("the conversations' agents", () => tasks.close());
 
-  /** When Varys last moved something on the screen for the user. */
-  let actedAt = Number.NEGATIVE_INFINITY;
-  /** When Varys's hands on the screen started their moves now going on, if any are. */
-  let actingSince: number | undefined;
-  /** When they last stopped. */
-  let handsUntil = Number.NEGATIVE_INFINITY;
+  // Varys's hands on this computer's screen, for agents doing what the user asks out loud.
+  const screenControl = createScreenControl(
+    computerScreenHands({ binDir: join(paths.home, "bin"), log: (line) => app?.log(line) }),
+  );
+  defer("the screen helper", () => screenControl.close());
   const voice = await startVoice({
     raw,
     env,
@@ -507,7 +506,7 @@ async function runVarys(
     print,
     warn,
     trace: (line) => traceFile.write(line),
-    actedSince: (since) => actedAt >= since,
+    actedSince: (since) => screenControl.movedSince(since),
   });
   const { textToSpeech, answers, yourVoice, voiceOff, tape } = voice;
   if (tape !== undefined) defer("the tape", () => tape.close());
@@ -561,17 +560,10 @@ async function runVarys(
     watchComputerUse({
       idleMs: () => screen.idleMs(),
       userAt: (deviceId, at) => server.places.userAt(deviceId, at),
-      working: () => server.places.ids().some((place) => conductor.state(place) === "working"),
-      // Varys's own moves on the screen are input too, made while or just before they ended.
-      ownUse: (at) =>
-        (actingSince !== undefined && at >= actingSince) || Math.abs(at - handsUntil) < 2000,
+      // Varys's own moves on the screen are input too.
+      ownUse: (at) => screenControl.ownInput(at),
     }),
   );
-  // Varys's hands on this computer's screen, for agents doing what the user asks out loud.
-  const screenControl = createScreenControl(
-    computerScreenHands({ binDir: join(paths.home, "bin"), log: (line) => app?.log(line) }),
-  );
-  defer("the screen helper", () => screenControl.close());
   // Varys General judges when the user hears what a chat says unasked, with a run of its own
   // so it never waits behind a conversation or a routine.
   const judgeAgent =
@@ -838,15 +830,7 @@ async function runVarys(
             ),
       screen: async (steps) => {
         try {
-          actingSince = Date.now();
-          try {
-            const done = await screenControl.run(steps);
-            actedAt = Date.now();
-            return done;
-          } finally {
-            actingSince = undefined;
-            handsUntil = Date.now();
-          }
+          return await screenControl.run(steps);
         } catch (error) {
           if (error instanceof ScreenError && error.code === "untrusted") {
             throw new Error(

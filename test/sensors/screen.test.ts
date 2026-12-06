@@ -97,6 +97,27 @@ describe("screen", () => {
     expect(await mac(undefined, 12_000_000_000).screen.idleMs()).toBe(12_000);
   });
 
+  it("shares one look at the keyboard and mouse among askers within a second", async () => {
+    let clock = 50_000;
+    let looks = 0;
+    const screen = createScreen(
+      async () => {
+        looks += 1;
+        return '"HIDIdleTime" = 2000000000';
+      },
+      "darwin",
+      { now: () => clock },
+    );
+    expect(await Promise.all([screen.idleMs(), screen.idleMs()])).toEqual([2000, 2000]);
+    clock += 500;
+    // The same look, still counted from when it was taken.
+    expect(await screen.idleMs()).toBe(2500);
+    expect(looks).toBe(1);
+    clock += 600;
+    expect(await screen.idleMs()).toBe(2000);
+    expect(looks).toBe(2);
+  });
+
   it("names the app in front", async () => {
     expect(parseAppName('"LSDisplayName"="Mail"\n')).toBe("Mail");
     expect(parseAppName('name="Finder"')).toBe("Finder");
