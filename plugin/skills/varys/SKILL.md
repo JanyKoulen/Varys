@@ -1,6 +1,6 @@
 ---
 name: varys
-description: Varys gives the agent the microphone, camera and speaker of the user's room. Use when the user mentions Varys or wants to be told, asked or reminded out loud; asks who is in the room, what Varys can see, hear or recognize, or what that sound was; wants something watched, a photo taken, or to be told when something happens (the doorbell, someone coming in, being back at their desk); asks Varys to learn their voice or face, or says it doesn't recognize them; wants to add, change, list, pause or remove a routine (what happens when they walk in, leave, say something, switch on the light, on a schedule, or when an event of their own such as a failed build happens); wants Varys to use a device of theirs (an Alexa or Google speaker, a camera outside, a microphone in another room, any make); wants their agent to control their home through Home Assistant; or wants help setting Varys up (devices, places, cameras).
+description: Varys gives the agent the microphone, camera and speaker of the user's room. Use when the user mentions Varys or wants to be told, asked or reminded out loud; asks who is in the room, what Varys can see, hear or recognize, or what that sound was; wants something watched, a photo taken, or to be told when something happens (the doorbell, someone coming in, being back at their desk); asks Varys to learn their voice or face, or says it doesn't recognize them; wants to add, change, list, pause or remove a routine (what happens when they walk in, leave, say something, switch on the light, on a schedule, or when an event of their own such as a failed build happens); shows a task once for Varys to do again ("watch what I do, then do this every Monday"); wants Varys to use a device of theirs (an Alexa or Google speaker, a camera outside, a microphone in another room, any make); wants their agent to control their home through Home Assistant; or wants help setting Varys up (devices, places, cameras).
 license: MIT
 ---
 
@@ -23,7 +23,7 @@ isn't available. If a tool says Varys isn't running, tell the user in your norma
 | Who is here, what was heard, which devices are on, what Varys waits for | `now` | `varys now` |
 | Switch the speaker, microphone or camera ("talk through the TV") | `use` | `varys use speaker TV` |
 | See the room, or take a photo to keep | `look` (`photo: true`) | `varys look [--photo]` prints a JPEG's path |
-| Watch for up to ten minutes, then a summary | `watch` | `varys watch 3m` |
+| Watch the room or the screen for up to ten minutes, then a summary | `watch` (`screen: true`) | `varys watch 3m [--screen]` |
 | Wait once for something, with no tokens used, then speak or act | `when` (`cancel: true` stops it) | `varys when doorbell --say "Someone's at the door."` |
 | Learn the user's voice or face | `learn` | `varys learn [voice\|face]` |
 | Set off routines with an event | `emit` | `varys emit build_failed "3 tests fail"` |
@@ -55,6 +55,9 @@ screen, see what they show you, and know whether they are there.
   them against the frames. Runs Varys starts can watch for at most four minutes, and a routine
   that watches needs a `timeout` longer than the watch. When an agent can't wait as long as
   asked, the result says so and how to watch longer in the shell.
+- **Shown once.** When the user shows you a task on their computer to do again ("watch what I
+  do, then do this every Monday"), watch the screen and turn what you saw and heard into a
+  routine: [references/routines.md](references/routines.md) says how.
 - **`when` is once; a routine is every time.** "Tell me when the doorbell rings" or "when I'm
   back at my desk, walk me through the diff" (`person_entered`) is `when`; end your turn after
   it. For something to be done then, such as "when Anna gets here, text her that the door is
@@ -74,7 +77,7 @@ Read the one that fits the request:
   people, light, sounds, everyday things), how it learns the user's voice and face, and how
   to check or forget them. Use it rather than Varys's source.
 - [references/routines.md](references/routines.md): adding, changing, listing, pausing and
-  removing routines, and the events they can run on.
+  removing routines, the events they can run on, and making one from a task the user shows you.
 - [references/routine-format.md](references/routine-format.md): every routine setting.
 - [references/examples/](references/examples/): complete routines to start from.
 - [references/devices.md](references/devices.md): walking the user through adding a device of

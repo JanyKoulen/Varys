@@ -77,3 +77,5 @@ or `~/.varys/your-face.json` while Varys is stopped. `conversation.onlyYourVoice
   where they are or what they do. For anything else, such as a particular object, gestures
   or what the user holds up, use `look`.
 - It knows one person, the user, and nobody else by name.
+- Pictures of the screen are taken only when asked: `watch` with `screen: true`, while the user
+  shows you a task to learn.

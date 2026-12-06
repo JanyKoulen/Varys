@@ -31,7 +31,7 @@ export const sessionInstructions = [
   "what Varys waits for, with no picture; look sees",
   "through a camera, or takes a photo to keep; use picks the speaker, microphone or camera Varys",
   "uses; screen scrolls, switches apps, presses things by their words and types on this computer;",
-  "watch watches for up to ten minutes and sums it up;",
+  "watch watches the room or the screen for up to ten minutes and sums it up;",
   "when waits, using no tokens, for a sound such as the doorbell, someone coming in (the user back",
   "at their desk), a thing coming into view or a custom event, then says a line, messages this",
   "session or does what it was left to do; learn learns the user's voice or face; emit sets off",

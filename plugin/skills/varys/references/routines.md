@@ -1,5 +1,8 @@
 # Routines
 
+Contents: what a routine is, adding or changing one, learning one by being shown a task, the
+events routines run on, and seeing, pausing and removing them.
+
 A routine tells Varys what to do when something happens. Each one is a Markdown file in
 `~/Varys General/routines/` (or `$VARYS_GENERAL/routines/`). Varys fires it the moment the event
 happens and runs an agent with the file's instructions; the agent's reply is spoken.
@@ -51,6 +54,41 @@ Every setting is in [routine-format.md](routine-format.md), and there are comple
 A `greeting` line is spoken the moment the routine fires, before the agent starts. To speak
 again while the work is still going, add `- mcp: varys/say` to the tools and call `say`; the
 final reply is spoken afterwards. `model` (for example `haiku`) picks the agent's model.
+
+## Learning a routine by being shown
+
+"Watch what I do" or "let me show you how I file these": the user does a task once on their
+computer, and you turn it into a routine.
+
+1. Say in one short sentence, with `say`, that you're watching and that they can talk you
+   through it and say "done" when they finish: the watch holds your turn, so a reply would come
+   too late. Then call `watch` with `screen: true`, `seconds: 600` and `frames: 8`.
+2. It comes back when they say "done" or the time is up, with which app was in front when, what
+   they said and when (`- Said: 0:12 "these are the agency's invoices"`), and the pictures that
+   differ most. What they said tells you why. If time ran out before they said done (runs
+   Varys starts can wait about four minutes), watch again and put the two together.
+3. Take when it runs from their words. "Every Monday" is `on: schedule` with `at` and `days`;
+   with no time said, pick a sensible one and say it when you read the routine back. For
+   "whenever an invoice comes in", Varys has no event for new mail: use `every: 30m`, check for
+   new ones since the last run, and stay quiet with `ok: false` when there are none, as
+   [examples/email-check.md](examples/email-check.md) does. An event Varys senses (a sound,
+   someone walking in, a custom event from `varys emit`) is used as it is. If they didn't say,
+   ask once, in one sentence: every time something happens, or on a schedule?
+4. Write the instructions as a brief, not a replay: the goal; the steps in plain words, naming
+   what you saw (which folder, which sender, which sheet, what went where), never places on
+   the screen or the order of clicks; what changes each run (this week's invoices, the date),
+   said as such; how to tell it worked; and when to stay quiet. It must work without the
+   pictures: never save or quote them, and never copy passwords, card or account numbers or
+   other private details from the screen into it.
+5. Give it what the task needs, usually `user`, so their own connectors and apps are used. Tell
+   it to use a connector or a command where one does the job, and to work on the screen only
+   when nothing else can. [examples/weekly-invoices.md](examples/weekly-invoices.md) is written
+   this way.
+6. If something isn't clear from what you saw (which account? always the same sender?), ask
+   one short question, no more.
+7. Run `varys check`, say in one or two spoken sentences what will happen and when, as they
+   will notice it, and offer to try it once now while they watch. If they say yes, do the steps
+   now and fix the routine from what went wrong.
 
 ## Events
 

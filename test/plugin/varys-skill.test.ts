@@ -57,12 +57,17 @@ describe("varys skill", () => {
     const music = routines.find((routine) => routine.name === "walk-in-music");
     expect(music?.tools).toEqual([{ kind: "user" }]);
     expect(music?.instructions).toContain("a speaker in this place that\ncan play music");
+    // A routine the user showed once is a brief with their own tools, not a replay of clicks.
+    const invoices = routines.find((routine) => routine.name === "weekly-invoices");
+    expect(invoices?.tools).toEqual([{ kind: "user" }]);
+    expect(invoices?.instructions).toContain("work on the screen only when nothing else can");
     expect(routines.map((routine) => routine.trigger.on).sort()).toEqual([
       "agent_notification",
       "event",
       "person_entered",
       "person_entered",
       "person_left",
+      "schedule",
       "schedule",
       "schedule",
       "user_said",
