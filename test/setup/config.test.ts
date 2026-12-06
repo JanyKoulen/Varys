@@ -34,15 +34,6 @@ describe("places in config.json", () => {
     expect(parseAppConfig({}).places).toEqual({ home: { devices: "all", folders: "all" } });
   });
 
-  it("reads the speaker and camera of a config from before places as the one place's", () => {
-    expect(parseAppConfig({ devices: { speaker: "kitchen", camera: "desk" } }).places).toEqual({
-      home: { devices: "all", folders: "all", speaker: "kitchen", camera: "desk" },
-    });
-    expect(parseAppConfig({ devices: {} }).places).toEqual({
-      home: { devices: "all", folders: "all" },
-    });
-  });
-
   it("takes several places with their own devices and folders", () => {
     const places = parseAppConfig({
       places: {
@@ -66,10 +57,14 @@ describe("places in config.json", () => {
     expect(() => parseAppConfig(raw)).toThrow(ConfigError);
   });
 
-  it("keeps a pick, and moves an old devices section into places", async () => {
+  it("keeps a pick, and leaves the rest of the file as it is", async () => {
     await writeFile(
       file,
-      JSON.stringify({ openai: { apiKey: "" }, devices: { speaker: "kitchen" } }, null, 2),
+      JSON.stringify(
+        { openai: { apiKey: "" }, places: { home: { devices: "all", speaker: "kitchen" } } },
+        null,
+        2,
+      ),
     );
     await savePlaceChoice(file, "home", "camera", "Sam's iPhone");
     expect(JSON.parse(await readFile(file, "utf8"))).toEqual({

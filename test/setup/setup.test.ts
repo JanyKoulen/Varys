@@ -84,38 +84,6 @@ describe("config", () => {
     expect(() => parseAppConfig({ sounds: { listen: ["doorbel"] } })).toThrow(/must be one of/);
   });
 
-  it("drops the old conversation mode, since there is one way to talk now", () => {
-    for (const mode of ["agent", "command", "live"]) {
-      expect(parseAppConfig({ conversation: { mode, userName: "Sam" } }).conversation).toEqual({
-        userName: "Sam",
-        quietSeconds: 180,
-        statusSounds: true,
-        attention: true,
-        onlyYourVoice: true,
-        spokenApprovals: true,
-        tapes: true,
-      });
-    }
-  });
-
-  it("drops the old 30 second idle time, since conversations now stay open for minutes", () => {
-    expect(parseAppConfig({ conversation: { idleSeconds: 30 } }).conversation).toEqual({
-      userName: "the user",
-      quietSeconds: 180,
-      statusSounds: true,
-      attention: true,
-      onlyYourVoice: true,
-      spokenApprovals: true,
-      tapes: true,
-    });
-  });
-
-  it("drops the old daily run cap, since what the user asks for is never limited now", () => {
-    const { agent } = parseAppConfig({ agent: { default: "claude-code", maxRunsPerDay: 1000 } });
-    expect(agent).not.toHaveProperty("maxRunsPerDay");
-    expect(agent.maxUnaskedRunsPerHour).toBe(60);
-  });
-
   it("rejects unknown agent settings", () => {
     expect(() => parseAppConfig({ agent: { default: "hermes" } })).toThrow("config.json");
     expect(() => parseAppConfig({ agent: { maxRuns: 5 } })).toThrow();

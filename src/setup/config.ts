@@ -317,47 +317,8 @@ const addedDevicesSchema = z
     }
   });
 
-/**
- * `conversation.mode` picked one of three ways to talk ("agent", "command", "live"); there is
- * one now, so the setting is dropped. `idleSeconds` closed a conversation after 30 seconds of
- * quiet; conversations now stay open for minutes (`quietSeconds`), so it is dropped too.
- */
-function withoutMode(raw: unknown): unknown {
-  if (!isRecord(raw) || !isRecord(raw.conversation)) return raw;
-  if (!("mode" in raw.conversation || "idleSeconds" in raw.conversation)) return raw;
-  const { mode: _mode, idleSeconds: _idle, ...rest } = raw.conversation;
-  return { ...raw, conversation: rest };
-}
-
-/**
- * `agent.maxRunsPerDay` capped every run, so a busy day of talking ran out by evening. Only runs
- * nobody asked for are limited now, by the hour (`maxUnaskedRunsPerHour`), so it is dropped.
- */
-function withoutDailyCap(raw: unknown): unknown {
-  if (!isRecord(raw) || !isRecord(raw.agent) || !("maxRunsPerDay" in raw.agent)) return raw;
-  const { maxRunsPerDay: _cap, ...agent } = raw.agent;
-  return { ...raw, agent };
-}
-
-/**
- * Before places, `devices.speaker` and `devices.camera` named the speaker and camera for
- * events without a device. They become the one place's picks.
- */
-function withPlaces(raw: unknown): unknown {
-  if (!isRecord(raw)) return raw;
-  const { devices, ...root } = raw;
-  if (root.places !== undefined || typeof devices !== "object" || devices === null) return root;
-  const old = recordOrEmpty(devices);
-  const home: Record<string, unknown> = { devices: "all", folders: "all" };
-  for (const role of ["speaker", "camera"] as const) {
-    const picked = old[role];
-    if (typeof picked === "string" && picked !== "") home[role] = picked;
-  }
-  return { ...root, places: { home } };
-}
-
 export function parseAppConfig(raw: unknown): AppConfig {
-  const result = fileSchema.safeParse(withPlaces(withoutDailyCap(withoutMode(raw ?? {}))));
+  const result = fileSchema.safeParse(raw ?? {});
   const added = addedDevicesSchema.safeParse(recordOrEmpty(raw));
   const issues = [...(result.error?.issues ?? []), ...(added.error?.issues ?? [])];
   if (!result.success || !added.success) {
@@ -502,10 +463,7 @@ export async function removeAddedDevice(
   return removed;
 }
 
-/**
- * Keeps the device picked for a role in a place, or removes the pick for automatic. Writes an
- * old `devices` section as places first, so nothing else in the file changes.
- */
+/** Keeps the device picked for a role in a place, or removes the pick for automatic. */
 export function savePlaceChoice(
   path: string,
   place: string,
@@ -513,7 +471,7 @@ export function savePlaceChoice(
   device: string | undefined,
 ): Promise<void> {
   return changeConfig(path, (file) => {
-    const root = recordOrEmpty(withPlaces(file));
+    const root = recordOrEmpty(file);
     const places = placesConfigSchema.parse(root.places);
     const current: Record<string, unknown> = {
       ...(places[place] ?? { devices: "all", folders: "all" }),

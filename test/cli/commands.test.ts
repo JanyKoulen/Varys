@@ -350,7 +350,10 @@ describe("varys commands", () => {
     await store.add("Sam's iPhone");
     await writeFile(
       join(home, "config.json"),
-      JSON.stringify({ agent: { default: "codex" }, devices: { speaker: "computer" } }),
+      JSON.stringify({
+        agent: { default: "codex" },
+        places: { home: { devices: "all", folders: "all", speaker: "computer" } },
+      }),
     );
     const { client } = fakeClient({ failWith: new NotRunningError() });
     const result = await exec(["use", "camera", "iphone"], { client });
