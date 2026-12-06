@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { SeenFace } from "../../src/core/providers.js";
 import { createFacesInView } from "../../src/senses/faces-in-view.js";
+import { createPeople } from "../../src/vision/people.js";
 import { createYourFace } from "../../src/vision/your-face.js";
 import { faceOf } from "../vision/fixtures.js";
 
@@ -139,5 +140,62 @@ describe("face boxes for the console", () => {
     expect(faces.watched("hall")).toBe(false);
     stop();
     expect(faces.watched("desk")).toBe(false);
+  });
+});
+
+describe("people the user named", () => {
+  /** Faces in view knowing the user (person 1) and Anna (person 2). */
+  function withAnna(userKnown = true) {
+    let time = 0;
+    const people = createPeople({
+      file: "people.json",
+      now: () => new Date(time),
+      save: async () => {},
+    });
+    const lesson = people.lesson("Anna");
+    for (let i = 0; i < 5; i++) {
+      lesson.see(faceOf(2));
+      time += 600;
+    }
+    lesson.keep();
+    const samples = userKnown
+      ? [0, 1, 2].map((i) => ({ embedding: faceOf(1), at: new Date(i).toISOString() }))
+      : [];
+    return createFacesInView(
+      createYourFace({ file: "face.json", samples, save: async () => {} }),
+      people,
+    );
+  }
+
+  it("names them, beside the user and others", () => {
+    const faces = withAnna();
+    faces.saw("hall", [seen(2)], 0);
+    expect(faces.describe("hall", 0)).toBe("Varys recognizes Anna's face (100% sure).");
+    expect(faces.brief("hall", 0)).toBe("Anna");
+    faces.saw("hall", [seen(1, { turn: 0.6 }), seen(2), seen(3)], 0);
+    expect(faces.describe("hall", 0)).toBe(
+      "Varys recognizes Anna's face (100% sure) and the user's face, turned away from the camera, with 1 other person.",
+    );
+    expect(faces.brief("hall", 0)).toBe("you, turned away, Anna, 1 other face");
+    expect(faces.named("hall", 0)).toEqual([{ name: "Anna", score: 1, learnedAt: 2400 }]);
+    expect(faces.named("hall", 60_000)).toEqual([]);
+    // Anna at the screen isn't the user looking at it.
+    faces.saw("desk", [seen(2)], 0);
+    expect(faces.watching("desk", 0)).toBe("away");
+    expect(faces.isYou(faceOf(2))).toBe(false);
+    expect(faces.isYou(faceOf(1))).toBe(true);
+  });
+
+  it("names them before it knows the user's face, and doesn't take theirs for the user's", () => {
+    const faces = withAnna(false);
+    faces.saw("hall", [seen(2), seen(3)], 0);
+    expect(faces.describe("hall", 0)).toBe(
+      "Varys recognizes Anna's face (100% sure), with 1 other person.",
+    );
+    expect(faces.brief("hall", 0)).toBe("2 faces (Anna), learning yours (0 of 3)");
+    faces.saw("desk", [seen(2)], 0);
+    expect(faces.userSpoke("desk", 0, 1000)).toBe(
+      "didn't learn your face: the face in view is Anna's",
+    );
   });
 });

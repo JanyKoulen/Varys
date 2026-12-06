@@ -1,4 +1,5 @@
-// What Varys tells the user to do in a lesson that learns their voice or face, in one place.
+// What Varys tells the user to do in a lesson that learns their voice or face, or the face of
+// someone they name, in one place.
 
 export type LessonKind = "voice" | "face";
 
@@ -29,3 +30,12 @@ export const lessonWaiting: Record<LessonKind, string> = {
   voice: "Listening…",
   face: "Looking…",
 };
+
+/** What the terminal shows before a lesson that learns the face of someone the user names. */
+export const personLessonLines = (name: string): string[] => [
+  `Have ${name} look at the camera for a few seconds: close and head on, with nobody else but you in view.`,
+];
+
+/** What Varys says to start a lesson that learns the face of someone the user names. */
+export const spokenPersonLessonWords = (name: string): string =>
+  `${name}, look at the camera for a few seconds, until you hear the tone.`;

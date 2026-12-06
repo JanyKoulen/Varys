@@ -3,6 +3,7 @@ import { clockTime } from "../core/clock.js";
 import type { EventBus, Unsubscribe } from "../core/event-bus.js";
 import { placeOf, type VarysEvent } from "../core/events.js";
 import { objectEventText, objectWords } from "../core/objects.js";
+import { personEventText } from "../core/people.js";
 import { soundKind, soundStoppedAfter, soundSureness, stoppedSound } from "../core/sounds.js";
 import type { PlaceState, PoolDevice, Role } from "../server/places.js";
 import type { FacesInView } from "./faces-in-view.js";
@@ -25,7 +26,10 @@ export interface MomentParts {
    * cameras aren't checked.
    */
   things?: (placeId: string) => readonly { name: string; count: number }[] | undefined;
-  /** Who is in view on a place's camera, when Varys can tell by their faces. */
+  /**
+   * Who is in view on a place's camera, when Varys can tell by their faces: the user, or
+   * people the user named.
+   */
   faces?: Pick<FacesInView, "describe" | "ready">;
   /** What a place's microphone hears right now; undefined while the sound detector is off. */
   hearing?: (placeId: string) => string[] | undefined;
@@ -187,7 +191,8 @@ export function createMoment(parts: MomentParts): Moment {
         } else if (event.name === "lights_on" && event.source === "camera") {
           keep({ at: when, ...where, name: event.name, text: "the light came on" });
         } else if (event.source === "camera") {
-          const seen = objectEventText(event.name, event.data);
+          const seen =
+            objectEventText(event.name, event.data) ?? personEventText(event.name, event.data);
           if (seen === undefined) return;
           const detail = seen.detail === undefined ? "" : ` (${seen.detail})`;
           keep({ at: when, ...where, name: event.name, text: `${seen.text}${detail}` });
@@ -229,10 +234,12 @@ export function createMoment(parts: MomentParts): Moment {
     if (!last.present) return `In view (${camera.name}): nobody, since ${clockTime(last.at)}.`;
     const someone = `In view (${camera.name}): someone, since ${clockTime(last.at)}.`;
     if (parts.faces === undefined) return `${someone} Use look to see who.`;
-    if (!parts.faces.ready()) {
+    // Someone the user named is known by their face even before the user's own is.
+    const faces = parts.faces.describe(place.id, at);
+    if (!parts.faces.ready() && faces === undefined) {
       return `${someone} Varys doesn't know the user's face yet, so it can't tell who.`;
     }
-    return `${someone} ${parts.faces.describe(place.id, at) ?? "No face is clear enough to tell who."}`;
+    return `${someone} ${faces ?? "No face is clear enough to tell who."}`;
   };
 
   const hears = (place: Pick<PlaceState, "id" | "using">): string => {

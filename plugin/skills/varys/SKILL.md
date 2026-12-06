@@ -1,6 +1,6 @@
 ---
 name: varys
-description: Varys gives the agent the microphone, camera and speaker of the user's room. Use when the user mentions Varys or wants to be told, asked or reminded out loud; asks who is in the room, what Varys can see, hear or recognize, or what that sound was; wants something watched, a photo taken, or to be told when something happens (the doorbell, someone coming in, being back at their desk); asks Varys to learn their voice or face, or says it doesn't recognize them; wants to add, change, list, pause or remove a routine (what happens when they walk in, leave, say something, switch on the light, on a schedule, or when an event of their own such as a failed build happens); shows a task once for Varys to do again ("watch what I do, then do this every Monday"); wants Varys to use a device of theirs (an Alexa or Google speaker, a camera outside, a microphone in another room, any make); wants their agent to control their home through Home Assistant; or wants help setting Varys up (devices, places, cameras).
+description: Varys gives the agent the microphone, camera and speaker of the user's room. Use when the user mentions Varys or wants to be told, asked or reminded out loud; asks who is in the room, what Varys can see, hear or recognize, or what that sound was; wants something watched, a photo taken, or to be told when something happens (the doorbell, someone coming in, being back at their desk); asks Varys to learn their voice or face, or to remember or forget someone else's face, or says it doesn't recognize them; wants to add, change, list, pause or remove a routine (what happens when they walk in, leave, say something, switch on the light, on a schedule, or when an event of their own such as a failed build happens); shows a task once for Varys to do again ("watch what I do, then do this every Monday"); wants Varys to use a device of theirs (an Alexa or Google speaker, a camera outside, a microphone in another room, any make); wants their agent to control their home through Home Assistant; or wants help setting Varys up (devices, places, cameras).
 license: MIT
 ---
 
@@ -26,7 +26,7 @@ isn't available. If a tool says Varys isn't running, tell the user in your norma
 | See the room, or take a photo to keep | `look` (`photo: true`) | `varys look [--photo]` prints a JPEG's path |
 | Watch the room or the screen for up to ten minutes, then a summary | `watch` (`screen: true`) | `varys watch 3m [--screen]` |
 | Wait once for something, with no tokens used, then speak or act | `when` (`cancel: true` stops it) | `varys when doorbell --say "Someone's at the door."` |
-| Learn the user's voice or face | `learn` | `varys learn [voice\|face]` |
+| Learn the user's voice or face, or someone's face | `learn` (`name`) | `varys learn [voice\|face] [--name Anna]` |
 | Set off routines with an event | `emit` | `varys emit build_failed "3 tests fail"` |
 
 `say`, `ask`, `look` and `emit` take a device id, and `now`, `watch`, `when` and `learn` a
@@ -68,15 +68,17 @@ screen, see what they show you, and know whether they are there.
   Varys's, not your session's: when the user calls one off ("never mind the doorbell"), call
   `when` with that event and `cancel: true`, even if you didn't start it.
 - **`learn`** when the user asks ("learn my voice", "remember my face") or says Varys doesn't
-  recognize them. Varys tells them what to do; afterwards say in a few words how it went.
+  recognize them; with `name` when they ask Varys to remember someone else's face ("this is
+  Anna, remember her face"), and `forget: true` to forget it. Varys tells them what to do;
+  afterwards say in a few words how it went.
 
 ## More
 
 Read the one that fits the request:
 
 - [references/senses.md](references/senses.md): what Varys can and can't sense (speech,
-  people, light, sounds, everyday things), how it learns the user's voice and face, and how
-  to check or forget them. Use it rather than Varys's source.
+  people, light, sounds, everyday things), how it learns the user's voice and face and the
+  faces of people they name, and how to check or forget them. Use it rather than Varys's source.
 - [references/routines.md](references/routines.md): adding, changing, listing, pausing and
   removing routines, the events they can run on, and making one from a task the user shows you.
 - [references/routine-format.md](references/routine-format.md): every routine setting.

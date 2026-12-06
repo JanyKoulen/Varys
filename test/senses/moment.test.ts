@@ -222,6 +222,25 @@ describe("the live picture of the moment", () => {
     expect(noFaces.moment.describe()).toContain("someone, since 21:30. Use look to see who.");
   });
 
+  it("names someone the user named, even before it knows the user's face", () => {
+    const { bus, moment, at } = setup({
+      faces: { ready: () => false, describe: () => "Varys recognizes Anna's face (82% sure)." },
+    });
+    bus.publish({ type: "person_entered", deviceId: "home", at: iso(at()) });
+    expect(moment.describe()).toContain(
+      "someone, since 21:30. Varys recognizes Anna's face (82% sure).",
+    );
+    bus.publish({
+      type: "custom",
+      name: "anna_arrived",
+      source: "camera",
+      deviceId: "home",
+      data: "Anna, 82% sure",
+      at: iso(at()),
+    });
+    expect(moment.describe()).toContain("- Last minute: saw Anna arrive (82% sure) 0 s ago.");
+  });
+
   it("says which sense is off instead of guessing", () => {
     const off = setup({ sensorStatus: () => ({ camera: false, microphone: false }) });
     expect(off.moment.describe()).toContain(

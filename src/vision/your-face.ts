@@ -40,24 +40,27 @@ const maxSamples = 20;
 /** One sample per this long at most, so one conversation doesn't fill the samples. */
 const learnEveryMs = 60_000;
 
-interface Sample {
+export interface FaceSample {
   /** Unit length, rounded to keep the file small. */
   embedding: number[];
   at: string;
 }
 
-/** A sample as read back from the file. */
-const storedSample = z.looseObject({ embedding: z.array(z.number()).length(128), at: z.string() });
+/** A sample as read back from a file. */
+export const storedFaceSample = z.looseObject({
+  embedding: z.array(z.number()).length(128),
+  at: z.string(),
+});
 
 /** The face model's id: samples from another model can't be compared. */
-const model = "face-embedder-sface";
+export const faceModel = "face-embedder-sface";
 
 /**
- * Learning the user's face on purpose, from frames while they look at the camera when asked.
- * What Varys learned before stays until the lesson is kept, which replaces it.
+ * Learning a face on purpose, from frames while someone looks at the camera when asked. What
+ * Varys learned before stays until the lesson is kept, which replaces it.
  */
 export interface FaceLesson {
-  /** Learns from the user's face in one frame. Says what it did, for the user. */
+  /** Learns from the face in one frame. Says what it did, for the user. */
   see(embedding: readonly number[]): string;
   progress(): LessonProgress;
   /** Keeps what the lesson learned in place of the face learned before; false if not done. */
@@ -85,7 +88,7 @@ export interface YourFaceOptions {
   /** Where the learned face is kept between runs. */
   file: string;
   /** Samples learned before, from the file. */
-  samples?: Sample[];
+  samples?: FaceSample[];
   now?: () => Date;
   /** Writes the file; errors are traced, not thrown. */
   save?: (file: string, text: string) => Promise<void>;
@@ -97,7 +100,7 @@ export interface YourFaceOptions {
  * face in view while the user spoke wasn't theirs. Until there are three, two samples that
  * disagree wait for a third to settle which is the user.
  */
-function withoutOddOnes(samples: Sample[]): Sample[] {
+function withoutOddOnes(samples: FaceSample[]): FaceSample[] {
   let kept = samples;
   while (kept.length >= readySamples) {
     let worst = -1;
@@ -120,6 +123,40 @@ function withoutOddOnes(samples: Sample[]): Sample[] {
 const rounded = (embedding: readonly number[]) =>
   unitLength(embedding).map((value) => Math.round(value * 10_000) / 10_000);
 
+/**
+ * A lesson of a few looks at the camera, half a second apart or more, all alike; `keep` is
+ * given them once there are enough.
+ */
+export function faceLesson(now: () => Date, keep: (samples: FaceSample[]) => void): FaceLesson {
+  let learned: FaceSample[] = [];
+  const progress = (): LessonProgress => ({
+    samples: learned.length,
+    needed: lessonSamples,
+    done: learned.length >= lessonSamples,
+  });
+  return {
+    progress,
+    see(embedding) {
+      const last = learned.at(-1);
+      if (last !== undefined && now().getTime() - Date.parse(last.at) < lessonEveryMs) {
+        return `Seen ${learned.length} of ${lessonSamples}.`;
+      }
+      learned.push({ embedding: rounded(embedding), at: now().toISOString() });
+      const before = learned.length;
+      learned = withoutOddOnes(learned);
+      if (learned.length < before) {
+        return "One of those faces didn't look like the others, so it didn't count.";
+      }
+      return `Seen ${learned.length} of ${lessonSamples}.`;
+    },
+    keep() {
+      if (!progress().done) return false;
+      keep(learned.slice(-maxSamples));
+      return true;
+    },
+  };
+}
+
 export function createYourFace(options: YourFaceOptions): YourFace {
   let samples = [...(options.samples ?? [])];
   let profile = meanDirection(samples);
@@ -132,7 +169,7 @@ export function createYourFace(options: YourFaceOptions): YourFace {
   /** Saves one after another, so an older save never lands over a newer one. */
   let saving = Promise.resolve();
   const persist = () => {
-    const text = samplesText(model, samples);
+    const text = samplesText(faceModel, samples);
     saving = saving
       .then(() => save(options.file, text))
       .catch((error: unknown) =>
@@ -176,37 +213,12 @@ export function createYourFace(options: YourFaceOptions): YourFace {
           : `learning your face (${samples.length} of ${readySamples} samples)`,
       };
     },
-    lesson() {
-      let learned: Sample[] = [];
-      const progress = (): LessonProgress => ({
-        samples: learned.length,
-        needed: lessonSamples,
-        done: learned.length >= lessonSamples,
-      });
-      return {
-        progress,
-        see(embedding) {
-          const last = learned.at(-1);
-          if (last !== undefined && now().getTime() - Date.parse(last.at) < lessonEveryMs) {
-            return `Seen ${learned.length} of ${lessonSamples}.`;
-          }
-          learned.push({ embedding: rounded(embedding), at: now().toISOString() });
-          const before = learned.length;
-          learned = withoutOddOnes(learned);
-          if (learned.length < before) {
-            return "One of those faces didn't look like the others, so it didn't count.";
-          }
-          return `Seen ${learned.length} of ${lessonSamples}.`;
-        },
-        keep() {
-          if (!progress().done) return false;
-          samples = learned.slice(-maxSamples);
-          profile = meanDirection(samples);
-          persist();
-          return true;
-        },
-      };
-    },
+    lesson: () =>
+      faceLesson(now, (learned) => {
+        samples = learned;
+        profile = meanDirection(samples);
+        persist();
+      }),
   };
 }
 
@@ -219,6 +231,6 @@ export async function faceProgress(
 }
 
 /** Samples kept from before; none if the file is missing, unreadable or from another model. */
-export function loadFaceSamples(file: string): Promise<Sample[]> {
-  return loadSamples(file, model, storedSample);
+export function loadFaceSamples(file: string): Promise<FaceSample[]> {
+  return loadSamples(file, faceModel, storedFaceSample);
 }

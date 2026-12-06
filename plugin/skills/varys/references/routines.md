@@ -105,6 +105,8 @@ letters, digits, `_` or `-`. Varys sends these itself:
   `music_stopped` or `vacuum_cleaner_stopped`.
 - `<thing>_appeared` and `<thing>_gone` for everyday things the camera knows, such as
   `cat_appeared` or `car_gone`.
+- `<name>_arrived` when a camera recognizes someone whose face the user had Varys learn, such
+  as `anna_arrived`, for "when Anna comes home, text her the door code".
 
 Anything else comes from `varys emit` or the `emit` tool. For "tell me every time the build
 fails", write a routine with `on: build_failed` and emit `build_failed` when it happens; a

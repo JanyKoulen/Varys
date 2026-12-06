@@ -16,13 +16,22 @@ import {
   objectChangeEvent,
   type ThingInView,
 } from "../vision/objects-in-view.js";
+import {
+  arrivalEvent,
+  createArrivals,
+  createPeople,
+  loadPeople,
+  type People,
+  peopleFileName,
+} from "../vision/people.js";
 import { createYourFace, faceFileName, loadFaceSamples } from "../vision/your-face.js";
 import type { App } from "./app.js";
 import { describeCamera } from "./camera-stats.js";
 
 // Varys's sight, as `varys start` sets it up: the person detector on every camera, faces once
-// it has learned the user's, a light coming on, and everyday things coming into view. Each
-// place's camera is checked while the place is watched (`listener`).
+// it has learned the user's or the user named someone (and when one of them arrives), a light
+// coming on, and everyday things coming into view. Each place's camera is checked while the
+// place is watched (`listener`).
 
 export interface SightParts {
   vision: VisionConfig;
@@ -46,6 +55,8 @@ export interface SightParts {
 export interface Sight {
   /** Tells the user from others on camera by face, once it has learned theirs. */
   faces(): FacesInView | undefined;
+  /** The people the user named, whose faces Varys remembers when asked. */
+  people: People;
   /** Why Varys can't tell faces apart, when it can't; for `varys learn face`. */
   facesOff(): string;
   /** The face models are still downloading. */
@@ -83,10 +94,18 @@ export async function startSight(parts: SightParts): Promise<Sight> {
   let facesOff = `Telling faces apart is off: "vision.faces.enabled" is false in ${parts.configFile}.`;
   /** The face models are still downloading. */
   let facesLoading = false;
+  // Made even with faces off, so that the user can still have Varys forget someone.
+  const peopleFile = join(parts.home, peopleFileName);
+  const people = createPeople({
+    file: peopleFile,
+    people: await loadPeople(peopleFile),
+    trace: faceTrace,
+  });
   if (vision.faces.enabled) {
     const file = join(parts.home, faceFileName);
     faces = createFacesInView(
       createYourFace({ file, samples: await loadFaceSamples(file), trace: faceTrace }),
+      people,
     );
   }
   /** Fetches the face models after start, when they are missing; set once the detector runs. */
@@ -172,6 +191,8 @@ export async function startSight(parts: SightParts): Promise<Sight> {
       goneAfterMs: vision.objects.goneAfterSeconds * 1000,
     });
     thingsInView = (place) => things.inView(place);
+    // Someone the user named coming into view, for routines and waits on `anna_arrived`.
+    const arrivals = createArrivals();
     // A place that switches to another camera sees another room: that isn't a light coming on,
     // and what is in view there was already there.
     const stopCameraMoves = parts.places.onChange(() => {
@@ -187,10 +208,15 @@ export async function startSight(parts: SightParts): Promise<Sight> {
       onDetection: (deviceId, detection) => {
         for (const listener of detectionListeners) listener(deviceId, detection);
         latest.set(deviceId, detection);
-        faces?.saw(deviceId, detection.faces ?? [], Date.now());
+        const at = Date.now();
+        faces?.saw(deviceId, detection.faces ?? [], at);
+        // Unlike things, always: the user named these few people to know when they come.
+        for (const face of arrivals.observe(deviceId, faces?.named(deviceId, at) ?? [], at)) {
+          const event = arrivalEvent(face, deviceId, at);
+          if (event !== undefined) parts.bus.publish(event);
+        }
         // The detector measured the picture's brightness while it had it decoded.
         if (detection.brightness !== undefined) lights.observe(deviceId, detection.brightness);
-        const at = Date.now();
         const changes = things.observe(deviceId, detection.objects ?? [], at);
         // Only what something waits for, so a busy room doesn't flood the log and routines.
         const wanted = changes.length === 0 ? [] : (parts.app()?.waitingFor() ?? []);
@@ -263,6 +289,7 @@ export async function startSight(parts: SightParts): Promise<Sight> {
 
   return {
     faces: () => faces,
+    people,
     facesOff: () => facesOff,
     facesLoading: () => facesLoading,
     seesPeople: () => seesPeople,

@@ -644,6 +644,7 @@ async function runVarys(
     listeners,
     agents: agentMap,
     sounds,
+    people: () => sight.people.names(),
     attachFrame: async (deviceId) => {
       const { frame, release } = await attachFrame(vision.look, {
         frames: server.frames,
@@ -669,6 +670,7 @@ async function runVarys(
         ? { off: sight.facesOff() }
         : { faces, loading: sight.facesLoading() };
     },
+    people: sight.people,
     conductor,
     places: () =>
       server.places.list().map((place) => ({
@@ -844,6 +846,8 @@ async function runVarys(
             what: request.what,
             place: request.place,
             say: request.say,
+            name: request.name,
+            forget: request.forget,
           },
           onUpdate,
           signal,

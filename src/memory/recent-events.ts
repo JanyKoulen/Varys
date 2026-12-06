@@ -2,6 +2,7 @@ import { clockTime } from "../core/clock.js";
 import type { VarysEvent } from "../core/events.js";
 import { writePrivateFile } from "../core/files.js";
 import { objectEventText } from "../core/objects.js";
+import { personEventText } from "../core/people.js";
 import { soundKind, soundStoppedAfter, soundSureness, stoppedSound } from "../core/sounds.js";
 import { errorMessage } from "../core/unknown.js";
 
@@ -80,7 +81,10 @@ export function describeEvent(event: VarysEvent): string {
         const words = soundKind(stopped)?.words ?? stopped.replaceAll("_", " ");
         return `${words} stopped (${event.name}${where}${after === undefined ? "" : `, ${after}`})`;
       }
-      const seen = event.source === "camera" ? objectEventText(event.name, event.data) : undefined;
+      const seen =
+        event.source === "camera"
+          ? (objectEventText(event.name, event.data) ?? personEventText(event.name, event.data))
+          : undefined;
       if (seen !== undefined) {
         const where = event.deviceId === undefined ? "" : ` on ${event.deviceId}`;
         const detail = seen.detail === undefined ? "" : `, ${seen.detail}`;

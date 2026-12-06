@@ -11,9 +11,10 @@ import {
 import { clockTime } from "../core/clock.js";
 import { defined } from "../core/defined.js";
 import { customEventNameProblem } from "../core/events.js";
+import { personArrivedEvent, personNameSchema } from "../core/people.js";
 import { soundEventNames } from "../core/sounds.js";
 import { errorMessage } from "../core/unknown.js";
-import { spokenLessonWords } from "../senses/lesson-words.js";
+import { spokenLessonWords, spokenPersonLessonWords } from "../senses/lesson-words.js";
 
 // Varys's MCP tools. Each one is defined once: its arguments are a zod schema, which both checks
 // a call and becomes the JSON Schema an agent sees in `tools/list`.
@@ -517,14 +518,14 @@ const ask = tool({
 const learn = tool({
   name: "learn",
   annotations: {
-    title: "Learn the user's voice or face",
+    title: "Learn the user's voice or face, or someone's face",
     readOnlyHint: false,
     destructiveHint: true,
     idempotentHint: false,
     openWorldHint: false,
   },
   description:
-    "Learn the user's voice or face now, when they ask for it (\"learn my voice\", \"remember my face\") or say Varys doesn't recognise them or keeps missing that it's them talking. Varys says `say` out loud, then listens to the user talk for a few seconds (voice) or looks at them through the camera (face), and plays a tone when it has enough. It replaces what Varys knew of that before. Takes 10 to 60 seconds; end your turn afterwards with a few words on how it went. Only the user's own voice and face are learned, kept as numbers, never as recordings or pictures.",
+    'Learn the user\'s voice or face now, when they ask for it ("learn my voice", "remember my face") or say Varys doesn\'t recognise them or keeps missing that it\'s them talking. Varys says `say` out loud, then listens to the user talk for a few seconds (voice) or looks at them through the camera (face), and plays a tone when it has enough. It replaces what Varys knew of that before. Takes 10 to 60 seconds; end your turn afterwards with a few words on how it went. With `name`, it learns the face of someone else the user names, with them in front of the camera ("this is Anna, remember her face"), so the now tool says when they are in view and <name>_arrived (e.g. anna_arrived) fires when one arrives; call it only when the user asks. `forget: true` with a name forgets that person\'s face ("forget Anna"). Voices and faces are kept on this computer as numbers, never as recordings or pictures.',
   args: z.object({
     what: z.enum(["voice", "face"]),
     say: z
@@ -541,14 +542,29 @@ const learn = tool({
       .max(64)
       .optional()
       .describe("The place's name; omit for where the user is"),
+    name: personNameSchema
+      .optional()
+      .describe(
+        "Someone the user names, by first name, e.g. Anna: learns their face (what: face), not the user's. Relearning a name replaces it.",
+      ),
+    forget: z
+      .boolean()
+      .optional()
+      .describe("With name: forget that person's face instead of learning it"),
   }),
   audience: "everyone",
   async run(args, client, { signal, progress }) {
+    const name = args.name;
+    const whose = name === undefined ? `the user's ${args.what}` : `${name}'s face`;
     const lesson = await client.learn(
       {
         what: args.what,
-        say: args.say ?? spokenLessonWords[args.what],
-        ...defined({ place: args.place }),
+        say:
+          args.forget === true
+            ? undefined
+            : (args.say ??
+              (name === undefined ? spokenLessonWords[args.what] : spokenPersonLessonWords(name))),
+        ...defined({ place: args.place, name, forget: args.forget }),
       },
       progress === undefined
         ? undefined
@@ -558,16 +574,19 @@ const learn = tool({
             const line =
               update.note ??
               (update.started
-                ? `${doing} the user's ${args.what}: ${update.samples} of ${update.needed} ${unit}`
-                : `Getting ready to learn the user's ${args.what}`);
+                ? `${doing} ${whose}: ${update.samples} of ${update.needed} ${unit}`
+                : `Getting ready to learn ${whose}`);
             progress.report(line, update.samples, update.needed);
           },
       signal,
     );
+    if (lesson.forgot === true) return text(`${lesson.text} Tell the user in a few words.`);
+    if (!lesson.learned)
+      return text(`${lesson.text} (Varys's words to the user; say it in a few words.)`);
     return text(
-      lesson.learned
+      name === undefined
         ? `Learned the user's ${lesson.what} from ${lesson.samples} samples, in place of what Varys knew before. Varys played a tone when it had enough; tell the user in a few words.`
-        : `${lesson.text} (Varys's words to the user; say it in a few words.)`,
+        : `Learned ${whose} from ${lesson.samples} samples, in place of any face Varys knew by that name. From now on, the now tool says when ${name} is in view, and ${personArrivedEvent(name)} fires when a camera sees ${name} arrive, for when and routines. Varys played a tone when it had enough; tell the user in a few words.`,
     );
   },
 });
@@ -633,7 +652,7 @@ const when = tool({
     destructiveHint: false,
     openWorldHint: false,
   },
-  description: `Wait once for something Varys can sense, using no tokens while waiting, then act on it: "tell me when the doorbell rings", or "when I'm back at my desk, walk me through the diff" (person_entered). When it happens, Varys says the say line; in a session the user opened, it messages this session so it can carry on; and given an action, it runs the default agent once with the user's own tools to do it, e.g. "when Anna gets here, text her that the door is open" or "when the doorbell rings, check the camera and tell me if it's a delivery", and says its answer. End your turn after calling it. For every time something happens, write a routine instead (the varys skill says how). Events: person_entered (someone comes in, such as the user back at their desk), person_left (the room empties), lights_on, a sound (${soundEventNames.join(", ")}), any other everyday sound by its name in snake_case, e.g. microwave_oven, vacuum_cleaner, water_tap, printer or music (it fires when the sound starts), a sound stopping as <sound>_stopped, e.g. music_stopped, dog_barking_stopped or vacuum_cleaner_stopped for "tell me when the dog stops barking" (it fires about 30 s after the sound was last heard), an everyday thing coming into camera view as <thing>_appeared or the last one leaving as <thing>_gone, e.g. cat_appeared, car_appeared, cell_phone_gone (things the camera knows: the 79 COCO kinds such as dog, bicycle, cup, bottle, laptop, book, dining_table; an extra one coming also counts, so with one car parked a second fires car_appeared), or a custom event. Waits belong to Varys, not to this session: they outlast it, and now lists them. When the user calls one off ("never mind the doorbell"), call when with that event and cancel: true, even if another session started it.`,
+  description: `Wait once for something Varys can sense, using no tokens while waiting, then act on it: "tell me when the doorbell rings", or "when I'm back at my desk, walk me through the diff" (person_entered). When it happens, Varys says the say line; in a session the user opened, it messages this session so it can carry on; and given an action, it runs the default agent once with the user's own tools to do it, e.g. "when Anna gets here, text her that the door is open" or "when the doorbell rings, check the camera and tell me if it's a delivery", and says its answer. End your turn after calling it. For every time something happens, write a routine instead (the varys skill says how). Events: person_entered (someone comes in, such as the user back at their desk), person_left (the room empties), lights_on, a sound (${soundEventNames.join(", ")}), any other everyday sound by its name in snake_case, e.g. microwave_oven, vacuum_cleaner, water_tap, printer or music (it fires when the sound starts), a sound stopping as <sound>_stopped, e.g. music_stopped, dog_barking_stopped or vacuum_cleaner_stopped for "tell me when the dog stops barking" (it fires about 30 s after the sound was last heard), an everyday thing coming into camera view as <thing>_appeared or the last one leaving as <thing>_gone, e.g. cat_appeared, car_appeared, cell_phone_gone (things the camera knows: the 79 COCO kinds such as dog, bicycle, cup, bottle, laptop, book, dining_table; an extra one coming also counts, so with one car parked a second fires car_appeared), someone whose face the user had Varys learn (learn with a name) coming into view as <name>_arrived, e.g. anna_arrived, or a custom event. Waits belong to Varys, not to this session: they outlast it, and now lists them. When the user calls one off ("never mind the doorbell"), call when with that event and cancel: true, even if another session started it.`,
   args: z.object({
     event: z.string().min(1).max(64).describe("e.g. doorbell or person_entered"),
     say: z

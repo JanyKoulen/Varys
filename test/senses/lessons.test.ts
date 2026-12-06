@@ -9,6 +9,7 @@ import {
   type LessonsParts,
   type LessonUpdate,
 } from "../../src/senses/lessons.js";
+import { createPeople } from "../../src/vision/people.js";
 import { createYourFace } from "../../src/vision/your-face.js";
 import type { Utterance } from "../../src/voice/hearing.js";
 import { createYourVoice, type Embedder } from "../../src/voice/your-voice.js";
@@ -56,13 +57,19 @@ function setup(overrides: Partial<LessonsParts> = {}) {
     now: () => new Date(clock),
     save: async () => {},
   });
-  const faces = createFacesInView(face);
+  const people = createPeople({
+    file: "people.json",
+    now: () => new Date(clock),
+    save: async () => {},
+  });
+  const faces = createFacesInView(face, people);
   const said: [string, string][] = [];
   const tones: string[] = [];
   const logged: string[] = [];
   const lessons = createLessons({
     voice: () => voice,
     faces: () => ({ faces, loading: false }),
+    people,
     conductor,
     places: () => [home, garage],
     say: async (text, place) => {
@@ -80,6 +87,7 @@ function setup(overrides: Partial<LessonsParts> = {}) {
     voice,
     face,
     faces,
+    people,
     said,
     tones,
     logged,
@@ -288,6 +296,54 @@ describe("lessons", () => {
     expect(desk.tones).toEqual(["home"]);
   });
 
+  it("learns the face of someone the user names, beside the user, and forgets it", async () => {
+    const desk = setup();
+    // The user's face, from samples a minute apart.
+    for (let i = 0; i < 3; i++) {
+      desk.face.learn(faceOf(1));
+      desk.pass(60_000);
+    }
+    expect(desk.face.ready()).toBe(true);
+    const { giving, updates } = await started(desk.lessons, {
+      what: "face",
+      name: "Anna",
+      say: "Anna, look at the camera.",
+    });
+    desk.faces.saw("home", [seen(1)], desk.at());
+    desk.faces.saw("home", [seen(1), seen(2), seen(3)], desk.at());
+    desk.faces.saw("home", [seen(1), seen(2, { size: 40 })], desk.at());
+    for (let i = 0; i < 5; i++) {
+      desk.pass(600);
+      desk.faces.saw("home", [seen(1), seen(2)], desk.at());
+    }
+    expect(await giving).toMatchObject({
+      learned: true,
+      text: "Varys knows Anna's face now: it can tell when Anna is on camera.",
+    });
+    expect(updates.map((update) => update.note).slice(1, 4)).toEqual([
+      "Only your face is in view: Anna should look at the camera.",
+      "More than one face in view: only Anna, please.",
+      "Anna's face is too small to learn: Anna should come closer.",
+    ]);
+    expect(desk.people.names()).toEqual(["Anna"]);
+    // The user is still the user, and Anna is Anna.
+    expect(desk.faces.describe("home", desk.at())).toMatch(
+      /^Varys recognizes Anna's face \(\d+% sure\) and the user's face, facing the camera\.$/,
+    );
+    expect(desk.logged).toContain("learned Anna's face on purpose (5 samples)");
+
+    expect(
+      await desk.lessons.give({ what: "face", name: "anna", forget: true }, () => {}, signal()),
+    ).toMatchObject({ forgot: true, text: "Varys forgot Anna's face." });
+    expect(desk.people.names()).toEqual([]);
+    await expect(
+      desk.lessons.give({ what: "face", name: "Anna", forget: true }, () => {}, signal()),
+    ).rejects.toThrow("Varys doesn't remember anyone's face but the user's");
+    await expect(
+      desk.lessons.give({ what: "voice", name: "Anna" }, () => {}, signal()),
+    ).rejects.toThrow("Varys learns only the user's own voice.");
+  });
+
   it("waits for face recognition to download, and says when the camera sent nothing", async () => {
     let loading = true;
     const desk = setup({ faceMs: 100 });
@@ -311,6 +367,8 @@ describe("lessons", () => {
     expect(result.text).toContain("the camera in Home sent nothing");
   });
 });
+
+const signal = () => new AbortController().signal;
 
 describe("faceProblem", () => {
   it("passes one close face, head on", () => {

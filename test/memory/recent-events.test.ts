@@ -100,6 +100,13 @@ describe("describeEvent", () => {
       "saw a cat come into view (cat_appeared on home)",
     );
     expect(seen("car_gone")).toBe("saw the last car leave the view (car_gone on home)");
+    expect(seen("asa_arrived", "Åsa, 82% sure")).toBe(
+      "saw Åsa arrive (asa_arrived on home, 82% sure)",
+    );
+    // Data that names someone else isn't taken for who arrived.
+    expect(seen("asa_arrived", "Ben, 82% sure")).toBe(
+      'the asa_arrived event came from camera (on home): "Ben, 82% sure"',
+    );
   });
 
   it("quotes and shortens transcripts", () => {

@@ -42,6 +42,11 @@ Any other `on:` value of lowercase letters, digits, `_` or `-` is a custom event
   `cell_phone`, `laptop`, `dining_table`): one came into view, or one more joined those there;
   or no frame has shown one for ten seconds. Like `lights_on` they carry the place, so
   `attach_frame: true` shows it. Varys sends them only while a routine or a wait names them.
+- `<name>_arrived` comes from Varys too, for someone whose face the user had Varys learn
+  (`learn` with a name): `anna_arrived` when a camera recognizes Anna, and hasn't seen her in
+  that place in the last ten minutes. The name is lowercase, with accents dropped and spaces
+  as `_` (`Åsa` is `asa_arrived`, `Mary Jane` is `mary_jane_arrived`). It carries the place
+  and how sure Varys was (`Anna, 82% sure`), and is always sent, so recent events show it.
 - `doorbell`, `knock`, `smoke_alarm`, `alarm_clock`, `phone_ringing`, `baby_crying`,
   `dog_barking`, `cat_meowing`, `glass_breaking` and `siren` come from Varys too: a
   microphone heard that sound. A small model on the computer listens to two seconds at a

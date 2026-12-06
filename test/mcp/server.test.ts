@@ -799,6 +799,32 @@ describe("MCP handler", () => {
     ).toMatchObject({ result: { isError: true } });
   });
 
+  it("learns the face of someone the user names, in Varys's words to them", async () => {
+    const { client, calls } = fakeClient();
+    const handle = createMcpHandler({ client, version: "0", userSession: false });
+    await handle(
+      call(1, "tools/call", { name: "learn", arguments: { what: "face", name: "Anna" } }),
+    );
+    expect(calls).toEqual([
+      [
+        "learn",
+        {
+          what: "face",
+          name: "Anna",
+          say: "Anna, look at the camera for a few seconds, until you hear the tone.",
+        },
+      ],
+    ]);
+    expect(
+      await handle(
+        call(2, "tools/call", {
+          name: "learn",
+          arguments: { what: "face", name: "anna_arrived; ls" },
+        }),
+      ),
+    ).toMatchObject({ result: { isError: true } });
+  });
+
   it("calls the tools through the control client", async () => {
     const { client, calls } = fakeClient();
     const handle = createMcpHandler({ client, version: "0" });

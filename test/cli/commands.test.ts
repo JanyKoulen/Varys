@@ -754,6 +754,23 @@ describe("varys commands", () => {
     expect(result.err).toBe("! No camera is on.");
   });
 
+  it("learns or forgets the face of someone the user names", async () => {
+    const { client, calls } = fakeClient();
+    const learning = await exec(["learn", "--name", " Anna "], { client });
+    expect(learning.out).toContain("Have Anna look at the camera for a few seconds");
+    expect(learning.err).toBe("! No camera is on.");
+    await exec(["learn", "face", "--forget", "Anna"], { client });
+    expect(calls.map((call) => call[1])).toEqual([
+      { what: "face", name: "Anna" },
+      { what: "face", name: "Anna", forget: true },
+    ]);
+    expect(await exec(["learn", "voice", "--name", "Аня"], { client })).toMatchObject({
+      code: 2,
+      err: "! write the name in Latin letters, e.g. Anna",
+    });
+    expect((await exec(["learn", "--name", "Anna", "--forget", "Ben"], { client })).code).toBe(2);
+  });
+
   it("stops after the first lesson when Varys isn't running", async () => {
     const { client, calls } = fakeClient({ failWith: new NotRunningError() });
     const result = await exec(["learn"], { client });

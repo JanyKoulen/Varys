@@ -182,6 +182,8 @@ export interface AppParts {
   /** Writes words to an open session's inbox; by default, through the session's agent. */
   sendToSession?: SendToInbox;
   attachFrame?: FrameAttacher;
+  /** The names of the people the user named, for `when` on one arriving, e.g. `anna_arrived`. */
+  people?: () => readonly string[];
   /** Which sound an event name is, for `when`, e.g. "Microwave oven" for `microwave_oven`. */
   sounds?: {
     heardAs(name: string): string | undefined;
@@ -687,6 +689,7 @@ export function createApp(parts: AppParts): App {
   // "Tell me when the doorbell rings": waits that cost nothing until they happen.
   const waits = createWaits({
     sounds: parts.sounds,
+    people: parts.people,
     places: parts.places,
     agents,
     deliverTo,

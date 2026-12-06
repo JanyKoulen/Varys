@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import { z } from "zod";
 import { retryFileName, type VarysPaths } from "../core/paths.js";
+import { personNameSchema } from "../core/people.js";
 import { maxLookBackMinutes } from "../senses/moment.js";
 import { screenStepSchema } from "../sensors/screen-control.js";
 
@@ -470,13 +471,17 @@ export const viewStateSchema = z.object({
     .optional(),
 });
 const lessonKind = z.enum(["voice", "face"]);
-/** Learns the user's voice or face now. The answer is one JSON line per update, then the result. */
+/** Learns the user's voice or face now, or the face of someone they name. The answer is one JSON line per update, then the result. */
 export const learnRequestSchema = z.object({
   what: lessonKind,
   /** The place's id or name; omitted means where the user last spoke. */
   place: z.string().min(1).max(64).optional(),
   /** Said out loud first, e.g. what to do; omitted means Varys says nothing. */
   say: z.string().min(1).max(300).optional(),
+  /** Someone the user names: a face lesson learns their face, not the user's. */
+  name: personNameSchema.optional(),
+  /** Forgets the face of the person named, rather than learning it. */
+  forget: z.boolean().optional(),
 });
 const lessonUpdateSchema = z.object({
   what: lessonKind,
@@ -488,8 +493,9 @@ const lessonUpdateSchema = z.object({
 const lessonResultSchema = z.object({
   what: lessonKind,
   learned: z.boolean(),
+  forgot: z.boolean().optional(),
   samples: z.number().int().min(0),
-  needed: z.number().int().min(1),
+  needed: z.number().int().min(0),
   text: z.string(),
 });
 /** One line of `/learn`'s answer. */

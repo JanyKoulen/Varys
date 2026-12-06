@@ -1,10 +1,13 @@
 import type { FaceBox, SeenFace } from "../core/providers.js";
+import { listed } from "../core/words.js";
 import { facingTurn } from "../vision/faces.js";
+import type { NamedFace, People } from "../vision/people.js";
 import { type FaceLesson, learnMaxTurn, learnMinSize, type YourFace } from "../vision/your-face.js";
 
 // Who the cameras see: the faces in each camera's latest frames, told apart from the user's
-// face once Varys has learned it. Sessions hear it through `now`, so they know whether it is
-// the user at the desk without looking at a picture.
+// face once Varys has learned it, and named when they are people the user asked Varys to
+// remember. Sessions hear it through `now`, so they know whether it is the user at the desk,
+// or who else is there, without looking at a picture.
 
 interface Sighting {
   at: number;
@@ -28,6 +31,8 @@ export interface FacesInView {
   userSpoke(deviceId: string, since: number, now: number): string | undefined;
   /** Who is in view on this camera, in a sentence, when Varys can tell. */
   describe(deviceId: string, now: number): string | undefined;
+  /** The people the user named in this camera's latest frame, most alike first. */
+  named(deviceId: string, now: number): NamedFace[];
   /** "you, facing the camera", for the verbose camera line. */
   brief(deviceId: string, now: number): string | undefined;
   /**
@@ -41,6 +46,8 @@ export interface FacesInView {
   boxes(deviceId: string, now: number): { box: FaceBox; you: boolean }[];
   /** Whether Varys knows the user's face yet. */
   ready(): boolean;
+  /** The face is the user's, once Varys knows it, rather than someone the user named. */
+  isYou(embedding: readonly number[]): boolean;
   /** Starts learning the user's face anew, from them looking at a camera when asked. */
   lesson(): FaceLesson;
   /** Calls `listener` with the faces in each new frame from this camera, until unsubscribed. */
@@ -53,14 +60,19 @@ export interface FacesInView {
 
 interface Who {
   you: boolean;
-  /** Faces Varys could tell aren't the user's. */
+  /** People the user named, each once, most alike first. */
+  named: NamedFace[];
+  /** Faces Varys could tell aren't the user's, nor anyone it knows. */
   others: number;
   /** Faces too small or turned away to tell. */
   unclear: number;
   facing: boolean;
 }
 
-export function createFacesInView(yourFace: YourFace): FacesInView {
+/** "82% sure". */
+const sure = (score: number) => `${Math.round(score * 100)}% sure`;
+
+export function createFacesInView(yourFace: YourFace, people?: People): FacesInView {
   const sightings = new Map<string, Sighting[]>();
   const watchers = new Map<string, Set<(faces: readonly SeenFace[], at: number) => void>>();
 
@@ -69,22 +81,45 @@ export function createFacesInView(yourFace: YourFace): FacesInView {
     return last !== undefined && now - last.at <= freshMs ? last : undefined;
   };
 
+  /**
+   * Whose this face is: the user's, someone the user named, or nobody Varys knows. A face like
+   * both the user's and a named person's is whoever it is more like.
+   */
+  const whose = (embedding: readonly number[]): "you" | NamedFace | undefined => {
+    const named = people?.match(embedding);
+    if (
+      yourFace.isYou(embedding) &&
+      (named === undefined || yourFace.score(embedding) >= named.score)
+    ) {
+      return "you";
+    }
+    return named;
+  };
+
   const who = (sighting: Sighting): Who => {
     let you = false;
     let facing = false;
     let others = 0;
     let unclear = 0;
+    const named = new Map<string, NamedFace>();
     for (const face of sighting.faces) {
-      if (face.embedding === undefined) unclear++;
-      else if (!you && yourFace.isYou(face.embedding)) {
+      if (face.embedding === undefined) {
+        unclear++;
+        continue;
+      }
+      const it = whose(face.embedding);
+      if (it === "you" && !you) {
         you = true;
         facing = Math.abs(face.turn) <= facingTurn;
+      } else if (it !== undefined && it !== "you" && !named.has(it.name)) {
+        named.set(it.name, it);
       } else others++;
     }
-    return { you, others, unclear, facing };
+    const sorted = [...named.values()].sort((a, b) => b.score - a.score);
+    return { you, named: sorted, others, unclear, facing };
   };
 
-  const people = (count: number) => (count === 1 ? "1 other person" : `${count} other people`);
+  const others = (count: number) => (count === 1 ? "1 other person" : `${count} other people`);
 
   return {
     saw(deviceId, faces, at) {
@@ -116,38 +151,54 @@ export function createFacesInView(yourFace: YourFace): FacesInView {
       if (best === undefined) {
         return "didn't learn your face: it was too far away or turned from the camera";
       }
+      const it = whose(best.embedding);
+      if (it !== undefined && it !== "you") {
+        return `didn't learn your face: the face in view is ${it.name}'s`;
+      }
       return yourFace.learn(best.embedding).note;
     },
     describe(deviceId, now) {
-      if (!yourFace.ready()) return undefined;
       const sighting = latest(deviceId, now);
       if (sighting === undefined || sighting.faces.length === 0) return undefined;
-      const { you, others, unclear, facing } = who(sighting);
-      if (you) {
-        const turned = facing ? "facing the camera" : "turned away from the camera";
-        return others + unclear === 0
-          ? `Varys recognizes the user's face, ${turned}.`
-          : `Varys recognizes the user's face, ${turned}, with ${people(others + unclear)}.`;
+      const { you, named, others: rest, unclear, facing } = who(sighting);
+      const turned = facing ? "facing the camera" : "turned away from the camera";
+      const withOthers = rest + unclear === 0 ? "" : `, with ${others(rest + unclear)}`;
+      if (named.length > 0) {
+        // The user last: "the user's face, facing the camera" reads as one.
+        const faces = [
+          ...named.map((each) => `${each.name}'s face (${sure(each.score)})`),
+          ...(you ? [`the user's face, ${turned}`] : []),
+        ];
+        return `Varys recognizes ${listed(faces)}${withOthers}.`;
       }
-      if (others > 0) {
-        return others + unclear === 1
+      if (!yourFace.ready()) return undefined;
+      if (you) return `Varys recognizes the user's face, ${turned}${withOthers}.`;
+      if (rest > 0) {
+        return rest + unclear === 1
           ? "Varys doesn't recognize the face in view: it isn't the user."
           : "Varys doesn't recognize the user among the faces in view.";
       }
       return undefined;
+    },
+    named(deviceId, now) {
+      const sighting = latest(deviceId, now);
+      return sighting === undefined ? [] : who(sighting).named;
     },
     brief(deviceId, now) {
       const sighting = latest(deviceId, now);
       if (sighting === undefined) return undefined;
       const count = sighting.faces.length;
       if (count === 0) return "no face";
+      const { you, named, others: rest, unclear, facing } = who(sighting);
+      const names = named.map((each) => each.name);
       if (!yourFace.ready()) {
-        return `${count === 1 ? "1 face" : `${count} faces`}, learning yours (${yourFace.samples()} of 3)`;
+        const faces = `${count === 1 ? "1 face" : `${count} faces`}${names.length === 0 ? "" : ` (${listed(names)})`}`;
+        return `${faces}, learning yours (${yourFace.samples()} of 3)`;
       }
-      const { you, others, unclear, facing } = who(sighting);
       const parts: string[] = [];
       if (you) parts.push(facing ? "you, facing the camera" : "you, turned away");
-      if (others > 0) parts.push(others === 1 ? "1 other face" : `${others} other faces`);
+      parts.push(...names);
+      if (rest > 0) parts.push(rest === 1 ? "1 other face" : `${rest} other faces`);
       if (unclear > 0)
         parts.push(
           unclear === 1 ? "1 face too small to tell" : `${unclear} faces too small to tell`,
@@ -167,16 +218,13 @@ export function createFacesInView(yourFace: YourFace): FacesInView {
       let found = false;
       return sighting.faces.flatMap((face) => {
         if (face.box === undefined) return [];
-        const you =
-          !found &&
-          yourFace.ready() &&
-          face.embedding !== undefined &&
-          yourFace.isYou(face.embedding);
+        const you = !found && face.embedding !== undefined && whose(face.embedding) === "you";
         if (you) found = true;
         return [{ box: face.box, you }];
       });
     },
     ready: () => yourFace.ready(),
+    isYou: (embedding) => whose(embedding) === "you",
     lesson: () => yourFace.lesson(),
     watch(deviceId, listener) {
       const set = watchers.get(deviceId) ?? new Set();

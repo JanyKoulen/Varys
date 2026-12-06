@@ -24,7 +24,15 @@ describe("waits", () => {
     lines: string[] = [],
     acted: { routine: Routine; event: VarysEvent; about: string }[] = [],
   ) {
-    const parts: WaitsParts = {
+    return createWaits(partsFor(said, lines, acted));
+  }
+
+  function partsFor(
+    said: string[],
+    lines: string[],
+    acted: { routine: Routine; event: VarysEvent; about: string }[] = [],
+  ): WaitsParts {
+    return {
       agents: { get: () => undefined },
       deliverTo: async () => ({ sent: true }),
       speak: async (text) => {
@@ -40,7 +48,6 @@ describe("waits", () => {
       now: () => clock,
       file,
     };
-    return createWaits(parts);
   }
 
   const doorbell = {
@@ -96,6 +103,17 @@ describe("waits", () => {
     await expect(waits.when({ event: "doorbell", place: "Garage", say: "Door." })).rejects.toThrow(
       "There is no place called Garage; there is living-room.",
     );
+    await waits.saved();
+  });
+
+  it("watches for someone the user named arriving", async () => {
+    const lines: string[] = [];
+    const waits = createWaits({ ...partsFor([], lines), people: () => ["Åsa"] });
+    expect(await waits.when({ event: "asa_arrived", say: "Åsa is here." })).toMatchObject({
+      lookout: "watching for Åsa",
+    });
+    expect(lines).toContain("waiting for asa_arrived (watching for Åsa) for a script, up to 12 h");
+    expect((await waits.when({ event: "ben_arrived", say: "Ben." })).lookout).toBeUndefined();
     await waits.saved();
   });
 

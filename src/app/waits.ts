@@ -7,6 +7,7 @@ import type { ControlHandlers } from "../control/control-server.js";
 import { placeOf, reservedEventNames, type VarysEvent } from "../core/events.js";
 import { writePrivateFile } from "../core/files.js";
 import { nearObjectEvents, objectEventWords } from "../core/objects.js";
+import { personArrivedEvent } from "../core/people.js";
 import { stoppedSound } from "../core/sounds.js";
 import { errorCode, errorMessage } from "../core/unknown.js";
 import type { Routine, Trigger } from "../routines/routine.js";
@@ -28,6 +29,8 @@ export interface WaitsParts {
     soundsNear(name: string): string[];
   };
   places?: Pick<Places, "list">;
+  /** The names of the people the user named, for `when` on one arriving, e.g. `anna_arrived`. */
+  people?: () => readonly string[];
   agents: Pick<AgentRegistry, "get">;
   /** Writes words to an open session's inbox. */
   deliverTo: (inbox: string, text: string) => Promise<InboxResult>;
@@ -125,6 +128,8 @@ export function createWaits(parts: WaitsParts): Waits {
   function lookoutFor(event: string): string | undefined {
     const sees = objectEventWords(event);
     if (sees !== undefined) return `watching for ${sees}`;
+    const person = parts.people?.().find((name) => personArrivedEvent(name) === event);
+    if (person !== undefined) return `watching for ${person}`;
     const hears = parts.sounds?.heardAs(event);
     if (hears !== undefined) return `listening for ${hears}`;
     const sound = stoppedSound(event);

@@ -1,7 +1,9 @@
 import type { Conductor } from "../conversation/conductor.js";
 import type { LessonProgress } from "../core/embeddings.js";
 import type { SeenFace } from "../core/providers.js";
-import { learnMaxTurn, learnMinSize } from "../vision/your-face.js";
+import { listed } from "../core/words.js";
+import type { People } from "../vision/people.js";
+import { type FaceLesson, learnMaxTurn, learnMinSize } from "../vision/your-face.js";
 import type { Utterance } from "../voice/hearing.js";
 import type { YourVoice } from "../voice/your-voice.js";
 import type { FacesInView } from "./faces-in-view.js";
@@ -9,8 +11,10 @@ import type { LessonKind } from "./lesson-words.js";
 
 // Varys learns the user's voice and face by chance as it goes, which can take days. A lesson
 // learns one on purpose in seconds: the user talks for a few seconds, or looks at the camera,
-// when they ask for it (`varys learn`, setup, or an agent's `learn` tool). Only the user's own
-// voice and face are learned, as numbers; nothing is recorded.
+// when they ask for it (`varys learn`, setup, or an agent's `learn` tool). Besides the user's own
+// voice and face, Varys learns the face of someone the user names, only when the user asks, so
+// the camera can say when that person is there. All of it is kept as numbers; nothing is
+// recorded.
 
 export type { LessonKind } from "./lesson-words.js";
 
@@ -23,6 +27,10 @@ export interface LessonRequest {
   place?: string;
   /** Said out loud first, e.g. what to do. Without it Varys says nothing, as in the terminal. */
   say?: string;
+  /** Someone the user names, e.g. "Anna": a face lesson learns theirs, not the user's. */
+  name?: string;
+  /** Forgets the face of the person named, rather than learning it. */
+  forget?: boolean;
 }
 
 /** How a lesson is going. */
@@ -39,6 +47,8 @@ export interface LessonUpdate {
 export interface LessonResult {
   what: LessonKind;
   learned: boolean;
+  /** Varys forgot the face of the person named, as asked. */
+  forgot?: boolean;
   samples: number;
   needed: number;
   /** What happened, in a sentence for the user. */
@@ -58,6 +68,8 @@ export interface LessonsParts {
   voice(): YourVoice | { off: string };
   /** The faces the cameras see, `loading` while the face models download; or why it's off. */
   faces(): { faces: FacesInView; loading: boolean } | { off: string };
+  /** The people the user named, whose faces Varys remembers when asked. */
+  people?: People;
   /** Takes a place's microphone away from the wake word and conversations for a voice lesson. */
   conductor: Pick<Conductor, "enter">;
   places(): LessonPlace[];
@@ -130,6 +142,43 @@ export function faceProblem(faces: readonly SeenFace[]): string | undefined {
   return undefined;
 }
 
+/** The user's face in this frame, or why it can't be learned from. */
+function yourFaceIn(faces: readonly SeenFace[]): { embedding: number[] } | { problem: string } {
+  const problem = faceProblem(faces);
+  const embedding = faces[0]?.embedding;
+  if (problem !== undefined || embedding === undefined) return { problem: problem ?? "" };
+  return { embedding };
+}
+
+/**
+ * The face of someone the user names, in this frame: the one face that isn't the user's. Or
+ * why it can't be learned from, said to the user, who is there with them.
+ */
+export function personFace(
+  faces: readonly SeenFace[],
+  name: string,
+  isYou: (embedding: readonly number[]) => boolean,
+): { embedding: number[] } | { problem: string } {
+  const theirs = faces.filter((face) => face.embedding === undefined || !isYou(face.embedding));
+  if (theirs.length === 0) {
+    return {
+      problem:
+        faces.length === 0
+          ? `No face in view: ${name} should look at the camera.`
+          : `Only your face is in view: ${name} should look at the camera.`,
+    };
+  }
+  if (theirs.length > 1) return { problem: `More than one face in view: only ${name}, please.` };
+  const face = theirs[0];
+  if (face?.embedding === undefined || face.size < learnMinSize) {
+    return { problem: `${name}'s face is too small to learn: ${name} should come closer.` };
+  }
+  if (Math.abs(face.turn) > learnMaxTurn) {
+    return { problem: `${name} should face the camera, head on.` };
+  }
+  return { embedding: face.embedding };
+}
+
 export function createLessons(parts: LessonsParts): Lessons {
   const now = parts.now ?? (() => Date.now());
   const voiceMs = parts.voiceMs ?? 45_000;
@@ -139,7 +188,12 @@ export function createLessons(parts: LessonsParts): Lessons {
   let lastHeard: string | undefined;
   /** The voice lesson going on, which hears what is said in its place. */
   let listening: { place: string; hear: (utterance: Utterance) => void } | undefined;
-  let running: LessonKind | undefined;
+  /** What the lesson going on learns, e.g. "your voice" or "Anna's face". */
+  let running: string | undefined;
+
+  /** "your face", or "Anna's face". */
+  const whose = (request: LessonRequest) =>
+    request.name === undefined ? `your ${request.what}` : `${request.name}'s ${request.what}`;
 
   const placeFor = (request: LessonRequest): LessonPlace => {
     const all = parts.places();
@@ -160,7 +214,7 @@ export function createLessons(parts: LessonsParts): Lessons {
     const chosen = able.find((place) => place.id === lastHeard) ?? able[0];
     if (chosen === undefined) {
       throw new Error(
-        `No ${role} is on, so Varys can't learn your ${request.what}. Open the console and turn one on.`,
+        `No ${role} is on, so Varys can't learn ${whose(request)}. Open the console and turn one on.`,
       );
     }
     return chosen;
@@ -328,7 +382,8 @@ export function createLessons(parts: LessonsParts): Lessons {
       }
     }
     const faces = sense.faces;
-    const lesson = faces.lesson();
+    const name = request.name;
+    const lesson = name === undefined ? faces.lesson() : personLesson(name);
     let said: string | undefined;
     const update = (note?: string) => {
       // The same frame after frame says nothing new.
@@ -363,10 +418,9 @@ export function createLessons(parts: LessonsParts): Lessons {
       update();
       stopWatching = faces.watch(place.id, (seen) => {
         frames += 1;
-        const problem = faceProblem(seen);
-        const face = seen[0];
-        if (problem !== undefined || face?.embedding === undefined) {
-          update(problem);
+        const face = name === undefined ? yourFaceIn(seen) : personFace(seen, name, faces.isYou);
+        if ("problem" in face) {
+          update(face.problem);
           return;
         }
         update(lesson.see(face.embedding));
@@ -379,21 +433,61 @@ export function createLessons(parts: LessonsParts): Lessons {
         "face",
         progress,
         true,
-        "Varys knows your face now: it can tell you from others on camera.",
+        name === undefined
+          ? "Varys knows your face now: it can tell you from others on camera."
+          : `Varys knows ${name}'s face now: it can tell when ${name} is on camera.`,
       );
     }
+    const face = whose(request);
     if (signal.aborted) {
-      return result("face", progress, false, "Stopped. What Varys knew of your face is unchanged.");
+      return result("face", progress, false, `Stopped. What Varys knew of ${face} is unchanged.`);
     }
     const seconds = Math.round(faceMs / 1000);
+    const tip =
+      name === undefined
+        ? "Look at the camera, alone, close and head on."
+        : `${name} should look at the camera, close and head on, with nobody else but you in view.`;
     return result(
       "face",
       progress,
       false,
       frames === 0
-        ? `Didn't learn your face: the camera in ${place.name} sent nothing in ${seconds} seconds. Check that it is on.`
-        : `Didn't learn your face: it saw ${progress.samples} of ${progress.needed} clear looks in ${seconds} seconds. ${said ?? "Look at the camera, alone, close and head on."}`,
+        ? `Didn't learn ${face}: the camera in ${place.name} sent nothing in ${seconds} seconds. Check that it is on.`
+        : `Didn't learn ${face}: it saw ${progress.samples} of ${progress.needed} clear looks in ${seconds} seconds. ${said ?? tip}`,
     );
+  }
+
+  /** Learns the face of someone the user names, in place of any face known by that name. */
+  function personLesson(name: string): FaceLesson {
+    if (parts.people === undefined) {
+      throw new Error("Varys can't remember other people's faces here.");
+    }
+    return parts.people.lesson(name);
+  }
+
+  /** Forgets the face of someone the user named, when they ask. */
+  function forget(name: string | undefined): LessonResult {
+    if (name === undefined) {
+      throw new Error("Varys forgets only the faces of people the user named: give the name.");
+    }
+    const known = parts.people?.find(name);
+    if (known === undefined || parts.people?.forget(known) !== true) {
+      const names = parts.people?.names() ?? [];
+      throw new Error(
+        names.length === 0
+          ? `Varys doesn't remember anyone's face but the user's, so there is no ${name} to forget.`
+          : `Varys doesn't remember anyone called ${name}. It remembers ${listed(names)}.`,
+      );
+    }
+    parts.log(`forgot ${known}'s face, as asked`);
+    return {
+      what: "face",
+      learned: false,
+      forgot: true,
+      samples: 0,
+      needed: 0,
+      text: `Varys forgot ${known}'s face.`,
+    };
   }
 
   return {
@@ -402,19 +496,25 @@ export function createLessons(parts: LessonsParts): Lessons {
       if (listening?.place === place) listening.hear(utterance);
     },
     async give(request, onUpdate, signal) {
+      if (request.name !== undefined && request.what === "voice") {
+        throw new Error(
+          "Varys learns only the user's own voice. It remembers other people by their face.",
+        );
+      }
+      if (request.forget === true) return forget(request.name);
       if (running !== undefined) {
-        throw new Error(`Varys is learning your ${running} right now. Try again when it's done.`);
+        throw new Error(`Varys is learning ${running} right now. Try again when it's done.`);
       }
       const place = placeFor(request);
-      running = request.what;
+      running = whose(request);
       try {
         const lesson = request.what === "voice" ? voiceLesson : faceLesson;
         const outcome = await lesson(request, place, onUpdate, signal);
         if (request.say !== undefined && !signal.aborted) parts.done?.(place.id);
         parts.log(
           outcome.learned
-            ? `learned your ${outcome.what} on purpose (${outcome.samples} samples)`
-            : `didn't learn your ${outcome.what}: ${outcome.text}`,
+            ? `learned ${whose(request)} on purpose (${outcome.samples} samples)`
+            : `didn't learn ${whose(request)}: ${outcome.text}`,
         );
         return outcome;
       } finally {

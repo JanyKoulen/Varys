@@ -9,7 +9,8 @@ Use this page rather than Varys's source.
   the user's words as a transcript, which can be misheard.
 - **People.** A model on the computer checks the camera a few times a second for a person and
   fires `person_entered` and `person_left`, for anyone. `now` says whether someone is in view,
-  since when, and, once Varys knows the user's face, whether it is them.
+  since when, and, once Varys knows the user's face, whether it is them, and names anyone whose
+  face the user asked Varys to remember.
 - **Light.** `lights_on` when a camera's picture jumps from dark to bright.
 - **Everyday things.** The same model knows the 79 other kinds of the COCO dataset, such as
   `cat`, `dog`, `bird`, `car`, `bicycle`, `cup`, `bottle`, `cell_phone`, `laptop`, `book`,
@@ -44,12 +45,21 @@ saved). If it is still unclear, ask.
 
 ## What it learns
 
-It learns two things, the user's own and nobody else's, kept as numbers, never as audio or
-pictures:
+It learns the user's own voice and face, and the faces of people the user names when they
+ask, all kept on this computer as numbers, never as audio or pictures:
 
 - **The user's voice.** Once Varys knows it, other voices (a TV, a guest) only get through
   with "Hey Varys".
 - **The user's face.** Once Varys knows it, `now` tells the user from others.
+- **Faces of people the user names**, up to 50. Only when the user asks ("this is Anna,
+  remember her face", "remember Anna's face"): call `learn` with `what: "face"` and `name`
+  (a first name) while that person is in front of the camera. Varys asks them to look at the
+  camera, learns the one face in view that isn't the user's, and from then on `now` says
+  "Varys recognizes Anna's face", and Varys fires `anna_arrived` when a camera recognizes
+  Anna and hasn't seen her there in the last ten minutes, for routines and `when` ("did Anna
+  come by?" is in `now` with `minutes` and recent events). Learning a name again replaces it; "forget Anna" is
+  `learn` with `name` and `forget: true`. In a terminal: `varys learn --name Anna` and
+  `varys learn --forget Anna`.
 
 It picks both up by chance as it goes (the voice from "Hey Varys", the face when the user talks
 near the camera, alone, at most once a minute), which can take days. When the user asks you to
@@ -60,7 +70,8 @@ replaces what it knew. Then say in a few words how it went; if it didn't work, t
 why. In a terminal, `varys learn` does both, one after the other.
 
 `varys doctor` says how far it got with each. To forget one, delete `~/.varys/your-voice.json`
-or `~/.varys/your-face.json` while Varys is stopped. `conversation.onlyYourVoice`,
+or `~/.varys/your-face.json` while Varys is stopped; the faces of the people the user named
+are in `~/.varys/people.json`. `conversation.onlyYourVoice`,
 `vision.faces.enabled` and `sounds.enabled` in `~/.varys/config.json` turn these off.
 
 ## What it can't do
@@ -73,9 +84,10 @@ or `~/.varys/your-face.json` while Varys is stopped. `conversation.onlyYourVoice
   "did anyone come by while I was out?" or "did the doorbell ring?", call `now` with
   `minutes` (up to 60): it lists comings and goings, sounds and things seen, with their clock
   times. Anything older is in `recent.md`; if neither has it, say Varys can't tell.
-- The camera's own checks know people, light, the user's face and the COCO things above, not
+- The camera's own checks know people, light, the user's face, the faces of people the user
+  named and the COCO things above, not
   where they are or what they do. For anything else, such as a particular object, gestures
   or what the user holds up, use `look`.
-- It knows one person, the user, and nobody else by name.
+- It knows by face only the user and the people the user asked it to remember.
 - Pictures of the screen are taken only when asked: `watch` with `screen: true`, while the user
   shows you a task to learn.
