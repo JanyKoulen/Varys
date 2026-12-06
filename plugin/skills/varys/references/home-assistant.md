@@ -2,7 +2,8 @@
 
 Contents: what Home Assistant adds; giving the agent the home's lights, locks and switches
 through Home Assistant's own MCP server (Claude Code, Codex); a token of its own; checking it
-works; using it by voice and in routines; Home Assistant's cameras.
+works; using it by voice and in routines; the home's doorbells, sensors and comings and goings
+as Varys events; Home Assistant's cameras.
 
 Only for a user who already runs Home Assistant. Varys doesn't need it, and nobody should
 install it just for Varys. When the user does run it, Home Assistant already reaches devices
@@ -70,6 +71,33 @@ itself without asking. Say so before setting it up. The community
   `person_entered` routine with that grant (see [routines.md](routines.md)).
 - **Locks, alarms, garage doors:** before unlocking, disarming or opening anything, confirm out
   loud with `ask`, even when a routine asks for it. Locking and closing need no question.
+
+## Events from the home
+
+The other way round: Varys's Home Assistant adapter turns what happens in the home into Varys
+events, so a routine runs when the doorbell rings, a door opens or someone comes home, with
+the doorbell camera's picture. It needs the same kind of token as above (the same one works).
+
+1. **Ask what it is for:** which doorbell, sensors or people, and in which place. One device
+   for the whole home is fine; a camera outside gets a place of its own (see
+   [setup.md](setup.md), Places), with only the entities by that door.
+2. **Find the entity ids** with Home Assistant's tools if the agent has them, or ask the user
+   to copy them from Settings, Entities. A doorbell's press is usually an event entity such as
+   `event.front_door_ding`, its camera `camera.front_door`.
+3. **Add it:**
+   `varys devices add adapter "Front door" --adapter home-assistant --url http://homeassistant.local:8123 --token <token> --camera camera.front_door --entities "event.front_door_*,binary_sensor.front_door*"`.
+   Leave out `--entities` for every entity, `--camera` for no picture. The reply says whether
+   it came on, or what it last said (a refused token, nothing at that address).
+4. **Check** with `now`: the device lists the events it can send.
+5. **Make the routine** the user wanted, on one of those events (see [routines.md](routines.md)):
+   `on: doorbell_pressed` with `attach_frame: true` to say who is at the door, `came_home` to
+   greet someone, `door_opened` with `place: outside`.
+
+The events: `doorbell_pressed`, `button_pressed`, `motion`, `person_seen`, `occupied`,
+`door_opened`/`door_closed` (and `window_`, `garage_`, `gate_`), `locked`, `unlocked`,
+`lock_jammed`, `smoke_detected`, `carbon_monoxide_detected`, `gas_detected`, `water_leak`,
+`came_home`, `left_home`. Each one's data names the entity, with its id. The adapter's
+README.md in the Varys folder (`adapters/home-assistant/`) has which entity gives which.
 
 ## Home Assistant's cameras
 

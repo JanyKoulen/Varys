@@ -87,7 +87,8 @@ Read the one that fits the request:
 - [references/devices.md](references/devices.md): walking the user through adding a device of
   any make (phones, Google and Amazon speakers, cameras, microphones), step by step.
 - [references/home-assistant.md](references/home-assistant.md): giving the agent the home's
-  lights, locks and switches through Home Assistant, for a user who runs it.
+  lights, locks and switches through Home Assistant, and its doorbells and sensors as events,
+  for a user who runs it.
 - [references/setup.md](references/setup.md): installing Varys, phones and other devices,
   network cameras, places, and `varys doctor`.
 
