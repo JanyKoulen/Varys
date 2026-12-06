@@ -476,10 +476,12 @@ describe("the speaker", () => {
     places.close();
   });
 
-  it("keeps a speaker the user picks until they move", async () => {
-    const { connect, open } = pool([phone, computer]);
+  it("keeps a speaker the user picks while they stay where they picked it", async () => {
+    const tablet = { id: "t1", name: "Kitchen tablet" };
+    const { connect, open } = pool([phone, computer, tablet]);
     connect("p1");
     connect("computer");
+    connect("t1");
     let clock = 1000;
     const places = open({}, undefined, { now: () => clock });
     places.userAt("computer");
@@ -490,15 +492,35 @@ describe("the speaker", () => {
     clock += 1000;
     places.userAt("computer");
     expect(places.device("home", "speaker")).toEqual(phone);
-    // They pick up the phone, then come back to the computer.
+    // Nor does a break: back at the computer, the pick made there holds.
+    clock += staleMs + 1000;
+    places.userAt("computer");
+    expect(places.device("home", "speaker")).toEqual(phone);
+    // They go to the kitchen, and Varys follows them there.
     clock += 1000;
-    places.userAt("p1");
+    places.userAt("t1");
+    expect(places.device("home", "speaker")).toEqual(tablet);
+    // Back at the computer where they picked the phone: the pick speaks again.
     clock += 1000;
     places.userAt("computer");
-    expect(places.device("home", "speaker")).toEqual(computer);
+    expect(places.device("home", "speaker")).toEqual(phone);
     // Back on automatic, the speaker follows them at once.
     await places.choose("speaker", undefined);
     expect(places.device("home", "speaker")).toEqual(computer);
+    places.close();
+  });
+
+  it("listens where the user went, too", () => {
+    const { connect, open } = pool([computer, phone]);
+    connect("computer");
+    connect("p1");
+    const places = open();
+    places.microphones.onAudio("home", () => {});
+    expect(places.device("home", "microphone")).toEqual(computer);
+    places.userAt("p1");
+    expect(places.device("home", "microphone")).toEqual(phone);
+    places.userAt("computer");
+    expect(places.device("home", "microphone")).toEqual(computer);
     places.close();
   });
 

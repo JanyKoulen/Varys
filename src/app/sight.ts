@@ -40,7 +40,7 @@ export interface SightParts {
   /** config.json, named when a setting turned something off. */
   configFile: string;
   frames: FrameSource;
-  places: Pick<Places, "ids" | "onChange">;
+  places: Pick<Places, "ids" | "onChange" | "device">;
   frameStats: (deviceId: string) => FrameStats | undefined;
   bus: Pick<EventBus, "publish">;
   verbose: boolean;
@@ -195,8 +195,13 @@ export async function startSight(parts: SightParts): Promise<Sight> {
     const arrivals = createArrivals();
     // A place that switches to another camera sees another room: that isn't a light coming on,
     // and what is in view there was already there.
+    const cameraOf = (place: string) => parts.places.device(place, "camera")?.id;
+    const placeCameras = new Map(parts.places.ids().map((place) => [place, cameraOf(place)]));
     const stopCameraMoves = parts.places.onChange(() => {
       for (const place of parts.places.ids()) {
+        const camera = cameraOf(place);
+        if (placeCameras.has(place) && placeCameras.get(place) === camera) continue;
+        placeCameras.set(place, camera);
         lights.forget(place);
         things.forget(place);
       }

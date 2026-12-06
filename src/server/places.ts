@@ -456,8 +456,11 @@ export function createPlaces(options: PlacesOptions): Places {
   const log = options.log ?? (() => {});
   const now = options.now ?? Date.now;
   const whereabouts = createWhereabouts();
-  /** When the user last picked each place's speaker: being where they were then doesn't undo it. */
-  const pickedAt = new Map<string, number>();
+  /**
+   * When the user last picked each place's speaker, and where they were then: being there
+   * doesn't undo it, even after a break.
+   */
+  const pickedAt = new Map<string, { at: number; spot?: string }>();
   /** Looks again once where the user is goes stale. */
   let staleTimer: NodeJS.Timeout | undefined;
 
@@ -493,12 +496,15 @@ export function createPlaces(options: PlacesOptions): Places {
 
   /**
    * The speaker beside the user, once they moved there after the place's speaker was last
-   * picked; the computer's own first when they are at the computer.
+   * picked, from somewhere else; the computer's own first when they are at the computer.
    */
   const besideUser = (place: string, ready: readonly PoolDevice[]): PoolDevice | undefined => {
     const here = whereabouts.now(now());
     const picked = pickedAt.get(place);
-    if (here === undefined || (picked !== undefined && here.since <= picked)) return undefined;
+    if (here === undefined) return undefined;
+    if (picked !== undefined && (here.since <= picked.at || here.spot === picked.spot)) {
+      return undefined;
+    }
     const beside = ready.filter((device) => spotOf(device.id) === here.spot);
     const preferred = options.preferred?.("speaker");
     return beside.find((device) => device.id === preferred) ?? beside[0];
@@ -702,13 +708,22 @@ export function createPlaces(options: PlacesOptions): Places {
     const before = whereabouts.now(now());
     whereabouts.seen(spotOf(deviceId), at);
     const here = whereabouts.now(now());
-    if (here !== undefined && here.since !== before?.since) {
-      const device = options.devices().find(({ id }) => id === here.spot);
-      log(`the user is at ${device?.name ?? here.spot}`);
+    if (here !== undefined && (here.since !== before?.since || here.spot !== before?.spot)) {
+      if (here.spot !== before?.spot) {
+        const device = options.devices().find(({ id }) => id === here.spot);
+        log(`the user is at ${device?.name ?? here.spot}`);
+      }
+      // A place that compares its microphones listens where the user went.
+      for (const place of hearing.keys()) {
+        if (options.steady?.(place) === false) continue;
+        const near = comparing(place).find((device) => spotOf(device.id) === here.spot);
+        if (near !== undefined) heardBest.set(place, near.id);
+      }
     }
     clearTimeout(staleTimer);
     if (here !== undefined) {
-      staleTimer = setTimeout(refresh, Math.max(0, here.last + staleMs - now()));
+      // A moment after it goes stale, so it surely has.
+      staleTimer = setTimeout(refresh, Math.max(0, here.last + staleMs - now()) + 10);
       staleTimer.unref?.();
     }
     refresh();
@@ -732,8 +747,9 @@ export function createPlaces(options: PlacesOptions): Places {
       else config[role] = picked.stored;
     }
     // A speaker the user picks speaks until they move; back on automatic, it follows them at once.
-    if (role === "speaker" && picked.stored !== undefined) pickedAt.set(picked.place, now());
-    else if (role === "speaker") pickedAt.delete(picked.place);
+    if (role === "speaker" && picked.stored !== undefined) {
+      pickedAt.set(picked.place, { at: now(), spot: whereabouts.now(now())?.spot });
+    } else if (role === "speaker") pickedAt.delete(picked.place);
     refresh();
     await options.save?.(picked.place, role, picked.stored);
     return picked.device === undefined

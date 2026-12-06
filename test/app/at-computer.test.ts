@@ -63,13 +63,36 @@ describe("watchComputerUse", () => {
     }
   });
 
+  it("goes on looking after a look fails, once the computer has answered", async () => {
+    vi.useFakeTimers();
+    try {
+      const answers = [1000, undefined, undefined, undefined, 0];
+      const seen: number[] = [];
+      let clock = 10_000;
+      watchComputerUse({
+        idleMs: async () => answers.shift(),
+        userAt: (_deviceId, at) => seen.push(at),
+        working: () => false,
+        now: () => clock,
+        everyMs: 1000,
+      });
+      for (let look = 0; look < 5; look += 1) {
+        await vi.advanceTimersByTimeAsync(look === 0 ? 0 : 1000);
+        clock += 1000;
+      }
+      expect(seen).toEqual([9000, 14_000]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("stops looking where the computer can't tell", async () => {
     vi.useFakeTimers();
     try {
       const idleMs = vi.fn(async () => undefined);
       watchComputerUse({ idleMs, userAt: () => {}, working: () => false, everyMs: 1000 });
       await vi.advanceTimersByTimeAsync(5000);
-      expect(idleMs).toHaveBeenCalledTimes(1);
+      expect(idleMs).toHaveBeenCalledTimes(3);
     } finally {
       vi.useRealTimers();
     }
