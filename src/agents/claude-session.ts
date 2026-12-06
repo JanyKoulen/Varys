@@ -9,6 +9,7 @@ import type {
   ShownChat,
 } from "../core/providers.js";
 import { errorMessage, isRecord, recordOrEmpty } from "../core/unknown.js";
+import { varysToolName } from "../core/varys-tools.js";
 import { type ClaudeCodeOptions, claudeCodeArgs } from "./claude-args.js";
 import {
   claudeCodeReply,
@@ -30,6 +31,8 @@ interface Turn {
   /** Reads the answer as it is written, for a turn that wants it. */
   answer: ((line: string) => void) | undefined;
   timer: NodeJS.Timeout;
+  /** Starts the turn's time limit over. */
+  restartTimer: () => void;
   signal: AbortSignal | undefined;
   onAbort: () => void;
   /** How much the session held at Claude's last step in this turn, in tokens. */
@@ -450,7 +453,12 @@ export function openClaudeCodeSession(
       }
       if (turn === undefined || unprompted !== undefined) return;
       turn.answer?.(line);
-      for (const call of claudeToolCalls(line)) turn.onProgress?.({ type: "tool", ...call });
+      for (const call of claudeToolCalls(line)) {
+        // A watch waits on the user, who may be showing Claude a task, not on Claude: the turn's
+        // time starts over, so a long showing that takes a second watch isn't cut off.
+        if (varysToolName(call.name) === "watch") turn.restartTimer();
+        turn.onProgress?.({ type: "tool", ...call });
+      }
     });
   });
   child?.stderr?.on("data", (chunk: string) => {
@@ -623,16 +631,23 @@ export function openClaudeCodeSession(
         // confirms. The next turn waits for that.
         interrupt();
       };
-      current = {
+      const limit = () =>
+        setTimeout(() => end({ ok: false, spoken: "", error: "timeout" }), turn.timeoutMs);
+      const started: Turn = {
         resolve,
         onProgress: turn.onProgress,
         answer: turn.onText === undefined ? undefined : createClaudeAnswerReader(turn.onText),
-        timer: setTimeout(() => end({ ok: false, spoken: "", error: "timeout" }), turn.timeoutMs),
+        timer: limit(),
+        restartTimer: () => {
+          clearTimeout(started.timer);
+          started.timer = limit();
+        },
         signal,
         onAbort: () => end({ ok: false, spoken: "", error: "cancelled" }),
         onCompacted,
         context: undefined,
       };
+      current = started;
       signal?.addEventListener("abort", current.onAbort, { once: true });
       turn.onProgress?.({ type: "started" });
       sentAny = true;

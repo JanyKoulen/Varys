@@ -169,6 +169,33 @@ onUser = () => {
     });
   });
 
+  it("starts a turn's time over when Claude watches the user", async () => {
+    // A watch starts at 300 ms and the answer comes at 700 ms, past the 500 ms limit.
+    const tool = (name: string) =>
+      `send({ type: "assistant", message: { content: [{ type: "tool_use", id: "t", name: "${name}", input: {} }] } });`;
+    const live = await openFake(`
+onUser = () => {
+  send({ type: "system", subtype: "init" });
+  setTimeout(() => { ${tool("mcp__varys__watch")} }, 300);
+  setTimeout(() => answer("You filed three invoices."), 700);
+};`);
+    expect(await live.send({ prompt: "watch what I do", timeoutMs: 500 })).toMatchObject({
+      ok: true,
+      spoken: "You filed three invoices.",
+    });
+    await live.close();
+    // Any other tool leaves the time as it was.
+    const other = await openFake(`
+onUser = () => {
+  send({ type: "system", subtype: "init" });
+  setTimeout(() => { ${tool("mcp__varys__look")} }, 300);
+  setTimeout(() => answer("Too late."), 700);
+};`);
+    expect(await other.send({ prompt: "look", timeoutMs: 500 })).toMatchObject({
+      error: "timeout",
+    });
+  });
+
   it("ends the process when Claude doesn't confirm the interrupt, and reports a crash", async () => {
     const live = open();
     expect(await live.send({ prompt: "hang deaf", timeoutMs: 100 })).toMatchObject({
