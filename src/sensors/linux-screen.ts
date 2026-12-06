@@ -126,8 +126,8 @@ export function createLinuxScreen(options: LinuxScreenOptions = {}): ScreenHands
       throw new ScreenError(
         "unsupported",
         env.WAYLAND_DISPLAY === undefined
-          ? "There is no desktop to act on here."
-          : "Acting on the screen needs an X11 session; Wayland doesn't let other programs press keys.",
+          ? "There is no desktop to act on here; tell the user, or do it another way."
+          : "Acting on the screen needs an X11 session; Wayland doesn't let other programs press keys. Tell the user, or do it another way.",
       );
     }
     try {
@@ -204,7 +204,13 @@ export function createLinuxScreen(options: LinuxScreenOptions = {}): ScreenHands
     },
     async activate(app) {
       for (const how of ["--classname", "--class", "--name"]) {
-        const found = await xdotool(["search", "--onlyvisible", how, literal(app)]).catch(() => "");
+        // xdotool says nothing found by failing; no X11 or no xdotool still says why.
+        const found = await xdotool(["search", "--onlyvisible", how, literal(app)]).catch(
+          (error: unknown) => {
+            if (error instanceof ScreenError && error.code === "failed") return "";
+            throw error;
+          },
+        );
         const id = found.split("\n")[0]?.trim();
         if (id === undefined || id === "") continue;
         await xdotool(["windowactivate", "--sync", id]);

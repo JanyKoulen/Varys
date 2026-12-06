@@ -144,6 +144,8 @@ export function createMacScreen(options: MacScreenOptions): ScreenHands {
       };
       child.once("exit", gone);
       child.once("error", gone);
+      // A helper that stopped makes the next write fail with EPIPE; `gone` already answers that.
+      child.stdin?.on("error", () => {});
       return child;
     });
     // A helper that can't be built or started is tried again on the next move.
@@ -180,7 +182,9 @@ export function createMacScreen(options: MacScreenOptions): ScreenHands {
     }
     throw new ScreenError(
       "failed",
-      typeof answer.error === "string" ? capitalized(answer.error) : "That didn't work.",
+      typeof answer.error === "string"
+        ? capitalized(answer.error)
+        : "That didn't work; tell the user, or do it another way.",
     );
   };
 

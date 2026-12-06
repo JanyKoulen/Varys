@@ -42,6 +42,7 @@ function fakeHelper(
     requests,
     starts: () => starts,
     exit: () => current?.emit("exit", 1),
+    stdinError: (error: Error) => current?.stdin.emit("error", error),
   };
 }
 
@@ -133,6 +134,23 @@ describe("createMacScreen", () => {
     helper.exit();
     expect(await screen.front()).toEqual({ app: "Finder" });
     expect(helper.starts()).toBe(2);
+  });
+
+  it("keeps running when the helper stops taking requests", async () => {
+    const helper = fakeHelper(() => undefined);
+    const screen = createMacScreen({ binDir: "/nowhere", start: helper.start });
+    const moving = screen.keys("space", [], 1);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    // A write to a helper that stopped fails with EPIPE; unheard, it would stop Varys.
+    helper.stdinError(Object.assign(new Error("write EPIPE"), { code: "EPIPE" }));
+    helper.exit();
+    await expect(moving).rejects.toThrow("The screen helper stopped; try again.");
+  });
+
+  it("says what to do next when the helper gives no reason", async () => {
+    const helper = fakeHelper(() => ({ ok: false }));
+    const screen = createMacScreen({ binDir: "/nowhere", start: helper.start });
+    await expect(screen.type("a")).rejects.toThrow("tell the user, or do it another way");
   });
 
   it("fails a move the helper never answers when it stops", async () => {

@@ -105,4 +105,19 @@ describe("createLinuxScreen", () => {
     });
     await expect(missing.type("a")).rejects.toMatchObject({ code: "unsupported" });
   });
+
+  it("says why it can't switch apps, rather than that none is open", async () => {
+    const wayland = createLinuxScreen({
+      run: fakeRun().run,
+      env: { WAYLAND_DISPLAY: "wayland-0" },
+    });
+    await expect(wayland.activate("Firefox")).rejects.toMatchObject({ code: "unsupported" });
+    const missing = createLinuxScreen({
+      env: x11,
+      run: async () => {
+        throw new Error("spawn xdotool ENOENT");
+      },
+    });
+    await expect(missing.activate("Firefox")).rejects.toThrow(/needs xdotool/);
+  });
 });

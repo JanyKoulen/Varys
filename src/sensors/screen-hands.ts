@@ -37,6 +37,8 @@ export function computerScreenHands(options: ScreenHandsOptions): ScreenHands {
     case "linux":
       return createLinuxScreen();
     default:
-      return noHands("Acting on the screen isn't available on this computer yet.");
+      return noHands(
+        "Acting on the screen isn't available on this computer yet; tell the user, or do it another way.",
+      );
   }
 }
