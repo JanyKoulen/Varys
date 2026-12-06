@@ -110,7 +110,8 @@ letters, digits, `_` or `-`. Varys sends these itself:
 - `<thing>_appeared` and `<thing>_gone` for everyday things the camera knows, such as
   `cat_appeared` or `car_gone`.
 - `<name>_arrived` when a camera recognizes someone whose face the user had Varys learn, such
-  as `anna_arrived`, for "when Anna comes home, text her the door code".
+  as `anna_arrived`, for "every time Anna comes over, text her the door's open" (see
+  [examples/visitor.md](examples/visitor.md) and [see-then-act.md](see-then-act.md)).
 
 Anything else comes from `varys emit` or the `emit` tool. For "tell me every time the build
 fails", write a routine with `on: build_failed` and emit `build_failed` when it happens; a

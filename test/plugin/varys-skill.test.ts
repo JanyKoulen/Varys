@@ -61,8 +61,13 @@ describe("varys skill", () => {
     const invoices = routines.find((routine) => routine.name === "weekly-invoices");
     expect(invoices?.tools).toEqual([{ kind: "user" }]);
     expect(invoices?.instructions).toContain("work on the screen only when nothing else can");
+    // Seeing someone arrive, then acting: the frame first, and paying asked out loud.
+    const visitor = routines.find((routine) => routine.name === "visitor");
+    expect(visitor?.trigger).toEqual({ on: "event", event: "anna_arrived" });
+    expect(visitor?.tools).toContainEqual({ kind: "mcp", server: "varys", tools: ["ask"] });
     expect(routines.map((routine) => routine.trigger.on).sort()).toEqual([
       "agent_notification",
+      "event",
       "event",
       "person_entered",
       "person_entered",

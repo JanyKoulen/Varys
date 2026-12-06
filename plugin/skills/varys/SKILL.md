@@ -85,6 +85,8 @@ Read the one that fits the request:
 - [references/routines.md](references/routines.md): adding, changing, listing, pausing and
   removing routines, the events they can run on, and making one from a task the user shows you.
 - [references/routine-format.md](references/routine-format.md): every routine setting.
+- [references/see-then-act.md](references/see-then-act.md): acting on what Varys sees or hears,
+  such as texting Anna when she arrives or checking a package at the door, and what to ask first.
 - [references/examples/](references/examples/): complete routines to start from.
 - [references/devices.md](references/devices.md): walking the user through adding a device of
   any make (phones, Google and Amazon speakers, cameras, microphones), step by step.
