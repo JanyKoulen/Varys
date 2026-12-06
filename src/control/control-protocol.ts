@@ -216,6 +216,8 @@ export const maxActionLength = 1000;
  */
 export const whenRequestSchema = z.object({
   event: z.string().min(1).max(64),
+  /** Something to see, in words: Varys asks the agent about the place's camera when it changes. */
+  see: z.string().min(1).max(200).optional(),
   place: z.string().min(1).max(64).optional(),
   say: z.string().min(1).max(300).optional(),
   action: z.string().trim().min(1).max(maxActionLength).optional(),
@@ -234,6 +236,7 @@ export const watchSchema = z.object({
   event: z.string(),
   lookout: z.string().optional(),
   near: z.array(z.string()).optional(),
+  see: z.string().optional(),
   place: z.string().optional(),
   say: z.string().optional(),
   action: z.string().optional(),

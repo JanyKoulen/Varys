@@ -4,6 +4,7 @@ import {
   createWatches,
   eventName,
   maxWatches,
+  seenEventName,
   waitingLine,
   watchEventProblem,
   watchMessage,
@@ -188,5 +189,46 @@ describe("watches", () => {
     expect(watchMessage(watch, "heard a doorbell", "14:02")).toContain(
       "Varys is also doing what you asked it to do then.",
     );
+  });
+
+  it("names a wait to see something from its words, short enough to call it off by", () => {
+    expect(seenEventName("a package by the front door")).toBe("seen_package_by_front_door");
+    expect(seenEventName("The garage door is OPEN!")).toBe("seen_garage_door_open");
+    expect(seenEventName("ett paket vid dörren")).toBe("seen_ett_paket_vid_dorren");
+    expect(seenEventName("🚲")).toBe("seen");
+    const long = seenEventName(
+      "the bikes are back in the yard, both of them, leaning on the fence",
+    );
+    expect(long.length).toBeLessThanOrEqual(64);
+    expect(watchEventProblem(long)).toBeUndefined();
+  });
+
+  it("says what a wait looks for, and tells the session what Varys saw", () => {
+    const until = new Date(2026, 10, 13, 22, 10).getTime();
+    expect(
+      waitingLine([
+        {
+          event: "seen_package_by_front_door",
+          see: "a package by the front door",
+          place: "Hall",
+          by: "Claude",
+          until,
+        },
+      ]),
+    ).toContain(
+      "seen_package_by_front_door, to see a package by the front door in Hall (for Claude",
+    );
+    const message = watchMessage(
+      {
+        id: "w1",
+        event: "seen_package_by_front_door",
+        see: "a package by the front door",
+        by: "Claude",
+        until: 0,
+      },
+      "the seen_package_by_front_door event came from camera",
+      "14:02",
+    );
+    expect(message).toContain("told when Varys sees a package by the front door, and it just did");
   });
 });

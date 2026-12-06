@@ -4,13 +4,15 @@ import type { InboxResult } from "../agents/session-inbox.js";
 import type { AgentRegistry } from "../chats/agent-registry.js";
 import { watchSchema } from "../control/control-protocol.js";
 import type { ControlHandlers } from "../control/control-server.js";
-import { placeOf, reservedEventNames, type VarysEvent } from "../core/events.js";
+import { placeOf, reservedEventNames, timestampNow, type VarysEvent } from "../core/events.js";
 import { writePrivateFile } from "../core/files.js";
 import { nearObjectEvents, objectEventWords } from "../core/objects.js";
 import { personArrivedEvent } from "../core/people.js";
+import type { FrameSource } from "../core/providers.js";
 import { stoppedSound } from "../core/sounds.js";
 import { errorCode, errorMessage } from "../core/unknown.js";
 import type { Routine, Trigger } from "../routines/routine.js";
+import { createSightings, type Sighting } from "../senses/sightings.js";
 import { createWatches, defaultWatchMs, type Watch, watchMessage } from "../senses/watches.js";
 import type { Places } from "../server/places.js";
 
@@ -47,9 +49,20 @@ export interface WaitsParts {
   /** The time of day as the session is told it, e.g. "18:04:31". */
   clock: () => string;
   log: (line: string) => void;
+  /** Detail the log leaves out, such as each look a wait to see something takes. */
+  trace?: (line: string) => void;
   now: () => number;
   /** Where the waits are kept, so they outlast a restart of Varys. Unset keeps them in memory. */
   file?: string;
+  /**
+   * For waits to see something described in words: the places' cameras, the agent that says
+   * whether a frame shows it, and the bus a sighting is published on. Unset, Varys can't look.
+   */
+  sight?: {
+    frames: FrameSource;
+    judge: (see: string, place: string) => Promise<boolean>;
+    publish: (event: VarysEvent) => void;
+  };
 }
 
 export interface Waits {
@@ -62,6 +75,8 @@ export interface Waits {
   happened(event: VarysEvent): void;
   /** Once the waits are written down, e.g. before Varys stops. */
   saved(): Promise<void>;
+  /** Samples the cameras of the waits to see something, and asks about a changed picture. */
+  look(): Promise<void>;
 }
 
 /** What a wait for `event` would run on, were it a routine. */
@@ -69,6 +84,11 @@ function triggerFor(event: string): Trigger {
   return event === "person_entered" || event === "person_left"
     ? { on: event }
     : { on: "event", event };
+}
+
+/** What a wait is for, after "when": "doorbell happens" or "it sees a package by the door". */
+function happening(watch: Pick<Watch, "event" | "see">): string {
+  return watch.see === undefined ? `${watch.event} happens` : `it sees ${watch.see}`;
 }
 
 /**
@@ -80,7 +100,7 @@ export function actionRoutine(watch: Watch & { action: string }): Routine {
   return {
     name: `when-${watch.event}-${watch.id}`,
     trigger: triggerFor(watch.event),
-    instructions: `Earlier, ${watch.by} asked Varys to do this once when ${watch.event} happens, and it just did:\n${watch.action}`,
+    instructions: `Earlier, ${watch.by} asked Varys to do this once when ${happening(watch)}, and it just did:\n${watch.action}`,
     tools: [{ kind: "user" }],
     attachFrame: {},
     ...(watch.place === undefined ? {} : { place: watch.place }),
@@ -124,6 +144,71 @@ export function createWaits(parts: WaitsParts): Waits {
     log(`still waiting for ${watch.event} for ${watch.by}, as before Varys restarted`);
   }
 
+  // A yes is published as an event of the wait's name, so it fires like any other wait and the
+  // recent events and routines see it too.
+  const { sight } = parts;
+  const sightings =
+    sight === undefined
+      ? undefined
+      : createSightings({
+          wanted: () =>
+            watches
+              .list()
+              .flatMap(({ id, event, see, place }) =>
+                see === undefined || place === undefined ? [] : [{ id, event, see, place }],
+              ),
+          frames: sight.frames,
+          judge: sight.judge,
+          seen: (sighting: Sighting) =>
+            sight.publish({
+              type: "custom",
+              name: sighting.event,
+              source: "camera",
+              data: sighting.see,
+              deviceId: sighting.place,
+              at: timestampNow(),
+            }),
+          gaveUp: (sighting) => watches.cancel(sighting.id),
+          nameOf: parts.nameOf,
+          log,
+          trace: parts.trace ?? (() => {}),
+          now: parts.now,
+        });
+
+  async function look(): Promise<void> {
+    await sightings?.look().catch((error: unknown) => log(`couldn't look: ${errorMessage(error)}`));
+  }
+
+  /**
+   * The place a wait to see something looks in: the one asked for, or the only place with a
+   * camera on. Throws, in words for the agent, when there is none to look through.
+   */
+  function lookingIn(place: string | undefined): string {
+    if (sightings === undefined) {
+      throw new Error(
+        "Varys has no agent of its own to look with, so it can't wait to see something. `varys setup --agent claude-code` (or codex) gives it one.",
+      );
+    }
+    const cameras = (parts.places?.list() ?? []).filter((each) => each.using.camera !== undefined);
+    const names = cameras.map((each) => each.name).join(" and ");
+    if (place !== undefined) {
+      if (cameras.some((each) => each.id === place)) return place;
+      const others =
+        cameras.length === 0 ? "" : `; ${names} ${cameras.length === 1 ? "has" : "have"} one`;
+      throw new Error(
+        `${parts.nameOf(place)} has no camera on, so Varys can't look there${others}.`,
+      );
+    }
+    const only = cameras.length === 1 ? cameras[0] : undefined;
+    if (only !== undefined) return only.id;
+    if (cameras.length === 0) {
+      throw new Error(
+        "No camera is on, so Varys can't look for it. `varys camera on` turns on the computer's own.",
+      );
+    }
+    throw new Error(`Give a place to look in: ${names} have cameras on.`);
+  }
+
   /** What Varys keeps an eye or an ear out for while something waits for `event`. */
   function lookoutFor(event: string): string | undefined {
     const sees = objectEventWords(event);
@@ -164,7 +249,7 @@ export function createWaits(parts: WaitsParts): Waits {
         : parts.act(
             actionRoutine({ ...watch, action: watch.action }),
             event,
-            `what ${watch.by} asked Varys to do when ${watch.event} happens`,
+            `what ${watch.by} asked Varys to do when ${happening(watch)}`,
           );
     // Said now and as asked: it is about this moment, whoever is in the room. A run says it
     // itself, as its greeting.
@@ -194,14 +279,20 @@ export function createWaits(parts: WaitsParts): Waits {
           `There is no place called ${request.place}; there is ${known.map((place) => place.id).join(", ")}.`,
         );
       }
-      const place = found?.id ?? request.place;
+      const see = request.see;
+      const lookIn = see === undefined ? undefined : lookingIn(found?.id ?? request.place);
+      const place = lookIn ?? found?.id ?? request.place;
       const by = request.agent?.name ?? request.by ?? "a script";
-      const lookout = lookoutFor(request.event);
+      const lookout =
+        lookIn === undefined
+          ? lookoutFor(request.event)
+          : `looking for ${see} in ${parts.nameOf(lookIn)} each time the picture there changes`;
       const near = lookout === undefined ? namesNear(request.event) : [];
       const watch = watches.add({
         event: request.event,
         lookout,
         ...(near.length === 0 ? {} : { near }),
+        ...(see === undefined ? {} : { see }),
         place,
         say: request.say,
         action: request.action,
@@ -214,6 +305,8 @@ export function createWaits(parts: WaitsParts): Waits {
       const senses = lookout === undefined ? "" : ` (${lookout})`;
       const acts = watch.action === undefined ? "" : ", to act then";
       log(`waiting for ${watch.event}${senses}${where} for ${by}${acts}, up to ${hours} h`);
+      // It may be there already: the first look asks at once, whatever the picture.
+      if (see !== undefined) void look();
       return watch;
     },
 
@@ -228,6 +321,8 @@ export function createWaits(parts: WaitsParts): Waits {
     events: () => watches.list().map((watch) => watch.event),
 
     saved: () => saving,
+
+    look,
 
     happened(event) {
       for (const watch of watches.fire(event)) {

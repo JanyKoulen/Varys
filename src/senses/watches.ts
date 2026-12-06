@@ -20,6 +20,11 @@ export interface Watch {
   /** For a name Varys can't sense, names close to it that it can, e.g. `cell_phone_appeared`. */
   near?: string[];
   /**
+   * Something to see, described in words, e.g. "a package by the front door": the agent is asked
+   * about the place's camera frame when its picture changes (sightings.ts).
+   */
+  see?: string;
+  /**
    * Only what happens in this place counts, or what happens in no place in particular, such as
    * `varys emit doorbell` from a script. Unset means anywhere.
    */
@@ -62,6 +67,29 @@ export function watchEventProblem(name: string): string | undefined {
   return customEventNameProblem(name);
 }
 
+/** Words a wait's name for something to see leaves out. */
+const fillerWords = new Set(["a", "an", "the", "some", "is", "are"]);
+
+/**
+ * The name a wait to see something goes by, for listing and calling it off, e.g.
+ * `seen_package_by_front_door` for "a package by the front door".
+ */
+export function seenEventName(see: string): string {
+  const words = see
+    .toLowerCase()
+    .normalize("NFKD")
+    .replace(/\p{M}/gu, "")
+    .replace(/[^a-z0-9]+/g, " ")
+    .split(" ")
+    .filter((word) => word !== "" && !fillerWords.has(word));
+  let name = "seen";
+  for (const word of words) {
+    if (name.length + 1 + word.length > 64) break;
+    name += `_${word}`;
+  }
+  return name;
+}
+
 /** The name a watch waits for that this event goes by, if any. */
 export function eventName(event: VarysEvent): string | undefined {
   switch (event.type) {
@@ -80,14 +108,15 @@ export function eventName(event: VarysEvent): string | undefined {
  * and "never mind the doorbell" can be answered. Empty when it waits for nothing.
  */
 export function waitingLine(
-  watches: readonly Pick<Watch, "event" | "place" | "say" | "action" | "by" | "until">[],
+  watches: readonly Pick<Watch, "event" | "see" | "place" | "say" | "action" | "by" | "until">[],
 ): string {
   if (watches.length === 0) return "";
   const each = watches.map((watch) => {
     const place = watch.place === undefined ? "" : ` in ${watch.place}`;
     const say = watch.say === undefined ? "" : `, to say "${watch.say}"`;
     const action = watch.action === undefined ? "" : `, then: ${firstWords(watch.action)}`;
-    return `${watch.event}${place} (for ${watch.by}${say}${action}, until ${clockTime(watch.until)})`;
+    const what = watch.see === undefined ? watch.event : `${watch.event}, to see ${watch.see}`;
+    return `${what}${place} (for ${watch.by}${say}${action}, until ${clockTime(watch.until)})`;
   });
   return `Waiting once for: ${each.join("; ")}. The when tool with cancel stops one.`;
 }
@@ -104,8 +133,9 @@ export function watchMessage(watch: Watch, happened: string, at: string): string
   // So the session doesn't do it a second time.
   const acting =
     watch.action === undefined ? "" : " Varys is also doing what you asked it to do then.";
+  const what = watch.see === undefined ? `${watch.event} happens` : `Varys sees ${watch.see}`;
   return [
-    `This is Varys, not the user. You asked to be told when ${watch.event} happens, and it just did, at ${at}: ${happened}.${spoken}${acting}`,
+    `This is Varys, not the user. You asked to be told when ${what}, and it just did, at ${at}: ${happened}.${spoken}${acting}`,
     "Carry on with what you planned for this moment. To speak to the user, use Varys's say tool.",
   ].join("\n");
 }

@@ -45,6 +45,7 @@ import { ensureAgentWorkspace } from "../memory/workspace.js";
 import { createLessons, type Lessons } from "../senses/lessons.js";
 import { createMoment } from "../senses/moment.js";
 import { createObserver, type Observer } from "../senses/observation.js";
+import { createSightJudge } from "../senses/sight-judge.js";
 import { waitingLine } from "../senses/watches.js";
 import {
   COMPUTER_AUDIO_DEVICE_ID,
@@ -567,6 +568,18 @@ async function runVarys(
   // so it never waits behind a conversation or a routine.
   const judgeAgent =
     ownAgent === undefined ? undefined : agents(config, kinds, paths.agent, language)[ownAgent];
+  // A wait to see something asks about a camera frame with a run of its own too, so a busy
+  // camera never holds up judging when to speak.
+  const sightAgent =
+    ownAgent === undefined ? undefined : agents(config, kinds, paths.agent, language)[ownAgent];
+  const frameFile = async (deviceId: string) => {
+    const { frame, release } = await attachFrame(vision.look, {
+      frames: server.frames,
+      deviceId,
+      workDir: paths.agent,
+    });
+    return { path: frame.path, release };
+  };
   app = createApp({
     room: () => room(),
     ...(judgeAgent === undefined
@@ -579,6 +592,15 @@ async function runVarys(
             clock: () =>
               `${new Date().toLocaleDateString("en-US", { weekday: "long" })} ${clockTime(Date.now())}`,
             log: (line) => app?.log(line),
+          }),
+        }),
+    ...(sightAgent === undefined
+      ? {}
+      : {
+          judgeSight: createSightJudge({
+            agent: sightAgent,
+            frameFile,
+            record: (text) => app?.record(text),
           }),
         }),
     conductor,
@@ -645,14 +667,7 @@ async function runVarys(
     agents: agentMap,
     sounds,
     people: () => sight.people.names(),
-    attachFrame: async (deviceId) => {
-      const { frame, release } = await attachFrame(vision.look, {
-        frames: server.frames,
-        deviceId,
-        workDir: paths.agent,
-      });
-      return { path: frame.path, release };
-    },
+    attachFrame: frameFile,
     log: print,
     showTranscripts: options.verbose,
     traceRoutines: options.verbose,

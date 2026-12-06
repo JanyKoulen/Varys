@@ -65,7 +65,9 @@ screen, see what they show you, and know whether they are there.
   it. For something to be done then, such as "when Anna gets here, text her that the door is
   open", give `action`: Varys runs the default agent once with the user's own tools and says its
   answer. "Every time", "whenever", "each morning" or "from now on" is a routine. If you can't
-  tell, do it once and offer, in the same sentence, to make it happen every time. Waits are
+  tell, do it once and offer, in the same sentence, to make it happen every time. For
+  something no event names, such as a package at the door, `when` takes `see` in words
+  ([senses](references/senses.md)). Waits are
   Varys's, not your session's: when the user calls one off ("never mind the doorbell"), call
   `when` with that event and `cancel: true`, even if you didn't start it.
 - **`learn`** when the user asks ("learn my voice", "remember my face") or says Varys doesn't

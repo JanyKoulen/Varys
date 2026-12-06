@@ -19,7 +19,7 @@ Use this page rather than Varys's source.
   more joins those there, and `<thing>_gone` when no frame has shown one for ten seconds.
   What is already in view when the camera starts, or when the wait begins, doesn't fire it:
   check `now` first. It knows what is in view, not where: for "on the table" or "by the
-  door", wait for the thing, then `look`.
+  door", wait with `see` (below).
 - **Sounds.** A model on the computer listens for ten sounds all the time: `doorbell`, `knock`,
   `smoke_alarm`, `alarm_clock`, `phone_ringing`, `baby_crying`, `dog_barking`, `cat_meowing`,
   `glass_breaking` and `siren`. It listens for any other everyday sound of its 527, by its name
@@ -27,7 +27,13 @@ Use this page rather than Varys's source.
   routine's `on:` names it. Each one heard is an event. `<sound>_stopped`, such as
   `music_stopped` or `dog_barking_stopped`, fires once a sound that went on has not been
   heard for about 30 seconds: "tell me when the dog stops barking".
-- **Anything else in view:** call `look` and judge the frame yourself.
+- **Anything else in view:** call `look` and judge the frame yourself. To be told when it
+  shows ("tell me when the package is at the door", "when the garage door is open"), call
+  `when` with `see` in a few words and the place whose camera shows it. Varys looks once
+  right away, then each time the picture there changes and settles, at most every 30 seconds,
+  asking its own agent whether that one frame shows it: a small run each time, so for a thing
+  the model knows, `<thing>_appeared` is free. The wait is named `seen_` and its words, such
+  as `seen_package_by_front_door`, and like any wait it can take `say` and `action`.
 - **The computer's screen.** When the user talks to Varys, it reads what the screen shows them,
   through Accessibility on a Mac and X's own tools on a Linux desktop with X11 (`xprop`,
   `xclip`; not Wayland): the app in front, its window and page, the selected text and what

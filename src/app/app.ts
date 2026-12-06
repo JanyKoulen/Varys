@@ -58,6 +58,7 @@ import type { Routine } from "../routines/routine.js";
 import { createRoutineRunner, type FrameAttacher, type RoutineRun } from "../routines/runner.js";
 import { createScheduler } from "../routines/schedule.js";
 import { createScheduleBook, scheduleBookFile } from "../routines/schedule-book.js";
+import { sightSampleMs } from "../senses/sightings.js";
 import type { ActivityDetail } from "../server/activity.js";
 import type { Places } from "../server/places.js";
 import type { NearbyDevice } from "../server/start.js";
@@ -147,6 +148,11 @@ export interface AppParts {
    * the moment. Without it, lines are said as the chat marked them.
    */
   judgeMoment?: (line: JudgedLine) => Promise<Moment | undefined>;
+  /**
+   * Whether a place's camera shows something described in words now, for a wait to see it
+   * ("tell me when the package is at the door"). Without it, such waits are turned down.
+   */
+  judgeSight?: (see: string, place: string) => Promise<boolean>;
   /**
    * The live picture of every place, as the `now` tool gives it, for each routine run: which
    * devices are on and in use, who is in view and what is heard.
@@ -700,8 +706,18 @@ export function createApp(parts: AppParts): App {
     nameOf,
     clock: () => clock(now()),
     log,
+    trace: traceLine,
     now: () => now().getTime(),
     file: join(parts.paths.home, "waits.json"),
+    ...(parts.judgeSight === undefined
+      ? {}
+      : {
+          sight: {
+            frames: parts.sensors.frames,
+            judge: parts.judgeSight,
+            publish: (event: VarysEvent) => parts.bus.publish(event),
+          },
+        }),
   });
 
   const approvals = createApprovals({
@@ -1011,6 +1027,7 @@ export function createApp(parts: AppParts): App {
         );
         every(parts.sessionPollMs ?? 30_000, census, "reading the open sessions");
       }
+      every(sightSampleMs, () => waits.look(), "looking for what a wait wants to see");
     },
 
     async stop() {

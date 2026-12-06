@@ -15,6 +15,7 @@ import { personArrivedEvent, personNameSchema } from "../core/people.js";
 import { soundEventNames } from "../core/sounds.js";
 import { errorMessage } from "../core/unknown.js";
 import { spokenLessonWords, spokenPersonLessonWords } from "../senses/lesson-words.js";
+import { seenEventName } from "../senses/watches.js";
 
 // Varys's MCP tools. Each one is defined once: its arguments are a zod schema, which both checks
 // a call and becomes the JSON Schema an agent sees in `tools/list`.
@@ -652,9 +653,22 @@ const when = tool({
     destructiveHint: false,
     openWorldHint: false,
   },
-  description: `Wait once for something Varys can sense, using no tokens while waiting, then act on it: "tell me when the doorbell rings", or "when I'm back at my desk, walk me through the diff" (person_entered). When it happens, Varys says the say line; in a session the user opened, it messages this session so it can carry on; and given an action, it runs the default agent once with the user's own tools to do it, e.g. "when Anna gets here, text her that the door is open" or "when the doorbell rings, check the camera and tell me if it's a delivery", and says its answer. End your turn after calling it. For every time something happens, write a routine instead (the varys skill says how). Events: person_entered (someone comes in, such as the user back at their desk), person_left (the room empties), lights_on, a sound (${soundEventNames.join(", ")}), any other everyday sound by its name in snake_case, e.g. microwave_oven, vacuum_cleaner, water_tap, printer or music (it fires when the sound starts), a sound stopping as <sound>_stopped, e.g. music_stopped, dog_barking_stopped or vacuum_cleaner_stopped for "tell me when the dog stops barking" (it fires about 30 s after the sound was last heard), an everyday thing coming into camera view as <thing>_appeared or the last one leaving as <thing>_gone, e.g. cat_appeared, car_appeared, cell_phone_gone (things the camera knows: the 79 COCO kinds such as dog, bicycle, cup, bottle, laptop, book, dining_table; an extra one coming also counts, so with one car parked a second fires car_appeared), someone whose face the user had Varys learn (learn with a name) coming into view as <name>_arrived, e.g. anna_arrived, or a custom event. Waits belong to Varys, not to this session: they outlast it, and now lists them. When the user calls one off ("never mind the doorbell"), call when with that event and cancel: true, even if another session started it.`,
+  description: `Wait once for something Varys can sense, using no tokens while waiting, then act on it: "tell me when the doorbell rings", or "when I'm back at my desk, walk me through the diff" (person_entered). When it happens, Varys says the say line; in a session the user opened, it messages this session so it can carry on; and given an action, it runs the default agent once with the user's own tools to do it, e.g. "when Anna gets here, text her that the door is open" or "when the doorbell rings, check the camera and tell me if it's a delivery", and says its answer. End your turn after calling it. For every time something happens, write a routine instead (the varys skill says how). Events: person_entered (someone comes in, such as the user back at their desk), person_left (the room empties), lights_on, a sound (${soundEventNames.join(", ")}), any other everyday sound by its name in snake_case, e.g. microwave_oven, vacuum_cleaner, water_tap, printer or music (it fires when the sound starts), a sound stopping as <sound>_stopped, e.g. music_stopped, dog_barking_stopped or vacuum_cleaner_stopped for "tell me when the dog stops barking" (it fires about 30 s after the sound was last heard), an everyday thing coming into camera view as <thing>_appeared or the last one leaving as <thing>_gone, e.g. cat_appeared, car_appeared, cell_phone_gone (things the camera knows: the 79 COCO kinds such as dog, bicycle, cup, bottle, laptop, book, dining_table; an extra one coming also counts, so with one car parked a second fires car_appeared), someone whose face the user had Varys learn (learn with a name) coming into view as <name>_arrived, e.g. anna_arrived, or a custom event. For anything else a camera could show, e.g. "a package by the front door", "the garage door open" or "the oven light off", give see in a few words, with the place whose camera shows it: each time the picture there changes and settles (at most every 30 s), Varys's own agent is asked whether one frame shows it, which costs a small run each time, so prefer a free event when one fits (cat_appeared, not see "a cat"). It also looks once right away, so if it is already true you hear at once. A wait to see something is named seen_ and its words, e.g. seen_package_by_front_door. Waits belong to Varys, not to this session: they outlast it, and now lists them. When the user calls one off ("never mind the doorbell"), call when with that event and cancel: true, even if another session started it.`,
   args: z.object({
-    event: z.string().min(1).max(64).describe("e.g. doorbell or person_entered"),
+    event: z
+      .string()
+      .min(1)
+      .max(64)
+      .optional()
+      .describe("e.g. doorbell or person_entered; leave out with see"),
+    see: z
+      .string()
+      .min(1)
+      .max(200)
+      .optional()
+      .describe(
+        'Something a camera could show, in a few words, e.g. "a package by the front door"',
+      ),
     say: z
       .string()
       .min(1)
@@ -684,7 +698,10 @@ const when = tool({
   }),
   audience: "everyone",
   async run(args, client, { from, agent, takesMessages, userTools }) {
-    if (args.cancel === true) return text(await stopWaiting(client, args.event));
+    const event = args.event ?? (args.see === undefined ? undefined : seenEventName(args.see));
+    if (event === undefined)
+      return text("Give event, or see for something a camera could show.", true);
+    if (args.cancel === true) return text(await stopWaiting(client, event));
     // An action runs with the user's own tools: a run granted less mustn't leave one behind.
     if (args.action !== undefined && !userTools) {
       return text(
@@ -702,8 +719,8 @@ const when = tool({
       );
     }
     const watch = await client.when({
-      event: args.event,
-      ...defined({ say: args.say, action: args.action, place: args.place }),
+      event,
+      ...defined({ see: args.see, say: args.say, action: args.action, place: args.place }),
       ...(args.within_minutes === undefined ? {} : { withinMs: args.within_minutes * 60_000 }),
       ...(tellable ? { agent } : {}),
       ...defined({ by: from }),
@@ -716,7 +733,13 @@ const when = tool({
     const told = tellable
       ? " This session gets a message when it happens; end your turn now instead of waiting."
       : "";
-    return text(`Waiting for ${watch.event} until ${until}.${lookout(watch)}${acts}${told}`);
+    const first =
+      watch.see === undefined
+        ? ""
+        : " It looks once now too, so if it is already there, that comes in a minute or so.";
+    return text(
+      `Waiting for ${watch.event} until ${until}.${lookout(watch)}${first}${acts}${told}`,
+    );
   },
 });
 

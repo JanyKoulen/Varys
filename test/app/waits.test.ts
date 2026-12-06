@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createWaits, type WaitsParts } from "../../src/app/waits.js";
 import type { VarysEvent } from "../../src/core/events.js";
 import type { Routine } from "../../src/routines/routine.js";
+import { encodeJpeg } from "../../src/vision/image.js";
 
 describe("waits", () => {
   let folder: string;
@@ -189,5 +190,108 @@ describe("waits", () => {
     expect(acted[0]?.routine.trigger).toEqual({ on: "person_entered" });
     expect(acted[0]?.routine.greeting).toBeUndefined();
     await waits.saved();
+  });
+
+  /** Waits whose agent answers `answer` about the camera in Hall; the kitchen has none. */
+  function seeing(answer: boolean) {
+    const said: string[] = [];
+    const asked: string[] = [];
+    const published: VarysEvent[] = [];
+    const acted: { routine: Routine; event: VarysEvent; about: string }[] = [];
+    const places = [
+      { id: "hall", name: "Hall", using: { camera: { id: "phone", name: "Phone" } } },
+      { id: "kitchen", name: "Kitchen", using: {} },
+    ];
+    const frame = encodeJpeg({ width: 8, height: 8, data: new Uint8Array(192) }, 90);
+    const waits = createWaits({
+      agents: { get: () => undefined },
+      deliverTo: async () => ({ sent: true }),
+      speak: async (text) => void said.push(text),
+      act: async (routine, event, about) => void acted.push({ routine, event, about }),
+      describe: () => "saw it",
+      nameOf: (id) => places.find((place) => place.id === id)?.name ?? id,
+      clock: () => "18:00:00",
+      log: () => {},
+      now: () => clock,
+      places: { list: () => places as never },
+      sight: {
+        frames: { latestFrame: async () => frame },
+        judge: async (see, place) => {
+          asked.push(`${place}: ${see}`);
+          return answer;
+        },
+        // As the app does: the event goes on the bus, and the bus tells the waits.
+        publish: (event) => {
+          published.push(event);
+          waits.happened(event);
+        },
+      },
+    });
+    return { waits, said, asked, published, acted, places };
+  }
+
+  const parcel = {
+    event: "seen_package_by_front_door",
+    see: "a package by the front door",
+    say: "The package is here.",
+  };
+
+  it("waits to see something through the only camera on, looking once right away", async () => {
+    const { waits, asked, published } = seeing(false);
+    const watch = await waits.when(parcel);
+    expect(watch).toMatchObject({ place: "hall", see: "a package by the front door" });
+    expect(watch.lookout).toBe(
+      "looking for a package by the front door in Hall each time the picture there changes",
+    );
+    // The first look is right away, without waiting for the picture to change.
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(asked).toEqual(["hall: a package by the front door"]);
+    expect(published).toEqual([]);
+    expect(waits.events()).toEqual(["seen_package_by_front_door"]);
+  });
+
+  it("fires a wait to see something on the agent's yes, like any other", async () => {
+    const { waits, said, published } = seeing(true);
+    await waits.when({ ...parcel, place: "Hall" });
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(published).toMatchObject([
+      { type: "custom", name: "seen_package_by_front_door", source: "camera", deviceId: "hall" },
+    ]);
+    expect(said).toEqual(["The package is here."]);
+    expect(waits.events()).toEqual([]);
+  });
+
+  it("does what it was asked to do then when it sees it, with a frame from that camera", async () => {
+    const { waits, said, acted } = seeing(true);
+    await waits.when({ ...parcel, action: "Text Anna that her package came." });
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    // The run says the line itself, as its greeting.
+    expect(said).toEqual([]);
+    expect(acted).toHaveLength(1);
+    const { routine, about } = acted[0] as (typeof acted)[number];
+    expect(about).toBe("what a script asked Varys to do when it sees a package by the front door");
+    expect(routine).toMatchObject({
+      trigger: { on: "event", event: "seen_package_by_front_door" },
+      attachFrame: {},
+      place: "hall",
+      greeting: "The package is here.",
+    });
+    expect(routine.instructions).toBe(
+      "Earlier, a script asked Varys to do this once when it sees a package by the front door, and it just did:\nText Anna that her package came.",
+    );
+  });
+
+  it("says plainly when there is no camera to look through", async () => {
+    const { waits, places } = seeing(true);
+    await expect(waits.when({ ...parcel, place: "Kitchen" })).rejects.toThrow(
+      "Kitchen has no camera on, so Varys can't look there; Hall has one.",
+    );
+    places.splice(0);
+    await expect(waits.when(parcel)).rejects.toThrow(
+      "No camera is on, so Varys can't look for it.",
+    );
+    await expect(waitsFor().when({ event: "seen_cat", see: "a cat", say: "Cat." })).rejects.toThrow(
+      "no agent of its own to look with",
+    );
   });
 });

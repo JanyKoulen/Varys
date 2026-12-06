@@ -578,6 +578,33 @@ describe("MCP handler", () => {
     ]);
   });
 
+  it("waits to see something described in words, named from its words", async () => {
+    const { client, calls } = fakeClient();
+    const own = createMcpHandler({ client, version: "0", userSession: false });
+    const answer = (await own(
+      call(1, "tools/call", {
+        name: "when",
+        arguments: { see: "a package by the front door", place: "hall", say: "It's here." },
+      }),
+    )) as { result: { content: { text: string }[] } };
+    expect(calls).toEqual([
+      [
+        "when",
+        {
+          event: "seen_package_by_front_door",
+          see: "a package by the front door",
+          place: "hall",
+          say: "It's here.",
+        },
+      ],
+    ]);
+    expect(answer.result.content[0]?.text).toContain("Waiting for seen_package_by_front_door");
+    expect(answer.result.content[0]?.text).toContain("It looks once now too");
+    expect(
+      await own(call(2, "tools/call", { name: "when", arguments: { say: "Something." } })),
+    ).toMatchObject({ result: { isError: true } });
+  });
+
   it("doesn't promise a message to a session whose agent takes none, such as Gemini CLI", async () => {
     const { client, calls } = fakeClient();
     const session = createMcpHandler({
