@@ -23,7 +23,8 @@ export const checkedActions =
 export const toolsNote = [
   "Connectors, MCP tools and browser tools may not be loaded yet: ToolSearch finds them.",
   "Open websites with your browser tools, since a page opened with a shell command or `open` can't",
-  "be read or used. Runs Varys starts can't use computer use.",
+  "be read or used. Runs Varys starts can't use computer use; the varys screen tool scrolls,",
+  "switches apps, presses things by their words and types on this computer instead.",
   accessibilityRule(),
 ]
   .filter((line) => line !== "")
@@ -49,4 +50,4 @@ export const tryAgainRule = [
  * turned off in these runs for that reason.
  */
 export const computerUseElsewhere =
-  "If only computer use can do the job, open a new chat for it with the varys open_chat tool.";
+  "If screen can't do the job and only computer use can, open a new chat for it with open_chat.";

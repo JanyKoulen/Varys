@@ -205,7 +205,7 @@ describe("run rules", () => {
     expect(conversation).toContain("can't use computer use");
 
     // A job only computer use can do gets a new chat, never whichever chat happens to be open.
-    const elsewhere = "open a new chat for it with the varys open_chat tool";
+    const elsewhere = "open a new chat for it with open_chat";
     expect(conversationPrompt("open X", "")).toContain(elsewhere);
     expect(routinePrompt({ ...parts, routine: withTools([{ kind: "user" }]) })).toContain(
       elsewhere,
