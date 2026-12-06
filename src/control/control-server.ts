@@ -132,7 +132,7 @@ export interface ControlHandlers {
    * aborts when the caller hangs up. Throws for an unknown place or nothing to watch with.
    */
   observe?(
-    request: { place?: string; seconds: number; frames: number },
+    request: { place?: string; screen?: boolean; seconds: number; frames: number },
     signal: AbortSignal,
   ): Promise<ObserveResponse>;
   /** Picks the device for a role, or automatic without one. */
@@ -410,9 +410,9 @@ function routes(handlers: ControlHandlers, views: Set<ServerResponse>): Record<s
       watch: await theirs(() => handlers.when(request)),
     })),
     // A caller that hangs up, e.g. its run ended, stops the watch.
-    "/observe": route(observeRequestSchema, ({ place, seconds, frames }, { hungUp }) => {
+    "/observe": route(observeRequestSchema, ({ place, screen, seconds, frames }, { hungUp }) => {
       const observe = present(handlers.observe);
-      return theirs(() => observe({ seconds, frames, place }, hungUp));
+      return theirs(() => observe({ seconds, frames, place, screen }, hungUp));
     }),
     "/now": route(nowRequestSchema, async (request) => {
       const now = handlers.now;

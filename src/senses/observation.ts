@@ -15,9 +15,11 @@ import type { FacesInView } from "./faces-in-view.js";
 import type { Sensed } from "./moment.js";
 
 // Watching a place for a while and reporting back: how much moved and when, who was there,
-// a movement that repeated, what was heard, and the few frames that differ most. The agent
-// reads a summary and a handful of pictures instead of every frame, and no tokens go by
-// while Varys watches. Nothing seen or heard is kept once the answer is sent.
+// a movement that repeated, what was heard, and the few frames that differ most. Or watching
+// this computer's screen while the user shows how they do a task: which app was in front when,
+// and the few pictures of the screen that differ most. The agent reads a summary and a handful
+// of pictures instead of every frame, and no tokens go by while Varys watches. Nothing seen or
+// heard is kept once the answer is sent.
 
 export interface ObservationParts {
   places: { list(): Pick<PlaceState, "id" | "name" | "using">[] };
@@ -38,11 +40,29 @@ export interface ObservationParts {
   everyMs?: number;
   /** Pictures kept while watching, at most; beyond it every other one is let go. */
   maxKeptBytes?: number;
+  /** This computer's screen; without it, Varys can't watch the screen. */
+  screen?: ScreenParts;
+  /** How often the screen is checked for a change. Defaults to a second. */
+  screenEveryMs?: number;
+}
+
+/** This computer's screen, for watching the user show how they do a task. */
+export interface ScreenParts {
+  /** A picture of the screen; undefined where Varys can't take one. Throws when it failed. */
+  capture(): Promise<JpegBytes | undefined>;
+  /** The name of the app in front, if Varys can tell. */
+  frontApp(): Promise<string | undefined>;
+  /** How long since the user last typed or moved the mouse, in milliseconds, if Varys can tell. */
+  idleMs(): Promise<number | undefined>;
+  /** Why Varys may not look at the screen, such as a switch that is off; undefined if it may. */
+  refusal?(): Promise<string | undefined>;
 }
 
 export interface ObserveRequest {
   /** A place's id or name; the first place with a camera on when left out. */
   place?: string;
+  /** Watch this computer's screen instead of a place. */
+  screen?: boolean;
   seconds: number;
   /** How many key frames to send back, at most. */
   frames: number;
@@ -81,6 +101,8 @@ export interface Look extends Sample {
   /** Faces in view then, and whether one was the user's. */
   faces: number;
   you: boolean;
+  /** The app in front, when watching the screen. */
+  app?: string;
 }
 
 /** What the microphone heard at one moment while watching. */
@@ -91,6 +113,14 @@ export interface Listen {
 }
 
 const defaultEveryMs = 250;
+const defaultScreenEveryMs = 1000;
+/**
+ * The screen is pictured when the app in front changes, or the user typed or moved the mouse
+ * since the last picture but no sooner than this after it, so typing a line takes one or two.
+ */
+const screenGapMs = 2000;
+/** A picture at least this often, for what changes by itself, such as a page loading. */
+const screenAtLeastMs = 10_000;
 const hearEveryMs = 1000;
 /** A detector check older than this says nothing about the frame being looked at. */
 const detectionFreshMs = 1500;
@@ -151,6 +181,7 @@ export function createObserver(parts: ObservationParts): Observer {
   const sleep = parts.sleep ?? sleepFor;
   const everyMs = parts.everyMs ?? defaultEveryMs;
   const maxKeptBytes = parts.maxKeptBytes ?? defaultMaxKeptBytes;
+  const screenEveryMs = parts.screenEveryMs ?? defaultScreenEveryMs;
 
   const pickPlace = (name: string | undefined) => {
     const all = parts.places.list();
@@ -175,6 +206,89 @@ export function createObserver(parts: ObservationParts): Observer {
   /** The watches going on, each with why it was ended early, once it was. */
   const running = new Set<{ stop: AbortController; reason?: string }>();
 
+  /**
+   * Watches the screen: a picture whenever it may have changed, and which app is in front, until
+   * the time is up or the watch is ended. The first picture says whether Varys can see it at all.
+   */
+  const watchScreen = async (request: ObserveRequest, caller: AbortSignal) => {
+    const screen = parts.screen;
+    if (screen === undefined) throw new Error("Varys can't see this computer's screen.");
+    const refusal = await screen.refusal?.();
+    if (refusal !== undefined) throw new Error(refusal);
+    const looks: Look[] = [];
+    const fronts: Front[] = [];
+    const start = now();
+    const until = start + request.seconds * 1000;
+    let lastDigest: string | undefined;
+    let pictured = Number.NEGATIVE_INFINITY;
+    let pictures = 0;
+    let keptBytes = 0;
+    const watch: { stop: AbortController; reason?: string } = { stop: new AbortController() };
+    running.add(watch);
+    const signal = AbortSignal.any([caller, watch.stop.signal]);
+    try {
+      while (!signal.aborted && now() < until) {
+        const tick = now();
+        const [app, idle] = await Promise.all([
+          screen.frontApp().catch(() => undefined),
+          screen.idleMs().catch(() => undefined),
+        ]);
+        const switched = app !== undefined && app !== fronts.at(-1)?.app;
+        if (switched) fronts.push({ at: tick, app });
+        const since = tick - pictured;
+        const touched = idle === undefined || idle < since;
+        if (switched || since >= screenAtLeastMs || (touched && since >= screenGapMs)) {
+          pictured = tick;
+          let jpeg: JpegBytes | undefined;
+          try {
+            jpeg = await screen.capture();
+          } catch (error) {
+            // The first picture says whether Varys can see the screen; a later one may just fail.
+            if (looks.length === 0) throw error;
+          }
+          if (jpeg === undefined && looks.length === 0) {
+            throw new Error("Varys can't take a picture of the screen on this computer.");
+          }
+          const digest =
+            jpeg === undefined ? undefined : createHash("sha1").update(jpeg).digest("hex");
+          const previous = looks.at(-1);
+          const shown = { faces: 0, you: false, ...(app === undefined ? {} : { app }) };
+          if (jpeg !== undefined && digest !== lastDigest) {
+            try {
+              const thumb = thumbnail(decodeJpeg(jpeg));
+              lastDigest = digest;
+              pictures += 1;
+              looks.push({
+                at: tick,
+                thumb,
+                jpeg,
+                ...(previous === undefined ? {} : { motion: frameDistance(previous.thumb, thumb) }),
+                ...shown,
+              });
+              keptBytes += jpeg.length;
+              if (keptBytes > maxKeptBytes) keptBytes -= thinPictures(looks);
+            } catch {
+              // A picture that doesn't decode is skipped; the next one will do.
+            }
+          }
+        }
+        await sleep(Math.max(0, screenEveryMs - (now() - tick)), signal);
+      }
+    } finally {
+      running.delete(watch);
+    }
+    return describeScreenWatch({
+      start,
+      end: now(),
+      asked: request.seconds * 1000,
+      frames: request.frames,
+      looks,
+      fronts,
+      pictures,
+      endedBecause: watch.reason,
+    });
+  };
+
   return {
     active: () => running.size > 0,
     end(reason) {
@@ -185,6 +299,7 @@ export function createObserver(parts: ObservationParts): Observer {
       return running.size;
     },
     async observe(request, caller = new AbortController().signal) {
+      if (request.screen === true) return watchScreen(request, caller);
       const place = pickPlace(request.place);
       const camera = place.using.camera;
       const microphone = place.using.microphone;
@@ -456,6 +571,77 @@ export function describeObservation(input: ObservationInput): Observation {
         ? input.frames > 1
           ? `- Frames: 1, at ${times}; the view barely changed.`
           : `- Frames: 1, at ${times}.`
+        : `- Frames: ${frames.length} that differ most from each other, at ${times}.`,
+    );
+  }
+  return { text: lines.join("\n"), frames };
+}
+
+/** An app that came to the front while the screen was watched. */
+export interface Front {
+  at: number;
+  app: string;
+}
+
+export interface ScreenWatchInput {
+  start: number;
+  end: number;
+  /** How long was asked for; a shorter watch was stopped. */
+  asked: number;
+  frames: number;
+  looks: Look[];
+  fronts: Front[];
+  /** How many different pictures of the screen were taken. */
+  pictures: number;
+  /** Why it was ended before the time asked, e.g. the user said they were done. */
+  endedBecause?: string;
+}
+
+/** The most apps the summary names in turn; more are summed up. */
+const maxFronts = 15;
+
+/** The summary and key frames of watching the screen, from what was gathered. */
+export function describeScreenWatch(input: ScreenWatchInput): Observation {
+  const length = input.end - input.start;
+  const lines = [
+    `Watched the screen for ${offset(length)} (${clockSeconds(input.start)} to ${clockSeconds(input.end)}).`,
+  ];
+  if (input.endedBecause !== undefined) {
+    lines[0] += ` Ended early, ${offset(input.asked)} was asked: ${input.endedBecause}.`;
+  } else if (length < input.asked - 2000) {
+    lines[0] += ` Stopped early, ${offset(input.asked)} was asked.`;
+  }
+  if (input.fronts.length > 0) {
+    const named = input.fronts
+      .slice(0, maxFronts)
+      .map((front) => `${front.app} at ${offset(front.at - input.start)}`);
+    const more = input.fronts.length - maxFronts;
+    lines.push(`- In front: ${named.join(", ")}${more > 0 ? `, then ${more} more switches` : ""}.`);
+  } else {
+    lines.push("- In front: can't tell which app.");
+  }
+  lines.push(
+    input.pictures === 1
+      ? "- Pictures: 1; the screen didn't change."
+      : `- Pictures: ${input.pictures}, taken as the screen changed.`,
+  );
+  const picked = pickKeyFrames(input.looks, input.frames, {
+    pickable: (index) => input.looks[index]?.jpeg !== undefined,
+  });
+  const frames = picked.map((index) => {
+    const look = input.looks[index] as Look;
+    const app = look.app === undefined ? "" : `: ${look.app} in front`;
+    return {
+      at: look.at,
+      jpeg: look.jpeg as JpegBytes,
+      note: `${offset(look.at - input.start)} (${clockSeconds(look.at)})${app}`,
+    };
+  });
+  if (frames.length > 0) {
+    const times = frames.map((frame) => offset(frame.at - input.start)).join(", ");
+    lines.push(
+      frames.length === 1
+        ? `- Frames: 1, at ${times}.`
         : `- Frames: ${frames.length} that differ most from each other, at ${times}.`,
     );
   }

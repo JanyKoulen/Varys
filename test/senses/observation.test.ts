@@ -205,6 +205,114 @@ describe("watching a place for a while", () => {
   });
 });
 
+describe("watching the screen", () => {
+  /**
+   * A screen that shows Mail for 20 s, then Numbers, with the user typing now and then; each
+   * app's screen is a different picture, and Numbers' changes as the user types.
+   */
+  function screenSetup(overrides: Partial<ObservationParts> = {}) {
+    let time = start;
+    let captures = 0;
+    const appAt = (ms: number) => (ms < 20_000 ? "Mail" : "Numbers");
+    const { observer } = setup({
+      position: () => 2,
+      overrides: {
+        now: () => time,
+        sleep: async (ms) => {
+          time += Math.max(ms, 1);
+        },
+        screen: {
+          capture: async () => {
+            captures += 1;
+            const ms = time - start;
+            return jpegAt(ms < 20_000 ? 2 : 10 + Math.floor((ms - 20_000) / 10_000) * 6);
+          },
+          frontApp: async () => appAt(time - start),
+          // Typing for a second every 5 s.
+          idleMs: async () => (time - start) % 5000,
+        },
+        ...overrides,
+      },
+    });
+    return { observer, captures: () => captures };
+  }
+
+  it("says which app was in front when, with the pictures that differ most", async () => {
+    const { observer, captures } = screenSetup();
+    const result = await observer.observe({ screen: true, seconds: 40, frames: 8 });
+    const lines = result.text.split("\n");
+    expect(lines[0]).toBe("Watched the screen for 0:40 (21:40:00 to 21:40:40).");
+    expect(lines).toContain("- In front: Mail at 0:00, Numbers at 0:20.");
+    expect(lines).toContain("- Pictures: 3, taken as the screen changed.");
+    expect(result.frames.map((frame) => frame.note)).toEqual([
+      "0:00 (21:40:00): Mail in front",
+      "0:20 (21:40:20): Numbers in front",
+      "0:30 (21:40:30): Numbers in front",
+    ]);
+    // A picture when the app changes, after the user typed, and every 10 s at least: far
+    // fewer than one a second.
+    expect(captures()).toBeLessThan(20);
+  });
+
+  it("ends when the user is done, and says why it can't watch", async () => {
+    let ended = 0;
+    const { observer } = screenSetup({
+      screen: {
+        capture: async () => jpegAt(2),
+        frontApp: async () => {
+          if (ended === 0 && observer.active()) ended = observer.end('the user said "done"');
+          return undefined;
+        },
+        idleMs: async () => undefined,
+      },
+    });
+    const done = await observer.observe({ screen: true, seconds: 60, frames: 8 });
+    expect(ended).toBe(1);
+    expect(done.text).toContain('Ended early, 1:00 was asked: the user said "done".');
+    expect(done.text).toContain("- In front: can't tell which app.");
+    expect(done.text).toContain("- Pictures: 1; the screen didn't change.");
+
+    const none = setup({ position: () => 2 });
+    await expect(none.observer.observe({ screen: true, seconds: 10, frames: 1 })).rejects.toThrow(
+      "Varys can't see this computer's screen.",
+    );
+    const refused = screenSetup({
+      screen: {
+        capture: async () => jpegAt(2),
+        frontApp: async () => undefined,
+        idleMs: async () => undefined,
+        refusal: async () => "Varys isn't allowed to see the screen",
+      },
+    });
+    await expect(
+      refused.observer.observe({ screen: true, seconds: 10, frames: 1 }),
+    ).rejects.toThrow("Varys isn't allowed to see the screen");
+    const blank = screenSetup({
+      screen: {
+        capture: async () => undefined,
+        frontApp: async () => undefined,
+        idleMs: async () => undefined,
+      },
+    });
+    await expect(blank.observer.observe({ screen: true, seconds: 10, frames: 1 })).rejects.toThrow(
+      "Varys can't take a picture of the screen on this computer.",
+    );
+    const failing = screenSetup({
+      screen: {
+        capture: async () => {
+          throw new Error("screencapture failed: no display");
+        },
+        frontApp: async () => undefined,
+        idleMs: async () => undefined,
+      },
+    });
+    await expect(
+      failing.observer.observe({ screen: true, seconds: 10, frames: 1 }),
+    ).rejects.toThrow("screencapture failed: no display");
+    expect(failing.observer.active()).toBe(false);
+  });
+});
+
 describe("the summary of a watch", () => {
   const look = (at: number, extra: Partial<Look> = {}): Look => ({
     at: start + at,

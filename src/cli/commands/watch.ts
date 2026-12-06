@@ -6,28 +6,38 @@ import { parseDuration } from "../../routines/duration.js";
 import { removeOldPictures } from "../../vision/capture.js";
 import { type Command, fail } from "../command.js";
 
-/** Watches a place for a while; prints what happened and saves the key frames. */
+/** Watches a place, or the screen, for a while; prints what happened and saves the key frames. */
 export const command: Command = {
   help: [
     {
       name: "watch",
-      args: "<duration> [--frames <n>] [--place <place>]",
+      args: "<duration> [--frames <n>] [--place <place> | --screen]",
       summary:
         "Watch for a while, e.g. 3m, then print what happened and save the frames that differ most",
       details: "The duration is from 5s to 10m. It prints where each frame is saved.",
       options: [
         ["--frames <n>", "How many frames to save (4)"],
         ["--place <place>", "Watch this place"],
+        ["--screen", "Watch this computer's screen instead"],
         ["--out <folder>", "Save the frames here instead"],
       ],
-      examples: ["varys watch 3m", "varys watch 30s --frames 2"],
+      examples: [
+        "varys watch 3m",
+        "varys watch 30s --frames 2",
+        "varys watch 5m --screen --frames 8",
+      ],
     },
   ],
   run: async (args, { output, client, paths, now }) => {
     const { values, positionals } = parseArgs({
       args,
       allowPositionals: true,
-      options: { frames: { type: "string" }, place: { type: "string" }, out: { type: "string" } },
+      options: {
+        frames: { type: "string" },
+        place: { type: "string" },
+        screen: { type: "boolean" },
+        out: { type: "string" },
+      },
     });
     const ms = positionals.length === 1 ? parseDuration(positionals[0] ?? "") : undefined;
     const frames = values.frames === undefined ? 4 : Number(values.frames);
@@ -38,10 +48,11 @@ export const command: Command = {
       seconds > maxObserveSeconds ||
       !Number.isInteger(frames) ||
       frames < 0 ||
-      frames > maxKeyFrames
+      frames > maxKeyFrames ||
+      (values.screen === true && values.place !== undefined)
     ) {
       output.err(
-        `Usage: varys watch <5s to ${maxObserveSeconds / 60}m> [--frames 0-${maxKeyFrames}] [--place <place>] [--out <folder>]`,
+        `Usage: varys watch <5s to ${maxObserveSeconds / 60}m> [--frames 0-${maxKeyFrames}] [--place <place> | --screen] [--out <folder>]`,
       );
       return 2;
     }
@@ -50,6 +61,7 @@ export const command: Command = {
         seconds,
         frames,
         place: values.place,
+        screen: values.screen,
       });
       output.out(result.text);
       const folder = values.out ?? paths.frames;

@@ -837,6 +837,9 @@ describe("varys commands", () => {
     expect((await exec(["watch"])).code).toBe(2);
     expect((await exec(["watch", "2s"])).code).toBe(2);
     expect((await exec(["watch", "1m", "--frames", "9"])).code).toBe(2);
+    expect((await exec(["watch", "1m", "--screen", "--place", "gym"])).code).toBe(2);
+    expect((await exec(["watch", "5m", "--screen", "--frames", "8"], { client })).code).toBe(0);
+    expect(calls.at(-1)).toEqual(["observe", { seconds: 300, frames: 8, screen: true }]);
   });
 
   it("asks and prints the answer", async () => {

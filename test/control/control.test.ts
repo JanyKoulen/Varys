@@ -374,16 +374,18 @@ describe("control endpoint", () => {
       "no place called attic",
     );
     await expect(client.observe({ seconds: 2 })).rejects.toThrow(ControlError);
+    await client.observe({ seconds: 10, screen: true });
     const stop = new AbortController();
     const slow = client.observe({ seconds: 10, place: "slow" }, stop.signal);
     await vi.waitFor(() => expect(calls).toContainEqual(["observe", expect.anything()]));
-    await vi.waitFor(() => expect(calls.filter((each) => each[0] === "observe")).toHaveLength(3));
+    await vi.waitFor(() => expect(calls.filter((each) => each[0] === "observe")).toHaveLength(4));
     stop.abort();
     await expect(slow).rejects.toThrow();
     await vi.waitFor(() => expect(calls).toContainEqual(["observe stopped"]));
     expect(calls.filter((each) => each[0] === "observe")).toEqual([
       ["observe", { seconds: 10, frames: 4 }],
       ["observe", { seconds: 10, frames: 4, place: "attic" }],
+      ["observe", { seconds: 10, frames: 4, screen: true }],
       ["observe", { seconds: 10, frames: 4, place: "slow" }],
     ]);
   });

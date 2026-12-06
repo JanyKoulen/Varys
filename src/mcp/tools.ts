@@ -364,7 +364,7 @@ const watch = tool({
   name: "watch",
   annotations: { title: "Watch for a while", readOnlyHint: true, openWorldHint: false },
   description:
-    'Watch a place for a while ("watch me do this", "keep an eye on it for a few minutes"), using no tokens meanwhile, then get back what happened: who was in view, how much moved and when, a movement that repeated and how often (e.g. squats), what was heard, and the few frames that differ most. The counts come from the picture changing, so check them against the frames. Returns when the time is up. For a single moment, use now or look; to wait until something happens, use when.',
+    'Watch a place for a while ("watch me do this", "keep an eye on it for a few minutes"), using no tokens meanwhile, then get back what happened: who was in view, how much moved and when, a movement that repeated and how often (e.g. squats), what was heard, and the few frames that differ most. The counts come from the picture changing, so check them against the frames. With screen: true it watches this computer\'s screen instead, for when the user shows you how they do a task ("watch what I do"): which app was in front when, and the pictures of the screen that differ most; ask for 8 frames. Returns when the time is up, or sooner when the user says they are done. For a single moment, use now or look; to wait until something happens, use when.',
   args: z.object({
     seconds: z
       .number()
@@ -387,18 +387,26 @@ const watch = tool({
       .max(64)
       .optional()
       .describe("Watch this place; omit for the one with a camera"),
+    screen: z
+      .boolean()
+      .optional()
+      .describe("Watch this computer's screen instead of a place's camera"),
   }),
   audience: "everyone",
   async run(args, client, caller) {
     const limit = watchLimit(caller);
     const seconds = limit === undefined ? args.seconds : Math.min(args.seconds, limit.seconds);
-    const stopReporting = reportWatching(caller.progress, seconds, args.place);
+    const stopReporting = reportWatching(
+      caller.progress,
+      seconds,
+      args.screen === true ? "the screen" : args.place,
+    );
     const result = await client
       .observe(
         {
           seconds,
           frames: args.frames,
-          ...defined({ place: args.place }),
+          ...defined({ place: args.place, screen: args.screen }),
         },
         caller.signal,
       )
@@ -406,7 +414,7 @@ const watch = tool({
     const shorter =
       seconds === args.seconds || limit === undefined
         ? ""
-        : `\nWatched ${seconds} s, ${limit.why}${caller.userSession ? `; for longer, run \`varys watch ${args.seconds}s\` in the shell` : ""}.`;
+        : `\nWatched ${seconds} s, ${limit.why}${caller.userSession ? `; for longer, run \`varys watch ${args.seconds}s\` in the shell` : ""}. If the user isn't done, watch again.`;
     return {
       content: [
         { type: "text", text: `${result.text}${shorter}` },

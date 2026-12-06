@@ -11,7 +11,13 @@ import {
   loginAdvice,
   noAgentId,
 } from "../agents/kinds.js";
-import { accessibilityAdvice, appRunningVarys, hasAccessibility } from "../agents/mac-access.js";
+import {
+  accessibilityAdvice,
+  appRunningVarys,
+  checkPermission,
+  hasAccessibility,
+  switchAdvice,
+} from "../agents/mac-access.js";
 import { createRunQueue } from "../agents/run-queue.js";
 import { openedChatNote, openNewChat } from "../chats/desktop-app.js";
 import { processAlive } from "../chats/harness.js";
@@ -723,6 +729,16 @@ async function runVarys(
       ? {}
       : { hearing: (place: string) => (soundsReady() ? heard.hearing(place) : undefined) }),
     sensed: (since, place) => moment.sensed(since, place),
+    screen: {
+      capture: () => screen.capture(),
+      frontApp: () => screen.frontApp(),
+      idleMs: () => screen.idleMs(),
+      // Without the switch, macOS gives a picture of the desktop alone, or none.
+      refusal: async () =>
+        (await checkPermission("screen")) === false
+          ? `Varys isn't allowed to see the screen: ${switchAdvice(appRunningVarys(), "Screen & System Audio Recording")}, then quit that app and open it again.`
+          : undefined,
+    },
   });
   watcher = observer;
   server.setLive(() => view.live());
@@ -752,7 +768,7 @@ async function runVarys(
       observe: async (request, signal) => {
         const result = await observer.observe(request, signal);
         app?.log(
-          `watched ${request.place ?? "the camera"} for ${request.seconds} s, ${result.frames.length} key frames`,
+          `watched ${request.screen === true ? "the screen" : (request.place ?? "the camera")} for ${request.seconds} s, ${result.frames.length} key frames`,
         );
         return {
           text: result.text,

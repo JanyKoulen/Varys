@@ -237,9 +237,10 @@ export const nowResponseSchema = z.object({ text: z.string() });
 /** The most a watch may last, and key frames it may send back. */
 export const maxObserveSeconds = 600;
 export const maxKeyFrames = 8;
-/** Watch a place for a while, then say what happened, with a few key frames. */
+/** Watch a place, or this computer's screen, for a while, then say what happened, with a few key frames. */
 export const observeRequestSchema = z.object({
   place: z.string().min(1).max(64).optional(),
+  screen: z.boolean().optional(),
   seconds: z.number().int().min(5).max(maxObserveSeconds),
   frames: z.number().int().min(0).max(maxKeyFrames).default(4),
 });
