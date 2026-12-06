@@ -58,6 +58,30 @@ function setup(overrides: Partial<MomentParts> = {}) {
 }
 
 describe("the live picture of the moment", () => {
+  it("says where the user is, in the place they are in", () => {
+    const places = (deviceId: string | undefined): MomentParts["places"] => ({
+      list: () => [
+        {
+          id: "home",
+          name: "home",
+          using: {
+            speaker: { id: "mac", name: "MacBook speakers" },
+            microphone: { id: "mac", name: "MacBook speakers" },
+          },
+          options: { speaker: [], microphone: [], camera: [] },
+        },
+      ],
+      whereabouts: () => (deviceId === undefined ? undefined : { deviceId, since: start }),
+      placeOf: (id) => (id === "computer" ? "home" : undefined),
+    });
+    expect(setup({ places: places("computer") }).moment.describe()).toContain(
+      "- The user: at the computer since 21:30; Varys speaks here from MacBook speakers.",
+    );
+    // Elsewhere, or nowhere Varys can tell: no line.
+    expect(setup({ places: places("p1") }).moment.describe()).not.toContain("The user:");
+    expect(setup({ places: places(undefined) }).moment.describe()).not.toContain("The user:");
+  });
+
   it("says who is in view, what is heard, the last minute and the conversation", () => {
     const { bus, moment, advance } = setup({
       faces: {

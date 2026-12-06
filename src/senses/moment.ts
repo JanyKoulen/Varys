@@ -5,6 +5,7 @@ import { placeOf, type VarysEvent } from "../core/events.js";
 import { objectEventText, objectWords } from "../core/objects.js";
 import { personEventText } from "../core/people.js";
 import { soundKind, soundStoppedAfter, soundSureness, stoppedSound } from "../core/sounds.js";
+import { COMPUTER_DEVICE_ID } from "../sensors/protocol.js";
 import type { PlaceState, PoolDevice, Role } from "../server/places.js";
 import type { FacesInView } from "./faces-in-view.js";
 
@@ -15,7 +16,12 @@ import type { FacesInView } from "./faces-in-view.js";
 
 export interface MomentParts {
   bus: Pick<EventBus, "subscribeAll">;
-  places: { list(): Pick<PlaceState, "id" | "name" | "using" | "options" | "playing">[] };
+  places: {
+    list(): Pick<PlaceState, "id" | "name" | "using" | "options" | "playing">[];
+    /** Where the user is, as far as Varys can tell: a device, and since when. */
+    whereabouts?(): { deviceId: string; since: number } | undefined;
+    placeOf?(id: string): string | undefined;
+  };
   /** Whether a device is connected, and its camera and microphone are on. */
   sensorStatus?: (deviceId: string) => { camera: boolean; microphone: boolean } | undefined;
   conductor: Pick<Conductor, "state" | "mic">;
@@ -306,6 +312,26 @@ export function createMoment(parts: MomentParts): Moment {
     return `Conversation: none open${spokeAt}.`;
   };
 
+  /**
+   * "The user: at This computer since 21:40, so Varys speaks from there.", in the place they are
+   * in; nothing where Varys can't tell.
+   */
+  const userLine = (
+    place: Pick<PlaceState, "id" | "using" | "options">,
+    all: readonly Pick<PlaceState, "id" | "using" | "options">[],
+  ): string | undefined => {
+    const here = parts.places.whereabouts?.();
+    if (here === undefined || parts.places.placeOf?.(here.deviceId) !== place.id) return undefined;
+    const device = all
+      .flatMap((each) => [...Object.values(each.using), ...Object.values(each.options).flat()])
+      .find((each) => each?.id === here.deviceId);
+    const name =
+      device?.name ?? (here.deviceId === COMPUTER_DEVICE_ID ? "the computer" : here.deviceId);
+    const speaker = place.using.speaker;
+    const speaks = speaker === undefined ? "" : `; Varys speaks here from ${deviceWords(speaker)}`;
+    return `The user: at ${name} since ${clockTime(here.since)}${speaks}.`;
+  };
+
   /** "Front door can send doorbell_pressed, motion.", for the devices in a place. */
   const sendersLine = (place: string): string | undefined => {
     const senders = (parts.eventSenders?.() ?? []).filter(
@@ -338,7 +364,9 @@ export function createMoment(parts: MomentParts): Moment {
           [
             `At ${clockTime(at)} in ${place.name}:`,
             `- ${devicesLine(place)}`,
-            ...[sendersLine(place.id)].flatMap((line) => (line === undefined ? [] : [`- ${line}`])),
+            ...[userLine(place, all), sendersLine(place.id)].flatMap((line) =>
+              line === undefined ? [] : [`- ${line}`],
+            ),
             `- ${inView(place, at)}`,
             `- ${hears(place)}`,
             `- ${lookBack(place.id, at, minutes)}`,
