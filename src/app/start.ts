@@ -26,6 +26,7 @@ import { openedChatNote, openNewChat } from "../chats/desktop-app.js";
 import { processAlive } from "../chats/harness.js";
 import { createMomentJudge } from "../chats/moment-judge.js";
 import { createProjects, savedSessions } from "../chats/projects.js";
+import { otherSessionsNote } from "../chats/switchboard-words.js";
 import { createControlClient } from "../control/control-client.js";
 import { startControlServer } from "../control/control-server.js";
 import { createConductor } from "../conversation/conductor.js";
@@ -798,12 +799,17 @@ async function runVarys(
       ...app.control,
       stop: () => stopAsked(),
       view: () => view.snapshot(),
-      now: async ({ place, minutes }) => {
-        // The screen belongs to no place: it comes with the picture of every place.
+      now: async ({ place, minutes, caller }) => {
+        // The screen and the sessions belong to no place: they come with the picture of every place.
         const read = place === undefined ? await onScreen.read() : undefined;
+        const sessions =
+          place === undefined
+            ? (await app.control.agents()).filter((agent) => agent.id !== caller)
+            : [];
         return [
           moment.describe(place, minutes === undefined ? {} : { minutes }),
           read === undefined ? "" : screenWords(read),
+          otherSessionsNote(sessions),
           waitingLine(await app.control.watches()),
         ]
           .filter((part) => part !== "")

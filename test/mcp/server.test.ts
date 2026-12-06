@@ -221,6 +221,9 @@ describe("MCP handler", () => {
     // Says and asks carry the session, so "the same agent" can find it.
     await handle(call(2, "tools/call", { name: "say", arguments: { text: "Done." } }));
     expect(calls).toContainEqual(["say", { text: "Done.", agent: { id: "a1", name: "my-app" } }]);
+    // The live picture leaves the session itself out of the user's other sessions.
+    await handle(call(3, "tools/call", { name: "now", arguments: {} }));
+    expect(calls).toContainEqual(["now", { caller: "a1" }]);
     await handle.close();
     expect(calls.at(-1)).toEqual(["checkOut", { id: "a1" }]);
   });

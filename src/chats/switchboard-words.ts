@@ -279,3 +279,39 @@ export function handBackNote(away: boolean): string {
     "saying anything more.",
   ].join(" ");
 }
+
+/** How many other sessions the line for an agent names. */
+const maxOtherSessions = 8;
+
+/** Which sessions come first in it: the ones that need the user, then working, then done. */
+const stateOrder: Readonly<Record<string, number>> = { approval: 0, working: 1, waiting: 2 };
+
+/**
+ * The user's other open sessions, for an agent that calls `now`: which agent each runs, in which
+ * folder, and what it does, e.g. `website (Codex in /code/website) is working: fix the login.` So
+ * a session knows another works in its folder, or that the user is busy with one that needs
+ * them. Empty when there are none.
+ */
+export function otherSessionsNote(sessions: readonly AgentStatus[]): string {
+  const open = sessions
+    .filter((agent) => agent.state !== "ended")
+    .sort(
+      (a, b) =>
+        (stateOrder[a.state ?? ""] ?? 3) - (stateOrder[b.state ?? ""] ?? 3) ||
+        b.lastActive - a.lastActive,
+    );
+  if (open.length === 0) return "";
+  const lines = open.slice(0, maxOtherSessions).map((agent) => {
+    const label = agent.harness === undefined ? undefined : findSessionAgent(agent.harness)?.label;
+    const where = agent.folder === undefined ? undefined : `in ${agent.folder}`;
+    // Without commas, which would read as the end of the name.
+    const about = [label, where].filter((part) => part !== undefined).join(" ");
+    return statusLine({ ...agent, name: about === "" ? agent.name : `${agent.name} (${about})` });
+  });
+  const more = open.length - lines.length;
+  return [
+    "The user's other agent sessions on this computer:",
+    ...lines,
+    ...(more > 0 ? [`And ${more} more.`] : []),
+  ].join(" ");
+}

@@ -20,7 +20,7 @@ isn't available. If a tool says Varys isn't running, tell the user in your norma
 |---|---|---|
 | Speak a short line | `say` | `varys say "The build is green."` |
 | Ask out loud, get the spoken answer | `ask` | `varys ask "Which branch?"` |
-| Who is here, what was heard, which devices are on, what Varys waits for | `now` | `varys now` |
+| Who is here, what was heard, which devices are on, what Varys waits for, what the other agent sessions do | `now` | `varys now` |
 | Switch the speaker, microphone or camera ("talk through the TV") | `use` | `varys use speaker TV` |
 | Scroll, switch apps, press a button by its words, type, on this computer's screen | `screen` | (MCP only) |
 | See the room, or take a photo to keep | `look` (`photo: true`) | `varys look [--photo]` prints a JPEG's path |

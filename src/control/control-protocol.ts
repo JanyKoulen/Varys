@@ -252,6 +252,8 @@ export const cancelWhenResponseSchema = z.object({ stopped: z.array(watchSchema)
 export const nowRequestSchema = z.object({
   place: z.string().min(1).max(64).optional(),
   minutes: z.number().int().min(1).max(maxLookBackMinutes).optional(),
+  /** The session asking, by its id in Varys's list: left out of the other sessions. */
+  caller: z.string().min(1).max(128).optional(),
 });
 export const nowResponseSchema = z.object({ text: z.string() });
 /** The most a watch may last, and key frames it may send back. */

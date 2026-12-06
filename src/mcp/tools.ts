@@ -326,7 +326,7 @@ const now = tool({
   name: "now",
   annotations: { title: "What Varys senses now", readOnlyHint: true, openWorldHint: false },
   description:
-    'What Varys senses right now, in a few lines and no picture: the speaker, microphone and camera in use and which others are on, where the user is (the computer they are using, or the microphone that heard them best), who is in view and whether it\'s the user, everyday things in view such as a cat or a cup, what the microphone hears, sounds and light in the last minute, what Varys is waiting for, whether a conversation is open, and what the computer\'s screen shows the user: the app in front, its window and page, the selected text and what was just copied. The cheap first check: before speaking up when the user may be away, and for "is anyone here?", "who\'s there?" or "what was that sound?". For what happened earlier ("did anyone come by while I was out?", "did the doorbell ring?"), set minutes: it then lists comings and goings, sounds and things seen with their clock times. Use look to see the picture.',
+    'What Varys senses right now, in a few lines and no picture: the speaker, microphone and camera in use and which others are on, where the user is (the computer they are using, or the microphone that heard them best), who is in view and whether it\'s the user, everyday things in view such as a cat or a cup, what the microphone hears, sounds and light in the last minute, what Varys is waiting for, whether a conversation is open, and what the computer\'s screen shows the user: the app in front, its window and page, the selected text and what was just copied, and the user\'s other agent sessions on this computer (any agent) with what each is doing, so you know when another one works in your folder or needs the user. The cheap first check: before speaking up when the user may be away, and for "is anyone here?", "who\'s there?" or "what was that sound?". For what happened earlier ("did anyone come by while I was out?", "did the doorbell ring?"), set minutes: it then lists comings and goings, sounds and things seen with their clock times. Use look to see the picture.',
   args: z.object({
     place: z.string().min(1).max(64).optional().describe("Only this place; omit for every place"),
     minutes: z
@@ -339,10 +339,10 @@ const now = tool({
   }),
   audience: "everyone",
   upfront: true,
-  async run(args, client) {
+  async run(args, client, caller) {
     return text(
       await client.now({
-        ...defined({ place: args.place, minutes: args.minutes }),
+        ...defined({ place: args.place, minutes: args.minutes, caller: caller.agent?.id }),
       }),
     );
   },
