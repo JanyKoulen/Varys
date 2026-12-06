@@ -23,6 +23,7 @@ import { createConductor } from "../conversation/conductor.js";
 import { createConversationTasks } from "../conversation/conversation-tasks.js";
 import { clockTime } from "../core/clock.js";
 import { createEventBus } from "../core/event-bus.js";
+import { timestampNow } from "../core/events.js";
 import { guardProcess } from "../core/last-resort.js";
 import { type Output, UsageError } from "../core/output.js";
 import { placeTasksFolder, type VarysPaths } from "../core/paths.js";
@@ -318,6 +319,25 @@ async function runVarys(
   const bus = createEventBus({
     onHandlerError: (error, event) => warn(`handling ${event.type} failed: ${errorMessage(error)}`),
   });
+  // What a device says happened, such as a doorbell pressed, for the routines and waits on it.
+  defer(
+    "device events",
+    server.onDeviceEvent((sent) => {
+      try {
+        bus.publish({
+          type: "custom",
+          name: sent.name,
+          source: sent.deviceName,
+          data: sent.data,
+          deviceId: sent.place,
+          device: sent.device,
+          at: timestampNow(),
+        });
+      } catch (error) {
+        warn(`${sent.deviceName} sent an event Varys couldn't take: ${errorMessage(error)}`);
+      }
+    }),
+  );
   const listeners: DeviceListener[] = [];
   // Closed here until the app takes them over.
   const handOverListeners = defer("the listeners", () => {
@@ -650,6 +670,7 @@ async function runVarys(
     bus,
     places: server.places,
     sensorStatus: (deviceId) => server.sensorStatus(deviceId),
+    eventSenders: () => server.eventSenders(),
     conductor,
     seesPeople: () => sight.seesPeople(),
     things: (place) => sight.thingsInView(place),

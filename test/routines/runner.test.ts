@@ -203,6 +203,32 @@ describe("routine runner", () => {
     expect(agent.requests[0]?.images).toHaveLength(1);
   });
 
+  it("takes the frame from the device that sent the event, else from its place", async () => {
+    const agent = fakeAgent({ ok: true, spoken: "Anna is at the door." });
+    const pictures: Record<string, string> = { "front-door": "who rang", hall: "the hall" };
+    const runner = createRoutineRunner({
+      routines: () => [
+        routine("doorbell", { on: "event", event: "doorbell_pressed" }, { attachFrame: {} }),
+      ],
+      agentFor: () => agent,
+      recent: createRecentEvents(),
+      framesDir: folder,
+      attachFrame: async (deviceId) => {
+        const picture = pictures[deviceId];
+        if (picture === undefined) throw new Error(`no frame from ${deviceId}`);
+        return { path: picture, release: async () => {} };
+      },
+    });
+    const pressed = { type: "custom", name: "doorbell_pressed", source: "Front door", at } as const;
+    vi.spyOn(console, "error").mockImplementation(() => {});
+
+    await runner.handle({ ...pressed, device: "front-door", deviceId: "hall" });
+    // A button has no picture of its own, so its place's camera shows what happened.
+    await runner.handle({ ...pressed, device: "button", deviceId: "hall" });
+
+    expect(agent.requests.map((request) => request.images)).toEqual([["who rang"], ["the hall"]]);
+  });
+
   it("says a frame is missing when nothing tells where to take it from", async () => {
     const { agent, runner } = setup([
       routine("doorbell", { on: "event", event: "doorbell" }, { attachFrame: {} }),

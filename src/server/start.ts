@@ -175,6 +175,10 @@ export interface RunningServer {
   nearby(): NearbyDevice[];
   /** Whether a device is sending camera and microphone; undefined while it isn't connected. */
   sensorStatus(deviceId: string): SensorStatus | undefined;
+  /** Called with each event a device sends, such as a doorbell saying it was pressed. */
+  onDeviceEvent(listener: (event: SentEvent) => void): () => void;
+  /** The connected devices that said which events they may send, with those events. */
+  eventSenders(): EventSender[];
   /** One-time links a phone opens to pair, one per address, as the console's QR code has. */
   pairingLinks(): { links: string[]; expiresAt: number; code: string };
   /** Tokens Varys's own runs used today. */
@@ -209,6 +213,26 @@ function defaultPagesDir(): string {
 
 function formatHost(address: string): string {
   return address.includes(":") ? `[${address}]` : address;
+}
+
+/** An event a device sent, with who sent it and where. */
+export interface SentEvent {
+  /** The device's id. */
+  device: string;
+  deviceName: string;
+  /** The place the device is in, if any. */
+  place?: string;
+  name: string;
+  /** A few words about it from the device. Untrusted. */
+  data?: string;
+}
+
+/** A connected device that said which events it may send. */
+export interface EventSender {
+  id: string;
+  name: string;
+  place?: string;
+  events: readonly string[];
 }
 
 /** A device found on the network that Varys can't use until the user adds it. */
@@ -746,6 +770,23 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
     dlnaSpeakers: dlnaSpeakerList,
     nearby: () => notAdded(foundCameras, addedEntries),
     sensorStatus: (deviceId) => hub.status(deviceId),
+    onDeviceEvent: (listener) =>
+      hub.onEvent((deviceId, event) => {
+        const place = places.placeOf(deviceId);
+        listener({
+          device: deviceId,
+          deviceName: nameOf(deviceId),
+          ...(place === undefined ? {} : { place }),
+          ...event,
+        });
+      }),
+    eventSenders: () =>
+      [...devices.list(), ...addedList].flatMap(({ id, name }) => {
+        const events = hub.status(id)?.events ?? [];
+        if (events.length === 0) return [];
+        const place = places.placeOf(id);
+        return [{ id, name, ...(place === undefined ? {} : { place }), events }];
+      }),
     pairingLinks() {
       const { token, expiresAt } = pairing.create();
       return {

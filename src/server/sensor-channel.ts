@@ -188,7 +188,11 @@ export function createSensorChannel(
           microphone: message.microphone,
           speaker: message.speaker,
           photos: message.photos,
+          events: message.events,
         });
+        break;
+      case "event":
+        sensor.event({ name: message.name, data: message.data });
         break;
       case "photo-failed":
         options.log(`${device.name} couldn't take a photo: ${message.reason ?? "no reason given"}`);

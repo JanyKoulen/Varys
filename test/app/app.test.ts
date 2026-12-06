@@ -861,6 +861,30 @@ describe("app", () => {
     );
   });
 
+  it("sets an emitted event's place from the device it names, and keeps the device", async () => {
+    const { bus } = await setup({
+      overrides: {
+        places: {
+          choose: async () => ({ place: "home", ready: true }),
+          list: () => [],
+          placeOf: (id) => (id === "front-door" || id === "porch" ? "porch" : undefined),
+        },
+      },
+    });
+    const sent: unknown[] = [];
+    bus.subscribe("custom", (event) => {
+      sent.push([event.deviceId, event.device]);
+    });
+    await app?.control.emit({ name: "doorbell_pressed", deviceId: "front-door" });
+    await app?.control.emit({ name: "doorbell_pressed", deviceId: "porch" });
+    await app?.control.emit({ name: "build_failed" });
+    expect(sent).toEqual([
+      ["porch", "front-door"],
+      ["porch", undefined],
+      [undefined, undefined],
+    ]);
+  });
+
   it("passes device picks to the places", async () => {
     const picks: unknown[] = [];
     await setup({
@@ -871,6 +895,7 @@ describe("app", () => {
             return { place: place ?? "home", ready: true };
           },
           list: () => [],
+          placeOf: () => undefined,
         },
       },
     });

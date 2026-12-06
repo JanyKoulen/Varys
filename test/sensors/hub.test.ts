@@ -97,6 +97,57 @@ describe("frame source", () => {
   });
 });
 
+describe("device events", () => {
+  it("hands each event on with the device it came from", () => {
+    const hub = createSensorHub();
+    const heard: unknown[] = [];
+    hub.onEvent((deviceId, event) => heard.push([deviceId, event]));
+    const sensor = hub.attach("doorbell", fakeConnection().connection);
+    sensor.event({ name: "doorbell_pressed", data: "someone rang" });
+    expect(heard).toEqual([["doorbell", { name: "doorbell_pressed", data: "someone rang" }]]);
+  });
+
+  it("keeps the picture sent just before an event, even right after another frame", async () => {
+    let time = 0;
+    const hub = createSensorHub({ now: () => time });
+    const sensor = hub.attach("doorbell", fakeConnection().connection);
+    sensor.frame(fakeJpeg(10));
+    time += 20;
+    const who = fakeJpeg(30);
+    sensor.frame(who);
+    sensor.event({ name: "doorbell_pressed" });
+    expect(await hub.frameSource.latestFrame("doorbell")).toBe(who);
+  });
+
+  it("drops events a device sends too fast, saying so once, and takes them again later", () => {
+    let time = 0;
+    const lines: string[] = [];
+    const hub = createSensorHub({
+      now: () => time,
+      log: (id, line) => lines.push(`${id} ${line}`),
+    });
+    const heard: string[] = [];
+    hub.onEvent((_id, event) => heard.push(event.name));
+    const sensor = hub.attach("button", fakeConnection().connection);
+    for (let press = 0; press < 30; press++) sensor.event({ name: "pressed" });
+    expect(heard).toHaveLength(10);
+    expect(lines).toEqual(["button sends events too fast; dropped some"]);
+    time += 3000;
+    for (let press = 0; press < 5; press++) sensor.event({ name: "pressed" });
+    expect(heard).toHaveLength(13);
+  });
+
+  it("ignores events from a connection that was replaced", () => {
+    const hub = createSensorHub();
+    const heard: string[] = [];
+    hub.onEvent((_id, event) => heard.push(event.name));
+    const old = hub.attach("doorbell", fakeConnection().connection);
+    hub.attach("doorbell", fakeConnection().connection);
+    old.event({ name: "doorbell_pressed" });
+    expect(heard).toEqual([]);
+  });
+});
+
 describe("photos", () => {
   /** A phone whose page says it takes photos. */
   function photoPhone(hub: ReturnType<typeof createSensorHub>) {

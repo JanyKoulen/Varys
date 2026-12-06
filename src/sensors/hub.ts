@@ -29,6 +29,12 @@ import type { SensorServerMessage } from "./protocol.js";
 export const FRAME_MAX_AGE_MS = 10_000;
 /** Frames arriving faster than this are dropped. */
 const MIN_FRAME_INTERVAL_MS = 100;
+/**
+ * Events a device may send in a burst, and how fast it earns another: a doorbell pressed again
+ * and again is a few, while a broken device sending thousands doesn't fill the routines' queue.
+ */
+const EVENT_BURST = 10;
+const EVENT_EVERY_MS = 1000;
 /** How long a device takes to play what the call sent: its jitter buffer and speaker. */
 export const PLAYOUT_MS = 200;
 /** A provider that gives no audio for this long has nothing more for now. */
@@ -57,6 +63,15 @@ export interface SensorStatus {
   speaker?: boolean;
   /** True when its camera takes a full-quality photo when asked; unset means it can't. */
   photos?: boolean;
+  /** The events it may send, e.g. `doorbell_pressed`, so an agent knows what to run on. */
+  events?: readonly string[];
+}
+
+/** Something that happened at a device, as the device named it: "doorbell_pressed". */
+export interface DeviceEvent {
+  name: string;
+  /** A few words about it from the device. Untrusted. */
+  data?: string;
 }
 
 /**
@@ -84,6 +99,11 @@ export interface AttachedSensor {
   call(peer: AudioPeer): void;
   /** The device plays whole lines instead of holding a call, from now on. */
   player(player: SpeechPlayer): void;
+  /**
+   * Something happened at the device. A frame it sent just before is the picture of it, kept
+   * as its newest even when frames came faster than they are kept.
+   */
+  event(event: DeviceEvent): void;
   detach(): void;
 }
 
@@ -124,6 +144,8 @@ export interface SensorHub {
   frameStats(deviceId: string): FrameStats | undefined;
   /** Called when a sensor attaches, detaches or changes what it captures. */
   onChange(listener: () => void): () => void;
+  /** Called with each event a device sends, unless it sends them too fast. */
+  onEvent(listener: (deviceId: string, event: DeviceEvent) => void): () => void;
 }
 
 /** What a camera has been sending over the last few seconds; for diagnostics. */
@@ -152,6 +174,8 @@ interface Session {
   callWaiters: Set<{ resolve(): void; reject(error: Error): void }>;
   /** Photos asked for and not yet sent, by photo id. */
   photos: Map<number, { resolve(photo: Photo): void; reject(error: Error): void }>;
+  /** Events it may still send right away, and when it last earned one. */
+  events: { left: number; at: number; dropped: boolean };
 }
 
 /** Compared natively: a camera's frames are large, and every one is compared with the last. */
@@ -194,6 +218,7 @@ export function createSensorHub(options: SensorHubOptions = {}): SensorHub {
   const sessions = new Map<string, Session>();
   const audioHandlers = new Map<string, Set<(samples: Int16Array) => void>>();
   const changeListeners = new Set<() => void>();
+  const eventListeners = new Set<(deviceId: string, event: DeviceEvent) => void>();
   const speakingHandlers = new Set<(deviceId: string, speaking: boolean) => void>();
   const activePlayback = new Map<string, number>();
   let nextPhotoId = 1;
@@ -371,6 +396,7 @@ export function createSensorHub(options: SensorHubOptions = {}): SensorHub {
         mixer: createMixer({ now, playoutMs: PLAYOUT_MS }),
         callWaiters: new Set(),
         photos: new Map(),
+        events: { left: EVENT_BURST, at: now(), dropped: false },
       };
       sessions.set(deviceId, session);
       changed();
@@ -455,6 +481,33 @@ export function createSensorHub(options: SensorHubOptions = {}): SensorHub {
           session.player = player;
           changed();
         },
+        event(event) {
+          if (!current()) return;
+          const at = now();
+          const allowance = session.events;
+          const earned = Math.floor((at - allowance.at) / EVENT_EVERY_MS);
+          if (earned > 0) {
+            allowance.left = Math.min(EVENT_BURST, allowance.left + earned);
+            allowance.at += earned * EVENT_EVERY_MS;
+          }
+          if (allowance.left === 0) {
+            if (!allowance.dropped) options.log?.(deviceId, "sends events too fast; dropped some");
+            allowance.dropped = true;
+            return;
+          }
+          allowance.left -= 1;
+          allowance.dropped = false;
+          // The picture of it, unless the frames sent before it were too close together to keep.
+          const sent = session.received.at(-1);
+          if (
+            sent !== undefined &&
+            session.lastReceived !== undefined &&
+            session.frame?.jpeg !== session.lastReceived
+          ) {
+            session.frame = { jpeg: session.lastReceived, at: sent.at };
+          }
+          for (const listener of eventListeners) listener(deviceId, event);
+        },
         detach() {
           const error = new Error(`Device ${deviceId} disconnected during playback`);
           session.mixer.fail(error);
@@ -505,6 +558,10 @@ export function createSensorHub(options: SensorHubOptions = {}): SensorHub {
     onChange(listener) {
       changeListeners.add(listener);
       return () => changeListeners.delete(listener);
+    },
+    onEvent(listener) {
+      eventListeners.add(listener);
+      return () => eventListeners.delete(listener);
     },
   };
 }

@@ -117,7 +117,7 @@ export interface AppParts {
   /** The places Varys follows; each has its own microphone, camera and speaker. */
   listDevices: () => Promise<Device[]>;
   /** Picks which device hears, sees and speaks in each place. */
-  places?: Pick<Places, "choose" | "list">;
+  places?: Pick<Places, "choose" | "list" | "placeOf">;
   /** Devices found on the network that the user hasn't added yet, such as cameras. */
   nearby?: () => NearbyDevice[];
   /**
@@ -793,8 +793,18 @@ export function createApp(parts: AppParts): App {
     notify: async (source, message) => {
       parts.bus.publish({ type: "agent_notification", source, message, at: timestampNow() });
     },
-    emit: async (request) => {
-      parts.bus.publish({ type: "custom", ...request, at: timestampNow() });
+    emit: async ({ deviceId, ...request }) => {
+      // Given a device, the event happened in its place, and its picture comes from it.
+      const place =
+        deviceId === undefined ? undefined : (parts.places?.placeOf(deviceId) ?? deviceId);
+      const device = place === deviceId ? undefined : deviceId;
+      parts.bus.publish({
+        type: "custom",
+        ...request,
+        deviceId: place,
+        device,
+        at: timestampNow(),
+      });
     },
     tell: (text, to, talk) => switchboard.tell(text, to, talk),
     when: (request) => waits.when(request),

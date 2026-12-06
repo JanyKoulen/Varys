@@ -33,6 +33,8 @@ export interface MomentParts {
   speaking?: (placeId: string) => boolean;
   /** The sound an event name stands for, e.g. "Microwave oven" for `microwave_oven`. */
   heardAs?: (name: string) => string | undefined;
+  /** The connected devices that said which events they may send, such as a doorbell. */
+  eventSenders?: () => readonly { name: string; place?: string; events: readonly string[] }[];
   now?: () => number;
 }
 
@@ -113,6 +115,18 @@ export function devicesLine(place: Pick<PlaceState, "using" | "options" | "playi
     .join(" ");
 }
 
+/** How much of what a device says about an event the live picture quotes. */
+const maxEventData = 200;
+
+/** "Front door sent doorbell_pressed: \"Anna\"": an event a device sent, in a few words. */
+function sentEventText(event: Extract<VarysEvent, { type: "custom" }>): string {
+  const from = event.source ?? "A device";
+  if (event.data === undefined || event.data.trim() === "") return `${from} sent ${event.name}`;
+  const data = event.data.trim().replace(/\s+/g, " ");
+  const quoted = data.length > maxEventData ? `${data.slice(0, maxEventData)}…` : data;
+  return `${from} sent ${event.name}: ${JSON.stringify(quoted)}`;
+}
+
 /** "a doorbell", or the label for any other sound, e.g. "microwave oven". */
 function soundWords(name: string, heardAs?: (name: string) => string | undefined): string {
   return soundKind(name)?.words ?? (heardAs?.(name) ?? name.replaceAll("_", " ")).toLowerCase();
@@ -156,6 +170,10 @@ export function createMoment(parts: MomentParts): Moment {
         if (place !== undefined) spoke.set(place, when);
         return;
       case "custom": {
+        if (event.device !== undefined) {
+          keep({ at: when, ...where, name: event.name, text: sentEventText(event) });
+          return;
+        }
         const stopped = event.source === "microphone" ? stoppedSound(event.name) : undefined;
         if (stopped !== undefined && parts.heardAs?.(event.name) === undefined) {
           const after = soundStoppedAfter(event.data);
@@ -281,6 +299,16 @@ export function createMoment(parts: MomentParts): Moment {
     return `Conversation: none open${spokeAt}.`;
   };
 
+  /** "Front door can send doorbell_pressed, motion.", for the devices in a place. */
+  const sendersLine = (place: string): string | undefined => {
+    const senders = (parts.eventSenders?.() ?? []).filter(
+      (sender) => sender.place === undefined || sender.place === place,
+    );
+    if (senders.length === 0) return undefined;
+    const each = senders.map((sender) => `${sender.name} can send ${sender.events.join(", ")}`);
+    return `Device events (a routine's on: line runs on them): ${each.join("; ")}.`;
+  };
+
   return {
     describe(name, options = {}) {
       const at = now();
@@ -303,6 +331,7 @@ export function createMoment(parts: MomentParts): Moment {
           [
             `At ${clockTime(at)} in ${place.name}:`,
             `- ${devicesLine(place)}`,
+            ...[sendersLine(place.id)].flatMap((line) => (line === undefined ? [] : [`- ${line}`])),
             `- ${inView(place, at)}`,
             `- ${hears(place)}`,
             `- ${lookBack(place.id, at, minutes)}`,

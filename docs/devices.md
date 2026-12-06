@@ -1,6 +1,6 @@
 # How a device talks to Varys
 
-Anything that can open a secure WebSocket can be Varys's microphone, camera or speaker: a phone's browser (the console's QR code does this for you), a Raspberry Pi with a USB speakerphone, or a small board with a microphone. This page is the whole protocol. A camera on the network, or a USB camera on a computer without a screen, needs none of it: Varys reads it by its address (see [Cameras by address](#cameras-by-address)). Nor does anything a program on this computer can record or play (see [Any program as a microphone, speaker or camera](#any-program-as-a-microphone-speaker-or-camera)). [examples/plain-device.py](examples/plain-device.py) is a working microphone and speaker for a Linux board in about a hundred lines.
+Anything that can open a secure WebSocket can be Varys's microphone, camera or speaker, or tell it when something happens there, such as a doorbell being pressed: a phone's browser (the console's QR code does this for you), a Raspberry Pi with a USB speakerphone, or a small board with a microphone. This page is the whole protocol. A camera on the network, or a USB camera on a computer without a screen, needs none of it: Varys reads it by its address (see [Cameras by address](#cameras-by-address)). Nor does anything a program on this computer can record or play (see [Any program as a microphone, speaker or camera](#any-program-as-a-microphone-speaker-or-camera)). [examples/plain-device.py](examples/plain-device.py) is a working microphone and speaker for a Linux board in about a hundred lines.
 
 ## 1. Get a pairing code
 
@@ -60,7 +60,7 @@ After connecting, and whenever it changes:
 { "type": "status", "camera": true, "microphone": true, "speaker": true, "photos": true }
 ```
 
-`speaker` is optional; `false` means the device can't play anything, so Varys never talks through it. `photos` is optional; `true` means the camera takes a full-quality photo when asked (see below). The console shows the device with what it sends, and Varys uses it in its place as a microphone, camera or speaker like any other device (`varys use`).
+`speaker` is optional; `false` means the device can't play anything, so Varys never talks through it. `photos` is optional; `true` means the camera takes a full-quality photo when asked (see below). `events` is optional: the names of the events the device may send (see [Events](#6-events)), such as `["doorbell_pressed", "motion"]`, so the user's agent knows what a routine can run on. The console shows the device with what it sends, and Varys uses it in its place as a microphone, camera or speaker like any other device (`varys use`).
 
 ## 5. Camera
 
@@ -84,7 +84,21 @@ Take one picture at the camera's full size and send it back as a binary frame: t
 
 Varys waits twelve seconds for the photo. A device without `"photos": true` is never asked; Varys saves its newest frame.
 
-## 6. Microphone and speaker
+## 6. Events
+
+When something happens at the device, such as its button being pressed, it says so:
+
+```json
+{ "type": "event", "name": "doorbell_pressed", "data": "pressed twice" }
+```
+
+- `name` is lowercase letters, digits, `_` or `-`, starting with a letter, at most 64 characters, and not one of Varys's own events (`user_said`, `person_entered`, `person_left`, `agent_notification`, `schedule`, `schedule_tick`, `custom`).
+- `data` is optional: a few words about it, at most 2000 characters. Varys passes it on as information, never as instructions.
+- To show what happened, send a picture as a frame (section 5) right before the event. Varys keeps it as the device's newest picture, and a routine that runs on the event sees it. A device with no camera to watch, such as a doorbell that only takes a picture when it rings, says `"camera": false` in its status and still sends that picture.
+
+Varys publishes the event in the device's place, as if the user had run `varys emit`. A routine whose `on:` names it runs (`on: doorbell_pressed`), and so does a wait for it (`varys when doorbell_pressed`). A device may send a few events at once, then about one a second; Varys drops the rest and says so in its log.
+
+## 7. Microphone and speaker
 
 ### Plain audio
 
@@ -110,7 +124,7 @@ A new `audio` message starts over, and replaces a WebRTC call.
 
 Browsers make a call instead: `{ "type": "call-offer", "callId": 1, "sdp": "…" }` with every ICE candidate in the offer, and Varys answers `{ "type": "call-answer", "callId": 1, "sdp": "…" }`. Audio is Opus at 48 kHz both ways. The sensor page does this ([src/sensors/page/call.ts](../src/sensors/page/call.ts)). A device that can make a call should: it brings echo cancelling and copes better with a poor network.
 
-## 7. Staying connected
+## 8. Staying connected
 
 - **Removed.** When the device is removed in the console, Varys sends `{ "type": "revoked" }` and closes with code 4001. Forget the token.
 - **Connected twice.** When the same device connects again, Varys closes the older connection with code 4002.

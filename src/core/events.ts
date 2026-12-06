@@ -58,8 +58,13 @@ const customEventSchema = z.object({
   /** Who emitted it, e.g. "camera" or "my-app". */
   source: z.string().min(1).max(80).optional(),
   data: z.string().max(2000).optional(),
-  /** The device it happened on, if any, so a routine can attach its frame or speak there. */
+  /** The place it happened in, if any, so a routine can attach its frame or speak there. */
   deviceId: deviceId.optional(),
+  /**
+   * The device that sent it, when one did, such as a doorbell that says it was pressed: a
+   * routine's picture comes from its camera, since it may have sent one with the event.
+   */
+  device: deviceId.optional(),
   at: timestamp,
 });
 

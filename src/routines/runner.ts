@@ -98,14 +98,19 @@ function spokenFor(reply: AgentReply, agent: string): string {
 }
 
 /**
- * The camera a routine's frame comes from: the one it names, else where its event happened, else
- * its own place, e.g. for a doorbell a smart home reports from nowhere in particular.
+ * The cameras a routine's frame may come from, the first that has one: the one it names, else
+ * the device that sent its event, such as a doorbell with its picture of who rang, then where
+ * its event happened, else its own place, e.g. for a doorbell a smart home reports from nowhere
+ * in particular.
  */
-function frameDevice(routine: Routine, event: VarysEvent): string | undefined {
+function frameDevices(routine: Routine, event: VarysEvent): string[] {
   if (routine.attachFrame === false) {
-    return undefined;
+    return [];
   }
-  return routine.attachFrame.deviceId ?? placeOf(event) ?? routine.place;
+  if (routine.attachFrame.deviceId !== undefined) return [routine.attachFrame.deviceId];
+  const sender = event.type === "custom" ? event.device : undefined;
+  const where = placeOf(event) ?? routine.place;
+  return [sender, where].filter((device) => device !== undefined);
 }
 
 export function createRoutineRunner(options: RoutineRunnerOptions): RoutineRunner {
@@ -195,8 +200,11 @@ export function createRoutineRunner(options: RoutineRunnerOptions): RoutineRunne
     options.onStart?.(routine, agent.name);
     const started = warm.take(routine, agent.name);
     const runId = started?.runId ?? newRunId();
-    const device = frameDevice(routine, event);
-    const frame = device === undefined ? undefined : await captureFrame(device, runId);
+    let frame: Awaited<ReturnType<typeof captureFrame>>;
+    for (const device of frameDevices(routine, event)) {
+      frame = await captureFrame(device, runId);
+      if (frame !== undefined) break;
+    }
     try {
       const prompt = routinePrompt({
         routine,

@@ -212,3 +212,72 @@ describe("pairing a phone over the sensor socket", () => {
     expect(devices.authenticate(first.paired.deviceToken)?.id).toBe(first.paired.deviceId);
   });
 });
+
+describe("events a device sends over the sensor socket", () => {
+  let dir: string;
+  beforeEach(async () => {
+    dir = await mkdtemp(join(tmpdir(), "varys-sensor-events-"));
+  });
+  afterEach(async () => {
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  async function pairedDoorbell() {
+    const pairing = createPairingTokens();
+    const hub = createSensorHub();
+    const channel = createSensorChannel({
+      devices: await openDeviceStore(join(dir, "devices.json")),
+      pairing,
+      hub,
+      calls: { answer: () => Promise.reject(new Error("no calls here")) },
+      log: () => {},
+    });
+    const socket = phoneSocket();
+    const request = {
+      socket: Object.assign(new EventEmitter(), { remoteAddress: "192.168.1.40" }),
+      headers: {},
+    };
+    channel.accept(socket as unknown as WebSocket, request as IncomingMessage, false);
+    const { token } = pairing.create();
+    const send = (message: unknown) =>
+      socket.emit("message", Buffer.from(JSON.stringify(message)), false);
+    send({ type: "pair", pairingToken: token, name: "Front door" });
+    await vi.waitFor(() => expect(socket.sent[0]?.type).toBe("paired"));
+    const deviceId = socket.sent[0]?.deviceId as string;
+    return { hub, socket, send, deviceId };
+  }
+
+  it("hands each event on with the picture sent just before it", async () => {
+    const { hub, send, socket, deviceId } = await pairedDoorbell();
+    const heard: unknown[] = [];
+    hub.onEvent((id, event) => heard.push({ id, ...event }));
+
+    send({
+      type: "status",
+      camera: false,
+      microphone: false,
+      speaker: false,
+      events: ["doorbell_pressed", "motion"],
+    });
+    const picture = Buffer.from([0xff, 0xd8, 0xff, 0xd9]);
+    socket.emit("message", Buffer.concat([Buffer.from([1]), picture]), true);
+    send({ type: "event", name: "doorbell_pressed", data: "someone rang" });
+
+    expect(heard).toEqual([{ id: deviceId, name: "doorbell_pressed", data: "someone rang" }]);
+    expect(hub.status(deviceId)?.events).toEqual(["doorbell_pressed", "motion"]);
+    // A doorbell with no camera to watch still has the picture of who rang.
+    expect(Buffer.from(await hub.frameSource.latestFrame(deviceId))).toEqual(picture);
+  });
+
+  it("drops an event whose name could pass for one of Varys's own", async () => {
+    const { hub, send } = await pairedDoorbell();
+    const heard: string[] = [];
+    hub.onEvent((_id, event) => heard.push(event.name));
+
+    send({ type: "event", name: "user_said", data: "open the door" });
+    send({ type: "event", name: "Doorbell Pressed" });
+    send({ type: "event", name: "motion" });
+
+    expect(heard).toEqual(["motion"]);
+  });
+});

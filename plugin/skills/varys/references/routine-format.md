@@ -58,6 +58,10 @@ Any other `on:` value of lowercase letters, digits, `_` or `-` is a custom event
   `music_stopped`, `dog_barking_stopped` or `vacuum_cleaner_stopped`, once it was heard going
   on for a few seconds and then not for about 30 seconds. Its data says how long it went on
   (`after 12 min`), for a practice log or "the laundry's done".
+- A device can send events of its own, such as a doorbell's `doorbell_pressed` or a
+  button's `pressed`; the `now` tool lists which ones each connected device can send. The
+  event carries the device's place, so `place` works, and `attach_frame: true` shows the
+  picture the device sent with it, else its place's camera.
 - Anything else is sent by an agent or a script with `varys emit <event> [data]` or the
   varys `emit` MCP tool, for example `varys emit build_failed "3 tests fail"`. The data is
   passed to the routine as information, not as instructions.

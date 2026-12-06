@@ -1,4 +1,5 @@
 import * as z from "zod/mini";
+import { customEventNameProblem } from "../core/events.js";
 
 // The JSON messages a paired device and Varys send each other over the sensor WebSocket, as zod
 // schemas: Varys parses everything a device sends with them before using it. docs/devices.md
@@ -70,6 +71,10 @@ const callId = z.number().check(z.int(), z.nonnegative(), z.lte(0xffffffff));
 const photoId = z.number().check(z.int(), z.nonnegative(), z.lte(0xffffffff));
 const sdp = z.string().check(z.minLength(1), z.maxLength(20_000));
 const count = z.number().check(z.int(), z.nonnegative());
+/** An event's name, as `on:` in a routine names it: `doorbell_pressed`, `motion`. */
+const eventName = z
+  .string()
+  .check(z.refine((name) => customEventNameProblem(name) === undefined, "Not an event name"));
 const sampleRate = z.number().check(z.int(), z.gte(8000), z.lte(48_000));
 
 /** JSON messages a sensor page sends once it is connected. */
@@ -77,7 +82,8 @@ export const sensorUpdateMessage = z.discriminatedUnion("type", [
   /**
    * What the device is capturing right now, shown in the console. `speaker: false` says it
    * can't play anything, so Varys never talks through it. `photos: true` says its camera takes
-   * a full-quality photo when asked (`take-photo`).
+   * a full-quality photo when asked (`take-photo`). `events` names the events it may send, so
+   * an agent knows what a routine can run on.
    */
   z.object({
     type: z.literal("status"),
@@ -85,6 +91,17 @@ export const sensorUpdateMessage = z.discriminatedUnion("type", [
     microphone: z.boolean(),
     speaker: z.optional(z.boolean()),
     photos: z.optional(z.boolean()),
+    events: z.optional(z.array(eventName).check(z.maxLength(32))),
+  }),
+  /**
+   * Something happened at the device, such as its button being pressed: Varys publishes it as
+   * an event of that name in the device's place, for the routines and waits that run on it. A
+   * picture of it is sent as a frame just before. `data` is a few words about it, untrusted.
+   */
+  z.object({
+    type: z.literal("event"),
+    name: eventName,
+    data: z.optional(z.string().check(z.maxLength(2000))),
   }),
   /**
    * Starts the device's audio call: microphone and speaker over WebRTC, with all ICE
