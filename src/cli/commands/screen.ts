@@ -1,0 +1,83 @@
+import { parseArgs } from "node:util";
+import { type ScreenStep, screenStepSchema } from "../../sensors/screen-control.js";
+import { type Command, fail } from "../command.js";
+
+const usage =
+  "Usage: varys screen list | press <words|number> | scroll <up|down|left|right> [pages] | keys <shortcut> [--repeat <n>] | type <text> | app <name> | open <link or file> | wait <seconds>";
+
+/** One step from the words after `varys screen`, e.g. ["scroll", "down", "2"]; undefined if none fits. */
+export function screenStep(words: readonly string[], repeat?: number): ScreenStep | undefined {
+  const [action = "", ...rest] = words;
+  const text = rest.join(" ");
+  const number = (value: string | undefined) =>
+    value !== undefined && /^\d+(\.\d+)?$/.test(value) ? Number(value) : undefined;
+  let step: unknown;
+  switch (action) {
+    case "list":
+      step = { list: true };
+      break;
+    case "press":
+      step = { press: /^\d+$/.test(text) ? Number(text) : text };
+      break;
+    case "scroll":
+      step = { scroll: rest[0], ...(rest[1] === undefined ? {} : { pages: number(rest[1]) }) };
+      break;
+    case "keys":
+      step = { keys: text, ...(repeat === undefined ? {} : { repeat }) };
+      break;
+    case "type":
+      step = { type: text };
+      break;
+    case "app":
+    case "open":
+      step = { [action]: text };
+      break;
+    case "wait":
+      step = { wait: number(rest[0]) };
+      break;
+    default:
+      return undefined;
+  }
+  const parsed = screenStepSchema.safeParse(step);
+  return parsed.success ? parsed.data : undefined;
+}
+
+/** Does one move on this computer's screen, as the `screen` tool does. */
+export const command: Command = {
+  help: [
+    {
+      name: "screen",
+      args: "<list|press|scroll|keys|type|app|open|wait> [...]",
+      summary:
+        "Act on this computer's screen as agents do: list what is in the front window, press a thing by its words, scroll, press keys, type or switch apps",
+      details:
+        "Agents use the screen tool for what the user asks out loud. This tries the same moves from a terminal, one at a time.",
+      options: [["--repeat <n>", "With keys: press it this many times"]],
+      examples: [
+        "varys screen list",
+        "varys screen press Send",
+        "varys screen scroll down 2",
+        "varys screen keys cmd+l",
+      ],
+    },
+  ],
+  run: async (args, { output, client }) => {
+    const { values, positionals } = parseArgs({
+      args,
+      allowPositionals: true,
+      options: { repeat: { type: "string" } },
+    });
+    const repeat = values.repeat === undefined ? undefined : Number(values.repeat);
+    const step = screenStep(positionals, repeat);
+    if (step === undefined) {
+      output.err(usage);
+      return 2;
+    }
+    try {
+      output.out(await client.screen({ steps: [step] }));
+      return 0;
+    } catch (error) {
+      return fail(output, error);
+    }
+  },
+};

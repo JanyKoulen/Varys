@@ -96,7 +96,7 @@ export const screenStepSchema = z
         'Press a key or shortcut: "cmd+l", "ctrl+shift+t", "pagedown", "escape", "return", "space", "left"',
       ),
     repeat: z.number().int().min(1).max(50).optional().describe("With keys: how many times"),
-    type: z.string().max(2000).optional().describe("Type text where the cursor is"),
+    type: z.string().min(1).max(2000).optional().describe("Type text where the cursor is"),
     app: z
       .string()
       .trim()

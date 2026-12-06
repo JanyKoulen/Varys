@@ -197,8 +197,10 @@ function fakeClient(
     async openChat() {
       return "";
     },
-    async screen() {
-      return "";
+    async screen(request) {
+      calls.push(["screen", request]);
+      check();
+      return "Scrolled down 2 pages.";
     },
     async typed() {
       return "";
@@ -325,6 +327,26 @@ describe("varys commands", () => {
     expect(result.err).toContain(
       `Fix that in ${join(home, "config.json")}, then run \`varys use\` again. \`varys doctor\` checks the whole file.`,
     );
+  });
+
+  it("does one move on the screen, from words", async () => {
+    const { client, calls } = fakeClient();
+    const result = await exec(["screen", "scroll", "down", "2"], { client });
+    expect(result).toMatchObject({ code: 0, out: "Scrolled down 2 pages." });
+    await exec(["screen", "press", "Send", "later"], { client });
+    await exec(["screen", "press", "4"], { client });
+    await exec(["screen", "keys", "down", "--repeat", "3"], { client });
+    await exec(["screen", "list"], { client });
+    expect(calls).toEqual([
+      ["screen", { steps: [{ scroll: "down", pages: 2 }] }],
+      ["screen", { steps: [{ press: "Send later" }] }],
+      ["screen", { steps: [{ press: 4 }] }],
+      ["screen", { steps: [{ keys: "down", repeat: 3 }] }],
+      ["screen", { steps: [{ list: true }] }],
+    ]);
+    expect((await exec(["screen", "scroll", "sideways"], { client })).code).toBe(2);
+    expect((await exec(["screen", "fly"], { client })).code).toBe(2);
+    expect((await exec(["screen", "type"], { client })).code).toBe(2);
   });
 
   it("picks a device for a role in the running Varys", async () => {

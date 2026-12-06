@@ -29,6 +29,7 @@ const loaders = {
   reset: () => import("./reset.js"),
   trace: () => import("./trace.js"),
   use: () => import("./use.js"),
+  screen: () => import("./screen.js"),
   pair: () => import("./pair.js"),
   trust: () => import("./trust.js"),
   devices: () => import("./devices.js"),

@@ -49,7 +49,7 @@ const groups: readonly Group[] = [
   },
   {
     title: "Speak, look and listen from a terminal",
-    commands: ["say", "ask", "look", "now", "watch", "when", "learn"],
+    commands: ["say", "ask", "look", "now", "watch", "when", "learn", "screen"],
   },
   {
     title: "Your agent chats",

@@ -395,7 +395,7 @@ const screen = tool({
     openWorldHint: false,
   },
   description: [
-    'Do what the user asks on this computer\'s screen, at once: "scroll down", "switch to the browser", "go back", "click Send", "open my downloads". Do all the moves in one call, as steps in order, e.g. [{"app":"Safari"},{"keys":"cmd+l"},{"type":"example.com\\n"}]. It reads the front window\'s buttons, links and fields rather than a picture: press something by the words on it, and list only when you need to see what is there or the words are ambiguous; the list numbers each thing for press. Use the front app\'s own shortcuts for what it has one for, such as cmd+[ for back.',
+    'Do what the user asks on this computer\'s screen, at once: "scroll down", "switch to the browser", "go back", "click Send", "open my downloads". Do all the moves in one call, as steps in order, e.g. [{"keys":"cmd+l"},{"type":"example.com\\n"}] to go to a site in the browser in front. It reads the front window\'s buttons, links and fields rather than a picture: press something by the words on it, and list only when you need to see what is there or the words are ambiguous; the list numbers each thing for press. Use the front app\'s own shortcuts for what it has one for, such as cmd+[ for back.',
     "It acts without asking: scrolling, switching apps, opening, typing in a field and pressing ordinary buttons. Before pressing what sends, posts, deletes, buys or can't be undone, make sure the user asked for exactly that, and ask them first with ask when they didn't.",
     "The result says what happened and what is in front now. When the move was the answer, reply with nothing or a word: the user sees it happen.",
   ].join(" "),
