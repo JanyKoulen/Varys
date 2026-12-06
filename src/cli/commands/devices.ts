@@ -44,7 +44,9 @@ function kindNamed(name: string): DeviceKind | undefined {
  * itself.
  */
 function typedValue(text: string): unknown {
-  if (/^-?\d+(\.\d+)?$/.test(text)) return Number(text);
+  // Digits that a number would change, such as a key with a leading zero or too many to keep,
+  // stay as they were written.
+  if (/^-?\d+(\.\d+)?$/.test(text) && String(Number(text)) === text) return Number(text);
   if (text === "true" || text === "false") return text === "true";
   if (text.startsWith("[") || text.startsWith("{")) {
     try {

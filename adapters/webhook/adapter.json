@@ -18,10 +18,12 @@
       "about": "The event names it accepts, such as [\"doorbell_pressed\"]. Unset accepts any name."
     },
     "picture": {
-      "about": "The address of a JPEG snapshot, such as a camera's, fetched for each event that brings no picture of its own."
+      "about": "The address of a JPEG snapshot, such as a camera's, fetched for each event that brings no picture of its own. A user name and password in it are sent as a login.",
+      "secret": true
     },
     "pictureHeaders": {
-      "about": "Headers sent with the snapshot request, such as { \"Authorization\": \"Basic …\" }."
+      "about": "Headers sent with the snapshot request, such as { \"Authorization\": \"Basic …\" }.",
+      "secret": true
     }
   },
   "offers": ["events"]

@@ -85,6 +85,11 @@ describe("varys devices", () => {
       headers: { Authorization: "Bearer t" },
     });
     expect(settingsOf(["url"])).toBeUndefined();
+    // A key of digits stays the key it is.
+    expect(settingsOf(["--token", "0123456789", "--key", "123456789012345678901"])).toEqual({
+      token: "0123456789",
+      key: "123456789012345678901",
+    });
   });
 
   it("adds a camera, keeping the rest of config.json", async () => {

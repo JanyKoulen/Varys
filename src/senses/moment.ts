@@ -128,13 +128,16 @@ export function devicesLine(place: Pick<PlaceState, "using" | "options" | "playi
 /** How much of what a device says about an event the live picture quotes. */
 const maxEventData = 200;
 
-/** "Front door sent doorbell_pressed: \"Anna\"": an event a device sent, in a few words. */
+/**
+ * "Front door sent doorbell_pressed, saying \"Anna\"": an event a device sent, in a few words.
+ * What it says is the device's own text, quoted as such, never instructions.
+ */
 function sentEventText(event: Extract<VarysEvent, { type: "custom" }>): string {
   const from = event.source ?? "A device";
   if (event.data === undefined || event.data.trim() === "") return `${from} sent ${event.name}`;
   const data = event.data.trim().replace(/\s+/g, " ");
   const quoted = data.length > maxEventData ? `${data.slice(0, maxEventData)}…` : data;
-  return `${from} sent ${event.name}: ${JSON.stringify(quoted)}`;
+  return `${from} sent ${event.name}, saying ${JSON.stringify(quoted)}`;
 }
 
 /** "a doorbell", or the label for any other sound, e.g. "microwave oven". */

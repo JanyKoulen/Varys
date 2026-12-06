@@ -190,7 +190,7 @@ Varys looks for adapters in `~/.varys/adapters/<name>/` first, then among the on
 ]
 ```
 
-`adapter` can also be the path of an adapter's folder. Each entry runs its own copy of the program, as its own device.
+`adapter` can also be the full path of an adapter's folder, such as `~/code/my-adapter`. Each entry runs its own copy of the program, as its own device.
 
 Over the program's input and output, each message is one line of JSON, the same messages as on the socket. A binary message is a line `{ "type": "binary", "bytes": N }` followed by its N bytes, which hold what a binary WebSocket frame holds: the byte `1` and a JPEG for a picture, and so on. This framing comes from [Wyoming](https://github.com/OHF-Voice/wyoming).
 

@@ -116,16 +116,16 @@ function start(given) {
       response.writeHead(code, { "content-type": "application/json" });
       response.end(JSON.stringify(body));
     };
-    const now = Date.now();
-    while (recent.length > 0 && (recent[0] ?? 0) < now - 1000) recent.shift();
-    if (recent.length >= perSecond) return answer(429, { error: "Too many requests; slow down" });
-    recent.push(now);
-
     const url = new URL(request.url ?? "/", "http://adapter");
     const bearer = /^Bearer (.+)$/.exec(request.headers.authorization ?? "")?.[1];
     if (!rightToken(bearer ?? url.searchParams.get("token") ?? undefined)) {
       return answer(401, { error: "Needs the token" });
     }
+    // Counted once the token is right, so calls without it can't hold back the real ones.
+    const now = Date.now();
+    while (recent.length > 0 && (recent[0] ?? 0) < now - 1000) recent.shift();
+    if (recent.length >= perSecond) return answer(429, { error: "Too many requests; slow down" });
+    recent.push(now);
     if (request.method !== "GET" && request.method !== "POST") {
       return answer(405, { error: "Use GET or POST" });
     }
@@ -195,9 +195,25 @@ function start(given) {
     });
   });
 
+  // A user name and password in the address go in a header, which is how fetch takes them.
+  const address = new URL(picture ?? "http://unset");
+  const login =
+    address.username === ""
+      ? {}
+      : {
+          authorization: `Basic ${Buffer.from(
+            `${decodeURIComponent(address.username)}:${decodeURIComponent(address.password)}`,
+          ).toString("base64")}`,
+        };
+  address.username = "";
+  address.password = "";
+
   async function snapshot() {
     try {
-      const reply = await fetch(picture, { headers, signal: AbortSignal.timeout(5000) });
+      const reply = await fetch(address, {
+        headers: { ...login, ...headers },
+        signal: AbortSignal.timeout(5000),
+      });
       if (!reply.ok) throw new Error(`the camera answered ${reply.status}`);
       const parts = [];
       let size = 0;

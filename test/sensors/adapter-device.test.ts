@@ -104,10 +104,35 @@ describe("a device that joins through an adapter", () => {
     }
   });
 
+  it("finds an adapter put in its folder after the device was added", async () => {
+    const { events, lines, running } = start({ token: "s3cret-key" });
+    try {
+      await vi.waitFor(() => expect(lines.join("\n")).toContain("no adapter called doorbell"));
+      await adapter();
+      await vi.waitFor(() => expect(events).toHaveLength(1), { timeout: 5000 });
+      expect(lines.filter((line) => line.includes("no adapter called"))).toHaveLength(1);
+    } finally {
+      running.close();
+    }
+  });
+
+  it("tries one that stops right after its hello less and less often", async () => {
+    await adapter("quits");
+    const { events, running } = start({ token: "s3cret-key" });
+    try {
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      // With waits of 20, 40, 80, 160, 320 and 640 ms, it can't start more than seven times.
+      expect(events.length).toBeGreaterThanOrEqual(3);
+      expect(events.length).toBeLessThanOrEqual(7);
+    } finally {
+      running.close();
+    }
+  });
+
   it("says what is missing, and doesn't start one that can't work", async () => {
     await adapter();
     const missing = start({});
-    await vi.waitFor(() => expect(missing.lines.join("\n")).toContain("Front door: needs token"));
+    await vi.waitFor(() => expect(missing.lines.join("\n")).toContain("needs token"));
     missing.running.close();
 
     await adapter("newer");

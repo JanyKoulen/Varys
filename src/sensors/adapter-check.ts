@@ -145,12 +145,15 @@ export async function checkAdapter(adapter: Adapter, options: CheckOptions): Pro
     if (said.length > 5) said.shift();
   });
   const reader = readMessages(seen, () => nudge());
-  let tail = "";
+  /** The end of what it wrote last, so a secret split between two reads is still found. */
+  let tail = Buffer.alloc(0);
+  const keep = Math.max(0, ...secrets.map((secret) => Buffer.byteLength(secret)));
   child.stdout.on("data", (chunk: Buffer) => {
-    // A secret split between two reads is still found.
-    const text = tail + chunk.toString("utf8");
-    if (leaks(text)) seen.leaked ??= "its output";
-    tail = text.slice(-Math.max(0, ...secrets.map((secret) => secret.length)));
+    if (keep > 0) {
+      const bytes = Buffer.concat([tail, chunk]);
+      if (secrets.some((secret) => bytes.includes(secret))) seen.leaked ??= "its output";
+      tail = bytes.subarray(Math.max(0, bytes.length - keep));
+    }
     reader.push(chunk, Date.now() - started);
   });
 

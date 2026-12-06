@@ -32,6 +32,12 @@ const HELLO_MS = 10_000;
 const MAX_BAD_MESSAGES = 20;
 /** Lines of its own a program may put in the log a minute; the rest are left out. */
 const LOG_LINES_A_MINUTE = 20;
+/**
+ * How long a program that came back must keep running before it counts as working again: one
+ * that stops right after its hello, such as one whose port is taken, is tried less and less
+ * often rather than every few seconds.
+ */
+const STEADY_MS = 30_000;
 
 /** Leaves the device's secret settings out of a line. */
 function hider(secrets: readonly string[]): (text: string) => string {
@@ -70,6 +76,8 @@ function runAdapter(
   let closed = false;
   let child: ChildProcess | undefined;
   let retry: ReturnType<typeof setTimeout> | undefined;
+  /** The lines its programs put in the log this minute, kept across starts. */
+  let logged = { minute: 0, lines: 0 };
 
   const start = async () => {
     if (closed) return;
@@ -79,14 +87,14 @@ function runAdapter(
       adapter = await findAdapter(entry.adapter, tools.adapterFolders ?? []);
       settings = adapterSettings(adapter.manifest, entry);
     } catch (error) {
-      // Nothing to try again until the adapter or the entry changes, which starts it over.
-      tools.log(`${name}: ${errorMessage(error)}`);
+      // Tried again now and then, so an adapter put in its folder after the device was added
+      // is found without a restart.
+      retry = setTimeout(() => void start(), retries.failed(errorMessage(error)));
       return;
     }
     if (closed) return;
     const hide = hider(secretValues(adapter.manifest, settings));
     const [program = "", ...args] = adapter.manifest.run;
-    const started = Date.now();
     let running: ChildProcess;
     try {
       running = spawn(program === "node" ? process.execPath : program, args, {
@@ -103,7 +111,7 @@ function runAdapter(
     let lastSaid: string | undefined;
     let why: string | undefined;
     let bad = 0;
-    let logged = { minute: 0, lines: 0 };
+    let steady: ReturnType<typeof setTimeout> | undefined;
 
     const send = (bytes: Buffer) => {
       if (running.stdin?.writable === true) running.stdin.write(bytes);
@@ -162,11 +170,12 @@ function runAdapter(
         session = createDeviceSession({
           sensor: link,
           name,
-          log: tools.log,
+          log: (line) => tools.log(hide(line)),
           sendBinary: (bytes) => send(encodeBinaryMessage(bytes)),
           queuedBytes: () => running.stdin?.writableLength ?? 0,
         });
-        retries.working();
+        if (!retries.everWorked) retries.working();
+        else steady = setTimeout(() => retries.working(), STEADY_MS);
       },
     });
     running.stdout?.on("data", (chunk: Buffer) => {
@@ -181,6 +190,7 @@ function runAdapter(
       if (done) return;
       done = true;
       clearTimeout(hello);
+      clearTimeout(steady);
       session?.close();
       if (child === running) child = undefined;
       if (closed) return;
@@ -188,8 +198,6 @@ function runAdapter(
       const reason =
         why ??
         (error === undefined ? (lastSaid ?? `${program} stopped`) : hide(errorMessage(error)));
-      // A program that ran a while and then stopped starts over from the first, short wait.
-      if (Date.now() - started > 60_000) retries.working();
       retry = setTimeout(() => void start(), retries.failed(reason));
     };
     running.once("error", ended);

@@ -15,7 +15,7 @@ import { customEventNameProblem } from "../core/events.js";
 export const DEVICE_PROTOCOL = 1;
 
 /** The version a device says it speaks, in `pair` or `hello`. */
-const protocolVersion = z.optional(z.number().check(z.int(), z.gte(1), z.lte(1000)));
+const protocolVersion = z.optional(z.number().check(z.int(), z.gte(1)));
 
 const token = z.string().check(z.regex(/^[A-Za-z0-9_-]{43}$/));
 

@@ -1,4 +1,5 @@
 import { readdir, readFile } from "node:fs/promises";
+import { homedir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
@@ -118,7 +119,11 @@ export async function readAdapter(folder: string): Promise<Adapter> {
  * Throws, saying what to do, when there is none.
  */
 export async function findAdapter(name: string, folders: readonly string[]): Promise<Adapter> {
-  if (isAbsolute(name) || name.startsWith(".")) return readAdapter(resolve(name));
+  if (name === "~" || name.startsWith("~/")) return readAdapter(join(homedir(), name.slice(1)));
+  if (isAbsolute(name)) return readAdapter(resolve(name));
+  if (name.startsWith(".")) {
+    throw new Error(`"${name}" depends on where Varys runs; give the folder's full path`);
+  }
   if (!adapterNamePattern.test(name)) throw new Error(`"${name}" isn't an adapter's name`);
   for (const folder of folders) {
     try {

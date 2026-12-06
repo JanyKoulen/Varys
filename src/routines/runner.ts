@@ -154,9 +154,11 @@ export function createRoutineRunner(options: RoutineRunnerOptions): RoutineRunne
           return { path, release: () => rm(path, { force: true }) };
         });
 
+  /** `quiet` for a camera that may have no picture, such as a button's: another is tried. */
   async function captureFrame(
     deviceId: string,
     runId: string,
+    quiet = false,
   ): Promise<{ path: string; release: () => Promise<void> } | undefined> {
     if (attach === undefined) {
       return undefined;
@@ -165,7 +167,7 @@ export function createRoutineRunner(options: RoutineRunnerOptions): RoutineRunne
       return await attach(deviceId, runId);
     } catch (error) {
       const message = errorMessage(error);
-      console.error(`could not capture a frame from ${deviceId}: ${message}`);
+      if (!quiet) console.error(`could not capture a frame from ${deviceId}: ${message}`);
       return undefined;
     }
   }
@@ -207,8 +209,9 @@ export function createRoutineRunner(options: RoutineRunnerOptions): RoutineRunne
     const started = warm.take(routine, agent.name);
     const runId = started?.runId ?? newRunId();
     let frame: Awaited<ReturnType<typeof captureFrame>>;
-    for (const device of frameDevices(routine, event)) {
-      frame = await captureFrame(device, runId);
+    const devices = frameDevices(routine, event);
+    for (const [index, device] of devices.entries()) {
+      frame = await captureFrame(device, runId, index < devices.length - 1);
       if (frame !== undefined) break;
     }
     try {
