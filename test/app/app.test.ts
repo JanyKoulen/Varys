@@ -906,11 +906,32 @@ describe("app", () => {
 
   it("returns frames for look from the given or last active camera", async () => {
     const { bus } = await setup();
-    await expect(app?.control.look("phone")).resolves.toEqual(new TextEncoder().encode("jpeg"));
+    const jpeg = new TextEncoder().encode("jpeg");
+    await expect(app?.control.look("phone")).resolves.toEqual({ jpeg });
     bus.publish({ type: "person_left", deviceId: "phone", at });
-    await eventually(() =>
-      expect(app?.control.look()).resolves.toEqual(new TextEncoder().encode("jpeg")),
+    await eventually(() => expect(app?.control.look()).resolves.toEqual({ jpeg }));
+  });
+
+  it("keeps the picture from when the user spoke, for what they showed", async () => {
+    const { bus } = await setup();
+    await expect(app?.control.look("phone", { spoke: true })).rejects.toThrow(
+      "Look without spoke for the camera's picture now.",
     );
+    bus.publish({ type: "user_said", deviceId: "phone", at, transcript: "what's this?" });
+    await eventually(async () => {
+      const still = await app?.control.look("phone", { spoke: true });
+      expect(still?.jpeg).toEqual(new TextEncoder().encode("jpeg"));
+      expect(still?.note).toMatch(
+        /^The camera's picture from when the user last spoke, \d+ s ago\.$/,
+      );
+    });
+  });
+
+  it("gives the live picture for a sharp look when the camera can't take stills, and says so", async () => {
+    await setup();
+    const still = await app?.control.look("phone", { sharp: true });
+    expect(still?.jpeg).toEqual(new TextEncoder().encode("jpeg"));
+    expect(still?.note).toBe("This is the camera's live picture: it only sends small live frames.");
   });
 
   it("saves a photo in the photos folder, from the given or last active camera", async () => {

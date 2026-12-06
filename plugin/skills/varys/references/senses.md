@@ -37,7 +37,9 @@ Use this page rather than Varys's source.
 At the computer, "summarize this" or "send that to Anna" usually means the selected text, else
 the window in front or what was just copied: it is in the turn's background or `now`. When the
 user is away from the keyboard, or shows a camera something ("what's this?"), `look` through
-the camera they are at. If it is still unclear, ask.
+the camera they are at: `spoke` gives the picture from when they asked, in case they have put
+it down since, and `sharp` a full-quality still for small text such as a letter (shown, not
+saved). If it is still unclear, ask.
 
 ## What it learns
 

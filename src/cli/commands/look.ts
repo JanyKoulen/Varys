@@ -31,7 +31,7 @@ export const command: Command = {
         output.out(photo.path);
         return 0;
       }
-      const jpeg = await client.look(values.device ? { deviceId: values.device } : {});
+      const { jpeg } = await client.look(values.device ? { deviceId: values.device } : {});
       const time = (now ?? (() => new Date()))().getTime();
       const file = values.out ?? join(paths.frames, `look-${time}.jpg`);
       if (values.out === undefined) {

@@ -29,6 +29,7 @@ import {
   type LearnRequest,
   type LookRequest,
   learnLineSchema,
+  lookNoteHeader,
   type NearbyDevice,
   type NotifyRequest,
   type NowRequest,
@@ -50,6 +51,7 @@ import {
   type SayResponse,
   type SensorsResponse,
   type StatusRequest,
+  type Still,
   sayResponseSchema,
   sensorsResponseSchema,
   statusResponseSchema,
@@ -118,7 +120,7 @@ const noAnswerInTime =
 export interface ControlClient {
   /** Resolves once said, or with why an agent's line waits for later. */
   say(request: SayRequest): Promise<SayResponse>;
-  look(request: LookRequest): Promise<Uint8Array>;
+  look(request: LookRequest): Promise<Still>;
   /** One full-quality photo, saved as a file by Varys. */
   photo(request: LookRequest): Promise<PhotoResponse>;
   /** Asks the user a question out loud and returns the answer; `signal` stops asking. */
@@ -311,8 +313,13 @@ export function createControlClient(paths: Pick<VarysPaths, "home">): ControlCli
       return (await answerOrNothing(post("/say", request, timeoutMs), sayResponseSchema)) ?? {};
     },
     async look(request) {
-      const response = await post("/look", request, 15_000);
-      return new Uint8Array(await response.arrayBuffer());
+      // A sharp still gets as long as a photo: the device takes it and sends it.
+      const response = await post("/look", request, request.sharp === true ? 30_000 : 15_000);
+      const note = response.headers.get(lookNoteHeader);
+      return {
+        jpeg: new Uint8Array(await response.arrayBuffer()),
+        note: note === null ? undefined : decodeURIComponent(note),
+      };
     },
     async photo(request) {
       // The device gets a while to take the photo and send it, then the live frame is used.

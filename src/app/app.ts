@@ -61,7 +61,7 @@ import type { ActivityDetail } from "../server/activity.js";
 import type { Places } from "../server/places.js";
 import type { NearbyDevice } from "../server/start.js";
 import { type AppConfig, lastGoodConfigPath } from "../setup/config.js";
-import { takePhoto } from "../vision/photos.js";
+import { takePhoto, takeStill } from "../vision/photos.js";
 import type { Speech, SpeechStart } from "../voice/speech.js";
 import { createApprovals, type RunningTask } from "./approvals.js";
 import { createAsking } from "./asking.js";
@@ -458,6 +458,23 @@ export function createApp(parts: AppParts): App {
     return deviceId ?? lastDevice ?? watching.keys().next().value;
   }
 
+  /**
+   * The camera's picture from when the user last spoke in each place, for "what's this?": by the
+   * time the agent looks, they may have put down what they showed. In memory only, for a minute.
+   */
+  const spokeFrames = new Map<string, { at: number; jpeg: JpegBytes }>();
+  const spokeFrameMs = 60_000;
+
+  function keepSpokeFrame(deviceId: string | undefined): void {
+    const camera = speakerFor(deviceId);
+    if (camera === undefined) return;
+    parts.sensors.frames.latestFrame(camera).then(
+      (jpeg) => spokeFrames.set(camera, { at: now().getTime(), jpeg }),
+      // No camera there, or none sending: nothing from this time.
+      () => spokeFrames.delete(camera),
+    );
+  }
+
   function cameraFor(deviceId: string | undefined): string {
     const camera = speakerFor(deviceId);
     if (camera === undefined) {
@@ -586,6 +603,7 @@ export function createApp(parts: AppParts): App {
     if (event.type === "person_left" && event.deviceId !== undefined) {
       for (const listener of parts.listeners) listener.left?.(event.deviceId);
     }
+    if (event.type === "user_said") keepSpokeFrame(event.deviceId);
     if (event.type === "user_said" && asking.answer(event)) {
       recent.recordEvent(event);
       return;
@@ -758,8 +776,25 @@ export function createApp(parts: AppParts): App {
       const delivered = await switchboard.deliver(agent, text, urgency ?? "reply", deviceId);
       return delivered === "said" ? undefined : delivered;
     },
-    look: async (deviceId): Promise<JpegBytes> =>
-      parts.sensors.frames.latestFrame(cameraFor(deviceId)),
+    look: async (deviceId, options = {}) => {
+      const camera = cameraFor(deviceId);
+      if (options.spoke === true) {
+        const kept = spokeFrames.get(camera);
+        const age = kept === undefined ? undefined : now().getTime() - kept.at;
+        if (kept === undefined || age === undefined || age > spokeFrameMs) {
+          throw new Error(
+            "Varys has no picture from when the user last spoke there in the last minute. Look without spoke for the camera's picture now.",
+          );
+        }
+        const seconds = Math.round(age / 1000);
+        return {
+          jpeg: kept.jpeg,
+          note: `The camera's picture from when the user last spoke, ${seconds} s ago.`,
+        };
+      }
+      if (options.sharp === true) return takeStill(parts.sensors.frames, camera, log);
+      return { jpeg: await parts.sensors.frames.latestFrame(camera) };
+    },
     photo: async (deviceId) => {
       const photo = await takePhoto({
         frames: parts.sensors.frames,

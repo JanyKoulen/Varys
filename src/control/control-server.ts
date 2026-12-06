@@ -30,7 +30,9 @@ import {
   emitRequestSchema,
   handOffRequestSchema,
   type LearnRequest,
+  type LookRequest,
   learnRequestSchema,
+  lookNoteHeader,
   lookRequestSchema,
   type NearbyDevice,
   type NowRequest,
@@ -45,6 +47,7 @@ import {
   type SayResponse,
   type SensorsResponse,
   type StatusResponse,
+  type Still,
   sayRequestSchema,
   statusRequestSchema,
   tellRequestSchema,
@@ -70,8 +73,8 @@ export interface ControlHandlers {
     agent?: AgentInfo,
     urgency?: Urgency,
   ): Promise<SayResponse["held"] | undefined>;
-  /** Resolves with JPEG bytes. */
-  look(deviceId?: string): Promise<Uint8Array>;
+  /** Resolves with a JPEG: the live frame, a sharp still, or the frame from when the user spoke. */
+  look(deviceId?: string, options?: Pick<LookRequest, "sharp" | "spoke">): Promise<Still>;
   /** Takes one full-quality photo and saves it as a file; rejects when there's no camera. */
   photo?(deviceId?: string): Promise<PhotoResponse>;
   /** Speaks the question and resolves with the transcript of the spoken answer. */
@@ -279,9 +282,13 @@ function routes(handlers: ControlHandlers, views: Set<ServerResponse>): Record<s
       const held = await handlers.say(text, deviceId, agent, urgency);
       return held === undefined ? done : { held };
     }),
-    "/look": route(lookRequestSchema, async ({ deviceId }, { response }) => {
-      const jpeg = await handlers.look(deviceId);
-      response.writeHead(200, { "content-type": "image/jpeg", "cache-control": "no-store" });
+    "/look": route(lookRequestSchema, async ({ deviceId, sharp, spoke }, { response }) => {
+      const { jpeg, note } = await handlers.look(deviceId, { sharp, spoke });
+      response.writeHead(200, {
+        "content-type": "image/jpeg",
+        "cache-control": "no-store",
+        ...(note === undefined ? {} : { [lookNoteHeader]: encodeURIComponent(note) }),
+      });
       response.end(jpeg);
       return answered;
     }),

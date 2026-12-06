@@ -53,7 +53,15 @@ export const sayRequestSchema = z.object({
 export const sayResponseSchema = z.object({
   held: z.enum(["busy", "pause", "away", "asked", "back"]).optional(),
 });
-export const lookRequestSchema = z.object({ deviceId });
+export const lookRequestSchema = z.object({
+  deviceId,
+  /** A full-quality still, shown and not saved, for small text such as a letter's. */
+  sharp: z.boolean().optional(),
+  /** The frame from when the user last spoke to Varys there, kept for a minute. */
+  spoke: z.boolean().optional(),
+});
+/** The response header with what to know about a look's picture, URI-encoded. */
+export const lookNoteHeader = "x-varys-note";
 /** One full-quality photo, saved as a file. */
 export const photoResponseSchema = z.object({
   path: z.string(),
@@ -485,6 +493,11 @@ export const errorResponseSchema = z.object({ error: z.string() });
 export type SayRequest = z.infer<typeof sayRequestSchema>;
 export type SayResponse = z.infer<typeof sayResponseSchema>;
 export type LookRequest = z.infer<typeof lookRequestSchema>;
+/** A look's picture, and what to know about it, e.g. that it is the live frame. */
+export interface Still {
+  jpeg: Uint8Array;
+  note?: string;
+}
 export type PhotoResponse = z.infer<typeof photoResponseSchema>;
 export type AskRequest = z.input<typeof askRequestSchema>;
 export type NotifyRequest = z.infer<typeof notifyRequestSchema>;

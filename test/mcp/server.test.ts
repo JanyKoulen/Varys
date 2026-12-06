@@ -26,7 +26,13 @@ function fakeClient(fail = false) {
     },
     async look(request) {
       calls.push(["look", request]);
-      return new Uint8Array([0xff, 0xd8]);
+      return {
+        jpeg: new Uint8Array([0xff, 0xd8]),
+        note:
+          request.spoke === true
+            ? "The camera's picture from when the user last spoke, 4 s ago."
+            : undefined,
+      };
     },
     async photo(request) {
       calls.push(["photo", request]);
@@ -758,6 +764,28 @@ describe("MCP handler", () => {
       ["say", { text: "Hi", deviceId: "desk" }],
       ["look", {}],
       ["ask", { question: "Which one?", timeoutMs: 30_000 }],
+    ]);
+  });
+
+  it("looks sharp, or at the picture from when the user spoke, and says which", async () => {
+    const { client, calls } = fakeClient();
+    const handle = createMcpHandler({ client, version: "0" });
+    expect(
+      await handle(call(1, "tools/call", { name: "look", arguments: { spoke: true } })),
+    ).toMatchObject({
+      result: {
+        content: [
+          { type: "text", text: "The camera's picture from when the user last spoke, 4 s ago." },
+          { type: "image", data: "/9g=" },
+        ],
+      },
+    });
+    await handle(
+      call(2, "tools/call", { name: "look", arguments: { sharp: true, device: "hall" } }),
+    );
+    expect(calls).toEqual([
+      ["look", { spoke: true }],
+      ["look", { deviceId: "hall", sharp: true }],
     ]);
   });
 

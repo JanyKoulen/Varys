@@ -54,9 +54,14 @@ describe("control endpoint", () => {
       async say(text, deviceId) {
         calls.push(["say", text, deviceId]);
       },
-      async look(deviceId) {
-        calls.push(["look", deviceId]);
-        return new Uint8Array([0xff, 0xd8, 0xff, 0xd9]);
+      async look(deviceId, options) {
+        calls.push(
+          options?.sharp || options?.spoke ? ["look", deviceId, options] : ["look", deviceId],
+        );
+        return {
+          jpeg: new Uint8Array([0xff, 0xd8, 0xff, 0xd9]),
+          note: options?.spoke === true ? "From when they spoke: «what's this?»" : undefined,
+        };
       },
       async photo(deviceId) {
         calls.push(["photo", deviceId]);
@@ -206,10 +211,23 @@ describe("control endpoint", () => {
     ]);
   });
 
+  it("passes a look's options on, and brings back what to know about its picture", async () => {
+    const client = createControlClient({ home });
+    expect(await client.look({ spoke: true, deviceId: "hall" })).toEqual({
+      jpeg: new Uint8Array([0xff, 0xd8, 0xff, 0xd9]),
+      note: "From when they spoke: «what's this?»",
+    });
+    await client.look({ sharp: true });
+    expect(calls).toEqual([
+      ["look", "hall", { spoke: true }],
+      ["look", undefined, { sharp: true }],
+    ]);
+  });
+
   it("serves say, look, ask and notify to the client", async () => {
     const client = createControlClient({ home });
     await client.say({ text: "Build is green.", deviceId: "kitchen" });
-    expect(await client.look({})).toEqual(new Uint8Array([0xff, 0xd8, 0xff, 0xd9]));
+    expect(await client.look({})).toEqual({ jpeg: new Uint8Array([0xff, 0xd8, 0xff, 0xd9]) });
     expect(await client.ask({ question: "Coffee?", timeoutMs: 5000 })).toBe("yes please");
     await client.notify({ source: "codex", message: "Codex finished." });
     await client.emit({ name: "build_failed", data: "3 tests", source: "Codex" });
@@ -551,7 +569,7 @@ describe("control endpoint", () => {
     server = await startControlServer(
       {
         say: async () => {},
-        look: async () => new Uint8Array(),
+        look: async () => ({ jpeg: new Uint8Array() }),
         ask: async () => "",
         approve: async () => ({ decision: "unclear", answer: "" }),
         allowed: async () => false,

@@ -97,3 +97,41 @@ export async function takePhoto(options: PhotoOptions): Promise<SavedPhoto> {
     instead,
   };
 }
+
+/** A sharp still is cut to this on its long side: enough to read a letter, small enough to show. */
+const STILL_SIDE = 1600;
+const STILL_QUALITY = 85;
+
+/**
+ * One full-quality still to look at now, for small text such as a letter held up to the camera:
+ * shown, never saved. A camera that can't take one gives its live frame, and `note` says so.
+ */
+export async function takeStill(
+  frames: FrameSource,
+  camera: string,
+  log?: (line: string) => void,
+): Promise<{ jpeg: JpegBytes; note?: string }> {
+  let photo: Photo | undefined;
+  let why = "it only sends small live frames";
+  try {
+    photo = await frames.takePhoto?.(camera);
+  } catch (error) {
+    log?.(`could not take a still: ${errorMessage(error)}`);
+    why = `it couldn't take a sharp one (${errorMessage(error)})`;
+  }
+  if (photo === undefined) {
+    return {
+      jpeg: await frames.latestFrame(camera),
+      note: `This is the camera's live picture: ${why}.`,
+    };
+  }
+  const size = jpegSize(photo.jpeg);
+  if (size === undefined || Math.max(size.width, size.height) <= STILL_SIDE) {
+    return { jpeg: photo.jpeg };
+  }
+  try {
+    return { jpeg: downscaleJpeg(photo.jpeg, STILL_SIDE, STILL_QUALITY).jpeg };
+  } catch {
+    return { jpeg: previewOf(photo.preview) };
+  }
+}

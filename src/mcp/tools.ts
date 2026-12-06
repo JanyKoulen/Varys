@@ -262,13 +262,25 @@ const look = tool({
     openWorldHint: false,
   },
   description:
-    "See through one of Varys's cameras: the current frame, to see the room or what the user holds up (\"what's this?\" when they show the camera something). For who is there or what was heard, call now first: it is cheaper and has no picture. When the user wants a picture taken, to keep or send, set photo: Varys saves one full-quality JPEG in ~/Pictures/Varys and returns its path with a smaller copy to look at; send or attach that file as it is. Describe people only as far as the task needs.",
+    "See through one of Varys's cameras: the current frame, to see the room or what the user holds up (\"what's this?\" when they show the camera something: spoke gives the picture from when they asked, sharp a full-quality still to read small text). For who is there or what was heard, call now first: it is cheaper and has no picture. When the user wants a picture taken, to keep or send, set photo: Varys saves one full-quality JPEG in ~/Pictures/Varys and returns its path with a smaller copy to look at; send or attach that file as it is. Describe people only as far as the task needs.",
   args: z.object({
     device: deviceArg("Camera"),
     photo: z
       .boolean()
       .default(false)
       .describe("Take a full-quality photo and save it as a file (default false)"),
+    sharp: z
+      .boolean()
+      .default(false)
+      .describe(
+        "A full-quality still to read small text, such as a letter or a label held up; shown, not saved (default false)",
+      ),
+    spoke: z
+      .boolean()
+      .default(false)
+      .describe(
+        'The picture from when the user last spoke to Varys, kept a minute: what they showed with "what\'s this?" though they may have put it down since (default false)',
+      ),
   }),
   audience: "everyone",
   async run(args, client) {
@@ -285,13 +297,18 @@ const look = tool({
         ],
       };
     }
-    const jpeg = await client.look(device(args.device));
-    // Image only: Codex drops `content` when structured content is present.
-    return {
-      content: [
-        { type: "image", data: Buffer.from(jpeg).toString("base64"), mimeType: "image/jpeg" },
-      ],
+    const { jpeg, note } = await client.look({
+      ...device(args.device),
+      sharp: args.sharp || undefined,
+      spoke: args.spoke || undefined,
+    });
+    const image = {
+      type: "image" as const,
+      data: Buffer.from(jpeg).toString("base64"),
+      mimeType: "image/jpeg",
     };
+    // No structured content: Codex drops `content` when it is present.
+    return { content: note === undefined ? [image] : [{ type: "text", text: note }, image] };
   },
 });
 

@@ -41,7 +41,7 @@ function fakeClient(
     async look(request) {
       calls.push(["look", request]);
       check();
-      return new Uint8Array([1, 2, 3]);
+      return { jpeg: new Uint8Array([1, 2, 3]) };
     },
     async photo(request) {
       calls.push(["photo", request]);

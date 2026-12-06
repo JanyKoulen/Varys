@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { FrameSource, Photo } from "../../src/core/providers.js";
 import { jpegSize } from "../../src/sensors/jpeg-size.js";
 import { encodeJpeg } from "../../src/vision/image.js";
-import { photoName, takePhoto } from "../../src/vision/photos.js";
+import { photoName, takePhoto, takeStill } from "../../src/vision/photos.js";
 import { gradientImage } from "./fixtures.js";
 
 const photo = encodeJpeg(gradientImage(400, 300), 90);
@@ -118,5 +118,44 @@ describe("takePhoto", () => {
 describe("photoName", () => {
   it("names a photo by when it was taken, without spaces or colons", () => {
     expect(photoName(new Date(2026, 0, 2, 3, 4, 5))).toBe("2026-01-02_03-04-05");
+  });
+});
+
+describe("takeStill", () => {
+  it("shows the camera's full-quality still and saves nothing", async () => {
+    const still = await takeStill(
+      camera(async () => ({ jpeg: photo, preview })),
+      "phone",
+    );
+    expect(still).toEqual({ jpeg: photo });
+    await expect(readdir(folder)).rejects.toThrow();
+  });
+
+  it("makes a very large still small enough to show, still big enough to read", async () => {
+    const big = encodeJpeg(gradientImage(3200, 2400), 85);
+    const still = await takeStill(
+      camera(async () => ({ jpeg: big, preview })),
+      "phone",
+    );
+    expect(jpegSize(still.jpeg)).toEqual({ width: 1600, height: 1200 });
+  });
+
+  it("gives the live frame, and says so, when the camera can't take a still", async () => {
+    expect(await takeStill(camera(), "phone")).toEqual({
+      jpeg: liveFrame,
+      note: "This is the camera's live picture: it only sends small live frames.",
+    });
+    const lines: string[] = [];
+    const failed = await takeStill(
+      camera(async () => {
+        throw new Error("timed out");
+      }),
+      "phone",
+      (line) => lines.push(line),
+    );
+    expect(failed.note).toBe(
+      "This is the camera's live picture: it couldn't take a sharp one (timed out).",
+    );
+    expect(lines).toEqual(["could not take a still: timed out"]);
   });
 });
