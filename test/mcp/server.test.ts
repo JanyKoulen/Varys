@@ -192,6 +192,13 @@ describe("MCP handler", () => {
     expect(new TextEncoder().encode(sessionInstructions).length).toBeLessThanOrEqual(2048);
   });
 
+  it("keeps the instructions well under the cut, and calls Varys the agent's senses", () => {
+    // Every session pays for them on every turn, and anything near 2 KB is cut.
+    expect(new TextEncoder().encode(sessionInstructions).length).toBeLessThanOrEqual(1536);
+    // Varys isn't a separate assistant: the agent does the work, as about-varys says.
+    expect(sessionInstructions).not.toMatch(/assistant/);
+  });
+
   it("lists the session the user opened, as a plain MCP server", async () => {
     const { client, calls } = fakeClient();
     const handle = createMcpHandler({
