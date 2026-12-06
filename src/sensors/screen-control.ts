@@ -1,0 +1,369 @@
+import { z } from "zod";
+import { errorMessage } from "../core/unknown.js";
+
+// Varys's hands on this computer's screen, for what the user asks out loud: "scroll down",
+// "switch to the browser", "click Send". An agent does several moves in one call, names what to
+// press by the words on it, and reads what is on screen as a short numbered list rather than a
+// picture: the way Voice Control ("Click Done", "Show numbers") and agent tools that read the
+// accessibility tree work, so a move takes one call and no screenshot. Each computer's own way
+// of acting (a Swift helper on a Mac, xdotool on Linux) sits behind `ScreenHands`.
+
+/** One thing on screen a user can press, type in or pick. */
+export interface ScreenElement {
+  /** As the computer names it, e.g. "AXButton", "AXLink", "AXTextField". */
+  role: string;
+  name?: string;
+  /** What a field holds, or whether a box is ticked. */
+  value?: string;
+  focused?: boolean;
+  disabled?: boolean;
+}
+
+/** The app in front, its window, and the field the cursor is in, as far as it can tell. */
+export interface FrontWindow {
+  app?: string;
+  window?: string;
+  focused?: string;
+}
+
+export interface ElementList extends FrontWindow {
+  /** In screen order; element n is pressed as n + 1. */
+  elements: ScreenElement[];
+  /** More were there than were listed. */
+  more: boolean;
+}
+
+/** Why the screen can't be used: macOS's permission is off, or this computer has no way yet. */
+export class ScreenError extends Error {
+  readonly code: "untrusted" | "unsupported" | "failed";
+  constructor(code: ScreenError["code"], message: string, options?: ErrorOptions) {
+    super(message, options);
+    this.name = "ScreenError";
+    this.code = code;
+  }
+}
+
+/** One computer's way of acting on its screen. Methods it has no way for are left out. */
+export interface ScreenHands {
+  front(): Promise<FrontWindow>;
+  /** Lists the front window; the numbers are kept until the next list. */
+  elements?(max: number): Promise<ElementList>;
+  /** Presses element `index` of the last list; resolves with how, e.g. "pressed". */
+  press?(index: number): Promise<string>;
+  /** Scrolls by pages over element `index` of the last list, or the front window; up is y > 0. */
+  scroll(pagesX: number, pagesY: number, index?: number): Promise<void>;
+  /** Presses a key, e.g. "l" with ["cmd"], `times` times. */
+  keys(key: string, mods: readonly string[], times: number): Promise<void>;
+  type(text: string): Promise<void>;
+  /** Brings a running app to the front; resolves with its name, or undefined when not running. */
+  activate(app: string): Promise<string | undefined>;
+  /** Opens a link, a file or folder, or an app that isn't running, the computer's own way. */
+  open(target: string, kind: "app" | "other"): Promise<void>;
+  /** Gets ready ahead of the first move, e.g. builds a helper; never throws. */
+  prepare?(): Promise<void>;
+  close(): void;
+}
+
+const target = z.union([z.string().trim().min(1).max(200), z.number().int().min(1).max(999)]);
+
+/** One move, as an agent asks for it. Each step does exactly one thing. */
+export const screenStepSchema = z
+  .object({
+    list: z
+      .literal(true)
+      .optional()
+      .describe("List what can be pressed or typed in, in the front window, numbered"),
+    press: target
+      .optional()
+      .describe(
+        'Press, pick or put the cursor in something in the front window: the words on it ("Send", "Downloads") or its number from the last list',
+      ),
+    scroll: z.enum(["up", "down", "left", "right"]).optional().describe("Scroll the front window"),
+    pages: z
+      .number()
+      .min(0.1)
+      .max(20)
+      .optional()
+      .describe("With scroll: how far, in screenfuls (1 unless said)"),
+    in: target.optional().describe("With scroll: the part to scroll, by its words or number"),
+    keys: z
+      .string()
+      .trim()
+      .min(1)
+      .max(60)
+      .optional()
+      .describe(
+        'Press a key or shortcut: "cmd+l", "ctrl+shift+t", "pagedown", "escape", "return", "space", "left"',
+      ),
+    repeat: z.number().int().min(1).max(50).optional().describe("With keys: how many times"),
+    type: z.string().max(2000).optional().describe("Type text where the cursor is"),
+    app: z
+      .string()
+      .trim()
+      .min(1)
+      .max(100)
+      .optional()
+      .describe("Bring an app to the front by its name, opening it if it isn't running"),
+    open: z
+      .string()
+      .trim()
+      .min(1)
+      .max(2000)
+      .optional()
+      .describe("Open a link, file or folder in the app that opens it"),
+    wait: z
+      .number()
+      .min(0)
+      .max(5)
+      .optional()
+      .describe("Wait this many seconds, e.g. for an app to open before typing"),
+  })
+  .refine((step) => actionsIn(step).length === 1, {
+    message:
+      "each step does one thing: list, press, scroll, keys, type, app, open or wait (pages, in and repeat go with one of them)",
+  });
+
+export type ScreenStep = z.infer<typeof screenStepSchema>;
+
+const actions = ["list", "press", "scroll", "keys", "type", "app", "open", "wait"] as const;
+
+function actionsIn(step: Partial<Record<(typeof actions)[number], unknown>>): string[] {
+  return actions.filter((action) => step[action] !== undefined);
+}
+
+/** How many things a list names at most: enough for a page, few enough to read quickly. */
+const listMax = 120;
+
+/** Roles in words, e.g. "AXTextField" as "text field". */
+const roleWords: Record<string, string> = {
+  AXButton: "button",
+  AXLink: "link",
+  AXTextField: "text field",
+  AXTextArea: "text area",
+  AXSearchField: "search field",
+  AXCheckBox: "checkbox",
+  AXRadioButton: "option",
+  AXPopUpButton: "pop-up menu",
+  AXMenuButton: "menu button",
+  AXComboBox: "combo box",
+  AXSlider: "slider",
+  AXMenuItem: "menu item",
+  AXTab: "tab",
+  AXDisclosureTriangle: "disclosure",
+  AXRow: "row",
+  AXCell: "cell",
+  AXIncrementor: "stepper",
+};
+
+export function roleWord(role: string): string {
+  return roleWords[role] ?? role.replace(/^AX/, "").toLowerCase();
+}
+
+/** `4 button "Send"`, `3 text field "To" = "anna@…" (cursor)`. */
+export function elementLine(element: ScreenElement, number: number): string {
+  const name = element.name === undefined ? "" : ` "${element.name}"`;
+  const value = element.value === undefined ? "" : ` = "${element.value}"`;
+  const notes = [element.focused === true ? "cursor" : "", element.disabled === true ? "off" : ""]
+    .filter((note) => note !== "")
+    .join(", ");
+  return `${number} ${roleWord(element.role)}${name}${value}${notes === "" ? "" : ` (${notes})`}`;
+}
+
+/** `Safari, window "Start", cursor in "Address"`. */
+export function frontLine(front: FrontWindow): string {
+  if (front.app === undefined && front.window === undefined) return "Nothing is in front";
+  const parts = [
+    front.app ?? "An app",
+    front.window === undefined || front.window === "" ? "" : `window "${front.window}"`,
+    front.focused === undefined ? "" : `cursor in "${front.focused}"`,
+  ];
+  return parts.filter((part) => part !== "").join(", ");
+}
+
+export function listText(list: ElementList): string {
+  const lines = list.elements.map((element, index) => elementLine(element, index + 1));
+  if (lines.length === 0) lines.push("(nothing to press or type in shows here)");
+  if (list.more) lines.push("(more not listed: scroll, then list again)");
+  return [`${frontLine(list)}. Numbers last until the next list:`, ...lines].join("\n");
+}
+
+function words(text: string): string {
+  return text
+    .toLowerCase()
+    .normalize("NFKD")
+    .replace(/[̀-ͯ]/g, "")
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim();
+}
+
+/**
+ * The elements a spoken name means, best first: the same words, then words that start it, then
+ * words in it, as Voice Control and Voice Access match "click Send". Several equally good
+ * matches are all returned, for the agent to pick between.
+ */
+export function matchElements(elements: readonly ScreenElement[], name: string): number[] {
+  const wanted = words(name);
+  if (wanted === "") return [];
+  const scored = elements.map((element, index) => {
+    const said = words(element.name ?? "");
+    const held = words(element.value ?? "");
+    let score = 0;
+    if (said === wanted) score = 4;
+    else if (said.startsWith(`${wanted} `) || said.endsWith(` ${wanted}`)) score = 3;
+    else if (` ${said} `.includes(` ${wanted} `)) score = 2;
+    else if (said.includes(wanted) || (held !== "" && held.includes(wanted))) score = 1;
+    // Something switched off can't be what the user meant when something else fits.
+    if (score > 0 && element.disabled === true) score -= 0.5;
+    return { index, score };
+  });
+  const best = Math.max(0, ...scored.map((each) => each.score));
+  if (best === 0) return [];
+  return scored.filter((each) => each.score === best).map((each) => each.index);
+}
+
+/** "cmd+shift+t" as its key and modifiers: key "t", mods ["cmd", "shift"]. */
+export function parseKeys(combo: string): { key: string; mods: string[] } {
+  // "cmd++" is the plus key: the last part is the key, whatever it is.
+  const parts = combo.trim().split(/\s*\+\s*(?=.)/);
+  const key = parts.pop() ?? "";
+  const mods = parts.map((mod) => mod.toLowerCase());
+  return { key: key === "" ? "+" : key, mods };
+}
+
+export interface ScreenControl {
+  /**
+   * Does the steps in order, stopping at the first that fails, and says what happened in a few
+   * lines, ending with what is in front now.
+   */
+  run(steps: readonly ScreenStep[]): Promise<string>;
+  prepare(): Promise<void>;
+  close(): void;
+}
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+export function createScreenControl(hands: ScreenHands): ScreenControl {
+  /** Whether the numbers an agent may name are from a list it has seen. */
+  let listed = false;
+
+  const list = async (): Promise<ElementList> => {
+    if (hands.elements === undefined) {
+      throw new ScreenError(
+        "unsupported",
+        "Reading what is on screen isn't available on this computer yet: use keys, app and open.",
+      );
+    }
+    return hands.elements(listMax);
+  };
+
+  /** The number of what `which` names, from a fresh list when it is words. */
+  const find = async (which: string | number): Promise<{ index: number; line: string }> => {
+    if (typeof which === "number") {
+      if (!listed) throw new ScreenError("failed", "There is no list yet: list first.");
+      return { index: which, line: `number ${which}` };
+    }
+    const fresh = await list();
+    listed = true;
+    const found = matchElements(fresh.elements, which);
+    const first = found[0];
+    if (first === undefined) {
+      throw new ScreenError(
+        "failed",
+        `Nothing named "${which}" shows in the front window. ${listText(fresh)}`,
+      );
+    }
+    if (found.length > 1) {
+      const lines = found.map((index) =>
+        elementLine(fresh.elements[index] as ScreenElement, index + 1),
+      );
+      throw new ScreenError(
+        "failed",
+        `Several things match "${which}"; press one by its number:\n${lines.join("\n")}`,
+      );
+    }
+    return {
+      index: first + 1,
+      line: elementLine(fresh.elements[first] as ScreenElement, first + 1).replace(/^\d+ /, ""),
+    };
+  };
+
+  const step = async (each: ScreenStep): Promise<string> => {
+    if (each.list === true) {
+      const fresh = await list();
+      listed = true;
+      return listText(fresh);
+    }
+    if (each.press !== undefined) {
+      if (hands.press === undefined) {
+        throw new ScreenError(
+          "unsupported",
+          "Pressing things by name isn't available on this computer yet: use keys instead.",
+        );
+      }
+      const { index, line } = await find(each.press);
+      const how = await hands.press(index);
+      return `${how === "focused" ? "Put the cursor in" : how === "selected" ? "Picked" : "Pressed"} ${line}.`;
+    }
+    if (each.scroll !== undefined) {
+      const pages = each.pages ?? 1;
+      const where = each.in === undefined ? undefined : await find(each.in);
+      const x = each.scroll === "left" ? pages : each.scroll === "right" ? -pages : 0;
+      const y = each.scroll === "up" ? pages : each.scroll === "down" ? -pages : 0;
+      await hands.scroll(x, y, where?.index);
+      const amount = pages === 1 ? "a page" : `${pages} pages`;
+      return `Scrolled ${each.scroll} ${amount}${where === undefined ? "" : ` in ${where.line}`}.`;
+    }
+    if (each.keys !== undefined) {
+      const { key, mods } = parseKeys(each.keys);
+      await hands.keys(key, mods, each.repeat ?? 1);
+      // A key can change everything on screen, so old numbers may point elsewhere now.
+      listed = false;
+      return `Pressed ${each.keys}${(each.repeat ?? 1) > 1 ? ` ${each.repeat} times` : ""}.`;
+    }
+    if (each.type !== undefined) {
+      await hands.type(each.type);
+      return `Typed ${each.type.length} characters.`;
+    }
+    if (each.app !== undefined) {
+      listed = false;
+      const running = await hands.activate(each.app);
+      if (running !== undefined) return `Switched to ${running}.`;
+      await hands.open(each.app, "app");
+      return `Opened ${each.app}.`;
+    }
+    if (each.open !== undefined) {
+      listed = false;
+      await hands.open(each.open, "other");
+      return `Opened ${each.open}.`;
+    }
+    if (each.wait !== undefined) {
+      await sleep(each.wait * 1000);
+      return `Waited ${each.wait} s.`;
+    }
+    throw new ScreenError("failed", "That step does nothing.");
+  };
+
+  return {
+    async run(steps) {
+      const done: string[] = [];
+      for (const [number, each] of steps.entries()) {
+        try {
+          done.push(await step(each));
+        } catch (error) {
+          if (error instanceof ScreenError && error.code !== "failed") throw error;
+          const stopped =
+            steps.length > 1 ? ` Step ${number + 1} failed, so the rest weren't done.` : "";
+          return [...done, `${errorMessage(error)}${stopped}`].join("\n");
+        }
+      }
+      // A list already says what is in front.
+      if (steps.at(-1)?.list === true) return done.join("\n");
+      const front = await hands.front().catch(() => undefined);
+      return [...done, ...(front === undefined ? [] : [`Now: ${frontLine(front)}.`])].join("\n");
+    },
+    prepare: async () => {
+      await hands.prepare?.();
+    },
+    close: () => hands.close(),
+  };
+}

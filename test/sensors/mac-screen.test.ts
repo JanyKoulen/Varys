@@ -1,0 +1,146 @@
+import type { ChildProcess } from "node:child_process";
+import { EventEmitter } from "node:events";
+import { PassThrough } from "node:stream";
+import { describe, expect, it } from "vitest";
+import { createMacScreen, parseElements } from "../../src/sensors/mac-screen.js";
+
+/** A stand-in for the Swift helper: answers each request line with `reply`. */
+function fakeHelper(
+  reply: (request: Record<string, unknown>) => Record<string, unknown> | undefined,
+) {
+  const requests: Record<string, unknown>[] = [];
+  let starts = 0;
+  let current: (EventEmitter & { stdin: PassThrough; stdout: PassThrough }) | undefined;
+  const start = async (): Promise<ChildProcess> => {
+    starts += 1;
+    const stdin = new PassThrough();
+    const stdout = new PassThrough();
+    const child = Object.assign(new EventEmitter(), {
+      stdin,
+      stdout,
+      exitCode: null,
+      signalCode: null,
+      kill: () => true,
+    });
+    stdin.on("data", (chunk: Buffer) => {
+      for (const line of chunk
+        .toString()
+        .split("\n")
+        .filter((each) => each !== "")) {
+        const request = JSON.parse(line) as Record<string, unknown>;
+        requests.push(request);
+        const answer = reply(request);
+        if (answer !== undefined)
+          stdout.write(`${JSON.stringify({ id: request.id, ...answer })}\n`);
+      }
+    });
+    current = child;
+    return child as unknown as ChildProcess;
+  };
+  return {
+    start,
+    requests,
+    starts: () => starts,
+    exit: () => current?.emit("exit", 1),
+  };
+}
+
+describe("parseElements", () => {
+  it("keeps what the helper said in the expected shape and skips the rest", () => {
+    expect(
+      parseElements([
+        { role: "AXButton", name: "Send", x: 1, y: 2, w: 3, h: 4 },
+        { role: "AXTextField", value: "hi", focused: true, disabled: false },
+        { name: "no role" },
+        "junk",
+      ]),
+    ).toEqual([
+      { role: "AXButton", name: "Send" },
+      { role: "AXTextField", value: "hi", focused: true },
+    ]);
+    expect(parseElements(undefined)).toEqual([]);
+  });
+});
+
+describe("createMacScreen", () => {
+  it("asks the helper and reads its answers", async () => {
+    const helper = fakeHelper((request) =>
+      request.do === "elements"
+        ? {
+            ok: true,
+            app: "Safari",
+            window: "News",
+            elements: [{ role: "AXLink", name: "Top story" }],
+            more: true,
+          }
+        : { ok: true, how: "pressed" },
+    );
+    const screen = createMacScreen({ binDir: "/nowhere", start: helper.start });
+    expect(await screen.elements?.(50)).toEqual({
+      app: "Safari",
+      window: "News",
+      elements: [{ role: "AXLink", name: "Top story" }],
+      more: true,
+    });
+    expect(await screen.press?.(1)).toBe("pressed");
+    await screen.scroll(0, -1.5);
+    await screen.keys("l", ["cmd"], 2);
+    expect(helper.requests.map(({ id: _, ...rest }) => rest)).toEqual([
+      { do: "elements", max: 50 },
+      { do: "press", index: 1 },
+      { do: "scroll", dx: 0, dy: -1.5 },
+      { do: "keys", key: "l", mods: ["cmd"], repeat: 2 },
+    ]);
+    // One helper for every move.
+    expect(helper.starts()).toBe(1);
+    screen.close();
+  });
+
+  it("says when macOS hasn't allowed Accessibility", async () => {
+    const helper = fakeHelper(() => ({ ok: false, error: "untrusted" }));
+    const screen = createMacScreen({ binDir: "/nowhere", start: helper.start });
+    await expect(screen.type("hello")).rejects.toMatchObject({ code: "untrusted" });
+  });
+
+  it("passes the helper's own failure on as a sentence", async () => {
+    const helper = fakeHelper(() => ({ ok: false, error: "no such element" }));
+    const screen = createMacScreen({ binDir: "/nowhere", start: helper.start });
+    await expect(screen.press?.(9)).rejects.toThrow("No such element.");
+  });
+
+  it("opens an app that isn't running, and says when there is no such app", async () => {
+    const helper = fakeHelper(() => ({ ok: false, error: "not running" }));
+    const opened: string[][] = [];
+    const screen = createMacScreen({
+      binDir: "/nowhere",
+      start: helper.start,
+      open: async (args) => {
+        opened.push([...args]);
+        if (args.includes("Nope")) throw new Error("Unable to find application named 'Nope'");
+      },
+    });
+    expect(await screen.activate("Notes")).toBeUndefined();
+    await screen.open("Notes", "app");
+    await screen.open("https://example.com", "other");
+    await expect(screen.open("Nope", "app")).rejects.toThrow("There is no app called Nope.");
+    expect(opened).toEqual([["-a", "Notes"], ["https://example.com"], ["-a", "Nope"]]);
+  });
+
+  it("starts the helper again after it stops", async () => {
+    const helper = fakeHelper(() => ({ ok: true, app: "Finder" }));
+    const screen = createMacScreen({ binDir: "/nowhere", start: helper.start });
+    expect(await screen.front()).toEqual({ app: "Finder" });
+    helper.exit();
+    expect(await screen.front()).toEqual({ app: "Finder" });
+    expect(helper.starts()).toBe(2);
+  });
+
+  it("fails a move the helper never answers when it stops", async () => {
+    const helper = fakeHelper(() => undefined);
+    const screen = createMacScreen({ binDir: "/nowhere", start: helper.start });
+    const moving = screen.keys("space", [], 1);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    helper.exit();
+    await expect(moving).rejects.toThrow("The screen helper stopped; try again.");
+  });
+});
