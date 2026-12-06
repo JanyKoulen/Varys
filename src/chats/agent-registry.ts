@@ -120,6 +120,14 @@ interface Entry extends Omit<AgentStatus, "harnessPid"> {
   reportedAt: number | undefined;
 }
 
+/** What an agent's list of open sessions changed. */
+export interface Census {
+  /** Sessions gone from the list, so ended. */
+  ended: AgentStatus[];
+  /** Sessions that have just started waiting on the user's answer to a question. */
+  asking: AgentStatus[];
+}
+
 export interface AgentRegistry {
   /** Lists the session, or keeps it listed. Resolves with its current name. */
   checkIn(checkIn: CheckIn): AgentInfo;
@@ -169,9 +177,9 @@ export interface AgentRegistry {
    * An agent's own list of its open sessions, e.g. `claude agents --json`: adds the ones no hook
    * has reported, says which are working or need the user, and ends the ones it listed before
    * that are gone from it. `readAt` is when the list was read: what a hook said since is newer.
-   * Resolves with the sessions it ended.
+   * Resolves with the sessions it ended, and the ones that have just asked the user a question.
    */
-  census(harness: HarnessName, sessions: readonly OpenSession[], readAt?: number): AgentStatus[];
+  census(harness: HarnessName, sessions: readonly OpenSession[], readAt?: number): Census;
 }
 
 const maxName = 80;
@@ -641,6 +649,7 @@ export function createAgentRegistry(
     census(harness, sessions, readAt = now()) {
       prune();
       const shown = new Set<Entry>();
+      const asking: AgentStatus[] = [];
       for (const session of sessions) {
         const entry = listedEntry(harness, session);
         shown.add(entry);
@@ -659,6 +668,8 @@ export function createAgentRegistry(
           entry.state = session.state;
           entry.note = session.note;
           entry.lastActive = now();
+          entry.name = nameFor(entry);
+          if (session.asks === true) asking.push(status(entry));
         }
         entry.name = nameFor(entry);
       }
@@ -672,7 +683,7 @@ export function createAgentRegistry(
         entry.lastActive = now();
         ended.push(status(entry));
       }
-      return ended;
+      return { ended, asking };
     },
   };
 }

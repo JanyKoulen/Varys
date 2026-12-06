@@ -36,13 +36,17 @@ function waitNote(waitingFor: string | undefined): string {
   }
 }
 
-function stateOf(session: Row): Pick<OpenSession, "state" | "note"> | undefined {
+function stateOf(session: Row): Pick<OpenSession, "state" | "note" | "asks"> | undefined {
   // A live process says what it does right now.
   switch (session.status) {
     case "busy":
       return { state: "working" };
     case "waiting":
-      return { state: "approval", note: waitNote(session.waitingFor) };
+      return {
+        state: "approval",
+        note: waitNote(session.waitingFor),
+        ...(session.waitingFor === "input needed" ? { asks: true } : {}),
+      };
     case "idle":
       return { state: session.state === "done" ? "waiting" : "idle" };
   }
@@ -81,10 +85,9 @@ export function parseClaudeSessions(text: string): OpenSession[] | undefined {
     const { sessionId, cwd, name, pid } = parsed.data;
     sessions.push({
       sessionId,
-      state: state.state,
+      ...state,
       folder: cwd,
       name: name?.trim() || undefined,
-      note: state.note,
       pid,
     });
   }

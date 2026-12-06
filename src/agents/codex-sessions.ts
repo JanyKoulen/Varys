@@ -45,14 +45,14 @@ export function codexOpenSession(item: unknown): OpenSession | undefined {
 function stateOf(
   type: string | undefined,
   flags: readonly string[],
-): Pick<OpenSession, "state" | "note"> | undefined {
+): Pick<OpenSession, "state" | "note" | "asks"> | undefined {
   switch (type) {
     case "active":
       if (flags.includes("waitingOnApproval")) {
         return { state: "approval", note: "Needs your permission." };
       }
       if (flags.includes("waitingOnUserInput")) {
-        return { state: "approval", note: "Has a question for you." };
+        return { state: "approval", note: "Has a question for you.", asks: true };
       }
       return { state: "working" };
     case "idle":

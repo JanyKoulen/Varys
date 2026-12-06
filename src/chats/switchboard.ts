@@ -1,4 +1,5 @@
 import { type InboxResult, inboxMessage } from "../agents/session-inbox.js";
+
 import { clockTime } from "../core/clock.js";
 import { withoutLeadIn } from "../voice/phrases.js";
 import type { AgentInfo, AgentRegistry, AgentStatus } from "./agent-registry.js";
@@ -24,6 +25,9 @@ import {
 // they opened, which Varys knows from their hooks). It passes what the user says to the right
 // session, says out loud what a session answers or asks when the user isn't looking at it, and
 // decides how soon: an answer to the user now, progress at the next pause, the rest when they ask.
+
+/** What Varys says for a session whose question waits in its chat, after its name. */
+const waitingQuestionLine = "I have a question for you, waiting in the chat.";
 
 /**
  * How soon an agent's words reach the user:
@@ -135,6 +139,12 @@ export interface Switchboard {
    * already was. Resolves with whether it was.
    */
   unanswered(agent: AgentStatus): Promise<boolean>;
+  /**
+   * A session asked the user a question in its chat and waits for the answer, which no hook
+   * says out loud: unless the user sees that chat on screen, they hear that it asks, when
+   * Varys General judges the moment right. Resolves with whether it was said or kept.
+   */
+  waitsForAnswer(agent: AgentStatus): Promise<boolean>;
   /**
    * Varys started a session for the user's words, known by its session id or the start of it
    * (Claude Code's short id). When its turn ends, its outcome is said at once in a line or two,
@@ -628,6 +638,16 @@ export function createSwitchboard(parts: SwitchboardParts): Switchboard {
     },
 
     unanswered: (agent) => tellOutcome(agent),
+
+    async waitsForAnswer(agent) {
+      const screen = await parts.sees?.(agent).catch(() => undefined);
+      if (screen?.sees === true) {
+        parts.log(`didn't say ${agent.name} has a question: ${screen.why}`);
+        return false;
+      }
+      await judged(agent, waitingQuestionLine, "update");
+      return true;
+    },
 
     expectOutcome(session) {
       if (session !== "") expected.set(session, now());

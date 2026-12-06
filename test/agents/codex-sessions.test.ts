@@ -33,7 +33,7 @@ describe("a Codex thread as an open session", () => {
     ).toMatchObject({ state: "approval", note: "Needs your permission." });
     expect(
       codexOpenSession(thread({ type: "active", activeFlags: ["waitingOnUserInput"] })),
-    ).toMatchObject({ state: "approval", note: "Has a question for you." });
+    ).toMatchObject({ state: "approval", note: "Has a question for you.", asks: true });
     expect(codexOpenSession(thread({ type: "idle" }, { name: " api work " }))).toMatchObject({
       state: "idle",
       name: "api work",

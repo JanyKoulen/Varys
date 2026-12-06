@@ -656,7 +656,7 @@ describe("sessions from an agent's own list", () => {
       state: "idle",
       harness: "claude-code",
     });
-    const ended = registry.census("claude-code", [
+    const { ended } = registry.census("claude-code", [
       { sessionId: "s1", folder: "/code/app", state: "idle" },
     ]);
     expect(ended.map((agent) => agent.sessionId)).toEqual(["s2"]);
@@ -686,5 +686,22 @@ describe("sessions from an agent's own list", () => {
     registry.census("claude-code", [{ sessionId: "s1", folder: "/code/app", state: "idle" }]);
     clock = 5000;
     expect(registry.list().map((agent) => agent.sessionId)).toEqual(["s1"]);
+  });
+
+  it("says which sessions have just asked the user a question, once", () => {
+    let clock = 0;
+    const registry = createAgentRegistry({ now: () => clock });
+    const asking = { sessionId: "s1", folder: "/code/app", state: "approval" as const, asks: true };
+    clock = 10;
+    expect(registry.census("codex", [asking]).asking.map((agent) => agent.name)).toEqual(["app"]);
+    clock = 20;
+    expect(registry.census("codex", [asking]).asking).toEqual([]);
+    // A permission prompt is asked out loud by its hook, not here.
+    clock = 30;
+    registry.census("codex", [{ sessionId: "s2", folder: "/code/site", state: "approval" }]);
+    expect(
+      registry.census("codex", [{ sessionId: "s2", folder: "/code/site", state: "approval" }])
+        .asking,
+    ).toEqual([]);
   });
 });

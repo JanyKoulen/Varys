@@ -339,6 +339,21 @@ describe("switchboard", () => {
     expect(spoken).toEqual(["website says: I'm done."]);
   });
 
+  it("says a chat waits on the user's answer, unless they see that chat on screen", async () => {
+    let screen = { sees: true, why: "the chat is in front" };
+    const { agents, switchboard, spoken } = setup(undefined, {
+      sees: async () => screen,
+      bundleMs: 1,
+    });
+    const web = agents.find("tester");
+    if (web === undefined) throw new Error("no session");
+    expect(await switchboard.waitsForAnswer(web)).toBe(false);
+    screen = { sees: false, why: "another window is in front" };
+    expect(await switchboard.waitsForAnswer(web)).toBe(true);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(spoken).toEqual(["tester in web says: I have a question for you, waiting in the chat."]);
+  });
+
   it("says a chat's answer when the user doesn't see it on screen, and only then", async () => {
     let clock = 0;
     let screen: { sees: boolean; why: string } | undefined = {

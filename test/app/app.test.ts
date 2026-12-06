@@ -1175,10 +1175,11 @@ describe("app", () => {
         sessionId: "s2",
         folder: "/home/alex/site",
         state: "approval" as const,
-        note: "Needs you.",
+        note: "Has a question for you.",
+        asks: true,
       },
     ];
-    const { app: running } = await setup({
+    const { app: running, tts } = await setup({
       overrides: {
         openSessions: async () => [{ harness: "claude-code", sessions: open, readAt: 0 }],
         sessionPollMs: 20,
@@ -1187,8 +1188,16 @@ describe("app", () => {
     await eventually(async () =>
       expect(await running.control.agents()).toMatchObject([
         { name: "my-game", state: "working" },
-        { name: "site", state: "approval", note: "Needs you." },
+        { name: "site", state: "approval", note: "Has a question for you." },
       ]),
+    );
+    // No hook says a question out loud: Varys does, once, at the next pause (four seconds).
+    await vi.waitFor(
+      () =>
+        expect(tts.spoken.map((line) => line.text)).toEqual([
+          "site says: I have a question for you, waiting in the chat.",
+        ]),
+      { timeout: 10_000, interval: 20 },
     );
     open = open.slice(0, 1);
     await eventually(async () =>
@@ -1199,7 +1208,7 @@ describe("app", () => {
         expect.objectContaining({ kind: "session", id: "s2", state: "ended" }),
       ]),
     );
-  });
+  }, 15_000);
 
   it("keeps sessions on the shelf, and lists them again after a restart", async () => {
     await setup();

@@ -54,6 +54,8 @@ export interface OpenSession {
   state: "working" | "approval" | "waiting" | "idle";
   /** What it waits on, in a few words, e.g. "Needs your permission." */
   note?: string;
+  /** Needing the user because it asked them a question, rather than for a permission. */
+  asks?: boolean;
   /** Its process, when it has one on this computer. */
   pid?: number;
 }

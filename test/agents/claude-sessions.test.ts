@@ -66,6 +66,7 @@ describe("Claude Code's list of open sessions", () => {
         pid: 13,
         state: "approval",
         note: "Has a question for you.",
+        asks: true,
       },
       { sessionId: "s4", folder: "/code/game", pid: 14, state: "idle" },
       { sessionId: "s5", folder: "/code/api", pid: 15, state: "waiting" },

@@ -1019,7 +1019,9 @@ export function createApp(parts: AppParts): App {
         const read = parts.openSessions;
         const census = async () => {
           for (const { harness, sessions, readAt } of await read(reading.signal)) {
-            for (const ended of agents.census(harness, sessions, readAt)) shelf.session(ended);
+            const { ended, asking } = agents.census(harness, sessions, readAt);
+            for (const session of ended) shelf.session(session);
+            for (const session of asking) void switchboard.waitsForAnswer(session);
           }
         };
         census().catch((error: unknown) =>
