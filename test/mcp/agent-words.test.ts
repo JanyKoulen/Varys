@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { inboxMessage } from "../../src/agents/session-inbox.js";
 import { varysNote } from "../../src/cli/commands/notify.js";
 import { sessionInstructions } from "../../src/mcp/server.js";
-import { tools } from "../../src/mcp/tools.js";
+import { offeredTo, toolListing, tools } from "../../src/mcp/tools.js";
 
 // What agents are told about Varys's tools, wherever they read it. Varys is there to help them
 // serve the user, so the words invite them to use it when it helps, and keep only the limits that
@@ -57,5 +57,26 @@ describe("the words agents read about Varys", () => {
     expect(say).not.toContain("Don't narrate progress");
     expect(say).toContain("update");
     expect(say).not.toContain("for when they may be away from the screen");
+  });
+
+  it("keep the tools a run is offered under 18 KB, as each run reads them all", () => {
+    const listing = JSON.stringify(tools.filter((tool) => offeredTo(tool, false)).map(toolListing));
+    expect(new TextEncoder().encode(listing).length).toBeLessThanOrEqual(18 * 1024);
+  });
+
+  it("say that the permission check can't tell what a screen press does", () => {
+    const screen = description("screen");
+    // Varys's tools need no asking in its runs, so a press of Send is the agent's own call.
+    expect(screen).toMatch(/permission check .* can't tell what a press does/);
+    expect(screen).toContain("only when the user asked for exactly that");
+    // Voice runs ask with a short spoken reply, not the ask tool, so it names no way to ask.
+    expect(screen).not.toMatch(/with ask\b/);
+    // cmd+[ is back only on a Mac; elsewhere it is ctrl+[, which is Escape.
+    expect(screen).not.toContain("cmd+[");
+  });
+
+  it("say that a picked speaker gives way once the user moves elsewhere", () => {
+    expect(description("use")).toContain("a picked speaker only until the user moves elsewhere");
+    expect(description("use")).not.toContain("kept until changed");
   });
 });
