@@ -1121,6 +1121,39 @@ describe("app", () => {
     });
   });
 
+  it("knows the sessions the agents' own lists show, and shelves the ones gone from them", async () => {
+    let open = [
+      { sessionId: "s1", folder: "/home/alex/my-game", state: "working" as const },
+      {
+        sessionId: "s2",
+        folder: "/home/alex/site",
+        state: "approval" as const,
+        note: "Needs you.",
+      },
+    ];
+    const { app: running } = await setup({
+      overrides: {
+        openSessions: async () => [{ harness: "claude-code", sessions: open, readAt: 0 }],
+        sessionPollMs: 20,
+      },
+    });
+    await eventually(async () =>
+      expect(await running.control.agents()).toMatchObject([
+        { name: "my-game", state: "working" },
+        { name: "site", state: "approval", note: "Needs you." },
+      ]),
+    );
+    open = open.slice(0, 1);
+    await eventually(async () =>
+      expect((await running.control.agents()).map((agent) => agent.name)).toEqual(["my-game"]),
+    );
+    expect(running.shelf.entries()).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ kind: "session", id: "s2", state: "ended" }),
+      ]),
+    );
+  });
+
   it("keeps sessions on the shelf, and lists them again after a restart", async () => {
     await setup();
     await app?.control.status({

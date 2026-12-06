@@ -13,6 +13,7 @@ import {
   type AgentStatus,
   createAgentRegistry,
 } from "../chats/agent-registry.js";
+import type { AgentCensus } from "../chats/census.js";
 import type { JudgedLine, Moment } from "../chats/moment-judge.js";
 import { onScreen, type ScreenSignals } from "../chats/on-screen.js";
 import { resumeCommand } from "../chats/resume.js";
@@ -167,6 +168,13 @@ export interface AppParts {
    * leaves the list of sessions. Without it, a session leaves when it says so or stops checking in.
    */
   processAlive?: (pid: number) => boolean;
+  /**
+   * Each agent's own list of its open sessions, e.g. `claude agents --json`, read now and then so
+   * Varys knows sessions whose hooks haven't reported. Without it, only hooks tell.
+   */
+  openSessions?: (signal: AbortSignal) => Promise<readonly AgentCensus[]>;
+  /** How often the agents' lists of open sessions are read. */
+  sessionPollMs?: number;
   /** Hears the answer to an agent's spoken question, without the wake word. */
   listenForAnswer?: (deviceId: string, timeoutMs: number, signal?: AbortSignal) => Promise<string>;
   agents: Record<string, Agent>;
@@ -321,6 +329,8 @@ export function createApp(parts: AppParts): App {
   let tasksStarted = 0;
   const timers: NodeJS.Timeout[] = [];
   const cleanups: Unsubscribe[] = [];
+  /** Stops reading the agents' lists of open sessions when Varys stops. */
+  const reading = new AbortController();
   let routines: Routine[] = [];
   let routineProblems = "";
   let lastDevice: string | undefined;
@@ -961,9 +971,22 @@ export function createApp(parts: AppParts): App {
       if (missingDevices !== undefined) {
         every(30_000, async () => missingDevices.look(), "noting the devices gone");
       }
+      if (parts.openSessions !== undefined) {
+        const read = parts.openSessions;
+        const census = async () => {
+          for (const { harness, sessions, readAt } of await read(reading.signal)) {
+            for (const ended of agents.census(harness, sessions, readAt)) shelf.session(ended);
+          }
+        };
+        census().catch((error: unknown) =>
+          log(`reading the open sessions failed: ${errorMessage(error)}`),
+        );
+        every(parts.sessionPollMs ?? 30_000, census, "reading the open sessions");
+      }
     },
 
     async stop() {
+      reading.abort();
       for (const timer of timers) {
         clearInterval(timer);
       }

@@ -16,6 +16,7 @@ import {
   createClaudeAnswerReader,
 } from "./claude-output.js";
 import { openClaudeCodeSession } from "./claude-session.js";
+import { claudeOpenSessions } from "./claude-sessions.js";
 import { agentEnvironment } from "./environment.js";
 import type { AgentKind } from "./kind.js";
 import { consumeLines, runCommand, runsProgram, shellQuote } from "./process.js";
@@ -200,4 +201,5 @@ export const claudeCodeKind: AgentKind = {
   deliver: (inbox, text) => sendToInbox(inbox, text),
   deliverNeeds: "Claude Code 2.1.224 or later",
   isProcess: (command) => runsProgram(command, "claude", "@anthropic-ai/claude-code"),
+  openSessions: (signal) => claudeOpenSessions({ signal }),
 };

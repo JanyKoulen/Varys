@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { basename } from "node:path";
-import type { AgentKind } from "../agents/kind.js";
+import type { AgentKind, OpenSession } from "../agents/kind.js";
 import { agentShortLabel as shortLabelOf } from "../agents/kinds.js";
 
 // Every agent session Varys knows of: the user's own chats, which check in through the hooks `varys
@@ -112,6 +112,12 @@ interface Entry extends Omit<AgentStatus, "harnessPid"> {
   restoredAt: number | undefined;
   seenAt: number;
   spokeAt: number | undefined;
+  /**
+   * Its agent's own list of open sessions showed it, so it ends once that list no longer does.
+   */
+  listed: boolean;
+  /** When a hook last said what it does: a list read before then is older news. */
+  reportedAt: number | undefined;
 }
 
 export interface AgentRegistry {
@@ -159,6 +165,13 @@ export interface AgentRegistry {
   list(): AgentStatus[];
   /** Sessions active in the last `withinMs`, ended ones too, most recent first. */
   active(withinMs: number): AgentStatus[];
+  /**
+   * An agent's own list of its open sessions, e.g. `claude agents --json`: adds the ones no hook
+   * has reported, says which are working or need the user, and ends the ones it listed before
+   * that are gone from it. `readAt` is when the list was read: what a hook said since is newer.
+   * Resolves with the sessions it ended.
+   */
+  census(harness: HarnessName, sessions: readonly OpenSession[], readAt?: number): AgentStatus[];
 }
 
 const maxName = 80;
@@ -304,6 +317,8 @@ export function createAgentRegistry(
       seenAt: at,
       lastActive: at,
       spokeAt: undefined,
+      listed: false,
+      reportedAt: undefined,
     };
     agents.set(id, entry);
     return entry;
@@ -427,6 +442,32 @@ export function createAgentRegistry(
     entry.base = agentName(harness, folder);
   };
 
+  /**
+   * The session an agent's list shows: by its session id, else by its process, whose session id
+   * changed (e.g. after /clear), else a new one.
+   */
+  const listedEntry = (harness: HarnessName, session: OpenSession): Entry => {
+    const all = [...agents.values()];
+    const known =
+      all.find((entry) => entry.sessionId === session.sessionId) ??
+      (session.pid === undefined
+        ? undefined
+        : all.find((entry) => open(entry) && entry.harnessPid === session.pid));
+    if (known !== undefined) {
+      known.sessionId = session.sessionId;
+      if (known.harness === undefined) known.harness = harness;
+      return known;
+    }
+    const label = agentShortLabel(harness);
+    const id = session.sessionId.slice(0, 64);
+    const entry = create(agents.has(id) ? randomUUID() : id, label ?? "Agent", now());
+    entry.sessionId = session.sessionId;
+    entry.harness = harness;
+    if (session.folder !== undefined) placeIn(entry, session.folder, label);
+    titled(entry);
+    return entry;
+  };
+
   return {
     checkIn({ agent, folder, harnessPid, harness, name, role }) {
       prune();
@@ -506,6 +547,7 @@ export function createAgentRegistry(
       entry.name = nameFor(entry);
       entry.lastActive = now();
       entry.seenAt = now();
+      entry.reportedAt = now();
       entry.restoredAt = undefined;
       return status(entry);
     },
@@ -596,7 +638,54 @@ export function createAgentRegistry(
         .sort((a, b) => b.lastActive - a.lastActive)
         .map(status);
     },
+    census(harness, sessions, readAt = now()) {
+      prune();
+      const shown = new Set<Entry>();
+      for (const session of sessions) {
+        const entry = listedEntry(harness, session);
+        shown.add(entry);
+        entry.listed = true;
+        entry.seenAt = now();
+        entry.restoredAt = undefined;
+        if (session.pid !== undefined && options.alive?.(session.pid) !== false) {
+          entry.harnessPid = session.pid;
+        }
+        if (session.name !== undefined && entry.title === undefined) {
+          entry.title = session.name.replace(/\s+/g, " ").trim().slice(0, maxName);
+        }
+        const newer = entry.reportedAt === undefined || entry.reportedAt < readAt;
+        if (newer && listedStateWins(entry.state, session.state)) {
+          if (session.state === "working" && entry.state !== "working") entry.workingSince = now();
+          entry.state = session.state;
+          entry.note = session.note;
+          entry.lastActive = now();
+        }
+        entry.name = nameFor(entry);
+      }
+      const ended: AgentStatus[] = [];
+      for (const entry of agents.values()) {
+        if (entry.harness !== harness || !entry.listed || !open(entry) || shown.has(entry))
+          continue;
+        // A hook spoke for it after the list was read.
+        if (entry.reportedAt !== undefined && entry.reportedAt >= readAt) continue;
+        end(entry);
+        entry.lastActive = now();
+        ended.push(status(entry));
+      }
+      return ended;
+    },
   };
+}
+
+/**
+ * Whether what an agent's own list says a session does replaces what Varys knew. The list says
+ * whether it works or needs the user right now; whether a session at rest is done or idle, and
+ * what it said, the hooks tell better.
+ */
+function listedStateWins(known: AgentState | undefined, listed: OpenSession["state"]): boolean {
+  if (known === undefined || known === "ended") return true;
+  if (listed === "working" || listed === "approval") return known !== listed;
+  return known === "working" || known === "approval";
 }
 
 /** A folder the Claude desktop app made for a chat without a project, e.g. "scratch-2026-10-21-7946ef". */

@@ -8,6 +8,7 @@ import {
   agentKinds,
   agentLabel,
   agentShortLabel,
+  allSessionAgents,
   loginAdvice,
   noAgentId,
 } from "../agents/kinds.js";
@@ -20,6 +21,7 @@ import {
   switchAdvice,
 } from "../agents/mac-access.js";
 import { createRunQueue } from "../agents/run-queue.js";
+import { createCensus, processTable } from "../chats/census.js";
 import { openedChatNote, openNewChat } from "../chats/desktop-app.js";
 import { processAlive } from "../chats/harness.js";
 import { createMomentJudge } from "../chats/moment-judge.js";
@@ -581,6 +583,11 @@ async function runVarys(
         }),
     conductor,
     processAlive,
+    openSessions: createCensus({
+      agents: allSessionAgents(kinds),
+      ownPid: process.pid,
+      processes: processTable,
+    }),
     onReset: () => tasks.reset(),
     onLetGo: () => tasks.letGo(),
     paths,

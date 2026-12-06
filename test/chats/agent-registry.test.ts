@@ -534,3 +534,157 @@ describe("agent check-in and status", () => {
     expect(older.list()).toMatchObject([{ name: "your Varys chat" }]);
   });
 });
+
+describe("sessions from an agent's own list", () => {
+  it("adds sessions no hook has reported, named after their folder", () => {
+    const registry = createAgentRegistry();
+    registry.census("claude-code", [
+      { sessionId: "s1", folder: "/code/my-app", state: "working", pid: 11 },
+      {
+        sessionId: "s2",
+        folder: "/code/website",
+        state: "approval",
+        note: "Needs your permission.",
+      },
+    ]);
+    expect(
+      registry.list().map(({ name, state, note, harness, sessionId }) => ({
+        name,
+        state,
+        note,
+        harness,
+        sessionId,
+      })),
+    ).toEqual([
+      {
+        name: "my-app",
+        state: "working",
+        note: undefined,
+        harness: "claude-code",
+        sessionId: "s1",
+      },
+      {
+        name: "website",
+        state: "approval",
+        note: "Needs your permission.",
+        harness: "claude-code",
+        sessionId: "s2",
+      },
+    ]);
+  });
+
+  it("keeps what hooks said of a session at rest, and takes from the list whether it works or needs the user", () => {
+    let clock = 0;
+    const registry = createAgentRegistry({ now: () => clock });
+    registry.update({
+      sessionId: "s1",
+      folder: "/code/app",
+      state: "waiting",
+      note: "Fixed the bug.",
+      socket: "/s1",
+    });
+    clock = 10;
+    registry.census("claude-code", [{ sessionId: "s1", folder: "/code/app", state: "idle" }]);
+    expect(registry.find("app")).toMatchObject({
+      state: "waiting",
+      note: "Fixed the bug.",
+      socket: "/s1",
+    });
+
+    clock = 20;
+    registry.census("claude-code", [
+      { sessionId: "s1", folder: "/code/app", state: "approval", note: "Has a question for you." },
+    ]);
+    expect(registry.find("app")).toMatchObject({
+      state: "approval",
+      note: "Has a question for you.",
+    });
+
+    // The user answered in the terminal, and no hook said so.
+    clock = 30;
+    registry.census("claude-code", [{ sessionId: "s1", folder: "/code/app", state: "working" }]);
+    expect(registry.find("app")).toMatchObject({ state: "working", workingSince: 30 });
+  });
+
+  it("lets a hook that spoke after the list was read win", () => {
+    let clock = 0;
+    const registry = createAgentRegistry({ now: () => clock });
+    registry.census("claude-code", [{ sessionId: "s1", folder: "/code/app", state: "working" }]);
+    const readAt = 10;
+    clock = 12;
+    registry.update({ sessionId: "s1", state: "approval", note: "Needs your permission." });
+    clock = 14;
+    registry.census(
+      "claude-code",
+      [{ sessionId: "s1", folder: "/code/app", state: "working" }],
+      readAt,
+    );
+    expect(registry.find("app")?.state).toBe("approval");
+  });
+
+  it("finds a session by its process when its id changed, and calls it by the agent's name for it", () => {
+    const registry = createAgentRegistry();
+    registry.update({
+      sessionId: "old",
+      folder: "/code/Varys",
+      harnessPid: 11,
+      state: "idle",
+      socket: "/s",
+    });
+    registry.census("claude-code", [
+      { sessionId: "new", folder: "/code/Varys", pid: 11, state: "idle", name: "garden plans" },
+    ]);
+    const listed = registry.list();
+    expect(listed).toHaveLength(1);
+    expect(listed[0]).toMatchObject({
+      sessionId: "new",
+      socket: "/s",
+      name: "your garden plans chat",
+    });
+  });
+
+  it("ends the sessions it listed that are gone from the list, and only that agent's", () => {
+    const registry = createAgentRegistry();
+    registry.census("claude-code", [
+      { sessionId: "s1", folder: "/code/app", state: "idle" },
+      { sessionId: "s2", folder: "/code/site", state: "idle" },
+    ]);
+    registry.update({ sessionId: "c1", folder: "/code/api", state: "idle", harness: "codex" });
+    registry.update({
+      sessionId: "h1",
+      folder: "/code/game",
+      state: "idle",
+      harness: "claude-code",
+    });
+    const ended = registry.census("claude-code", [
+      { sessionId: "s1", folder: "/code/app", state: "idle" },
+    ]);
+    expect(ended.map((agent) => agent.sessionId)).toEqual(["s2"]);
+    expect(
+      registry
+        .list()
+        .map((agent) => agent.sessionId)
+        .sort(),
+    ).toEqual(["c1", "h1", "s1"]);
+  });
+
+  it("keeps a session from before a restart that the list still shows", () => {
+    let clock = 0;
+    const registry = createAgentRegistry({ now: () => clock, restoredMs: 1000 });
+    registry.restore([
+      {
+        id: "s1",
+        name: "app",
+        folder: "/code/app",
+        sessionId: "s1",
+        harness: "claude-code",
+        lastActive: 0,
+        state: "idle",
+      },
+    ]);
+    clock = 500;
+    registry.census("claude-code", [{ sessionId: "s1", folder: "/code/app", state: "idle" }]);
+    clock = 5000;
+    expect(registry.list().map((agent) => agent.sessionId)).toEqual(["s1"]);
+  });
+});

@@ -33,7 +33,7 @@ From the bottom up:
 | 3 | `agents` | Running coding agents: one kind per file (`claude-code.ts`, `codex.ts`, `command.ts` for any command; listed in `kinds.ts`), how each is started (`*-args.ts`) and read (`*-output.ts`), sessions, and the rules every run is told. |
 | 3 | `console` | The console page's protocol and page (`console/page`). |
 | 4 | `server` | The HTTPS and WebSocket server phones and the console connect to: pairing, certificates, audio calls (WebRTC), places (which device hears, sees and speaks where). `start.ts` wires it up. |
-| 4 | `chats` | The user's own agent sessions, known from their hooks: the registry, passing words to them (`switchboard.ts`), permission asks out loud (`approve.ts`). |
+| 4 | `chats` | The user's own agent sessions, known from their hooks and from each agent's own list of open sessions (`census.ts`): the registry, passing words to them (`switchboard.ts`), permission asks out loud (`approve.ts`). |
 | 4 | `routines` | The user's routines (`routine.ts` reads a routine file): loading, matching events, schedules, running them. |
 | 5 | `conversation` | Talking with the user: when a conversation opens and closes, whose turn it is, where the words go (`conversation-router.ts`), what is said meanwhile. Start at `live-voice.ts`. |
 | 6 | `senses` | What agents ask of Varys's senses: `now` (`moment.ts`), `look`/`watch` (`observation.ts`), `when` (`watches.ts`), `learn` (`lessons.ts`). |

@@ -38,6 +38,27 @@ export interface AgentAbilities {
 }
 
 /**
+ * One of an agent's sessions that is open on the computer, as the agent's own list of sessions
+ * shows it.
+ */
+export interface OpenSession {
+  /** Its session id, the one its hooks report. */
+  sessionId: string;
+  folder?: string;
+  /** The name the agent shows for it, e.g. "auth refactor". */
+  name?: string;
+  /**
+   * Working, needing the user (a question or an approval), done and waiting for the user's next
+   * request, or idle.
+   */
+  state: "working" | "approval" | "waiting" | "idle";
+  /** What it waits on, in a few words, e.g. "Needs your permission." */
+  note?: string;
+  /** Its process, when it has one on this computer. */
+  pid?: number;
+}
+
+/**
  * An agent whose sessions the user opens: they use Varys's tools, tell Varys about themselves
  * from their hooks, and may take the user's words. Every agent Varys starts is one; some, such
  * as Gemini CLI, are only this.
@@ -66,6 +87,13 @@ export interface SessionAgent {
    * walks up its parent processes to find the session it runs in.
    */
   isProcess?(command: string): boolean;
+  /**
+   * Its sessions open on the computer now, from the agent's own supported list of them, so Varys
+   * knows the ones whose hooks haven't reported, e.g. opened before Varys started. Only reads:
+   * never starts, resumes or changes a session. Undefined when it can't tell, e.g. the agent
+   * isn't installed or is too old for the list, or `signal` stopped it. Never throws.
+   */
+  openSessions?(signal?: AbortSignal): Promise<OpenSession[] | undefined>;
 }
 
 /** One kind of agent Varys works with: it starts runs, as well as the user's own sessions. */
