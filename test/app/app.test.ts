@@ -861,6 +861,53 @@ describe("app", () => {
     );
   });
 
+  it("speaks a routine's reply where the user is, not where its event happened", async () => {
+    const doorbell = "---\non: doorbell_pressed\n---\nSay who is at the door.\n";
+    const { bus, speakers } = await setup({
+      routines: { doorbell },
+      devices: [
+        { id: "office", name: "Office" },
+        { id: "porch", name: "Porch" },
+      ],
+      overrides: {
+        places: {
+          choose: async () => ({ place: "office", ready: true }),
+          list: () => [],
+          placeOf: (id) => (id === "computer" ? "office" : undefined),
+          whereabouts: () => ({ deviceId: "computer", since: 0 }),
+        },
+      },
+    });
+    bus.publish({
+      type: "custom",
+      name: "doorbell_pressed",
+      source: "test",
+      deviceId: "porch",
+      at,
+    });
+    await eventually(() =>
+      expect(speakers.played.map((play) => play.deviceId)).toEqual(["office"]),
+    );
+  });
+
+  it("speaks where the user last spoke, not where a camera last saw something", async () => {
+    const {
+      bus,
+      speakers,
+      app: running,
+    } = await setup({
+      devices: [
+        { id: "office", name: "Office" },
+        { id: "porch", name: "Porch" },
+      ],
+    });
+    bus.publish({ type: "user_said", deviceId: "office", at, transcript: "hello" });
+    bus.publish({ type: "person_entered", deviceId: "porch", at });
+    await settle();
+    await running.speak("Your build is done.");
+    expect(speakers.played.map((play) => play.deviceId)).toEqual(["office"]);
+  });
+
   it("sets an emitted event's place from the device it names, and keeps the device", async () => {
     const { bus } = await setup({
       overrides: {

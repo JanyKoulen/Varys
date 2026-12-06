@@ -61,6 +61,7 @@ import { createScheduleBook, scheduleBookFile } from "../routines/schedule-book.
 import type { ActivityDetail } from "../server/activity.js";
 import type { Places } from "../server/places.js";
 import type { NearbyDevice } from "../server/start.js";
+import { staleMs } from "../server/whereabouts.js";
 import { type AppConfig, lastGoodConfigPath } from "../setup/config.js";
 import { takePhoto, takeStill } from "../vision/photos.js";
 import type { Speech, SpeechStart } from "../voice/speech.js";
@@ -118,7 +119,7 @@ export interface AppParts {
   /** The places Varys follows; each has its own microphone, camera and speaker. */
   listDevices: () => Promise<Device[]>;
   /** Picks which device hears, sees and speaks in each place. */
-  places?: Pick<Places, "choose" | "list" | "placeOf">;
+  places?: Pick<Places, "choose" | "list" | "placeOf"> & Partial<Pick<Places, "whereabouts">>;
   /** Devices found on the network that the user hasn't added yet, such as cameras. */
   nearby?: () => NearbyDevice[];
   /**
@@ -333,7 +334,8 @@ export function createApp(parts: AppParts): App {
   const reading = new AbortController();
   let routines: Routine[] = [];
   let routineProblems = "";
-  let lastDevice: string | undefined;
+  /** The place the user last spoke in, and when. */
+  let spokeIn: { place: string; at: number } | undefined;
   let unsubscribeBus: Unsubscribe | undefined;
   let activeRun: { name: string; startedAt: number; sawTool: boolean } | undefined;
   /** Ends every question still waiting, so stopping isn't held up by one. */
@@ -464,8 +466,27 @@ export function createApp(parts: AppParts): App {
     scheduler.update(routines);
   }
 
+  /**
+   * The place the user is in, as far as Varys can tell now: where the signs of them are (the
+   * computer they use, the microphone that heard them best), else where they last spoke, if that
+   * was a few minutes ago at most. With `long`, where they last spoke however long ago.
+   */
+  function userPlace(long = false): string | undefined {
+    const here = parts.places?.whereabouts?.();
+    const place = here === undefined ? undefined : parts.places?.placeOf(here.deviceId);
+    if (place !== undefined) return place;
+    if (spokeIn === undefined) return undefined;
+    return long || now().getTime() - spokeIn.at < staleMs ? spokeIn.place : undefined;
+  }
+
+  /** The place a device or place id names, else where the user is, else the first place. */
   function speakerFor(deviceId: string | undefined): string | undefined {
-    return deviceId ?? lastDevice ?? watching.keys().next().value;
+    return deviceId ?? userPlace(true) ?? watching.keys().next().value;
+  }
+
+  /** Where to say something about what happened in `place`: where the user is, if Varys knows. */
+  function nearUser(place: string | undefined): string | undefined {
+    return userPlace() ?? place;
   }
 
   /**
@@ -493,9 +514,12 @@ export function createApp(parts: AppParts): App {
     return camera;
   }
 
-  /** Where a routine's words go: where its event happened, else the routine's own place. */
+  /**
+   * Where a routine's words go: where the user is, else where its event happened, else the
+   * routine's own place.
+   */
   function whereFrom(event: VarysEvent, routine: Routine): string | undefined {
-    return placeOf(event) ?? routine.place;
+    return nearUser(placeOf(event) ?? routine.place);
   }
 
   /** A step of the routine running now, timed from when it fired. */
@@ -600,9 +624,9 @@ export function createApp(parts: AppParts): App {
   });
 
   async function onEvent(event: VarysEvent): Promise<void> {
-    if ("deviceId" in event && event.deviceId !== undefined) {
-      lastDevice = event.deviceId;
-    }
+    // Only the user's own words say where they are: a camera or a doorbell says where something
+    // happened.
+    if (event.type === "user_said") spokeIn = { place: event.deviceId, at: now().getTime() };
     if (event.type !== "schedule_tick") {
       log(describe(event), kindOf(event));
     }
@@ -666,7 +690,8 @@ export function createApp(parts: AppParts): App {
     places: parts.places,
     agents,
     deliverTo,
-    speak: (text, deviceId) => speak(text, deviceId),
+    // What was waited for is said where the user is, wherever it happened.
+    speak: (text, deviceId) => speak(text, nearUser(deviceId)),
     act: (routine, event, about) => runner.runOnce(routine, event, about),
     describe,
     nameOf,
