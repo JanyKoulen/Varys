@@ -1,6 +1,6 @@
 ---
 name: varys
-description: Varys gives the agent the microphone, camera and speaker of the user's room. Use when the user mentions Varys or wants to be told, asked or reminded out loud; asks who is in the room, what Varys can see, hear or recognize, or what that sound was; wants something watched, a photo taken, or to be told when something happens (the doorbell, someone coming in, being back at their desk); asks Varys to learn their voice or face, or says it doesn't recognize them; wants to add, change, list, pause or remove a routine (what happens when they walk in, leave, say something, switch on the light, on a schedule, or when an event of their own such as a failed build happens); wants Varys to use a device of theirs (an Alexa or Google speaker, a camera outside, a microphone in another room, any make); or wants help setting Varys up (devices, places, cameras).
+description: Varys gives the agent the microphone, camera and speaker of the user's room. Use when the user mentions Varys or wants to be told, asked or reminded out loud; asks who is in the room, what Varys can see, hear or recognize, or what that sound was; wants something watched, a photo taken, or to be told when something happens (the doorbell, someone coming in, being back at their desk); asks Varys to learn their voice or face, or says it doesn't recognize them; wants to add, change, list, pause or remove a routine (what happens when they walk in, leave, say something, switch on the light, on a schedule, or when an event of their own such as a failed build happens); wants Varys to use a device of theirs (an Alexa or Google speaker, a camera outside, a microphone in another room, any make); wants their agent to control their home through Home Assistant; or wants help setting Varys up (devices, places, cameras).
 license: MIT
 ---
 
@@ -77,6 +77,8 @@ Read the one that fits the request:
 - [references/examples/](references/examples/): complete routines to start from.
 - [references/devices.md](references/devices.md): walking the user through adding a device of
   any make (phones, Google and Amazon speakers, cameras, microphones), step by step.
+- [references/home-assistant.md](references/home-assistant.md): giving the agent the home's
+  lights, locks and switches through Home Assistant, for a user who runs it.
 - [references/setup.md](references/setup.md): installing Varys, phones and other devices,
   network cameras, places, and `varys doctor`.
 
