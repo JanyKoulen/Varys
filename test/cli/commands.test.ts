@@ -1516,6 +1516,22 @@ describe("varys commands", () => {
       ]);
     });
 
+    it("leaves Varys something to do then, unless a run granted less than the user's tools asks", async () => {
+      const { client, calls } = fakeClient();
+      const act = ["when", "doorbell", "--action", "Text Anna that the door is open."];
+      expect((await exec(act, { client })).code).toBe(0);
+      expect(
+        (await exec(act, { client, env: { VARYS_RUN: "run-1", VARYS_USER_TOOLS: "1" } })).code,
+      ).toBe(0);
+      const narrow = await exec(act, { client, env: { VARYS_RUN: "run-2" } });
+      expect(narrow.code).toBe(1);
+      expect(narrow.err).toContain("Leave out --action");
+      expect(calls).toEqual([
+        ["when", { event: "doorbell", action: "Text Anna that the door is open.", by: "a script" }],
+        ["when", { event: "doorbell", action: "Text Anna that the door is open.", by: "a script" }],
+      ]);
+    });
+
     it("lists what Varys waits for", async () => {
       const { client } = fakeClient();
       const result = await exec(["when"], { client });

@@ -188,7 +188,7 @@ export function openCodexSession(
     turn.resolve(reply);
   };
 
-  const env = agentEnvironment(options.env ?? process.env, session.runId);
+  const env = agentEnvironment(options.env ?? process.env, session);
   const program = programToStart(command, [...prefix, "app-server"], env);
   const child = read.ok ? spawnProgram(program, { cwd: options.cwd, env }) : undefined;
 

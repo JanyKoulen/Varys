@@ -657,6 +657,7 @@ export function createApp(parts: AppParts): App {
     agents,
     deliverTo,
     speak: (text, deviceId) => speak(text, deviceId),
+    act: (routine, event, about) => runner.runOnce(routine, event, about),
     describe,
     nameOf,
     clock: () => clock(now()),

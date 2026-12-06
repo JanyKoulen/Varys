@@ -51,6 +51,23 @@ describe("watches", () => {
     );
   });
 
+  it("says the first words of what it will do then, enough to tell which wait it is", () => {
+    const until = new Date(2026, 10, 13, 22, 10).getTime();
+    expect(
+      waitingLine([
+        {
+          event: "doorbell",
+          action: "Check the camera and tell me if it's a delivery",
+          by: "Claude",
+          until,
+        },
+        { event: "person_entered", action: " Text Anna  the door is open. ", by: "Claude", until },
+      ]),
+    ).toBe(
+      "Waiting once for: doorbell (for Claude, then: Check the camera and tell me if it's…, until 22:10); person_entered (for Claude, then: Text Anna the door is open., until 22:10). The when tool with cancel stops one.",
+    );
+  });
+
   it("fires once for the event it waits for", () => {
     const { watches } = harness();
     watches.add({ event: "doorbell", say: "Door!", by: "Claude", withinMs: 3_600_000 });
@@ -105,6 +122,25 @@ describe("watches", () => {
     );
   });
 
+  it("takes a wait that only does something then, and keeps it apart from one that says the line", () => {
+    const { watches } = harness();
+    const acts = watches.add({
+      event: "doorbell",
+      action: "Text Anna.",
+      by: "x",
+      withinMs: 60_000,
+    });
+    const says = watches.add({ event: "doorbell", say: "Door.", by: "x", withinMs: 60_000 });
+    expect(
+      watches.add({ event: "doorbell", action: "Text Anna.", by: "x", withinMs: 60_000 }).id,
+    ).toBe(acts.id);
+    expect(says.id).not.toBe(acts.id);
+    expect(watches.fire(doorbell()).map((watch) => watch.action)).toEqual([
+      "Text Anna.",
+      undefined,
+    ]);
+  });
+
   it("keeps one wait when the same one is asked for twice, until the later time", () => {
     const { watches, advance } = harness();
     const first = watches.add({ event: "doorbell", say: "Door.", by: "x", withinMs: 60_000 });
@@ -145,5 +181,12 @@ describe("watches", () => {
     expect(message).toContain("This is Varys, not the user");
     expect(message).toContain("at 14:02: heard a doorbell");
     expect(message).toContain('already said "Door!"');
+  });
+
+  it("tells a session that Varys is doing what it was asked to do then, so it isn't done twice", () => {
+    const watch = { id: "w1", event: "doorbell", action: "Text Anna.", by: "Claude", until: 0 };
+    expect(watchMessage(watch, "heard a doorbell", "14:02")).toContain(
+      "Varys is also doing what you asked it to do then.",
+    );
   });
 });

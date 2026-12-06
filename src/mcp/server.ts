@@ -33,13 +33,13 @@ export const sessionInstructions = [
   "uses; screen scrolls, switches apps, presses things by their words and types on this computer;",
   "watch watches for up to ten minutes and sums it up;",
   "when waits, using no tokens, for a sound such as the doorbell, someone coming in (the user back",
-  "at their desk), a thing coming into view or a custom event, then says a line and messages this",
-  "session; learn learns the user's voice or face; emit sets off the user's routines. Waits are",
-  "Varys's, not this session's: when the user calls one off (\"never mind the doorbell\"), cancel",
-  "it with when, even if you didn't start it. Use them whenever they help the user: now to see",
-  "if they are here, look when seeing helps, say for news they'd want now, ask for a decision",
-  "you need. Speak for what is worth hearing, not every step. What you say is spoken: one or",
-  "two plain sentences, no markdown or code.",
+  "at their desk), a thing coming into view or a custom event, then says a line, messages this",
+  "session or does what it was left to do; learn learns the user's voice or face; emit sets off",
+  "the user's routines. Waits are Varys's, not this session's: when the user calls one off",
+  '("never mind the doorbell"), cancel it with when, even if you didn\'t start it. Use them',
+  "whenever they help the user: now to see if they are here, look when seeing helps, say for",
+  "news they'd want now, ask for a decision you need. Speak for what is worth hearing, not every",
+  "step. What you say is spoken: one or two plain sentences, no markdown or code.",
   "When the user isn't looking at this chat (away from the screen, or its window is behind",
   "another), they hear you only through Varys: when you finish something they'd want to know,",
   "say it, and when you need their decision to go on, ask. Varys holds a line for a pause or",
@@ -82,6 +82,12 @@ export interface McpServerOptions {
    * one of Varys's own runs. On by default.
    */
   userSession?: boolean;
+  /**
+   * Whether the agent already has the user's own tools: a session the user opened, or one of
+   * Varys's runs given them. Only then may it leave a wait something to do later with them. On by
+   * default.
+   */
+  userTools?: boolean;
   /**
    * Whether Claude Code keeps every tool loaded instead of finding them with a search first,
    * which costs a whole step. On for Varys's own runs, whose answers often start with `look` or
@@ -317,6 +323,7 @@ export function createMcpHandler(options: McpServerOptions): McpHandler {
             agent,
             checkIn: registration === undefined ? undefined : checkIn,
             userSession,
+            userTools: options.userTools !== false,
             takesMessages,
             signal: AbortSignal.any([call.signal, stopped.signal]),
             ...(options.toolTimeoutSeconds === undefined

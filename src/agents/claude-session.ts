@@ -270,7 +270,7 @@ export function openClaudeCodeSession(
     );
   };
 
-  const env = agentEnvironment(options.env ?? process.env, session.runId, {
+  const env = agentEnvironment(options.env ?? process.env, session, {
     CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS: "5000",
   });
   const program =

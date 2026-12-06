@@ -1,4 +1,6 @@
 import { parseArgs } from "node:util";
+import { userToolsVariable } from "../../agents/environment.js";
+import { maxActionLength } from "../../control/control-protocol.js";
 import { clockTime } from "../../core/clock.js";
 import { parseDuration } from "../../routines/duration.js";
 import { maxWatchMs, watchEventProblem } from "../../senses/watches.js";
@@ -6,18 +8,20 @@ import { type Command, fail } from "../command.js";
 
 /**
  * `varys when doorbell --say "Someone's at the door"`: Varys waits for the event, once, and
- * says the line when it happens. Without an event, lists what Varys is waiting for.
+ * says the line when it happens, or with `--action` runs the default agent to do something then.
+ * Without an event, lists what Varys is waiting for.
  */
 export const command: Command = {
   help: [
     {
       name: "when",
-      args: "[<event> --say <line>] [--place <place>] [--within <time>] [--cancel]",
+      args: "[<event> --say <line> --action <what>] [--place <place>] [--within <time>] [--cancel]",
       summary:
-        "Wait once for an event, such as doorbell or person_entered, and say a line when it happens",
+        "Wait once for an event, such as doorbell or person_entered, and say a line or act when it happens",
       details: "Alone, it lists what Varys waits for.",
       options: [
         ["--say <line>", "What Varys says when it happens"],
+        ["--action <what>", "What the default agent does then, with your own tools"],
         ["--place <place>", "Only there"],
         ["--within <time>", "How long to wait, e.g. 30m or 2h, at most 24h"],
         ["--cancel", "Stop waiting for that event"],
@@ -25,17 +29,19 @@ export const command: Command = {
       examples: [
         'varys when doorbell --say "Someone is at the door."',
         'varys when person_entered --say "Welcome back." --within 2h',
+        'varys when doorbell --action "Check the camera and tell me if it\'s a delivery."',
         "varys when",
         "varys when --cancel doorbell",
       ],
     },
   ],
-  run: async (args, { output, client }) => {
+  run: async (args, { output, client, env }) => {
     const { values, positionals } = parseArgs({
       args,
       allowPositionals: true,
       options: {
         say: { type: "string" },
+        action: { type: "string" },
         place: { type: "string" },
         within: { type: "string" },
         cancel: { type: "boolean" },
@@ -63,18 +69,32 @@ export const command: Command = {
           const until = clockTime(watch.until);
           const place = watch.place === undefined ? "" : ` in ${watch.place}`;
           const say = watch.say === undefined ? "" : `, says "${watch.say}"`;
-          output.out(`${watch.event}${place}: for ${watch.by}${say}, until ${until}`);
+          const action = watch.action === undefined ? "" : `, then: ${watch.action}`;
+          output.out(`${watch.event}${place}: for ${watch.by}${say}${action}, until ${until}`);
         }
         if (watches.length > 0) output.out("To stop waiting for one: varys when --cancel <event>");
         return 0;
       }
       const problem = watchEventProblem(event);
       const withinMs = values.within === undefined ? undefined : parseDuration(values.within);
-      if (problem !== undefined || values.say === undefined) {
+      const action = values.action?.trim() || undefined;
+      if (problem !== undefined || (values.say === undefined && action === undefined)) {
         output.err(
-          problem ?? 'Usage: varys when <event> --say "<line>" [--place <place>] [--within 2h]',
+          problem ??
+            'Usage: varys when <event> --say "<line>" --action "<what to do>" [--place <place>] [--within 2h]',
         );
         return 2;
+      }
+      if (action !== undefined && action.length > maxActionLength) {
+        output.err(`--action can be at most ${maxActionLength} characters`);
+        return 2;
+      }
+      // What `--action` runs has the user's own tools: a run of Varys's granted less can't plant one.
+      if (action !== undefined && env.VARYS_RUN !== undefined && env[userToolsVariable] !== "1") {
+        output.err(
+          "This run can't leave Varys something to do later, since that would have tools this run doesn't. Leave out --action.",
+        );
+        return 1;
       }
       if (values.within !== undefined && (withinMs === undefined || withinMs > maxWatchMs)) {
         output.err("--within must be a duration of at most 24h, like 30m or 2h");
@@ -83,6 +103,7 @@ export const command: Command = {
       const watch = await client.when({
         event,
         say: values.say,
+        action,
         place: values.place,
         ...(withinMs === undefined ? {} : { withinMs: Math.max(60_000, withinMs) }),
         by: "a script",

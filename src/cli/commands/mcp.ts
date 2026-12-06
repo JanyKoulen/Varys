@@ -1,3 +1,4 @@
+import { userToolsVariable } from "../../agents/environment.js";
 import { serveMcp } from "../../mcp/server.js";
 import { loadAgentKinds } from "../../setup/config.js";
 import type { Command } from "../command.js";
@@ -42,6 +43,8 @@ export const command: Command = {
       // Varys's own runs get their own tools, and no emit: a routine that emits could set itself
       // off again and again.
       userSession: env.VARYS_RUN === undefined,
+      // A run granted less than the user's own tools can't leave a wait a run with them.
+      userTools: env.VARYS_RUN === undefined || env[userToolsVariable] === "1",
       // Varys's own runs keep its tools loaded: the "alwaysLoad" in the config Varys passes is
       // not enough when the user registered the server under the same name without it.
       alwaysLoad: env.VARYS_RUN !== undefined,

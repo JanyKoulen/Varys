@@ -9,12 +9,17 @@ import { writePrivateFile } from "../core/files.js";
 import { nearObjectEvents, objectEventWords } from "../core/objects.js";
 import { stoppedSound } from "../core/sounds.js";
 import { errorCode, errorMessage } from "../core/unknown.js";
+import type { Routine, Trigger } from "../routines/routine.js";
 import { createWatches, defaultWatchMs, type Watch, watchMessage } from "../senses/watches.js";
 import type { Places } from "../server/places.js";
 
 // "Tell me when the doorbell rings": an agent or a script waits once for something Varys can
 // sense. Nothing runs and no tokens are used until it happens; then Varys says the line it was
-// given and tells the session that waited. src/senses/watches.ts keeps the list.
+// given, tells the session that waited, and runs what it was asked to do then as a routine of
+// its own, once. src/senses/watches.ts keeps the list.
+
+/** How long the run a wait starts may take: as long as a spoken request's. */
+const actionTimeoutMs = 5 * 60_000;
 
 export interface WaitsParts {
   /** Which sound an event name is, for `when`, e.g. "Microwave oven" for `microwave_oven`. */
@@ -27,6 +32,12 @@ export interface WaitsParts {
   /** Writes words to an open session's inbox. */
   deliverTo: (inbox: string, text: string) => Promise<InboxResult>;
   speak: (text: string, deviceId?: string) => Promise<void>;
+  /**
+   * Runs a wait's action as a routine, once, for the event that fired it. Its greeting, the
+   * wait's line, is said the moment it starts, and what it answers after, as a routine's is.
+   * `about` names it in the recent events.
+   */
+  act: (routine: Routine, event: VarysEvent, about: string) => Promise<unknown>;
   /** The event as the log says it. */
   describe: (event: VarysEvent) => string;
   nameOf: (deviceId: string) => string;
@@ -48,6 +59,34 @@ export interface Waits {
   happened(event: VarysEvent): void;
   /** Once the waits are written down, e.g. before Varys stops. */
   saved(): Promise<void>;
+}
+
+/** What a wait for `event` would run on, were it a routine. */
+function triggerFor(event: string): Trigger {
+  return event === "person_entered" || event === "person_left"
+    ? { on: event }
+    : { on: "event", event };
+}
+
+/**
+ * A wait's action as a routine: the default agent with the user's own tools, a camera frame from
+ * where it happened, and the wait's place for what happens nowhere in particular. Only a caller
+ * that already has the user's own tools may give one (src/mcp/tools.ts, `varys when`).
+ */
+export function actionRoutine(watch: Watch & { action: string }): Routine {
+  return {
+    name: `when-${watch.event}-${watch.id}`,
+    trigger: triggerFor(watch.event),
+    instructions: `Earlier, ${watch.by} asked Varys to do this once when ${watch.event} happens, and it just did:\n${watch.action}`,
+    tools: [{ kind: "user" }],
+    attachFrame: {},
+    ...(watch.place === undefined ? {} : { place: watch.place }),
+    // Said the moment it starts, and the agent is told so.
+    ...(watch.say === undefined ? {} : { greeting: watch.say }),
+    cooldownMs: 0,
+    timeoutMs: actionTimeoutMs,
+    enabled: true,
+  };
 }
 
 /** The waits kept in `file`, or none when there is no file or it can't be read. */
@@ -102,7 +141,7 @@ export function createWaits(parts: WaitsParts): Waits {
     return (thingFirst ? [...things, ...sounds] : [...sounds, ...things]).slice(0, 3);
   }
 
-  /** What was waited for happened: say the line, and tell the session that waited. */
+  /** What was waited for happened: say the line, tell the session that waited, and act. */
   async function keep(watch: Watch, event: VarysEvent): Promise<void> {
     const where = placeOf(event) ?? watch.place;
     const session = watch.agent === undefined ? undefined : parts.agents.get(watch.agent.id);
@@ -114,8 +153,23 @@ export function createWaits(parts: WaitsParts): Waits {
             session.socket,
             watchMessage(watch, parts.describe(event), parts.clock()),
           );
-    // Said now and as asked: it is about this moment, whoever is in the room.
-    if (watch.say !== undefined) await parts.speak(watch.say, where);
+    const acting =
+      watch.action === undefined
+        ? undefined
+        : parts.act(
+            actionRoutine({ ...watch, action: watch.action }),
+            event,
+            `what ${watch.by} asked Varys to do when ${watch.event} happens`,
+          );
+    // Said now and as asked: it is about this moment, whoever is in the room. A run says it
+    // itself, as its greeting.
+    if (watch.say !== undefined && acting === undefined) await parts.speak(watch.say, where);
+    await reported(watch, telling);
+    await acting;
+  }
+
+  /** Logs whether the session that waited was told. */
+  async function reported(watch: Watch, telling: Promise<InboxResult> | undefined): Promise<void> {
     if (watch.agent === undefined) return;
     const sent = await telling;
     if (sent?.sent === true) log(`told ${watch.agent.name} that ${watch.event} happened`);
@@ -145,6 +199,7 @@ export function createWaits(parts: WaitsParts): Waits {
         ...(near.length === 0 ? {} : { near }),
         place,
         say: request.say,
+        action: request.action,
         agent: request.agent,
         by,
         withinMs: request.withinMs ?? defaultWatchMs,
@@ -152,7 +207,8 @@ export function createWaits(parts: WaitsParts): Waits {
       const hours = Math.round(((watch.until - parts.now()) / 3_600_000) * 10) / 10;
       const where = watch.place === undefined ? "" : ` in ${parts.nameOf(watch.place)}`;
       const senses = lookout === undefined ? "" : ` (${lookout})`;
-      log(`waiting for ${watch.event}${senses}${where} for ${by}, up to ${hours} h`);
+      const acts = watch.action === undefined ? "" : ", to act then";
+      log(`waiting for ${watch.event}${senses}${where} for ${by}${acts}, up to ${hours} h`);
       return watch;
     },
 

@@ -75,6 +75,12 @@ export type FrameAttacher = (
 export interface RoutineRunner {
   /** Runs every routine the event matches, all at once. */
   handle(event: VarysEvent): Promise<RoutineRun[]>;
+  /**
+   * Runs a routine that isn't one of the loaded ones, once, for an event that already happened:
+   * no matching and no cooldown, e.g. what a wait was asked to do when it fires. `about` names
+   * the run in the recent events. Resolves once it has run.
+   */
+  runOnce(routine: Routine, event: VarysEvent, about: string): Promise<RoutineRun>;
   /** Handles every event published on the bus. */
   attach(bus: EventBus): Unsubscribe;
   /**
@@ -123,8 +129,8 @@ export function createRoutineRunner(options: RoutineRunnerOptions): RoutineRunne
    * own, so Ctrl+C doesn't reach them: they would keep Varys from exiting until they finished.
    */
   const closing = new AbortController();
-  /** Events whose routines are running, so closing can wait for their runs to end. */
-  const handling = new Set<Promise<RoutineRun[]>>();
+  /** Runs in progress, so closing can wait for them to end. */
+  const handling = new Set<Promise<unknown>>();
 
   function prepare(on: Trigger["on"]): string[] {
     return options
@@ -283,9 +289,8 @@ export function createRoutineRunner(options: RoutineRunnerOptions): RoutineRunne
     return { routine, event, agent, reply, spoken: spokenFor(reply, agent) };
   }
 
-  async function handle(event: VarysEvent): Promise<RoutineRun[]> {
-    if (closing.signal.aborted) return [];
-    const runs = runAll(event);
+  /** Keeps a run in `handling` until it ends. */
+  async function tracked<T>(runs: Promise<T>): Promise<T> {
     handling.add(runs);
     try {
       return await runs;
@@ -294,21 +299,44 @@ export function createRoutineRunner(options: RoutineRunnerOptions): RoutineRunne
     }
   }
 
-  /** Runs one routine for an event, once it was let start. */
-  async function runOne(routine: Routine, event: VarysEvent): Promise<RoutineRun> {
+  async function handle(event: VarysEvent): Promise<RoutineRun[]> {
+    if (closing.signal.aborted) return [];
+    return tracked(runAll(event));
+  }
+
+  async function runOnce(routine: Routine, event: VarysEvent, about: string): Promise<RoutineRun> {
+    if (closing.signal.aborted) {
+      return failedRun(routine, event, {
+        ok: false,
+        spoken: "",
+        error: "cancelled",
+        detail: "Varys is stopping",
+      });
+    }
+    return tracked(runOne(routine, event, about, `${about} ran`));
+  }
+
+  /**
+   * Runs one routine for an event, once it was let start. `about` names it in the recent events,
+   * and `ran` is the note that it ran.
+   */
+  async function runOne(
+    routine: Routine,
+    event: VarysEvent,
+    about: string,
+    ran: string,
+  ): Promise<RoutineRun> {
     try {
       options.onFire?.(routine, event);
       // So "why did you say that?" or "why didn't you greet me?" can be answered, and the
-      // user can be pointed at the file to change.
-      options.recent.recordNote(
-        `the routine "${routine.name}" ran, as it does ${runsWhen(routine.trigger)} (routines/${routine.name}.md)`,
-      );
+      // user can be pointed at what to change.
+      options.recent.recordNote(ran);
       const run = await runRoutine(routine, event).catch((error: unknown) =>
         crashed(routine, event, error),
       );
       const outcome = runOutcome(run);
       if (outcome !== undefined) {
-        options.recent.recordNote(`the routine "${routine.name}" ${outcome}`);
+        options.recent.recordNote(`${about} ${outcome}`);
       }
       options.onRun?.(run);
       return run;
@@ -341,13 +369,22 @@ export function createRoutineRunner(options: RoutineRunnerOptions): RoutineRunne
       running.set(routine.name, { since: clock(), turnedAway: false });
       // All at once: a slow routine, such as a mail check, doesn't hold back a greeting for the
       // same event. What they say is spoken in turn, as each finishes.
-      starting.push(runOne(routine, event));
+      const about = `the routine "${routine.name}"`;
+      starting.push(
+        runOne(
+          routine,
+          event,
+          about,
+          `${about} ran, as it does ${runsWhen(routine.trigger)} (routines/${routine.name}.md)`,
+        ),
+      );
     }
     return Promise.all(starting);
   }
 
   return {
     handle,
+    runOnce,
     attach(bus) {
       return bus.subscribeAll(async (event) => {
         await handle(event);

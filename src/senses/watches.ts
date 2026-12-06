@@ -5,7 +5,8 @@ import { customEventNameProblem, happenedIn, type VarysEvent } from "../core/eve
 /**
  * Waiting for something Varys can sense, once: "tell me when the doorbell rings", or a coding
  * session that wants to carry on when the user is back at the desk. Nothing runs and no tokens
- * are used until it happens; then Varys says a line and tells the session that asked.
+ * are used until it happens; then Varys says a line, tells the session that asked, and runs what
+ * it was asked to do then ("when Anna gets here, text her that the door is open").
  */
 export interface Watch {
   id: string;
@@ -25,6 +26,11 @@ export interface Watch {
   place?: string;
   /** Said out loud when it happens. */
   say?: string;
+  /**
+   * What to do when it happens, as instructions for a run of the default agent with the user's
+   * own tools, once: a session Varys can't message later, such as a voice request, acts this way.
+   */
+  action?: string;
   /** The session to tell when it happens, through its inbox. */
   agent?: { id: string; name: string };
   /** Who asked, for the log, e.g. "Claude" or "a script". */
@@ -74,22 +80,32 @@ export function eventName(event: VarysEvent): string | undefined {
  * and "never mind the doorbell" can be answered. Empty when it waits for nothing.
  */
 export function waitingLine(
-  watches: readonly Pick<Watch, "event" | "place" | "say" | "by" | "until">[],
+  watches: readonly Pick<Watch, "event" | "place" | "say" | "action" | "by" | "until">[],
 ): string {
   if (watches.length === 0) return "";
   const each = watches.map((watch) => {
     const place = watch.place === undefined ? "" : ` in ${watch.place}`;
     const say = watch.say === undefined ? "" : `, to say "${watch.say}"`;
-    return `${watch.event}${place} (for ${watch.by}${say}, until ${clockTime(watch.until)})`;
+    const action = watch.action === undefined ? "" : `, then: ${firstWords(watch.action)}`;
+    return `${watch.event}${place} (for ${watch.by}${say}${action}, until ${clockTime(watch.until)})`;
   });
   return `Waiting once for: ${each.join("; ")}. The when tool with cancel stops one.`;
+}
+
+/** The start of a wait's action, enough to tell which it is: "text Anna that the door…". */
+function firstWords(text: string, count = 8): string {
+  const words = text.trim().split(/\s+/);
+  return words.length <= count ? words.join(" ") : `${words.slice(0, count).join(" ")}…`;
 }
 
 /** What a session that waited is told, through its inbox, when it happens. */
 export function watchMessage(watch: Watch, happened: string, at: string): string {
   const spoken = watch.say === undefined ? "" : ` Varys has already said "${watch.say}" out loud.`;
+  // So the session doesn't do it a second time.
+  const acting =
+    watch.action === undefined ? "" : " Varys is also doing what you asked it to do then.";
   return [
-    `This is Varys, not the user. You asked to be told when ${watch.event} happens, and it just did, at ${at}: ${happened}.${spoken}`,
+    `This is Varys, not the user. You asked to be told when ${watch.event} happens, and it just did, at ${at}: ${happened}.${spoken}${acting}`,
     "Carry on with what you planned for this moment. To speak to the user, use Varys's say tool.",
   ].join("\n");
 }
@@ -120,8 +136,14 @@ export function createWatches(
       prune();
       const problem = watchEventProblem(request.event);
       if (problem !== undefined) throw new Error(problem);
-      if (request.say === undefined && request.agent === undefined) {
-        throw new Error("Nothing would happen: give a line to say, or ask from a session.");
+      if (
+        request.say === undefined &&
+        request.action === undefined &&
+        request.agent === undefined
+      ) {
+        throw new Error(
+          "Nothing would happen: give a line to say or what to do then, or ask from a session.",
+        );
       }
       const until = now() + Math.min(Math.max(request.withinMs, 60_000), maxWatchMs);
       // Asked again, e.g. the user wasn't sure it took or an agent tried the call twice: one wait,
@@ -131,6 +153,7 @@ export function createWatches(
           watch.event === request.event &&
           watch.place === request.place &&
           watch.say === request.say &&
+          watch.action === request.action &&
           watch.agent?.id === request.agent?.id,
       );
       if (same !== undefined) {

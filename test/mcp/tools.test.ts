@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { describe, expect, it } from "vitest";
 import type { ControlClient } from "../../src/control/control-client.js";
+import type { WhenRequest } from "../../src/control/control-protocol.js";
 import { type Caller, callTool, offeredTo, toolListing, tools } from "../../src/mcp/tools.js";
 
 const userSession: Caller = {
@@ -8,6 +9,7 @@ const userSession: Caller = {
   agent: undefined,
   checkIn: undefined,
   userSession: true,
+  userTools: true,
   takesMessages: async () => false,
 };
 
@@ -152,10 +154,59 @@ describe("Varys's MCP tools", () => {
     );
   });
 
-  it("asks for a spoken line when nothing could follow a wait otherwise", async () => {
+  it("asks for a spoken line or something to do when nothing could follow a wait otherwise", async () => {
     const result = await callTool({} as ControlClient, "when", { event: "doorbell" }, userSession);
     expect(result.isError).toBe(true);
-    expect(result.content[0]).toMatchObject({ text: expect.stringContaining("Give `say`") });
+    expect(result.content[0]).toMatchObject({
+      text: expect.stringContaining("Give say or action"),
+    });
+  });
+
+  /** A client that keeps what `when` was asked, and answers with it as the wait. */
+  function waiting() {
+    const asked: WhenRequest[] = [];
+    const client = {
+      async when(request: WhenRequest) {
+        asked.push(request);
+        return { id: "w1", by: "Claude", until: 0, ...request };
+      },
+    } as unknown as ControlClient;
+    return { asked, client };
+  }
+
+  it("leaves a wait something to do then, for a run with the user's own tools", async () => {
+    const { asked, client } = waiting();
+    const spoken = { ...userSession, userSession: false };
+    const result = await callTool(
+      client,
+      "when",
+      { event: "doorbell", action: "Text Anna that the door is open." },
+      spoken,
+    );
+    expect(result.isError).toBeUndefined();
+    expect(asked).toEqual([
+      { event: "doorbell", action: "Text Anna that the door is open.", by: "Claude" },
+    ]);
+    expect(result.content[0]).toMatchObject({
+      text: expect.stringContaining("Varys does the action in a run of its own"),
+    });
+  });
+
+  it("refuses something to do then from a run granted less than the user's own tools", async () => {
+    const { asked, client } = waiting();
+    const narrow = { ...userSession, userSession: false, userTools: false };
+    const result = await callTool(
+      client,
+      "when",
+      { event: "doorbell", say: "Door.", action: "Order a pizza." },
+      narrow,
+    );
+    expect(result.isError).toBe(true);
+    expect(result.content[0]).toMatchObject({ text: expect.stringContaining("Leave out action") });
+    expect(asked).toEqual([]);
+    // A line alone is still fine.
+    await callTool(client, "when", { event: "doorbell", say: "Door." }, narrow);
+    expect(asked).toHaveLength(1);
   });
 
   it("tells agents which tools only look and listen, so they can run them without asking", () => {

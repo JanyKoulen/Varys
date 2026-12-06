@@ -1,5 +1,13 @@
 import { homedir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
+import type { ToolGrant } from "../core/providers.js";
+
+/**
+ * Set in a run Varys starts with the user's own tools (`tools: [user]`). Varys's MCP server in
+ * the run reads it: only such a run may leave a wait something to do later with those tools, so
+ * a run granted less can't plant a later run with more.
+ */
+export const userToolsVariable = "VARYS_USER_TOOLS";
 
 /**
  * Directories where the agent CLIs are usually installed but which a service or app launcher
@@ -33,10 +41,17 @@ function withAgentPath(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
  */
 export function agentEnvironment(
   base: NodeJS.ProcessEnv,
-  runId: string,
+  run: { runId: string; tools: readonly ToolGrant[] },
   extra: Record<string, string> = {},
 ): NodeJS.ProcessEnv {
-  return withAgentPath({ ...base, ...extra, VARYS_RUN: runId });
+  // Never passed on from Varys's own environment: only the run's grants decide it.
+  const { [userToolsVariable]: _, ...rest } = { ...base, ...extra };
+  const user = run.tools.some((grant) => grant.kind === "user");
+  return withAgentPath({
+    ...rest,
+    VARYS_RUN: run.runId,
+    ...(user ? { [userToolsVariable]: "1" } : {}),
+  });
 }
 
 /**
@@ -45,6 +60,6 @@ export function agentEnvironment(
  * opened, which is how Varys hears it finish and passes it what the user says next.
  */
 export function userSessionEnvironment(base: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
-  const { VARYS_RUN: _run, ...rest } = base;
+  const { VARYS_RUN: _run, [userToolsVariable]: _user, ...rest } = base;
   return withAgentPath(rest);
 }

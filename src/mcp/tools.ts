@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { AgentInfo } from "../chats/agent-registry.js";
 import { type ControlClient, NotRunningError } from "../control/control-client.js";
 import {
+  maxActionLength,
   maxKeyFrames,
   maxLookBackMinutes,
   maxObserveSeconds,
@@ -43,6 +44,12 @@ export interface Caller {
   checkIn: ((name?: string, role?: string) => Promise<string>) | undefined;
   /** A session the user opened, rather than a run Varys started. */
   userSession: boolean;
+  /**
+   * Whether the agent already has the user's own tools: a session the user opened, or one of
+   * Varys's runs given them, such as a spoken request. Only such an agent may leave a wait
+   * something to do later, which runs with the user's own tools.
+   */
+  userTools: boolean;
   /**
    * Whether Varys can pass this session a message later, e.g. when something it waits for
    * happens: only a session the user opened, of an agent that takes messages (Claude Code).
@@ -626,7 +633,7 @@ const when = tool({
     destructiveHint: false,
     openWorldHint: false,
   },
-  description: `Wait once for something Varys can sense, using no tokens while waiting, then act on it: "tell me when the doorbell rings", or "when I'm back at my desk, walk me through the diff" (person_entered). When it happens, Varys says the say line and, in a session the user opened, messages this session so it can carry on, so end your turn after calling it. For every time something happens, write a routine instead (the varys skill says how). Events: person_entered (someone comes in, such as the user back at their desk), person_left (the room empties), lights_on, a sound (${soundEventNames.join(", ")}), any other everyday sound by its name in snake_case, e.g. microwave_oven, vacuum_cleaner, water_tap, printer or music (it fires when the sound starts), a sound stopping as <sound>_stopped, e.g. music_stopped, dog_barking_stopped or vacuum_cleaner_stopped for "tell me when the dog stops barking" (it fires about 30 s after the sound was last heard), an everyday thing coming into camera view as <thing>_appeared or the last one leaving as <thing>_gone, e.g. cat_appeared, car_appeared, cell_phone_gone (things the camera knows: the 79 COCO kinds such as dog, bicycle, cup, bottle, laptop, book, dining_table; an extra one coming also counts, so with one car parked a second fires car_appeared), or a custom event. Waits belong to Varys, not to this session: they outlast it, and now lists them. When the user calls one off ("never mind the doorbell"), call when with that event and cancel: true, even if another session started it.`,
+  description: `Wait once for something Varys can sense, using no tokens while waiting, then act on it: "tell me when the doorbell rings", or "when I'm back at my desk, walk me through the diff" (person_entered). When it happens, Varys says the say line; in a session the user opened, it messages this session so it can carry on; and given an action, it runs the default agent once with the user's own tools to do it, e.g. "when Anna gets here, text her that the door is open" or "when the doorbell rings, check the camera and tell me if it's a delivery", and says its answer. End your turn after calling it. For every time something happens, write a routine instead (the varys skill says how). Events: person_entered (someone comes in, such as the user back at their desk), person_left (the room empties), lights_on, a sound (${soundEventNames.join(", ")}), any other everyday sound by its name in snake_case, e.g. microwave_oven, vacuum_cleaner, water_tap, printer or music (it fires when the sound starts), a sound stopping as <sound>_stopped, e.g. music_stopped, dog_barking_stopped or vacuum_cleaner_stopped for "tell me when the dog stops barking" (it fires about 30 s after the sound was last heard), an everyday thing coming into camera view as <thing>_appeared or the last one leaving as <thing>_gone, e.g. cat_appeared, car_appeared, cell_phone_gone (things the camera knows: the 79 COCO kinds such as dog, bicycle, cup, bottle, laptop, book, dining_table; an extra one coming also counts, so with one car parked a second fires car_appeared), or a custom event. Waits belong to Varys, not to this session: they outlast it, and now lists them. When the user calls one off ("never mind the doorbell"), call when with that event and cancel: true, even if another session started it.`,
   args: z.object({
     event: z.string().min(1).max(64).describe("e.g. doorbell or person_entered"),
     say: z
@@ -635,6 +642,14 @@ const when = tool({
       .max(300)
       .optional()
       .describe('One short sentence Varys says when it happens, e.g. "Someone\'s at the door."'),
+    action: z
+      .string()
+      .min(1)
+      .max(maxActionLength)
+      .optional()
+      .describe(
+        'What Varys does when it happens, as instructions for a run that knows nothing else, e.g. "Text Anna that the front door is open." Its answer is said out loud.',
+      ),
     place: z.string().min(1).max(64).optional().describe("Only in this place; omit for anywhere"),
     within_minutes: z
       .number()
@@ -649,28 +664,40 @@ const when = tool({
       .describe("True to stop waiting for this event instead of starting to wait"),
   }),
   audience: "everyone",
-  async run(args, client, { from, agent, takesMessages }) {
+  async run(args, client, { from, agent, takesMessages, userTools }) {
     if (args.cancel === true) return text(await stopWaiting(client, args.event));
-    // Varys's own runs end, and some agents' sessions take no messages: only `say` follows then.
-    const tellable = agent !== undefined && (await takesMessages());
-    if (args.say === undefined && !tellable) {
+    // An action runs with the user's own tools: a run granted less mustn't leave one behind.
+    if (args.action !== undefined && !userTools) {
       return text(
-        "Give `say`: Varys can't message this session later, so only a spoken line can follow.",
+        "This run can't leave Varys something to do later, since that would have tools this run doesn't. Leave out action and give say.",
+        true,
+      );
+    }
+    // Varys's own runs end, and some agents' sessions take no messages: only `say` or `action`
+    // follows then.
+    const tellable = agent !== undefined && (await takesMessages());
+    if (args.say === undefined && args.action === undefined && !tellable) {
+      return text(
+        "Give say or action: Varys can't message this session later, so only a spoken line or a run of Varys's own can follow.",
         true,
       );
     }
     const watch = await client.when({
       event: args.event,
-      ...defined({ say: args.say, place: args.place }),
+      ...defined({ say: args.say, action: args.action, place: args.place }),
       ...(args.within_minutes === undefined ? {} : { withinMs: args.within_minutes * 60_000 }),
       ...(tellable ? { agent } : {}),
       ...defined({ by: from }),
     });
     const until = clockTime(watch.until);
-    const then = tellable
+    const acts =
+      watch.action === undefined
+        ? ""
+        : " When it happens, Varys does the action in a run of its own and says its answer.";
+    const told = tellable
       ? " This session gets a message when it happens; end your turn now instead of waiting."
       : "";
-    return text(`Waiting for ${watch.event} until ${until}.${lookout(watch)}${then}`);
+    return text(`Waiting for ${watch.event} until ${until}.${lookout(watch)}${acts}${told}`);
   },
 });
 

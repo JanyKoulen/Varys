@@ -24,7 +24,7 @@ isn't available. If a tool says Varys isn't running, tell the user in your norma
 | Switch the speaker, microphone or camera ("talk through the TV") | `use` | `varys use speaker TV` |
 | See the room, or take a photo to keep | `look` (`photo: true`) | `varys look [--photo]` prints a JPEG's path |
 | Watch for up to ten minutes, then a summary | `watch` | `varys watch 3m` |
-| Wait once for something, with no tokens used | `when` (`cancel: true` stops it) | `varys when doorbell --say "Someone's at the door."` |
+| Wait once for something, with no tokens used, then speak or act | `when` (`cancel: true` stops it) | `varys when doorbell --say "Someone's at the door."` |
 | Learn the user's voice or face | `learn` | `varys learn [voice\|face]` |
 | Set off routines with an event | `emit` | `varys emit build_failed "3 tests fail"` |
 
@@ -57,7 +57,9 @@ screen, see what they show you, and know whether they are there.
   asked, the result says so and how to watch longer in the shell.
 - **`when` is once; a routine is every time.** "Tell me when the doorbell rings" or "when I'm
   back at my desk, walk me through the diff" (`person_entered`) is `when`; end your turn after
-  it. "Every time", "whenever", "each morning" or "from now on" is a routine. If you can't
+  it. For something to be done then, such as "when Anna gets here, text her that the door is
+  open", give `action`: Varys runs the default agent once with the user's own tools and says its
+  answer. "Every time", "whenever", "each morning" or "from now on" is a routine. If you can't
   tell, do it once and offer, in the same sentence, to make it happen every time. Waits are
   Varys's, not your session's: when the user calls one off ("never mind the doorbell"), call
   `when` with that event and `cancel: true`, even if you didn't start it.

@@ -133,6 +133,49 @@ describe("routine runner", () => {
     ]);
   });
 
+  it("runs a routine it wasn't given once, as often as asked, with a frame from where it happened", async () => {
+    const { agent, recent, runner, runs, seenFrames } = setup([]);
+    const once = routine(
+      "when-person_entered-w1",
+      { on: "person_entered" },
+      { tools: [{ kind: "user" }], attachFrame: {}, place: "hall" },
+    );
+    const about = "what Claude asked Varys to do when person_entered happens";
+
+    const run = await runner.runOnce(once, entered, about);
+    await runner.runOnce(once, entered, about);
+
+    expect(run.spoken).toBe("Welcome back, alex.");
+    expect(runs).toHaveLength(2);
+    expect(agent.requests[0]?.tools).toEqual([{ kind: "user" }]);
+    expect(agent.requests[0]?.prompt).toContain("Routine instructions:\nWelcome me back.");
+    expect(seenFrames).toEqual(["jpeg-bytes", "jpeg-bytes"]);
+    // The event is the bus's to note; the runner notes the run.
+    expect(recent.entries().map((entry) => entry.text)).toEqual([
+      `${about} ran`,
+      'Varys said "Welcome back, alex."',
+      `${about} ran`,
+      'Varys said "Welcome back, alex."',
+    ]);
+
+    await runner.close();
+    const late = await runner.runOnce(once, entered, about);
+    expect(late.reply).toMatchObject({ ok: false, error: "cancelled" });
+    expect(agent.requests).toHaveLength(2);
+  });
+
+  it("notes a run started once that failed under the name it was given", async () => {
+    const { recent, runner } = setup([], { ok: false, spoken: "", error: "crash", detail: "boom" });
+    await runner.runOnce(
+      routine("when-doorbell-w2", { on: "event", event: "doorbell" }),
+      entered,
+      "the doorbell's run",
+    );
+    expect(recent.entries().map((entry) => entry.text)).toContain(
+      "the doorbell's run failed: boom",
+    );
+  });
+
   it("attaches a frame for the run and deletes it afterwards", async () => {
     const { agent, runner, seenFrames } = setup([
       routine("look", { on: "person_entered" }, { attachFrame: {} }),

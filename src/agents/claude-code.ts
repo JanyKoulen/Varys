@@ -74,7 +74,7 @@ export function createClaudeCodeAgent(options: ClaudeCodeOptions): Agent {
         request.onText === undefined ? undefined : createClaudeAnswerReader(request.onText);
       const result = await runCommand(command, [...prefix, ...built.args], {
         ...commandOptions,
-        env: agentEnvironment(baseEnv, request.runId, {
+        env: agentEnvironment(baseEnv, request, {
           // Without this, `claude -p` can wait up to 10 minutes for background work after a turn.
           CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS: "5000",
         }),

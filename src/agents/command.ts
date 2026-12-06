@@ -238,7 +238,7 @@ export function createCommandAgent(
     async available() {
       const result = await runCommand(spec.command, spec.checkArgs, {
         ...commandOptions,
-        env: agentEnvironment(baseEnv, `${id}-check`),
+        env: agentEnvironment(baseEnv, { runId: `${id}-check`, tools: [] }),
         timeoutMs: 15_000,
       });
       return commandAvailability(result, spec);
@@ -250,7 +250,7 @@ export function createCommandAgent(
       const watch = request.onProgress;
       const result = await runCommand(spec.command, built.args, {
         ...commandOptions,
-        env: agentEnvironment(baseEnv, request.runId),
+        env: agentEnvironment(baseEnv, request),
         input: built.input,
         timeoutMs: request.timeoutMs,
         signal,

@@ -70,7 +70,7 @@ export function createCodexAgent(options: CodexOptions): Agent {
         const watch = request.onProgress;
         const result = await runCommand(command, [...prefix, ...built.args], {
           ...commandOptions,
-          env: agentEnvironment(baseEnv, request.runId),
+          env: agentEnvironment(baseEnv, request),
           input: codexPrompt(request, options.language),
           timeoutMs: request.timeoutMs,
           signal,

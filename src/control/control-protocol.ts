@@ -207,11 +207,17 @@ export const emitRequestSchema = z.object({
   source: z.string().min(1).max(80).optional(),
   deviceId,
 });
-/** Wait once for an event, then say a line and tell the session that asked. */
+/** The longest action a wait keeps: instructions for one run, not a routine file. */
+export const maxActionLength = 1000;
+/**
+ * Wait once for an event, then say a line, tell the session that asked and run what it was asked
+ * to do then.
+ */
 export const whenRequestSchema = z.object({
   event: z.string().min(1).max(64),
   place: z.string().min(1).max(64).optional(),
   say: z.string().min(1).max(300).optional(),
+  action: z.string().trim().min(1).max(maxActionLength).optional(),
   withinMs: z
     .number()
     .int()
@@ -229,6 +235,7 @@ export const watchSchema = z.object({
   near: z.array(z.string()).optional(),
   place: z.string().optional(),
   say: z.string().optional(),
+  action: z.string().optional(),
   agent: agentInfoSchema.optional(),
   by: z.string(),
   until: z.number(),

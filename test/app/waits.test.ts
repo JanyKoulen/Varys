@@ -3,6 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createWaits, type WaitsParts } from "../../src/app/waits.js";
+import type { VarysEvent } from "../../src/core/events.js";
+import type { Routine } from "../../src/routines/routine.js";
 
 describe("waits", () => {
   let folder: string;
@@ -17,12 +19,19 @@ describe("waits", () => {
     await rm(folder, { recursive: true, force: true });
   });
 
-  function waitsFor(said: string[] = [], lines: string[] = []) {
+  function waitsFor(
+    said: string[] = [],
+    lines: string[] = [],
+    acted: { routine: Routine; event: VarysEvent; about: string }[] = [],
+  ) {
     const parts: WaitsParts = {
       agents: { get: () => undefined },
       deliverTo: async () => ({ sent: true }),
       speak: async (text) => {
         said.push(text);
+      },
+      act: async (routine, event, about) => {
+        acted.push({ routine, event, about });
       },
       describe: () => "heard a doorbell",
       nameOf: (id) => id,
@@ -68,6 +77,7 @@ describe("waits", () => {
         agents: { get: () => undefined },
         deliverTo: async () => ({ sent: true }),
         speak: async () => {},
+        act: async () => {},
         describe: () => "heard a doorbell",
         nameOf: (id: string) => id,
         clock: () => "18:00:00",
@@ -107,5 +117,59 @@ describe("waits", () => {
     await waits.when({ event: "doorbell", say: "Door.", by: "Claude" });
     await waits.saved();
     expect(JSON.parse(await readFile(file, "utf8"))).toHaveLength(1);
+  });
+
+  it("runs what it was asked to do then, once, with the user's own tools, even after a restart", async () => {
+    const before = waitsFor();
+    await before.when({
+      event: "doorbell",
+      place: "hall",
+      say: "Someone's at the door.",
+      action: "Text Anna that the door is open.",
+      by: "Claude",
+    });
+    await before.saved();
+
+    const said: string[] = [];
+    const acted: { routine: Routine; event: VarysEvent; about: string }[] = [];
+    const after = waitsFor(said, [], acted);
+    const inHall = { ...doorbell, deviceId: "hall" };
+    after.happened(inHall);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    // The run says the line itself, as its greeting, so its agent knows it was said.
+    expect(said).toEqual([]);
+    expect(acted).toHaveLength(1);
+    const { routine, event, about } = acted[0] as (typeof acted)[number];
+    expect(event).toBe(inHall);
+    expect(about).toBe("what Claude asked Varys to do when doorbell happens");
+    expect(routine).toMatchObject({
+      trigger: { on: "event", event: "doorbell" },
+      tools: [{ kind: "user" }],
+      attachFrame: {},
+      place: "hall",
+      greeting: "Someone's at the door.",
+      cooldownMs: 0,
+      enabled: true,
+    });
+    expect(routine.name).toMatch(/^when-doorbell-/);
+    expect(routine.instructions).toBe(
+      "Earlier, Claude asked Varys to do this once when doorbell happens, and it just did:\nText Anna that the door is open.",
+    );
+
+    after.happened(inHall);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(acted).toHaveLength(1);
+    await after.saved();
+  });
+
+  it("waits for someone coming in to act as a routine on person_entered would", async () => {
+    const acted: { routine: Routine; event: VarysEvent; about: string }[] = [];
+    const waits = waitsFor([], [], acted);
+    await waits.when({ event: "person_entered", action: "Turn on the desk lamp." });
+    waits.happened({ type: "person_entered", deviceId: "desk", at: new Date(0).toISOString() });
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(acted[0]?.routine.trigger).toEqual({ on: "person_entered" });
+    expect(acted[0]?.routine.greeting).toBeUndefined();
+    await waits.saved();
   });
 });
