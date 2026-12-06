@@ -9,6 +9,7 @@ import { type CodexFiles, type CodexOptions, codexArgs, codexPrompt } from "./co
 import { codexInbox, sendToCodex } from "./codex-inbox.js";
 import { codexAvailability, codexReply, codexToolCall } from "./codex-output.js";
 import { openCodexSession } from "./codex-session.js";
+import { codexOpenSessions } from "./codex-sessions.js";
 import { agentEnvironment } from "./environment.js";
 import type { AgentKind } from "./kind.js";
 import { consumeLines, runCommand, runsProgram, shellQuote } from "./process.js";
@@ -118,6 +119,7 @@ export const codexKind: AgentKind = {
   deliver: (inbox, text) => sendToCodex(inbox, text),
   deliverNeeds: "Codex 0.149 or later",
   isProcess: (command) => runsProgram(command, "codex", "@openai/codex"),
+  openSessions: (signal) => codexOpenSessions({ signal }),
   // Codex has no flag for extra instructions, so they open the first message.
   newSessionCommand: (instructions, message) =>
     `codex ${shellQuote(`${instructions}\n\n${message}`)}`,
