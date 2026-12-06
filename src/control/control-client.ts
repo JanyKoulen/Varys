@@ -49,10 +49,12 @@ import {
   renameResponseSchema,
   type SayRequest,
   type SayResponse,
+  type ScreenRequest,
   type SensorsResponse,
   type StatusRequest,
   type Still,
   sayResponseSchema,
+  screenResponseSchema,
   sensorsResponseSchema,
   statusResponseSchema,
   type TellRequest,
@@ -181,6 +183,8 @@ export interface ControlClient {
   handOff(request: HandOffRequest): Promise<string>;
   /** Opens a new chat the user drives, with the request typed in; resolves with what to tell them. */
   openChat(request: OpenChatRequest): Promise<string>;
+  /** Moves on this computer's screen, in order; resolves with what happened. */
+  screen(request: ScreenRequest): Promise<string>;
   /**
    * Gives today's chat with Varys words the user typed, as if said out loud; resolves with its
    * answer. `signal` stops it.
@@ -406,6 +410,11 @@ export function createControlClient(paths: Pick<VarysPaths, "home">): ControlCli
     },
     async openChat(request) {
       const { text } = await answer(post("/open-chat", request, 15_000), openChatResponseSchema);
+      return text;
+    },
+    async screen(request) {
+      // The first move on a Mac may wait for its helper to be built.
+      const { text } = await answer(post("/screen", request, 120_000), screenResponseSchema);
       return text;
     },
     async typed(request, signal) {

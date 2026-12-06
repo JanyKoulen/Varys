@@ -2,6 +2,7 @@ import { join } from "node:path";
 import { z } from "zod";
 import { retryFileName, type VarysPaths } from "../core/paths.js";
 import { maxLookBackMinutes } from "../senses/moment.js";
+import { screenStepSchema } from "../sensors/screen-control.js";
 
 // The contract between the running Varys and the programs that reach it: every request and response
 // of the control endpoint, as zod schemas. The command line, the MCP server and the endpoint all
@@ -349,6 +350,9 @@ export const handOffResponseSchema = z.object({ text: z.string() });
 /** A request only a chat the user drives can do, e.g. with computer use, for a new chat. */
 export const openChatRequestSchema = z.object({ request: z.string().min(1).max(4000) });
 export const openChatResponseSchema = z.object({ text: z.string() });
+/** Moves on this computer's screen an agent asks for, done in order. */
+export const screenRequestSchema = z.object({ steps: z.array(screenStepSchema).min(1).max(20) });
+export const screenResponseSchema = z.object({ text: z.string() });
 /** Words the user typed to Varys, e.g. in setup, for its own chat to answer. */
 export const typedRequestSchema = z.object({ text: z.string().min(1).max(4000) });
 export const typedResponseSchema = z.object({ answer: z.string() });
@@ -526,6 +530,7 @@ export type ViewState = z.infer<typeof viewStateSchema>;
 export type PairResponse = z.infer<typeof pairResponseSchema>;
 export type HandOffRequest = z.infer<typeof handOffRequestSchema>;
 export type OpenChatRequest = z.infer<typeof openChatRequestSchema>;
+export type ScreenRequest = z.infer<typeof screenRequestSchema>;
 export type TypedRequest = z.infer<typeof typedRequestSchema>;
 export type VoiceState = z.infer<typeof voiceStateSchema>;
 export type LearnRequest = z.infer<typeof learnRequestSchema>;

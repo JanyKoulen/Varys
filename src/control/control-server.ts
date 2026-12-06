@@ -45,10 +45,12 @@ import {
   type PhotoResponse,
   renameRequestSchema,
   type SayResponse,
+  type ScreenRequest,
   type SensorsResponse,
   type StatusResponse,
   type Still,
   sayRequestSchema,
+  screenRequestSchema,
   statusRequestSchema,
   tellRequestSchema,
   typedRequestSchema,
@@ -164,6 +166,8 @@ export interface ControlHandlers {
    * do, e.g. computer use; resolves with what to tell the user.
    */
   openChat?(request: string): Promise<string>;
+  /** Does moves on this computer's screen in order; resolves with what happened. */
+  screen?(steps: ScreenRequest["steps"]): Promise<string>;
   /** Gives today's chat words the user typed; resolves with its answer. */
   typed?(text: string, signal: AbortSignal): Promise<string>;
   /**
@@ -378,6 +382,9 @@ function routes(handlers: ControlHandlers, views: Set<ServerResponse>): Record<s
     })),
     "/open-chat": route(openChatRequestSchema, async ({ request }) => ({
       text: await present(handlers.openChat)(request),
+    })),
+    "/screen": route(screenRequestSchema, async ({ steps }) => ({
+      text: await present(handlers.screen)(steps),
     })),
     // Hanging up, e.g. Ctrl+C in setup, stops the agent's answer.
     "/typed": route(typedRequestSchema, async ({ text }, { hungUp }) => ({

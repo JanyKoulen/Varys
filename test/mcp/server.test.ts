@@ -127,6 +127,10 @@ function fakeClient(fail = false) {
       calls.push(["openChat", request]);
       return "Opened a new chat in the user's Claude app.";
     },
+    async screen(request) {
+      calls.push(["screen", request]);
+      return 'Scrolled down a page.\nNow: Safari, window "News".';
+    },
     async typed(request) {
       calls.push(["typed", request]);
       return "";
@@ -651,6 +655,39 @@ describe("MCP handler", () => {
     ]);
   });
 
+  it("does moves on the screen as steps in one call, and names a step that does two things", async () => {
+    const { client, calls } = fakeClient();
+    const handle = createMcpHandler({ client, version: "0", userSession: true });
+    expect(
+      await handle(
+        call(1, "tools/call", {
+          name: "screen",
+          arguments: { steps: [{ app: "Safari" }, { scroll: "down", pages: 2 }] },
+        }),
+      ),
+    ).toMatchObject({
+      result: { content: [{ text: 'Scrolled down a page.\nNow: Safari, window "News".' }] },
+    });
+    expect(calls).toEqual([
+      ["screen", { steps: [{ app: "Safari" }, { scroll: "down", pages: 2 }] }],
+    ]);
+    expect(
+      await handle(
+        call(2, "tools/call", {
+          name: "screen",
+          arguments: { steps: [{ press: "Send", keys: "return" }] },
+        }),
+      ),
+    ).toMatchObject({
+      result: {
+        isError: true,
+        content: [
+          { text: expect.stringMatching(/^Invalid arguments: steps\.0: each step does one thing/) },
+        ],
+      },
+    });
+  });
+
   it("keeps handing on and opening chats to Varys's own runs", async () => {
     const { client, calls } = fakeClient();
     const handle = createMcpHandler({ client, version: "0", userSession: true });
@@ -686,7 +723,7 @@ describe("MCP handler", () => {
     expect(calls).toEqual([]);
   });
 
-  it("lists say, look, now, use, watch, ask, learn, checkin, emit and when", async () => {
+  it("lists say, look, now, use, screen, watch, ask, learn, checkin, emit and when", async () => {
     const handle = createMcpHandler({ client: fakeClient().client, version: "0" });
     const response = (await handle(call(1, "tools/list"))) as {
       result: { tools: { name: string }[] };
@@ -696,6 +733,7 @@ describe("MCP handler", () => {
       "look",
       "now",
       "use",
+      "screen",
       "watch",
       "ask",
       "learn",

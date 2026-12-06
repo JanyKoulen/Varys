@@ -17,6 +17,7 @@ Varys gives an agent ears, eyes and a voice. `varys setup` connects Claude Code 
 | `look` | Returns the current frame from one of Varys's cameras; with `spoke`, the frame from when the user last spoke (kept a minute); with `sharp`, a full-quality still that isn't saved; with `photo`, takes a full-quality photo, saves it in `~/Pictures/Varys` and returns its path |
 | `now` | What Varys senses now: who is in view, what the microphone hears, the last minute (or up to an hour back with `minutes`) |
 | `use` | Picks the speaker, microphone or camera Varys uses |
+| `screen` | Acts on this computer's screen: scrolls, switches apps, presses things by their words, presses keys and types |
 | `watch` | Watches a place, or the screen, for a while, then returns what happened and the frames that differ most |
 | `when` | Waits for something Varys can sense, such as `doorbell` or `person_entered`, with no tokens used while waiting |
 | `learn` | Learns the user's voice or face |

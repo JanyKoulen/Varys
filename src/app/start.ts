@@ -13,6 +13,7 @@ import {
 } from "../agents/kinds.js";
 import {
   accessibilityAdvice,
+  accessibilitySettings,
   appRunningVarys,
   checkPermission,
   hasAccessibility,
@@ -52,6 +53,8 @@ import { MAC_AUDIO_DEVICE_ID, MAC_AUDIO_NAME, startMacAudio } from "../sensors/m
 import { COMPUTER_DEVICE_ID } from "../sensors/protocol.js";
 import { createScreen } from "../sensors/screen.js";
 import { createScreenContext, screenWords } from "../sensors/screen-context.js";
+import { createScreenControl, ScreenError } from "../sensors/screen-control.js";
+import { computerScreenHands } from "../sensors/screen-hands.js";
 import { localName } from "../server/network.js";
 import { startServer } from "../server/start.js";
 import {
@@ -548,6 +551,11 @@ async function runVarys(
       working: () => server.places.ids().some((place) => conductor.state(place) === "working"),
     }),
   );
+  // Varys's hands on this computer's screen, for agents doing what the user asks out loud.
+  const screenControl = createScreenControl(
+    computerScreenHands({ binDir: join(paths.home, "bin"), log: (line) => app?.log(line) }),
+  );
+  defer("the screen helper", () => screenControl.close());
   // Varys General judges when the user hears what a chat says unasked, with a run of its own
   // so it never waits behind a conversation or a routine.
   const judgeAgent =
@@ -786,6 +794,18 @@ async function runVarys(
           : tape.handOff((project, request, sameChat, name) =>
               tasks.handOff(project, request, sameChat, name),
             ),
+      screen: async (steps) => {
+        try {
+          return await screenControl.run(steps);
+        } catch (error) {
+          if (error instanceof ScreenError && error.code === "untrusted") {
+            throw new Error(
+              `macOS doesn't let Varys act on the screen yet: ${accessibilityAdvice(appRunningVarys(env))}. Open that page for the user with \`open "${accessibilitySettings}"\` and tell them in one line.`,
+            );
+          }
+          throw error;
+        }
+      },
       openChat: async (request) => {
         const opened = await openNewChat(request, paths.agent);
         app?.log(
@@ -834,6 +854,8 @@ async function runVarys(
   // Starts Claude in today's conversation now, so even the first request after a start is
   // answered by an agent that is already running and knows the day so far.
   if (talks) tasks.warm();
+  // So the first "scroll down" doesn't wait for the Mac's screen helper to be built.
+  if (talks) void screenControl.prepare();
 
   const accessible = await hasAccessibility();
   const version = await versionCheck;
