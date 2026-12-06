@@ -1,6 +1,12 @@
 import { execFile } from "node:child_process";
 import { readFile } from "node:fs/promises";
-import { type FrontWindow, ScreenError, type ScreenHands } from "./screen-control.js";
+import { defined } from "../core/defined.js";
+import {
+  type FrontWindow,
+  type Modifier,
+  ScreenError,
+  type ScreenHands,
+} from "./screen-control.js";
 import { linuxDisplay } from "./x11.js";
 
 // Linux's hands for screen-control.ts, through xdotool on an X11 desktop: keys, typing,
@@ -54,28 +60,28 @@ const keyNames: Record<string, string> = {
 
 /**
  * Modifiers as X names them. "cmd" is the shortcut key on a Mac, which on Linux is ctrl, so an
- * agent used to a Mac's "cmd+l" gets what it means.
+ * agent used to a Mac's "cmd+l" gets what it means. A keyboard's fn key never reaches X.
  */
-const modNames: Record<string, string> = {
+const modNames: Record<Modifier, string | undefined> = {
   cmd: "ctrl",
-  command: "ctrl",
   ctrl: "ctrl",
-  control: "ctrl",
-  shift: "shift",
   alt: "alt",
-  option: "alt",
-  opt: "alt",
+  shift: "shift",
   super: "super",
-  win: "super",
-  meta: "super",
+  fn: undefined,
 };
 
 /** `ctrl+shift+t` as xdotool presses it. */
-export function xdotoolKeys(key: string, mods: readonly string[]): string {
+export function xdotoolKeys(key: string, mods: readonly Modifier[]): string {
   const named = keyNames[key.toLowerCase()] ?? (/^f\d{1,2}$/i.test(key) ? key.toUpperCase() : key);
   const modifiers = mods.map((mod) => {
     const name = modNames[mod];
-    if (name === undefined) throw new ScreenError("failed", `Unknown modifier ${mod}.`);
+    if (name === undefined) {
+      throw new ScreenError(
+        "failed",
+        "There is no fn key here: press the key it gives, e.g. home.",
+      );
+    }
     return name;
   });
   return [...modifiers, named].join("+");
@@ -104,14 +110,14 @@ function literal(name: string): string {
   return name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-export interface LinuxScreenOptions {
+export interface LinuxHandsOptions {
   run?: RunProgram;
   env?: NodeJS.ProcessEnv;
   /** Reads a process's name from /proc; a stand-in in tests. */
   processName?: (pid: number) => Promise<string | undefined>;
 }
 
-export function createLinuxScreen(options: LinuxScreenOptions = {}): ScreenHands {
+export function createLinuxHands(options: LinuxHandsOptions = {}): ScreenHands {
   const run = options.run ?? runProgram;
   const env = options.env ?? process.env;
   const processName =
@@ -151,20 +157,14 @@ export function createLinuxScreen(options: LinuxScreenOptions = {}): ScreenHands
   return {
     async front(): Promise<FrontWindow> {
       // Asked apart: a window that doesn't say its process still has a name.
-      const [window, pid] = await Promise.all(
-        ["getwindowname", "getwindowpid"].map((what) =>
-          xdotool(["getactivewindow", what]).then(
-            (out) => out.trim(),
-            () => "",
-          ),
-        ),
-      );
-      const app =
-        pid === undefined || !/^\d+$/.test(pid) ? undefined : await processName(Number(pid));
-      return {
-        ...(app === undefined ? {} : { app }),
-        ...(window === undefined || window === "" ? {} : { window }),
-      };
+      const ask = (what: string) =>
+        xdotool(["getactivewindow", what]).then(
+          (out) => out.trim(),
+          () => "",
+        );
+      const [window, pid] = await Promise.all([ask("getwindowname"), ask("getwindowpid")]);
+      const app = /^\d+$/.test(pid) ? await processName(Number(pid)) : undefined;
+      return defined({ app, window: window === "" ? undefined : window });
     },
     async scroll(pagesX, pagesY) {
       const box = await windowGeometry();

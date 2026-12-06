@@ -5,39 +5,40 @@ import { type Command, fail } from "../command.js";
 const usage =
   "Usage: varys screen list | press <words|number> | scroll <up|down|left|right> [pages] | keys <shortcut> [--repeat <n>] | type <text> | app <name> | open <link or file> | wait <seconds>";
 
-/** One step from the words after `varys screen`, e.g. ["scroll", "down", "2"]; undefined if none fits. */
+/**
+ * One step from the words after `varys screen`, e.g. ["scroll", "down", "2"]; undefined if none
+ * fits, as with words left over ("scroll down foo") or --repeat on anything but keys.
+ */
 export function screenStep(words: readonly string[], repeat?: number): ScreenStep | undefined {
   const [action = "", ...rest] = words;
   const text = rest.join(" ");
-  const number = (value: string | undefined) =>
-    value !== undefined && /^\d+(\.\d+)?$/.test(value) ? Number(value) : undefined;
-  let step: unknown;
-  switch (action) {
-    case "list":
-      step = { list: true };
-      break;
-    case "press":
-      step = { press: /^\d+$/.test(text) ? Number(text) : text };
-      break;
-    case "scroll":
-      step = { scroll: rest[0], ...(rest[1] === undefined ? {} : { pages: number(rest[1]) }) };
-      break;
-    case "keys":
-      step = { keys: text, ...(repeat === undefined ? {} : { repeat }) };
-      break;
-    case "type":
-      step = { type: text };
-      break;
-    case "app":
-    case "open":
-      step = { [action]: text };
-      break;
-    case "wait":
-      step = { wait: number(rest[0]) };
-      break;
-    default:
-      return undefined;
-  }
+  const [first, second, ...more] = rest;
+  /** A number as typed; NaN, which the schema refuses, for anything else. */
+  const number = (value: string) => (/^\d+(\.\d+)?$/.test(value) ? Number(value) : Number.NaN);
+  const step = (() => {
+    if (repeat !== undefined && action !== "keys") return undefined;
+    switch (action) {
+      case "list":
+        return rest.length === 0 ? { list: true } : undefined;
+      case "press":
+        return { press: /^\d+$/.test(text) ? Number(text) : text };
+      case "scroll":
+        if (more.length > 0) return undefined;
+        return { scroll: first, pages: second === undefined ? undefined : number(second) };
+      case "keys":
+        return { keys: text, repeat };
+      case "type":
+        return { type: text };
+      case "app":
+      case "open":
+        return { [action]: text };
+      case "wait":
+        return rest.length === 1 && first !== undefined ? { wait: number(first) } : undefined;
+      default:
+        return undefined;
+    }
+  })();
+  if (step === undefined) return undefined;
   const parsed = screenStepSchema.safeParse(step);
   return parsed.success ? parsed.data : undefined;
 }

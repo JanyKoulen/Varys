@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createLinuxScreen, parseGeometry, xdotoolKeys } from "../../src/sensors/linux-screen.js";
+import { createLinuxHands, parseGeometry, xdotoolKeys } from "../../src/sensors/linux-screen.js";
 
 function fakeRun(answers: Record<string, string> = {}) {
   const runs: string[][] = [];
@@ -25,8 +25,8 @@ describe("xdotoolKeys", () => {
     expect(xdotoolKeys("f5", [])).toBe("F5");
   });
 
-  it("refuses a modifier it doesn't know", () => {
-    expect(() => xdotoolKeys("a", ["hyper"])).toThrow("Unknown modifier hyper.");
+  it("says there is no fn key to press", () => {
+    expect(() => xdotoolKeys("left", ["fn"])).toThrow(/no fn key/);
   });
 });
 
@@ -42,12 +42,12 @@ describe("parseGeometry", () => {
   });
 });
 
-describe("createLinuxScreen", () => {
+describe("createLinuxHands", () => {
   it("scrolls the window in front with the wheel over its middle", async () => {
     const { run, runs } = fakeRun({
       "getactivewindow getwindowgeometry": "X=0\nY=0\nWIDTH=1000\nHEIGHT=500\n",
     });
-    await createLinuxScreen({ run, env: x11 }).scroll(0, -1);
+    await createLinuxHands({ run, env: x11 }).scroll(0, -1);
     expect(runs.slice(1)).toEqual([
       ["xdotool", "mousemove", "500", "250"],
       ["xdotool", "click", "--repeat", "8", "--delay", "8", "5"],
@@ -56,7 +56,7 @@ describe("createLinuxScreen", () => {
 
   it("presses keys and types", async () => {
     const { run, runs } = fakeRun();
-    const screen = createLinuxScreen({ run, env: x11 });
+    const screen = createLinuxHands({ run, env: x11 });
     await screen.keys("l", ["cmd"], 1);
     await screen.type("hello");
     expect(runs).toEqual([
@@ -70,11 +70,11 @@ describe("createLinuxScreen", () => {
       "search --onlyvisible": "71303171\n",
       "getwindowname 71303171": "Mozilla Firefox",
     });
-    const screen = createLinuxScreen({ run, env: x11 });
+    const screen = createLinuxHands({ run, env: x11 });
     expect(await screen.activate("fire.fox")).toBe("Mozilla Firefox");
     expect(runs[0]).toEqual(["xdotool", "search", "--onlyvisible", "--classname", "fire\\.fox"]);
     expect(runs[1]).toEqual(["xdotool", "windowactivate", "--sync", "71303171"]);
-    const none = createLinuxScreen({ run: fakeRun().run, env: x11 });
+    const none = createLinuxHands({ run: fakeRun().run, env: x11 });
     expect(await none.activate("Nothing")).toBeUndefined();
   });
 
@@ -83,7 +83,7 @@ describe("createLinuxScreen", () => {
       "getactivewindow getwindowname": "Inbox - Mail\n",
       "getactivewindow getwindowpid": "4242\n",
     });
-    const screen = createLinuxScreen({
+    const screen = createLinuxHands({
       run,
       env: x11,
       processName: async (pid) => (pid === 4242 ? "thunderbird" : undefined),
@@ -92,18 +92,18 @@ describe("createLinuxScreen", () => {
   });
 
   it("says why it can't act without X11 or xdotool", async () => {
-    const wayland = createLinuxScreen({
+    const wayland = createLinuxHands({
       run: fakeRun().run,
       env: { WAYLAND_DISPLAY: "wayland-0" },
     });
     await expect(wayland.keys("a", [], 1)).rejects.toThrow(/Wayland/);
     // Its DISPLAY is for its X apps only: keys sent there would miss the Wayland window in front.
-    const xwayland = createLinuxScreen({
+    const xwayland = createLinuxHands({
       run: fakeRun().run,
       env: { DISPLAY: ":0", WAYLAND_DISPLAY: "wayland-0" },
     });
     await expect(xwayland.type("a")).rejects.toMatchObject({ code: "unsupported" });
-    const missing = createLinuxScreen({
+    const missing = createLinuxHands({
       env: x11,
       run: async () => {
         throw new Error("spawn xdotool ENOENT");
@@ -113,12 +113,12 @@ describe("createLinuxScreen", () => {
   });
 
   it("says why it can't switch apps, rather than that none is open", async () => {
-    const wayland = createLinuxScreen({
+    const wayland = createLinuxHands({
       run: fakeRun().run,
       env: { WAYLAND_DISPLAY: "wayland-0" },
     });
     await expect(wayland.activate("Firefox")).rejects.toMatchObject({ code: "unsupported" });
-    const missing = createLinuxScreen({
+    const missing = createLinuxHands({
       env: x11,
       run: async () => {
         throw new Error("spawn xdotool ENOENT");

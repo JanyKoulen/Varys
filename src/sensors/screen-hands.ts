@@ -1,5 +1,6 @@
-import { createLinuxScreen } from "./linux-screen.js";
-import { createMacScreen } from "./mac-screen.js";
+import { defined } from "../core/defined.js";
+import { createLinuxHands } from "./linux-screen.js";
+import { createMacHands } from "./mac-screen.js";
 import { ScreenError, type ScreenHands } from "./screen-control.js";
 
 // Which hands this computer has for screen-control.ts.
@@ -30,12 +31,9 @@ function noHands(why: string): ScreenHands {
 export function computerScreenHands(options: ScreenHandsOptions): ScreenHands {
   switch (options.platform ?? process.platform) {
     case "darwin":
-      return createMacScreen({
-        binDir: options.binDir,
-        ...(options.log === undefined ? {} : { log: options.log }),
-      });
+      return createMacHands({ binDir: options.binDir, ...defined({ log: options.log }) });
     case "linux":
-      return createLinuxScreen();
+      return createLinuxHands();
     default:
       return noHands(
         "Acting on the screen isn't available on this computer yet; tell the user, or do it another way.",

@@ -5,8 +5,8 @@ import { clipboardHidden as x11ClipboardHidden } from "./x11.js";
 // for and kept nowhere: the app in front, its window's title and document or page, the text
 // selected in it, and the text on the clipboard. It is what "summarize this" or "send that to
 // Anna" points at. On a Mac one small script reads it through Accessibility (no Screen
-// Recording, no picture), the way Raycast's screen awareness and ChatGPT's "work with apps" read
-// the app in front. A part macOS won't give is left out and the rest still comes.
+// Recording, no picture), the way assistants that work with the app in front read it. A part
+// macOS won't give is left out and the rest still comes.
 
 /** What the screen shows the user, as far as Varys can tell. */
 export interface ScreenFocus {

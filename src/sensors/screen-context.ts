@@ -4,8 +4,8 @@ import type { ScreenFocus } from "./screen-focus.js";
 // What the computer's screen shows the user when they talk to Varys, so "summarize this",
 // "reply to that" or "send it to Anna" need no explaining: the app in front, its window and
 // page, the selected text and what was just copied. It is read as a conversation starts
-// listening, so the turn has it at once, the way LiveKit's agents take the latest camera frame
-// as the user's turn ends, and kept in memory only, replaced by the next read. Nothing is read
+// listening, so the turn has it at once, the way voice agents take the latest camera frame as
+// the user's turn ends, and kept in memory only, replaced by the next read. Nothing is read
 // in the background between conversations, and Varys's trace file leaves the quoted text out.
 
 export interface ScreenContextParts {

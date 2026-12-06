@@ -2,7 +2,7 @@ import type { ChildProcess } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { PassThrough } from "node:stream";
 import { describe, expect, it } from "vitest";
-import { createMacScreen, parseElements } from "../../src/sensors/mac-screen.js";
+import { createMacHands, parseElements } from "../../src/sensors/mac-screen.js";
 
 /** A stand-in for the Swift helper: answers each request line with `reply`. */
 function fakeHelper(
@@ -63,7 +63,7 @@ describe("parseElements", () => {
   });
 });
 
-describe("createMacScreen", () => {
+describe("createMacHands", () => {
   it("asks the helper and reads its answers", async () => {
     const helper = fakeHelper((request) =>
       request.do === "elements"
@@ -76,7 +76,7 @@ describe("createMacScreen", () => {
           }
         : { ok: true, how: "pressed" },
     );
-    const screen = createMacScreen({ binDir: "/nowhere", start: helper.start });
+    const screen = createMacHands({ binDir: "/nowhere", start: helper.start });
     expect(await screen.elements?.(50)).toEqual({
       app: "Safari",
       window: "News",
@@ -86,11 +86,14 @@ describe("createMacScreen", () => {
     expect(await screen.press?.(1)).toBe("pressed");
     await screen.scroll(0, -1.5);
     await screen.keys("l", ["cmd"], 2);
+    await screen.keys("d", ["super", "shift"], 1);
     expect(helper.requests.map(({ id: _, ...rest }) => rest)).toEqual([
       { do: "elements", max: 50 },
       { do: "press", index: 1 },
       { do: "scroll", dx: 0, dy: -1.5 },
       { do: "keys", key: "l", mods: ["cmd"], repeat: 2 },
+      // The Windows key of a PC keyboard is the Mac's Command key.
+      { do: "keys", key: "d", mods: ["cmd", "shift"], repeat: 1 },
     ]);
     // One helper for every move.
     expect(helper.starts()).toBe(1);
@@ -99,20 +102,20 @@ describe("createMacScreen", () => {
 
   it("says when macOS hasn't allowed Accessibility", async () => {
     const helper = fakeHelper(() => ({ ok: false, error: "untrusted" }));
-    const screen = createMacScreen({ binDir: "/nowhere", start: helper.start });
+    const screen = createMacHands({ binDir: "/nowhere", start: helper.start });
     await expect(screen.type("hello")).rejects.toMatchObject({ code: "untrusted" });
   });
 
   it("passes the helper's own failure on as a sentence", async () => {
     const helper = fakeHelper(() => ({ ok: false, error: "no such element" }));
-    const screen = createMacScreen({ binDir: "/nowhere", start: helper.start });
+    const screen = createMacHands({ binDir: "/nowhere", start: helper.start });
     await expect(screen.press?.(9)).rejects.toThrow("No such element.");
   });
 
   it("opens an app that isn't running, and says when there is no such app", async () => {
     const helper = fakeHelper(() => ({ ok: false, error: "not running" }));
     const opened: string[][] = [];
-    const screen = createMacScreen({
+    const screen = createMacHands({
       binDir: "/nowhere",
       start: helper.start,
       open: async (args) => {
@@ -129,7 +132,7 @@ describe("createMacScreen", () => {
 
   it("starts the helper again after it stops", async () => {
     const helper = fakeHelper(() => ({ ok: true, app: "Finder" }));
-    const screen = createMacScreen({ binDir: "/nowhere", start: helper.start });
+    const screen = createMacHands({ binDir: "/nowhere", start: helper.start });
     expect(await screen.front()).toEqual({ app: "Finder" });
     helper.exit();
     expect(await screen.front()).toEqual({ app: "Finder" });
@@ -138,7 +141,7 @@ describe("createMacScreen", () => {
 
   it("keeps running when the helper stops taking requests", async () => {
     const helper = fakeHelper(() => undefined);
-    const screen = createMacScreen({ binDir: "/nowhere", start: helper.start });
+    const screen = createMacHands({ binDir: "/nowhere", start: helper.start });
     const moving = screen.keys("space", [], 1);
     await new Promise((resolve) => setTimeout(resolve, 10));
     // A write to a helper that stopped fails with EPIPE; unheard, it would stop Varys.
@@ -149,13 +152,13 @@ describe("createMacScreen", () => {
 
   it("says what to do next when the helper gives no reason", async () => {
     const helper = fakeHelper(() => ({ ok: false }));
-    const screen = createMacScreen({ binDir: "/nowhere", start: helper.start });
+    const screen = createMacHands({ binDir: "/nowhere", start: helper.start });
     await expect(screen.type("a")).rejects.toThrow("tell the user, or do it another way");
   });
 
   it("fails a move the helper never answers when it stops", async () => {
     const helper = fakeHelper(() => undefined);
-    const screen = createMacScreen({ binDir: "/nowhere", start: helper.start });
+    const screen = createMacHands({ binDir: "/nowhere", start: helper.start });
     const moving = screen.keys("space", [], 1);
     await new Promise((resolve) => setTimeout(resolve, 10));
     helper.exit();

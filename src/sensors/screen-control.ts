@@ -53,7 +53,7 @@ export interface ScreenHands {
   /** Scrolls by pages over element `index` of the last list, or the front window; up is y > 0. */
   scroll(pagesX: number, pagesY: number, index?: number): Promise<void>;
   /** Presses a key, e.g. "l" with ["cmd"], `times` times. */
-  keys(key: string, mods: readonly string[], times: number): Promise<void>;
+  keys(key: string, mods: readonly Modifier[], times: number): Promise<void>;
   type(text: string): Promise<void>;
   /** Brings a running app to the front; resolves with its name, or undefined when not running. */
   activate(app: string): Promise<string | undefined>;
@@ -155,7 +155,7 @@ const roleWords: Record<string, string> = {
   AXIncrementor: "stepper",
 };
 
-export function roleWord(role: string): string {
+function roleWord(role: string): string {
   return roleWords[role] ?? role.replace(/^AX/, "").toLowerCase();
 }
 
@@ -180,7 +180,7 @@ export function frontLine(front: FrontWindow): string {
   return parts.filter((part) => part !== "").join(", ");
 }
 
-export function listText(list: ElementList): string {
+function listText(list: ElementList): string {
   const lines = list.elements.map((element, index) => elementLine(element, index + 1));
   if (lines.length === 0) lines.push("(nothing to press or type in shows here)");
   if (list.more) lines.push("(more not listed: scroll, then list again)");
@@ -221,12 +221,41 @@ export function matchElements(elements: readonly ScreenElement[], name: string):
   return scored.filter((each) => each.score === best).map((each) => each.index);
 }
 
+/** A modifier key as every computer's hands name it. */
+export type Modifier = "cmd" | "ctrl" | "alt" | "shift" | "super" | "fn";
+
+/** The words for each modifier: "command", "option" and "win" are said as often as the keys. */
+const modifierWords: Record<string, Modifier> = {
+  cmd: "cmd",
+  command: "cmd",
+  ctrl: "ctrl",
+  control: "ctrl",
+  alt: "alt",
+  option: "alt",
+  opt: "alt",
+  shift: "shift",
+  super: "super",
+  win: "super",
+  windows: "super",
+  meta: "super",
+  fn: "fn",
+};
+
 /** "cmd+shift+t" as its key and modifiers: key "t", mods ["cmd", "shift"]. */
-export function parseKeys(combo: string): { key: string; mods: string[] } {
+export function parseKeys(combo: string): { key: string; mods: Modifier[] } {
   // "cmd++" is the plus key: the last part is the key, whatever it is.
   const parts = combo.trim().split(/\s*\+\s*(?=.)/);
   const key = parts.pop() ?? "";
-  const mods = parts.map((mod) => mod.toLowerCase());
+  const mods = parts.map((word) => {
+    const mod = modifierWords[word.toLowerCase()];
+    if (mod === undefined) {
+      throw new ScreenError(
+        "failed",
+        `Unknown modifier ${word}: use cmd, ctrl, alt, shift, super or fn.`,
+      );
+    }
+    return mod;
+  });
   return { key: key === "" ? "+" : key, mods };
 }
 

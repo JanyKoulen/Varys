@@ -2,6 +2,7 @@ import { type ChildProcess, execFile, spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { defined } from "../core/defined.js";
 import { isRecord } from "../core/unknown.js";
 import { eachLine, stopProcess } from "./helper-process.js";
 import {
@@ -26,7 +27,7 @@ const plist = `<?xml version="1.0" encoding="UTF-8"?>
 `;
 
 /** Builds the helper the first time and again when its source changes. */
-export async function buildMacScreen(
+async function buildMacScreen(
   binDir: string,
   log: (line: string) => void = () => {},
 ): Promise<{ ok: true; path: string } | { ok: false; reason: string }> {
@@ -57,7 +58,7 @@ const openCommand: OpenCommand = (args) =>
     );
   });
 
-export interface MacScreenOptions {
+export interface MacHandsOptions {
   binDir: string;
   log?: (line: string) => void;
   start?: StartHelper;
@@ -69,16 +70,14 @@ const requestMs = 8000;
 
 type Answer = Record<string, unknown>;
 
+const text = (value: unknown) => (typeof value === "string" ? value : undefined);
+
 function front(answer: Answer): FrontWindow {
-  const text = (value: unknown) => (typeof value === "string" ? value : undefined);
-  const app = text(answer.app);
-  const window = text(answer.window);
-  const focused = text(answer.focused);
-  return {
-    ...(app === undefined ? {} : { app }),
-    ...(window === undefined ? {} : { window }),
-    ...(focused === undefined ? {} : { focused }),
-  };
+  return defined({
+    app: text(answer.app),
+    window: text(answer.window),
+    focused: text(answer.focused),
+  });
 }
 
 /** The elements in the helper's answer, skipping any it wrote in a shape it shouldn't. */
@@ -89,16 +88,18 @@ export function parseElements(value: unknown): ScreenElement[] {
     return [
       {
         role: item.role,
-        ...(typeof item.name === "string" ? { name: item.name } : {}),
-        ...(typeof item.value === "string" ? { value: item.value } : {}),
-        ...(item.focused === true ? { focused: true } : {}),
-        ...(item.disabled === true ? { disabled: true } : {}),
+        ...defined({
+          name: text(item.name),
+          value: text(item.value),
+          focused: item.focused === true ? true : undefined,
+          disabled: item.disabled === true ? true : undefined,
+        }),
       },
     ];
   });
 }
 
-export function createMacScreen(options: MacScreenOptions): ScreenHands {
+export function createMacHands(options: MacHandsOptions): ScreenHands {
   const log = options.log ?? (() => {});
   const open = options.open ?? openCommand;
   const startHelper: StartHelper =
@@ -205,15 +206,13 @@ export function createMacScreen(options: MacScreenOptions): ScreenHands {
       return typeof answer.how === "string" ? answer.how : "pressed";
     },
     async scroll(pagesX, pagesY, index) {
-      await ask({
-        do: "scroll",
-        dx: pagesX,
-        dy: pagesY,
-        ...(index === undefined ? {} : { index }),
-      });
+      // Left out of the request when undefined: the whole window.
+      await ask({ do: "scroll", dx: pagesX, dy: pagesY, index });
     },
     async keys(key, mods, times) {
-      await ask({ do: "keys", key, mods, repeat: times });
+      // The Mac's Command key sits where a PC keyboard has its Windows key.
+      const named = mods.map((mod) => (mod === "super" ? "cmd" : mod));
+      await ask({ do: "keys", key, mods: named, repeat: times });
     },
     async type(text) {
       await ask({ do: "type", text });

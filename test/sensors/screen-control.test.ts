@@ -110,6 +110,16 @@ describe("parseKeys", () => {
     expect(parseKeys("Cmd + L")).toEqual({ key: "L", mods: ["cmd"] });
   });
 
+  it("knows each modifier by the words said for it, on every computer", () => {
+    expect(parseKeys("command+option+t").mods).toEqual(["cmd", "alt"]);
+    expect(parseKeys("Control+Opt+Shift+x").mods).toEqual(["ctrl", "alt", "shift"]);
+    expect(parseKeys("win+meta+super+d").mods).toEqual(["super", "super", "super"]);
+    expect(parseKeys("fn+left").mods).toEqual(["fn"]);
+    expect(() => parseKeys("hyper+a")).toThrow(
+      "Unknown modifier hyper: use cmd, ctrl, alt, shift, super or fn.",
+    );
+  });
+
   it("takes a plus as the key itself", () => {
     expect(parseKeys("cmd++")).toEqual({ key: "+", mods: ["cmd"] });
     expect(parseKeys("+")).toEqual({ key: "+", mods: [] });
