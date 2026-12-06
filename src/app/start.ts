@@ -78,6 +78,7 @@ import { closingTone } from "../voice/chime.js";
 import { spokenLanguage } from "../voice/config.js";
 import { followAddedDevices } from "./added-devices.js";
 import { type App, createApp, type Device } from "./app.js";
+import { watchComputerUse } from "./at-computer.js";
 import { agentsNeedingLogin, recordLogin } from "./login-state.js";
 import { repairModels } from "./repair-models.js";
 import { startSight } from "./sight.js";
@@ -521,6 +522,15 @@ async function runVarys(
     server.places.list().map(({ id, name }) => ({ id, name }));
 
   const screen = createScreen();
+  // The keyboard and mouse in use say the user is at the computer, so it speaks while they are.
+  defer(
+    "watching the keyboard and mouse",
+    watchComputerUse({
+      idleMs: () => screen.idleMs(),
+      userAt: (deviceId, at) => server.places.userAt(deviceId, at),
+      working: () => server.places.ids().some((place) => conductor.state(place) === "working"),
+    }),
+  );
   // Varys General judges when the user hears what a chat says unasked, with a run of its own
   // so it never waits behind a conversation or a routine.
   const judgeAgent =

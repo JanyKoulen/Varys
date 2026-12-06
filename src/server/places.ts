@@ -9,12 +9,15 @@ import {
 } from "../sensors/hub.js";
 import { MAC_AUDIO_DEVICE_ID } from "../sensors/mac-audio.js";
 import { COMPUTER_DEVICE_ID } from "../sensors/protocol.js";
+import { createWhereabouts, staleMs } from "./whereabouts.js";
 
 // Places: which device hears, sees and speaks where. Every device belongs to a place ("home" unless
 // config.json says more), and each place has one microphone, one camera and one speaker in use. A
 // role the user hasn't picked is filled automatically from what is connected; the speaker follows
-// the microphone that heard the user, so Varys answers where it was spoken to. The user picks a
-// device by voice, with `varys use` or in the console.
+// the microphone that heard the user, so Varys answers where it was spoken to. Once Varys knows
+// where the user is (see whereabouts.ts), the speaker beside them speaks, even over one they
+// picked, after they move there. The user picks a device by voice, with `varys use` or in the
+// console.
 
 /** What a device does for a place: hears (microphone), sees (camera) or speaks (speaker). */
 export const roles = ["microphone", "camera", "speaker"] as const;
@@ -154,6 +157,14 @@ export interface Places {
   readonly microphones: AudioSource;
   readonly speaking: SpeakingSignal;
   frameStats(id: string): FrameStats | undefined;
+  /**
+   * A sign that the user is at the device, now or at `at`: its speaker, or the one beside it,
+   * speaks for the place once they move there. Any of the computer's own devices means the
+   * computer.
+   */
+  userAt(deviceId: string, at?: number): void;
+  /** Where the user is, as far as Varys can tell: the device, and since when. */
+  whereabouts(): { deviceId: string; since: number } | undefined;
   /** Looks again at what is connected; call it when a device comes, goes or turns a sensor on. */
   refresh(): void;
   /** Called when a role moves to another device. */
@@ -194,6 +205,15 @@ export interface PlacesOptions {
   /** Keeps a choice for the next start, e.g. in config.json. */
   save?: (place: string, role: Role, ref: string | undefined) => Promise<void>;
   log?: (line: string) => void;
+  now?: () => number;
+}
+
+/** The computer's own devices, which are all one spot: where the user is when at the computer. */
+const computerIds = new Set([MAC_AUDIO_DEVICE_ID, COMPUTER_AUDIO_DEVICE_ID, COMPUTER_DEVICE_ID]);
+
+/** The spot a device is at: the computer for any of its own, else the device itself. */
+function spotOf(deviceId: string): string {
+  return computerIds.has(deviceId) ? COMPUTER_DEVICE_ID : deviceId;
 }
 
 const computerWords = new Set(["this computer", "computer", "mac", "laptop", "desktop", "pc"]);
@@ -402,6 +422,12 @@ export function createPlaces(options: PlacesOptions): Places {
   const micHandlers = new Map<string, Set<(audio: Pcm16Mono16k) => void>>();
   const micFeeds = new Map<string, { deviceId: string; stop: () => void }>();
   const log = options.log ?? (() => {});
+  const now = options.now ?? Date.now;
+  const whereabouts = createWhereabouts();
+  /** When the user last picked each place's speaker: being where they were then doesn't undo it. */
+  const pickedAt = new Map<string, number>();
+  /** Looks again once where the user is goes stale. */
+  let staleTimer: NodeJS.Timeout | undefined;
 
   const members = (place: string): PoolDevice[] => {
     const all = options.devices();
@@ -434,15 +460,32 @@ export function createPlaces(options: PlacesOptions): Places {
   };
 
   /**
-   * The device a role should use: the chosen one if it can, else for the speaker the device
-   * that hears the user, so Varys answers where it was spoken to, else the one in use, else the
-   * first.
+   * The speaker beside the user, once they moved there after the place's speaker was last
+   * picked; the computer's own first when they are at the computer.
+   */
+  const besideUser = (place: string, ready: readonly PoolDevice[]): PoolDevice | undefined => {
+    const here = whereabouts.now(now());
+    const picked = pickedAt.get(place);
+    if (here === undefined || (picked !== undefined && here.since <= picked)) return undefined;
+    const beside = ready.filter((device) => spotOf(device.id) === here.spot);
+    const preferred = options.preferred?.("speaker");
+    return beside.find((device) => device.id === preferred) ?? beside[0];
+  };
+
+  /**
+   * The device a role should use: for the speaker the one beside the user once they moved
+   * there, then the chosen one if it can, else for the speaker the device that hears the user,
+   * so Varys answers where it was spoken to, else the one in use, else the first.
    */
   const pick = (place: string, role: Role, hears?: PoolDevice): PoolDevice | undefined => {
     const own = members(place);
     const able = role === "speaker" ? speakers(own) : own.filter((device) => capable(device, role));
     const busy = (device: PoolDevice) => role === "speaker" && options.busy?.(device.id) === true;
     const allReady = able.filter((device) => !busy(device));
+    if (role === "speaker") {
+      const beside = besideUser(place, allReady);
+      if (beside !== undefined) return beside;
+    }
     const chosen = settings.get(place)?.[role];
     const wanted =
       chosen === undefined
@@ -547,6 +590,9 @@ export function createPlaces(options: PlacesOptions): Places {
       if (picked.stored === undefined) delete config[role];
       else config[role] = picked.stored;
     }
+    // A speaker the user picks speaks until they move; back on automatic, it follows them at once.
+    if (role === "speaker" && picked.stored !== undefined) pickedAt.set(picked.place, now());
+    else if (role === "speaker") pickedAt.delete(picked.place);
     refresh();
     await options.save?.(picked.place, role, picked.stored);
     return picked.device === undefined
@@ -595,6 +641,25 @@ export function createPlaces(options: PlacesOptions): Places {
         }
       }
       refresh();
+    },
+    userAt(deviceId, at = now()) {
+      const before = whereabouts.now(now());
+      whereabouts.seen(spotOf(deviceId), at);
+      const here = whereabouts.now(now());
+      if (here !== undefined && here.since !== before?.since) {
+        const device = options.devices().find(({ id }) => id === here.spot);
+        log(`the user is at ${device?.name ?? here.spot}`);
+      }
+      clearTimeout(staleTimer);
+      if (here !== undefined) {
+        staleTimer = setTimeout(refresh, Math.max(0, here.last + staleMs - now()));
+        staleTimer.unref?.();
+      }
+      refresh();
+    },
+    whereabouts() {
+      const here = whereabouts.now(now());
+      return here === undefined ? undefined : { deviceId: here.spot, since: here.since };
     },
     placeOf(id) {
       if (settings.has(id)) return id;
@@ -675,6 +740,7 @@ export function createPlaces(options: PlacesOptions): Places {
       return () => listeners.delete(listener);
     },
     close() {
+      clearTimeout(staleTimer);
       for (const feed of micFeeds.values()) feed.stop();
       micFeeds.clear();
       micHandlers.clear();

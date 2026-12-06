@@ -9,6 +9,7 @@ import {
   parseUseRequest,
   useByVoice,
 } from "../../src/server/places.js";
+import { staleMs } from "../../src/server/whereabouts.js";
 import { createFakePeer } from "../sensors/fake-peer.js";
 
 const computer = { id: "computer", name: "This computer" };
@@ -385,6 +386,71 @@ describe("the speaker", () => {
     expect(places.device("home", "microphone")).toEqual(computer);
     expect(places.device("home", "speaker")).toEqual(computer);
     expect(logs).toContain("using the speaker of This computer");
+  });
+
+  it("speaks beside the user, even over a picked speaker, and goes back once they have left", async () => {
+    const { connect, open, logs } = pool([phone, computer]);
+    connect("p1");
+    connect("computer");
+    let clock = 1000;
+    const places = open(
+      { home: { devices: "all", folders: "all", speaker: "Sam's iPhone" } },
+      undefined,
+      { now: () => clock },
+    );
+    expect(places.device("home", "speaker")).toEqual(phone);
+    // The user types on the computer.
+    places.userAt("computer");
+    expect(places.whereabouts()).toEqual({ deviceId: "computer", since: 1000 });
+    expect(places.device("home", "speaker")).toEqual(computer);
+    expect(logs).toContain("using the speaker of This computer");
+    // Five minutes without a sign: they have left, and the picked speaker speaks again.
+    clock += staleMs;
+    places.refresh();
+    expect(places.whereabouts()).toBeUndefined();
+    expect(places.device("home", "speaker")).toEqual(phone);
+    places.close();
+  });
+
+  it("keeps a speaker the user picks until they move", async () => {
+    const { connect, open } = pool([phone, computer]);
+    connect("p1");
+    connect("computer");
+    let clock = 1000;
+    const places = open({}, undefined, { now: () => clock });
+    places.userAt("computer");
+    expect(places.device("home", "speaker")).toEqual(computer);
+    // "Speak from the phone", said at the computer: staying there doesn't undo it.
+    clock += 1000;
+    await places.choose("speaker", "Sam's iPhone");
+    clock += 1000;
+    places.userAt("computer");
+    expect(places.device("home", "speaker")).toEqual(phone);
+    // They pick up the phone, then come back to the computer.
+    clock += 1000;
+    places.userAt("p1");
+    clock += 1000;
+    places.userAt("computer");
+    expect(places.device("home", "speaker")).toEqual(computer);
+    // Back on automatic, the speaker follows them at once.
+    await places.choose("speaker", undefined);
+    expect(places.device("home", "speaker")).toEqual(computer);
+    places.close();
+  });
+
+  it("counts any of the computer's own devices as the computer", () => {
+    const mac = { id: "mac-audio", name: "Mac speakers and mic" };
+    const { connect, open } = pool([mac, computer, phone]);
+    connect("computer");
+    connect("p1");
+    connect("mac-audio", { camera: false, microphone: true });
+    const places = open(
+      { home: { devices: "all", folders: "all", speaker: "Sam's iPhone" } },
+      (role) => (role === "camera" ? undefined : "mac-audio"),
+    );
+    places.userAt("computer");
+    expect(places.device("home", "speaker")).toEqual(mac);
+    places.close();
   });
 
   it("leaves a device whose audio call ended, and comes back when it is up again", () => {

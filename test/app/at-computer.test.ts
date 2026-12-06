@@ -1,0 +1,57 @@
+import { describe, expect, it, vi } from "vitest";
+import { watchComputerUse } from "../../src/app/at-computer.js";
+
+describe("watchComputerUse", () => {
+  it("tells where the user is each time the keyboard or mouse was used, unless Varys is at work", async () => {
+    vi.useFakeTimers();
+    try {
+      let clock = 100_000;
+      let idle: number | undefined = 2000;
+      let working = false;
+      const seen: [string, number][] = [];
+      const stop = watchComputerUse({
+        idleMs: async () => idle,
+        userAt: (deviceId, at) => seen.push([deviceId, at]),
+        working: () => working,
+        now: () => clock,
+        everyMs: 1000,
+      });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(seen).toEqual([["computer", 98_000]]);
+      // Still the same use: nothing new.
+      clock += 1000;
+      idle = 3000;
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(seen).toHaveLength(1);
+      // Varys's own agent may be the one at the keyboard.
+      working = true;
+      clock += 1000;
+      idle = 0;
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(seen).toHaveLength(1);
+      working = false;
+      clock += 1000;
+      idle = 0;
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(seen).toEqual([
+        ["computer", 98_000],
+        ["computer", 103_000],
+      ]);
+      stop();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("stops looking where the computer can't tell", async () => {
+    vi.useFakeTimers();
+    try {
+      const idleMs = vi.fn(async () => undefined);
+      watchComputerUse({ idleMs, userAt: () => {}, working: () => false, everyMs: 1000 });
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(idleMs).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
