@@ -170,6 +170,70 @@ describe("places", () => {
     expect(places.device("home", "microphone")).toEqual(computer);
   });
 
+  it("listens where a sound is heard clearly best, from just before it began", () => {
+    const { connect, open, logs } = pool([computer, phone]);
+    const computerSensor = connect("computer");
+    const phoneSensor = connect("p1");
+    let clock = 0;
+    let steady = true;
+    const places = open({}, undefined, { now: () => clock, steady: () => steady });
+    const heard: number[] = [];
+    places.microphones.onAudio("home", (audio) => heard.push(audio[0] ?? 0));
+    expect(places.device("home", "microphone")).toEqual(computer);
+    // A quiet room, then someone talks close to the phone, not to the computer.
+    const both = (atComputer: number, atPhone: number) => {
+      computerSensor.audio(atComputer);
+      phoneSensor.audio(atPhone);
+      clock += 100;
+    };
+    for (let i = 0; i < 25; i += 1) both(30, 31);
+    // During a conversation the place stays where it is.
+    steady = false;
+    both(30, 3000);
+    for (let i = 0; i < 25; i += 1) both(30, 31);
+    expect(places.device("home", "microphone")).toEqual(computer);
+    steady = true;
+    heard.length = 0;
+    both(30, 3000);
+    expect(places.device("home", "microphone")).toEqual(phone);
+    expect(logs.some((line) => line.startsWith("Sam's iPhone hears best"))).toBe(true);
+    // The phone's last moments, then what it hears now; nothing more from the computer.
+    expect(heard).toContain(31);
+    expect(heard.at(-1)).toBe(3000);
+    both(5, 3000);
+    expect(heard.at(-1)).toBe(3000);
+    // Now the user, heard here, is at the phone, and the phone answers.
+    places.userHeard("home");
+    expect(places.whereabouts()?.deviceId).toBe("p1");
+    expect(places.device("home", "speaker")).toEqual(phone);
+    places.close();
+  });
+
+  it("compares no microphones once one is picked", async () => {
+    const { connect, open } = pool([computer, phone]);
+    const computerSensor = connect("computer");
+    const phoneSensor = connect("p1");
+    let clock = 0;
+    const places = open(
+      { home: { devices: "all", folders: "all", microphone: "This computer" } },
+      undefined,
+      {
+        now: () => clock,
+      },
+    );
+    places.microphones.onAudio("home", () => {});
+    for (let i = 0; i < 30; i += 1) {
+      computerSensor.audio(30);
+      phoneSensor.audio(i < 29 ? 30 : 3000);
+      clock += 100;
+    }
+    expect(places.device("home", "microphone")).toEqual(computer);
+    // Heard with nothing to compare, the user could be anywhere.
+    places.userHeard("home");
+    expect(places.whereabouts()).toBeUndefined();
+    places.close();
+  });
+
   it("doesn't hear Varys from a speaker in the room that it casts to", async () => {
     const den = { id: "cast-den", name: "Den speaker" };
     const { connect, open, hub } = pool([phone, den]);

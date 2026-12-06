@@ -284,7 +284,11 @@ async function runVarys(
   }
   // A model missing or cut short, e.g. by a setup stopped partway, is fetched again first.
   await repairModels(await (context.models ?? modelInstallers)(raw, paths), print, warn);
+  // One owner for each device's speaker and microphone.
+  const conductor = createConductor();
   const server = await startServer({
+    // A place keeps the microphone a conversation is on until it is over.
+    steady: (place) => conductor.state(place) === "idle",
     home: paths.home,
     localName: await localName(),
     // A computer renamed while Varys runs keeps its phones and its certificate.
@@ -357,8 +361,6 @@ async function runVarys(
   const status = noSenses();
   /** When Varys last heard the user and stayed quiet, and why, for the terminal view. */
   let stayedQuiet: { at: number; why: string } | undefined;
-  // One owner for each device's speaker and microphone.
-  const conductor = createConductor();
   const screen = createScreen();
   // What the screen shows the user, read as a conversation starts listening, so the turn knows
   // what "this" is without waiting for it.

@@ -51,7 +51,9 @@ export interface VoiceParts {
   paths: Pick<VarysPaths, "home" | "models" | "config">;
   conversation: AppConfig["conversation"];
   verbose: boolean;
-  server: Pick<RunningServer, "microphones" | "speakers" | "speaking">;
+  server: Pick<RunningServer, "microphones" | "speakers" | "speaking"> & {
+    places?: Pick<RunningServer["places"], "userHeard">;
+  };
   conductor: Conductor;
   bus: Pick<EventBus, "subscribe">;
   tasks: Pick<ConversationTasks, "route" | "warm" | "unsaid" | "delegate">;
@@ -313,7 +315,11 @@ export async function startVoice(parts: VoiceParts): Promise<Voice> {
             end: (reason) => parts.watcher()?.end(reason) ?? 0,
           },
           // Starts Claude while the user is still talking, so the first answer is quick.
-          onOpen: () => parts.tasks.warm(),
+          onOpen: (deviceId) => {
+            parts.tasks.warm();
+            // Where several microphones hear the place, the user is at the one that heard them.
+            parts.server.places?.userHeard(deviceId);
+          },
           onUnsaid: (answer) => parts.tasks.unsaid(answer),
           onClose: (deviceId) => {
             parts.app()?.switchboard.conversationEnded();

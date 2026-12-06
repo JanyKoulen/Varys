@@ -76,6 +76,8 @@ export interface StartOptions {
   addresses?: string[];
   /** Places from config.json; one place with every device when omitted. */
   places?: Record<string, PlaceSettings>;
+  /** Whether a place may move to another microphone now: not while a conversation is on there. */
+  steady?: (place: string) => boolean;
   /** Keeps a device picked in the console for the next start. */
   savePlace?: (place: string, role: Role, ref: string | undefined) => Promise<void>;
   log?: (line: string) => void;
@@ -588,6 +590,7 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
     frameStats: (deviceId) => hub.frameStats(deviceId),
     save: options.savePlace,
     log,
+    steady: options.steady,
   });
   // Before anyone else hears of a change, so they see the roles as they now are.
   hub.onChange(() => places.refresh());
