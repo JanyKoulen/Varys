@@ -262,7 +262,7 @@ const look = tool({
     openWorldHint: false,
   },
   description:
-    "See through one of Varys's cameras: the current frame, to see the room or what the user holds up. For who is there or what was heard, call now first: it is cheaper and has no picture. When the user wants a picture taken, to keep or send, set photo: Varys saves one full-quality JPEG in ~/Pictures/Varys and returns its path with a smaller copy to look at; send or attach that file as it is. Describe people only as far as the task needs.",
+    "See through one of Varys's cameras: the current frame, to see the room or what the user holds up (\"what's this?\" when they show the camera something). For who is there or what was heard, call now first: it is cheaper and has no picture. When the user wants a picture taken, to keep or send, set photo: Varys saves one full-quality JPEG in ~/Pictures/Varys and returns its path with a smaller copy to look at; send or attach that file as it is. Describe people only as far as the task needs.",
   args: z.object({
     device: deviceArg("Camera"),
     photo: z

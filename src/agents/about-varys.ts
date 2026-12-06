@@ -19,6 +19,8 @@ export const aboutVarys = [
   '- "Tell me when …": it waits, using no tokens, for a doorbell, a knock, a smoke alarm or',
   "another sound, someone walking in, or the user back at their desk, then says so.",
   '- "Watch me …": it watches for a while, then says how it went, like how many squats.',
+  '- It knows what "this" is: the text selected or the window in front on the screen, or',
+  'what they hold up to a camera, so "summarize this" or "what\'s this?" just works.',
   "- It learns the user's face and voice, so it knows when it's them.",
   "- Routines: short Markdown files that run when something happens, like the user walking in.",
   "- Everything you can already do with their files, apps, email and calendar, by voice.",

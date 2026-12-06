@@ -27,6 +27,17 @@ Use this page rather than Varys's source.
   `music_stopped` or `dog_barking_stopped`, fires once a sound that went on has not been
   heard for about 30 seconds: "tell me when the dog stops barking".
 - **Anything else in view:** call `look` and judge the frame yourself.
+- **The computer's screen.** When the user talks to Varys, it reads what the screen shows them,
+  through macOS Accessibility: the app in front, its window and page, the selected text and
+  what they just copied. Each spoken turn gets it, and `now` gives it too. Password managers'
+  copies and password fields are never read, and nothing is kept: the next read replaces it.
+
+## "This" and "that"
+
+At the computer, "summarize this" or "send that to Anna" usually means the selected text, else
+the window in front or what was just copied: it is in the turn's background or `now`. When the
+user is away from the keyboard, or shows a camera something ("what's this?"), `look` through
+the camera they are at. If it is still unclear, ask.
 
 ## What it learns
 
@@ -62,4 +73,4 @@ or `~/.varys/your-face.json` while Varys is stopped. `conversation.onlyYourVoice
 - The camera's own checks know people, light, the user's face and the COCO things above, not
   where they are or what they do. For anything else, such as a particular object, gestures
   or what the user holds up, use `look`.
-- It knows one person, the user, and nobody else by name. It doesn't see the computer's screen.
+- It knows one person, the user, and nobody else by name.
