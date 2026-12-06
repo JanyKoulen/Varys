@@ -11,7 +11,10 @@ import { createSocketAudioPeer, type SocketAudioPeer } from "./socket-audio.js";
 
 export interface DeviceSessionOptions {
   /** The device in the hub. */
-  sensor: Pick<AttachedSensor, "status" | "frame" | "photo" | "photoFailed" | "call" | "event">;
+  sensor: Pick<
+    AttachedSensor,
+    "status" | "frame" | "photo" | "photoFailed" | "call" | "event" | "inUse"
+  >;
   /** Its name, for the log. */
   name: string;
   log: (line: string) => void;
@@ -94,6 +97,9 @@ export function createDeviceSession(options: DeviceSessionOptions): DeviceSessio
           break;
         case "event":
           sensor.event({ name: message.name, data: message.data });
+          break;
+        case "in-use":
+          sensor.inUse();
           break;
         case "photo-failed":
           log(`${name} couldn't take a photo: ${message.reason ?? "no reason given"}`);

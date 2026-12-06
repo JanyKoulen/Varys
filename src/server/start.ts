@@ -595,6 +595,8 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
   });
   // Before anyone else hears of a change, so they see the roles as they now are.
   hub.onChange(() => places.refresh());
+  // A phone the user touches is where they are: it speaks for the place.
+  hub.onInUse((deviceId) => places.userAt(deviceId));
   /** Makes this computer's own audio a device once it is ready: it hears, and it speaks. */
   const attachLocalAudio = (
     id: LocalAudioId,

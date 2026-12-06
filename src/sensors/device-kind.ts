@@ -52,7 +52,7 @@ export function deviceIdFrom(prefix: string, name: string): string {
  */
 export type DeviceLink = Pick<
   AttachedSensor,
-  "status" | "frame" | "call" | "player" | "photo" | "photoFailed" | "event"
+  "status" | "frame" | "call" | "player" | "photo" | "photoFailed" | "event" | "inUse"
 > & {
   listen(handler: (message: SensorServerMessage) => void): void;
 };

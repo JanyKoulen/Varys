@@ -115,6 +115,14 @@ When something happens at the device, such as its button being pressed, it says 
 
 Varys publishes the event in the device's place, as if the user had run `varys emit`. A routine whose `on:` names it runs (`on: doorbell_pressed`), and so does a wait for it (`varys when doorbell_pressed`). A device may send a few events at once, then about one a second; Varys drops the rest and says so in its log.
 
+When the user uses the device itself, such as touching its screen, it may say so:
+
+```json
+{ "type": "in-use" }
+```
+
+Varys then counts the user as being at the device: its speaker speaks for the place, even over one the user picked earlier, until the user moves elsewhere or a few minutes pass without a sign of them. Varys hears it at most every two seconds.
+
 ## 7. Microphone and speaker
 
 ### Plain audio

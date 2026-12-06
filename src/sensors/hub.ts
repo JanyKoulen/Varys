@@ -35,6 +35,8 @@ const MIN_FRAME_INTERVAL_MS = 100;
  */
 const EVENT_BURST = 10;
 const EVENT_EVERY_MS = 1000;
+/** A device saying the user is using it is heard at most this often. */
+const IN_USE_EVERY_MS = 2000;
 /** A frame sent this long before an event, or less, is its picture. */
 const EVENT_PICTURE_MS = 3000;
 /** How long a device takes to play what the call sent: its jitter buffer and speaker. */
@@ -106,6 +108,8 @@ export interface AttachedSensor {
    * as its newest even when frames came faster than they are kept.
    */
   event(event: DeviceEvent): void;
+  /** The user is using the device right now. */
+  inUse(): void;
   detach(): void;
 }
 
@@ -148,6 +152,8 @@ export interface SensorHub {
   onChange(listener: () => void): () => void;
   /** Called with each event a device sends, unless it sends them too fast. */
   onEvent(listener: (deviceId: string, event: DeviceEvent) => void): () => void;
+  /** Called when the user is using a device, at most every few seconds for each. */
+  onInUse(listener: (deviceId: string) => void): () => void;
 }
 
 /** What a camera has been sending over the last few seconds; for diagnostics. */
@@ -221,6 +227,9 @@ export function createSensorHub(options: SensorHubOptions = {}): SensorHub {
   const audioHandlers = new Map<string, Set<(samples: Int16Array) => void>>();
   const changeListeners = new Set<() => void>();
   const eventListeners = new Set<(deviceId: string, event: DeviceEvent) => void>();
+  const inUseListeners = new Set<(deviceId: string) => void>();
+  /** When each device last said the user is using it. */
+  const lastInUse = new Map<string, number>();
   const speakingHandlers = new Set<(deviceId: string, speaking: boolean) => void>();
   const activePlayback = new Map<string, number>();
   let nextPhotoId = 1;
@@ -512,6 +521,13 @@ export function createSensorHub(options: SensorHubOptions = {}): SensorHub {
           }
           for (const listener of eventListeners) listener(deviceId, event);
         },
+        inUse() {
+          if (!current()) return;
+          const at = now();
+          if (at - (lastInUse.get(deviceId) ?? Number.NEGATIVE_INFINITY) < IN_USE_EVERY_MS) return;
+          lastInUse.set(deviceId, at);
+          for (const listener of inUseListeners) listener(deviceId);
+        },
         detach() {
           const error = new Error(`Device ${deviceId} disconnected during playback`);
           session.mixer.fail(error);
@@ -566,6 +582,10 @@ export function createSensorHub(options: SensorHubOptions = {}): SensorHub {
     onEvent(listener) {
       eventListeners.add(listener);
       return () => eventListeners.delete(listener);
+    },
+    onInUse(listener) {
+      inUseListeners.add(listener);
+      return () => inUseListeners.delete(listener);
     },
   };
 }

@@ -1,4 +1,5 @@
 import { createDevicePicker } from "./device-picker";
+import { tellWhenTouched } from "./in-hand";
 import {
   forgetPairingToken,
   type LinkAuth,
@@ -51,6 +52,8 @@ let attempt = 0;
 /** Plays Varys's voice from the audio call. */
 const voice = document.createElement("audio");
 voice.autoplay = true;
+// The phone in the user's hand is where they are, so Varys speaks from it.
+tellWhenTouched(document, () => link?.send({ type: "in-use" }));
 
 function showPickerError(error: unknown): void {
   showError(`Could not list cameras: ${error instanceof Error ? error.message : error}`);

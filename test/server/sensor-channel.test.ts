@@ -280,6 +280,14 @@ describe("events a device sends over the sensor socket", () => {
 
     expect(heard).toEqual(["motion"]);
   });
+
+  it("says when the user is using the device", async () => {
+    const { hub, send, deviceId } = await pairedDoorbell();
+    const used: string[] = [];
+    hub.onInUse((id) => used.push(id));
+    send({ type: "in-use" });
+    expect(used).toEqual([deviceId]);
+  });
 });
 
 describe("the device protocol's version", () => {

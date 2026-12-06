@@ -120,6 +120,11 @@ export const sensorUpdateMessage = z.discriminatedUnion("type", [
     data: z.optional(z.string().check(z.maxLength(2000))),
   }),
   /**
+   * The user is using the device right now, e.g. touched its screen: Varys counts them as being
+   * at it, so its speaker speaks for the place.
+   */
+  z.object({ type: z.literal("in-use") }),
+  /**
    * Starts the device's audio call: microphone and speaker over WebRTC, with all ICE
    * candidates in the offer. A new offer replaces the earlier call.
    */

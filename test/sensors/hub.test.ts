@@ -160,6 +160,28 @@ describe("device events", () => {
   });
 });
 
+describe("a device in use", () => {
+  it("says the user is using a device, at most every two seconds", () => {
+    let time = 0;
+    const hub = createSensorHub({ now: () => time });
+    const heard: string[] = [];
+    hub.onInUse((deviceId) => heard.push(deviceId));
+    const sensor = hub.attach("phone", fakeConnection().connection);
+    sensor.inUse();
+    time += 500;
+    sensor.inUse();
+    expect(heard).toEqual(["phone"]);
+    time += 2000;
+    sensor.inUse();
+    expect(heard).toEqual(["phone", "phone"]);
+    // Not from a connection that was replaced.
+    hub.attach("phone", fakeConnection().connection);
+    time += 5000;
+    sensor.inUse();
+    expect(heard).toHaveLength(2);
+  });
+});
+
 describe("photos", () => {
   /** A phone whose page says it takes photos. */
   function photoPhone(hub: ReturnType<typeof createSensorHub>) {
