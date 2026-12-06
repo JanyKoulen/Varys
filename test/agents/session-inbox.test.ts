@@ -94,6 +94,10 @@ describe("session inbox", () => {
     expect(message).toContain("try that step again");
   });
 
+  it("says the words were written down from speech, so a misheard word is read sensibly", () => {
+    expect(inboxMessage("rename the pass word field")).toContain("a word may be misheard");
+  });
+
   it("asks the chat to tell the user itself, out loud, through Varys", () => {
     const message = inboxMessage("is the build green?");
     // A chat told "Varys says that much for you" never used say, so the user heard only the

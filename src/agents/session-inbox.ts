@@ -18,6 +18,10 @@ export type SendToInbox = (socket: string, text: string) => Promise<InboxResult>
 export function inboxMessage(words: string, asks = false): string {
   return [
     `The user ${asks ? "asked" : "said"} this to you out loud, through Varys: "${words}"`,
+    // Speech-to-text gets words wrong now and then, mostly names and terms. Told so, the
+    // session reads a misheard word as the one that sounds alike, instead of acting on it.
+    "Varys wrote it down from their speech, so a word may be misheard: read one that doesn't " +
+      "fit as the word that sounds like it and does, and ask only when the meaning is unclear.",
     // The chat speaks for itself: a chat told "Varys says it for you" never used say, and the
     // user heard only the first sentence of its reply. That reading stays as a backup, for a
     // turn that ends without an answer said (switchboard's headline).
