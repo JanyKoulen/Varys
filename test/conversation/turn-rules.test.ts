@@ -176,6 +176,29 @@ describe("what happens to the turn", () => {
     expect(decideTurn({ ...turn, text: "I'm done" }, situation)).toEqual({ act: "goodbye" });
   });
 
+  it("keeps what the user says while being shown a task with the watch, until they're done", () => {
+    const watching = { ...situation, watching: true, working: true };
+    // Talking Varys through it, even what sounds like a request, stays with the watch.
+    expect(decideTurn({ ...turn, text: "These are the agency's invoices." }, watching)).toEqual({
+      act: "note",
+    });
+    expect(
+      decideTurn({ ...turn, text: "Now I drag it into this folder", handedOn: true }, watching),
+    ).toEqual({ act: "note" });
+    // Done, and what to do with it, ends the watch; so does Varys's name.
+    expect(decideTurn({ ...turn, text: "Done, do this every Monday." }, watching)).toEqual({
+      act: "end watch",
+    });
+    expect(
+      decideTurn({ ...turn, text: "Varys, do this whenever an invoice comes in" }, watching),
+    ).toEqual({ act: "end watch" });
+    // "Stop" still stops, and someone else's words aren't kept.
+    expect(decideTurn({ ...turn, text: "Stop." }, watching)).toEqual({ act: "stop" });
+    expect(
+      decideTurn({ ...turn, text: "Who wants tea?" }, { ...watching, user: () => someoneElse }).act,
+    ).toBe("let go");
+  });
+
   it("takes a yes or no as the answer to 'Was that for me?'", () => {
     const confirming = { ...situation, confirming: true };
     expect(decideTurn({ ...turn, text: "yes" }, confirming)).toEqual({ act: "confirm" });

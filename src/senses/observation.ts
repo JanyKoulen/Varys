@@ -91,6 +91,24 @@ export interface Observer {
    * so far, and why it ended. Resolves how many it ended.
    */
   end(reason: string): number;
+  /**
+   * Keeps what the user said with every watch going on, e.g. "these are this week's invoices"
+   * while they show Varys a task, at the moment it was said. Resolves how many kept it.
+   */
+  note(words: string): number;
+}
+
+/** A watch going on: how to stop it, why it was ended early, and what the user said meanwhile. */
+interface Watch {
+  stop: AbortController;
+  reason?: string;
+  said: Said[];
+}
+
+/** Something the user said while being watched. */
+export interface Said {
+  at: number;
+  words: string;
 }
 
 /** One look at the camera while watching. */
@@ -113,6 +131,9 @@ export interface Listen {
 }
 
 const defaultEveryMs = 250;
+/** The most of one thing said that is kept, and of everything said in one watch's summary. */
+const maxSaidChars = 400;
+const maxSaidTotal = 2000;
 const defaultScreenEveryMs = 1000;
 /**
  * The screen is pictured when the app in front changes, or the user typed or moved the mouse
@@ -204,7 +225,12 @@ export function createObserver(parts: ObservationParts): Observer {
   };
 
   /** The watches going on, each with why it was ended early, once it was. */
-  const running = new Set<{ stop: AbortController; reason?: string }>();
+  const running = new Set<Watch>();
+  const startWatch = (): Watch => {
+    const watch: Watch = { stop: new AbortController(), said: [] };
+    running.add(watch);
+    return watch;
+  };
 
   /**
    * Watches the screen: a picture whenever it may have changed, and which app is in front, until
@@ -223,8 +249,7 @@ export function createObserver(parts: ObservationParts): Observer {
     let pictured = Number.NEGATIVE_INFINITY;
     let pictures = 0;
     let keptBytes = 0;
-    const watch: { stop: AbortController; reason?: string } = { stop: new AbortController() };
-    running.add(watch);
+    const watch = startWatch();
     const signal = AbortSignal.any([caller, watch.stop.signal]);
     try {
       while (!signal.aborted && now() < until) {
@@ -285,6 +310,7 @@ export function createObserver(parts: ObservationParts): Observer {
       looks,
       fronts,
       pictures,
+      said: watch.said,
       endedBecause: watch.reason,
     });
   };
@@ -296,6 +322,12 @@ export function createObserver(parts: ObservationParts): Observer {
         watch.reason = reason;
         watch.stop.abort();
       }
+      return running.size;
+    },
+    note(words) {
+      const text = words.trim().slice(0, maxSaidChars);
+      if (text === "") return 0;
+      for (const watch of running) watch.said.push({ at: now(), words: text });
       return running.size;
     },
     async observe(request, caller = new AbortController().signal) {
@@ -328,8 +360,7 @@ export function createObserver(parts: ObservationParts): Observer {
       let lastDigest: string | undefined;
       let keptBytes = 0;
       let heardAt = Number.NEGATIVE_INFINITY;
-      const watch: { stop: AbortController; reason?: string } = { stop: new AbortController() };
-      running.add(watch);
+      const watch = startWatch();
       const signal = AbortSignal.any([caller, watch.stop.signal]);
       try {
         while (!signal.aborted && now() < until) {
@@ -403,6 +434,7 @@ export function createObserver(parts: ObservationParts): Observer {
         detects: parts.detections !== undefined && checked,
         knowsFace: parts.faces?.ready() ?? false,
         sensed,
+        said: watch.said,
         endedBecause: watch.reason,
       });
     },
@@ -424,6 +456,8 @@ export interface ObservationInput {
   detects: boolean;
   knowsFace: boolean;
   sensed: Sensed[];
+  /** What the user said while being watched. */
+  said?: Said[];
   /** Why it was ended before the time asked, e.g. the user said they were done. */
   endedBecause?: string;
 }
@@ -522,6 +556,26 @@ function heardLine(input: ObservationInput): string | undefined {
   return `Heard: ${top.map(([label, times]) => `${label} ${share(times, known.length)}`).join(", ")}.`;
 }
 
+/**
+ * What the user said while being watched, each at its time: `Said: 0:12 "these are the
+ * invoices"; 1:40 "then it goes here".` The words are quoted, as they are what was heard.
+ */
+function saidLine(said: readonly Said[], start: number): string | undefined {
+  if (said.length === 0) return undefined;
+  const parts: string[] = [];
+  let length = 0;
+  for (const each of said) {
+    const part = `${offset(each.at - start)} "${each.words}"`;
+    if (length + part.length > maxSaidTotal) {
+      parts.push(`and ${said.length - parts.length} more`);
+      break;
+    }
+    parts.push(part);
+    length += part.length;
+  }
+  return `Said: ${parts.join("; ")}.`;
+}
+
 function frameNote(look: Look, start: number): string {
   const who =
     look.person === true
@@ -557,6 +611,8 @@ export function describeObservation(input: ObservationInput): Observation {
       `- Noticed: ${input.sensed.map((each) => `${each.text} at ${offset(each.at - input.start)}`).join("; ")}.`,
     );
   }
+  const said = saidLine(input.said ?? [], input.start);
+  if (said !== undefined) lines.push(`- ${said}`);
   const picked = pickKeyFrames(input.looks, input.frames, {
     pickable: (index) => input.looks[index]?.jpeg !== undefined,
   });
@@ -593,6 +649,8 @@ export interface ScreenWatchInput {
   fronts: Front[];
   /** How many different pictures of the screen were taken. */
   pictures: number;
+  /** What the user said while being watched. */
+  said?: Said[];
   /** Why it was ended before the time asked, e.g. the user said they were done. */
   endedBecause?: string;
 }
@@ -625,6 +683,8 @@ export function describeScreenWatch(input: ScreenWatchInput): Observation {
       ? "- Pictures: 1; the screen didn't change."
       : `- Pictures: ${input.pictures}, taken as the screen changed.`,
   );
+  const said = saidLine(input.said ?? [], input.start);
+  if (said !== undefined) lines.push(`- ${said}`);
   const picked = pickKeyFrames(input.looks, input.frames, {
     pickable: (index) => input.looks[index]?.jpeg !== undefined,
   });

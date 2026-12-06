@@ -137,9 +137,10 @@ export interface LiveVoiceParts {
   saying?: (deviceId: string) => string;
   /**
    * What Varys is watching for agents, e.g. the user doing a set of push-ups: "I'm done" ends
-   * it early. `end` resolves how many watches it ended.
+   * it early. `end` resolves how many watches it ended, and `note` keeps what the user said
+   * with how many watches go on.
    */
-  watching?: { active(): boolean; end(reason: string): number };
+  watching?: { active(): boolean; end(reason: string): number; note(words: string): number };
   /**
    * How long a conversation runs before it closes at the next pause, since a live session
    * costs money while it is open. A conversation still going back and forth carries on.

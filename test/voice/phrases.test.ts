@@ -102,6 +102,9 @@ describe("being done with what Varys watches", () => {
     "Okay. How'd I do?",
     "How many did I do?",
     "What do you think?",
+    "Done, do this every Monday.",
+    "Okay, that's it. Now do this whenever an invoice comes in.",
+    "I'm done. Make it a routine",
   ])("'%s' says the user is done, or asks how it went", (words) => {
     expect(saysDone(words)).toBe(true);
   });
@@ -111,6 +114,8 @@ describe("being done with what Varys watches", () => {
     "How was the meeting with Anna yesterday?",
     "What do you think about the new design for the site?",
     "Done? Not yet, keep going",
+    "Finished the first one and now the next",
+    "That's it right there, the blue one",
     "one more",
     "",
   ])("'%s' isn't", (words) => {

@@ -313,6 +313,7 @@ export async function startVoice(parts: VoiceParts): Promise<Voice> {
           watching: {
             active: () => parts.watcher()?.active() === true,
             end: (reason) => parts.watcher()?.end(reason) ?? 0,
+            note: (words) => parts.watcher()?.note(words) ?? 0,
           },
           // Starts Claude while the user is still talking, so the first answer is quick.
           onOpen: (deviceId) => {

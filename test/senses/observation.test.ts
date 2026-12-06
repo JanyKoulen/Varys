@@ -254,6 +254,34 @@ describe("watching the screen", () => {
     expect(captures()).toBeLessThan(20);
   });
 
+  it("keeps what the user says while watching, at the moment they said it", async () => {
+    let time = start;
+    const said: [number, string][] = [
+      [5000, "These are the agency's invoices."],
+      [12_000, `then it goes ${"here ".repeat(200)}`],
+    ];
+    const { observer } = screenSetup({
+      now: () => time,
+      sleep: async (ms) => {
+        time += Math.max(ms, 1);
+        const next = said[0];
+        if (next !== undefined && time - start >= next[0]) {
+          said.shift();
+          expect(observer.note(`  ${next[1]}  `)).toBe(1);
+        }
+      },
+    });
+    expect(observer.note("nobody watches")).toBe(0);
+    const result = await observer.observe({ screen: true, seconds: 20, frames: 2 });
+    const line = result.text.split("\n").find((each) => each.startsWith("- Said:")) ?? "";
+    expect(line).toMatch(
+      /^- Said: 0:05 "These are the agency's invoices\."; 0:12 "then it goes here/,
+    );
+    // One long stretch of words is cut short.
+    expect(line.length).toBeLessThan(500);
+    expect(observer.note("after it ended")).toBe(0);
+  });
+
   it("ends when the user is done, and says why it can't watch", async () => {
     let ended = 0;
     const { observer } = screenSetup({

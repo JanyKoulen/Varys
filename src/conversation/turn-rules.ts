@@ -163,6 +163,7 @@ export type TurnDecision =
   | { act: "stop" }
   | { act: "hold" }
   | { act: "end watch" }
+  | { act: "note" }
   | { act: "confirm" }
   | { act: "goodbye" };
 
@@ -201,8 +202,10 @@ function steersVarys(user: HeardUser): boolean {
  *   "Yes?".
  * - stop: "stop" while Claude works or Varys talks: the work stops, and what Varys says.
  * - hold: "wait" while Claude works or Varys talks: it stops talking and listens.
- * - end watch: "I'm done" or "how was it?" while Varys watches the user: the watch ends now,
- *   and the words go on to Claude, which answers with what was seen.
+ * - end watch: "I'm done", "how was it?" or words to Varys by name while Varys watches the user:
+ *   the watch ends now, and the words go on to Claude, which answers with what was seen.
+ * - note: anything else the user says while Varys watches them goes with what it sees, as
+ *   "these are this week's invoices" while they show it a task.
  * - confirm: the answer to "Was that for me?".
  * - goodbye: the user said they are done talking; Varys says goodbye and the conversation
  *   closes.
@@ -222,13 +225,19 @@ export function decideTurn(
     return heard;
   };
   if (!situation.confirming && callsVarys(words)) return { act: "listen" };
-  // Words that steer Varys come first: "I'm done" while it watches isn't a goodbye.
-  if (situation.watching && saysDone(words)) {
+  // Words that steer Varys come first: "I'm done" while it watches isn't a goodbye, and
+  // "Varys, do this every Monday" is for after the watch.
+  if (situation.watching && (saysDone(words) || namesVarys(words))) {
     return steersVarys(user()) ? { act: "end watch" } : { act: "let go", why: user().why };
   }
   if ((situation.working || situation.talking) && saysHold(words)) {
     if (!steersVarys(user())) return { act: "let go", why: user().why };
     return saysStop(words) ? { act: "stop" } : { act: "hold" };
+  }
+  // The rest of what they say while Varys watches them goes with what it sees: the watch holds
+  // Claude's turn, so Claude couldn't read it any sooner, and the moment it was said is kept.
+  if (situation.watching) {
+    return user().heard ? { act: "note" } : { act: "let go", why: user().why };
   }
   if (!situation.confirming && saysGoodbye(words)) {
     return user().heard ? { act: "goodbye" } : { act: "let go", why: user().why };

@@ -193,16 +193,17 @@ export function saysHold(words: string): boolean {
 
 // Being done with what Varys watches.
 
-/**
- * The user finished what they were doing, or asks how it went: "I'm done", "finished",
- * "that's it", "how was that?", "how did I do?".
- */
-const donePhrases = [
+/** The user finished what they were doing: "I'm done", "finished", "that's it". */
+const finishedPhrases = [
   "(?:i'?m|i am|we'?re|we are|all) done",
   "done",
   "(?:i'?m |i am |all )?finished",
   "that'?s (?:it|all|enough)",
   "that was (?:it|the last one)",
+];
+/** Finished, or asking how it went: "how was that?", "how did I do?". */
+const donePhrases = [
+  ...finishedPhrases,
   "how (?:was|is) (?:it|that|this|i)",
   "how did (?:i|it|that|this) (?:do|go|look)",
   "how'?d (?:i|it|that) (?:do|go|look)",
@@ -214,16 +215,22 @@ const doneLead = leading([...leadIns, "phew", "uff+", "pff+", "huh", "right", "y
 /** One word after it, mostly who it is said to: "How was it, Claude?", "I'm done now". */
 const doneTail = String.raw`(?:${gap}[\p{L}']{1,12})?`;
 const done = new RegExp(`${doneLead}${oneOf(donePhrases)}${doneTail}${end}`, "iu");
+/** Finished, then a break and more: "Done, do this every Monday.", "That's it. Now…". */
+const doneThen = new RegExp(
+  String.raw`${doneLead}${oneOf(finishedPhrases)}\s*[.,!;:…]+\s*\S`,
+  "iu",
+);
 /** Sounds the transcript writes in brackets, "[sigh]", and their stray halves. */
 const bracketed = /\[[^\]]*\]|[[\]]/g;
 
 /**
- * "I'm done", "how was it?", or words that end with one: said while Varys watches them, the
- * user finished what they were showing and wants to hear about it.
+ * "I'm done", "how was it?", words that end with one, or that open with being finished and go
+ * on, as in "Done, do this every Monday": said while Varys watches them, the user finished what
+ * they were showing and wants to hear about it, or says what to do with it.
  */
 export function saysDone(words: string): boolean {
   const text = words.replace(bracketed, " ").trim();
-  return done.test(text) || done.test(lastSentence(text));
+  return done.test(text) || done.test(lastSentence(text)) || doneThen.test(text);
 }
 
 // Changing their mind.

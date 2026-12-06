@@ -642,6 +642,20 @@ export function createConversation(parts: ConversationParts): Conversation {
         await takeOver(turn, words, { steering: true });
         return;
       }
+      case "note": {
+        // "These are this week's invoices" while the user shows Varys a task: kept with what
+        // Varys sees, at the moment it was said, and the agent reads it when the watch is over.
+        if ((live.watching?.note(words) ?? 0) === 0) {
+          // The watch ended as they spoke: the words go on as any others would.
+          await takeOver(turn, words);
+          return;
+        }
+        decide("taken");
+        session.forget?.();
+        fillers.release();
+        step(`kept "${words}" with what Varys is watching`);
+        return;
+      }
       case "confirm": {
         // The answer to "Was that for me?".
         decide("taken");

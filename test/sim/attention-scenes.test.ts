@@ -32,6 +32,16 @@ const tale =
 
 const agent: AgentScript = async (task, { work, write, watch }) => {
   if (/make some tea|la la la/i.test(task.request)) return { ok: false, spoken: "" };
+  if (/watch what i do/i.test(task.request)) {
+    const ended = await watch(240_000);
+    await work(1500);
+    const told = ended?.includes("every Monday") === true;
+    const done = told
+      ? "Okay, every Monday at nine I'll file the agency's invoices."
+      : "Time's up.";
+    write(done);
+    return { ok: true, spoken: done };
+  }
   if (/watch my push-ups/i.test(task.request)) {
     write("Okay, go ahead. ");
     const ended = await watch(60_000);
@@ -520,6 +530,32 @@ describe("attention scenes", () => {
     expect(s.tasks.map((task) => task.request)).toEqual(["watch my push-ups"]);
     expect(s.tasks[0]?.added).toEqual(["Uff. I'm done"]);
     expect(s.heard()).not.toContain("tts: Okay, talk soon.");
+  });
+
+  it("keeps what the user says while showing a task, and 'done, do this every Monday' ends it", async () => {
+    const s = await start();
+    await wake(s);
+    await s.user.says("watch what I do");
+    await s.wait(8000);
+    await s.user.says("these are the invoices from the agency");
+    await s.wait(10_000);
+    await s.user.says("now I put them in this folder");
+    await s.wait(10_000);
+    await s.user.says("Done, do this every Monday.");
+    await s.wait(6000);
+    // Talking Varys through it went with the watch, not to Claude as more of the request.
+    expect(s.noted).toEqual([
+      "these are the invoices from the agency",
+      "now I put them in this folder",
+    ]);
+    expect(
+      s.lines.some((line) =>
+        line.includes('stopped watching, as the user said "Done, do this every Monday."'),
+      ),
+    ).toBe(true);
+    expect(s.heard()).toContain("tts: Okay, every Monday at nine I'll file the agency's invoices.");
+    expect(s.tasks.map((task) => task.request)).toEqual(["watch what I do"]);
+    expect(s.tasks[0]?.added).toEqual(["Done, do this every Monday."]);
   });
 
   it("'okay' said over a story lets it go on", async () => {

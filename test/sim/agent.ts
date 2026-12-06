@@ -64,12 +64,18 @@ export function createSimAgent(
   const running = new Map<string | undefined, AgentTask>();
   /** What the agent is watching through Varys, each ended early with why. */
   const watches = new Set<(reason: string) => void>();
+  /** What the user said while being watched, kept with the watch as Varys's watch does. */
+  const noted: string[] = [];
   const watching = {
     active: () => watches.size > 0,
     end(reason: string): number {
       const count = watches.size;
       for (const end of [...watches]) end(reason);
       return count;
+    },
+    note(words: string): number {
+      if (watches.size > 0) noted.push(words);
+      return watches.size;
     },
   };
   const watch = (ms: number) =>
@@ -172,5 +178,5 @@ export function createSimAgent(
       return session;
     },
   });
-  return { agent: inFolder(), inFolder, tasks, remembered, watching };
+  return { agent: inFolder(), inFolder, tasks, remembered, watching, noted };
 }

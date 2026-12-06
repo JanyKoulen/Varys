@@ -1356,12 +1356,15 @@ describe("live voice", () => {
   });
 
   it("logs a step that fails in acting on what the user said, and carries on", async () => {
+    let gone = false;
     const t = setup({
       watching: {
-        active: () => true,
+        active: () => !gone,
         end: () => {
+          gone = true;
           throw new Error("the watch went away");
         },
+        note: () => 1,
       },
     });
     t.live.watch("computer");

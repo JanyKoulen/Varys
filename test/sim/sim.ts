@@ -334,10 +334,13 @@ export async function createSim(options: SimOptions) {
   });
   /** Varys's tools for the agent, once Varys is running. */
   let varysTools: SimVarysTools | undefined;
-  const { agent, inFolder, tasks, remembered, watching } = createSimAgent(options.agent, () => {
-    if (varysTools === undefined) throw new Error("Varys isn't running yet");
-    return varysTools;
-  });
+  const { agent, inFolder, tasks, remembered, watching, noted } = createSimAgent(
+    options.agent,
+    () => {
+      if (varysTools === undefined) throw new Error("Varys isn't running yet");
+      return varysTools;
+    },
+  );
   /** Chats started where the user can see them, each with the short id Claude Code printed. */
   const chatsStarted: Array<VisibleStart & { folder: string; id: string }> = [];
   const projectAgent = (folder: string): Agent =>
@@ -524,6 +527,8 @@ export async function createSim(options: SimOptions) {
     inboxAnswers: async (socket: string) => inboxes.has(socket),
     /** The coding agent's tasks so far. */
     tasks,
+    /** What the user said while the agent watched them, kept with the watch. */
+    noted,
     /** Chats started in projects where the user can see them, with `visibleChats`. */
     chatsStarted,
     /** Who said each bit of speech Varys learned the user's voice from. */
