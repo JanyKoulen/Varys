@@ -45,36 +45,68 @@ describe("what the screen shows", () => {
     expect(s.reads()).toBe(1);
   });
 
-  it("reads again once its last read is a few seconds old", async () => {
+  it("gives a turn the last read at once, and reads again for the next once it is old", async () => {
     const s = screen({ app: "Safari" });
-    await s.context.read();
+    await s.context.readNow();
     s.show({ app: "Mail" });
     s.later(10_000);
+    // A turn never waits for a read it starts itself.
+    expect((await s.context.read())?.focus.app).toBe("Safari");
+    expect(s.reads()).toBe(2);
     expect((await s.context.read())?.focus.app).toBe("Mail");
+    expect(s.reads()).toBe(2);
+  });
+
+  it("waits only a moment for a read under way", async () => {
+    let finish: (focus: ScreenFocus) => void = () => {};
+    const context = createScreenContext({
+      focus: () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    });
+    context.refresh();
+    const started = Date.now();
+    expect(await context.read()).toBeUndefined();
+    expect(Date.now() - started).toBeGreaterThanOrEqual(500);
+    finish({ app: "Mail" });
+    expect((await context.read())?.focus.app).toBe("Mail");
+  });
+
+  it("reads the screen now for an agent that asks", async () => {
+    const s = screen({ app: "Safari" });
+    expect((await s.context.readNow())?.focus.app).toBe("Safari");
+    s.show({ app: "Mail" });
+    s.later(1_000);
+    // Still fresh: no new read.
+    expect((await s.context.readNow())?.focus.app).toBe("Safari");
+    s.later(10_000);
+    expect((await s.context.readNow())?.focus.app).toBe("Mail");
     expect(s.reads()).toBe(2);
   });
 
   it("says nothing when it can't tell", async () => {
     const s = screen({ app: "Safari" });
     s.show(undefined);
+    expect(await s.context.readNow()).toBeUndefined();
     expect(await s.context.read()).toBeUndefined();
   });
 
   it("knows roughly when something was copied, from one read to the next", async () => {
     const s = screen({ app: "Notes", clipboard: "old", clipboardChanges: 1 });
-    const first = await s.context.read();
+    const first = await s.context.readNow();
     expect(first?.copiedAfter).toBeUndefined();
     expect(first?.copiedBy).toBe(nine);
 
     s.later(60_000);
     s.show({ app: "Notes", clipboard: "https://example.com", clipboardChanges: 2 });
-    const second = await s.context.read();
+    const second = await s.context.readNow();
     expect(second?.copiedAfter).toBe(nine);
     expect(second?.copiedBy).toBe(nine + 60_000);
 
     s.later(60_000);
     s.show({ app: "Mail", clipboard: "https://example.com", clipboardChanges: 2 });
-    const third = await s.context.read();
+    const third = await s.context.readNow();
     expect(third?.copiedAfter).toBe(nine);
   });
 });

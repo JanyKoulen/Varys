@@ -801,7 +801,7 @@ async function runVarys(
       view: () => view.snapshot(),
       now: async ({ place, minutes, caller }) => {
         // The screen and the sessions belong to no place: they come with the picture of every place.
-        const read = place === undefined ? await onScreen.read() : undefined;
+        const read = place === undefined ? await onScreen.readNow() : undefined;
         const sessions =
           place === undefined
             ? (await app.control.agents()).filter((agent) => agent.id !== caller)

@@ -34,10 +34,17 @@ export interface ScreenContext {
   /** Reads the screen now, e.g. as a conversation starts listening, unless a read is under way. */
   refresh(): void;
   /**
-   * The latest read, taking a new one when it is older than a few seconds and waiting a moment
-   * for it; undefined when Varys can't tell what the screen shows.
+   * The latest read, for a spoken turn, which mustn't wait on the screen: it waits a moment only
+   * for a read already under way, the one started as the user began talking. A read older than a
+   * few seconds is still given, and a new one is started for the next turn. Undefined when Varys
+   * can't tell what the screen shows.
    */
   read(): Promise<ScreenRead | undefined>;
+  /**
+   * The screen as it is now, for an agent that asks: takes a new read when the latest is older
+   * than a few seconds, and waits a moment for it.
+   */
+  readNow(): Promise<ScreenRead | undefined>;
 }
 
 /** A read this recent is still what the user sees. */
@@ -82,19 +89,32 @@ export function createScreenContext(parts: ScreenContextParts): ScreenContext {
     });
   };
 
+  const old = () => latest === undefined || now() - latest.at > freshMs;
+  const usable = () => (latest === undefined || now() - latest.at > staleMs ? undefined : latest);
+
+  /** The latest read, once a read under way is done or has had its moment. */
+  const settled = async (): Promise<ScreenRead | undefined> => {
+    if (reading !== undefined) {
+      let timer: NodeJS.Timeout | undefined;
+      const waited = new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, waitMs);
+      });
+      await Promise.race([reading, waited]);
+      clearTimeout(timer);
+    }
+    return usable();
+  };
+
   return {
     refresh,
     async read() {
-      if (latest === undefined || now() - latest.at > freshMs) refresh();
-      if (reading !== undefined) {
-        let timer: NodeJS.Timeout | undefined;
-        const waited = new Promise<void>((resolve) => {
-          timer = setTimeout(resolve, waitMs);
-        });
-        await Promise.race([reading, waited]);
-        clearTimeout(timer);
-      }
-      return latest === undefined || now() - latest.at > staleMs ? undefined : latest;
+      if (reading !== undefined) return settled();
+      if (old()) refresh();
+      return usable();
+    },
+    async readNow() {
+      if (old()) refresh();
+      return settled();
     },
   };
 }
