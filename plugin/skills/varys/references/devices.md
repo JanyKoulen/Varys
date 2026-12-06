@@ -2,8 +2,8 @@
 
 Contents: how to walk the user through it; which way each kind of device joins (phones, Google
 and Amazon speakers, other speakers, headphones and microphones, cameras of every make, camera
-systems such as Frigate, a microphone in another room, voice satellites, Snapcast); changing what Varys does with
-it afterwards.
+systems such as Frigate, a microphone in another room, voice satellites, Snapcast, anything else
+through an adapter); changing what Varys does with it afterwards.
 
 When the user wants Varys to use a device of theirs ("use my Alexa", "add the camera outside",
 "Varys should hear me in the kitchen"), walk them through it one step at a time. Do the steps
@@ -100,6 +100,10 @@ matters is how the device lets others in.
   connection, Home Assistant still has it.
 - **Every room at once through Snapcast:**
   `varys devices add program "Whole house" --speaker "ffmpeg -loglevel error -f s16le -ar 16000 -ac 1 -i - -ar 48000 -ac 2 -f s16le -y /tmp/snapfifo"`.
+
+- **Anything else:** a doorbell or camera only its maker's cloud reaches, a hub, a button, a
+  sensor: an adapter, a small program Varys runs; `varys adapters` lists them. When none fits,
+  write one; see [adapters.md](adapters.md).
 
 ## Changing what Varys does with it
 

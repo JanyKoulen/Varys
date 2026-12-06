@@ -88,6 +88,8 @@ Read the one that fits the request:
 - [references/examples/](references/examples/): complete routines to start from.
 - [references/devices.md](references/devices.md): walking the user through adding a device of
   any make (phones, Google and Amazon speakers, cameras, microphones), step by step.
+- [references/adapters.md](references/adapters.md): connecting a device nothing else covers by
+  finding or writing an adapter, checking it and asking the user once.
 - [references/home-assistant.md](references/home-assistant.md): giving the agent the home's
   lights, locks and switches through Home Assistant, and its doorbells and sensors as events,
   for a user who runs it.

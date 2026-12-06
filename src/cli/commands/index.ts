@@ -33,6 +33,7 @@ const loaders = {
   pair: () => import("./pair.js"),
   trust: () => import("./trust.js"),
   devices: () => import("./devices.js"),
+  adapters: () => import("./adapters.js"),
   camera: () => import("./camera.js"),
   console: () => import("./console.js"),
   check: () => import("./check.js"),

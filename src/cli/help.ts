@@ -57,7 +57,7 @@ const groups: readonly Group[] = [
   },
   {
     title: "Devices",
-    commands: ["camera", "console", "use", "devices", "pair", "trust"],
+    commands: ["camera", "console", "use", "devices", "adapters", "pair", "trust"],
   },
   {
     title: "Routines",
