@@ -1,0 +1,25 @@
+{
+  "name": "home-assistant",
+  "version": "1.0.0",
+  "about": "Doorbells, motion, doors, locks and people coming home, from Home Assistant",
+  "protocol": 1,
+  "run": ["node", "main.mjs"],
+  "settings": {
+    "url": {
+      "about": "Home Assistant's address, as the browser opens it",
+      "default": "http://homeassistant.local:8123"
+    },
+    "token": {
+      "about": "A long-lived access token, from the Security tab of a Home Assistant profile",
+      "secret": true,
+      "required": true
+    },
+    "entities": {
+      "about": "Only these entity ids, * matching any part, e.g. [\"event.front_door_*\"]; every one if unset"
+    },
+    "camera": {
+      "about": "A camera entity whose picture is sent with each event, e.g. camera.front_door"
+    }
+  },
+  "offers": ["events", "camera"]
+}

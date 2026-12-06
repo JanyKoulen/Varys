@@ -41,7 +41,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.build.json && node scripts/build-pages.mjs && node scripts/stamp-build.mjs",
     "prepare": "npm run build",
-    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.pages.json",
+    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.pages.json && tsc -p adapters/tsconfig.json",
     "lint": "biome check .",
     "format": "biome check --write .",
     "test": "vitest run",
