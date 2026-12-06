@@ -43,6 +43,26 @@ describe("watchComputerUse", () => {
     }
   });
 
+  it("leaves out input Varys's own hands on the screen made", async () => {
+    vi.useFakeTimers();
+    try {
+      const seen: number[] = [];
+      const stop = watchComputerUse({
+        idleMs: async () => 0,
+        userAt: (_deviceId, at) => seen.push(at),
+        working: () => false,
+        ownUse: (at) => at < 2000,
+        now: () => 1000,
+        everyMs: 1000,
+      });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(seen).toEqual([]);
+      stop();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("stops looking where the computer can't tell", async () => {
     vi.useFakeTimers();
     try {

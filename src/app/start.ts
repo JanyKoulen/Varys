@@ -477,6 +477,10 @@ async function runVarys(
 
   /** When Varys last moved something on the screen for the user. */
   let actedAt = Number.NEGATIVE_INFINITY;
+  /** When Varys's hands on the screen started their moves now going on, if any are. */
+  let actingSince: number | undefined;
+  /** When they last stopped. */
+  let handsUntil = Number.NEGATIVE_INFINITY;
   const voice = await startVoice({
     raw,
     env,
@@ -557,6 +561,9 @@ async function runVarys(
       idleMs: () => screen.idleMs(),
       userAt: (deviceId, at) => server.places.userAt(deviceId, at),
       working: () => server.places.ids().some((place) => conductor.state(place) === "working"),
+      // Varys's own moves on the screen are input too, made while or just before they ended.
+      ownUse: (at) =>
+        (actingSince !== undefined && at >= actingSince) || Math.abs(at - handsUntil) < 2000,
     }),
   );
   // Varys's hands on this computer's screen, for agents doing what the user asks out loud.
@@ -825,9 +832,15 @@ async function runVarys(
             ),
       screen: async (steps) => {
         try {
-          const done = await screenControl.run(steps);
-          actedAt = Date.now();
-          return done;
+          actingSince = Date.now();
+          try {
+            const done = await screenControl.run(steps);
+            actedAt = Date.now();
+            return done;
+          } finally {
+            actingSince = undefined;
+            handsUntil = Date.now();
+          }
         } catch (error) {
           if (error instanceof ScreenError && error.code === "untrusted") {
             throw new Error(
