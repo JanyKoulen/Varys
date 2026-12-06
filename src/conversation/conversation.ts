@@ -957,20 +957,25 @@ export function createConversation(parts: ConversationParts): Conversation {
     // The live voice isn't told what Claude said: it reads such a note as something to say,
     // and says the answer again.
     const letGo = dropped.delete(spoken);
+    // Nothing said after a move the user sees, such as scrolling, answered them: the
+    // conversation stays open for the next one, as after words.
+    const acted = said === "" && live.actedSince?.(handedAt) === true;
     if (letGo) {
       // Let go unheard: the user went on to something new.
+    } else if (acted) {
+      step("Claude did it without a word: the user sees it");
     } else if (said === "") {
       step("Claude had nothing to say");
     } else {
       lastSaidAt = now();
       claudeAsked = said.trim().endsWith("?");
     }
-    release(said === "" ? "busy" : "answered");
+    release(said === "" && !acted ? "busy" : "answered");
     if (answers.size === 0) await passOnExtra();
     if (unheard === undefined || unheard.text === spoken.answer) return;
     // Claude found nothing to say to what the user said over its answer, e.g. them humming
     // along: the answer is still theirs to hear.
-    if (said === "" && !letGo && !unheard.offered) afterFalseStart();
+    if (said === "" && !acted && !letGo && !unheard.offered) afterFalseStart();
     // Claude answering what the user said over its answer knows that answer: nothing to offer.
     else unheard = undefined;
   }

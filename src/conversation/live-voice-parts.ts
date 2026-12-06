@@ -155,6 +155,11 @@ export interface LiveVoiceParts {
    * so the next request knows the user hasn't heard it.
    */
   onUnsaid?: (answer: string) => void;
+  /**
+   * Whether Varys did something for the user since then that shows by itself, such as a move
+   * on the screen: Claude saying nothing after it answered them all the same.
+   */
+  actedSince?: (since: number) => boolean;
   /** Called when a conversation opens, before the user has said what they want. */
   onOpen?: (deviceId: string) => void;
   /** Called once a conversation has ended, e.g. after a quiet spell. */

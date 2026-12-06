@@ -472,6 +472,8 @@ async function runVarys(
   // The agent kept warm for conversations would outlive Varys, and keep it from exiting.
   defer("the conversations' agents", () => tasks.close());
 
+  /** When Varys last moved something on the screen for the user. */
+  let actedAt = Number.NEGATIVE_INFINITY;
   const voice = await startVoice({
     raw,
     env,
@@ -497,6 +499,7 @@ async function runVarys(
     print,
     warn,
     trace: (line) => traceFile.write(line),
+    actedSince: (since) => actedAt >= since,
   });
   const { textToSpeech, answers, yourVoice, voiceOff, tape } = voice;
   if (tape !== undefined) defer("the tape", () => tape.close());
@@ -798,7 +801,9 @@ async function runVarys(
             ),
       screen: async (steps) => {
         try {
-          return await screenControl.run(steps);
+          const done = await screenControl.run(steps);
+          actedAt = Date.now();
+          return done;
         } catch (error) {
           if (error instanceof ScreenError && error.code === "untrusted") {
             throw new Error(

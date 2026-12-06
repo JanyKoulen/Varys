@@ -74,6 +74,8 @@ export interface VoiceParts {
   warn: (line: string) => void;
   /** Writes a line to the trace file. */
   trace: (line: string) => void;
+  /** Whether Varys did something for the user since then that shows by itself. */
+  actedSince?: (since: number) => boolean;
 }
 
 export interface Voice {
@@ -322,6 +324,7 @@ export async function startVoice(parts: VoiceParts): Promise<Voice> {
             parts.server.places?.userHeard(deviceId);
           },
           onUnsaid: (answer) => parts.tasks.unsaid(answer),
+          actedSince: parts.actedSince,
           onClose: (deviceId) => {
             parts.app()?.switchboard.conversationEnded();
             // After a chat, Varys may offer a device new to the home.

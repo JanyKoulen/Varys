@@ -1299,6 +1299,38 @@ describe("live voice", () => {
     expect(t.conversation.sessions[0]?.closed).toBe(true);
   });
 
+  it("stays open over moves on the screen Claude makes without a word", async () => {
+    const silently = (acted: boolean) => {
+      let movedAt = Number.NEGATIVE_INFINITY;
+      const t = setup({
+        route: async () => ({
+          answer: async () => {
+            movedAt = Date.now();
+            return "";
+          },
+        }),
+        ...(acted ? { actedSince: (since: number) => movedAt >= since } : {}),
+      });
+      t.live.watch("computer");
+      t.wake("computer");
+      return t;
+    };
+    for (const acted of [true, false]) {
+      const t = silently(acted);
+      await flush();
+      const session = t.conversation.sessions[0];
+      // "Scroll down", every 20 seconds for two minutes, each moving the screen and saying nothing.
+      for (let i = 0; i < 6; i++) {
+        session?.say({ speaker: "user", text: "scroll down " });
+        await handOn(session, "scroll down");
+        await vi.advanceTimersByTimeAsync(20_000);
+      }
+      expect(session?.closed).toBe(!acted);
+      expect(t.spoken).toEqual([]);
+      t.live.close();
+    }
+  });
+
   it("says why a conversation closed and when each side last spoke", async () => {
     const t = setup({ now: () => Date.now() });
     t.live.watch("computer");
