@@ -1,6 +1,11 @@
 import type { RawData, WebSocket } from "ws";
 import { errorMessage } from "../core/unknown.js";
-import { encodeAudio, MAX_PHOTO_BYTES, sensorBinaryMessage } from "../sensors/binary.js";
+import {
+  encodeAudio,
+  isUnknownBinary,
+  MAX_PHOTO_BYTES,
+  sensorBinaryMessage,
+} from "../sensors/binary.js";
 import type { AttachedSensor, SensorHub } from "../sensors/hub.js";
 import {
   CLOSE_REJECTED,
@@ -9,6 +14,8 @@ import {
   CLOSE_TIMED_OUT,
   COMPUTER_DEVICE_ID,
   COMPUTER_DEVICE_NAME,
+  DEVICE_PROTOCOL,
+  isUnknownMessage,
   type SensorClientMessage,
   type SensorServerMessage,
   sensorClientMessage,
@@ -19,7 +26,13 @@ import { hostnameOf, originOf } from "./access.js";
 import type { DeviceInfo, DeviceStore } from "./devices.js";
 import type { SocketChannel } from "./https-server.js";
 import type { PairingTokens } from "./pairing.js";
-import { createInvalidMessageLimiter, parseJsonMessage, sendJson, toBuffer } from "./socket.js";
+import {
+  createInvalidMessageLimiter,
+  parseJsonMessage,
+  readJson,
+  sendJson,
+  toBuffer,
+} from "./socket.js";
 import type { CallAnswerer } from "./webrtc.js";
 
 // The WebSocket a paired device streams over. A new device pairs with a one-time code and gets a
@@ -168,8 +181,10 @@ export function createSensorChannel(
   const route = (socket: WebSocket, connected: Connected, data: RawData, isBinary: boolean) => {
     const { attached: sensor, device } = connected;
     if (isBinary) {
-      const parsed = sensorBinaryMessage.safeParse(toBuffer(data));
-      if (!parsed.success) return false;
+      const bytes = toBuffer(data);
+      const parsed = sensorBinaryMessage.safeParse(bytes);
+      // A kind a newer device knows is skipped; one this Varys knows that is wrong is not.
+      if (!parsed.success) return isUnknownBinary(bytes);
       const message = parsed.data;
       if (message.kind === "frame") sensor.frame(message.jpeg);
       else if (message.kind === "photo")
@@ -179,8 +194,10 @@ export function createSensorChannel(
       else connected.audio.hear(message.samples);
       return true;
     }
-    const message = parseJsonMessage(sensorUpdateMessage, data, isBinary);
-    if (message === undefined) return false;
+    const json = readJson(data, isBinary);
+    const parsed = sensorUpdateMessage.safeParse(json);
+    if (!parsed.success) return isUnknownMessage(json);
+    const message = parsed.data;
     switch (message.type) {
       case "status":
         sensor.status({
@@ -234,8 +251,22 @@ export function createSensorChannel(
         socket.close(CLOSE_REJECTED, "Only the console on this computer can say hello-local");
         return undefined;
       }
-      send({ type: "welcome", deviceId: COMPUTER_DEVICE_ID, name: COMPUTER_DEVICE_NAME });
+      send({
+        type: "welcome",
+        deviceId: COMPUTER_DEVICE_ID,
+        name: COMPUTER_DEVICE_NAME,
+        protocol: DEVICE_PROTOCOL,
+      });
       return { id: COMPUTER_DEVICE_ID, name: COMPUTER_DEVICE_NAME, pairedAt: "" };
+    }
+    if ((message.protocol ?? DEVICE_PROTOCOL) > DEVICE_PROTOCOL) {
+      // Before a pairing code is used up: the device can pair once Varys is updated.
+      send({ type: "rejected", reason: "unsupported-protocol", protocol: DEVICE_PROTOCOL });
+      socket.close(
+        CLOSE_REJECTED,
+        `This device speaks protocol ${message.protocol}; update Varys, which speaks ${DEVICE_PROTOCOL}`,
+      );
+      return undefined;
     }
     if (message.type === "pair") {
       if (!options.pairing.consume(message.pairingToken)) {
@@ -260,6 +291,7 @@ export function createSensorChannel(
           deviceId: device.id,
           name: device.name,
           deviceToken: token,
+          protocol: DEVICE_PROTOCOL,
           ...ways(),
         });
         return device;
@@ -276,6 +308,7 @@ export function createSensorChannel(
         deviceId: device.id,
         name: device.name,
         deviceToken: token,
+        protocol: DEVICE_PROTOCOL,
         ...ways(),
       });
       return device;
@@ -286,7 +319,13 @@ export function createSensorChannel(
       socket.close(CLOSE_REJECTED, "Unknown device");
       return undefined;
     }
-    send({ type: "welcome", deviceId: device.id, name: device.name, ...ways() });
+    send({
+      type: "welcome",
+      deviceId: device.id,
+      name: device.name,
+      protocol: DEVICE_PROTOCOL,
+      ...ways(),
+    });
     return device;
   };
 

@@ -6,6 +6,17 @@ import { customEventNameProblem } from "../core/events.js";
 // describes the protocol for people who build their own device; binary.ts holds the binary messages
 // (frames, audio, photos).
 
+/**
+ * The device protocol's version, which Varys says in `welcome` and `paired`. It goes up only
+ * when a change would break a device built for the one before, which then keeps working for at
+ * least a year (as MCP promises its clients). Adding a message or a field doesn't change it:
+ * each side skips what it doesn't know. A device that says no version speaks version 1.
+ */
+export const DEVICE_PROTOCOL = 1;
+
+/** The version a device says it speaks, in `pair` or `hello`. */
+const protocolVersion = z.optional(z.number().check(z.int(), z.gte(1), z.lte(1000)));
+
 const token = z.string().check(z.regex(/^[A-Za-z0-9_-]{43}$/));
 
 const deviceName = z.string().check(
@@ -60,8 +71,13 @@ export function namedApart<T extends { name: string; id?: string }>(devices: rea
 
 /** JSON messages a sensor page sends to the server. */
 export const sensorClientMessage = z.discriminatedUnion("type", [
-  z.object({ type: z.literal("pair"), pairingToken: token, name: deviceName }),
-  z.object({ type: z.literal("hello"), deviceToken: token }),
+  z.object({
+    type: z.literal("pair"),
+    pairingToken: token,
+    name: deviceName,
+    protocol: protocolVersion,
+  }),
+  z.object({ type: z.literal("hello"), deviceToken: token, protocol: protocolVersion }),
   /** The console page streaming for this computer; only accepted over loopback. */
   z.object({ type: z.literal("hello-local") }),
 ]);
@@ -134,7 +150,28 @@ export const sensorUpdateMessage = z.discriminatedUnion("type", [
 ]);
 export type SensorUpdateMessage = z.infer<typeof sensorUpdateMessage>;
 
-const rejectionReason = z.enum(["invalid-pairing-code", "unknown-device", "not-local"]);
+const updateTypes: ReadonlySet<string> = new Set(
+  sensorUpdateMessage.def.options.map((option) => option.def.shape.type.def.values[0] as string),
+);
+
+/**
+ * Whether a message a connected device sent is of a kind this Varys doesn't know, such as one a
+ * later version added: skipped, so a newer device works with an older Varys, while a message
+ * of a known kind that is wrong still counts against the device.
+ */
+export function isUnknownMessage(message: unknown): boolean {
+  if (typeof message !== "object" || message === null || !("type" in message)) return false;
+  const type = (message as { type: unknown }).type;
+  return typeof type === "string" && type.length <= 64 && !updateTypes.has(type);
+}
+
+const rejectionReason = z.enum([
+  "invalid-pairing-code",
+  "unknown-device",
+  "not-local",
+  /** The device speaks a newer version of the protocol than this Varys: Varys needs updating. */
+  "unsupported-protocol",
+]);
 export type RejectionReason = z.infer<typeof rejectionReason>;
 
 /** Device id of the computer's own camera, microphone and speaker: the console page. */
@@ -161,9 +198,20 @@ export const sensorServerMessage = z.discriminatedUnion("type", [
     name: z.string(),
     deviceToken: token,
     origins,
+    protocol: z.optional(z.number()),
   }),
-  z.object({ type: z.literal("welcome"), deviceId: z.string(), name: z.string(), origins }),
-  z.object({ type: z.literal("rejected"), reason: rejectionReason }),
+  z.object({
+    type: z.literal("welcome"),
+    deviceId: z.string(),
+    name: z.string(),
+    origins,
+    protocol: z.optional(z.number()),
+  }),
+  z.object({
+    type: z.literal("rejected"),
+    reason: rejectionReason,
+    protocol: z.optional(z.number()),
+  }),
   z.object({ type: z.literal("revoked") }),
   /** Varys's side of the call, answering the offer with the same id. */
   z.object({ type: z.literal("call-answer"), callId, sdp }),

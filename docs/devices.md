@@ -1,6 +1,20 @@
-# How a device talks to Varys
+# Connecting any device to Varys
 
-Anything that can open a secure WebSocket can be Varys's microphone, camera or speaker, or tell it when something happens there, such as a doorbell being pressed: a phone's browser (the console's QR code does this for you), a Raspberry Pi with a USB speakerphone, or a small board with a microphone. This page is the whole protocol. A camera on the network, or a USB camera on a computer without a screen, needs none of it: Varys reads it by its address (see [Cameras by address](#cameras-by-address)). Nor does anything a program on this computer can record or play (see [Any program as a microphone, speaker or camera](#any-program-as-a-microphone-speaker-or-camera)). [examples/plain-device.py](examples/plain-device.py) is a working microphone and speaker for a Linux board in about a hundred lines.
+Varys hears, sees and speaks through devices, and a device can tell it when something happens there, such as a doorbell being pressed. Every device reaches Varys one of these ways, and none needs a change to Varys itself:
+
+| The device | How it joins |
+|---|---|
+| Anything that can open a secure WebSocket: a phone's browser, a Raspberry Pi with a USB speakerphone, a small board with a microphone or a button | It speaks the device protocol below, after `varys pair` |
+| A camera on the network, or a USB camera on a computer without a screen | Varys reads it by its address: [Cameras by address](#cameras-by-address) |
+| Anything a program on this computer can record, play or film | [Any program as a microphone, speaker or camera](#any-program-as-a-microphone-speaker-or-camera) |
+| A Home Assistant voice satellite | [Voice satellites](#voice-satellites) |
+| A Google Cast or DLNA speaker or TV | Varys finds it by itself: [Cast speakers](#cast-speakers) |
+
+The rest of this page up to [Cameras by address](#cameras-by-address) is the whole device protocol, version 1. [examples/plain-device.py](examples/plain-device.py) is a working microphone and speaker for a Linux board in about a hundred lines.
+
+## Versions
+
+The protocol has a version number, now `1`. It goes up only when a change would break a device built for the one before, and Varys keeps speaking the earlier version for at least a year after a new one. Adding a message or a field doesn't change it: Varys skips a message of a kind it doesn't know and a field it doesn't know, so a device built for a later Varys still works with this one, and a device should skip what it doesn't know too. A message of a kind Varys knows that it can't read counts against the device (see [Staying connected](#8-staying-connected)).
 
 ## 1. Get a pairing code
 
@@ -31,26 +45,28 @@ JSON messages are text frames; audio and pictures are binary frames whose first 
 The first time, send the code and a name of 1 to 40 characters:
 
 ```json
-{ "type": "pair", "pairingToken": "<code>", "name": "Kitchen" }
+{ "type": "pair", "pairingToken": "<code>", "name": "Kitchen", "protocol": 1 }
 ```
+
+`protocol` is the version the device speaks. Without it, Varys takes it to be `1`; one newer than Varys speaks is turned away with the reason `unsupported-protocol` and Varys's own version, before the code is used up, so it can pair once Varys is updated.
 
 Varys answers:
 
 ```json
-{ "type": "paired", "deviceId": "…", "name": "Kitchen", "deviceToken": "<token>" }
+{ "type": "paired", "deviceId": "…", "name": "Kitchen", "deviceToken": "<token>", "protocol": 1 }
 ```
 
 Keep `deviceToken` secret; it is the device's only key. A device that pairs again with the same name after the computer's address changed, such as a phone whose browser kept its token for the old address, gets its old `deviceId` and name back with a new token, as long as only one device of that name is away. Every later connection starts with the token instead:
 
 ```json
-{ "type": "hello", "deviceToken": "<token>" }
+{ "type": "hello", "deviceToken": "<token>", "protocol": 1 }
 ```
 
-and Varys answers `{ "type": "welcome", "deviceId": "…", "name": "Kitchen" }`.
+and Varys answers `{ "type": "welcome", "deviceId": "…", "name": "Kitchen", "protocol": 1 }`, with the version it speaks.
 
 Wait for that answer before sending anything else. Until then Varys ignores other messages, and it drops a connection that sends more than 64 KB, so nobody on the network can make it hold large messages without a key.
 
-When Varys says no, it sends `{ "type": "rejected", "reason": "…" }` and closes with code 4003. The reasons are `invalid-pairing-code` (wrong, used or expired code) and `unknown-device` (the device was removed, so pair it again). A device that doesn't pair or say hello within 10 seconds is closed with code 4004 instead: nothing is wrong with it, so connect again. So is one that connects while many others from its address are still waiting to pair or say hello.
+When Varys says no, it sends `{ "type": "rejected", "reason": "…" }` and closes with code 4003. The reasons are `invalid-pairing-code` (wrong, used or expired code), `unknown-device` (the device was removed, so pair it again) and `unsupported-protocol` (the device is newer than Varys, so update Varys). A device that doesn't pair or say hello within 10 seconds is closed with code 4004 instead: nothing is wrong with it, so connect again. So is one that connects while many others from its address are still waiting to pair or say hello.
 
 ## 4. Say what it has
 
@@ -128,7 +144,7 @@ Browsers make a call instead: `{ "type": "call-offer", "callId": 1, "sdp": "…"
 
 - **Removed.** When the device is removed in the console, Varys sends `{ "type": "revoked" }` and closes with code 4001. Forget the token.
 - **Connected twice.** When the same device connects again, Varys closes the older connection with code 4002.
-- **Bad messages.** Messages Varys can't read are dropped; after twenty it closes the connection.
+- **Messages Varys doesn't know.** A message of a kind Varys doesn't know, JSON or binary, is skipped. One of a kind it knows that it can't read is dropped, and after twenty of those it closes the connection.
 - **Network gone.** Connect again with `hello`, waiting a few seconds between tries, and send `status` and `audio` again.
 
 ## Cameras by address

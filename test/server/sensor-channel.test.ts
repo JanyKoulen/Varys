@@ -281,3 +281,75 @@ describe("events a device sends over the sensor socket", () => {
     expect(heard).toEqual(["motion"]);
   });
 });
+
+describe("the device protocol's version", () => {
+  let dir: string;
+  beforeEach(async () => {
+    dir = await mkdtemp(join(tmpdir(), "varys-sensor-protocol-"));
+  });
+  afterEach(async () => {
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  async function open() {
+    const pairing = createPairingTokens();
+    const channel = createSensorChannel({
+      devices: await openDeviceStore(join(dir, "devices.json")),
+      pairing,
+      hub: createSensorHub(),
+      calls: { answer: () => Promise.reject(new Error("no calls here")) },
+      log: () => {},
+    });
+    const socket = phoneSocket();
+    const request = {
+      socket: Object.assign(new EventEmitter(), { remoteAddress: "192.168.1.41" }),
+      headers: {},
+    };
+    channel.accept(socket as unknown as WebSocket, request as IncomingMessage, false);
+    const send = (message: unknown) =>
+      socket.emit("message", Buffer.from(JSON.stringify(message)), false);
+    return { pairing, socket, send };
+  }
+
+  it("says its version when a device pairs, whether or not the device said one", async () => {
+    const { pairing, socket, send } = await open();
+    send({ type: "pair", pairingToken: pairing.create().token, name: "Porch", protocol: 1 });
+    await vi.waitFor(() => expect(socket.sent[0]).toMatchObject({ type: "paired", protocol: 1 }));
+
+    const older = await open();
+    older.send({ type: "pair", pairingToken: older.pairing.create().token, name: "Hall" });
+    await vi.waitFor(() =>
+      expect(older.socket.sent[0]).toMatchObject({ type: "paired", protocol: 1 }),
+    );
+  });
+
+  it("turns away a device of a newer version without using up its pairing code", async () => {
+    const { pairing, socket, send } = await open();
+    const { token } = pairing.create();
+    send({ type: "pair", pairingToken: token, name: "Porch", protocol: 2 });
+    await vi.waitFor(() =>
+      expect(socket.sent[0]).toEqual({
+        type: "rejected",
+        reason: "unsupported-protocol",
+        protocol: 1,
+      }),
+    );
+    expect(socket.closeCode).toBe(4003);
+    expect(pairing.consume(token)).toBe(true);
+  });
+
+  it("skips messages of kinds a newer device knows, but not broken ones", async () => {
+    const { pairing, socket, send } = await open();
+    send({ type: "pair", pairingToken: pairing.create().token, name: "Porch" });
+    await vi.waitFor(() => expect(socket.sent[0]?.type).toBe("paired"));
+
+    for (let sent = 0; sent < 30; sent++) {
+      send({ type: "battery", level: 80 });
+      socket.emit("message", Buffer.from([9, 1, 2, 3]), true);
+    }
+    expect(socket.closeCode).toBeUndefined();
+
+    for (let sent = 0; sent < 20; sent++) send({ type: "status", camera: "yes" });
+    expect(socket.closeCode).toBe(1008);
+  });
+});

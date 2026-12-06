@@ -88,6 +88,7 @@ describe("phone pairing", () => {
       deviceId: paired.deviceId,
       name: "Kitchen phone",
       origins: [`https://192.168.1.50:${t.server.port}`],
+      protocol: 1,
     });
     await latestDevices((m) => m.devices.some((d) => d.connected));
 

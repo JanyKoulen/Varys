@@ -73,6 +73,12 @@ function samplesOf(bytes: Uint8Array): Int16Array {
 }
 
 /** Validates and decodes a binary message from a sensor. */
+/** Whether a binary message is of a kind this Varys doesn't know, which it skips. */
+export function isUnknownBinary(bytes: Uint8Array): boolean {
+  const kind = bytes[0];
+  return kind !== undefined && kind !== KIND_FRAME && kind !== KIND_AUDIO && kind !== KIND_PHOTO;
+}
+
 export const sensorBinaryMessage = z.pipe(
   z.instanceof(Uint8Array).check(z.refine(isSensorBinary, "Not a frame, audio or photo message")),
   z.transform((bytes): SensorBinaryMessage => {

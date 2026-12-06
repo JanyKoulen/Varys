@@ -7,19 +7,24 @@ export function toBuffer(data: RawData): Buffer {
   return Buffer.from(data);
 }
 
+/** A text frame's JSON, unchecked; undefined for a binary frame or one that isn't JSON. */
+export function readJson(data: RawData, isBinary: boolean): unknown {
+  if (isBinary) return undefined;
+  try {
+    return JSON.parse(toBuffer(data).toString("utf8"));
+  } catch {
+    return undefined;
+  }
+}
+
 /** Parses a text frame as JSON and validates it; anything else yields undefined. */
 export function parseJsonMessage<T>(
   schema: z.ZodMiniType<T>,
   data: RawData,
   isBinary: boolean,
 ): T | undefined {
-  if (isBinary) return undefined;
-  let value: unknown;
-  try {
-    value = JSON.parse(toBuffer(data).toString("utf8"));
-  } catch {
-    return undefined;
-  }
+  const value = readJson(data, isBinary);
+  if (value === undefined) return undefined;
   const result = schema.safeParse(value);
   return result.success ? result.data : undefined;
 }

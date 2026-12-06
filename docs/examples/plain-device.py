@@ -81,9 +81,9 @@ async def run(args):
             sys.exit(f"Varys's key is not the one expected ({actual}); not connecting.")
 
         if "deviceToken" in state:
-            await websocket.send(json.dumps({"type": "hello", "deviceToken": state["deviceToken"]}))
+            await websocket.send(json.dumps({"type": "hello", "deviceToken": state["deviceToken"], "protocol": 1}))
         elif args.code:
-            await websocket.send(json.dumps({"type": "pair", "pairingToken": args.code, "name": args.name}))
+            await websocket.send(json.dumps({"type": "pair", "pairingToken": args.code, "name": args.name, "protocol": 1}))
         else:
             sys.exit("Not paired yet: run `varys pair` on the Varys computer and pass --code.")
         answer = json.loads(await websocket.recv())

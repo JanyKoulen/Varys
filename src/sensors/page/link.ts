@@ -123,6 +123,7 @@ const rejectionText: Record<RejectionReason, string> = {
     "This QR code was already used or has expired. Create a new one in the Varys console.",
   "unknown-device": "This phone is no longer paired. Scan a new QR code from the Varys console.",
   "not-local": "Only the Varys console on the computer itself can use its camera this way.",
+  "unsupported-protocol": "This page is newer than Varys on the computer. Update Varys there.",
 };
 
 export type LinkAuth =

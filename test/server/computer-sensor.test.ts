@@ -35,6 +35,7 @@ describe("computer sensor", () => {
       type: "welcome",
       deviceId: "computer",
       name: "This computer",
+      protocol: 1,
     });
 
     const jpeg = fakeJpeg(32);
