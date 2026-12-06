@@ -103,9 +103,6 @@ function readSettings(settings) {
 function start(given) {
   const { port, token, events, picture, headers } = readSettings(given);
 
-  // Nothing to watch, hear or play through; only events, and pictures that come with them.
-  send({ type: "status", camera: false, microphone: false, speaker: false, events });
-
   // Hashing both sides gives equal lengths, so the comparison takes the same time either way.
   const key = createHash("sha256").update(token).digest();
   const rightToken = (given) =>
@@ -225,5 +222,10 @@ function start(given) {
     log(taken ? `Port ${port} is taken; pick another in the settings.` : error.message);
     process.exit(1);
   });
-  server.listen(port, "0.0.0.0", () => log(`Listening for events on port ${port}`));
+  server.listen(port, "0.0.0.0", () => {
+    log(`Listening for events on port ${port}`);
+    // Nothing to watch, hear or play through; only events, and pictures that come with them.
+    // Said once it listens, so whoever reads it can call it right away.
+    send({ type: "status", camera: false, microphone: false, speaker: false, events });
+  });
 }

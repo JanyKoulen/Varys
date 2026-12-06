@@ -244,6 +244,8 @@ describe("events a device sends over the sensor socket", () => {
     send({ type: "pair", pairingToken: token, name: "Front door" });
     await vi.waitFor(() => expect(socket.sent[0]?.type).toBe("paired"));
     const deviceId = socket.sent[0]?.deviceId as string;
+    // Paired is said a moment before the device is in the hub and its messages are read.
+    await vi.waitFor(() => expect(hub.status(deviceId)).toBeDefined());
     return { hub, socket, send, deviceId };
   }
 
@@ -301,10 +303,11 @@ describe("the device protocol's version", () => {
 
   async function open() {
     const pairing = createPairingTokens();
+    const hub = createSensorHub();
     const channel = createSensorChannel({
       devices: await openDeviceStore(join(dir, "devices.json")),
       pairing,
-      hub: createSensorHub(),
+      hub,
       calls: { answer: () => Promise.reject(new Error("no calls here")) },
       log: () => {},
     });
@@ -316,7 +319,7 @@ describe("the device protocol's version", () => {
     channel.accept(socket as unknown as WebSocket, request as IncomingMessage, false);
     const send = (message: unknown) =>
       socket.emit("message", Buffer.from(JSON.stringify(message)), false);
-    return { pairing, socket, send };
+    return { pairing, socket, send, hub };
   }
 
   it("says its version when a device pairs, whether or not the device said one", async () => {
@@ -347,9 +350,10 @@ describe("the device protocol's version", () => {
   });
 
   it("skips messages of kinds a newer device knows, but not broken ones", async () => {
-    const { pairing, socket, send } = await open();
+    const { pairing, socket, send, hub } = await open();
     send({ type: "pair", pairingToken: pairing.create().token, name: "Porch" });
     await vi.waitFor(() => expect(socket.sent[0]?.type).toBe("paired"));
+    await vi.waitFor(() => expect(hub.status(socket.sent[0]?.deviceId as string)).toBeDefined());
 
     for (let sent = 0; sent < 30; sent++) {
       send({ type: "battery", level: 80 });
