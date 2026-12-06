@@ -28,8 +28,9 @@ Use this page rather than Varys's source.
   heard for about 30 seconds: "tell me when the dog stops barking".
 - **Anything else in view:** call `look` and judge the frame yourself.
 - **The computer's screen.** When the user talks to Varys, it reads what the screen shows them,
-  through macOS Accessibility: the app in front, its window and page, the selected text and
-  what they just copied. Each spoken turn gets it, and `now` gives it too. Password managers'
+  through Accessibility on a Mac and X's own tools on a Linux desktop with X11 (`xprop`,
+  `xclip`; not Wayland): the app in front, its window and page, the selected text and what
+  they just copied. Each spoken turn gets it, and `now` gives it too. Password managers'
   copies and password fields are never read, and nothing is kept: the next read replaces it.
 
 ## "This" and "that"

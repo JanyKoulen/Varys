@@ -5,8 +5,10 @@ import {
   clipboardHidden,
   focusScript,
   hiddenClipboardTypes,
+  linuxFocus,
   maxText,
   parseFocus,
+  parseWindowName,
 } from "../../src/sensors/screen-focus.js";
 
 const printed = (out: Record<string, unknown>) => JSON.stringify(out);
@@ -107,5 +109,79 @@ describe("screen focus", () => {
       throw new Error("never asked");
     }, "linux");
     expect(await linux.focus()).toBeUndefined();
+  });
+
+  it("reads a window's title from xprop, the UTF-8 one first", () => {
+    const printed = [
+      'WM_CLASS(STRING) = "navigator", "Firefox"',
+      '_NET_WM_NAME(UTF8_STRING) = "Menü \\"today\\" — Firefox"',
+      'WM_NAME(STRING) = "Menu"',
+    ].join("\n");
+    expect(parseWindowName(printed)).toBe('Menü "today" — Firefox');
+    expect(parseWindowName('WM_NAME(STRING) = "Terminal"')).toBe("Terminal");
+    expect(parseWindowName("WM_NAME:  not found.")).toBeUndefined();
+  });
+
+  it("reads X's selected text and clipboard, never a password manager's copy", () => {
+    const focus = linuxFocus({
+      app: "Firefox",
+      names: '_NET_WM_NAME(UTF8_STRING) = "Menu"',
+      primary: "Soup of the day",
+      targets: "TARGETS\nUTF8_STRING\ntext/plain",
+      clipboard: "https://example.com/menu",
+    });
+    expect(focus).toMatchObject({
+      app: "Firefox",
+      window: "Menu",
+      selection: "Soup of the day",
+      selectionLength: 15,
+      clipboard: "https://example.com/menu",
+      clipboardLength: 24,
+    });
+    const hidden = linuxFocus({
+      targets: "TARGETS\nx-kde-passwordManagerHint\ntext/plain",
+      clipboard: "hunter2",
+    });
+    expect(hidden.clipboard).toBeUndefined();
+    // A new copy reads as a change, the same text again doesn't.
+    expect(linuxFocus({ clipboard: "a" }).clipboardChanges).not.toBe(
+      linuxFocus({ clipboard: "b" }).clipboardChanges,
+    );
+    expect(linuxFocus({ clipboard: "a" }).clipboardChanges).toBe(
+      linuxFocus({ clipboard: "a" }).clipboardChanges,
+    );
+  });
+
+  it("asks X's tools on Linux, and nothing on Wayland", async () => {
+    const calls: string[] = [];
+    const answers: Record<string, string> = {
+      "xprop -root _NET_ACTIVE_WINDOW": "_NET_ACTIVE_WINDOW(WINDOW): window id # 0x3a00007",
+      "xprop -id 0x3a00007 WM_CLASS _NET_WM_NAME WM_NAME":
+        'WM_CLASS(STRING) = "evince", "Evince"\n_NET_WM_NAME(UTF8_STRING) = "letter.pdf"',
+      "xclip -o -selection primary": "Dear Alex,",
+      "xclip -o -selection clipboard -t TARGETS": "TARGETS\nx-kde-passwordManagerHint",
+    };
+    const run = async (command: string, args: readonly string[]) => {
+      const line = [command, ...args].join(" ");
+      calls.push(line);
+      const answer = answers[line];
+      if (answer === undefined) throw new Error("no such thing");
+      return answer;
+    };
+    const x = createScreen(run, "linux", { env: { DISPLAY: ":0" } });
+    expect(await x.focus()).toMatchObject({
+      app: "Evince",
+      window: "letter.pdf",
+      selection: "Dear Alex,",
+    });
+    // The clipboard is a password manager's: its text is never asked for.
+    expect(calls).not.toContain("xclip -o -selection clipboard");
+
+    calls.length = 0;
+    const wayland = createScreen(run, "linux", {
+      env: { DISPLAY: ":0", WAYLAND_DISPLAY: "wayland-0" },
+    });
+    expect(await wayland.focus()).toBeUndefined();
+    expect(calls).toEqual([]);
   });
 });

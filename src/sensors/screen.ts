@@ -7,6 +7,8 @@ import { errorCode, errorMessage } from "../core/unknown.js";
 import {
   focusScript,
   hiddenClipboardTypes,
+  hiddenLinuxClipboardTypes,
+  linuxFocus,
   maxText,
   parseFocus,
   type ScreenFocus,
@@ -19,7 +21,8 @@ import {
 // camera. When the user talks to Varys, it reads what "this" on the screen is: the window, the
 // selected text and the clipboard (`screen-focus.ts`). It names no app: the app in front is
 // matched by process, up the chat's own process tree. macOS answers everything. Linux takes a picture (grim on Wayland, ImageMagick on X) and names
-// the app in front on X. Elsewhere every answer is "can't tell".
+// the app in front on X, and reads its window, selection and clipboard there. Elsewhere every
+// answer is "can't tell".
 
 /** Runs a command and resolves with what it printed; rejects when it fails. */
 export type RunCommand = (command: string, args: readonly string[]) => Promise<string>;
@@ -206,6 +209,40 @@ export function createScreen(
     return step("import", ["-window", "root", ...fit, "jpg:-"]);
   };
 
+  /**
+   * On X11: the active window's class and title, the primary selection and the clipboard. A
+   * Wayland desktop has no standard way to name the window in front, so it gives nothing.
+   */
+  const focusLinux = async () => {
+    if (env.WAYLAND_DISPLAY || !env.DISPLAY) return undefined;
+    const root = await tryRun("xprop", ["-root", "_NET_ACTIVE_WINDOW"]);
+    const window = root === undefined ? undefined : parseActiveWindow(root);
+    const xclip = (selection: string, ...more: string[]) =>
+      tryRun("xclip", ["-o", "-selection", selection, ...more]);
+    const [properties, primary, targets] = await Promise.all([
+      window === undefined
+        ? undefined
+        : tryRun("xprop", ["-id", window, "WM_CLASS", "_NET_WM_NAME", "WM_NAME"]),
+      xclip("primary"),
+      xclip("clipboard", "-t", "TARGETS"),
+    ]);
+    const hidden = targets
+      ?.split("\n")
+      .some((type) => hiddenLinuxClipboardTypes.includes(type.trim()));
+    const clipboard = hidden === true ? undefined : await xclip("clipboard");
+    const windowClass = properties?.split("\n").find((line) => line.startsWith("WM_CLASS"));
+    const focus = linuxFocus({
+      app: windowClass === undefined ? undefined : parseWindowClass(windowClass),
+      names: properties,
+      primary,
+      targets,
+      clipboard,
+    });
+    return focus.app === undefined && focus.selection === undefined && focus.clipboard === undefined
+      ? undefined
+      : focus;
+  };
+
   return {
     async inFront(pid) {
       if (!mac) return undefined;
@@ -227,6 +264,7 @@ export function createScreen(
       return ns === undefined ? undefined : Math.round(ns / 1_000_000);
     },
     async focus() {
+      if (linux) return focusLinux();
       if (!mac) return undefined;
       const printed = await tryRun("osascript", [
         "-l",
