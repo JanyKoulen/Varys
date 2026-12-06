@@ -61,8 +61,8 @@ function briefRules(quoted: string): string {
     "Same rules as earlier in this conversation: answer them yourself in a sentence or two to be",
     "spoken, headline first, more only if they ask for detail; use the most direct tool, leave the",
     "go-ahead for sending, deleting, buying or pushing to the permission check, ask before",
-    "anything else hard to undo they didn't ask for, make a move on the screen in one screen call",
-    "and leave spoken empty after it, and set ok to false if it wasn't meant for Varys.",
+    "anything else hard to undo they didn't ask for, leave spoken empty after a screen move, and",
+    "set ok to false if it wasn't meant for Varys.",
   ].join("\n");
 }
 
@@ -78,8 +78,7 @@ function fullRules(quoted: string): string {
     "Varys already lets them know it is on it, so don't announce what you'll do: give the answer.",
     toolsNote,
     computerUseElsewhere,
-    'A move they ask for on the screen, such as "scroll down", "go back" or "click Send", is one',
-    "screen call with every step in it; then leave spoken empty, as they see it happen.",
+    "After a screen move they asked for, leave spoken empty: they see it happen.",
     `${checkedActions}. So when they asked for it, do it without asking for a go-ahead yourself.`,
     "Before something hard to undo that they didn't ask for, reply with one short question",
     "instead; their answer comes back as the next turn.",

@@ -213,6 +213,11 @@ describe("run rules", () => {
     expect(routinePrompt({ ...parts, routine: withTools([{ kind: "browser" }]) })).not.toContain(
       elsewhere,
     );
+    // A run with browser tools only has no screen tool to be told about.
+    expect(routinePrompt({ ...parts, routine: withTools([{ kind: "browser" }]) })).not.toContain(
+      "screen tool",
+    );
+    expect(conversationPrompt("open X", "")).toContain("use the varys screen tool");
   });
   it("keeps the profile up to date after a conversation, not while the user waits", () => {
     const parts = { event: entered, digest: "" };
