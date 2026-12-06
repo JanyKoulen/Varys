@@ -69,23 +69,27 @@ computer, and you turn it into a routine.
    Varys starts can wait about four minutes), watch again and put the two together.
 3. Take when it runs from their words. "Every Monday" is `on: schedule` with `at` and `days`;
    with no time said, pick a sensible one and say it when you read the routine back. For
-   "whenever an invoice comes in", Varys has no event for new mail: use `every: 30m`, check for
-   new ones since the last run, and stay quiet with `ok: false` when there are none, as
-   [examples/email-check.md](examples/email-check.md) does. An event Varys senses (a sound,
-   someone walking in, a custom event from `varys emit`) is used as it is. If they didn't say,
-   ask once, in one sentence: every time something happens, or on a schedule?
+   "whenever an invoice comes in", Varys has no event for new mail: use `every: 30m`, look for
+   new ones, and stay quiet with `ok: false` when there are none
+   ([examples/email-check.md](examples/email-check.md) checks mail on a schedule too). An event
+   Varys senses (a sound, someone walking in, a custom event from `varys emit`) is used as it
+   is. If they didn't say, ask: every time something happens, or on a schedule?
 4. Write the instructions as a brief, not a replay: the goal; the steps in plain words, naming
    what you saw (which folder, which sender, which sheet, what went where), never places on
    the screen or the order of clicks; what changes each run (this week's invoices, the date),
-   said as such; how to tell it worked; and when to stay quiet. It must work without the
-   pictures: never save or quote them, and never copy passwords, card or account numbers or
-   other private details from the screen into it.
+   said as such; how to tell it worked, and what is already done (a row already there, a file
+   already saved), so a run never does one twice; and when to stay quiet. Keep a step that
+   sends, pays or deletes only if they showed it or asked for it: Varys asks them out loud
+   before it happens. It must work without the pictures: never save or quote them, and never
+   copy passwords, card or account numbers or other private details from the screen into it.
 5. Give it what the task needs, usually `user`, so their own connectors and apps are used. Tell
    it to use a connector or a command where one does the job, and to work on the screen only
-   when nothing else can. [examples/weekly-invoices.md](examples/weekly-invoices.md) is written
-   this way.
-6. If something isn't clear from what you saw (which account? always the same sender?), ask
-   one short question, no more.
+   when nothing else can; one that runs often shouldn't take the screen from the user. Give it a
+   `timeout` that fits the work: the default, 2 minutes, is short for a task with several
+   steps. [examples/weekly-invoices.md](examples/weekly-invoices.md) is written this way.
+6. Ask at most one short question in all, before you write it: when it should run, if they
+   didn't say, or else what isn't clear from what you saw (which account? always the same
+   sender? send the reply too?).
 7. Run `varys check`, say in one or two spoken sentences what will happen and when, as they
    will notice it, and offer to try it once now while they watch. If they say yes, do the steps
    now and fix the routine from what went wrong.
