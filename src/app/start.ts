@@ -45,6 +45,7 @@ import {
 import { MAC_AUDIO_DEVICE_ID, MAC_AUDIO_NAME, startMacAudio } from "../sensors/mac-audio.js";
 import { COMPUTER_DEVICE_ID } from "../sensors/protocol.js";
 import { createScreen } from "../sensors/screen.js";
+import { createScreenContext, screenWords } from "../sensors/screen-context.js";
 import { localName } from "../server/network.js";
 import { startServer } from "../server/start.js";
 import {
@@ -349,7 +350,17 @@ async function runVarys(
   let stayedQuiet: { at: number; why: string } | undefined;
   // One owner for each device's speaker and microphone.
   const conductor = createConductor();
-  conductor.onChange((deviceId, state) => app?.trace(`${app.nameOf(deviceId)} is ${state}`));
+  const screen = createScreen();
+  // What the screen shows the user, read as a conversation starts listening, so the turn knows
+  // what "this" is without waiting for it.
+  const onScreen = createScreenContext({
+    focus: () => screen.focus(),
+    idleMs: () => screen.idleMs(),
+  });
+  conductor.onChange((deviceId, state) => {
+    app?.trace(`${app.nameOf(deviceId)} is ${state}`);
+    if (state === "talking") onScreen.refresh();
+  });
 
   const vision = asConfigError(() => parseVisionConfig((raw as { vision?: unknown }).vision ?? {}));
   /** Lessons that learn the user's voice and face on purpose; made once the app is. */
@@ -441,6 +452,7 @@ async function runVarys(
     profile: () => readProfile(join(paths.memory, profileFileName)),
     places: server.places,
     room: () => room(),
+    screen: () => onScreen.read(),
     placeFolders: () =>
       Object.values(config.places).flatMap((place) =>
         place.folders === "all" ? [] : place.folders,
@@ -521,7 +533,6 @@ async function runVarys(
   const listPlaces = async (): Promise<Device[]> =>
     server.places.list().map(({ id, name }) => ({ id, name }));
 
-  const screen = createScreen();
   // The keyboard and mouse in use say the user is at the computer, so it speaks while they are.
   defer(
     "watching the keyboard and mouse",
@@ -727,13 +738,17 @@ async function runVarys(
       ...app.control,
       stop: () => stopAsked(),
       view: () => view.snapshot(),
-      now: async ({ place, minutes }) =>
-        [
+      now: async ({ place, minutes }) => {
+        // The screen belongs to no place: it comes with the picture of every place.
+        const read = place === undefined ? await onScreen.read() : undefined;
+        return [
           moment.describe(place, minutes === undefined ? {} : { minutes }),
+          read === undefined ? "" : screenWords(read),
           waitingLine(await app.control.watches()),
         ]
           .filter((part) => part !== "")
-          .join("\n"),
+          .join("\n");
+      },
       observe: async (request, signal) => {
         const result = await observer.observe(request, signal);
         app?.log(

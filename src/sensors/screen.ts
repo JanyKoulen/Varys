@@ -4,13 +4,21 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { JpegBytes } from "../core/providers.js";
 import { errorCode, errorMessage } from "../core/unknown.js";
+import {
+  focusScript,
+  hiddenClipboardTypes,
+  maxText,
+  parseFocus,
+  type ScreenFocus,
+} from "./screen-focus.js";
 
 // What this computer's screen shows the user: whether the app in front holds a given process,
 // such as the terminal or desktop app a chat runs in, how long the keyboard and mouse have been
 // still, which app is in front, and a picture of the screen. Varys asks when a chat finishes, to
 // tell whether the user sees its answer there, and can look at the screen as it looks through a
-// camera. It names no app: the app in front is matched by process, up the chat's own process tree.
-// macOS answers everything. Linux takes a picture (grim on Wayland, ImageMagick on X) and names
+// camera. When the user talks to Varys, it reads what "this" on the screen is: the window, the
+// selected text and the clipboard (`screen-focus.ts`). It names no app: the app in front is
+// matched by process, up the chat's own process tree. macOS answers everything. Linux takes a picture (grim on Wayland, ImageMagick on X) and names
 // the app in front on X. Elsewhere every answer is "can't tell".
 
 /** Runs a command and resolves with what it printed; rejects when it fails. */
@@ -36,6 +44,8 @@ export interface Screen {
   inFront(pid: number): Promise<boolean | undefined>;
   /** How long since the user last typed or moved the mouse, in milliseconds, if Varys can tell. */
   idleMs(): Promise<number | undefined>;
+  /** What the screen shows the user now: the app in front, its window, selection and clipboard. */
+  focus(): Promise<ScreenFocus | undefined>;
   /**
    * A picture of the screen as a JPEG, no more than 1600 px on its long side (on Wayland, the
    * screen's own size), or undefined where Varys can't take one here. Throws when taking one
@@ -215,6 +225,18 @@ export function createScreen(
       const out = await tryRun("ioreg", ["-c", "IOHIDSystem", "-d", "4"]);
       const ns = out === undefined ? undefined : parseIdleNs(out);
       return ns === undefined ? undefined : Math.round(ns / 1_000_000);
+    },
+    async focus() {
+      if (!mac) return undefined;
+      const printed = await tryRun("osascript", [
+        "-l",
+        "JavaScript",
+        "-e",
+        focusScript,
+        String(maxText),
+        JSON.stringify(hiddenClipboardTypes),
+      ]);
+      return printed === undefined ? undefined : parseFocus(printed);
     },
     async capture() {
       const picture = mac ? await captureMac() : linux ? await captureLinux() : undefined;

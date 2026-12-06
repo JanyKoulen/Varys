@@ -62,7 +62,7 @@ export interface VoiceDelegateOptions {
    * For a follow-up, only what changed since it was last given ("" for nothing new), so a session
    * the user opened mid-conversation is known without the whole note again.
    */
-  background?: (followUp: boolean) => string;
+  background?: (followUp: boolean) => string | Promise<string>;
   /** Told about every reply, e.g. to count its tokens. */
   onReply?: (reply: AgentReply) => void;
   /**
@@ -680,7 +680,10 @@ export function createVoiceDelegate(options: VoiceDelegateOptions): VoiceDelegat
     // the words, a reminder and what is new. Now and then it gets the full rules again.
     const known = followUp && session !== undefined && ruled?.id === session.id ? ruled : undefined;
     const brief = known !== undefined && known.briefTurns < fullRulesEvery;
+    // Started first: the background may wait a moment for what the screen shows.
+    const pending = options.background?.(known !== undefined);
     const profile = options.profile === undefined ? undefined : await options.profile();
+    const background = typeof pending === "string" ? pending : await pending;
     const profileMark = profile === undefined ? undefined : fingerprint(profile);
     // Given again only when it changed outside the session, e.g. edited by hand.
     const giveProfile = profile !== undefined && known?.profile !== profileMark;
@@ -690,7 +693,7 @@ export function createVoiceDelegate(options: VoiceDelegateOptions): VoiceDelegat
         known !== undefined && answeredAt !== undefined ? { since: answeredAt } : {},
       ),
       giveProfile ? profile : undefined,
-      options.background?.(known !== undefined),
+      background,
       { brief, at: new Date(now()) },
     );
     unremembered += 1;

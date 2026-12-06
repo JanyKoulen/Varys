@@ -12,6 +12,12 @@ import { varysToolName } from "../core/varys-tools.js";
 import type { DayBook } from "../memory/day-session.js";
 import type { RecentEvents } from "../memory/recent-events.js";
 import type { Shelf, TaskSession } from "../memory/shelf.js";
+import {
+  type ScreenRead,
+  sameView,
+  screenWords,
+  withoutScreenText,
+} from "../sensors/screen-context.js";
 import { type Places, useByVoice } from "../server/places.js";
 import type { ConversationLog } from "./conversation-log.js";
 import {
@@ -90,6 +96,11 @@ export interface ConversationTasksParts {
    * is in view and what is heard. Each turn gets it, so the agent doesn't have to look it up.
    */
   room?: () => string;
+  /**
+   * What the computer's screen shows the user now: the app in front, its window, the selected
+   * text and what was copied. Each turn gets it when it changed, for what "this" means.
+   */
+  screen?: () => Promise<ScreenRead | undefined>;
   /** Project folders the user's places name, where a task may start too. */
   placeFolders: () => string[];
   /** The user's projects, so requests about one run in its folder. */
@@ -508,10 +519,17 @@ export function createConversationTasks(parts: ConversationTasksParts): Conversa
       }
       return [today, ...notes, lately].filter((each) => each !== "").join("\n\n");
     };
+    /** The screen as this conversation's agent last heard it, so a follow-up hears changes only. */
+    let toldScreen: ScreenRead | undefined;
     /** The live picture of every place, on every turn: it changes between turns. */
-    const roomNote = (): string => {
+    const roomNote = async (followUp: boolean): Promise<string> => {
       const room = parts.room?.() ?? "";
-      return room === "" ? "" : `Right now, from Varys's senses:\n${room}`;
+      const read = await parts.screen?.();
+      const screenChanged = !followUp || !sameView(read, toldScreen);
+      toldScreen = read;
+      const screen = read !== undefined && screenChanged ? screenWords(read) : "";
+      const picture = [room, screen].filter((each) => each !== "").join("\n\n");
+      return picture === "" ? "" : `Right now, from Varys's senses:\n${picture}`;
     };
     const delegate = createVoiceDelegate({
       agent,
@@ -519,10 +537,12 @@ export function createConversationTasks(parts: ConversationTasksParts): Conversa
       // Varys says the answer as it is written, and records it then.
       recent: { ...app.recent, recordSpoken: () => {} },
       profile: parts.profile,
-      background: (followUp) =>
-        [roomNote(), chatsBackground(followUp)].filter((each) => each !== "").join("\n\n"),
+      background: async (followUp) =>
+        [await roomNote(followUp), chatsBackground(followUp)]
+          .filter((each) => each !== "")
+          .join("\n\n"),
       trace: (line) => app.trace(line),
-      record: (text) => app.record(text),
+      record: (text) => app.record(withoutScreenText(text)),
       ...(home && parts.day !== undefined
         ? {
             day: parts.day,
