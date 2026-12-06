@@ -37,9 +37,13 @@ happens next.
   `send_ok` only when the user asked for a message to go out then.
 - **Still asked every time**, `send_ok` or not: a second message, deleting, pushing, and above
   all paying or ordering.
-- **Paying, ordering, booking** always ask out loud first, in one short question that says
-  what it costs or commits to: "Anna's here. Order her usual from last time?" Use `ask`, and
-  only go ahead on a clear yes. No answer means no.
+- **Paying or ordering** the user asked for: Claude Code's permission check asks them out loud
+  before each one, so don't ask again. One you'd suggest yourself, a booking, or any of these
+  with an agent that has no such check, is one short question with `ask` that says what it
+  costs or commits to: "Anna's here. Order her usual from last time?" Only a clear yes goes
+  ahead; no answer means no.
+- **On the screen**, the permission check can't tell what a `screen` press does: press what
+  sends, pays or deletes only when the user asked for exactly that, and ask first otherwise.
 - **Say what you did** in one sentence afterwards, in the place it happened, unless the user
   asked for quiet.
 - **Nobody home?** `now` says who is in view. A question nobody can answer waits: say it when

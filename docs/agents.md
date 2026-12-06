@@ -20,7 +20,7 @@ Varys gives an agent ears, eyes and a voice. `varys setup` connects Claude Code 
 | `screen` | Acts on this computer's screen: scrolls, switches apps, presses things by their words, presses keys and types |
 | `watch` | Watches a place, or the screen, for a while, then returns what happened and the frames that differ most |
 | `when` | Waits for something Varys can sense, such as `doorbell` or `person_entered`, with no tokens used while waiting, then says a line, messages the session or runs what it was left to do (`action`) |
-| `learn` | Learns the user's voice or face |
+| `learn` | Learns the user's voice or face, or the face of someone they name |
 | `checkin` | Gives this session a short spoken name and role |
 | `emit` | Sends an event that routines can run on |
 

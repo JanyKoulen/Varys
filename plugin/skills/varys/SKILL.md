@@ -1,6 +1,6 @@
 ---
 name: varys
-description: Varys gives the agent the microphone, camera and speaker of the user's room. Use when the user mentions Varys or wants to be told, asked or reminded out loud; asks who is in the room, what Varys can see, hear or recognize, or what that sound was; wants something watched, a photo taken, or to be told when something happens (the doorbell, someone coming in, being back at their desk); asks Varys to learn their voice or face or someone else's face, or says it doesn't recognize them; wants to add, change, list, pause or remove a routine (what happens when they walk in, leave, say something, switch on the light, on a schedule, or when an event of their own such as a failed build happens); shows a task once for Varys to do again ("watch what I do, then do this every Monday"); wants Varys to use a device of theirs (an Alexa or Google speaker, a camera outside, a microphone in another room, any make); wants to control their home through Home Assistant; or wants help setting Varys up (devices, places, cameras).
+description: Varys gives the agent the microphone, camera and speaker of the user's room. Use when the user mentions Varys or wants to be told, asked or reminded out loud; asks who is in the room, what Varys can see, hear or recognize, or what that sound was; wants something watched, a photo taken, or to be told when something happens; asks Varys to learn their voice or face or someone else's face, or says it doesn't recognize them; wants to add, change, list, pause or remove a routine (on walking in or out, something said, a light, a schedule or an event of their own such as a failed build); shows a task once for Varys to do again; wants Varys to use a device of theirs (an Alexa or Google speaker, a camera outside, a microphone in another room, any make) or Home Assistant; or wants help setting Varys up.
 license: MIT
 ---
 
@@ -22,7 +22,7 @@ isn't available. If a tool says Varys isn't running, tell the user in your norma
 | Ask out loud, get the spoken answer | `ask` | `varys ask "Which branch?"` |
 | Who is here, what was heard, which devices are on, what Varys waits for, what the other agent sessions do | `now` | `varys now` |
 | Switch the speaker, microphone or camera ("talk through the TV") | `use` | `varys use speaker TV` |
-| Scroll, switch apps, press a button by its words, type, on this computer's screen | `screen` | (MCP only) |
+| Scroll, switch apps, press a button by its words, type, on this computer's screen | `screen` | `varys screen press Send` |
 | See the room, or take a photo to keep | `look` (`photo: true`) | `varys look [--photo]` prints a JPEG's path |
 | Watch the room or the screen for up to ten minutes, then a summary | `watch` (`screen: true`) | `varys watch 3m [--screen]` |
 | Wait once for something, with no tokens used, then speak or act | `when` (`cancel: true` stops it) | `varys when doorbell --say "Someone's at the door."` |
@@ -60,20 +60,12 @@ screen, see what they show you, and know whether they are there.
 - **Shown once.** When the user shows you a task on their computer to do again ("watch what I
   do, then do this every Monday"), watch the screen and turn what you saw and heard into a
   routine: [references/routines.md](references/routines.md) says how.
-- **`when` is once; a routine is every time.** "Tell me when the doorbell rings" or "when I'm
-  back at my desk, walk me through the diff" (`person_entered`) is `when`; end your turn after
-  it. For something to be done then, such as "when Anna gets here, text her that the door is
-  open", give `action`: Varys runs the default agent once with the user's own tools and says its
-  answer. Add `send_ok` when that sends a message: Varys asks the user once now, not then. "Every time", "whenever", "each morning" or "from now on" is a routine. If you can't
-  tell, do it once and offer, in the same sentence, to make it happen every time. For
-  something no event names, such as a package at the door, `when` takes `see` in words
-  ([senses](references/senses.md)). Waits are
-  Varys's, not your session's: when the user calls one off ("never mind the doorbell"), call
-  `when` with that event and `cancel: true`, even if you didn't start it.
-- **`learn`** when the user asks ("learn my voice", "remember my face") or says Varys doesn't
-  recognize them; with `name` when they ask Varys to remember someone else's face ("this is
-  Anna, remember her face"), and `forget: true` to forget it. Varys tells them what to do;
-  afterwards say in a few words how it went.
+- **`when` is once; a routine is every time.** A request to do it every time is a routine
+  ([references/routines.md](references/routines.md)); if you can't tell, do it once and offer,
+  in the same sentence, to make it happen every time. Acting then, and what to ask first:
+  [references/see-then-act.md](references/see-then-act.md).
+- **`learn`** when the user asks or says Varys doesn't recognize them: their voice or face, or
+  the face of someone they name ([references/senses.md](references/senses.md)).
 
 ## More
 

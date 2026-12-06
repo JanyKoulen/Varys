@@ -43,6 +43,21 @@ describe("varys skill", () => {
     }
   });
 
+  it("gives a shell command for every tool, and says what to ask first only once", async () => {
+    const text = await readFile(new URL("SKILL.md", skillFolder), "utf8");
+    // `varys screen` does what the screen tool does, for agents without MCP.
+    expect(text).not.toContain("MCP only");
+    expect(text).toContain("`varys screen press Send`");
+    // A meaning, not a list of English words to match: the agent judges any language.
+    expect(text).not.toMatch(/"whenever", "each morning"/);
+    const seeThenAct = await readFile(new URL("references/see-then-act.md", skillFolder), "utf8");
+    // The permission check asks before a payment the user asked for, so don't ask twice; a
+    // press on the screen gets past it, so that needs the user's own words.
+    expect(seeThenAct).toContain("so don't ask again");
+    expect(seeThenAct).toContain("can't tell what a `screen` press does");
+    expect(seeThenAct).not.toContain("always ask out loud first");
+  });
+
   it("ships example routines that are all valid", async () => {
     const { routines, problems } = await loadRoutines(
       fileURLToPath(new URL("references/examples/", skillFolder)),
