@@ -35,6 +35,8 @@ const MIN_FRAME_INTERVAL_MS = 100;
  */
 const EVENT_BURST = 10;
 const EVENT_EVERY_MS = 1000;
+/** A frame sent this long before an event, or less, is its picture. */
+const EVENT_PICTURE_MS = 3000;
 /** How long a device takes to play what the call sent: its jitter buffer and speaker. */
 export const PLAYOUT_MS = 200;
 /** A provider that gives no audio for this long has nothing more for now. */
@@ -497,10 +499,12 @@ export function createSensorHub(options: SensorHubOptions = {}): SensorHub {
           }
           allowance.left -= 1;
           allowance.dropped = false;
-          // The picture of it, unless the frames sent before it were too close together to keep.
+          // The picture of it, sent just before it, kept even when it came too soon after the
+          // frame before to be kept then. An older one is of something else.
           const sent = session.received.at(-1);
           if (
             sent !== undefined &&
+            at - sent.at <= EVENT_PICTURE_MS &&
             session.lastReceived !== undefined &&
             session.frame?.jpeg !== session.lastReceived
           ) {

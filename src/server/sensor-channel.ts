@@ -1,11 +1,7 @@
-import type { RawData, WebSocket } from "ws";
+import type { WebSocket } from "ws";
 import { errorMessage } from "../core/unknown.js";
-import {
-  encodeAudio,
-  isUnknownBinary,
-  MAX_PHOTO_BYTES,
-  sensorBinaryMessage,
-} from "../sensors/binary.js";
+import { MAX_PHOTO_BYTES } from "../sensors/binary.js";
+import { createDeviceSession, type DeviceSession } from "../sensors/device-session.js";
 import type { AttachedSensor, SensorHub } from "../sensors/hub.js";
 import {
   CLOSE_REJECTED,
@@ -15,13 +11,10 @@ import {
   COMPUTER_DEVICE_ID,
   COMPUTER_DEVICE_NAME,
   DEVICE_PROTOCOL,
-  isUnknownMessage,
   type SensorClientMessage,
   type SensorServerMessage,
   sensorClientMessage,
-  sensorUpdateMessage,
 } from "../sensors/protocol.js";
-import { createSocketAudioPeer, type SocketAudioPeer } from "../sensors/socket-audio.js";
 import { hostnameOf, originOf } from "./access.js";
 import type { DeviceInfo, DeviceStore } from "./devices.js";
 import type { SocketChannel } from "./https-server.js";
@@ -46,13 +39,6 @@ export interface ConnectedSensors {
   /** Tells a connected device it was removed and closes its socket. */
   revoke(deviceId: string): void;
   onChange(listener: () => void): () => void;
-}
-
-/** A device past pairing or hello, and its plain audio once it streams some. */
-interface Connected {
-  attached: AttachedSensor;
-  device: DeviceInfo;
-  audio?: SocketAudioPeer;
 }
 
 export interface SensorChannelOptions {
@@ -153,83 +139,6 @@ export function createSensorChannel(
         options.log(`${device.name}: could not set up the audio call: ${errorMessage(error)}`);
       },
     );
-  };
-
-  /** Plain audio over the socket, for a device that can't make a call. */
-  const streamAudio = (
-    socket: WebSocket,
-    connected: Connected,
-    settings: { sampleRate: number; speaker: boolean; echoCancelling?: boolean | undefined },
-  ) => {
-    const bytesPerSecond = settings.sampleRate * 2;
-    const peer = createSocketAudioPeer({
-      sampleRate: settings.sampleRate,
-      speaker: settings.speaker,
-      echoCancelling: settings.echoCancelling ?? false,
-      send: (samples) => {
-        if (socket.readyState === socket.OPEN) socket.send(encodeAudio(samples), { binary: true });
-      },
-      backlog: () => socket.bufferedAmount / bytesPerSecond,
-    });
-    connected.audio = peer;
-    peer.onClose(() => {
-      if (connected.audio === peer) delete connected.audio;
-    });
-    connected.attached.call(peer);
-  };
-
-  const route = (socket: WebSocket, connected: Connected, data: RawData, isBinary: boolean) => {
-    const { attached: sensor, device } = connected;
-    if (isBinary) {
-      const bytes = toBuffer(data);
-      const parsed = sensorBinaryMessage.safeParse(bytes);
-      // A kind a newer device knows is skipped; one this Varys knows that is wrong is not.
-      if (!parsed.success) return isUnknownBinary(bytes);
-      const message = parsed.data;
-      if (message.kind === "frame") sensor.frame(message.jpeg);
-      else if (message.kind === "photo")
-        sensor.photo(message.photoId, message.photo, message.preview);
-      // Audio before the device said how it sends it can't be understood.
-      else if (connected.audio === undefined) return false;
-      else connected.audio.hear(message.samples);
-      return true;
-    }
-    const json = readJson(data, isBinary);
-    const parsed = sensorUpdateMessage.safeParse(json);
-    if (!parsed.success) return isUnknownMessage(json);
-    const message = parsed.data;
-    switch (message.type) {
-      case "status":
-        sensor.status({
-          camera: message.camera,
-          microphone: message.microphone,
-          speaker: message.speaker,
-          photos: message.photos,
-          events: message.events,
-        });
-        break;
-      case "event":
-        sensor.event({ name: message.name, data: message.data });
-        break;
-      case "photo-failed":
-        options.log(`${device.name} couldn't take a photo: ${message.reason ?? "no reason given"}`);
-        sensor.photoFailed(message.photoId, message.reason);
-        break;
-      case "audio":
-        streamAudio(socket, connected, message);
-        break;
-      case "call-offer":
-        answerCall(socket, sensor, device, message.callId, message.sdp);
-        break;
-      case "audio-gaps":
-        if (message.events > 0) {
-          options.log(
-            `${device.name} lost Varys's audio on the network ${message.events} time${message.events === 1 ? "" : "s"} (${message.ms} ms filled in)`,
-          );
-        }
-        break;
-    }
-    return true;
   };
 
   /** The ways to reach this computer, for a page to keep. */
@@ -382,11 +291,14 @@ export function createSensorChannel(
       request.socket.on("data", count);
       socket.once("close", stopCounting);
 
-      let sensor: Connected | undefined;
+      let session: DeviceSession | undefined;
 
       socket.on("message", (data, isBinary) => {
-        if (sensor !== undefined) {
-          if (!route(socket, sensor, data, isBinary)) invalid();
+        if (session !== undefined) {
+          const read = isBinary
+            ? session.binary(toBuffer(data))
+            : session.json(readJson(data, isBinary));
+          if (!read) invalid();
           return;
         }
         if (state !== "waiting") {
@@ -406,7 +318,17 @@ export function createSensorChannel(
             state = "ready";
             stopCounting();
             stopWaiting();
-            sensor = { attached: register(socket, device, host), device };
+            const sensor = register(socket, device, host);
+            session = createDeviceSession({
+              sensor,
+              name: device.name,
+              log: options.log,
+              sendBinary: (bytes) => {
+                if (socket.readyState === socket.OPEN) socket.send(bytes, { binary: true });
+              },
+              queuedBytes: () => socket.bufferedAmount,
+              call: (callId, sdp) => answerCall(socket, sensor, device, callId, sdp),
+            });
           },
           (error: unknown) => {
             options.log(`pairing failed: ${errorMessage(error)}`);

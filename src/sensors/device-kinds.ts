@@ -1,12 +1,15 @@
-import type { DeviceEntry, DeviceKind, DeviceTools } from "./device-kind.js";
+import { adapterDeviceKind } from "./adapter-device.js";
+import type { DeviceEntry, DeviceKind, DeviceLink, DeviceTools } from "./device-kind.js";
 import type { SensorHub } from "./hub.js";
 import { networkCameraKind } from "./network-camera.js";
 import { programDeviceKind } from "./program-device.js";
+import type { SensorServerMessage } from "./protocol.js";
 import { webcamKind } from "./webcam.js";
 import { satelliteKind } from "./wyoming-satellite.js";
 
 /** The kinds of device the user can add to config.json, each under its own key. */
 export const deviceKinds: readonly DeviceKind[] = [
+  adapterDeviceKind,
   networkCameraKind,
   programDeviceKind,
   satelliteKind,
@@ -81,8 +84,15 @@ export function startAddedDevices(
     }
     for (const [id, { kind, entry }] of wanted) {
       if (running.has(id)) continue;
-      const sensor = hub.attach(id, { sendJson: () => {} }, nothing);
-      const reached = kind.start(entry, sensor, tools);
+      let listener: ((message: SensorServerMessage) => void) | undefined;
+      const sensor = hub.attach(id, { sendJson: (message) => listener?.(message) }, nothing);
+      const link: DeviceLink = {
+        ...sensor,
+        listen(handler) {
+          listener = handler;
+        },
+      };
+      const reached = kind.start(entry, link, tools);
       running.set(id, {
         entry: JSON.stringify(entry),
         close() {

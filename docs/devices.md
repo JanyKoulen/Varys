@@ -5,6 +5,7 @@ Varys hears, sees and speaks through devices, and a device can tell it when some
 | The device | How it joins |
 |---|---|
 | Anything that can open a secure WebSocket: a phone's browser, a Raspberry Pi with a USB speakerphone, a small board with a microphone or a button | It speaks the device protocol below, after `varys pair` |
+| Anything else that a small program can reach: a doorbell behind a cloud service, a smart-home hub, a sensor on a USB stick | An adapter, a program that speaks the same protocol on its input and output: [Adapters](#9-adapters) |
 | A camera on the network, or a USB camera on a computer without a screen | Varys reads it by its address: [Cameras by address](#cameras-by-address) |
 | Anything a program on this computer can record, play or film | [Any program as a microphone, speaker or camera](#any-program-as-a-microphone-speaker-or-camera) |
 | A Home Assistant voice satellite | [Voice satellites](#voice-satellites) |
@@ -146,6 +147,50 @@ Browsers make a call instead: `{ "type": "call-offer", "callId": 1, "sdp": "…"
 - **Connected twice.** When the same device connects again, Varys closes the older connection with code 4002.
 - **Messages Varys doesn't know.** A message of a kind Varys doesn't know, JSON or binary, is skipped. One of a kind it knows that it can't read is dropped, and after twenty of those it closes the connection.
 - **Network gone.** Connect again with `hello`, waiting a few seconds between tries, and send `status` and `audio` again.
+
+## 9. Adapters
+
+An adapter is a small program that speaks this same protocol on its input and output, for a device that can't open a socket to Varys itself: a doorbell that only talks to its maker's cloud, a smart-home hub, a sensor on a USB stick. Varys starts it, keeps it running and starts it again when it stops, less often the longer it keeps stopping.
+
+An adapter is a folder with its code and an `adapter.json`:
+
+```json
+{
+  "name": "webhook",
+  "version": "0.1.0",
+  "about": "Turns a call to a web address into a Varys event.",
+  "protocol": 1,
+  "run": ["node", "main.mjs"],
+  "settings": {
+    "port": { "about": "The port it listens on.", "default": 8790 },
+    "token": { "about": "The key every request carries.", "secret": true, "required": true }
+  },
+  "offers": ["events"]
+}
+```
+
+- `name` is lowercase letters, digits, `_` or `-`, and is the folder's name too.
+- `run` is the program and its arguments, run in the adapter's folder, never through a shell. `node` is the Node that runs Varys, so an adapter in JavaScript needs nothing installed.
+- `settings` are what each device that uses it is given, each with `about`, and `secret`, `required` or a `default` if it has one. A setting can't be called `name`, `adapter`, `run` or `id`.
+- `offers` says what it brings, such as `events`, `camera`, `microphone` or `speaker`.
+
+Varys looks for adapters in `~/.varys/adapters/<name>/` first, then among the ones it ships ([adapters/](../adapters)). A device uses one with `varys devices add adapter "Front door" --adapter webhook --token …`, or under `adapters` in `~/.varys/config.json`, where its settings sit beside its name:
+
+```json
+"adapters": [
+  { "name": "Front door", "adapter": "webhook", "token": "…", "events": ["doorbell_pressed"] }
+]
+```
+
+`adapter` can also be the path of an adapter's folder. Each entry runs its own copy of the program, as its own device.
+
+Over the program's input and output, each message is one line of JSON, the same messages as on the socket. A binary message is a line `{ "type": "binary", "bytes": N }` followed by its N bytes, which hold what a binary WebSocket frame holds: the byte `1` and a JPEG for a picture, and so on. This framing comes from [Wyoming](https://github.com/OHF-Voice/wyoming).
+
+1. The program writes `{ "type": "hello", "protocol": 1 }` within ten seconds of starting.
+2. Varys answers on its input `{ "type": "welcome", "protocol": 1, "deviceId": "adapter-front-door", "name": "Front door", "settings": { … } }`, with the device's settings over the adapter's defaults. A secret setting arrives as it is. If the program speaks a newer version, Varys answers `{ "type": "rejected", "reason": "unsupported-protocol", "protocol": 1 }` instead and stops it.
+3. From then on, it is a device like any other: `status`, frames, `event`, `audio` and its samples, `photo-failed`, and Varys's `take-photo` and speech. It can't make a WebRTC call.
+
+What it writes to its error output goes to Varys's log, a line at a time, with the name of its device and with every secret setting's value left out. Its last line there is what Varys says when it stops. Varys starts over a program that keeps writing messages it can't read; it skips those of a kind it doesn't know.
 
 ## Cameras by address
 

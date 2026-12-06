@@ -119,6 +119,18 @@ describe("device events", () => {
     expect(await hub.frameSource.latestFrame("doorbell")).toBe(who);
   });
 
+  it("doesn't take an old frame for the picture of a new event", async () => {
+    let time = 0;
+    const hub = createSensorHub({ now: () => time });
+    const sensor = hub.attach("doorbell", fakeConnection().connection);
+    sensor.frame(fakeJpeg(10));
+    time += 20;
+    sensor.frame(fakeJpeg(30));
+    time += 60_000;
+    sensor.event({ name: "doorbell_pressed" });
+    await expect(hub.frameSource.latestFrame("doorbell")).rejects.toThrow("recently");
+  });
+
   it("drops events a device sends too fast, saying so once, and takes them again later", () => {
     let time = 0;
     const lines: string[] = [];

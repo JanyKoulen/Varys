@@ -28,6 +28,7 @@
     "varys": "dist/cli/main.js"
   },
   "files": [
+    "adapters",
     "dist",
     "native",
     "plugin",

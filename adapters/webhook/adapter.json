@@ -1,0 +1,28 @@
+{
+  "name": "webhook",
+  "version": "0.1.0",
+  "about": "Turns a call to a web address on your home network into a Varys event, with a picture if you like.",
+  "protocol": 1,
+  "run": ["node", "main.mjs"],
+  "settings": {
+    "port": {
+      "about": "The port it listens on.",
+      "default": 8790
+    },
+    "token": {
+      "about": "The key every request carries, as Authorization: Bearer <token> or ?token=<token>.",
+      "secret": true,
+      "required": true
+    },
+    "events": {
+      "about": "The event names it accepts, such as [\"doorbell_pressed\"]. Unset accepts any name."
+    },
+    "picture": {
+      "about": "The address of a JPEG snapshot, such as a camera's, fetched for each event that brings no picture of its own."
+    },
+    "pictureHeaders": {
+      "about": "Headers sent with the snapshot request, such as { \"Authorization\": \"Basic …\" }."
+    }
+  },
+  "offers": ["events"]
+}

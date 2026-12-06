@@ -2,6 +2,7 @@ import type { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import type { AttachedSensor } from "./hub.js";
+import type { SensorServerMessage } from "./protocol.js";
 
 // The one contract between Varys and a kind of device it reaches by itself: one the user adds to
 // config.json, such as a camera on the network, rather than one that connects to Varys, as a
@@ -46,9 +47,15 @@ export function deviceIdFrom(prefix: string, name: string): string {
 
 /**
  * What a kind does with one of its devices: say what it has as that comes and goes, hand on its
- * pictures and what its microphone hears, and play what Varys says.
+ * pictures, photos, events and what its microphone hears, and play what Varys says. `listen`
+ * hears what Varys asks of the device, such as a photo.
  */
-export type DeviceLink = Pick<AttachedSensor, "status" | "frame" | "call" | "player">;
+export type DeviceLink = Pick<
+  AttachedSensor,
+  "status" | "frame" | "call" | "player" | "photo" | "photoFailed" | "event"
+> & {
+  listen(handler: (message: SensorServerMessage) => void): void;
+};
 
 /** What a kind reaches its devices with. Tests swap the network and programs for fakes. */
 export interface DeviceTools {
@@ -64,6 +71,10 @@ export interface DeviceTools {
   binDir?: string;
   /** The system Varys runs on; tests pretend another. */
   platform?: NodeJS.Platform;
+  /** Where adapters are looked for, the user's own first. */
+  adapterFolders?: readonly string[];
+  /** How long a program gets to say hello; tests make it short. */
+  helloMs?: number;
 }
 
 export interface DeviceKind<Entry extends DeviceEntry = DeviceEntry> {

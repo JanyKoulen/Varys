@@ -6,6 +6,7 @@ import { varysHome } from "../core/paths.js";
 import type { AudioSink, AudioSource, FrameSource } from "../core/providers.js";
 import { errorCode, errorMessage } from "../core/unknown.js";
 import { watchForWake } from "../core/wake.js";
+import { adapterFolders } from "../sensors/adapters.js";
 import type { AudioPeer } from "../sensors/call-audio.js";
 import { type CastDevice, findCastDevices } from "../sensors/cast-discovery.js";
 import {
@@ -744,6 +745,7 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
   // Each added device is a device from the start, with what it has on as it comes and goes.
   const added = startAddedDevices(options.addedDevices ?? {}, hub, {
     binDir: join(home, "bin"),
+    adapterFolders: adapterFolders(home),
     ...options.deviceTools,
     log,
   });
