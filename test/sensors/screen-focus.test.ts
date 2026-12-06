@@ -8,7 +8,6 @@ import {
   linuxFocus,
   maxText,
   parseFocus,
-  parseWindowName,
 } from "../../src/sensors/screen-focus.js";
 
 const printed = (out: Record<string, unknown>) => JSON.stringify(out);
@@ -111,21 +110,10 @@ describe("screen focus", () => {
     expect(await linux.focus()).toBeUndefined();
   });
 
-  it("reads a window's title from xprop, the UTF-8 one first", () => {
-    const printed = [
-      'WM_CLASS(STRING) = "navigator", "Firefox"',
-      '_NET_WM_NAME(UTF8_STRING) = "Menü \\"today\\" — Firefox"',
-      'WM_NAME(STRING) = "Menu"',
-    ].join("\n");
-    expect(parseWindowName(printed)).toBe('Menü "today" — Firefox');
-    expect(parseWindowName('WM_NAME(STRING) = "Terminal"')).toBe("Terminal");
-    expect(parseWindowName("WM_NAME:  not found.")).toBeUndefined();
-  });
-
   it("reads X's selected text and clipboard, never a password manager's copy", () => {
     const focus = linuxFocus({
       app: "Firefox",
-      names: '_NET_WM_NAME(UTF8_STRING) = "Menu"',
+      window: "Menu",
       primary: "Soup of the day",
       targets: "TARGETS\nUTF8_STRING\ntext/plain",
       clipboard: "https://example.com/menu",

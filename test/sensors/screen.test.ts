@@ -4,14 +4,12 @@ import { dirname } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   createScreen,
-  parseActiveWindow,
   parseAppName,
   parseAppPids,
   parseFrontPid,
   parseIdleNs,
   parseLongSide,
   parseParents,
-  parseWindowClass,
   type RunBytes,
   runsIn,
 } from "../../src/sensors/screen.js";
@@ -108,13 +106,6 @@ describe("screen", () => {
     expect(terminal.calls).toContain("lsappinfo info -only name ASN:0x0-0x1d01d:");
     expect(await mac(undefined).screen.frontApp()).toBeUndefined();
 
-    expect(parseActiveWindow("_NET_ACTIVE_WINDOW(WINDOW): window id # 0x3a00007")).toBe(
-      "0x3a00007",
-    );
-    expect(parseActiveWindow("_NET_ACTIVE_WINDOW(WINDOW): window id # 0x0")).toBeUndefined();
-    expect(parseWindowClass('WM_CLASS(STRING) = "gnome-terminal-server", "Gnome-terminal"')).toBe(
-      "Gnome-terminal",
-    );
     const x = createScreen(
       async (command, args) => {
         if (command !== "xprop") throw new Error(`unexpected ${command}`);
@@ -126,6 +117,15 @@ describe("screen", () => {
       { env: { DISPLAY: ":0" } },
     );
     expect(await x.frontApp()).toBe("Files");
+    // A Wayland desktop sets DISPLAY too, for its X apps, but X's tools can't see its own.
+    const xwayland = createScreen(
+      async () => {
+        throw new Error("never asked");
+      },
+      "linux",
+      { env: { DISPLAY: ":0", WAYLAND_DISPLAY: "wayland-0" } },
+    );
+    expect(await xwayland.frontApp()).toBeUndefined();
     const failing = createScreen(
       async () => {
         throw new Error("no window");

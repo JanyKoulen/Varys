@@ -7,12 +7,12 @@ import { errorCode, errorMessage } from "../core/unknown.js";
 import {
   focusScript,
   hiddenClipboardTypes,
-  hiddenLinuxClipboardTypes,
   linuxFocus,
   maxText,
   parseFocus,
   type ScreenFocus,
 } from "./screen-focus.js";
+import { clipboardHidden, frontWindow, linuxDisplay } from "./x11.js";
 
 // What this computer's screen shows the user: whether the app in front holds a given process,
 // such as the terminal or desktop app a chat runs in, how long the keyboard and mouse have been
@@ -118,18 +118,6 @@ export function parseLongSide(text: string): number | undefined {
   return sides.length === 0 ? undefined : Math.max(...sides);
 }
 
-/** The window in front, from `xprop -root _NET_ACTIVE_WINDOW`; undefined when there is none. */
-export function parseActiveWindow(text: string): string | undefined {
-  const match = /#\s*(0x[0-9a-f]+)/i.exec(text);
-  return match === null || Number(match[1]) === 0 ? undefined : match[1];
-}
-
-/** The app's name from `xprop -id <window> WM_CLASS`: the second string, its class. */
-export function parseWindowClass(text: string): string | undefined {
-  const names = [...text.matchAll(/"([^"]*)"/g)].map((match) => match[1]);
-  return names[1] || names[0] || undefined;
-}
-
 /** Nanoseconds since the last input, from `ioreg -c IOHIDSystem`. */
 export function parseIdleNs(text: string): number | undefined {
   const match = /"HIDIdleTime"\s*=\s*(\d+)/.exec(text);
@@ -202,9 +190,10 @@ export function createScreen(
 
   /** The picture as the command prints it, or undefined with no display or no command. */
   const captureLinux = async (): Promise<JpegBytes | undefined> => {
+    const display = linuxDisplay(env);
     // grim can only scale by a factor, not to a size, so a Wayland picture keeps the screen's.
-    if (env.WAYLAND_DISPLAY) return step("grim", ["-t", "jpeg", "-q", String(quality), "-"]);
-    if (!env.DISPLAY) return undefined;
+    if (display === "wayland") return step("grim", ["-t", "jpeg", "-q", String(quality), "-"]);
+    if (display === undefined) return undefined;
     const fit = ["-resize", `${longSide}x${longSide}>`, "-quality", String(quality)];
     return step("import", ["-window", "root", ...fit, "jpg:-"]);
   };
@@ -214,26 +203,18 @@ export function createScreen(
    * Wayland desktop has no standard way to name the window in front, so it gives nothing.
    */
   const focusLinux = async () => {
-    if (env.WAYLAND_DISPLAY || !env.DISPLAY) return undefined;
-    const root = await tryRun("xprop", ["-root", "_NET_ACTIVE_WINDOW"]);
-    const window = root === undefined ? undefined : parseActiveWindow(root);
+    if (linuxDisplay(env) !== "x11") return undefined;
     const xclip = (selection: string, ...more: string[]) =>
       tryRun("xclip", ["-o", "-selection", selection, ...more]);
-    const [properties, primary, targets] = await Promise.all([
-      window === undefined
-        ? undefined
-        : tryRun("xprop", ["-id", window, "WM_CLASS", "_NET_WM_NAME", "WM_NAME"]),
+    const [window, primary, targets] = await Promise.all([
+      frontWindow(tryRun),
       xclip("primary"),
       xclip("clipboard", "-t", "TARGETS"),
     ]);
-    const hidden = targets
-      ?.split("\n")
-      .some((type) => hiddenLinuxClipboardTypes.includes(type.trim()));
-    const clipboard = hidden === true ? undefined : await xclip("clipboard");
-    const windowClass = properties?.split("\n").find((line) => line.startsWith("WM_CLASS"));
+    const clipboard = clipboardHidden(targets) ? undefined : await xclip("clipboard");
     const focus = linuxFocus({
-      app: windowClass === undefined ? undefined : parseWindowClass(windowClass),
-      names: properties,
+      app: window?.app,
+      window: window?.title,
       primary,
       targets,
       clipboard,
@@ -288,12 +269,8 @@ export function createScreen(
           asn === undefined ? undefined : await tryRun("lsappinfo", ["info", "-only", "name", asn]);
         return info === undefined ? undefined : parseAppName(info);
       }
-      if (!linux || !env.DISPLAY) return undefined;
-      const root = await tryRun("xprop", ["-root", "_NET_ACTIVE_WINDOW"]);
-      const window = root === undefined ? undefined : parseActiveWindow(root);
-      const info =
-        window === undefined ? undefined : await tryRun("xprop", ["-id", window, "WM_CLASS"]);
-      return info === undefined ? undefined : parseWindowClass(info);
+      if (!linux || linuxDisplay(env) !== "x11") return undefined;
+      return (await frontWindow(tryRun))?.app;
     },
   };
 }

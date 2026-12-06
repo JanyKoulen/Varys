@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { clipboardHidden as x11ClipboardHidden } from "./x11.js";
 
 // What the user has in front of them on this computer's screen, read the moment it is asked
 // for and kept nowhere: the app in front, its window's title and document or page, the text
@@ -176,21 +177,6 @@ export function parseFocus(printed: string): ScreenFocus | undefined {
   };
 }
 
-/**
- * Clipboard types that mark a password manager's copy on Linux: KeePassXC and KDE's
- * `x-kde-passwordManagerHint`. Text with one of them is never read.
- */
-export const hiddenLinuxClipboardTypes: readonly string[] = ["x-kde-passwordManagerHint"];
-
-/** The window's title from `xprop -id <window> _NET_WM_NAME WM_NAME`, the UTF-8 one first. */
-export function parseWindowName(text: string): string | undefined {
-  for (const property of ["_NET_WM_NAME", "WM_NAME"]) {
-    const match = new RegExp(`^${property}\\([^)]*\\) = "((?:[^"\\\\]|\\\\.)*)"`, "m").exec(text);
-    if (match?.[1] !== undefined) return match[1].replace(/\\(.)/g, "$1");
-  }
-  return undefined;
-}
-
 /** A number that changes when the text does, standing in for a change count X doesn't keep. */
 function textMark(text: string): number {
   let mark = 0;
@@ -204,8 +190,8 @@ function textMark(text: string): number {
 export interface LinuxReadings {
   /** The app in front, from its window's class. */
   app?: string;
-  /** What `xprop -id <window> _NET_WM_NAME WM_NAME` printed. */
-  names?: string;
+  /** Its window's title. */
+  window?: string;
   /** The primary selection: on X, the text selected now. */
   primary?: string;
   /** The clipboard's types, one a line, from `xclip -o -selection clipboard -t TARGETS`. */
@@ -219,16 +205,12 @@ export interface LinuxReadings {
  * selection, so any app's selection can be read without asking the app.
  */
 export function linuxFocus(readings: LinuxReadings): ScreenFocus {
-  const types = (readings.targets ?? "").split("\n").map((type) => type.trim());
-  const hidden = types.some((type) => hiddenLinuxClipboardTypes.includes(type));
   const selection = someText(readings.primary);
-  const clipboard = hidden ? undefined : someText(readings.clipboard);
+  // Checked here too, so a password never passes even if it was read.
+  const clipboard = x11ClipboardHidden(readings.targets) ? undefined : someText(readings.clipboard);
   return {
     app: oneLine(readings.app, 120),
-    window: oneLine(
-      readings.names === undefined ? undefined : parseWindowName(readings.names),
-      300,
-    ),
+    window: oneLine(readings.window, 300),
     selection,
     selectionLength: selection === undefined ? undefined : readings.primary?.length,
     clipboard,

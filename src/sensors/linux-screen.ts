@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { type FrontWindow, ScreenError, type ScreenHands } from "./screen-control.js";
+import { linuxDisplay } from "./x11.js";
 
 // Linux's hands for screen-control.ts, through xdotool on an X11 desktop: keys, typing,
 // scrolling and bringing an app's window to the front. Reading what a window shows needs the
@@ -122,10 +123,11 @@ export function createLinuxScreen(options: LinuxScreenOptions = {}): ScreenHands
       ));
 
   const xdotool = async (args: readonly string[]): Promise<string> => {
-    if ((env.DISPLAY ?? "") === "") {
+    const display = linuxDisplay(env);
+    if (display !== "x11") {
       throw new ScreenError(
         "unsupported",
-        env.WAYLAND_DISPLAY === undefined
+        display === undefined
           ? "There is no desktop to act on here; tell the user, or do it another way."
           : "Acting on the screen needs an X11 session; Wayland doesn't let other programs press keys. Tell the user, or do it another way.",
       );

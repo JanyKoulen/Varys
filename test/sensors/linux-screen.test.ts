@@ -97,6 +97,12 @@ describe("createLinuxScreen", () => {
       env: { WAYLAND_DISPLAY: "wayland-0" },
     });
     await expect(wayland.keys("a", [], 1)).rejects.toThrow(/Wayland/);
+    // Its DISPLAY is for its X apps only: keys sent there would miss the Wayland window in front.
+    const xwayland = createLinuxScreen({
+      run: fakeRun().run,
+      env: { DISPLAY: ":0", WAYLAND_DISPLAY: "wayland-0" },
+    });
+    await expect(xwayland.type("a")).rejects.toMatchObject({ code: "unsupported" });
     const missing = createLinuxScreen({
       env: x11,
       run: async () => {
