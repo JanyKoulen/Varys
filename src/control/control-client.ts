@@ -462,7 +462,9 @@ export function createControlClient(paths: Pick<VarysPaths, "home">): ControlCli
       await post("/emit", request, 5000);
     },
     async when(request) {
-      const { watch } = await answer(post("/when", request, 5000), whenResponseSchema);
+      // Asking the user first takes as long as a permission question.
+      const timeoutMs = request.sendOk === true ? 2 * (approveAnswerMs + askSpeakingMs) : 5000;
+      const { watch } = await answer(post("/when", request, timeoutMs), whenResponseSchema);
       return watch;
     },
     async cancelWhen(event) {

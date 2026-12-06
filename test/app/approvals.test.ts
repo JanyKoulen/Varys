@@ -117,10 +117,110 @@ describe("approvals", () => {
     expect(lines.at(-1)).toContain("answered on screen");
   });
 
+  describe("a run the user let send one message when they set its wait", () => {
+    const notes: string[] = [];
+    beforeEach(() => {
+      notes.length = 0;
+    });
+
+    function sendingRun(answer = "no") {
+      const asked: string[] = [];
+      const asks = createApprovals({
+        agents: { whose: () => undefined },
+        shelf: { task: () => {} },
+        running,
+        home: dir,
+        retryFile,
+        ask: async (question) => {
+          asked.push(question);
+          return answer;
+        },
+        spokenApprovals: true,
+        log: (line) => lines.push(line),
+        note: (line) => notes.push(line),
+        now: () => Date.now(),
+      });
+      return { asks, asked };
+    }
+
+    const text = {
+      toolName: "mcp__messages__send_message",
+      toolInput: { to: "Anna", text: "The door is open." },
+      sessionId: "s9",
+      run: "run-9",
+    };
+    const signal = new AbortController().signal;
+
+    it("sends that one without asking, then asks about a second", async () => {
+      const { asks, asked } = sendingRun();
+      asks.allowOneSend("run-9", "the wait for anna_arrived");
+      await expect(asks.approve(text, signal)).resolves.toEqual({ decision: "allow", answer: "" });
+      expect(asked).toEqual([]);
+      expect(notes).toEqual([
+        "Claude sent without asking again, as the user said when setting the wait for anna_arrived: use messages send message, to Anna",
+      ]);
+      expect(lines.at(-1)).toBe(notes[0]);
+      await expect(asks.approve(text, signal)).resolves.toMatchObject({ decision: "deny" });
+      expect(asked).toHaveLength(1);
+    });
+
+    it.each([
+      ["a payment", "mcp__wallet__pay_invoice", { to: "Anna", total: 20 }],
+      ["a send that moves money", "mcp__bank__send_money", { to: "Anna" }],
+      ["a send whose input names an amount", "mcp__chat__send", { to: "Anna", amount: 20 }],
+      ["a delete", "mcp__mail__delete_email", { id: "m1" }],
+      ["a push", "Bash", { command: "git push origin main" }],
+      ["a command", "Bash", { command: "rm -rf build" }],
+      ["a tool no send rule names", "mcp__mail__draft_email", { to: "Anna" }],
+    ])("still asks about %s, and keeps the send for later", async (_case, toolName, toolInput) => {
+      const { asks, asked } = sendingRun();
+      asks.allowOneSend("run-9", "the wait for anna_arrived");
+      const result = await asks.approve({ ...text, toolName, toolInput }, signal);
+      expect(result.decision).toBe("deny");
+      expect(asked).toHaveLength(1);
+      await expect(asks.approve(text, signal)).resolves.toMatchObject({ decision: "allow" });
+      expect(asked).toHaveLength(1);
+    });
+
+    it("asks as before in a run without it, another run, or once the run has ended", async () => {
+      const { asks, asked } = sendingRun("yes");
+      await asks.approve(text, signal);
+      const takeBack = asks.allowOneSend("run-9", "the wait for anna_arrived");
+      await asks.approve({ ...text, run: "run-10" }, signal);
+      const { run: _, ...notARun } = text;
+      await asks.approve(notARun, signal);
+      takeBack();
+      await asks.approve(text, signal);
+      expect(asked).toHaveLength(4);
+      expect(notes).toEqual([]);
+    });
+
+    it("lets a step auto mode stopped only as a message through on its retry", async () => {
+      const { asks, asked } = sendingRun();
+      asks.allowOneSend("run-9", "the wait for anna_arrived");
+      const send = {
+        toolName: "Bash",
+        toolInput: {
+          command: `osascript -e 'tell application "Messages" to send "The door is open." to buddy "Anna"'`,
+        },
+        sessionId: "s9",
+        run: "run-9",
+      };
+      const paying = { ...send, stopped: "[Payments]" };
+      await expect(asks.approve(paying, signal)).resolves.toMatchObject({ decision: "deny" });
+      expect(asked).toHaveLength(1);
+      const messaging = { ...send, stopped: "[Messaging People]" };
+      await expect(asks.approve(messaging, signal)).resolves.toMatchObject({ decision: "allow" });
+      expect(asked).toHaveLength(1);
+      await expect(asks.allowed(send)).resolves.toBe(true);
+      await asks.close();
+    });
+  });
+
   it("marks a task Varys started as waiting for approval while it asks", async () => {
     running.set("task-1", { title: "email", folder: undefined, session: () => ({}) });
     const asks = approvals(async () => "yes");
-    await asks.approve({ ...step, run: true }, new AbortController().signal);
+    await asks.approve({ ...step, run: "run-1" }, new AbortController().signal);
     expect(shelved).toEqual(["approval", "working"]);
   });
 });

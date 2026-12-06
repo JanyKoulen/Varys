@@ -86,7 +86,9 @@ function fakeClient(
     async when(request) {
       calls.push(["when", request]);
       check();
-      return { id: "w1", by: "a script", until: Date.UTC(2026, 10, 2, 18, 0), ...request };
+      // Only the user's spoken yes makes a wait's message go out unasked.
+      const { sendOk: _, ...asked } = request;
+      return { id: "w1", by: "a script", until: Date.UTC(2026, 10, 2, 18, 0), ...asked };
     },
     async now(request) {
       calls.push(["now", request]);
@@ -1261,7 +1263,7 @@ describe("varys commands", () => {
       });
     });
 
-    it("marks a run Varys started", async () => {
+    it("passes the id of a run Varys started, so Varys knows which run asks", async () => {
       const { client, calls } = fakeClient();
       await exec(["approve"], {
         client,
@@ -1269,7 +1271,7 @@ describe("varys commands", () => {
         env: { VARYS_RUN: "run-1" },
         answered: notYet,
       });
-      expect(calls[0]?.[1]).toMatchObject({ run: true });
+      expect(calls[0]?.[1]).toMatchObject({ run: "run-1" });
     });
 
     it("says no, and why, when an unclear answer comes in a run Varys started", async () => {
@@ -1569,6 +1571,30 @@ describe("varys commands", () => {
         ["when", { event: "doorbell", action: "Text Anna that the door is open.", by: "a script" }],
         ["when", { event: "doorbell", action: "Text Anna that the door is open.", by: "a script" }],
       ]);
+    });
+
+    it("asks Varys to ask the user now whether the action's message may go out then", async () => {
+      const { client, calls } = fakeClient();
+      const act = ["when", "anna_arrived", "--action", "Text Anna that the door is open."];
+      const result = await exec([...act, "--send-ok"], { client });
+      expect(result.code).toBe(0);
+      // The fake Varys gave no yes.
+      expect(result.out).toContain("Without a yes, its message is asked about when it happens.");
+      expect(calls).toEqual([
+        [
+          "when",
+          {
+            event: "anna_arrived",
+            action: "Text Anna that the door is open.",
+            sendOk: true,
+            by: "a script",
+          },
+        ],
+      ]);
+      expect((await exec(["when", "doorbell", "--say", "hi", "--send-ok"], { client })).code).toBe(
+        2,
+      );
+      expect(calls).toHaveLength(1);
     });
 
     it("lists what Varys waits for", async () => {

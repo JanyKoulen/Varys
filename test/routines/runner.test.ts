@@ -143,11 +143,13 @@ describe("routine runner", () => {
     const about = "what Claude asked Varys to do when person_entered happens";
 
     const run = await runner.runOnce(once, entered, about);
-    await runner.runOnce(once, entered, about);
+    // With the id the caller gave it, e.g. so a send its wait allows is known by it.
+    await runner.runOnce(once, entered, about, "run-given");
 
     expect(run.spoken).toBe("Welcome back, alex.");
     expect(runs).toHaveLength(2);
     expect(agent.requests[0]?.tools).toEqual([{ kind: "user" }]);
+    expect(agent.requests[1]?.runId).toBe("run-given");
     expect(agent.requests[0]?.prompt).toContain("Routine instructions:\nWelcome me back.");
     expect(seenFrames).toEqual(["jpeg-bytes", "jpeg-bytes"]);
     // The event is the bus's to note; the runner notes the run.

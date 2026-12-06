@@ -40,6 +40,9 @@ export const command: Command = {
       const parsed = permissionRequestSchema.safeParse(JSON.parse((await readStdin()) || "null"));
       if (!parsed.success) return 0;
       const request = parsed.data;
+      // A run Varys started, by its id: Varys knows what that run may do, such as send one
+      // message the user already said yes to.
+      const run = env.VARYS_RUN || undefined;
       // Found in the whole command: Varys gets a long one cut short.
       const command = isShellTool(request.tool_name) ? request.tool_input.command : undefined;
       const programs =
@@ -54,7 +57,7 @@ export const command: Command = {
           stopped: request.reason ?? "",
           ...named,
           folder: request.cwd,
-          ...(env.VARYS_RUN === undefined ? {} : { run: true }),
+          ...(run === undefined ? {} : { run }),
         });
         result = retryOutput(decision);
         return 0;
@@ -79,7 +82,7 @@ export const command: Command = {
           sessionId: request.session_id,
           folder: request.cwd,
           ...named,
-          ...(env.VARYS_RUN === undefined ? {} : { run: true }),
+          ...(run === undefined ? {} : { run }),
         },
         onScreen.signal,
       );

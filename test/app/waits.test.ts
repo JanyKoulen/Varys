@@ -181,6 +181,143 @@ describe("waits", () => {
     await after.saved();
   });
 
+  describe("with send_ok", () => {
+    const textAnna = {
+      event: "anna_arrived",
+      action: "Text Anna that the door is open",
+      sendOk: true,
+      by: "Claude",
+    };
+
+    function asking(answers: string[], asked: string[]): Partial<WaitsParts> {
+      return {
+        people: () => ["Anna"],
+        ask: async (question) => {
+          asked.push(question);
+          return answers.shift() ?? "";
+        },
+      };
+    }
+
+    it("asks the user now, and only their yes lets the message go out then unasked, even after a restart", async () => {
+      const asked: string[] = [];
+      const lines: string[] = [];
+      const before = createWaits({ ...partsFor([], lines), ...asking(["yes, go ahead"], asked) });
+      const watch = await before.when(textAnna);
+      expect(asked).toEqual([
+        "When Anna gets here, I'll do this: Text Anna that the door is open. Should that message go out then without asking you again?",
+      ]);
+      expect(watch.sendOk).toBe(true);
+      expect(lines).toContain(
+        "asked whether its message may go out unasked when anna_arrived happens: the user said yes",
+      );
+      await before.saved();
+      expect(JSON.parse(await readFile(file, "utf8"))[0]).toMatchObject({ sendOk: true });
+
+      const sent: (string | undefined)[] = [];
+      const acted: { routine: Routine; event: VarysEvent; about: string }[] = [];
+      const after = createWaits({
+        ...partsFor([], [], acted),
+        act: async (routine, event, about, sendOk) => {
+          acted.push({ routine, event, about });
+          sent.push(sendOk);
+        },
+      });
+      after.happened({ ...doorbell, name: "anna_arrived", source: "camera" });
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      expect(sent).toEqual(["the wait for anna_arrived"]);
+      expect(acted[0]?.routine.instructions).toContain(
+        "the user said yes out loud to the one message these instructions describe going out then without asking them again",
+      );
+      expect(acted[0]?.routine.instructions).toContain("above all paying or ordering");
+      await after.saved();
+    });
+
+    it.each([
+      ["a no", ["no, ask me first"], 1, "the user said no"],
+      ["no answer", ["", ""], 2, "no clear answer, so it will be asked then"],
+      ["a mumble, then nothing", ["hmm", ""], 2, "no clear answer, so it will be asked then"],
+    ])("keeps the wait without it after %s", async (_case, answers, questions, outcome) => {
+      const asked: string[] = [];
+      const lines: string[] = [];
+      const acted: { routine: Routine; event: VarysEvent; about: string }[] = [];
+      const sent: (string | undefined)[] = [];
+      const waits = createWaits({
+        ...partsFor([], lines, acted),
+        ...asking([...answers], asked),
+        act: async (routine, event, about, sendOk) => {
+          acted.push({ routine, event, about });
+          sent.push(sendOk);
+        },
+      });
+      const watch = await waits.when(textAnna);
+      expect(asked).toHaveLength(questions);
+      expect(watch.sendOk).toBeUndefined();
+      expect(watch.action).toBe("Text Anna that the door is open");
+      expect(lines).toContain(
+        `asked whether its message may go out unasked when anna_arrived happens: ${outcome}`,
+      );
+      waits.happened({ ...doorbell, name: "anna_arrived", source: "camera" });
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      expect(sent).toEqual([undefined]);
+      expect(acted[0]?.routine.instructions).not.toContain("without asking them again");
+      await waits.saved();
+    });
+
+    it("can't be given without asking: no way to ask is no yes", async () => {
+      const waits = waitsFor();
+      const watch = await waits.when(textAnna);
+      expect(watch.sendOk).toBeUndefined();
+      await waits.saved();
+    });
+
+    it("doesn't ask once the caller has hung up", async () => {
+      const asked: string[] = [];
+      const waits = createWaits({ ...partsFor([], []), ...asking(["yes"], asked) });
+      const gone = new AbortController();
+      gone.abort();
+      const watch = await waits.when(textAnna, gone.signal);
+      expect(asked).toEqual([]);
+      expect(watch.sendOk).toBeUndefined();
+      await waits.saved();
+    });
+
+    it("needs an action short enough to read out, and asks nothing otherwise", async () => {
+      const asked: string[] = [];
+      const waits = createWaits({ ...partsFor([], []), ...asking(["yes"], asked) });
+      await expect(
+        waits.when({ event: "doorbell", say: "Door.", sendOk: true, by: "Claude" }),
+      ).rejects.toThrow("send_ok goes with an action");
+      await expect(
+        waits.when({ ...textAnna, action: `Text Anna ${"that the door is open ".repeat(20)}` }),
+      ).rejects.toThrow("at most 300 characters");
+      await expect(waits.when({ ...textAnna, event: "Bad Name" })).rejects.toThrow();
+      expect(asked).toEqual([]);
+      expect(waits.events()).toEqual([]);
+    });
+
+    it("says what it waits for in plain words", async () => {
+      const asked: string[] = [];
+      const waits = createWaits({
+        ...partsFor([], []),
+        ...asking(["yes", "yes", "yes"], asked),
+        sounds: {
+          heardAs: (name) => (name === "doorbell" ? "Doorbell" : undefined),
+          soundsNear: () => [],
+        },
+      });
+      await waits.when({ ...textAnna, event: "doorbell" });
+      await waits.when({ ...textAnna, event: "person_entered" });
+      await waits.when({ ...textAnna, event: "build_failed" });
+      expect(asked.map((question) => question.split(",")[0])).toEqual([
+        "When I hear the doorbell",
+        "When someone comes in",
+        "When build failed happens",
+      ]);
+      await waits.saved();
+    });
+  });
+
   it("waits for someone coming in to act as a routine on person_entered would", async () => {
     const acted: { routine: Routine; event: VarysEvent; about: string }[] = [];
     const waits = waitsFor([], [], acted);

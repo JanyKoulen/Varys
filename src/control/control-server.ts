@@ -124,8 +124,11 @@ export interface ControlHandlers {
   notify(source: string, message: string): Promise<void>;
   /** Publishes a custom event; rejects a name Varys can't use. */
   emit(request: { name: string; data?: string; source?: string; deviceId?: string }): Promise<void>;
-  /** Waits once for an event; rejects one Varys can't wait for. */
-  when(request: WhenRequest): Promise<WatchState>;
+  /**
+   * Waits once for an event; rejects one Varys can't wait for. With `sendOk` it first asks the
+   * user out loud, until `signal` aborts, e.g. the caller hung up.
+   */
+  when(request: WhenRequest, signal?: AbortSignal): Promise<WatchState>;
   /** What Varys is waiting for. */
   watches(): Promise<WatchState[]>;
   /** Stops waiting for an event; resolves with what it stopped, empty when it waited for none. */
@@ -420,8 +423,8 @@ function routes(handlers: ControlHandlers, views: Set<ServerResponse>): Record<s
       await handlers.notify(source, message);
       return done;
     }),
-    "/when": route(whenRequestSchema, async (request) => ({
-      watch: await theirs(() => handlers.when(request)),
+    "/when": route(whenRequestSchema, async (request, { hungUp }) => ({
+      watch: await theirs(() => handlers.when(request, hungUp)),
     })),
     // A caller that hangs up, e.g. its run ended, stops the watch.
     "/observe": route(observeRequestSchema, ({ place, screen, seconds, frames }, { hungUp }) => {

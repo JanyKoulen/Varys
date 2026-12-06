@@ -62,11 +62,25 @@ describe("watches", () => {
           by: "Claude",
           until,
         },
-        { event: "person_entered", action: " Text Anna  the door is open. ", by: "Claude", until },
+        {
+          event: "person_entered",
+          action: " Text Anna  the door is open. ",
+          sendOk: true,
+          by: "Claude",
+          until,
+        },
       ]),
     ).toBe(
-      "Waiting once for: doorbell (for Claude, then: Check the camera and tell me if it's…, until 22:10); person_entered (for Claude, then: Text Anna the door is open., until 22:10). The when tool with cancel stops one.",
+      "Waiting once for: doorbell (for Claude, then: Check the camera and tell me if it's…, until 22:10); person_entered (for Claude, then: Text Anna the door is open., its message going out without asking again, until 22:10). The when tool with cancel stops one.",
     );
+  });
+
+  it("keeps the user's yes to a wait's message when the same wait is asked for again", () => {
+    const { watches } = harness();
+    const wait = { event: "doorbell", action: "Text Anna.", by: "Claude", withinMs: 3_600_000 };
+    watches.add({ ...wait, sendOk: true });
+    expect(watches.add(wait).sendOk).toBe(true);
+    expect(watches.list()).toHaveLength(1);
   });
 
   it("fires once for the event it waits for", () => {

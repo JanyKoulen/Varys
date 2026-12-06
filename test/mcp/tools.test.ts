@@ -192,6 +192,62 @@ describe("Varys's MCP tools", () => {
     });
   });
 
+  it("asks Varys to ask the user once now about a message the action sends, and says what they said", async () => {
+    const spoken = { ...userSession, userSession: false };
+    const args = {
+      event: "anna_arrived",
+      action: "Text Anna that the door is open.",
+      send_ok: true,
+    };
+    for (const [yes, said] of [
+      [true, "The user said yes, so its one message goes out then without asking again"],
+      [false, "The user didn't say yes, so the message is asked out loud when it happens"],
+    ] as const) {
+      const asked: WhenRequest[] = [];
+      const client = {
+        async when(request: WhenRequest) {
+          asked.push(request);
+          const { sendOk: _, ...wait } = request;
+          return { id: "w1", by: "Claude", until: 0, ...wait, ...(yes ? { sendOk: true } : {}) };
+        },
+      } as unknown as ControlClient;
+      const result = await callTool(client, "when", args, spoken);
+      expect(asked).toEqual([
+        {
+          event: "anna_arrived",
+          action: "Text Anna that the door is open.",
+          sendOk: true,
+          by: "Claude",
+        },
+      ]);
+      expect(result.content[0]).toMatchObject({ text: expect.stringContaining(said) });
+    }
+  });
+
+  it("takes send_ok only with a short action", async () => {
+    const { asked, client } = waiting();
+    const spoken = { ...userSession, userSession: false };
+    const alone = await callTool(
+      client,
+      "when",
+      { event: "doorbell", say: "Door.", send_ok: true },
+      spoken,
+    );
+    expect(alone.isError).toBe(true);
+    expect(alone.content[0]).toMatchObject({
+      text: expect.stringContaining("goes with an action"),
+    });
+    const long = await callTool(
+      client,
+      "when",
+      { event: "doorbell", action: "Text Anna. ".repeat(40), send_ok: true },
+      spoken,
+    );
+    expect(long.isError).toBe(true);
+    expect(long.content[0]).toMatchObject({ text: expect.stringContaining("at most 300") });
+    expect(asked).toEqual([]);
+  });
+
   it("refuses something to do then from a run granted less than the user's own tools", async () => {
     const { asked, client } = waiting();
     const narrow = { ...userSession, userSession: false, userTools: false };

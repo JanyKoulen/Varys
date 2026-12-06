@@ -59,7 +59,8 @@ function fakeClient(fail = false) {
     },
     async when(request) {
       calls.push(["when", request]);
-      return { id: "w1", by: "Claude", until: Date.now() + 3_600_000, ...request };
+      const { sendOk: _, ...asked } = request;
+      return { id: "w1", by: "Claude", until: Date.now() + 3_600_000, ...asked };
     },
     async now(request) {
       calls.push(["now", request]);

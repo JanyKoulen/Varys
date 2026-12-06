@@ -90,8 +90,8 @@ export const approveRequestSchema = z.object({
   toolInput: z.record(z.string(), z.unknown()).default({}),
   sessionId: z.string().min(1).max(200).optional(),
   folder: z.string().min(1).max(1024).optional(),
-  /** A run Varys started itself. */
-  run: z.boolean().optional(),
+  /** The id of a run Varys started itself (its VARYS_RUN). */
+  run: z.string().min(1).max(200).optional(),
   /** Auto mode already stopped the step, for this reason; a yes lets Claude try it again. */
   stopped: z.string().max(4000).optional(),
   /**
@@ -210,6 +210,8 @@ export const emitRequestSchema = z.object({
 });
 /** The longest action a wait keeps: instructions for one run, not a routine file. */
 export const maxActionLength = 1000;
+/** The longest action whose message may go out unasked: the user hears all of it first. */
+export const maxSendOkActionLength = 300;
 /**
  * Wait once for an event, then say a line, tell the session that asked and run what it was asked
  * to do then.
@@ -221,6 +223,11 @@ export const whenRequestSchema = z.object({
   place: z.string().min(1).max(64).optional(),
   say: z.string().min(1).max(300).optional(),
   action: z.string().trim().min(1).max(maxActionLength).optional(),
+  /**
+   * With `action`: Varys asks the user out loud now whether the message it sends may go out then
+   * without asking again. Only their clear yes marks the wait `sendOk`.
+   */
+  sendOk: z.boolean().optional(),
   withinMs: z
     .number()
     .int()
@@ -240,6 +247,8 @@ export const watchSchema = z.object({
   place: z.string().optional(),
   say: z.string().optional(),
   action: z.string().optional(),
+  /** The user said yes out loud to the action's one message going out without asking again. */
+  sendOk: z.literal(true).optional(),
   agent: agentInfoSchema.optional(),
   by: z.string(),
   until: z.number(),

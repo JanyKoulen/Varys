@@ -78,9 +78,10 @@ export interface RoutineRunner {
   /**
    * Runs a routine that isn't one of the loaded ones, once, for an event that already happened:
    * no matching and no cooldown, e.g. what a wait was asked to do when it fires. `about` names
-   * the run in the recent events. Resolves once it has run.
+   * the run in the recent events. `runId` is the run's id, its VARYS_RUN, when the caller needs
+   * to know it. Resolves once it has run.
    */
-  runOnce(routine: Routine, event: VarysEvent, about: string): Promise<RoutineRun>;
+  runOnce(routine: Routine, event: VarysEvent, about: string, runId?: string): Promise<RoutineRun>;
   /** Handles every event published on the bus. */
   attach(bus: EventBus): Unsubscribe;
   /**
@@ -194,7 +195,11 @@ export function createRoutineRunner(options: RoutineRunnerOptions): RoutineRunne
       : reply;
   }
 
-  async function runRoutine(routine: Routine, event: VarysEvent): Promise<RoutineRun> {
+  async function runRoutine(
+    routine: Routine,
+    event: VarysEvent,
+    givenRunId?: string,
+  ): Promise<RoutineRun> {
     const agent = options.agentFor(routine.agent);
     if (agent === undefined) {
       return failedRun(routine, event, {
@@ -206,8 +211,9 @@ export function createRoutineRunner(options: RoutineRunnerOptions): RoutineRunne
     }
 
     options.onStart?.(routine, agent.name);
-    const started = warm.take(routine, agent.name);
-    const runId = started?.runId ?? newRunId();
+    // An agent started early has an id of its own, so a run whose id is given starts afresh.
+    const started = givenRunId === undefined ? warm.take(routine, agent.name) : undefined;
+    const runId = givenRunId ?? started?.runId ?? newRunId();
     let frame: Awaited<ReturnType<typeof captureFrame>>;
     const devices = frameDevices(routine, event);
     for (const [index, device] of devices.entries()) {
@@ -307,7 +313,12 @@ export function createRoutineRunner(options: RoutineRunnerOptions): RoutineRunne
     return tracked(runAll(event));
   }
 
-  async function runOnce(routine: Routine, event: VarysEvent, about: string): Promise<RoutineRun> {
+  async function runOnce(
+    routine: Routine,
+    event: VarysEvent,
+    about: string,
+    runId?: string,
+  ): Promise<RoutineRun> {
     if (closing.signal.aborted) {
       return failedRun(routine, event, {
         ok: false,
@@ -316,7 +327,7 @@ export function createRoutineRunner(options: RoutineRunnerOptions): RoutineRunne
         detail: "Varys is stopping",
       });
     }
-    return tracked(runOne(routine, event, about, `${about} ran`));
+    return tracked(runOne(routine, event, about, `${about} ran`, runId));
   }
 
   /**
@@ -328,13 +339,14 @@ export function createRoutineRunner(options: RoutineRunnerOptions): RoutineRunne
     event: VarysEvent,
     about: string,
     ran: string,
+    runId?: string,
   ): Promise<RoutineRun> {
     try {
       options.onFire?.(routine, event);
       // So "why did you say that?" or "why didn't you greet me?" can be answered, and the
       // user can be pointed at what to change.
       options.recent.recordNote(ran);
-      const run = await runRoutine(routine, event).catch((error: unknown) =>
+      const run = await runRoutine(routine, event, runId).catch((error: unknown) =>
         crashed(routine, event, error),
       );
       const outcome = runOutcome(run);

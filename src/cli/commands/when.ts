@@ -1,6 +1,6 @@
 import { parseArgs } from "node:util";
 import { userToolsVariable } from "../../agents/environment.js";
-import { maxActionLength } from "../../control/control-protocol.js";
+import { maxActionLength, maxSendOkActionLength } from "../../control/control-protocol.js";
 import { clockTime } from "../../core/clock.js";
 import { parseDuration } from "../../routines/duration.js";
 import { maxWatchMs, watchEventProblem } from "../../senses/watches.js";
@@ -22,6 +22,10 @@ export const command: Command = {
       options: [
         ["--say <line>", "What Varys says when it happens"],
         ["--action <what>", "What the default agent does then, with your own tools"],
+        [
+          "--send-ok",
+          "Varys asks you now, out loud, whether the action's message may go out then without asking again",
+        ],
         ["--place <place>", "Only there"],
         ["--within <time>", "How long to wait, e.g. 30m or 2h, at most 24h"],
         ["--cancel", "Stop waiting for that event"],
@@ -45,6 +49,7 @@ export const command: Command = {
         place: { type: "string" },
         within: { type: "string" },
         cancel: { type: "boolean" },
+        "send-ok": { type: "boolean" },
       },
     });
     const [event] = positionals;
@@ -70,7 +75,10 @@ export const command: Command = {
           const place = watch.place === undefined ? "" : ` in ${watch.place}`;
           const say = watch.say === undefined ? "" : `, says "${watch.say}"`;
           const action = watch.action === undefined ? "" : `, then: ${watch.action}`;
-          output.out(`${watch.event}${place}: for ${watch.by}${say}${action}, until ${until}`);
+          const sends = watch.sendOk === true ? " (its message goes out unasked)" : "";
+          output.out(
+            `${watch.event}${place}: for ${watch.by}${say}${action}${sends}, until ${until}`,
+          );
         }
         if (watches.length > 0) output.out("To stop waiting for one: varys when --cancel <event>");
         return 0;
@@ -87,6 +95,13 @@ export const command: Command = {
       }
       if (action !== undefined && action.length > maxActionLength) {
         output.err(`--action can be at most ${maxActionLength} characters`);
+        return 2;
+      }
+      const sendOk = values["send-ok"] === true;
+      if (sendOk && (action === undefined || action.length > maxSendOkActionLength)) {
+        output.err(
+          `--send-ok needs an --action of at most ${maxSendOkActionLength} characters, which Varys reads out to you`,
+        );
         return 2;
       }
       // What `--action` runs has the user's own tools: a run of Varys's granted less can't plant one.
@@ -106,6 +121,7 @@ export const command: Command = {
         action,
         place: values.place,
         ...(withinMs === undefined ? {} : { withinMs: Math.max(60_000, withinMs) }),
+        ...(sendOk ? { sendOk } : {}),
         by: "a script",
       });
       const until = clockTime(watch.until);
@@ -115,7 +131,12 @@ export const command: Command = {
           : watch.near !== undefined && watch.near.length > 0
             ? ` It isn't something Varys can hear or see; close ones: ${watch.near.join(", ")}.`
             : "";
-      output.out(`Waiting for ${watch.event} until ${until}.${senses}`);
+      const sends = !sendOk
+        ? ""
+        : watch.sendOk === true
+          ? " Its message goes out then without asking again."
+          : " Without a yes, its message is asked about when it happens.";
+      output.out(`Waiting for ${watch.event} until ${until}.${senses}${sends}`);
       return 0;
     } catch (error) {
       return fail(output, error);

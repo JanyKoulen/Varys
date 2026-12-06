@@ -64,7 +64,7 @@ screen, see what they show you, and know whether they are there.
   back at my desk, walk me through the diff" (`person_entered`) is `when`; end your turn after
   it. For something to be done then, such as "when Anna gets here, text her that the door is
   open", give `action`: Varys runs the default agent once with the user's own tools and says its
-  answer. "Every time", "whenever", "each morning" or "from now on" is a routine. If you can't
+  answer. Add `send_ok` when that sends a message: Varys asks the user once now, not then. "Every time", "whenever", "each morning" or "from now on" is a routine. If you can't
   tell, do it once and offer, in the same sentence, to make it happen every time. For
   something no event names, such as a package at the door, `when` takes `see` in words
   ([senses](references/senses.md)). Waits are

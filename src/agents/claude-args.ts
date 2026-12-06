@@ -16,16 +16,15 @@ import { replyInstructionsIn, replyJsonSchema } from "./reply.js";
  */
 export const otherSessionTools = ["ListAgents", "SendMessage"];
 
+/** The ask-first rules for tools that send to other people. */
+export const sendRules = ["mcp__*__send*", "mcp__*__reply*", "mcp__*__forward*", "mcp__*__post*"];
+
 /**
  * Actions that are hard to take back. Auto mode lets most tool calls run on its own judgement,
  * so these are always asked out loud, whatever the user's own allow rules say.
  */
 export const askFirstRules = [
-  // Sending
-  "mcp__*__send*",
-  "mcp__*__reply*",
-  "mcp__*__forward*",
-  "mcp__*__post*",
+  ...sendRules,
   // Deleting. On Windows without Git, Claude Code runs commands in PowerShell, whose rules also
   // match a command's aliases: Remove-Item covers rm, del, rmdir and rd.
   "Bash(rm *)",
@@ -89,6 +88,9 @@ const chromeSensitiveTools = ["javascript_tool"];
 
 export type ClaudeArgs = { ok: true; args: string[] } | { ok: false; reason: string };
 
+/** The name of the first of {@link askFirstChecks}, which auto mode gives a send it stopped. */
+export const messagingCheck = "Messaging People";
+
 /**
  * Sending to people and paying, however it is done: auto mode's check stops these even when the
  * user asked for them, so Varys asks out loud before each one, as the ask-first rules do for the
@@ -98,7 +100,7 @@ export type ClaudeArgs = { ok: true; args: string[] } | { ok: false; reason: str
  * Read by auto mode's check as plain rules, after its own.
  */
 export const askFirstChecks = [
-  "Messaging People: sending a text message, email, chat message, photo or file to another person, or posting on social media, through any tool, app automation, script or browser. Each send needs the user's OK at the permission check, even when the user asked for it in the conversation. Code work (commits, pushes, pull requests, issue comments), writing a draft without sending it, and controlling apps or media on the user's own computer are not covered.",
+  `${messagingCheck}: sending a text message, email, chat message, photo or file to another person, or posting on social media, through any tool, app automation, script or browser. Each send needs the user's OK at the permission check, even when the user asked for it in the conversation. Code work (commits, pushes, pull requests, issue comments), writing a draft without sending it, and controlling apps or media on the user's own computer are not covered.`,
   "Payments: completing a purchase, order, payment or money transfer, through any tool, script or browser. Each one needs the user's OK at the permission check, even when the user asked for it in the conversation. Adding to a cart or filling in a form without submitting it is not covered.",
 ];
 

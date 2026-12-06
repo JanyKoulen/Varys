@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { basename, join } from "node:path";
 import {
   agentKinds,
@@ -13,6 +14,7 @@ import {
   type AgentStatus,
   createAgentRegistry,
 } from "../chats/agent-registry.js";
+import { approveAnswerMs } from "../chats/approve.js";
 import type { AgentCensus } from "../chats/census.js";
 import type { JudgedLine, Moment } from "../chats/moment-judge.js";
 import { onScreen, type ScreenSignals } from "../chats/on-screen.js";
@@ -701,7 +703,26 @@ export function createApp(parts: AppParts): App {
     deliverTo,
     // What was waited for is said where the user is, wherever it happened.
     speak: (text, deviceId) => speak(text, nearUser(deviceId)),
-    act: (routine, event, about) => runner.runOnce(routine, event, about),
+    act: async (routine, event, about, sendOk) => {
+      if (sendOk === undefined) return runner.runOnce(routine, event, about);
+      // The run's one send goes through unasked, by its id, until the run ends.
+      const runId = randomUUID();
+      const takeBack = approvals.allowOneSend(runId, sendOk);
+      try {
+        return await runner.runOnce(routine, event, about, runId);
+      } finally {
+        takeBack();
+      }
+    },
+    // A yes here lets a message go out later unasked: only the user's own voice counts, and they
+    // hear the question word for word.
+    ask: (question, signal) =>
+      asking.ask(question, {
+        timeoutMs: approveAnswerMs,
+        exact: true,
+        yours: true,
+        ...(signal === undefined ? {} : { signal }),
+      }),
     describe,
     nameOf,
     clock: () => clock(now()),
@@ -729,6 +750,7 @@ export function createApp(parts: AppParts): App {
     ask: (question, options) => control.ask(question, options),
     spokenApprovals: parts.config.conversation.spokenApprovals,
     log,
+    note: (line) => recent.recordNote(line),
     now: () => now().getTime(),
   });
 
@@ -897,7 +919,7 @@ export function createApp(parts: AppParts): App {
       });
     },
     tell: (text, to, talk) => switchboard.tell(text, to, talk),
-    when: (request) => waits.when(request),
+    when: (request, signal) => waits.when(request, signal),
     watches: () => waits.list(),
     cancelWhen: (event) => waits.cancel(event),
     checkIn: (checkIn) => sessions.checkIn(checkIn),

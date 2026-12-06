@@ -6,6 +6,7 @@ import {
   maxKeyFrames,
   maxLookBackMinutes,
   maxObserveSeconds,
+  maxSendOkActionLength,
   screenRequestSchema,
 } from "../control/control-protocol.js";
 import { clockTime } from "../core/clock.js";
@@ -653,7 +654,7 @@ const when = tool({
     destructiveHint: false,
     openWorldHint: false,
   },
-  description: `Wait once for something Varys can sense, using no tokens while waiting, then act on it: "tell me when the doorbell rings", or "when I'm back at my desk, walk me through the diff" (person_entered). When it happens, Varys says the say line; in a session the user opened, it messages this session so it can carry on; and given an action, it runs the default agent once with the user's own tools to do it, e.g. "when Anna gets here, text her that the door is open" or "when the doorbell rings, check the camera and tell me if it's a delivery", and says its answer. End your turn after calling it. For every time something happens, write a routine instead (the varys skill says how). Events: person_entered (someone comes in, such as the user back at their desk), person_left (the room empties), lights_on, a sound (${soundEventNames.join(", ")}), any other everyday sound by its name in snake_case, e.g. microwave_oven, vacuum_cleaner, water_tap, printer or music (it fires when the sound starts), a sound stopping as <sound>_stopped, e.g. music_stopped, dog_barking_stopped or vacuum_cleaner_stopped for "tell me when the dog stops barking" (it fires about 30 s after the sound was last heard), an everyday thing coming into camera view as <thing>_appeared or the last one leaving as <thing>_gone, e.g. cat_appeared, car_appeared, cell_phone_gone (things the camera knows: the 79 COCO kinds such as dog, bicycle, cup, bottle, laptop, book, dining_table; an extra one coming also counts, so with one car parked a second fires car_appeared), someone whose face the user had Varys learn (learn with a name) coming into view as <name>_arrived, e.g. anna_arrived, or a custom event. For anything else a camera could show, e.g. "a package by the front door", "the garage door open" or "the oven light off", give see in a few words, with the place whose camera shows it: each time the picture there changes and settles (at most every 30 s), Varys's own agent is asked whether one frame shows it, which costs a small run each time, so prefer a free event when one fits (cat_appeared, not see "a cat"). It also looks once right away, so if it is already true you hear at once. A wait to see something is named seen_ and its words, e.g. seen_package_by_front_door. Waits belong to Varys, not to this session: they outlast it, and now lists them. When the user calls one off ("never mind the doorbell"), call when with that event and cancel: true, even if another session started it.`,
+  description: `Wait once for something Varys can sense, using no tokens while waiting, then act on it: "tell me when the doorbell rings", or "when I'm back at my desk, walk me through the diff" (person_entered). When it happens, Varys says the say line; in a session the user opened, it messages this session so it can carry on; and given an action, it runs the default agent once with the user's own tools to do it, e.g. "when Anna gets here, text her that the door is open" or "when the doorbell rings, check the camera and tell me if it's a delivery", and says its answer. Any message the action sends is asked out loud then, when the user may be out: when they asked for a message to go out then, give send_ok, and Varys asks them once now instead (paying, ordering, deleting and pushing are always asked). End your turn after calling it. For every time something happens, write a routine instead (the varys skill says how). Events: person_entered (someone comes in, such as the user back at their desk), person_left (the room empties), lights_on, a sound (${soundEventNames.join(", ")}), any other everyday sound by its name in snake_case, e.g. microwave_oven, vacuum_cleaner, water_tap, printer or music (it fires when the sound starts), a sound stopping as <sound>_stopped, e.g. music_stopped, dog_barking_stopped or vacuum_cleaner_stopped for "tell me when the dog stops barking" (it fires about 30 s after the sound was last heard), an everyday thing coming into camera view as <thing>_appeared or the last one leaving as <thing>_gone, e.g. cat_appeared, car_appeared, cell_phone_gone (things the camera knows: the 79 COCO kinds such as dog, bicycle, cup, bottle, laptop, book, dining_table; an extra one coming also counts, so with one car parked a second fires car_appeared), someone whose face the user had Varys learn (learn with a name) coming into view as <name>_arrived, e.g. anna_arrived, or a custom event. For anything else a camera could show, e.g. "a package by the front door", "the garage door open" or "the oven light off", give see in a few words, with the place whose camera shows it: each time the picture there changes and settles (at most every 30 s), Varys's own agent is asked whether one frame shows it, which costs a small run each time, so prefer a free event when one fits (cat_appeared, not see "a cat"). It also looks once right away, so if it is already true you hear at once. A wait to see something is named seen_ and its words, e.g. seen_package_by_front_door. Waits belong to Varys, not to this session: they outlast it, and now lists them. When the user calls one off ("never mind the doorbell"), call when with that event and cancel: true, even if another session started it.`,
   args: z.object({
     event: z
       .string()
@@ -683,6 +684,12 @@ const when = tool({
       .describe(
         'What Varys does when it happens, as instructions for a run that knows nothing else, e.g. "Text Anna that the front door is open." Its answer is said out loud.',
       ),
+    send_ok: z
+      .boolean()
+      .optional()
+      .describe(
+        `True only when the user asked for a message to go out then: Varys reads them the action now and asks once, and only their yes lets that one message go out without asking again. Needs an action of at most ${maxSendOkActionLength} characters.`,
+      ),
     place: z.string().min(1).max(64).optional().describe("Only in this place; omit for anywhere"),
     within_minutes: z
       .number()
@@ -709,6 +716,16 @@ const when = tool({
         true,
       );
     }
+    const sendOk = args.send_ok === true;
+    if (sendOk && args.action === undefined) {
+      return text("send_ok goes with an action: the one that sends the message.", true);
+    }
+    if (sendOk && (args.action?.trim().length ?? 0) > maxSendOkActionLength) {
+      return text(
+        `With send_ok, keep the action to a sentence or two (at most ${maxSendOkActionLength} characters): Varys reads it out to the user.`,
+        true,
+      );
+    }
     // Varys's own runs end, and some agents' sessions take no messages: only `say` or `action`
     // follows then.
     const tellable = agent !== undefined && (await takesMessages());
@@ -722,6 +739,7 @@ const when = tool({
       event,
       ...defined({ see: args.see, say: args.say, action: args.action, place: args.place }),
       ...(args.within_minutes === undefined ? {} : { withinMs: args.within_minutes * 60_000 }),
+      ...(sendOk ? { sendOk } : {}),
       ...(tellable ? { agent } : {}),
       ...defined({ by: from }),
     });
@@ -730,6 +748,11 @@ const when = tool({
       watch.action === undefined
         ? ""
         : " When it happens, Varys does the action in a run of its own and says its answer.";
+    const sends = !sendOk
+      ? ""
+      : watch.sendOk === true
+        ? " The user said yes, so its one message goes out then without asking again; anything else, such as paying, is still asked."
+        : " The user didn't say yes, so the message is asked out loud when it happens; don't ask them again now.";
     const told = tellable
       ? " This session gets a message when it happens; end your turn now instead of waiting."
       : "";
@@ -738,7 +761,7 @@ const when = tool({
         ? ""
         : " It looks once now too, so if it is already there, that comes in a minute or so.";
     return text(
-      `Waiting for ${watch.event} until ${until}.${lookout(watch)}${first}${acts}${told}`,
+      `Waiting for ${watch.event} until ${until}.${lookout(watch)}${first}${acts}${sends}${told}`,
     );
   },
 });

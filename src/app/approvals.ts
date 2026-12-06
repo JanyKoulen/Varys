@@ -1,6 +1,7 @@
 import { rm, writeFile } from "node:fs/promises";
 import { type AgentRegistry, agentName } from "../chats/agent-registry.js";
 import { approveAnswerMs, askApproval, describeToolUse } from "../chats/approve.js";
+import { isPlainSend } from "../chats/sending.js";
 import { createStoppedSteps, retryWindowMs } from "../chats/stopped-steps.js";
 import type { ControlHandlers } from "../control/control-server.js";
 import { errorMessage } from "../core/unknown.js";
@@ -8,6 +9,8 @@ import type { Shelf, TaskSession } from "../memory/shelf.js";
 
 // Permission questions asked out loud: a session's "Allow?" (Claude Code's PermissionRequest
 // hook runs `varys approve`), and a step auto mode stopped, whose yes waits for Claude's retry.
+// A run the user already let send one message, when they set the wait it does, sends that one
+// without being asked again.
 
 /** A task Varys started that is still running, so a permission it asks for marks it. */
 export interface RunningTask {
@@ -30,6 +33,8 @@ export interface ApprovalsParts {
   /** Whether the user wants these questions out loud; off leaves them on the chat's screen. */
   spokenApprovals: boolean;
   log: (line: string) => void;
+  /** Notes it in the recent events, e.g. that a message went out without asking again. */
+  note?: (line: string) => void;
   now: () => number;
 }
 
@@ -42,6 +47,12 @@ export interface Approvals {
   sessionEnded(sessionId: string): void;
   /** The user spoke to the session: a step it is stopped on next is asked about again. */
   heardFrom(sessionId: string): void;
+  /**
+   * Lets the run with this id (its VARYS_RUN) send one message without asking, as the user said
+   * when they set the wait it does, e.g. `about` "the wait for anna_arrived". The returned
+   * function takes the allowance back, used or not: call it when the run ends.
+   */
+  allowOneSend(runId: string, about: string): () => void;
   /** Removes the retry file once nothing writes it any more: a yes dies with Varys. */
   close(): Promise<void>;
 }
@@ -53,6 +64,8 @@ export function createApprovals(parts: ApprovalsParts): Approvals {
   const { agents, shelf, running, log } = parts;
   /** Permission questions still being asked, by session id, until that session moves on. */
   const asked = new Map<string, Set<AbortController>>();
+  /** Runs that may still send one message without asking, by run id: what each one is. */
+  const oneSend = new Map<string, string>();
   /** Writes and removes the file that wakes the PreToolUse hook, one change at a time. */
   let retryFile: Promise<void> = Promise.resolve();
   /** Steps auto mode stopped: a yes said to one waits here for Claude's retry. */
@@ -79,8 +92,27 @@ export function createApprovals(parts: ApprovalsParts): Approvals {
       // "backend", without the words of its first task.
       const who =
         agent?.name.split(", ")[0] ??
-        (run === true || folder === undefined ? "Claude" : agentName("Claude", folder));
+        (run !== undefined || folder === undefined ? "Claude" : agentName("Claude", folder));
       const action = describeToolUse(toolName, toolInput, programs);
+      // The user said yes to this one message when they set the wait, so it isn't asked again.
+      // Only once, and only a plain send: paying, ordering, deleting or pushing is still asked.
+      const allowance = run === undefined ? undefined : oneSend.get(run);
+      if (
+        run !== undefined &&
+        allowance !== undefined &&
+        isPlainSend({ toolName, toolInput, stopped, programs })
+      ) {
+        oneSend.delete(run);
+        if (stopped !== undefined && sessionId !== undefined) {
+          stoppedSteps.allow({ sessionId, toolName, toolInput });
+          const expiry = setTimeout(() => stoppedSteps.waiting(), retryWindowMs + 1000);
+          expiry.unref?.();
+        }
+        const line = `sent without asking again, as the user said when setting ${allowance}: ${action}`;
+        log(`${who} ${line}`);
+        parts.note?.(`${who} ${line}`);
+        return { decision: "allow", answer: "" };
+      }
       if (!parts.spokenApprovals) {
         log(`${who} asked to ${action}: not asked out loud, as spoken approvals are off`);
         return { decision: "unclear", answer: "" };
@@ -97,7 +129,7 @@ export function createApprovals(parts: ApprovalsParts): Approvals {
       }
       // A task Varys started asks too: it shows as needing the user until answered.
       const task =
-        run === true
+        run !== undefined
           ? [...running].reverse().find(([, each]) => {
               const where = each.folder ?? parts.home;
               return folder === undefined || folder === where;
@@ -139,7 +171,7 @@ export function createApprovals(parts: ApprovalsParts): Approvals {
               : "allowed, so it may try again"
             : result.decision === "deny"
               ? "not allowed"
-              : run === true || step !== undefined
+              : run !== undefined || step !== undefined
                 ? "no clear answer, so not allowed"
                 : "no clear answer, left on screen";
         log(
@@ -190,6 +222,13 @@ export function createApprovals(parts: ApprovalsParts): Approvals {
 
     heardFrom(sessionId) {
       stoppedSteps.unhush(sessionId);
+    },
+
+    allowOneSend(runId, about) {
+      oneSend.set(runId, about);
+      return () => {
+        if (oneSend.get(runId) === about) oneSend.delete(runId);
+      };
     },
 
     async close() {

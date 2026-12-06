@@ -539,7 +539,7 @@ describe("app", () => {
         toolName: "Bash",
         toolInput: { command: "gh pr view" },
         folder: "/home/alex/site",
-        run: true,
+        run: "run-1",
       },
       new AbortController().signal,
     );
@@ -1090,6 +1090,59 @@ describe("app", () => {
     expect(near).toMatchObject({ near: ["cell_phone_appeared"] });
     const own = await app.control.when({ event: "lights_on", say: "Light." });
     expect(own.near).toBeUndefined();
+  });
+
+  it("lets a wait's run send its one message unasked after the user's yes, and asks about the rest", async () => {
+    const heard = ["yes, send it", "no"];
+    let decisions: string[] = [];
+    let runId: string | undefined;
+    const { bus, tts, lines } = await setup({
+      overrides: {
+        people: () => ["Anna"],
+        listenForAnswer: async () => heard.shift() ?? "",
+        agents: {
+          "claude-code": {
+            ...fakeAgent({ ok: true, spoken: "" }, "claude-code"),
+            asksAloud: true,
+            run: async (request) => {
+              runId = request.runId;
+              const ask = (toolName: string) =>
+                app?.control.approve(
+                  { toolName, toolInput: { to: "Anna" }, run: request.runId },
+                  new AbortController().signal,
+                );
+              decisions = [
+                (await ask("mcp__messages__send_message"))?.decision ?? "",
+                (await ask("mcp__shop__checkout"))?.decision ?? "",
+                (await ask("mcp__messages__send_message"))?.decision ?? "",
+              ];
+              return { ok: true, spoken: "Told Anna." };
+            },
+          },
+        },
+      },
+    });
+    const watch = await app?.control.when({
+      event: "anna_arrived",
+      action: "Text Anna that the door is open.",
+      sendOk: true,
+      by: "Claude",
+    });
+    expect(watch?.sendOk).toBe(true);
+    expect(tts.spoken.map((spoken) => spoken.text).join(" ")).toBe(
+      "When Anna gets here, I'll do this: Text Anna that the door is open. Should that message go out then without asking you again?",
+    );
+
+    bus.publish({ type: "custom", name: "anna_arrived", source: "camera", deviceId: "phone", at });
+    await eventually(() => expect(decisions).toHaveLength(3));
+    // The send goes out unasked; checking out is asked (and the user says no), and a second
+    // send is asked too: nobody answers, which in a run is a no.
+    expect(decisions).toEqual(["allow", "deny", "unclear"]);
+    expect(runId).toBeDefined();
+    expect(lines).toContain(
+      "Claude sent without asking again, as the user said when setting the wait for anna_arrived: use messages send message, to Anna",
+    );
+    expect(app?.recent.digest()).toContain("sent without asking again");
   });
 
   it("waits for an event, then says the line and tells the session that waited", async () => {

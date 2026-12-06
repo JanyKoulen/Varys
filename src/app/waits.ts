@@ -2,7 +2,8 @@ import { readFileSync } from "node:fs";
 import { z } from "zod";
 import type { InboxResult } from "../agents/session-inbox.js";
 import type { AgentRegistry } from "../chats/agent-registry.js";
-import { watchSchema } from "../control/control-protocol.js";
+import { parseApproval } from "../chats/approve.js";
+import { maxSendOkActionLength, watchSchema } from "../control/control-protocol.js";
 import type { ControlHandlers } from "../control/control-server.js";
 import { placeOf, reservedEventNames, timestampNow, type VarysEvent } from "../core/events.js";
 import { writePrivateFile } from "../core/files.js";
@@ -13,13 +14,23 @@ import { stoppedSound } from "../core/sounds.js";
 import { errorCode, errorMessage } from "../core/unknown.js";
 import type { Routine, Trigger } from "../routines/routine.js";
 import { createSightings, type Sighting } from "../senses/sightings.js";
-import { createWatches, defaultWatchMs, type Watch, watchMessage } from "../senses/watches.js";
+import {
+  createWatches,
+  defaultWatchMs,
+  type Watch,
+  watchEventProblem,
+  watchMessage,
+} from "../senses/watches.js";
 import type { Places } from "../server/places.js";
 
 // "Tell me when the doorbell rings": an agent or a script waits once for something Varys can
 // sense. Nothing runs and no tokens are used until it happens; then Varys says the line it was
 // given, tells the session that waited, and runs what it was asked to do then as a routine of
 // its own, once. src/senses/watches.ts keeps the list.
+//
+// "When Anna gets here, text her the door's open": the run's send would be asked out loud then,
+// and with the user out nobody answers. Asked for (`sendOk`), Varys asks the user now instead,
+// and only their spoken yes lets that one message go out unasked (src/app/approvals.ts).
 
 /** How long the run a wait starts may take: as long as a spoken request's. */
 const actionTimeoutMs = 5 * 60_000;
@@ -40,9 +51,15 @@ export interface WaitsParts {
   /**
    * Runs a wait's action as a routine, once, for the event that fired it. Its greeting, the
    * wait's line, is said the moment it starts, and what it answers after, as a routine's is.
-   * `about` names it in the recent events.
+   * `about` names it in the recent events. With `sendOk`, the wait the user let send its one
+   * message unasked, e.g. "the wait for anna_arrived", the run may send once without asking.
    */
-  act: (routine: Routine, event: VarysEvent, about: string) => Promise<unknown>;
+  act: (routine: Routine, event: VarysEvent, about: string, sendOk?: string) => Promise<unknown>;
+  /**
+   * Asks the user out loud, word for word, and resolves with their answer in their own voice, ""
+   * for none. Unset, Varys can't ask, so no wait's message goes out unasked.
+   */
+  ask?: (question: string, signal?: AbortSignal) => Promise<string>;
   /** The event as the log says it. */
   describe: (event: VarysEvent) => string;
   nameOf: (deviceId: string) => string;
@@ -91,16 +108,21 @@ function happening(watch: Pick<Watch, "event" | "see">): string {
   return watch.see === undefined ? `${watch.event} happens` : `it sees ${watch.see}`;
 }
 
+/** What the run of a wait the user let send its message is told. */
+const sendOkNote =
+  "When this wait was set, the user said yes out loud to the one message these instructions describe going out then without asking them again, so send that message, once, without asking. Anything else that needs their yes, above all paying or ordering, and also deleting, pushing or a second message, still needs it out loud.";
+
 /**
  * A wait's action as a routine: the default agent with the user's own tools, a camera frame from
  * where it happened, and the wait's place for what happens nowhere in particular. Only a caller
  * that already has the user's own tools may give one (src/mcp/tools.ts, `varys when`).
  */
 export function actionRoutine(watch: Watch & { action: string }): Routine {
+  const asked = `Earlier, ${watch.by} asked Varys to do this once when ${happening(watch)}, and it just did:\n${watch.action}`;
   return {
     name: `when-${watch.event}-${watch.id}`,
     trigger: triggerFor(watch.event),
-    instructions: `Earlier, ${watch.by} asked Varys to do this once when ${happening(watch)}, and it just did:\n${watch.action}`,
+    instructions: watch.sendOk === true ? `${asked}\n\n${sendOkNote}` : asked,
     tools: [{ kind: "user" }],
     attachFrame: {},
     ...(watch.place === undefined ? {} : { place: watch.place }),
@@ -110,6 +132,30 @@ export function actionRoutine(watch: Watch & { action: string }): Routine {
     timeoutMs: actionTimeoutMs,
     enabled: true,
   };
+}
+
+/** When it happens, in words the user knows: "When Anna gets here", "When I hear the doorbell". */
+function momentWords(watch: Pick<Watch, "event" | "see">, parts: WaitsParts): string {
+  const { event, see } = watch;
+  if (see !== undefined) return `When I see ${see}`;
+  if (event === "person_entered") return "When someone comes in";
+  if (event === "person_left") return "When the room empties";
+  const person = parts.people?.().find((name) => personArrivedEvent(name) === event);
+  if (person !== undefined) return `When ${person} gets here`;
+  const sees = objectEventWords(event);
+  if (sees !== undefined) return `When I see ${sees}`;
+  const hears = parts.sounds?.heardAs(event);
+  if (hears !== undefined) return `When I hear the ${hears.toLowerCase()}`;
+  const sound = stoppedSound(event);
+  const stops = sound === undefined ? undefined : parts.sounds?.heardAs(sound);
+  if (stops !== undefined) return `When the ${stops.toLowerCase()} stops`;
+  return `When ${event.replace(/[_-]+/g, " ")} happens`;
+}
+
+/** A sentence, ending as one does, for saying out loud. */
+function sentence(text: string): string {
+  const said = text.trim().replace(/\s+/g, " ");
+  return /[.!?]$/.test(said) ? said : `${said}.`;
 }
 
 /** The waits kept in `file`, or none when there is no file or it can't be read. */
@@ -231,6 +277,40 @@ export function createWaits(parts: WaitsParts): Waits {
     return (thingFirst ? [...things, ...sounds] : [...sounds, ...things]).slice(0, 3);
   }
 
+  /**
+   * Asks the user out loud whether the message a wait's action sends may go out then without
+   * asking them again, once more if the answer is unclear. Only a clear yes is a yes.
+   */
+  async function sendOkAsked(
+    watch: Pick<Watch, "event" | "see">,
+    action: string,
+    signal: AbortSignal | undefined,
+  ): Promise<boolean> {
+    const ask = parts.ask;
+    if (ask === undefined) {
+      log(`couldn't ask whether its message may go out unasked when ${happening(watch)}`);
+      return false;
+    }
+    const questions = [
+      `${momentWords(watch, parts)}, I'll do this: ${sentence(action)} Should that message go out then without asking you again?`,
+      "Just to check: should that message go out then without asking you again? Yes or no?",
+    ];
+    let decision = "unclear";
+    for (const question of questions) {
+      if (signal?.aborted === true) break;
+      decision = parseApproval(await ask(question, signal));
+      if (decision !== "unclear") break;
+    }
+    const outcome =
+      decision === "allow"
+        ? "the user said yes"
+        : decision === "deny"
+          ? "the user said no"
+          : "no clear answer, so it will be asked then";
+    log(`asked whether its message may go out unasked when ${happening(watch)}: ${outcome}`);
+    return decision === "allow";
+  }
+
   /** What was waited for happened: say the line, tell the session that waited, and act. */
   async function keep(watch: Watch, event: VarysEvent): Promise<void> {
     const where = placeOf(event) ?? watch.place;
@@ -250,6 +330,7 @@ export function createWaits(parts: WaitsParts): Waits {
             actionRoutine({ ...watch, action: watch.action }),
             event,
             `what ${watch.by} asked Varys to do when ${happening(watch)}`,
+            watch.sendOk === true ? `the wait for ${watch.event}` : undefined,
           );
     // Said now and as asked: it is about this moment, whoever is in the room. A run says it
     // itself, as its greeting.
@@ -267,7 +348,7 @@ export function createWaits(parts: WaitsParts): Waits {
   }
 
   return {
-    async when(request) {
+    async when(request, signal) {
       // By its id or its name, as `now` shows places and the other senses take them.
       const known = parts.places?.list();
       const wanted = request.place?.toLowerCase();
@@ -288,6 +369,22 @@ export function createWaits(parts: WaitsParts): Waits {
           ? lookoutFor(request.event)
           : `looking for ${see} in ${parts.nameOf(lookIn)} each time the picture there changes`;
       const near = lookout === undefined ? namesNear(request.event) : [];
+      // Only the user's own yes, said now, lets the message go out unasked then.
+      let sendOk = false;
+      if (request.sendOk === true) {
+        const action = request.action;
+        if (action === undefined) {
+          throw new Error("send_ok goes with an action: the message the action sends.");
+        }
+        if (action.length > maxSendOkActionLength) {
+          throw new Error(
+            `With send_ok, keep the action to a sentence or two (at most ${maxSendOkActionLength} characters): Varys reads it out to the user.`,
+          );
+        }
+        const problem = watchEventProblem(request.event);
+        if (problem !== undefined) throw new Error(problem);
+        sendOk = await sendOkAsked({ event: request.event, see }, action, signal);
+      }
       const watch = watches.add({
         event: request.event,
         lookout,
@@ -296,6 +393,7 @@ export function createWaits(parts: WaitsParts): Waits {
         place,
         say: request.say,
         action: request.action,
+        ...(sendOk ? { sendOk: true as const } : {}),
         agent: request.agent,
         by,
         withinMs: request.withinMs ?? defaultWatchMs,
@@ -303,7 +401,12 @@ export function createWaits(parts: WaitsParts): Waits {
       const hours = Math.round(((watch.until - parts.now()) / 3_600_000) * 10) / 10;
       const where = watch.place === undefined ? "" : ` in ${parts.nameOf(watch.place)}`;
       const senses = lookout === undefined ? "" : ` (${lookout})`;
-      const acts = watch.action === undefined ? "" : ", to act then";
+      const acts =
+        watch.action === undefined
+          ? ""
+          : watch.sendOk === true
+            ? ", to act then and send its message without asking again"
+            : ", to act then";
       log(`waiting for ${watch.event}${senses}${where} for ${by}${acts}, up to ${hours} h`);
       // It may be there already: the first look asks at once, whatever the picture.
       if (see !== undefined) void look();
