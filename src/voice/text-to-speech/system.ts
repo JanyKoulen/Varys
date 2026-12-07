@@ -1,8 +1,8 @@
-import { execFile } from "node:child_process";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AudioChunk, AudioStream, TextToSpeech } from "../../core/providers.js";
+import { runProgram } from "../../core/run.js";
 
 /** A program that speaks a line into a WAV file: the voice built into the computer. */
 export interface SystemVoiceCommand {
@@ -42,12 +42,9 @@ export function systemVoiceCommands(platform: NodeJS.Platform = process.platform
 
 type Run = (program: string, args: string[], signal?: AbortSignal) => Promise<void>;
 
-const run: Run = (program, args, signal) =>
-  new Promise((resolve, reject) => {
-    execFile(program, args, { timeout: 30_000, ...(signal ? { signal } : {}) }, (error) =>
-      error ? reject(error) : resolve(),
-    );
-  });
+const run: Run = async (program, args, signal) => {
+  await runProgram(program, args, { timeout: 30_000, signal });
+};
 
 /** The PCM16 samples of a WAV file; throws for anything else. */
 export function readWav(bytes: Uint8Array): AudioChunk {

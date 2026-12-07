@@ -1,16 +1,13 @@
-import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFile, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { promisify } from "node:util";
-import { errorMessage, isRecord } from "../core/unknown.js";
+import { ProgramError, runProgram } from "../core/run.js";
+import { errorMessage } from "../core/unknown.js";
 
 // Building Varys's small Swift programs on a Mac: the audio helper (mac-audio.ts) and the camera
 // helper (webcam.ts). Each is built from its source in native/ with the Mac's own Swift compiler,
 // the first time and again whenever its source changes, so Varys ships no binaries.
-
-const run = promisify(execFile);
 
 /** A helper's source in native/, e.g. "mac-camera.swift". */
 function swiftSource(file: string): string {
@@ -27,7 +24,7 @@ export async function swiftHelperPath(binDir: string, file: string, name: string
 /** Why the Swift compiler can't be used here, or undefined when it can. */
 export async function swiftCompilerMissing(): Promise<string | undefined> {
   try {
-    await run("xcrun", ["--find", "swiftc"]);
+    await runProgram("xcrun", ["--find", "swiftc"]);
     return undefined;
   } catch {
     return "the Swift compiler is missing; install it with `xcode-select --install`";
@@ -47,7 +44,7 @@ export async function compileSwift(
   // Its own name, so a setup and a start building at once don't write into one file.
   const building = `${path}.${process.pid}.building`;
   try {
-    await run(
+    await runProgram(
       "xcrun",
       [
         "swiftc",
@@ -71,7 +68,7 @@ export async function compileSwift(
     return undefined;
   } catch (error) {
     await rm(building, { force: true });
-    const stderr = isRecord(error) && typeof error.stderr === "string" ? error.stderr.trim() : "";
+    const stderr = error instanceof ProgramError ? error.stderr.trim() : "";
     const detail = stderr || errorMessage(error);
     return detail.split("\n").slice(0, 5).join(" ");
   }

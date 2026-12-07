@@ -70,6 +70,22 @@ describe("system voice", () => {
     expect(runs[0]?.at(-1)).toBe("I can't reach OpenAI.");
   });
 
+  it("says why its program failed, and stops it when the line is called off", async () => {
+    const voice = (script: string) =>
+      createSystemTextToSpeech({
+        label: "test voice",
+        program: process.execPath,
+        args: (_text, file) => ["-e", script, file],
+      });
+    await expect(
+      voice("console.error('no voices installed'); process.exit(1)").synthesize("Hi"),
+    ).rejects.toThrow("no voices installed");
+    const stop = new AbortController();
+    const speaking = voice("setTimeout(() => {}, 10_000)").synthesize("Hi", undefined, stop.signal);
+    stop.abort();
+    await expect(speaking).rejects.toMatchObject({ name: "AbortError" });
+  });
+
   it("finds the first program that works", async () => {
     const tried: string[] = [];
     const found = await findSystemVoice({

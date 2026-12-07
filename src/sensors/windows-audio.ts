@@ -1,10 +1,9 @@
-import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdir, readFile, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { promisify } from "node:util";
+import { ProgramError, runProgram } from "../core/run.js";
 import { errorMessage } from "../core/unknown.js";
 import {
   type AudioBackend,
@@ -15,8 +14,6 @@ import {
 
 // The computer's own microphone and speaker on Windows, through a small helper that the C#
 // compiler built into Windows makes once, as the Mac's helper is made with Swift.
-
-const run = promisify(execFile);
 
 function windowsSourcePath(): string {
   return fileURLToPath(new URL("../../native/windows-audio.cs", import.meta.url));
@@ -53,7 +50,7 @@ async function buildWindowsAudio(
   await mkdir(binDir, { recursive: true });
   const building = join(binDir, `varys-audio-${hash}.building.exe`);
   try {
-    await run(
+    await runProgram(
       compiler,
       ["/nologo", "/optimize+", "/target:exe", `/out:${building}`, windowsSourcePath()],
       { timeout: 120_000, windowsHide: true },
@@ -62,10 +59,8 @@ async function buildWindowsAudio(
     return { ok: true, path };
   } catch (error) {
     await rm(building, { force: true });
-    const detail =
-      (error as { stdout?: string }).stdout?.trim() ||
-      (error as { stderr?: string }).stderr?.trim() ||
-      errorMessage(error);
+    const said = error instanceof ProgramError ? error.stdout.trim() || error.stderr.trim() : "";
+    const detail = said || errorMessage(error);
     return { ok: false, reason: `building it failed: ${detail.split("\n").slice(0, 5).join(" ")}` };
   }
 }

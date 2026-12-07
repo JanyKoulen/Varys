@@ -1,8 +1,9 @@
-import { execFile, spawn as spawnProcess } from "node:child_process";
+import { spawn as spawnProcess } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
+import { ProgramError, runProgram } from "../core/run.js";
 import { errorMessage, isRecord } from "../core/unknown.js";
 import { type DeviceKind, type DeviceTools, deviceIdFrom } from "./device-kind.js";
 import { eachLine } from "./helper-process.js";
@@ -133,35 +134,17 @@ async function linuxCameras(root = "/sys/class/video4linux"): Promise<ComputerCa
   return found;
 }
 
-function runText(
-  command: string,
-  args: readonly string[],
-  options: { okOnFailure?: boolean } = {},
-): Promise<{ out: string; err: string }> {
-  return new Promise((resolve, reject) => {
-    execFile(
-      command,
-      [...args],
-      { timeout: 30_000, windowsHide: true, maxBuffer: 1024 * 1024 },
-      (error, out, err) => {
-        if (error !== null && !(options.okOnFailure === true && typeof err === "string")) {
-          reject(error);
-          return;
-        }
-        resolve({ out: String(out), err: String(err) });
-      },
-    );
-  });
-}
+const runText = (command: string, args: readonly string[]) =>
+  runProgram(command, args, { timeout: 30_000, windowsHide: true, maxBuffer: 1024 * 1024 });
 
-/** Windows' cameras, as ffmpeg finds them; it ends with an error after listing them. */
+/** Windows' cameras, as ffmpeg finds them: it lists them on stderr, then fails. */
 async function windowsCameras(): Promise<ComputerCamera[]> {
-  const { err } = await runText(
-    "ffmpeg",
-    ["-hide_banner", "-list_devices", "true", "-f", "dshow", "-i", "dummy"],
-    { okOnFailure: true },
+  const list = ["-hide_banner", "-list_devices", "true", "-f", "dshow", "-i", "dummy"];
+  const listed = await runText("ffmpeg", list).then(
+    () => "",
+    (error: unknown) => (error instanceof ProgramError ? error.stderr : ""),
   );
-  return parseDshowCameras(err).map((name) => ({ name, pick: name }));
+  return parseDshowCameras(listed).map((name) => ({ name, pick: name }));
 }
 
 /** This computer's cameras; on a Mac it builds the camera helper first if it must. */
@@ -174,8 +157,7 @@ export async function listComputerCameras(
   if (platform !== "darwin") return [];
   const built = await buildMacCamera(binDir);
   if (!built.ok) throw new Error(built.reason);
-  const { out } = await runText(built.path, ["--list"]);
-  const list: unknown = JSON.parse(out);
+  const list: unknown = JSON.parse(await runText(built.path, ["--list"]));
   return Array.isArray(list)
     ? list.flatMap((item) =>
         isRecord(item) && typeof item.name === "string"

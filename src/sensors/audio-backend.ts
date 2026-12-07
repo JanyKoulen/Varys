@@ -1,10 +1,8 @@
-import { type ChildProcess, execFile, spawn } from "node:child_process";
-import { promisify } from "node:util";
+import { type ChildProcess, spawn } from "node:child_process";
+import { runProgram } from "../core/run.js";
 
 // What the ways the computer records and plays on Linux (linux-audio.ts) and Windows
 // (windows-audio.ts) share, and what computer-audio.ts runs them through.
-
-const run = promisify(execFile);
 
 /** `computerAudio` in config.json. */
 export interface ComputerAudioSettings {
@@ -61,7 +59,9 @@ export interface BackendDeps {
   atExit?: (undo: () => void) => () => void;
 }
 
-export const defaultRun: Run = (command, args) => run(command, args, { timeout: 5000 });
+export const defaultRun: Run = async (command, args) => ({
+  stdout: await runProgram(command, args, { timeout: 5000 }),
+});
 export const defaultSpawn: Spawn = (command, args) =>
   spawn(command, args, { stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
 export const defaultAtExit = (undo: () => void) => {

@@ -1,9 +1,9 @@
-import { type ChildProcess, execFile, spawn } from "node:child_process";
+import { type ChildProcess, spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Readable } from "node:stream";
-import { promisify } from "node:util";
+import { runProgram } from "../core/run.js";
 import { errorMessage } from "../core/unknown.js";
 import { type AudioPeer, CALL_SAMPLE_RATE, type CallAudio, FRAME_SAMPLES } from "./call-audio.js";
 import {
@@ -22,8 +22,6 @@ import { createTurnDown, type DeviceVolume } from "./turn-down.js";
 // tab, so a busy tab or a slow moment in Chrome can't break up its voice. The program also
 // hands over what the Mac itself plays, so music and videos are taken back out of what the
 // microphone hears (see mac-sound.ts).
-
-const run = promisify(execFile);
 
 /** The device Varys adds for it, next to "This computer" (the console page). */
 export const MAC_AUDIO_DEVICE_ID = "mac-audio";
@@ -55,13 +53,13 @@ const OTHER_SOUND_MS = 2000;
 /** The Mac's output volume, through AppleScript; none for an output that has no volume. */
 const macOutputVolume: Pick<DeviceVolume, "read" | "write"> = {
   async read() {
-    const { stdout } = await run("osascript", ["-e", "output volume of (get volume settings)"]);
-    const level = Number(stdout.trim());
+    const said = await runProgram("osascript", ["-e", "output volume of (get volume settings)"]);
+    const level = Number(said.trim());
     return Number.isFinite(level) ? level / 100 : undefined;
   },
   async write(level) {
     const volume = String(Math.round(Math.min(1, Math.max(0, level)) * 100));
-    await run("osascript", ["-e", `set volume output volume ${volume}`]);
+    await runProgram("osascript", ["-e", `set volume output volume ${volume}`]);
   },
 };
 
