@@ -11,6 +11,7 @@ import {
   soundTaggerModel,
   speakerModel,
   speechDetectorModel,
+  turnModel,
 } from "../voice/model-catalog.js";
 import { isLocal } from "../voice/provider.js";
 import { explainNetworkError } from "./network-error.js";
@@ -89,6 +90,7 @@ export async function modelInstallers(
       ? local([nearbySpeechModel], "nearby speech check")
       : []),
     [soundTaggerModel, "sound detector", true],
+    [turnModel, "turn detector", true],
   ];
   const installers: ModelInstaller[] = voiceModels.map(([spec, label, background]) => ({
     label: `${label} (${spec.id})`,

@@ -4,9 +4,10 @@ import { traceBlock } from "../core/trace.js";
 import { errorMessage } from "../core/unknown.js";
 import type { ActivityDetail } from "../server/activity.js";
 import { joinPcm16 } from "../voice/audio.js";
-import type { HeardUser, Hearing, Utterance } from "../voice/hearing.js";
+import { type HeardUser, type Hearing, keptMs, type Utterance } from "../voice/hearing.js";
 import { asksFreshStart, saysHold, saysStop, trailsOff } from "../voice/phrases.js";
 import type { Speech } from "../voice/speech.js";
+import { createTurnEnd, type TurnEnd } from "../voice/turn-model.js";
 import { askInConversation } from "./agent-question.js";
 import { asksVarys, saysGoodbye, speaksToVarys } from "./attention.js";
 import type { Conductor } from "./conductor.js";
@@ -256,14 +257,31 @@ export function createConversation(parts: ConversationParts): Conversation {
     now,
   });
 
+  /** When the user's last turn was over: their next one starts after it. */
+  let turnOverAt: number | undefined;
+  let turnEnd: TurnEnd | undefined;
+  /**
+   * Whether the user sounds done in their pause, from what they said since their last turn or
+   * Varys's last words. The model may still be on its way when the conversation opens.
+   */
+  const finished = () => {
+    const model = live.turnModel?.();
+    if (model === undefined || hearing === undefined) return undefined;
+    turnEnd ??= createTurnEnd({ model, hearing, now, trace: step });
+    const from = Math.max(turnOverAt ?? wokeAt - keptMs, live.saidAt?.(deviceId) ?? 0);
+    return turnEnd.finished(from);
+  };
+
   const turns = createTurnTaker({
     now,
     lastCloseAt,
     canTell: () => hearing !== undefined,
+    finished,
     vouchFirst: openedBy !== undefined && !openedBy.confirm,
     pollMs,
     onOver: (turn) => {
       if (over) return;
+      turnOverAt = now();
       // Whatever comes of it, its hand-offs don't wait on it any more.
       const decided = endOfTurn(turn).finally(() => turns.decided(turn));
       inBackground(decided, "acting on what the user said");

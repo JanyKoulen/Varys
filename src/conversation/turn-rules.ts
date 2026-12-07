@@ -54,6 +54,11 @@ const midThoughtMs = 2500;
  * hand-off is over once no words came for this long.
  */
 const wordsOnlyEndMs = 2500;
+/**
+ * The turn model (voice/turn-model.ts) heard more coming, "talk to me through the…": Varys waits
+ * this long for it, as Pipecat does after its model says the same.
+ */
+const unfinishedQuietMs = 3000;
 /** How much longer Varys waits for the microphone to go quiet, at most, e.g. with a TV close by. */
 export const userDoneMaxMs = 4000;
 /**
@@ -130,13 +135,20 @@ export interface TurnTiming {
   canTell: boolean;
   /** The live voice handed the turn on: it thinks the user is done. */
   handedOn: boolean;
+  /**
+   * What the turn model heard in the user's pause: done, or more coming. Undefined until it has
+   * heard this pause, or where it can't run. Only "more coming" changes anything for now: it
+   * keeps Varys from cutting the user off, and done keeps the usual wait.
+   */
+  finished?: boolean;
 }
 
 /**
  * Varys decides when the user's turn is over, not the live voice: once their words have come
  * in and the microphone has heard them stop, for a short while after a hand-off, a longer one
- * without, and longer still after words that stop mid-sentence. A hand-off while the user still
- * talks waits, so a sentence isn't cut in two.
+ * without, and longer still after words that stop mid-sentence. Where the turn model heard the
+ * user sound like more is coming, it waits three seconds, whatever the words. A hand-off while
+ * the user still talks waits, so a sentence isn't cut in two.
  */
 export function turnOver(turn: TurnTiming): boolean {
   const settledAt = turn.lastWordsAt + (turn.handedOn ? handOffSettleMs : wordsSettleMs);
@@ -144,11 +156,14 @@ export function turnOver(turn: TurnTiming): boolean {
   if (!turn.canTell) {
     return turn.handedOn || turn.now - turn.lastWordsAt >= wordsOnlyEndMs;
   }
-  const quiet = turn.handedOn
-    ? handOffQuietMs
-    : endsLikeSentence(turn.text)
-      ? endOfTurnMs
-      : midThoughtMs;
+  const quiet =
+    turn.finished === false
+      ? unfinishedQuietMs
+      : turn.handedOn
+        ? handOffQuietMs
+        : endsLikeSentence(turn.text)
+          ? endOfTurnMs
+          : midThoughtMs;
   return !talkedWithin(turn.lastCloseAt, turn.now, quiet) || turn.now - settledAt >= userDoneMaxMs;
 }
 

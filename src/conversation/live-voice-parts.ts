@@ -10,6 +10,7 @@ import type {
 import type { ActivityDetail } from "../server/activity.js";
 import type { Ears, Utterance } from "../voice/hearing.js";
 import type { Speech, SpeechStart } from "../voice/speech.js";
+import type { TurnModel } from "../voice/turn-model.js";
 import type { VoiceCheck } from "../voice/your-voice.js";
 import type { Conductor } from "./conductor.js";
 import type { Routed, RouteState } from "./conversation-router.js";
@@ -51,6 +52,11 @@ export interface LiveVoiceSession {
 
 export interface LiveVoiceParts {
   microphones: AudioSource;
+  /**
+   * Hears from how the user sounds whether they are done talking or only pausing, once it has
+   * loaded; without it, the words and timers tell.
+   */
+  turnModel?: () => TurnModel | undefined;
   speakers: AudioSink;
   speaking?: {
     isSpeaking(deviceId: string): boolean;

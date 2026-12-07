@@ -10,6 +10,7 @@ Varys's ears and voice: everything between the microphone and words, and between
 | `hearing.ts` | close speech vs. a TV or music, and whose voice it is, per microphone |
 | `your-voice.ts` | learns the user's voice (TitaNet speaker embeddings) |
 | `speech-detector.ts` | where speech starts and ends (Silero VAD) |
+| `turn-model.ts` | whether the user is done talking or only pausing, from how they sound (Pipecat's Smart Turn), with its features in `log-mel.ts` |
 | `answer-capture.ts` | hears the answer to a question an agent asked out loud |
 | `nearby-words.ts` | hears speech outside a conversation on this computer first, so only what may be for Varys reaches a cloud transcription |
 | `speech-to-text/` | transcriptions, one file per provider, listed in `providers.ts` |

@@ -6,7 +6,7 @@ import { modelInstallers } from "../../src/setup/models.js";
 const paths = varysPaths({ VARYS_HOME: "/home/user/.varys" });
 
 describe("modelInstallers", () => {
-  it("fetches the local voices only for local voices, and sounds and faces after start", async () => {
+  it("fetches the local voices only for local voices, and sounds, turns and faces after start", async () => {
     const list = async (mode: "openai" | "local") =>
       (await modelInstallers(defaultConfig(mode, "claude-code"), paths)).map(
         ({ label, background }) => `${label}${background ? " later" : ""}`,
@@ -18,6 +18,7 @@ describe("modelInstallers", () => {
     ];
     const after = [
       "sound detector (sounds) later",
+      "turn detector (turn) later",
       "person detector (rf-detr-nano-int8)",
       "face recognition (face-detector-yunet) later",
       "face recognition (face-embedder-sface) later",

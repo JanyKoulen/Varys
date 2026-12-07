@@ -65,6 +65,17 @@ describe("is the turn over", () => {
     expect(turnOver({ ...blind, now: now + 200, handedOn: true })).toBe(true);
   });
 
+  it("waits 3 s where the turn model heard more coming, and as usual where it heard the end", () => {
+    const handed = { ...turn, handedOn: true };
+    const at = (ms: number) => ({ now: now + ms, lastCloseAt: now - 200 });
+    expect(turnOver({ ...handed, finished: false, ...at(2700) })).toBe(false);
+    expect(turnOver({ ...handed, finished: false, ...at(2800) })).toBe(true);
+    // A sentence that sounds unfinished waits though its words end like one.
+    expect(turnOver({ ...turn, finished: false, ...at(2400) })).toBe(false);
+    expect(turnOver({ ...handed, finished: true, ...at(700) })).toBe(false);
+    expect(turnOver({ ...handed, finished: true, ...at(800) })).toBe(true);
+  });
+
   it("waits longer after words that trail off than after a sentence", () => {
     const at = { ...turn, now: now + 1600, lastCloseAt: now };
     expect(turnOver({ ...at, text: "Check the build." })).toBe(true);

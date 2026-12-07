@@ -117,6 +117,24 @@ describe("hearing", () => {
     expect(audio.length).toBe(16 * (300 + 500 + 700));
   });
 
+  it("gives the audio of the user's turn across its pauses, from a moment before it began", () => {
+    play(-75, 1000);
+    play(-20, 500);
+    play(-75, 900);
+    play(-20, 400);
+    play(-75, 300);
+    // 300 ms before the first speech, and everything since.
+    expect(joinPcm16(hearing.audioSince(0)).length).toBe(16 * (300 + 500 + 900 + 400 + 300));
+    // From a moment on: only what came after it.
+    expect(joinPcm16(hearing.audioSince(2400)).length).toBe(16 * (400 + 300));
+  });
+
+  it("keeps the last 8 seconds of audio and no more", () => {
+    play(-20, 500);
+    play(-75, 9000);
+    expect(hearing.audioSince(0)).toEqual([]);
+  });
+
   it("follows how much close speech is going on now, for barge-in", () => {
     play(-75, 1000);
     play(-20, 400);

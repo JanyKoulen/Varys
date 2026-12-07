@@ -32,6 +32,7 @@ import {
 } from "../../src/voice/live-conversation/openai.js";
 import { Secret } from "../../src/voice/secret.js";
 import { unheardSpeech } from "../../src/voice/speech.js";
+import type { TurnModel } from "../../src/voice/turn-model.js";
 import { startsWithWakePhrase, withoutWakePhrase } from "../../src/voice/wake-phrase.js";
 import type { VoiceCheck } from "../../src/voice/your-voice.js";
 import { type AgentScript, createSimAgent, type SimVarysTools } from "./agent.js";
@@ -84,6 +85,11 @@ export interface SimOptions {
    * hears, after three times. Without it, Varys goes by loudness alone.
    */
   yourVoice?: "known" | "learning";
+  /**
+   * Hears from how the user sounds whether they are done, in place of the turn model; without
+   * it, Varys goes by the words and pauses.
+   */
+  turnModel?: TurnModel;
   /** How loud the TV reaches the microphone; across the room by default, -40 dB. */
   tvLevelDb?: number;
   /** The user's projects, as in projects.md, each found by its name in what the user says. */
@@ -397,6 +403,7 @@ export async function createSim(options: SimOptions) {
     stopSpeaking: (deviceId) => app?.stopSpeaking(deviceId),
     saying: (deviceId) => app?.sayingOn(deviceId) ?? "",
     saidAt: (deviceId) => app?.saidOn(deviceId),
+    turnModel: () => options.turnModel,
     watching,
     onOpen: () => conversationTasks.delegate()?.warm(),
     onUnsaid: (answer) => conversationTasks.unsaid(answer),

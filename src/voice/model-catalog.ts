@@ -93,3 +93,17 @@ export const speakerModel: ModelSpec = {
   kind: "file",
   target: "nemo_en_titanet_small.onnx",
 };
+
+/**
+ * Pipecat's Smart Turn v3.2 (BSD-2-Clause), int8: hears from how the user sounds, their pitch
+ * and pace as well as their words, whether they are done talking or only pausing, in 23
+ * languages. Pinned to a revision of its Hugging Face repository.
+ */
+export const turnModel: ModelSpec = {
+  id: "turn",
+  url: "https://huggingface.co/pipecat-ai/smart-turn-v3/resolve/f766f81d3cfdf7737ac64aad813d91bbfd56bf93/smart-turn-v3.2-cpu.onnx",
+  sha256: "2bb026316b14a660486a75b1733cd3fbab8c2fd0314dc9af7be49f8cca967e4f",
+  size: 8_679_182,
+  kind: "file",
+  target: "smart-turn-v3.2-cpu.onnx",
+};

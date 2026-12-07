@@ -56,6 +56,11 @@ export interface TurnTakerOptions {
   lastCloseAt: () => number | undefined;
   /** Something hears the microphone for close speech; without it, only the words tell. */
   canTell: () => boolean;
+  /**
+   * Whether the user sounds done in their pause, as the turn model hears it; undefined until it
+   * knows, or without one.
+   */
+  finished?: () => boolean | undefined;
   /** The first turn is the words that opened the conversation, which the user said. */
   vouchFirst: boolean;
   /** How often to check whether the user is done. */
@@ -87,6 +92,7 @@ export function createTurnTaker(options: TurnTakerOptions): TurnTaker {
       lastCloseAt: options.lastCloseAt(),
       canTell: options.canTell(),
       handedOn: turn.handedOn,
+      finished: options.finished?.(),
     });
     if (!over) {
       timer = setTimeout(watch, options.pollMs);

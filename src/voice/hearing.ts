@@ -69,6 +69,11 @@ export interface Hearing {
   closeSpeechMs(): number;
   /** The audio of the utterance going on now, from a moment before it started. */
   current(): Pcm16Mono16k[];
+  /**
+   * The microphone's audio since `since`, at most the last `keptMs`, from a moment before the
+   * first speech in it: what the user said in their turn, across its pauses.
+   */
+  audioSince(since: number): Pcm16Mono16k[];
   /** When close speech was last heard, if ever. */
   lastCloseAt(): number | undefined;
   /** When the user's voice was last heard, if ever. */
@@ -112,6 +117,8 @@ const endPauseMs = 700;
 const maxUtteranceMs = 20_000;
 /** Kept from before speech starts, so its first word isn't cut. */
 const beforeMs = 300;
+/** How much of the microphone's audio is kept, for what the user said in their turn. */
+export const keptMs = 8000;
 /** How far back the room's quiet and how busy it was are judged. */
 const roomMs = 30_000;
 const busyWindowMs = 20_000;
@@ -207,6 +214,8 @@ export function createHearing(
   const { voice, trace, onMaybeUser } = options;
   /** Recent pieces, for the room's quiet and how busy it was. */
   const room: Piece[] = [];
+  /** The last `keptMs` of audio, each piece with when it came and whether it held speech. */
+  const kept: { at: number; audio: Pcm16Mono16k; speech: boolean }[] = [];
   let before: Pcm16Mono16k[] = [];
   let beforeLength = 0;
   let utterance: Going | undefined;
@@ -424,6 +433,8 @@ export function createHearing(
       }
       room.push({ at, ms, heard });
       while ((room[0]?.at ?? at) < at - roomMs) room.shift();
+      kept.push({ at, audio, speech: heard.speech });
+      while ((kept[0]?.at ?? at) <= at - keptMs) kept.shift();
       before.push(audio);
       beforeLength += audio.length;
       while (
@@ -436,6 +447,17 @@ export function createHearing(
     },
     closeSpeechMs: () => utterance?.closeMs ?? 0,
     current: () => utterance?.audio ?? [],
+    audioSince(since) {
+      const pieces = kept.filter((piece) => piece.at > since);
+      let from = pieces.findIndex((piece) => piece.speech);
+      if (from < 0) return [];
+      let lead = 0;
+      while (from > 0 && lead < beforeMs) {
+        from -= 1;
+        lead += ((pieces[from]?.audio.length ?? 0) / sampleRate) * 1000;
+      }
+      return pieces.slice(from).map((piece) => piece.audio);
+    },
     lastCloseAt: () => lastClose,
     lastUserAt: () => lastUser,
     userSince(since) {

@@ -164,6 +164,27 @@ describe("turn scenes", () => {
     ]);
   });
 
+  it("waits for the rest when the user sounds like more is coming, though the live voice handed it on", async () => {
+    // The turn model hears "tell me about the" trail off, and "weather tomorrow" end.
+    const heard: number[] = [];
+    const s = await start({
+      turnModel: {
+        finished: async (audio) => {
+          heard.push(audio.length);
+          return heard.length === 1 ? 0.1 : 0.9;
+        },
+      },
+    });
+    await wake(s);
+    await s.user.says("tell me about the");
+    await s.wait(2200);
+    await s.user.says("weather tomorrow");
+    await s.wait(10_000);
+
+    expect(s.tasks.map((task) => task.request)).toEqual(["tell me about the weather tomorrow"]);
+    expect(s.trace.some((line) => line.includes("sounds like more is coming (10%"))).toBe(true);
+  });
+
   it("what Varys stayed quiet about doesn't come back at the front of the next request", async () => {
     const s = await start();
     await wake(s);

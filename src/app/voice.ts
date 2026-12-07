@@ -42,6 +42,7 @@ import type { App } from "./app.js";
 import { withLiveVoiceFallback } from "./live-voice-fallback.js";
 import { startNearbyWords } from "./nearby.js";
 import type { Sight } from "./sight.js";
+import { startTurnModel } from "./turn-model.js";
 import { createVoiceDown } from "./voice-down.js";
 import { chooseVoice } from "./voice-setup.js";
 
@@ -277,6 +278,11 @@ export async function startVoice(parts: VoiceParts): Promise<Voice> {
             : `learning your voice (${yourVoice.samples()} of ${readyVoiceSamples} so far; \`varys learn voice\` finishes it)`,
         );
       }
+      // Hears whether the user is done talking or only pausing, where the microphone is heard.
+      const turnModel =
+        ears === undefined
+          ? undefined
+          : startTurnModel({ modelsDir: voiceConfig.modelsDir, trace: parts.trace });
       const speechToText = voice.speechToText;
       // Speech without the wake word is heard on this computer first, so only what may be for
       // Varys reaches a transcription in the cloud.
@@ -317,6 +323,7 @@ export async function startVoice(parts: VoiceParts): Promise<Voice> {
           stopSpeaking: (deviceId) => parts.app()?.stopSpeaking(deviceId),
           saying: (deviceId) => parts.app()?.sayingOn(deviceId) ?? "",
           saidAt: (deviceId) => parts.app()?.saidOn(deviceId),
+          turnModel,
           watching: {
             active: () => parts.watcher()?.active() === true,
             end: (reason) => parts.watcher()?.end(reason) ?? 0,
