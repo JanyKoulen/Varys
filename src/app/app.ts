@@ -58,7 +58,7 @@ import { createApprovals, type RunningTask } from "./approvals.js";
 import { createAsking } from "./asking.js";
 import { createLooking } from "./looking.js";
 import { createRoutines } from "./routines.js";
-import { createSessionHooks } from "./session-hooks.js";
+import { createSessionHooks, followSessionLists } from "./sessions.js";
 import { createSpeaking } from "./speaking.js";
 import { createWaits } from "./waits.js";
 
@@ -66,7 +66,7 @@ import { createWaits } from "./waits.js";
 // sends every event to the routines (routines.ts) and to the recent-events log; everything Varys
 // says goes through speaking.ts; agents' requests from the control endpoint (say, ask, approve,
 // when, look, tell) are answered here with the help of asking.ts, approvals.ts, waits.ts and
-// session-hooks.ts. start.ts builds it; nothing below this folder knows it exists.
+// sessions.ts. start.ts builds it; nothing below this folder knows it exists.
 
 export interface Device {
   id: string;
@@ -786,20 +786,18 @@ export function createApp(parts: AppParts): App {
       every(parts.devicePollMs ?? 3000, refreshDevices, "listing devices");
       afterConversation.follow(every);
       if (parts.readSessionLists !== undefined) {
-        const read = parts.readSessionLists;
-        // An agent with a session open is read at every poll.
-        const open = (harness: string) => agents.list().some((agent) => agent.harness === harness);
-        const census = async () => {
-          for (const { harness, sessions, readAt } of await read(reading.signal, open)) {
-            const changes = agents.census(harness, sessions, readAt);
-            for (const session of changes.ended) shelf.session(session);
-            for (const session of changes.asking) void switchboard.waitsForAnswer(session);
-          }
-        };
-        census().catch((error: unknown) =>
-          log(`reading the open sessions failed: ${errorMessage(error)}`),
+        followSessionLists(
+          {
+            read: parts.readSessionLists,
+            agents,
+            shelf,
+            switchboard,
+            signal: reading.signal,
+            log: (line) => log(line),
+          },
+          every,
+          parts.sessionPollMs ?? 30_000,
         );
-        every(parts.sessionPollMs ?? 30_000, census, "reading the open sessions");
       }
       every(sightSampleMs, () => waits.look(), "looking for what a wait wants to see");
     },

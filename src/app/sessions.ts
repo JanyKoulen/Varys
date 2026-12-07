@@ -1,4 +1,5 @@
 import type { AgentRegistry } from "../chats/agent-registry.js";
+import type { ReadSessionLists } from "../chats/census.js";
 import { resumeCommand } from "../chats/resume.js";
 import type { Switchboard } from "../chats/switchboard.js";
 import type { StatusResponse } from "../control/control-protocol.js";
@@ -11,7 +12,9 @@ import type { Approvals } from "./approvals.js";
 
 // The user's own agent sessions, as their hooks report them: a session checks in, says what it
 // is doing, finishes a turn and leaves. Varys keeps the list, puts each on the shelf, says the
-// answer to what the user told it, and drops a permission question it went on from.
+// answer to what the user told it, and drops a permission question it went on from. Sessions
+// whose hooks haven't reported are known from each agent's own list of open sessions, read
+// every so often.
 
 export interface SessionHooksParts {
   agents: Pick<AgentRegistry, "get" | "checkIn" | "checkOut" | "update" | "rename" | "find">;
@@ -97,4 +100,36 @@ export function createSessionHooks(parts: SessionHooksParts): SessionHooks {
       return old;
     },
   };
+}
+
+export interface SessionListsParts {
+  read: ReadSessionLists;
+  agents: Pick<AgentRegistry, "list" | "census">;
+  shelf: Pick<Shelf, "session">;
+  switchboard: Pick<Switchboard, "waitsForAnswer">;
+  /** Stops the reading under way, as Varys stops. */
+  signal: AbortSignal;
+  log: (line: string) => void;
+}
+
+/** Reads the agents' lists of open sessions now, and then through `every`, every `ms`. */
+export function followSessionLists(
+  parts: SessionListsParts,
+  every: (ms: number, task: () => Promise<void>, label: string) => void,
+  ms: number,
+): void {
+  const { agents, shelf, switchboard } = parts;
+  // An agent with a session open is read at every poll.
+  const open = (harness: string) => agents.list().some((agent) => agent.harness === harness);
+  const census = async () => {
+    for (const { harness, sessions, readAt } of await parts.read(parts.signal, open)) {
+      const changes = agents.census(harness, sessions, readAt);
+      for (const session of changes.ended) shelf.session(session);
+      for (const session of changes.asking) void switchboard.waitsForAnswer(session);
+    }
+  };
+  census().catch((error: unknown) =>
+    parts.log(`reading the open sessions failed: ${errorMessage(error)}`),
+  );
+  every(ms, census, "reading the open sessions");
 }
