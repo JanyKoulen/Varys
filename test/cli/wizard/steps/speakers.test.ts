@@ -30,8 +30,11 @@ const tv: CastDevice = {
   model: "TV",
 };
 
-/** Picks the choice with this label, and keeps what the step shows. */
-function prompter(pick?: string) {
+/**
+ * Picks the choice with this label, ticks the speakers others use (those ticked already, unless
+ * told), and keeps what the step shows.
+ */
+function prompter(pick?: string, sharedOnes?: string[]) {
   const shown: string[] = [];
   const asked: string[] = [];
   const p = {
@@ -42,14 +45,28 @@ function prompter(pick?: string) {
       asked.push(`${question} ${choices.map((choice) => choice.label).join(" / ")}`);
       return pick === undefined ? skipped : choices.find((choice) => choice.label === pick)?.value;
     },
+    multiSelect: async (
+      question: string,
+      choices: { label: string; value: unknown }[],
+      ticked: unknown[],
+    ) => {
+      const labels = choices.map((choice) =>
+        ticked.includes(choice.value) ? `[x] ${choice.label}` : choice.label,
+      );
+      asked.push(`${question} ${labels.join(" / ")}`);
+      if (sharedOnes === undefined) return ticked;
+      return choices
+        .filter((choice) => sharedOnes.includes(choice.label))
+        .map(({ value }) => value);
+    },
     wait: async (_text: string, task: (signal: AbortSignal) => Promise<unknown>) =>
       task(new AbortController().signal),
   } as unknown as Prompter;
   return { p, shown, asked };
 }
 
-async function step(devices: CastDevice[], pick?: string, ask = true) {
-  const prompts = prompter(pick);
+async function step(devices: CastDevice[], pick?: string, ask = true, sharedOnes?: string[]) {
+  const prompts = prompter(pick, sharedOnes);
   await speakersStep(
     prompts.p,
     {
@@ -71,10 +88,34 @@ describe("speakers on the Wi-Fi in setup", () => {
     const { shown, asked } = await step([mini, tv], "Hall speaker (Google Home Mini)");
     expect(shown[0]).toBe('✓ On your Wi-Fi: Hall speaker (Google Home Mini) and Living room 55" screen (TV)');
     expect(asked).toEqual([
-      'Where should Varys talk to you? This computer / Hall speaker (Google Home Mini) / Living room 55" screen (TV)',
+      "Which of these do others in your home use too? Varys talks there only when you're beside it or ask. Hall speaker (Google Home Mini) / [x] Living room 55\" screen (TV)",
+      "Where should Varys talk to you? This computer / Hall speaker (Google Home Mini)",
     ]);
-    expect((await config()).places.home.speaker).toBe("cast-aa11");
+    expect(await config()).toMatchObject({
+      places: { home: { speaker: "cast-aa11" } },
+      sharedSpeakers: ["cast-bb22"],
+      personalSpeakers: ["cast-aa11"],
+    });
+    expect(shown).toContain('✓ Shared: Living room 55" screen');
     expect(shown).toContain("✓ Varys talks through Hall speaker");
+  });
+
+  it("keeps a TV in the user's room as theirs, and asks nothing more when every speaker is shared", async () => {
+    const theirs = await step([mini, tv], 'Living room 55" screen (TV)', true, []);
+    expect(theirs.asked[1]).toBe(
+      'Where should Varys talk to you? This computer / Hall speaker (Google Home Mini) / Living room 55" screen (TV)',
+    );
+    expect(await config()).toMatchObject({
+      places: { home: { speaker: "cast-bb22" } },
+      personalSpeakers: ["cast-aa11", "cast-bb22"],
+    });
+    expect((await config()).sharedSpeakers).toBeUndefined();
+    const all = await step([mini, tv], undefined, true, [
+      "Hall speaker (Google Home Mini)",
+      'Living room 55" screen (TV)',
+    ]);
+    expect(all.asked).toHaveLength(1);
+    expect((await config()).sharedSpeakers).toEqual(["cast-aa11", "cast-bb22"]);
   });
 
   it("takes every speaker found as the home's, so none is offered later as new", async () => {
