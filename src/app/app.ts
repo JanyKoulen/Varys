@@ -52,14 +52,12 @@ import { sightSampleMs } from "../senses/sightings.js";
 import type { ActivityDetail } from "../server/activity.js";
 import type { Places } from "../server/places.js";
 import type { NearbyDevice } from "../server/start.js";
-import { type AppConfig, lastGoodConfigPath } from "../setup/config.js";
+import type { AppConfig } from "../setup/config.js";
 import { takePhoto, takeStill } from "../vision/photos.js";
 import type { Speech, SpeechStart } from "../voice/speech.js";
+import { createAfterConversation } from "./after-conversation.js";
 import { createApprovals, type RunningTask } from "./approvals.js";
 import { createAsking } from "./asking.js";
-import { createConfigNotice } from "./config-notice.js";
-import { createMissingDevices } from "./missing-devices.js";
-import { createNewDevices, KNOWN_DEVICES_FILE } from "./new-devices.js";
 import { createRoutines } from "./routines.js";
 import { createSessionHooks } from "./session-hooks.js";
 import { createSpeaking } from "./speaking.js";
@@ -70,9 +68,6 @@ import { createWaits } from "./waits.js";
 // says goes through speaking.ts; agents' requests from the control endpoint (say, ask, approve,
 // when, look, tell) are answered here with the help of asking.ts, approvals.ts, waits.ts and
 // session-hooks.ts. start.ts builds it; nothing below this folder knows it exists.
-
-/** A pause after a conversation ends, so what Varys says next isn't said over its last words. */
-const AFTER_CONVERSATION_MS = 1500;
 
 export interface Device {
   id: string;
@@ -638,76 +633,23 @@ export function createApp(parts: AppParts): App {
     now: () => now().getTime(),
   });
 
-  // A device new to the home is offered once, right after a conversation.
-  const newDevices =
-    parts.places === undefined
-      ? undefined
-      : createNewDevices({
-          places: parts.places,
-          nearby: parts.nearby,
-          setUp: parts.setUpDevice,
-          ask: (question, deviceId, timeoutMs) =>
-            asking.ask(question, { deviceId, timeoutMs, yours: true }),
-          say: (text, deviceId) => speak(text, deviceId),
-          file: join(parts.paths.home, KNOWN_DEVICES_FILE),
-          log,
-          now: () => now().getTime(),
-          // The pause after a conversation is taken once, below, for both.
-          pauseMs: 0,
-        });
-  // A device picked for a place that can't be reached is said, once, after a conversation.
-  const missingDevices =
-    parts.places === undefined
-      ? undefined
-      : createMissingDevices({
-          places: parts.places,
-          say: (text, deviceId) => speak(text, deviceId),
-          log,
-          now: () => now().getTime(),
-        });
-  // A mistake in config.json is said after a conversation, with an offer to fix it.
-  const configNotice = createConfigNotice({
+  // What is said once a conversation has ended: config.json's mistake, the voice's, a device.
+  const afterConversation = createAfterConversation({
+    places: parts.places,
+    nearby: parts.nearby,
+    setUpDevice: parts.setUpDevice,
+    handToAgent: parts.handToAgent,
+    configMistake: parts.configMistake,
+    voiceProblem: parts.voiceProblem,
     ask: (question, deviceId, timeoutMs) =>
       asking.ask(question, { deviceId, timeoutMs, yours: true }),
     say: (text, deviceId) => speak(text, deviceId),
-    handToAgent: parts.handToAgent,
-    file: parts.paths.config,
-    lastGood: lastGoodConfigPath(parts.paths.config),
+    home: parts.paths.home,
+    configFile: parts.paths.config,
     log,
+    now: () => now().getTime(),
+    pauseMs: parts.afterConversationMs,
   });
-  configNotice.problem(parts.configMistake);
-  /**
-   * After a conversation: a mistake in config.json is said first, then a picked device that is
-   * gone, else a new device is offered.
-   */
-  /** What Varys says after the last conversation, which stopping waits for. */
-  let afterLast: Promise<void> = Promise.resolve();
-  /** Said once, after the first conversation. */
-  let voiceProblem = parts.voiceProblem;
-  let stopping = false;
-  const afterConversation = async (deviceId: string) => {
-    await new Promise((resolve) => {
-      // So it isn't said over the conversation's last words.
-      setTimeout(resolve, parts.afterConversationMs ?? AFTER_CONVERSATION_MS).unref?.();
-    });
-    if (stopping) return;
-    if (await configNotice.afterConversation(deviceId)) return;
-    if (stopping) return;
-    if (voiceProblem !== undefined) {
-      const line = voiceProblem;
-      voiceProblem = undefined;
-      log("telling the user what is wrong with the voice");
-      await speak(line, deviceId);
-      return;
-    }
-    try {
-      if (await missingDevices?.afterConversation(deviceId)) return;
-    } catch (error) {
-      log(`telling of a missing device failed: ${errorMessage(error)}`);
-    }
-    if (stopping) return;
-    await newDevices?.afterConversation(deviceId);
-  };
 
   const sessions = createSessionHooks({ agents, shelf, switchboard, approvals, conversation, log });
 
@@ -806,10 +748,8 @@ export function createApp(parts: AppParts): App {
 
   return {
     control,
-    configProblem: (mistake) => configNotice.problem(mistake),
-    afterConversation: (deviceId) => {
-      afterLast = afterLast.then(() => afterConversation(deviceId)).catch(() => {});
-    },
+    configProblem: (mistake) => afterConversation.configProblem(mistake),
+    afterConversation: (deviceId) => afterConversation.ended(deviceId),
     speak,
     startSpeech: (deviceId, options) => startSpeech(deviceId, options),
     stopSpeaking,
@@ -894,12 +834,7 @@ export function createApp(parts: AppParts): App {
       }
       every(parts.routinePollMs ?? 5000, () => routines.refresh(), "loading routines");
       every(parts.devicePollMs ?? 3000, refreshDevices, "listing devices");
-      if (newDevices !== undefined) {
-        every(60_000, () => newDevices.look(), "noting the devices found");
-      }
-      if (missingDevices !== undefined) {
-        every(30_000, async () => missingDevices.look(), "noting the devices gone");
-      }
+      afterConversation.follow(every);
       if (parts.readSessionLists !== undefined) {
         const read = parts.readSessionLists;
         // An agent with a session open is read at every poll.
@@ -939,9 +874,8 @@ export function createApp(parts: AppParts): App {
       for (const listener of parts.listeners) {
         listener.close();
       }
-      stopping = true;
       asking.stop();
-      await afterLast;
+      await afterConversation.stop();
       await runner.close();
       await conductor.settled();
       await recent.flush();
