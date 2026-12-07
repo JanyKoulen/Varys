@@ -17,6 +17,7 @@ import { createSightings, type Sighting } from "../senses/sightings.js";
 import {
   createWatches,
   defaultWatchMs,
+  stoppedLookingMessage,
   type Watch,
   watchEventProblem,
   watchMessage,
@@ -214,7 +215,11 @@ export function createWaits(parts: WaitsParts): Waits {
               deviceId: sighting.place,
               at: timestampNow(),
             }),
-          gaveUp: (sighting) => watches.cancel(sighting.id),
+          gaveUp: (sighting, failing) => {
+            stoppedLooking(sighting.id, failing).catch((error: unknown) =>
+              log(`couldn't say Varys stopped looking: ${errorMessage(error)}`),
+            );
+          },
           nameOf: parts.nameOf,
           log,
           trace: parts.trace ?? (() => {}),
@@ -309,6 +314,25 @@ export function createWaits(parts: WaitsParts): Waits {
           : "no clear answer, so it will be asked then";
     log(`asked whether its message may go out unasked when ${happening(watch)}: ${outcome}`);
     return decision === "allow";
+  }
+
+  /**
+   * A wait to see something stopped looking without seeing it: the session that waited is told,
+   * or else the user hears it, once, so nobody counts on a wait that is gone.
+   */
+  async function stoppedLooking(id: string, failing: string | undefined): Promise<void> {
+    const watch = watches.list().find((each) => each.id === id);
+    if (watch?.see === undefined || !watches.cancel(id)) return;
+    const session = watch.agent === undefined ? undefined : parts.agents.get(watch.agent.id);
+    if (session?.socket !== undefined && session.state !== "ended") {
+      const message = stoppedLookingMessage({ ...watch, see: watch.see }, failing);
+      if ((await parts.deliverTo(session.socket, message)).sent) {
+        log(`told ${watch.agent?.name} that Varys stopped looking for ${watch.see}`);
+        return;
+      }
+    }
+    const why = failing === undefined ? "" : ": I couldn't get an answer about the camera";
+    await parts.speak(`I've stopped looking for ${watch.see}${why}.`, watch.place);
   }
 
   /** What was waited for happened: say the line, tell the session that waited, and act. */

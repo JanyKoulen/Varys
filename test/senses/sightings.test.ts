@@ -3,6 +3,7 @@ import type { FrameSource } from "../../src/core/providers.js";
 import {
   createSightings,
   maxSightChecks,
+  maxSightFailures,
   pictureChanged,
   type Sighting,
 } from "../../src/senses/sightings.js";
@@ -42,7 +43,7 @@ function harness(answers: boolean[] = []) {
   let wanted: Sighting[] = [wait];
   const asked: string[] = [];
   const seen: string[] = [];
-  const gaveUp: string[] = [];
+  const gaveUp: { id: string; failing?: string }[] = [];
   const lines: string[] = [];
   const traced: string[] = [];
   const frames: FrameSource = {
@@ -61,8 +62,8 @@ function harness(answers: boolean[] = []) {
       return answer;
     },
     seen: (sighting) => seen.push(sighting.id),
-    gaveUp: (sighting) => {
-      gaveUp.push(sighting.id);
+    gaveUp: (sighting, failing) => {
+      gaveUp.push({ id: sighting.id, ...(failing === undefined ? {} : { failing }) });
       wanted = wanted.filter((each) => each.id !== sighting.id);
     },
     nameOf: (place) => (place === "hall" ? "Hall" : place),
@@ -164,7 +165,7 @@ describe("waiting to see something described in words", () => {
       await sightings.look();
     }
     expect(asked).toHaveLength(maxSightChecks);
-    expect(gaveUp).toEqual(["w1"]);
+    expect(gaveUp).toEqual([{ id: "w1" }]);
     expect(lines).toEqual([
       `stopped looking for a package by the front door in Hall: asked ${maxSightChecks} times without seeing it`,
     ]);
@@ -186,6 +187,28 @@ describe("waiting to see something described in words", () => {
     expect(asked).toHaveLength(2);
     expect(lines).toHaveLength(1);
     expect(traced.at(-1)).toContain("the run failed");
+  });
+
+  it("asks less and less often while the agent can't answer, then stops and says why, once", async () => {
+    const { sightings, asked, lines, gaveUp, later } = harness();
+    const times: number[] = [];
+    let clock = 0;
+    for (let step = 0; step < 2_000 && gaveUp.length === 0; step++) {
+      const before = asked.length;
+      await sightings.look();
+      if (asked.length > before) times.push(clock);
+      later(5_000);
+      clock += 5_000;
+    }
+    const gaps = times.slice(1).map((time, index) => (time - (times[index] as number)) / 1000);
+    // The same picture each time: it is asked again only because the question failed.
+    expect(gaps.slice(0, 6)).toEqual([30, 60, 120, 240, 300, 300]);
+    expect(asked).toHaveLength(maxSightFailures);
+    expect(gaveUp).toEqual([{ id: "w1", failing: "the run failed" }]);
+    expect(lines).toEqual([
+      "couldn't tell whether Hall shows a package by the front door: the run failed",
+      `stopped looking for a package by the front door in Hall: couldn't ask ${maxSightFailures} times in a row`,
+    ]);
   });
 
   it("doesn't fire a wait called off while the agent looked", async () => {

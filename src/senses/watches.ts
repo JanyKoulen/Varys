@@ -155,6 +155,21 @@ export function watchMessage(watch: Watch, happened: string, at: string): string
   ].join("\n");
 }
 
+/**
+ * What a session that waited to see something is told, through its inbox, when Varys stops
+ * looking without having seen it: `failing` is why its questions failed, if they did.
+ */
+export function stoppedLookingMessage(watch: Watch & { see: string }, failing?: string): string {
+  const why =
+    failing === undefined
+      ? "it asked about the camera as often as a wait may without seeing it"
+      : `it couldn't ask about the camera, again and again: ${failing}`;
+  return [
+    `This is Varys, not the user. You asked to be told when Varys sees ${watch.see}, but it has stopped looking: ${why}. Nothing will tell you if it shows up now.`,
+    "To keep waiting, use the when tool again. To speak to the user, use Varys's say tool.",
+  ].join("\n");
+}
+
 export function createWatches(
   options: {
     now?: () => number;

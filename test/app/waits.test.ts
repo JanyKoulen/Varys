@@ -418,6 +418,59 @@ describe("waits", () => {
     );
   });
 
+  it("tells the session, or else the user, once, when it stops looking because the agent can't answer", async () => {
+    const run = async (session: boolean, delivered: boolean) => {
+      const said: string[] = [];
+      const told: string[] = [];
+      const frame = encodeJpeg({ width: 8, height: 8, data: new Uint8Array(192) }, 90);
+      const places = [{ id: "hall", name: "Hall", using: { camera: { id: "phone" } } }];
+      const waits = createWaits({
+        ...partsFor(said, []),
+        file: undefined,
+        agents: {
+          get: () => (session ? ({ socket: "/inbox", state: "idle" } as never) : undefined),
+        },
+        deliverTo: async (_inbox, text) => {
+          told.push(text);
+          return delivered ? { sent: true } : { sent: false, reason: "gone" };
+        },
+        places: { list: () => places as never },
+        sight: {
+          frames: { latestFrame: async () => frame },
+          judge: async () => {
+            throw new Error("not logged in");
+          },
+          publish: () => {},
+        },
+      });
+      await waits.when({
+        ...parcel,
+        say: undefined,
+        agent: { id: "s1", name: "Claude" },
+      });
+      for (let step = 0; step < 2_000 && waits.events().length > 0; step++) {
+        clock += 5_000;
+        await waits.look();
+      }
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      expect(waits.events()).toEqual([]);
+      return { said, told };
+    };
+    const toSession = await run(true, true);
+    expect(toSession.said).toEqual([]);
+    expect(toSession.told).toHaveLength(1);
+    expect(toSession.told[0]).toContain(
+      "You asked to be told when Varys sees a package by the front door, but it has stopped looking: it couldn't ask about the camera, again and again: not logged in.",
+    );
+    const aloud = await run(false, true);
+    expect(aloud.told).toEqual([]);
+    expect(aloud.said).toEqual([
+      "I've stopped looking for a package by the front door: I couldn't get an answer about the camera.",
+    ]);
+    const closed = await run(true, false);
+    expect(closed.said).toHaveLength(1);
+  });
+
   it("says plainly when there is no camera to look through", async () => {
     const { waits, places } = seeing(true);
     await expect(waits.when({ ...parcel, place: "Kitchen" })).rejects.toThrow(

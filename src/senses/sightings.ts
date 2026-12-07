@@ -29,8 +29,11 @@ export interface SightingsParts {
   judge: (see: string, place: string) => Promise<boolean>;
   /** The agent said yes: the wait fires. */
   seen: (sighting: Sighting) => void;
-  /** The wait asked as often as it may without a yes, and stops looking. */
-  gaveUp: (sighting: Sighting) => void;
+  /**
+   * The wait stops looking, once: it asked as often as it may without a yes, or its questions
+   * kept failing, with `failing` the last failure's reason, e.g. the agent isn't logged in.
+   */
+  gaveUp: (sighting: Sighting, failing?: string) => void;
   nameOf: (place: string) => string;
   log: (line: string) => void;
   /** Each question and its answer, for the trace. */
@@ -48,12 +51,15 @@ export const sightSampleMs = 5_000;
 /** The least time between two questions of one wait. */
 const firstGapMs = 30_000;
 /**
- * Each "no" in a row doubles the time to the next question, up to this: a scene that keeps
- * changing, such as a street, costs a few questions an hour instead of two a minute.
+ * Each "no" or failed question in a row doubles the time to the next question, up to this: a
+ * scene that keeps changing, such as a street, or an agent that can't answer, costs a few
+ * questions an hour instead of two a minute.
  */
 const longestGapMs = 5 * 60_000;
 /** Questions one wait asks at most, even over a whole day. */
 export const maxSightChecks = 200;
+/** Failed questions in a row after which a wait stops looking: about an hour of failing. */
+export const maxSightFailures = 15;
 /**
  * A thumbnail pixel (about 20 x 20 of a phone's frame) this much lighter or darker has changed;
  * the camera's noise stays under it. Thumbnails have their average taken out, so a camera
@@ -78,14 +84,14 @@ export function pictureChanged(before: Float32Array, after: Float32Array): boole
 interface State {
   /** Questions asked so far. */
   checks: number;
-  /** "No" answers in a row. */
-  noes: number;
+  /** Questions in a row that didn't see it: a "no", or one the agent couldn't answer. */
+  misses: number;
+  /** Failed questions in a row. */
+  failures: number;
   askedAt: number;
   /** The picture of the last "no": the same picture again isn't asked about. */
   refused?: Float32Array;
   asking: boolean;
-  /** Its last question failed, so the next failure goes to the trace only. */
-  failed: boolean;
 }
 
 export function createSightings(parts: SightingsParts): Sightings {
@@ -94,40 +100,51 @@ export function createSightings(parts: SightingsParts): Sightings {
   const lastSample = new Map<string, Float32Array>();
   let sampling = false;
 
-  const gapAfter = (noes: number) =>
-    Math.min(firstGapMs * 2 ** Math.max(0, noes - 1), longestGapMs);
+  const gapAfter = (misses: number) =>
+    Math.min(firstGapMs * 2 ** Math.max(0, misses - 1), longestGapMs);
 
   /** Whether the wait asks about this picture now. Its first look asks whatever it shows. */
   function due(state: State, picture: Float32Array, settled: boolean): boolean {
     if (state.asking || state.checks >= maxSightChecks) return false;
     if (state.checks === 0) return true;
-    if (!settled || parts.now() - state.askedAt < gapAfter(state.noes)) return false;
+    if (!settled || parts.now() - state.askedAt < gapAfter(state.misses)) return false;
     return state.refused === undefined || pictureChanged(state.refused, picture);
   }
 
   async function ask(sighting: Sighting, state: State, picture: Float32Array): Promise<void> {
     const where = parts.nameOf(sighting.place);
+    const stillWanted = () => parts.wanted().some((each) => each.id === sighting.id);
+    let failing: string | undefined;
     try {
       const yes = await parts.judge(sighting.see, sighting.place);
       parts.trace(`looked in ${where} for ${sighting.see}: ${yes ? "yes" : "no"}`);
-      state.failed = false;
+      state.failures = 0;
       if (yes) {
         states.delete(sighting.id);
         // Called off while the agent looked: nothing to fire.
-        if (parts.wanted().some((each) => each.id === sighting.id)) parts.seen(sighting);
+        if (stillWanted()) parts.seen(sighting);
         return;
       }
-      state.noes += 1;
       state.refused = picture;
     } catch (error) {
-      const line = `couldn't tell whether ${where} shows ${sighting.see}: ${errorMessage(error)}`;
-      if (state.failed) parts.trace(line);
+      failing = errorMessage(error);
+      const line = `couldn't tell whether ${where} shows ${sighting.see}: ${failing}`;
+      // Said once, not every time it fails again.
+      if (state.failures > 0) parts.trace(line);
       else parts.log(line);
-      state.failed = true;
+      state.failures += 1;
     } finally {
       state.asking = false;
     }
-    if (state.checks >= maxSightChecks && parts.wanted().some((each) => each.id === sighting.id)) {
+    // Asking again soon about a picture the agent couldn't answer for costs as much as a no.
+    state.misses += 1;
+    if (!stillWanted()) return;
+    if (state.failures >= maxSightFailures) {
+      parts.log(
+        `stopped looking for ${sighting.see} in ${where}: couldn't ask ${maxSightFailures} times in a row`,
+      );
+      parts.gaveUp(sighting, failing);
+    } else if (state.checks >= maxSightChecks) {
       parts.log(
         `stopped looking for ${sighting.see} in ${where}: asked ${maxSightChecks} times without seeing it`,
       );
@@ -161,10 +178,10 @@ export function createSightings(parts: SightingsParts): Sightings {
             if (sighting.place !== place) continue;
             const state = states.get(sighting.id) ?? {
               checks: 0,
-              noes: 0,
+              misses: 0,
+              failures: 0,
               askedAt: 0,
               asking: false,
-              failed: false,
             };
             states.set(sighting.id, state);
             if (!due(state, picture, settled)) continue;
