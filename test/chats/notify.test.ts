@@ -159,12 +159,21 @@ describe("hook status", () => {
         notification_type: "permission_prompt",
         message: "Claude needs your permission to use Bash",
       }),
-    ).toMatchObject({ state: "approval", note: "Claude needs your permission to use Bash" });
+    ).toMatchObject({
+      state: "approval",
+      needs: "permission",
+      note: "Claude needs your permission to use Bash",
+    });
     expect(
       parseHookStatus({ hook_event_name: "Notification", message: "Pick a database." }),
     ).toMatchObject({ state: "waiting", note: "Pick a database." });
-    expect(parseHookStatus({ hook_event_name: "PermissionRequest" })).toMatchObject({
-      state: "approval",
+    expect(parseHookStatus({ hook_event_name: "PermissionRequest" })).toEqual(
+      expect.objectContaining({ state: "approval", needs: "permission" }),
+    );
+    expect(parseHookStatus({ hook_event_name: "PermissionRequest" })).not.toHaveProperty("note");
+    expect(parseHookStatus({ hook_event_name: "StopFailure" })).toMatchObject({
+      state: "waiting",
+      failed: true,
     });
   });
 

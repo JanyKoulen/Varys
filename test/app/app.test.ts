@@ -1242,8 +1242,7 @@ describe("app", () => {
         sessionId: "s2",
         folder: "/home/alex/site",
         state: "approval" as const,
-        note: "Has a question for you.",
-        asks: true,
+        needs: "answer" as const,
       },
     ];
     // Whether the census was told a Claude Code session is open, so its list is read every poll.

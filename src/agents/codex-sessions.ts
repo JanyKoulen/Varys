@@ -45,20 +45,16 @@ export function codexOpenSession(item: unknown): OpenSession | undefined {
 function stateOf(
   type: string | undefined,
   flags: readonly string[],
-): Pick<OpenSession, "state" | "note" | "asks"> | undefined {
+): Pick<OpenSession, "state" | "needs" | "failed"> | undefined {
   switch (type) {
     case "active":
-      if (flags.includes("waitingOnApproval")) {
-        return { state: "approval", note: "Needs your permission." };
-      }
-      if (flags.includes("waitingOnUserInput")) {
-        return { state: "approval", note: "Has a question for you.", asks: true };
-      }
+      if (flags.includes("waitingOnApproval")) return { state: "approval", needs: "permission" };
+      if (flags.includes("waitingOnUserInput")) return { state: "approval", needs: "answer" };
       return { state: "working" };
     case "idle":
       return { state: "idle" };
     case "systemError":
-      return { state: "waiting", note: "Stopped because of an error." };
+      return { state: "waiting", failed: true };
     default:
       // Not loaded, or a state this version of Varys doesn't know: not open.
       return undefined;

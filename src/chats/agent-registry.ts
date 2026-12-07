@@ -24,12 +24,40 @@ export type AgentState = "working" | "waiting" | "approval" | "idle" | "ended";
 /** Which agent a session runs, by its id, e.g. "claude-code". */
 export type HarnessName = string;
 
+/** What a session that needs the user needs them for: a permission, or an answer to a question. */
+export type Needs = NonNullable<OpenSession["needs"]>;
+
+/**
+ * What a session waits on, in the few words shown and said for it: the one place they are
+ * written. Undefined when it waits on nothing.
+ */
+export function waitNote(wait: {
+  state?: AgentState;
+  needs?: Needs;
+  failed?: boolean;
+}): string | undefined {
+  if (wait.failed === true) return "Stopped because of an error.";
+  if (wait.state !== "approval") return undefined;
+  switch (wait.needs) {
+    case "permission":
+      return "Needs your permission.";
+    case "answer":
+      return "Has a question for you.";
+    default:
+      return "Needs you.";
+  }
+}
+
 export interface AgentStatus extends AgentInfo {
   role?: string;
   folder?: string;
   state?: AgentState;
   /** One line on what it's doing or said last. */
   note?: string;
+  /** While it needs the user: what for, when Varys knows. */
+  needs?: Needs;
+  /** While it is done: whether it stopped on an error. */
+  failed?: boolean;
   sessionId?: string;
   harness?: HarnessName;
   /** Where the session takes messages, when its agent has an inbox, e.g. Claude Code's socket. */
@@ -75,6 +103,10 @@ export interface StatusUpdate extends HookOrigin {
   /** The hook event, e.g. "Stop". */
   event?: string;
   note?: string;
+  /** While it needs the user: what for. */
+  needs?: Needs;
+  /** It stopped on an error. */
+  failed?: boolean;
   /** The user's request, which names a desktop app chat that has no folder of its own. */
   task?: string;
   /** Which agent's hook sent it, so its session can be reopened. */
@@ -434,6 +466,8 @@ export function createAgentRegistry(
     folder: entry.folder,
     state: entry.state,
     note: entry.note,
+    needs: entry.needs,
+    failed: entry.failed,
     sessionId: entry.sessionId,
     harness: entry.harness,
     socket: entry.socket,
@@ -549,7 +583,11 @@ export function createAgentRegistry(
       }
       if (update.state === "working" && entry.state !== "working") entry.workingSince = now();
       entry.state = update.state;
-      if (update.note !== undefined) entry.note = update.note;
+      entry.needs = update.state === "approval" ? update.needs : undefined;
+      entry.failed = update.failed === true ? true : undefined;
+      const waits = update.needs !== undefined || update.failed === true;
+      const note = update.note ?? (waits ? waitNote(entry) : undefined);
+      if (note !== undefined) entry.note = note;
       if (update.task !== undefined && entry.topic === undefined) {
         const task = taskWords(update.task);
         if (task !== "") entry.topic = task;
@@ -666,12 +704,16 @@ export function createAgentRegistry(
         }
         entry.name = nameFor(entry);
         const newer = entry.reportedAt === undefined || entry.reportedAt < readAt;
-        if (newer && listedStateWins(entry.state, session.state)) {
+        if (newer && listedStateWins(entry, session)) {
           if (session.state === "working" && entry.state !== "working") entry.workingSince = now();
+          // A question the list shows that Varys knew nothing of: no hook says it out loud.
+          const asks = session.needs === "answer" && entry.needs !== "answer";
           entry.state = session.state;
-          entry.note = session.note;
+          entry.needs = session.needs;
+          entry.failed = session.failed;
+          entry.note = waitNote(session);
           entry.lastActive = now();
-          if (session.asks === true) asking.push(status(entry));
+          if (asks) asking.push(status(entry));
         }
       }
       const ended: AgentStatus[] = [];
@@ -694,10 +736,15 @@ export function createAgentRegistry(
  * whether it works or needs the user right now; whether a session at rest is done or idle, and
  * what it said, the hooks tell better.
  */
-function listedStateWins(known: AgentState | undefined, listed: OpenSession["state"]): boolean {
-  if (known === undefined || known === "ended") return true;
-  if (listed === "working" || listed === "approval") return known !== listed;
-  return known === "working" || known === "approval";
+function listedStateWins(known: AgentStatus, listed: OpenSession): boolean {
+  if (known.state === undefined || known.state === "ended") return true;
+  // Still needing the user, now for something else, e.g. a question after a permission.
+  if (known.state === "approval" && listed.state === "approval") {
+    return listed.needs !== undefined && listed.needs !== known.needs;
+  }
+  if (listed.state === "working" || listed.state === "approval")
+    return known.state !== listed.state;
+  return known.state === "working" || known.state === "approval";
 }
 
 /** A folder the Claude desktop app made for a chat without a project, e.g. "scratch-2026-10-21-7946ef". */

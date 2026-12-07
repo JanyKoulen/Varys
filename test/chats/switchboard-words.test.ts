@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AgentStatus } from "../../src/chats/agent-registry.js";
-import { otherSessionsNote } from "../../src/chats/switchboard-words.js";
+import { otherSessionsNote, statusLine } from "../../src/chats/switchboard-words.js";
 
 const session = (more: Partial<AgentStatus> & { id: string; name: string }): AgentStatus => ({
   lastActive: 0,
@@ -26,12 +26,13 @@ describe("the user's other sessions, for an agent", () => {
           state: "approval",
           harness: "claude-code",
           folder: "/code/api",
+          needs: "permission",
           note: "Needs your permission.",
         }),
         session({ id: "4", name: "old", state: "ended" }),
       ]),
     ).toBe(
-      "The user's other agent sessions on this computer: api (Claude Code in /code/api) needs your approval: Needs your permission. website (Codex in /code/website) is working: Fix the login. docs is idle.",
+      "The user's other agent sessions on this computer: api (Claude Code in /code/api) needs your permission. website (Codex in /code/website) is working: Fix the login. docs is idle.",
     );
   });
 
@@ -41,5 +42,21 @@ describe("the user's other sessions, for an agent", () => {
       session({ id: `${index}`, name: `s${index}`, state: "idle" }),
     );
     expect(otherSessionsNote(many)).toMatch(/s7 is idle\. And 2 more\.$/);
+  });
+});
+
+describe("a session's state in a sentence", () => {
+  it("says what a session needs the user for, without the words again", () => {
+    const api = session({ id: "1", name: "api", state: "approval" });
+    expect(statusLine({ ...api, needs: "answer", note: "Has a question for you." })).toBe(
+      "api has a question for you.",
+    );
+    expect(statusLine({ ...api, needs: "permission", note: "Claude wants to run Bash." })).toBe(
+      "api needs your permission: Claude wants to run Bash.",
+    );
+    expect(statusLine({ ...api, note: "Needs you." })).toBe("api needs your approval.");
+    expect(
+      statusLine({ ...api, state: "waiting", failed: true, note: "Stopped because of an error." }),
+    ).toBe("api stopped because of an error.");
   });
 });

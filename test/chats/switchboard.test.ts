@@ -361,7 +361,7 @@ describe("switchboard", () => {
       sees: async () => screen,
       bundleMs: 1,
     });
-    const web = agents.update({ sessionId: "web", state: "approval" });
+    const web = agents.update({ sessionId: "web", state: "approval", needs: "answer" });
     if (web === undefined) throw new Error("no session");
     expect(await switchboard.waitsForAnswer(web)).toBe(false);
     screen = { sees: false, why: "another window is in front" };
@@ -379,7 +379,7 @@ describe("switchboard", () => {
       retryMs: 1,
       now: () => clock,
     });
-    const web = agents.update({ sessionId: "web", state: "approval" });
+    const web = agents.update({ sessionId: "web", state: "approval", needs: "answer" });
     if (web === undefined) throw new Error("no session");
     // Held for a pause while Varys talks with the user, who answers it in the chat meanwhile.
     expect(await switchboard.waitsForAnswer(web)).toBe(true);
@@ -390,7 +390,7 @@ describe("switchboard", () => {
     expect(spoken).toEqual([]);
 
     // Held while nobody is here: said as they walk in only if it still waits.
-    agents.update({ sessionId: "web", state: "approval" });
+    agents.update({ sessionId: "web", state: "approval", needs: "answer" });
     switchboard.presence(false);
     expect(await switchboard.waitsForAnswer(web)).toBe(true);
     clock += 5000;
@@ -399,7 +399,7 @@ describe("switchboard", () => {
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(spoken).toEqual([]);
 
-    agents.update({ sessionId: "web", state: "approval" });
+    agents.update({ sessionId: "web", state: "approval", needs: "answer" });
     switchboard.presence(false);
     expect(await switchboard.waitsForAnswer(web)).toBe(true);
     switchboard.presence(true);
@@ -415,7 +415,7 @@ describe("switchboard", () => {
       judge: async () => "asked",
       now: () => clock,
     });
-    const web = agents.update({ sessionId: "web", state: "approval" });
+    const web = agents.update({ sessionId: "web", state: "approval", needs: "answer" });
     if (web === undefined) throw new Error("no session");
     await switchboard.waitsForAnswer(web);
     clock += 5000;

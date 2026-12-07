@@ -52,10 +52,10 @@ export interface OpenSession {
    * request, or idle.
    */
   state: "working" | "approval" | "waiting" | "idle";
-  /** What it waits on, in a few words, e.g. "Needs your permission." */
-  note?: string;
-  /** Needing the user because it asked them a question, rather than for a permission. */
-  asks?: boolean;
+  /** What it needs the user for, when it does and the list says: a permission, or an answer. */
+  needs?: "permission" | "answer";
+  /** Done because it stopped on an error. */
+  failed?: true;
   /** Its process, when it has one on this computer. */
   pid?: number;
 }

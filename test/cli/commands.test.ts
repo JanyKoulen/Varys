@@ -936,6 +936,7 @@ describe("varys commands", () => {
             sessionId: "s1",
             folder: "/home/alex/app",
             state: "approval",
+            needs: "permission",
             harnessPid: 4242,
             harness: "claude-code",
             socket: "/tmp/claude-s1.sock",

@@ -57,7 +57,7 @@ describe("Claude Code's list of open sessions", () => {
         folder: "/code/site",
         pid: 12,
         state: "approval",
-        note: "Needs your permission.",
+        needs: "permission",
         name: "auth refactor",
       },
       {
@@ -65,8 +65,7 @@ describe("Claude Code's list of open sessions", () => {
         folder: "/code/docs",
         pid: 13,
         state: "approval",
-        note: "Has a question for you.",
-        asks: true,
+        needs: "answer",
       },
       { sessionId: "s4", folder: "/code/game", pid: 14, state: "idle" },
       { sessionId: "s5", folder: "/code/api", pid: 15, state: "waiting" },
@@ -82,11 +81,16 @@ describe("Claude Code's list of open sessions", () => {
       { kind: "background", cwd: "/e", sessionId: "s5", state: "something new" },
     ]);
     expect(
-      parseClaudeSessions(list)?.map(({ sessionId, state, note }) => ({ sessionId, state, note })),
+      parseClaudeSessions(list)?.map(({ sessionId, state, needs, failed }) => ({
+        sessionId,
+        state,
+        needs,
+        failed,
+      })),
     ).toEqual([
-      { sessionId: "s1", state: "working", note: undefined },
-      { sessionId: "s2", state: "approval", note: "Needs you." },
-      { sessionId: "s3", state: "waiting", note: "Stopped because of an error." },
+      { sessionId: "s1", state: "working" },
+      { sessionId: "s2", state: "approval" },
+      { sessionId: "s3", state: "waiting", failed: true },
     ]);
   });
 

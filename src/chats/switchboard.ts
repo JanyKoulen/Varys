@@ -672,7 +672,9 @@ export function createSwitchboard(parts: SwitchboardParts): Switchboard {
       const at = now();
       const stale = () => {
         const still = parts.agents.get(agent.id);
-        return still?.state !== "approval" || (still.workingSince ?? at) > at;
+        return (
+          still?.state !== "approval" || still.needs !== "answer" || (still.workingSince ?? at) > at
+        );
       };
       await judged(agent, waitingQuestionLine, "update", undefined, stale);
       return true;

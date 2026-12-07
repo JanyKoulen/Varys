@@ -23,30 +23,26 @@ const row = z.object({
 
 type Row = z.infer<typeof row>;
 
-/** What a session waits on, in the words Varys uses for it elsewhere. */
-function waitNote(waitingFor: string | undefined): string {
+/** What a waiting session needs the user for; undefined when the list doesn't say. */
+function needsOf(waitingFor: string | undefined): OpenSession["needs"] {
   switch (waitingFor) {
     case "permission prompt":
     case "sandbox request":
-      return "Needs your permission.";
+      return "permission";
     case "input needed":
-      return "Has a question for you.";
+      return "answer";
     default:
-      return "Needs you.";
+      return undefined;
   }
 }
 
-function stateOf(session: Row): Pick<OpenSession, "state" | "note" | "asks"> | undefined {
+function stateOf(session: Row): Pick<OpenSession, "state" | "needs" | "failed"> | undefined {
   // A live process says what it does right now.
   switch (session.status) {
     case "busy":
       return { state: "working" };
     case "waiting":
-      return {
-        state: "approval",
-        note: waitNote(session.waitingFor),
-        ...(session.waitingFor === "input needed" ? { asks: true } : {}),
-      };
+      return { state: "approval", needs: needsOf(session.waitingFor) };
     case "idle":
       return { state: session.state === "done" ? "waiting" : "idle" };
   }
@@ -55,11 +51,11 @@ function stateOf(session: Row): Pick<OpenSession, "state" | "note" | "asks"> | u
     case "working":
       return { state: "working" };
     case "blocked":
-      return { state: "approval", note: "Needs you." };
+      return { state: "approval" };
     case "done":
       return { state: "waiting" };
     case "failed":
-      return { state: "waiting", note: "Stopped because of an error." };
+      return { state: "waiting", failed: true };
     default:
       // Stopped, or a state this version of Varys doesn't know: not open.
       return undefined;

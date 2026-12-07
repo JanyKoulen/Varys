@@ -154,6 +154,10 @@ export const statusRequestSchema = z.object({
   /** The hook event, e.g. "Stop". */
   event: z.string().min(1).max(64).optional(),
   note: z.string().min(1).max(200).optional(),
+  /** While it needs the user: what for. */
+  needs: z.enum(["permission", "answer"]).optional(),
+  /** It stopped on an error. */
+  failed: z.boolean().optional(),
   task: z.string().min(1).max(4000).optional(),
   /** At the end of a turn, its last message, said when it answers the user. */
   reply: z.string().min(1).max(4000).optional(),

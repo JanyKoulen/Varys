@@ -26,21 +26,20 @@ describe("a Codex thread as an open session", () => {
       state: "working",
       folder: "/code/app",
       name: undefined,
-      note: undefined,
     });
     expect(
       codexOpenSession(thread({ type: "active", activeFlags: ["waitingOnApproval"] })),
-    ).toMatchObject({ state: "approval", note: "Needs your permission." });
+    ).toMatchObject({ state: "approval", needs: "permission" });
     expect(
       codexOpenSession(thread({ type: "active", activeFlags: ["waitingOnUserInput"] })),
-    ).toMatchObject({ state: "approval", note: "Has a question for you.", asks: true });
+    ).toMatchObject({ state: "approval", needs: "answer" });
     expect(codexOpenSession(thread({ type: "idle" }, { name: " api work " }))).toMatchObject({
       state: "idle",
       name: "api work",
     });
     expect(codexOpenSession(thread({ type: "systemError" }))).toMatchObject({
       state: "waiting",
-      note: "Stopped because of an error.",
+      failed: true,
     });
   });
 

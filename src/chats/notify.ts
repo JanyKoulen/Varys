@@ -2,7 +2,7 @@ import { basename } from "node:path";
 import type { AgentKind } from "../agents/kind.js";
 import { agentLabel, builtInAgents } from "../agents/kinds.js";
 import { isRecord } from "../core/unknown.js";
-import type { AgentState } from "./agent-registry.js";
+import type { AgentState, Needs } from "./agent-registry.js";
 
 // Reads the hook payloads agents send `varys notify` (Claude Code's and Codex's as they come,
 // Gemini CLI's and Cursor's translated into the same terms): what a session is doing now, for the
@@ -184,6 +184,10 @@ export type HookStatus =
       state: Exclude<AgentState, "ended">;
       /** One line on what it's doing or said last. */
       note?: string;
+      /** While it needs the user: what for. */
+      needs?: Needs;
+      /** It stopped on an error. */
+      failed?: true;
       task?: string;
       /** At the end of a turn: its last message, to say when it answers the user. */
       reply?: string;
@@ -251,14 +255,19 @@ export function parseHookStatus(payload: unknown): HookStatus | undefined {
       const kind = field(data, "notification_type");
       if (kind === "idle_prompt") return { ...going, state: "idle" };
       if (kind === "permission_prompt") {
-        return { ...going, state: "approval", ...note(field(data, "message")) };
+        return {
+          ...going,
+          state: "approval",
+          needs: "permission",
+          ...note(field(data, "message")),
+        };
       }
       return { ...going, state: "waiting", ...note(field(data, "message")) };
     }
     case "PermissionRequest":
-      return { ...going, state: "approval", note: "Needs your permission." };
+      return { ...going, state: "approval", needs: "permission" };
     case "StopFailure":
-      return { ...going, state: "waiting", note: "Stopped because of an error." };
+      return { ...going, state: "waiting", failed: true };
     case "SessionEnd":
       // After /clear the session goes on in the same process, under a new id.
       return field(data, "reason") === "clear" ? undefined : { end: true, ...origin };

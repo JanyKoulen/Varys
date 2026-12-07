@@ -1,6 +1,6 @@
 import { findSessionAgent } from "../agents/kinds.js";
 import { createSentenceSplitter } from "../voice/sentences.js";
-import type { AgentInfo, AgentStatus } from "./agent-registry.js";
+import { type AgentInfo, type AgentStatus, waitNote } from "./agent-registry.js";
 
 // The switchboard's words: what it listens for in what the user says to or about their chats,
 // and how it says what the chats did and said. switchboard.ts decides when.
@@ -135,7 +135,8 @@ function plainWords(text: string): string {
  * working on "Fix the jump." in its first turn.
  */
 function noteOf(agent: AgentStatus): string {
-  if (agent.note === undefined) return "";
+  // Words that only say what the state already says.
+  if (agent.note === undefined || agent.note === waitNote(agent)) return "";
   const topic = agent.topic === undefined ? "" : plainWords(agent.topic);
   const said =
     topic !== "" &&
@@ -186,9 +187,18 @@ export function statusLine(agent: AgentStatus, { titled = false, topic = false }
     case "working":
       return sentence(`${name} is working${note}`);
     case "waiting":
-      return sentence(`${name} is done and waiting for you${note}`);
+      return agent.failed === true
+        ? sentence(`${name} stopped because of an error${note}`)
+        : sentence(`${name} is done and waiting for you${note}`);
     case "approval":
-      return sentence(`${name} needs your approval${note}`);
+      switch (agent.needs) {
+        case "answer":
+          return sentence(`${name} has a question for you${note}`);
+        case "permission":
+          return sentence(`${name} needs your permission${note}`);
+        default:
+          return sentence(`${name} needs your approval${note}`);
+      }
     case "idle":
       return sentence(`${name} is idle${note}`);
     case "ended":

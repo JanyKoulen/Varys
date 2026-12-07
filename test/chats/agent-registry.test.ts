@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import type { OpenSession } from "../../src/agents/kind.js";
 import { agentName, createAgentRegistry, taskWords } from "../../src/chats/agent-registry.js";
 
 const app = { id: "a1", name: "Claude in my-app" };
@@ -544,7 +545,7 @@ describe("sessions from an agent's own list", () => {
         sessionId: "s2",
         folder: "/code/website",
         state: "approval",
-        note: "Needs your permission.",
+        needs: "permission",
       },
     ]);
     expect(
@@ -593,10 +594,11 @@ describe("sessions from an agent's own list", () => {
 
     clock = 20;
     registry.census("claude-code", [
-      { sessionId: "s1", folder: "/code/app", state: "approval", note: "Has a question for you." },
+      { sessionId: "s1", folder: "/code/app", state: "approval", needs: "answer" },
     ]);
     expect(registry.find("app")).toMatchObject({
       state: "approval",
+      needs: "answer",
       note: "Has a question for you.",
     });
 
@@ -704,17 +706,51 @@ describe("sessions from an agent's own list", () => {
   it("says which sessions have just asked the user a question, once", () => {
     let clock = 0;
     const registry = createAgentRegistry({ now: () => clock });
-    const asking = { sessionId: "s1", folder: "/code/app", state: "approval" as const, asks: true };
+    const asking = {
+      sessionId: "s1",
+      folder: "/code/app",
+      state: "approval" as const,
+      needs: "answer" as const,
+    };
     clock = 10;
     expect(registry.census("codex", [asking]).asking.map((agent) => agent.name)).toEqual(["app"]);
     clock = 20;
     expect(registry.census("codex", [asking]).asking).toEqual([]);
     // A permission prompt is asked out loud by its hook, not here.
     clock = 30;
-    registry.census("codex", [{ sessionId: "s2", folder: "/code/site", state: "approval" }]);
+    const permission: OpenSession = {
+      ...asking,
+      sessionId: "s2",
+      folder: "/code/site",
+      needs: "permission",
+    };
+    expect(registry.census("codex", [permission]).asking).toEqual([]);
+    // The same session asks a question once that is through.
+    clock = 40;
     expect(
-      registry.census("codex", [{ sessionId: "s2", folder: "/code/site", state: "approval" }])
-        .asking,
-    ).toEqual([]);
+      registry.census("codex", [{ ...asking, sessionId: "s2" }]).asking.map((agent) => agent.name),
+    ).toEqual(["site"]);
+  });
+
+  it("says what a session waits on in words written once", () => {
+    const registry = createAgentRegistry();
+    registry.update({
+      sessionId: "s1",
+      folder: "/code/app",
+      state: "approval",
+      needs: "permission",
+    });
+    expect(registry.find("app")).toMatchObject({
+      needs: "permission",
+      note: "Needs your permission.",
+    });
+    registry.update({ sessionId: "s1", state: "waiting", failed: true });
+    expect(registry.find("app")).toMatchObject({
+      needs: undefined,
+      failed: true,
+      note: "Stopped because of an error.",
+    });
+    registry.update({ sessionId: "s1", state: "working", note: "Try again." });
+    expect(registry.find("app")).toMatchObject({ failed: undefined, note: "Try again." });
   });
 });
