@@ -1,13 +1,8 @@
-import type { AudioSink, AudioSource, FrameSource, Pcm16Mono16k } from "../core/providers.js";
-import {
-  ECHO_TAIL_MS,
-  type FrameStats,
-  type SensorStatus,
-  type SpeakingSignal,
-} from "../sensors/hub.js";
+import type { AudioSink, AudioSource, FrameSource } from "../core/providers.js";
+import type { FrameStats, SensorStatus, SpeakingSignal } from "../sensors/hub.js";
 import { COMPUTER_DEVICE_ID } from "../sensors/protocol.js";
 import { isOwnAudio, isThisComputer } from "../sensors/this-computer.js";
-import { createHearsBest, type HearsBest } from "./hears-best.js";
+import { createPlaceMicrophones } from "./place-microphones.js";
 import { createWhereabouts, whereaboutsStaleMs } from "./whereabouts.js";
 
 // Places: which device hears, sees and speaks where. Every device belongs to a place ("home" unless
@@ -17,7 +12,7 @@ import { createWhereabouts, whereaboutsStaleMs } from "./whereabouts.js";
 // where the user is (see whereabouts.ts), the speaker beside them speaks, even over one they
 // picked, after they move there. The user picks a device by voice (see use-request.ts), with
 // `varys use` or in the console. With no microphone picked and several on, a place listens to each and uses the one
-// that hears a sound best (see hears-best.ts).
+// that hears a sound best (see place-microphones.ts).
 
 /** What a device does for a place: hears (microphone), sees (camera) or speaks (speaker). */
 export const roles = ["microphone", "camera", "speaker"] as const;
@@ -220,15 +215,6 @@ export interface PlacesOptions {
   steady?: (place: string) => boolean;
 }
 
-/** A Cast speaker plays a moment after Varys sends it a line, and the room echoes on after. */
-const switchEchoMs = 700;
-/** How much of a microphone's last moments a place hears again when it takes over: 0.6 s. */
-const replaySamples = 9600;
-
-function samplesIn(pieces: readonly Int16Array[]): number {
-  return pieces.reduce((sum, piece) => sum + piece.length, 0);
-}
-
 /** The device the user is at when they use one: the computer's for any of its own, else itself. */
 function atDevice(deviceId: string): string {
   return isThisComputer(deviceId) ? COMPUTER_DEVICE_ID : deviceId;
@@ -357,19 +343,6 @@ export function createPlaces(options: PlacesOptions): Places {
   if (settings.size === 0) settings.set("home", { devices: "all", folders: "all" });
   const using = new Map<string, Partial<Record<Role, PoolDevice>>>();
   const listeners = new Set<() => void>();
-  const micHandlers = new Map<string, Set<(audio: Pcm16Mono16k) => void>>();
-  /** What each place hears from: its microphone in use, or every one it compares. */
-  const micFeeds = new Map<string, Map<string, () => void>>();
-  /** How each place compares its microphones, while it does. */
-  const comparisons = new Map<string, HearsBest>();
-  /** The microphone that last heard a sound clearly best in each place. */
-  const heardBest = new Map<string, string>();
-  /** The last moments each compared microphone heard, to listen from when it takes over. */
-  const recent = new Map<string, Pcm16Mono16k[]>();
-  /** Until when each place's microphones may still hear Varys, and so aren't compared. */
-  const varysUntil = new Map<string, number>();
-  /** Until when a place's microphone hears silence, after a speaker in the room talked. */
-  const deafUntil = new Map<string, number>();
   const log = options.log ?? (() => {});
   const now = options.now ?? Date.now;
   const whereabouts = createWhereabouts();
@@ -455,7 +428,7 @@ export function createPlaces(options: PlacesOptions): Places {
       (chosen !== undefined && !busy(chosen) ? chosen : undefined) ??
       // Every speaker is busy: better heard over the music than not at all.
       (auto.length === 0 ? chosen : undefined) ??
-      (role === "microphone" ? byId(heardBest.get(place)) : undefined) ??
+      (role === "microphone" ? byId(microphones.best(place)) : undefined) ??
       byId(options.preferred?.(role)) ??
       (role === "speaker" ? byId(hears?.id) : undefined) ??
       byId(using.get(place)?.[role]?.id) ??
@@ -474,120 +447,25 @@ export function createPlaces(options: PlacesOptions): Places {
     return device === undefined || device.id === using.get(place)?.speaker?.id ? undefined : device;
   };
 
-  /**
-   * The microphones the place compares to hear where the user is: none while one is picked,
-   * fewer than two are on, or no one listens.
-   */
-  const compared = (place: string): PoolDevice[] => {
-    if (!micHandlers.has(place) || settings.get(place)?.microphone !== undefined) return [];
-    const able = members(place).filter((device) => capable(device, "microphone"));
-    return able.length > 1 ? able : [];
-  };
+  /** How the log names a place: nothing when there is only one. */
+  const where = (place: string) => (settings.size > 1 ? `${place}: ` : "");
 
-  /** Whether Varys's own voice may be in the place's microphones now. */
-  const hearsVarys = (place: string): boolean => {
-    const speaker = using.get(place)?.speaker?.id;
-    const at = now();
-    if (speaker !== undefined && options.speaking.isSpeaking(speaker)) {
-      varysUntil.set(place, at + ECHO_TAIL_MS + switchEchoMs);
-    }
-    return at < (varysUntil.get(place) ?? 0);
-  };
-
-  /** Hands what a microphone heard to the place's listeners, if it is the one in use. */
-  const deliver = (place: string, deviceId: string, audio: Pcm16Mono16k) => {
-    const handlers = micHandlers.get(place);
-    if (handlers === undefined || using.get(place)?.microphone?.id !== deviceId) return;
-    // While a speaker in the room talks, the microphone hears silence instead of Varys.
-    const speaker = using.get(place)?.speaker?.id;
-    if (speaker !== undefined && speaker !== deviceId && options.roomSpeaker?.(speaker) === true) {
-      const at = now();
-      if (options.speaking.isSpeaking(speaker)) deafUntil.set(place, at + ECHO_TAIL_MS);
-      if (at < (deafUntil.get(place) ?? 0)) {
-        const quiet = new Int16Array(audio.length);
-        for (const handler of handlers) handler(quiet);
-        return;
-      }
-    }
-    for (const handler of handlers) handler(audio);
-  };
-
-  /**
-   * A piece from one of the microphones a place compares: when another hears a sound clearly
-   * better than the one in use, the place listens there instead, from just before the sound
-   * began, so the wake word on its way isn't cut. Never while Varys talks or a conversation is
-   * on.
-   */
-  const compare = (place: string, deviceId: string, audio: Pcm16Mono16k) => {
-    const at = now();
-    const comparison = comparisons.get(place);
-    const held = recent.get(`${place}\n${deviceId}`) ?? [];
-    held.push(audio);
-    while (held.length > 1 && samplesIn(held) - (held[0]?.length ?? 0) >= replaySamples) {
-      held.shift();
-    }
-    recent.set(`${place}\n${deviceId}`, held);
-    if (comparison === undefined || hearsVarys(place)) return;
-    if (!comparison.heard(deviceId, audio, at)) return;
-    const current = using.get(place)?.microphone?.id;
-    if (current === undefined || options.steady?.(place) === false) return;
-    const better = comparison.better(current, at);
-    if (better === undefined) return;
-    const { best } = better;
-    // Already the place's pick, but not one it can listen to now, e.g. one used only when picked.
-    if (heardBest.get(place) === best.deviceId) return;
-    heardBest.set(place, best.deviceId);
-    refresh();
-    if (using.get(place)?.microphone?.id !== best.deviceId) return;
-    const name = (id: string) => members(place).find((device) => device.id === id)?.name ?? id;
-    log(
-      `${settings.size > 1 ? `${place}: ` : ""}${name(best.deviceId)} hears best ` +
-        `(${Math.round(best.aboveQuietDb)} dB over its quiet, ` +
-        `${name(current)} ${Math.round(better.current.aboveQuietDb)} dB)`,
-    );
-    // Up to the piece in hand, when it is the new microphone's: it goes on as any other.
-    const handlers = [...(micHandlers.get(place) ?? [])];
-    const again = recent.get(`${place}\n${best.deviceId}`) ?? [];
-    for (const piece of deviceId === best.deviceId ? again.slice(0, -1) : again) {
-      for (const handler of handlers) handler(piece);
-    }
-  };
-
-  const feedMicrophone = (place: string) => {
-    const handlers = micHandlers.get(place);
-    const microphones = compared(place);
-    const heard = using.get(place)?.microphone?.id;
-    const wanted = new Set(
-      microphones.length > 0
-        ? microphones.map((device) => device.id)
-        : handlers === undefined || heard === undefined
-          ? []
-          : [heard],
-    );
-    if (microphones.length === 0) {
-      comparisons.delete(place);
-      heardBest.delete(place);
-    } else if (!comparisons.has(place)) comparisons.set(place, createHearsBest());
-    const feeds = micFeeds.get(place) ?? new Map<string, () => void>();
-    for (const [deviceId, stop] of feeds) {
-      if (wanted.has(deviceId)) continue;
-      stop();
-      feeds.delete(deviceId);
-      comparisons.get(place)?.forget(deviceId);
-      recent.delete(`${place}\n${deviceId}`);
-      if (heardBest.get(place) === deviceId) heardBest.delete(place);
-    }
-    for (const deviceId of wanted) {
-      if (feeds.has(deviceId)) continue;
-      const stop = options.microphones.onAudio(deviceId, (audio) => {
-        if (comparisons.has(place)) compare(place, deviceId, audio);
-        deliver(place, deviceId, audio);
-      });
-      feeds.set(deviceId, stop);
-    }
-    if (feeds.size === 0) micFeeds.delete(place);
-    else micFeeds.set(place, feeds);
-  };
+  const microphones = createPlaceMicrophones({
+    microphones: options.microphones,
+    speaking: options.speaking,
+    using: (place, role) => using.get(place)?.[role],
+    members,
+    comparable: (place) =>
+      settings.get(place)?.microphone !== undefined
+        ? []
+        : members(place).filter((device) => capable(device, "microphone")),
+    where,
+    roomSpeaker: options.roomSpeaker,
+    steady: options.steady,
+    refresh: () => refresh(),
+    log,
+    now,
+  });
 
   const refresh = () => {
     let changed = false;
@@ -602,15 +480,14 @@ export function createPlaces(options: PlacesOptions): Places {
       for (const role of roles) {
         if (before[role]?.id === after[role]?.id) continue;
         changed = true;
-        const where = settings.size > 1 ? `${place}: ` : "";
         const device = after[role];
         log(
           device === undefined
-            ? `${where}no ${role} connected`
-            : `${where}using the ${role} of ${device.name}`,
+            ? `${where(place)}no ${role} connected`
+            : `${where(place)}using the ${role} of ${device.name}`,
         );
       }
-      feedMicrophone(place);
+      microphones.follow(place);
     }
     if (changed) for (const listener of listeners) listener();
   };
@@ -635,11 +512,7 @@ export function createPlaces(options: PlacesOptions): Places {
       log(`the user is at ${device?.name ?? here.deviceId}`);
     }
     // A place that compares its microphones listens where the user went.
-    for (const place of comparisons.keys()) {
-      if (options.steady?.(place) === false) continue;
-      const near = compared(place).find((device) => atDevice(device.id) === here.deviceId);
-      if (near !== undefined) heardBest.set(place, near.id);
-    }
+    microphones.userWent((device) => atDevice(device.id) === here.deviceId);
     refresh();
   };
 
@@ -719,7 +592,7 @@ export function createPlaces(options: PlacesOptions): Places {
       if (microphone === undefined) return;
       // Where the place compares its microphones it may not have moved, e.g. while Varys spoke:
       // the one hearing best tells.
-      const best = comparisons.get(place)?.better(microphone.id, now())?.best.deviceId;
+      const best = microphones.hearsBetter(place, microphone.id);
       userAt(best ?? microphone.id, at);
     },
     whereabouts() {
@@ -759,15 +632,7 @@ export function createPlaces(options: PlacesOptions): Places {
     microphones: {
       onAudio(id, handler) {
         if (!settings.has(id)) return options.microphones.onAudio(id, handler);
-        const handlers = micHandlers.get(id) ?? new Set();
-        handlers.add(handler);
-        micHandlers.set(id, handlers);
-        feedMicrophone(id);
-        return () => {
-          handlers.delete(handler);
-          if (handlers.size === 0) micHandlers.delete(id);
-          feedMicrophone(id);
-        };
+        return microphones.listen(id, handler);
       },
     },
     speaking: {
@@ -807,9 +672,7 @@ export function createPlaces(options: PlacesOptions): Places {
     },
     close() {
       clearTimeout(staleTimer);
-      for (const feeds of micFeeds.values()) for (const stop of feeds.values()) stop();
-      micFeeds.clear();
-      micHandlers.clear();
+      microphones.close();
       listeners.clear();
     },
   };
