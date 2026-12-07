@@ -622,6 +622,19 @@ describe("sessions from an agent's own list", () => {
     expect(registry.find("app")?.state).toBe("approval");
   });
 
+  it("keeps a session ended by its hook after the list was read ended", () => {
+    let clock = 0;
+    const registry = createAgentRegistry({ now: () => clock });
+    registry.update({ sessionId: "s1", folder: "/code/app", state: "working", harness: "codex" });
+    // The list is read at 10; the session's SessionEnd hook comes before it is taken in.
+    const readAt = 10;
+    clock = 12;
+    registry.checkOut(undefined, { sessionId: "s1" });
+    clock = 14;
+    registry.census("codex", [{ sessionId: "s1", folder: "/code/app", state: "working" }], readAt);
+    expect(registry.list()).toEqual([]);
+  });
+
   it("finds a session by its process when its id changed, and calls it by the agent's name for it", () => {
     const registry = createAgentRegistry();
     registry.update({

@@ -513,6 +513,8 @@ export function createAgentRegistry(
       if (entry === undefined) return undefined;
       end(entry);
       entry.lastActive = now();
+      // A list read before this is older news, and mustn't bring the session back.
+      entry.reportedAt = now();
       return status(entry);
     },
     update(update) {
@@ -662,16 +664,15 @@ export function createAgentRegistry(
         if (session.name !== undefined && entry.title === undefined) {
           entry.title = session.name.replace(/\s+/g, " ").trim().slice(0, maxName);
         }
+        entry.name = nameFor(entry);
         const newer = entry.reportedAt === undefined || entry.reportedAt < readAt;
         if (newer && listedStateWins(entry.state, session.state)) {
           if (session.state === "working" && entry.state !== "working") entry.workingSince = now();
           entry.state = session.state;
           entry.note = session.note;
           entry.lastActive = now();
-          entry.name = nameFor(entry);
           if (session.asks === true) asking.push(status(entry));
         }
-        entry.name = nameFor(entry);
       }
       const ended: AgentStatus[] = [];
       for (const entry of agents.values()) {
