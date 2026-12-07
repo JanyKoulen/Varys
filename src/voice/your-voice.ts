@@ -4,6 +4,7 @@ import {
   type LessonProgress,
   loadSamples,
   meanDirection,
+  samplesKeeper,
   samplesText,
   saveSamplesFile,
   unitLength,
@@ -163,16 +164,10 @@ export function createYourVoice(options: YourVoiceOptions): YourVoice {
 
   const ready = () => embedder !== undefined && enough(samples);
 
-  /** Saves one after another, so an older save never lands over a newer one. */
-  let saving = Promise.resolve();
-  const persist = () => {
-    const text = samplesText(speakerModel.id, samples);
-    saving = saving
-      .then(() => save(options.file, text))
-      .catch((error: unknown) =>
-        options.trace?.(`could not keep what Varys learned of your voice: ${errorMessage(error)}`),
-      );
-  };
+  const keep = samplesKeeper(options.file, save, (error) =>
+    options.trace?.(`could not keep what Varys learned of your voice: ${errorMessage(error)}`),
+  );
+  const persist = () => keep(samplesText(speakerModel.id, samples));
 
   return {
     threshold: voiceThreshold,

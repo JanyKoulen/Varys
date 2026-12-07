@@ -66,6 +66,26 @@ describe("your voice", () => {
     expect(saved).toHaveLength(3);
   });
 
+  it("says in the trace when it can't keep what it learned, and goes on learning", async () => {
+    const traced: string[] = [];
+    const voice = createYourVoice({
+      file,
+      embedder,
+      save: async () => {
+        throw new Error("disk full");
+      },
+      trace: (line) => traced.push(line),
+    });
+    voice.learn(said(100, 2000));
+    voice.learn(said(100, 2000));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(voice.samples()).toBe(2);
+    expect(traced).toEqual([
+      "could not keep what Varys learned of your voice: disk full",
+      "could not keep what Varys learned of your voice: disk full",
+    ]);
+  });
+
   it("keeps short bits like 'Hey Varys' until there is enough to learn from", () => {
     const voice = createYourVoice({ file, save, embedder });
     expect(voice.learn(said(100, 800))).toContain("kept that bit");
