@@ -277,21 +277,18 @@ const look = tool({
     "See through one of Varys's cameras: the current frame, to see the room or what the user holds up (\"what's this?\"). For who is there or what was heard, call now first: it is cheaper and has no picture. When the user wants a picture to keep or send, set photo, then send or attach the saved file as it is. Describe people only as far as the task needs.",
   args: z.object({
     device: deviceArg("Camera"),
-    photo: z
-      .boolean()
-      .default(false)
-      .describe("Take a full-quality photo and save it as a file (default false)"),
+    photo: z.boolean().default(false).describe("Take a full-quality photo and save it as a file"),
     sharp: z
       .boolean()
       .default(false)
       .describe(
-        "A full-quality still to read small text, such as a letter or a label held up; shown, not saved (default false)",
+        "A full-quality still to read small text, such as a letter or a label held up; shown, not saved",
       ),
     spoke: z
       .boolean()
       .default(false)
       .describe(
-        'The picture from when the user last spoke to Varys, kept a minute: what they showed with "what\'s this?" though they may have put it down since (default false)',
+        'The picture from when the user last spoke to Varys, kept a minute: what they showed with "what\'s this?" though they may have put it down since',
       ),
   }),
   audience: "everyone",
@@ -328,7 +325,7 @@ const now = tool({
   name: "now",
   annotations: { title: "What Varys senses now", readOnlyHint: true, openWorldHint: false },
   description:
-    'What Varys senses right now, in a few lines and no picture: the speaker, microphone and camera in use and which others are on, where the user is (the computer they are using, or the microphone that heard them best), who is in view and whether it\'s the user, everyday things in view such as a cat or a cup, what the microphone hears, sounds and light in the last minute, what Varys is waiting for, whether a conversation is open, and what the computer\'s screen shows the user: the app in front, its window and page, the selected text and what was just copied, and the user\'s other agent sessions on this computer (any agent) with what each is doing, so you know when another one works in your folder or needs the user. The cheap first check: before speaking up when the user may be away, and for "is anyone here?", "who\'s there?" or "what was that sound?". For what happened earlier ("did anyone come by while I was out?", "did the doorbell ring?"), set minutes: it then lists comings and goings, sounds and things seen with their clock times. Use look to see the picture.',
+    'What Varys senses right now, in a few lines with no picture: the speaker, microphone and camera in use and which others are on; where the user is (the computer they use, or the microphone that heard them best); who is in view and whether it\'s the user; things in view, such as a cat or a cup; what the microphone hears, and sounds and light in the last minute; what Varys waits for; whether a conversation is open; the screen: the app in front, its window and page, the selected text and what was just copied; and the user\'s other agent sessions (any agent) with what each is doing, so you know when one works in your folder or needs the user. The cheap first check: before speaking up when the user may be away, and for "who\'s there?" or "what was that sound?". For earlier ("did anyone come by while I was out?"), set minutes: it lists comings and goings, sounds and things seen, with their times. Use look for the picture.',
   args: z.object({
     place: z.string().min(1).max(64).optional().describe("Only this place; omit for every place"),
     minutes: z
@@ -337,7 +334,7 @@ const now = tool({
       .min(1)
       .max(maxLookBackMinutes)
       .optional()
-      .describe(`How far back to look, in minutes (default 1, at most ${maxLookBackMinutes})`),
+      .describe("How far back to look, in minutes (default 1)"),
   }),
   audience: "everyone",
   upfront: true,
@@ -359,7 +356,7 @@ const use = tool({
     openWorldHint: false,
   },
   description:
-    'Pick the speaker, microphone or camera Varys uses, from the devices now lists, e.g. "talk to me through the TV" is role speaker, device "TV". Takes effect at once and lasts until changed, but a picked speaker only until the user moves elsewhere. device "auto" lets Varys pick one that is on.',
+    'Pick the speaker, microphone or camera Varys uses, from the devices now lists, e.g. "talk to me through the TV" is role speaker, device "TV". Takes effect at once and lasts until changed, but a picked speaker only until the user moves elsewhere.',
   args: z.object({
     role: z.enum(["speaker", "microphone", "camera"]).describe("Which kind of device to pick"),
     device: z
@@ -367,7 +364,7 @@ const use = tool({
       .min(1)
       .max(128)
       .describe(
-        'The device\'s name as now lists it, or a word of it such as "TV"; "auto" to let Varys pick',
+        'The device\'s name as now lists it, or a word of it such as "TV"; "auto" to let Varys pick one that is on',
       ),
     place: z.string().min(1).max(64).optional().describe("Only this place; omit for the first"),
   }),
@@ -398,7 +395,7 @@ const screen = tool({
     openWorldHint: false,
   },
   description: [
-    'Do what the user asks on this computer\'s screen, at once: "scroll down", "switch to the browser", "go back", "click Send", "open my downloads". Do all the moves in one call, as steps in order, e.g. [{"keys":"cmd+l"},{"type":"example.com\\n"}] to go to a site in the browser in front. It reads the front window\'s buttons, links and fields rather than a picture: press something by the words on it, and list only when you need to see what is there or the words are ambiguous; the list numbers each thing for press. Use the front app\'s own shortcuts where it has them.',
+    'Do what the user asks on this computer\'s screen, at once: "scroll down", "switch to the browser", "go back", "click Send", "open my downloads". Do all the moves in one call, as steps in order, e.g. [{"keys":"cmd+l"},{"type":"example.com\\n"}] to go to a site in the browser in front. It reads the front window\'s buttons, links and fields rather than a picture: list only when you need to see what is there or the words on it are ambiguous. Use the front app\'s own shortcuts where it has them.',
     "The permission check that asks before sends and purchases can't tell what a press does, so press what sends, posts, deletes, buys or can't be undone only when the user asked for exactly that, and ask them first when they didn't.",
     "The result says what happened and what is in front now. When the move was the answer, reply with nothing or a word: the user sees it happen.",
   ].join(" "),
@@ -420,26 +417,21 @@ const watch = tool({
       .int()
       .min(5)
       .max(maxObserveSeconds)
-      .describe(`How long to watch, at most ${maxObserveSeconds}`),
+      .describe("How long to watch, in seconds"),
     frames: z
       .number()
       .int()
       .min(0)
       .max(maxKeyFrames)
       .default(4)
-      .describe(
-        `How many key frames to get back (default 4, at most ${maxKeyFrames}; 0 for the summary only)`,
-      ),
+      .describe("How many key frames to get back; 0 for the summary only"),
     place: z
       .string()
       .min(1)
       .max(64)
       .optional()
       .describe("Watch this place; omit for the one with a camera"),
-    screen: z
-      .boolean()
-      .optional()
-      .describe("Watch this computer's screen instead of a place's camera"),
+    screen: z.boolean().optional().describe("Watch the screen instead of a camera"),
   }),
   audience: "everyone",
   async run(args, client, caller) {
@@ -495,7 +487,7 @@ const ask = tool({
       .min(5)
       .max(maxAskSeconds)
       .default(30)
-      .describe(`How long to wait for an answer (default 30, at most ${maxAskSeconds})`),
+      .describe("How long to wait for an answer, in seconds"),
   }),
   audience: "everyone",
   upfront: true,
@@ -548,12 +540,9 @@ const learn = tool({
     name: personNameSchema
       .optional()
       .describe(
-        "Someone the user names, by first name, e.g. Anna: learns their face (what: face), not the user's. Relearning a name replaces it.",
+        "Someone else's first name, e.g. Anna, to learn their face (what: face). Relearning a name replaces it.",
       ),
-    forget: z
-      .boolean()
-      .optional()
-      .describe("With name: forget that person's face instead of learning it"),
+    forget: z.boolean().optional().describe("With name: forget that face instead"),
   }),
   audience: "everyone",
   async run(args, client, { signal, progress }) {
@@ -655,7 +644,7 @@ const when = tool({
     destructiveHint: false,
     openWorldHint: false,
   },
-  description: `Wait once for something Varys can sense, using no tokens while waiting, then act on it: "tell me when the doorbell rings", or "when I'm back at my desk, walk me through the diff" (person_entered). When it happens, Varys says the say line; in a session the user opened, it messages this session so it can carry on; and given an action, it runs the default agent once with the user's own tools to do it, e.g. "when Anna gets here, text her that the door is open", and says its answer. A message the action sends is asked out loud then; for one the user asked to go out then, see send_ok. For every time something happens, write a routine instead (the varys skill says how). Events: person_entered (someone comes in, such as the user back at their desk), person_left (the room empties), lights_on, a sound (${soundEventNames.join(", ")}), any other everyday sound by its snake_case name, e.g. microwave_oven (when it starts), a sound stopping as <sound>_stopped, e.g. dog_barking_stopped (about 30 s after it was last heard), an everyday thing (any of the 79 COCO kinds) coming into camera view, or one more of it, as <thing>_appeared, or the last one leaving as <thing>_gone, e.g. cat_appeared, cell_phone_gone, someone whose face the user had Varys learn (learn with a name) coming into view as <name>_arrived, e.g. anna_arrived, or a custom event. For anything else a camera could show, e.g. "a package by the front door" or "the garage door open", give see in a few words, with the place whose camera shows it: each time the picture there changes and settles (at most every 30 s), Varys's own agent checks a frame, a small run each time, so prefer a free event when one fits (cat_appeared, not see "a cat"). Such a wait is named seen_ and its words, e.g. seen_package_by_front_door. Waits belong to Varys, not this session: they outlast it, and now lists them. When the user calls one off ("never mind the doorbell"), call when with that event and cancel: true, even if another session started it.`,
+  description: `Wait once for something Varys can sense, using no tokens while waiting, then act on it: "tell me when the doorbell rings", or "when I'm back at my desk, walk me through the diff" (person_entered). When it happens, Varys says the say line; in a session the user opened, it messages this session so it can carry on; and given an action, it runs the default agent once with the user's own tools to do it. A message the action sends is asked out loud then; for one the user asked to go out then, see send_ok. For every time something happens, write a routine instead (the varys skill says how). Events: person_entered (someone comes in, such as the user back at their desk), person_left (the room empties), lights_on, a sound (${soundEventNames.join(", ")}), any other everyday sound by its snake_case name, e.g. microwave_oven (when it starts), a sound stopping as <sound>_stopped, e.g. dog_barking_stopped (about 30 s after it was last heard), an everyday thing (any of the 79 COCO kinds) coming into camera view, or one more of it, as <thing>_appeared, or the last one leaving as <thing>_gone, e.g. cat_appeared, cell_phone_gone, someone whose face the user had Varys learn (learn with a name) coming into view as <name>_arrived, e.g. anna_arrived, or a custom event. For anything else a camera could show, e.g. "a package by the front door" or "the garage door open", give see in a few words, with the place whose camera shows it: each time the picture there changes and settles (at most every 30 s), Varys's own agent checks a frame, a small run each time, so prefer a free event when one fits (cat_appeared, not see "a cat"). Such a wait is named seen_ and its words, e.g. seen_package_by_front_door. Waits belong to Varys, not this session: they outlast it, and now lists them. When the user calls one off ("never mind the doorbell"), call when with that event and cancel: true, even if another session started it.`,
   args: z.object({
     event: z
       .string()
@@ -668,9 +657,7 @@ const when = tool({
       .min(1)
       .max(200)
       .optional()
-      .describe(
-        'Something a camera could show, in a few words, e.g. "a package by the front door"',
-      ),
+      .describe("Instead of event: something a camera could show, in a few words"),
     say: z
       .string()
       .min(1)
@@ -698,11 +685,8 @@ const when = tool({
       .min(1)
       .max(1440)
       .optional()
-      .describe("Stop waiting after this long (default 720, at most 1440)"),
-    cancel: z
-      .boolean()
-      .optional()
-      .describe("True to stop waiting for this event instead of starting to wait"),
+      .describe("Stop waiting after this long (default 720)"),
+    cancel: z.boolean().optional().describe("Stop waiting for this event instead"),
   }),
   audience: "everyone",
   async run(args, client, { from, agent, takesMessages, userTools }) {

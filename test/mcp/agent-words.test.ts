@@ -107,9 +107,27 @@ describe("the words agents read about Varys", () => {
     expect(say).not.toContain("for when they may be away from the screen");
   });
 
-  it("keep the tools a run is offered under 18 KB, as each run reads them all", () => {
+  it("keep the tools a run is offered under 17.5 KB, as each run reads them all", () => {
     const listing = JSON.stringify(tools.filter((tool) => offeredTo(tool, false)).map(toolListing));
-    expect(new TextEncoder().encode(listing).length).toBeLessThanOrEqual(18 * 1024);
+    expect(new TextEncoder().encode(listing).length).toBeLessThanOrEqual(17.5 * 1024);
+  });
+
+  it("don't spell out a default or a limit the argument's schema already gives", () => {
+    for (const tool of tools) {
+      const properties = toolListing(tool).inputSchema.properties as Record<
+        string,
+        { description?: string; default?: unknown; maximum?: number }
+      >;
+      for (const [name, property] of Object.entries(properties)) {
+        const where = `${tool.name}.${name}`;
+        if (property.default !== undefined) {
+          expect(property.description, where).not.toContain(`default ${property.default}`);
+        }
+        if (property.maximum !== undefined) {
+          expect(property.description, where).not.toContain(`at most ${property.maximum}`);
+        }
+      }
+    }
   });
 
   it("say that the permission check can't tell what a screen press does", () => {
