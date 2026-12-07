@@ -5,18 +5,38 @@ import { isOwnAudio, isThisComputer } from "../sensors/this-computer.js";
 import { createPlaceMicrophones } from "./place-microphones.js";
 import { createWhereabouts, whereaboutsStaleMs } from "./whereabouts.js";
 
-// Places: which device hears, sees and speaks where. Every device belongs to a place ("home" unless
-// config.json says more), and each place has one microphone, one camera and one speaker in use. A
-// role the user hasn't picked is filled automatically from what is connected; the speaker follows
-// the microphone that heard the user, so Varys answers where it was spoken to. Once Varys knows
-// where the user is (see whereabouts.ts), the speaker beside them speaks, even over one they
-// picked, after they move there. The user picks a device by voice (see use-request.ts), with
-// `varys use` or in the console. With no microphone picked and several on, a place listens to each and uses the one
-// that hears a sound best (see place-microphones.ts).
+// Places: which device hears, sees and speaks where. Every device belongs to a place ("home"
+// unless config.json says more), and each place uses one microphone, one camera and one speaker
+// at a time. The user picks a device by voice (see use-request.ts), with `varys use` or in the
+// console; a role nobody picked is filled from what is connected. Whenever a device comes, goes
+// or turns a sensor on, each role is picked again: the first of these that has a device wins.
+//
+// 1. For the speaker, the one beside the user, once they moved there after the speaker was last
+//    picked (see whereabouts.ts for where the user is).
+// 2. The device picked for the role, unless it is a speaker playing something else now.
+// 3. The picked device even so, when no other may take its place.
+// 4. For the microphone, the one that heard the user best, where a place with nothing picked
+//    compares several (see place-microphones.ts).
+// 5. The device preferred for the role, such as this computer's own microphone and speaker.
+// 6. For the speaker, the device the place hears through, so Varys answers where it was spoken to.
+// 7. The device the role uses now, so it doesn't flip between two.
+// 8. The first free device, then the first even if it is busy.
+//
+// From 4 on, never a device used only when the user picks it, such as a speaker Varys found on
+// the network by itself.
 
 /** What a device does for a place: hears (microphone), sees (camera) or speaks (speaker). */
 export const roles = ["microphone", "camera", "speaker"] as const;
 export type Role = (typeof roles)[number];
+
+/** The role a spoken or typed word means: "mic", "cam", "ears", "mouth"... */
+export function parseRole(word: string): Role | undefined {
+  const text = normalize(word);
+  if (/^(mic|mics|microphone|microphones|ears?)$/.test(text)) return "microphone";
+  if (/^(cam|cams|camera|cameras|webcam|eyes?)$/.test(text)) return "camera";
+  if (/^(speaker|speakers|mouth|voice)$/.test(text)) return "speaker";
+  return undefined;
+}
 
 /** One place from config.json. Devices and choices name a device by its name or id. */
 export interface PlaceSettings {
@@ -62,58 +82,6 @@ export interface PlaceState {
    * from another one meanwhile so it isn't cut off.
    */
   playing?: PoolDevice;
-}
-
-/** A device Varys found on the network by itself that no place uses or has picked. */
-export interface FoundDevice {
-  id: string;
-  name: string;
-  model?: string;
-  /** The first place it could serve. */
-  place: string;
-  /** The roles it could take there, a speaker first. */
-  roles: Role[];
-}
-
-/** The places as `list` gives them, or as the control endpoint passes them on. */
-interface ListedPlace {
-  id: string;
-  chosen: Partial<Record<Role, string | undefined>>;
-  using: Partial<Record<Role, { id: string; name: string } | undefined>>;
-  options: Record<Role, readonly { id: string; name: string; found?: boolean; model?: string }[]>;
-}
-
-/**
- * The devices Varys found on the network by itself that no place uses or has picked, each with
- * the roles it could take: the ones to offer.
- */
-export function foundNotInUse(places: readonly ListedPlace[]): FoundDevice[] {
-  const inUse = new Set(
-    places.flatMap((place) => [
-      ...Object.values(place.chosen).filter((ref) => ref !== undefined),
-      ...Object.values(place.using).flatMap((device) =>
-        device === undefined ? [] : [device.id, device.name],
-      ),
-    ]),
-  );
-  const found = new Map<string, FoundDevice>();
-  for (const place of places) {
-    for (const role of ["speaker", "camera", "microphone"] as const) {
-      for (const device of place.options[role]) {
-        if (device.found !== true || inUse.has(device.id) || inUse.has(device.name)) continue;
-        const entry = found.get(device.id) ?? {
-          id: device.id,
-          name: device.name,
-          model: device.model,
-          place: place.id,
-          roles: [],
-        };
-        if (!entry.roles.includes(role)) entry.roles.push(role);
-        found.set(device.id, entry);
-      }
-    }
-  }
-  return [...found.values()];
 }
 
 export interface Choice {
@@ -264,15 +232,6 @@ export function matchDevice(
   return devices.filter((device) => normalize(device.name).includes(wanted));
 }
 
-/** The role a spoken or typed word means: "mic", "cam", "ears", "mouth"... */
-export function parseRole(word: string): Role | undefined {
-  const text = normalize(word);
-  if (/^(mic|mics|microphone|microphones|ears?)$/.test(text)) return "microphone";
-  if (/^(cam|cams|camera|cameras|webcam|eyes?)$/.test(text)) return "camera";
-  if (/^(speaker|speakers|mouth|voice)$/.test(text)) return "speaker";
-  return undefined;
-}
-
 /** How a pick is shown: a device's name for its id, when no other device has that name. */
 function shownRef(ref: string, devices: readonly PoolDevice[]): string {
   const device = devices.find((each) => each.id === ref);
@@ -401,14 +360,7 @@ export function createPlaces(options: PlacesOptions): Places {
     return beside.find((device) => device.id === preferred) ?? beside[0];
   };
 
-  /**
-   * The device a role should use, the first of: for the speaker, the one beside the user once
-   * they moved there; the chosen one, unless it is busy; the chosen one even so, when no other
-   * may take its place; for the microphone, the one that heard the user best; the preferred one;
-   * for the speaker, the device the place hears through, so Varys answers where it was spoken
-   * to; the one in use; the first free one; the first, even if busy. Past the chosen one, never
-   * one used only when picked.
-   */
+  /** The device a role should use: the rules at the top of this file, in their order. */
   const pick = (place: string, role: Role, hears?: PoolDevice): PoolDevice | undefined => {
     const own = members(place);
     const able = role === "speaker" ? speakers(own) : own.filter((device) => capable(device, role));
@@ -424,14 +376,21 @@ export function createPlaces(options: PlacesOptions): Places {
         ? undefined
         : matchDevice(ref, own, role).find((device) => able.includes(device));
     return (
+      // 1. Beside the user.
       (role === "speaker" ? besideUser(place, free) : undefined) ??
+      // 2. Picked.
       (chosen !== undefined && !busy(chosen) ? chosen : undefined) ??
-      // Every speaker is busy: better heard over the music than not at all.
+      // 3. Every speaker is busy: better heard over the music than not at all.
       (auto.length === 0 ? chosen : undefined) ??
+      // 4. Heard the user best.
       (role === "microphone" ? byId(microphones.best(place)) : undefined) ??
+      // 5. Preferred.
       byId(options.preferred?.(role)) ??
+      // 6. Where Varys was spoken to.
       (role === "speaker" ? byId(hears?.id) : undefined) ??
+      // 7. In use.
       byId(using.get(place)?.[role]?.id) ??
+      // 8. The first free one, then the first.
       auto[0] ??
       able.find(unpicked)
     );
@@ -676,4 +635,56 @@ export function createPlaces(options: PlacesOptions): Places {
       listeners.clear();
     },
   };
+}
+
+/** A device Varys found on the network by itself that no place uses or has picked. */
+export interface FoundDevice {
+  id: string;
+  name: string;
+  model?: string;
+  /** The first place it could serve. */
+  place: string;
+  /** The roles it could take there, a speaker first. */
+  roles: Role[];
+}
+
+/** The places as `list` gives them, or as the control endpoint passes them on. */
+interface ListedPlace {
+  id: string;
+  chosen: Partial<Record<Role, string | undefined>>;
+  using: Partial<Record<Role, { id: string; name: string } | undefined>>;
+  options: Record<Role, readonly { id: string; name: string; found?: boolean; model?: string }[]>;
+}
+
+/**
+ * The devices Varys found on the network by itself that no place uses or has picked, each with
+ * the roles it could take: the ones to offer.
+ */
+export function foundNotInUse(places: readonly ListedPlace[]): FoundDevice[] {
+  const inUse = new Set(
+    places.flatMap((place) => [
+      ...Object.values(place.chosen).filter((ref) => ref !== undefined),
+      ...Object.values(place.using).flatMap((device) =>
+        device === undefined ? [] : [device.id, device.name],
+      ),
+    ]),
+  );
+  const found = new Map<string, FoundDevice>();
+  for (const place of places) {
+    for (const role of ["speaker", "camera", "microphone"] as const) {
+      for (const device of place.options[role]) {
+        if (device.found !== true || inUse.has(device.id) || inUse.has(device.name)) continue;
+        const entry = found.get(device.id) ?? {
+          id: device.id,
+          name: device.name,
+          model: device.model,
+          place: place.id,
+          roles: [],
+        };
+        if (!entry.roles.includes(role)) entry.roles.push(role);
+        found.set(device.id, entry);
+      }
+    }
+  }
+  return [...found.values()];
 }
