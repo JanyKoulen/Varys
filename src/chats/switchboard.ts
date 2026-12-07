@@ -209,7 +209,16 @@ interface Message {
   deviceId: string | undefined;
   /** When the chat said it. */
   at: number;
+  /**
+   * Whether it no longer holds when it would be said, after waiting: a session's question it
+   * has stopped waiting on.
+   */
+  stale?: () => boolean;
 }
+
+/** The lines still worth saying. */
+const current = (messages: readonly Message[]) =>
+  messages.filter((message) => message.stale?.() !== true);
 
 const maxKept = 20;
 /** How long a session Varys started is waited on to say its outcome: long work takes a while. */
@@ -374,7 +383,8 @@ export function createSwitchboard(parts: SwitchboardParts): Switchboard {
       }
       const messages = waiting.filter((message) => message.deviceId === deviceId);
       for (const message of messages) waiting.splice(waiting.indexOf(message), 1);
-      void parts.speak(`${preface}${bundle(messages)}`, deviceId);
+      const still = current(messages);
+      if (still.length > 0) void parts.speak(`${preface}${bundle(still)}`, deviceId);
     }
   };
 
@@ -443,8 +453,14 @@ export function createSwitchboard(parts: SwitchboardParts): Switchboard {
     }
   };
 
-  const deliver: Switchboard["deliver"] = async (agent, text, urgency, deviceId) => {
-    const message = { agent, text, deviceId, at: now() };
+  const deliver = async (
+    agent: AgentInfo,
+    text: string,
+    urgency: Urgency,
+    deviceId?: string,
+    stale?: () => boolean,
+  ): Promise<Delivered> => {
+    const message = { agent, text, deviceId, at: now(), stale };
     if (urgency === "reply") answeredAloud.set(agent.id, now());
     if (urgency === "fyi") {
       keep(kept, message);
@@ -482,6 +498,7 @@ export function createSwitchboard(parts: SwitchboardParts): Switchboard {
     text: string,
     urgency: Urgency,
     deviceId?: string,
+    stale?: () => boolean,
   ): Promise<Delivered> => {
     const status = parts.agents.get(agent.id);
     const unasked = status === undefined || !answersFor(status);
@@ -492,23 +509,23 @@ export function createSwitchboard(parts: SwitchboardParts): Switchboard {
       agent.id === focused ||
       !unasked
     ) {
-      return deliver(agent, text, urgency, deviceId);
+      return deliver(agent, text, urgency, deviceId, stale);
     }
     if (urgency === "reply") answeredAloud.set(agent.id, now());
     const moment = await parts
       .judge({ agent: spokenName(agent.name), text, soon: urgency === "reply" })
       .catch(() => undefined);
     if (moment === "back") {
-      keep(untilBack, { agent, text, deviceId, at: now() });
+      keep(untilBack, { agent, text, deviceId, at: now(), stale });
       parts.log(`kept ${agent.name}'s line until you walk in: "${text}"`);
       return "back";
     }
     if (moment === "asked") {
-      keep(kept, { agent, text, deviceId, at: now() });
+      keep(kept, { agent, text, deviceId, at: now(), stale });
       parts.log(`kept ${agent.name}'s line until you ask: "${text}"`);
       return "asked";
     }
-    return deliver(agent, text, urgency, deviceId);
+    return deliver(agent, text, urgency, deviceId, stale);
   };
 
   /**
@@ -650,7 +667,14 @@ export function createSwitchboard(parts: SwitchboardParts): Switchboard {
         parts.log(`didn't say ${agent.name} has a question: ${screen.why}`);
         return false;
       }
-      await judged(agent, waitingQuestionLine, "update");
+      // Said at a pause, or later still: not once the session has stopped waiting, as when the
+      // user answered it in the chat.
+      const at = now();
+      const stale = () => {
+        const still = parts.agents.get(agent.id);
+        return still?.state !== "approval" || (still.workingSince ?? at) > at;
+      };
+      await judged(agent, waitingQuestionLine, "update", undefined, stale);
       return true;
     },
 
@@ -701,8 +725,8 @@ export function createSwitchboard(parts: SwitchboardParts): Switchboard {
       // Lines kept until asked are Varys General's to tell now; lines for the user's return,
       // and questions, are still said as they walk in.
       const news = [
-        ...kept.splice(0),
-        ...untilBack.filter((message) => !given.has(message)),
+        ...current(kept.splice(0)),
+        ...current(untilBack).filter((message) => !given.has(message)),
         ...questions.filter(
           (question) => !given.has(question) && stillAsking(question) !== undefined,
         ),

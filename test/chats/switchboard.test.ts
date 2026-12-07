@@ -361,13 +361,66 @@ describe("switchboard", () => {
       sees: async () => screen,
       bundleMs: 1,
     });
-    const web = agents.find("tester");
+    const web = agents.update({ sessionId: "web", state: "approval" });
     if (web === undefined) throw new Error("no session");
     expect(await switchboard.waitsForAnswer(web)).toBe(false);
     screen = { sees: false, why: "another window is in front" };
     expect(await switchboard.waitsForAnswer(web)).toBe(true);
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(spoken).toEqual(["tester in web says: I have a question for you, waiting in the chat."]);
+  });
+
+  it("doesn't say a held question once the chat has stopped waiting on it", async () => {
+    let clock = 0;
+    let busy = true;
+    const { agents, switchboard, spoken } = setup(undefined, {
+      busy: () => busy,
+      bundleMs: 1,
+      retryMs: 1,
+      now: () => clock,
+    });
+    const web = agents.update({ sessionId: "web", state: "approval" });
+    if (web === undefined) throw new Error("no session");
+    // Held for a pause while Varys talks with the user, who answers it in the chat meanwhile.
+    expect(await switchboard.waitsForAnswer(web)).toBe(true);
+    clock += 5000;
+    agents.update({ sessionId: "web", state: "working" });
+    busy = false;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(spoken).toEqual([]);
+
+    // Held while nobody is here: said as they walk in only if it still waits.
+    agents.update({ sessionId: "web", state: "approval" });
+    switchboard.presence(false);
+    expect(await switchboard.waitsForAnswer(web)).toBe(true);
+    clock += 5000;
+    agents.update({ sessionId: "web", state: "waiting" });
+    switchboard.presence(true);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(spoken).toEqual([]);
+
+    agents.update({ sessionId: "web", state: "approval" });
+    switchboard.presence(false);
+    expect(await switchboard.waitsForAnswer(web)).toBe(true);
+    switchboard.presence(true);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(spoken).toEqual([
+      "While you were away: tester in web says: I have a question for you, waiting in the chat.",
+    ]);
+  });
+
+  it("leaves a kept question out of the news once the chat has stopped waiting on it", async () => {
+    let clock = 0;
+    const { agents, switchboard } = setup(undefined, {
+      judge: async () => "asked",
+      now: () => clock,
+    });
+    const web = agents.update({ sessionId: "web", state: "approval" });
+    if (web === undefined) throw new Error("no session");
+    await switchboard.waitsForAnswer(web);
+    clock += 5000;
+    agents.update({ sessionId: "web", state: "working" });
+    expect(switchboard.heldNote()).toBe("");
   });
 
   it("says a chat's answer when the user doesn't see it on screen, and only then", async () => {
