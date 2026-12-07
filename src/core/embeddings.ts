@@ -44,22 +44,27 @@ export function meanDirection(samples: readonly EmbeddingSample[]): number[] {
   return unitLength(sum);
 }
 
-/** A file of samples as read back: a sample that doesn't fit is left out, not the whole file. */
-const storedFile = z.object({ model: z.string(), samples: z.array(z.unknown()) });
+/** A file of samples as read back: its model, and its list of samples by any name. */
+const storedFile = z.looseObject({ model: z.string() });
 
 /**
- * Samples kept in `file` from before; none if the file is missing, unreadable or from another
- * model, whose embeddings can't be compared with this one's.
+ * Samples kept in `file` from before, listed under `list` (people's faces are kept as a list of
+ * people, each with their samples); none if the file is missing, unreadable or from another
+ * model, whose embeddings can't be compared with this one's. One that doesn't fit is left out,
+ * not the whole file.
  */
 export async function loadSamples<Sample>(
   file: string,
   model: string,
   sample: z.ZodType<Sample>,
+  list = "samples",
 ): Promise<Sample[]> {
   try {
     const stored = storedFile.safeParse(JSON.parse(await readFile(file, "utf8")));
     if (!stored.success || stored.data.model !== model) return [];
-    return stored.data.samples.flatMap((each) => {
+    const items = z.array(z.unknown()).safeParse(stored.data[list]);
+    if (!items.success) return [];
+    return items.data.flatMap((each) => {
       const parsed = sample.safeParse(each);
       return parsed.success ? [parsed.data] : [];
     });
@@ -69,12 +74,27 @@ export async function loadSamples<Sample>(
 }
 
 /** The text of a samples file, as `loadSamples` reads it back. */
-export function samplesText(model: string, samples: readonly EmbeddingSample[]): string {
-  return `${JSON.stringify({ model, samples })}\n`;
+export function samplesText(model: string, samples: readonly object[], list = "samples"): string {
+  return `${JSON.stringify({ model, [list]: samples })}\n`;
 }
 
 /** Writes a samples file only the user can read, making its folder if needed. */
 export async function saveSamplesFile(file: string, text: string): Promise<void> {
   await mkdir(dirname(file), { recursive: true });
   await writePrivateFile(file, text);
+}
+
+/**
+ * Keeps a samples file up to date: each call writes the text after the write before, so an
+ * older one never lands over a newer one. A write that fails goes to `failed`, not thrown.
+ */
+export function samplesKeeper(
+  file: string,
+  save: (file: string, text: string) => Promise<void>,
+  failed: (error: unknown) => void,
+): (text: string) => void {
+  let saving = Promise.resolve();
+  return (text) => {
+    saving = saving.then(() => save(file, text)).catch(failed);
+  };
 }

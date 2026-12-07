@@ -7,6 +7,7 @@ import {
   faceProgress,
   faceThreshold,
   loadFaceSamples,
+  unlearnable,
 } from "../../src/vision/your-face.js";
 import { faceOf } from "./fixtures.js";
 
@@ -110,6 +111,16 @@ describe("createYourFace", () => {
     const face = createYourFace({ file: "face.json", samples, save });
     expect(face.ready()).toBe(true);
     expect(face.isYou(faceOf(5))).toBe(true);
+  });
+});
+
+describe("unlearnable", () => {
+  it("learns only from a face close enough to tell and head on", () => {
+    const embedding = faceOf(1);
+    expect(unlearnable({ size: 120, turn: 0.1, embedding })).toBeUndefined();
+    expect(unlearnable({ size: 60, turn: 0, embedding })).toBe("small");
+    expect(unlearnable({ size: 120, turn: 0 })).toBe("small");
+    expect(unlearnable({ size: 120, turn: -0.4, embedding })).toBe("turned");
   });
 });
 

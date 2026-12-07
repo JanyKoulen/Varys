@@ -3,11 +3,11 @@ import type { LessonProgress } from "../core/embeddings.js";
 import type { SeenFace } from "../core/providers.js";
 import { listed } from "../core/words.js";
 import type { People } from "../vision/people.js";
-import { type FaceLesson, learnMaxTurn, learnMinSize } from "../vision/your-face.js";
+import { type FaceLesson, unlearnable } from "../vision/your-face.js";
 import type { Utterance } from "../voice/hearing.js";
 import type { YourVoice } from "../voice/your-voice.js";
 import type { FacesInView } from "./faces-in-view.js";
-import type { LessonKind } from "./lesson-words.js";
+import { faceLessonTip, type LessonKind, personLessonTip } from "./lesson-words.js";
 
 // Varys learns the user's voice and face by chance as it goes, which can take days. A lesson
 // learns one on purpose in seconds: the user talks for a few seconds, or looks at the camera,
@@ -135,10 +135,9 @@ export function faceProblem(faces: readonly SeenFace[]): string | undefined {
   if (faces.length === 0) return "No face in view: look at the camera.";
   if (faces.length > 1) return "More than one face in view: only you, please.";
   const face = faces[0];
-  if (face?.embedding === undefined || face.size < learnMinSize) {
-    return "Your face is too small to learn: come closer to the camera.";
-  }
-  if (Math.abs(face.turn) > learnMaxTurn) return "Face the camera, head on.";
+  const why = face === undefined ? "small" : unlearnable(face);
+  if (why === "small") return "Your face is too small to learn: come closer to the camera.";
+  if (why === "turned") return "Face the camera, head on.";
   return undefined;
 }
 
@@ -170,12 +169,11 @@ export function personFace(
   }
   if (theirs.length > 1) return { problem: `More than one face in view: only ${name}, please.` };
   const face = theirs[0];
-  if (face?.embedding === undefined || face.size < learnMinSize) {
+  const why = face === undefined ? "small" : unlearnable(face);
+  if (why === "small" || face?.embedding === undefined) {
     return { problem: `${name}'s face is too small to learn: ${name} should come closer.` };
   }
-  if (Math.abs(face.turn) > learnMaxTurn) {
-    return { problem: `${name} should face the camera, head on.` };
-  }
+  if (why === "turned") return { problem: `${name} should face the camera, head on.` };
   return { embedding: face.embedding };
 }
 
@@ -233,7 +231,7 @@ export function createLessons(parts: LessonsParts): Lessons {
     text,
   });
 
-  async function voiceLesson(
+  async function giveVoiceLesson(
     request: LessonRequest,
     place: LessonPlace,
     onUpdate: (update: LessonUpdate) => void,
@@ -349,7 +347,7 @@ export function createLessons(parts: LessonsParts): Lessons {
     );
   }
 
-  async function faceLesson(
+  async function giveFaceLesson(
     request: LessonRequest,
     place: LessonPlace,
     onUpdate: (update: LessonUpdate) => void,
@@ -443,10 +441,7 @@ export function createLessons(parts: LessonsParts): Lessons {
       return result("face", progress, false, `Stopped. What Varys knew of ${face} is unchanged.`);
     }
     const seconds = Math.round(faceMs / 1000);
-    const tip =
-      name === undefined
-        ? "Look at the camera, alone, close and head on."
-        : `${name} should look at the camera, close and head on, with nobody else but you in view.`;
+    const tip = name === undefined ? faceLessonTip : personLessonTip(name);
     return result(
       "face",
       progress,
@@ -508,7 +503,7 @@ export function createLessons(parts: LessonsParts): Lessons {
       const place = placeFor(request);
       running = whose(request);
       try {
-        const lesson = request.what === "voice" ? voiceLesson : faceLesson;
+        const lesson = request.what === "voice" ? giveVoiceLesson : giveFaceLesson;
         const outcome = await lesson(request, place, onUpdate, signal);
         if (request.say !== undefined && !signal.aborted) parts.done?.(place.id);
         parts.log(

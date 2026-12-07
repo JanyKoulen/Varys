@@ -10,13 +10,17 @@ const voiceLessonSentences = [
   "Hey Varys, what did I miss while I was away?",
 ];
 
+/** How to look at the camera in a lesson that learns the user's face, before and after it. */
+export const faceLessonTip =
+  "Look at the camera for a few seconds: alone in view, close, and head on.";
+
 /** What the terminal shows before a lesson starts. */
 export const lessonLines: Record<LessonKind, string[]> = {
   voice: [
     "Read these out loud, one at a time, close to the microphone (or say anything you like):",
     ...voiceLessonSentences.map((sentence) => `  "${sentence}"`),
   ],
-  face: ["Look at the camera for a few seconds: alone in view, close, and head on."],
+  face: [faceLessonTip],
 };
 
 /** What Varys says to start a lesson an agent asked for without words of its own. */
@@ -31,10 +35,12 @@ export const lessonWaiting: Record<LessonKind, string> = {
   face: "Looking…",
 };
 
+/** How someone the user names should look at the camera in a lesson, before and after it. */
+export const personLessonTip = (name: string): string =>
+  `Have ${name} look at the camera for a few seconds: close and head on, with nobody else but you in view.`;
+
 /** What the terminal shows before a lesson that learns the face of someone the user names. */
-export const personLessonLines = (name: string): string[] => [
-  `Have ${name} look at the camera for a few seconds: close and head on, with nobody else but you in view.`,
-];
+export const personLessonLines = (name: string): string[] => [personLessonTip(name)];
 
 /** What Varys says to start a lesson that learns the face of someone the user names. */
 export const spokenPersonLessonWords = (name: string): string =>

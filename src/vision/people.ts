@@ -1,6 +1,13 @@
-import { readFile } from "node:fs/promises";
 import { z } from "zod";
-import { dot, meanDirection, saveSamplesFile, unitLength } from "../core/embeddings.js";
+import {
+  dot,
+  loadSamples,
+  meanDirection,
+  samplesKeeper,
+  samplesText,
+  saveSamplesFile,
+  unitLength,
+} from "../core/embeddings.js";
 import type { CustomEvent } from "../core/events.js";
 import { personArrivedEvent, personKey, personNameSchema, personSighting } from "../core/people.js";
 import { errorMessage } from "../core/unknown.js";
@@ -91,16 +98,12 @@ export function createPeople(options: PeopleOptions): People {
     people.push(person(stored.name, key, stored.samples));
   }
 
-  /** Saves one after another, so an older save never lands over a newer one. */
-  let saving = Promise.resolve();
+  const keep = samplesKeeper(options.file, save, (error) =>
+    options.trace?.(`could not keep the faces of the people you named: ${errorMessage(error)}`),
+  );
   const persist = () => {
     const stored = people.map(({ name, samples }) => ({ name, samples }));
-    const text = `${JSON.stringify({ model: faceModel, people: stored })}\n`;
-    saving = saving
-      .then(() => save(options.file, text))
-      .catch((error: unknown) =>
-        options.trace?.(`could not keep the faces of the people you named: ${errorMessage(error)}`),
-      );
+    keep(samplesText(faceModel, stored, "people"));
   };
 
   const byName = (name: string) => {
@@ -202,18 +205,9 @@ const storedPerson = z.looseObject({
   name: personNameSchema,
   samples: z.array(storedFaceSample).min(1),
 });
-const storedFile = z.object({ model: z.string(), people: z.array(z.unknown()) });
 
 /** The people kept in `file`; none if it is missing, unreadable or from another face model. */
 export async function loadPeople(file: string): Promise<StoredPerson[]> {
-  try {
-    const stored = storedFile.safeParse(JSON.parse(await readFile(file, "utf8")));
-    if (!stored.success || stored.data.model !== faceModel) return [];
-    return stored.data.people.flatMap((each) => {
-      const parsed = storedPerson.safeParse(each);
-      return parsed.success ? [{ name: parsed.data.name, samples: parsed.data.samples }] : [];
-    });
-  } catch {
-    return [];
-  }
+  const people = await loadSamples(file, faceModel, storedPerson, "people");
+  return people.map(({ name, samples }) => ({ name, samples }));
 }

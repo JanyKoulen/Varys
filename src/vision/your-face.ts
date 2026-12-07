@@ -4,10 +4,12 @@ import {
   type LessonProgress,
   loadSamples,
   meanDirection,
+  samplesKeeper,
   samplesText,
   saveSamplesFile,
   unitLength,
 } from "../core/embeddings.js";
+import type { SeenFace } from "../core/providers.js";
 import { errorMessage } from "../core/unknown.js";
 
 // Varys learns the user's face from the times it hears the user's own voice while exactly one
@@ -26,11 +28,11 @@ export const faceFileName = "your-face.json";
  */
 export const faceThreshold = 0.4;
 /** Faces narrower than this (frame pixels) are too small or blurry to learn from. */
-export const learnMinSize = 80;
+const learnMinSize = 80;
 /** Faces turned further than this (eye widths) aren't learned from: SFace is best head on. */
-export const learnMaxTurn = 0.25;
+const learnMaxTurn = 0.25;
 /** Samples needed, all alike, before Varys trusts what it learned. */
-const readySamples = 3;
+export const readyFaceSamples = 3;
 /** A lesson takes more, from frames close together: a few seconds of looking at the camera. */
 const lessonSamples = 5;
 /** Frames this close together in a lesson add little; the next one counts. */
@@ -96,13 +98,23 @@ export interface YourFaceOptions {
 }
 
 /**
+ * Why a face in a frame can't be learned from: "small" when it is too small or blurry to tell
+ * (it has no embedding then), "turned" when it is turned from the camera. Undefined when it can.
+ */
+export function unlearnable(face: SeenFace): "small" | "turned" | undefined {
+  if (face.embedding === undefined || face.size < learnMinSize) return "small";
+  if (Math.abs(face.turn) > learnMaxTurn) return "turned";
+  return undefined;
+}
+
+/**
  * With three or more samples, without the ones least like the others when unlike them: the one
  * face in view while the user spoke wasn't theirs. Until there are three, two samples that
  * disagree wait for a third to settle which is the user.
  */
 function withoutOddOnes(samples: FaceSample[]): FaceSample[] {
   let kept = samples;
-  while (kept.length >= readySamples) {
+  while (kept.length >= readyFaceSamples) {
     let worst = -1;
     let worstScore = Number.POSITIVE_INFINITY;
     kept.forEach((sample, index) => {
@@ -164,18 +176,12 @@ export function createYourFace(options: YourFaceOptions): YourFace {
   const save = options.save ?? saveSamplesFile;
 
   /** Enough samples to know the user's face; `withoutOddOnes` keeps only ones that agree. */
-  const ready = () => samples.length >= readySamples;
+  const ready = () => samples.length >= readyFaceSamples;
 
-  /** Saves one after another, so an older save never lands over a newer one. */
-  let saving = Promise.resolve();
-  const persist = () => {
-    const text = samplesText(faceModel, samples);
-    saving = saving
-      .then(() => save(options.file, text))
-      .catch((error: unknown) =>
-        options.trace?.(`could not keep what Varys learned of your face: ${errorMessage(error)}`),
-      );
-  };
+  const keep = samplesKeeper(options.file, save, (error) =>
+    options.trace?.(`could not keep what Varys learned of your face: ${errorMessage(error)}`),
+  );
+  const persist = () => keep(samplesText(faceModel, samples));
 
   const score = (embedding: readonly number[]) =>
     profile.length === 0 ? 0 : dot(profile, unitLength(embedding));
@@ -210,7 +216,7 @@ export function createYourFace(options: YourFaceOptions): YourFace {
         learned: true,
         note: ready()
           ? `learned more of your face (${samples.length} samples)`
-          : `learning your face (${samples.length} of ${readySamples} samples)`,
+          : `learning your face (${samples.length} of ${readyFaceSamples} samples)`,
       };
     },
     lesson: () =>
@@ -227,7 +233,8 @@ export async function faceProgress(
   file: string,
 ): Promise<{ samples: number; needed: number; ready: boolean }> {
   const samples = await loadFaceSamples(file);
-  return { samples: samples.length, needed: readySamples, ready: samples.length >= readySamples };
+  const ready = samples.length >= readyFaceSamples;
+  return { samples: samples.length, needed: readyFaceSamples, ready };
 }
 
 /** Samples kept from before; none if the file is missing, unreadable or from another model. */

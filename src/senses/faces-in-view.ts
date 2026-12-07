@@ -2,24 +2,30 @@ import type { FaceBox, SeenFace } from "../core/providers.js";
 import { listed } from "../core/words.js";
 import { facingTurn } from "../vision/faces.js";
 import type { NamedFace, People } from "../vision/people.js";
-import { type FaceLesson, learnMaxTurn, learnMinSize, type YourFace } from "../vision/your-face.js";
+import {
+  type FaceLesson,
+  readyFaceSamples,
+  unlearnable,
+  type YourFace,
+} from "../vision/your-face.js";
 
 // Who the cameras see: the faces in each camera's latest frames, told apart from the user's
 // face once Varys has learned it, and named when they are people the user asked Varys to
 // remember. Sessions hear it through `now`, so they know whether it is the user at the desk,
 // or who else is there, without looking at a picture.
 
-interface Sighting {
+/** The faces in one of a camera's frames. */
+interface FaceFrame {
   at: number;
   faces: SeenFace[];
 }
 
-/** A sighting older than this says nothing about who is there now. */
+/** A frame older than this says nothing about who is there now. */
 const freshMs = 15_000;
 /** Frames this close to the user's words count as taken while they spoke. */
 const spokeWindowMs = 3000;
-/** Sightings kept per camera; enough to cover the time the user spoke. */
-const keptSightings = 6;
+/** Frames kept per camera; enough to cover the time the user spoke. */
+const keptFrames = 6;
 
 export interface FacesInView {
   /** Records the faces in a camera's frame; none when nobody was in view. */
@@ -73,11 +79,11 @@ interface Who {
 const sure = (score: number) => `${Math.round(score * 100)}% sure`;
 
 export function createFacesInView(yourFace: YourFace, people?: People): FacesInView {
-  const sightings = new Map<string, Sighting[]>();
+  const frames = new Map<string, FaceFrame[]>();
   const watchers = new Map<string, Set<(faces: readonly SeenFace[], at: number) => void>>();
 
   const latest = (deviceId: string, now: number) => {
-    const last = sightings.get(deviceId)?.at(-1);
+    const last = frames.get(deviceId)?.at(-1);
     return last !== undefined && now - last.at <= freshMs ? last : undefined;
   };
 
@@ -96,13 +102,13 @@ export function createFacesInView(yourFace: YourFace, people?: People): FacesInV
     return named;
   };
 
-  const who = (sighting: Sighting): Who => {
+  const who = (frame: FaceFrame): Who => {
     let you = false;
     let facing = false;
     let others = 0;
     let unclear = 0;
     const named = new Map<string, NamedFace>();
-    for (const face of sighting.faces) {
+    for (const face of frame.faces) {
       if (face.embedding === undefined) {
         unclear++;
         continue;
@@ -123,29 +129,27 @@ export function createFacesInView(yourFace: YourFace, people?: People): FacesInV
 
   return {
     saw(deviceId, faces, at) {
-      const list = sightings.get(deviceId) ?? [];
+      const list = frames.get(deviceId) ?? [];
       list.push({ at, faces: [...faces] });
-      if (list.length > keptSightings) list.splice(0, list.length - keptSightings);
-      sightings.set(deviceId, list);
+      if (list.length > keptFrames) list.splice(0, list.length - keptFrames);
+      frames.set(deviceId, list);
       for (const watcher of watchers.get(deviceId) ?? []) watcher(faces, at);
     },
     userSpoke(deviceId, since, now) {
-      const during = (sightings.get(deviceId) ?? []).filter(
-        (sighting) => sighting.at >= since - spokeWindowMs && sighting.at <= now,
+      const during = (frames.get(deviceId) ?? []).filter(
+        (frame) => frame.at >= since - spokeWindowMs && frame.at <= now,
       );
-      if (during.length === 0 || during.every((sighting) => sighting.faces.length === 0)) {
+      if (during.length === 0 || during.every((frame) => frame.faces.length === 0)) {
         return undefined;
       }
-      if (during.some((sighting) => sighting.faces.length > 1)) {
+      if (during.some((frame) => frame.faces.length > 1)) {
         return "didn't learn your face: more than one face was in view";
       }
       const candidates = during
-        .map((sighting) => sighting.faces[0])
+        .map((frame) => frame.faces[0])
         .filter(
           (face): face is SeenFace & { embedding: number[] } =>
-            face?.embedding !== undefined &&
-            face.size >= learnMinSize &&
-            Math.abs(face.turn) <= learnMaxTurn,
+            face !== undefined && unlearnable(face) === undefined,
         );
       const best = candidates.sort((a, b) => Math.abs(a.turn) - Math.abs(b.turn))[0];
       if (best === undefined) {
@@ -158,9 +162,9 @@ export function createFacesInView(yourFace: YourFace, people?: People): FacesInV
       return yourFace.learn(best.embedding).note;
     },
     describe(deviceId, now) {
-      const sighting = latest(deviceId, now);
-      if (sighting === undefined || sighting.faces.length === 0) return undefined;
-      const { you, named, others: rest, unclear, facing } = who(sighting);
+      const frame = latest(deviceId, now);
+      if (frame === undefined || frame.faces.length === 0) return undefined;
+      const { you, named, others: rest, unclear, facing } = who(frame);
       const turned = facing ? "facing the camera" : "turned away from the camera";
       const withOthers = rest + unclear === 0 ? "" : `, with ${others(rest + unclear)}`;
       if (named.length > 0) {
@@ -181,19 +185,19 @@ export function createFacesInView(yourFace: YourFace, people?: People): FacesInV
       return undefined;
     },
     named(deviceId, now) {
-      const sighting = latest(deviceId, now);
-      return sighting === undefined ? [] : who(sighting).named;
+      const frame = latest(deviceId, now);
+      return frame === undefined ? [] : who(frame).named;
     },
     brief(deviceId, now) {
-      const sighting = latest(deviceId, now);
-      if (sighting === undefined) return undefined;
-      const count = sighting.faces.length;
+      const frame = latest(deviceId, now);
+      if (frame === undefined) return undefined;
+      const count = frame.faces.length;
       if (count === 0) return "no face";
-      const { you, named, others: rest, unclear, facing } = who(sighting);
+      const { you, named, others: rest, unclear, facing } = who(frame);
       const names = named.map((each) => each.name);
       if (!yourFace.ready()) {
         const faces = `${count === 1 ? "1 face" : `${count} faces`}${names.length === 0 ? "" : ` (${listed(names)})`}`;
-        return `${faces}, learning yours (${yourFace.samples()} of 3)`;
+        return `${faces}, learning yours (${yourFace.samples()} of ${readyFaceSamples})`;
       }
       const parts: string[] = [];
       if (you) parts.push(facing ? "you, facing the camera" : "you, turned away");
@@ -206,17 +210,17 @@ export function createFacesInView(yourFace: YourFace, people?: People): FacesInV
       return parts.join(", ");
     },
     watching(deviceId, now) {
-      const sighting = latest(deviceId, now);
-      if (sighting === undefined) return undefined;
+      const frame = latest(deviceId, now);
+      if (frame === undefined) return undefined;
       const headOn = (face: SeenFace) => Math.abs(face.turn) <= facingTurn;
-      if (!yourFace.ready()) return sighting.faces.some(headOn) ? "facing" : "away";
-      return who(sighting).facing ? "facing" : "away";
+      if (!yourFace.ready()) return frame.faces.some(headOn) ? "facing" : "away";
+      return who(frame).facing ? "facing" : "away";
     },
     boxes(deviceId, now) {
-      const sighting = latest(deviceId, now);
-      if (sighting === undefined) return [];
+      const frame = latest(deviceId, now);
+      if (frame === undefined) return [];
       let found = false;
-      return sighting.faces.flatMap((face) => {
+      return frame.faces.flatMap((face) => {
         if (face.box === undefined) return [];
         const you = !found && face.embedding !== undefined && whose(face.embedding) === "you";
         if (you) found = true;
@@ -237,7 +241,7 @@ export function createFacesInView(yourFace: YourFace, people?: People): FacesInV
     },
     watched: (deviceId) => (watchers.get(deviceId)?.size ?? 0) > 0,
     forget(deviceId) {
-      sightings.delete(deviceId);
+      frames.delete(deviceId);
     },
   };
 }

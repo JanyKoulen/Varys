@@ -7,6 +7,7 @@ import {
   dot,
   loadSamples,
   meanDirection,
+  samplesKeeper,
   samplesText,
   saveSamplesFile,
   unitLength,
@@ -21,6 +22,39 @@ describe("embeddings", () => {
   });
   afterEach(async () => {
     await rm(dir, { recursive: true, force: true });
+  });
+
+  it("keeps a file written in order, the last write last, and goes on after a failed one", async () => {
+    const written: string[] = [];
+    const failed: unknown[] = [];
+    let first = true;
+    const keep = samplesKeeper(
+      "file.json",
+      async (_file, text) => {
+        // The first write is the slowest, and fails.
+        if (first) {
+          first = false;
+          await new Promise((resolve) => setTimeout(resolve, 20));
+          throw new Error("disk full");
+        }
+        written.push(text);
+      },
+      (error) => failed.push(error),
+    );
+    keep("one");
+    keep("two");
+    keep("three");
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(written).toEqual(["two", "three"]);
+    expect(failed).toHaveLength(1);
+  });
+
+  it("reads back a list kept under another name, such as people", async () => {
+    const file = join(dir, "people.json");
+    const person = z.object({ name: z.string() });
+    await writeFile(file, samplesText("m", [{ name: "Anna" }, { name: 3 }], "people"));
+    expect(await loadSamples(file, "m", person, "people")).toEqual([{ name: "Anna" }]);
+    expect(await loadSamples(file, "m", person)).toEqual([]);
   });
 
   it("scales vectors to unit length, leaving all zeros alone", () => {
