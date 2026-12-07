@@ -69,6 +69,7 @@ import { type App, createApp, type Device } from "./app.js";
 import { recordLogin } from "./login-state.js";
 import { repairModels } from "./repair-models.js";
 import { startComputerScreen } from "./screen.js";
+import { createShutdown, listenForStop } from "./shutdown.js";
 import { startSight } from "./sight.js";
 import { startSounds } from "./sounds.js";
 import { noSenses, startBanner } from "./start-banner.js";
@@ -111,35 +112,6 @@ export function parseStartArgs(args: string[]): StartOptions {
     throw new UsageError("--port must be a number between 1 and 65535");
   }
   return { port, verbose: values.verbose };
-}
-
-/**
- * What Varys has started, to close again in the reverse order. One way out, whether Varys stops
- * or a step of its start fails, so a failed start leaves nothing running either.
- */
-function createShutdown(warn: (line: string) => void) {
-  const steps: { what: string; close: () => unknown }[] = [];
-  return {
-    /** Closes `what` on the way out. Returns a function that drops the step, for a part that takes it over. */
-    defer(what: string, close: () => unknown): () => void {
-      const step = { what, close };
-      steps.push(step);
-      return () => {
-        const index = steps.indexOf(step);
-        if (index !== -1) steps.splice(index, 1);
-      };
-    },
-    /** Runs every step, newest first; one that fails is reported, and the rest still run. */
-    async run(): Promise<void> {
-      for (const step of steps.splice(0).reverse()) {
-        try {
-          await step.close();
-        } catch (error) {
-          warn(`Could not stop ${step.what}: ${errorMessage(error)}`);
-        }
-      }
-    },
-  };
 }
 
 /**
@@ -772,17 +744,9 @@ async function runVarys(
     warn(behind);
     traceFile.write(`! ${behind}`);
   }
-  // Listened for before Varys says it runs, so a stop from then on is a clean one: without a
-  // listener, Ctrl+C or closing the window ends the process before Varys stops what it started.
-  // SIGHUP: its terminal window closed, which Node answers by ending the process on the spot.
-  const signals = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
-  let stopSignal = () => {};
-  const stopping =
-    context.stop ??
-    new Promise<void>((resolve) => {
-      stopSignal = () => resolve();
-      for (const signal of signals) process.on(signal, stopSignal);
-    });
+  // Listened for before Varys says it runs, so a stop from then on is a clean one.
+  const { stopping, release } =
+    context.stop === undefined ? listenForStop() : { stopping: context.stop, release: () => {} };
   try {
     print("");
     for (const line of startBanner({
@@ -809,7 +773,7 @@ async function runVarys(
     await Promise.race([asked, stopping]);
   } finally {
     // Once stopping, a second Ctrl+C is Node's again: it ends a stop that hangs.
-    for (const signal of signals) process.off(signal, stopSignal);
+    release();
   }
   print("Stopping Varys…");
   return 0;
