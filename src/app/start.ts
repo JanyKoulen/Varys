@@ -534,6 +534,9 @@ async function runVarys(
     listeners,
     agents: agents.all,
     sounds,
+    ...(sounds === undefined
+      ? {}
+      : { quietFor: (place: string) => (soundsReady() ? sounds.quietFor(place) : undefined) }),
     people: () => sight.people.names(),
     attachFrame: frameFile,
     log: print,

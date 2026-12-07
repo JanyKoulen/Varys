@@ -102,6 +102,11 @@ export interface SoundWatcher {
    * `["speech", "music"]`. Empty when it's quiet or nothing stands out.
    */
   hearing(deviceId: string): string[];
+  /**
+   * How long nobody has talked where the device hears, in ms: since speech was last heard
+   * there, or since its audio first came. Undefined until the device's audio comes.
+   */
+  quietFor(deviceId: string): number | undefined;
   forget(deviceId: string): void;
   /**
    * What Varys listens for when something waits for this event name, e.g. "a doorbell" or
@@ -121,6 +126,14 @@ const hearingThreshold = 0.3;
 const hearingCount = 3;
 /** What a device hears is forgotten when it hasn't been checked for this long. */
 const hearingMaxAgeMs = 5000;
+/** Labels that mean someone is talking. */
+const speechLabels = [
+  "Speech",
+  "Conversation",
+  "Male speech, man speaking",
+  "Female speech, woman speaking",
+  "Child speech, kid speaking",
+];
 /** Labels too broad to say anything about the room. */
 const vagueLabels = new Set(["Silence", "Inside, small room", "Sound effect", "Animal"]);
 /**
@@ -207,6 +220,8 @@ interface DeviceEars {
   going: Map<string, GoingOn>;
   /** When a check last heard music. */
   musicAt?: number;
+  /** When a check last heard someone talk, or when the device's audio first came. */
+  talkAt: number;
 }
 
 /** Takes one check into what the place sounded like lately; silence has no sound in it. */
@@ -389,6 +404,9 @@ export function createSoundWatcher(options: SoundWatcherOptions): SoundWatcher {
     const probs = tagWindow(ears);
     if (probs === undefined) return;
     if ((probs.get("Music") ?? 0) >= musicThreshold) ears.musicAt = time;
+    if (speechLabels.some((label) => (probs.get(label) ?? 0) >= hearingThreshold)) {
+      ears.talkAt = time;
+    }
     const music = ears.musicAt !== undefined && time - ears.musicAt <= musicMemoryMs;
     ears.hearing = { labels: standingOut(probs), at: time };
     const sounds = listened();
@@ -433,6 +451,7 @@ export function createSoundWatcher(options: SoundWatcherOptions): SoundWatcher {
           hearing: { labels: [], at: 0 },
           lately: { checks: 0, share: new Map() },
           going: new Map(),
+          talkAt: now(),
         };
         devices.set(deviceId, ears);
       }
@@ -452,6 +471,10 @@ export function createSoundWatcher(options: SoundWatcherOptions): SoundWatcher {
       const ears = devices.get(deviceId);
       if (ears === undefined || now() - ears.hearing.at > hearingMaxAgeMs) return [];
       return ears.hearing.labels;
+    },
+    quietFor(deviceId) {
+      const ears = devices.get(deviceId);
+      return ears === undefined ? undefined : Math.max(0, now() - ears.talkAt);
     },
     forget(deviceId) {
       devices.delete(deviceId);

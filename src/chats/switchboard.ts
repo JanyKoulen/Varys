@@ -67,6 +67,11 @@ export interface SwitchboardParts {
    */
   talking?: (deviceId?: string) => boolean;
   /**
+   * Whether nobody has talked in the device's place for a while, so a line nobody asked for
+   * doesn't cut into people talking. Undefined, or a place Varys can't hear, counts as quiet.
+   */
+  quiet?: (deviceId?: string) => boolean;
+  /**
    * Whether the user sees a session's answer on screen as its turn ends: its window in front and
    * them facing it. Undefined when Varys can't tell, and the turn's length decides.
    */
@@ -373,11 +378,13 @@ export function createSwitchboard(parts: SwitchboardParts): Switchboard {
     timer.unref?.();
   };
 
-  /** Says the waiting updates, each place's together and in that place, once it is free. */
+  /** Says the waiting updates, each place's together and in that place, once free and quiet. */
   const flush = (preface = "") => {
     if (waiting.length === 0 || away) return;
     for (const deviceId of new Set(waiting.map((message) => message.deviceId))) {
-      if (preface === "" && parts.busy(deviceId)) {
+      // Waits while the user talks with Varys, or people talk in the room. Someone walking back
+      // in hears what they missed at once.
+      if (preface === "" && (parts.busy(deviceId) || parts.quiet?.(deviceId) === false)) {
         schedule(retryMs);
         continue;
       }

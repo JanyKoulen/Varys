@@ -167,6 +167,36 @@ describe("sound watcher", () => {
     expect(watcher.hearing("garage")).toEqual([]);
   });
 
+  it("says how long nobody has talked where a device hears", () => {
+    let speaking = false;
+    const { watcher, hear, sounds, advance } = harness({ speaking: () => speaking });
+    expect(watcher.quietFor("home")).toBeUndefined();
+    // Counted from when the device's audio first came, a tenth of a second in.
+    hear(3);
+    expect(watcher.quietFor("home")).toBe(2900);
+    sounds([{ name: "Speech", prob: 0.8 }]);
+    hear(1);
+    expect(watcher.quietFor("home")).toBe(0);
+    // A quiet room isn't checked, and stays quiet; the first check still holds a second of talk.
+    hear(4, 0);
+    expect(watcher.quietFor("home")).toBe(3000);
+    // Varys's own voice isn't someone talking.
+    speaking = true;
+    hear(2);
+    expect(watcher.quietFor("home")).toBe(5000);
+    speaking = false;
+    sounds([{ name: "Female speech, woman speaking", prob: 0.5 }]);
+    hear(1);
+    expect(watcher.quietFor("home")).toBe(0);
+    sounds([{ name: "Speech", prob: 0.2 }]);
+    hear(2);
+    advance(500);
+    expect(watcher.quietFor("home")).toBe(2500);
+    expect(watcher.quietFor("garage")).toBeUndefined();
+    watcher.forget("home");
+    expect(watcher.quietFor("home")).toBeUndefined();
+  });
+
   it("listens for any sound the model knows while something waits for it by name", () => {
     let wanted: string[] = [];
     const { watcher, hear, sounds, events } = harness({ wanted: () => wanted });

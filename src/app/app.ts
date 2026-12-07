@@ -86,6 +86,12 @@ const keptQuestion =
 /** What a chat's `ask` gets when nobody answered in time. */
 const answerLater =
   "(no answer yet. If the user answers in the next minute or so, Varys passes it to this chat as a new message. End your turn now, saying in your reply what you're waiting for.)";
+/**
+ * How long nobody has talked in a place before a line nobody asked for is said there: about ten
+ * seconds, longer than a pause between sentences. Someone talking is the surest sign a person
+ * can't be interrupted (Fogarty et al., 2005), and most such spells end within a minute or two.
+ */
+const quietMs = 10_000;
 
 export interface AppParts {
   /** Forgets the agent's conversation so far, for "start fresh". */
@@ -170,6 +176,11 @@ export interface AppParts {
   attachFrame?: FrameAttacher;
   /** The names of the people the user named, for `when` on one arriving, e.g. `anna_arrived`. */
   people?: () => readonly string[];
+  /**
+   * How long nobody has talked in a place, in ms, as its microphone hears. Undefined where
+   * Varys can't hear. Lines nobody asked for wait for a quiet room.
+   */
+  quietFor?: (placeId: string) => number | undefined;
   /** Which sound an event name is, for `when`, e.g. "Microwave oven" for `microwave_oven`. */
   sounds?: {
     heardAs(name: string): string | undefined;
@@ -347,6 +358,12 @@ export function createApp(parts: AppParts): App {
     },
     sees: async (agent) =>
       parts.screenSignals === undefined ? undefined : onScreen(await parts.screenSignals(agent)),
+    // A line nobody asked for doesn't cut into people talking there.
+    quiet: (deviceId) => {
+      const target = placeFor(deviceId);
+      const quiet = target === undefined ? undefined : parts.quietFor?.(target);
+      return quiet === undefined || quiet >= quietMs;
+    },
     // A message playing by itself isn't a conversation.
     talking: (deviceId) => {
       const target = placeFor(deviceId);

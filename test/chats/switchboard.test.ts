@@ -549,6 +549,51 @@ describe("switchboard", () => {
     });
   });
 
+  it("keeps an update until nobody talks in its place, and says it there once it is quiet", async () => {
+    const said: { text: string; deviceId: string | undefined }[] = [];
+    let officeQuiet = false;
+    const switchboard = createSwitchboard({
+      agents: createAgentRegistry(),
+      send: async () => ({ sent: true }),
+      speak: async (text, deviceId) => {
+        said.push({ text, deviceId });
+      },
+      busy: () => false,
+      quiet: (deviceId) => deviceId !== "office" || officeQuiet,
+      log: () => {},
+      bundleMs: 1,
+      retryMs: 1,
+    });
+    const website = { id: "a", name: "website" };
+    expect(
+      await switchboard.deliver(website, "I have a question for you", "update", "office"),
+    ).toBe("pause");
+    await switchboard.deliver({ id: "b", name: "garden" }, "The gate is open", "update", "garage");
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(said).toEqual([{ text: "garden says: The gate is open.", deviceId: "garage" }]);
+    officeQuiet = true;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(said.at(-1)).toEqual({
+      text: "website says: I have a question for you.",
+      deviceId: "office",
+    });
+  });
+
+  it("doesn't wait for quiet to answer the user, or to tell them what they missed", async () => {
+    const { switchboard, spoken } = setup(undefined, {
+      quiet: () => false,
+      bundleMs: 1,
+      retryMs: 1,
+    });
+    const tester = { id: "web", name: "tester" };
+    expect(await switchboard.deliver(tester, "The build is green.", "reply")).toBe("said");
+    expect(spoken).toEqual(["tester says: The build is green."]);
+    switchboard.presence(false);
+    expect(await switchboard.deliver(tester, "Deployed", "update")).toBe("away");
+    switchboard.presence(true);
+    expect(spoken.at(-1)).toBe("While you were away: tester says: Deployed.");
+  });
+
   it("says a short turn's outcome once the session has waited for the user unseen", async () => {
     let clock = 0;
     const agents = createAgentRegistry({ now: () => clock });
