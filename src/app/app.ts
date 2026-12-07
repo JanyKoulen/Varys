@@ -31,7 +31,6 @@ import type {
   AudioSource,
   DeviceListener,
   FrameSource,
-  JpegBytes,
   TextToSpeech,
   TokenUsage,
 } from "../core/providers.js";
@@ -53,11 +52,11 @@ import type { ActivityDetail } from "../server/activity.js";
 import type { Places } from "../server/places.js";
 import type { NearbyDevice } from "../server/start.js";
 import type { AppConfig } from "../setup/config.js";
-import { takePhoto, takeStill } from "../vision/photos.js";
 import type { Speech, SpeechStart } from "../voice/speech.js";
 import { createAfterConversation } from "./after-conversation.js";
 import { createApprovals, type RunningTask } from "./approvals.js";
 import { createAsking } from "./asking.js";
+import { createLooking } from "./looking.js";
 import { createRoutines } from "./routines.js";
 import { createSessionHooks } from "./session-hooks.js";
 import { createSpeaking } from "./speaking.js";
@@ -433,30 +432,14 @@ export function createApp(parts: AppParts): App {
     return userPlace() ?? place;
   }
 
-  /**
-   * The camera's picture from when the user last spoke in each place, for "what's this?": by the
-   * time the agent looks, they may have put down what they showed. In memory only, for a minute.
-   */
-  const spokeFrames = new Map<string, { at: number; jpeg: JpegBytes }>();
-  const spokeFrameMs = 60_000;
-
-  function keepSpokeFrame(deviceId: string | undefined): void {
-    const camera = placeFor(deviceId);
-    if (camera === undefined) return;
-    parts.sensors.frames.latestFrame(camera).then(
-      (jpeg) => spokeFrames.set(camera, { at: now().getTime(), jpeg }),
-      // No camera there, or none sending: nothing from this time.
-      () => spokeFrames.delete(camera),
-    );
-  }
-
-  function cameraFor(deviceId: string | undefined): string {
-    const camera = placeFor(deviceId);
-    if (camera === undefined) {
-      throw new Error("No camera is on. `varys camera on` turns on the computer's own camera.");
-    }
-    return camera;
-  }
+  // The camera through an agent's eyes: now, sharp, as a photo, or from when the user spoke.
+  const looking = createLooking({
+    frames: parts.sensors.frames,
+    placeFor,
+    photos: parts.paths.photos,
+    log,
+    now: () => now().getTime(),
+  });
 
   const { speak, sayNow, startSpeech, stopSpeaking, saidOn, sayingOn } = createSpeaking({
     listeners: parts.listeners,
@@ -511,7 +494,7 @@ export function createApp(parts: AppParts): App {
     if (event.type === "person_left" && event.deviceId !== undefined) {
       for (const listener of parts.listeners) listener.left?.(event.deviceId);
     }
-    if (event.type === "user_said") keepSpokeFrame(event.deviceId);
+    if (event.type === "user_said") looking.spoke(event.deviceId);
     if (event.type === "user_said" && asking.answer(event)) {
       recent.recordEvent(event);
       return;
@@ -664,41 +647,8 @@ export function createApp(parts: AppParts): App {
       const delivered = await switchboard.deliver(agent, text, urgency ?? "reply", deviceId);
       return delivered === "said" ? undefined : delivered;
     },
-    look: async (deviceId, options = {}) => {
-      const camera = cameraFor(deviceId);
-      if (options.spoke === true) {
-        const kept = spokeFrames.get(camera);
-        const age = kept === undefined ? undefined : now().getTime() - kept.at;
-        if (kept === undefined || age === undefined || age > spokeFrameMs) {
-          throw new Error(
-            "Varys has no picture from when the user last spoke there in the last minute. Look without spoke for the camera's picture now.",
-          );
-        }
-        const seconds = Math.round(age / 1000);
-        return {
-          jpeg: kept.jpeg,
-          note: `The camera's picture from when the user last spoke, ${seconds} s ago.`,
-        };
-      }
-      if (options.sharp === true) return takeStill(parts.sensors.frames, camera, log);
-      return { jpeg: await parts.sensors.frames.latestFrame(camera) };
-    },
-    photo: async (deviceId) => {
-      const photo = await takePhoto({
-        frames: parts.sensors.frames,
-        camera: cameraFor(deviceId),
-        folder: parts.paths.photos,
-        log,
-      });
-      const size = photo.width > 0 ? ` ${photo.width}×${photo.height}` : "";
-      log(`saved a${size} photo: ${basename(photo.path)}`);
-      const { preview, instead, ...saved } = photo;
-      return {
-        ...saved,
-        preview: Buffer.from(preview).toString("base64"),
-        instead,
-      };
-    },
+    look: looking.look,
+    photo: looking.photo,
     ask: async (question, options) => {
       const chat = options.agent === undefined ? undefined : agents.get(options.agent.id);
       // Nobody here to answer: asked once they're back, and the answer goes to the chat then.
