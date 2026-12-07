@@ -875,6 +875,7 @@ describe("app", () => {
           list: () => [],
           placeOf: (id) => (id === "computer" ? "office" : undefined),
           whereabouts: () => ({ deviceId: "computer", since: 0 }),
+          lastSeen: () => "computer",
         },
       },
     });
@@ -924,6 +925,8 @@ describe("app", () => {
           choose: async () => ({ place: "home", ready: true }),
           list: () => [],
           placeOf: (id) => (id === "front-door" || id === "porch" ? "porch" : undefined),
+          whereabouts: () => undefined,
+          lastSeen: () => undefined,
         },
       },
     });
@@ -952,6 +955,8 @@ describe("app", () => {
           },
           list: () => [],
           placeOf: () => undefined,
+          whereabouts: () => undefined,
+          lastSeen: () => undefined,
         },
       },
     });

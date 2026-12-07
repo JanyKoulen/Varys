@@ -19,8 +19,8 @@ export interface MomentParts {
   places: {
     list(): Pick<PlaceState, "id" | "name" | "using" | "options" | "playing">[];
     /** Where the user is, as far as Varys can tell: a device, and since when. */
-    whereabouts?(): { deviceId: string; since: number } | undefined;
-    placeOf?(id: string): string | undefined;
+    whereabouts(): { deviceId: string; since: number } | undefined;
+    placeOf(id: string): string | undefined;
   };
   /** Whether a device is connected, and its camera and microphone are on. */
   sensorStatus?: (deviceId: string) => { camera: boolean; microphone: boolean } | undefined;
@@ -323,8 +323,8 @@ export function createMoment(parts: MomentParts): Moment {
     place: Pick<PlaceState, "id" | "using" | "options">,
     all: readonly Pick<PlaceState, "id" | "using" | "options">[],
   ): string | undefined => {
-    const here = parts.places.whereabouts?.();
-    if (here === undefined || parts.places.placeOf?.(here.deviceId) !== place.id) return undefined;
+    const here = parts.places.whereabouts();
+    if (here === undefined || parts.places.placeOf(here.deviceId) !== place.id) return undefined;
     const device = all
       .flatMap((each) => [...Object.values(each.using), ...Object.values(each.options).flat()])
       .find((each) => each?.id === here.deviceId);

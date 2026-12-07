@@ -121,8 +121,7 @@ export interface AppParts {
   /** The places Varys follows; each has its own microphone, camera and speaker. */
   listDevices: () => Promise<Device[]>;
   /** Picks which device hears, sees and speaks in each place. */
-  places?: Pick<Places, "choose" | "list" | "placeOf"> &
-    Partial<Pick<Places, "whereabouts" | "lastSeen">>;
+  places?: Pick<Places, "choose" | "list" | "placeOf" | "whereabouts" | "lastSeen">;
   /** Devices found on the network that the user hasn't added yet, such as cameras. */
   nearby?: () => NearbyDevice[];
   /**
@@ -366,7 +365,7 @@ export function createApp(parts: AppParts): App {
     // A session's words are said as it wrote them.
     speak: (text, deviceId) => speak(text, deviceId, { exact: true }),
     busy: (deviceId) => {
-      const target = speakerFor(deviceId);
+      const target = placeFor(deviceId);
       if (target === undefined) return false;
       // The conversation there comes first: the user's words, the answer to them, and theirs to
       // a question it asked.
@@ -377,7 +376,7 @@ export function createApp(parts: AppParts): App {
       parts.screenSignals === undefined ? undefined : onScreen(await parts.screenSignals(agent)),
     // A message playing by itself isn't a conversation.
     talking: (deviceId) => {
-      const target = speakerFor(deviceId);
+      const target = placeFor(deviceId);
       return (
         target !== undefined && ["talking", "working", "asking"].includes(conductor.state(target))
       );
@@ -481,12 +480,12 @@ export function createApp(parts: AppParts): App {
    * doorbell says where something happened, not where the user is.
    */
   function userPlace(long = false): string | undefined {
-    const deviceId = long ? parts.places?.lastSeen?.() : parts.places?.whereabouts?.()?.deviceId;
+    const deviceId = long ? parts.places?.lastSeen() : parts.places?.whereabouts()?.deviceId;
     return deviceId === undefined ? undefined : parts.places?.placeOf(deviceId);
   }
 
   /** The place a device or place id names, else where the user is, else the first place. */
-  function speakerFor(deviceId: string | undefined): string | undefined {
+  function placeFor(deviceId: string | undefined): string | undefined {
     return deviceId ?? userPlace(true) ?? watching.keys().next().value;
   }
 
@@ -503,7 +502,7 @@ export function createApp(parts: AppParts): App {
   const spokeFrameMs = 60_000;
 
   function keepSpokeFrame(deviceId: string | undefined): void {
-    const camera = speakerFor(deviceId);
+    const camera = placeFor(deviceId);
     if (camera === undefined) return;
     parts.sensors.frames.latestFrame(camera).then(
       (jpeg) => spokeFrames.set(camera, { at: now().getTime(), jpeg }),
@@ -513,7 +512,7 @@ export function createApp(parts: AppParts): App {
   }
 
   function cameraFor(deviceId: string | undefined): string {
-    const camera = speakerFor(deviceId);
+    const camera = placeFor(deviceId);
     if (camera === undefined) {
       throw new Error("No camera is on. `varys camera on` turns on the computer's own camera.");
     }
@@ -545,7 +544,7 @@ export function createApp(parts: AppParts): App {
     textToSpeech: parts.textToSpeech,
     speakers: parts.sensors.speakers,
     recent,
-    speakerFor,
+    speakerFor: placeFor,
     nameOf,
     trace,
     log,
@@ -754,7 +753,7 @@ export function createApp(parts: AppParts): App {
     conversation,
     recent,
     sayNow,
-    speakerFor,
+    speakerFor: placeFor,
     listenForAnswer: parts.listenForAnswer,
     showTranscripts: parts.showTranscripts === true,
     nameOf,
@@ -991,7 +990,7 @@ export function createApp(parts: AppParts): App {
     agents,
 
     fireSpoken(words, deviceId) {
-      const where = speakerFor(deviceId);
+      const where = placeFor(deviceId);
       if (where === undefined) return false;
       const event: UserSaid = {
         type: "user_said",

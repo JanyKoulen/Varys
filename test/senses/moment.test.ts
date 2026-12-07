@@ -18,6 +18,8 @@ function setup(overrides: Partial<MomentParts> = {}) {
   const moment = createMoment({
     bus,
     places: {
+      whereabouts: () => undefined,
+      placeOf: () => undefined,
       list: () => [
         {
           id: "home",
@@ -283,6 +285,8 @@ describe("the live picture of the moment", () => {
     );
     const bare = setup({
       places: {
+        whereabouts: () => undefined,
+        placeOf: () => undefined,
         list: () => [
           {
             id: "garage",
@@ -330,7 +334,9 @@ describe("the live picture of the moment", () => {
     expect(() => moment.describe("attic")).toThrow(
       "There is no place called attic; there is home.",
     );
-    const none = setup({ places: { list: () => [] } });
+    const none = setup({
+      places: { list: () => [], whereabouts: () => undefined, placeOf: () => undefined },
+    });
     expect(none.moment.describe()).toBe("Varys has no places with devices yet.");
   });
 

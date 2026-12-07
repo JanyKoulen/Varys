@@ -9,7 +9,7 @@ import {
   parseUseRequest,
   useByVoice,
 } from "../../src/server/places.js";
-import { staleMs } from "../../src/server/whereabouts.js";
+import { whereaboutsStaleMs } from "../../src/server/whereabouts.js";
 import { createFakePeer } from "../sensors/fake-peer.js";
 
 const computer = { id: "computer", name: "This computer" };
@@ -469,7 +469,7 @@ describe("the speaker", () => {
     expect(places.device("home", "speaker")).toEqual(computer);
     expect(logs).toContain("using the speaker of This computer");
     // Five minutes without a sign: they have left, and the picked speaker speaks again.
-    clock += staleMs;
+    clock += whereaboutsStaleMs;
     places.refresh();
     expect(places.whereabouts()).toBeUndefined();
     expect(places.device("home", "speaker")).toEqual(phone);
@@ -493,7 +493,7 @@ describe("the speaker", () => {
     places.userAt("computer");
     expect(places.device("home", "speaker")).toEqual(phone);
     // Nor does a break: back at the computer, the pick made there holds.
-    clock += staleMs + 1000;
+    clock += whereaboutsStaleMs + 1000;
     places.userAt("computer");
     expect(places.device("home", "speaker")).toEqual(phone);
     // They go to the kitchen, and Varys follows them there.
@@ -541,7 +541,7 @@ describe("the speaker", () => {
     places.userHeard("home");
     expect(places.whereabouts()).toEqual({ deviceId: "p1", since: 1000 });
     // Long after, Varys can't tell where they are now, but knows where they were last.
-    clock += staleMs;
+    clock += whereaboutsStaleMs;
     expect(places.whereabouts()).toBeUndefined();
     expect(places.lastSeen()).toBe("p1");
     places.close();

@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { tellWhenTouched } from "../../src/sensors/page/in-hand.js";
+import { tellWhenInUse } from "../../src/sensors/page/in-use.js";
 
-describe("the phone page in the user's hand", () => {
+describe("the phone page in use", () => {
   it("tells Varys when it is touched, at most every few seconds, until stopped", () => {
     const page = new EventTarget();
     let time = 0;
     let told = 0;
-    const stop = tellWhenTouched(
+    const stop = tellWhenInUse(
       page,
       () => (told += 1),
       () => time,

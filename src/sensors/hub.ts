@@ -35,7 +35,10 @@ const MIN_FRAME_INTERVAL_MS = 100;
  */
 const EVENT_BURST = 10;
 const EVENT_EVERY_MS = 1000;
-/** A device saying the user is using it is heard at most this often. */
+/**
+ * A device saying it is in use is heard at most this often, whatever it sends: a sign every few
+ * minutes keeps the user there, so more would only cost work.
+ */
 const IN_USE_EVERY_MS = 2000;
 /** A frame sent this long before an event, or less, is its picture. */
 const EVENT_PICTURE_MS = 3000;
