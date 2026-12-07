@@ -3,6 +3,7 @@ import { createServer, type Server } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { claudeCodeKind } from "../../src/agents/claude-code.js";
 import {
   inboxAnswers,
   inboxLine,
@@ -89,9 +90,15 @@ describe("session inbox", () => {
     const message = inboxMessage("the jump feels floaty.");
     expect(message).toContain('"the jump feels floaty."');
     expect(message).toContain("out loud");
-    expect(inboxMessage("is it fixed?", true)).toContain("The user asked this");
+    expect(inboxMessage("is it fixed?", { asks: true })).toContain("The user asked this");
+    // Nothing one agent's rules need: that is the agent's own note.
+    expect(message).not.toMatch(/auto mode|Claude Code/);
+    expect(inboxMessage("go ahead", { note: "Its own rules." })).toMatch(/\nIts own rules\.$/);
+  });
+
+  it("tells a Claude Code session that a message can't approve a step auto mode stopped", () => {
     // "I approve" goes through the permission check, not this message.
-    expect(message).toContain("try that step again");
+    expect(claudeCodeKind.messageNote).toContain("try that step again");
   });
 
   it("says the words were written down from speech, so a misheard word is read sensibly", () => {

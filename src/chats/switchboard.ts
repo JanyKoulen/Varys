@@ -1,3 +1,5 @@
+import type { AgentKind } from "../agents/kind.js";
+import { findSessionAgent } from "../agents/kinds.js";
 import { type InboxResult, inboxMessage } from "../agents/session-inbox.js";
 
 import { clockTime } from "../core/clock.js";
@@ -48,6 +50,8 @@ export type Delivered = "said" | "busy" | "pause" | "away" | "asked" | "back";
 
 export interface SwitchboardParts {
   agents: AgentRegistry;
+  /** The agents Varys works with, config.json's too: what each one's sessions are told. */
+  kinds?: readonly AgentKind[];
   /** Writes a message to a session's inbox socket; `words` are what the user said, for the view. */
   send: (socket: string, text: string, words: string) => Promise<InboxResult>;
   /** Says it in turn on the device, as the app's speech queue does. */
@@ -377,7 +381,8 @@ export function createSwitchboard(parts: SwitchboardParts): Switchboard {
   /** Writes the words to the session's inbox, so they reach it as the user's request. */
   const sendTo = async (agent: AgentStatus, text: string): Promise<Passed> => {
     if (agent.socket === undefined) return { result: "deaf", agent };
-    const sent = await parts.send(agent.socket, inboxMessage(text), text);
+    const note = findSessionAgent(agent.harness, parts.kinds)?.messageNote;
+    const sent = await parts.send(agent.socket, inboxMessage(text, { note }), text);
     if (!sent.sent) {
       parts.log(
         sent.reason === "gone"

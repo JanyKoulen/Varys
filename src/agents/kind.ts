@@ -85,6 +85,11 @@ export interface SessionAgent {
   /** What one of its sessions needs before it takes messages, e.g. "Claude Code 2.1.224 or later". */
   readonly deliverNeeds?: string;
   /**
+   * What its sessions are told with the user's words, beyond what every session is told: how its
+   * own rules treat such a message. One or two sentences.
+   */
+  readonly messageNote?: string;
+  /**
    * Whether a running process, by its command line, is this agent: a hook or Varys's MCP server
    * walks up its parent processes to find the session it runs in.
    */

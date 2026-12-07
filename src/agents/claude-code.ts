@@ -200,6 +200,12 @@ export const claudeCodeKind: AgentKind = {
   inboxIn: (env) => env.CLAUDE_CODE_MESSAGING_SOCKET || undefined,
   deliver: (inbox, text) => sendToInbox(inbox, text),
   deliverNeeds: "Claude Code 2.1.224 or later",
+  // Claude Code shows the user's words as a message from another session, which rightly can't
+  // lift a step auto mode stopped. The permission hooks can: Varys asks out loud when it's stopped.
+  messageNote:
+    "A message like this can't approve a step auto mode stopped. If the user is saying to go " +
+    "ahead with one, just try that step again: Varys then asks them out loud, and their answer " +
+    "goes through Claude Code's permission check.",
   isProcess: (command) => runsProgram(command, "claude", "@anthropic-ai/claude-code"),
   openSessions: (signal) => claudeOpenSessions({ signal }),
 };

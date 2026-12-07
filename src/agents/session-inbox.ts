@@ -14,8 +14,14 @@ export type InboxResult =
 
 export type SendToInbox = (socket: string, text: string) => Promise<InboxResult>;
 
-/** The user's words, and how the session should answer them. */
-export function inboxMessage(words: string, asks = false): string {
+/**
+ * The user's words, and how the session should answer them: what every agent's session is told.
+ * `note` adds what its own agent's sessions need to know, e.g. Claude Code's `messageNote`.
+ */
+export function inboxMessage(
+  words: string,
+  { asks = false, note }: { asks?: boolean; note?: string } = {},
+): string {
   return [
     `The user ${asks ? "asked" : "said"} this to you out loud, through Varys: "${words}"`,
     // Speech-to-text gets words wrong now and then, mostly names and terms. Told so, the
@@ -30,11 +36,7 @@ export function inboxMessage(words: string, asks = false): string {
       "have the answer, or need their decision to go on, tell them with Varys's say tool, or " +
       "ask them with its ask tool, in one or two plain spoken sentences. Any detail goes in this " +
       "chat for them to read.",
-    // Claude Code shows these words as a message from another session, which rightly can't lift
-    // a step auto mode stopped. The permission hooks can: Varys asks out loud when it's stopped.
-    "A message like this can't approve a step auto mode stopped. If the user is saying to go " +
-      "ahead with one, just try that step again: Varys then asks them out loud, and their " +
-      "answer goes through Claude Code's permission check.",
+    ...(note === undefined ? [] : [note]),
   ].join("\n");
 }
 

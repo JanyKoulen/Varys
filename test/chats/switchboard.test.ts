@@ -60,6 +60,22 @@ describe("switchboard", () => {
     expect(sent.map((message) => message.socket)).toEqual(["/sock/web"]);
     expect(words(sent[0]?.text)).toBe("main is green.");
     expect(sent[0]?.text).toContain("The user said this to you out loud, through Varys");
+    // A Claude Code session is told how its auto mode treats a message.
+    expect(sent[0]?.text).toContain("auto mode");
+  });
+
+  it("tells a session only what its own agent's rules need", async () => {
+    const { agents, switchboard, sent } = setup();
+    agents.update({
+      sessionId: "thread",
+      folder: "/code/api",
+      state: "idle",
+      harness: "codex",
+      socket: "thread",
+    });
+    await switchboard.tell("add a test", "api");
+    expect(sent[0]?.text).toContain("The user said this to you out loud, through Varys");
+    expect(sent[0]?.text).not.toMatch(/auto mode|Claude Code/);
   });
 
   it("says when the session named can't take messages", async () => {

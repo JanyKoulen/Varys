@@ -362,6 +362,7 @@ export function createApp(parts: AppParts): App {
 
   const switchboard = createSwitchboard({
     agents,
+    kinds,
     // A session's words are said as it wrote them.
     speak: (text, deviceId) => speak(text, deviceId, { exact: true }),
     busy: (deviceId) => {
