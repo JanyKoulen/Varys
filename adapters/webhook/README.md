@@ -11,7 +11,7 @@ varys devices add adapter "Front door" --adapter webhook --token <make one with:
 | Setting | What it is |
 |---|---|
 | `token` | Required. The key every call carries, as `Authorization: Bearer <token>` or `?token=<token>`. |
-| `port` | The port it listens on, on every network address of the computer. 8790 unless you set it. |
+| `port` | The port it listens on, on every network address of the computer. 8790 unless you set it; 0 takes any free port, which Varys's log names. |
 | `events` | The event names it takes. Others are turned away. Unset takes any name. |
 | `picture` | The address of a JPEG snapshot, such as a camera's, fetched for each event that brings no picture of its own. |
 | `pictureHeaders` | Headers for that snapshot, such as `{ "Authorization": "Basic …" }`. |

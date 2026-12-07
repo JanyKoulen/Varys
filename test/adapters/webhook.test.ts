@@ -1,0 +1,70 @@
+import { request } from "node:http";
+import { describe, expect, it, vi } from "vitest";
+import { adapterDeviceKind } from "../../src/sensors/adapter-device.js";
+import { shippedAdaptersFolder } from "../../src/sensors/adapters.js";
+import { startAddedDevices } from "../../src/sensors/device-kinds.js";
+import { createSensorHub, type DeviceEvent } from "../../src/sensors/hub.js";
+
+// The webhook adapter as Varys runs it, listening on a free port its log names.
+
+function post(port: number, path: string, token: string, body: Buffer, type: string) {
+  return new Promise<number>((resolve, reject) => {
+    const sent = request(
+      {
+        host: "127.0.0.1",
+        port,
+        path,
+        method: "POST",
+        headers: { authorization: `Bearer ${token}`, "content-type": type },
+      },
+      (response) => {
+        response.resume();
+        resolve(response.statusCode ?? 0);
+      },
+    );
+    sent.on("error", reject);
+    sent.end(body);
+  });
+}
+
+describe("the webhook adapter Varys ships", () => {
+  it("turns a call to its address into an event with its picture", async () => {
+    const hub = createSensorHub();
+    const events: DeviceEvent[] = [];
+    const lines: string[] = [];
+    hub.onEvent((_id, event) => events.push(event));
+    const running = startAddedDevices(
+      {
+        adapters: [
+          {
+            name: "Front door",
+            adapter: "webhook",
+            token: "a-long-test-token",
+            port: 0,
+            events: ["doorbell_pressed"],
+          },
+        ],
+      },
+      hub,
+      { log: (line) => lines.push(line), adapterFolders: [shippedAdaptersFolder()], retryMs: 50 },
+      [adapterDeviceKind],
+    );
+    try {
+      await vi.waitFor(
+        () => expect(hub.status("adapter-front-door")?.events).toEqual(["doorbell_pressed"]),
+        { timeout: 5000 },
+      );
+      const port = Number(/Listening for events on port (\d+)/.exec(lines.join("\n"))?.[1]);
+      expect(port).toBeGreaterThan(0);
+      const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xd9]);
+      expect(await post(port, "/event/doorbell_pressed", "wrong", jpeg, "image/jpeg")).toBe(401);
+      expect(
+        await post(port, "/event/doorbell_pressed", "a-long-test-token", jpeg, "image/jpeg"),
+      ).toBe(202);
+      await vi.waitFor(() => expect(events).toEqual([{ name: "doorbell_pressed" }]));
+      expect([...(await hub.frameSource.latestFrame("adapter-front-door"))]).toEqual([...jpeg]);
+    } finally {
+      running.close();
+    }
+  });
+});

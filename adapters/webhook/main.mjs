@@ -83,7 +83,8 @@ function readSettings(settings) {
     log(`Can't start: ${problem}.`);
     process.exit(1);
   };
-  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+  // 0 takes any free port, which the log names: for a check while another copy runs.
+  if (!Number.isInteger(port) || port < 0 || port > 65535) {
     fail("port must be a number from 1 to 65535");
   }
   if (typeof token !== "string" || token.length === 0) fail("the token setting is missing");
@@ -239,7 +240,8 @@ function start(given) {
     process.exit(1);
   });
   server.listen(port, "0.0.0.0", () => {
-    log(`Listening for events on port ${port}`);
+    const { port: listening } = /** @type {import("node:net").AddressInfo} */ (server.address());
+    log(`Listening for events on port ${listening}`);
     // Nothing to watch, hear or play through; only events, and pictures that come with them.
     // Said once it listens, so whoever reads it can call it right away.
     send({ type: "status", camera: false, microphone: false, speaker: false, events });

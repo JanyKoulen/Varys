@@ -1,11 +1,12 @@
+import type { ChildProcess, spawn as spawnProcess } from "node:child_process";
+import { EventEmitter } from "node:events";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
-import { request } from "node:http";
-import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { PassThrough } from "node:stream";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { adapterDeviceKind } from "../../src/sensors/adapter-device.js";
-import { shippedAdaptersFolder } from "../../src/sensors/adapters.js";
+import type { DeviceTools } from "../../src/sensors/device-kind.js";
 import { startAddedDevices } from "../../src/sensors/device-kinds.js";
 import { createSensorHub, type DeviceEvent } from "../../src/sensors/hub.js";
 
@@ -60,7 +61,7 @@ describe("a device that joins through an adapter", () => {
     );
   }
 
-  function start(entry: Record<string, unknown>) {
+  function start(entry: Record<string, unknown>, tools: Partial<DeviceTools> = {}) {
     const hub = createSensorHub();
     const lines: string[] = [];
     const events: [string, DeviceEvent][] = [];
@@ -68,7 +69,13 @@ describe("a device that joins through an adapter", () => {
     const running = startAddedDevices(
       { adapters: [{ name: "Front door", adapter: "doorbell", ...entry }] },
       hub,
-      { log: (line) => lines.push(line), adapterFolders: [dir], retryMs: 20, helloMs: 300 },
+      {
+        log: (line) => lines.push(line),
+        adapterFolders: [dir],
+        retryMs: 20,
+        helloMs: 300,
+        ...tools,
+      },
       [adapterDeviceKind],
     );
     return { hub, lines, events, running };
@@ -117,15 +124,48 @@ describe("a device that joins through an adapter", () => {
   });
 
   it("tries one that stops right after its hello less and less often", async () => {
-    await adapter("quits");
-    const { events, running } = start({ token: "s3cret-key" });
+    await adapter();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
     try {
-      await new Promise((resolve) => setTimeout(resolve, 1500));
-      // With waits of 20, 40, 80, 160, 320 and 640 ms, it can't start more than seven times.
-      expect(events.length).toBeGreaterThanOrEqual(3);
-      expect(events.length).toBeLessThanOrEqual(7);
+      // Each start says hello, then stops at once, as one whose port is taken does.
+      const starts: number[] = [];
+      let open = false;
+      const spawn = (() => {
+        starts.push(Date.now());
+        open = true;
+        const child = Object.assign(new EventEmitter(), {
+          stdin: new PassThrough(),
+          stdout: new PassThrough(),
+          stderr: new PassThrough(),
+          exitCode: null as number | null,
+          signalCode: null,
+          kill: () => true,
+        });
+        setImmediate(() => {
+          child.stdout.write(`${JSON.stringify({ type: "hello", protocol: 1 })}\n`);
+          setImmediate(() => {
+            child.exitCode = 1;
+            open = false;
+            child.emit("close", 1, null);
+          });
+        });
+        return child as unknown as ChildProcess;
+      }) as unknown as typeof spawnProcess;
+      const { running } = start({ token: "s3cret-key" }, { spawn });
+      try {
+        for (let tries = 1; tries <= 5; tries++) {
+          // Stopped, with only the wait before the next start left.
+          await until(() => starts.length === tries && !open && vi.getTimerCount() === 1);
+          vi.advanceTimersToNextTimer();
+        }
+        await until(() => starts.length === 6);
+        const waits = starts.slice(1).map((at, index) => at - (starts[index] as number));
+        expect(waits).toEqual([20, 40, 80, 160, 320]);
+      } finally {
+        running.close();
+      }
     } finally {
-      running.close();
+      vi.useRealTimers();
     }
   });
 
@@ -151,72 +191,9 @@ describe("a device that joins through an adapter", () => {
   });
 });
 
-/** A port nothing listens on. */
-async function freePort(): Promise<number> {
-  return new Promise((resolve) => {
-    const server = createServer().listen(0, () => {
-      const address = server.address();
-      server.close(() => resolve(typeof address === "object" && address ? address.port : 0));
-    });
-  });
+/** Waits, in real time, for what a fake program and the files it reads do. */
+async function until(ready: () => boolean): Promise<void> {
+  const by = performance.now() + 5000;
+  while (!ready() && performance.now() < by) await new Promise((done) => setImmediate(done));
+  expect(ready()).toBe(true);
 }
-
-function post(port: number, path: string, token: string, body: Buffer, type: string) {
-  return new Promise<number>((resolve, reject) => {
-    const sent = request(
-      {
-        host: "127.0.0.1",
-        port,
-        path,
-        method: "POST",
-        headers: { authorization: `Bearer ${token}`, "content-type": type },
-      },
-      (response) => {
-        response.resume();
-        resolve(response.statusCode ?? 0);
-      },
-    );
-    sent.on("error", reject);
-    sent.end(body);
-  });
-}
-
-describe("the webhook adapter Varys ships", () => {
-  it("turns a call to its address into an event with its picture", async () => {
-    const hub = createSensorHub();
-    const events: DeviceEvent[] = [];
-    hub.onEvent((_id, event) => events.push(event));
-    const port = await freePort();
-    const running = startAddedDevices(
-      {
-        adapters: [
-          {
-            name: "Front door",
-            adapter: "webhook",
-            token: "a-long-test-token",
-            port,
-            events: ["doorbell_pressed"],
-          },
-        ],
-      },
-      hub,
-      { log() {}, adapterFolders: [shippedAdaptersFolder()], retryMs: 50 },
-      [adapterDeviceKind],
-    );
-    try {
-      await vi.waitFor(
-        () => expect(hub.status("adapter-front-door")?.events).toEqual(["doorbell_pressed"]),
-        { timeout: 5000 },
-      );
-      const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xd9]);
-      expect(await post(port, "/event/doorbell_pressed", "wrong", jpeg, "image/jpeg")).toBe(401);
-      expect(
-        await post(port, "/event/doorbell_pressed", "a-long-test-token", jpeg, "image/jpeg"),
-      ).toBe(202);
-      await vi.waitFor(() => expect(events).toEqual([{ name: "doorbell_pressed" }]));
-      expect([...(await hub.frameSource.latestFrame("adapter-front-door"))]).toEqual([...jpeg]);
-    } finally {
-      running.close();
-    }
-  });
-});

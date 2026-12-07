@@ -1,5 +1,4 @@
 import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
-import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -203,7 +202,7 @@ describe("checking an adapter", () => {
   it("passes the webhook adapter Varys ships", async () => {
     const adapter = await findAdapter("webhook", [shippedAdaptersFolder()]);
     const report = await checkAdapter(adapter, {
-      settings: { token: "a-long-test-token", port: await freePort() },
+      settings: { token: "a-long-test-token", port: 0 },
       seconds: 0.5,
     });
     expect(texts(report.lines, "fail")).toEqual([]);
@@ -211,13 +210,3 @@ describe("checking an adapter", () => {
     expect(texts(report.lines, "ok")).toContain("Stopped when its input closed.");
   });
 });
-
-/** A port nothing listens on. */
-async function freePort(): Promise<number> {
-  return new Promise((resolve) => {
-    const server = createServer().listen(0, () => {
-      const address = server.address();
-      server.close(() => resolve(typeof address === "object" && address ? address.port : 0));
-    });
-  });
-}
