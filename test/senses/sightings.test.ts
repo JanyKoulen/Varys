@@ -9,6 +9,7 @@ import {
 } from "../../src/senses/sightings.js";
 import { decodeJpeg, encodeJpeg } from "../../src/vision/image.js";
 import { thumbnail } from "../../src/vision/key-frames.js";
+import { picturesHere } from "../../src/vision/pictures.js";
 
 /** A hallway: a soft gradient, with a bright box where `box` says, e.g. a package by the door. */
 function scene(box?: { x: number; y: number }): Uint8Array {
@@ -46,6 +47,7 @@ function harness(answers: boolean[] = []) {
   const gaveUp: { id: string; failing?: string }[] = [];
   const lines: string[] = [];
   const traced: string[] = [];
+  let decoded = 0;
   const frames: FrameSource = {
     latestFrame: async () => {
       if (frame === undefined) throw new Error("no frame yet");
@@ -70,9 +72,16 @@ function harness(answers: boolean[] = []) {
     log: (line) => lines.push(line),
     trace: (line) => traced.push(line),
     now: () => clock,
+    pictures: {
+      look: (jpeg) => {
+        decoded += 1;
+        return picturesHere.look(jpeg);
+      },
+    },
   });
   return {
     sightings,
+    decoded: () => decoded,
     asked,
     seen,
     gaveUp,
@@ -100,6 +109,14 @@ describe("waiting to see something described in words", () => {
     expect(pictureChanged(thumb(empty), thumb(parcel))).toBe(true);
     expect(pictureChanged(thumb(empty), thumb(scene()))).toBe(false);
     expect(pictureChanged(thumb(empty), thumbnail(brighter))).toBe(false);
+  });
+
+  it("decodes each sample where it is told to, away from Varys's voice", async () => {
+    const { sightings, decoded, later } = harness([false]);
+    await sightings.look();
+    later(5_000);
+    await sightings.look();
+    expect(decoded()).toBe(2);
   });
 
   it("looks once right away, then not again while the picture stays the same", async () => {

@@ -1,7 +1,7 @@
 import type { FrameSource } from "../core/providers.js";
 import { errorMessage } from "../core/unknown.js";
-import { decodeJpeg } from "../vision/image.js";
-import { frameDistance, motionLevel, thumbnail } from "../vision/key-frames.js";
+import { frameDistance, motionLevel } from "../vision/key-frames.js";
+import { type Pictures, sharedPictures } from "../vision/pictures.js";
 
 // "Tell me when the package is at the door": a wait for something described in words, which the
 // local detector has no name for. Varys samples the place's camera every few seconds as a tiny
@@ -39,6 +39,8 @@ export interface SightingsParts {
   /** Each question and its answer, for the trace. */
   trace: (line: string) => void;
   now: () => number;
+  /** Where frames are decoded; by default a thread of their own, away from Varys's voice. */
+  pictures?: Pictures;
 }
 
 export interface Sightings {
@@ -95,6 +97,7 @@ interface State {
 }
 
 export function createSightings(parts: SightingsParts): Sightings {
+  const thumbnails = parts.pictures ?? sharedPictures();
   const states = new Map<string, State>();
   /** Each place's last sample, to tell a picture that settled from one still moving. */
   const lastSample = new Map<string, Float32Array>();
@@ -165,7 +168,7 @@ export function createSightings(parts: SightingsParts): Sightings {
         for (const place of new Set(wanted.map((sighting) => sighting.place))) {
           let picture: Float32Array;
           try {
-            picture = thumbnail(decodeJpeg(await parts.frames.latestFrame(place)));
+            picture = (await thumbnails.look(await parts.frames.latestFrame(place))).thumb;
           } catch {
             // The camera is off or hasn't sent a frame: the next sample tries again.
             lastSample.delete(place);

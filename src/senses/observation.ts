@@ -2,14 +2,8 @@ import { createHash } from "node:crypto";
 import type { Unsubscribe } from "../core/event-bus.js";
 import type { FrameSource, JpegBytes, PersonDetection } from "../core/providers.js";
 import type { PlaceState } from "../server/places.js";
-import { decodeJpeg } from "../vision/image.js";
-import {
-  frameDistance,
-  motionLevel,
-  pickKeyFrames,
-  type Sample,
-  thumbnail,
-} from "../vision/key-frames.js";
+import { frameDistance, motionLevel, pickKeyFrames, type Sample } from "../vision/key-frames.js";
+import { type Pictures, sharedPictures } from "../vision/pictures.js";
 import { findRepetition } from "../vision/repetition.js";
 import type { FacesInView } from "./faces-in-view.js";
 import type { Sensed } from "./moment.js";
@@ -44,6 +38,8 @@ export interface ObservationParts {
   screen?: ScreenParts;
   /** How often the screen is checked for a change. Defaults to a second. */
   screenEveryMs?: number;
+  /** Where pictures are decoded; by default a thread of their own, away from Varys's voice. */
+  pictures?: Pictures;
 }
 
 /** This computer's screen, for watching the user show how they do a task. */
@@ -202,6 +198,7 @@ export function createObserver(parts: ObservationParts): Observer {
   const sleep = parts.sleep ?? sleepFor;
   const everyMs = parts.everyMs ?? defaultEveryMs;
   const maxKeptBytes = parts.maxKeptBytes ?? defaultMaxKeptBytes;
+  const thumbnails = parts.pictures ?? sharedPictures();
   const screenEveryMs = parts.screenEveryMs ?? defaultScreenEveryMs;
 
   const pickPlace = (name: string | undefined) => {
@@ -280,7 +277,7 @@ export function createObserver(parts: ObservationParts): Observer {
           const shown = { faces: 0, you: false, ...(app === undefined ? {} : { app }) };
           if (jpeg !== undefined && digest !== lastDigest) {
             try {
-              const thumb = thumbnail(decodeJpeg(jpeg));
+              const { thumb } = await thumbnails.look(jpeg);
               lastDigest = digest;
               pictures += 1;
               looks.push({
@@ -391,7 +388,7 @@ export function createObserver(parts: ObservationParts): Observer {
               looks.push({ at, thumb: previous.thumb, motion: 0, ...seen });
             } else if (jpeg !== undefined) {
               try {
-                const thumb = thumbnail(decodeJpeg(jpeg));
+                const { thumb } = await thumbnails.look(jpeg);
                 lastDigest = digest;
                 looks.push({
                   at,
