@@ -51,7 +51,11 @@ export function rms(samples: Int16Array): number {
 
 /** Loudness of PCM16 samples in dB below full scale: 0 is the loudest, -96 silence. */
 export function levelDb(samples: Int16Array): number {
-  const level = rms(samples);
+  return rmsDb(rms(samples));
+}
+
+/** A root-mean-square level, as `rms` gives it, in dB below full scale. */
+export function rmsDb(level: number): number {
   return level <= 0 ? -96 : Math.max(-96, 20 * Math.log10(level));
 }
 

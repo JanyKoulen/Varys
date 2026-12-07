@@ -607,7 +607,7 @@ export function createPlaces(options: PlacesOptions): Places {
     }
     recent.set(`${place}\n${deviceId}`, held);
     if (levels === undefined || hearsVarys(place)) return;
-    levels.heard(deviceId, audio, at);
+    if (!levels.heard(deviceId, audio, at)) return;
     const current = using.get(place)?.microphone?.id;
     if (current === undefined || options.steady?.(place) === false) return;
     const better = levels.better(current, at);

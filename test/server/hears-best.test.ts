@@ -33,6 +33,15 @@ describe("hears best", () => {
     );
   });
 
+  it("says which pieces are a sound above the microphone's quiet", () => {
+    const levels = createHearsBest();
+    // Before it knows the room's quiet, nothing is.
+    expect(levels.heard("near", piece(3000), 0)).toBe(false);
+    const at = hear(levels, 20, 3000, 30, 30);
+    expect(levels.heard("near", piece(30), at)).toBe(false);
+    expect(levels.heard("near", piece(3000), at + 20)).toBe(true);
+  });
+
   it("keeps the one in use when another hears about the same", () => {
     const levels = createHearsBest();
     let at = hear(levels, 0, 3000, 30, 30);

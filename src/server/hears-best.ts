@@ -1,4 +1,4 @@
-import { levelDb } from "../voice/audio.js";
+import { rms, rmsDb } from "../voice/audio.js";
 
 // Which of a place's microphones hears a sound best, so the place listens where the user is.
 // Every microphone knows its own room's quiet, and a sound is judged by how far above that quiet
@@ -38,8 +38,11 @@ export interface Heard {
 }
 
 export interface HearsBest {
-  /** A piece of a microphone's audio, ending at `at`. */
-  heard(deviceId: string, audio: Int16Array, at: number): void;
+  /**
+   * A piece of a microphone's audio, ending at `at`. Whether it is a sound, clearly above the
+   * microphone's quiet: only then may another microphone have come to hear better.
+   */
+  heard(deviceId: string, audio: Int16Array, at: number): boolean;
   /**
    * The microphone that hears what is going on now clearly better than `current`, if one does;
    * with what each heard, for the log.
@@ -87,19 +90,22 @@ export function createHearsBest(sampleRate = 16_000): HearsBest {
         pieces: [],
       };
       microphones.set(deviceId, microphone);
-      microphone.pieces.push({ at, levelDb: levelDb(audio) });
+      const level = rms(audio);
+      const pieceDb = rmsDb(level);
+      microphone.pieces.push({ at, levelDb: pieceDb });
       while ((microphone.pieces[0]?.at ?? at) <= at - windowMs) microphone.pieces.shift();
-      for (const sample of audio) {
-        const value = sample / 0x8000;
-        microphone.slice.squares += value * value;
-      }
+      const quiet = microphone.quietDb;
+      microphone.slice.squares += level * level * audio.length;
       microphone.slice.samples += audio.length;
-      if (microphone.slice.samples < sliceSamples) return;
-      const level = Math.sqrt(microphone.slice.squares / microphone.slice.samples);
-      microphone.slices.push(level <= 0 ? -96 : Math.max(-96, 20 * Math.log10(level)));
-      if (microphone.slices.length > quietSlices) microphone.slices.shift();
-      microphone.quietDb = quietOf(microphone);
-      microphone.slice = { squares: 0, samples: 0 };
+      if (microphone.slice.samples >= sliceSamples) {
+        microphone.slices.push(
+          rmsDb(Math.sqrt(microphone.slice.squares / microphone.slice.samples)),
+        );
+        if (microphone.slices.length > quietSlices) microphone.slices.shift();
+        microphone.quietDb = quietOf(microphone);
+        microphone.slice = { squares: 0, samples: 0 };
+      }
+      return quiet !== undefined && pieceDb - quiet >= soundDb;
     },
     better(current, at) {
       const here = now(current, at);
