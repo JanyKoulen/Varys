@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  customEvent,
   eventSchema,
   happenedIn,
   placeOf,
@@ -91,5 +92,17 @@ describe("places", () => {
     expect(happenedIn("desk", inGarage)).toBe(false);
     expect(happenedIn(undefined, inGarage)).toBe(true);
     expect(happenedIn("desk", fromNowhere)).toBe(true);
+  });
+});
+
+describe("customEvent", () => {
+  it("puts it in the place it happened, from the device that sent it, with no place made up", () => {
+    const sent = customEvent({ name: "doorbell_pressed", source: "Front door", device: "door" });
+    expect(eventSchema.parse(sent)).toEqual(sent);
+    expect(sent).toMatchObject({ type: "custom", device: "door", deviceId: undefined });
+    expect(placeOf(sent)).toBeUndefined();
+    expect(customEvent({ name: "doorbell_pressed", place: "porch", device: "door" })).toMatchObject(
+      { deviceId: "porch", device: "door" },
+    );
   });
 });

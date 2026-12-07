@@ -29,7 +29,13 @@ import {
   speakerName,
 } from "../conversation/conversation-log.js";
 import type { EventBus, Unsubscribe } from "../core/event-bus.js";
-import { placeOf, timestampNow, type UserSaid, type VarysEvent } from "../core/events.js";
+import {
+  customEvent,
+  placeOf,
+  timestampNow,
+  type UserSaid,
+  type VarysEvent,
+} from "../core/events.js";
 import type { VarysPaths } from "../core/paths.js";
 import type {
   Agent,
@@ -899,17 +905,11 @@ export function createApp(parts: AppParts): App {
       parts.bus.publish({ type: "agent_notification", source, message, at: timestampNow() });
     },
     emit: async ({ deviceId, ...request }) => {
-      // Given a device, the event happened in its place, and its picture comes from it.
-      const place =
-        deviceId === undefined ? undefined : (parts.places?.placeOf(deviceId) ?? deviceId);
+      // Given a device, the event happened in its place, if it has one, and came from it, as a
+      // device's own event does. A place's own id says only where it happened.
+      const place = deviceId === undefined ? undefined : parts.places?.placeOf(deviceId);
       const device = place === deviceId ? undefined : deviceId;
-      parts.bus.publish({
-        type: "custom",
-        ...request,
-        deviceId: place,
-        device,
-        at: timestampNow(),
-      });
+      parts.bus.publish(customEvent({ ...request, place, device }));
     },
     tell: (text, to, talk) => switchboard.tell(text, to, talk),
     when: (request, signal) => waits.when(request, signal),

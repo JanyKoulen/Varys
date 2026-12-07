@@ -129,3 +129,18 @@ export function happenedIn(place: string | undefined, event: VarysEvent): boolea
 export function timestampNow(): string {
   return new Date().toISOString();
 }
+
+/**
+ * A custom event, such as one a device sent or `varys emit` names: it happened in `place`, and
+ * `device` sent it, so a routine's picture of it comes from that device first.
+ */
+export function customEvent(event: {
+  name: string;
+  source?: string | undefined;
+  data?: string | undefined;
+  place?: string | undefined;
+  device?: string | undefined;
+}): CustomEvent {
+  const { name, source, data, place, device } = event;
+  return { type: "custom", name, source, data, deviceId: place, device, at: timestampNow() };
+}

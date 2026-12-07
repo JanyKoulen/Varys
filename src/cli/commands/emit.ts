@@ -1,4 +1,5 @@
 import { parseArgs } from "node:util";
+import { defined } from "../../core/defined.js";
 import { customEventNameProblem } from "../../core/events.js";
 import { type Command, fail } from "../command.js";
 
@@ -43,9 +44,11 @@ export const command: Command = {
     try {
       await client.emit({
         name,
-        ...(data === "" ? {} : { data }),
-        ...(values.source ? { source: values.source } : {}),
-        ...(values.device ? { deviceId: values.device } : {}),
+        ...defined({
+          data: data || undefined,
+          source: values.source || undefined,
+          deviceId: values.device || undefined,
+        }),
       });
       return 0;
     } catch (error) {

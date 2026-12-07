@@ -33,7 +33,7 @@ import { createConductor } from "../conversation/conductor.js";
 import { createConversationTasks } from "../conversation/conversation-tasks.js";
 import { clockTime } from "../core/clock.js";
 import { createEventBus } from "../core/event-bus.js";
-import { timestampNow } from "../core/events.js";
+import { customEvent } from "../core/events.js";
 import { guardProcess } from "../core/last-resort.js";
 import { type Output, UsageError } from "../core/output.js";
 import { placeTasksFolder, type VarysPaths } from "../core/paths.js";
@@ -340,15 +340,7 @@ async function runVarys(
     "device events",
     server.onDeviceEvent((sent) => {
       try {
-        bus.publish({
-          type: "custom",
-          name: sent.name,
-          source: sent.deviceName,
-          data: sent.data,
-          deviceId: sent.place,
-          device: sent.device,
-          at: timestampNow(),
-        });
+        bus.publish(customEvent({ ...sent, source: sent.deviceName }));
       } catch (error) {
         warn(`${sent.deviceName} sent an event Varys couldn't take: ${errorMessage(error)}`);
       }

@@ -936,10 +936,13 @@ describe("app", () => {
     });
     await app?.control.emit({ name: "doorbell_pressed", deviceId: "front-door" });
     await app?.control.emit({ name: "doorbell_pressed", deviceId: "porch" });
+    // A device in no place sent it from nowhere in particular, as its own event would be.
+    await app?.control.emit({ name: "doorbell_pressed", deviceId: "garage" });
     await app?.control.emit({ name: "build_failed" });
     expect(sent).toEqual([
       ["porch", "front-door"],
       ["porch", undefined],
+      [undefined, "garage"],
       [undefined, undefined],
     ]);
   });

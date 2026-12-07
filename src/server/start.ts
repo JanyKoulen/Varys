@@ -2,6 +2,7 @@ import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { CONSOLE_KEY_PARAM, type EyeState, type LiveState } from "../console/protocol.js";
+import { defined } from "../core/defined.js";
 import { varysHome } from "../core/paths.js";
 import type { AudioSink, AudioSource, FrameSource } from "../core/providers.js";
 import { errorCode, errorMessage } from "../core/unknown.js";
@@ -27,6 +28,7 @@ import { type DlnaDevice, findDlnaDevices } from "../sensors/dlna-discovery.js";
 import { startDlnaSpeakers } from "../sensors/dlna-speakers.js";
 import {
   createSensorHub,
+  type DeviceEvent,
   type FrameStats,
   type SensorStatus,
   type SpeakingSignal,
@@ -212,15 +214,12 @@ function formatHost(address: string): string {
 }
 
 /** An event a device sent, with who sent it and where. */
-export interface SentEvent {
+export interface SentEvent extends DeviceEvent {
   /** The device's id. */
   device: string;
   deviceName: string;
   /** The place the device is in, if any. */
   place?: string;
-  name: string;
-  /** A few words about it from the device. Untrusted. */
-  data?: string;
 }
 
 /** A connected device that said which events it may send. */
@@ -767,21 +766,19 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
     nearby: () => notAdded(foundCameras, addedEntries),
     sensorStatus: (deviceId) => hub.status(deviceId),
     onDeviceEvent: (listener) =>
-      hub.onEvent((deviceId, event) => {
-        const place = places.placeOf(deviceId);
+      hub.onEvent((deviceId, event) =>
         listener({
+          ...event,
           device: deviceId,
           deviceName: nameOf(deviceId),
-          ...(place === undefined ? {} : { place }),
-          ...event,
-        });
-      }),
+          ...defined({ place: places.placeOf(deviceId) }),
+        }),
+      ),
     eventSenders: () =>
       [...devices.list(), ...addedList].flatMap(({ id, name }) => {
         const events = hub.status(id)?.events ?? [];
         if (events.length === 0) return [];
-        const place = places.placeOf(id);
-        return [{ id, name, ...(place === undefined ? {} : { place }), events }];
+        return [{ id, name, ...defined({ place: places.placeOf(id) }), events }];
       }),
     pairingLinks() {
       const { token, expiresAt } = pairing.create();
