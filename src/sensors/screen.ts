@@ -67,8 +67,8 @@ const maxDepth = 24;
 /** How long one look at when the keyboard and mouse were last used serves every asker. */
 const inputLookMs = 1000;
 /** Big enough to read text on, small enough to send to a model often. */
-const longSide = 1600;
-const quality = 60;
+export const screenPicture = { longSide: 1600, quality: 60 };
+const { longSide, quality } = screenPicture;
 
 const runCommand: RunCommand = (command, args) =>
   runProgram(command, args, { timeout: 2000, maxBuffer: 8 * 1024 * 1024 });

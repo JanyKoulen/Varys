@@ -9,6 +9,7 @@ import {
   offset,
   thinPictures,
 } from "../../src/senses/observation.js";
+import { jpegSize } from "../../src/sensors/jpeg-size.js";
 import { encodeJpeg, type RgbImage } from "../../src/vision/image.js";
 import { thumbnail } from "../../src/vision/key-frames.js";
 
@@ -338,6 +339,58 @@ describe("watching the screen", () => {
       failing.observer.observe({ screen: true, seconds: 10, frames: 1 }),
     ).rejects.toThrow("screencapture failed: no display");
     expect(failing.observer.active()).toBe(false);
+  });
+});
+
+describe("watching a big screen", () => {
+  it("sends an agent pictures of a big screen made the size of any other", async () => {
+    // As grim takes a 4K screen on Wayland, at its own size.
+    const big = encodeJpeg(
+      { width: 3200, height: 1800, data: new Uint8Array(3200 * 1800 * 3).fill(200) },
+      60,
+    );
+    let time = start;
+    const { observer } = setup({
+      position: () => 2,
+      overrides: {
+        now: () => time,
+        sleep: async (ms) => {
+          time += Math.max(ms, 1);
+        },
+        screen: {
+          capture: async () => big,
+          frontApp: async () => undefined,
+          idleMs: async () => undefined,
+        },
+      },
+    });
+    const result = await observer.observe({ screen: true, seconds: 5, frames: 1 });
+    const picture = result.frames[0]?.jpeg ?? new Uint8Array();
+    expect(jpegSize(picture)).toEqual({ width: 1600, height: 900 });
+  });
+
+  it("says why it can't look at a screen whose pictures are too big", async () => {
+    const { observer } = setup({
+      position: () => 2,
+      overrides: {
+        screen: {
+          capture: async () => jpegAt(2),
+          frontApp: async () => undefined,
+          idleMs: async () => undefined,
+        },
+        pictures: {
+          look: async () => {
+            throw new Error(
+              "the picture is 10240 × 4320, more than the 24 megapixels Varys can look at",
+            );
+          },
+        },
+      },
+    });
+    await expect(observer.observe({ screen: true, seconds: 10, frames: 1 })).rejects.toThrow(
+      "Varys can't look at the screen: the picture is 10240 × 4320, more than the 24 megapixels Varys can look at.",
+    );
+    expect(observer.active()).toBe(false);
   });
 });
 

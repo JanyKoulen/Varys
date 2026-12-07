@@ -1,8 +1,10 @@
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { Worker } from "node:worker_threads";
+import { defined } from "../core/defined.js";
 import type { JpegBytes } from "../core/providers.js";
 import {
+  type LookOptions,
   lookAtPicture,
   type PictureAnswer,
   type PictureLook,
@@ -16,8 +18,11 @@ import {
 // (picture-worker.ts, picture-host.ts), shared by every watch and wait.
 
 export interface Pictures {
-  /** A JPEG's tiny grey picture, made in the picture thread; rejects when it doesn't decode. */
-  look(jpeg: JpegBytes): Promise<PictureLook>;
+  /**
+   * A JPEG's tiny grey picture, and the picture made smaller when `fit` asks, made in the picture
+   * thread; rejects with why when it doesn't decode.
+   */
+  look(jpeg: JpegBytes, options?: LookOptions): Promise<PictureLook>;
 }
 
 /** What the client needs of the picture thread; a `Worker`, or a fake in tests. */
@@ -56,7 +61,7 @@ export function createPictureThread(start: () => PictureThread): Pictures {
       pending.delete(answer.id);
       if (pending.size === 0) started.unref?.();
       if ("error" in answer) waiter.reject(new Error(answer.error));
-      else waiter.resolve({ thumb: answer.thumb });
+      else waiter.resolve(defined({ thumb: answer.thumb, smaller: answer.smaller }));
     });
     started.on("error", lost);
     started.on("exit", (code) => lost(new Error(`The picture thread stopped (exit code ${code})`)));
@@ -64,13 +69,13 @@ export function createPictureThread(start: () => PictureThread): Pictures {
   };
 
   return {
-    look(jpeg) {
+    look(jpeg, options = {}) {
       const current = connect();
       const id = nextId++;
       return new Promise<PictureLook>((resolve, reject) => {
         pending.set(id, { resolve, reject });
         current.ref?.();
-        current.postMessage({ id, jpeg });
+        current.postMessage({ id, jpeg, ...options });
       });
     },
   };
@@ -78,7 +83,7 @@ export function createPictureThread(start: () => PictureThread): Pictures {
 
 /** Pictures looked at right here, on the thread that asks. */
 export const picturesHere: Pictures = {
-  look: async (jpeg) => lookAtPicture(jpeg),
+  look: async (jpeg, options) => lookAtPicture(jpeg, options),
 };
 
 const workerFile = new URL("./picture-worker.js", import.meta.url);

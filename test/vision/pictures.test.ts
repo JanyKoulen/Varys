@@ -1,6 +1,7 @@
 import { EventEmitter } from "node:events";
 import { MessageChannel } from "node:worker_threads";
 import { describe, expect, it } from "vitest";
+import { jpegSize } from "../../src/sensors/jpeg-size.js";
 import { decodeJpeg, encodeJpeg } from "../../src/vision/image.js";
 import { thumbnail } from "../../src/vision/key-frames.js";
 import { type PicturePort, servePictures } from "../../src/vision/picture-host.js";
@@ -86,6 +87,22 @@ describe("looking at pictures in a thread of their own", () => {
     await expect(pictures.look(picture())).resolves.toHaveProperty("thumb");
     expect(started).toBe(2);
     second.stop();
+  });
+
+  it("gives a picture too long for an agent back smaller, and says why one is too big", async () => {
+    const { thread, stop } = channelThread();
+    const pictures = createPictureThread(() => thread);
+    const fit = { side: 80, quality: 80 };
+    const { smaller } = await pictures.look(picture(), { fit });
+    expect(jpegSize(smaller ?? new Uint8Array())).toEqual({ width: 80, height: 45 });
+    // One that fits already is sent as it is.
+    expect(await pictures.look(picture(), { fit: { side: 160, quality: 80 } })).not.toHaveProperty(
+      "smaller",
+    );
+    await expect(pictures.look(picture(), { limits: { maxMegapixels: 0.01 } })).rejects.toThrow(
+      "the picture is 160 × 90, more than the 0.01 megapixels Varys can look at",
+    );
+    stop();
   });
 
   it("looks at pictures here when run from the sources, with no built thread to start", async () => {

@@ -1,8 +1,11 @@
 import { createHash } from "node:crypto";
 import type { Unsubscribe } from "../core/event-bus.js";
 import type { FrameSource, JpegBytes, PersonDetection } from "../core/providers.js";
+import { errorMessage } from "../core/unknown.js";
+import { screenPicture } from "../sensors/screen.js";
 import type { PlaceState } from "../server/places.js";
 import { frameDistance, motionLevel, pickKeyFrames, type Sample } from "../vision/key-frames.js";
+import type { LookOptions } from "../vision/picture-host.js";
 import { type Pictures, sharedPictures } from "../vision/pictures.js";
 import { findRepetition } from "../vision/repetition.js";
 import type { FacesInView } from "./faces-in-view.js";
@@ -138,6 +141,15 @@ const defaultScreenEveryMs = 1000;
 const screenGapMs = 2000;
 /** A picture at least this often, for what changes by itself, such as a page loading. */
 const screenAtLeastMs = 10_000;
+/**
+ * A picture of this computer's own screen may be bigger than a camera's frames, up to a 6K
+ * screen or two 4K ones side by side. One bigger than a screen picture should be, as on Wayland,
+ * where grim keeps the screen's own size, is made that size before an agent gets it.
+ */
+const screenLook: LookOptions = {
+  limits: { maxMegapixels: 24, maxMemoryMb: 512 },
+  fit: { side: screenPicture.longSide, quality: screenPicture.quality },
+};
 const hearEveryMs = 1000;
 /** A detector check older than this says nothing about the frame being looked at. */
 const detectionFreshMs = 1500;
@@ -277,20 +289,25 @@ export function createObserver(parts: ObservationParts): Observer {
           const shown = { faces: 0, you: false, ...(app === undefined ? {} : { app }) };
           if (jpeg !== undefined && digest !== lastDigest) {
             try {
-              const { thumb } = await thumbnails.look(jpeg);
+              const { thumb, smaller } = await thumbnails.look(jpeg, screenLook);
+              const kept = smaller ?? jpeg;
               lastDigest = digest;
               pictures += 1;
               looks.push({
                 at: tick,
                 thumb,
-                jpeg,
+                jpeg: kept,
                 ...(previous === undefined ? {} : { motion: frameDistance(previous.thumb, thumb) }),
                 ...shown,
               });
-              keptBytes += jpeg.length;
+              keptBytes += kept.length;
               if (keptBytes > maxKeptBytes) keptBytes -= thinPictures(looks);
-            } catch {
-              // A picture that doesn't decode is skipped; the next one will do.
+            } catch (error) {
+              // The first picture says whether Varys can look at the screen; a later one that
+              // doesn't decode is skipped, and the next one will do.
+              if (looks.length === 0) {
+                throw new Error(`Varys can't look at the screen: ${errorMessage(error)}.`);
+              }
             }
           }
         }
