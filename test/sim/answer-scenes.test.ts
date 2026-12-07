@@ -20,7 +20,8 @@ const agent: AgentScript = async (task, { work }) => {
   if (/take this picture/i.test(task.request)) {
     return { ok: true, spoken: "Got it, it's in your Pictures." };
   }
-  if (/my sister/i.test(task.request)) return { ok: true, spoken: "Which sister, Contact One or Contact Two?" };
+  if (/my sister/i.test(task.request))
+    return { ok: true, spoken: "Which sister, Contact One or Contact Two?" };
   if (/contact one/i.test(task.request)) return { ok: true, spoken: "Sent it to Contact One." };
   return { ok: true, spoken: "Okay." };
 };

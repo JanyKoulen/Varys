@@ -17,7 +17,9 @@ describe("conversationPrompt", () => {
     expect(first).toContain("permission check asks the user out loud");
     expect(first).toContain("do it without asking for a go-ahead yourself");
     expect(first).not.toContain("asking the user to confirm");
-    const followUp = conversationPrompt("and to Contact Two", "", undefined, undefined, { brief: true });
+    const followUp = conversationPrompt("and to Contact Two", "", undefined, undefined, {
+      brief: true,
+    });
     expect(followUp).toContain("go-ahead for sending, deleting, buying or pushing");
   });
 

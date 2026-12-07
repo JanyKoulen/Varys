@@ -962,9 +962,9 @@ describe("a chat's headline", () => {
     expect(
       headline("**PR #212 is green.** Two reviews are open. Both are about `src/cli/app.ts`."),
     ).toBe("PR #212 is green.");
-    expect(headline("I saved it to ~/Pictures/Varys/contact-one-1.jpg and sent it to Contact One.")).toBe(
-      "I saved it to contact-one-1.jpg and sent it to Contact One.",
-    );
+    expect(
+      headline("I saved it to ~/Pictures/Varys/contact-one-1.jpg and sent it to Contact One."),
+    ).toBe("I saved it to contact-one-1.jpg and sent it to Contact One.");
     expect(headline("")).toBe("");
     expect(headline("```\ncode\n```")).toBe("");
   });

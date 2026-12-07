@@ -187,7 +187,12 @@ describe("sessionsNote", () => {
     const sessions: AgentStatus[] = [
       ...Array.from({ length: 30 }, (_, index) => open(`quiet-${index}`)),
       open("old", { state: "idle", note: "Messages is open to Contact One.", lastActive: 1 }),
-      open("touch", { name: "your Topic One chat", title: "Topic One", state: "idle", lastActive: 9 }),
+      open("touch", {
+        name: "your Topic One chat",
+        title: "Topic One",
+        state: "idle",
+        lastActive: 9,
+      }),
       open("site", { name: "Personel Website", folder: "/me/site", lastActive: 5 }),
       open("pr", { state: "working", topic: "check the latest PR", note: "Check the latest PR." }),
       open("ask", { name: "game", folder: "/code/game", state: "approval", note: "Run tests?" }),

@@ -43,9 +43,9 @@ describe("createSentenceSplitter", () => {
     expect(after.flush()).toEqual(["and the music is back on."]);
 
     // A short sentence, a short clause, or text said whole stays as it is.
-    expect(createSentenceSplitter().push("Your call, Contact One didn't answer. Next", true)).toEqual([
-      "Your call, Contact One didn't answer.",
-    ]);
+    expect(
+      createSentenceSplitter().push("Your call, Contact One didn't answer. Next", true),
+    ).toEqual(["Your call, Contact One didn't answer."]);
     expect(createSentenceSplitter().push("It's done, and it went well too. Next", true)).toEqual([
       "It's done, and it went well too.",
     ]);
