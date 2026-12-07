@@ -355,6 +355,30 @@ describe("switchboard", () => {
     expect(spoken).toEqual(["website says: I'm done."]);
   });
 
+  it("offers to bring up a chat that waits on the user, and only says other news", async () => {
+    const offered: { name: string; news: string }[] = [];
+    const { agents, switchboard, spoken } = setup(undefined, {
+      offer: async (agent, news) => {
+        offered.push({ name: agent.name, news });
+      },
+      bundleMs: 1,
+    });
+    const web = agents.update({ sessionId: "web", state: "approval", needs: "answer" });
+    if (web === undefined) throw new Error("no session");
+    expect(await switchboard.waitsForAnswer(web)).toBe(true);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(offered).toEqual([
+      {
+        name: "tester in web",
+        news: "tester in web says: I have a question for you, waiting in the chat.",
+      },
+    ]);
+    await switchboard.deliver(web, "The build passed", "update");
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(spoken).toEqual(["tester in web says: The build passed."]);
+    expect(offered).toHaveLength(1);
+  });
+
   it("says a chat waits on the user's answer, unless they see that chat on screen", async () => {
     let screen = { sees: true, why: "the chat is in front" };
     const { agents, switchboard, spoken } = setup(undefined, {

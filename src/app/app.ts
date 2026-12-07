@@ -56,6 +56,7 @@ import type { Speech, SpeechStart } from "../voice/speech.js";
 import { createAfterConversation } from "./after-conversation.js";
 import { createApprovals, type RunningTask } from "./approvals.js";
 import { createAsking } from "./asking.js";
+import { createChatOffer } from "./chat-offer.js";
 import { createLooking } from "./looking.js";
 import { createRoutines } from "./routines.js";
 import { createSessionHooks, followSessionLists } from "./sessions.js";
@@ -394,6 +395,8 @@ export function createApp(parts: AppParts): App {
         from: agent.name,
         timeoutMs: 60_000,
       }),
+    // Created below, like `ask`.
+    offer: (agent, news, deviceId) => chatOffer(agent, news, placeFor(deviceId)),
     log: (line) => log(line),
   });
 
@@ -631,6 +634,16 @@ export function createApp(parts: AppParts): App {
     nameOf,
     log,
     now: () => now().getTime(),
+  });
+
+  // A chat that waits on the user: its news comes with an offer to bring it up.
+  const chatOffer = createChatOffer({
+    ask: (question, deviceId, timeoutMs) =>
+      asking.ask(question, { deviceId, timeoutMs, yours: true }),
+    say: (text, deviceId) => speak(text, deviceId, { exact: true }),
+    handToAgent: parts.handToAgent,
+    agent: (id) => agents.get(id),
+    log,
   });
 
   // What is said once a conversation has ended: config.json's mistake, the voice's, a device.

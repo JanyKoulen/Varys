@@ -87,6 +87,11 @@ export interface SwitchboardParts {
    * question kept while nobody was here is asked once they are back.
    */
   ask?: (agent: AgentStatus, question: string) => Promise<string>;
+  /**
+   * Says news of a chat that waits on the user and offers to bring that chat up, then acts on
+   * their answer. Undefined: the news is only said.
+   */
+  offer?: (agent: AgentInfo, news: string, deviceId?: string) => Promise<void>;
   log: (line: string) => void;
   /** How long updates gather before they are said together. */
   bundleMs?: number;
@@ -408,7 +413,17 @@ export function createSwitchboard(parts: SwitchboardParts): Switchboard {
       const messages = waiting.filter((message) => message.deviceId === deviceId);
       for (const message of messages) waiting.splice(waiting.indexOf(message), 1);
       const still = current(messages);
-      if (still.length > 0) void parts.speak(`${preface}${bundle(still)}`, deviceId);
+      const first = still[0];
+      if (first === undefined) continue;
+      const text = `${preface}${bundle(still)}`;
+      // One chat waits on the user: the next step is offered with it, in the quiet it found.
+      const offer =
+        preface === "" &&
+        still.every((message) => message.agent.id === first.agent.id) &&
+        still.some((message) => message.stale !== undefined)
+          ? parts.offer
+          : undefined;
+      void (offer === undefined ? parts.speak(text, deviceId) : offer(first.agent, text, deviceId));
     }
   };
 
