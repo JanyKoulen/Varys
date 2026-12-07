@@ -28,7 +28,12 @@ export const MAX_BAD_MESSAGES = 20;
 
 const token = z.string().check(z.regex(/^[A-Za-z0-9_-]{43}$/));
 
-const deviceName = z.string().check(
+/**
+ * A device's name, as it pairs or in its entry in config.json: short enough to say and to show
+ * in a list, and without control characters, which would reach the log and the terminal as they
+ * are.
+ */
+export const deviceName = z.string().check(
   z.trim(),
   z.minLength(1),
   z.maxLength(40),

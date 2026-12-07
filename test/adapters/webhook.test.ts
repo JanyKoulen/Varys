@@ -1,7 +1,8 @@
 import { request } from "node:http";
 import { describe, expect, it, vi } from "vitest";
+import { checkAdapter } from "../../src/sensors/adapter-check.js";
 import { adapterDeviceKind } from "../../src/sensors/adapter-device.js";
-import { shippedAdaptersFolder } from "../../src/sensors/adapters.js";
+import { findAdapter, shippedAdaptersFolder } from "../../src/sensors/adapters.js";
 import { startAddedDevices } from "../../src/sensors/device-kinds.js";
 import { createSensorHub, type DeviceEvent } from "../../src/sensors/hub.js";
 
@@ -66,5 +67,17 @@ describe("the webhook adapter Varys ships", () => {
     } finally {
       running.close();
     }
+  });
+
+  it("lists at most 32 events in its status, as many as Varys reads", async () => {
+    const events = Array.from({ length: 40 }, (_, index) => `event_${index}`);
+    const report = await checkAdapter(await findAdapter("webhook", [shippedAdaptersFolder()]), {
+      settings: { token: "a-long-test-token", port: 0, events },
+      seconds: 0.5,
+    });
+    expect(report.lines.filter((line) => line.level !== "ok")).toEqual([]);
+    expect(report.lines.map((line) => line.text)).toContain(
+      `Says it has no camera, microphone or speaker, and events ${events.slice(0, 32).join(", ")}.`,
+    );
   });
 });

@@ -4,10 +4,11 @@ import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
 import { errorMessage, isRecord } from "../core/unknown.js";
-import { type DeviceKind, type DeviceTools, deviceIdFrom, deviceName } from "./device-kind.js";
+import { type DeviceKind, type DeviceTools, deviceIdFrom } from "./device-kind.js";
 import { eachLine } from "./helper-process.js";
 import { createJpegSplitter, ffmpegPictureOutput } from "./jpeg-stream.js";
 import { keepRunning } from "./program-runner.js";
+import { deviceName } from "./protocol.js";
 import { compileSwift, swiftCompilerMissing, swiftHelperPath } from "./swift-helper.js";
 
 // This computer's own camera as Varys's eyes, without a browser tab: the Mac's built-in camera,

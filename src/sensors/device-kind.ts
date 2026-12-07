@@ -1,6 +1,6 @@
 import type { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { z } from "zod";
+import type { z } from "zod";
 import type { AttachedSensor } from "./hub.js";
 import type { SensorServerMessage } from "./protocol.js";
 
@@ -17,17 +17,6 @@ export interface DeviceEntry {
   /** What else its kind needs to reach it, e.g. its address. */
   [setting: string]: unknown;
 }
-
-/**
- * A device's name in its entry: short enough to say and to show in a list, and without
- * control characters, which would reach the log and the terminal as they are.
- */
-export const deviceName = z
-  .string()
-  .trim()
-  .min(1)
-  .max(40)
-  .refine((name) => !/\p{Cc}/u.test(name), { message: "can't hold control characters" });
 
 /**
  * A device's id from its kind's prefix and its name: "Front door" is "camera-front-door", and

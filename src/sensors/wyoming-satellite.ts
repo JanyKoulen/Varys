@@ -2,10 +2,11 @@ import { isIP, type Socket, connect as tcpConnect } from "node:net";
 import { z } from "zod";
 import type { AudioStream } from "../core/providers.js";
 import { errorMessage } from "../core/unknown.js";
-import { type DeviceKind, type DeviceTools, deviceIdFrom, deviceName } from "./device-kind.js";
+import { type DeviceKind, type DeviceTools, deviceIdFrom } from "./device-kind.js";
 import type { SpeechPlayer } from "./hub.js";
 import { createResampler, floatToPcm16, pcm16ToMono } from "./pcm.js";
 import { createMicrophonePeer } from "./program-runner.js";
+import { deviceName } from "./protocol.js";
 import { createRetries, quietFor, STALL_MS } from "./retries.js";
 import {
   audioFormatSchema,

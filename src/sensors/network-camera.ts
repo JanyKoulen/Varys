@@ -2,7 +2,7 @@ import { type ChildProcess, spawn as spawnProcess } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { z } from "zod";
 import { defined } from "../core/defined.js";
-import { type DeviceKind, deviceIdFrom, deviceName } from "./device-kind.js";
+import { type DeviceKind, deviceIdFrom } from "./device-kind.js";
 import { eachLine, stopProcess } from "./helper-process.js";
 import { jpegSize, MAX_DECODE_MEGAPIXELS } from "./jpeg-size.js";
 import {
@@ -12,6 +12,7 @@ import {
   MAX_PICTURE_BYTES,
 } from "./jpeg-stream.js";
 import { createMicrophonePeer, keepRunning } from "./program-runner.js";
+import { deviceName } from "./protocol.js";
 import { decoded, redact } from "./redact.js";
 import { createRetries, quietFor, STALL_MS } from "./retries.js";
 

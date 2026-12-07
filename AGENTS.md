@@ -45,7 +45,7 @@ From the bottom up:
 | 11 | `cli` | The command line: one file per command in `cli/commands/`, the terminal view in `cli/view/`, the setup wizard in `cli/wizard/`. `cli/main.ts` is the entry point. |
 | - | `opencode` | Varys's plugin, loaded by OpenCode in its own process. It imports nothing from the rest of Varys. |
 
-Outside `src/`: `plugin/` is the Claude Code plugin (the `varys` skill, `bin/varys`), `native/` holds the Mac and Windows audio helpers and the Mac camera helper, `docs/` describes the device protocol (with an example device in `docs/examples/`) and other agents, `scripts/` builds pages, replays tapes, measures the sound tagger and checks commits for secrets and stray notes, `lint/` holds Biome's extra rules, `packaging/` and `install.sh` are the Homebrew formula and the one-line install, and `test/` mirrors `src/` (`test/sim` runs whole scenes with everything outside the process faked).
+Outside `src/`: `plugin/` is the Claude Code plugin (the `varys` skill, `bin/varys`), `adapters/` holds the adapters Varys ships, plug-ins that bring a device in over the device protocol and import nothing from `src/` (the only code that may name an app or brand), `native/` holds the Mac and Windows audio helpers and the Mac camera helper, `docs/` describes the device protocol (with an example device in `docs/examples/`) and other agents, `scripts/` builds pages, replays tapes, measures the sound tagger and checks commits for secrets and stray notes, `lint/` holds Biome's extra rules, `packaging/` and `install.sh` are the Homebrew formula and the one-line install, and `test/` mirrors `src/` (`test/sim` runs whole scenes with everything outside the process faked).
 
 ## How the parts work together
 

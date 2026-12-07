@@ -18,12 +18,22 @@ const perSecond = 5;
 const reserved =
   "user_said person_entered person_left agent_notification schedule schedule_tick custom";
 
+// The most event names a status may list.
+const maxEvents = 32;
+
+/** @param {string} line */
 const log = (line) => process.stderr.write(`${line}\n`);
+/** @param {Record<string, unknown>} message */
 const send = (message) => process.stdout.write(`${JSON.stringify(message)}\n`);
+/**
+ * @param {unknown} name
+ * @returns {name is string}
+ */
 const isName = (name) =>
   typeof name === "string" &&
   /^[a-z][a-z0-9_-]{0,63}$/.test(name) &&
   !reserved.split(" ").includes(name);
+/** @param {Buffer} bytes */
 const isJpeg = (bytes) =>
   bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
 
@@ -66,7 +76,10 @@ process.stdin.on("end", () => process.exit(0));
 process.stdout.on("error", () => process.exit(0));
 send({ type: "hello", protocol: 1 });
 
-// The settings as config.json holds them, or as text from the command line.
+/**
+ * The settings as config.json holds them, or as text from the command line.
+ * @param {Record<string, unknown>} settings
+ */
 function readSettings(settings) {
   const port = Number(settings.port ?? 8790);
   const { picture } = settings;
@@ -79,6 +92,7 @@ function readSettings(settings) {
       pictureHeaders = JSON.parse(pictureHeaders);
     } catch {}
   }
+  /** @type {(problem: string) => never} */
   const fail = (problem) => {
     log(`Can't start: ${problem}.`);
     process.exit(1);
@@ -91,28 +105,46 @@ function readSettings(settings) {
   if (events !== undefined && !(Array.isArray(events) && events.every(isName))) {
     fail("events must be a list of event names, such as doorbell_pressed");
   }
-  if (picture !== undefined && !/^https?:\/\//.test(String(picture))) {
+  if (picture !== undefined && (typeof picture !== "string" || !/^https?:\/\//.test(picture))) {
     fail("picture must be an http or https address");
   }
   const headers = pictureHeaders ?? {};
-  if (typeof headers !== "object" || !Object.values(headers).every((v) => typeof v === "string")) {
+  if (
+    typeof headers !== "object" ||
+    headers === null ||
+    !Object.values(headers).every((v) => typeof v === "string")
+  ) {
     fail("pictureHeaders must be header names with text values");
   }
-  return { port, token, events, picture, headers };
+  return {
+    port,
+    token,
+    /** @type {string[] | undefined} */ events,
+    /** @type {string | undefined} */ picture,
+    headers: /** @type {Record<string, string>} */ (headers),
+  };
 }
 
+/** @param {Record<string, unknown>} given */
 function start(given) {
   const { port, token, events, picture, headers } = readSettings(given);
 
   // Hashing both sides gives equal lengths, so the comparison takes the same time either way.
   const key = createHash("sha256").update(token).digest();
+  /** @param {string | undefined} given */
   const rightToken = (given) =>
     typeof given === "string" && timingSafeEqual(createHash("sha256").update(given).digest(), key);
 
+  /** @type {number[]} */
   const recent = [];
+  /** @type {Promise<unknown>} */
   let queue = Promise.resolve();
 
   const server = createServer((request, response) => {
+    /**
+     * @param {number} code
+     * @param {Record<string, unknown>} body
+     */
     const answer = (code, body) => {
       response.writeHead(code, { "content-type": "application/json" });
       response.end(JSON.stringify(body));
@@ -145,6 +177,7 @@ function start(given) {
       response.on("finish", () => request.destroy());
     };
     if (Number(request.headers["content-length"] ?? 0) > maxBody) return tooLarge();
+    /** @type {Buffer[]} */
     const chunks = [];
     let size = 0;
     request.on("error", () => {});
@@ -159,6 +192,7 @@ function start(given) {
       const body = Buffer.concat(chunks);
       const type = (request.headers["content-type"] ?? "").split(";")[0]?.trim().toLowerCase();
       let data = url.searchParams.get("data") ?? undefined;
+      /** @type {Buffer | undefined} */
       let photo;
       if (type === "image/jpeg") photo = body;
       else if (type === "application/json") {
@@ -168,6 +202,7 @@ function start(given) {
         } catch {
           return answer(400, { error: "The body isn't JSON" });
         }
+        /** @param {unknown} value */
         const text = (value) => value === undefined || typeof value === "string";
         if (!text(parsed?.data) || !text(parsed?.picture)) {
           return answer(400, { error: "data must be text, and picture a base64 JPEG" });
@@ -198,6 +233,7 @@ function start(given) {
 
   // A user name and password in the address go in a header, which is how fetch takes them.
   const address = new URL(picture ?? "http://unset");
+  /** @type {Record<string, string>} */
   const login =
     address.username === ""
       ? {}
@@ -228,13 +264,15 @@ function start(given) {
       return bytes;
     } catch (error) {
       const why =
-        error?.name === "TimeoutError" ? "the camera took over 5 seconds" : error?.message;
+        error instanceof Error && error.name === "TimeoutError"
+          ? "the camera took over 5 seconds"
+          : String(error instanceof Error ? error.message : error);
       log(`Sent the event without a picture: ${why}`);
       return undefined;
     }
   }
 
-  server.on("error", (error) => {
+  server.on("error", (/** @type {NodeJS.ErrnoException} */ error) => {
     const taken = error.code === "EADDRINUSE";
     log(taken ? `Port ${port} is taken; pick another in the settings.` : error.message);
     process.exit(1);
@@ -244,6 +282,8 @@ function start(given) {
     log(`Listening for events on port ${listening}`);
     // Nothing to watch, hear or play through; only events, and pictures that come with them.
     // Said once it listens, so whoever reads it can call it right away.
-    send({ type: "status", camera: false, microphone: false, speaker: false, events });
+    // Varys can't read a status that lists more; the rest still come through.
+    const listed = events?.slice(0, maxEvents);
+    send({ type: "status", camera: false, microphone: false, speaker: false, events: listed });
   });
 }

@@ -80,7 +80,7 @@ matters is how the device lets others in.
   with a long-lived access token the user makes in their Home Assistant profile, under
   Security, and the camera's entity id from Home Assistant.
 - **Doorbells, motion and door sensors, locks, anything Home Assistant has:** its events reach
-  Varys through the Home Assistant adapter, `varys devices add adapter "Front door" --adapter home-assistant --token <token>`;
+  Varys through the Home Assistant adapter, `varys devices add adapter "Front door" --adapter home-assistant --url http://homeassistant.local:8123 --token <token> --camera camera.front_door`;
   see [home-assistant.md](home-assistant.md), Events from the home.
 - **Frigate, go2rtc or Scrypted already running.** Use their stream: go2rtc
   `rtsp://<host>:8554/<stream>` or `http://<host>:1984/api/frame.jpeg?src=<stream>`, Frigate

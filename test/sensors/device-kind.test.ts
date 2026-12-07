@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { deviceName } from "../../src/sensors/device-kind.js";
+import { deviceName } from "../../src/sensors/protocol.js";
 
 describe("a device's name in its entry", () => {
   it("is trimmed, and short enough to say", () => {

@@ -4,7 +4,7 @@ import { errorCode, errorMessage, isRecord } from "../core/unknown.js";
 import { createStreamReader, encodeBinaryMessage, encodeLine } from "./adapter-stream.js";
 import { type Adapter, adapterSettings, findAdapter, hiding, secretValues } from "./adapters.js";
 import { isUnknownBinary, sensorBinaryMessage } from "./binary.js";
-import { type DeviceKind, type DeviceTools, deviceIdFrom, deviceName } from "./device-kind.js";
+import { type DeviceKind, type DeviceTools, deviceIdFrom } from "./device-kind.js";
 import {
   createDeviceSession,
   type DeviceSession,
@@ -15,6 +15,7 @@ import { failureOf } from "./program-runner.js";
 import {
   adapterHello,
   DEVICE_PROTOCOL,
+  deviceName,
   isUnknownMessage,
   MAX_BAD_MESSAGES,
   type SensorServerMessage,

@@ -1,7 +1,7 @@
 import { spawn as spawnProcess } from "node:child_process";
 import { z } from "zod";
 import type { AudioStream } from "../core/providers.js";
-import { type DeviceKind, type DeviceTools, deviceIdFrom, deviceName } from "./device-kind.js";
+import { type DeviceKind, type DeviceTools, deviceIdFrom } from "./device-kind.js";
 import { eachLine, pcm16Bytes, stopProcess } from "./helper-process.js";
 import type { SpeechPlayer } from "./hub.js";
 import { createJpegSplitter } from "./jpeg-stream.js";
@@ -13,6 +13,7 @@ import {
   keepRunning,
   splitCommand,
 } from "./program-runner.js";
+import { deviceName } from "./protocol.js";
 
 // Any program as a microphone, a speaker or a camera: whatever can record, play or film from
 // the command line becomes a device, so Varys needs no code of its own for each make of device.
