@@ -822,6 +822,22 @@ describe("varys commands", () => {
     expect(new Uint8Array(await readFile(path))).toEqual(new Uint8Array([1, 2, 3]));
   });
 
+  it("asks for a sharp still or the picture from when the user spoke, and says what to know about it", async () => {
+    const { client, calls } = fakeClient();
+    expect((await exec(["look", "--sharp", "--device", "desk"], { client })).code).toBe(0);
+    expect((await exec(["look", "--spoke"], { client })).code).toBe(0);
+    expect(calls).toEqual([
+      ["look", { deviceId: "desk", sharp: true }],
+      ["look", { spoke: true }],
+    ]);
+    const noted = {
+      ...client,
+      look: async () => ({ jpeg: new Uint8Array([1]), note: "This is the live frame." }),
+    };
+    const result = await exec(["look", "--spoke"], { client: noted });
+    expect(result).toMatchObject({ code: 0, err: "This is the live frame." });
+  });
+
   it("takes a full-quality photo and prints where Varys saved it", async () => {
     const { client, calls } = fakeClient();
     const result = await exec(["look", "--photo", "--device", "phone"], { client });
@@ -1592,10 +1608,45 @@ describe("varys commands", () => {
           },
         ],
       ]);
-      expect((await exec(["when", "doorbell", "--say", "hi", "--send-ok"], { client })).code).toBe(
-        2,
+      const noAction = await exec(["when", "doorbell", "--say", "hi", "--send-ok"], { client });
+      expect(noAction).toMatchObject({
+        code: 2,
+        err: "--send-ok goes with an --action: the one that sends the message.",
+      });
+      // Measured as Varys keeps it, trimmed.
+      const long = `  ${"a".repeat(300)}  `;
+      expect(
+        (await exec([...act.slice(0, 2), "--action", long, "--send-ok"], { client })).code,
+      ).toBe(0);
+      expect(
+        (await exec([...act.slice(0, 2), "--action", `${long}a`, "--send-ok"], { client })).err,
+      ).toContain(
+        "With --send-ok, keep the --action to a sentence or two (at most 300 characters)",
       );
-      expect(calls).toHaveLength(1);
+      expect(calls).toHaveLength(2);
+    });
+
+    it("waits to see something described in words, named from its words", async () => {
+      const { client, calls } = fakeClient();
+      const result = await exec(
+        ["when", "--see", "a package by the front door", "--say", "Your package is here."],
+        { client },
+      );
+      expect(result.code).toBe(0);
+      expect(result.out).toMatch(/^Waiting for seen_package_by_front_door until \d\d:\d\d\./);
+      await exec(["when", "--cancel", "--see", "a package by the front door"], { client });
+      expect(calls).toEqual([
+        [
+          "when",
+          {
+            event: "seen_package_by_front_door",
+            see: "a package by the front door",
+            say: "Your package is here.",
+            by: "a script",
+          },
+        ],
+        ["cancelWhen", "seen_package_by_front_door"],
+      ]);
     });
 
     it("lists what Varys waits for", async () => {

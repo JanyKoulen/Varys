@@ -217,6 +217,21 @@ export const maxActionLength = 1000;
 /** The longest action whose message may go out unasked: the user hears all of it first. */
 export const maxSendOkActionLength = 300;
 /**
+ * Why a wait can't ask for its action's message to go out unasked (`sendOk`), or undefined when
+ * it can: it needs an action, short enough to read out to the user. `names` are the options as
+ * the caller knows them, e.g. `--send-ok` on the command line.
+ */
+export function sendOkProblem(
+  action: string | undefined,
+  names = { sendOk: "send_ok", action: "action" },
+): string | undefined {
+  const length = action?.trim().length ?? 0;
+  if (length === 0)
+    return `${names.sendOk} goes with an ${names.action}: the one that sends the message.`;
+  if (length <= maxSendOkActionLength) return undefined;
+  return `With ${names.sendOk}, keep the ${names.action} to a sentence or two (at most ${maxSendOkActionLength} characters): Varys reads it out to the user.`;
+}
+/**
  * Wait once for an event, then say a line, tell the session that asked and run what it was asked
  * to do then.
  */

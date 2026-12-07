@@ -2,9 +2,10 @@ import { readFileSync } from "node:fs";
 import { z } from "zod";
 import type { InboxResult } from "../agents/session-inbox.js";
 import type { AgentRegistry } from "../chats/agent-registry.js";
-import { parseApproval } from "../chats/approve.js";
-import { maxSendOkActionLength, watchSchema } from "../control/control-protocol.js";
+import { askYesNo } from "../chats/approve.js";
+import { sendOkProblem, watchSchema } from "../control/control-protocol.js";
 import type { ControlHandlers } from "../control/control-server.js";
+import { defined } from "../core/defined.js";
 import { placeOf, reservedEventNames, timestampNow, type VarysEvent } from "../core/events.js";
 import { writePrivateFile } from "../core/files.js";
 import { nearObjectEvents, objectEventWords } from "../core/objects.js";
@@ -126,13 +127,30 @@ export function actionRoutine(watch: Watch & { action: string }): Routine {
     instructions: watch.sendOk === true ? `${asked}\n\n${sendOkNote}` : asked,
     tools: [{ kind: "user" }],
     attachFrame: {},
-    ...(watch.place === undefined ? {} : { place: watch.place }),
-    // Said the moment it starts, and the agent is told so.
-    ...(watch.say === undefined ? {} : { greeting: watch.say }),
+    // The greeting is said the moment it starts, and the agent is told so.
+    ...defined({ place: watch.place, greeting: watch.say }),
     cooldownMs: 0,
     timeoutMs: actionTimeoutMs,
     enabled: true,
   };
+}
+
+/**
+ * What Varys senses an event as: someone the user named arriving, a thing coming into or leaving
+ * the view, a sound, or a sound stopping. Undefined for a name it can't sense.
+ */
+type Sensed = { person: string } | { thing: string } | { sound: string; stops: boolean };
+
+function sensedAs(event: string, parts: Pick<WaitsParts, "people" | "sounds">): Sensed | undefined {
+  const person = parts.people?.().find((name) => personArrivedEvent(name) === event);
+  if (person !== undefined) return { person };
+  const thing = objectEventWords(event);
+  if (thing !== undefined) return { thing };
+  const hears = parts.sounds?.heardAs(event);
+  if (hears !== undefined) return { sound: hears, stops: false };
+  const sound = stoppedSound(event);
+  const stops = sound === undefined ? undefined : parts.sounds?.heardAs(sound);
+  return stops === undefined ? undefined : { sound: stops, stops: true };
 }
 
 /** When it happens, in words the user knows: "When Anna gets here", "When I hear the doorbell". */
@@ -141,16 +159,21 @@ function momentWords(watch: Pick<Watch, "event" | "see">, parts: WaitsParts): st
   if (see !== undefined) return `When I see ${see}`;
   if (event === "person_entered") return "When someone comes in";
   if (event === "person_left") return "When the room empties";
-  const person = parts.people?.().find((name) => personArrivedEvent(name) === event);
-  if (person !== undefined) return `When ${person} gets here`;
-  const sees = objectEventWords(event);
-  if (sees !== undefined) return `When I see ${sees}`;
-  const hears = parts.sounds?.heardAs(event);
-  if (hears !== undefined) return `When I hear the ${hears.toLowerCase()}`;
-  const sound = stoppedSound(event);
-  const stops = sound === undefined ? undefined : parts.sounds?.heardAs(sound);
-  if (stops !== undefined) return `When the ${stops.toLowerCase()} stops`;
-  return `When ${event.replace(/[_-]+/g, " ")} happens`;
+  const sensed = sensedAs(event, parts);
+  if (sensed === undefined) return `When ${event.replace(/[_-]+/g, " ")} happens`;
+  if ("person" in sensed) return `When ${sensed.person} gets here`;
+  if ("thing" in sensed) return `When I see ${sensed.thing}`;
+  const sound = sensed.sound.toLowerCase();
+  return sensed.stops ? `When the ${sound} stops` : `When I hear the ${sound}`;
+}
+
+/** What Varys keeps an eye or an ear out for while something waits for `event`. */
+function lookoutFor(event: string, parts: WaitsParts): string | undefined {
+  const sensed = sensedAs(event, parts);
+  if (sensed === undefined) return undefined;
+  if ("person" in sensed) return `watching for ${sensed.person}`;
+  if ("thing" in sensed) return `watching for ${sensed.thing}`;
+  return sensed.stops ? `listening for ${sensed.sound} to stop` : `listening for ${sensed.sound}`;
 }
 
 /** A sentence, ending as one does, for saying out loud. */
@@ -260,19 +283,6 @@ export function createWaits(parts: WaitsParts): Waits {
     throw new Error(`Give a place to look in: ${names} have cameras on.`);
   }
 
-  /** What Varys keeps an eye or an ear out for while something waits for `event`. */
-  function lookoutFor(event: string): string | undefined {
-    const sees = objectEventWords(event);
-    if (sees !== undefined) return `watching for ${sees}`;
-    const person = parts.people?.().find((name) => personArrivedEvent(name) === event);
-    if (person !== undefined) return `watching for ${person}`;
-    const hears = parts.sounds?.heardAs(event);
-    if (hears !== undefined) return `listening for ${hears}`;
-    const sound = stoppedSound(event);
-    const stops = sound === undefined ? undefined : parts.sounds?.heardAs(sound);
-    return stops === undefined ? undefined : `listening for ${stops} to stop`;
-  }
-
   /** For a name Varys can't sense, the closest it can: `cell_phone_appeared` for `phone_appeared`. */
   function namesNear(event: string): string[] {
     if (reservedEventNames.includes(event) || event === "lights_on") return [];
@@ -296,16 +306,14 @@ export function createWaits(parts: WaitsParts): Waits {
       log(`couldn't ask whether its message may go out unasked when ${happening(watch)}`);
       return false;
     }
-    const questions = [
-      `${momentWords(watch, parts)}, I'll do this: ${sentence(action)} Should that message go out then without asking you again?`,
-      "Just to check: should that message go out then without asking you again? Yes or no?",
-    ];
-    let decision = "unclear";
-    for (const question of questions) {
-      if (signal?.aborted === true) break;
-      decision = parseApproval(await ask(question, signal));
-      if (decision !== "unclear") break;
-    }
+    const { decision } = await askYesNo(
+      (question) => ask(question, signal),
+      [
+        `${momentWords(watch, parts)}, I'll do this: ${sentence(action)} Should that message go out then without asking you again?`,
+        "Just to check: should that message go out then without asking you again? Yes or no?",
+      ],
+      signal,
+    );
     const outcome =
       decision === "allow"
         ? "the user said yes"
@@ -390,34 +398,28 @@ export function createWaits(parts: WaitsParts): Waits {
       const by = request.agent?.name ?? request.by ?? "a script";
       const lookout =
         lookIn === undefined
-          ? lookoutFor(request.event)
+          ? lookoutFor(request.event, parts)
           : `looking for ${see} in ${parts.nameOf(lookIn)} each time the picture there changes`;
       const near = lookout === undefined ? namesNear(request.event) : [];
       // Only the user's own yes, said now, lets the message go out unasked then.
       let sendOk = false;
       if (request.sendOk === true) {
-        const action = request.action;
-        if (action === undefined) {
-          throw new Error("send_ok goes with an action: the message the action sends.");
-        }
-        if (action.length > maxSendOkActionLength) {
-          throw new Error(
-            `With send_ok, keep the action to a sentence or two (at most ${maxSendOkActionLength} characters): Varys reads it out to the user.`,
-          );
-        }
-        const problem = watchEventProblem(request.event);
+        const problem = sendOkProblem(request.action) ?? watchEventProblem(request.event);
         if (problem !== undefined) throw new Error(problem);
+        const action = request.action?.trim() ?? "";
         sendOk = await sendOkAsked({ event: request.event, see }, action, signal);
       }
       const watch = watches.add({
         event: request.event,
         lookout,
-        ...(near.length === 0 ? {} : { near }),
-        ...(see === undefined ? {} : { see }),
+        ...defined({
+          near: near.length === 0 ? undefined : near,
+          see,
+          sendOk: sendOk ? (true as const) : undefined,
+        }),
         place,
         say: request.say,
         action: request.action,
-        ...(sendOk ? { sendOk: true as const } : {}),
         agent: request.agent,
         by,
         withinMs: request.withinMs ?? defaultWatchMs,

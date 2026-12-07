@@ -23,7 +23,7 @@ isn't available. If a tool says Varys isn't running, tell the user in your norma
 | Who is here, what was heard, which devices are on, what Varys waits for, what the other agent sessions do | `now` | `varys now` |
 | Switch the speaker, microphone or camera ("talk through the TV") | `use` | `varys use speaker TV` |
 | Scroll, switch apps, press a button by its words, type, on this computer's screen | `screen` | `varys screen press Send` |
-| See the room, or take a photo to keep | `look` (`photo: true`) | `varys look [--photo]` prints a JPEG's path |
+| See the room, or take a photo to keep | `look` (`photo: true`) | `varys look [--photo \| --sharp \| --spoke]` prints a JPEG's path |
 | Watch the room or the screen for up to ten minutes, then a summary | `watch` (`screen: true`) | `varys watch 3m [--screen]` |
 | Wait once for something, with no tokens used, then speak or act | `when` (`cancel: true` stops it) | `varys when doorbell --say "Someone's at the door."` |
 | Learn the user's voice or face, or someone's face | `learn` (`name`) | `varys learn [voice\|face] [--name Anna]` |

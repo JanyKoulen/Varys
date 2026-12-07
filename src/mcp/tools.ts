@@ -8,6 +8,7 @@ import {
   maxObserveSeconds,
   maxSendOkActionLength,
   screenRequestSchema,
+  sendOkProblem,
 } from "../control/control-protocol.js";
 import { clockTime } from "../core/clock.js";
 import { defined } from "../core/defined.js";
@@ -717,15 +718,8 @@ const when = tool({
       );
     }
     const sendOk = args.send_ok === true;
-    if (sendOk && args.action === undefined) {
-      return text("send_ok goes with an action: the one that sends the message.", true);
-    }
-    if (sendOk && (args.action?.trim().length ?? 0) > maxSendOkActionLength) {
-      return text(
-        `With send_ok, keep the action to a sentence or two (at most ${maxSendOkActionLength} characters): Varys reads it out to the user.`,
-        true,
-      );
-    }
+    const sendOkWrong = sendOk ? sendOkProblem(args.action) : undefined;
+    if (sendOkWrong !== undefined) return text(sendOkWrong, true);
     // Varys's own runs end, and some agents' sessions take no messages: only `say` or `action`
     // follows then.
     const tellable = agent !== undefined && (await takesMessages());

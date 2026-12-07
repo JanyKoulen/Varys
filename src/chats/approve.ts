@@ -227,15 +227,27 @@ function approvalQuestions(who: string, action: string): [string, string] {
 }
 
 /** Asks "Allow?" out loud, once more if the answer is unclear. "" means nobody answered. */
-export async function askApproval(
+export function askApproval(
   ask: (question: string) => Promise<string>,
   who: string,
   action: string,
   signal?: AbortSignal,
 ): Promise<{ decision: Approval; answer: string }> {
+  return askYesNo(ask, approvalQuestions(who, action), signal);
+}
+
+/**
+ * Asks a yes-or-no question out loud, then the re-ask if the answer is unclear. Only a clear yes
+ * is "allow". "" means nobody answered.
+ */
+export async function askYesNo(
+  ask: (question: string) => Promise<string>,
+  questions: readonly [string, string],
+  signal?: AbortSignal,
+): Promise<{ decision: Approval; answer: string }> {
   let answer = "";
   let decision: Approval = "unclear";
-  for (const question of approvalQuestions(who, action)) {
+  for (const question of questions) {
     if (signal?.aborted === true) break;
     answer = await ask(question);
     decision = parseApproval(answer);

@@ -1,9 +1,9 @@
 import { parseArgs } from "node:util";
 import { userToolsVariable } from "../../agents/environment.js";
-import { maxActionLength, maxSendOkActionLength } from "../../control/control-protocol.js";
+import { maxActionLength, sendOkProblem } from "../../control/control-protocol.js";
 import { clockTime } from "../../core/clock.js";
 import { parseDuration } from "../../routines/duration.js";
-import { maxWatchMs, watchEventProblem } from "../../senses/watches.js";
+import { maxWatchMs, seenEventName, watchEventProblem } from "../../senses/watches.js";
 import { type Command, fail } from "../command.js";
 
 /**
@@ -15,11 +15,15 @@ export const command: Command = {
   help: [
     {
       name: "when",
-      args: "[<event> --say <line> --action <what>] [--place <place>] [--within <time>] [--cancel]",
+      args: "[<event> | --see <what>] [--say <line>] [--action <what>] [--cancel]",
       summary:
         "Wait once for an event, such as doorbell or person_entered, and say a line or act when it happens",
       details: "Alone, it lists what Varys waits for.",
       options: [
+        [
+          "--see <what>",
+          "Instead of an event, something a camera could show, in words: your agent is asked about the picture when it changes",
+        ],
         ["--say <line>", "What Varys says when it happens"],
         ["--action <what>", "What the default agent does then, with your own tools"],
         [
@@ -34,6 +38,8 @@ export const command: Command = {
         'varys when doorbell --say "Someone is at the door."',
         'varys when person_entered --say "Welcome back." --within 2h',
         'varys when doorbell --action "Check the camera and tell me if it\'s a delivery."',
+        'varys when --see "a package by the front door" --say "Your package is here."',
+        'varys when --cancel --see "a package by the front door"',
         "varys when",
         "varys when --cancel doorbell",
       ],
@@ -45,6 +51,7 @@ export const command: Command = {
       allowPositionals: true,
       options: {
         say: { type: "string" },
+        see: { type: "string" },
         action: { type: "string" },
         place: { type: "string" },
         within: { type: "string" },
@@ -52,11 +59,12 @@ export const command: Command = {
         "send-ok": { type: "boolean" },
       },
     });
-    const [event] = positionals;
+    const see = values.see?.trim() || undefined;
+    const event = positionals[0] ?? (see === undefined ? undefined : seenEventName(see));
     try {
       if (values.cancel === true) {
         if (event === undefined) {
-          output.err("Usage: varys when --cancel <event>");
+          output.err('Usage: varys when --cancel <event>, or varys when --cancel --see "<what>"');
           return 2;
         }
         const stopped = await client.cancelWhen(event);
@@ -72,12 +80,13 @@ export const command: Command = {
         if (watches.length === 0) output.out("Varys isn't waiting for anything.");
         for (const watch of watches) {
           const until = clockTime(watch.until);
+          const sees = watch.see === undefined ? "" : `, to see ${watch.see}`;
           const place = watch.place === undefined ? "" : ` in ${watch.place}`;
           const say = watch.say === undefined ? "" : `, says "${watch.say}"`;
           const action = watch.action === undefined ? "" : `, then: ${watch.action}`;
           const sends = watch.sendOk === true ? " (its message goes out unasked)" : "";
           output.out(
-            `${watch.event}${place}: for ${watch.by}${say}${action}${sends}, until ${until}`,
+            `${watch.event}${sees}${place}: for ${watch.by}${say}${action}${sends}, until ${until}`,
           );
         }
         if (watches.length > 0) output.out("To stop waiting for one: varys when --cancel <event>");
@@ -89,7 +98,7 @@ export const command: Command = {
       if (problem !== undefined || (values.say === undefined && action === undefined)) {
         output.err(
           problem ??
-            'Usage: varys when <event> --say "<line>" --action "<what to do>" [--place <place>] [--within 2h]',
+            'Usage: varys when <event> --say "<line>" --action "<what to do>" [--place <place>] [--within 2h], or --see "<what>" in place of <event>',
         );
         return 2;
       }
@@ -98,10 +107,11 @@ export const command: Command = {
         return 2;
       }
       const sendOk = values["send-ok"] === true;
-      if (sendOk && (action === undefined || action.length > maxSendOkActionLength)) {
-        output.err(
-          `--send-ok needs an --action of at most ${maxSendOkActionLength} characters, which Varys reads out to you`,
-        );
+      const sendOkWrong = sendOk
+        ? sendOkProblem(action, { sendOk: "--send-ok", action: "--action" })
+        : undefined;
+      if (sendOkWrong !== undefined) {
+        output.err(sendOkWrong);
         return 2;
       }
       // What `--action` runs has the user's own tools: a run of Varys's granted less can't plant one.
@@ -117,6 +127,7 @@ export const command: Command = {
       }
       const watch = await client.when({
         event,
+        see,
         say: values.say,
         action,
         place: values.place,

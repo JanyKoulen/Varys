@@ -64,7 +64,7 @@ describe("varys cli", () => {
     ]) {
       const result = await capture(args);
       expect(result.code).toBe(0);
-      expect(result.out).toContain("Usage: varys look [--photo]");
+      expect(result.out).toContain("Usage: varys look [--photo | --sharp | --spoke]");
       expect(result.out).toContain("varys look --photo");
       expect(result.out).not.toContain("Usage: varys [<command>]");
     }
