@@ -1,7 +1,13 @@
 import { describe, expect, it } from "vitest";
 import type { DeviceState } from "../../src/conversation/conductor.js";
 import { createEventBus } from "../../src/core/event-bus.js";
-import { ago, createMoment, devicesLine, type MomentParts } from "../../src/senses/moment.js";
+import {
+  ago,
+  createMoment,
+  devicesLine,
+  type MomentParts,
+  nowText,
+} from "../../src/senses/moment.js";
 
 const start = new Date(2026, 10, 11, 21, 30, 0).getTime();
 const iso = (at: number) => new Date(at).toISOString();
@@ -449,5 +455,20 @@ describe("the devices line", () => {
         options: { speaker: [named], microphone: [], camera: [] },
       }),
     ).toMatch(/^Speaker: Kitchen TV\./);
+  });
+});
+
+describe("the now tool's answer", () => {
+  it("gives the picture, then the other sessions and the waits, leaving out what is empty", () => {
+    const text = nowText({
+      room: "home: nobody in view.",
+      sessions: [{ id: "1", name: "docs", state: "working", lastActive: 0 }],
+      watches: [],
+    });
+    expect(text.split("\n")[0]).toBe("home: nobody in view.");
+    expect(text).toContain("docs is working.");
+    expect(nowText({ room: "home: nobody in view.", sessions: [], watches: [] })).toBe(
+      "home: nobody in view.",
+    );
   });
 });

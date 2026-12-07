@@ -18,7 +18,6 @@ import { createCensus } from "../chats/census.js";
 import { openedChatNote, openNewChat } from "../chats/desktop-app.js";
 import { createMomentJudge } from "../chats/moment-judge.js";
 import { createProjects, savedSessions } from "../chats/projects.js";
-import { otherSessionsNote } from "../chats/switchboard-words.js";
 import { createControlClient } from "../control/control-client.js";
 import { startControlServer } from "../control/control-server.js";
 import { createConductor } from "../conversation/conductor.js";
@@ -37,13 +36,11 @@ import { createDayBook, dayBookFile } from "../memory/day-session.js";
 import { profileFileName, readProfile } from "../memory/profile.js";
 import { ensureAgentWorkspace } from "../memory/workspace.js";
 import { createLessons, type Lessons } from "../senses/lessons.js";
-import { createMoment } from "../senses/moment.js";
+import { createMoment, nowText } from "../senses/moment.js";
 import { createObserver, type Observer } from "../senses/observation.js";
 import { createSightJudge } from "../senses/sight-judge.js";
-import { waitingLine } from "../senses/watches.js";
 import { startComputerAudio } from "../sensors/computer-audio.js";
 import { startMacAudio } from "../sensors/mac-audio.js";
-import { screenWords } from "../sensors/screen-context.js";
 import { thisComputerDevices } from "../sensors/this-computer.js";
 import { localName } from "../server/network.js";
 import { startServer } from "../server/start.js";
@@ -739,14 +736,13 @@ async function runVarys(
           place === undefined
             ? (await app.control.agents()).filter((agent) => agent.id !== caller)
             : [];
-        return [
-          moment.describe(place, minutes === undefined ? {} : { minutes }),
-          read === undefined ? "" : screenWords(read),
-          otherSessionsNote(sessions, kinds),
-          waitingLine(await app.control.watches()),
-        ]
-          .filter((part) => part !== "")
-          .join("\n");
+        return nowText({
+          room: moment.describe(place, minutes === undefined ? {} : { minutes }),
+          screen: read,
+          sessions,
+          kinds,
+          watches: await app.control.watches(),
+        });
       },
       observe: async (request, signal) => {
         const result = await observer.observe(request, signal);

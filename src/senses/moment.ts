@@ -1,3 +1,6 @@
+import type { AgentKind } from "../agents/kind.js";
+import type { AgentStatus } from "../chats/agent-registry.js";
+import { otherSessionsNote } from "../chats/switchboard-words.js";
 import type { Conductor } from "../conversation/conductor.js";
 import { clockTime } from "../core/clock.js";
 import type { EventBus, Unsubscribe } from "../core/event-bus.js";
@@ -6,8 +9,10 @@ import { objectEventText, objectWords } from "../core/objects.js";
 import { personEventText } from "../core/people.js";
 import { soundKind, soundStoppedAfter, soundSureness, stoppedSound } from "../core/sounds.js";
 import { COMPUTER_DEVICE_ID } from "../sensors/protocol.js";
+import { type ScreenRead, screenWords } from "../sensors/screen-context.js";
 import type { PlaceState, PoolDevice, Role } from "../server/places.js";
 import type { FacesInView } from "./faces-in-view.js";
+import { waitingLine } from "./watches.js";
 
 // The live picture of the moment, fused from what each sense already knows: who is in view
 // and whether it is the user, what the microphone hears, what happened in the last minute,
@@ -81,6 +86,32 @@ const keptMs = maxLookBackMinutes * 60_000;
 const maxKept = 500;
 /** A longer look back names only the latest of what happened, so it stays a few lines. */
 const maxLookBackEntries = 20;
+
+/** What the `now` tool's answer is made of, each part already read. */
+export interface NowParts {
+  /** The picture of one place, or of every place, from {@link Moment.describe}. */
+  room: string;
+  /** What the screen shows; read only for every place, since the screen belongs to none. */
+  screen?: ScreenRead;
+  /** The user's other open sessions, also only for every place. */
+  sessions: readonly AgentStatus[];
+  /** The agents those sessions may run in, for their names. */
+  kinds?: readonly AgentKind[];
+  /** What Varys is waiting for. */
+  watches: Parameters<typeof waitingLine>[0];
+}
+
+/** The `now` tool's answer: the picture first, then the screen, the sessions and the waits. */
+export function nowText(parts: NowParts): string {
+  return [
+    parts.room,
+    parts.screen === undefined ? "" : screenWords(parts.screen),
+    otherSessionsNote(parts.sessions, parts.kinds),
+    waitingLine(parts.watches),
+  ]
+    .filter((part) => part !== "")
+    .join("\n");
+}
 
 /** "20 s ago", "2 min ago". */
 export function ago(ms: number): string {
